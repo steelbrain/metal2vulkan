@@ -21,11 +21,11 @@ mod on_device {
     use crate::tests::real_size::on_device::{kernel_read, Pack, Readers};
     use crate::texture::{misread_pitch, TextureObject};
     use crate::{
-        Block, BufferLayout, ColorAttachmentDescriptor, CommandQueue, Device, Error,
+        Block, BufferLayout, ColorAttachmentDescriptor, CommandQueue, Device, Error, ExportHandle,
         FunctionDescriptor, IndexClass, Limit, LoadAction, MemoryClass, OverCause, PixelFormat,
-        PlaneLayoutCause, PrimitiveType, RenderCommandEncoder, RenderPassDescriptor,
-        RenderPipelineDescriptor, StageSource, StorageMode, StoreAction, Texture,
-        TextureDescriptor, TexturePlace, TextureType, TextureUsage,
+        PlaneLayoutCause, PlaneSpec, PrimitiveType, RenderCommandEncoder, RenderPassDescriptor,
+        RenderPipelineDescriptor, StageSource, StorageMode, StoreAction, SurfaceForm, SurfaceSpec,
+        Texture, TextureDescriptor, TexturePlace, TextureType, TextureUsage,
     };
     use ash::vk;
     use std::fs::File;
@@ -1737,6 +1737,108 @@ mod on_device {
                 });
                 drop(file);
             }
+        });
+    }
+
+    /// Where the device makes a dma-buf surface in place, one whose plane's own import of the
+    /// surface's dma-buf fails is refused with the driver's error, holding no allocation and no
+    /// import, and the runtime closes the fd it gave that import only where its number still names
+    /// the dma-buf, under the two stand-ins of
+    /// `a_texture_whose_own_dma_buf_import_fails_closes_only_its_own_fd`: the process holds as many
+    /// fds after the refusal as before, and one more where the driver closed the fd and
+    /// `/dev/null` took its number, which stays open. With neither, the surface is in place again.
+    /// One `BGRA8Unorm` plane of 64x16.
+    #[test]
+    fn a_surface_whose_own_dma_buf_import_fails_closes_only_its_own_fd() {
+        each_device(Label::DmaBufSurfaceImportFailure, |name, _, device| {
+            use std::os::fd::{FromRawFd, OwnedFd};
+            use std::os::unix::fs::MetadataExt;
+            let test = "dma_buf surface import failure";
+            let null = std::fs::metadata("/dev/null").expect("/dev/null");
+            let null_of = (null.dev(), null.ino());
+            let planes = [PlaneSpec {
+                descriptor: SHAPES[2].descriptor(),
+                index: None,
+                rows_below: 0,
+            }];
+            let spec = SurfaceSpec::new(ExportHandle::DmaBuf, &planes);
+            let form = || {
+                let (_surface, export) = match device.new_exported_surface(&spec) {
+                    Ok(made) => made,
+                    Err(Error::Limit(limit)) => {
+                        println!("{test}: {name}: {limit:?}");
+                        return None;
+                    }
+                    Err(error) => panic!("{name}: a surface: {error}"),
+                };
+                Some(export.form)
+            };
+            let first = form();
+            if first != Some(SurfaceForm::InPlace) {
+                println!("{test}: {name}: SKIPPED: no dma-buf surface in place ({first:?})");
+                return;
+            }
+            let core = device.core();
+            let counters = device.counters();
+            let held = || {
+                let gauges = counters.gauges();
+                (gauges.surface_imports, gauges.surface_import_bytes)
+            };
+            wait_until(&device, "the first surface's free", || held() == (0, 0));
+            core.pool.await_internals();
+            let _ahead = core.pool.hold_ahead();
+            for reused in [false, true] {
+                let stand_in = match reused {
+                    false => &core.over_import_refused,
+                    true => &core.over_import_fd_reused,
+                };
+                let blocks = counters.gauges().blocks;
+                let (fds, null_before) = open_fds(null_of);
+                stand_in.store(true, Ordering::Relaxed);
+                let made = device.new_exported_surface(&spec);
+                stand_in.store(false, Ordering::Relaxed);
+                let (fds_after, null_after) = open_fds(null_of);
+                let taken: Vec<i32> = (null_after.iter())
+                    .filter(|number| !null_before.contains(number))
+                    .copied()
+                    .collect();
+                // The numbers `/dev/null` took are the test's to close.
+                for &number in &taken {
+                    // SAFETY: an fd no one else owns: the stand-in opened it, and the runtime left
+                    // it open.
+                    drop(unsafe { OwnedFd::from_raw_fd(number) });
+                }
+                let what = format!(
+                    "{name}: the driver closed the fd and another file took its number: {reused}"
+                );
+                let error = match made {
+                    Ok(_) => panic!("{what}: the surface was made"),
+                    Err(error) => error,
+                };
+                assert!(
+                    matches!(
+                        error,
+                        Error::Vulkan {
+                            result: vk::Result::ERROR_INVALID_EXTERNAL_HANDLE,
+                            ..
+                        }
+                    ),
+                    "{what}: refused with the driver's error: {error}"
+                );
+                assert_eq!(
+                    (counters.gauges().blocks, held()),
+                    (blocks, (0, 0)),
+                    "{what}: the allocations and the surface's imports"
+                );
+                assert_eq!(
+                    (taken.len(), fds_after),
+                    (usize::from(reused), fds + usize::from(reused)),
+                    "{what}: the numbers left open naming /dev/null ({taken:?}), and the \
+                     process's fds"
+                );
+                println!("{test}: {what}: refused: {error}; numbers left open {taken:?}");
+            }
+            assert_eq!(form(), Some(SurfaceForm::InPlace), "{name}: with neither");
         });
     }
 

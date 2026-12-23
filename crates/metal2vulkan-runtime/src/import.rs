@@ -801,7 +801,6 @@ impl Device {
         length: u64,
         release: Option<Box<dyn FnOnce() + Send>>,
     ) -> Result<(Block, u32), Error> {
-        use std::os::fd::{AsRawFd, FromRawFd, IntoRawFd, OwnedFd};
         let core = self.core();
         let handle = ImportHandle::DmaBuf;
         if core.closed() {
@@ -829,12 +828,8 @@ impl Device {
         let Some(fds) = &core.imports.dma_buf else {
             return Err(Error::Limit(Limit::NoImport { handle }));
         };
-        let mut properties = vk::MemoryFdPropertiesKHR::default();
-        // SAFETY: the extensions are enabled; `fd` is open, and the query takes no ownership.
-        unsafe { fds.get_memory_fd_properties(handle.vk(), fd.as_raw_fd(), &mut properties) }
-            .map_err(Error::vulkan("vkGetMemoryFdPropertiesKHR"))?;
+        let offered = fd_types(fds, &fd)?;
         let needs = memory::import_requirements(core, len, handle.vk());
-        let offered = properties.memory_type_bits;
         let shared_coherent = core.coherence.is_none();
         let listed = needs.memory_type_bits;
         let index = dma_buf_type(
@@ -847,11 +842,8 @@ impl Device {
         .map_err(Error::Limit)?;
         check_size(handle, len, &needs)?;
         let duplicate = explicit_fd(core, &fd);
-        let identity = identity(fd.as_raw_fd());
-        let raw = fd.into_raw_fd();
-        let mut import = vk::ImportMemoryFdInfoKHR::default()
-            .handle_type(handle.vk())
-            .fd(raw);
+        let lent = Lent::new(fd);
+        let mut import = lent.info();
         let mut flags = memory::payload_flags();
         let info = vk::MemoryAllocateInfo::default()
             .allocation_size(len)
@@ -873,13 +865,7 @@ impl Device {
                 Ok((Block::claim(core, info, block), index))
             }
             Err(ImportFailed::Before(error)) => {
-                // Nothing was imported, so the fd is still ours: closed, where it is still the
-                // dma-buf.
-                if identity.is_some() && identity == self::identity(raw) {
-                    // SAFETY: `raw` is open and names the dma-buf the call was given, which no
-                    // one else owns.
-                    drop(unsafe { OwnedFd::from_raw_fd(raw) });
-                }
+                lent.back();
                 Err(error)
             }
             Err(ImportFailed::After(error)) => Err(error),
@@ -1066,7 +1052,6 @@ impl Device {
         capture: Option<&crate::BlockCaptureInfo>,
         release: Option<Release>,
     ) -> Result<(Block, u32), Error> {
-        use std::os::fd::{AsRawFd, FromRawFd, IntoRawFd, OwnedFd};
         let core = self.core();
         let sparse = reserved.sparse;
         let Some(fds) = &core.imports.dma_buf else {
@@ -1108,19 +1093,7 @@ impl Device {
         }
         let mut index = None;
         for (fd, _) in &chunks {
-            let mut properties = vk::MemoryFdPropertiesKHR::default();
-            // SAFETY: the extensions are enabled; `fd` is open, and the query takes no ownership.
-            let queried = unsafe {
-                fds.get_memory_fd_properties(handle.vk(), fd.as_raw_fd(), &mut properties)
-            };
-            if let Err(result) = queried {
-                destroy();
-                return Err(Error::Vulkan {
-                    call: "vkGetMemoryFdPropertiesKHR",
-                    result,
-                });
-            }
-            let offered = properties.memory_type_bits;
+            let offered = fd_types(fds, fd).inspect_err(|_| destroy())?;
             let listed = index.map_or(needs.memory_type_bits, |first: u32| {
                 needs.memory_type_bits & (1 << first)
             });
@@ -1160,11 +1133,8 @@ impl Device {
         let mut made = Vec::with_capacity(chunks.len());
         let mut rest = chunks.into_iter();
         for (fd, chunk) in rest.by_ref() {
-            let identity = identity(fd.as_raw_fd());
-            let raw = fd.into_raw_fd();
-            let mut import = vk::ImportMemoryFdInfoKHR::default()
-                .handle_type(handle.vk())
-                .fd(raw);
+            let lent = Lent::new(fd);
+            let mut import = lent.info();
             let mut flags = memory::payload_flags();
             let info = vk::MemoryAllocateInfo::default()
                 .allocation_size(chunk)
@@ -1176,13 +1146,8 @@ impl Device {
             match unsafe { memory::import_chunk(core, &info) } {
                 Ok(memory) => made.push((memory, chunk)),
                 Err(error) => {
-                    // Nothing was imported of this fd, so it is still ours: closed, where it is
-                    // still the dma-buf; the fds after it close as `rest` drops.
-                    if identity.is_some() && identity == self::identity(raw) {
-                        // SAFETY: `raw` is open and names the dma-buf the call was given, which
-                        // no one else owns.
-                        drop(unsafe { OwnedFd::from_raw_fd(raw) });
-                    }
+                    // The fds after it close as `rest` drops.
+                    lent.back();
                     undo(&made);
                     return Err(error);
                 }
@@ -1372,28 +1337,21 @@ pub(crate) fn surface_import(
     len: u64,
     index: u32,
 ) -> Result<memory::Block, Error> {
-    use std::os::fd::{AsRawFd, FromRawFd, IntoRawFd, OwnedFd};
     let handle = ImportHandle::DmaBuf;
     let Some(fds) = &core.imports.dma_buf else {
         return Err(Error::Limit(Limit::NoImport { handle }));
     };
-    let mut properties = vk::MemoryFdPropertiesKHR::default();
-    // SAFETY: the extensions are enabled; `fd` is open, and the query takes no ownership.
-    unsafe { fds.get_memory_fd_properties(handle.vk(), fd.as_raw_fd(), &mut properties) }
-        .map_err(Error::vulkan("vkGetMemoryFdPropertiesKHR"))?;
+    let offered = fd_types(fds, fd)?;
     let needs = memory::import_requirements(core, len, handle.vk());
-    let takes = properties.memory_type_bits & needs.memory_type_bits;
+    let takes = offered & needs.memory_type_bits;
     if takes & (1 << index) == 0 || needs.size > len {
         return Err(Error::Limit(Limit::ExportType {
             handle: crate::ExportHandle::DmaBuf,
             listed: Some(takes),
         }));
     }
-    let raw = fd.try_clone().map_err(Error::Fd)?.into_raw_fd();
-    let identity = identity(raw);
-    let mut import = vk::ImportMemoryFdInfoKHR::default()
-        .handle_type(handle.vk())
-        .fd(raw);
+    let lent = Lent::new(fd.try_clone().map_err(Error::Fd)?);
+    let mut import = lent.info();
     let mut flags = memory::payload_flags();
     let info = vk::MemoryAllocateInfo::default()
         .allocation_size(len)
@@ -1409,12 +1367,7 @@ pub(crate) fn surface_import(
     match unsafe { memory::import(core, &info, len, handle.vk(), None, own) } {
         Ok(memory) => Ok(memory::Block::new(memory, Arc::clone(core))),
         Err(ImportFailed::Before(error)) => {
-            // Nothing was imported, so the duplicate is still ours: closed, where it is still
-            // the dma-buf.
-            if identity.is_some() && identity == self::identity(raw) {
-                // SAFETY: `raw` is open and names the dma-buf, and no one else owns it.
-                drop(unsafe { OwnedFd::from_raw_fd(raw) });
-            }
+            lent.back();
             Err(error)
         }
         Err(ImportFailed::After(error)) => Err(error),
@@ -1581,9 +1534,117 @@ pub(crate) fn duplicate(
     fd.try_clone_to_owned().ok()
 }
 
+/// The memory types the device imports the dma-buf `fd` into (`vkGetMemoryFdPropertiesKHR`).
+///
+/// Err: [`Error::Vulkan`] where the query fails.
+#[cfg(unix)]
+pub(crate) fn fd_types(
+    fds: &ash::khr::external_memory_fd::Device,
+    fd: &impl std::os::fd::AsRawFd,
+) -> Result<u32, Error> {
+    let mut properties = vk::MemoryFdPropertiesKHR::default();
+    let handle = ImportHandle::DmaBuf.vk();
+    // SAFETY: `fds` is the device's with the extensions enabled; `fd` is open, and the query takes
+    // no ownership.
+    unsafe { fds.get_memory_fd_properties(handle, fd.as_raw_fd(), &mut properties) }
+        .map_err(Error::vulkan("vkGetMemoryFdPropertiesKHR"))?;
+    Ok(properties.memory_type_bits)
+}
+
+/// A dma-buf's fd as an import is given it. An import that succeeds takes the fd, and nothing is
+/// left to do with this. After one that fails, [`Lent::back`] takes the fd again.
+#[cfg(unix)]
+pub(crate) struct Lent {
+    raw: std::os::fd::RawFd,
+    /// The file it named as it was given.
+    identity: Option<(libc::dev_t, libc::ino_t)>,
+}
+
+#[cfg(unix)]
+impl Lent {
+    pub(crate) fn new(fd: std::os::fd::OwnedFd) -> Lent {
+        use std::os::fd::{AsRawFd, IntoRawFd};
+        Lent {
+            identity: identity(fd.as_raw_fd()),
+            raw: fd.into_raw_fd(),
+        }
+    }
+
+    /// The import of it.
+    pub(crate) fn info(&self) -> vk::ImportMemoryFdInfoKHR<'static> {
+        vk::ImportMemoryFdInfoKHR::default()
+            .handle_type(ImportHandle::DmaBuf.vk())
+            .fd(self.raw)
+    }
+
+    /// After an import that failed and took nothing: the fd is closed where its number still names
+    /// the same file. Vulkan leaves it the caller's, but a driver may close it itself, and the
+    /// number may name another file since.
+    pub(crate) fn back(self) {
+        use std::os::fd::{FromRawFd, OwnedFd};
+        if self.identity.is_some() && self.identity == identity(self.raw) {
+            // SAFETY: the number is open and names the dma-buf [`Lent::new`] took, which no one
+            // else owns.
+            drop(unsafe { OwnedFd::from_raw_fd(self.raw) });
+        }
+    }
+}
+
+/// An import of the dma-buf `lent`, `info`, held to `max` live allocations ([`memory::allocate`]);
+/// where it fails, the fd is taken back ([`Lent::back`]). In the device tests, under
+/// `Core::over_import_refused`, a driver that fails it with `VK_ERROR_INVALID_EXTERNAL_HANDLE`, the
+/// fd left open; under `Core::over_import_fd_reused`, one that fails it so after closing the fd,
+/// whose number another file, `/dev/null`, then takes.
+///
+/// # Safety
+///
+/// As [`memory::allocate`]; `info` names [`Lent::info`].
+#[cfg(unix)]
+pub(crate) unsafe fn import_lent(
+    core: &Core,
+    max: u32,
+    info: &vk::MemoryAllocateInfo<'_>,
+    lent: Lent,
+) -> Result<vk::DeviceMemory, Error> {
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    if let Err(error) = refused(core, lent.raw) {
+        lent.back();
+        return Err(error);
+    }
+    // SAFETY: the caller's contract.
+    let made = unsafe { memory::allocate(&core.device, &core.counters, max, info, None) };
+    if made.is_err() {
+        lent.back();
+    }
+    made
+}
+
+/// The device tests' stand-ins of [`import_lent`] for the import of `fd`.
+#[cfg(all(test, any(m2v_gpu, m2v_cpu_icd), unix))]
+fn refused(core: &Core, fd: std::os::fd::RawFd) -> Result<(), Error> {
+    use std::os::fd::AsRawFd;
+    use std::sync::atomic::Ordering::Relaxed;
+    let reused = core.over_import_fd_reused.load(Relaxed);
+    if reused {
+        let null = std::fs::File::open("/dev/null").map_err(Error::Fd)?;
+        // SAFETY: `fd` is open, the import's; the stand-in's driver closes it, and `/dev/null`
+        // takes its number, as `dup2` does both at once.
+        if unsafe { libc::dup2(null.as_raw_fd(), fd) } != fd {
+            return Err(Error::Fd(std::io::Error::last_os_error()));
+        }
+    }
+    match reused || core.over_import_refused.load(Relaxed) {
+        true => {
+            let result = vk::Result::ERROR_INVALID_EXTERNAL_HANDLE;
+            Err(Error::vulkan("vkAllocateMemory")(result))
+        }
+        false => Ok(()),
+    }
+}
+
 /// The file `fd` names, by its device and inode; `None` where it names none.
 #[cfg(unix)]
-pub(crate) fn identity(fd: std::os::fd::RawFd) -> Option<(libc::dev_t, libc::ino_t)> {
+fn identity(fd: std::os::fd::RawFd) -> Option<(libc::dev_t, libc::ino_t)> {
     let mut stat = std::mem::MaybeUninit::<libc::stat>::uninit();
     // SAFETY: `stat` is written by the call where it succeeds, and read only then.
     match unsafe { libc::fstat(fd, stat.as_mut_ptr()) } {

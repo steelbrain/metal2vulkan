@@ -24,9 +24,11 @@ use crate::tests::product_sources;
 const CHAIN: &str = "vk::MemoryAllocateInfo::default()";
 
 /// The structures whose push makes an allocation one of a payload that another allocation of the
-/// device may make or import: the imports and the export.
-const PAYLOAD: [&str; 4] = [
+/// device may make or import: the imports, a lent dma-buf's by its own call too
+/// (`crate::import::Lent::info`), and the export.
+const PAYLOAD: [&str; 5] = [
     "vk::ImportMemoryFdInfoKHR::",
+    "lent.info()",
     "vk::ImportMemoryHostPointerInfoEXT::",
     "vk::ImportMemoryWin32HandleInfoKHR::",
     "vk::ExportMemoryAllocateInfo::",

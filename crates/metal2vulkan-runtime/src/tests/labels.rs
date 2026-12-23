@@ -460,6 +460,7 @@ labels! {
     DmaBufModifierPitches = "dma_buf_modifier_pitches",
     DmaBufModifierPlaneLayout = "dma_buf_modifier_plane_layout",
     DmaBufRule = "dma_buf_rule",
+    DmaBufSurfaceImportFailure = "dma_buf_surface_import_failure",
     DrawAbsentRead = "draw_absent_read",
     DrawAfterSampleCopy = "draw_after_sample_copy",
     DynamicStates = "dynamic_states",

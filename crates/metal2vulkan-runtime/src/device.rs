@@ -569,15 +569,15 @@ pub(crate) struct Core {
     /// builds alone, and so does its read.
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd), unix))]
     pub(crate) dma_buf_dups_refused: AtomicBool,
-    /// For the device tests: a driver that fails a texture's own import of a dma-buf with
-    /// `VK_ERROR_INVALID_EXTERNAL_HANDLE`, the fd it was given left open, while it is set. It
-    /// exists in device test builds alone, and so does its read (`texture::over_allocate`).
+    /// For the device tests: a driver that fails a texture's or a surface plane's own import of a
+    /// dma-buf with `VK_ERROR_INVALID_EXTERNAL_HANDLE`, the fd it was given left open, while it is
+    /// set. It exists in device test builds alone, and so does its read (`import::import_lent`).
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd), unix))]
     pub(crate) over_import_refused: AtomicBool,
-    /// For the device tests: a driver that fails a texture's own import of a dma-buf with
-    /// `VK_ERROR_INVALID_EXTERNAL_HANDLE` after closing the fd it was given, whose number another
-    /// file (`/dev/null`) then takes, while it is set. It exists in device test builds alone, and
-    /// so does its read (`texture::over_allocate`).
+    /// For the device tests: a driver that fails a texture's or a surface plane's own import of a
+    /// dma-buf with `VK_ERROR_INVALID_EXTERNAL_HANDLE` after closing the fd it was given, whose
+    /// number another file (`/dev/null`) then takes, while it is set. It exists in device test
+    /// builds alone, and so does its read (`import::import_lent`).
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd), unix))]
     pub(crate) over_import_fd_reused: AtomicBool,
     /// For the device tests: treat `device_local` as lazily allocated on a device that lists no

@@ -37,6 +37,8 @@ use crate::error::{Error, Gap, Limit, Refusal};
 use crate::export::{Export, ExportHandle};
 use crate::handed::{Aliases, Handed};
 use crate::hazard::HeapId;
+#[cfg(unix)]
+use crate::import::{fd_types, import_lent, Lent};
 use crate::memory;
 use crate::over::Span;
 use crate::texture::{Backing, SurfaceImage, Texture, TextureDescriptor};
@@ -1458,7 +1460,6 @@ impl Device {
         plans: &[PlanePlan],
         multiple: u64,
     ) -> Result<Result<InPlace, SurfaceCopy>, Error> {
-        use std::os::fd::{AsRawFd, IntoRawFd};
         let core = self.core();
         let device = &core.device;
         let query = Query::new(core, spec.handle);
@@ -1638,15 +1639,11 @@ impl Device {
                 Ok(fd) => fd,
                 Err(error) => return undo(imported, made, error),
             };
-            let mut properties = vk::MemoryFdPropertiesKHR::default();
-            // SAFETY: the fd is a dma-buf the device exported.
-            let types = unsafe {
-                fds.get_memory_fd_properties(spec.handle.vk(), fd.as_raw_fd(), &mut properties)
+            let types = match fd_types(fds, &fd) {
+                Ok(types) => types,
+                Err(error) => return undo(imported, made, error),
             };
-            if let Err(result) = types {
-                return undo(imported, made, vulkan("vkGetMemoryFdPropertiesKHR")(result));
-            }
-            let bits = properties.memory_type_bits & image_bits;
+            let bits = types & image_bits;
             let import_type = match bits & (1 << index) {
                 0 if bits == 0 => {
                     return undo(
@@ -1654,7 +1651,7 @@ impl Device {
                         made,
                         Error::Limit(Limit::ExportType {
                             handle: spec.handle,
-                            listed: Some(properties.memory_type_bits),
+                            listed: Some(types),
                         }),
                     );
                 }
@@ -1662,9 +1659,8 @@ impl Device {
                 _ => index,
             };
             first_type = first_type.or(Some(import_type));
-            let mut import = vk::ImportMemoryFdInfoKHR::default()
-                .handle_type(spec.handle.vk())
-                .fd(fd.as_raw_fd());
+            let lent = Lent::new(fd);
+            let mut import = lent.info();
             let mut dedicated = vk::MemoryDedicatedAllocateInfo::default().image(image);
             let mut flags = memory::payload_flags();
             let info = vk::MemoryAllocateInfo::default()
@@ -1675,14 +1671,10 @@ impl Device {
                 .push_next(&mut flags);
             // SAFETY: an import of the dma-buf, dedicated to the image, of a type both take, at
             // least the image's requirement and its stated rows.
-            let memory = match unsafe {
-                memory::allocate(device, &core.counters, core.max_allocations, &info, None)
-            } {
+            let memory = match unsafe { import_lent(core, core.max_allocations, &info, lent) } {
                 Ok(memory) => memory,
                 Err(error) => return undo(imported, made, error),
             };
-            // A successful import owns the fd.
-            let _ = fd.into_raw_fd();
             core.counters.surface_imported(size);
             imported.push(memory);
             // SAFETY: the memory is the image's dedicated import, of its size and a type it lists.

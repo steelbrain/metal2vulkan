@@ -6655,13 +6655,7 @@ fn dma_buf_types(core: &Core, fd: i32) -> Result<u32, Error> {
         let Some(fds) = &core.imports.dma_buf else {
             return Ok(0);
         };
-        let mut properties = vk::MemoryFdPropertiesKHR::default();
-        let handle = vk::ExternalMemoryHandleTypeFlags::DMA_BUF_EXT;
-        // SAFETY: the extensions are enabled; `fd` is open (its block holds it), and the query
-        // takes no ownership.
-        unsafe { fds.get_memory_fd_properties(handle, fd, &mut properties) }
-            .map_err(Error::vulkan("vkGetMemoryFdPropertiesKHR"))?;
-        Ok(properties.memory_type_bits)
+        crate::import::fd_types(fds, &fd)
     }
     #[cfg(not(unix))]
     {
@@ -6675,10 +6669,8 @@ fn dma_buf_types(core: &Core, fd: i32) -> Result<u32, Error> {
 /// flags ([`memory::payload_flags`]), in one of `memory_types` where the fd's query and the image
 /// take it, else the first type both take: the dma-buf's pages, imported once more, counted in the over
 /// imports and blocks gauges and in no bytes gauge (the block's import counts them). The import
-/// takes a duplicate of `fd` ([`crate::import::duplicate`]), which Vulkan owns once it succeeds;
-/// where it fails, the duplicate is closed where its number still names the dma-buf, as
-/// [`crate::Device::import_dma_buf`] closes the fd it was given: a driver may have closed it, and
-/// the number may name another file since.
+/// takes a duplicate of `fd` ([`crate::import::duplicate`]), which Vulkan owns once it succeeds and
+/// the runtime closes where it fails ([`crate::import::Lent::back`]).
 ///
 /// Err: [`Unmade::Unfit`] of [`OverCause::ImageMemory`] where the image's size passes `len` or no
 /// type both take, and of [`OverCause::Allocations`] where the import would pass the over
@@ -6699,7 +6691,6 @@ unsafe fn explicit_import(
 ) -> Result<vk::DeviceMemory, Unmade> {
     #[cfg(unix)]
     {
-        use std::os::fd::{AsRawFd, BorrowedFd, FromRawFd, IntoRawFd, OwnedFd};
         if requirements.size > len {
             return Err(Unmade::Unfit(OverCause::ImageMemory));
         }
@@ -6715,17 +6706,13 @@ unsafe fn explicit_import(
             return Err(Unmade::Unfit(OverCause::Allocations));
         }
         // SAFETY: the block that holds `fd` holds it open (the caller's contract).
-        let borrowed = unsafe { BorrowedFd::borrow_raw(fd) };
+        let borrowed = unsafe { std::os::fd::BorrowedFd::borrow_raw(fd) };
         let Some(duplicate) = crate::import::duplicate(core, borrowed) else {
             counters.fall(Gauge::OverImports);
             return Err(Unmade::Unfit(OverCause::Allocations));
         };
-        let identity = crate::import::identity(duplicate.as_raw_fd());
-        let raw = duplicate.into_raw_fd();
-        let handle = vk::ExternalMemoryHandleTypeFlags::DMA_BUF_EXT;
-        let mut import = vk::ImportMemoryFdInfoKHR::default()
-            .handle_type(handle)
-            .fd(raw);
+        let lent = crate::import::Lent::new(duplicate);
+        let mut import = lent.info();
         let mut dedicated = vk::MemoryDedicatedAllocateInfo::default().image(image);
         // The block's import's flags: one payload's allocations in one device ask the same.
         let mut flags = memory::payload_flags();
@@ -6738,71 +6725,22 @@ unsafe fn explicit_import(
         let max = over_import_max(core);
         // SAFETY: an import of the dma-buf, dedicated to the image, in a type the fd's query and
         // the image take, at least the image's size (`VUID-VkMemoryDedicatedAllocateInfo-image-02964`).
-        match unsafe { over_allocate(core, max, &info, raw) } {
-            // A successful import owns the duplicate.
-            Ok(memory) => Ok(memory),
-            Err(error) => {
-                counters.fall(Gauge::OverImports);
-                // Nothing was imported, so the duplicate is still ours: closed, where it is still
-                // the dma-buf.
-                if identity.is_some() && identity == crate::import::identity(raw) {
-                    // SAFETY: `raw` is open and names the dma-buf the duplicate was made of, and no
-                    // one else owns it.
-                    drop(unsafe { OwnedFd::from_raw_fd(raw) });
+        let imported = unsafe { crate::import::import_lent(core, max, &info, lent) };
+        imported.map_err(|error| {
+            counters.fall(Gauge::OverImports);
+            match error {
+                Error::Limit(Limit::MemoryAllocations { .. }) => {
+                    Unmade::Unfit(OverCause::Allocations)
                 }
-                Err(match error {
-                    Error::Limit(Limit::MemoryAllocations { .. }) => {
-                        Unmade::Unfit(OverCause::Allocations)
-                    }
-                    error => Unmade::Failed(error),
-                })
+                error => Unmade::Failed(error),
             }
-        }
+        })
     }
     #[cfg(not(unix))]
     {
         let _ = (core, image, fd, len, memory_types, requirements);
         Err(Unmade::Unfit(OverCause::DmaBuf))
     }
-}
-
-/// A texture's own import of a dma-buf, `info`, its fd `fd` ([`explicit_import`]): the
-/// allocation ([`memory::allocate`]), held to `max` live allocations. In the device tests, under
-/// `Core::over_import_refused`, a driver that fails it with `VK_ERROR_INVALID_EXTERNAL_HANDLE`,
-/// `fd` left open; under `Core::over_import_fd_reused`, one that fails it so after closing `fd`,
-/// whose number another file, `/dev/null`, then takes.
-///
-/// # Safety
-///
-/// As [`memory::allocate`]; `fd` is the fd `info` imports.
-#[cfg(unix)]
-unsafe fn over_allocate(
-    core: &Core,
-    max: u32,
-    info: &vk::MemoryAllocateInfo,
-    fd: i32,
-) -> Result<vk::DeviceMemory, Error> {
-    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-    {
-        use std::os::fd::AsRawFd;
-        use std::sync::atomic::Ordering::Relaxed;
-        let refused = Error::vulkan("vkAllocateMemory")(vk::Result::ERROR_INVALID_EXTERNAL_HANDLE);
-        if core.over_import_refused.load(Relaxed) {
-            return Err(refused);
-        }
-        if core.over_import_fd_reused.load(Relaxed) {
-            let null = std::fs::File::open("/dev/null").map_err(Error::Fd)?;
-            // SAFETY: `fd` is open, the import's; the stand-in's driver closes it, and `/dev/null`
-            // takes its number, as `dup2` does both at once.
-            if unsafe { libc::dup2(null.as_raw_fd(), fd) } != fd {
-                return Err(Error::Fd(std::io::Error::last_os_error()));
-            }
-            return Err(refused);
-        }
-    }
-    let _ = fd;
-    // SAFETY: the caller's contract.
-    unsafe { memory::allocate(&core.device, &core.counters, max, info, None) }
 }
 
 /// A texture over a buffer in place, as [`over_bind`] lays it.
