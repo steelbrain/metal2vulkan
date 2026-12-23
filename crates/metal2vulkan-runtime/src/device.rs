@@ -193,16 +193,9 @@ impl Teardowns {
         }
         let mut torn = lock(&self.state);
         while torn.live > 0 {
-            torn = match deadline {
-                None => (self.changed.wait(torn)).unwrap_or_else(PoisonError::into_inner),
-                Some(deadline) => {
-                    let Some(left) = deadline.checked_duration_since(Instant::now()) else {
-                        return false;
-                    };
-                    (self.changed.wait_timeout(torn, left))
-                        .unwrap_or_else(PoisonError::into_inner)
-                        .0
-                }
+            torn = match wait_until(&self.changed, torn, deadline) {
+                Some(torn) => torn,
+                None => return false,
             };
         }
         // No device is left to hand a thread: each one handed has ended its teardown, and ends.
@@ -893,6 +886,21 @@ pub struct DeviceOptions {
 /// pool's lists, the claims), so the lock is taken whatever that thread left behind.
 pub(crate) fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// Waits once on `changed` with `guard`'s lock let go, up to `deadline` where there is one: the
+/// lock again, or `None` once the deadline has passed.
+pub(crate) fn wait_until<'a, T>(
+    changed: &Condvar,
+    guard: MutexGuard<'a, T>,
+    deadline: Option<Instant>,
+) -> Option<MutexGuard<'a, T>> {
+    let Some(deadline) = deadline else {
+        return Some((changed.wait(guard)).unwrap_or_else(PoisonError::into_inner));
+    };
+    let left = deadline.checked_duration_since(Instant::now())?;
+    let waited = (changed.wait_timeout(guard, left)).unwrap_or_else(PoisonError::into_inner);
+    Some(waited.0)
 }
 
 /// Why a device whose driver has the bugs `bugs` enables no capture and replay
@@ -2081,20 +2089,9 @@ impl Ended {
     fn wait(&self, deadline: Option<Instant>) -> bool {
         let mut flag = lock(&self.flag);
         while !*flag {
-            flag = match deadline {
-                None => self
-                    .changed
-                    .wait(flag)
-                    .unwrap_or_else(PoisonError::into_inner),
-                Some(deadline) => {
-                    let Some(left) = deadline.checked_duration_since(Instant::now()) else {
-                        return false;
-                    };
-                    self.changed
-                        .wait_timeout(flag, left)
-                        .unwrap_or_else(PoisonError::into_inner)
-                        .0
-                }
+            flag = match wait_until(&self.changed, flag, deadline) {
+                Some(flag) => flag,
+                None => return false,
             };
         }
         true

@@ -18,13 +18,13 @@
 use crate::command::DeviceLoss;
 use crate::complete;
 use crate::counters::Gauge;
-use crate::device::{lock, Core, Device};
+use crate::device::{lock, wait_until, Core, Device};
 use crate::error::Error;
 use crate::reaper::{Free, Job};
 use ash::vk;
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Condvar, Mutex, PoisonError};
+use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
 /// `MTLEvent`: a timeline semaphore that counts the event's signals, each count standing for its
@@ -271,31 +271,20 @@ impl SharedEvent {
         let deadline = Instant::now().checked_add(timeout);
         let mut state = lock(&inner.state);
         loop {
-            match &inner.core.coherence {
-                None => {
-                    if state.floor.max(state.observed) >= value
-                        || inner
-                            .reached(&state, Some(value))
-                            .is_ok_and(|reached| reached >= value)
-                    {
-                        return Ok(true);
-                    }
+            // What the GPU's signals raised the value to, where the wait is met: their writes
+            // before it are the host's first.
+            let met = match state.floor.max(state.observed) >= value {
+                true => Some(state.observed),
+                false => (inner.reached(&state, Some(value)).ok())
+                    .filter(|&reached| reached >= value)
+                    .map(|reached| reached.max(state.observed)),
+            };
+            if let Some(signalled) = met {
+                drop(state);
+                if let Some(coherence) = &inner.core.coherence {
+                    inner.seen(coherence, signalled);
                 }
-                Some(coherence) => {
-                    // What the GPU's signals raised the value to, where the wait is met: their
-                    // writes before it are the host's first.
-                    let met = match state.floor.max(state.observed) >= value {
-                        true => Some(state.observed),
-                        false => (inner.reached(&state, Some(value)).ok())
-                            .filter(|&reached| reached >= value)
-                            .map(|reached| reached.max(state.observed)),
-                    };
-                    if let Some(signalled) = met {
-                        drop(state);
-                        inner.seen(coherence, signalled);
-                        return Ok(true);
-                    }
-                }
+                return Ok(true);
             }
             if state.lost {
                 return Ok(false);
@@ -303,21 +292,9 @@ impl SharedEvent {
             if own {
                 return Err(Error::Refused(crate::Refusal::WaitOnOwnThread));
             }
-            state = match deadline {
-                None => inner
-                    .changed
-                    .wait(state)
-                    .unwrap_or_else(PoisonError::into_inner),
-                Some(deadline) => {
-                    let Some(left) = deadline.checked_duration_since(Instant::now()) else {
-                        return Ok(false);
-                    };
-                    inner
-                        .changed
-                        .wait_timeout(state, left)
-                        .unwrap_or_else(PoisonError::into_inner)
-                        .0
-                }
+            state = match wait_until(&inner.changed, state, deadline) {
+                Some(state) => state,
+                None => return Ok(false),
             };
         }
     }

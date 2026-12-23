@@ -367,6 +367,25 @@ impl Results {
         building.count(Metric::VisibilityQueriesSplit);
     }
 
+    /// Has `query`'s count summed into the open segment's result, going on from what it counted:
+    /// the segment, `None` where none is open.
+    ///
+    /// Err: as [`start`](Self::start).
+    fn counts_on(
+        &mut self,
+        building: &mut Building,
+        core: &Core,
+        query: Query,
+    ) -> Result<Option<&mut Segment>, Error> {
+        let Some(segment) = &mut self.segment else {
+            return Ok(None);
+        };
+        let continued = Results::how(self.accumulate, segment.counted, true);
+        let place = (segment.offset, continued);
+        (self.sums.get_or_insert_default()).count(building, core, place, query)?;
+        Ok(Some(segment))
+    }
+
     /// Before a draw by bits whose depth draw alone the segment's query is to count
     /// (`depth_stencil::BitDraws::counted`) while a query counts ([`counting`](Self::counting)):
     /// the segment's result summed from here ([`split`](Self::split)), and `next`, its count
@@ -381,17 +400,9 @@ impl Results {
         next: Query,
     ) -> Result<(), Error> {
         self.split(building, core)?;
-        let Some(segment) = &mut self.segment else {
-            return Ok(());
-        };
-        let continued = Results::how(self.accumulate, segment.counted, true);
-        (self.sums.get_or_insert_default()).count(
-            building,
-            core,
-            (segment.offset, continued),
-            next,
-        )?;
-        segment.handed = Some(next);
+        if let Some(segment) = self.counts_on(building, core, next)? {
+            segment.handed = Some(next);
+        }
         Ok(())
     }
 
@@ -405,17 +416,9 @@ impl Results {
         core: &Core,
         query: Query,
     ) -> Result<(), Error> {
-        let Some(segment) = &mut self.segment else {
-            return Ok(());
-        };
-        let continued = Results::how(self.accumulate, segment.counted, true);
-        (self.sums.get_or_insert_default()).count(
-            building,
-            core,
-            (segment.offset, continued),
-            query,
-        )?;
-        segment.query = Some((query, false));
+        if let Some(segment) = self.counts_on(building, core, query)? {
+            segment.query = Some((query, false));
+        }
         Ok(())
     }
 
