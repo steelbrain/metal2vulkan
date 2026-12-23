@@ -3338,6 +3338,49 @@ fn a_site_only_metal_reached_after_a_refusal_is_that_refusal_s() {
     );
 }
 
+/// **A tracked write behind busy work is read whole or not at all.** Metal recorded 0 words behind
+/// one busy command buffer and behind three, and every word with nothing ahead of the writer. The
+/// runtime answers either behind any, by whether the busy work still held the writer as the reader
+/// was committed: both are Metal's answers and neither is a divergence. A count between them, a
+/// copy that ran beside the fill, is one.
+#[test]
+fn a_tracked_write_behind_busy_work_is_read_whole_or_not_at_all() {
+    use crate::cases::fence_orders::{TRACKED, TRACKED_BEHIND_BUSY, TRACKED_BEHIND_ONE};
+    use crate::event_orders::Status;
+    use crate::fence_orders::{FenceOrder, WORDS};
+    let answer = |words| {
+        let order = FenceOrder {
+            waiter_completed_before_the_release: None,
+            updater_before_the_release: None,
+            source_words_when_the_waiter_completed: None,
+            copied_words: Some(words),
+            updater_at_the_end: Status::read("Completed"),
+            waiter_at_the_end: Status::read("Completed"),
+        };
+        Transcript::new(vec![order.node("order")])
+    };
+    // The paths that diverge where Metal recorded `metal` words and ours reads `ours`.
+    let paths = |name: &str, metal: u64, ours: u64| -> Vec<String> {
+        let case = crate::cases::named(name).expect("a fence case");
+        let rt = Offered::notices(&[]);
+        let found = compare(&answer(metal), &answer(ours), &case.allowances(), rt);
+        assert!(found.bad_allowances.is_empty(), "{name}: {found:?}");
+        found.divergences.iter().map(|at| at.path.clone()).collect()
+    };
+    let words = ["case/order/y/words-written"];
+    for name in [TRACKED_BEHIND_ONE, TRACKED_BEHIND_BUSY] {
+        for ours in [0, WORDS] {
+            assert_eq!(paths(name, 0, ours), [""; 0], "{name}: {ours} words");
+        }
+        for ours in [1, WORDS / 2, WORDS - 1] {
+            assert_eq!(paths(name, 0, ours), words, "{name}: {ours} words");
+        }
+    }
+    // With nothing ahead of the writer, every word and no other count.
+    assert_eq!(paths(TRACKED, WORDS, WORDS), [""; 0]);
+    assert_eq!(paths(TRACKED, WORDS, 0), words);
+}
+
 /// **The running-signal case's `MTLEvent` reading may be `Committed`, and its `MTLSharedEvent`
 /// reading `Scheduled`.** The case names the accepted difference that the runtime schedules a
 /// command buffer once its submit thread is free ([`Justification::AcceptedDifference`]): a

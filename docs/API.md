@@ -4104,6 +4104,10 @@ named states the rule in full.
   prevents subsequent commands from running until write operations finish. Metal's 0 words there
   is measured, not documented: on an M3 Max with macOS 27.0.1, the copy on the other queue ran
   before the fill and read none of it in 5 runs of 5, and behind three busy command buffers
-  likewise; Metal's tracking ordered the copy only against work it had already submitted. The
-  runtime's README states what was measured (`crates/metal2vulkan-runtime/README.md`, "Queues,
-  command buffers and events").
+  likewise; Metal's tracking ordered the copy only against work it had already submitted. Behind
+  three (`fence-none-tracked-behind-busy`) the runtime holds the writer until their completions
+  leave its queue room, and the reader reads 0 words too; where that room came before the reader
+  was committed, the queue holds nothing back and the reader reads all 1024, as on Metal with
+  nothing ahead of the writer (`fence-none-tracked`). Both cases take 0 or 1024 and no other
+  count. The runtime's README states what was measured
+  (`crates/metal2vulkan-runtime/README.md`, "Queues, command buffers and events").

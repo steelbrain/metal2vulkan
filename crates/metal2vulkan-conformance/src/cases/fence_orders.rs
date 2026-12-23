@@ -17,8 +17,13 @@
 //!   Metal's hazard tracking orders between two queues by itself. Behind one or three, the M3 Max
 //!   ran the waiter without the updater's words: its tracking orders only against work already
 //!   submitted, as measured there, not documented. Behind one, the runtime submits the updater
-//!   at once, as its queue has fewer than three submissions in flight, and the waiter copies every
-//!   word; [`TRACKED_BEHIND_ONE`] declares that count on its run (docs/API.md section 10).
+//!   at once, as its queue has fewer than two submissions in flight, and the waiter copies every
+//!   word. Behind three it holds the updater until their completions leave its queue room, and
+//!   the waiter copies none; where that room came before the waiter was committed (a host whose
+//!   threads run late beside a fast GPU), the updater was submitted ahead of it, and the waiter
+//!   copies every word, as on Metal with nothing ahead of the updater ([`TRACKED`]'s recording).
+//!   Both cases take none of the words or all of them, and no other count (docs/API.md section
+//!   10).
 //!
 //! The first three are the answers the probe `probes/cross_queue_fence_held_update.m` measured
 //! with compute dispatches on an Apple M3 Max under macOS 27.0.1; the recordings hold what Metal
@@ -93,13 +98,17 @@ impl Case for FenceOrderCase {
     fn allowances(&self) -> Vec<Allowance> {
         let mut allowances = Vec::new();
         // Behind one busy command buffer, the runtime's 1024 is its structure: a writer whose
-        // queue has fewer than three submissions in flight is submitted at once, so the later copy
+        // queue has fewer than two submissions in flight is submitted at once, so the later copy
         // on another queue reads every word, on every device and run, the order Apple describes
         // for a tracked write. Metal's 0 is measured, not documented: on the M3 Max (macOS
         // 27.0.1) the copy ran first in 5 runs of 5 (job m3-max-52432), its tracking ordering only
-        // against work already submitted (docs/API.md section 10). Either count holds; the
-        // statuses still compare exactly.
-        if self.name == TRACKED_BEHIND_ONE {
+        // against work already submitted (docs/API.md section 10). Behind three, the runtime holds
+        // the writer too and the copy reads 0, unless their completions left the queue room before
+        // the copy was committed, which no bound on the host's threads excludes: nothing then
+        // holds the writer back, and the copy reads 1024, as Metal's does with nothing ahead of
+        // the writer (`TRACKED`'s recording). Either count holds, and no other: a copy that reads
+        // part of the fill is a divergence; the statuses still compare exactly.
+        if matches!(self.shape, FenceShape::Tracked { busy: 1.. }) {
             allowances.push(Allowance::new(
                 "case/order/y/words-written",
                 Loosening::AnyOf(vec![Value::Uint(0), Value::Uint(WORDS)]),
