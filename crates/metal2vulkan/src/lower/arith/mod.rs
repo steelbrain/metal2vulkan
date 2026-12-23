@@ -638,7 +638,12 @@ fn conversion_words(from: Form, to: Form) -> u32 {
         return 0;
     }
     if !from.is_float() && to.float_fmt() == Some(FloatFmt::Half) {
-        return narrow::round_integer_words(to);
+        // As if unsigned, whose exact integers are the fewer.
+        return if narrow::holds_integers(from, false, to) {
+            0
+        } else {
+            narrow::round_integer_words(to)
+        };
     }
     let odd = if from.float_fmt() == Some(FloatFmt::F64) || !from.is_float() {
         if from.container() == 64 && !from.is_float() {

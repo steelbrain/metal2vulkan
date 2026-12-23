@@ -427,6 +427,13 @@ pub fn round_texel(fb: &mut FunctionBuilder<'_>, f: Form, x: Value) -> BResult<V
     }
 }
 
+/// Whether every integer of form `from`, read as `signed` says, is a value of the `half` form `to`:
+/// a `half` keeps 11 significand bits, so it holds every integer of a magnitude up to `2^11`. The
+/// conversion to `f32` is then the `half` already, and takes no rounding.
+pub fn holds_integers(from: Form, signed: bool, to: Form) -> bool {
+    to.float_fmt() == Some(FloatFmt::Half) && from.bits() <= 11 + u8::from(signed)
+}
+
 /// An upper estimate of the SPIR-V words of one [`round_integer`] on form `f`: twelve instructions
 /// and eight constants for `half` (a vector's constants carry their lanes); [`round`]'s for every
 /// other form.

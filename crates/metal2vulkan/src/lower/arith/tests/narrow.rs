@@ -1903,6 +1903,12 @@ fn integers_round_to_half_once_by_integer_arithmetic() {
                 !super::super::narrow::quantizes(&m),
                 "{what}: the module holds OpQuantizeToF16"
             );
+            // Every 8-bit integer is a `half`: its conversion to `f32` takes no rounding.
+            assert_eq!(
+                count(&m, BinOp::UGreaterThan),
+                usize::from(ibits > 8),
+                "{what}"
+            );
             check(
                 &what,
                 &[fi],

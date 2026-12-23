@@ -636,6 +636,9 @@ pub fn int_to_float(
         ConvOp::ConvertUToF
     };
     let r = fb.convert(op, x, t)?;
+    if narrow::holds_integers(from, signed, to) {
+        return Ok(r);
+    }
     narrow::round_integer(fb, to, r)
 }
 
