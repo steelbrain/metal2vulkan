@@ -1007,6 +1007,7 @@ labels! {
     OverDeclared = "over_declared",
     OverDeclaredInstructions = "over_declared_instructions",
     OverDrawBack = "over_draw_back",
+    OverFailedSplit = "over_failed_split",
     OverFormatCompressed = "over_format_compressed",
     OverFormatDepth = "over_format_depth",
     OverFormatStencil = "over_format_stencil",

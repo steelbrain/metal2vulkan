@@ -26,6 +26,9 @@
 //! - After a memory barrier the first such draw takes the target back, once, and reads at the
 //!   buffer's address the texels an earlier draw of the pass wrote; so does one in a later pass
 //!   onto another target, with no barrier.
+//! - The copy back a draw takes while a `Counting` visibility result counts, where the parameter
+//!   ring has no memory for the count's split: the draw answers the error, the copy is made, and
+//!   the same draw after it reads the copied bytes.
 //!
 //! `examples/runtime_examples`' `colored_fragment` writes the vertices' colour, and
 //! `own_pixel_fragment` adds its texture's texel at the fragment's own pixel to it.
@@ -51,6 +54,7 @@ mod on_device {
         TextureUsage, VisibilityResultMode,
     };
     use metal2vulkan_devtools::engine_dir;
+    use std::sync::atomic::Ordering::Relaxed;
 
     /// The target's width: wider than one 32-pixel reach.
     const WIDE: u32 = 64;
@@ -393,6 +397,86 @@ mod on_device {
                         &held(buffer)[..16]
                     );
                 }
+            });
+        });
+    }
+
+    /// A pass clears the target to the bytes of the float 1.0 and counts a draw over its lower half
+    /// in a `Counting` visibility result. The next draw takes its vertices' colours from the
+    /// target's buffer, so the target's copy back goes first and the rendering ends for it, but the
+    /// ring has no memory for the count's split (`Ring::fail`): the draw answers `Error::Vulkan`.
+    /// The copy and the interruption are made all the same (2 copies with the one at the command
+    /// buffer's end, 1 interrupt), so the same draw again reads the bytes of 1.0 and covers the
+    /// target in white. The result holds the draws it counted before the split failed.
+    #[test]
+    fn every_device_takes_a_target_back_where_the_count_s_split_has_no_memory() {
+        let Some(library) = examples() else {
+            return;
+        };
+        let plain = descriptor(&library, "colored_fragment", PixelFormat::RGBA8Unorm);
+        each_device(Label::OverFailedSplit, |name, _, device| {
+            let plain = state(name, &device, &plain);
+            let mut buffers = Buffers::new(&device);
+            let whole = buffers.of(&device, &floats(&[-1.0, -1.0, 3.0, -1.0, -1.0, 3.0]));
+            let lower = buffers.of(&device, &floats(&[-1.0, 0.0, 3.0, 0.0, -1.0, -4.0]));
+            let nothing = buffers.of(&device, &floats(&[0.0; 12]));
+            let visibility = buffers.of(&device, &[0xaa; 8]);
+            let queue = device.new_command_queue(4).expect("a queue");
+            let counters = device.counters();
+            settled(&device);
+            let ok = |result: Result<(), Error>| result.unwrap_or_else(|e| panic!("{name}: {e}"));
+            with_target(name, &device, RENDERED, |over, buffer, pitch, _| {
+                zero(buffer);
+                let mut d = pass_of(over, LoadAction::Clear);
+                let [r, g, b, a] = 1.0f32.to_le_bytes().map(|byte| f64::from(byte) / 255.0);
+                d.color_attachments[0].clear_color = ClearColor::new(r, g, b, a);
+                d.visibility_result_buffer = Some(visibility.clone());
+                let before = counters.metrics();
+                let command_buffer = queue.command_buffer().expect("a command buffer");
+                let mut encoder = (command_buffer.render_command_encoder(&d))
+                    .unwrap_or_else(|error| panic!("{name}: {error}"));
+                ok(encoder.set_visibility_result_mode(VisibilityResultMode::Counting, 0));
+                ok(encoder.set_render_pipeline_state(&plain));
+                ok(encoder.set_vertex_buffer(Some(&lower), 0, 0));
+                ok(encoder.set_vertex_buffer(Some(&nothing), 0, 1));
+                ok(encoder.draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0));
+                ok(encoder.set_vertex_buffer(Some(&whole), 0, 0));
+                ok(encoder.set_vertex_buffer(Some(buffer), 0, 1));
+                let ring = &device.core().ring;
+                ring.fail.store(1, Relaxed);
+                let failed = encoder.draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0);
+                assert_eq!(ring.fail.load(Relaxed), 0, "{name}: the ring was asked");
+                assert!(
+                    matches!(failed, Err(Error::Vulkan { .. })),
+                    "{name}: the draw whose split has no memory: {failed:?}"
+                );
+                ok(encoder.draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0));
+                encoder.end_encoding();
+                run(name, &command_buffer);
+                let after = counters.metrics();
+                let counted = [
+                    after.over_copies - before.over_copies,
+                    after.rendering_interrupts - before.rendering_interrupts,
+                ];
+                println!(
+                    "over_attachment_backs: {name}: a copy back whose count's split has no \
+                     memory: copies and interrupts {counted:?}"
+                );
+                assert!(
+                    white(&held(buffer), pitch, RENDERED.1),
+                    "{name}: the target's rows in its buffer after a draw took its colours from \
+                     what the copy back wrote there: {:?}",
+                    &held(buffer)[..16]
+                );
+                assert_eq!(counted, [2, 1], "{name}: the copies and the interrupts");
+                let contents = visibility.contents().expect("a Shared buffer");
+                // SAFETY: the buffer holds 8 bytes, which no pending command reaches.
+                let word = unsafe { contents.as_ptr().cast::<u64>().read_unaligned() };
+                assert_eq!(
+                    word,
+                    u64::from(WIDE * ROWS / 2),
+                    "{name}: the samples counted before the split failed"
+                );
             });
         });
     }
