@@ -831,14 +831,14 @@ const CONSTANT_LOADS: [(&str, &str, bool, (usize, usize)); 6] = [
         (3, 1),
     ),
     (
-        "a load through a device pointer converted to constant",
-        "  %q = addrspacecast ptr addrspace(1) %dp to ptr addrspace(2)\n  %x = load i32, ptr addrspace(2) %q, align 4\n  store i32 %x, ptr addrspace(1) %o, align 4\n",
+        "a load through a constant pointer made of a device one's address",
+        "  %a = ptrtoint ptr addrspace(1) %dp to i64\n  %q = inttoptr i64 %a to ptr addrspace(2)\n  %x = load i32, ptr addrspace(2) %q, align 4\n  store i32 %x, ptr addrspace(1) %o, align 4\n",
         true,
         (3, 1),
     ),
     (
-        "a load through a constant pointer converted to device",
-        "  %q = addrspacecast ptr addrspace(2) %cp to ptr addrspace(1)\n  %x = load i32, ptr addrspace(1) %q, align 4\n  store i32 %x, ptr addrspace(1) %o, align 4\n",
+        "a load through a device pointer made of a constant one's address",
+        "  %a = ptrtoint ptr addrspace(2) %cp to i64\n  %q = inttoptr i64 %a to ptr addrspace(1)\n  %x = load i32, ptr addrspace(1) %q, align 4\n  store i32 %x, ptr addrspace(1) %o, align 4\n",
         false,
         (2, 2),
     ),
