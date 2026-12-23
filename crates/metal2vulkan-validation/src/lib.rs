@@ -86,8 +86,6 @@ pub mod source;
 #[cfg(not(windows))]
 pub mod specialization;
 #[cfg(not(windows))]
-pub mod spirv_tools;
-#[cfg(not(windows))]
 pub mod store;
 #[cfg(not(windows))]
 pub mod translation_audit;

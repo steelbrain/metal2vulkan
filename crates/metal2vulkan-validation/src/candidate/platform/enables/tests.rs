@@ -1273,47 +1273,6 @@ fn the_executor_reads_and_enables_each_promoted_feature_where_the_product_reads_
     }
 }
 
-/// The runtime probe's context enables each extension it measures exactly where the device lists
-/// it, with `VK_KHR_image_format_list` beside the modifier extension only below Vulkan 1.2, where
-/// that requirement is not core.
-#[test]
-fn the_runtime_probe_enables_what_it_measures_where_listed() {
-    let host = ash::ext::external_memory_host::NAME;
-    let modifier = ash::ext::image_drm_format_modifier::NAME;
-    let format_list = ash::khr::image_format_list::NAME;
-    let v1_1 = ApiVersion { major: 1, minor: 1 };
-    for version in [v1_1, ApiVersion::V1_2, ApiVersion::V1_3] {
-        for listed in [
-            vec![],
-            vec![host],
-            vec![modifier],
-            vec![modifier, format_list],
-            vec![host, modifier, format_list],
-        ] {
-            let available = Available::at(version, listed.iter().map(|name| (*name).to_owned()));
-            let mut enables = Enables::new(version);
-            let before = enables.extensions.clone();
-            let enabled = enable_runtime_probe(&mut enables, &available);
-            let below_1_2 = version < ApiVersion::V1_2;
-            let expect_modifier =
-                listed.contains(&modifier) && (!below_1_2 || listed.contains(&format_list));
-            assert_eq!(enabled.external_memory_host, listed.contains(&host));
-            assert_eq!(enabled.drm_format_modifier, expect_modifier);
-            let mut expected = before;
-            if enabled.external_memory_host {
-                expected.insert(host);
-            }
-            if expect_modifier {
-                expected.insert(modifier);
-                if below_1_2 {
-                    expected.insert(format_list);
-                }
-            }
-            assert_eq!(enables.extensions, expected, "{version:?} {listed:?}");
-        }
-    }
-}
-
 /// What a context enables, as `vkCreateDevice` receives it: the API version, the structures
 /// chained, every member set in a chained structure (by its structure and field), the extension
 /// names, and the robustness features left unmet. One line each, for [`OPENED_CHAINS`].

@@ -1165,8 +1165,7 @@ struct ExtensionName {
     vocabulary: Option<VkExtension>,
 }
 
-/// Every device extension a context can enable, but the runtime probe's own
-/// ([`enable_runtime_probe`]). Where two names share one vocabulary extension (a `KHR` promotion
+/// Every device extension a context can enable. Where two names share one vocabulary extension (a `KHR` promotion
 /// of an `EXT` or `NV`, an `ARM` spelling of an `EXT`), the first the device lists is enabled.
 const EXTENSIONS: &[ExtensionName] = {
     use VkExtension as X;
@@ -1397,46 +1396,6 @@ fn member_of(feature: VkFeature) -> Option<&'static Member> {
     MEMBERS
         .iter()
         .find(|member| member.feature == Some(feature))
-}
-
-/// What the runtime probe's context enabled beyond the engine's list
-/// ([`enable_runtime_probe`]).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(super) struct RuntimeProbeExtensions {
-    /// `VK_EXT_external_memory_host`: importing host memory without a copy.
-    pub(super) external_memory_host: bool,
-    /// `VK_EXT_image_drm_format_modifier`: images with an explicit memory layout.
-    pub(super) drm_format_modifier: bool,
-}
-
-/// Enable what the runtime probe measures, on top of an engine's `enables`, where the device
-/// lists it: `VK_EXT_external_memory_host` (which needs `VK_KHR_external_memory`, core from Vulkan
-/// 1.1) and `VK_EXT_image_drm_format_modifier` (which needs `VK_KHR_image_format_list` below Vulkan
-/// 1.2; its other requirements are core from 1.1). Neither has a feature to enable. Only the
-/// probe's own context calls it: no case runs where it enabled anything.
-pub(super) fn enable_runtime_probe(
-    enables: &mut Enables,
-    available: &Available,
-) -> RuntimeProbeExtensions {
-    let host = ash::ext::external_memory_host::NAME;
-    let external_memory_host = available.has(host);
-    if external_memory_host {
-        enables.extensions.insert(host);
-    }
-    let modifier = ash::ext::image_drm_format_modifier::NAME;
-    let format_list = ash::khr::image_format_list::NAME;
-    let list_core = enables.version >= ApiVersion::V1_2;
-    let drm_format_modifier = available.has(modifier) && (list_core || available.has(format_list));
-    if drm_format_modifier {
-        enables.extensions.insert(modifier);
-        if !list_core {
-            enables.extensions.insert(format_list);
-        }
-    }
-    RuntimeProbeExtensions {
-        external_memory_host,
-        drm_format_modifier,
-    }
 }
 
 /// The engine's enable list: what the runtime enables of `description` (the device's own queried

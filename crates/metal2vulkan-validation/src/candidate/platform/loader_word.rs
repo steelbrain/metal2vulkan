@@ -16,10 +16,9 @@
 //! `vkAllocateCommandBuffers`, `vkGetDeviceQueue(2)`, and `vkGetDeviceProcAddr` (which loads every
 //! extension's command table) read the word as the loader's table and fault at `0x1cdc0de`:
 //! `vkDestroyDevice` at exit. A context records the word the loader wrote when the device came back
-//! from `vkCreateDevice`, and puts it back before each of these calls it makes later
-//! (`VulkanContext::allocate_command_buffers`, `VulkanContext::acceleration_structure`, and its
-//! `Drop`). Validation makes them nowhere else: `validation/clippy.toml` disallows the direct
-//! calls.
+//! from `vkCreateDevice`, and puts it back before the one of these calls it makes later, its
+//! `Drop`'s. Validation's other device, the replay's stand-in, does the same before each of its
+//! own, and `validation/clippy.toml` disallows the direct calls elsewhere.
 //!
 //! The validation layer keys its state by the same word, but an overwritten device does not stop
 //! it. For every device, queue, and command-buffer call it reads the object's first word as its

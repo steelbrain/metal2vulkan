@@ -60,17 +60,6 @@ pub fn capture_formats(device_type: DeviceType) -> Result<serde_json::Value, Str
     platform::capture_formats(device_type)
 }
 
-/// The runtime's device measurements (`corpus-vulkan --probe-runtime`): on the device `device_type`
-/// selects, as a venue run selects it, in a validated context of its own, host memory imported
-/// without a copy (`VK_EXT_external_memory_host`) and used by a dispatch, linear images over a
-/// buffer's memory (pitches, aliasing, and explicit layouts through
-/// `VK_EXT_image_drm_format_modifier`), and the fragment's depth (whether `FragCoord.z`, clamped to
-/// the viewport's range, is the depth the device's own test stores). The report is JSON. A GPU
-/// probe checks the hang tripwire first, as every device open does, and every wait is bounded.
-pub fn probe_runtime(device_type: DeviceType) -> Result<serde_json::Value, String> {
-    platform::probe_runtime(device_type)
-}
-
 /// The committed profile every Vulkan context this process opens is restricted to
 /// ([`restrict_devices_to`]), which an engine device worker applies before it opens a device.
 /// Reading it decides that there is none if none was set.
@@ -122,10 +111,6 @@ mod platform {
 
     pub fn capture_formats(_device_type: DeviceType) -> Result<serde_json::Value, String> {
         Err("device captures are supported only on Linux and macOS".into())
-    }
-
-    pub fn probe_runtime(_device_type: DeviceType) -> Result<serde_json::Value, String> {
-        Err("device probes are supported only on Linux and macOS".into())
     }
 
     pub fn venue_check(

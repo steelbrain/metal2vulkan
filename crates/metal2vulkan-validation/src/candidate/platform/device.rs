@@ -9,8 +9,7 @@ use super::profiles::{
 use crate::gpu::wait::{self, SubmissionBackend};
 use crate::gpu::DeviceType;
 use ash::{vk, Device, Entry, Instance};
-use metal2vulkan::device::{ApiVersion, VkFeature};
-use metal2vulkan::device::{DeviceDescription, EnableSet};
+use metal2vulkan::device::{ApiVersion, DeviceDescription, VkFeature};
 use std::cell::RefCell;
 use std::collections::BTreeSet;
 use std::ffi::CStr;
@@ -36,7 +35,28 @@ pub(super) fn with_validated_context<R>(
     device_type: DeviceType,
     body: impl FnOnce(&VulkanContext) -> Result<R, String>,
 ) -> Result<R, String> {
-    with_slot(device_type, Purpose::Executor, body)
+    #[derive(Default)]
+    struct Contexts {
+        cpu: Option<VulkanContext>,
+        gpu: Option<VulkanContext>,
+    }
+    thread_local! {
+        static CONTEXTS: RefCell<Contexts> = RefCell::new(Contexts::default());
+    }
+    if device_type == DeviceType::Gpu {
+        crate::gpu::tripwire::refuse_if_tripped()?;
+    }
+    CONTEXTS.with(|contexts| {
+        let mut contexts = contexts.borrow_mut();
+        let slot = match device_type {
+            DeviceType::Cpu => &mut contexts.cpu,
+            DeviceType::Gpu => &mut contexts.gpu,
+        };
+        if slot.is_none() {
+            *slot = Some(VulkanContext::new(device_type)?);
+        }
+        body(slot.as_ref().expect("initialized Vulkan context"))
+    })
 }
 
 /// The check of the device `device_type` opens on (the engine's validated context, which the
@@ -80,59 +100,6 @@ pub fn venue_check(
             &live,
             &crate::acceptance::read_at(queried, ApiVersion::V1_2),
         )
-    })
-}
-
-/// [`with_validated_context`] for the runtime probe (`corpus-vulkan --probe-runtime`): a validated
-/// context of its own, in its own slot, that also enables what the probe measures where the device
-/// lists it ([`enables::enable_runtime_probe`]). No case runs on it, and no executor context
-/// enables those extensions.
-pub(super) fn with_runtime_probe_context<R>(
-    device_type: DeviceType,
-    body: impl FnOnce(&VulkanContext) -> Result<R, String>,
-) -> Result<R, String> {
-    with_slot(device_type, Purpose::RuntimeProbe, body)
-}
-
-/// What a context is opened for, which picks its slot on the thread.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Purpose {
-    /// An executor's context ([`with_validated_context`]).
-    Executor,
-    /// The runtime probe's validated context ([`with_runtime_probe_context`]).
-    RuntimeProbe,
-}
-
-fn with_slot<R>(
-    device_type: DeviceType,
-    purpose: Purpose,
-    body: impl FnOnce(&VulkanContext) -> Result<R, String>,
-) -> Result<R, String> {
-    #[derive(Default)]
-    struct Contexts {
-        cpu: Option<VulkanContext>,
-        gpu: Option<VulkanContext>,
-        cpu_probe: Option<VulkanContext>,
-        gpu_probe: Option<VulkanContext>,
-    }
-    thread_local! {
-        static CONTEXTS: RefCell<Contexts> = RefCell::new(Contexts::default());
-    }
-    if device_type == DeviceType::Gpu {
-        crate::gpu::tripwire::refuse_if_tripped()?;
-    }
-    CONTEXTS.with(|contexts| {
-        let mut contexts = contexts.borrow_mut();
-        let slot = match (device_type, purpose) {
-            (DeviceType::Cpu, Purpose::Executor) => &mut contexts.cpu,
-            (DeviceType::Gpu, Purpose::Executor) => &mut contexts.gpu,
-            (DeviceType::Cpu, Purpose::RuntimeProbe) => &mut contexts.cpu_probe,
-            (DeviceType::Gpu, Purpose::RuntimeProbe) => &mut contexts.gpu_probe,
-        };
-        if slot.is_none() {
-            *slot = Some(VulkanContext::new(device_type, purpose)?);
-        }
-        body(slot.as_ref().expect("initialized Vulkan context"))
     })
 }
 
@@ -268,16 +235,17 @@ pub(super) struct VulkanContext {
     pub(super) instance: Instance,
     pub(super) device: Device,
     pub(super) physical: vk::PhysicalDevice,
-    pub(super) queue_family: u32,
     pub(super) queue: vk::Queue,
-    /// What this device enabled, in the engine's vocabulary.
-    pub(super) enabled: EnableSet,
+    /// What this device enabled, in the engine's vocabulary, which a test holds to the runtime's.
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    pub(super) enabled: metal2vulkan::device::EnableSet,
     /// The profile of this device as opened: its queried properties, limits, formats, and float
-    /// controls, restricted to [`VulkanContext::enabled`] (L4 acceptance checks every requirement
-    /// beyond enablement against it; `Err` makes such a requirement unchecked).
+    /// controls, restricted to what the device enabled ([`enables::enabled_set`]). L4 acceptance
+    /// checks every requirement beyond enablement against it; `Err` makes such a requirement
+    /// unchecked.
     pub(super) opened: Result<metal2vulkan::device::DeviceProfile, String>,
     /// The description [`VulkanContext::opened`] derives from: `DeviceDescription::query` on
-    /// the opened physical device, restricted to [`VulkanContext::enabled`]
+    /// the opened physical device, restricted to what the device enabled
     /// (`DeviceDescription::with_enabled`). L4 acceptance checks enablement against it, and the
     /// engine executor derives its `Device` from it under its own policy.
     pub(super) opened_description: Result<metal2vulkan::device::DeviceDescription, String>,
@@ -293,9 +261,6 @@ pub(super) struct VulkanContext {
     /// The robustness features the context could not enable
     /// (`enables::Enables::unmet_robustness`): every run on the context is refused naming them.
     pub(super) unmet_robustness: BTreeSet<VkFeature>,
-    /// What the runtime probe's context enabled beyond the engine's list
-    /// ([`with_runtime_probe_context`]); `None` on every other context.
-    pub(super) runtime_probe: Option<enables::RuntimeProbeExtensions>,
     /// The validation layer's messenger.
     messenger: (ash::ext::debug_utils::Instance, vk::DebugUtilsMessengerEXT),
     /// The sink the messenger writes.
@@ -1160,7 +1125,7 @@ fn packed(version: ApiVersion) -> u32 {
 /// Create a Vulkan instance at `api_version` from [`with_instance_create_info`]'s create info: the
 /// only instance creation in this crate. It runs only inside [`VulkanContext::new`] (the context's
 /// instance and its two probes, [`native_description`] and [`presented_extensions`]), which runs
-/// only after [`with_slot`] has checked the hang tripwire, and inside [`capture_formats`], after
+/// only after [`with_validated_context`] has checked the hang tripwire, and inside [`capture_formats`], after
 /// its own check.
 fn create_instance(
     entry: &Entry,
@@ -1268,9 +1233,9 @@ impl VulkanContext {
         self.queried_description.as_ref().is_ok_and(runs_moltenvk)
     }
 
-    /// Open a device of `device_type` for `purpose`: the only Vulkan device creation in this crate,
+    /// Open a device of `device_type`: the only Vulkan device creation in this crate,
     /// and with its probes the only caller of [`create_instance`].
-    fn new(device_type: DeviceType, purpose: Purpose) -> Result<Self, String> {
+    fn new(device_type: DeviceType) -> Result<Self, String> {
         let entry = load_entry()?;
         let available = unsafe { entry.enumerate_instance_extension_properties(None) }
             .map_err(|error| format!("enumerate Vulkan instance extensions: {error}"))?;
@@ -1407,9 +1372,6 @@ impl VulkanContext {
             &available,
         )
         .map_err(|error| format!("the engine's enable list: {error}"))?;
-        // The runtime probe's own context enables what it measures.
-        let runtime_probe = (purpose == Purpose::RuntimeProbe)
-            .then(|| enables::enable_runtime_probe(&mut enables, &available));
         let priorities = [1.0f32];
         let queue_info = [vk::DeviceQueueCreateInfo::default()
             .queue_family_index(queue_family)
@@ -1476,8 +1438,8 @@ impl VulkanContext {
             instance,
             device,
             physical,
-            queue_family,
             queue,
+            #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
             enabled,
             opened,
             opened_description,
@@ -1485,62 +1447,9 @@ impl VulkanContext {
             driver,
             restriction,
             unmet_robustness: enables.unmet_robustness,
-            runtime_probe,
             messenger,
             messages,
             loader_word,
-        })
-    }
-
-    /// Allocate command buffers through the loader's `vkAllocateCommandBuffers`, which reads the
-    /// device's loader word ([`LoaderWord`]): the word is put back first.
-    #[expect(
-        clippy::disallowed_methods,
-        reason = "the one call site, after the loader word is put back"
-    )]
-    pub(super) fn allocate_command_buffers(
-        &self,
-        info: &vk::CommandBufferAllocateInfo<'_>,
-    ) -> ash::prelude::VkResult<Vec<vk::CommandBuffer>> {
-        // SAFETY: the device is live, and its context is used by its own thread only.
-        unsafe {
-            self.loader_word.restore();
-            self.device.allocate_command_buffers(info)
-        }
-    }
-
-    /// `vkGetMemoryHostPointerPropertiesEXT` (`VK_EXT_external_memory_host`), loaded through the
-    /// loader's `vkGetDeviceProcAddr`, which reads the device's loader word ([`LoaderWord`]): the
-    /// word is put back first. `None` where the context did not enable the extension (only the
-    /// runtime probe's context does) or the command does not load.
-    #[expect(
-        clippy::disallowed_methods,
-        reason = "the one call site, after the loader word is put back"
-    )]
-    pub(super) fn memory_host_pointer_properties(
-        &self,
-    ) -> Option<vk::PFN_vkGetMemoryHostPointerPropertiesEXT> {
-        if !self
-            .runtime_probe
-            .is_some_and(|probe| probe.external_memory_host)
-        {
-            return None;
-        }
-        // SAFETY: the device is live, its context is used by its own thread only, and the word is
-        // put back before the load.
-        let command = unsafe {
-            self.loader_word.restore();
-            self.instance.get_device_proc_addr(
-                self.device.handle(),
-                c"vkGetMemoryHostPointerPropertiesEXT".as_ptr(),
-            )
-        }?;
-        // SAFETY: the registry gives the command this signature.
-        Some(unsafe {
-            std::mem::transmute::<
-                unsafe extern "system" fn(),
-                vk::PFN_vkGetMemoryHostPointerPropertiesEXT,
-            >(command)
         })
     }
 
@@ -1779,8 +1688,8 @@ unsafe fn describe_formats(
 
 #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
 mod tests {
-    use super::{Purpose, VulkanContext};
-    use ash::vk::{self, Handle};
+    use super::VulkanContext;
+    use ash::vk::Handle;
 
     /// `ICD_LOADER_MAGIC` (`vulkan/vk_icd.h`): what MoltenVK 1.4.1 writes over the loader's word.
     const ICD_LOADER_MAGIC: usize = 0x01CD_C0DE;
@@ -1795,30 +1704,15 @@ mod tests {
         unsafe { entry.write(ICD_LOADER_MAGIC) };
     }
 
-    /// The loader's own entry points the context calls after a driver overwrote the loader's word
-    /// of the device still run. They are `vkAllocateCommandBuffers`, and `vkDestroyDevice` when the
-    /// context drops. Without the context putting the word back, the loader reads
-    /// `ICD_LOADER_MAGIC` as its dispatch table and faults at `0x1cdc0de`. Our probe measured this
-    /// at 9caf79a2: the test passed on lavapipe and on MoltenVK, and on lavapipe a build without the
-    /// allocation's and `Drop`'s restores failed it by `SIGSEGV`.
+    /// The one loader entry point the context calls after a driver overwrote the loader's word of
+    /// the device still runs: `vkDestroyDevice`, when the context drops. Without the context putting
+    /// the word back, the loader reads `ICD_LOADER_MAGIC` as its dispatch table and faults at
+    /// `0x1cdc0de` (a build without `Drop`'s restore ends in `SIGSEGV` on lavapipe).
     /// Other drivers are expected to behave the same, since the context has no layer and no driver
     /// reads the word, so the overwrite reaches only the loader.
     #[test]
-    fn the_loaders_device_calls_run_after_a_driver_overwrote_its_word() {
-        let context = VulkanContext::new(crate::gpu::TEST_DEVICE, Purpose::Executor).unwrap();
-        let pool_info =
-            vk::CommandPoolCreateInfo::default().queue_family_index(context.queue_family);
-        // SAFETY: the device is live; the pool is destroyed before the context drops.
-        let pool = unsafe { context.device.create_command_pool(&pool_info, None) }.unwrap();
-        overwrite_loader_word(&context);
-        let allocate = vk::CommandBufferAllocateInfo::default()
-            .command_pool(pool)
-            .level(vk::CommandBufferLevel::PRIMARY)
-            .command_buffer_count(1);
-        let buffers = context.allocate_command_buffers(&allocate).unwrap();
-        assert_eq!(buffers.len(), 1);
-        // SAFETY: nothing was recorded into or submitted from the pool's buffer.
-        unsafe { context.device.destroy_command_pool(pool, None) };
+    fn the_device_is_destroyed_after_a_driver_overwrote_its_word() {
+        let context = VulkanContext::new(crate::gpu::TEST_DEVICE).unwrap();
         overwrite_loader_word(&context);
         drop(context);
     }
@@ -1831,7 +1725,7 @@ mod tests {
     fn the_formats_capture_is_the_product_queried_formats_of_the_venue_device() {
         use metal2vulkan::vk as mvk;
         let captured = super::capture_formats(crate::gpu::TEST_DEVICE).unwrap();
-        let context = VulkanContext::new(crate::gpu::TEST_DEVICE, Purpose::Executor).unwrap();
+        let context = VulkanContext::new(crate::gpu::TEST_DEVICE).unwrap();
         // SAFETY: `physical` belongs to the context's live instance.
         let properties = unsafe {
             context
