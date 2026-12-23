@@ -404,6 +404,25 @@ impl Done {
         matches!(self.lock().waiting, Waiting::Gpu)
     }
 
+    /// Waits on the calling thread, up to `limit`, until progress `value` is reached, and confirms
+    /// it: for a host wait for an event's value, which a round of the completion side would end
+    /// late, as its handlers run in it. False where the device is lost, by a call of another
+    /// thread's or as its own driver answers, whose wait may succeed at once, again and again; a
+    /// call that fails otherwise pauses for `limit`.
+    pub(crate) fn wait_signal(&self, core: &Core, value: u64, limit: Duration) -> bool {
+        match reached_within(core, value, limit) {
+            Ok(true) if self.lost_by_value(core).is_some() => return false,
+            Ok(true) => {
+                self.confirm(value);
+                return true;
+            }
+            Ok(false) => {}
+            Err(loss) if loss.result == vk::Result::ERROR_DEVICE_LOST => return false,
+            Err(_) => std::thread::sleep(limit),
+        }
+        !self.lock().lost
+    }
+
     /// The highest progress value a host wait saw reached.
     pub(crate) fn confirmed(&self) -> u64 {
         self.confirmed.load(Ordering::Acquire)
@@ -970,11 +989,15 @@ pub(crate) fn counter(core: &Core, semaphore: vk::Semaphore) -> Result<u64, vk::
     unsafe { core.device.get_semaphore_counter_value(semaphore) }
 }
 
-/// Whether a host wait on the progress semaphore for `value`, with a timeout of 0, reports it
-/// reached.
+/// [`reached_within`] with a timeout of 0.
+pub(crate) fn reached_by_wait(core: &Core, value: u64) -> Result<bool, DeviceLoss> {
+    reached_within(core, value, Duration::ZERO)
+}
+
+/// Whether a host wait on the progress semaphore for `value` reports it reached within `limit`.
 ///
 /// Err: the loss a failed wait names.
-pub(crate) fn reached_by_wait(core: &Core, value: u64) -> Result<bool, DeviceLoss> {
+fn reached_within(core: &Core, value: u64, limit: Duration) -> Result<bool, DeviceLoss> {
     let semaphores = [core.done.progress];
     let values = [value];
     let wait = vk::SemaphoreWaitInfo::default()
@@ -986,7 +1009,7 @@ pub(crate) fn reached_by_wait(core: &Core, value: u64) -> Result<bool, DeviceLos
         return Ok(true);
     }
     // SAFETY: the progress semaphore is the device's, live while the core is.
-    match unsafe { core.device.wait_semaphores(&wait, 0) } {
+    match unsafe { core.device.wait_semaphores(&wait, nanos(limit)) } {
         Ok(()) => Ok(true),
         Err(vk::Result::TIMEOUT) => Ok(false),
         Err(result) => Err(DeviceLoss::of("vkWaitSemaphores")(result)),

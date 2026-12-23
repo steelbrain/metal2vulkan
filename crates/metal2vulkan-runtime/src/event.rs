@@ -51,7 +51,8 @@ pub(crate) type Listener = Box<dyn FnOnce(u64) + Send>;
 pub(crate) struct EventInner {
     core: Arc<Core>,
     pub(crate) state: Mutex<EventState>,
-    /// Signalled whenever the value the host sees rises, and at a loss.
+    /// Signalled whenever the value the host sees rises, at a loss, and as a signal a host wait may
+    /// need is given to a submission.
     changed: Condvar,
     /// The highest value the GPU's signals raised before which the Shared memory command buffers
     /// in flight may write was settled for the host (`crate::coherence`); 0, and never read, where
@@ -77,6 +78,8 @@ pub(crate) struct EventState {
     /// In the completion side's watch list: while signals are pending.
     pub(crate) watched: bool,
     listeners: Vec<(u64, Listener)>,
+    /// The host waits asleep on [`EventInner::changed`].
+    waiting: u32,
     /// The device was lost while signals were pending: they never come.
     lost: bool,
 }
@@ -84,6 +87,13 @@ pub(crate) struct EventState {
 /// The progress value of a signal whose submission has none yet: the submit thread staged it in a
 /// group that has not gone ([`EventState::submitted_at`]).
 const UNSUBMITTED: u64 = u64::MAX;
+
+/// How long a host wait for an event's value sleeps in the driver at a time, once the signal that
+/// meets it is submitted, before it looks for what the driver tells it nothing of: the host's own
+/// set of the value, and a loss. 10 ms, so a set seen late is late by less than a frame, and a
+/// thread wakes a hundred times a second at most, only while the GPU has the signal's submission.
+/// Before that the wait sleeps on the condition variable, with no limit but the caller's.
+const SIGNAL_LOOK: Duration = Duration::from_millis(10);
 
 impl Device {
     /// `newEvent`.
@@ -104,6 +114,7 @@ impl Device {
                     pending: VecDeque::new(),
                     watched: false,
                     listeners: Vec::new(),
+                    waiting: 0,
                     lost: false,
                 }),
                 changed: Condvar::new(),
@@ -236,7 +247,8 @@ impl SharedEvent {
     /// reaches `value`, false when `timeout` passes first.
     ///
     /// Also false once the device is lost while the signals the wait needs are pending. A wait
-    /// that no submitted signal can meet is met only by the host.
+    /// that no submitted signal can meet is met only by the host. It waits for no completed handler
+    /// or listener of the device that runs meanwhile.
     ///
     /// Err: [`Refusal::InScheduledHandler`](crate::Refusal::InScheduledHandler) in a scheduled
     /// handler; [`Refusal::WaitOnOwnThread`](crate::Refusal::WaitOnOwnThread) in a completed
@@ -270,9 +282,31 @@ impl SharedEvent {
             if own {
                 return Err(Error::Refused(crate::Refusal::WaitOnOwnThread));
             }
-            state = match wait_until(&inner.changed, state, deadline) {
-                Some(state) => state,
-                None => return Ok(false),
+            if deadline.is_some_and(|deadline| deadline <= Instant::now()) {
+                return Ok(false);
+            }
+            // With its signal submitted, the wait is the driver's, not a round's of the completion
+            // side, which runs handlers that may themselves wait for this thread.
+            let signal = state.first_reaching(value);
+            state = match signal.filter(|&progress| progress != UNSUBMITTED) {
+                Some(progress) => {
+                    drop(state);
+                    let left = deadline.map_or(SIGNAL_LOOK, |deadline| {
+                        deadline.saturating_duration_since(Instant::now())
+                    });
+                    let done = &inner.core.done;
+                    if !done.wait_signal(&inner.core, progress, left.min(SIGNAL_LOOK)) {
+                        return Ok(false);
+                    }
+                    lock(&inner.state)
+                }
+                None => {
+                    state.waiting += 1;
+                    let woken = wait_until(&inner.changed, state, deadline);
+                    let mut state = woken.unwrap_or_else(|| lock(&inner.state));
+                    state.waiting -= 1;
+                    state
+                }
             };
         }
     }
@@ -312,6 +346,16 @@ impl SharedEvent {
 }
 
 impl EventInner {
+    /// [`EventState::submitted_at`], and wakes the host waits, which may now wait for that
+    /// submission.
+    pub(crate) fn submitted_at(&self, value: u64) {
+        let mut state = lock(&self.state);
+        state.submitted_at(value);
+        if state.waiting > 0 {
+            self.changed.notify_all();
+        }
+    }
+
     /// Whether the event is `core`'s.
     pub(crate) fn is_of(&self, core: &Arc<Core>) -> bool {
         Arc::ptr_eq(&self.core, core)
@@ -415,7 +459,7 @@ impl EventState {
     /// From the submit thread, as the group that carries the signals it last staged goes in the
     /// submission of progress `value`: they are pending until that submission completes. One group
     /// at a time holds signals not submitted, as a signal ends its group.
-    pub(crate) fn submitted_at(&mut self, value: u64) {
+    fn submitted_at(&mut self, value: u64) {
         for (progress, _) in self.pending.iter_mut().rev() {
             if *progress != UNSUBMITTED {
                 break;

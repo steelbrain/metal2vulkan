@@ -5149,7 +5149,10 @@ same colour with the larger mantissas.
   `signaled_value` is the higher of the value of the last signal whose submission completed and the
   floor. `notify_listener` runs its
   listener on the completion thread when the value is reached, at a signal in the middle of a
-  command buffer as well as at its end; `wait_until_signaled_value` wakes then too. A value the
+  command buffer as well as at its end; `wait_until_signaled_value` wakes then too, by a wait
+  of its own on that submission's progress value, so no completed handler or listener still running
+  holds it back; while the GPU has that submission it looks each 10 ms for the host's own set of
+  the value and for a loss. A value the
   host sees that a GPU signal raised (`signaled_value`, `wait_until_signaled_value`, a
   listener's value) is one a host wait on the progress timeline (`vkWaitSemaphores`) confirmed,
   never its counter read alone; a read with no signal pending makes no Vulkan call.

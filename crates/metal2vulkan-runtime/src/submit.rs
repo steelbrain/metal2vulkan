@@ -3365,7 +3365,7 @@ impl WorkState {
         fifo.in_flight.push_back((value, batch.run));
         // The events it signals are at their values once it completes (`crate::event`).
         for (event, _) in batch.segments.iter().flat_map(|staged| &staged.counted) {
-            lock(&event.state).submitted_at(value);
+            event.submitted_at(value);
         }
         if batch.partial {
             if let Some(Entry {
