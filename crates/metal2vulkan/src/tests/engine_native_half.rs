@@ -385,9 +385,9 @@ fn decodes(m: &TypedModule) -> (usize, usize) {
 }
 
 /// A `half` read from memory is the device's widening of its bits on every profile, inside a loop
-/// and out, with no integer decode: on MoltenVK (the device's conversion, no float controls) the
-/// module records `NativeNanEncoding` and `NativeHalfConversion` (a NaN's bits and, where the device
-/// flushes 16-bit denormals, a denormal); on NVIDIA, under the float controls (its driver folds only
+/// and out, with no integer decode: on MoltenVK (no 16-bit `RoundingModeRTE` or `DenormPreserve` to
+/// declare) the module records `NativeNanEncoding`, `NativeHalfConversion` and
+/// `DeviceHalfDenormals` (a NaN's bits and, where the device flushes 16-bit denormals, a denormal); on NVIDIA, under the float controls (its driver folds only
 /// the conversion's round trip, `narrow::half_controls`), `NativeNanEncoding` alone; on lavapipe,
 /// under them without `DenormPreserve` for 16 bits, `NativeNanEncoding` and `DeviceHalfDenormals`
 /// (a denormal the device may flush); on the floor (no `shaderFloat16`) it is `UnpackHalf2x16` of each word, recording both
@@ -413,12 +413,12 @@ fn a_half_decode_is_the_devices_widening_inside_loops_and_out() {
     ];
     let conversion = PrecisionNote::NativeHalfConversion;
     // Each profile, whether its widening is noted `NativeHalfConversion`, whether it unpacks words
-    // (no `shaderFloat16`), and whether it is noted `DeviceHalfDenormals` (the 16-bit float
-    // controls without `DenormPreserve` for 16 bits).
+    // (no `shaderFloat16`), and whether it is noted `DeviceHalfDenormals` (`shaderFloat16` with
+    // no `DenormPreserve` for 16 bits to declare).
     let cases = [
         ("lavapipe", false, false, true),
         ("nvidia-rtx5080-laptop", false, false, false),
-        ("moltenvk-m3", true, false, false),
+        ("moltenvk-m3", true, false, true),
         ("runtime-floor", true, true, false),
     ];
     for (stem, native, unpacks, flushes) in cases {
