@@ -665,17 +665,6 @@ pub(crate) struct Gpu {
     pub(crate) unbound: bool,
 }
 
-/// Whether `segments` hold nothing for the GPU: no commands, wait or signal ([`Gpu::is_empty`]).
-fn nothing_for_the_gpu(segments: &[Segment]) -> bool {
-    (segments.iter()).all(|segment| {
-        segment.command.is_none()
-            && segment.waits.is_empty()
-            && segment.binary_waits.is_empty()
-            && segment.signals.is_empty()
-            && segment.binary.is_empty()
-    })
-}
-
 /// What a retired command buffer gives back to its device once its handlers returned.
 struct Used {
     recorder: Option<Recorder>,
@@ -759,7 +748,13 @@ impl Gpu {
     /// records no timestamps, and takes no submission unless a copy-in waits for it
     /// (`crate::capture`): the copy-in is then its submission.
     pub(crate) fn is_empty(&self) -> bool {
-        nothing_for_the_gpu(&self.segments)
+        (self.segments.iter()).all(|segment| {
+            segment.command.is_none()
+                && segment.waits.is_empty()
+                && segment.binary_waits.is_empty()
+                && segment.signals.is_empty()
+                && segment.binary.is_empty()
+        })
     }
 
     /// Its last segment signals the consumer's semaphores: the command buffer presents drawables
@@ -1516,7 +1511,6 @@ impl CommandBuffer {
             }
         };
         let mut state = self.state();
-        state.sealed = false;
         (building.device.core().counters).add(&mut building.tally);
         let Building {
             device,
@@ -3065,31 +3059,7 @@ impl Building {
         offset: u64,
         stride: Option<u64>,
     ) -> bool {
-        let needed = self.vertex_moved(binding, buffer, offset, stride);
-        self.vertex_changes += u64::from(needed);
-        needed
-    }
-
-    /// Whether the command buffer holds every vertex binding the encoder's last draw bound, the
-    /// encoder's own unchanged since ([`LastDraw::vertex`]).
-    pub(crate) fn vertex_held(&self) -> bool {
-        self.last_draw.vertex == Some(self.vertex_changes)
-    }
-
-    /// The command buffer holds every vertex binding of the draw being recorded.
-    pub(crate) fn vertex_bound(&mut self) {
-        self.last_draw.vertex = Some(self.vertex_changes);
-    }
-
-    /// [`vertex_needed`](Self::vertex_needed), uncounted.
-    fn vertex_moved(
-        &mut self,
-        binding: u32,
-        buffer: vk::Buffer,
-        offset: u64,
-        stride: Option<u64>,
-    ) -> bool {
-        match self.vertex.iter_mut().find(|(held, ..)| *held == binding) {
+        let needed = match self.vertex.iter_mut().find(|(held, ..)| *held == binding) {
             Some((_, held, at, kept))
                 if (*held, *at) == (buffer, offset) && (stride.is_none() || *kept == stride) =>
             {
@@ -3103,7 +3073,20 @@ impl Building {
                 self.vertex.push((binding, buffer, offset, stride));
                 true
             }
-        }
+        };
+        self.vertex_changes += u64::from(needed);
+        needed
+    }
+
+    /// Whether the command buffer holds every vertex binding the encoder's last draw bound, the
+    /// encoder's own unchanged since ([`LastDraw::vertex`]).
+    pub(crate) fn vertex_held(&self) -> bool {
+        self.last_draw.vertex == Some(self.vertex_changes)
+    }
+
+    /// The command buffer holds every vertex binding of the draw being recorded.
+    pub(crate) fn vertex_bound(&mut self) {
+        self.last_draw.vertex = Some(self.vertex_changes);
     }
 
     /// Whether the index buffer needs binding to `index`, a buffer, its offset and its type, in the
@@ -4102,7 +4085,7 @@ pub(crate) fn retire(
         // answer for one that "has not started".
         let placed = matches!(error, None | Some(CommandBufferError::InvalidResource));
         let gpu_times = gpu_times.or_else(|| {
-            (placed && nothing_for_the_gpu(&gpu.segments)).then(|| {
+            (placed && gpu.is_empty()).then(|| {
                 let at = (inner.queue.last_end.load(Relaxed)).max(state.times.kernel_end);
                 (at, at)
             })
