@@ -703,6 +703,7 @@ fn the_inputs_encoding_is_the_earlier_derived_debug() {
                 .replace(", quad_primitive_ids: false", "")
                 .replace(", private_list: false", "")
                 .replace(", indirect_range: false", "")
+                .replace(", indirect_records: false", "")
                 .replace(", amplification_draws: None", "")
                 .replace(", color_writes: {}", "")
                 .replace(", primitive_varyings: {}", "")

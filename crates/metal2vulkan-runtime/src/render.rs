@@ -533,6 +533,11 @@ pub(crate) struct Draws {
     /// index at the address a draw pushes ([`FieldValue::ControlPointIndices`]); `None`, plain
     /// patches alone.
     pub(crate) control_point_index_type: TessellationControlPointIndexType,
+    /// Whether a function reads its command's record (`PushField::IndirectRecords`,
+    /// `crate::indirect::RecordDraws`), which a direct draw supplies too.
+    pub(crate) records: bool,
+    /// Whether it does so for patches, whose record holds their addresses.
+    pub(crate) patch_records: bool,
     /// Whether the vertex function writes `[[viewport_array_index]]`
     /// (`GraphicsState::writes_viewport_index`): its primitives reach every viewport the encoder
     /// set, where any other function's reach viewport 0.
@@ -1593,8 +1598,10 @@ fn render_pipeline_state(
                 let budget = Budget::standard();
                 let content = key.pipeline.digest();
                 // A content for a pass's 2D arrays or for its draws' bindings has no record of
-                // its own.
-                let own = (arrays, words, aliases.any(), chroma.any()) == (0, 0, false, false);
+                // its own, nor has one that reads its commands' records, whose name would be that
+                // of the state's content under the device's other form of executions.
+                let own = (arrays, words, aliases.any(), chroma.any()) == (0, 0, false, false)
+                    && !reads_records(core, descriptor);
                 let content = (content, chroma.kinds.maps());
                 let record = match own {
                     true => recorded(core, descriptor, content),
@@ -2053,6 +2060,14 @@ fn draws(
                 PushField::IndirectRange if at == VERTEX => FieldValue::IndirectRange,
                 PushField::IndirectSequence if at == VERTEX => FieldValue::IndirectSequence,
                 PushField::IndirectBase if at == VERTEX => FieldValue::IndirectBase,
+                // The records of an execution's commands that such a state's functions read where
+                // the device runs them as multi-draws.
+                PushField::IndirectRecords if at == VERTEX || at == FRAGMENT => {
+                    FieldValue::IndirectRecords
+                }
+                PushField::IndirectLayout if at == VERTEX || at == FRAGMENT => {
+                    FieldValue::IndirectLayout
+                }
                 // The bit a fragment function whose stencil output is drawn by bits keeps its
                 // fragments for: every fragment, but in a draw's bit draws, which write their own
                 // bit over it. One in the parameter block is not supplied.
@@ -2158,6 +2173,9 @@ fn draws(
             .map_or(TessellationControlPointIndexType::None, |t| {
                 t.control_point_index_type
             }),
+        records: pushes(pipeline, PushField::IndirectRecords),
+        patch_records: pushes(pipeline, PushField::IndirectRecords)
+            && pipeline.graphics.tessellation.is_some(),
         selects_viewport: pipeline.graphics.writes_viewport_index,
         stencil_bit,
     };
@@ -2446,13 +2464,23 @@ fn lower_stages(
     Ok((lowered, lowerings))
 }
 
+/// Whether the functions of a state of `descriptor` read what an indirect command states in its
+/// record (`VariantKey::indirect_records`): one made for indirect command buffers, on a device
+/// that runs an execution as multi-draws (`crate::indirect::Form::Draws`).
+fn reads_records(core: &Core, descriptor: &RenderPipelineDescriptor) -> bool {
+    descriptor.support_indirect_command_buffers
+        && (core.indirect.as_ref()).is_some_and(|indirect| indirect.reads_records())
+}
+
 /// `descriptor` with each `Function` stage lowered ([`lower_stages`]) under the translator's keys
 /// of it, and under what the content is made for beside it ([`RenderCompiled::content`]): the
 /// colours of `arrays` fetched through 2D array views, the buffer slots of `words` held to what
 /// their accesses need and the texture slots of `aliases` declared as their storage aliases
 /// ([`render_pipeline_state`]), and the vertex function
 /// folding what `fold` names of the viewport into its position (`VariantKey::depth_range_fold`,
-/// `VariantKey::viewport_fold`, [`RenderPipelineState::folded`]); where `inputs`, on a device without the feedback loop, the
+/// `VariantKey::viewport_fold`, [`RenderPipelineState::folded`]), the functions of a state made for
+/// indirect command buffers reading their command's record where the device runs an execution as
+/// multi-draws ([`reads_records`]); where `inputs`, on a device without the feedback loop, the
 /// fragment function reading its colours in place through the input attachments of a render pass
 /// object of the own inputs form (`VariantKey::input_attachments`, `crate::render_pass`), and
 /// else not, for the no inputs form ([`Bare`]); on a device with coherent tile-image reads
@@ -2470,6 +2498,7 @@ fn lowered_content(
     variant.depth_range_fold = fold.depth();
     variant.viewport_fold = fold.viewport();
     variant.pulled_attributes = fold.pulled();
+    variant.indirect_records = reads_records(core, descriptor);
     variant.input_attachments = inputs && !core.feedback_loop;
     variant.tile_image_attachments = core.tile_image_color_read;
     let mut keys = translating(core, TranslatorCall::Render, || {

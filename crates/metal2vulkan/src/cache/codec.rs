@@ -897,6 +897,8 @@ codec_enum! {
         RowsTable,
         ViewportFold,
         SamplePositions,
+        IndirectRecords,
+        IndirectLayout,
     }
     Symbol { Binding(f0), DescriptorSet(f0), Location(f0), Component(f0), SpecId(f0) }
 }
@@ -1173,6 +1175,7 @@ codec_enum! {
         Color { attachment, index },
         ViewportIndex, RenderTargetArrayIndex, PrimitiveVarying { user },
         PrimitiveId,
+        IndirectCommand,
     }
     IoInterpolation { Flat, Smooth { sampling, perspective } }
     IoSampling { Center, Centroid, Sample, Interpolant { center, centroid, sample } }

@@ -276,6 +276,17 @@ impl Reach {
     }
 }
 
+/// What a global barrier that reaches every later command makes the earlier writes visible to.
+/// `MEMORY_READ` holds the indirect argument reads (vkspec 1.4.366, 7.1.3, Access Types); they are
+/// named beside it because ANV (Mesa 26.2.6) generates the draws of several multi-draws in one place
+/// and ends that place at a barrier that names `INDIRECT_COMMAND_READ` alone: past one of
+/// `MEMORY_READ`, a multi-draw reads the arguments and the count from before the writes.
+pub(crate) const EVERY_ACCESS: vk::AccessFlags2 = vk::AccessFlags2::from_raw(
+    vk::AccessFlags2::MEMORY_READ.as_raw()
+        | vk::AccessFlags2::MEMORY_WRITE.as_raw()
+        | vk::AccessFlags2::INDIRECT_COMMAND_READ.as_raw(),
+);
+
 /// Records one global memory barrier: the writes earlier in submission order are made visible
 /// to what `reach` names, and the commands it names wait for the earlier ones. It is the only
 /// barrier the runtime records for buffers: none names a buffer or a range. The caller counts it
@@ -309,16 +320,13 @@ pub(crate) fn memory_barrier(reach: Reach) -> vk::MemoryBarrier2<'static> {
             vk::PipelineStageFlags2::ALL_COMMANDS,
             vk::AccessFlags2::MEMORY_WRITE,
             vk::PipelineStageFlags2::ALL_COMMANDS,
-            vk::AccessFlags2::MEMORY_READ | vk::AccessFlags2::MEMORY_WRITE,
+            EVERY_ACCESS,
         ),
         Reach::Host => (
             vk::PipelineStageFlags2::ALL_COMMANDS,
             vk::AccessFlags2::MEMORY_WRITE,
             vk::PipelineStageFlags2::ALL_COMMANDS | vk::PipelineStageFlags2::HOST,
-            vk::AccessFlags2::MEMORY_READ
-                | vk::AccessFlags2::MEMORY_WRITE
-                | vk::AccessFlags2::HOST_READ
-                | vk::AccessFlags2::HOST_WRITE,
+            EVERY_ACCESS | vk::AccessFlags2::HOST_READ | vk::AccessFlags2::HOST_WRITE,
         ),
     };
     vk::MemoryBarrier2::default()

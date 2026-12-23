@@ -440,6 +440,9 @@ pub(crate) mod on_device {
         /// objects, and a draw reads an attachment of its pass in place through its input
         /// attachment, or through a copy (`crate::render_pass`).
         FeedbackLoop,
+        /// `VK_EXT_device_generated_commands`: the device runs an indirect command buffer's
+        /// commands as multi-draws over their records (`crate::indirect::Form::Draws`).
+        GeneratedCommands,
     }
 
     impl Without {
@@ -452,6 +455,7 @@ pub(crate) mod on_device {
                 Without::Calibration => &crate::floor::CALIBRATED_TIMESTAMP_EXTENSIONS,
                 Without::StencilExport => STENCIL_EXPORT,
                 Without::FeedbackLoop => FEEDBACK_LOOP,
+                Without::GeneratedCommands => &[crate::dgc::NAME],
             }
         }
 
@@ -461,6 +465,7 @@ pub(crate) mod on_device {
                 Without::Calibration => ", without calibration",
                 Without::StencilExport => ", without stencil export",
                 Without::FeedbackLoop => ", without the feedback loop",
+                Without::GeneratedCommands => ", without generated commands",
             }
         }
 
@@ -470,6 +475,7 @@ pub(crate) mod on_device {
                 Without::Calibration => test.uncalibrated(),
                 Without::StencilExport => test.without_stencil_export(),
                 Without::FeedbackLoop => test.without_feedback_loop(),
+                Without::GeneratedCommands => test.without_generated_commands(),
             }
         }
 
@@ -485,8 +491,9 @@ pub(crate) mod on_device {
     /// (`DeviceOptions::without`). The second run's name is the device's with
     /// [`Without::named`]'s words after it, and its label [`Without::label`]: the test's with
     /// [`UNCALIBRATED`](crate::tests::labels::UNCALIBRATED),
-    /// [`WITHOUT_STENCIL_EXPORT`](crate::tests::labels::WITHOUT_STENCIL_EXPORT) or
-    /// [`WITHOUT_FEEDBACK_LOOP`](crate::tests::labels::WITHOUT_FEEDBACK_LOOP) after it.
+    /// [`WITHOUT_STENCIL_EXPORT`](crate::tests::labels::WITHOUT_STENCIL_EXPORT),
+    /// [`WITHOUT_FEEDBACK_LOOP`](crate::tests::labels::WITHOUT_FEEDBACK_LOOP) or
+    /// [`WITHOUT_GENERATED_COMMANDS`](crate::tests::labels::WITHOUT_GENERATED_COMMANDS) after it.
     pub(crate) fn each_device_and_without(
         test: Label,
         without: Without,

@@ -648,7 +648,7 @@ pub fn fetch_from(
     decode(fb, encoding, form, raw)
 }
 
-fn u32_scalar() -> Form {
+pub(super) fn u32_scalar() -> Form {
     Form {
         held: Held::Int {
             bits: 32,
@@ -954,8 +954,21 @@ pub fn decode(
     fb.composite_construct(t, &lanes)
 }
 
-/// Load the `u32` builtin of stage-IO object `index`.
+/// The `u32` builtin of stage-IO object `index` as Metal states it: the command's, where the
+/// function reads its draw's from a command's record (`super::record`), else the draw's own.
 pub(super) fn load_builtin(
+    cx: &mut EmitCx<'_>,
+    fb: &mut FunctionBuilder<'_>,
+    index: usize,
+) -> BResult<SValue> {
+    match super::record::builtin_value(cx, fb, index)? {
+        Some(v) => Ok(v),
+        None => load_raw_builtin(cx, fb, index),
+    }
+}
+
+/// Load the `u32` builtin of stage-IO object `index`, the Vulkan draw's.
+pub(super) fn load_raw_builtin(
     cx: &mut EmitCx<'_>,
     fb: &mut FunctionBuilder<'_>,
     index: usize,

@@ -1,5 +1,6 @@
 //! Metal's indirect command buffers of plain, indexed, patch or indexed patch draws
-//! (`MTLIndirectCommandBuffer`), on `VK_EXT_device_generated_commands` ([`crate::dgc`]).
+//! (`MTLIndirectCommandBuffer`), on `VK_EXT_device_generated_commands` ([`crate::dgc`]) where the
+//! device offers it, and as multi-draws over the same records where it does not ([`Form`]).
 //!
 //! A buffer is its records, in a Private block the runtime takes or one the consumer names
 //! ([`Device::new_indirect_command_buffer_in`]), laid out as `metal2vulkan`'s
@@ -14,6 +15,15 @@
 //! state runs plain and indexed draws, and where the buffer holds both, each command through each
 //! kind's layout in command order, two executions a command, of which only the command's own kind
 //! draws.
+//!
+//! On a device without the extension each part of an execution is one `vkCmdDrawIndirect`, or
+//! `vkCmdDrawIndirectCount` over a range the GPU reads, of the commands' draws where they lie in
+//! the records, of any kind at its own place, a part the most commands the device's
+//! `maxDrawIndirectCount` takes ([`RecordDraws`]). A multi-draw changes no push constant and no
+//! index buffer between its draws, so the state's functions, lowered under
+//! `VariantKey::indirect_records`, read their command's buffers from its record, and an indexed
+//! command's indices from the buffer its record names. A direct draw with such a state reads a
+//! record of zeros, or for patches one that holds its own addresses ([`direct_record`]).
 //!
 //! A new buffer's commands, and the commands a reset names
 //! ([`BlitCommandEncoder::reset_commands_in_buffer`](crate::BlitCommandEncoder::reset_commands_in_buffer)),
@@ -38,6 +48,7 @@ use metal2vulkan::pipeline::IndirectDrawLayout;
 
 use crate::blit::{buffer_to_buffer, BufferChunks, Span};
 use crate::buffer::heap_buffer_size_and_align;
+use crate::command::Building;
 use crate::command_states::CommandStates;
 use crate::counters::{Gauge, Metric, Site};
 use crate::device::{lock, Core};
@@ -51,6 +62,7 @@ use crate::memory::{self, Block, BlockCaptureInfo, BlockId};
 use crate::pipeline::{address_word, FieldValue, PUSH_STAGES};
 use crate::record::{self, Reach};
 use crate::render::{DrawPlace, Draws, RenderCompiled, VERTEX};
+use crate::ring::Placed;
 use crate::submit::Held;
 use crate::{Device, MemoryClass, SizeAndAlign};
 
@@ -251,6 +263,17 @@ impl CommandDraw {
     pub(crate) fn patches(self) -> bool {
         matches!(self, CommandDraw::Patches | CommandDraw::IndexedPatches)
     }
+
+    /// Where a command's draw of the kind lies in its record: a plain draw's arguments at a place
+    /// of their own, every other kind's at the indexed draw's.
+    pub(crate) fn place(self, records: IndirectDrawLayout) -> u32 {
+        match self {
+            CommandDraw::Plain => records.plain_draw(),
+            CommandDraw::Indexed | CommandDraw::Patches | CommandDraw::IndexedPatches => {
+                records.draw()
+            }
+        }
+    }
 }
 
 /// The kinds of draw a buffer's commands may make: its descriptor's draw types, one or several,
@@ -390,7 +413,7 @@ impl IndirectCommandBuffer {
     /// What the CPU set of the device's buffers' commands since the last commit.
     pub(crate) fn encoded(&self) -> &Encoded {
         let indirect = (self.inner.core.indirect.as_ref())
-            .expect("a device that made an indirect command buffer enabled the extension");
+            .expect("a device that made an indirect command buffer has a form of them");
         &indirect.encoded
     }
 
@@ -441,10 +464,19 @@ impl IndirectCommandBuffer {
 /// pipelines live as long as it does, and its id is never another's.
 type ShapeKey = (u64, vk::Pipeline, Commands, CommandDraw, u32);
 
-/// The device's state for indirect command buffers, where it enabled
-/// `VK_EXT_device_generated_commands` (`floor::INDIRECT_COMMANDS`).
+/// How the device runs an execution's commands (`floor::IndirectCommandForm`).
+pub(crate) enum Form {
+    /// By `vkCmdExecuteGeneratedCommandsEXT`.
+    Generated(Dgc),
+    /// As multi-draws of at most `most` commands over their records.
+    Draws { most: u32 },
+}
+
+/// The device's state for indirect command buffers, where its queries offer a form of them
+/// (`floor::Capabilities::indirect_commands`). The layouts, shapes and regions are the generated
+/// form's: the other makes none.
 pub(crate) struct Indirect {
-    pub(crate) dgc: Dgc,
+    pub(crate) form: Form,
     pub(crate) limits: IndirectCommandLimits,
     /// The device's zeros, once made ([`Indirect::zeros`]).
     zeros: Mutex<Option<Arc<Block>>>,
@@ -663,9 +695,9 @@ pub(crate) struct Template {
 }
 
 impl Indirect {
-    pub(crate) fn new(dgc: Dgc, limits: IndirectCommandLimits) -> Indirect {
+    pub(crate) fn new(form: Form, limits: IndirectCommandLimits) -> Indirect {
         Indirect {
-            dgc,
+            form,
             limits,
             zeros: Mutex::new(None),
             templates: Mutex::new(Lru::new(TEMPLATES)),
@@ -691,6 +723,74 @@ impl Indirect {
                 kind: IndirectCommandsKind::CommandCopies,
             })),
         }
+    }
+
+    /// Whether the functions of a state made for indirect command buffers read what a command
+    /// states in its record (`VariantKey::indirect_records`).
+    pub(crate) fn reads_records(&self) -> bool {
+        matches!(self.form, Form::Draws { .. })
+    }
+
+    /// The generated form's entry points, which an execution's shape alone reaches.
+    fn dgc(&self) -> &Dgc {
+        match &self.form {
+            Form::Generated(dgc) => dgc,
+            Form::Draws { .. } => unreachable!("a multi-draw over the records has no shape"),
+        }
+    }
+
+    /// How an execution of `buffer`'s commands that runs `kinds` over each with `compiled`'s
+    /// `pipeline` draws them: the generated form's shapes ([`shapes`](Self::shapes)), or the
+    /// multi-draws over the records ([`record_draws`]).
+    ///
+    /// Err: as [`shapes`](Self::shapes); [`Gap::IndirectCommandBuffers`] of what [`record_draws`]
+    /// answers.
+    pub(crate) fn drawn(
+        &self,
+        core: &Core,
+        (compiled, pipeline): (&RenderCompiled, vk::Pipeline),
+        buffer: &IndirectCommandBuffer,
+        kinds: &'static [CommandDraw],
+    ) -> Result<Drawn, Error> {
+        let commands = buffer.commands();
+        match self.form {
+            Form::Generated(_) => {
+                let of = (compiled, pipeline);
+                (self.shapes(core, of, commands, kinds, buffer.size())).map(Drawn::Generated)
+            }
+            Form::Draws { most } => {
+                (record_draws(&compiled.draws, commands, kinds, most.min(buffer.size())))
+                    .map(Drawn::Records)
+                    .map_err(|kind| Error::Unsupported(Gap::IndirectCommandBuffers { kind }))
+            }
+        }
+    }
+
+    /// Records the execution of part `part` of `shapes`' `kind` layout: `count` commands of the
+    /// `size` bytes at `stream`, or as many as the word at `counted` says where it is not 0, with
+    /// the preprocess region's bytes at `region`.
+    ///
+    /// # Safety
+    ///
+    /// As `vkCmdExecuteGeneratedCommandsEXT`, on a device of the generated form.
+    pub(crate) unsafe fn execute(
+        &self,
+        command: vk::CommandBuffer,
+        info: &dgc::PipelineInfo,
+        (kind, shape): (CommandDraw, &Shape),
+        (stream, size): (u64, u64),
+        region: u64,
+        (count, counted): (u32, u64),
+    ) {
+        let generated = dgc::CommandsInfo::new(
+            info,
+            (shape.layout.handle(), kind.stages()),
+            (stream, size),
+            (region, shape.preprocess_size()),
+            (count, counted),
+        );
+        // SAFETY: by the caller.
+        unsafe { (self.dgc().execute)(command, vk::FALSE, &generated) };
     }
 
     /// The shape of an execution of at most `capacity` commands of `commands` drawing `draw` with
@@ -799,7 +899,7 @@ impl Indirect {
             // SAFETY: the layout and the pipeline are the device's, and the structures are valid
             // for the call.
             unsafe {
-                (self.dgc.memory_requirements)(core.device.handle(), &asked, &mut requirements)
+                (self.dgc().memory_requirements)(core.device.handle(), &asked, &mut requirements)
             };
             requirements.memory_requirements
         };
@@ -885,14 +985,7 @@ impl Indirect {
             std::ptr::from_ref(&sequence).cast(),
             records.sequence(),
         ));
-        // A plain draw's arguments lie at a place of their own, every other kind's at the
-        // indexed draw's.
-        let at = match tokens.draw {
-            CommandDraw::Plain => records.plain_draw(),
-            CommandDraw::Indexed | CommandDraw::Patches | CommandDraw::IndexedPatches => {
-                records.draw()
-            }
-        };
+        let at = tokens.draw.place(records);
         list.push(dgc::LayoutToken::new(draw, std::ptr::null(), at));
         let stages = tokens.draw.stages();
         let info = dgc::LayoutCreateInfo::new(records.stride(), core.layout, &list, stages);
@@ -901,7 +994,7 @@ impl Indirect {
         // SAFETY: the structures, and every token's data, live for the call; the pipeline layout
         // is the device's.
         let result =
-            unsafe { (self.dgc.create_layout)(device, &info, std::ptr::null(), &mut handle) };
+            unsafe { (self.dgc().create_layout)(device, &info, std::ptr::null(), &mut handle) };
         if result != vk::Result::SUCCESS {
             return Err(Error::Vulkan {
                 call: "vkCreateIndirectCommandsLayoutEXT",
@@ -911,7 +1004,7 @@ impl Indirect {
         let made = Arc::new(CommandsLayout {
             handle,
             device,
-            destroy: self.dgc.destroy_layout,
+            destroy: self.dgc().destroy_layout,
         });
         let (kept, gone) = lock(&self.layouts).keep(tokens.clone(), made, ());
         drop(gone);
@@ -1207,23 +1300,159 @@ pub(crate) fn tokens(
     })
 }
 
-/// An execution of commands, found before anything of it is recorded.
-pub(crate) struct Execution {
-    pub(crate) shapes: Shapes,
-    /// What it holds until the command buffer retires.
-    pub(crate) executed: Executed,
-    /// Its preprocess region's address.
-    pub(crate) preprocess: u64,
+/// An execution of a content's commands as multi-draws over their records.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct RecordDraws {
+    /// The kinds of draw it runs over each command, in order.
+    pub(crate) kinds: &'static [CommandDraw],
+    /// The commands of a multi-draw: as many as the device takes, or for an execution of two kinds,
+    /// which runs each command through each kind in command order, one.
+    pub(crate) part: u32,
+    /// The push offset of a multi-draw's first command (`PushField::IndirectBase`).
+    pub(crate) base: usize,
+    /// For an execution of plain and indexed draws, the push offset of the records' layout the
+    /// vertex function reads (`PushField::IndirectLayout`), which says which of the two a
+    /// multi-draw's draws are.
+    pub(crate) layout: Option<usize>,
+}
+
+/// The multi-draws of an execution of `draws`' content's commands of `commands` that runs `kinds`
+/// over each, at most `most` commands each: the device's most, or the buffer's commands.
+///
+/// Err: [`IndirectCommandsKind::UnflaggedState`] for a content whose functions do not read a
+/// command's record; [`IndirectCommandsKind::DrawInput`] for one that reads its command outside
+/// its push constants, a fixed-function vertex binding, a stride set per bind, which a command's
+/// records do not hold, or that must draw at base instance 0.
+pub(crate) fn record_draws(
+    draws: &Draws,
+    commands: Commands,
+    kinds: &'static [CommandDraw],
+    most: u32,
+) -> Result<RecordDraws, IndirectCommandsKind> {
+    let (mut base, mut layout, mut range) = (None, None, false);
+    for &(place, table, value) in &draws.fields {
+        let field = match value {
+            FieldValue::IndirectBase => &mut base,
+            // An execution of one kind, or of patches, states the layout once.
+            FieldValue::IndirectLayout if table == VERTEX && kinds.len() > 1 && !draws.patches => {
+                &mut layout
+            }
+            FieldValue::IndirectRange => {
+                range = true;
+                continue;
+            }
+            // The encoder's buffers keep the strides their binds stated.
+            FieldValue::VertexStride(_) if !commands.inherits_buffers => {
+                return Err(IndirectCommandsKind::DrawInput)
+            }
+            _ => continue,
+        };
+        match place {
+            DrawPlace::Push(push) => *field = Some(push as usize),
+            DrawPlace::Block(..) => return Err(IndirectCommandsKind::DrawInput),
+        }
+    }
+    let (Some(base), true, true) = (base, draws.records, range) else {
+        return Err(IndirectCommandsKind::UnflaggedState);
+    };
+    if !draws.bindings.is_empty() || draws.first_instance_zero {
+        return Err(IndirectCommandsKind::DrawInput);
+    }
+    let part = match kinds.len() {
+        1 => most.max(1),
+        _ => 1,
+    };
+    Ok(RecordDraws {
+        kinds,
+        part,
+        base,
+        layout,
+    })
+}
+
+/// Where the record a direct draw of no patches reads in place of a command's lies past the whole
+/// execution range ([`Ring::whole`](crate::ring::Ring::whole)): zeros, as the rest of that chunk.
+pub(crate) const DIRECT_RECORD: u64 = 64;
+
+/// The record a direct draw of patches reads in place of a command's
+/// (`IndirectDrawLayout::new(0, 0)`): its factors', patch indices' and control-point indices'
+/// addresses, and zeros.
+pub(crate) fn direct_record([factors, patches, points]: [u64; 3]) -> [u8; 64] {
+    let layout = IndirectDrawLayout::new(0, 0).expect("no slots are within the most");
+    let mut record = [0; 64];
+    for (at, address) in [
+        (layout.factors(), factors),
+        (layout.patch_indices(), patches),
+        (layout.control_point_indices(), points),
+    ] {
+        record[at as usize..][..8].copy_from_slice(&address.to_le_bytes());
+    }
+    record
+}
+
+/// How an execution of commands draws them ([`Indirect::drawn`]).
+pub(crate) enum Drawn {
+    /// By `vkCmdExecuteGeneratedCommandsEXT`.
+    Generated(Shapes),
+    /// As multi-draws over the commands' records.
+    Records(RecordDraws),
+}
+
+impl Drawn {
+    /// The commands of one of its parts, the last one's fewer.
+    pub(crate) fn part(&self) -> u32 {
+        match self {
+            Drawn::Generated(shapes) => shapes.part,
+            Drawn::Records(draws) => draws.part,
+        }
+    }
+}
+
+/// How an execution of commands is recorded.
+pub(crate) enum Execution {
+    /// By `vkCmdExecuteGeneratedCommandsEXT`: its shapes, what it holds until the command buffer
+    /// retires, and its preprocess region's address.
+    Generated(Shapes, Executed, u64),
+    /// As multi-draws over the commands' records.
+    Draws(RecordDraws),
 }
 
 impl Execution {
+    /// The execution of `sequences` of `buffer`'s commands on `core` that runs `kinds` over each,
+    /// with `compiled`'s `pipeline`: a generated one takes its preprocess region.
+    ///
+    /// Err: [`Gap::IndirectCommandBuffers`] of [`IndirectCommandsKind::Extension`] on a device with
+    /// neither form; what [`Indirect::drawn`] and [`Indirect::executed`] return.
+    #[inline(never)]
+    pub(crate) fn of(
+        core: &Arc<Core>,
+        of: (&RenderCompiled, vk::Pipeline),
+        (buffer, sequences): (&IndirectCommandBuffer, u32),
+        kinds: &'static [CommandDraw],
+    ) -> Result<Box<Execution>, Error> {
+        let indirect = indirect(core)?;
+        Ok(Box::new(match indirect.drawn(core, of, buffer, kinds)? {
+            Drawn::Generated(shapes) => {
+                let parts = sequences.div_ceil(shapes.part);
+                let (executed, preprocess) = indirect.executed(core, &shapes, parts)?;
+                Execution::Generated(shapes, executed, preprocess)
+            }
+            Drawn::Records(draws) => Execution::Draws(draws),
+        }))
+    }
+
+    /// `building`'s command buffer, which recorded the execution, holds what it does until it
+    /// retires.
+    #[inline(never)]
+    pub(crate) fn kept(self: Box<Self>, building: &mut Building) {
+        if let Execution::Generated(_, executed, _) = *self {
+            building.keep_executed(executed);
+        }
+    }
+
     /// Records the execution of `buffer`'s commands `commands` with `pipeline`, whose push bytes
-    /// `push` the draw recorded for its first part: one execution of each part and kind, in order,
-    /// each part's first command pushed at the base field before every execution but the first
-    /// (an execution leaves the push bytes undefined). Over a range a buffer holds, each part runs
-    /// as many as its count at `counts` says (part `p`'s at `counts + 4 * p`; 0 for a range the
-    /// CPU gave). An execution of two kinds runs each command as a part, through each kind's
-    /// layout, of which only the command's own kind draws.
+    /// `push` the draw recorded for its first part, each part running as many as its count at
+    /// `counts` says (part `p`'s at `counts` plus `4 * p` bytes) or, with none, all of them.
     ///
     /// # Safety
     ///
@@ -1232,45 +1461,97 @@ impl Execution {
     #[inline(never)]
     pub(crate) unsafe fn record(
         &self,
-        (core, command, pipeline): (&Core, vk::CommandBuffer, vk::Pipeline),
+        (building, core, command): (&mut Building, &Core, vk::CommandBuffer),
+        pipeline: vk::Pipeline,
         push: &mut [u8],
-        (buffer, commands, counts): (&IndirectCommandBuffer, Range<u32>, u64),
+        (buffer, commands, counts): (&IndirectCommandBuffer, Range<u32>, Option<&Placed>),
     ) {
-        let indirect = (core.indirect.as_ref()).expect("an execution's device runs commands");
-        let shapes = &self.shapes;
         let layout = buffer.layout();
         let sequences = commands.end - commands.start;
-        let info = dgc::PipelineInfo::new(pipeline);
-        let base = shapes.base as usize;
+        let device = &core.device;
+        // The first part's push is the draw's own.
         let mut own = true;
-        for (part, from) in (0..sequences).step_by(shapes.part as usize).enumerate() {
-            let count = (sequences - from).min(shapes.part);
-            let counted = match counts {
-                0 => 0,
-                counts => counts + 4 * part as u64,
-            };
-            let first = commands.start + from;
-            let stream = buffer.gpu_resource_id() + layout.command(first);
-            let size = u64::from(count) * u64::from(layout.stride());
-            let region = self.preprocess + shapes.part_stride() * part as u64;
-            for (kind, shape, offset) in shapes.each() {
-                if !own {
-                    push[base..base + 4].copy_from_slice(&first.to_le_bytes());
-                    // SAFETY: the caller's contract; the bytes lie in the layout's one push range.
-                    unsafe {
-                        (core.device).cmd_push_constants(command, core.layout, PUSH_STAGES, 0, push)
-                    };
+        let mut pushed = |words: &[(usize, u32)]| {
+            if !own {
+                for &(at, word) in words {
+                    push[at..at + 4].copy_from_slice(&word.to_le_bytes());
                 }
-                own = false;
-                let generated = dgc::CommandsInfo::new(
-                    &info,
-                    (shape.layout.handle(), kind.stages()),
-                    (stream, size),
-                    (region + offset, shape.preprocess_size()),
-                    (count, counted),
-                );
-                // SAFETY: the caller's contract.
-                unsafe { (indirect.dgc.execute)(command, vk::FALSE, &generated) };
+                // SAFETY: the caller's contract; the bytes lie in the layout's one push range.
+                unsafe { device.cmd_push_constants(command, core.layout, PUSH_STAGES, 0, push) };
+            }
+            own = false;
+        };
+        match self {
+            // One execution of each part and kind, in order, each part's first command pushed at
+            // the base field before every execution but the first (an execution leaves the push
+            // bytes undefined). An execution of two kinds runs each command as a part, through
+            // each kind's layout, of which only the command's own kind draws.
+            Execution::Generated(shapes, _, preprocess) => {
+                let indirect =
+                    (core.indirect.as_ref()).expect("a generated execution has its form");
+                let info = crate::dgc::PipelineInfo::new(pipeline);
+                for (part, from) in (0..sequences).step_by(shapes.part as usize).enumerate() {
+                    let count = (sequences - from).min(shapes.part);
+                    let counted = counts.map_or(0, |counts| counts.address + 4 * part as u64);
+                    let first = commands.start + from;
+                    let stream = buffer.gpu_resource_id() + layout.command(first);
+                    let size = u64::from(count) * u64::from(layout.stride());
+                    let region = *preprocess + shapes.part_stride() * part as u64;
+                    for (kind, shape, offset) in shapes.each() {
+                        pushed(&[(shapes.base as usize, first)]);
+                        // SAFETY: the caller's contract.
+                        unsafe {
+                            indirect.execute(
+                                command,
+                                &info,
+                                (*kind, shape),
+                                (stream, size),
+                                region + offset,
+                                (count, counted),
+                            )
+                        };
+                    }
+                }
+            }
+            // One multi-draw of each part and kind over the draws in the commands' records, in
+            // order, each part's first command pushed at the base field, and of plain and indexed
+            // draws the kind in the layout's word, before every one but the first.
+            Execution::Draws(draws) => {
+                let (records, at) = buffer.records();
+                let inherits = buffer.commands().inherits_buffers;
+                for (part, from) in (0..sequences).step_by(draws.part as usize).enumerate() {
+                    let count = (sequences - from).min(draws.part);
+                    let first = commands.start + from;
+                    let record = at + layout.command(first);
+                    for &kind in draws.kinds {
+                        let word = layout.push_word(inherits, kind == CommandDraw::Indexed);
+                        let words = [
+                            (draws.base, first),
+                            (draws.layout.unwrap_or(draws.base), word),
+                        ];
+                        pushed(&words[..1 + usize::from(draws.layout.is_some())]);
+                        let place = record + u64::from(kind.place(layout));
+                        let stride = layout.stride();
+                        // SAFETY: the caller's contract.
+                        unsafe {
+                            match counts {
+                                None => {
+                                    device.cmd_draw_indirect(command, records, place, count, stride)
+                                }
+                                Some(counts) => device.cmd_draw_indirect_count(
+                                    command,
+                                    records,
+                                    place,
+                                    counts.buffer,
+                                    counts.offset + 4 * part as u64,
+                                    count,
+                                    stride,
+                                ),
+                            }
+                        }
+                        building.count(Metric::IndirectRecordDraws);
+                    }
+                }
             }
         }
     }
@@ -1449,13 +1730,13 @@ impl Device {
     /// header is written there too.
     ///
     /// Err: [`Gap::IndirectCommandBuffers`] of [`IndirectCommandsKind::Extension`] on a device
-    /// without the extension, [`IndirectCommandsKind::CommandTypes`] for no type or a type past
+    /// with neither form of them, [`IndirectCommandsKind::CommandTypes`] for no type or a type past
     /// the four draws' (mesh draws, dispatches),
     /// [`IndirectCommandsKind::TessellationStages`] for patch draws alone on a device whose
     /// executions do not run the tessellation stages (a buffer of other draws too is refused at an
     /// execution of patches), [`IndirectCommandsKind::BindCount`] for more than 31 vertex or fragment
-    /// buffers, [`IndirectCommandsKind::Capacity`] for a count of 0 or past the device's
-    /// `maxIndirectSequenceCount`; [`Refusal::InScheduledHandler`];
+    /// buffers, [`IndirectCommandsKind::Capacity`] for a count of 0 or, on a device that runs
+    /// generated commands, past its `maxIndirectSequenceCount`; [`Refusal::InScheduledHandler`];
     /// [`Error::Quiesced`]; what taking the records' block returns; [`Error::Vulkan`] where the
     /// upload's command buffer cannot be made.
     pub fn new_indirect_command_buffer(
@@ -1583,8 +1864,8 @@ impl Device {
     /// Err: [`Refusal::IndirectCommandZeros`] of [`ZerosRefused::Made`] where the device has its
     /// zeros already (its first indirect command buffer's, or an earlier call's), and of
     /// [`ZerosRefused::Capture`] for the capture of another block;
-    /// [`Gap::IndirectCommandBuffers`] of [`IndirectCommandsKind::Extension`] on a device without
-    /// the extension; [`Refusal::InScheduledHandler`]; what [`Device::take_block_replayed`]
+    /// [`Gap::IndirectCommandBuffers`] of [`IndirectCommandsKind::Extension`] on a device with
+    /// neither form of them; [`Refusal::InScheduledHandler`]; what [`Device::take_block_replayed`]
     /// returns; [`Error::Vulkan`] where the upload's command buffer cannot be made.
     pub fn replay_indirect_command_zeros(
         &self,

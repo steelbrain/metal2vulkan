@@ -43,7 +43,7 @@ Its limits, measured rather than asserted:
 | committed recordings | 1630 |
 | distinct SDK items the Metal leg reaches, of any status | 817 |
 | of those, reached only where this cannot name the family | 3 |
-| ledger rows (a case whose gap is recorded) | 9786 |
+| ledger rows (a case whose gap is recorded) | 9698 |
 | declared crossings of the option space (pairs put to Metal at once) | 26 |
 | declared crossings that are no pair of it (a boolean or numeric field, or one type in two slots) | 30 |
 
@@ -9044,8 +9044,6 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `heap-sizes-unspecialized` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatUnspecialize… |
 | `heap-sizes-unspecialized` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatUnspecialize… |
 | `indirect-command-buffer-descriptor-properties` | The runtime's descriptor has no `supportColorAttachmentMapping`, so the suite's runtime side answers it Unavailable. |
-| `indirect-command-buffer-descriptor-properties` | The runtime's descriptor has no `supportColorAttachmentMapping`, so the suite's runtime side answers it Unavailable. |
-| `indirect-command-buffer-descriptor-properties` | The runtime's descriptor has no `supportColorAttachmentMapping`, so the suite's runtime side answers it Unavailable. |
 | `indirect-commands-bind-count-limit` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, every pipeline descriptor's supportIndirectComma… |
 | `indirect-compute-commands-executed` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, every pipeline descriptor's supportIndirectComma… |
 | `indirect-compute-commands-imageblock-extent` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, every pipeline descriptor's supportIndirectComma… |
@@ -9056,43 +9054,13 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `indirect-render-commands-drawn` | The runtime's commands hold no barrier: `setBarrier` and `clearBarrier` of a render command have no counterpart in its API yet, so the suite's runtime side answ… |
 | `indirect-render-commands-drawn` | The runtime's commands hold no barrier: `setBarrier` and `clearBarrier` of a render command have no counterpart in its API yet, so the suite's runtime side answ… |
 | `indirect-render-commands-drawn` | The runtime's commands hold no barrier: `setBarrier` and `clearBarrier` of a render command have no counterpart in its API yet, so the suite's runtime side answ… |
-| `indirect-render-commands-drawn` | The runtime's commands hold no barrier: `setBarrier` and `clearBarrier` of a render command have no counterpart in its API yet, so the suite's runtime side answ… |
-| `indirect-render-commands-drawn` | The runtime's commands hold no barrier: `setBarrier` and `clearBarrier` of a render command have no counterpart in its API yet, so the suite's runtime side answ… |
-| `indirect-render-commands-drawn` | The runtime's commands hold no barrier: `setBarrier` and `clearBarrier` of a render command have no counterpart in its API yet, so the suite's runtime side answ… |
-| `indirect-render-commands-drawn` | The runtime's commands hold no barrier: `setBarrier` and `clearBarrier` of a render command have no counterpart in its API yet, so the suite's runtime side answ… |
-| `indirect-render-commands-drawn` | The runtime's commands hold no barrier: `setBarrier` and `clearBarrier` of a render command have no counterpart in its API yet, so the suite's runtime side answ… |
-| `indirect-render-commands-drawn` | The runtime's commands hold no barrier: `setBarrier` and `clearBarrier` of a render command have no counterpart in its API yet, so the suite's runtime side answ… |
 | `indirect-render-commands-executed` | The runtime's commands draw triangles alone: a command of points is refused typed as the CPU encodes it (`IndirectCommandsKind::Primitives`; the runtime's READM… |
 | `indirect-render-commands-executed` | The runtime's commands draw triangles alone: a command of points is refused typed as the CPU encodes it (`IndirectCommandsKind::Primitives`; the runtime's READM… |
 | `indirect-render-commands-executed` | The runtime's commands draw triangles alone: a command of points is refused typed as the CPU encodes it (`IndirectCommandsKind::Primitives`; the runtime's READM… |
 | `indirect-render-commands-executed` | The runtime's commands draw triangles alone: a command of points is refused typed as the CPU encodes it (`IndirectCommandsKind::Primitives`; the runtime's READM… |
-| `indirect-render-commands-executed` | The runtime's commands draw triangles alone: a command of points is refused typed as the CPU encodes it (`IndirectCommandsKind::Primitives`; the runtime's READM… |
-| `indirect-render-commands-executed` | The runtime's commands draw triangles alone: a command of points is refused typed as the CPU encodes it (`IndirectCommandsKind::Primitives`; the runtime's READM… |
-| `indirect-render-commands-executed` | The runtime's commands draw triangles alone: a command of points is refused typed as the CPU encodes it (`IndirectCommandsKind::Primitives`; the runtime's READM… |
-| `indirect-render-commands-executed` | The runtime's commands draw triangles alone: a command of points is refused typed as the CPU encodes it (`IndirectCommandsKind::Primitives`; the runtime's READM… |
-| `indirect-render-commands-executed` | The runtime's commands draw triangles alone: a command of points is refused typed as the CPU encodes it (`IndirectCommandsKind::Primitives`; the runtime's READM… |
-| `indirect-render-commands-executed` | The runtime's commands draw triangles alone: a command of points is refused typed as the CPU encodes it (`IndirectCommandsKind::Primitives`; the runtime's READM… |
-| `indirect-render-commands-executed` | The runtime's commands draw triangles alone: a command of points is refused typed as the CPU encodes it (`IndirectCommandsKind::Primitives`; the runtime's READM… |
-| `indirect-render-commands-executed` | The runtime's commands draw triangles alone: a command of points is refused typed as the CPU encodes it (`IndirectCommandsKind::Primitives`; the runtime's READM… |
-| `indirect-render-commands-inherited-state` | The runtime's commands draw triangles alone: a command of points is refused typed as the CPU encodes it (`IndirectCommandsKind::Primitives`; the runtime's READM… |
-| `indirect-render-commands-inherited-state` | The runtime's commands draw triangles alone: a command of points is refused typed as the CPU encodes it (`IndirectCommandsKind::Primitives`; the runtime's READM… |
-| `indirect-render-commands-inherited-state` | The runtime's commands draw triangles alone: a command of points is refused typed as the CPU encodes it (`IndirectCommandsKind::Primitives`; the runtime's READM… |
-| `indirect-render-commands-inherited-state` | The runtime's commands draw triangles alone: a command of points is refused typed as the CPU encodes it (`IndirectCommandsKind::Primitives`; the runtime's READM… |
 | `indirect-render-commands-inherited-state` | The runtime's commands draw triangles alone: a command of points is refused typed as the CPU encodes it (`IndirectCommandsKind::Primitives`; the runtime's READM… |
 | `indirect-render-commands-inherited-state` | The runtime's commands draw triangles alone: a command of points is refused typed as the CPU encodes it (`IndirectCommandsKind::Primitives`; the runtime's READM… |
 | `indirect-render-commands-vertex-stride` | The runtime's descriptor has no `supportDynamicAttributeStride`: a command's record holds no stride (the runtime's README, Known gaps of indirect command buffer… |
-| `indirect-command-buffer-descriptor-properties` | The device's own answer (rule 2): the Iris Xe (ANV, Mesa 26.2.6) does not list `VK_EXT_device_generated_commands`, so an indirect command buffer's execution is … |
-| `indirect-command-buffer-descriptor-properties` | The device's own answer (rule 2): KosmicKrisp (Mesa 26.3.1) does not list `VK_EXT_device_generated_commands`, so an indirect command buffer's execution is refus… |
-| `indirect-render-commands-drawn` | The device's own answer (rule 2): the Iris Xe (ANV, Mesa 26.2.6) does not list `VK_EXT_device_generated_commands`, so an indirect command buffer's execution is … |
-| `indirect-render-commands-drawn` | The device's own answer (rule 2): KosmicKrisp (Mesa 26.3.1) does not list `VK_EXT_device_generated_commands`, so an indirect command buffer's execution is refus… |
-| `indirect-render-commands-executed` | The device's own answer (rule 2): the Iris Xe (ANV, Mesa 26.2.6) does not list `VK_EXT_device_generated_commands`, so an indirect command buffer's execution is … |
-| `indirect-render-commands-executed` | The device's own answer (rule 2): KosmicKrisp (Mesa 26.3.1) does not list `VK_EXT_device_generated_commands`, so an indirect command buffer's execution is refus… |
-| `indirect-render-commands-inherited-state` | The device's own answer (rule 2): the Iris Xe (ANV, Mesa 26.2.6) does not list `VK_EXT_device_generated_commands`, so an indirect command buffer's execution is … |
-| `indirect-render-commands-inherited-state` | The device's own answer (rule 2): KosmicKrisp (Mesa 26.3.1) does not list `VK_EXT_device_generated_commands`, so an indirect command buffer's execution is refus… |
-| `indirect-render-commands-patch-draws` | The device's own answer (rule 2): the Iris Xe (ANV, Mesa 26.2.6) does not list `VK_EXT_device_generated_commands`, so an indirect command buffer's execution is … |
-| `indirect-render-commands-patch-draws` | The device's own answer (rule 2): KosmicKrisp (Mesa 26.3.1) does not list `VK_EXT_device_generated_commands`, so an indirect command buffer's execution is refus… |
-| `indirect-render-commands-under-the-pass-state` | The device's own answer (rule 2): the Iris Xe (ANV, Mesa 26.2.6) does not list `VK_EXT_device_generated_commands`, so an indirect command buffer's execution is … |
-| `indirect-render-commands-under-the-pass-state` | The device's own answer (rule 2): KosmicKrisp (Mesa 26.3.1) does not list `VK_EXT_device_generated_commands`, so an indirect command buffer's execution is refus… |
 | `library-from-data` | refused: the consumer's own (MTLBinaryArchive, binaryArchives). The consumer keeps its binary archives in its own bundle: the device's archive holds only each a… |
 | `norm-storage-fields-bgr10a2unorm` | Known gap (rt README, Known gaps of textures): the kernel writes, through the argument buffer with no use_resource declaring the write (outside documented Metal… |
 | `norm-storage-fields-bgr10a2unorm` | Known gap (rt README, Known gaps of textures): the kernel writes, through the argument buffer with no use_resource declaring the write (outside documented Metal… |
@@ -11723,62 +11691,6 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `vertex-format-instance-step` | The device's own answer (rule 1): a NaN vertex attribute reaches the function in the device's encoding, where Metal reads the canonical NaN. Metal reads 0x7fc00… |
 | `vertex-format-instance-step` | The device's own answer (rule 1): a NaN vertex attribute reaches the function in the device's encoding, where Metal reads the canonical NaN. Metal reads 0x7fc00… |
 | `vertex-step-rate-instances` | Refused on a device without `supportsNonZeroFirstInstance` (lavapipe's): a draw at a base instance other than 0 through a state that steps a layout per instance… |
-| `indirect-range-gpu-written-at-zero` | The device's own answer (rule 2): the Iris Xe (ANV, Mesa 26.2.6) does not list `VK_EXT_device_generated_commands`, so an indirect command buffer's execution is … |
-| `indirect-range-gpu-written-at-zero` | The device's own answer (rule 2): KosmicKrisp (Mesa 26.3.1) does not list `VK_EXT_device_generated_commands`, so an indirect command buffer's execution is refus… |
-| `indirect-range-gpu-written-past-zero` | The device's own answer (rule 2): the Iris Xe (ANV, Mesa 26.2.6) does not list `VK_EXT_device_generated_commands`, so an indirect command buffer's execution is … |
-| `indirect-range-gpu-written-past-zero` | The device's own answer (rule 2): KosmicKrisp (Mesa 26.3.1) does not list `VK_EXT_device_generated_commands`, so an indirect command buffer's execution is refus… |
-| `indirect-range-written-by-an-earlier-draw` | The device's own answer (rule 2): the Iris Xe (ANV, Mesa 26.2.6) does not list `VK_EXT_device_generated_commands`, so an indirect command buffer's execution is … |
-| `indirect-range-written-by-an-earlier-draw` | The device's own answer (rule 2): KosmicKrisp (Mesa 26.3.1) does not list `VK_EXT_device_generated_commands`, so an indirect command buffer's execution is refus… |
-| `indirect-range-gpu-written-plain-draws` | The device's own answer (rule 2): the Iris Xe (ANV, Mesa 26.2.6) does not list `VK_EXT_device_generated_commands`, so an indirect command buffer's execution is … |
-| `indirect-range-gpu-written-plain-draws` | The device's own answer (rule 2): KosmicKrisp (Mesa 26.3.1) does not list `VK_EXT_device_generated_commands`, so an indirect command buffer's execution is refus… |
-| `indirect-range-gpu-written-patch-draws` | The device's own answer (rule 2): the Iris Xe (ANV, Mesa 26.2.6) does not list `VK_EXT_device_generated_commands`, so an indirect command buffer's execution is … |
-| `indirect-range-gpu-written-patch-draws` | The device's own answer (rule 2): KosmicKrisp (Mesa 26.3.1) does not list `VK_EXT_device_generated_commands`, so an indirect command buffer's execution is refus… |
-| `indirect-range-gpu-written-indexed-patch-draws` | The device's own answer (rule 2): the Iris Xe (ANV, Mesa 26.2.6) does not list `VK_EXT_device_generated_commands`, so an indirect command buffer's execution is … |
-| `indirect-range-gpu-written-indexed-patch-draws` | The device's own answer (rule 2): KosmicKrisp (Mesa 26.3.1) does not list `VK_EXT_device_generated_commands`, so an indirect command buffer's execution is refus… |
-| `indirect-commands-copied-by-a-blit` | The device's own answer (rule 2): the Iris Xe (ANV, Mesa 26.2.6) does not list `VK_EXT_device_generated_commands`, so an indirect command buffer's execution is … |
-| `indirect-commands-copied-by-a-blit` | The device's own answer (rule 2): KosmicKrisp (Mesa 26.3.1) does not list `VK_EXT_device_generated_commands`, so an indirect command buffer's execution is refus… |
-| `indirect-commands-copied-by-a-blit-plain-draws` | The device's own answer (rule 2): the Iris Xe (ANV, Mesa 26.2.6) does not list `VK_EXT_device_generated_commands`, so an indirect command buffer's execution is … |
-| `indirect-commands-copied-by-a-blit-plain-draws` | The device's own answer (rule 2): KosmicKrisp (Mesa 26.3.1) does not list `VK_EXT_device_generated_commands`, so an indirect command buffer's execution is refus… |
-| `indirect-commands-copied-by-a-blit-indexed-patch-draws` | The device's own answer (rule 2): the Iris Xe (ANV, Mesa 26.2.6) does not list `VK_EXT_device_generated_commands`, so an indirect command buffer's execution is … |
-| `indirect-commands-copied-by-a-blit-indexed-patch-draws` | The device's own answer (rule 2): KosmicKrisp (Mesa 26.3.1) does not list `VK_EXT_device_generated_commands`, so an indirect command buffer's execution is refus… |
-| `indirect-commands-copied-by-a-blit-within-a-buffer` | The device's own answer (rule 2): the Iris Xe (ANV, Mesa 26.2.6) does not list `VK_EXT_device_generated_commands`, so an indirect command buffer's execution is … |
-| `indirect-commands-copied-by-a-blit-within-a-buffer` | The device's own answer (rule 2): KosmicKrisp (Mesa 26.3.1) does not list `VK_EXT_device_generated_commands`, so an indirect command buffer's execution is refus… |
-| `indirect-commands-copied-by-a-blit-up-over-their-source` | The device's own answer (rule 2): the Iris Xe (ANV, Mesa 26.2.6) does not list `VK_EXT_device_generated_commands`, so an indirect command buffer's execution is … |
-| `indirect-commands-copied-by-a-blit-up-over-their-source` | The device's own answer (rule 2): KosmicKrisp (Mesa 26.3.1) does not list `VK_EXT_device_generated_commands`, so an indirect command buffer's execution is refus… |
-| `indirect-commands-copied-by-a-blit-down-over-their-source` | The device's own answer (rule 2): the Iris Xe (ANV, Mesa 26.2.6) does not list `VK_EXT_device_generated_commands`, so an indirect command buffer's execution is … |
-| `indirect-commands-copied-by-a-blit-down-over-their-source` | The device's own answer (rule 2): KosmicKrisp (Mesa 26.3.1) does not list `VK_EXT_device_generated_commands`, so an indirect command buffer's execution is refus… |
-| `indirect-commands-copied-by-a-kernel` | The device's own answer (rule 2): the Iris Xe (ANV, Mesa 26.2.6) does not list `VK_EXT_device_generated_commands`, so an indirect command buffer's execution is … |
-| `indirect-commands-copied-by-a-kernel` | The device's own answer (rule 2): KosmicKrisp (Mesa 26.3.1) does not list `VK_EXT_device_generated_commands`, so an indirect command buffer's execution is refus… |
-| `indirect-commands-copied-by-a-kernel-from-the-size` | The device's own answer (rule 2): the Iris Xe (ANV, Mesa 26.2.6) does not list `VK_EXT_device_generated_commands`, so an indirect command buffer's execution is … |
-| `indirect-commands-copied-by-a-kernel-from-the-size` | The device's own answer (rule 2): KosmicKrisp (Mesa 26.3.1) does not list `VK_EXT_device_generated_commands`, so an indirect command buffer's execution is refus… |
-| `indirect-commands-copied-by-a-kernel-from-the-size-constant-arguments` | The device's own answer (rule 2): the Iris Xe (ANV, Mesa 26.2.6) does not list `VK_EXT_device_generated_commands`, so an indirect command buffer's execution is … |
-| `indirect-commands-copied-by-a-kernel-from-the-size-constant-arguments` | The device's own answer (rule 2): KosmicKrisp (Mesa 26.3.1) does not list `VK_EXT_device_generated_commands`, so an indirect command buffer's execution is refus… |
-| `indirect-commands-copied-by-a-kernel-plain-draws` | The device's own answer (rule 2): the Iris Xe (ANV, Mesa 26.2.6) does not list `VK_EXT_device_generated_commands`, so an indirect command buffer's execution is … |
-| `indirect-commands-copied-by-a-kernel-plain-draws` | The device's own answer (rule 2): KosmicKrisp (Mesa 26.3.1) does not list `VK_EXT_device_generated_commands`, so an indirect command buffer's execution is refus… |
-| `indirect-commands-copied-by-a-vertex-function` | The device's own answer (rule 2): the Iris Xe (ANV, Mesa 26.2.6) does not list `VK_EXT_device_generated_commands`, so an indirect command buffer's execution is … |
-| `indirect-commands-copied-by-a-vertex-function` | The device's own answer (rule 2): KosmicKrisp (Mesa 26.3.1) does not list `VK_EXT_device_generated_commands`, so an indirect command buffer's execution is refus… |
-| `indirect-commands-copied-by-a-vertex-function-from-the-size` | The device's own answer (rule 2): the Iris Xe (ANV, Mesa 26.2.6) does not list `VK_EXT_device_generated_commands`, so an indirect command buffer's execution is … |
-| `indirect-commands-copied-by-a-vertex-function-from-the-size` | The device's own answer (rule 2): KosmicKrisp (Mesa 26.3.1) does not list `VK_EXT_device_generated_commands`, so an indirect command buffer's execution is refus… |
-| `indirect-commands-encoded-by-the-cpu` | The device's own answer (rule 2): the Iris Xe (ANV, Mesa 26.2.6) does not list `VK_EXT_device_generated_commands`, so an indirect command buffer's execution is … |
-| `indirect-commands-encoded-by-the-cpu` | The device's own answer (rule 2): KosmicKrisp (Mesa 26.3.1) does not list `VK_EXT_device_generated_commands`, so an indirect command buffer's execution is refus… |
-| `indirect-commands-encoded-by-the-cpu-and-a-kernel` | The device's own answer (rule 2): the Iris Xe (ANV, Mesa 26.2.6) does not list `VK_EXT_device_generated_commands`, so an indirect command buffer's execution is … |
-| `indirect-commands-encoded-by-the-cpu-and-a-kernel` | The device's own answer (rule 2): KosmicKrisp (Mesa 26.3.1) does not list `VK_EXT_device_generated_commands`, so an indirect command buffer's execution is refus… |
-| `indirect-commands-encoded-by-the-cpu-indexed-patch-draws` | The device's own answer (rule 2): the Iris Xe (ANV, Mesa 26.2.6) does not list `VK_EXT_device_generated_commands`, so an indirect command buffer's execution is … |
-| `indirect-commands-encoded-by-the-cpu-indexed-patch-draws` | The device's own answer (rule 2): KosmicKrisp (Mesa 26.3.1) does not list `VK_EXT_device_generated_commands`, so an indirect command buffer's execution is refus… |
-| `indirect-commands-encoded-by-the-cpu-patch-draws` | The device's own answer (rule 2): the Iris Xe (ANV, Mesa 26.2.6) does not list `VK_EXT_device_generated_commands`, so an indirect command buffer's execution is … |
-| `indirect-commands-encoded-by-the-cpu-patch-draws` | The device's own answer (rule 2): KosmicKrisp (Mesa 26.3.1) does not list `VK_EXT_device_generated_commands`, so an indirect command buffer's execution is refus… |
-| `indirect-commands-encoded-by-the-cpu-plain-draws` | The device's own answer (rule 2): the Iris Xe (ANV, Mesa 26.2.6) does not list `VK_EXT_device_generated_commands`, so an indirect command buffer's execution is … |
-| `indirect-commands-encoded-by-the-cpu-plain-draws` | The device's own answer (rule 2): KosmicKrisp (Mesa 26.3.1) does not list `VK_EXT_device_generated_commands`, so an indirect command buffer's execution is refus… |
-| `indirect-commands-encoded-by-the-cpu-reset-and-encoded-again` | The device's own answer (rule 2): the Iris Xe (ANV, Mesa 26.2.6) does not list `VK_EXT_device_generated_commands`, so an indirect command buffer's execution is … |
-| `indirect-commands-encoded-by-the-cpu-reset-and-encoded-again` | The device's own answer (rule 2): KosmicKrisp (Mesa 26.3.1) does not list `VK_EXT_device_generated_commands`, so an indirect command buffer's execution is refus… |
-| `indirect-commands-inherit-buffers` | The device's own answer (rule 2): the Iris Xe (ANV, Mesa 26.2.6) does not list `VK_EXT_device_generated_commands`, so an indirect command buffer's execution is … |
-| `indirect-commands-inherit-buffers` | The device's own answer (rule 2): KosmicKrisp (Mesa 26.3.1) does not list `VK_EXT_device_generated_commands`, so an indirect command buffer's execution is refus… |
-| `indirect-commands-inherit-buffers-indexed-draws` | The device's own answer (rule 2): the Iris Xe (ANV, Mesa 26.2.6) does not list `VK_EXT_device_generated_commands`, so an indirect command buffer's execution is … |
-| `indirect-commands-inherit-buffers-indexed-draws` | The device's own answer (rule 2): KosmicKrisp (Mesa 26.3.1) does not list `VK_EXT_device_generated_commands`, so an indirect command buffer's execution is refus… |
-| `indirect-commands-inherit-buffers-indexed-patch-draws` | The device's own answer (rule 2): the Iris Xe (ANV, Mesa 26.2.6) does not list `VK_EXT_device_generated_commands`, so an indirect command buffer's execution is … |
-| `indirect-commands-inherit-buffers-indexed-patch-draws` | The device's own answer (rule 2): KosmicKrisp (Mesa 26.3.1) does not list `VK_EXT_device_generated_commands`, so an indirect command buffer's execution is refus… |
-| `indirect-commands-inherit-buffers-over-their-own` | The device's own answer (rule 2): the Iris Xe (ANV, Mesa 26.2.6) does not list `VK_EXT_device_generated_commands`, so an indirect command buffer's execution is … |
-| `indirect-commands-inherit-buffers-over-their-own` | The device's own answer (rule 2): KosmicKrisp (Mesa 26.3.1) does not list `VK_EXT_device_generated_commands`, so an indirect command buffer's execution is refus… |
 | `pixel-samplers-rgba16f-nearest-border` | The device's own answer (rule 1): `norm` differs from Metal's (`arg`, `const` and `slot` read Metal's answer). The device's nearest filter at the normalized coo… |
 | `pixel-samplers-rgba16f-nearest-border` | The device's own answer (rule 1): `norm` differs from Metal's (`arg`, `const` and `slot` read Metal's answer). The device's nearest filter at the normalized coo… |
 | `pixel-samplers-rgba16f-nearest-border` | The device's own answer (rule 1): `norm` differs from Metal's (`arg`, `const` and `slot` read Metal's answer). The device's nearest filter at the normalized coo… |

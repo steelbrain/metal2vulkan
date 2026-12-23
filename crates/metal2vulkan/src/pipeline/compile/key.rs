@@ -413,6 +413,10 @@ pub fn function_key(
         h.bytes(b"depth-range-fold");
     }
     // Appended only when set.
+    if inputs.indirect_records {
+        h.bytes(b"indirect-records");
+    }
+    // Appended only when set.
     if inputs.viewport_fold {
         h.bytes(b"viewport-fold");
     }

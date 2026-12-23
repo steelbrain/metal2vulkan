@@ -1616,7 +1616,7 @@ fn written() -> vk::MemoryBarrier2<'static> {
         .src_stage_mask(vk::PipelineStageFlags2::ALL_TRANSFER)
         .src_access_mask(vk::AccessFlags2::TRANSFER_WRITE)
         .dst_stage_mask(vk::PipelineStageFlags2::ALL_COMMANDS)
-        .dst_access_mask(vk::AccessFlags2::MEMORY_READ | vk::AccessFlags2::MEMORY_WRITE)
+        .dst_access_mask(crate::record::EVERY_ACCESS)
 }
 
 /// Records the barrier that ends a blit of an image: `back`, its subresources' moves home, with

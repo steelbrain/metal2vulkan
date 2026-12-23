@@ -273,6 +273,12 @@ pub struct VariantKey {
     /// a function links with every attribute pulled.
     #[cfg_attr(feature = "serde", serde(default))]
     pub pulled_attributes: bool,
+    /// The render pipeline runs an indirect command buffer's commands as the draws of a multi-draw
+    /// over their records, and its functions read what a command states there
+    /// (`LoweringInputs::indirect_records`): the form of a state made for indirect command buffers
+    /// on a device a consumer runs no generated commands on.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub indirect_records: bool,
     /// The render pipeline is made against a render pass object whose one subpass takes each
     /// colour attachment below [`IN_PLACE_COLORS`](crate::pipeline::IN_PLACE_COLORS) as the
     /// input attachment of its own index too (`LoweringInputs::input_attachments`): its fragment
@@ -319,6 +325,7 @@ impl VariantKey {
             && !self.depth_range_fold
             && !self.viewport_fold
             && !self.pulled_attributes
+            && !self.indirect_records
             && !self.input_attachments
             && !self.tile_image_attachments
     }
@@ -330,7 +337,7 @@ impl VariantKey {
     /// the fragment function the colors it writes zero to and those it drops, its depth's clamp
     /// range and whether its draws' tests are read-only, for a tile function the imageblock bytes
     /// its pass keeps, and for the vertex function the
-    /// dropped `Layer` output and the window depth
+    /// dropped `Layer` output, the window depth and its commands' records
     /// (a vertex function's projection is derived from the vertex descriptor when the pipeline
     /// compiles, `Device::render_variant_key`). A key carries no stage-input descriptor: a kernel of a
     /// compute pipeline with one compiles its variant under these inputs with the pipeline's
@@ -362,6 +369,8 @@ impl VariantKey {
         out.depth_range_fold =
             self.depth_range_fold && stage == crate::pipeline::sym::Stage::Vertex;
         out.viewport_fold = self.viewport_fold && stage == crate::pipeline::sym::Stage::Vertex;
+        out.indirect_records =
+            self.indirect_records && stage == crate::pipeline::sym::Stage::Vertex;
         out.extended_range = self
             .extended_range
             .iter()

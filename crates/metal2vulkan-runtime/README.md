@@ -310,7 +310,8 @@ each `execute_commands_in_buffer` or `execute_commands_in_buffer_with_range` cal
 length and a range a buffer holds by the indirect command buffer's size, the most it runs
 (`indirect_execution_commands`), the same for a frame that executes the same ranges, and the runs of
 neighbouring commands of one pipeline state that executions of commands that set their own drew
-(`indirect_state_runs`); the
+(`indirect_state_runs`), and the multi-draws over the commands' records they were recorded as on a
+device without generated commands (`indirect_record_draws`); the
 submissions whose `vkQueueSubmit2` answered out of memory and were retried (`submit_retries`), and
 the guest's command buffers that ended `OutOfMemory` when the retry answered so too
 (`command_buffers_out_of_memory`, Queues, command buffers and events below); the allocations whose
@@ -9064,7 +9065,10 @@ cache is answered compile-required on both.
 
 `Device::new_indirect_command_buffer` (`newIndirectCommandBufferWithDescriptor:maxCommandCount:options:`)
 makes a buffer of draw commands on a device that enables `VK_EXT_device_generated_commands` and
-`VK_KHR_maintenance5` (`floor::INDIRECT_COMMANDS`, in the Floor's extensions). The runtime builds
+`VK_KHR_maintenance5` (`floor::INDIRECT_COMMANDS`, in the Floor's extensions), whose executions
+run the commands as generated commands, and on a device without them whose multi-draws can run the
+commands' records (Draws over the records, below). What follows is of both, but where it names
+generated commands. The runtime builds
 the commands a kernel, a render pipeline state's function or the CPU encodes: plain triangle draws
 (`MTLIndirectCommandTypeDraw`), indexed triangle draws (`MTLIndirectCommandTypeDrawIndexed`),
 patch draws (`MTLIndirectCommandTypeDrawPatches`) and indexed patch draws
@@ -9162,7 +9166,7 @@ pass's end orders its writes before every later command.
   an imported or an exported one is `Refusal::PlacedBlock`, an offset off the alignment
   `Refusal::PlacedAlignment` and a range that leaves the block `Refusal::BufferPastBlock`.
 - `RenderCommandEncoder::execute_commands_in_buffer` runs the range in parts, in order, the last
-  part the rest: one `vkCmdExecuteGeneratedCommandsEXT` a part, a sequence a command, of the kind
+  part the rest: with generated commands, one `vkCmdExecuteGeneratedCommandsEXT` a part, a sequence a command, of the kind
   of draw the encoder's pipeline state draws, with that state and the encoder's render state. A
   state whose vertex function is post-tessellation draws its patch kind (patch draws for a
   control-point index type of none, else indexed patch draws); any other state draws plain and
@@ -9238,8 +9242,57 @@ pass's end orders its writes before every later command.
 - Of `VK_KHR_maintenance5` the runtime uses one structure, `VkBufferUsageFlags2CreateInfoKHR`, for
   the preprocess buffers' `VK_BUFFER_USAGE_2_PREPROCESS_BUFFER_BIT_EXT`.
 
+### Draws over the records
+
+A device that does not list both extensions runs an execution as multi-draws over the same
+records where it reports `multiDrawIndirect` and `drawIndirectCount`, which creation then enables
+(Indirect draws, in the Floor; `floor::INDIRECT_DRAWS`, `floor::IndirectCommandForm`). The floor's
+`shaderDrawParameters` and `drawIndirectFirstInstance` are the form's other two. The records, their encoding by a kernel, a
+render function or the CPU, their resets, copies and places, the pipeline states kept beside them
+and the count kernel are the same in both forms.
+
+- Each part of an execution is one `vkCmdDrawIndirect`, or one `vkCmdDrawIndirectCount` over a
+  range a buffer holds, whose arguments are the commands' own in their records, a stride apart: no
+  layout, no preprocess region and no further copy of a command. A part is as many commands as
+  `maxDrawIndirectCount` takes. A buffer of plain and indexed draws runs each command as two
+  multi-draws of one draw, in command order, as generated commands do.
+  `Metrics::indirect_record_draws` counts the multi-draws.
+- A multi-draw changes no push constant and no index buffer between its draws. So the functions of a
+  state made with `supportIndirectCommandBuffers` are lowered on such a device to read what a
+  command states in its record (the translator's `VariantKey::indirect_records`): the vertex function
+  finds its command by `DrawIndex` past the part's first command and loads its own slots' addresses
+  from the record, the fragment function loads its own from the command the vertex function passes
+  it, and a tessellation's control stage loads the factors' and the indices' addresses. An indexed
+  command draws as many vertices as it has indices, with no index buffer, and the vertex function
+  loads each index from the buffer the record names and adds the base vertex.
+- A direct draw of such a state runs the same functions, over a record of zeros, or for patches one
+  the draw writes that holds its own addresses.
+- The two forms differ in what they take. This one takes no token, so
+  `maxIndirectCommandsTokenCount` refuses no execution (`Tokens`), and a command's slot may lie in
+  a parameter block (`DrawInput`), since its function reads the record in its place; its
+  device needs no `supportedIndirectCommandsShaderStages` for patch draws (`TessellationStages`),
+  nor `maxIndirectSequenceCount` for a buffer's commands (`Capacity` is then a count of 0 alone). Every
+  other refusal below is both forms'.
+
 ### Known gaps of indirect command buffers
 
+- A device that lists `VK_EXT_device_generated_commands` and `VK_KHR_maintenance5` and falls short of
+  what an execution needs of them (a feature of either, the Vulkan index buffer token's input mode,
+  the vertex and fragment stages, or a stride and a token offset of 560 bytes) refuses every indirect
+  command buffer (`Extension`), where a device without them draws over the records.
+- On a device without `VK_EXT_device_generated_commands`, and on no other, an indexed command draws
+  without an index buffer (Draws over the records, above), so its vertex function runs once for each
+  index: no result is shared by the triangles that name one vertex. An indexed mesh takes about
+  twice the GPU time of the same draws made directly: on an Iris Xe (ANV, Mesa 26.2.6) four commands
+  of 6,144 indices each over a grid of 1,089 vertices take 27 us, where direct draws with a state
+  not made for indirect command buffers take 13 us. An execution there costs about 6 us of GPU time
+  beside its draws: 16 commands of a quad take 15 us against 9 us, and 1,024 take 76 us against 69
+  us.
+- On such a device a function of a state made with `supportIndirectCommandBuffers` loads each buffer
+  address it reads from its command's record, in the fragment function too, where another draw
+  pushes them, and the state's direct draws load theirs from a record of zeros first. Its content
+  keeps no record in the cache directory, so a later process finds each function's lowering there
+  by its own key.
 - A buffer whose `commandTypes` holds both `MTLIndirectCommandTypeDraw` and
   `MTLIndirectCommandTypeDrawIndexed`, executed with a render pipeline state without tessellation,
   costs two executions a command, where Metal runs one execution for the whole range: an
@@ -9421,16 +9474,11 @@ pass's end orders its writes before every later command.
   bug. The part search asks from one command up, doubling, so it asks at no count the wrap
   reaches, and the parts are small: 64 commands of four buffers take 557,568 bytes (8,712 a
   command; 134,750,208 bytes at 1,024 commands).
-- On the Iris Xe (ANV, Mesa 26.2.6), which does not list `VK_EXT_device_generated_commands`, an
-  indirect command buffer is refused (`Gap::IndirectCommandBuffers`,
-  `IndirectCommandsKind::Extension`).
-- On the UHD 630 (its Windows driver), which does not list `VK_EXT_device_generated_commands`, an
-  indirect command buffer is refused the same way.
-- On the Mac host (KosmicKrisp, Mesa 26.3.1, on an Apple M3 Max), which does not list
-  `VK_EXT_device_generated_commands`, an indirect command buffer is refused the same way.
-- On AMD's open Linux driver (AMDVLK 2025.Q2.1) on the Radeon 780M, which lists
-  `VK_KHR_maintenance5` but not `VK_EXT_device_generated_commands` (`vulkaninfo`), an indirect
-  command buffer is refused the same way.
+- A device that offers neither generated commands nor both features of the draws over the records
+  refuses an indirect command buffer (`Gap::IndirectCommandBuffers`,
+  `IndirectCommandsKind::Extension`). The Iris Xe (ANV, Mesa 26.2.6), the UHD 630 (its Windows
+  driver), the Mac host (KosmicKrisp, Mesa 26.3.1, on an Apple M3 Max) and AMD's open Linux driver
+  (AMDVLK 2025.Q2.1) on the Radeon 780M do not list `VK_EXT_device_generated_commands`.
 - Refused by `Gap::IndirectCommandBuffers`, naming its `IndirectCommandsKind`: command types other
   than the four draws, or none (`CommandTypes`, which names the descriptor's types), patch draws of
   either kind on a device
@@ -10440,6 +10488,19 @@ covers them all. This was read in the release's source, not reproduced in the la
 | Extended-dynamic-state feature | Structure | Used for |
 |---|---|---|
 | `extendedDynamicState` | `VkPhysicalDeviceExtendedDynamicStateFeaturesEXT` | no state of the runtime's; RADV 26.3.1's cache of fragment epilogs, which a depth or stencil output under a dynamic test enable draws through |
+
+### Indirect draws
+
+Where the device does not enable `VK_EXT_device_generated_commands` and reports both features
+below, device creation enables the two, and an indirect command buffer's commands run as
+multi-draws over their records (Draws over the records, above); where it lacks either, creation
+enables neither for them, and an indirect command buffer is refused
+(`IndirectCommandsKind::Extension`).
+
+| Indirect-draw feature | Structure | Used for |
+|---|---|---|
+| `multiDrawIndirect` | `VkPhysicalDeviceFeatures` | an execution's commands as the draws of one `vkCmdDrawIndirect` over their records |
+| `drawIndirectCount` | `VkPhysicalDeviceVulkan12Features` | the same over a range a buffer holds, each part's count the count kernel's (`vkCmdDrawIndirectCount`) |
 
 ### Mesh stages
 

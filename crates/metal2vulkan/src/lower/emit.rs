@@ -188,6 +188,11 @@ pub struct EmitCx<'a> {
     /// entry block but where a hook closed a construct there: a dispatch past its grid
     /// (`dispatch::emit_entry`) returns from an arm, and the hooks after it run in its merge.
     hooks_block: Option<SBlockId>,
+    /// The block the hook that finds what the invocation draws ends in
+    /// (`stage_io::emit_draw_entry`), which the later hooks and the body follow: what it holds of
+    /// the draw or its command outlives a construct a later hook closes, as a pulled attribute's
+    /// fetch of an unaligned element does.
+    draw_block: Option<SBlockId>,
     /// While a workgroup synchronization of a predicated walk is emitted, the calling invocation's
     /// live flag: a lane that is not live takes part with null operands. `None`: every invocation
     /// executing the synchronization is live.
@@ -259,6 +264,8 @@ enum Invariant {
     BlockLine(u32),
     /// A value of a buffer slot's address ([`SlotMemo`]).
     Slot(SlotMemo),
+    /// A value of the indirect command the invocation draws ([`CommandMemo`]).
+    Command(CommandMemo),
     /// Value `part` of texture slot `texture`'s extended-range decode for a site of lanes `lanes`
     /// (`width` of them) ([`EmitCx::extended_decode`]), made from its word in the function's first
     /// block.
@@ -277,6 +284,18 @@ enum Invariant {
         lanes: u8,
         part: u8,
     },
+}
+
+/// A value of the indirect command an invocation draws (`stage_io::record`), made once in the
+/// function's first blocks, before the body.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum CommandMemo {
+    /// Its index in its buffer.
+    Index,
+    /// The device address of its record.
+    Address,
+    /// The draw builtin of a stage-IO object, as the command states it.
+    Builtin(usize),
 }
 
 /// A value of a buffer slot's address under the identity domains, made once
@@ -307,6 +326,7 @@ impl<'a> EmitCx<'a> {
             spine: Vec::new(),
             entry_block: None,
             hooks_block: None,
+            draw_block: None,
             live: None,
             active: None,
             entry_live: None,
@@ -357,7 +377,7 @@ impl<'a> EmitCx<'a> {
     /// Whether block `at` dominates every block of the body: the function's entry block, or the
     /// block the entry hooks end in.
     fn dominates_body(&self, at: SBlockId) -> bool {
-        Some(at) == self.entry_block || Some(at) == self.hooks_block
+        [self.entry_block, self.draw_block, self.hooks_block].contains(&Some(at))
     }
 
     /// Record the function's entry block before the entry hooks run: a hook that runs after one
@@ -366,6 +386,12 @@ impl<'a> EmitCx<'a> {
     /// hooks stand.
     fn begin_hooks(&mut self, fb: &FunctionBuilder<'_>) -> BResult<()> {
         self.entry_block = fb.entry_block();
+        Ok(())
+    }
+
+    /// Record the open block as the one what the invocation draws is found in.
+    fn end_draw_hook(&mut self, fb: &FunctionBuilder<'_>) -> BResult<()> {
+        self.draw_block = fb.current_block();
         Ok(())
     }
 
@@ -553,6 +579,8 @@ impl<'a> EmitCx<'a> {
                 self.fold_tail(fb)?;
             }
         }
+        // A slot an indirect command binds itself is at its command's word.
+        stage_io::record::slot_words(self, fb)?;
         // Each slot's direct base and Metal address, made here, before the hooks and the body:
         // every block recalls them, so every application of a function the body repeats reads
         // them from before it and the applications stay the same code, which `spirv::roll` writes
@@ -640,6 +668,51 @@ impl<'a> EmitCx<'a> {
         self.remember(fb, before, b);
         self.remember(fb, length, l);
         Ok((b, l))
+    }
+
+    /// The value of `key` made by `make` once, where an earlier one dominates the open block.
+    pub(crate) fn command_value(
+        &mut self,
+        fb: &mut FunctionBuilder<'_>,
+        key: CommandMemo,
+        make: impl FnOnce(&mut Self, &mut FunctionBuilder<'_>) -> BResult<SValue>,
+    ) -> BResult<SValue> {
+        if let Some(v) = self.recall_command(fb, key) {
+            return Ok(v);
+        }
+        let v = make(self, fb)?;
+        self.remember_command(fb, key, v);
+        Ok(v)
+    }
+
+    /// The value of `key` where the block that made it dominates the open block.
+    pub(crate) fn recall_command(
+        &self,
+        fb: &FunctionBuilder<'_>,
+        key: CommandMemo,
+    ) -> Option<SValue> {
+        self.recall(fb, Invariant::Command(key))
+    }
+
+    /// Record `v`, made in the open block, as the value of `key` there.
+    pub(crate) fn remember_command(
+        &mut self,
+        fb: &FunctionBuilder<'_>,
+        key: CommandMemo,
+        v: SValue,
+    ) {
+        self.remember(fb, Invariant::Command(key), v);
+    }
+
+    /// Record `v`, made in the function's first block, as the value of push field `field` there, in
+    /// place of the one [`EmitCx::load_push_fields`] loaded.
+    pub(crate) fn replace_push_field(
+        &mut self,
+        fb: &FunctionBuilder<'_>,
+        field: PushField,
+        v: SValue,
+    ) {
+        self.remember(fb, Invariant::Push(field), v);
     }
 
     /// The value of `key` where the block that made it dominates the open block.
@@ -899,10 +972,10 @@ impl<'a> EmitCx<'a> {
             }
         }
         self.spine.truncate(spine);
-        let (entry, hooks) = (self.entry_block, self.hooks_block);
+        let hooks = [self.entry_block, self.draw_block, self.hooks_block];
         let kept = &self.spine;
         self.memo
-            .retain(|(_, _, at)| Some(*at) == entry || Some(*at) == hooks || kept.contains(at));
+            .retain(|(_, _, at)| hooks.contains(&Some(*at)) || kept.contains(at));
     }
 }
 
@@ -1023,6 +1096,7 @@ impl<'a> Emitter<'a> {
                 spine: Vec::new(),
                 entry_block: None,
                 hooks_block: None,
+                draw_block: None,
                 live: None,
                 active: None,
                 entry_live: None,
@@ -1703,6 +1777,7 @@ pub fn emit_module(e: &Entry, plan: &Plan, m: &mut Meter) -> Result<Emitted, Err
                 .and_then(|()| dispatch::emit_entry(&mut em.cx, &mut fb))
                 // What the invocation draws before any hook reads an index.
                 .and_then(|()| stage_io::emit_draw_entry(&mut em.cx, &mut fb))
+                .and_then(|()| em.cx.end_draw_hook(&fb))
                 .and_then(|()| stage_io::emit_entry(&mut em.cx, &mut fb))
                 .and_then(|()| tessellation::emit_entry(&mut em.cx, &mut fb))
                 .and_then(|()| fragment::emit_entry(&mut em.cx, &mut fb))

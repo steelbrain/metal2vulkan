@@ -2324,6 +2324,10 @@ attributes #0 = { mustprogress nofree nounwind willreturn memory(read) }
                 println!("texture buffer words shapes: {name}: no indirect command buffers");
                 return;
             };
+            if indirect.reads_records() {
+                println!("texture buffer words shapes: {name}: no generated commands");
+                return;
+            }
             for (what, d, class, draw) in contents {
                 if draw == CommandDraw::Patches && !indirect.limits.tessellation_stages {
                     println!("texture buffer words shapes: {name}: {what}: no tessellation stages");

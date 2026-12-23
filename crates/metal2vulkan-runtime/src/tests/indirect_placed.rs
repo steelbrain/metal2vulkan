@@ -21,11 +21,11 @@
 
 use crate::pipeline::address_word;
 use crate::ring::SPARE;
-use crate::tests::command::on_device::each_device;
 use crate::tests::devices_of_the_cfgs_kind;
 use crate::tests::draw::on_device::{library, pass, read, run, target, Buffers};
 use crate::tests::indirect::on_device::{
-    descriptor, direct, drawn, encode, first, flagged, kernel, marks, ok, want, words, Scene, N,
+    descriptor, direct, drawn, each_form, encode, first, flagged, kernel, marks, ok, want, words,
+    Scene, N,
 };
 use crate::tests::labels::Label;
 use crate::{
@@ -189,10 +189,10 @@ fn every_device_draws_commands_placed_in_a_block_as_their_draws_direct() {
     let Some(indexed) = library(&engine_dir().join("icb_merged_indexed.ll")) else {
         return;
     };
-    each_device(Label::IcbPlaced, |name, _, device| {
+    each_form(Label::IcbPlaced, |name, _, device| {
         let d = descriptor(3, 1);
         if device.core().indirect.is_none() {
-            println!("{name}: no VK_EXT_device_generated_commands");
+            println!("{name}: no form of indirect command buffers");
             return;
         }
         let SizeAndAlign { size, align } =
@@ -286,9 +286,9 @@ fn every_device_reads_zeros_through_a_nil_buffer_in_the_first_commit_after_them(
     let Some(indexed) = library(&engine_dir().join("icb_merged_indexed.ll")) else {
         return;
     };
-    each_device(Label::IcbZeros, |name, _, device| {
+    each_form(Label::IcbZeros, |name, _, device| {
         if device.core().indirect.is_none() {
-            println!("{name}: no VK_EXT_device_generated_commands");
+            println!("{name}: no form of indirect command buffers");
             return;
         }
         // The pool's first free range, where the zeros and the records go, holds ones.
@@ -412,7 +412,7 @@ fn encoded(name: &str, physical: &PhysicalDevice, indexed: &Library) -> Option<K
     let device = ok(name, Device::new(physical, DeviceOptions::default()));
     let d = descriptor(3, 1);
     if device.core().indirect.is_none() {
-        println!("icb_replay: {name}: no VK_EXT_device_generated_commands");
+        println!("icb_replay: {name}: no form of indirect command buffers");
         return None;
     }
     if !device.buffer_device_address_capture_replay() {

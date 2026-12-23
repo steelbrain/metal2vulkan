@@ -35,6 +35,12 @@
 /// indexed (or patch) draw's arguments and the plain draw's.
 const TAIL_BYTES: u32 = 16 + 8 + 4 + 20 + 16;
 
+// A slot count and a record's slot words fit their bits of the pushed word.
+const _: () = assert!(
+    2 * IndirectDrawLayout::MAX_SLOTS < 1 << IndirectDrawLayout::PUSHED_BITS
+        && 3 * IndirectDrawLayout::PUSHED_BITS <= IndirectDrawLayout::INDEXED_BIT
+);
+
 /// Where each field of a command lies, for a buffer of `vertex_slots` vertex and
 /// `fragment_slots` fragment buffer slots per command (Metal's `maxVertexBufferBindCount` and
 /// `maxFragmentBufferBindCount`).
@@ -74,6 +80,15 @@ impl IndirectDrawLayout {
     pub const INDEX_UINT16: u32 = 0;
     /// See [`Self::INDEX_UINT16`].
     pub const INDEX_UINT32: u32 = 1;
+
+    /// The bytes of a command past its slots' words.
+    pub(crate) const TAIL_BYTES: u32 = TAIL_BYTES;
+    /// The offset past a command's slot words of its indexed draw's first instance.
+    pub(crate) const FIRST_INSTANCE_PAST_SLOTS: u32 = 28 + 16;
+    /// The bits of each count of [`Self::push_word`].
+    pub(crate) const PUSHED_BITS: u32 = 8;
+    /// The bit of [`Self::push_word`] set for indexed draws.
+    pub(crate) const INDEXED_BIT: u32 = 24;
 
     /// The layout of commands holding `vertex_slots` and `fragment_slots` slots; `None` past
     /// [`Self::MAX_SLOTS`] of either.
@@ -150,6 +165,23 @@ impl IndirectDrawLayout {
     /// count 0 under a plain draw, and this one's under any other).
     pub fn plain_draw(self) -> u32 {
         self.index() + 48
+    }
+
+    /// The word a consumer that runs commands of the layout as the draws of a multi-draw pushes at
+    /// `PushField::IndirectLayout`: the slot words of a command in bits 0 to 7; the vertex and the
+    /// fragment slots it binds itself in bits 8 to 15 and 16 to 23, none where the buffer inherits
+    /// the encoder's (`inheritBuffers`); and bit 24 for a multi-draw of its indexed draws
+    /// ([`Self::draw`]), which it makes without an index buffer.
+    pub fn push_word(self, inherits_buffers: bool, indexed: bool) -> u32 {
+        let slots = self.vertex_slots + self.fragment_slots;
+        let own = match inherits_buffers {
+            true => 0,
+            false => {
+                self.vertex_slots << Self::PUSHED_BITS
+                    | self.fragment_slots << (2 * Self::PUSHED_BITS)
+            }
+        };
+        slots | own | u32::from(indexed) << Self::INDEXED_BIT
     }
 
     /// The offset in the buffer's memory of command `command`.
@@ -252,6 +284,24 @@ mod tests {
         assert_eq!(
             (none.stride(), none.index(), none.draw(), none.plain_draw()),
             (64, 0, 28, 48)
+        );
+    }
+
+    /// The pushed word holds the slot words, the slots a command binds itself, and whether its
+    /// draws are indexed; a direct draw's is 0.
+    #[test]
+    fn the_pushed_word_holds_the_slots_and_the_kind() {
+        let layout = IndirectDrawLayout::new(31, 7).expect("a layout");
+        assert_eq!(
+            layout.push_word(false, true),
+            38 | 31 << 8 | 7 << 16 | 1 << 24
+        );
+        assert_eq!(layout.push_word(true, false), 38);
+        let none = IndirectDrawLayout::new(0, 0).expect("a layout");
+        assert_eq!(none.push_word(false, false), 0);
+        assert_eq!(
+            layout.draw() + 16,
+            layout.index() + IndirectDrawLayout::FIRST_INSTANCE_PAST_SLOTS
         );
     }
 

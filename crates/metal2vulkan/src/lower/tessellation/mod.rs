@@ -225,8 +225,8 @@ pub struct EvalPlan {
     /// `[[patch(_, N)]]` (0 when unstated).
     pub control_points: u32,
     /// Whether the module declares `TessCoord`, the patch-index input, the patch-position
-    /// input, the instance input, the base-instance input, `ViewIndex`, and the control points'
-    /// elements.
+    /// input, the instance input, the base-instance input, `ViewIndex`, the control points'
+    /// elements, and the command input.
     pub coord: bool,
     pub patch: bool,
     pub position: bool,
@@ -234,6 +234,7 @@ pub struct EvalPlan {
     pub base_instance: bool,
     pub view: bool,
     pub elements: bool,
+    pub command: bool,
     /// Every used parameter this family owns.
     pub params: Vec<EvalParam>,
     /// The members each control-point call's result has read, by call.
@@ -473,6 +474,7 @@ pub fn plan_entry(cx: &mut SelectCx<'_>) -> Result<(), Error> {
         base_instance: false,
         view: false,
         elements: false,
+        command: false,
         params: Vec::new(),
         reads,
     });
@@ -483,6 +485,13 @@ pub fn plan_entry(cx: &mut SelectCx<'_>) -> Result<(), Error> {
 /// (`stage_io::PrimitiveIdStore::Patch`).
 pub fn read_patch_position(cx: &mut SelectCx<'_>) -> Result<(), Error> {
     eval(cx)?.position = true;
+    Ok(())
+}
+
+/// Declare the command input, the indirect command the patch's draw is
+/// (`stage_io::record::CommandIndex::Patch`).
+pub fn read_command(cx: &mut SelectCx<'_>) -> Result<(), Error> {
+    eval(cx)?.command = true;
     Ok(())
 }
 
@@ -815,6 +824,7 @@ pub struct Declared {
     pub base_instance: Option<GlobalId>,
     pub view: Option<GlobalId>,
     pub elements: Option<GlobalId>,
+    pub command: Option<GlobalId>,
 }
 
 /// Declare the evaluation entry's inputs and add its patch domain to `modes`.
@@ -863,6 +873,10 @@ pub fn declare(
         let at = TessellationStage::CONTROL_POINT_LOCATION;
         let ty = element_array(mb, e.control_points)?;
         d.elements = Some(mb.fixed_io(at, IoDir::Input, ty, true)?);
+    }
+    if e.command {
+        let at = TessellationStage::COMMAND_LOCATION;
+        d.command = Some(mb.fixed_io(at, IoDir::Input, u32_, true)?);
     }
     Ok(d)
 }
@@ -955,6 +969,12 @@ pub fn emit_entry(cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>) -> BResult<
 pub fn patch_position(cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>) -> BResult<SValue> {
     let position = cx.decl.families.tessellation.position;
     load(cx, fb, position)
+}
+
+/// The indirect command the patch's draw is, the command input ([`read_command`]), loaded here.
+pub fn command(cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>) -> BResult<SValue> {
+    let command = cx.decl.families.tessellation.command;
+    load(cx, fb, command)
 }
 
 /// The value of builtin `b` of the evaluation entry in its lowered representation, loaded at

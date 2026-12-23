@@ -2676,6 +2676,8 @@ impl Parameters {
                 | FieldValue::IndirectRange
                 | FieldValue::IndirectSequence
                 | FieldValue::IndirectBase
+                | FieldValue::IndirectRecords
+                | FieldValue::IndirectLayout
                 | FieldValue::GroupCounts => {}
             }
         }

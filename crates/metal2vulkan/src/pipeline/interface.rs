@@ -508,8 +508,9 @@ pub struct StageInterface {
 /// [`TessellationStage::PATCH_INDEX_LOCATION`] and [`TessellationStage::INSTANCE_LOCATION`],
 /// on a profile with `shaderDrawParameters` the base instance at
 /// [`TessellationStage::BASE_INSTANCE_LOCATION`], and, where it writes the primitive ID's
-/// varying, the patch's position at [`TessellationStage::PATCH_POSITION_LOCATION`], which the
-/// control stage writes.
+/// varying, the patch's position at [`TessellationStage::PATCH_POSITION_LOCATION`], and under
+/// `LoweringInputs::indirect_records` the patch's command at
+/// [`TessellationStage::COMMAND_LOCATION`], which the control stage writes.
 #[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
@@ -537,6 +538,10 @@ impl TessellationStage {
     /// of `ceil(N / 4)` elements, control point `k`'s element in component `k % 4` of element `k /
     /// 4`, from this location on.
     pub const CONTROL_POINT_LOCATION: u32 = 4;
+    /// The patch input holding the indirect command the patch's draw is, its index in its buffer,
+    /// under `LoweringInputs::indirect_records`: past the most control points'
+    /// elements (Metal's 32).
+    pub const COMMAND_LOCATION: u32 = 12;
 
     /// The evaluation stage of a `domain` patch of `control_points` control points.
     pub fn new(domain: PatchDomain, control_points: u32) -> TessellationStage {

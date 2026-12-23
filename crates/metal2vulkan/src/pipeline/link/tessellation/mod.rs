@@ -171,6 +171,9 @@ pub struct ControlPlan {
     /// profile with `shaderDrawParameters`, whose evaluation stage reads `[[base_instance]]`
     /// there).
     pub base_instance: bool,
+    /// Whether the stages read their command's record: the evaluation stage pushes the records'
+    /// address (`LoweringInputs::indirect_records`).
+    pub records: bool,
 }
 
 impl ControlPlan {
@@ -187,6 +190,7 @@ impl ControlPlan {
             control_points: self.stage.control_points,
             index_type: self.desc.control_point_index_type,
             base_instance: self.base_instance,
+            records: self.records,
         }
     }
 
@@ -196,6 +200,7 @@ impl ControlPlan {
             self.desc.factor_step_function,
             self.desc.factor_scale_enabled,
             self.desc.control_point_index_type,
+            self.records,
         )
     }
 
@@ -206,6 +211,7 @@ impl ControlPlan {
             self.desc.factor_step_function,
             self.desc.factor_scale_enabled,
             self.desc.control_point_index_type,
+            self.records,
         );
         Some(PushPlacement {
             stage: Stage::Vertex,
@@ -238,11 +244,11 @@ impl ControlPlan {
 }
 
 /// Check the descriptor's tessellation state `desc` (`None`: Metal's defaults) of a pipeline
-/// whose evaluation stage is `stage` and whose `maxVertexAmplificationCount` is `amplification`
+/// whose evaluation stage is `stage`, reading its command's record or not (`records`), and whose `maxVertexAmplificationCount` is `amplification`
 /// on profile `p` (see the module docs).
 pub fn control_plan(
     desc: Option<&TessellationDescriptor>,
-    stage: TessellationStage,
+    (stage, records): (TessellationStage, bool),
     amplification: u32,
     p: &DeviceProfile,
 ) -> Result<ControlPlan, Error> {
@@ -285,6 +291,7 @@ pub fn control_plan(
         desc,
         stage,
         base_instance: f.draw_parameters,
+        records,
     })
 }
 

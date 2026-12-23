@@ -1730,7 +1730,9 @@ fn identity_unsourced(f: &RuntimeFact) -> bool {
 /// (`PushField::DepthRangeFold`), and the map of its viewport, which one under the viewport fold
 /// does (`PushField::ViewportFold`); and a vertex function's indirect command buffer
 /// execution range and command (`PushField::IndirectRange`, `PushField::IndirectSequence`,
-/// `PushField::IndirectBase`). Its
+/// `PushField::IndirectBase`), or its commands' records and their layout
+/// (`PushField::IndirectRecords`, `PushField::IndirectLayout`), which a fragment function reads
+/// too. Its
 /// fields past the push window are a parameter block, whose address the window holds. Its refusal
 /// names the first form the plan holds that they do not lower ([`identity_refusal`]).
 fn identity_admits(plan: &Plan) -> Result<(), Error> {
@@ -1780,7 +1782,9 @@ fn identity_pushes(field: PushField, loc: PushLoc, views: bool) -> bool {
         | PushField::ViewportFold
         | PushField::IndirectRange
         | PushField::IndirectSequence
-        | PushField::IndirectBase => true,
+        | PushField::IndirectBase
+        | PushField::IndirectRecords
+        | PushField::IndirectLayout => true,
         PushField::CaptureIndexAddress
         | PushField::AmplificationId
         | PushField::AmplificationLayerOffset

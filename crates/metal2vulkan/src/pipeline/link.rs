@@ -75,7 +75,7 @@ use crate::pipeline::layout::{
 };
 use crate::pipeline::stage_io::StageBuiltin;
 use crate::pipeline::sym::{
-    HandleClass, ResourceKind, ResourceSlot, SlotClass, SlotRef, SpecKey, Stage,
+    HandleClass, PushField, ResourceKind, ResourceSlot, SlotClass, SlotRef, SpecKey, Stage,
 };
 use crate::pipeline::sym::{Symbol, VaryingKey};
 use crate::pipeline::vertex::VertexInputState;
@@ -335,9 +335,12 @@ pub fn link(
     let plan = match (inputs, ifaces.first().and_then(|i| i.tessellation)) {
         (LinkInputs::Render(r), Some(stage)) => {
             tessellation::check_fragment(ifaces.get(1).copied())?;
+            let records = (ifaces.first()).is_some_and(|i| {
+                (i.push.fields.iter()).any(|f| f.field == PushField::IndirectRecords)
+            });
             Some(tessellation::control_plan(
                 r.tessellation.as_ref(),
-                stage,
+                (stage, records),
                 r.max_vertex_amplification_count,
                 p,
             )?)

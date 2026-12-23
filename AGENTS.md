@@ -59,7 +59,7 @@ order, and a lower one never overrides a higher one.
    its identity, environment and policy-switch items for `metal2vulkan-runtime`, where the
    driver-bug table is `src/driver_bugs.rs`, made with its first row. One form means one form per
    Vulkan capability: where the floor cannot require a feature, that feature's query may choose a
-   second form, for the twenty-nine below only. A second form chosen by anything else is not allowed.
+   second form, for the thirty below only. A second form chosen by anything else is not allowed.
    Each form's mechanics, its figures and the known gaps it records are in the runtime README's
    sections its row links; its row carries its ruling date.
 
@@ -93,6 +93,7 @@ order, and a lower one never overrides a higher one.
    | Vertex attributes the vertex shader fetches (ruled 12-20, widened 12-21) | a layout past `maxVertexInputBindingStride` or `maxVertexInputAttributeOffset`, or one the portability subset's vertex rules refuse; or an attribute whose scaled format (`USCALED` or `SSCALED`) the device's format query does not offer as a vertex buffer | [Render pipeline states](crates/metal2vulkan-runtime/README.md#render-pipeline-states) |
    | The unswizzled fetch tail of set 1 (ruled 12-20) | the update-after-bind limits holding set 1 with the tail, and the descriptor-set layout support query taking it | [Set 1 and index grants](crates/metal2vulkan-runtime/README.md#set-1-and-index-grants) |
    | The shader's blend for a `BGR10_XR` target whose colour's destination factor is the source's colour or one minus it, without dual-source blending (ruled 12-20) | `dualSrcBlend` absent, with the attachment feedback loop or ordered colour input reads within a draw; absent with neither, the `FramebufferFetch` refusal | [Known gaps of textures](crates/metal2vulkan-runtime/README.md#known-gaps-of-textures) |
+   | Indirect commands as plain indirect draws over their records (ruled 12-22) | `VK_EXT_device_generated_commands` with `VK_KHR_maintenance5` absent, with `multiDrawIndirect` and `drawIndirectCount`, and the floor's `shaderDrawParameters` and `drawIndirectFirstInstance`; absent without those, the `Extension` refusal | [Indirect command buffers](crates/metal2vulkan-runtime/README.md#indirect-command-buffers), [Draws over the records](crates/metal2vulkan-runtime/README.md#draws-over-the-records), [Known gaps of indirect command buffers](crates/metal2vulkan-runtime/README.md#known-gaps-of-indirect-command-buffers) |
    | Capture and replay (ruled 12-22) | the device's `bufferDeviceAddressCaptureReplay`, and no driver-bug row `DriverBug::CaptureReplay`; for an import of dma-bufs, whose buffer is then a sparse one, also the external buffer query for a dma-buf and a sparse buffer made with the capture-replay flag | [Capture and replay](crates/metal2vulkan-runtime/README.md#capture-and-replay), [Replaying a block's address](crates/metal2vulkan-runtime/README.md#replaying-a-blocks-address), [Imported blocks](crates/metal2vulkan-runtime/README.md#imported-blocks) |
 
 3. **Native-like speed.** Structure decides speed: driver-owned memory, optimal images in real

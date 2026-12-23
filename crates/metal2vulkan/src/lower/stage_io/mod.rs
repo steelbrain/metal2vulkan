@@ -156,6 +156,7 @@ pub(crate) mod extended_color;
 mod extended_unorm_color;
 pub mod fetch;
 mod plan;
+pub mod record;
 pub(crate) mod stage_in;
 pub(crate) mod word_color;
 
@@ -390,6 +391,9 @@ pub struct StageIoPlan {
     /// object, where it returns one, which an invocation outside the range stores outside every
     /// clip volume before it returns.
     pub indirect_range: Option<Option<usize>>,
+    /// A function compiled under `LoweringInputs::indirect_records`: what it reads of its command's
+    /// record ([`record`]).
+    pub record: Option<record::CommandRecord>,
     /// The color outputs a fragment function compiled under `LoweringInputs::zeroed_colors`
     /// stores zero to at every return, one per such color.
     pub zeroed: Vec<Link>,
@@ -1195,11 +1199,13 @@ fn metal_interpolated_constant(
 /// in the execution range, and the de-indexed or private list form's raw index (and the private
 /// list form's base vertex).
 pub fn emit_draw_entry(cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>) -> BResult<()> {
+    record::store_command(cx, fb)?;
     // An invocation of a command outside the execution range draws nothing, before anything
     // else the function reads or writes.
     if let Some(position) = cx.plan.families.stage_io.indirect_range {
         indirect_range(cx, fb, position)?;
     }
+    record::command_builtins(cx, fb)?;
     // The de-indexed or private list form's raw index, read once in the first block, where it
     // dominates every use, and the private list form's base vertex.
     if let Some(c) = cx.plan.families.stage_io.captured_index {
@@ -1213,7 +1219,8 @@ pub fn emit_draw_entry(cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>) -> BRe
 
 /// The execution range test of a vertex function compiled under `LoweringInputs::indirect_range`:
 /// the range's location and length, two `u32`s at `PushField::IndirectRange`, and where the
-/// command (`PushField::IndirectSequence` plus `PushField::IndirectBase`) less the location is the
+/// command (`PushField::IndirectSequence` plus `PushField::IndirectBase`, or the one whose record
+/// the function reads, [`record`]) less the location is the
 /// length or more, in `u32`, the
 /// invocation stores `(2, 2, 2, 1)` as its `Position` object `position`, outside every clip volume
 /// (`x > w`), the same at every vertex of the command, and returns. A command outside the range
@@ -1224,9 +1231,14 @@ fn indirect_range(
     position: Option<usize>,
 ) -> BResult<()> {
     let range = cx.push_field(fb, PushField::IndirectRange)?;
-    let sequence = cx.push_field(fb, PushField::IndirectSequence)?;
-    let base = cx.push_field(fb, PushField::IndirectBase)?;
-    let command = fb.binary(BinOp::IAdd, sequence, base)?;
+    let command = match cx.plan.families.stage_io.record {
+        Some(_) => record::command(cx, fb)?,
+        None => {
+            let sequence = cx.push_field(fb, PushField::IndirectSequence)?;
+            let base = cx.push_field(fb, PushField::IndirectBase)?;
+            fb.binary(BinOp::IAdd, sequence, base)?
+        }
+    };
     let u32_ = fb.module().ty(SType::Int {
         width: 32,
         signed: false,
@@ -1396,6 +1408,9 @@ pub fn param_value(
         }
         None => return Err(cx.fail(format!("parameter {} has no stage-IO value", b.param))),
     };
+    if let Some(x) = record::builtin_value(cx, fb, link.object)? {
+        return to_lowered(cx, fb, &link, x);
+    }
     let x = match link.place {
         Place::Element0 if is_coverage_input(cx, link.object) => coverage_in(cx, fb, link.object)?,
         _ => {
@@ -2043,7 +2058,7 @@ pub fn emit_return(
     }
     // A rate-mapped pass's region drawn among others: its draw's index selects its viewport.
     if let (Some(_), Some(r)) = (v, cx.plan.families.stage_io.region_viewport) {
-        let index = fetch::load_builtin(cx, fb, r.draw_index)?;
+        let index = fetch::load_raw_builtin(cx, fb, r.draw_index)?;
         let link = Link {
             object: r.viewport,
             place: Place::Whole,
@@ -2151,7 +2166,7 @@ fn store_primitive_id(
         }
     };
     let first = match first {
-        FirstVertex::Builtin { index } => Some(fetch::load_builtin(cx, fb, index)?),
+        FirstVertex::Builtin { index } => Some(fetch::load_raw_builtin(cx, fb, index)?),
         FirstVertex::Push => {
             let bases = cx.push_field(fb, PushField::BaseVertexInstance)?;
             Some(fb.composite_extract(bases, &[0])?)
@@ -2159,7 +2174,7 @@ fn store_primitive_id(
         FirstVertex::Zero => None,
     };
     let per_primitive = cx.push_field(fb, PushField::VerticesPerPrimitive)?;
-    let vertex = fetch::load_builtin(cx, fb, vertex)?;
+    let vertex = fetch::load_raw_builtin(cx, fb, vertex)?;
     let position = match first {
         Some(first) => fb.binary(BinOp::ISub, vertex, first)?,
         None => vertex,
@@ -2322,7 +2337,7 @@ fn load_first_vertex(
     first: FirstVertex,
 ) -> BResult<SValue> {
     match first {
-        FirstVertex::Builtin { index } => fetch::load_builtin(cx, fb, index),
+        FirstVertex::Builtin { index } => fetch::load_raw_builtin(cx, fb, index),
         FirstVertex::Push => {
             let bases = cx.push_field(fb, PushField::BaseVertexInstance)?;
             fb.composite_extract(bases, &[0])

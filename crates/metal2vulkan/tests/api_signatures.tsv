@@ -751,6 +751,7 @@ enum	metal2vulkan-runtime::YCbCrPlanesGap	#[derive(Clone, Copy, Debug, PartialEq
 enum	metal2vulkan-runtime::YCbCrRange	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] #[non_exhaustive] pub enum YCbCrRange
 enum	metal2vulkan-runtime::ZerosRefused	#[derive(Clone, Copy, Debug, PartialEq, Eq)] pub enum ZerosRefused
 enum	metal2vulkan-runtime::floor::DriverBug	#[derive(Clone, Copy, Debug, PartialEq, Eq)] #[non_exhaustive] pub enum DriverBug
+enum	metal2vulkan-runtime::floor::IndirectCommandForm	#[derive(Clone, Copy, Debug, PartialEq, Eq)] pub enum IndirectCommandForm
 enum	metal2vulkan-runtime::floor::Missing	#[derive(Clone, Debug, PartialEq, Eq)] #[non_exhaustive] pub enum Missing
 enum	metal2vulkan::bind::ArgumentLayoutError	#[derive(Clone, Debug, PartialEq, Eq)] #[non_exhaustive] pub enum ArgumentLayoutError
 enum	metal2vulkan::bind::ArgumentType	#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] #[non_exhaustive] pub enum ArgumentType
@@ -1744,6 +1745,7 @@ field	metal2vulkan-runtime::Metrics.image_view_creates	pub image_view_creates: T
 field	metal2vulkan-runtime::Metrics.in_pass_barriers	pub in_pass_barriers: u64
 field	metal2vulkan-runtime::Metrics.indirect_execution_commands	pub indirect_execution_commands: u64
 field	metal2vulkan-runtime::Metrics.indirect_executions	pub indirect_executions: u64
+field	metal2vulkan-runtime::Metrics.indirect_record_draws	pub indirect_record_draws: u64
 field	metal2vulkan-runtime::Metrics.indirect_state_runs	pub indirect_state_runs: u64
 field	metal2vulkan-runtime::Metrics.kernel_makes_dropped	pub kernel_makes_dropped: u64
 field	metal2vulkan-runtime::Metrics.level_field_commands	pub level_field_commands: u64
@@ -2223,7 +2225,7 @@ field	metal2vulkan-runtime::floor::Capabilities.features	pub features: Features
 field	metal2vulkan-runtime::floor::Capabilities.feedback_loop	pub feedback_loop: bool
 field	metal2vulkan-runtime::floor::Capabilities.float16	pub float16: bool
 field	metal2vulkan-runtime::floor::Capabilities.float64	pub float64: bool
-field	metal2vulkan-runtime::floor::Capabilities.indirect_commands	pub indirect_commands: Option<IndirectCommandLimits>
+field	metal2vulkan-runtime::floor::Capabilities.indirect_commands	pub indirect_commands: Option<IndirectCommandForm>
 field	metal2vulkan-runtime::floor::Capabilities.maximal_reconvergence	pub maximal_reconvergence: bool
 field	metal2vulkan-runtime::floor::Capabilities.memory	pub memory: vk::PhysicalDeviceMemoryProperties
 field	metal2vulkan-runtime::floor::Capabilities.pipeline_libraries	pub pipeline_libraries: bool
@@ -2358,6 +2360,7 @@ field	metal2vulkan::cache::VariantKey.emulated_simdgroups	pub emulated_simdgroup
 field	metal2vulkan::cache::VariantKey.extended_range	pub extended_range: BTreeMap<SlotRef, crate::metal::format::ExtendedRange>
 field	metal2vulkan::cache::VariantKey.flat_grid	pub flat_grid: bool
 field	metal2vulkan::cache::VariantKey.folded_groups	pub folded_groups: bool
+field	metal2vulkan::cache::VariantKey.indirect_records	pub indirect_records: bool
 field	metal2vulkan::cache::VariantKey.input_attachments	pub input_attachments: bool
 field	metal2vulkan::cache::VariantKey.kept_imageblock_bytes	pub kept_imageblock_bytes: Option<u32>
 field	metal2vulkan::cache::VariantKey.line_band	pub line_band: Option<crate::pipeline::BandPrimitive>
@@ -2864,6 +2867,7 @@ field	metal2vulkan::pipeline::LoweringInputs.extended_unorm_colors	pub extended_
 field	metal2vulkan::pipeline::LoweringInputs.flat_grid	pub flat_grid: bool
 field	metal2vulkan::pipeline::LoweringInputs.folded_groups	pub folded_groups: bool
 field	metal2vulkan::pipeline::LoweringInputs.indirect_range	pub indirect_range: bool
+field	metal2vulkan::pipeline::LoweringInputs.indirect_records	pub indirect_records: bool
 field	metal2vulkan::pipeline::LoweringInputs.input_attachments	pub input_attachments: BTreeMap<u32, SampledType>
 field	metal2vulkan::pipeline::LoweringInputs.instanced_attributes	pub instanced_attributes: BTreeSet<u32>
 field	metal2vulkan::pipeline::LoweringInputs.kept_imageblock_bytes	pub kept_imageblock_bytes: Option<u32>
@@ -7074,6 +7078,7 @@ method	metal2vulkan::pipeline::IndirectDrawLayout::index	pub fn index(self) -> u
 method	metal2vulkan::pipeline::IndirectDrawLayout::new	pub fn new(vertex_slots: u32, fragment_slots: u32) -> Option<IndirectDrawLayout>
 method	metal2vulkan::pipeline::IndirectDrawLayout::patch_indices	pub fn patch_indices(self) -> u32
 method	metal2vulkan::pipeline::IndirectDrawLayout::plain_draw	pub fn plain_draw(self) -> u32
+method	metal2vulkan::pipeline::IndirectDrawLayout::push_word	pub fn push_word(self, inherits_buffers: bool, indexed: bool) -> u32
 method	metal2vulkan::pipeline::IndirectDrawLayout::reset_command	pub fn reset_command(self, slot_word: u64, reset_index_address: u64) -> Vec<u8>
 method	metal2vulkan::pipeline::IndirectDrawLayout::sequence	pub fn sequence(self) -> u32
 method	metal2vulkan::pipeline::IndirectDrawLayout::stride	pub fn stride(self) -> u32
@@ -7138,6 +7143,7 @@ method	metal2vulkan::pipeline::TileRenderPipelineDescriptor::reflection	pub fn r
 method	metal2vulkan::pipeline::TileRenderPipelineDescriptor::slot_writes	pub fn slot_writes(&self, budget: &crate::Budget) -> Result<SlotWrites, Error>
 method	metal2vulkan::pipeline::VaryingKey::attribute	pub fn attribute(index: u32) -> VaryingKey
 method	metal2vulkan::pipeline::VaryingKey::color	pub fn color(attachment: u32, index: u32) -> VaryingKey
+method	metal2vulkan::pipeline::VaryingKey::indirect_command	pub fn indirect_command() -> VaryingKey
 method	metal2vulkan::pipeline::VaryingKey::primitive_id	pub fn primitive_id() -> VaryingKey
 method	metal2vulkan::pipeline::VaryingKey::render_target_array_index	pub fn render_target_array_index() -> VaryingKey
 method	metal2vulkan::pipeline::VaryingKey::user	pub fn user(k: &[u8]) -> VaryingKey
@@ -9536,6 +9542,8 @@ variant	metal2vulkan-runtime::floor::DriverBug::LinearPlanePitch	LinearPlanePitc
 variant	metal2vulkan-runtime::floor::DriverBug::MultisampleStencilCopy	MultisampleStencilCopy
 variant	metal2vulkan-runtime::floor::DriverBug::PipelineLibraries	PipelineLibraries
 variant	metal2vulkan-runtime::floor::DriverBug::RasterOrderWrites	RasterOrderWrites
+variant	metal2vulkan-runtime::floor::IndirectCommandForm::Draws	Draws { most: u32 }
+variant	metal2vulkan-runtime::floor::IndirectCommandForm::Generated	Generated(IndirectCommandLimits)
 variant	metal2vulkan-runtime::floor::Missing::Extension	Extension(&'static CStr)
 variant	metal2vulkan-runtime::floor::Missing::Feature	Feature { structure: &'static str, member: String }
 variant	metal2vulkan-runtime::floor::Missing::Limit	Limit { name: &'static str, device: u32, needed: u32 }
@@ -10800,7 +10808,9 @@ variant	metal2vulkan::pipeline::PushField::FetchedColor	FetchedColor { color: u3
 variant	metal2vulkan::pipeline::PushField::FetchedPlane	FetchedPlane { color: u32 }
 variant	metal2vulkan::pipeline::PushField::GroupCountsAddress	GroupCountsAddress
 variant	metal2vulkan::pipeline::PushField::IndirectBase	IndirectBase
+variant	metal2vulkan::pipeline::PushField::IndirectLayout	IndirectLayout
 variant	metal2vulkan::pipeline::PushField::IndirectRange	IndirectRange
+variant	metal2vulkan::pipeline::PushField::IndirectRecords	IndirectRecords
 variant	metal2vulkan::pipeline::PushField::IndirectSequence	IndirectSequence
 variant	metal2vulkan::pipeline::PushField::InstanceCount	InstanceCount(SlotRef)
 variant	metal2vulkan::pipeline::PushField::LineBand	LineBand

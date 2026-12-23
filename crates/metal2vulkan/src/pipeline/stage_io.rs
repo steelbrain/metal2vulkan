@@ -22,11 +22,14 @@
 //!   fragment `PrimitiveId`, which the pipeline's vertex function computes for the primitive each
 //!   vertex provokes. A flat `uint` varying for link, one key ([`VaryingKey::primitive_id`]) on
 //!   both sides.
+//! - [`IoRole::IndirectCommand`]: the indirect command a draw of a multi-draw over an indirect
+//!   command buffer's records is, which the vertex function hands its fragment function. A flat
+//!   `uint` varying for link, one key ([`VaryingKey::indirect_command`]) on both sides.
 //!
 //! The roles live in disjoint key namespaces ([`VaryingKey::user`], [`VaryingKey::attribute`],
 //! [`VaryingKey::color`], [`VaryingKey::viewport_index`],
 //! [`VaryingKey::render_target_array_index`],
-//! [`VaryingKey::primitive_id`]): the key bytes start with a namespace tag, so no AIR user key can collide with another role's key. Keys stay opaque to
+//! [`VaryingKey::primitive_id`], [`VaryingKey::indirect_command`]): the key bytes start with a namespace tag, so no AIR user key can collide with another role's key. Keys stay opaque to
 //! link; it reads the role here, never the bytes.
 //!
 //! Every interface variable is 32-bit (narrow varyings and `half` color outputs are widened at the
@@ -57,6 +60,7 @@ const COLOR: u8 = 2;
 const VIEWPORT_INDEX: u8 = 3;
 const RENDER_TARGET_ARRAY_INDEX: u8 = 4;
 const PRIMITIVE_ID: u8 = 9;
+const INDIRECT_COMMAND: u8 = 10;
 
 impl VaryingKey {
     /// The key of the user varying with AIR user key `k` (vertex output and fragment input).
@@ -98,6 +102,12 @@ impl VaryingKey {
     /// `[[primitive_id]]` (`IoRole::PrimitiveId`).
     pub fn primitive_id() -> VaryingKey {
         VaryingKey(AirUserKey(vec![PRIMITIVE_ID].into()))
+    }
+
+    /// The key of the indirect command a vertex function hands its fragment function
+    /// (`IoRole::IndirectCommand`).
+    pub fn indirect_command() -> VaryingKey {
+        VaryingKey(AirUserKey(vec![INDIRECT_COMMAND].into()))
     }
 }
 
@@ -738,11 +748,15 @@ pub enum IoRole {
     /// count per primitive (`PushField::VerticesPerPrimitive`): Metal's count of the draw's
     /// primitives in each instance (Metal probes on the M3 Max, macOS 27.0.1).
     PrimitiveId,
+    /// The indirect command a draw is, its index in its buffer: the flat `uint` output of a vertex function compiled under `LoweringInputs::indirect_records`, and the input
+    /// a fragment function compiled under it finds its command's record by. No Metal function
+    /// names it.
+    IndirectCommand,
 }
 
 impl IoRole {
     /// Whether the role is a varying: a user varying, a raw index a vertex function writes for its
-    /// fragment function, or the primitive ID. Link numbers these, and packs those a vertex
+    /// fragment function, the primitive ID, or the indirect command. Link numbers these, and packs those a vertex
     /// function writes.
     pub(crate) fn is_varying(&self) -> bool {
         matches!(
@@ -751,6 +765,7 @@ impl IoRole {
                 | IoRole::ViewportIndex
                 | IoRole::RenderTargetArrayIndex
                 | IoRole::PrimitiveId
+                | IoRole::IndirectCommand
         )
     }
 }

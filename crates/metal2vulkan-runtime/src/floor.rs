@@ -317,13 +317,48 @@ pub const PIPELINE_LIBRARY_EXTENSIONS: &[&CStr] = &[
 /// beside it (`VkBufferUsageFlags2CreateInfoKHR`, for `VK_BUFFER_USAGE_2_PREPROCESS_BUFFER_BIT_EXT`),
 /// `VK_KHR_maintenance5`. Device creation enables both, with `deviceGeneratedCommands` and
 /// `maintenance5`, where the device lists both, reports both features and offers what
-/// [`IndirectCommandLimits`] needs at least; and neither otherwise, where an indirect command
-/// buffer is refused (`IndirectCommandsKind::Extension`). No other path reads either, so no form
+/// [`IndirectCommandLimits`] needs at least; and neither otherwise, where a device without the two
+/// runs an indirect command buffer's commands as `INDIRECT_DRAWS` says and one that lists both
+/// refuses the buffer (`IndirectCommandsKind::Extension`). No other path reads either, so no other form
 /// differs. Of what `maintenance5` changes, a core entry point past the asked Vulkan 1.3 answers
 /// null, and the runtime loads none.
 pub const INDIRECT_COMMANDS: &[&CStr] = &[crate::dgc::NAME, ash::khr::maintenance5::NAME];
 
 pub use crate::dgc::DgcFeatures;
+
+/// No Metal counterpart: how the device runs the commands of an indirect command buffer, decided
+/// once, at the floor's check ([`Capabilities::indirect_commands`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum IndirectCommandForm {
+    /// By `vkCmdExecuteGeneratedCommandsEXT`, on a device that offers [`INDIRECT_COMMANDS`].
+    Generated(IndirectCommandLimits),
+    /// As the draws of multi-draws over the commands' records (`vkCmdDrawIndirect`,
+    /// `vkCmdDrawIndirectCount`), whose functions read what each command states in its record
+    /// (`VariantKey::indirect_records`), on a device that does not list both of
+    /// [`INDIRECT_COMMANDS`] and reports `multiDrawIndirect` and `drawIndirectCount`.
+    Draws {
+        /// The most commands of one multi-draw, `maxDrawIndirectCount`.
+        most: u32,
+    },
+}
+
+impl IndirectCommandForm {
+    /// What the form offers a buffer's execution. Multi-draws bound neither the commands of a
+    /// buffer, which runs in as many as its commands take, nor their tokens, and run the
+    /// tessellation stages.
+    pub(crate) fn limits(self) -> IndirectCommandLimits {
+        match self {
+            IndirectCommandForm::Generated(limits) => limits,
+            IndirectCommandForm::Draws { .. } => IndirectCommandLimits {
+                sequences: u32::MAX,
+                tokens: u32::MAX,
+                token_offset: u32::MAX,
+                stride: u32::MAX,
+                tessellation_stages: true,
+            },
+        }
+    }
+}
 
 /// No Metal counterpart: what a device with [`INDIRECT_COMMANDS`] offers an indirect command
 /// buffer's execution: the most commands one execution runs, tokens a command takes, bytes into a
@@ -1147,6 +1182,18 @@ pub(crate) const INDIRECT_COMMAND_FEATURES: &[Feature] = &[
     feature!(maintenance5.maintenance5),
 ];
 
+/// The features of an indirect command buffer's commands run as multi-draws
+/// ([`IndirectCommandForm::Draws`]): enabled together where the device does not list both
+/// of [`INDIRECT_COMMANDS`] and reports both features. An indirect command buffer is refused where
+/// it reports one alone or none, and where it lists the extensions and falls short of their form
+/// (`IndirectCommandsKind::Extension`). The form's other two,
+/// `shaderDrawParameters`, whose `DrawIndex` names a draw's command, and
+/// `drawIndirectFirstInstance`, are the floor's.
+pub(crate) const INDIRECT_DRAWS: &[Feature] = &[
+    feature!(core.multi_draw_indirect => MultiDrawIndirect),
+    feature!(vulkan12.draw_indirect_count => DrawIndirectCount),
+];
+
 /// Every table of features device creation enables, each where its own rule says: the floor's,
 /// the portability subset's, and the optional ones. [`shader_enables`] reads the translator's
 /// names from all of them, so a feature creation enables reaches the translator wherever the
@@ -1171,6 +1218,7 @@ pub(crate) const ENABLED: &[&[Feature]] = &[
     PIPELINE_ROBUSTNESS,
     EXTENDED_DYNAMIC_STATE,
     INDIRECT_COMMAND_FEATURES,
+    INDIRECT_DRAWS,
     MESH_STAGES,
     TILE_IMAGE,
     UNIFIED_LAYOUTS,
@@ -1569,9 +1617,9 @@ pub struct Capabilities {
     pub queue_family: u32,
     /// The device's memory types and heaps, for device creation to choose from.
     pub memory: vk::PhysicalDeviceMemoryProperties,
-    /// What an indirect command buffer's execution may take, where device creation enables
-    /// [`INDIRECT_COMMANDS`]; `None` on a device without them.
-    pub indirect_commands: Option<IndirectCommandLimits>,
+    /// How an indirect command buffer's commands run, and what an execution may take; `None` on a
+    /// device that offers neither form, which refuses the buffer.
+    pub indirect_commands: Option<IndirectCommandForm>,
     /// `maxPerStageUpdateAfterBindResources` holds set 1's arrays with set 0's storage buffers and
     /// as many uniform buffers past them: where it does and the translator's profile binds
     /// constant-space arguments as uniform buffers (`DeviceProfile::binds_constant_buffers`), a
@@ -2150,9 +2198,9 @@ pub(crate) fn decide(device: &Queried) -> Result<Capabilities, BelowFloor> {
             .chain(BORDER_SWIZZLE_EXTENSIONS.iter().filter(|_| border_swizzle))
             .chain(BARYCENTRIC_EXTENSIONS.iter().filter(|_| barycentric))
             .chain(
-                INDIRECT_COMMANDS
-                    .iter()
-                    .filter(|_| indirect_commands.is_some()),
+                INDIRECT_COMMANDS.iter().filter(|_| {
+                    matches!(indirect_commands, Some(IndirectCommandForm::Generated(_)))
+                }),
             )
             .chain(MESH_EXTENSIONS.iter().filter(|_| mesh))
             .chain(
@@ -2185,18 +2233,21 @@ pub(crate) fn decide(device: &Queried) -> Result<Capabilities, BelowFloor> {
     })
 }
 
-/// The indirect commands' limits ([`INDIRECT_COMMANDS`]), their features set in `features`, where
-/// the device offers them: both extensions and their features, the Vulkan index buffer token's
-/// input mode, the vertex and fragment stages, and a command of the runtime's largest layout
-/// (`IndirectDrawLayout`'s stride of 560 bytes, and a token at most that far in).
-fn indirect_commands(device: &Queried, features: &mut Features) -> Option<IndirectCommandLimits> {
+/// The form of an indirect command buffer's executions, its features set in `features`: generated
+/// commands ([`INDIRECT_COMMANDS`]) where the device offers them, multi-draws
+/// ([`INDIRECT_DRAWS`]) where it does not list both extensions and reports those, else none. It
+/// offers generated commands with both extensions and their features, the Vulkan index buffer token's input mode, the vertex and fragment stages,
+/// and a command of the runtime's largest layout (`IndirectDrawLayout`'s stride of 560 bytes, and a
+/// token at most that far in).
+fn indirect_commands(device: &Queried, features: &mut Features) -> Option<IndirectCommandForm> {
     let listed = |name: &CStr| (device.extensions.iter()).any(|listed| listed.as_c_str() == name);
     let reported = &device.features;
     let p = &device.generated_commands;
     let most = metal2vulkan::pipeline::IndirectDrawLayout::MAX_SLOTS;
     let largest = metal2vulkan::pipeline::IndirectDrawLayout::new(most, most)
         .map_or(u32::MAX, |layout| layout.stride());
-    let offered = INDIRECT_COMMANDS.iter().all(|&name| listed(name))
+    let both = INDIRECT_COMMANDS.iter().all(|&name| listed(name));
+    let offered = both
         && reported.generated_commands.device_generated_commands == vk::TRUE
         && reported.maintenance5.maintenance5 == vk::TRUE
         && p.supported_input_modes & crate::dgc::INPUT_MODE_VULKAN != 0
@@ -2204,18 +2255,28 @@ fn indirect_commands(device: &Queried, features: &mut Features) -> Option<Indire
         && p.max_indirect_commands_indirect_stride >= largest
         && p.max_indirect_commands_token_offset >= largest;
     if !offered {
-        return None;
+        let mut reported = device.features;
+        let short = |feature: &Feature| *(feature.field)(&mut reported) != vk::TRUE;
+        if both || INDIRECT_DRAWS.iter().any(short) {
+            return None;
+        }
+        for feature in INDIRECT_DRAWS {
+            *(feature.field)(features) = vk::TRUE;
+        }
+        return Some(IndirectCommandForm::Draws {
+            most: device.limits.max_draw_indirect_count,
+        });
     }
     for feature in INDIRECT_COMMAND_FEATURES {
         *(feature.field)(features) = vk::TRUE;
     }
-    Some(IndirectCommandLimits {
+    Some(IndirectCommandForm::Generated(IndirectCommandLimits {
         sequences: p.max_indirect_sequence_count,
         tokens: p.max_indirect_commands_token_count,
         token_offset: p.max_indirect_commands_token_offset,
         stride: p.max_indirect_commands_indirect_stride,
         tessellation_stages: p.supported_shader_stages.contains(crate::dgc::PATCH_STAGES),
-    })
+    }))
 }
 
 /// Chooses the memory types on a device created from `capabilities`.

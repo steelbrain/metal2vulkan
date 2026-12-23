@@ -470,6 +470,8 @@ pub(crate) enum Metric {
     IndirectExecutionCommands,
     /// [`Metrics::indirect_state_runs`].
     IndirectStateRuns,
+    /// [`Metrics::indirect_record_draws`].
+    IndirectRecordDraws,
     /// [`Metrics::submit_retries`].
     SubmitRetries,
     /// [`Metrics::command_buffers_out_of_memory`].
@@ -629,6 +631,7 @@ const METRIC_ORDER: [Metric; METRICS] = [
     Metric::IndirectExecutions,
     Metric::IndirectExecutionCommands,
     Metric::IndirectStateRuns,
+    Metric::IndirectRecordDraws,
     Metric::SubmitRetries,
     Metric::CommandBuffersOutOfMemory,
     Metric::AllocationRetries,
@@ -1394,6 +1397,7 @@ struct Atomics {
     indirect_executions: AtomicU64,
     indirect_execution_commands: AtomicU64,
     indirect_state_runs: AtomicU64,
+    indirect_record_draws: AtomicU64,
     submit_retries: AtomicU64,
     command_buffers_out_of_memory: AtomicU64,
     allocation_retries: AtomicU64,
@@ -1710,6 +1714,7 @@ impl Counters {
             Metric::IndirectExecutions => &a.indirect_executions,
             Metric::IndirectExecutionCommands => &a.indirect_execution_commands,
             Metric::IndirectStateRuns => &a.indirect_state_runs,
+            Metric::IndirectRecordDraws => &a.indirect_record_draws,
             Metric::SubmitRetries => &a.submit_retries,
             Metric::CommandBuffersOutOfMemory => &a.command_buffers_out_of_memory,
             Metric::AllocationRetries => &a.allocation_retries,
@@ -3299,6 +3304,7 @@ impl Counters {
             indirect_executions: a.indirect_executions.load(Relaxed),
             indirect_execution_commands: a.indirect_execution_commands.load(Relaxed),
             indirect_state_runs: a.indirect_state_runs.load(Relaxed),
+            indirect_record_draws: a.indirect_record_draws.load(Relaxed),
             submit_retries: a.submit_retries.load(Relaxed),
             command_buffers_out_of_memory: a.command_buffers_out_of_memory.load(Relaxed),
             allocation_retries: a.allocation_retries.load(Relaxed),
@@ -5336,6 +5342,12 @@ pub struct Metrics {
     /// each an execution of its own on the device; none for commands that inherit the encoder's.
     /// Metal counts none.
     pub indirect_state_runs: u64,
+    /// The multi-draws over commands' records (`vkCmdDrawIndirect`, `vkCmdDrawIndirectCount`)
+    /// those executions were recorded as, on a device without `VK_EXT_device_generated_commands`:
+    /// one an execution, or a run of one pipeline state, of a buffer of one kind of draw, and of
+    /// a buffer of two kinds two a command; a range past the device's `maxDrawIndirectCount`
+    /// takes more. None on a device with the extension. Metal counts none.
+    pub indirect_record_draws: u64,
     /// Submissions whose `vkQueueSubmit2` answered out of host or device memory and that the
     /// submit thread made again, once, after a wait for the work submitted before it and a free
     /// of the pool's idle allocations: one each, whether the second call went or failed too.

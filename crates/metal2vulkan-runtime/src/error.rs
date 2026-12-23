@@ -2288,9 +2288,10 @@ impl TextureBytesCause {
 #[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum IndirectCommandsKind {
-    /// Any indirect command buffer, on a device without `VK_EXT_device_generated_commands` and
-    /// `VK_KHR_maintenance5` with their features (`floor::INDIRECT_COMMANDS`): an Intel Iris Xe,
-    /// the UHD 630 on Windows, and Mesa's Mac Vulkan driver among the venues.
+    /// Any indirect command buffer, on a device with neither form of executions: without
+    /// `VK_EXT_device_generated_commands` and `VK_KHR_maintenance5` with their features, and
+    /// without `multiDrawIndirect` or `drawIndirectCount`, by which the commands run as multi-draws
+    /// over their records.
     Extension,
     /// Command types other than draws (`MTLIndirectCommandTypeDraw`,
     /// `MTLIndirectCommandTypeDrawIndexed`, `MTLIndirectCommandTypeDrawPatches` and
@@ -2332,8 +2333,8 @@ pub enum IndirectCommandsKind {
     /// More than 31 vertex or fragment buffers a command binds (`maxVertexBufferBindCount` or
     /// `maxFragmentBufferBindCount`).
     BindCount,
-    /// A command count of 0, or past the device's most commands of one execution
-    /// (`maxIndirectSequenceCount`).
+    /// A command count of 0, or, on a device that runs generated commands, past its most commands
+    /// of one execution (`maxIndirectSequenceCount`).
     Capacity,
     /// A compute pipeline state for indirect command buffers (`supportIndirectCommandBuffers`):
     /// compute commands are not built.
@@ -2344,10 +2345,12 @@ pub enum IndirectCommandsKind {
     UnflaggedState,
     /// An execution whose pipeline state's buffer slots need more tokens than the device takes in
     /// one command (`maxIndirectCommandsTokenCount`): one per buffer slot of the command its
-    /// functions read, the sequence index, the index buffer and the draw.
+    /// functions read, the sequence index, the index buffer and the draw. Multi-draws over the
+    /// commands' records, on a device without generated commands, take none.
     Tokens,
-    /// An execution whose pipeline state reads what a command cannot carry: a buffer slot the
-    /// command binds placed outside the push constants (in a parameter block), a fixed-function
+    /// An execution whose pipeline state reads what a command cannot carry: on a device that runs
+    /// generated commands, a buffer slot the
+    /// command binds placed outside the push constants (in a parameter block); on any, a fixed-function
     /// vertex binding, the stride of a vertex buffer layout of `MTLBufferLayoutStrideDynamic`
     /// (a command's records hold no stride, as an indirect command buffer's descriptor states no
     /// `supportDynamicAttributeStride`), or a draw that must be at base instance 0.

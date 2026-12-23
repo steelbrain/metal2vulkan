@@ -212,13 +212,19 @@ pub const fn shape(f: PushField) -> FieldShape {
         // The bytes of a slot's buffer before its bind offset, and its length: each at most 2 GiB
         // under the identity domains.
         PushField::SlotBounds(_) => FieldShape::UVec2,
-        // The identity domains' zero range, an indirect command buffer's execution range, and the
-        // rows table.
-        PushField::ZeroAddress | PushField::IndirectRange | PushField::RowsTable => FieldShape::U64,
+        // The identity domains' zero range, an indirect command buffer's execution range, its
+        // commands' records, and the rows table.
+        PushField::ZeroAddress
+        | PushField::IndirectRange
+        | PushField::IndirectRecords
+        | PushField::RowsTable => FieldShape::U64,
         // A rows-capable slot's pitch, width and height.
         PushField::TextureRows(_) => FieldShape::UVec2,
-        // The command of an indirect command buffer's execution, and its part's first.
-        PushField::IndirectSequence | PushField::IndirectBase => FieldShape::U32,
+        // The command of an indirect command buffer's execution, its part's first, and its
+        // records' layout.
+        PushField::IndirectSequence | PushField::IndirectBase | PushField::IndirectLayout => {
+            FieldShape::U32
+        }
         // A texture's mipmap level count and its levels' first storage element, an acceleration
         // structure's instance count, the render encoder's viewport count, the render pass's array
         // length, a kernel stage-in buffer's bound stride, a storage texture's integer channels'
@@ -816,7 +822,7 @@ mod tests {
                     if !address_fits(step, scale, index_type) {
                         continue;
                     }
-                    let (bytes, align) = Control::push_bytes(step, scale, index_type);
+                    let (bytes, align) = Control::push_bytes(step, scale, index_type, false);
                     let case = format!("{step:?} {scale} {index_type:?}");
                     assert!(bytes <= TESSELLATION_BASE, "{case}");
                     assert_eq!(TESSELLATION_BASE % align, 0);

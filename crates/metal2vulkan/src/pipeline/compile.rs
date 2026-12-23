@@ -210,8 +210,9 @@ impl<'a> From<&'a MeshPipelineDescriptor> for FragmentPass<'a> {
 
 /// The indices a render pipeline's vertex function writes, each of which it also writes as
 /// written to a raw varying that a fragment function of the pipeline reads in its place:
-/// `[[viewport_array_index]]` and `[[render_target_array_index]]`; and the primitive ID's varying,
-/// which a fragment function reads as its `[[primitive_id]]`.
+/// `[[viewport_array_index]]` and `[[render_target_array_index]]`; the primitive ID's varying,
+/// which a fragment function reads as its `[[primitive_id]]`; and the indirect command's, which one
+/// with buffer arguments finds its command's record by.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct RawIndices {
     /// `[[viewport_array_index]]` (`IoRole::ViewportIndex`).
@@ -220,6 +221,8 @@ pub struct RawIndices {
     pub layer: bool,
     /// The primitive ID (`IoRole::PrimitiveId`).
     pub primitive_id: bool,
+    /// The indirect command (`IoRole::IndirectCommand`).
+    pub command: bool,
 }
 
 impl<'a> InputsFrom<'a> {
@@ -1779,7 +1782,8 @@ fn interpolated_float_inputs(spec: &air::Entry) -> impl Iterator<Item = VaryingK
 }
 
 /// The indices the specialized entry `spec` writes under `inputs`: a vertex function compiled
-/// under `LoweringInputs::primitive_id_varying` writes the primitive ID's varying.
+/// under `LoweringInputs::primitive_id_varying` writes the primitive ID's varying, one under
+/// `LoweringInputs::indirect_records` the indirect command's.
 fn raw_indices_written(spec: &air::Entry, inputs: &LowerInputs) -> RawIndices {
     let writes = |f: fn(&OutputRole) -> bool| spec.ep.outputs.iter().any(|o| f(&o.role));
     RawIndices {
@@ -1787,6 +1791,7 @@ fn raw_indices_written(spec: &air::Entry, inputs: &LowerInputs) -> RawIndices {
         layer: writes(|r| matches!(r, OutputRole::RenderTargetArrayIndex)),
         primitive_id: inputs.primitive_id_varying
             && matches!(spec.ep.stage, AbiStage::Vertex { .. }),
+        command: inputs.indirect_records && matches!(spec.ep.stage, AbiStage::Vertex { .. }),
     }
 }
 
@@ -1805,6 +1810,7 @@ fn varyings_read<'a>(
             VaryingKey::render_target_array_index(),
         ),
         (inputs.primitive_id_varying, VaryingKey::primitive_id()),
+        (inputs.indirect_records, VaryingKey::indirect_command()),
     ];
     spec.ep
         .params
@@ -1828,6 +1834,8 @@ fn raw_indices_read(spec: &air::Entry) -> RawIndices {
         viewport: reads(Builtin::ViewportArrayIndex),
         layer: reads(Builtin::RenderTargetArrayIndex),
         primitive_id: reads(Builtin::PrimitiveId),
+        command: (spec.ep.params.iter())
+            .any(|p| matches!(p.role, ParamRole::Buffer(_) | ParamRole::ArgumentBuffer(_))),
     }
 }
 
@@ -2929,6 +2937,9 @@ fn lower_inputs_with(
             // fragment function reads the varying without the field.
             out.primitive_id_varying =
                 written.primitive_id && read.primitive_id && !primitive_id_varying_on(p);
+            // Behind a vertex function that hands on its indirect command, a fragment function
+            // with buffer arguments reads the ones its command binds from the command's record.
+            out.indirect_records = written.command && read.command;
             out.primitive_varyings = varyings_read(spec, &out)
                 .filter(|k| primitive.contains(k))
                 .collect();

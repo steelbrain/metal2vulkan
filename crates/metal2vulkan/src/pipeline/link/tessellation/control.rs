@@ -118,6 +118,15 @@
 //! The pipeline's interface places them as its vertex stage's (`PipelineInterface::push`), and the
 //! stage binds nothing.
 //!
+//! **A command's record**. Where the evaluation stage reads its command's record
+//! (`LoweringInputs::indirect_records`, `lower::stage_io::record`), the vertex stage hands the
+//! control stage `DrawIndex`, the control stage hands the command (that index past the multi-draw's
+//! first, `PushField::IndirectBase`) on at `TessellationStage::COMMAND_LOCATION`
+//! and reads the factors' and both indices' addresses from the command's record in place of its
+//! push fields: it is pushed the records' address and their layout (`PushField::IndirectRecords`,
+//! `PushField::IndirectLayout`), and the instance stride and the scale as without records. A
+//! direct draw's record holds its own addresses.
+//!
 //! Noted on the pipeline's evaluation stage ([`Control::notes`]): the output winding's vertex
 //! order, measured on four drivers (above) and not on the rest; and, read from Metal's
 //! documentation but not observed: whether the fractional partitions'
@@ -127,6 +136,7 @@
 //! whether the per-instance step's instance index includes the base instance (taken to, as
 //! `[[instance_id]]` does). These are A-track readings.
 
+use crate::lower::stage_io::record;
 use crate::lower::tessellation::element_array;
 use crate::lower::tessellation::factors;
 use crate::metal::{
@@ -153,12 +163,30 @@ pub const PUSH_BYTES: u32 = 24;
 /// push offset. The factors' address (`u64`) at 0; then, without an index type, where the stage
 /// reads them, the instance stride (`u32`, a per-instance step) at 8 and the scale (`float`) at
 /// 12, and with one the control-point indices' address (`u64`) at 8; and the patch indices'
-/// address (`u64`) at 16. Within [`PUSH_BYTES`] wherever [`address_fits`].
+/// address (`u64`) at 16. Of a stage that reads its command's record (`records`), the records'
+/// address (`u64`) at 0, their layout (`u32`) at 8, the stride at 12, the scale at 16 and the
+/// multi-draw's first command (`u32`) at 20. Within
+/// [`PUSH_BYTES`] wherever [`address_fits`].
 pub fn address_fields(
     step: Step,
     scale_enabled: bool,
     index_type: IndexType,
+    records: bool,
 ) -> Vec<(PushField, u32)> {
+    if records {
+        let mut fields = vec![
+            (PushField::IndirectRecords, 0),
+            (PushField::IndirectLayout, 8),
+        ];
+        if per_instance(step) {
+            fields.push((PushField::TessellationFactorInstanceStride, 12));
+        }
+        if scale_enabled {
+            fields.push((PushField::TessellationFactorScale, 16));
+        }
+        fields.push((PushField::IndirectBase, 20));
+        return fields;
+    }
     let mut fields = vec![(PushField::TessellationFactorAddress, 0)];
     if index_type != IndexType::None {
         fields.push((PushField::ControlPointIndexAddress, 8));
@@ -211,6 +239,9 @@ pub struct Control {
     /// Whether the vertex stage reads `BaseInstance` and the stage hands it on (a profile with
     /// `shaderDrawParameters`).
     pub base_instance: bool,
+    /// Whether the stage reads its addresses from its command's record, and hands the command on
+    /// (the module docs).
+    pub records: bool,
 }
 
 impl Control {
@@ -224,8 +255,13 @@ impl Control {
 
     /// Bytes and alignment of the stage's push range: its fields ([`address_fields`]), 8-aligned
     /// for the addresses.
-    pub fn push_bytes(step: Step, scale_enabled: bool, index_type: IndexType) -> (u32, u32) {
-        let end = (address_fields(step, scale_enabled, index_type).iter())
+    pub fn push_bytes(
+        step: Step,
+        scale_enabled: bool,
+        index_type: IndexType,
+        records: bool,
+    ) -> (u32, u32) {
+        let end = (address_fields(step, scale_enabled, index_type, records).iter())
             .map(|&(field, at)| at + crate::lower::push::shape(field).size())
             .max()
             .unwrap_or(0);
@@ -284,12 +320,35 @@ impl Control {
 
 /// Where the control stage reads what a draw pushes: the push block, with the member of each of
 /// [`address_fields`] at its field's place in `members` (the factors' address at 0, the instance
-/// stride at 1, the scale at 2, the patch indices' address at 3 and the control-point indices'
-/// at 5).
+/// stride at 1, the scale at 2, the patch indices' address at 3, the records' layout at 4 and the
+/// control-point indices' at 5; the records' address at 0 in place of the factors', and the
+/// multi-draw's first command at 3 in place of the patch indices'); and, once the stage has found it, its command's record with the layout.
 #[derive(Clone, Copy, Debug)]
 pub struct Sources {
     pub push: GlobalId,
     pub members: [u32; 6],
+    pub record: Option<(Value, Value)>,
+}
+
+/// The address the stage reads its factors, its patch indices or its control-point indices at:
+/// push member `member`, or, of a command's record, the `u64` `past` bytes past its slot words.
+fn source_address(
+    fb: &mut FunctionBuilder<'_>,
+    src: &Sources,
+    member: usize,
+    past: u32,
+) -> BResult<Value> {
+    let Some((record, layout)) = src.record else {
+        return push_word(fb, src.push, src.members[member]);
+    };
+    let u32_ = uint(fb)?;
+    let pair = fb.module().ty(Type::Vector { elem: u32_, len: 2 })?;
+    let words = record::load_past_slots(fb, record, layout, past, pair)?;
+    let u64_ = fb.module().ty(Type::Int {
+        width: 64,
+        signed: false,
+    })?;
+    fb.convert(ConvOp::Bitcast, words, u64_)
 }
 
 /// Declare the push fields of [`address_fields`] at `c.push_offset`, and the push block.
@@ -304,18 +363,24 @@ pub fn declare_sources(mb: &mut ModuleBuilder, c: &Control) -> BResult<Sources> 
         signed: false,
     })?;
     let mut members = [0; 6];
-    for (field, at) in address_fields(c.step, c.scale_enabled, c.index_type) {
+    for (field, at) in address_fields(c.step, c.scale_enabled, c.index_type, c.records) {
         let (k, ty) = match field {
             PushField::TessellationFactorInstanceStride => (1, u32_),
             PushField::TessellationFactorScale => (2, f32_),
             PushField::PatchIndexAddress => (3, u64_),
             PushField::ControlPointIndexAddress => (5, u64_),
+            PushField::IndirectLayout => (4, u32_),
+            PushField::IndirectBase => (3, u32_),
             _ => (0, u64_),
         };
         members[k] = mb.push_member(field, ty, c.push_offset + at)?.index;
     }
     let push = mb.push_global()?;
-    Ok(Sources { push, members })
+    Ok(Sources {
+        push,
+        members,
+        record: None,
+    })
 }
 
 fn uint(fb: &mut FunctionBuilder<'_>) -> BResult<TypeId> {
@@ -457,7 +522,7 @@ fn pow2(fb: &mut FunctionBuilder<'_>, x: Value) -> BResult<Value> {
 /// patch's index in the draw): the word at the pushed `PatchIndexAddress` plus `4 · position`,
 /// read only where that address is not 0, and `position` where it is (the module docs).
 pub fn patch_index(fb: &mut FunctionBuilder<'_>, src: &Sources, position: Value) -> BResult<Value> {
-    let base = push_word(fb, src.push, src.members[3])?;
+    let base = source_address(fb, src, 3, 8)?;
     let zero = k64(fb, 0)?;
     let bound = fb.binary(BinOp::INotEqual, base, zero)?;
     let read: ArmFn<'_, ()> = Box::new(move |fb, _| {
@@ -482,7 +547,7 @@ pub fn elements(
     let n = ku(fb, c.control_points)?;
     let first = fb.binary(BinOp::IMul, patch, n)?;
     if c.index_type != IndexType::None {
-        let base = push_word(fb, src.push, src.members[5])?;
+        let base = source_address(fb, src, 5, 16)?;
         let size = match c.index_type {
             IndexType::UInt16 => 2,
             _ => 4,
@@ -606,7 +671,7 @@ fn factor_address(
     position: Value,
     instance: Value,
 ) -> BResult<Value> {
-    let base = push_word(fb, src.push, src.members[0])?;
+    let base = source_address(fb, src, 0, 0)?;
     let mut offset = None;
     if matches!(c.step, Step::PerPatch | Step::PerPatchAndPerInstance) {
         let size = ku(fb, Control::factor_bytes(c.domain))?;
@@ -736,7 +801,7 @@ fn float_array(mb: &mut ModuleBuilder, n: u32) -> BResult<TypeId> {
 }
 
 /// The synthesized vertex stage of `c`: `VertexIndex` (the patch's position), `InstanceIndex`
-/// and, where `c` carries it, `BaseInstance` to the fixed locations the control stage reads (the
+/// and, where `c` carries them, `BaseInstance` and `DrawIndex` to the fixed locations the control stage reads (the
 /// module docs).
 pub fn vertex_module(c: &Control) -> BResult<TypedModule> {
     let mut mb = ModuleBuilder::new();
@@ -758,10 +823,15 @@ pub fn vertex_module(c: &Control) -> BResult<TypedModule> {
             crate::spv::BuiltIn::BaseInstance,
             TessellationStage::BASE_INSTANCE_LOCATION,
         ),
+        (
+            crate::spv::BuiltIn::DrawIndex,
+            TessellationStage::COMMAND_LOCATION,
+        ),
     ];
-    let carried = if c.base_instance { 3 } else { 2 };
-    let mut io = Vec::with_capacity(carried);
-    for (builtin, location) in pairs.into_iter().take(carried) {
+    let carried = [true, true, c.base_instance, c.records];
+    let mut io = Vec::with_capacity(pairs.len());
+    for ((builtin, location), _) in (pairs.into_iter().zip(carried)).filter(|&(_, carried)| carried)
+    {
         let from = mb.builtin(builtin, IoDir::Input, u32_)?;
         let to = mb.fixed_io(location, IoDir::Output, u32_, false)?;
         io.push((from, to));
@@ -782,7 +852,7 @@ pub fn vertex_module(c: &Control) -> BResult<TypedModule> {
 /// The synthesized tessellation control stage of `c` (the module docs).
 pub fn control_module(c: &Control) -> BResult<TypedModule> {
     let mut mb = ModuleBuilder::new();
-    let src = declare_sources(&mut mb, c)?;
+    let mut src = declare_sources(&mut mb, c)?;
     let u32_ = mb.ty(Type::Int {
         width: 32,
         signed: false,
@@ -806,6 +876,10 @@ pub fn control_module(c: &Control) -> BResult<TypedModule> {
     let instance_io = io(TessellationStage::INSTANCE_LOCATION)?;
     let base_io = match c.base_instance {
         true => Some(io(TessellationStage::BASE_INSTANCE_LOCATION)?),
+        false => None,
+    };
+    let command_io = match c.records {
+        true => Some(io(TessellationStage::COMMAND_LOCATION)?),
         false => None,
     };
     let position_out = mb.fixed_io(
@@ -841,13 +915,30 @@ pub fn control_module(c: &Control) -> BResult<TypedModule> {
         Some((from, to)) => Some((to, read(from)?)),
         None => None,
     };
+    let command = match command_io {
+        Some((from, to)) => Some((to, read(from)?)),
+        None => None,
+    };
+    let command = match command {
+        Some((to, draw)) => {
+            let first = push_word(&mut fb, src.push, src.members[3])?;
+            Some((to, fb.binary(BinOp::IAdd, draw, first)?))
+        }
+        None => None,
+    };
+    if let Some((_, command)) = command {
+        let records = push_word(&mut fb, src.push, src.members[0])?;
+        let layout = push_word(&mut fb, src.push, src.members[4])?;
+        let record = record::record_address(&mut fb, records, layout, command)?;
+        src.record = Some((record, layout));
+    }
     let patch = patch_index(&mut fb, &src, position)?;
     let carried = [
         (patch_io.1, patch),
         (instance_io.1, instance),
         (position_out, position),
     ];
-    for (to, v) in carried.into_iter().chain(base) {
+    for (to, v) in carried.into_iter().chain(base).chain(command) {
         let dst = fb.module().global_value(to)?;
         fb.store(dst, v, MemAccess::default())?;
     }

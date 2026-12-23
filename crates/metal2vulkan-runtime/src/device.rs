@@ -12,9 +12,10 @@ use crate::export::Exports;
 use crate::extension::{self, ConsumerFeature, DeviceExtension};
 use crate::fault::{LossTiming, RecentCommandBuffer};
 use crate::fill::Filler;
-use crate::floor::{self, DriverBug};
+use crate::floor::{self, DriverBug, IndirectCommandForm};
 use crate::hazard::{HeapIds, Ids};
 use crate::import::Imports;
+use crate::indirect::Form;
 use crate::instance::{Instance, PhysicalDevice};
 use crate::kernel_map::KernelMap;
 use crate::memory::{self, BlockId, BlockMappings, Memory, MemoryClass, Pool};
@@ -341,9 +342,9 @@ pub(crate) struct Core {
     /// `VK_EXT_mesh_shader`'s draw commands, where device creation enabled it with its stages
     /// (`floor::MESH_EXTENSIONS`): a mesh render pipeline state's draws record them.
     pub(crate) mesh: Option<ash::ext::mesh_shader::Device>,
-    /// `VK_EXT_device_generated_commands`' entry points, limits and the indirect command buffers'
-    /// caches, where device creation enabled it (`floor::Capabilities::indirect_commands`); an
-    /// indirect command buffer is refused without them.
+    /// How the device runs indirect command buffers' commands, with their limits and caches
+    /// (`floor::Capabilities::indirect_commands`); an indirect command buffer is refused without
+    /// one.
     pub(crate) indirect: Option<crate::indirect::Indirect>,
     /// Device creation enabled `linearColorAttachment` (`VK_NV_linear_color_attachment`, where
     /// the device lists it): an opaque handle's surface plane whose format's `LINEAR` tiling
@@ -846,6 +847,10 @@ pub struct DeviceOptions {
     /// For the device tests: caps set 1's optional fetch tail (e.g. `Some(0)` or `Some(1)`).
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     pub(crate) fetch_elements_cap: Option<u32>,
+    /// For the device tests: caps the commands of one multi-draw over an indirect command
+    /// buffer's records (`floor::IndirectCommandForm::Draws`), so that an execution takes several.
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    pub(crate) record_draws_cap: Option<u32>,
 }
 
 /// Takes a lock. A panic while another thread held it leaves what it guards usable (a queue, the
@@ -1054,7 +1059,7 @@ impl Device {
         if enabled(ash::ext::device_fault::NAME) {
             features = features.push_next(&mut fault);
         }
-        if capabilities.indirect_commands.is_some() {
+        if let Some(IndirectCommandForm::Generated(_)) = capabilities.indirect_commands {
             features = features
                 .push_next(&mut generated_commands)
                 .push_next(&mut maintenance5);
@@ -1245,11 +1250,20 @@ impl Device {
                 })
             })
             .flatten();
-        let indirect = (capabilities.indirect_commands).and_then(|limits| {
-            // SAFETY: the device was made from `vk_instance`, with the extension, as the limits
-            // are there.
-            let entries = unsafe { crate::dgc::Dgc::load(vk_instance, device.handle()) }?;
-            Some(crate::indirect::Indirect::new(entries, limits))
+        let indirect = (capabilities.indirect_commands).and_then(|made| {
+            let form = match made {
+                IndirectCommandForm::Generated(_) => {
+                    // SAFETY: the device was made from `vk_instance`, with the extension, as the
+                    // form says.
+                    Form::Generated(unsafe { crate::dgc::Dgc::load(vk_instance, device.handle()) }?)
+                }
+                IndirectCommandForm::Draws { most } => {
+                    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+                    let most = most.min(options.record_draws_cap.unwrap_or(u32::MAX));
+                    Form::Draws { most }
+                }
+            };
+            Some(crate::indirect::Indirect::new(form, made.limits()))
         });
         let limits = &properties.properties.limits;
         // The sampler arrays' two defaults count against the device's samplers too.

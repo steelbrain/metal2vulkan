@@ -225,6 +225,7 @@ fn control(domain: PatchDomain, partition: Partition, max_factor: u32) -> Contro
         control_points: 0,
         index_type: IndexType::None,
         base_instance: false,
+        records: false,
     }
 }
 
@@ -666,9 +667,27 @@ fn the_address_form_pushes_the_addresses_and_what_it_reads() {
     ] {
         let what = format!("{step:?} {scale} {index_type:?}");
         assert!(address_fits(step, scale, index_type), "{what}");
-        assert_eq!(address_fields(step, scale, index_type), fields, "{what}");
         assert_eq!(
-            Control::push_bytes(step, scale, index_type),
+            address_fields(step, scale, index_type, false),
+            fields,
+            "{what}"
+        );
+        assert_eq!(
+            Control::push_bytes(step, scale, index_type, false),
+            (PUSH_BYTES, 8)
+        );
+    }
+    // Reading its command's record, the stage pushes where the records lie and the multi-draw's
+    // first command in the addresses' place, whatever its index type.
+    let records = [(F::IndirectRecords, 0), (F::IndirectLayout, 8)];
+    for index_type in [IndexType::None, IndexType::UInt16, IndexType::UInt32] {
+        assert_eq!(
+            address_fields(Step::PerPatch, false, index_type, true),
+            [records[0], records[1], (F::IndirectBase, 20)],
+            "{index_type:?}"
+        );
+        assert_eq!(
+            Control::push_bytes(Step::PerPatch, false, index_type, true),
             (PUSH_BYTES, 8)
         );
     }
@@ -1032,9 +1051,19 @@ fn the_synthesized_stages_pass_l3() {
                         control_points,
                         index_type,
                         base_instance: p.fields().draw_parameters,
+                        records: false,
                     };
                     crate::spirv::testing::check_valid(control_module(&c).expect("control"), p)
                         .unwrap_or_else(|e| panic!("{stem} {c:?}: {e}"));
+                    if !p.fields().draw_parameters {
+                        continue;
+                    }
+                    // Reading its command's record, which the vertex stage names by the draw.
+                    let c = Control { records: true, ..c };
+                    for module in [vertex_module(&c), control_module(&c)] {
+                        crate::spirv::testing::check_valid(module.expect("a stage"), p)
+                            .unwrap_or_else(|e| panic!("{stem} {c:?}: {e}"));
+                    }
                 }
             }
         }

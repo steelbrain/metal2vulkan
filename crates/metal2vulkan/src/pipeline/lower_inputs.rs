@@ -325,6 +325,21 @@ pub struct LoweringInputs {
     /// compiles as without it.
     #[cfg_attr(feature = "serde", serde(default))]
     pub indirect_range: bool,
+    /// The function finds what an indirect command states in the command's own record
+    /// (`VariantKey::indirect_records`, `IndirectDrawLayout`), for a consumer that runs an
+    /// execution as multi-draws over the records: the record of command `DrawIndex` plus
+    /// `PushField::IndirectBase` past `PushField::IndirectRecords`, as `PushField::IndirectLayout` says. A buffer slot the command
+    /// binds itself is at the record's word, any other at its pushed one. A vertex function reads
+    /// the index of an indexed command from the index buffer the record names, and its
+    /// `[[vertex_id]]`, `[[instance_id]]`, `[[base_vertex]]` and `[[base_instance]]` are the
+    /// command's; it stores the command's index for its fragment function
+    /// (`IoRole::IndirectCommand`), tests it against the range [`indirect_range`](Self::indirect_range) reads, and pushes no
+    /// `PushField::IndirectSequence`. A direct draw is pushed a layout word of 0 and the address of
+    /// a record of zeros, and reads its own slots and builtins.
+    /// `Device::compile_render_variant` sets it for the vertex function, and for a fragment
+    /// function with buffer arguments behind one compiled under it. Needs `shaderDrawParameters`.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub indirect_records: bool,
     /// The function's render pipeline draws each vertex amplification as a draw of its own
     /// (`VariantKey::amplification_draws`), where Vulkan multiview cannot draw the encoder's
     /// mappings as Metal renders them. Under it a vertex or fragment function reads its

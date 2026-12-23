@@ -8,11 +8,11 @@ mod on_device {
     use metal2vulkan::metal::ColorWriteMask;
     use metal2vulkan_devtools::engine_dir;
 
-    use crate::tests::command::on_device::{each_device, finished, shared_event, within};
+    use crate::tests::command::on_device::{finished, shared_event, within};
     use crate::tests::draw::on_device::{library, pass, read, run, state, target, Buffers};
     use crate::tests::indirect::on_device::{
-        commands, descriptor, direct, drawn, encode, function, kernel, marks, ok, want, words,
-        Scene, N,
+        commands, descriptor, direct, drawn, each_form, encode, function, kernel, marks, ok, want,
+        words, Scene, N,
     };
     use crate::tests::labels::Label;
     use crate::{
@@ -91,7 +91,7 @@ mod on_device {
         let Some(indexed) = library(&engine_dir().join("icb_merged_indexed.ll")) else {
             return;
         };
-        each_device(Label::IcbOwnStates, |name, _, device| {
+        each_form(Label::IcbOwnStates, |name, _, device| {
             let Some(commands) = commands(name, &device, &own(), N) else {
                 return;
             };
@@ -214,7 +214,7 @@ mod on_device {
         let Some(extras) = library(&engine_dir().join("icb_indexed_extras.ll")) else {
             return;
         };
-        each_device(Label::IcbOwnStatesKept, |name, _, device| {
+        each_form(Label::IcbOwnStatesKept, |name, _, device| {
             let Some(commands) = commands(name, &device, &own(), N) else {
                 return;
             };
@@ -305,7 +305,7 @@ mod on_device {
         let Some(indexed) = library(&engine_dir().join("icb_merged_indexed.ll")) else {
             return;
         };
-        each_device(Label::IcbOwnStatesHeld, |name, _, device| {
+        each_form(Label::IcbOwnStatesHeld, |name, _, device| {
             let Some(commands) = commands(name, &device, &own(), N) else {
                 return;
             };
@@ -373,7 +373,7 @@ mod on_device {
         let Some(copier) = library(&engine_dir().join("icb_command_copies.ll")) else {
             return;
         };
-        each_device(Label::IcbOwnStatesRefused, |name, _, device| {
+        each_form(Label::IcbOwnStatesRefused, |name, _, device| {
             let Some(commands) = commands(name, &device, &own(), N) else {
                 return;
             };
@@ -503,7 +503,7 @@ mod on_device {
         let Some(indexed) = library(&engine_dir().join("icb_merged_indexed.ll")) else {
             return;
         };
-        each_device(Label::IcbOwnStatesCopied, |name, _, device| {
+        each_form(Label::IcbOwnStatesCopied, |name, _, device| {
             let Some(from) = commands(name, &device, &own(), N) else {
                 return;
             };

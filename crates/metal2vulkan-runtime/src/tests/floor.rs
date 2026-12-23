@@ -6,15 +6,15 @@
 
 use crate::floor::{
     choose, decide, flag_names, limits, vulkan_name, BelowFloor, DriverBug, Features,
-    IndirectCommandLimits, MemoryTypes, Missing, Queried, ALPHA_TO_ONE, ATTACHMENT_READS,
-    ATTACHMENT_READ_EXTENSIONS, BARYCENTRICS, BARYCENTRIC_EXTENSIONS, BORDER_SWIZZLE,
-    BORDER_SWIZZLE_EXTENSIONS, CALIBRATED_TIMESTAMP_EXTENSIONS, DEVICE_EXTENSIONS,
-    EXTENDED_DYNAMIC_STATE, FAULT_REPORTS, FILL_MODES, INDIRECT_COMMANDS, INSTANCE_EXTENSIONS,
-    LINEAR_ATTACHMENTS, MEMORY_FLAG_NAMES, MIN_LOD_CLAMPS, OPTIONAL, OPTIONAL_EXTENSIONS,
-    OPTIONAL_INSTANCE_EXTENSIONS, PIPELINE_ROBUSTNESS, PIXEL_INTERLOCK, PORTABILITY,
-    PORTABILITY_STATED, PRIVATE_MEMORY, QUAD_CONTROL, REQUIRED, RING_MEMORY, SHARED_MEMORY,
-    STEP_RATES, TILE_IMAGE_EXTENSIONS, TIMESTAMP_BITS, TIME_DOMAINS, UNIFIED_LAYOUTS,
-    UNIFIED_LAYOUT_EXTENSIONS, VERSION,
+    IndirectCommandForm, IndirectCommandLimits, MemoryTypes, Missing, Queried, ALPHA_TO_ONE,
+    ATTACHMENT_READS, ATTACHMENT_READ_EXTENSIONS, BARYCENTRICS, BARYCENTRIC_EXTENSIONS,
+    BORDER_SWIZZLE, BORDER_SWIZZLE_EXTENSIONS, CALIBRATED_TIMESTAMP_EXTENSIONS, DEVICE_EXTENSIONS,
+    EXTENDED_DYNAMIC_STATE, FAULT_REPORTS, FILL_MODES, INDIRECT_COMMANDS, INDIRECT_DRAWS,
+    INSTANCE_EXTENSIONS, LINEAR_ATTACHMENTS, MEMORY_FLAG_NAMES, MIN_LOD_CLAMPS, OPTIONAL,
+    OPTIONAL_EXTENSIONS, OPTIONAL_INSTANCE_EXTENSIONS, PIPELINE_ROBUSTNESS, PIXEL_INTERLOCK,
+    PORTABILITY, PORTABILITY_STATED, PRIVATE_MEMORY, QUAD_CONTROL, REQUIRED, RING_MEMORY,
+    SHARED_MEMORY, STEP_RATES, TILE_IMAGE_EXTENSIONS, TIMESTAMP_BITS, TIME_DOMAINS,
+    UNIFIED_LAYOUTS, UNIFIED_LAYOUT_EXTENSIONS, VERSION,
 };
 use ash::vk;
 use std::collections::BTreeSet;
@@ -169,6 +169,19 @@ pub(super) fn at_the_floor() -> Queried {
     }
 }
 
+/// Each leaves a device that lists both extensions of generated commands short of one thing an
+/// execution needs.
+const SHORT: [fn(&mut Queried); 4] = [
+    |device| device.features.maintenance5.maintenance5 = vk::FALSE,
+    |device| device.features.generated_commands.device_generated_commands = vk::FALSE,
+    |device| device.generated_commands.supported_input_modes = 0,
+    |device| {
+        device
+            .generated_commands
+            .max_indirect_commands_indirect_stride = 512
+    },
+];
+
 /// A device at the floor that lists both extensions of indirect command buffers, reports both
 /// features, and offers an execution of the runtime's largest command: lavapipe's limits.
 fn with_indirect_commands() -> Queried {
@@ -195,20 +208,20 @@ fn indirect_commands_take_both_extensions_or_neither() {
     let capabilities = decide(&with_indirect_commands()).expect("above the floor");
     assert_eq!(
         capabilities.indirect_commands,
-        Some(IndirectCommandLimits {
+        Some(IndirectCommandForm::Generated(IndirectCommandLimits {
             sequences: 1 << 20,
             tokens: 16,
             token_offset: 2047,
             stride: 2048,
             tessellation_stages: false,
-        })
+        }))
     );
     let mut tessellating = with_indirect_commands();
     tessellating.generated_commands.supported_shader_stages = crate::dgc::PATCH_STAGES;
     let limits = decide(&tessellating)
         .expect("above the floor")
         .indirect_commands;
-    assert_eq!(limits.map(|l| l.tessellation_stages), Some(true));
+    assert_eq!(limits.map(|l| l.limits().tessellation_stages), Some(true));
     for name in INDIRECT_COMMANDS {
         assert!(capabilities.extensions.contains(name), "{name:?} enabled");
     }
@@ -220,17 +233,7 @@ fn indirect_commands_take_both_extensions_or_neither() {
         ),
         (vk::TRUE, vk::TRUE)
     );
-    let short: [fn(&mut Queried); 4] = [
-        |device| device.features.maintenance5.maintenance5 = vk::FALSE,
-        |device| device.features.generated_commands.device_generated_commands = vk::FALSE,
-        |device| device.generated_commands.supported_input_modes = 0,
-        |device| {
-            device
-                .generated_commands
-                .max_indirect_commands_indirect_stride = 512
-        },
-    ];
-    for (at, shorten) in short.into_iter().enumerate() {
+    for (at, shorten) in SHORT.into_iter().enumerate() {
         let mut device = with_indirect_commands();
         shorten(&mut device);
         let capabilities = decide(&device).expect("above the floor");
@@ -250,6 +253,64 @@ fn indirect_commands_take_both_extensions_or_neither() {
             (vk::FALSE, vk::FALSE),
             "short of item {at}"
         );
+    }
+}
+
+/// A device that does not list both extensions of generated commands runs an indirect command
+/// buffer's commands as multi-draws where it reports both features of them, enabled together, at
+/// most `maxDrawIndirectCount` each; a device short of either enables neither and has no form. A
+/// device with generated commands enables neither for them, and one that lists both extensions and
+/// falls short of a feature or a limit of theirs has no form, whatever it reports.
+#[test]
+fn indirect_commands_run_as_multi_draws_without_the_extension() {
+    let decided = |device: &Queried| {
+        let capabilities = decide(device).expect("above the floor");
+        let enabled = (INDIRECT_DRAWS.iter())
+            .filter(|feature| holds(&capabilities.features, feature))
+            .count();
+        (capabilities.indirect_commands, enabled)
+    };
+    let report = |device: &mut Queried| {
+        for feature in INDIRECT_DRAWS {
+            *(feature.field)(&mut device.features) = vk::TRUE;
+        }
+        device.limits.max_draw_indirect_count = 7;
+    };
+    let mut device = at_the_floor();
+    report(&mut device);
+    let draws = IndirectCommandForm::Draws { most: 7 };
+    assert_eq!(decided(&device), (Some(draws), INDIRECT_DRAWS.len()));
+    assert!(draws.limits().tessellation_stages);
+    for lacking in INDIRECT_DRAWS {
+        let mut device = at_the_floor();
+        report(&mut device);
+        *(lacking.field)(&mut device.features) = vk::FALSE;
+        assert_eq!(decided(&device), (None, 0), "without {}", lacking.member);
+    }
+    let mut device = with_indirect_commands();
+    report(&mut device);
+    let (form, enabled) = decided(&device);
+    assert!(
+        matches!(form, Some(IndirectCommandForm::Generated(_))),
+        "{form:?}"
+    );
+    assert_eq!(enabled, 0, "the features of the form it does not take");
+    for name in INDIRECT_COMMANDS {
+        let mut device = with_indirect_commands();
+        report(&mut device);
+        (device.extensions).retain(|listed| listed.as_c_str() != *name);
+        let decided = decided(&device);
+        assert_eq!(
+            decided,
+            (Some(draws), INDIRECT_DRAWS.len()),
+            "without {name:?}"
+        );
+    }
+    for (at, shorten) in SHORT.into_iter().enumerate() {
+        let mut device = with_indirect_commands();
+        report(&mut device);
+        shorten(&mut device);
+        assert_eq!(decided(&device), (None, 0), "listed, short of item {at}");
     }
 }
 
@@ -2441,6 +2502,10 @@ fn the_readme_states_the_floor() {
             crate::floor::MESH_STAGES,
         ),
         (
+            ["Indirect-draw feature", "Structure", "Used for"],
+            INDIRECT_DRAWS,
+        ),
+        (
             ["Unified-layout feature", "Structure", "Used for"],
             UNIFIED_LAYOUTS,
         ),
@@ -2700,7 +2765,7 @@ fn every_device_the_loader_lists_is_above_the_floor() {
         if enabled(ash::ext::device_fault::NAME) {
             features = features.push_next(&mut fault);
         }
-        if capabilities.indirect_commands.is_some() {
+        if let Some(IndirectCommandForm::Generated(_)) = capabilities.indirect_commands {
             features = features
                 .push_next(&mut generated_commands)
                 .push_next(&mut maintenance5);

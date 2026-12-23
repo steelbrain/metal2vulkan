@@ -11,7 +11,8 @@
 //! after it, and a stencil export test's second run, on a device that lists
 //! `VK_EXT_shader_stencil_export`, with [`WITHOUT_STENCIL_EXPORT`] after it, and an attachment read
 //! test's second run, on a device with the attachment feedback loop, with [`WITHOUT_FEEDBACK_LOOP`]
-//! after it, each of which ends no row's name; and the tests' sources name each row once, in one
+//! after it, and an indirect command buffer test's second run, on a device with
+//! `VK_EXT_device_generated_commands`, with [`WITHOUT_GENERATED_COMMANDS`] after it, each of which ends no row's name; and the tests' sources name each row once, in one
 //! test. Within a test, a label runs once on each device (`command::on_device::first_run`), so a
 //! loop or a second helper call under one label fails there.
 
@@ -30,6 +31,11 @@ pub(crate) const WITHOUT_STENCIL_EXPORT: &str = "_without_stencil_export";
 /// What an attachment read test's second run, through the view without the attachment feedback
 /// loop, appends to its label ([`Label::without_feedback_loop`]).
 pub(crate) const WITHOUT_FEEDBACK_LOOP: &str = "_without_feedback_loop";
+
+/// What an indirect command buffer test's second run, through the view without
+/// `VK_EXT_device_generated_commands`, appends to its label
+/// ([`Label::without_generated_commands`]).
+pub(crate) const WITHOUT_GENERATED_COMMANDS: &str = "_without_generated_commands";
 
 /// The table: each row a variant and the name its records' keys start with.
 macro_rules! labels {
@@ -78,6 +84,12 @@ impl Label {
     /// feedback loop: its name with [`WITHOUT_FEEDBACK_LOOP`] after it.
     pub(crate) fn without_feedback_loop(self) -> String {
         format!("{}{WITHOUT_FEEDBACK_LOOP}", self.name())
+    }
+
+    /// The label of an indirect command buffer test's second run, through the view without
+    /// `VK_EXT_device_generated_commands`: its name with [`WITHOUT_GENERATED_COMMANDS`] after it.
+    pub(crate) fn without_generated_commands(self) -> String {
+        format!("{}{WITHOUT_GENERATED_COMMANDS}", self.name())
     }
 }
 
@@ -641,6 +653,8 @@ labels! {
     IcbExecutionInstructions = "icb_execution_instructions",
     IcbIdleRegionsInstructions = "icb_idle_regions_instructions",
     IcbHeldThenDispatch = "icb_held_then_dispatch",
+    IcbIndexTypes = "icb_index_types",
+    IcbInheritedAttributes = "icb_inherited_attributes",
     IcbInheritedBuffers = "icb_inherited_buffers",
     IcbNilBind = "icb_nil_bind",
     IcbNilReset = "icb_nil_reset",
@@ -652,6 +666,10 @@ labels! {
     IcbPartBytes = "icb_part_bytes",
     IcbParts = "icb_parts",
     IcbPatchPair = "icb_patch_pair",
+    IcbRecordInstructions = "icb_record_instructions",
+    IcbRecordParts = "icb_record_parts",
+    IcbRecordTokens = "icb_record_tokens",
+    IcbRecordTokens128 = "icb_record_tokens_128",
     IcbPlaced = "icb_placed",
     IcbPlainAndIndexed = "icb_plain_and_indexed",
     IcbPool = "icb_pool",
@@ -1362,10 +1380,11 @@ fn is_key_part(name: &str) -> bool {
 }
 
 /// Each name is a key part ([`is_key_part`]), no name ends in [`TWO_COPIES`], [`UNCALIBRATED`],
-/// [`WITHOUT_STENCIL_EXPORT`] or [`WITHOUT_FEEDBACK_LOOP`], and the names and the second runs'
-/// labels ([`Label::two_copies`], [`Label::uncalibrated`], [`Label::without_stencil_export`],
-/// [`Label::without_feedback_loop`]) are all different: no two runs of a leg print under one label,
-/// whichever tests the leg runs.
+/// [`WITHOUT_STENCIL_EXPORT`], [`WITHOUT_FEEDBACK_LOOP`] or [`WITHOUT_GENERATED_COMMANDS`], and
+/// the names and the second runs' labels ([`Label::two_copies`], [`Label::uncalibrated`],
+/// [`Label::without_stencil_export`], [`Label::without_feedback_loop`],
+/// [`Label::without_generated_commands`]) are all different: no two runs of a leg print under one
+/// label, whichever tests the leg runs.
 #[test]
 fn every_label_is_a_key_part_of_its_own() {
     let mut problems = Vec::new();
@@ -1383,6 +1402,7 @@ fn every_label_is_a_key_part_of_its_own() {
             UNCALIBRATED,
             WITHOUT_STENCIL_EXPORT,
             WITHOUT_FEEDBACK_LOOP,
+            WITHOUT_GENERATED_COMMANDS,
         ] {
             if name.ends_with(suffix) {
                 problems.push(format!(
@@ -1397,6 +1417,7 @@ fn every_label_is_a_key_part_of_its_own() {
             label.uncalibrated(),
             label.without_stencil_export(),
             label.without_feedback_loop(),
+            label.without_generated_commands(),
         ];
         for printed in printed {
             if let Some(other) = seen.insert(printed.clone(), label) {

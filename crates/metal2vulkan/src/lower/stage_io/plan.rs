@@ -2483,6 +2483,9 @@ pub fn entry(cx: &mut SelectCx<'_>) -> Result<(), Error> {
     if cx.inputs.indirect_range && cx.stage == Stage::Vertex {
         indirect_range(cx);
     }
+    if cx.inputs.indirect_records {
+        command_record(cx)?;
+    }
     // The pass's colors the pipeline lacks, which plain Metal zeroes where a draw covers them.
     if cx.stage == Stage::Fragment {
         let zeroed = cx.inputs.zeroed_colors.clone();
@@ -2559,14 +2562,108 @@ fn indices_feature(cx: &SelectCx<'_>) -> Feature {
 
 /// Plan the execution range test of a vertex function compiled under
 /// `LoweringInputs::indirect_range` ([`super::StageIoPlan::indirect_range`]): its range's address
-/// and its command, pushed, and its `Position` output, where it has one. The range is read by
+/// and its command, pushed (the command under `LoweringInputs::indirect_records` is its draw's,
+/// [`command_record`]), and its `Position` output, where it has one. The range is read by
 /// address.
 fn indirect_range(cx: &mut SelectCx<'_>) {
     cx.push.insert(PushField::IndirectRange);
-    cx.push.insert(PushField::IndirectSequence);
-    cx.push.insert(PushField::IndirectBase);
+    if !cx.inputs.indirect_records {
+        cx.push.insert(PushField::IndirectSequence);
+        cx.push.insert(PushField::IndirectBase);
+    }
     let sp = &mut cx.families.stage_io;
     sp.indirect_range = Some(sp.invariant);
+}
+
+/// Plan what a function compiled under `LoweringInputs::indirect_records` reads of its command's
+/// record ([`super::record`]): where its command's index comes from, the varying a vertex function
+/// hands it to its fragment function through, and the record's place and layout, pushed. What it
+/// reads of its draw's vertex and instance follows its parameters ([`command_builtins`]). A device
+/// without `shaderDrawParameters` has no draw index.
+fn command_record(cx: &mut SelectCx<'_>) -> Result<(), Error> {
+    use super::record::{CommandIndex, CommandRecord};
+    let patch = matches!(cx.entry.ep.stage, AirStage::Vertex { patch: Some(_) });
+    if !cx.profile.fields().draw_parameters {
+        return Err(Unsupported::needs(
+            Feature::GpuEncodedIndirectCommands,
+            Capability::Feature(VkFeature::ShaderDrawParameters),
+        )
+        .into());
+    }
+    cx.push.insert(PushField::IndirectRecords);
+    cx.push.insert(PushField::IndirectLayout);
+    if patch {
+        crate::lower::tessellation::read_command(cx)?;
+    }
+    let vertex = cx.stage == Stage::Vertex;
+    if vertex && !patch {
+        cx.push.insert(PushField::IndirectBase);
+    }
+    let sp = &mut cx.families.stage_io;
+    let index = match (vertex, patch) {
+        (true, true) => CommandIndex::Patch,
+        (true, false) => CommandIndex::Draw {
+            index: builtin(
+                sp,
+                B::DrawIndex,
+                IoDir::Input,
+                Shape::U32,
+                StageBuiltin::DrawIndex,
+            ),
+        },
+        (false, _) => CommandIndex::Varying {
+            object: indirect_command(sp, IoDir::Input)?,
+        },
+    };
+    let output = match vertex {
+        true => Some(indirect_command(sp, IoDir::Output)?),
+        false => None,
+    };
+    sp.record = Some(CommandRecord {
+        index,
+        output,
+        base_instance: None,
+    });
+    Ok(())
+}
+
+/// Plan, once every parameter and attribute is planned, the base instance a plain vertex function
+/// that reads its command's record finds its command's vertex and instance with, where it reads
+/// one of its draw's. One that reads its draw's indices at an address of its own
+/// ([`captured_index_type`]) is run by no command, and keeps its draw's.
+fn command_builtins(cx: &mut SelectCx<'_>) {
+    let draws = matches!(cx.entry.ep.stage, AirStage::Vertex { patch: None });
+    if !draws || captured_index_type(cx).is_some() {
+        return;
+    }
+    let sp = &mut cx.families.stage_io;
+    let reads = sp.objects.iter().any(|o| {
+        matches!(o, IoObject::Builtin { builtin, dir: IoDir::Input, .. }
+            if super::record::COMMAND_BUILTINS.contains(builtin))
+    });
+    if sp.record.is_none() || !reads {
+        return;
+    }
+    let base = builtin(
+        sp,
+        B::BaseInstance,
+        IoDir::Input,
+        Shape::U32,
+        StageBuiltin::BaseInstance,
+    );
+    if let Some(record) = &mut sp.record {
+        record.base_instance = Some(base);
+    }
+}
+
+/// The command index's flat `uint` variable in direction `dir` (`IoRole::IndirectCommand`).
+fn indirect_command(sp: &mut StageIoPlan, dir: IoDir) -> Result<usize, Error> {
+    flat_uint(
+        sp,
+        VaryingKey::indirect_command(),
+        IoRole::IndirectCommand,
+        dir,
+    )
 }
 
 /// Plan the index read of type `ty` of the de-indexed form or the private list form once
@@ -2928,6 +3025,7 @@ pub fn finish(cx: &mut SelectCx<'_>) -> Result<(), Error> {
         }
         return Ok(());
     }
+    command_builtins(cx);
     // Buffer writes and atomics in a vertex or fragment function need the stage's store feature
     // (the requirement derivation adds it for every such store; refuse it here with its name).
     // Vulkan's stage store features name no task or mesh stage, and the emulation runs object

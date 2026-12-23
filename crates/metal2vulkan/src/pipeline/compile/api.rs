@@ -1791,7 +1791,7 @@ fn uniform_written(a: &FunctionArtifact) -> std::collections::BTreeSet<VaryingKe
 /// The indices `a` writes when it is a vertex or mesh function, each of which its fragment stage
 /// reads from the raw varying `a` writes it to: it declares that varying's role among its outputs
 /// (`IoRole::ViewportIndex`, `IoRole::RenderTargetArrayIndex`), in every variant; and the
-/// primitive ID (`IoRole::PrimitiveId`).
+/// primitive ID (`IoRole::PrimitiveId`) and the indirect command (`IoRole::IndirectCommand`).
 fn raw_indices_written(a: &FunctionArtifact) -> RawIndices {
     let writes = |role: IoRole| {
         matches!(a.interface.stage, Stage::Vertex | Stage::Mesh)
@@ -1801,6 +1801,7 @@ fn raw_indices_written(a: &FunctionArtifact) -> RawIndices {
         viewport: writes(IoRole::ViewportIndex),
         layer: writes(IoRole::RenderTargetArrayIndex),
         primitive_id: writes(IoRole::PrimitiveId),
+        command: writes(IoRole::IndirectCommand),
     }
 }
 

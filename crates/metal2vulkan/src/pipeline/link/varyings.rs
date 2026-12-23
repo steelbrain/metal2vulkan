@@ -227,6 +227,7 @@ fn check_roles(stage: Stage, io: &StageIo) -> Result<(), Error> {
                         } | IoRole::ViewportIndex
                             | IoRole::RenderTargetArrayIndex
                             | IoRole::PrimitiveId
+                            | IoRole::IndirectCommand
                     )
                 })
         }
@@ -241,6 +242,7 @@ fn check_roles(stage: Stage, io: &StageIo) -> Result<(), Error> {
                         } | IoRole::ViewportIndex
                             | IoRole::RenderTargetArrayIndex
                             | IoRole::PrimitiveId
+                            | IoRole::IndirectCommand
                     )
                 })
                 && io
@@ -528,9 +530,10 @@ fn varyings<'a>(
     let interpolation = |x: &crate::pipeline::stage_io::IoVariable| match &x.role {
         IoRole::Varying { interpolation, .. } => *interpolation,
         // A fragment input: a raw index is read flat.
-        IoRole::ViewportIndex | IoRole::RenderTargetArrayIndex | IoRole::PrimitiveId => {
-            Some(Interpolation::Flat)
-        }
+        IoRole::ViewportIndex
+        | IoRole::RenderTargetArrayIndex
+        | IoRole::PrimitiveId
+        | IoRole::IndirectCommand => Some(Interpolation::Flat),
         IoRole::Attribute { .. } | IoRole::Color { .. } | IoRole::PrimitiveVarying { .. } => None,
     };
     let reads: BTreeMap<&VaryingKey, (IoType, Option<Interpolation>)> = fragment

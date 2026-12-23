@@ -89,7 +89,7 @@ The guide's examples are quoted from `examples/api_preview.rs`. Its tour device 
 the identity domains, as every device does; the consumer pushes their fields itself (a texture's or sampler's resource ID in
 `PushField::SlotGuestBase`, `PushField::ConstexprSampler`, `PushField::FetchedColor`,
 `PushField::TessellationFactorAddress`, the indirect commands' `PushField::IndirectRange`,
-`IndirectSequence` and `IndirectBase`, and `ZeroAddress`, `BicubicTexels` and
+`IndirectSequence`, `IndirectBase`, `IndirectRecords` and `IndirectLayout`, and `ZeroAddress`, `BicubicTexels` and
 `PrivateArenaAddress`).
 
 ### The forms
@@ -392,6 +392,14 @@ the runtime's, the command line's, the compile worker's and every validation too
   and its command, `PushField::IndirectSequence` (a part's sequence index) plus
   `PushField::IndirectBase` (the part's first command), a command outside the range draws nothing,
   and the function pulls every vertex attribute it reads.
+  A caller that runs a buffer's commands as the draws of a multi-draw over their records compiles
+  the state's functions under `VariantKey::indirect_records` (`Device::compile_render_variant`):
+  each function reads what its command states in the command's record, found from
+  `PushField::IndirectRecords` (command 0's record) and `PushField::IndirectLayout`
+  (`IndirectDrawLayout::push_word`), and the sequence index is `DrawIndex`, so the device states
+  `shaderDrawParameters`. An indexed command draws its index count without an index buffer, and the
+  vertex function reads the indices. A direct draw pushes the address of 64 zero bytes and a layout
+  of 0, or for patches the address of a record of its own addresses.
   Where the GPU writes the range, the parts' counts come from a kernel built from no Metal
   function, `pipeline::own_kernel(OwnKernel::ExecutionCounts, profile)`: one workgroup a part
   of a run of the buffer's neighbouring commands (all of them, where they inherit the encoder's

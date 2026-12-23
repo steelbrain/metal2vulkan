@@ -486,9 +486,21 @@ pub enum PushField {
     IndirectSequence,
     /// The first command (`u32`) of the part of an indirect command buffer's execution that the
     /// draw is: a consumer may run an execution's commands as several parts, each counting its
-    /// sequences ([`PushField::IndirectSequence`]) from 0, and pushes each part's first here. 0
+    /// sequences ([`PushField::IndirectSequence`], or a multi-draw's draws under
+    /// `LoweringInputs::indirect_records`) from 0, and pushes each part's first here. 0
     /// for a direct draw. Placed beside the addresses, so the vertex window always holds it.
     IndirectBase,
+    /// Device address (`u64`) of command 0's record of the indirect command buffer whose execution
+    /// the draw is of, which a function compiled under `LoweringInputs::indirect_records` reads
+    /// its command's record past: a consumer runs each part of the execution as one multi-draw
+    /// over the records, each draw a command, the first [`PushField::IndirectBase`]. For a direct
+    /// draw, the address of 64 bytes of zeros (`IndirectDrawLayout::new(0, 0)`'s record), or for a
+    /// direct draw of patches such a record that holds its factors' and indices' addresses. A
+    /// multiple of 8. Placed beside the addresses, so the vertex window always holds it.
+    IndirectRecords,
+    /// How the records at [`PushField::IndirectRecords`] lie and which of their fields the draw
+    /// takes (`u32`, `IndirectDrawLayout::push_word`), 0 for a direct draw. Placed beside them.
+    IndirectLayout,
     // The three amplification words come right after the addresses in the order, so every stage
     // window holds them (at most 32 bytes before them, 12 of them): a draw of one amplification
     // writes them alone, between its draws, never through an `ArgumentTable`.

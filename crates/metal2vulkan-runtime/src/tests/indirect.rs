@@ -11,10 +11,10 @@
 //!   token; an indexed patch draw's control-point indices' address takes one more, past the index
 //!   token's place and before the sequence index's; a factors' address outside the push bytes is
 //!   refused.
-//! - Under a device cfg, on every device of the cfg's kind that enables
-//!   `VK_EXT_device_generated_commands`, with the owned fixtures `engine/icb_merged_indexed.ll`
-//!   and `engine/icb_indexed_extras.ll`; a device without the extension refuses a buffer
-//!   (`IndirectCommandsKind::Extension`), which each test prints and stops at:
+//! - Under a device cfg, on every device of the cfg's kind, with the owned fixtures
+//!   `engine/icb_merged_indexed.ll` and `engine/icb_indexed_extras.ll`, by
+//!   `VK_EXT_device_generated_commands` where the device has it and as multi-draws over the
+//!   commands' records on a view of it without:
 //!   - four commands a kernel encodes (indexed triangles of 16-bit indices, three vertex and one
 //!     fragment buffer each, base vertices and instances of their own) draw what the same draws
 //!     direct draw: an execution of all four; of commands 1 and 2, a range the CPU gives from a
@@ -27,6 +27,9 @@
 //!     a mark bound again between two executions; a frame bound at a multiple of 4 below its
 //!     alignment; positions whose buffer ends before the last command's, which reads zeros past
 //!     it, its slot checked; and the range a buffer holds.
+//!   - indexed commands whose vertex function (`engine/icb_inherited_draws.ll`) reads a vertex
+//!     descriptor's attribute beside its vertex id and base instance hand their fragments each
+//!     command's own, over the range the CPU gives and over one a buffer holds.
 //!   - a thousand commands the CPU encodes, more bytes than one `vkCmdUpdateBuffer` takes, draw as
 //!     their draws direct: whole, and commands 1 and 2; after a reset of one, of a range, an
 //!     encoding of one of these again and a draw set over another's whose buffers stay; and in an
@@ -148,6 +151,8 @@ fn draws(fields: Vec<(DrawPlace, usize, FieldValue)>) -> Draws {
         factor_stride: false,
         factor_scale: false,
         control_point_index_type: metal2vulkan::metal::TessellationControlPointIndexType::None,
+        records: false,
+        patch_records: false,
         selects_viewport: false,
         stencil_bit: None,
     }
@@ -317,7 +322,8 @@ pub(crate) mod on_device {
     use crate::memory::{IDLE_AGE_NANOS, IDLE_EVENTS};
     use crate::render::Raster;
     use crate::tests::command::on_device::{
-        each_device, each_device_with, pass_events, push_window_128, Options,
+        each_device, each_device_and_without, each_device_with, open_each_device, pass_events,
+        push_window_128, Options, Without,
     };
     use crate::tests::compute::on_device::{step, WORDS};
     use crate::tests::draw::on_device::{library, pass, read, run, state, target, Buffers};
@@ -326,8 +332,8 @@ pub(crate) mod on_device {
         Buffer, ColorAttachmentDescriptor, ComputePipelineDescriptor, ComputePipelineState,
         CullMode, Device, DeviceOptions, DispatchType, Error, FunctionDescriptor, Gap, HostBytes,
         IndexBuffer, IndexClass, IndexType, IndirectCommandBuffer, IndirectCommandBufferDescriptor,
-        IndirectCommandType, IndirectCommandsKind, Library, MemoryClass, PatchIndexBuffers,
-        PixelFormat, PrimitiveType, Refusal, Region, RenderCommandEncoder,
+        IndirectCommandType, IndirectCommandsKind, Instance, Library, MemoryClass,
+        PatchIndexBuffers, PixelFormat, PrimitiveType, Refusal, Region, RenderCommandEncoder,
         RenderPipelineDescriptor, RenderPipelineState, Resource, ResourceUsage, StageSource,
         TextureDescriptor, TextureType, TextureUsage, VisibilityResultMode,
     };
@@ -352,6 +358,24 @@ pub(crate) mod on_device {
         result.unwrap_or_else(|error| panic!("{name}: {error}"))
     }
 
+    /// [`each_device`], for a test of executions, which a device runs in one of two forms
+    /// (`crate::indirect::Form`): [`each_device_and_without`] `VK_EXT_device_generated_commands`,
+    /// whose view runs them as multi-draws over the commands' records.
+    pub(crate) fn each_form(test: Label, body: impl FnMut(&str, &Instance, Device)) {
+        each_device_and_without(test, Without::GeneratedCommands, body);
+    }
+
+    /// Whether `device` runs executions as generated commands, printed where not: what the tests
+    /// of that form's layouts, shapes and preprocess regions ask.
+    pub(crate) fn generates(name: &str, device: &Device) -> bool {
+        let generates =
+            (device.core().indirect.as_ref()).is_some_and(|indirect| !indirect.reads_records());
+        if !generates {
+            println!("{name}: no VK_EXT_device_generated_commands: nothing generated");
+        }
+        generates
+    }
+
     /// Commands of indexed draws that inherit the pipeline state and bind `vertex` vertex and
     /// `fragment` fragment buffers each.
     pub(crate) fn descriptor(vertex: u32, fragment: u32) -> IndirectCommandBufferDescriptor {
@@ -363,8 +387,8 @@ pub(crate) mod on_device {
         d
     }
 
-    /// A buffer of `count` commands of `d`, or `None` (printed) on a device without the extension,
-    /// which refuses it by name.
+    /// A buffer of `count` commands of `d`, or `None` (printed) on a device with neither form of
+    /// executions, which refuses it by name.
     pub(crate) fn commands(
         name: &str,
         device: &Device,
@@ -377,7 +401,7 @@ pub(crate) mod on_device {
                 kind: IndirectCommandsKind::Extension,
             })) => {
                 assert!(device.core().indirect.is_none(), "{name}");
-                println!("{name}: no VK_EXT_device_generated_commands: refused by name");
+                println!("{name}: no form of indirect command buffers: refused by name");
                 None
             }
             Err(error) => panic!("{name}: {error}"),
@@ -389,9 +413,9 @@ pub(crate) mod on_device {
     /// plain draw.
     #[test]
     fn every_device_names_the_command_types_it_refuses() {
-        each_device(Label::IcbRefusedTypes, |name, _, device| {
+        each_form(Label::IcbRefusedTypes, |name, _, device| {
             if device.core().indirect.is_none() {
-                println!("{name}: no VK_EXT_device_generated_commands");
+                println!("{name}: no form of indirect command buffers");
                 return;
             }
             for types in [
@@ -651,7 +675,7 @@ pub(crate) mod on_device {
         let Some(indexed) = library(&engine_dir().join("icb_merged_indexed.ll")) else {
             return;
         };
-        each_device(Label::IcbEncodedDraws, |name, _, device| {
+        each_form(Label::IcbEncodedDraws, |name, _, device| {
             let Some(commands) = commands(name, &device, &descriptor(3, 1), N) else {
                 return;
             };
@@ -692,6 +716,12 @@ pub(crate) mod on_device {
                 ok(name, e.execute_commands_in_buffer(&commands, 0..N))
             });
             counted(before, (1, u64::from(N)), "all four");
+            // On the form without generated commands, one multi-draw over the four records.
+            assert_eq!(
+                device.counters().metrics().indirect_record_draws,
+                u64::from(!generates(name, &device)),
+                "{name}: the multi-draws of one execution"
+            );
             assert_eq!(all, direct_of(0..N), "{name}: all four");
             assert_eq!(marks(name, &all), want(&[0, 1, 2, 3]), "{name}");
             let before = executions();
@@ -750,7 +780,7 @@ pub(crate) mod on_device {
         let Some(indexed) = library(&engine_dir().join("icb_merged_indexed.ll")) else {
             return;
         };
-        each_device(Label::IcbInheritedBuffers, |name, _, device| {
+        each_form(Label::IcbInheritedBuffers, |name, _, device| {
             let mut d = descriptor(3, 1);
             d.inherit_buffers = true;
             let Some(commands) = commands(name, &device, &d, N) else {
@@ -848,6 +878,83 @@ pub(crate) mod on_device {
         });
     }
 
+    #[test]
+    fn every_device_reads_an_indexed_commands_vertex_beside_its_pulled_attributes() {
+        let Some(inherited) = library(&engine_dir().join("icb_inherited_draws.ll")) else {
+            return;
+        };
+        each_form(Label::IcbInheritedAttributes, |name, _, device| {
+            let mut d = descriptor(0, 0);
+            d.inherit_buffers = true;
+            let Some(commands) = commands(name, &device, &d, N) else {
+                return;
+            };
+            let mut p = RenderPipelineDescriptor::new(function(&inherited, "icb_inherited_vertex"));
+            p.fragment = Some(function(&inherited, "icb_inherited_fragment"));
+            p.color_attachments[0] = Some(ColorAttachmentDescriptor::new(PixelFormat::RGBA32Uint));
+            p.support_indirect_command_buffers = true;
+            let mut positions = VertexDescriptor::new();
+            let attribute = VertexAttributeDescriptor::new(VertexFormat::Float2, 0, 2);
+            positions.attributes.insert(0, attribute);
+            let layout = VertexBufferLayoutDescriptor::new(Some(8));
+            positions.layouts.insert(2, layout);
+            p.vertex_descriptor = Some(positions);
+            let state = state(name, &device, &p);
+            let mut buffers = Buffers::new(&device);
+            let s = Scene::new(&device, &mut buffers, &commands);
+            for i in 0..N {
+                encode_on_cpu(name, &commands, &s, i, false);
+            }
+            let range = buffers.of(&device, &words(&[1, 3]));
+            let texels = |body: &dyn Fn(&mut RenderCommandEncoder)| {
+                drawn(name, &device, &state, |e| {
+                    ok(name, e.set_vertex_buffer(Some(&s.marks), 0, 0));
+                    ok(name, e.set_vertex_buffer(Some(&s.frame), 0, 1));
+                    ok(name, e.set_vertex_buffer(Some(&s.xy), 0, 2));
+                    ok(name, e.set_fragment_buffer(Some(&s.tints), 0, 0));
+                    body(e);
+                })
+            };
+            let direct = |range: std::ops::Range<u32>| {
+                texels(&|e| {
+                    for i in range.clone() {
+                        let indices = IndexBuffer {
+                            buffer: &s.indices,
+                            offset: 2 * u64::from(first(i)),
+                            index_type: IndexType::UInt16,
+                        };
+                        let base = 4 * i as i32;
+                        let triangles = PrimitiveType::Triangle;
+                        ok(
+                            name,
+                            e.draw_indexed_primitives(triangles, 6, indices, 1, base, i),
+                        );
+                    }
+                })
+            };
+            let whole = texels(&|e| ok(name, e.execute_commands_in_buffer(&commands, 0..N)));
+            // Each command's two rows hold the vertices of its own four and its base instance.
+            for (row, pixels) in whole.chunks(16 * 8).enumerate() {
+                for pixel in pixels.chunks(16) {
+                    let word = |at: usize| {
+                        u32::from_le_bytes(pixel[at..at + 4].try_into().expect("a word"))
+                    };
+                    let i = row as u32 / 2;
+                    assert_eq!((word(4) / 4, word(8)), (i, i), "{name}: row {row}");
+                }
+            }
+            assert_eq!(whole, direct(0..N), "{name}: every command");
+            let held = texels(&|e| {
+                ok(
+                    name,
+                    e.execute_commands_in_buffer_with_range(&commands, &range, 0),
+                )
+            });
+            assert_eq!(held, direct(1..N), "{name}: the range a buffer holds");
+            println!("{name}: indexed commands read their vertex beside their pulled attributes");
+        });
+    }
+
     /// The scene's command `i` encoded by the CPU: what [`encode`]'s kernel encodes, or its draw
     /// alone.
     fn encode_on_cpu(name: &str, commands: &IndirectCommandBuffer, s: &Scene, i: u32, bind: bool) {
@@ -876,7 +983,7 @@ pub(crate) mod on_device {
         let Some(indexed) = library(&engine_dir().join("icb_merged_indexed.ll")) else {
             return;
         };
-        each_device(Label::IcbCpuEncoded, |name, _, device| {
+        each_form(Label::IcbCpuEncoded, |name, _, device| {
             // More commands than one `vkCmdUpdateBuffer` holds the bytes of.
             const MANY: u32 = 1000;
             let Some(commands) = commands(name, &device, &descriptor(3, 1), MANY) else {
@@ -969,6 +1076,103 @@ pub(crate) mod on_device {
         });
     }
 
+    /// Indexed commands of either index type, from an index buffer offset that is no multiple of 4
+    /// for the 16-bit ones and past their index buffer's first index, at a base vertex below 0 and
+    /// one above it, each of two instances from a base instance of its own, draw as their draws
+    /// direct: the texels hold the vertex and instance ids.
+    #[test]
+    fn every_device_draws_indexed_commands_of_both_index_types() {
+        let Some(indexed) = library(&engine_dir().join("icb_merged_indexed.ll")) else {
+            return;
+        };
+        each_form(Label::IcbIndexTypes, |name, _, device| {
+            let Some(commands) = commands(name, &device, &descriptor(3, 1), N) else {
+                return;
+            };
+            let state = flagged(
+                name,
+                &device,
+                &indexed,
+                ("icb_indexed_vertex", "icb_indexed_fragment"),
+            );
+            let mut buffers = Buffers::new(&device);
+            let s = Scene::new(&device, &mut buffers, &commands);
+            // Command `i`'s indices lie `shift` past the quad's, which its base vertex takes back.
+            let kinds = [
+                (IndexType::UInt16, 0),
+                (IndexType::UInt32, 0),
+                (IndexType::UInt16, 20),
+                (IndexType::UInt32, 20),
+            ];
+            let held = kinds.map(|(ty, shift)| {
+                let indices = [900, 0, 1, 2, 2, 1, 3].map(|index| index + shift);
+                let bytes: Vec<u8> = match ty {
+                    IndexType::UInt16 => {
+                        (indices.iter().flat_map(|&i| (i as u16).to_le_bytes())).collect()
+                    }
+                    IndexType::UInt32 => words(&indices),
+                };
+                buffers.of(&device, &bytes)
+            });
+            let draw = |i: u32| {
+                let (index_type, shift) = kinds[i as usize];
+                let size = match index_type {
+                    IndexType::UInt16 => 2,
+                    IndexType::UInt32 => 4,
+                };
+                let indices = IndexBuffer {
+                    buffer: &held[i as usize],
+                    offset: size,
+                    index_type,
+                };
+                (indices, 4 * i as i32 - shift as i32, 3 * i + 1)
+            };
+            for i in 0..N {
+                let own = 4 * u64::from(i);
+                let command = ok(name, commands.indirect_render_command(i));
+                ok(name, command.set_vertex_buffer(Some(&s.marks), own, 0));
+                ok(name, command.set_vertex_buffer(Some(&s.frame), 0, 1));
+                ok(name, command.set_vertex_buffer(Some(&s.xy), 0, 2));
+                ok(name, command.set_fragment_buffer(Some(&s.tints), own, 0));
+                let (indices, base, first) = draw(i);
+                let triangles = PrimitiveType::Triangle;
+                let drawn = command.draw_indexed_primitives(triangles, 6, indices, 2, base, first);
+                ok(name, drawn);
+            }
+            let executed = drawn(name, &device, &state, |e| {
+                ok(name, e.execute_commands_in_buffer(&commands, 0..N))
+            });
+            let direct = drawn(name, &device, &state, |e| {
+                for i in 0..N {
+                    let own = 4 * u64::from(i);
+                    ok(name, e.set_vertex_buffer(Some(&s.marks), own, 0));
+                    ok(name, e.set_vertex_buffer(Some(&s.frame), 0, 1));
+                    ok(name, e.set_vertex_buffer(Some(&s.xy), 0, 2));
+                    ok(name, e.set_fragment_buffer(Some(&s.tints), own, 0));
+                    let (indices, base, first) = draw(i);
+                    let triangles = PrimitiveType::Triangle;
+                    let drawn = e.draw_indexed_primitives(triangles, 6, indices, 2, base, first);
+                    ok(name, drawn);
+                }
+            });
+            assert_eq!(executed, direct, "{name}");
+            assert_eq!(marks(name, &executed), want(&[0, 1, 2, 3]), "{name}");
+            // Rows of command `i`: the provoking vertex's id, and its second instance's.
+            for (row, pixels) in executed.chunks(16 * 8).enumerate() {
+                let i = row as u32 / 2;
+                let word =
+                    |at: usize| u32::from_le_bytes(pixels[at..at + 4].try_into().expect("4"));
+                assert!(
+                    (4 * i..4 * i + 4).contains(&word(4)),
+                    "{name}: vertex id {}",
+                    word(4)
+                );
+                assert_eq!(word(8), 3 * i + 2, "{name}: instance id");
+            }
+            println!("{name}: indexed commands of both index types draw as their draws direct");
+        });
+    }
+
     /// Command `i` of the plain scene: its draw (vertex start, vertex count, instances, base
     /// instance), two instances for an odd command, drawn over each other.
     fn plain_draw(i: u32) -> [u32; 4] {
@@ -1038,7 +1242,7 @@ pub(crate) mod on_device {
         let Some(plain) = library(&engine_dir().join("icb_merged_draws.ll")) else {
             return;
         };
-        each_device(Label::IcbEncodedPlainDraws, |name, _, device| {
+        each_form(Label::IcbEncodedPlainDraws, |name, _, device| {
             let mut d = descriptor(3, 0);
             d.command_types = IndirectCommandType::DRAW;
             let Some(commands) = commands(name, &device, &d, N) else {
@@ -1172,7 +1376,7 @@ pub(crate) mod on_device {
         let Some(indexed) = library(&engine_dir().join("icb_merged_indexed.ll")) else {
             return;
         };
-        each_device(Label::IcbPlainAndIndexed, |name, _, device| {
+        each_form(Label::IcbPlainAndIndexed, |name, _, device| {
             let state = flagged(
                 name,
                 &device,
@@ -1317,9 +1521,9 @@ pub(crate) mod on_device {
         let Some(ipatches) = library(&engine_dir().join("icb_merged_ipatches.ll")) else {
             return;
         };
-        each_device(Label::IcbPatchPair, |name, _, device| {
+        each_form(Label::IcbPatchPair, |name, _, device| {
             let Some(indirect) = device.core().indirect.as_ref() else {
-                println!("{name}: no VK_EXT_device_generated_commands");
+                println!("{name}: no form of indirect command buffers");
                 return;
             };
             let stages = indirect.limits.tessellation_stages;
@@ -1397,7 +1601,8 @@ pub(crate) mod on_device {
     /// that set their own pipeline state, one state for all (one execution) and two by turns (16),
     /// each call made 16 times in one encoder after one uncounted, over reset commands, which draw
     /// nothing. The device is opened without the validation layer, so the count is the runtime's and
-    /// the driver's.
+    /// the driver's, and once more through the view without generated commands, whose executions are
+    /// multi-draws.
     /// Printed where the kernel offers the counter (Linux), and held to no bound: the runtime
     /// README's known gaps carry a release build's counts.
     #[test]
@@ -1406,102 +1611,112 @@ pub(crate) mod on_device {
         let Some(indexed) = library(&engine_dir().join("icb_merged_indexed.ll")) else {
             return;
         };
-        let test = Label::IcbExecutionInstructions;
-        let instance = crate::tests::validation::unlayered(test.name());
-        crate::tests::command::on_device::on_each_device(test, &instance, |name, _, device| {
-            let Some(mut counter) = crate::tests::budget::open(name) else {
-                return;
-            };
-            let state = flagged(
-                name,
-                &device,
-                &indexed,
-                ("icb_indexed_vertex", "icb_indexed_fragment"),
-            );
-            let one = IndirectCommandType::DRAW_INDEXED;
-            let both = IndirectCommandType::DRAW | one;
-            let mut per_call = Vec::new();
-            for (types, n) in [(one, 1), (both, 1), (one, 16), (both, 16)] {
-                let mut d = descriptor(3, 1);
-                d.command_types = types;
-                let Some(commands) = commands(name, &device, &d, n) else {
+        let records = || DeviceOptions {
+            without: &[crate::dgc::NAME],
+            ..DeviceOptions::default()
+        };
+        let arms: [(Label, Options); 2] = [
+            (Label::IcbExecutionInstructions, DeviceOptions::default),
+            (Label::IcbRecordInstructions, records),
+        ];
+        for (test, options) in arms {
+            let instance = crate::tests::validation::unlayered(test.name());
+            open_each_device(test, &instance, options, |name, _, device| {
+                let Some(mut counter) = crate::tests::budget::open(name) else {
                     return;
                 };
-                let color = target(
-                    &device,
-                    PixelFormat::RGBA32Uint,
-                    TextureUsage::RENDER_TARGET,
-                );
-                let queue = device.new_command_queue(4).expect("a queue");
-                let command_buffer = queue.command_buffer().expect("a command buffer");
-                let mut e = ok(
+                let state = flagged(
                     name,
-                    command_buffer.render_command_encoder(&pass(&color, None)),
+                    &device,
+                    &indexed,
+                    ("icb_indexed_vertex", "icb_indexed_fragment"),
                 );
-                ok(name, e.set_render_pipeline_state(&state));
-                ok(name, e.execute_commands_in_buffer(&commands, 0..n));
-                let ((), counted) = (counter.measure(|| {
-                    for _ in 0..CALLS {
-                        ok(name, e.execute_commands_in_buffer(&commands, 0..n));
-                    }
-                }))
-                .expect("a count");
-                e.end_encoding();
-                run(name, &command_buffer);
-                per_call.push(counted / u64::from(CALLS));
-            }
-            let other = {
-                let mut d = RenderPipelineDescriptor::new(function(&indexed, "icb_indexed_vertex"));
-                d.fragment = Some(function(&indexed, "icb_indexed_fragment"));
-                d.color_attachments[0] =
-                    Some(ColorAttachmentDescriptor::new(PixelFormat::RGBA32Uint));
-                d.support_indirect_command_buffers = true;
-                crate::tests::draw::on_device::state(name, &device, &d)
-            };
-            for by_turns in [false, true] {
-                let mut d = descriptor(3, 1);
-                d.inherit_pipeline_state = false;
-                let commands = ok(name, device.new_indirect_command_buffer(&d, 16));
-                for i in 0..16 {
-                    let of = [&state, &other][usize::from(by_turns && i % 2 == 1)];
-                    let command = ok(name, commands.indirect_render_command(i));
-                    ok(name, command.set_render_pipeline_state(of));
+                let one = IndirectCommandType::DRAW_INDEXED;
+                let both = IndirectCommandType::DRAW | one;
+                let mut per_call = Vec::new();
+                for (types, n) in [(one, 1), (both, 1), (one, 16), (both, 16)] {
+                    let mut d = descriptor(3, 1);
+                    d.command_types = types;
+                    let Some(commands) = commands(name, &device, &d, n) else {
+                        return;
+                    };
+                    let color = target(
+                        &device,
+                        PixelFormat::RGBA32Uint,
+                        TextureUsage::RENDER_TARGET,
+                    );
+                    let queue = device.new_command_queue(4).expect("a queue");
+                    let command_buffer = queue.command_buffer().expect("a command buffer");
+                    let mut e = ok(
+                        name,
+                        command_buffer.render_command_encoder(&pass(&color, None)),
+                    );
+                    ok(name, e.set_render_pipeline_state(&state));
+                    ok(name, e.execute_commands_in_buffer(&commands, 0..n));
+                    let ((), counted) = (counter.measure(|| {
+                        for _ in 0..CALLS {
+                            ok(name, e.execute_commands_in_buffer(&commands, 0..n));
+                        }
+                    }))
+                    .expect("a count");
+                    e.end_encoding();
+                    run(name, &command_buffer);
+                    per_call.push(counted / u64::from(CALLS));
                 }
-                let color = target(
-                    &device,
-                    PixelFormat::RGBA32Uint,
-                    TextureUsage::RENDER_TARGET,
-                );
-                let queue = device.new_command_queue(4).expect("a queue");
-                let command_buffer = queue.command_buffer().expect("a command buffer");
-                let mut e = ok(
-                    name,
-                    command_buffer.render_command_encoder(&pass(&color, None)),
-                );
-                ok(name, e.execute_commands_in_buffer(&commands, 0..16));
-                let ((), counted) = (counter.measure(|| {
-                    for _ in 0..CALLS {
-                        ok(name, e.execute_commands_in_buffer(&commands, 0..16));
+                let other = {
+                    let mut d =
+                        RenderPipelineDescriptor::new(function(&indexed, "icb_indexed_vertex"));
+                    d.fragment = Some(function(&indexed, "icb_indexed_fragment"));
+                    d.color_attachments[0] =
+                        Some(ColorAttachmentDescriptor::new(PixelFormat::RGBA32Uint));
+                    d.support_indirect_command_buffers = true;
+                    crate::tests::draw::on_device::state(name, &device, &d)
+                };
+                for by_turns in [false, true] {
+                    let mut d = descriptor(3, 1);
+                    d.inherit_pipeline_state = false;
+                    let commands = ok(name, device.new_indirect_command_buffer(&d, 16));
+                    for i in 0..16 {
+                        let of = [&state, &other][usize::from(by_turns && i % 2 == 1)];
+                        let command = ok(name, commands.indirect_render_command(i));
+                        ok(name, command.set_render_pipeline_state(of));
                     }
-                }))
-                .expect("a count");
-                e.end_encoding();
-                run(name, &command_buffer);
-                per_call.push(counted / u64::from(CALLS));
-            }
-            println!(
-                "{name}: user-space instructions an execute call: {} over 16 commands that set one \
+                    let color = target(
+                        &device,
+                        PixelFormat::RGBA32Uint,
+                        TextureUsage::RENDER_TARGET,
+                    );
+                    let queue = device.new_command_queue(4).expect("a queue");
+                    let command_buffer = queue.command_buffer().expect("a command buffer");
+                    let mut e = ok(
+                        name,
+                        command_buffer.render_command_encoder(&pass(&color, None)),
+                    );
+                    ok(name, e.execute_commands_in_buffer(&commands, 0..16));
+                    let ((), counted) = (counter.measure(|| {
+                        for _ in 0..CALLS {
+                            ok(name, e.execute_commands_in_buffer(&commands, 0..16));
+                        }
+                    }))
+                    .expect("a count");
+                    e.end_encoding();
+                    run(name, &command_buffer);
+                    per_call.push(counted / u64::from(CALLS));
+                }
+                println!(
+                "{name}: {test}: user-space instructions an execute call: {} over 16 commands that set one \
                  pipeline state (1 execution), {} over 16 that set two by turns (16 executions)",
                 per_call[4], per_call[5]
             );
-            println!(
-                "{name}: user-space instructions an execute call: {} over 1 command of indexed \
+                println!(
+                "{name}: {test}: user-space instructions an execute call: {} over 1 command of indexed \
                  draws (1 execution), {} over 1 of plain and indexed draws (2 executions), {} \
                  over 16 of indexed draws (1 execution), {} over 16 of plain and indexed draws \
                  (32 executions)",
                 per_call[0], per_call[1], per_call[2], per_call[3]
             );
-        });
+            });
+        }
     }
 
     /// An `execute_commands_in_buffer` call retires as many user-space instructions on the encoding
@@ -1767,7 +1982,7 @@ pub(crate) mod on_device {
         let Some(patches) = library(&engine_dir().join(format!("{fixture}.ll"))) else {
             return;
         };
-        each_device(test, |name, _, device| {
+        each_form(test, |name, _, device| {
             let mut d = descriptor(3, 0);
             d.command_types = kind;
             let indirect = device.core().indirect.as_ref();
@@ -1875,7 +2090,7 @@ pub(crate) mod on_device {
         let Some(indexed) = library(&engine_dir().join("icb_merged_indexed.ll")) else {
             return;
         };
-        each_device(Label::IcbDispatchedRange, |name, _, device| {
+        each_form(Label::IcbDispatchedRange, |name, _, device| {
             let Some(commands) = commands(name, &device, &descriptor(3, 1), N) else {
                 return;
             };
@@ -1947,117 +2162,138 @@ pub(crate) mod on_device {
     /// them, and of length 0, every part's count 0. The scene's block is sized from the part.
     #[test]
     fn every_device_draws_an_execution_of_several_parts_as_its_draws_direct() {
+        // Multi-draws over the records of at most 60 commands, whatever the device takes.
+        let records = || DeviceOptions {
+            without: &[crate::dgc::NAME],
+            record_draws_cap: Some(60),
+            ..DeviceOptions::default()
+        };
+        let arms: [(Label, Options); 2] = [
+            (Label::IcbParts, DeviceOptions::default),
+            (Label::IcbRecordParts, records),
+        ];
         let Some(indexed) = library(&engine_dir().join("icb_merged_indexed.ll")) else {
             return;
         };
-        each_device(Label::IcbParts, |name, _, device| {
-            let state = flagged(
-                name,
-                &device,
-                &indexed,
-                ("icb_indexed_vertex", "icb_indexed_fragment"),
-            );
-            // The device's part for this state, from a buffer of as many commands as it takes up
-            // to 2^16.
-            let most = (device.core().indirect.as_ref()).map_or(1, |i| i.limits.sequences);
-            let Some(sized) = commands(name, &device, &descriptor(3, 1), most.min(1 << 16)) else {
-                return;
-            };
-            let mut part = 0;
-            drawn(name, &device, &state, |e| {
-                part = ok(name, e.execution_part(&sized));
+        for (test, options) in arms {
+            each_device_with(test, options, |name, _, device| {
+                several_parts(name, &device, &indexed);
             });
-            drop(sized);
-            let many = (3 * part + 8).min(most.min(1 << 16));
-            let parts = many.div_ceil(part);
-            println!("{name}: a part of {part} commands: {many} commands in {parts} parts");
-            let commands = commands(name, &device, &descriptor(3, 1), many).expect("a buffer");
-            let kernel = kernel(name, &device, &indexed, "icb_indexed_16");
-            // The scene's 60 bytes a command and its few small buffers, each at a multiple of 256.
-            let mut buffers = Buffers::sized(
-                &device,
-                (64 * u64::from(many)).next_multiple_of(1 << 16) + (1 << 16),
-            );
-            let s = Scene::of(&device, &mut buffers, &commands, many);
-            let at = (&s, &s.xy, 0);
-            encode(name, &device, &kernel, &commands, at, many);
-            let direct_of = |range: std::ops::Range<u32>| {
-                drawn(name, &device, &state, |e| {
-                    for i in range {
-                        direct(name, e, at, i, 4 * i as i32);
-                    }
+        }
+    }
+
+    /// [`every_device_draws_an_execution_of_several_parts_as_its_draws_direct`] on one device.
+    fn several_parts(name: &str, device: &Device, indexed: &Library) {
+        let state = flagged(
+            name,
+            device,
+            indexed,
+            ("icb_indexed_vertex", "icb_indexed_fragment"),
+        );
+        // The device's part for this state, from a buffer of as many commands as it takes up
+        // to 2^16.
+        let most = (device.core().indirect.as_ref()).map_or(1, |i| i.limits.sequences);
+        let Some(sized) = commands(name, device, &descriptor(3, 1), most.min(1 << 16)) else {
+            return;
+        };
+        let mut part = 0;
+        drawn(name, device, &state, |e| {
+            part = ok(name, e.execution_part(&sized));
+        });
+        drop(sized);
+        let many = (3 * part + 8).min(most.min(1 << 16));
+        let parts = many.div_ceil(part);
+        println!("{name}: a part of {part} commands: {many} commands in {parts} parts");
+        if parts == 1 {
+            println!("{name}: one part of every command: several are the capped run's");
+            return;
+        }
+        let commands = commands(name, device, &descriptor(3, 1), many).expect("a buffer");
+        let kernel = kernel(name, device, indexed, "icb_indexed_16");
+        // The scene's 60 bytes a command and its few small buffers, each at a multiple of 256.
+        let mut buffers = Buffers::sized(
+            device,
+            (64 * u64::from(many)).next_multiple_of(1 << 16) + (1 << 16),
+        );
+        let s = Scene::of(device, &mut buffers, &commands, many);
+        let at = (&s, &s.xy, 0);
+        encode(name, device, &kernel, &commands, at, many);
+        let direct_of = |range: std::ops::Range<u32>| {
+            drawn(name, device, &state, |e| {
+                for i in range {
+                    direct(name, e, at, i, 4 * i as i32);
+                }
+            })
+        };
+        // Each band's mark is the last command of `range` that draws it.
+        let last = |range: std::ops::Range<u32>| -> Vec<u32> {
+            (0..8)
+                .map(|row| {
+                    let band = row / 2;
+                    range
+                        .clone()
+                        .rev()
+                        .find(|i| i % 4 == band)
+                        .map_or(0, |i| MARK + i)
                 })
-            };
-            // Each band's mark is the last command of `range` that draws it.
-            let last = |range: std::ops::Range<u32>| -> Vec<u32> {
-                (0..8)
-                    .map(|row| {
-                        let band = row / 2;
-                        range
-                            .clone()
-                            .rev()
-                            .find(|i| i % 4 == band)
-                            .map_or(0, |i| MARK + i)
-                    })
-                    .collect()
-            };
-            let check = |what: &str, texels: Vec<u8>, range: std::ops::Range<u32>| {
-                assert_eq!(texels, direct_of(range.clone()), "{name}: {what}");
-                assert_eq!(marks(name, &texels), last(range), "{name}: {what}");
-            };
-            // Each arm printed as it passes, so a run that ends early shows the arms before it.
-            let arm = |what: &str, texels: Vec<u8>, range: std::ops::Range<u32>| {
-                check(what, texels, range);
-                println!("{name}: {what}: ran, and drew as its draws direct");
-            };
-            let across = part / 2..(2 * part + part / 2).min(many);
-            let cpu = drawn(name, &device, &state, |e| {
+                .collect()
+        };
+        let check = |what: &str, texels: Vec<u8>, range: std::ops::Range<u32>| {
+            assert_eq!(texels, direct_of(range.clone()), "{name}: {what}");
+            assert_eq!(marks(name, &texels), last(range), "{name}: {what}");
+        };
+        // Each arm printed as it passes, so a run that ends early shows the arms before it.
+        let arm = |what: &str, texels: Vec<u8>, range: std::ops::Range<u32>| {
+            check(what, texels, range);
+            println!("{name}: {what}: ran, and drew as its draws direct");
+        };
+        let across = part / 2..(2 * part + part / 2).min(many);
+        let cpu = drawn(name, device, &state, |e| {
+            ok(
+                name,
+                e.execute_commands_in_buffer(&commands, across.clone()),
+            )
+        });
+        arm("(a) a CPU range across three parts", cpu, across);
+        let mut held = |location: u32, length: u32| {
+            let range = buffers.of(device, &words(&[location, length]));
+            drawn(name, device, &state, |e| {
                 ok(
                     name,
-                    e.execute_commands_in_buffer(&commands, across.clone()),
+                    e.execute_commands_in_buffer_with_range(&commands, &range, 0),
                 )
-            });
-            arm("(a) a CPU range across three parts", cpu, across);
-            let mut held = |location: u32, length: u32| {
-                let range = buffers.of(&device, &words(&[location, length]));
-                drawn(name, &device, &state, |e| {
-                    ok(
-                        name,
-                        e.execute_commands_in_buffer_with_range(&commands, &range, 0),
-                    )
-                })
-            };
-            arm(
+            })
+        };
+        arm(
                 "(b) a held range at location 0 through all but the last command, every part's count above 0",
                 held(0, many - 1),
                 0..many - 1,
             );
-            arm(
-                "(c) a held range at location 0 across two parts, the parts after them at count 0",
-                held(0, part + 5),
-                0..part + 5,
-            );
-            let all = drawn(name, &device, &state, |e| {
-                ok(name, e.execute_commands_in_buffer(&commands, 0..many))
-            });
-            arm("all", all, 0..many);
-            let inside = part + part / 2;
-            arm(
-                "a held range from inside the second part, the first part at count 0",
-                held(inside, part),
-                inside..(inside + part).min(many),
-            );
-            arm(
-                "a held range past the commands",
-                held(many - 6, 100),
-                many - 6..many,
-            );
-            arm(
-                "a held range of length 0, every part at count 0",
-                held(0, 0),
-                0..0,
-            );
+        arm(
+            "(c) a held range at location 0 across two parts, the parts after them at count 0",
+            held(0, part + 5),
+            0..(part + 5).min(many),
+        );
+        let all = drawn(name, device, &state, |e| {
+            ok(name, e.execute_commands_in_buffer(&commands, 0..many))
         });
+        arm("all", all, 0..many);
+        let inside = part + part / 2;
+        arm(
+            "a held range from inside the second part, the first part at count 0",
+            held(inside, part),
+            inside..(inside + part).min(many),
+        );
+        arm(
+            "a held range past the commands",
+            held(many - 6, 100),
+            many - 6..many,
+        );
+        arm(
+            "a held range of length 0, every part at count 0",
+            held(0, 0),
+            0..0,
+        );
     }
 
     /// An execution over a range a buffer holds, as a `Boolean` mode's first draw, runs and its
@@ -2069,7 +2305,7 @@ pub(crate) mod on_device {
         let Some(indexed) = library(&engine_dir().join("icb_merged_indexed.ll")) else {
             return;
         };
-        each_device(Label::IcbVisibility, |name, _, device| {
+        each_form(Label::IcbVisibility, |name, _, device| {
             let Some(commands) = commands(name, &device, &descriptor(3, 1), N) else {
                 return;
             };
@@ -2164,7 +2400,7 @@ pub(crate) mod on_device {
         let Some(rows) = library(&fixtures_dir().join("examples/texel_rows.ll")) else {
             return;
         };
-        each_device(Label::IcbHeldThenDispatch, |name, _, device| {
+        each_form(Label::IcbHeldThenDispatch, |name, _, device| {
             let Some(commands) = commands(name, &device, &descriptor(3, 1), N) else {
                 return;
             };
@@ -2264,6 +2500,9 @@ pub(crate) mod on_device {
         });
     }
 
+    /// A kernel's reset of command 1 and a blit's of command 3 leave commands 0 and 2 to draw: in a
+    /// pass of the resets' own command buffer, which an execution of all four before the resets
+    /// begins, and in a command buffer after it.
     #[test]
     fn every_device_resets_commands_by_kernel_and_by_blit() {
         let Some(indexed) = library(&engine_dir().join("icb_merged_indexed.ll")) else {
@@ -2272,7 +2511,7 @@ pub(crate) mod on_device {
         let Some(extras) = library(&engine_dir().join("icb_indexed_extras.ll")) else {
             return;
         };
-        each_device(Label::IcbResets, |name, _, device| {
+        each_form(Label::IcbResets, |name, _, device| {
             let Some(commands) = commands(name, &device, &descriptor(3, 1), N) else {
                 return;
             };
@@ -2291,6 +2530,21 @@ pub(crate) mod on_device {
             let first = buffers.of(&device, &words(&[1]));
             let queue = device.new_command_queue(4).expect("a queue");
             let command_buffer = queue.command_buffer().expect("a command buffer");
+            let executed = || {
+                let color = target(
+                    &device,
+                    PixelFormat::RGBA32Uint,
+                    TextureUsage::RENDER_TARGET,
+                );
+                let pass = pass(&color, None);
+                let mut e = ok(name, command_buffer.render_command_encoder(&pass));
+                ok(name, e.set_render_pipeline_state(&state));
+                e.set_cull_mode(CullMode::None);
+                ok(name, e.execute_commands_in_buffer(&commands, 0..N));
+                e.end_encoding();
+                color
+            };
+            let before = executed();
             let mut e = ok(
                 name,
                 command_buffer.compute_command_encoder(DispatchType::Serial),
@@ -2308,7 +2562,11 @@ pub(crate) mod on_device {
                 other => panic!("{name}: a reset past the commands: {other:?}"),
             }
             blit.end_encoding();
+            let behind = executed();
             run(name, &command_buffer);
+            let [before, behind] = [before, behind].map(|color| marks(name, &read(&color, 16)));
+            assert_eq!(before, want(&[0, 1, 2, 3]), "{name}: before the resets");
+            assert_eq!(behind, want(&[0, 2]), "{name}: behind the resets");
             let after = drawn(name, &device, &state, |e| {
                 ok(name, e.execute_commands_in_buffer(&commands, 0..N))
             });
@@ -2336,7 +2594,7 @@ pub(crate) mod on_device {
         let Some(indexed) = library(&engine_dir().join("icb_merged_indexed.ll")) else {
             return;
         };
-        each_device(Label::IcbCopies, |name, _, device| {
+        each_form(Label::IcbCopies, |name, _, device| {
             let d = descriptor(3, 1);
             let Some(from) = commands(name, &device, &d, N) else {
                 return;
@@ -2444,7 +2702,7 @@ pub(crate) mod on_device {
         let Some(copier) = library(&engine_dir().join("icb_command_copies.ll")) else {
             return;
         };
-        each_device(Label::IcbShaderCopies, |name, _, device| {
+        each_form(Label::IcbShaderCopies, |name, _, device| {
             let d = descriptor(3, 1);
             let Some(from) = commands(name, &device, &d, N) else {
                 return;
@@ -2601,7 +2859,7 @@ pub(crate) mod on_device {
         let Some(extras) = library(&engine_dir().join("icb_indexed_extras.ll")) else {
             return;
         };
-        each_device(Label::IcbNilReset, |name, _, device| {
+        each_form(Label::IcbNilReset, |name, _, device| {
             let reset = kernel(name, &device, &extras, "icb_extras_reset");
             let mut buffers = Buffers::new(&device);
             // The encoder's command buffer word: a nil command buffer's resource ID.
@@ -2672,7 +2930,7 @@ pub(crate) mod on_device {
         let Some(indexed) = library(&engine_dir().join("icb_merged_indexed.ll")) else {
             return;
         };
-        each_device(tag, |name, _, device| {
+        each_form(tag, |name, _, device| {
             let Some(commands) = commands(name, &device, &descriptor(3, 1), COUNT) else {
                 return;
             };
@@ -2810,7 +3068,7 @@ pub(crate) mod on_device {
         let Some(extras) = library(&engine_dir().join("icb_indexed_extras.ll")) else {
             return;
         };
-        each_device(Label::IcbUncheckedSlots, |name, _, device| {
+        each_form(Label::IcbUncheckedSlots, |name, _, device| {
             let Some(before) = commands(name, &device, &descriptor(3, 1), N) else {
                 return;
             };
@@ -2882,9 +3140,19 @@ pub(crate) mod on_device {
         let Some(extras) = library(&engine_dir().join("icb_indexed_extras.ll")) else {
             return;
         };
-        let arms: [(Label, Options); 2] = [
+        let records = || DeviceOptions {
+            without: &[crate::dgc::NAME],
+            ..DeviceOptions::default()
+        };
+        let records_128 = || DeviceOptions {
+            without: &[crate::dgc::NAME],
+            ..push_window_128()
+        };
+        let arms: [(Label, Options); 4] = [
             (Label::IcbTokens, DeviceOptions::default),
             (Label::IcbTokens128, push_window_128),
+            (Label::IcbRecordTokens, records),
+            (Label::IcbRecordTokens128, records_128),
         ];
         for (test, options) in arms {
             each_device_with(test, options, |name, _, device| {
@@ -2907,6 +3175,9 @@ pub(crate) mod on_device {
                 let window = device.translator().profile().push_window();
                 let words = (window - 8 - 16 - 28) / 8;
                 let want = match (words >= 14, tokens < 17) {
+                    // Multi-draws over the records take no tokens, and their functions read a
+                    // command's slots from its record, wherever its own words would lie.
+                    _ if !generates(name, &device) => None,
                     (false, _) => Some(IndirectCommandsKind::DrawInput),
                     (true, true) => Some(IndirectCommandsKind::Tokens),
                     (true, false) => None,
@@ -2964,7 +3235,7 @@ pub(crate) mod on_device {
         for v in 0..6 {
             data[1 + 2 * v] = 0xb0 + v as u32;
         }
-        each_device(Label::IcbStageIn, |name, _, device| {
+        each_form(Label::IcbStageIn, |name, _, device| {
             let mut want = [0u32; 16];
             for v in 1..4u32 {
                 want[2 * v as usize..2 * v as usize + 2].copy_from_slice(&[0xb0 + v, v]);
@@ -3026,7 +3297,7 @@ pub(crate) mod on_device {
         let Some(tail) = library(&engine_dir().join("icb_encoder_tail.ll")) else {
             return;
         };
-        each_device(Label::IcbEncoderCount, |name, _, device| {
+        each_form(Label::IcbEncoderCount, |name, _, device| {
             let Some(commands) = commands(name, &device, &descriptor(1, 1), N) else {
                 return;
             };
@@ -3074,7 +3345,7 @@ pub(crate) mod on_device {
         let Some(tail) = library(&engine_dir().join("icb_encoder_tail.ll")) else {
             return;
         };
-        each_device(Label::IcbEncoderBind, |name, _, device| {
+        each_form(Label::IcbEncoderBind, |name, _, device| {
             let Some(commands) = commands(name, &device, &descriptor(3, 1), N) else {
                 return;
             };
@@ -3183,7 +3454,7 @@ pub(crate) mod on_device {
         let Some(tail) = library(&engine_dir().join("icb_encoder_tail.ll")) else {
             return;
         };
-        each_device(Label::IcbNilBind, |name, _, device| {
+        each_form(Label::IcbNilBind, |name, _, device| {
             let Some(commands) = commands(name, &device, &descriptor(3, 1), N) else {
                 return;
             };
@@ -3273,6 +3544,9 @@ pub(crate) mod on_device {
             return;
         };
         each_device(Label::IcbCaches, |name, _, device| {
+            if !generates(name, &device) {
+                return;
+            }
             let Some(_commands) = commands(name, &device, &descriptor(3, 1), 1) else {
                 return;
             };
@@ -3376,6 +3650,9 @@ pub(crate) mod on_device {
             return;
         };
         each_device(Label::IcbPartBytes, |name, _, device| {
+            if !generates(name, &device) {
+                return;
+            }
             let Some(_commands) = commands(name, &device, &descriptor(3, 1), 1) else {
                 return;
             };
@@ -3436,6 +3713,9 @@ pub(crate) mod on_device {
             return;
         };
         each_device(Label::IcbPool, |name, _, device| {
+            if !generates(name, &device) {
+                return;
+            }
             let Some(commands) = commands(name, &device, &descriptor(3, 1), N) else {
                 return;
             };
