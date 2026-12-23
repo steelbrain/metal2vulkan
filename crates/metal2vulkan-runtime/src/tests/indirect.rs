@@ -1694,10 +1694,10 @@ pub(crate) mod on_device {
     /// in one of plain and indexed draws (two executions a command), and over 16 indexed draws
     /// that set their own pipeline state, one state for all (one execution) and two by turns (16),
     /// each call made 16 times in one encoder after one uncounted, over reset commands, which draw
-    /// nothing. The device is opened without the validation layer, so the count is the runtime's and
-    /// the driver's, and once more through the view without generated commands, whose executions are
-    /// multi-draws.
-    /// Printed where the kernel offers the counter (Linux), and held to no bound: the runtime
+    /// nothing; and, where commands are generated, over 1 and over 16 the CPU encoded of indexed
+    /// strips of no instances (one execution). The device is opened without the validation layer, so
+    /// the count is the runtime's and the driver's, and once more through the view without generated
+    /// commands, whose executions are multi-draws. Printed where the kernel offers the counter (Linux), and held to no bound: the runtime
     /// README's known gaps carry a release build's counts.
     #[test]
     fn every_device_counts_an_execution_s_instructions() {
@@ -1725,6 +1725,33 @@ pub(crate) mod on_device {
                     &indexed,
                     ("icb_indexed_vertex", "icb_indexed_fragment"),
                 );
+                let queue = device.new_command_queue(4).expect("a queue");
+                // A call over the first `n` of `commands`, under `state` where they inherit it.
+                let mut count = |commands: &IndirectCommandBuffer, n, state: Option<_>| {
+                    let color = target(
+                        &device,
+                        PixelFormat::RGBA32Uint,
+                        TextureUsage::RENDER_TARGET,
+                    );
+                    let command_buffer = queue.command_buffer().expect("a command buffer");
+                    let mut e = ok(
+                        name,
+                        command_buffer.render_command_encoder(&pass(&color, None)),
+                    );
+                    if let Some(state) = state {
+                        ok(name, e.set_render_pipeline_state(state));
+                    }
+                    ok(name, e.execute_commands_in_buffer(commands, 0..n));
+                    let ((), counted) = (counter.measure(|| {
+                        for _ in 0..CALLS {
+                            ok(name, e.execute_commands_in_buffer(commands, 0..n));
+                        }
+                    }))
+                    .expect("a count");
+                    e.end_encoding();
+                    run(name, &command_buffer);
+                    counted / u64::from(CALLS)
+                };
                 let one = IndirectCommandType::DRAW_INDEXED;
                 let both = IndirectCommandType::DRAW | one;
                 let mut per_call = Vec::new();
@@ -1734,28 +1761,7 @@ pub(crate) mod on_device {
                     let Some(commands) = commands(name, &device, &d, n) else {
                         return;
                     };
-                    let color = target(
-                        &device,
-                        PixelFormat::RGBA32Uint,
-                        TextureUsage::RENDER_TARGET,
-                    );
-                    let queue = device.new_command_queue(4).expect("a queue");
-                    let command_buffer = queue.command_buffer().expect("a command buffer");
-                    let mut e = ok(
-                        name,
-                        command_buffer.render_command_encoder(&pass(&color, None)),
-                    );
-                    ok(name, e.set_render_pipeline_state(&state));
-                    ok(name, e.execute_commands_in_buffer(&commands, 0..n));
-                    let ((), counted) = (counter.measure(|| {
-                        for _ in 0..CALLS {
-                            ok(name, e.execute_commands_in_buffer(&commands, 0..n));
-                        }
-                    }))
-                    .expect("a count");
-                    e.end_encoding();
-                    run(name, &command_buffer);
-                    per_call.push(counted / u64::from(CALLS));
+                    per_call.push(count(&commands, n, Some(&state)));
                 }
                 let other = {
                     let mut d =
@@ -1775,27 +1781,31 @@ pub(crate) mod on_device {
                         let command = ok(name, commands.indirect_render_command(i));
                         ok(name, command.set_render_pipeline_state(of));
                     }
-                    let color = target(
-                        &device,
-                        PixelFormat::RGBA32Uint,
-                        TextureUsage::RENDER_TARGET,
-                    );
-                    let queue = device.new_command_queue(4).expect("a queue");
-                    let command_buffer = queue.command_buffer().expect("a command buffer");
-                    let mut e = ok(
+                    per_call.push(count(&commands, 16, None));
+                }
+                if generates(name, &device) {
+                    let mut buffers = Buffers::new(&device);
+                    let indices: Vec<u8> = (0u16..4).flat_map(u16::to_le_bytes).collect();
+                    let indices = buffers.of(&device, &indices);
+                    let strips = ok(
                         name,
-                        command_buffer.render_command_encoder(&pass(&color, None)),
+                        device.new_indirect_command_buffer(&descriptor(3, 1), 16),
                     );
-                    ok(name, e.execute_commands_in_buffer(&commands, 0..16));
-                    let ((), counted) = (counter.measure(|| {
-                        for _ in 0..CALLS {
-                            ok(name, e.execute_commands_in_buffer(&commands, 0..16));
-                        }
-                    }))
-                    .expect("a count");
-                    e.end_encoding();
-                    run(name, &command_buffer);
-                    per_call.push(counted / u64::from(CALLS));
+                    for i in 0..16 {
+                        let of = IndexBuffer {
+                            buffer: &indices,
+                            offset: 0,
+                            index_type: IndexType::UInt16,
+                        };
+                        let command = ok(name, strips.indirect_render_command(i));
+                        let strip = PrimitiveType::TriangleStrip;
+                        ok(name, command.draw_indexed_primitives(strip, 4, of, 0, 0, 0));
+                    }
+                    let [one, many] = [1, 16].map(|n| count(&strips, n, Some(&state)));
+                    println!(
+                        "{name}: {test}: user-space instructions an execute call: {one} over 1 \
+                         command of an indexed strip, {many} over 16 (1 execution)"
+                    );
                 }
                 println!(
                 "{name}: {test}: user-space instructions an execute call: {} over 16 commands that set one \
