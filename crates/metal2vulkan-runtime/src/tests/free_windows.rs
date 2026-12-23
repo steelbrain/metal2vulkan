@@ -511,9 +511,11 @@ fn every_device_hands_on_every_ready_release_before_it_frees_idle_memory() {
         let _stocked = stocked(device.core());
         let mut d = TextureDescriptor::new(TextureType::Type2D, PixelFormat::RGBA32Float, 4, 4);
         d.usage = TextureUsage::SHADER_READ;
-        let textures: Vec<_> = (0..8)
-            .map(|_| {
-                (device.new_texture(&d, None))
+        let _grant = (device.grant_indices(IndexClass::Texture, 4096, 8))
+            .unwrap_or_else(|error| panic!("{name}: {error}"));
+        let textures: Vec<_> = (4096..4104)
+            .map(|index| {
+                (device.new_texture(&d, Some(index)))
                     .unwrap_or_else(|error| panic!("{name}: a texture: {error}"))
             })
             .collect();
