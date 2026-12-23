@@ -800,7 +800,7 @@ pub(crate) fn stage_reflection(
 /// or found, and the same as a compile's that shares nothing
 /// (`Device::compile_function`).
 ///
-/// **Bounded.** It keeps at most 32 specialized entries, each under at most 32 stages, and at most
+/// **Bounded.** It keeps at most 128 specialized entries, each under at most 128 stages, and at most
 /// 64 MiB of them (each entry counted as the ledger bytes specializing it held, with those of what
 /// is kept beside it), at most 64 module decodes and 32 MiB of them (each counted as the ledger
 /// bytes decoding it held), and at most 128 vertex push-end placements and 128 vertex uniform-varying sets; past any of those,
@@ -847,9 +847,10 @@ impl Default for StageEntries {
 }
 
 /// The most entries one [`StageEntries`] keeps, whatever their sizes. One creation asks for at
-/// most three (its stages), so this is room for the stages of many states' worth of functions,
-/// while the search stays a scan of a handful.
-pub(crate) const KEPT_ENTRIES: usize = 32;
+/// most three (its stages); a desktop's compositor and its applications interleave the creations
+/// of some hundred functions, each asked for again within them. The search is a scan that reads a
+/// hash a row.
+pub(crate) const KEPT_ENTRIES: usize = 128;
 
 /// The most bytes of specialized entries one [`StageEntries`] keeps: 64 MiB, each entry counted
 /// as the ledger bytes specializing it held. One translation attempt may use 500 MiB, so
@@ -867,14 +868,14 @@ pub(crate) const KEPT_DECODES: usize = 64;
 pub(crate) const KEPT_DECODE_BYTES: u64 = 32 << 20;
 
 /// The most vertex push-end results one [`StageEntries`] keeps: each entry is only a key digest,
-/// its pre-elision stepped attribute indices, `u32` push base, and `Spent`, so keeping more than
-/// [`KEPT_ENTRIES`] preserves floor push-base reuse across larger pipeline sweeps even after
-/// specialized AIR entries rotate.
+/// its pre-elision stepped attribute indices, `u32` push base, and `Spent`, so keeping them
+/// whatever their entries' bytes preserves floor push-base reuse across larger pipeline sweeps even
+/// after specialized AIR entries rotate.
 pub(crate) const KEPT_PUSH_ENDS: usize = 128;
 
 /// The most uniform-varying sets one [`StageEntries`] keeps: each entry is only the stage's
 /// key, stepped vertex parameter indices, the small `BTreeSet<VaryingKey>` result, and `Spent`,
-/// so keeping more than [`KEPT_ENTRIES`] avoids re-running `Uniformity::among_primitive` across
+/// so keeping them whatever their entries' bytes avoids re-running `Uniformity::among_primitive` across
 /// pipeline state sweeps.
 pub(crate) const KEPT_UNIFORM_VARYINGS: usize = 128;
 

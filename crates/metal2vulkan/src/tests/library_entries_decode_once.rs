@@ -617,8 +617,8 @@ fn function_constants_that_leave_one_entry_share_its_lowering() {
 }
 
 /// Filled past its bounds, the object keeps the most recently used and no more: one entry of
-/// [`MANY`] asked at forty call-stack depths, each depth its own specialized entry, leaves at most
-/// `KEPT_ENTRIES` entries and one decode within the byte bounds ([`StageEntries::held`]); of the
+/// [`MANY`] asked at eight call-stack depths past the bound, each depth its own specialized entry,
+/// leaves at most `KEPT_ENTRIES` entries and one decode within the byte bounds ([`StageEntries::held`]); of the
 /// depths, the latest is found again, while the first, gone past the bound, is made again.
 #[test]
 fn an_object_filled_past_its_bounds_keeps_only_the_most_recent() {
@@ -641,31 +641,33 @@ fn an_object_filled_past_its_bounds_keeps_only_the_most_recent() {
         );
         compiled.expect("the entry compiles at every depth");
     };
-    for depth in 1..=40 {
+    let kept = u64::try_from(KEPT_ENTRIES).expect("the bound");
+    let asked = kept + 8;
+    let last = u32::try_from(asked).expect("a depth");
+    for depth in 1..=last {
         ask(depth);
     }
     let (held, decodes, bytes) = entries.held();
-    let kept = u64::try_from(KEPT_ENTRIES).expect("the bound");
     assert!(
         (1..=kept).contains(&held),
-        "40 entries asked must leave between 1 and {kept} held, not {held}"
+        "{asked} entries asked must leave between 1 and {kept} held, not {held}"
     );
     assert_eq!(decodes, 1, "one module, one decode held");
     assert!(
         bytes <= KEPT_ENTRY_BYTES + KEPT_DECODE_BYTES,
         "the held bytes, {bytes}, must stay within the bounds"
     );
+    assert_eq!(entries.counts(), (asked, 0), "each depth an entry made");
+    ask(last);
     assert_eq!(
         entries.counts(),
-        (40, 0),
-        "forty depths, forty entries made"
+        (asked, 1),
+        "the latest depth is found again"
     );
-    ask(40);
-    assert_eq!(entries.counts(), (40, 1), "the latest depth is found again");
     ask(1);
     assert_eq!(
         entries.counts(),
-        (41, 1),
+        (asked + 1, 1),
         "the first depth, gone past the bound, is made again"
     );
     assert!(entries.held().0 <= kept, "asking again keeps the bound");

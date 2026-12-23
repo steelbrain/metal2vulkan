@@ -5293,7 +5293,7 @@ pub struct Gauges {
     /// through them in bands, and adds none.
     pub staging_bytes: u64,
     /// The translator's specialized entries and module decodes the device keeps for its pipeline
-    /// creations: at most 32 entries and 16 decodes, the least recently used going past them.
+    /// creations: at most 128 entries and 64 decodes, the least recently used going past them.
     pub stage_entries: u64,
     /// The bytes those entries and decodes hold, each counted as the ledger bytes making it held:
     /// at most 64 MiB of entries and 32 MiB of decodes.

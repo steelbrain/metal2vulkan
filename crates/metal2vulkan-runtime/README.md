@@ -6067,7 +6067,7 @@ while the driver's exit handler waited on a lock, with every runtime thread alre
   decoded once for the device and a stage specialized once for its function, constants, links
   and call-stack depth, not once a content. Functions whose constants alone differ and leave them
   the same code share one entry and one lowering of it, each content keeping its own key. They hold
-  at most 32 specialized entries in 64 MiB and 64 module decodes in 32 MiB, and forget the least
+  at most 128 specialized entries in 64 MiB and 64 module decodes in 32 MiB, and forget the least
   recently used past them;
   `Gauges::stage_entries` counts what they hold and `Gauges::stage_entry_bytes` its bytes.
 - A state numbers samplers as Metal's pipeline creation does (`NumberedSampler`, in Metal's
