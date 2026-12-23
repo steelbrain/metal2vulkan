@@ -66,6 +66,13 @@ use std::time::{Duration, Instant};
 /// [`wait_through`] pauses after a failed call before it calls again.
 pub(crate) const LOSS_POLL: Duration = Duration::from_millis(100);
 
+/// How long the device completes nothing, with work in flight, before the runtime makes a
+/// submission of its own (`Settle::ask`), and each time again until something completes: a driver
+/// may tell a loss to a later submission alone, and never end the wait for the work the loss cut
+/// off (NVIDIA's; the runtime's README, Known gaps). Work that runs longer than this takes one
+/// command buffer that does no work behind it for each.
+const LOSS_ASK: Duration = Duration::from_secs(5);
+
 /// Calls `wait`, a host wait on what the GPU has pending, again until it succeeds or the driver
 /// answers it `VK_ERROR_DEVICE_LOST`, after which nothing is pending (Lost Device: "a return value
 /// of VK_ERROR_DEVICE_LOST is equivalent to VK_SUCCESS"). A failure for want of memory, or
@@ -612,9 +619,14 @@ impl Done {
     /// another thread's, which ends the wait within [`LOSS_POLL`]: the driver may never end one
     /// for work a fault cut off (the runtime's README, Known gaps). At a loss the driver may still
     /// run what it was given, so the caller gives nothing back by this wait's end; [`Done::wait`]
-    /// is for one that does, on any thread but the submit thread, whose end it waits for. Err: the
-    /// failed call's result.
-    pub(crate) fn wait_or_loss(&self, core: &Core, value: u64) -> Result<(), vk::Result> {
+    /// is for one that does, on any thread but the submit thread, whose end it waits for. `each`
+    /// runs every [`LOSS_POLL`] of the wait, with no lock held. Err: the failed call's result.
+    pub(crate) fn wait_or_loss(
+        &self,
+        core: &Core,
+        value: u64,
+        mut each: impl FnMut(),
+    ) -> Result<(), vk::Result> {
         let semaphores = [self.progress];
         let values = [value];
         let wait = vk::SemaphoreWaitInfo::default()
@@ -623,19 +635,34 @@ impl Done {
         loop {
             // SAFETY: the progress semaphore is the device's, live while the core is.
             match unsafe { (core.device).wait_semaphores(&wait, LOSS_POLL.as_nanos() as u64) } {
-                Err(vk::Result::TIMEOUT) if !self.lock().lost => {}
+                Err(vk::Result::TIMEOUT) if !self.lock().lost => each(),
                 Err(vk::Result::TIMEOUT) => return Ok(()),
                 result => return result,
             }
         }
     }
 
-    /// The completion thread's wait on the GPU ([`wait_or_loss`](Self::wait_or_loss)). Err: the
-    /// failed call's result, which loses the device.
+    /// The completion thread's wait on the GPU ([`wait_or_loss`](Self::wait_or_loss)). Each
+    /// [`LOSS_ASK`] of it in which nothing completed, the device is asked by a submission, whose
+    /// refusal loses it. Err: the failed call's result, which loses the device.
     fn wait_gpu(&self, core: &Core, value: u64) -> Result<(), vk::Result> {
         #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
         core.counters.gpu_wait(1);
-        let result = self.wait_or_loss(core, value);
+        let (mut since, mut seen) = (Instant::now(), self.completed());
+        let result = self.wait_or_loss(core, value, || {
+            if since.elapsed() < LOSS_ASK {
+                return;
+            }
+            since = Instant::now();
+            // The wait may be for work behind the oldest, which completes meanwhile.
+            let reached = self.read(core).unwrap_or(seen);
+            if std::mem::replace(&mut seen, reached) != reached {
+                return;
+            }
+            if let Some(loss) = core.settle.ask(core) {
+                lose(core, None, || fault::report(core, loss));
+            }
+        });
         // For the device tests: the wait fails as out of host memory once the driver's call
         // returned (`Stands::fail_gpu_waits`).
         #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]

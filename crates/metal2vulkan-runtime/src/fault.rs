@@ -775,10 +775,9 @@ pub(crate) fn report(core: &Core, mut loss: DeviceLoss) -> DeviceLoss {
     // For the device tests: a live device's stand-in for a lost one has no report to read.
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     let first = first
-        && !core
-            .stands
-            .lost_answers
-            .load(std::sync::atomic::Ordering::SeqCst);
+        && ![&core.stands.lost_answers, &core.stands.lose_asks]
+            .iter()
+            .any(|stand| stand.load(std::sync::atomic::Ordering::SeqCst));
     loss.fault = (first && loss.result == vk::Result::ERROR_DEVICE_LOST)
         .then(|| read(core))
         .flatten()

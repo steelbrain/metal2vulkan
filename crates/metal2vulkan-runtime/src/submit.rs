@@ -4377,7 +4377,7 @@ fn submit(
                     .map(|signal| signal.value)
                     .max()
                     .unwrap_or(earlier);
-                complete::wait_through(core, || core.done.wait_or_loss(core, before));
+                complete::wait_through(core, || core.done.wait_or_loss(core, before, || {}));
                 // A loss another thread learned of ends the wait too, and there is no retry: nothing
                 // more is submitted, and the completion side may hold the queue in its idle wait.
                 let known = core.work.lock().loss();

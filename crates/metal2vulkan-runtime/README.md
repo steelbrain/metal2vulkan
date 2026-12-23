@@ -5257,7 +5257,7 @@ still runs. After a true answer, the last handle dropped on the consumer's threa
 down in that drop: every gauge reads zero as it returns. After a false answer a runtime thread can
 still be in the driver (the completion
 thread in its `vkWaitSemaphores` for the GPU where that did not go idle, which on NVIDIA's
-driver lasts until a later submission that after quiesce the runtime never makes, or in its
+driver lasts until a later submission, the thread's own each 5 s among them, or in its
 retirement calls once a handler that held it returns, and the reaper or the block-maker in a
 pipeline creation or a memory call that outlasted the timeout). Quiesce leaves such a thread
 running and keeps its handle: the device's last handle joins it, with no deadline, before it
@@ -5522,8 +5522,13 @@ while the driver's exit handler waited on a lock, with every runtime thread alre
   guest process sees the device lost. A submission soon after the fault may still succeed: where
   the fault leaves a context hung, a submission can succeed until the driver's own context-switch
   timeout, which on an RTX 3090 came 4.3 s after the fault in one play and 10.1 s in another. The
-  hang lasts indefinitely only when nothing else submits. Work a queue holds for room counts: it goes
-  after 15 s with nothing completed (Queues, above). RADV (a 780M and an RX 7900 XTX)
+  runtime does not leave that to the guests. When the oldest work in flight has completed nothing
+  for 5 s, the completion thread sends one command buffer that does no work (one barrier), and
+  another each 5 s until something completes; while the device completes work it sends none. A loss
+  its call answers ends the work as any other does. `Metrics::loss_asks` counts them, and work that
+  runs longer than 5 s takes one behind it for each. This is the one check that runs beside the
+  program's work (ruled 12-23), on every device. Work a queue holds for room goes too, after
+  15 s with nothing completed (Queues, above). RADV (a 780M and an RX 7900 XTX)
   signals the semaphore within about 2 s and refuses the next submission; Intel's Windows driver (a
   UHD 630) does so at once; ANV (an Iris Xe) takes the store with no fault. On RADV (a 780M), the
   command buffers of the submission a reset cut can report completed, since the reset signals its

@@ -38,6 +38,9 @@ pub(crate) struct Stands {
     /// fail as out of host memory once the driver's call returned, which loses the device as the
     /// driver's failure would.
     pub(crate) fail_gpu_waits: AtomicU32,
+    /// The runtime's own submission that asks whether the device is lost (`Settle::ask`) answers
+    /// `VK_ERROR_DEVICE_LOST`, in place of the driver's call.
+    pub(crate) lose_asks: AtomicBool,
     /// Every timeline semaphore answers as a lost device's driver may, while the device runs: a
     /// wait of timeout 0 succeeds, and the counter reads 2^64-1. On a CPU device the timestamps of
     /// work not yet run read as not available too, as a GPU's do unaided.

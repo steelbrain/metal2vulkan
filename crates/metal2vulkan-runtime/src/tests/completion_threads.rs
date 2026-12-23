@@ -3,8 +3,9 @@
 //! wait; a listener a host value reaches, and a command buffer with nothing for the GPU on an idle
 //! queue, run at once on the host thread meanwhile; the two threads run one round at a time, so no
 //! handler or listener runs beside another, and each comes in the order one thread gave; the
-//! device answers a loss before the host thread ends what it lost; and the device's last handle
-//! dropped in a listener on the host thread is torn down by the reaper.
+//! device answers a loss before the host thread ends what it lost; a device that completes nothing
+//! is asked by a submission whether it is lost, and one that completes work never; and the device's
+//! last handle dropped in a listener on the host thread is torn down by the reaper.
 //!
 //! The GPU work stays pending while a test looks: a [`Busy`] gate submitted ahead of it holds every
 //! later command of the device's one `VkQueue` until the test opens it.
@@ -247,6 +248,83 @@ fn a_loss_is_answered_before_the_host_thread_ends_what_it_lost() {
         );
         println!("host thread: {name}: {seen:?} before {:?}", device.loss());
         drop((runs, later, busy, queue, waker, target, arena, device));
+    });
+}
+
+/// A command buffer the gate holds on the GPU, and nothing committed after it: the runtime asks the
+/// device whether it is lost by a submission of its own, and asks again, and a device that tells
+/// its loss to such a call alone (the tests' stand-in, `Stands::lose_asks`) is lost by it with the
+/// gate still closed. No ask is among the submissions counted, and none comes before 5 s with
+/// nothing completed. Once the gate opens the command buffer ends `DeviceLost` in flight.
+#[test]
+fn a_device_that_completes_nothing_is_asked_whether_it_is_lost() {
+    each_device(Label::CompletionLossAsk, |name, _, device| {
+        let core = device.core();
+        let mut arena = Arena::new(&device);
+        let target = arena.buffer();
+        let queue = queue(&device);
+        let busy = Busy::new(&device);
+        let held = queue.command_buffer().expect("a command buffer");
+        fill(&held, &target, 1);
+        let began = Instant::now();
+        submitted(name, &device, &held);
+        let before = device.counters().metrics();
+        within("the first ask", || {
+            device.counters().metrics().loss_asks > before.loss_asks
+        });
+        let first = began.elapsed();
+        assert!(first >= Duration::from_secs(5), "{name}: after {first:?}");
+        assert_eq!(device.loss(), None, "{name}: the ask went");
+        core.stands.lose_asks.store(true, SeqCst);
+        within("the loss the next ask meets", || device.loss().is_some());
+        let lost = device.loss().map(|loss| (loss.call, loss.result));
+        assert_eq!(
+            lost,
+            Some(("vkQueueSubmit2", ash::vk::Result::ERROR_DEVICE_LOST)),
+            "{name}"
+        );
+        assert!(!done(&held), "{name}: the gate holds the fill");
+        assert_eq!(
+            device.counters().metrics().submissions,
+            before.submissions,
+            "{name}: no submission of the work's"
+        );
+        busy.open();
+        finished(name, &held);
+        assert_eq!(
+            held.error(),
+            Some(CommandBufferError::DeviceLost { in_flight: true }),
+            "{name}"
+        );
+        println!("loss ask: {name}: the first after {first:?}, the loss at the next");
+        drop((held, busy, queue, target, arena, device));
+    });
+}
+
+/// For 11 s a command buffer behind a gate that opens after 400 ms, then the next, so one completes
+/// every 400 ms and the completion thread waits on the GPU nearly all the time: the runtime never
+/// asks the device whether it is lost.
+#[test]
+fn a_device_that_keeps_completing_work_is_never_asked_whether_it_is_lost() {
+    each_device(Label::CompletionLossAskNone, |name, _, device| {
+        let mut arena = Arena::new(&device);
+        let target = arena.buffer();
+        let queue = queue(&device);
+        let (began, mut completed) = (Instant::now(), 0);
+        while began.elapsed() < Duration::from_secs(11) {
+            let busy = Busy::new(&device);
+            let command_buffer = queue.command_buffer().expect("a command buffer");
+            fill(&command_buffer, &target, 1);
+            submitted(name, &device, &command_buffer);
+            std::thread::sleep(Duration::from_millis(400));
+            assert!(!done(&command_buffer), "{name}: the gate holds the fill");
+            busy.open();
+            finished(name, &command_buffer);
+            completed += 1;
+        }
+        assert_eq!(device.counters().metrics().loss_asks, 0, "{name}");
+        println!("loss ask: {name}: none in 11 s, {completed} command buffers completed");
+        drop((queue, target, arena, device));
     });
 }
 

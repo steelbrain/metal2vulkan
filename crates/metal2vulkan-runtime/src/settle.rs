@@ -24,6 +24,9 @@
 //! ([`Metrics::import_settles`](crate::Metrics::import_settles)), made as the block-maker thread
 //! first meets the import given back; imports given back together share it. The thread waits for
 //! neither: it looks again each millisecond (`crate::memory::run`).
+//!
+//! The same submission asks a device that has completed nothing for a while whether it is lost
+//! ([`Settle::ask`]), from the completion thread.
 
 use ash::vk;
 use std::collections::VecDeque;
@@ -31,6 +34,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, TryLockError};
 use std::time::Instant;
 
+use crate::command::DeviceLoss;
 use crate::counters::Metric;
 use crate::device::{lock, Core};
 use crate::error::Error;
@@ -150,7 +154,7 @@ impl Settle {
             Err(TryLockError::Poisoned(poisoned)) => poisoned.into_inner(),
             Err(TryLockError::WouldBlock) => return false,
         };
-        self.submit(core, *queue).is_err()
+        self.submit(core, *queue, Metric::ImportSettles).is_err()
     }
 
     /// As [`over`](Self::over), waiting on the calling thread until it is, up to `deadline`: for
@@ -168,14 +172,46 @@ impl Settle {
                 Step::Own(value) => own.map(|timeline| (timeline, value)),
             })
         };
-        let step = step.or_else(|| self.submit(core, *lock(&core.queue)).ok());
+        let step =
+            step.or_else(|| (self.submit(core, *lock(&core.queue), Metric::ImportSettles)).ok());
         // Refused, it has nothing to wait for.
         step.is_none_or(|(timeline, value)| core.wait_timeline(timeline, value, deadline))
     }
 
+    /// Asks a device that has completed nothing for a while whether it is lost, by the runtime's own
+    /// submission ([`Metrics::loss_asks`](crate::Metrics::loss_asks)), one command buffer that does
+    /// no work: the loss its call answers. A submission with none might not ask: every loss seen of
+    /// a driver that tells it to a later submission alone came at one with a command buffer. Where another thread holds the queue, that one's call asks. Waits for nothing.
+    pub(crate) fn ask(&self, core: &Core) -> Option<DeviceLoss> {
+        let queue = match core.queue.try_lock() {
+            Ok(queue) => queue,
+            Err(TryLockError::Poisoned(poisoned)) => poisoned.into_inner(),
+            Err(TryLockError::WouldBlock) => return None,
+        };
+        // For the device tests: the loss a driver tells this call alone (`Stands::lose_asks`).
+        #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+        if core.stands.lose_asks.load(Ordering::Relaxed) {
+            return Some(DeviceLoss::of("vkQueueSubmit2")(
+                vk::Result::ERROR_DEVICE_LOST,
+            ));
+        }
+        match self.submit(core, *queue, Metric::LossAsks) {
+            Err(Error::Vulkan { call, result }) if result == vk::Result::ERROR_DEVICE_LOST => {
+                Some(DeviceLoss::of(call)(result))
+            }
+            _ => None,
+        }
+    }
+
     /// Submits the runtime's own command buffer to the queue, which the caller holds, a step that
-    /// follows every making so far: the timeline and the value it signals as it completes.
-    fn submit(&self, core: &Core, queue: vk::Queue) -> Result<(vk::Semaphore, u64), Error> {
+    /// follows every making so far, counted as `cause`: the timeline and the value it signals as it
+    /// completes.
+    fn submit(
+        &self,
+        core: &Core,
+        queue: vk::Queue,
+        cause: Metric,
+    ) -> Result<(vk::Semaphore, u64), Error> {
         let mut steps = lock(&self.steps);
         let makings = self.makings();
         if steps.own.is_none() {
@@ -199,7 +235,7 @@ impl Settle {
         // use; the value is above every value the timeline was given, all under this lock.
         unsafe { crate::submit::queue_submit2(core, queue, &[info]) }
             .map_err(Error::vulkan("vkQueueSubmit2"))?;
-        core.counters.count(Metric::ImportSettles);
+        core.counters.count(cause);
         own.last = value;
         steps.pending.push_back((makings, Step::Own(value)));
         self.followed.store(makings, Ordering::Relaxed);

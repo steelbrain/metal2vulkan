@@ -321,6 +321,8 @@ labels! {
     CommitReturns = "commit_returns",
     CompletionEmptyWakes = "completion_empty_wakes",
     CompletionHandOver = "completion_hand_over",
+    CompletionLossAsk = "completion_loss_ask",
+    CompletionLossAskNone = "completion_loss_ask_none",
     CompletionLossOrder = "completion_loss_order",
     CompletionOrder = "completion_order",
     CompletionRecycle = "completion_recycle",

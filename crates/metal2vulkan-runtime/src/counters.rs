@@ -587,6 +587,8 @@ kinds! {
         SparseBindReads,
         /// [`Metrics::import_settles`].
         ImportSettles,
+        /// [`Metrics::loss_asks`].
+        LossAsks,
         /// [`Metrics::imports_held`].
         ImportsHeld,
         /// [`Metrics::resolves`].
@@ -2871,6 +2873,7 @@ impl Counters {
             sparse_binds: count(Metric::SparseBinds),
             sparse_bind_reads: count(Metric::SparseBindReads),
             import_settles: count(Metric::ImportSettles),
+            loss_asks: count(Metric::LossAsks),
             imports_held: count(Metric::ImportsHeld),
             imports_held_max: a.imports_held_max.load(Relaxed),
             imports_held_bytes_max: a.imports_held_bytes_max.load(Relaxed),
@@ -4610,6 +4613,10 @@ pub struct Metrics {
     /// back by then. An import a command buffer used takes none. Not among
     /// [`submissions`](Self::submissions). No Metal counterpart.
     pub import_settles: u64,
+    /// The runtime's own submissions that asked the device whether it is lost: one each 5 s in
+    /// which work was in flight and none of it completed, each one command buffer of one barrier.
+    /// Not among [`submissions`](Self::submissions). No Metal counterpart.
+    pub loss_asks: u64,
     /// Imports of host memory held as they were given back, because no submission begun after their
     /// making had completed ([`Device::import_host_memory`](crate::Device::import_host_memory)):
     /// each is freed, and its release runs, only once one has. An import whose work completed
