@@ -650,6 +650,18 @@ fn id_plan(
     }
 }
 
+/// Whether `user`, a user of `v`, is a pointer that carries it on: a `phi`, `select`, `freeze` or
+/// no-op cast of it.
+fn carries(parts: &ModuleParts, user: &Inst, v: InstId) -> bool {
+    let of = match &user.kind {
+        InstKind::Phi { .. } | InstKind::Freeze(_) => true,
+        InstKind::Select { c, .. } => *c != Value::Inst(v),
+        InstKind::Cast { op, .. } => matches!(op, CastOp::Bitcast | CastOp::AddrSpaceCast),
+        _ => false,
+    };
+    of && is_ptr(parts, user.ty)
+}
+
 /// The id web: the table values carried as their `i64` resource ids, found from `seeds` (the table
 /// operands of table operations on no entry parameter) through each member's carried operands and
 /// its `phi`, `select`, `freeze`, and no-op cast users. A value is a member when it has an
@@ -710,16 +722,7 @@ fn ids(
                 .insts
                 .get(u)
                 .ok_or_else(|| invariant("a user out of range"))?;
-            let carries = match &user.kind {
-                InstKind::Phi { .. } | InstKind::Freeze(_) => true,
-                InstKind::Select { c, .. } => *c != Value::Inst(v),
-                InstKind::Cast {
-                    op: CastOp::Bitcast | CastOp::AddrSpaceCast,
-                    ..
-                } => true,
-                _ => false,
-            };
-            if carries && is_ptr(parts, user.ty) {
+            if carries(parts, user, v) {
                 push(&mut work, u, m, held)?;
             }
         }
@@ -1060,15 +1063,9 @@ fn analyze(
             Callee::Indirect { callee, fn_ty } => {
                 if let Some(target) = constant_target(parts, stubs, *callee, *fn_ty) {
                     hold(m, held, charge)?;
-                    match cx.enters.get(&target) {
-                        Some(&enter) => {
-                            plans.insert(i, Plan::Direct(enter));
-                        }
-                        None => {
-                            plans.insert(i, Plan::Direct(target));
-                            calls = true;
-                        }
-                    }
+                    let enter = cx.enters.get(&target).copied();
+                    calls |= enter.is_none();
+                    plans.insert(i, Plan::Direct(enter.unwrap_or(target)));
                 } else if let Value::Inst(c) = callee {
                     hold(m, held, std::mem::size_of::<(InstId, InstId, TypeId)>())?;
                     indirect.push((i, *c, *fn_ty));
@@ -1114,15 +1111,9 @@ fn analyze(
                     }
                     (_, Some(target)) => {
                         hold(m, held, charge)?;
-                        match cx.enters.get(&target) {
-                            Some(&enter) => {
-                                plans.insert(call, Plan::Direct(enter));
-                            }
-                            None => {
-                                plans.insert(call, Plan::Direct(target));
-                                calls = true;
-                            }
-                        }
+                        let enter = cx.enters.get(&target).copied();
+                        calls |= enter.is_none();
+                        plans.insert(call, Plan::Direct(enter.unwrap_or(target)));
                     }
                     (_, None) => {
                         hold(m, held, std::mem::size_of::<InstId>())?;
@@ -1264,31 +1255,22 @@ fn analyze(
                     .insts
                     .get(u)
                     .ok_or_else(|| invariant("a user out of range"))?;
-                let carries = match &user.kind {
-                    InstKind::Phi { .. } | InstKind::Freeze(_) => true,
-                    InstKind::Select { c, .. } => *c != Value::Inst(v),
-                    InstKind::Cast {
-                        op: CastOp::Bitcast | CastOp::AddrSpaceCast,
-                        ..
-                    } => true,
-                    InstKind::ICmp {
-                        pred: IntPredicate::Eq | IntPredicate::Ne,
-                        a,
-                        b,
-                    } => {
-                        for x in [*a, *b] {
-                            if let Value::Inst(x) = x {
-                                if x != v {
-                                    hold(m, held, std::mem::size_of::<InstId>())?;
-                                    work.push(x);
-                                }
+                if let InstKind::ICmp {
+                    pred: IntPredicate::Eq | IntPredicate::Ne,
+                    a,
+                    b,
+                } = user.kind
+                {
+                    for x in [a, b] {
+                        if let Value::Inst(x) = x {
+                            if x != v {
+                                hold(m, held, std::mem::size_of::<InstId>())?;
+                                work.push(x);
                             }
                         }
-                        false
                     }
-                    _ => false,
-                };
-                if carries && is_ptr(parts, user.ty) {
+                }
+                if carries(parts, user, v) {
                     hold(m, held, std::mem::size_of::<InstId>())?;
                     work.push(u);
                 }
