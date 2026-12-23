@@ -1017,6 +1017,8 @@ labels! {
     OverManagedHeld = "over_managed_held",
     OverManagedReleased = "over_managed_released",
     OverManagedUncommitted = "over_managed_uncommitted",
+    OverOutsideOrdered = "over_outside_ordered",
+    OverOutsideReads = "over_outside_reads",
     OverQueryBack = "over_query_back",
     OverQueryBackOnce = "over_query_back_once",
     OverReach = "over_reach",

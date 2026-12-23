@@ -19,25 +19,38 @@
 //!   it out of its home layout: the copy back names the layout the pass holds it in, the
 //!   attachment's or, once a draw read it, the feedback loop's. The validation layer compares the
 //!   layouts, and the draw the copy goes before takes its colours from the bytes it wrote.
+//! - Draws that read through an argument buffer, so through addresses outside their slots, in a
+//!   pass that clears the target: Metal orders no read of the buffer after what the pass renders
+//!   without a memory barrier between, and none takes the target back; it goes back once, at the
+//!   command buffer's end (`Metrics::over_copies` 1, `Metrics::rendering_interrupts` 0).
+//! - After a memory barrier the first such draw takes the target back, once, and reads at the
+//!   buffer's address the texels an earlier draw of the pass wrote; so does one in a later pass
+//!   onto another target, with no barrier.
 //!
 //! `examples/runtime_examples`' `colored_fragment` writes the vertices' colour, and
-//! `own_pixel_fragment` adds its texture's texel at the fragment's own pixel to it. `llvm-as`
-//! assembles them; without it the tests skip visibly.
+//! `own_pixel_fragment` adds its texture's texel at the fragment's own pixel to it.
+//! `engine/resident_draws`' `rd_entry_vertex` places one small triangle at the position its
+//! argument buffer points to, and `rd_entry_fragment` samples the texture named there through the
+//! sampler named there. `llvm-as` assembles them; without it the tests skip visibly.
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
     use crate::tests::blit::on_device::settled;
     use crate::tests::command::on_device::{each_device, each_device_with};
     use crate::tests::draw::on_device::{
-        descriptor, examples, floats, run, state, vertices, Buffers,
+        descriptor, examples, floats, library, run, state, vertices, Buffers,
     };
     use crate::tests::labels::Label;
     use crate::texture::TextureObject;
     use crate::{
-        Buffer, ClearColor, Device, DeviceOptions, Error, IndexClass, LoadAction, MemoryClass,
-        PixelFormat, PrimitiveType, RenderPassDescriptor, StoreAction, Texture, TextureDescriptor,
-        TextureType, TextureUsage, VisibilityResultMode,
+        Buffer, ClearColor, ColorAttachmentDescriptor, Device, DeviceOptions, Error,
+        FunctionDescriptor, HostBytes, IndexClass, LoadAction, MemoryClass, PixelFormat,
+        PrimitiveType, Region, RenderCommandEncoder, RenderPassDescriptor,
+        RenderPipelineDescriptor, Resource, ResourceUsage, SamplerDescriptor, SamplerState,
+        StageSource, StorageMode, StoreAction, Texture, TextureDescriptor, TextureType,
+        TextureUsage, VisibilityResultMode,
     };
+    use metal2vulkan_devtools::engine_dir;
 
     /// The target's width: wider than one 32-pixel reach.
     const WIDE: u32 = 64;
@@ -378,6 +391,265 @@ mod on_device {
                         "{name}: {taken:?}: the target's rows in its buffer after a draw took its \
                          colours from what the copy back wrote there: {:?}",
                         &held(buffer)[..16]
+                    );
+                }
+            });
+        });
+    }
+
+    /// The target of the draws that read through an argument buffer: square, so that one float is
+    /// a place in both of its axes.
+    const SQUARE: (TextureUsage, [u32; 2]) = (TextureUsage::RENDER_TARGET, [WIDE, WIDE]);
+    const GREEN: [u8; 4] = [0, 255, 0, 255];
+
+    /// The clip-space place, just below and left of its centre, of the pixel `at` columns from the
+    /// left and `at` rows from the bottom of a target of `WIDE` by `WIDE`: the triangle
+    /// `rd_entry_vertex` places there covers that pixel's centre and no other.
+    fn place(at: u32) -> f32 {
+        (at as f32 + 0.5) * 2.0 / WIDE as f32 - 1.0 - 0.005
+    }
+
+    /// The pipeline state of `rd_entry_vertex` and `rd_entry_fragment`, or None where `llvm-as` is
+    /// missing.
+    fn argued_descriptor() -> Option<RenderPipelineDescriptor> {
+        let engine = library(&engine_dir().join("resident_draws.ll"))?;
+        let function = |name| {
+            StageSource::Function(FunctionDescriptor::new(
+                engine.function(name).expect("the function"),
+            ))
+        };
+        let mut held = RenderPipelineDescriptor::new(function("rd_entry_vertex"));
+        held.fragment = Some(function("rd_entry_fragment"));
+        held.color_attachments[0] = Some(ColorAttachmentDescriptor::new(PixelFormat::RGBA8Unorm));
+        Some(held)
+    }
+
+    /// A green texture and a sampler, for `rd_entry_fragment`.
+    fn green(name: &str, device: &Device) -> (Texture, SamplerState) {
+        let texture = IndexClass::Texture.range().start + 1;
+        let sampler = IndexClass::Sampler.range().start;
+        for (class, first) in [
+            (IndexClass::Texture, texture),
+            (IndexClass::Sampler, sampler),
+        ] {
+            (device.grant_indices(class, first, 1))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+        }
+        let mut d = TextureDescriptor::new(TextureType::Type2D, PixelFormat::RGBA8Unorm, 1, 1);
+        d.usage = TextureUsage::SHADER_READ;
+        d.storage_mode = StorageMode::Shared;
+        let green = (device.new_texture(&d, Some(texture)))
+            .unwrap_or_else(|error| panic!("{name}: {error}"));
+        let whole = Region {
+            origin: [0; 3],
+            size: [1; 3],
+        };
+        (green.replace_region(whole, 0, 0, HostBytes::from(&GREEN[..]), 4, 4))
+            .unwrap_or_else(|error| panic!("{name}: {error}"));
+        let sampler = (device.new_sampler_state(&SamplerDescriptor::new(), sampler))
+            .unwrap_or_else(|error| panic!("{name}: {error}"));
+        (green, sampler)
+    }
+
+    /// The bytes of an argument buffer that points at the position at `address` and names the
+    /// texture and the sampler.
+    fn entry(address: u64, (green, sampler): &(Texture, SamplerState)) -> Vec<u8> {
+        let words = [
+            address,
+            green.gpu_resource_id().to_bits(),
+            sampler.gpu_resource_id().to_bits(),
+        ];
+        words.iter().flat_map(|word| word.to_le_bytes()).collect()
+    }
+
+    /// A draw of the argument buffer `entry`'s triangle.
+    fn draw_entry(encoder: &mut RenderCommandEncoder, entry: &Buffer) -> Result<(), Error> {
+        encoder.set_vertex_buffer(Some(entry), 0, 0)?;
+        encoder.set_fragment_buffer(Some(entry), 0, 0)?;
+        encoder.draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0)
+    }
+
+    /// The texel of `bytes` at the pixel [`place`]`(at)` names.
+    fn texel(bytes: &[u8], pitch: u64, at: u32) -> [u8; 4] {
+        let first = (u64::from(WIDE - 1 - at) * pitch) as usize + at as usize * 4;
+        std::array::from_fn(|i| bytes[first + i])
+    }
+
+    /// The texels of `texture`, `WIDE` by `WIDE`, its rows tight.
+    fn texels(texture: &Texture) -> Vec<u8> {
+        let row = u64::from(WIDE) * 4;
+        let mut bytes = vec![0; (row * u64::from(WIDE)) as usize];
+        let whole = Region {
+            origin: [0; 3],
+            size: [WIDE, WIDE, 1],
+        };
+        (texture.get_bytes(&mut bytes, row, row * u64::from(WIDE), whole, 0, 0))
+            .expect("get_bytes");
+        bytes
+    }
+
+    /// Eight draws that each read a position by its address and sample a texture, both named by
+    /// an argument buffer, in a pass that clears the target: none reads what the pass wrote after
+    /// a memory barrier, so none ends the rendering to take the target back. It goes back once, at
+    /// the command buffer's end, and its buffer holds every draw's texel.
+    #[test]
+    fn every_device_takes_a_target_back_once_after_draws_that_read_outside_their_slots() {
+        const DRAWS: u32 = 8;
+        let Some(argued) = argued_descriptor() else {
+            return;
+        };
+        each_device(Label::OverOutsideReads, |name, _, device| {
+            let argued = state(name, &device, &argued);
+            let draws = &argued.inner.compiled.draws;
+            assert!(
+                draws.reads_unbound && !draws.writes_unbound,
+                "{name}: the state reads outside its slots, and writes nothing there"
+            );
+            let named = green(name, &device);
+            let mut buffers = Buffers::new(&device);
+            let drawn: Vec<(Buffer, Buffer)> = (0..DRAWS)
+                .map(|at| {
+                    let at = place(at * 7 + 3);
+                    let position = buffers.of(&device, &floats(&[at, at, 0.0, 1.0]));
+                    let entry = buffers.of(&device, &entry(position.gpu_address(), &named));
+                    (position, entry)
+                })
+                .collect();
+            let queue = device.new_command_queue(4).expect("a queue");
+            let counters = device.counters();
+            settled(&device);
+            let ok = |result: Result<(), Error>| result.unwrap_or_else(|e| panic!("{name}: {e}"));
+            with_target(name, &device, SQUARE, |over, buffer, pitch, _| {
+                zero(buffer);
+                let before = counters.metrics();
+                let command_buffer = queue.command_buffer().expect("a command buffer");
+                let mut encoder = (command_buffer
+                    .render_command_encoder(&pass_of(over, LoadAction::Clear)))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+                ok(encoder.set_render_pipeline_state(&argued));
+                ok(encoder.use_resource(Resource::Texture(&named.0), ResourceUsage::READ));
+                for (position, entry) in &drawn {
+                    ok(encoder.use_resource(Resource::Buffer(position), ResourceUsage::READ));
+                    ok(draw_entry(&mut encoder, entry));
+                }
+                encoder.end_encoding();
+                run(name, &command_buffer);
+                let after = counters.metrics();
+                let counted = [
+                    after.over_copies - before.over_copies,
+                    after.rendering_interrupts - before.rendering_interrupts,
+                ];
+                println!(
+                    "over_attachment_backs: {name}: {DRAWS} draws that read outside their slots: \
+                     copies and interrupts {counted:?}"
+                );
+                let bytes = held(buffer);
+                for at in 0..DRAWS {
+                    assert_eq!(
+                        texel(&bytes, pitch, at * 7 + 3),
+                        GREEN,
+                        "{name}: the texel of draw {at} in the target's buffer"
+                    );
+                }
+                assert_eq!(
+                    counted,
+                    [1, 0],
+                    "{name}: the copies and the interrupts of {DRAWS} draws that read outside \
+                     their slots, with no memory barrier"
+                );
+            });
+        });
+    }
+
+    /// A draw writes the bytes of a float into every texel of the target. A draw that then reads
+    /// its position at the address of the target's buffer reads that float, so places its triangle
+    /// there: after a memory barrier in the same pass, where a second such draw takes no copy of
+    /// its own, and in a later pass onto another target, where no barrier is asked for.
+    #[test]
+    fn every_device_reads_a_target_by_address_after_a_barrier_or_its_pass() {
+        let (Some(examples), Some(argued)) = (examples(), argued_descriptor()) else {
+            return;
+        };
+        const AT_PIXEL: u32 = 40;
+        let plain = descriptor(&examples, "colored_fragment", PixelFormat::RGBA8Unorm);
+        each_device(Label::OverOutsideOrdered, |name, _, device| {
+            let (plain, argued) = (state(name, &device, &plain), state(name, &device, &argued));
+            let named = green(name, &device);
+            let mut buffers = Buffers::new(&device);
+            let whole = buffers.of(&device, &floats(&[-1.0, -1.0, 3.0, -1.0, -1.0, 3.0]));
+            let bytes = place(AT_PIXEL).to_le_bytes();
+            let colour = bytes.map(|byte| f32::from(byte) / 255.0);
+            let colours = buffers.of(&device, &floats(&[colour; 3].concat()));
+            let mut d =
+                TextureDescriptor::new(TextureType::Type2D, PixelFormat::RGBA8Unorm, WIDE, WIDE);
+            d.usage = TextureUsage::RENDER_TARGET;
+            d.storage_mode = StorageMode::Shared;
+            let index = IndexClass::Texture.range().start + 2;
+            (device.grant_indices(IndexClass::Texture, index, 1))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let other = (device.new_texture(&d, Some(index)))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let queue = device.new_command_queue(4).expect("a queue");
+            let counters = device.counters();
+            settled(&device);
+            let ok = |result: Result<(), Error>| result.unwrap_or_else(|e| panic!("{name}: {e}"));
+            with_target(name, &device, SQUARE, |over, buffer, pitch, _| {
+                let entry = buffers.of(&device, &entry(buffer.gpu_address(), &named));
+                // The buffer is the target's own, resident with it, so it is not declared.
+                let entry_draw = |encoder: &mut RenderCommandEncoder| {
+                    ok(encoder.set_render_pipeline_state(&argued));
+                    ok(encoder.use_resource(Resource::Texture(&named.0), ResourceUsage::READ));
+                    ok(draw_entry(encoder, &entry));
+                };
+                for (what, later, want) in [
+                    ("after a memory barrier", false, [2, 1]),
+                    ("in a later pass", true, [1, 0]),
+                ] {
+                    zero(buffer);
+                    let before = counters.metrics();
+                    let command_buffer = queue.command_buffer().expect("a command buffer");
+                    let begun = |target: &Texture| {
+                        (command_buffer.render_command_encoder(&pass_of(target, LoadAction::Clear)))
+                            .unwrap_or_else(|error| panic!("{name}: {error}"))
+                    };
+                    let mut encoder = begun(over);
+                    ok(encoder.set_render_pipeline_state(&plain));
+                    ok(encoder.set_vertex_buffer(Some(&whole), 0, 0));
+                    ok(encoder.set_vertex_buffer(Some(&colours), 0, 1));
+                    ok(encoder.draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0));
+                    if later {
+                        encoder.end_encoding();
+                        encoder = begun(&other);
+                    } else {
+                        ok(encoder.memory_barrier());
+                    }
+                    entry_draw(&mut encoder);
+                    entry_draw(&mut encoder);
+                    encoder.end_encoding();
+                    run(name, &command_buffer);
+                    let after = counters.metrics();
+                    let counted = [
+                        after.over_copies - before.over_copies,
+                        after.rendering_interrupts - before.rendering_interrupts,
+                    ];
+                    println!(
+                        "over_attachment_backs: {name}: a target read by address {what}: copies \
+                         and interrupts {counted:?}"
+                    );
+                    let got = match later {
+                        true => texels(&other),
+                        false => held(buffer),
+                    };
+                    let row = if later { u64::from(WIDE) * 4 } else { pitch };
+                    assert_eq!(
+                        texel(&got, row, AT_PIXEL),
+                        GREEN,
+                        "{name}: the texel the draw writes where it reads the target's texels at \
+                         its buffer's address {what}"
+                    );
+                    assert_eq!(
+                        counted, want,
+                        "{name}: the copies and the interrupts {what}"
                     );
                 }
             });
