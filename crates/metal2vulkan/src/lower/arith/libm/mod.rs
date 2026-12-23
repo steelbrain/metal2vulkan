@@ -56,17 +56,11 @@ pub fn operands(op: FloatFn, f: Form) -> &'static [usize] {
         // `exp2(y · log2(x))`.
         F::FastAtan2 { .. } | F::FastPow | F::FastPowr => &[1, 1],
         F::Atan
-        | F::FastAtan
         | F::Asin
-        | F::FastAsin
         | F::Acos
-        | F::FastAcos
         | F::Sin
         | F::Cos
         | F::Tan
-        | F::FastSin
-        | F::FastCos
-        | F::FastTan
         | F::SinPi
         | F::CosPi
         | F::TanPi
@@ -79,7 +73,6 @@ pub fn operands(op: FloatFn, f: Form) -> &'static [usize] {
         | F::Exp
         | F::Exp10
         | F::Log2
-        | F::FastLog2
         | F::Log
         | F::Log10
         | F::Sinh
@@ -88,16 +81,10 @@ pub fn operands(op: FloatFn, f: Form) -> &'static [usize] {
         | F::Asinh
         | F::Acosh
         | F::Atanh
-        | F::FastSinh
-        | F::FastCosh
-        | F::FastTanh
-        | F::FastAtanh
         | F::FastExp
         | F::FastExp10
         | F::FastLog
-        | F::FastLog10
-        | F::FastAsinh
-        | F::FastAcosh => &[1],
+        | F::FastLog10 => &[1],
         _ => &[],
     }
 }

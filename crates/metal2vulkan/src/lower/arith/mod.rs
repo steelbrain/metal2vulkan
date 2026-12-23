@@ -365,9 +365,6 @@ pub enum ArithStrategy {
     SinCos {
         shape: chunk::Shape,
         store: Box<access::AccessStrategy>,
-        /// `air.fast_sincos` on `float`: [`FloatFn::FastSin`] and [`FloatFn::FastCos`], which
-        /// flush past the last evaluated quadrant as Metal's `fast::sincos` does.
-        fast: bool,
     },
     /// `air.dot` of chunked vectors of `lanes` lanes of `elem` ([`chunk::dot`]).
     ChunkedDot {
@@ -573,8 +570,8 @@ impl FamilyStrategy for ArithStrategy {
                 format,
                 floats,
             } => pack::words(*format, *dir, *floats),
-            S::SinCos { shape, store, fast } => {
-                chunk::sin_cos_words(*shape, *fast).saturating_add(store.words())
+            S::SinCos { shape, store } => {
+                chunk::sin_cos_words(*shape).saturating_add(store.words())
             }
             S::ChunkedDot { lanes, elem, .. } => chunk::dot_words(*lanes, *elem),
             S::Chunked {
@@ -1680,25 +1677,16 @@ fn llvm_math(op: &LlvmIntrinsic) -> Result<Fun, Error> {
 /// are their own functions; the fast-math accuracy table is single precision, so a narrow `fast_`
 /// call keeps the precise function:
 ///
-/// - `air.fast_tanh`, `air.fast_sinh`, `air.fast_cosh`, `air.fast_atanh`, `air.fast_sin`,
-///   `air.fast_cos` and `air.fast_tan` are the device's instructions: their own variants for
-///   their notes
-///   ([`FloatFn::FastTanh`], [`FloatFn::FastSinh`], [`FloatFn::FastCosh`],
-///   [`FloatFn::FastAtanh`], [`FloatFn::FastSin`], [`FloatFn::FastCos`], [`FloatFn::FastTan`]);
-/// - `air.fast_asinh` with every flag is MSL Table 8.2's formula, the canonical NaN at `-inf`
-///   ([`FloatFn::FastAsinh`]);
-/// - `air.fast_acosh` is MSL Table 8.2's formula of Metal's fast `log` and `sqrt`
-///   ([`FloatFn::FastAcosh`]), the device's `Acosh`;
+/// - `air.fast_sin`, `air.fast_cos`, `air.fast_tan`, `air.fast_asin`, `air.fast_acos`,
+///   `air.fast_atan`, `air.fast_sinh`, `air.fast_cosh`, `air.fast_tanh`, `air.fast_asinh`,
+///   `air.fast_acosh`, `air.fast_atanh`, `air.fast_log2` and `air.fast_fmedian3` keep the precise
+///   function: each is the device's instruction, or its picks, in both modes. Where Metal answers a
+///   NaN otherwise in the fast mode, [`nan::function_answer`] tells the two apart by the symbol;
 /// - `air.fast_fract` is not bounded below one, and with every flag is the canonical NaN at an
 ///   infinity ([`FloatFn::FastFract`]);
-/// - `air.fast_fmedian3` answers `b` for two NaN first operands beside a number, where precise
-///   `median3` answers the number ([`FloatFn::FastMedian3`]);
 /// - `air.fast_pow`'s magnitude is `exp2(y · log2|x|)` ([`FloatFn::FastPow`]);
 /// - `air.fast_atan2` is `atan(y / x)` turned by `±π`, NaN at `0 / 0` and `inf / inf`
 ///   ([`FloatFn::FastAtan2`]);
-/// - `air.fast_asin`, `air.fast_acos`, and `air.fast_atan` are Metal's fast functions, which
-///   answer `fast::asin` of a zero and of a denormal as `+0` and `fast::atan` of one as its signed zero
-///   ([`FloatFn::FastAsin`], [`FloatFn::FastAcos`], [`FloatFn::FastAtan`]);
 /// - `air.fast_rsqrt` is Metal's fast `rsqrt` ([`FloatFn::FastRsqrt`]), apart from the correctly
 ///   rounded precise one;
 /// - `air.fast_sqrt` is the device's `Sqrt` ([`FloatFn::FastSqrt`]);
@@ -1707,8 +1695,6 @@ fn llvm_math(op: &LlvmIntrinsic) -> Result<Fun, Error> {
 ///   `log2(x) · log10 2`, and `exp2(y · log2 x)` ([`FloatFn::FastExp`], [`FloatFn::FastExp10`],
 ///   [`FloatFn::FastLog`], [`FloatFn::FastLog10`], [`FloatFn::FastPowr`]); `air.fast_pow`'s
 ///   magnitude is the last of `|x|`;
-/// - `air.fast_log2` is Metal's `log2`, the precise one ([`FloatFn::FastLog2`]), which the fast
-///   formulas' `log2` is too;
 /// - `air.fast_sinpi`, `air.fast_cospi`, and `air.fast_tanpi` are Metal's precise functions
 ///   ([`FloatFn::FastSinPi`], [`FloatFn::FastCosPi`], [`FloatFn::FastTanPi`]).
 ///
@@ -1722,9 +1708,7 @@ fn llvm_math(op: &LlvmIntrinsic) -> Result<Fun, Error> {
 /// `+0` for `-0` under fast math too (A1 case f9a12252). The exceptions measured are
 /// `fast_atan2`'s quotient beyond a divisor of `2^126`, which a call without every flag takes
 /// from Metal's reciprocal, flushed there (probe cases 6802ab13 and c11eb8cb), and the device's
-/// reciprocal here (`FloatFn::FastAtan2`), and `fast_asinh` at
-/// infinities, which only a call with every flag answers as a NaN (A1 case aed3faaa without
-/// flags, our probe with them). The other flag combinations are not measured; they take the
+/// reciprocal here (`FloatFn::FastAtan2`). The other flag combinations are not measured; they take the
 /// answer of a call without flags. A function the device has an instruction for answers its
 /// special operands as the instruction does in every combination (`fract`, `sign`).
 fn refine_float(op: FloatFn, fast: bool, fmf: FastMath, f: Form) -> FloatFn {
@@ -1745,28 +1729,14 @@ fn refine_float(op: FloatFn, fast: bool, fmf: FastMath, f: Form) -> FloatFn {
         return op;
     }
     match op {
-        FloatFn::Tanh => FloatFn::FastTanh,
-        FloatFn::Asinh if every_flag(fmf) => FloatFn::FastAsinh,
-        FloatFn::Sinh => FloatFn::FastSinh,
-        FloatFn::Cosh => FloatFn::FastCosh,
-        FloatFn::Acosh => FloatFn::FastAcosh,
-        FloatFn::Atanh => FloatFn::FastAtanh,
         FloatFn::Exp10 => FloatFn::FastExp10,
         FloatFn::Log10 => FloatFn::FastLog10,
         FloatFn::Fract => FloatFn::FastFract,
-        FloatFn::Median3 => FloatFn::FastMedian3,
         FloatFn::Pow => FloatFn::FastPow,
-        FloatFn::Sin => FloatFn::FastSin,
-        FloatFn::Cos => FloatFn::FastCos,
-        FloatFn::Tan => FloatFn::FastTan,
-        FloatFn::Asin => FloatFn::FastAsin,
-        FloatFn::Acos => FloatFn::FastAcos,
-        FloatFn::Atan => FloatFn::FastAtan,
         FloatFn::Sqrt => FloatFn::FastSqrt,
         FloatFn::Rsqrt => FloatFn::FastRsqrt,
         FloatFn::Exp => FloatFn::FastExp,
         FloatFn::Log => FloatFn::FastLog,
-        FloatFn::Log2 => FloatFn::FastLog2,
         FloatFn::Powr => FloatFn::FastPowr,
         FloatFn::Atan2 => FloatFn::FastAtan2 {
             by_reciprocal: !every_flag(fmf),
@@ -1985,8 +1955,7 @@ fn min_max_family(op: FloatFn) -> bool {
 /// `f32` denormal, which Metal compares as a zero.
 fn native_min_max(op: FloatFn, f: Form) -> bool {
     let picks = math::metal_picks(f.float_fmt());
-    (min_max_family(op) && (picks || op == FloatFn::Saturate))
-        || matches!(op, FloatFn::Median3 | FloatFn::FastMedian3)
+    (min_max_family(op) && (picks || op == FloatFn::Saturate)) || op == FloatFn::Median3
 }
 
 /// Whether the float binary operator `op` on lanes of form `f` takes the device's 16-bit
@@ -2323,9 +2292,8 @@ pub(super) fn select_sincos(
     if !f.is_float() || (f.bits() == 64 && !FloatFn::Sin.allows_f64()) {
         return Err(not_lowered());
     }
-    // `fast::sincos` answers as `fast::sin` and `fast::cos` do, `+0` for both past the last
-    // evaluated quadrant (a probe cases 914cc4d2 and 711cc190, every lane); the fast-math table is
-    // single precision, so a narrow call keeps the precise functions.
+    // `fast::sincos` answers as `fast::sin` and `fast::cos` do (a probe cases 914cc4d2 and
+    // 711cc190, every lane), which are the functions `sin` and `cos` in both modes.
     let symbol_fast = matches!(
         &call.callee,
         crate::air::ir::Callee::Air {
@@ -2333,12 +2301,10 @@ pub(super) fn select_sincos(
             ..
         } if math.precision == crate::air::intrinsics::Precision::Fast
     );
-    let fast = symbol_fast && f.float_fmt() == Some(FloatFmt::F32);
-    let (sin, cos) = chunk::sin_cos_fns(fast);
     // Each result's NaN is the device's, noted as a call of its own's (`float_call`'s rule): Metal's
     // `sincos` answers its `sin` and `cos`, word for word (cases 7b283404 and f6524207, every
     // pair). Each records its notes as a call of its own (`function_notes`).
-    for op in [sin, cos] {
+    for op in [FloatFn::Sin, FloatFn::Cos] {
         let answer = f
             .float_fmt()
             .and_then(|fmt| nan::function_answer(op, symbol_fast, every_flag(call.fmf), fmt));
@@ -2371,7 +2337,6 @@ pub(super) fn select_sincos(
     Ok(ArithStrategy::SinCos {
         shape,
         store: Box::new(store),
-        fast,
     })
 }
 
@@ -2615,10 +2580,10 @@ pub fn emit(
             }
         }
         S::IndexWord(w) => access::index::emit_word(cx, fb, w)?,
-        S::SinCos { shape, store, fast } => {
+        S::SinCos { shape, store } => {
             let p = nth(cx, &xs, 0)?;
             let lib = lib(cx);
-            let (sin, cos) = chunk::sin_cos(fb, *shape, p, *fast, &lib)?;
+            let (sin, cos) = chunk::sin_cos(fb, *shape, p, &lib)?;
             // The access family's store reads the stored value as the call's result.
             cx.define(result, cos);
             access::emit(cx, fb, at, store)?;

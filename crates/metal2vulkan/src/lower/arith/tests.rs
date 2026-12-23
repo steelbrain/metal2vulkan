@@ -2223,9 +2223,7 @@ fn float_ref(op: FloatFn, bits: u8, a: &[u64]) -> Option<u64> {
         FloatFn::Clamp => r(min(max(x(0), x(1)), x(2))),
         FloatFn::Min3 => r(min(min(x(0), x(1)), x(2))),
         FloatFn::Max3 => r(max(max(x(0), x(1)), x(2))),
-        FloatFn::Median3 | FloatFn::FastMedian3 => {
-            Some(median3_ref([a[0], a[1], a[2]], &|b| fval(bits, b)))
-        }
+        FloatFn::Median3 => Some(median3_ref([a[0], a[1], a[2]], &|b| fval(bits, b))),
         FloatFn::Mix | FloatFn::MulAdd => {
             // Rounded per operation in the operand width.
             if bits == 32 {
@@ -2365,7 +2363,6 @@ fn exact_float_functions_answer_their_instructions() {
         FloatFn::Min3,
         FloatFn::Max3,
         FloatFn::Median3,
-        FloatFn::FastMedian3,
         FloatFn::Mix,
         FloatFn::MulAdd,
         FloatFn::Sqrt,
@@ -2424,8 +2421,8 @@ fn exact_float_functions_answer_their_instructions() {
 /// The functions the device has an instruction for are that instruction, on `float` and on a
 /// `half` held in `float`: `exp`, `log`, `pow` and `powr`'s magnitude, `sinh`, `cosh`, `tanh`
 /// (`Exp`, `Log`, `Pow`, `Sinh`, `Cosh`, `Tanh`, with no `Exp2` or `Log2` composition of Metal's),
-/// the fast `sin`, `cos`, `tan`, `sinh`, `cosh`, `tanh` and `atanh` (the instruction alone, with no
-/// flush past Metal's last evaluated quadrant and no MSL Table 8.2 formula), `fabs`, `sign`,
+/// `sin`, `cos`, `tan` and `atanh` (in both modes the instruction alone, with no flush past Metal's
+/// last evaluated quadrant and no MSL Table 8.2 formula), `fabs`, `sign`,
 /// `fract` and `fast::fract` (`FAbs`, `FSign`, `Fract`, with no bit operation), `median3` (`NMin`
 /// and `NMax` alone), `mix` (`FMix`) and `fast::sqrt` (`Sqrt`). `round` is Metal's from the
 /// device's `Trunc`.
@@ -2452,14 +2449,11 @@ fn functions_with_an_instruction_are_that_instruction() {
         }
         (ext, bitcasts)
     };
-    let cases: [(FloatFn, &[G]); 22] = [
-        (FloatFn::FastSin, &[G::Sin]),
-        (FloatFn::FastCos, &[G::Cos]),
-        (FloatFn::FastTan, &[G::Tan]),
-        (FloatFn::FastSinh, &[G::Sinh]),
-        (FloatFn::FastCosh, &[G::Cosh]),
-        (FloatFn::FastTanh, &[G::Tanh]),
-        (FloatFn::FastAtanh, &[G::Atanh]),
+    let cases: [(FloatFn, &[G]); 19] = [
+        (FloatFn::Sin, &[G::Sin]),
+        (FloatFn::Cos, &[G::Cos]),
+        (FloatFn::Tan, &[G::Tan]),
+        (FloatFn::Atanh, &[G::Atanh]),
         (FloatFn::Exp, &[G::Exp]),
         (FloatFn::Log, &[G::Log]),
         (FloatFn::Sinh, &[G::Sinh]),
@@ -2483,17 +2477,7 @@ fn functions_with_an_instruction_are_that_instruction() {
                 let f = vec(lane, lanes);
                 for (op, want) in cases {
                     // `refine_float` gives a narrow call no fast function.
-                    let fast = matches!(
-                        op,
-                        FloatFn::FastSqrt
-                            | FloatFn::FastSin
-                            | FloatFn::FastCos
-                            | FloatFn::FastTan
-                            | FloatFn::FastSinh
-                            | FloatFn::FastCosh
-                            | FloatFn::FastTanh
-                            | FloatFn::FastAtanh
-                    );
+                    let fast = op == FloatFn::FastSqrt;
                     if fast && lane.float_fmt() == Some(FloatFmt::Half) {
                         continue;
                     }
@@ -2512,13 +2496,10 @@ fn functions_with_an_instruction_are_that_instruction() {
                             | FloatFn::Sinh
                             | FloatFn::Cosh
                             | FloatFn::Tanh
-                            | FloatFn::FastSin
-                            | FloatFn::FastCos
-                            | FloatFn::FastTan
-                            | FloatFn::FastSinh
-                            | FloatFn::FastCosh
-                            | FloatFn::FastTanh
-                            | FloatFn::FastAtanh
+                            | FloatFn::Sin
+                            | FloatFn::Cos
+                            | FloatFn::Tan
+                            | FloatFn::Atanh
                             | FloatFn::Abs
                             | FloatFn::Sign
                             | FloatFn::FastFract
@@ -3086,7 +3067,7 @@ fn nan_answers_follow_the_measured_flag_states() {
         (FloatFn::Atan, true, true, Some(A::Canonical)),
         (FloatFn::Atan, true, false, None),
         (FloatFn::Atan, false, true, Some(A::OperandSign)),
-        (FloatFn::FastAsinh, true, true, Some(A::Canonical)),
+        (FloatFn::Asinh, true, true, Some(A::Canonical)),
         (FloatFn::Asinh, true, false, None),
         (FloatFn::Asinh, false, true, Some(A::OperandSign)),
         (FloatFn::Atanh, false, true, Some(A::OperandSign)),
@@ -3095,7 +3076,7 @@ fn nan_answers_follow_the_measured_flag_states() {
         (FloatFn::Atan2, false, true, Some(A::Canonical)),
         (FloatFn::Pow, false, false, Some(A::BaseToExponentOne)),
         (FloatFn::Pow, false, true, None),
-        (FloatFn::FastSin, true, true, None),
+        (FloatFn::Sin, true, true, None),
         (FloatFn::Sign, false, false, None),
         (FloatFn::SinPi, false, false, Some(A::Canonical)),
         (FloatFn::Rsqrt, true, true, Some(A::Canonical)),
@@ -3109,7 +3090,7 @@ fn nan_answers_follow_the_measured_flag_states() {
             "{op:?} fast {fast} flagged {flagged}"
         );
         // The function a call selects (`refine_float`) answers as the call was measured, so a
-        // `fast_` refinement of its own (the `FastTan`, `FastAsin`, ...) keeps the answer.
+        // `fast_` refinement of its own (`FastExp`, `FastRsqrt`, ...) keeps the answer.
         let all = FastMath::ALL
             .iter()
             .fold(FastMath::NONE, |every, (flag, _)| every.union(*flag));
@@ -3546,16 +3527,13 @@ fn pi_scaled_functions_stay_within_their_word_estimate() {
 }
 
 /// The function a call computes follows its `air` symbol's `fast_` variant, never a name: on
-/// `float`, `fast_tanh` is the fast-math formula, `fast_fract` is unbounded, `fast_fmedian3`
-/// records the device's pick of two NaNs, `fast_pow` the canonical NaN for a NaN base to the
-/// exponent one, `fast_atan2` is the turned `atan` of the quotient, `fast_sin` and `fast_cos` flush
-/// past the last evaluated quadrant, `fast_sqrt` is the device's `Sqrt`, and `fast_exp`,
-/// `fast_log`, and `fast_powr` are Metal's formulas; a narrow `fast_` call and the precise ones
-/// keep the precise function. The fast-math flags change only `fast_atan2`'s quotient beyond
-/// `2^126` (a call with every flag divides there, any other call flushes the reciprocal) and the
-/// infinities of `fast_asinh` (a call with every flag answers a NaN; any other call is the precise
-/// `asinh`), and `llvm.minnum` and `llvm.maxnum` on `float`, which with every flag are Metal's
-/// `fmin` and `fmax`.
+/// `float`, `fast_fract` is unbounded, `fast_pow` the canonical NaN for a NaN base to the exponent
+/// one, `fast_atan2` is the turned `atan` of the quotient, `fast_sqrt` is the device's `Sqrt`, and
+/// `fast_exp`, `fast_log`, and `fast_powr` are Metal's formulas; the functions the device answers
+/// by one instruction or its picks in both modes, a narrow `fast_` call and the precise ones keep
+/// the precise function. The fast-math flags change only `fast_atan2`'s quotient beyond `2^126` (a
+/// call with every flag divides there, any other call flushes the reciprocal), and `llvm.minnum` and
+/// `llvm.maxnum` on `float`, which with every flag are Metal's `fmin` and `fmax`.
 #[test]
 fn fast_variants_refine_float_functions() {
     use crate::air::ir::FastMath;
@@ -3568,28 +3546,11 @@ fn fast_variants_refine_float_functions() {
     let f32_ = float(32);
     for fmf in [FastMath::NONE, some, every] {
         for (op, fast) in [
-            (FloatFn::Tanh, FloatFn::FastTanh),
-            (
-                FloatFn::Asinh,
-                if fmf == every {
-                    FloatFn::FastAsinh
-                } else {
-                    FloatFn::Asinh
-                },
-            ),
             (FloatFn::Fract, FloatFn::FastFract),
-            (FloatFn::Median3, FloatFn::FastMedian3),
             (FloatFn::Pow, FloatFn::FastPow),
-            (FloatFn::Sin, FloatFn::FastSin),
-            (FloatFn::Cos, FloatFn::FastCos),
-            (FloatFn::Tan, FloatFn::FastTan),
-            (FloatFn::Asin, FloatFn::FastAsin),
-            (FloatFn::Acos, FloatFn::FastAcos),
-            (FloatFn::Atan, FloatFn::FastAtan),
             (FloatFn::Sqrt, FloatFn::FastSqrt),
             (FloatFn::Exp, FloatFn::FastExp),
             (FloatFn::Log, FloatFn::FastLog),
-            (FloatFn::Log2, FloatFn::FastLog2),
             (FloatFn::Powr, FloatFn::FastPowr),
             (
                 FloatFn::Atan2,
@@ -3608,7 +3569,25 @@ fn fast_variants_refine_float_functions() {
             assert_eq!(refine(op, false, fmf, float(16)), op);
             assert_eq!(refine(op, true, fmf, bfloat()), op);
         }
-        for op in [FloatFn::Sign, FloatFn::Saturate] {
+        // Each of these is one function in both modes.
+        for op in [
+            FloatFn::Sign,
+            FloatFn::Saturate,
+            FloatFn::Median3,
+            FloatFn::Sin,
+            FloatFn::Cos,
+            FloatFn::Tan,
+            FloatFn::Asin,
+            FloatFn::Acos,
+            FloatFn::Atan,
+            FloatFn::Sinh,
+            FloatFn::Cosh,
+            FloatFn::Tanh,
+            FloatFn::Asinh,
+            FloatFn::Acosh,
+            FloatFn::Atanh,
+            FloatFn::Log2,
+        ] {
             assert_eq!(refine(op, true, fmf, f32_), op);
         }
         // `llvm.minnum` and `llvm.maxnum` (never `fast_`), Metal's fast-math `a < b ? a : b` and
@@ -3623,11 +3602,10 @@ fn fast_variants_refine_float_functions() {
             assert_eq!(refine(op, false, fmf, bfloat()), op);
         }
     }
-    // The fast `tanh`, `tan` and `atanh` are the device's instructions, which divide by nothing.
-    for op in [FloatFn::FastTanh, FloatFn::FastTan, FloatFn::FastAtanh] {
+    // `tanh`, `tan` and `atanh` are the device's instructions, which divide by nothing.
+    for op in [FloatFn::Tanh, FloatFn::Tan, FloatFn::Atanh] {
         assert!(!op.divides(), "{op:?}");
     }
-    assert!(!FloatFn::Tanh.divides());
     for by_reciprocal in [false, true] {
         assert!(FloatFn::FastAtan2 { by_reciprocal }.divides());
     }
@@ -3635,7 +3613,7 @@ fn fast_variants_refine_float_functions() {
 }
 
 /// The transcendental and device-precision functions build and pass L3 (the interpreter does not
-/// model them), `fast::tanh` among them; `ldexp` and `dot` run: part `part` of `of`
+/// model them); `ldexp` and `dot` run: part `part` of `of`
 /// of the checks.
 fn device_precision_float_functions(part: usize, of: usize) {
     let device = [
@@ -3648,26 +3626,17 @@ fn device_precision_float_functions(part: usize, of: usize) {
         FloatFn::Log,
         FloatFn::FastLog,
         FloatFn::Log2,
-        FloatFn::FastLog2,
         FloatFn::Log10,
         FloatFn::Sin,
         FloatFn::Cos,
-        FloatFn::FastSin,
-        FloatFn::FastCos,
         FloatFn::Tan,
-        FloatFn::FastTan,
         FloatFn::Asin,
-        FloatFn::FastAsin,
         FloatFn::Acos,
-        FloatFn::FastAcos,
         FloatFn::Atan,
-        FloatFn::FastAtan,
         FloatFn::Sinh,
         FloatFn::Cosh,
         FloatFn::Tanh,
-        FloatFn::FastTanh,
         FloatFn::Asinh,
-        FloatFn::FastAsinh,
         FloatFn::Acosh,
         FloatFn::Atanh,
         FloatFn::SinPi,

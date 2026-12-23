@@ -401,22 +401,19 @@ pub fn dot_words(lanes: u16, elem: Form) -> u32 {
         .saturating_add(8 + narrow::round_words(elem))
 }
 
-/// The sine and cosine of `x` of shape `s`: per chunk for a chunked vector, Metal's fast ones for
-/// `air.fast_sincos` on `float` (`fast`, [`sin_cos_fns`]), each the device's instruction as `lib`
-/// reads it ([`math::float_fn`]).
+/// The sine and cosine of `x` of shape `s`: per chunk for a chunked vector, each the device's
+/// instruction as `lib` reads it ([`math::float_fn`]).
 pub fn sin_cos(
     fb: &mut FunctionBuilder<'_>,
     s: Shape,
     x: SValue,
-    fast: bool,
     lib: &Lib,
 ) -> BResult<(SValue, SValue)> {
-    let (sin, cos) = sin_cos_fns(fast);
     let one = |fb: &mut FunctionBuilder<'_>, f: Form, x: SValue| -> BResult<(SValue, SValue)> {
         let c = Contraction::Forbidden;
         Ok((
-            math::float_fn(fb, sin, f, c, &[x], lib)?,
-            math::float_fn(fb, cos, f, c, &[x], lib)?,
+            math::float_fn(fb, FloatFn::Sin, f, c, &[x], lib)?,
+            math::float_fn(fb, FloatFn::Cos, f, c, &[x], lib)?,
         ))
     };
     if !s.chunked {
@@ -443,19 +440,12 @@ pub fn sin_cos(
     ))
 }
 
-/// The sine and cosine [`sin_cos`] computes: `air.fast_sincos`'s on `float` when `fast`.
-pub fn sin_cos_fns(fast: bool) -> (FloatFn, FloatFn) {
-    if fast {
-        (FloatFn::FastSin, FloatFn::FastCos)
-    } else {
-        (FloatFn::Sin, FloatFn::Cos)
-    }
-}
-
 /// The words of [`sin_cos`] on shape `s`.
-pub fn sin_cos_words(s: Shape, fast: bool) -> u32 {
-    let (sin, cos) = sin_cos_fns(fast);
-    let per = |f: Form| sin.words(f).saturating_add(cos.words(f)).saturating_add(8);
+pub fn sin_cos_words(s: Shape) -> u32 {
+    let per = |f: Form| {
+        let [sin, cos] = [FloatFn::Sin, FloatFn::Cos].map(|op| op.words(f));
+        sin.saturating_add(cos).saturating_add(8)
+    };
     if !s.chunked {
         return per(s.form());
     }

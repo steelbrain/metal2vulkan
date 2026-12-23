@@ -802,14 +802,11 @@ pub enum FloatFn {
     MinNum,
     /// `llvm.maxnum`, as [`FloatFn::MinNum`] for `a > b ? a : b` and [`FloatFn::Max`].
     MaxNum,
-    /// Metal's `median3`: `min(max(c, min(a, b)), max(a, b))` of the device's `NMin` and `NMax`
-    /// ([`median3`]).
+    /// Metal's `median3`, with and without fast math: `min(max(c, min(a, b)), max(a, b))` of the
+    /// device's `NMin` and `NMax` ([`median3`]), which answers `c` for two NaN first operands beside
+    /// a number `c`, as precise `median3` does, where Metal's fast form answers `b`
+    /// (`PrecisionNote::NativeMinMax`'s bound; a NaN operand is undefined under fast math).
     Median3,
-    /// `air.fast_fmedian3` on `float`: [`FloatFn::Median3`]'s form, which answers `c` for two NaN
-    /// first operands beside a number `c`, as precise `median3` does, where Metal's fast form
-    /// answers `b` (`PrecisionNote::NativeMinMax`'s bound; a NaN operand is undefined under fast
-    /// math).
-    FastMedian3,
     /// `mix(x, y, t)`: the device's `FMix` on `float` and `half`, and on `bfloat` and `double`
     /// the blend `x * (1 - t) + y * t`.
     Mix,
@@ -858,71 +855,46 @@ pub enum FloatFn {
     FastLog,
     /// Metal's `log2`, the same function in both modes; as [`FloatFn::Exp2`].
     Log2,
-    /// `air.fast_log2` on `float`: Metal's `log2` ([`FloatFn::Log2`]), the device's instruction.
-    FastLog2,
     /// Metal's precise `log10`; as [`FloatFn::Exp10`].
     Log10,
     /// `air.fast_log10` on `float`: `log2(x) · log10(2)` (MSL Table 8.2), the product rounded:
     /// every lane of case f6524207.
     FastLog10,
-    /// Metal's precise `sin`: within 4 ulp (MSL Table 8.1). The device's instruction.
+    /// Metal's `sin`, the device's instruction in both modes: precise within 4 ulp (MSL Table 8.1);
+    /// `fast::sin` answers `+0` past `float(π/2) · 2^22` and for an infinity or NaN, where the device
+    /// answers its `Sin`.
     Sin,
-    /// Metal's precise `cos`: within 4 ulp; as [`FloatFn::Sin`].
+    /// Metal's `cos`, in both modes; as [`FloatFn::Sin`].
     Cos,
-    /// `air.fast_sin` on `float`: the device's `Sin`. Metal answers `+0` past `float(π/2) · 2^22` and
-    /// for an infinity or NaN; the device answers its `Sin` there.
-    FastSin,
-    /// `air.fast_cos` on `float`: the device's `Cos`; as [`FloatFn::FastSin`].
-    FastCos,
-    /// Metal's precise `tan`: within 6 ulp; as [`FloatFn::Sin`].
+    /// Metal's `tan`, the device's instruction in both modes: precise within 6 ulp; MSL Table 8.2
+    /// defines the fast one as `sin(x) · (1 / cos(x))`.
     Tan,
-    /// `air.fast_tan` on `float`: the device's `Tan` (MSL Table 8.2 defines Metal's as `sin(x) · (1
-    /// / cos(x))`).
-    FastTan,
-    /// Metal's precise `asin`: within 4 ulp (MSL Table 8.1). The device's instruction.
+    /// Metal's `asin`, the device's instruction in both modes: precise within 4 ulp (MSL Table 8.1),
+    /// fast within 5 (Table 8.2).
     Asin,
-    /// `air.fast_asin` on `float`: within 5 ulp (Table 8.2); as [`FloatFn::Asin`], in Metal's
-    /// fast mode.
-    FastAsin,
-    /// Metal's precise `acos`: within 4 ulp; as [`FloatFn::Asin`].
+    /// Metal's `acos`, in both modes; as [`FloatFn::Asin`].
     Acos,
-    /// `air.fast_acos` on `float`: within 5 ulp; as [`FloatFn::FastAsin`].
-    FastAcos,
-    /// Metal's precise `atan`: within 5 ulp; as [`FloatFn::Asin`].
+    /// Metal's `atan`, in both modes, within 5 ulp in each; as [`FloatFn::Asin`].
     Atan,
-    /// `air.fast_atan` on `float`: within 5 ulp; as [`FloatFn::FastAsin`].
-    FastAtan,
-    /// Metal's precise `sinh`; as [`FloatFn::Exp`].
+    /// Metal's `sinh`, the device's instruction in both modes; precise as [`FloatFn::Exp`], and fast
+    /// `(exp(x) - exp(-x)) · 0.5` by MSL Table 8.2.
     Sinh,
-    /// `air.fast_sinh` on `float`: the device's `Sinh` (MSL Table 8.2 defines Metal's as
-    /// `(exp(x) - exp(-x)) · 0.5`).
-    FastSinh,
-    /// Metal's precise `cosh`; as [`FloatFn::Exp`].
+    /// Metal's `cosh`, in both modes; as [`FloatFn::Sinh`].
     Cosh,
-    /// `air.fast_cosh` on `float`: the device's `Cosh`; as [`FloatFn::FastSinh`].
-    FastCosh,
-    /// Metal's precise `tanh` (within 5 ulp): the device's instruction.
+    /// Metal's `tanh`, the device's instruction in both modes: precise within 5 ulp; MSL Table 8.2
+    /// defines the fast one as `(t - 1) / (t + 1)` with `t = exp(2x)`, a NaN once `t` overflows,
+    /// where the device answers `±1`.
     Tanh,
-    /// `air.fast_tanh` on `float`: the device's `Tanh`. MSL Table 8.2 defines Metal's as the
-    /// formula `(t - 1) / (t + 1)` with `t = exp(2x)`, which is `NaN` once `t` overflows, where the
-    /// device's `Tanh` answers `±1`. Narrow forms keep [`FloatFn::Tanh`]: the fast-math table is the
-    /// single-precision one.
-    FastTanh,
-    /// Metal's precise `asinh`; as [`FloatFn::Exp`].
+    /// Metal's `asinh`, the device's instruction in both modes; precise as [`FloatFn::Exp`], and fast
+    /// `log(x + sqrt(x * x + 1))` (MSL Table 8.2), which with every flag is the canonical NaN at
+    /// `-inf` (`-inf + inf`).
     Asinh,
-    /// `air.fast_asinh` on `float` with every flag: Metal's fast formula
-    /// `log(x + sqrt(x * x + 1))` (MSL Table 8.2), which is the canonical NaN at `-inf`
-    /// (`-inf + inf`): the device's `Asinh`.
-    FastAsinh,
-    /// Metal's precise `acosh`; as [`FloatFn::Exp`].
+    /// Metal's `acosh`, the device's instruction in both modes; precise as [`FloatFn::Exp`], and fast
+    /// `log(x + sqrt(x * x - 1))`.
     Acosh,
-    /// `air.fast_acosh` on `float`: `log(x + sqrt(x * x - 1))`; as [`FloatFn::FastAsinh`].
-    FastAcosh,
-    /// Metal's precise `atanh`; as [`FloatFn::Exp`].
+    /// Metal's `atanh`, the device's instruction in both modes; precise as [`FloatFn::Exp`], and fast
+    /// `0.5 · log((1 + x) / (1 - x))` by MSL Table 8.2.
     Atanh,
-    /// `air.fast_atanh` on `float`: the device's `Atanh` (MSL Table 8.2 defines Metal's as
-    /// `0.5 · log((1 + x) / (1 - x))`).
-    FastAtanh,
     /// Metal's `sinpi`: within 4 ulp (MSL Table 8.1). The exact reduction around the device's `Sin`
     /// and `Cos` (`pi_scaled`), as no instruction is it.
     SinPi,
@@ -988,14 +960,7 @@ impl FloatFn {
             | F::Atan2
             | F::FastAtan2 { .. }
             | F::CopySign => 2,
-            F::Clamp
-            | F::Min3
-            | F::Max3
-            | F::Median3
-            | F::FastMedian3
-            | F::Mix
-            | F::MulAdd
-            | F::Fma => 3,
+            F::Clamp | F::Min3 | F::Max3 | F::Median3 | F::Mix | F::MulAdd | F::Fma => 3,
             _ => 1,
         }
     }
@@ -1015,33 +980,20 @@ impl FloatFn {
             | F::Log
             | F::FastLog
             | F::Log2
-            | F::FastLog2
             | F::Log10
             | F::FastLog10
             | F::Sin
             | F::Cos
-            | F::FastSin
-            | F::FastCos
             | F::Tan
-            | F::FastTan
             | F::Asin
-            | F::FastAsin
             | F::Acos
-            | F::FastAcos
             | F::Atan
-            | F::FastAtan
             | F::Sinh
-            | F::FastSinh
             | F::Cosh
-            | F::FastCosh
             | F::Tanh
-            | F::FastTanh
             | F::Asinh
-            | F::FastAsinh
             | F::Acosh
-            | F::FastAcosh
             | F::Atanh
-            | F::FastAtanh
             | F::SinPi
             | F::CosPi
             | F::TanPi
@@ -1088,7 +1040,6 @@ impl FloatFn {
                 | F::Fract
                 | F::FastFract
                 | F::Median3
-                | F::FastMedian3
                 | F::Min
                 | F::Max
                 | F::Clamp
@@ -1099,18 +1050,12 @@ impl FloatFn {
                 | F::Sin
                 | F::Cos
                 | F::Tan
-                | F::FastSin
-                | F::FastCos
-                | F::FastTan
                 | F::SinPi
                 | F::CosPi
                 | F::TanPi
                 | F::Asin
-                | F::FastAsin
                 | F::Acos
-                | F::FastAcos
                 | F::Atan
-                | F::FastAtan
                 | F::Exp
                 | F::FastExp
                 | F::Exp2
@@ -1119,21 +1064,14 @@ impl FloatFn {
                 | F::Log
                 | F::FastLog
                 | F::Log2
-                | F::FastLog2
                 | F::Log10
                 | F::FastLog10
                 | F::Sinh
-                | F::FastSinh
                 | F::Cosh
-                | F::FastCosh
                 | F::Tanh
-                | F::FastTanh
                 | F::Asinh
-                | F::FastAsinh
                 | F::Acosh
-                | F::FastAcosh
                 | F::Atanh
-                | F::FastAtanh
                 | F::Pow
                 | F::FastPow
                 | F::Powr
@@ -1176,10 +1114,7 @@ impl FloatFn {
         if self == F::Ldexp {
             return fmt == FloatFmt::F32;
         }
-        matches!(
-            self,
-            F::Sign | F::Saturate | F::Median3 | F::FastMedian3 | F::CopySign
-        )
+        matches!(self, F::Sign | F::Saturate | F::Median3 | F::CopySign)
     }
 
     /// Whether the function divides by a device division besides its [`FloatFn::precision`]
@@ -1221,7 +1156,6 @@ impl FloatFn {
                 | F::Min3
                 | F::Max3
                 | F::Median3
-                | F::FastMedian3
                 | F::CopySign
         )
     }
@@ -1245,7 +1179,7 @@ impl FloatFn {
             // (`fast_powr_special`).
             FloatFn::FastPowr => 208 + INFINITE_PRODUCT_WORDS,
             // The device's four picks.
-            FloatFn::Median3 | FloatFn::FastMedian3 => 64,
+            FloatFn::Median3 => 64,
             // Metal's pick: the operands' NaN tests (the bits, 6 instructions each, where the
             // entry does not preserve NaNs), the comparison, and two selects per step, and each
             // operand's flush test.
@@ -1502,7 +1436,7 @@ fn float_fn_core(
             let r = glsl(fb, o, &[a, arg(args, 1)?])?;
             glsl(fb, o, &[r, arg(args, 2)?])
         }
-        F::Median3 | F::FastMedian3 => median3(fb, [a, arg(args, 1)?, arg(args, 2)?]),
+        F::Median3 => median3(fb, [a, arg(args, 1)?, arg(args, 2)?]),
         // The device's `FMix` (`PrecisionNote::NativeMix`).
         F::Mix if matches!(f.float_fmt(), Some(FloatFmt::F32 | FloatFmt::Half)) => {
             glsl(fb, GlslOp::FMix, &[a, arg(args, 1)?, arg(args, 2)?])
@@ -1550,7 +1484,7 @@ fn float_fn_core(
         F::Exp => g1(fb, GlslOp::Exp),
         F::Exp2 => g1(fb, GlslOp::Exp2),
         F::Log => g1(fb, GlslOp::Log),
-        F::Log2 | F::FastLog2 => g1(fb, GlslOp::Log2),
+        F::Log2 => g1(fb, GlslOp::Log2),
         // No instruction is Metal's `exp10` or `log10`: Metal's own compositions of the device's
         // `exp2` and `log2`.
         F::Exp10 => exp10(fb, f, a),
@@ -1576,18 +1510,18 @@ fn float_fn_core(
             fb.binary_with(BinOp::FMul, l, c, Contraction::Forbidden)
         }
         // The device's instructions in both modes.
-        F::Sin | F::FastSin => g1(fb, GlslOp::Sin),
-        F::Cos | F::FastCos => g1(fb, GlslOp::Cos),
-        F::Tan | F::FastTan => g1(fb, GlslOp::Tan),
-        F::Asin | F::FastAsin => g1(fb, GlslOp::Asin),
-        F::Acos | F::FastAcos => g1(fb, GlslOp::Acos),
-        F::Atan | F::FastAtan => g1(fb, GlslOp::Atan),
-        F::Sinh | F::FastSinh => g1(fb, GlslOp::Sinh),
-        F::Cosh | F::FastCosh => g1(fb, GlslOp::Cosh),
-        F::Tanh | F::FastTanh => g1(fb, GlslOp::Tanh),
-        F::Asinh | F::FastAsinh => g1(fb, GlslOp::Asinh),
-        F::Acosh | F::FastAcosh => g1(fb, GlslOp::Acosh),
-        F::Atanh | F::FastAtanh => g1(fb, GlslOp::Atanh),
+        F::Sin => g1(fb, GlslOp::Sin),
+        F::Cos => g1(fb, GlslOp::Cos),
+        F::Tan => g1(fb, GlslOp::Tan),
+        F::Asin => g1(fb, GlslOp::Asin),
+        F::Acos => g1(fb, GlslOp::Acos),
+        F::Atan => g1(fb, GlslOp::Atan),
+        F::Sinh => g1(fb, GlslOp::Sinh),
+        F::Cosh => g1(fb, GlslOp::Cosh),
+        F::Tanh => g1(fb, GlslOp::Tanh),
+        F::Asinh => g1(fb, GlslOp::Asinh),
+        F::Acosh => g1(fb, GlslOp::Acosh),
+        F::Atanh => g1(fb, GlslOp::Atanh),
         F::SinPi | F::CosPi | F::TanPi | F::FastSinPi | F::FastCosPi | F::FastTanPi => {
             let which = match op {
                 F::SinPi | F::FastSinPi => PiScaled::Sin,

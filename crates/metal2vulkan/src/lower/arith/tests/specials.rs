@@ -554,7 +554,7 @@ fn median3_answers_as_metal_but_at_its_recorded_ties() {
     }
     assert!(precise.len() > 20, "{} rows", precise.len());
     metal_answers(FloatFn::Median3, float(32), &precise);
-    metal_answers(FloatFn::FastMedian3, float(32), &fast);
+    metal_answers(FloatFn::Median3, float(32), &fast);
     metal_answers(FloatFn::Median3, float(16), &half);
 }
 
@@ -604,7 +604,6 @@ fn median3_of_two_nans_beside_a_number_answers_the_number() {
     }
     assert_eq!((rows.len(), fast_second), (12, 10));
     metal_answers(FloatFn::Median3, float(32), &rows);
-    metal_answers(FloatFn::FastMedian3, float(32), &rows);
 }
 
 /// `pow`'s C99 special cases (`math::pow_special`) at the lanes of [`POW`] one of them decides,

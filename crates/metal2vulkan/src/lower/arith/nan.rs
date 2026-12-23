@@ -156,33 +156,19 @@ fn f32_scalar() -> Form {
 }
 
 /// The precise function a `fast_` refinement of `op` stands for (`super::refine_float`), and `op`
-/// itself where it is none.
+/// itself where the `fast_` call computes the same one.
 fn precise_of(op: FloatFn) -> FloatFn {
     use FloatFn as F;
     match op {
-        F::FastTanh => F::Tanh,
-        F::FastAsinh => F::Asinh,
-        F::FastSinh => F::Sinh,
-        F::FastCosh => F::Cosh,
-        F::FastAcosh => F::Acosh,
-        F::FastAtanh => F::Atanh,
         F::FastExp10 => F::Exp10,
         F::FastLog10 => F::Log10,
         F::FastFract => F::Fract,
-        F::FastMedian3 => F::Median3,
         F::FastPow => F::Pow,
-        F::FastSin => F::Sin,
-        F::FastCos => F::Cos,
         F::FastSqrt => F::Sqrt,
         F::FastExp => F::Exp,
         F::FastLog => F::Log,
-        F::FastLog2 => F::Log2,
         F::FastPowr => F::Powr,
         F::FastAtan2 { .. } => F::Atan2,
-        F::FastTan => F::Tan,
-        F::FastAsin => F::Asin,
-        F::FastAcos => F::Acos,
-        F::FastAtan => F::Atan,
         F::FastRsqrt => F::Rsqrt,
         F::FastSinPi => F::SinPi,
         F::FastCosPi => F::CosPi,
@@ -200,9 +186,6 @@ fn precise_of(op: FloatFn) -> FloatFn {
 /// `copysign`). `fabs` keeps its operand's payload with the sign cleared ([`NanAnswer::Operand`]),
 /// and precise `pow` a NaN base to the exponent one ([`NanAnswer::BaseToExponentOne`]).
 /// `sinpi`, `cospi`, and `tanpi` answer the canonical NaN in both modes for an infinity or a NaN.
-/// The math-library branch's refinements of `fast_tan`, `fast_asin`, `fast_acos`,
-/// `fast_atan`, and `fast_rsqrt` answer as those calls were measured: a `fast_` symbol's state
-/// either way.
 fn measured(op: FloatFn, fast: bool) -> Option<NanAnswer> {
     use FloatFn as F;
     use NanAnswer as A;
@@ -219,21 +202,13 @@ fn measured(op: FloatFn, fast: bool) -> Option<NanAnswer> {
         | F::Log
         | F::FastLog
         | F::Log2
-        | F::FastLog2
         | F::Log10
         | F::FastLog10
         | F::Acos
-        | F::FastAcos
         | F::Sinh
-        | F::FastSinh
         | F::Cosh
-        | F::FastCosh
         | F::Tanh
-        | F::FastTanh
-        | F::FastAsinh
-        | F::FastAtanh
         | F::Acosh
-        | F::FastAcosh
         | F::Powr
         | F::FastPowr
         | F::Floor
@@ -258,12 +233,9 @@ fn measured(op: FloatFn, fast: bool) -> Option<NanAnswer> {
         | F::FastTanPi => A::Canonical,
         F::Sin | F::Cos if !fast => A::Canonical,
         F::Tan if fast => A::Operand,
-        F::FastTan => A::Operand,
         F::Tan => A::Canonical,
         F::Asin if fast => A::DomainSign,
-        F::FastAsin => A::DomainSign,
         F::Atan | F::Asinh | F::Atanh if fast => A::Canonical,
-        F::FastAtan => A::Canonical,
         F::Asin | F::Atan | F::Asinh | F::Atanh => A::OperandSign,
         F::Round | F::Ldexp | F::Abs => A::Operand,
         F::Pow if !fast => A::BaseToExponentOne,
