@@ -1663,11 +1663,13 @@ impl Template {
     }
 }
 
-/// A preprocess region of `size` bytes in a memory type of `bits` and the buffer's own.
+/// A preprocess region of `size` bytes in a memory type of `bits` and the buffer's own, its
+/// allocation made again after a free of the pool's idle memory where it fails for want of some
+/// ([`memory::allocate_retried`]).
 ///
 /// # Safety
 ///
-/// The device is live.
+/// The device is live, and the caller holds none of the locks that free takes.
 unsafe fn make_region(core: &Core, size: u64, bits: u32) -> Result<Region, Error> {
     let device = &core.device;
     let mut usage = vk::BufferUsageFlags2CreateInfoKHR::default()
@@ -1697,25 +1699,19 @@ unsafe fn make_region(core: &Core, size: u64, bits: u32) -> Result<Region, Error
         .allocation_size(requirements.size.max(size))
         .memory_type_index(memory_type)
         .push_next(&mut flags);
-    // The device tests' full device fails the call before the driver is called.
-    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-    let failed = core.fails_first(crate::MemoryClass::Private);
-    #[cfg(not(all(test, any(m2v_gpu, m2v_cpu_icd))))]
-    let failed = None;
-    let made = match failed {
-        Some(error) => Err(error),
+    // One call of the region's allocation, made again after a free where it fails for want of
+    // memory, as an allocation of the pool is.
+    let call = || {
+        // The device tests' full device fails the call before the driver is called.
+        #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+        if let Some(error) = core.fails_first(MemoryClass::Private) {
+            return Err(error);
+        }
+        let max = core.max_allocations;
         // SAFETY: the memory type is one the buffer allows, and `bufferDeviceAddress` is enabled.
-        None => unsafe {
-            memory::allocate(
-                device,
-                &core.counters,
-                core.max_allocations,
-                &allocate,
-                None,
-            )
-        },
+        unsafe { memory::allocate(device, &core.counters, max, &allocate, None) }
     };
-    let memory = match made {
+    let memory = match memory::allocate_retried(core, MemoryClass::Private, call) {
         Ok(memory) => memory,
         Err(error) => {
             // SAFETY: the buffer is unused.

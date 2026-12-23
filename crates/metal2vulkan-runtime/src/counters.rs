@@ -5360,8 +5360,8 @@ pub struct Metrics {
     /// a part of their submission failed for want of memory twice, so they never ran. Metal
     /// counts none.
     pub command_buffers_out_of_memory: u64,
-    /// Allocations of the pool and textures' allocations of their own whose first memory type
-    /// answered out of device memory (a Shared one's out of host memory too) or reached the
+    /// Allocations of the pool, textures' allocations of their own and executions' preprocess
+    /// regions whose first memory type answered out of device memory (a Shared one's out of host memory too) or reached the
     /// device's `maxMemoryAllocationCount`
     /// ([`Limit::MemoryAllocations`](crate::Limit::MemoryAllocations)), and that were made in that
     /// type once more after a free of the pool's idle allocations whose work had completed gave

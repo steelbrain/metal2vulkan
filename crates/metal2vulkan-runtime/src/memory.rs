@@ -1885,7 +1885,7 @@ impl Pool {
     }
 
     /// The frees of the pool's ended so far whose `vkFreeMemory` returned ([`Freeing`]), one
-    /// relaxed load: an allocation's reading before its first call ([`allocate_spilling`]).
+    /// relaxed load: an allocation's reading before its first call ([`allocate_retried`]).
     fn frees_done(&self) -> u64 {
         self.frees_done.load(Ordering::Relaxed)
     }
@@ -1893,7 +1893,7 @@ impl Pool {
     /// Waits until every free of the pool's in flight now, on any thread, has ended
     /// ([`Freeing`]): true where the frees done have risen past `since`, a reading of
     /// [`frees_done`](Self::frees_done), so a free ended since then, in flight now or not. For an
-    /// allocation that failed for want of memory, after its own pass ([`allocate_spilling`]), so
+    /// allocation that failed for want of memory, after its own pass ([`allocate_retried`]), so
     /// its retry meets the memory that a free begun before it gives back: of an idle allocation,
     /// preprocess region or ring block, or of the memory given back to the block-maker thread. No
     /// deadline: a free in flight is finite, and the thread making it holds none of the locks such
@@ -4079,8 +4079,8 @@ impl Drop for Freeing<'_> {
     }
 }
 
-/// The pass of an allocation that failed for want of memory ([`allocate_spilling`]), on its own
-/// thread: a take's on the consumer's thread, the block-maker thread's for its makes and each
+/// The pass of an allocation that failed for want of memory ([`allocate_retried`]), on its own
+/// thread: a take's or an execution's preprocess region's on the consumer's thread, the block-maker thread's for its makes and each
 /// class's first allocation in the device's making. It frees here, at once, what a pass of the
 /// block-maker thread that answers an ask frees ([`Pool::free_idle_now`], [`Pass::Short`]), each
 /// idle preprocess region and parameter ring block and each idle allocation the idle rule weighs
@@ -4161,6 +4161,47 @@ fn charge_host(core: &Core, bytes: u64) -> Result<(), Error> {
         })
 }
 
+/// `call`, one `vkAllocateMemory` of memory that `class` says is the device's or the host's, made
+/// once more where it fails for want of memory (out of device memory, a Shared allocation's out
+/// of host memory too, the device's count of allocations reached, or a Shared allocation's
+/// refused by the consumer's host-memory limit) and a free of the pool's gives some back. The
+/// pool's idle allocations whose work completed are freed first, at once, on this thread
+/// ([`free_idle_inline`]): each class's reserve stays, and no work is waited for, so memory that
+/// work in flight holds is not given back. Then the frees of the pool's that another thread has in
+/// flight are waited for ([`Pool::await_frees`]): of idle memory, or of memory given back to the
+/// block-maker thread. Where any free of the pool's ended after the first call began
+/// ([`Pool::frees_done`], read before it), its own pass's, one in flight as it failed, or one that
+/// ended between, the call is made once more
+/// ([`Metrics::allocation_retries`](crate::Metrics::allocation_retries)), and its result is the
+/// answer. Where none did, no second call is made. The caller holds neither the pool's lock nor
+/// the work lock, nor the lock of the idle preprocess regions or the parameter ring, which that
+/// free takes.
+pub(crate) fn allocate_retried(
+    core: &Core,
+    class: MemoryClass,
+    mut call: impl FnMut() -> Result<vk::DeviceMemory, Error>,
+) -> Result<vk::DeviceMemory, Error> {
+    // The frees done before the first call: one that ends after it gives this call its second.
+    let done = core.pool.frees_done();
+    let result = call();
+    if !result.as_ref().is_err_and(|error| short(class, error)) {
+        return result;
+    }
+    // The device tests' gate between the failure and the pass, where they set one.
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    meet(&core.pool.failed);
+    free_idle_inline(core);
+    if !core.pool.await_frees(done) {
+        return result;
+    }
+    core.counters.count(Metric::AllocationRetries);
+    let result = call();
+    if result.is_ok() {
+        core.counters.count(Metric::AllocationRetriesMade);
+    }
+    result
+}
+
 /// [`allocate`] of `info` in its own type, the first, and for Private memory, where that type is
 /// out of device memory, of each other type `bits` allows in the device's order until one is not:
 /// the spill the plan decided, on the allocation's own error and never a budget poll. Returns the
@@ -4174,20 +4215,9 @@ fn charge_host(core: &Core, bytes: u64) -> Result<(), Error> {
 /// call of every type after it would take the same bytes, and its refusal
 /// ([`Limit::HostMemory`]) is the allocation's answer.
 ///
-/// Where the first call fails for want of memory (out of device memory, a Shared allocation's out
-/// of host memory too, the device's count of allocations reached, or a Shared allocation's
-/// refused by the consumer's host-memory limit), the pool's idle allocations
-/// whose work completed are freed first, at once, on this thread ([`free_idle_inline`]): each
-/// class's reserve stays, and no work is waited for, so memory that work in flight holds is not
-/// given back. Then the frees of the pool's that another thread has in flight are waited for
-/// ([`Pool::await_frees`]): of idle memory, or of memory given back to the block-maker thread.
-/// Where any free of the pool's ended after the first call began ([`Pool::frees_done`], read
-/// before it), its own pass's, one in flight as it failed, or one that ended between, the first
-/// type is called once more
-/// ([`Metrics::allocation_retries`](crate::Metrics::allocation_retries)), and only where that
-/// call fails too does the allocation spill or fail as the first would have. Where none did, no
-/// second call is made. The caller holds neither the pool's lock nor the work lock, which that
-/// free takes.
+/// Where the first call fails for want of memory it is made once more after a free of the pool's
+/// ([`allocate_retried`]), and only where that fails too does the allocation spill or fail. The
+/// caller holds neither the pool's lock nor the work lock.
 ///
 /// # Safety
 ///
@@ -4232,22 +4262,7 @@ pub(crate) unsafe fn allocate_spilling(
         }
         made
     };
-    // The frees done before the first call: one that ends after it gives this call its second.
-    let done = core.pool.frees_done();
-    let mut result = call(info, false);
-    if result.as_ref().is_err_and(|error| short(class, error)) {
-        // The device tests' gate between the failure and the pass, where they set one.
-        #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-        meet(&core.pool.failed);
-        free_idle_inline(core);
-        if core.pool.await_frees(done) {
-            core.counters.count(Metric::AllocationRetries);
-            result = call(info, false);
-            if result.is_ok() {
-                core.counters.count(Metric::AllocationRetriesMade);
-            }
-        }
-    }
+    let mut result = allocate_retried(core, class, || call(info, false));
     if class == MemoryClass::Shared {
         return result.map(|memory| (memory, false));
     }

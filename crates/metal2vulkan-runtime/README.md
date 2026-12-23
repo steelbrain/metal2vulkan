@@ -464,19 +464,20 @@ in its memory.
   Iris Xe, so in those plays no recorder of steady use took the releasing reset. Its CPU cost per
   frame is not resolved: on the Iris Xe the instructions per frame moved less than the plays' own
   spread of 22%.
-- An allocation of the pool, or a texture's allocation of its own, whose call in its own memory
-  type fails for want of memory (out of device memory; a Shared one's out of host memory too; or
-  the device's `maxMemoryAllocationCount` reached, below) first has the pool free its idle
-  allocations whose work completed, at once, whatever their age, each class's reserve kept and no
-  work waited for. The call frees them itself, on its own thread: a take's or a texture's
-  allocation on the consumer's thread, inside the consumer's call, and the block-maker thread's in
-  its own pass for its own makes; then it waits for the frees of the pool's that another thread
-  had begun to end, of idle memory or of memory given back to the block-maker thread. Where any
-  free of the pool's ended after the first call began (its own pass's, one in flight as it failed,
-  or one that ended between), the call is made once more in the same type
-  (`Metrics::allocation_retries`, and `allocation_retries_made` for those that went); only where
-  that fails too does a Private allocation out of device memory spill (below), and any other fail
-  with the call's error. Where none did, no second call is made.
+- An allocation of the pool, a texture's allocation of its own, or an execution's preprocess region
+  (Indirect command buffers), whose call in its own memory type fails for want of memory (out of
+  device memory; a Shared one's out of host memory too; or the device's `maxMemoryAllocationCount`
+  reached, below) first has the pool free its idle allocations whose work completed, at once,
+  whatever their age, each class's reserve kept and no work waited for. The call frees them itself,
+  on its own thread: a take's, a texture's or a preprocess region's allocation on the consumer's
+  thread, inside the consumer's call, and the block-maker thread's in its own pass for its own
+  makes; then it waits for the frees of the pool's that another thread had begun to end, of idle
+  memory or of memory given back to the block-maker thread. Where any free of the pool's ended after
+  the first call began (its own pass's, one in flight as it failed, or one that ended between), the
+  call is made once more in the same type (`Metrics::allocation_retries`, and
+  `allocation_retries_made` for those that went); only where that fails too does a Private
+  allocation out of device memory spill (below), and any other fail with the call's error. Where
+  none did, no second call is made.
   The consumer's call so spends its own thread on those frees, each idle allocation's
   `BlockMappings::unmap` and `vkFreeMemory`, each free after the submits it waits out as the
   block-maker thread's do (Known gaps of memory blocks), and only where its allocation already
@@ -9271,7 +9272,9 @@ pass's end orders its writes before every later command.
   of idle allocations, 250 ms and 1,024 events, or once the device is quiet: at rest the pool
   holds nothing.
   `Metrics::preprocess_regions_remade` counts the regions made within a second after one was freed
-  past the bound. Nothing waits and no execution is refused for the pool's sake. The gauges
+  past the bound. Nothing waits and no execution is refused for the pool's sake; a region whose
+  allocation fails for want of memory has the pool's idle memory freed and is made once more, as an
+  allocation of the pool is (Memory blocks and buffers). The gauges
   `indirect_command_buffers`, `preprocess_used_bytes` and `preprocess_idle_bytes` count them, each
   zero once the device is dropped.
 - Of `VK_KHR_maintenance5` the runtime uses one structure, `VkBufferUsageFlags2CreateInfoKHR`, for
