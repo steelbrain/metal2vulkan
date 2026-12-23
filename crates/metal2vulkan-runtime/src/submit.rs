@@ -1366,13 +1366,12 @@ impl Work {
         self.wake();
     }
 
-    /// Submissions completed through `reached`, or, with none, a round that fired events or found
-    /// the device lost: where a queue holds a group or a command buffer for room, it may go. A
-    /// completion short of the submission whose end leaves room, as a member of a group sent
-    /// member by member before its last, wakes nothing.
-    pub(crate) fn completed(&self, reached: Option<u64>) {
+    /// Submissions completed through `reached`: where a queue holds a group or a command buffer for
+    /// room, it may go. A completion short of the submission whose end leaves room, as a member of
+    /// a group sent member by member before its last, wakes nothing.
+    pub(crate) fn completed(&self, reached: u64) {
         let at = self.wake_at.load(Ordering::SeqCst);
-        if at != u64::MAX && reached.is_none_or(|reached| reached >= at) {
+        if at != u64::MAX && reached >= at {
             self.poke();
         }
     }

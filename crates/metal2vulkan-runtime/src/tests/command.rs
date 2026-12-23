@@ -7249,6 +7249,59 @@ pub(crate) mod on_device {
         });
     }
 
+    /// Nor does a round that fires a listener and saw nothing complete (`Work::completed`): while a
+    /// queue holds X behind its busy work, a listener for a value its event has already runs at
+    /// once without poking the submit thread. Whether held work goes depends on the signals staged
+    /// and on the host's value, which wakes the thread itself.
+    #[test]
+    fn every_device_pokes_no_submit_pass_for_a_listener_with_no_room_left() {
+        each_device(
+            Label::CommandGroupApartPokesNoListener,
+            |name, _, device| {
+                let mut arena = Arena::new(&device);
+                let target = arena.buffer();
+                let held = queue(&device);
+                let event = shared_event(&device);
+                event.set_signaled_value(1);
+                // The queue's expected run, known before the gate holds its work, so three
+                // submissions of it go (`behind_busy`, whose own first command buffer would wait for
+                // the gate).
+                let first = held.command_buffer().expect("a command buffer");
+                (first.record_for_test(&[], |_, _| {})).expect("a command buffer's commands");
+                first.commit().expect("a commit");
+                finished(name, &first);
+                first.queue().set_run_for_test(BODY_RUN);
+                let core = device.core();
+                let mut busy = Busy::new(&device);
+                for _ in 0..IN_FLIGHT {
+                    busy.commit(name, &held);
+                }
+                let x = held.command_buffer().expect("a command buffer");
+                fill(&x, &target, 1);
+                x.commit().expect("a commit");
+                within(name, || x.status() != CommandBufferStatus::Committed);
+                let sent = || device.counters().metrics().submissions;
+                let ahead = sent();
+                let pokes = || core.work.pokes.load(Ordering::SeqCst);
+                let poked = pokes();
+                let (heard, hears) = mpsc::channel();
+                (event.notify_listener(1, move |value| {
+                    let _ = heard.send(value);
+                }))
+                .expect("a listener");
+                let value = (hears.recv_timeout(PATIENCE))
+                    .unwrap_or_else(|_| panic!("{name}: the listener"));
+                assert_eq!(value, 1, "{name}: the event's value");
+                assert_eq!(pokes() - poked, 0, "{name}: the listener's round");
+                assert_eq!(sent(), ahead, "{name}: X held");
+                busy.open();
+                finished(name, &x);
+                println!("{name}: a listener's round poked no submit pass, X held");
+                drop((first, x, busy, event, held, target, arena, device));
+            },
+        );
+    }
+
     /// Start both waits before the commit. Wait for each thread with a deadline before joining.
     fn both_waits(
         name: &str,

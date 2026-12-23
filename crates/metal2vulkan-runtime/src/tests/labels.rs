@@ -268,6 +268,7 @@ labels! {
     CommandGroupApartFeedsLate = "command_group_apart_feeds_late",
     CommandGroupApartPart = "command_group_apart_part",
     CommandGroupApartPokes = "command_group_apart_pokes",
+    CommandGroupApartPokesNoListener = "command_group_apart_pokes_no_listener",
     CommandGroupApartSettles = "command_group_apart_settles",
     CommandGroupApartSettlesUnderTheView = "command_group_apart_settles_under_the_view",
     CommandGroupApartSignals = "command_group_apart_signals",

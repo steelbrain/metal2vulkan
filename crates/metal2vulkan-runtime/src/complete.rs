@@ -1307,9 +1307,6 @@ fn round<'a>(core: &'a Arc<Core>, rounds: &mut Rounds) -> Option<MutexGuard<'a, 
     gone.extend(fired);
     if newly_lost.is_some() || !retire.is_empty() || !fire.is_empty() {
         drop(state);
-        // A round that fired events or found the device lost wakes held work whatever it
-        // reached (`Work::completed`).
-        let reached = (newly_lost.is_none() && fire.is_empty()).then(|| done.completed());
         if let Some(loss) = newly_lost {
             #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
             done.enter(format!("the loss's fault report and work.lose ({loss:?})"));
@@ -1320,7 +1317,7 @@ fn round<'a>(core: &'a Arc<Core>, rounds: &mut Rounds) -> Option<MutexGuard<'a, 
         // it ends, so held work waits for its end.
         #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
         done.enter("work.completed".to_owned());
-        core.work.completed(reached);
+        core.work.completed(done.completed());
         #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
         done.enter("pool.retired".to_owned());
         // What was released while they were in flight may go (`crate::reaching`), before the
