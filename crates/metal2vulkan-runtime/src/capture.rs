@@ -218,11 +218,13 @@ impl Changes {
         });
     }
 
-    /// The live buffers with ranges named, or made since the last commit, one made and named both
-    /// twice.
+    /// The live buffers with ranges named, or made since the last commit, or with a copy-in no
+    /// submission has taken: where the command buffer that captured it ended without running and
+    /// none came after it. One of several of these is given once for each.
     pub(crate) fn owing(&self) -> impl Iterator<Item = Arc<BufferInner>> + '_ {
-        let named = self.named.iter().chain(&self.made);
-        named.filter_map(|named| named.buffer.upgrade())
+        let named = (self.named.iter().chain(&self.made)).map(|named| &named.buffer);
+        let captured = (self.captured.0.iter()).flat_map(|(_, copy_in)| &copy_in.modified);
+        (named.chain(captured.map(|modified| &modified.buffer))).filter_map(Weak::upgrade)
     }
 
     /// Drops the entries of buffers gone, whose ranges nothing can take: no command buffer names a

@@ -898,6 +898,7 @@ labels! {
     ManagedReadAheadOfAWriteEncodedBeforeIt = "managed_read_ahead_of_a_write_encoded_before_it",
     ManagedReadOnAnotherQueueAfterACompletedWrite = "managed_read_on_another_queue_after_a_completed_write",
     ManagedSettled = "managed_settled",
+    ManagedSettledAfterAnAbandon = "managed_settled_after_an_abandon",
     ManagedSettledAtTheIdleWait = "managed_settled_at_the_idle_wait",
     ManagedTwoCopyRule = "managed_two_copy_rule",
     ManagedWholeUpToTheBound = "managed_whole_up_to_the_bound",

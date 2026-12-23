@@ -1887,8 +1887,8 @@ impl Work {
     }
 
     /// The Managed buffers whose device copies are behind what a commit that names them would
-    /// make them: with ranges named and not taken, or made since the last commit
-    /// (`crate::capture`), or with a copy back owed by a texture over them, live or released
+    /// make them: with ranges named and not taken, or made since the last commit, or captured by a
+    /// command buffer that never ran and taken by none since (`crate::capture`), or with a copy back owed by a texture over them, live or released
     /// (`crate::over::ManagedOvers`). A buffer may be named more than once.
     pub(crate) fn managed_owing(&self) -> Vec<Arc<BufferInner>> {
         let mut owing: Vec<Arc<BufferInner>> = self.lock().changes.owing().collect();

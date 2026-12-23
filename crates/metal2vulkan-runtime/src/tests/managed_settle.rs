@@ -10,7 +10,8 @@
 //! the consumer's bytes as they were, and takes a range named later alone, the GPU's bytes about
 //! it kept. A settle straight after the idle wait makes the copy back of the last submission's
 //! write of a texture, wherever the submit thread is by then: the write owes it before the
-//! completion thread can learn of the submission.
+//! completion thread can learn of the submission. A range a commit took, whose command buffer an
+//! abandon ended before it ran, is still owed, and a settle makes its copy.
 
 #![cfg(any(m2v_gpu, m2v_cpu_icd))]
 
@@ -21,9 +22,9 @@ use crate::tests::devices_of_the_cfgs_kind;
 use crate::tests::labels::Label;
 use crate::texture::TextureObject;
 use crate::{
-    Block, Buffer, Device, DeviceOptions, DispatchType, Error, IndexClass, MemoryClass,
-    PixelFormat, Refusal, Region, StorageMode, Texture, TextureDescriptor, TexturePlace,
-    TextureType, TextureUsage,
+    Block, Buffer, CommandBufferError, Device, DeviceOptions, DispatchType, Error, IndexClass,
+    MemoryClass, PixelFormat, Refusal, Region, StorageMode, Texture, TextureDescriptor,
+    TexturePlace, TextureType, TextureUsage,
 };
 use std::sync::{mpsc, Arc, Mutex};
 use std::time::Duration;
@@ -299,6 +300,63 @@ fn every_device_saves_managed_buffers_settled_and_makes_them_again() {
         }
         let differ = (read(&fresh, &restored).iter().zip(&expected)).position(|(a, b)| a != b);
         assert_eq!(differ, None, "{name}: a range named after the restore");
+    });
+}
+
+/// A command buffer that names a Managed buffer takes a range named at its commit, waits at an event
+/// nothing signals, and is abandoned: it never ran, and neither did the copy of the range. Once
+/// `Device::wait_idle` answered true, `Device::settle_managed_copies` makes that copy, by one
+/// submission: the device copy's block holds the range's bytes.
+#[test]
+fn a_settle_after_an_abandon_makes_the_copy_the_abandoned_command_buffer_took() {
+    each_device_in_both_forms(Label::ManagedSettledAfterAnAbandon, |name, _, device| {
+        if device.has_unified_memory() {
+            println!("{name}: one copy of a Managed buffer: no copy in");
+            return;
+        }
+        let shared = (device.take_block(MemoryClass::Shared, LEN)).expect("a block");
+        let private = (device.take_block(MemoryClass::Private, LEN)).expect("a block");
+        let out = (device.take_block(MemoryClass::Shared, LEN)).expect("a block");
+        let start = (device.new_buffer(shared.id, 0, LEN, None)).expect("a buffer");
+        put(&start, 0, &[0x11; LEN as usize]);
+        let copy = Some((private.id, 0));
+        let buffer = (device.new_managed_buffer((shared.id, 0), copy, LEN, LEN))
+            .unwrap_or_else(|error| panic!("{name}: {error}"));
+        (device.settle_managed_copies()).unwrap_or_else(|error| panic!("{name}: {error}"));
+
+        put(&buffer, NAMED.start, &[0xc3; 64]);
+        (buffer.did_modify_range(NAMED.start as u64, NAMED.len() as u64))
+            .unwrap_or_else(|error| panic!("{name}: {error}"));
+        let never = device.new_shared_event().expect("an event");
+        let into = (device.new_buffer(out.id, 0, LEN, None)).expect("a buffer");
+        let queue = device.new_command_queue(1).expect("a queue");
+        let command_buffer = queue.command_buffer().expect("a command buffer");
+        (command_buffer.encode_wait_for_event(never.as_event(), 1)).expect("a wait");
+        let mut blit = command_buffer.blit_command_encoder().expect("an encoder");
+        (blit.copy_from_buffer_to_buffer(&buffer, 0, &into, 0, LEN)).expect("a copy");
+        blit.end_encoding();
+        command_buffer.commit().expect("a commit");
+        queue.abandon();
+        finished(name, &command_buffer);
+        assert_eq!(
+            command_buffer.error(),
+            Some(CommandBufferError::NotRun),
+            "{name}"
+        );
+        assert!(device.wait_idle(PATIENCE).expect("a wait"), "{name}");
+        let before = device.counters().metrics().submissions;
+        (device.settle_managed_copies()).unwrap_or_else(|error| panic!("{name}: {error}"));
+        let submissions = device.counters().metrics().submissions - before;
+        let mut expected = vec![0x11; LEN as usize];
+        expected[NAMED].fill(0xc3);
+        let saved = moved(&device, &private, None);
+        let differ = saved.iter().zip(&expected).position(|(a, b)| a != b);
+        assert_eq!(
+            (differ, submissions),
+            (None, 1),
+            "{name}: (the first byte of the device copy's block that differs, submissions)"
+        );
+        println!("{name}: the copy an abandoned command buffer took is made by the settle");
     });
 }
 

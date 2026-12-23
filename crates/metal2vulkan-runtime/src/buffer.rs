@@ -448,7 +448,8 @@ impl Device {
     ///   GPU's writes of them ([`Buffer::new_texture`]), those of textures released since among
     ///   them;
     /// - the copies in of the ranges [`Buffer::did_modify_range`] named that no commit has taken,
-    ///   and of a new buffer's first bytes ([`Device::new_managed_buffer`]).
+    ///   or that one took whose command buffer ended without running, none submitted since, and of
+    ///   a new buffer's first bytes ([`Device::new_managed_buffer`]).
     ///
     /// It makes one commit of its own that names each buffer that owes one, whose submission makes
     /// them in that order, as any commit that names the buffers does, and waits for it. Where none

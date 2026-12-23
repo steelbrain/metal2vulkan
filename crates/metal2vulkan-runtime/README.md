@@ -914,8 +914,9 @@ enables it (Chosen by a query, "Capture and replay"):
   blocks and before the device's first indirect command buffer (`Refusal::IndirectCommandZeros`
   otherwise); they read zero in every command buffer committed after it.
 - A Managed buffer with a device copy owes that copy what waits for a commit that names the
-  buffer: the ranges `didModifyRange:` named and no commit took, a new buffer's first bytes, and the
-  copies back of the GPU's writes to textures over the buffer in images of their own.
+  buffer: the ranges `didModifyRange:` named and no commit took, or one took whose command buffer
+  ended without running, a new buffer's first bytes, and the copies back of the GPU's writes to
+  textures over the buffer in images of their own.
   `Device::settle_managed_copies`, after `wait_idle` and before the blocks are read, makes them by
   one commit of its own that names every such buffer, waited for; it submits nothing where none is
   owed, and is refused while a command buffer is in flight (`Refusal::ContentsInFlight`). The device
