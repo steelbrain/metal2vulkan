@@ -1791,16 +1791,9 @@ fn render_pipeline_state(
                     if let Some(bare) = bare {
                         return Ok(bare);
                     }
-                    let inputs = (Fold::default(), false);
-                    let mut bare_descriptor;
-                    let bare_base = if bare_vertex_untouched(words, aliases, chroma) {
-                        bare_descriptor = descriptor.clone();
-                        bare_descriptor.vertex = lowered.vertex.clone();
-                        &bare_descriptor
-                    } else {
-                        descriptor
-                    };
-                    let (bare, made) = lowered_content(core, bare_base, &made_for, inputs)?;
+                    let fold = Fold::default();
+                    let (bare, made) =
+                        lowered_without_inputs(core, descriptor, &lowered, &made_for, fold)?;
                     (lowerings.bare, bared) = (made.fragment, true);
                     Ok(bare)
                 })?;
@@ -2752,6 +2745,22 @@ pub(crate) fn lowered_content(
     lowered
 }
 
+/// The no inputs form ([`Bare`]) of a content of `descriptor`, whose own form [`lowered_content`]
+/// lowered as `lowered` under `made_for` and `fold`: its fragment function lowered again without
+/// the input attachments, behind the vertex function already lowered, which reads none
+/// (`VariantKey::input_attachments` is the fragment stage's alone).
+fn lowered_without_inputs(
+    core: &Core,
+    descriptor: &RenderPipelineDescriptor,
+    lowered: &RenderPipelineDescriptor,
+    made_for: &MadeFor,
+    fold: Fold,
+) -> Result<(RenderPipelineDescriptor, Lowerings), Error> {
+    let mut descriptor = descriptor.clone();
+    descriptor.vertex = lowered.vertex.clone();
+    lowered_content(core, &descriptor, made_for, (fold, false))
+}
+
 /// `descriptor` with each `Function` stage the lowering its content's record names, where the
 /// cache directory holds the record of `content`, the descriptor's key and whether the content
 /// holds the map of extended-range textures (`Kinds::maps`), and every lowering it
@@ -3212,16 +3221,7 @@ impl RenderCompiled {
             let lower = |inputs| lowered_content(core, descriptor, &self.content, (fold, inputs));
             let (lowered, _) = lower(true)?;
             RenderCompiled::of(core, &lowered, self.content.clone(), || {
-                let mut bare_descriptor;
-                let bare_base =
-                    if bare_vertex_untouched(self.content.1, &self.content.2, self.content.3) {
-                        bare_descriptor = descriptor.clone();
-                        bare_descriptor.vertex = lowered.vertex.clone();
-                        &bare_descriptor
-                    } else {
-                        descriptor
-                    };
-                Ok(lowered_content(core, bare_base, &self.content, (fold, false))?.0)
+                Ok(lowered_without_inputs(core, descriptor, &lowered, &self.content, fold)?.0)
             })
         })();
         let nanos = host_time().saturating_sub(began);
@@ -4909,21 +4909,4 @@ impl crate::kept::Handle for RenderPipelineState {
     fn address_of(object: &RenderPipelineState) -> usize {
         Arc::as_ptr(&object.inner) as *const () as usize
     }
-}
-
-/// Returns whether the vertex stage uses none of the pass's encode-time slot overrides (`words`,
-/// storage `aliases`, or `chroma`'s 4:2:2, two-plane or `BGR10_XR_sRGB` lowering), allowing a
-/// `bare` fallback to reuse the already-lowered vertex module.
-pub(crate) fn bare_vertex_untouched(words: u64, aliases: &Aliases, chroma: Chroma) -> bool {
-    // Each field by name, so that one added is one decided here.
-    let Chroma {
-        slots: [slots, _],
-        planes: [planes, _],
-        // The map of extended-range textures aside: the vertex module was lowered under the same.
-        kinds,
-    } = chroma;
-    (words as u32) == 0
-        && aliases.slots[0].is_empty()
-        && (slots, planes) == (0, 0)
-        && kinds.handles() == Kinds::default()
 }
