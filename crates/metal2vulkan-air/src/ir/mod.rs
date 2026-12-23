@@ -28,8 +28,6 @@ pub mod verify;
 pub use attrs::{CallAttrs, FnAttrs, MemoryEffects, ModRef, ParamAttrs};
 pub use constant::{Const, ConstExpr, ConstTable, Constant, InlineAsm};
 pub use id::{Arena, ArgIdx, BlockId, ConstId, FuncId, GlobalId, Idx, InstId, MdId, Sym, TypeId};
-#[cfg(test)]
-pub use inst::Opcode;
 pub use inst::{
     Align, Atomic, AtomicRmwOp, BinOp, Call, CallConv, Callee, CastOp, FastMath, FloatPredicate,
     Inst, InstKind, IntFlags, IntPredicate, LoopHints, Ordering, RangeMd, SyncScope, TailKind,

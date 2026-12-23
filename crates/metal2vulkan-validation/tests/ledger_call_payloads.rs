@@ -181,7 +181,7 @@ fn the_ledger_carries_the_payloads_of_a_call_heavy_body() {
                 allocated,
                 inst.kind.heap_bytes() as u64,
                 "{:?}: a clone allocates its heap bytes",
-                inst.kind.opcode()
+                inst.kind
             );
             kinds += 1;
             boxed += usize::from(allocated > 0);

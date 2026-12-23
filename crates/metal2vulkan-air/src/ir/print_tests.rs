@@ -3,6 +3,7 @@
 use super::build::ModuleBuilder;
 use super::print::print;
 use super::*;
+use std::mem::discriminant;
 
 fn sample() -> Module {
     let mut m = ModuleBuilder::new();
@@ -303,36 +304,51 @@ fn every_opcode_prints() {
     k.switch_to(b4);
     k.ret(None);
     k.finish();
-    let text = print(&m.finish().unwrap());
-    for op in Opcode::ALL {
-        let token = match op {
-            Opcode::BinOp => "= add i32",
-            Opcode::FNeg => "fneg nsz float",
-            Opcode::Cast => "zext %i0 to i64",
-            Opcode::ICmp => "icmp eq",
-            Opcode::FCmp => "fcmp olt",
-            Opcode::Select => "select i32",
-            Opcode::Freeze => "freeze i32",
-            Opcode::ExtractElement => "extractelement",
-            Opcode::InsertElement => "insertelement",
-            Opcode::ShuffleVector => "shufflevector <2 x i32>",
-            Opcode::ExtractValue => "extractvalue i32",
-            Opcode::InsertValue => "insertvalue",
-            Opcode::Alloca => "alloca i32, i32 1, align 4",
-            Opcode::Load => "load atomic volatile i32, %a0 seq_cst",
-            Opcode::Store => "store %i13, %a0",
-            Opcode::Gep => "getelementptr i32, %a0",
-            Opcode::AtomicRmw => "atomicrmw umax",
-            Opcode::CmpXchg => "cmpxchg weak",
-            Opcode::Fence => "fence syncscope(\"singlethread\") release",
-            Opcode::Call => "call void @f0()",
-            Opcode::Phi => "phi i32 [%i0, bb0]",
-            Opcode::Ret => "ret void",
-            Opcode::Br => "br bb4",
-            Opcode::CondBr => "br i1 1, bb3, bb4",
-            Opcode::Switch => "switch %a1, bb1 [ 7: bb2 ], !llvm.loop",
-            Opcode::Unreachable => "unreachable",
+    let module = m.finish().unwrap();
+    let text = print(&module);
+    let bodies = module
+        .parts()
+        .funcs
+        .values()
+        .filter_map(|f| f.body.as_ref());
+    let kinds: Vec<&InstKind> = bodies
+        .flat_map(|b| b.insts.values().map(|i| &i.kind))
+        .collect();
+    // A new kind fails to compile in the match below, and its instruction adds one here.
+    let seen: std::collections::HashSet<_> = kinds.iter().copied().map(discriminant).collect();
+    assert_eq!(seen.len(), 26);
+    for kind in kinds {
+        let token = match kind {
+            InstKind::BinOp { .. } => "= add i32",
+            InstKind::FNeg { .. } => "fneg nsz float",
+            InstKind::Cast { .. } => "zext %i0 to i64",
+            InstKind::ICmp { .. } => "icmp eq",
+            InstKind::FCmp { .. } => "fcmp olt",
+            InstKind::Select { .. } => "select i32",
+            InstKind::Freeze(_) => "freeze i32",
+            InstKind::ExtractElement { .. } => "extractelement",
+            InstKind::InsertElement { .. } => "insertelement",
+            InstKind::ShuffleVector { .. } => "shufflevector <2 x i32>",
+            InstKind::ExtractValue { .. } => "extractvalue i32",
+            InstKind::InsertValue { .. } => "insertvalue",
+            InstKind::Alloca { .. } => "alloca i32, i32 1, align 4",
+            InstKind::Load { .. } => "load atomic volatile i32, %a0 seq_cst",
+            InstKind::Store { .. } => "store %i13, %a0",
+            InstKind::Gep { .. } => "getelementptr i32, %a0",
+            InstKind::AtomicRmw { .. } => "atomicrmw umax",
+            InstKind::CmpXchg { .. } => "cmpxchg weak",
+            InstKind::Fence(_) => "fence syncscope(\"singlethread\") release",
+            InstKind::Call(_) => "call void @f0()",
+            InstKind::Phi { .. } => "phi i32 [%i0, bb0]",
+            InstKind::Ret(_) => "ret void",
+            InstKind::Br { .. } => "br bb4",
+            InstKind::CondBr { .. } => "br i1 1, bb3, bb4",
+            InstKind::Switch { .. } => "switch %a1, bb1 [ 7: bb2 ], !llvm.loop",
+            InstKind::Unreachable => "unreachable",
         };
-        assert!(text.contains(token), "{op:?}: {token:?} missing in\n{text}");
+        assert!(
+            text.contains(token),
+            "{kind:?}: {token:?} missing in\n{text}"
+        );
     }
 }

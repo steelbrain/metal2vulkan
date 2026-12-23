@@ -22,52 +22,6 @@ macro_rules! assert_all {
 }
 
 #[test]
-fn opcode_list_is_exhaustive() {
-    assert_all!(Opcode::ALL, |o: Opcode| match o {
-        Opcode::BinOp => 0,
-        Opcode::FNeg => 1,
-        Opcode::Cast => 2,
-        Opcode::ICmp => 3,
-        Opcode::FCmp => 4,
-        Opcode::Select => 5,
-        Opcode::Freeze => 6,
-        Opcode::ExtractElement => 7,
-        Opcode::InsertElement => 8,
-        Opcode::ShuffleVector => 9,
-        Opcode::ExtractValue => 10,
-        Opcode::InsertValue => 11,
-        Opcode::Alloca => 12,
-        Opcode::Load => 13,
-        Opcode::Store => 14,
-        Opcode::Gep => 15,
-        Opcode::AtomicRmw => 16,
-        Opcode::CmpXchg => 17,
-        Opcode::Fence => 18,
-        Opcode::Call => 19,
-        Opcode::Phi => 20,
-        Opcode::Ret => 21,
-        Opcode::Br => 22,
-        Opcode::CondBr => 23,
-        Opcode::Switch => 24,
-        Opcode::Unreachable => 25,
-    });
-    let terminators: Vec<Opcode> = Opcode::ALL
-        .into_iter()
-        .filter(|o| o.is_terminator())
-        .collect();
-    assert_eq!(
-        terminators,
-        [
-            Opcode::Ret,
-            Opcode::Br,
-            Opcode::CondBr,
-            Opcode::Switch,
-            Opcode::Unreachable
-        ]
-    );
-}
-
-#[test]
 fn operator_lists_are_exhaustive_with_unique_mnemonics() {
     assert_all!(BinOp::ALL, |o: BinOp| o as usize);
     assert_all!(CastOp::ALL, |o: CastOp| o as usize);

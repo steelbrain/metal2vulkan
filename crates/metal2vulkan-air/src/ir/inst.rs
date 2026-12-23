@@ -281,140 +281,17 @@ pub enum InstKind {
     Unreachable,
 }
 
-/// Every [`InstKind`] discriminant, for exhaustiveness tests and census tables.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub enum Opcode {
-    /// A binary operation (`InstKind::BinOp`).
-    BinOp,
-    /// `fneg` (`InstKind::FNeg`).
-    FNeg,
-    /// A cast (`InstKind::Cast`).
-    Cast,
-    /// `icmp` (`InstKind::ICmp`).
-    ICmp,
-    /// `fcmp` (`InstKind::FCmp`).
-    FCmp,
-    /// `select` (`InstKind::Select`).
-    Select,
-    /// `freeze` (`InstKind::Freeze`).
-    Freeze,
-    /// `extractelement` (`InstKind::ExtractElement`).
-    ExtractElement,
-    /// `insertelement` (`InstKind::InsertElement`).
-    InsertElement,
-    /// `shufflevector` (`InstKind::ShuffleVector`).
-    ShuffleVector,
-    /// `extractvalue` (`InstKind::ExtractValue`).
-    ExtractValue,
-    /// `insertvalue` (`InstKind::InsertValue`).
-    InsertValue,
-    /// `alloca` (`InstKind::Alloca`).
-    Alloca,
-    /// `load` (`InstKind::Load`).
-    Load,
-    /// `store` (`InstKind::Store`).
-    Store,
-    /// `getelementptr` (`InstKind::Gep`).
-    Gep,
-    /// `atomicrmw` (`InstKind::AtomicRmw`).
-    AtomicRmw,
-    /// `cmpxchg` (`InstKind::CmpXchg`).
-    CmpXchg,
-    /// `fence` (`InstKind::Fence`).
-    Fence,
-    /// `call` (`InstKind::Call`).
-    Call,
-    /// `phi` (`InstKind::Phi`).
-    Phi,
-    /// `ret` (`InstKind::Ret`).
-    Ret,
-    /// An unconditional `br` (`InstKind::Br`).
-    Br,
-    /// A conditional `br` (`InstKind::CondBr`).
-    CondBr,
-    /// `switch` (`InstKind::Switch`).
-    Switch,
-    /// `unreachable` (`InstKind::Unreachable`).
-    Unreachable,
-}
-
-impl Opcode {
-    /// Every opcode.
-    #[cfg(test)]
-    pub const ALL: [Opcode; 26] = [
-        Opcode::BinOp,
-        Opcode::FNeg,
-        Opcode::Cast,
-        Opcode::ICmp,
-        Opcode::FCmp,
-        Opcode::Select,
-        Opcode::Freeze,
-        Opcode::ExtractElement,
-        Opcode::InsertElement,
-        Opcode::ShuffleVector,
-        Opcode::ExtractValue,
-        Opcode::InsertValue,
-        Opcode::Alloca,
-        Opcode::Load,
-        Opcode::Store,
-        Opcode::Gep,
-        Opcode::AtomicRmw,
-        Opcode::CmpXchg,
-        Opcode::Fence,
-        Opcode::Call,
-        Opcode::Phi,
-        Opcode::Ret,
-        Opcode::Br,
-        Opcode::CondBr,
-        Opcode::Switch,
-        Opcode::Unreachable,
-    ];
-
-    /// Whether instructions of this opcode end a block.
-    pub fn is_terminator(self) -> bool {
-        matches!(
-            self,
-            Opcode::Ret | Opcode::Br | Opcode::CondBr | Opcode::Switch | Opcode::Unreachable
-        )
-    }
-}
-
 impl InstKind {
-    /// The discriminant of this instruction.
-    pub fn opcode(&self) -> Opcode {
-        match self {
-            InstKind::BinOp { .. } => Opcode::BinOp,
-            InstKind::FNeg { .. } => Opcode::FNeg,
-            InstKind::Cast { .. } => Opcode::Cast,
-            InstKind::ICmp { .. } => Opcode::ICmp,
-            InstKind::FCmp { .. } => Opcode::FCmp,
-            InstKind::Select { .. } => Opcode::Select,
-            InstKind::Freeze(_) => Opcode::Freeze,
-            InstKind::ExtractElement { .. } => Opcode::ExtractElement,
-            InstKind::InsertElement { .. } => Opcode::InsertElement,
-            InstKind::ShuffleVector { .. } => Opcode::ShuffleVector,
-            InstKind::ExtractValue { .. } => Opcode::ExtractValue,
-            InstKind::InsertValue { .. } => Opcode::InsertValue,
-            InstKind::Alloca { .. } => Opcode::Alloca,
-            InstKind::Load { .. } => Opcode::Load,
-            InstKind::Store { .. } => Opcode::Store,
-            InstKind::Gep { .. } => Opcode::Gep,
-            InstKind::AtomicRmw { .. } => Opcode::AtomicRmw,
-            InstKind::CmpXchg { .. } => Opcode::CmpXchg,
-            InstKind::Fence(_) => Opcode::Fence,
-            InstKind::Call(_) => Opcode::Call,
-            InstKind::Phi { .. } => Opcode::Phi,
-            InstKind::Ret(_) => Opcode::Ret,
-            InstKind::Br { .. } => Opcode::Br,
-            InstKind::CondBr { .. } => Opcode::CondBr,
-            InstKind::Switch { .. } => Opcode::Switch,
-            InstKind::Unreachable => Opcode::Unreachable,
-        }
-    }
-
     /// Whether this instruction ends a block.
     pub fn is_terminator(&self) -> bool {
-        self.opcode().is_terminator()
+        matches!(
+            self,
+            InstKind::Ret(_)
+                | InstKind::Br { .. }
+                | InstKind::CondBr { .. }
+                | InstKind::Switch { .. }
+                | InstKind::Unreachable
+        )
     }
 
     /// The heap bytes the operation holds outside its arena slot: a call's boxed payload with its

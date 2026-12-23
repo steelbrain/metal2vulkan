@@ -288,22 +288,24 @@ fn every_instruction_family_decodes() {
     });
     let t = decode(&t).unwrap();
     let body = body_of(&t);
-    let kinds: Vec<_> = body.insts.values().map(|i| i.kind.opcode()).collect();
-    use crate::ir::Opcode::*;
-    assert_eq!(
-        kinds,
-        vec![
-            Alloca,
-            Load,
-            AtomicRmw,
-            CmpXchg,
-            ExtractValue,
-            Select,
-            Fence,
-            Gep,
-            Freeze,
-            Ret
-        ]
+    let kinds: Vec<_> = body.insts.values().map(|i| &i.kind).collect();
+    assert!(
+        matches!(
+            kinds[..],
+            [
+                InstKind::Alloca { .. },
+                InstKind::Load { .. },
+                InstKind::AtomicRmw { .. },
+                InstKind::CmpXchg { .. },
+                InstKind::ExtractValue { .. },
+                InstKind::Select { .. },
+                InstKind::Fence(_),
+                InstKind::Gep { .. },
+                InstKind::Freeze(_),
+                InstKind::Ret(_),
+            ]
+        ),
+        "{kinds:?}"
     );
     let cmpxchg = body.insts.get(InstId::new(3)).unwrap();
     assert!(matches!(
@@ -853,10 +855,9 @@ fn debug_marker_calls_are_dropped_and_their_locations_checked() {
         let t = decode(&debug_marker_module(name, alloca)).unwrap();
         let module = verify_module_level(&t).unwrap();
         let body = body_of(&t);
-        let kinds: Vec<_> = body.insts.values().map(|i| i.kind.opcode()).collect();
-        assert_eq!(
-            kinds,
-            [crate::ir::Opcode::Alloca, crate::ir::Opcode::Ret],
+        let kinds: Vec<_> = body.insts.values().map(|i| &i.kind).collect();
+        assert!(
+            matches!(kinds[..], [InstKind::Alloca { .. }, InstKind::Ret(_)]),
             "{}",
             print(&module)
         );

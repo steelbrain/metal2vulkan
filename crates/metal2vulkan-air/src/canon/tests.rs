@@ -4687,8 +4687,8 @@ fn a_returned_value_whose_output_is_gated_off_observes_nothing() {
 /// Freeing it with `Body::release` returns exactly that charge.
 #[test]
 fn a_rebuilt_body_is_charged_its_calls_payloads() {
+    use crate::ir::ParamAttrs;
     use crate::ir::{Block, CallAttrs, FloatPredicate, FnAttrs, Inst};
-    use crate::ir::{Opcode, ParamAttrs};
     let mut m = ModuleBuilder::new();
     let f32t = m.float();
     let i1 = m.int(1);
@@ -4756,7 +4756,7 @@ fn a_rebuilt_body_is_charged_its_calls_payloads() {
     let calls = body
         .insts
         .values()
-        .filter(|i| i.kind.opcode() == Opcode::Call)
+        .filter(|i| matches!(i.kind, InstKind::Call(_)))
         .count();
     let per_call = std::mem::size_of::<Call>()
         + 2 * std::mem::size_of::<Value>()

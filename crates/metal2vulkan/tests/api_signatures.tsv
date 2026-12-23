@@ -6038,7 +6038,6 @@ method	metal2vulkan-air::ir::InstKind::heap_bytes	pub fn heap_bytes(&self) -> us
 method	metal2vulkan-air::ir::InstKind::is_terminator	pub fn is_terminator(&self) -> bool
 method	metal2vulkan-air::ir::InstKind::load	pub fn load(ptr: Value, align: Option<Align>) -> InstKind
 method	metal2vulkan-air::ir::InstKind::loop_hints	pub fn loop_hints(&self) -> Option<&LoopHints>
-method	metal2vulkan-air::ir::InstKind::opcode	pub fn opcode(&self) -> Opcode
 method	metal2vulkan-air::ir::InstKind::select	pub fn select(c: Value, t: Value, f: Value) -> InstKind
 method	metal2vulkan-air::ir::InstKind::store	pub fn store(val: Value, ptr: Value, align: Option<Align>) -> InstKind
 method	metal2vulkan-air::ir::InstKind::successors	pub fn successors(&self) -> impl Iterator<Item = BlockId> + '_
