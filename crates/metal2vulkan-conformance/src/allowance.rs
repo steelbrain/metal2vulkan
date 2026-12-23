@@ -7,7 +7,7 @@
 //! into "we match except where we don't": the degrade catalogue and the accepted-difference list
 //! are checked by execution, not by discipline.
 
-use crate::degradation::Degradation;
+use crate::degradation::{self, Degradation};
 use crate::recording::Validated;
 use crate::transcript::{FloatWidth, Value};
 use serde::{Deserialize, Serialize};
@@ -23,7 +23,7 @@ const ACCEPTED_HEADING: &str = "## 10. Accepted differences";
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Justification {
-    /// A degrade notice, by its code (`Degradation::code`). The code must be a kind's, and the
+    /// A degrade notice, by its code (`PrecisionNote::code`). The code must be a kind's, and the
     /// run must have announced it.
     Degradation(String),
     /// An entry of `docs/API.md`'s accepted differences, by the slug of its bold lead-in
@@ -110,7 +110,7 @@ impl Justification {
     /// presents the compression a venue's own answer needs it not to.
     pub fn unjustified(&self, offered: &Offered<'_>) -> Option<Unjustified> {
         let notice = |code: &String| {
-            if !Degradation::ALL.iter().any(|kind| kind.code() == code) {
+            if !degradation::ALL.iter().any(|kind| kind.code() == code) {
                 return Some(Unjustified::NoSuchDegradation(code.clone()));
             }
             if !offered.announced.iter().any(|notice| notice == code) {

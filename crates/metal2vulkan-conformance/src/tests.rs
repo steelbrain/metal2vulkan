@@ -10,7 +10,7 @@ use crate::case::{
     Side, Venue,
 };
 use crate::compare::compare;
-use crate::degradation::Degradation;
+use crate::degradation::{self, Degradation};
 use crate::diff::DivergenceKind;
 use crate::record::{record, RecordError};
 use crate::recording::MACOS_RELEASE;
@@ -1057,16 +1057,6 @@ fn one_word_moving_names_its_row_and_index() {
     assert!(printed.contains("Metal 3"), "{printed}");
 }
 
-/// Each kind is one precision note's: [`Degradation::note`] takes
-/// [`Degradation::from_precision_note`] back, so a kind's code is its note's
-/// (`PrecisionNote::code`).
-#[test]
-fn every_kind_is_its_notes_kind() {
-    for &kind in Degradation::ALL {
-        assert_eq!(Degradation::from_precision_note(kind.note()), kind);
-    }
-}
-
 /// Every kind a case can name is a precision note's: `docs/API.md` section 9, the catalogue of
 /// the notes the runtime carries, lists its code. The runtime's side announces only the codes of
 /// those notes, so a kind outside the catalogue would never be announced, and a case that
@@ -1079,7 +1069,7 @@ fn every_kind_is_a_catalogued_precision_note() {
         .and_then(|(_, rest)| rest.split_once("\n## 10."))
         .map(|(section, _)| section)
         .expect("docs/API.md holds sections 9 and 10");
-    let missing: Vec<&str> = Degradation::ALL
+    let missing: Vec<&str> = degradation::ALL
         .iter()
         .map(|kind| kind.code())
         .filter(|code| !catalogue.contains(&format!("\n- `{code}` (precision)")))
@@ -1089,6 +1079,18 @@ fn every_kind_is_a_catalogued_precision_note() {
         "{} kind(s) the catalogue does not list:\n{}",
         missing.len(),
         missing.join("\n")
+    );
+    // The other way: a note the catalogue lists is a kind a case can name.
+    let unnamed: Vec<&str> = (catalogue.lines())
+        .filter_map(|line| line.strip_prefix("- `")?.split_once("` (precision)"))
+        .map(|(code, _)| code)
+        .filter(|&code| !degradation::ALL.iter().any(|kind| kind.code() == code))
+        .collect();
+    assert!(
+        unnamed.is_empty(),
+        "{} catalogued note(s) no kind names:\n{}",
+        unnamed.len(),
+        unnamed.join("\n")
     );
 }
 
@@ -1392,7 +1394,7 @@ fn an_unannounced_native_note_is_no_unjustified_loosening() {
 #[test]
 fn the_native_notes_hold_every_native_kind_once() {
     use crate::replay::NATIVE_NOTES;
-    for kind in Degradation::ALL {
+    for kind in degradation::ALL {
         if kind.code().starts_with("metal2vulkan-degrade-native-") {
             assert!(NATIVE_NOTES.contains(kind), "{kind:?} is missing");
         }

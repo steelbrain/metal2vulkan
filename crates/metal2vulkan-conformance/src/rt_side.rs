@@ -1418,7 +1418,7 @@ impl Side for RtSide<'_> {
             .flat_map(rt::RenderPipelineState::precision_notes);
         let encoder = self.encoder_notes.iter().copied();
         let codes: BTreeSet<&'static str> = (dispatched.chain(drawn).chain(encoder))
-            .map(|note| crate::degradation::Degradation::from_precision_note(note).code())
+            .map(|note| note.code())
             .collect();
         self.dispatched.clear();
         self.drawn.clear();
