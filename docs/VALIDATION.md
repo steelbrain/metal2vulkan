@@ -401,8 +401,10 @@ M2V-MATRIX <kind> <test>/<name> <value>
 nextest prints a passing test's output only when asked, so each suite's nextest run takes
 `NEXTEST_OUT` (`--success-output final --failure-output final`), and its output, standard error
 joined, goes through the awk program `KEEP` (both in `scripts/matrix/results.py`): every line
-through the run's summary line, then a failing test's output whole and a passing test's records
-alone.
+through the run's summary line, then a failing test's output whole, and of a passing test's its
+records and each line with `SKIPPED` in it, as `M2V-SKIPPED <test> <line>`. A device test whose
+condition the device does not meet returns and passes, and that line is all that says so: the leg's
+line counts the tests that skipped and names those that did not at its base. It fails none of them.
 
 The value is an unsigned integer (`time`: microseconds, decimals allowed), and a key appears once
 per leg. A line that opens with `M2V-MATRIX ` and is not a record (a key with a space in it, or no

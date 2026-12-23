@@ -236,6 +236,8 @@ RECORD_LINE = re.compile(r"^\s*M2V-MATRIX ")
 #: A test's record it did not count on this node (the lock budget's, where the node names no
 #: event): `M2V-MATRIX uncounted <test>/<name>`. Its leg's line says `not counted`.
 UNCOUNTED = re.compile(r"^\s*M2V-MATRIX uncounted (\S+)\s*$")
+#: A passing test's line saying it skipped, as KEEP writes it: the test, then its line.
+SKIPPED = re.compile(r"^M2V-SKIPPED (\S+) (.*?)\s*$")
 LEG = re.compile(r"^M2V-LEG (\S+) begin\s*$")
 DEVICE = re.compile(r"^M2V-DEVICE (\S+) (\S+) (.*?)\s*$")
 SUITE = re.compile(r"^M2V-SUITE (\S+) (\S+) exit (-?\d+)\s*$")
@@ -264,9 +266,11 @@ NEXTEST_OUT = "--success-output final --failure-output final"
 CARD_LINES = ("QXCARD", "NANCARD", "NANEMU", "NANQUAD")
 #: The awk program a NEXTEST_OUT run's output goes through before a leg keeps it: every line through
 #: the summary line, then the output of a test that did not pass whole, and of a passing test's
-#: output its records and its card lines alone.
+#: output its records, its card lines and, behind the test's name (SKIPPED), its lines that say it
+#: skipped: a test that returned with its condition unmet passes, and nothing else tells it apart.
 KEEP = r"""f == 0 { print; if ($0 ~ /^ *Summary \[/) f = 1; next }
-/^ +[A-Z][A-Z-]* +\[ *[0-9.]+s\]/ { k = ($1 != "PASS") }
+/^ +[A-Z][A-Z-]* +\[ *[0-9.]+s\]/ { k = ($1 != "PASS"); t = $NF }
+!k && /SKIPPED/ { sub(/^ */, ""); print "M2V-SKIPPED " t " " $0; next }
 k || /M2V-MATRIX / || /^ *(""" + "|".join(CARD_LINES) + r""") / { print }"""
 
 
@@ -280,13 +284,15 @@ def parse_suite(lines):
     unknown kind, a key that is not `<test>/<name>`, a value that is not a count, a key recorded
     twice, a gauge key without its point). A key recorded twice keeps its first value and is
     listed, by kind, in `duplicated`. `rows`: the harness's row lines (HARNESS_ROW), {row: (GPU
-    p10, p50, p90, steady)}, the first of a row's kept."""
+    p10, p50, p90, steady)}, the first of a row's kept. `skipped`: {test: its SKIPPED lines, each
+    once}, of the tests that passed."""
     run = passed = 0
     rows = {}
     failed, problems = [], []
     records = empty_records()
     duplicated = set()
     uncounted = []
+    skipped = {}
     golden = dict(changed=0, profile=0)
     summary = False
     for line in lines:
@@ -315,6 +321,12 @@ def parse_suite(lines):
             if m.group(1) not in uncounted:
                 uncounted.append(m.group(1))
             continue
+        m = SKIPPED.match(line)
+        if m:
+            said = skipped.setdefault(m.group(1), [])
+            if m.group(2) not in said:
+                said.append(m.group(2))
+            continue
         m = RECORD.match(line)
         if m:
             kind, key, value = m.groups()
@@ -341,7 +353,8 @@ def parse_suite(lines):
         if m:
             rows.setdefault(m.group(1), tuple(float(v) for v in m.groups()[1:]))
     return dict(run=run, passed=passed, failed=failed, records=records, problems=problems,
-                golden=golden, duplicated=duplicated, uncounted=uncounted, rows=rows)
+                golden=golden, duplicated=duplicated, uncounted=uncounted, skipped=skipped,
+                rows=rows)
 
 
 def parse_job(text):
@@ -386,6 +399,22 @@ def leg_records(leg):
 def leg_uncounted(leg):
     """The records a leg's suites said they did not count (UNCOUNTED), sorted, each once."""
     return sorted({key for suite in leg["suites"].values() for key in suite.get("uncounted", [])})
+
+
+def leg_skipped(leg):
+    """The tests of a leg's suites that passed and said they skipped (SKIPPED), sorted, each once."""
+    return sorted({test for suite in leg["suites"].values() for test in suite.get("skipped", ())})
+
+
+def new_skips(leg, bases):
+    """The tests of LEG that skipped and did not at its base, sorted: each suite against its own
+    base in BASES ({suite: the base's stored suite}). None where no base says what it skipped (one
+    stored before skips were)."""
+    told = {name: suite for name, suite in bases.items() if "skipped" in suite}
+    if not told:
+        return None
+    return sorted({test for name, suite in told.items()
+                   for test in leg["suites"].get(name, {}).get("skipped", ()) if test not in suite["skipped"]})
 
 
 #: Record keys, by prefix, that the harness measures: its counts sum over its own workloads, so,
@@ -1291,9 +1320,10 @@ def verdict_line(leg_id, leg):
     """A judged leg's one line: its verdict, device, node, suites, records, base (its suites' bases,
     `{suite: sha}`: one sha where they share it, each with its suite where not, `no base` where it
     has none), jobs, the two-queue row's crossed-gap counts where it recorded them
-    (TWO_QUEUE_CROSSED), its first problems, the records it did not count, the keys of its base it did
-    not print (`vanished`, that function's), its play checks that differ from its base's (`checks`,
-    changed_checks') and its parked lines."""
+    (TWO_QUEUE_CROSSED), its first problems, the records it did not count, how many of its tests
+    skipped and which of them did not at its base (`skipped`, `skipped_new`: leg_skipped's and
+    new_skips'), the keys of its base it did not print (`vanished`, that function's), its play checks
+    that differ from its base's (`checks`, changed_checks') and its parked lines."""
     tests = ", ".join(f"{name} {s['passed']}/{s['run']}" if s["run"] else f"{name} exit {s['exit']}"
                       for name, s in leg.get("suites", {}).items())
     counted = sum(len(values) for values in leg.get("records", {}).values())
@@ -1312,6 +1342,11 @@ def verdict_line(leg_id, leg):
         tail += " | " + " | ".join(leg["problems"][:4]) + (" ..." if len(leg["problems"]) > 4 else "")
     if leg.get("uncounted"):
         tail += " | not counted: " + ", ".join(leg["uncounted"])
+    if leg.get("skipped"):
+        new = leg.get("skipped_new")
+        tail += f" | {len(leg['skipped'])} tests skipped" + (
+            "" if new is None else f", {len(new)} of them not at its base: {named(new)}" if new else
+            ", each at its base too")
     if leg.get("vanished"):
         tail += f" | {len(leg['vanished'])} of its base's records not printed: {named(leg['vanished'])}"
     if leg.get("checks"):

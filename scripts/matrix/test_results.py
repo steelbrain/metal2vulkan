@@ -95,6 +95,40 @@ class ParseTests(unittest.TestCase):
         self.assertNotIn("running 1 test", kept)
         self.assertEqual(results.parse_suite(kept.splitlines())["problems"], [])
 
+    def test_keep_passes_a_passing_test_s_skips_which_the_suite_counts_by_test(self):
+        # A test that returned with a condition unmet passes; its SKIPPED line is the one word that
+        # it tested nothing there. A failing test's output is kept whole and is no skip.
+        raw = NEXTEST.replace("  stdout ───\n    M2V-MATRIX metric compute/submissions 3\n",
+                              "  stdout ───\n    running 1 test\n    SKIPPED: a card: no such format\n"
+                              "    SKIPPED: a card: no such format\n    SKIPPED: a card: no raster order\n"
+                              "    M2V-MATRIX metric compute/submissions 3\n")
+        raw = raw.replace("    test tests::breaks ... FAILED\n",
+                          "    SKIPPED: a card: another\n    test tests::breaks ... FAILED\n")
+        kept = subprocess.run(["awk", results.KEEP], input=raw, capture_output=True, text=True,
+                              check=True).stdout
+        self.assertNotIn("running 1 test", kept)
+        suite = results.parse_suite(kept.splitlines())
+        self.assertEqual(suite["skipped"], {"tests::counts": ["SKIPPED: a card: no such format",
+                                                              "SKIPPED: a card: no raster order"]})
+        self.assertEqual(suite["problems"], [])
+        self.assertEqual(suite["records"]["metric"], {"compute/submissions": 3})
+
+    def test_a_leg_s_line_counts_its_skips_and_names_those_its_base_did_not_have(self):
+        leg = dict(suites={"rt": dict(skipped={"tests::a": ["SKIPPED: x"], "tests::b": ["SKIPPED: y"]}),
+                           "budgets": dict(skipped={}), "play": {}})
+        self.assertEqual(results.leg_skipped(leg), ["tests::a", "tests::b"])
+        # Against the base's documents, a suite at a time; one from before skips were stored says
+        # nothing.
+        self.assertEqual(results.new_skips(leg, {"rt": dict(skipped=["tests::a"])}), ["tests::b"])
+        self.assertIsNone(results.new_skips(leg, {"rt": {}}))
+        self.assertIsNone(results.new_skips(leg, {}))
+        entry = dict(verdict="pass", problems=[], suites={}, skipped=["tests::a", "tests::b"])
+        for new, said in ((None, " | 2 tests skipped"), ([], " | 2 tests skipped, each at its base too"),
+                          (["tests::b"], " | 2 tests skipped, 1 of them not at its base: tests::b")):
+            entry["skipped_new"] = new
+            self.assertTrue(results.verdict_line("1002:744c", entry).endswith(said), said)
+        self.assertNotIn("skipped", results.verdict_line("1002:744c", dict(verdict="pass", problems=[])))
+
     def test_nextest_out_asks_for_every_test_s_output_after_the_summary_and_nothing_else(self):
         # KEEP reads a passing test's records after the summary line: final output, of both kinds.
         # The runs that take it name their own --no-fail-fast; nextest refuses an option given twice.
