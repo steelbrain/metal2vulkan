@@ -28,7 +28,7 @@
 //! **Argument buffers' samplers** (the sampler half). A heap image sampled through a sampler loaded
 //! from an argument buffer reads `OpSampledImage` of its heap element and of the sampler's element
 //! in the set-1 sampler array of the use, both `NonUniform`, the sampler's resource ID its handle
-//! (`access::handle::emit_identity_sampler`); the sampling reads the sampler's word
+//! (`access::handle::identity_sampler_id`); the sampling reads the sampler's word
 //! (`metal::sampler::SamplerWord`) where it tests its pixel coordinates ([`Pixel::Heap`]). A texture
 //! slot sampled through such a sampler ([`Source::SlotSampler`]) reads the slot's element as any
 //! sampling of it does, and the sampler's element, `NonUniform`, of the same array.

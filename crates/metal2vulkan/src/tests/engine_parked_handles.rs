@@ -16,12 +16,11 @@
 //!   the sampled heap; on the others it is refused as every argument-buffer handle is there,
 //!   `ArgumentBufferTextures`.
 //! - `parked_heap_handles_read` reads the parked handles back from the cell, and
-//!   `parked_heap_handles_copied` reads them through a whole-struct copy into a second cell: a heap
-//!   handle that a cell load reads is not carried, so both stay `Lowering(Access)` on every
-//!   profile with the sampled heap.
+//!   `parked_heap_handles_copied` reads them through a whole-struct copy into a second cell: the
+//!   cell holds each as its heap handle, and the loads read it.
 //! - `parked_heap_handles_stepped` reads a weight through the address of another at a run-time
 //!   index, offset by a second GEP: that address is no GEP into an array field, its offsets stay
-//!   unknown, the struct stays open, and the handle stores into it stay `Lowering(Access)`.
+//!   unknown, the struct stays open, and the texture's store into it stays `Lowering(Access)`.
 //!
 //! `llvm-as` assembles the fixture; a missing tool skips visibly.
 
@@ -73,25 +72,39 @@ fn heap_handles_parked_where_nothing_reads_them_compile() {
 }
 
 /// The same handles read back from the cell, or through a copy of the whole struct into a second
-/// cell, stay refused where the profile has the sampled heap: a load reads their slot group. So do
-/// handles parked in a struct one of whose accesses is offset past its GEP into an array field.
+/// cell, are the heap handles stored: each store writes its handle, each load reads one, and the
+/// reads and samples through them reach the heap arrays alone.
 #[test]
-fn heap_handles_parked_and_read_back_or_offset_stay_refused() {
+fn heap_handles_parked_and_read_back_compile() {
     let Some(bc) = fixture() else { return };
-    for entry in [
-        "parked_heap_handles_read",
-        "parked_heap_handles_copied",
-        "parked_heap_handles_stepped",
-    ] {
+    for entry in ["parked_heap_handles_read", "parked_heap_handles_copied"] {
         for (stem, p) in committed_profiles().expect("profiles") {
             if !has_sampled_heap(&p) {
                 continue;
             }
-            match compile(&bc, entry, &p).map(|_| ()) {
-                Err(Error::Unsupported(u))
-                    if u.feature == Feature::Lowering(LowerFamily::Access) => {}
-                other => panic!("{stem} {entry}: {other:?}"),
-            }
+            let a = compile(&bc, entry, &p).unwrap_or_else(|e| panic!("{stem} {entry}: {e}"));
+            link_and_validate(&a, &p).unwrap_or_else(|e| panic!("{stem} {entry}: L3: {e}"));
+            assert_eq!(uses(&a, "access.cell.store"), 2, "{stem} {entry}");
+            assert_eq!(uses(&a, "access.cell.load"), 2, "{stem} {entry}");
+            assert_eq!(uses(&a, "access.cell.unread"), 0, "{stem} {entry}");
+        }
+    }
+}
+
+/// A texture parked in a struct one of whose accesses is offset past its GEP into an array field
+/// stays refused where the profile has the sampled heap: the struct holds data, and the texture's
+/// handle no longer has the resource ID its bytes are.
+#[test]
+fn a_heap_texture_parked_among_data_stays_refused() {
+    let Some(bc) = fixture() else { return };
+    let entry = "parked_heap_handles_stepped";
+    for (stem, p) in committed_profiles().expect("profiles") {
+        if !has_sampled_heap(&p) {
+            continue;
+        }
+        match compile(&bc, entry, &p).map(|_| ()) {
+            Err(Error::Unsupported(u)) if u.feature == Feature::Lowering(LowerFamily::Access) => {}
+            other => panic!("{stem} {entry}: {other:?}"),
         }
     }
 }

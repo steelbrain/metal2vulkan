@@ -1476,18 +1476,24 @@ pub fn select(
     }
 }
 
-/// The heap group of heap texture handle `tex`, planned for its first use: the function's heap
-/// handles are grouped once (`memory::handles::HeapGroups`), metered by `m`.
-fn heap_group(cx: &mut SelectCx<'_>, tex: Value, m: &mut Meter) -> Result<u32, Error> {
+/// The groups of the function's heap texture handles, made once (`memory::handles::HeapGroups`),
+/// metered by `m`.
+pub(crate) fn heap_groups<'s>(
+    cx: &'s mut SelectCx<'_>,
+    m: &mut Meter,
+) -> Result<&'s HeapGroups, Error> {
     if cx.families.texture.heap_groups.is_none() {
         cx.families.texture.heap_groups =
             Some(HeapGroups::analyze(cx.entry, cx.body, cx.memory, m)?);
     }
-    let groups = cx
-        .families
-        .texture
-        .heap_groups
-        .as_ref()
+    (cx.families.texture.heap_groups.as_ref())
+        .ok_or_else(|| crate::error::invariant("heap handle groups"))
+}
+
+/// The heap group of heap texture handle `tex`, planned for its first use.
+fn heap_group(cx: &mut SelectCx<'_>, tex: Value, m: &mut Meter) -> Result<u32, Error> {
+    heap_groups(cx, m)?;
+    let groups = (cx.families.texture.heap_groups.as_ref())
         .ok_or_else(|| cx.invariant("heap handle groups"))?;
     let Value::Inst(i) = tex else {
         return Err(cx.invariant("a heap handle that is no instruction"));

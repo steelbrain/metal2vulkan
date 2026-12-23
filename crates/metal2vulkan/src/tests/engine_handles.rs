@@ -2194,6 +2194,57 @@ fn a_texture_two_run_time_indices_pick_is_a_heap_lookup() {
     );
 }
 
+/// Textures and samplers of an argument buffer kept in a function's own arrays and structs
+/// (`engine/argument_buffer_locals.ll`), beside bound ones too, are heap handles where they are
+/// read back: the memory holds the resource IDs, and each load makes the handle of the one it
+/// reads. A bound texture stored there is one the interface states, though nothing reads it by its
+/// slot.
+#[test]
+fn argument_buffer_handles_in_a_functions_own_memory_are_heap_lookups() {
+    let Some(bc) = engine_fixture("argument_buffer_locals") else {
+        return;
+    };
+    // Each kernel with its loads of textures and of samplers from its own memory, its stores of
+    // bound handles there, and its texture slots.
+    let cases: [(&str, u32, u32, u32, &[u32]); 6] = [
+        ("abl_textures", 1, 0, 0, &[]),
+        ("abl_samplers", 0, 1, 0, &[]),
+        ("abl_struct", 2, 1, 0, &[]),
+        ("abl_whole", 1, 0, 0, &[]),
+        ("abl_beside_bound", 1, 0, 1, &[0]),
+        ("abl_samplers_beside_bound", 0, 1, 2, &[0]),
+    ];
+    let mut wrong = Vec::new();
+    for (stem, p) in committed_profiles().expect("profiles") {
+        if !has_sampled_heap(&p) {
+            continue;
+        }
+        for (entry, textures, samplers, stores, slots) in cases {
+            let what = format!("{stem} {entry}");
+            let a = match compile(&bc, entry, &p) {
+                Ok(a) => a,
+                Err(e) => {
+                    wrong.push(format!("{what}: {e}"));
+                    continue;
+                }
+            };
+            if let Err(e) = link_and_validate(&a, &p) {
+                wrong.push(format!("{what}: L3: {e}"));
+                continue;
+            }
+            let of = |name: &str| uses(&a, name);
+            let got = (
+                of("access.handle.lookup.arena"),
+                of("access.handle.sampler_lookup.arena"),
+                of("access.cell.store"),
+                texture_slots(&a),
+            );
+            assert_eq!(got, (textures, samplers, stores, slots.to_vec()), "{what}");
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
 const OP_TYPE_IMAGE: u16 = 25;
 
 /// The `(Dim, Depth, Sampled)` operands of every `OpTypeImage` of a module.

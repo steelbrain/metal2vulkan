@@ -68,12 +68,17 @@
 //! own or Metal's bicubic filter, which no word states, and a removed argument's absent handle are
 //! refused there.
 //!
-//! Every other use of a handle value here (a store, a compare, `ptrtoint`, a load through a handle)
-//! is refused. A static handle parked in a forwarding private cell is its index there, and a heap
-//! handle parked in a slot no load reads writes nothing (`access::cell`); one loaded from any other
-//! thread or threadgroup memory stays `Lowering(Access)`, and a heap handle merged with static
-//! candidates in any other way, or one loaded from a buffer whose member is not known, is
-//! `ArgumentBufferTextures`
+//! **Handles in thread memory**. An argument buffer's handle loaded from thread memory that
+//! forwards the pointers stored there is the heap handle stored (`access::cell`). Where the memory
+//! holds data (the frontend copies an argument buffer's member into a local array or struct as an
+//! integer, and the whole argument buffer by `memcpy`), the bytes are the member's resource ID, and
+//! the load makes the handle of that ID, as one of the member itself does ([`IdLoad::Thread`]).
+//!
+//! Every other use of a handle value here (a store into other memory, a compare, `ptrtoint`, a load
+//! through a handle) is refused. A static handle parked in a forwarding private cell is its index
+//! there (`access::cell`); one loaded from threadgroup memory stays `Lowering(Access)`, and a heap
+//! handle merged with static candidates in any other way, or one loaded from a buffer whose member
+//! is not known, is `ArgumentBufferTextures`
 //! with the structure it met as its cause (`memory::handles::domain`, `member_access`); one an
 //! atomic load reads from an argument buffer is its `MemoryLoadForm`.
 //!
@@ -101,7 +106,8 @@ use crate::spirv::ir::BinOp;
 
 use super::dynamic::WideAccess;
 use super::emit::index_u32;
-use super::{is_ptr_ty, operand, refuse, Access, AccessPlan, BufferReach, GepTerms};
+use super::local::LocalAccess;
+use super::{is_ptr_ty, operand, refuse, Access, AccessPlan, BufferReach, GepTerms, SideReach};
 
 /// The binding of `v` when it is a texture or sampler parameter (or a table of them) a function
 /// constant removed that the body still reads (`Entry::absent_handles`).
@@ -164,7 +170,7 @@ impl HandleOperand {
     /// `uvec2` nil resource ID, and for [`HandleOperand::Side`] a heap handle.
     pub fn emit(self, cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>) -> BResult<SValue> {
         match self {
-            HandleOperand::Side(v, _) => emit_side(cx, fb, v),
+            HandleOperand::Side(v, _) => emit_side(cx, fb, v, false),
             HandleOperand::Value(v) => cx.operand(fb, v),
             HandleOperand::Const(k) => fb.u32_value(k),
             HandleOperand::NullId => {
@@ -265,15 +271,18 @@ pub enum IdLoad {
     /// Through a nested argument buffer's device address: a wide leaf access, contained as every
     /// access through a loaded pointer is.
     Wide(WideAccess),
+    /// From thread memory that holds the id's bytes as data.
+    Thread(LocalAccess),
 }
 
 impl IdLoad {
-    /// What the id's load reaches in the finished plan `slots`: a static access's targets, or a
-    /// device address.
-    pub fn reach(&self, slots: &AccessPlan) -> BufferReach {
+    /// What the id's load reaches in the finished plan `slots`: a static access's targets, a
+    /// device address, or the private arena.
+    pub fn reach(&self, slots: &AccessPlan) -> SideReach {
         match self {
-            IdLoad::Static(a) => a.reach(slots),
-            IdLoad::Wide(_) => BufferReach::ADDRESSES,
+            IdLoad::Static(a) => SideReach::Buffer(a.reach(slots)),
+            IdLoad::Wide(_) => SideReach::Buffer(BufferReach::ADDRESSES),
+            IdLoad::Thread(_) => SideReach::Arena,
         }
     }
 
@@ -282,6 +291,7 @@ impl IdLoad {
         match self {
             IdLoad::Static(a) => a.words(),
             IdLoad::Wide(a) => a.words(),
+            IdLoad::Thread(a) => a.words(),
         }
     }
 
@@ -289,7 +299,7 @@ impl IdLoad {
     pub(super) fn static_access(&self) -> Option<&Access> {
         match self {
             IdLoad::Static(a) => Some(a),
-            IdLoad::Wide(_) => None,
+            IdLoad::Wide(_) | IdLoad::Thread(_) => None,
         }
     }
 
@@ -301,6 +311,10 @@ impl IdLoad {
                 ..a
             }),
             IdLoad::Wide(a) => IdLoad::Wide(WideAccess {
+                volatile: true,
+                ..a
+            }),
+            IdLoad::Thread(a) => IdLoad::Thread(LocalAccess {
                 volatile: true,
                 ..a
             }),
@@ -556,7 +570,8 @@ pub enum HandleWord {
 /// Plan the function's handle words before any instruction is selected: each plain load of an
 /// integer through a handle-array element pointer whose every use is an `inttoptr` round trip
 /// (`memory::provenance::round_trip`) that provenance made the element's handle, and each plain
-/// integer load through a buffer pointer whose every use is an `inttoptr` round trip to a heap
+/// integer load through a buffer pointer, or from thread memory that does not forward the pointers
+/// stored there, whose every use is an `inttoptr` round trip to a heap
 /// texture or sampler of one class (the member it reads is the selection's,
 /// `memory::handles::member_load`). The integer (the guest's bits of the handle) is never
 /// observed, so the load is the element's handle index, or the member's heap lookup, as a
@@ -586,6 +601,7 @@ pub fn plan_words(cx: &mut SelectCx<'_>, m: &mut Meter) -> Result<(), Error> {
             let word = match (array_class(cx, *ptr), cx.memory.repr(*ptr)) {
                 (Some(class), _) => Some(HandleWord::Element(class)),
                 (None, Some(Repr::BufPtr { wide: false, .. })) => None,
+                (None, Some(Repr::PrivPtr(_))) if !cx.memory.cells.words.contains_key(&id) => None,
                 _ => continue,
             };
             m.charge(entry)?;
@@ -665,16 +681,21 @@ pub fn plan_words(cx: &mut SelectCx<'_>, m: &mut Meter) -> Result<(), Error> {
 /// Plan the merges that take static handles beside an argument buffer's
 /// (`memory::handles::mixed_handle`): each `select` and `phi` of them, in `AccessPlan::heap_merges`,
 /// and each static operand with what its heap handle is made of, in `AccessPlan::heap_sides`. A
-/// `freeze` or cast of such a merge is a copy of it. Any other instruction that defines such a
+/// `freeze` or cast of such a merge is a copy of it, and a load from thread memory reads the heap
+/// handle stored there. A static handle stored in thread memory that a heap handle is loaded from
+/// is planned as a merge's operand is ([`stored_side`]). Any other instruction that defines such a
 /// handle (an `extractvalue`, or the `inttoptr` of merged integers), and an operand whose candidate
 /// has no heap handle ([`side_id`]), is `StaticAndHeap`. One pass over the body, and one work unit
 /// per operand beside the candidates' walk.
 fn plan_sides(cx: &mut SelectCx<'_>, m: &mut Meter) -> Result<(), Error> {
     let body = cx.body;
     let merge = tree_bytes(1, std::mem::size_of::<InstId>());
-    let side = tree_bytes(1, std::mem::size_of::<(ValueId, HeapSide)>());
     for (id, inst) in body.insts.iter() {
         m.tick(1)?;
+        if let InstKind::Store { val, ptr, .. } = &inst.kind {
+            stored_side(cx, id, *val, *ptr, m)?;
+            continue;
+        }
         let Some(class) = handles::mixed_handle(cx.memory, Value::Inst(id)) else {
             continue;
         };
@@ -685,32 +706,106 @@ fn plan_sides(cx: &mut SelectCx<'_>, m: &mut Meter) -> Result<(), Error> {
             | InstKind::Cast {
                 op: CastOp::Bitcast | CastOp::AddrSpaceCast,
                 ..
-            } => continue,
+            }
+            | InstKind::Load { .. } => continue,
+            InstKind::Cast {
+                op: CastOp::IntToPtr,
+                v: Value::Inst(l),
+            } if cx.memory.cells.words.contains_key(l) => continue,
             _ => return Err(static_and_heap()),
         };
         for v in operands {
             m.tick(1)?;
-            if null_constant(cx, v)
-                || handles::heap_handle(cx.memory, v).is_some()
-                || super::pointer::null_load(cx, v)
-            {
-                continue;
-            }
-            let key = operand(cx, v)?;
-            if cx.families.access.heap_sides.contains_key(&key) {
-                continue;
-            }
-            let cands = handles::candidates(cx.entry, cx.memory, v, class, m)?;
-            m.charge(side + cands.len() * std::mem::size_of::<(u32, SideId)>())?;
-            let ids = (cands.into_iter())
-                .map(|c| Ok((c.handle(), side_id(cx, c)?)))
-                .collect::<Result<Vec<_>, Error>>()?;
-            (cx.families.access.heap_sides).insert(key, HeapSide { class, ids });
+            plan_side(cx, v, class, m)?;
         }
         m.charge(merge)?;
         cx.families.access.heap_merges.insert(id);
     }
     Ok(())
+}
+
+/// Plan what the heap handle of `v` is made of, when `v` is a static handle of class `class`
+/// (`AccessPlan::heap_sides`); whether it is one.
+fn plan_side(
+    cx: &mut SelectCx<'_>,
+    v: Value,
+    class: HandleClass,
+    m: &mut Meter,
+) -> Result<bool, Error> {
+    if null_constant(cx, v)
+        || handles::heap_handle(cx.memory, v).is_some()
+        || super::pointer::null_load(cx, v)
+    {
+        return Ok(false);
+    }
+    let key = cx
+        .values
+        .id(v)
+        .ok_or_else(|| cx.invariant("a merged handle out of range"))?;
+    if cx.families.access.heap_sides.contains_key(&key) {
+        return Ok(true);
+    }
+    let cands = handles::candidates(cx.entry, cx.memory, v, class, m)?;
+    let side = tree_bytes(1, std::mem::size_of::<(ValueId, HeapSide)>());
+    m.charge(side + cands.len() * std::mem::size_of::<(u32, SideId)>())?;
+    let ids = (cands.into_iter())
+        .map(|c| Ok((c.handle(), side_id(cx, c)?)))
+        .collect::<Result<Vec<_>, Error>>()?;
+    (cx.families.access.heap_sides).insert(key, HeapSide { class, ids });
+    Ok(true)
+}
+
+/// Plan the static handle store `at` puts at thread pointer `ptr`, where `val` is one: a heap
+/// handle where the memory forwards the pointers stored there and the loads of the slot read heap
+/// handles, and its resource ID where the memory holds data (`AccessPlan::data_handles`), a slot's
+/// texture only where some handle load may read it (`HeapGroups::placed`), which states its use.
+fn stored_side(
+    cx: &mut SelectCx<'_>,
+    at: InstId,
+    val: Value,
+    ptr: Value,
+    m: &mut Meter,
+) -> Result<(), Error> {
+    if let Some(group) = cx.memory.cells.group(at) {
+        let val = cx.memory.cells.bits_of(val).unwrap_or(val);
+        let read = cx.families.access.cell_reads.get(&group);
+        if let Some(class) = read.and_then(|r| r.heap()) {
+            if handle_class(cx, val) == Some(class) {
+                plan_side(cx, val, class, m)?;
+            }
+        }
+        return Ok(());
+    }
+    if !matches!(cx.memory.repr(ptr), Some(Repr::PrivPtr(_))) {
+        return Ok(());
+    }
+    let Some(class) = stored_class(cx, val) else {
+        return Ok(());
+    };
+    if handles::heap_handle(cx.memory, val).is_some()
+        || class == HandleClass::Texture && !crate::lower::texture::heap_groups(cx, m)?.placed(at)
+    {
+        return Ok(());
+    }
+    if plan_side(cx, val, class, m)? {
+        m.charge(tree_bytes(1, std::mem::size_of::<InstId>()))?;
+        cx.families.access.data_handles.insert(at);
+    }
+    Ok(())
+}
+
+/// The class of handle `v`, a constexpr sampler's address included.
+fn stored_class(cx: &SelectCx<'_>, v: Value) -> Option<HandleClass> {
+    use crate::air::ir::Const;
+    let Value::Const(c) = v else {
+        return handle_class(cx, v);
+    };
+    match cx.entry.module.consts().get(c).map(|k| &k.value) {
+        Some(Const::GlobalAddr(g)) => (cx.entry.static_samplers.iter())
+            .any(|(s, _)| s == g)
+            .then_some(HandleClass::Sampler),
+        _ => None,
+    }
 }
 
 /// The refusal of a static candidate merged with an argument buffer's handle where none is made one
@@ -762,8 +857,8 @@ fn merge_operand(
 ) -> Result<HandleOperand, Error> {
     let access = &cx.families.access;
     if access.heap_merges.contains(&at) && !null_constant(cx, v) {
-        let id = operand(cx, v)?;
-        if let Some(side) = access.heap_sides.get(&id) {
+        let side = (cx.values.id(v)).and_then(|id| Some((id, access.heap_sides.get(&id)?)));
+        if let Some((id, side)) = side {
             return Ok(HandleOperand::Side(id, side.ids.len() as u32));
         }
     }
@@ -771,14 +866,24 @@ fn merge_operand(
 }
 
 /// The heap handle of static handle `v` in the open block ([`plan_sides`]): its one candidate's, or
-/// the one its handle index names.
-fn emit_side(cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>, v: ValueId) -> BResult<SValue> {
+/// the one its handle index names; or, `bare`, the resource ID that handle is made of.
+pub(super) fn emit_side(
+    cx: &mut EmitCx<'_>,
+    fb: &mut FunctionBuilder<'_>,
+    v: ValueId,
+    bare: bool,
+) -> BResult<SValue> {
     let Some(side) = cx.plan.families.access.heap_sides.get(&v).cloned() else {
         return Err(cx.fail("a merged handle's side is not planned"));
     };
     let mut made = None;
     for (handle, id) in side.ids {
-        let one = emit_side_id(cx, fb, side.class, id)?;
+        // A sampler's handle is its resource ID.
+        let class = match bare {
+            true => HandleClass::Sampler,
+            false => side.class,
+        };
+        let one = emit_side_id(cx, fb, class, id)?;
         made = Some(match made {
             // The handle is one of the candidates', so the first is every other value's.
             None => one,
@@ -1037,7 +1142,7 @@ pub fn phi_constant(
     if matches!(cx.plan.values.value(phi), Some(Value::Inst(p)) if access.heap_merges.contains(&p))
         && access.heap_sides.contains_key(&src)
     {
-        return emit_side(cx, fb, src).map(Some);
+        return emit_side(cx, fb, src, false).map(Some);
     }
     let ty = cx
         .plan
@@ -1299,7 +1404,7 @@ pub fn select(
         } if result.is_some() && super::pointer::null_load(cx, here) => HandleStrategy::NullLoad,
         InstKind::Load { ptr, .. } if result.is_some() => {
             // A handle loaded from memory otherwise: an atomic load of an argument-buffer
-            // member, or a handle kept in a private or threadgroup object, a pointer cell. A
+            // member, or a handle kept in a threadgroup object. A
             // volatile load is selected as its plain twin (`access::volatile_form`) and never
             // reaches this arm.
             let space = cx
@@ -1340,8 +1445,8 @@ enum Table {
 }
 
 /// The resource-id load of a heap texture or sampler handle through buffer pointer `ptr` (the
-/// argument buffer's member, a texture's or a sampler's by `table`): two words, contained like any
-/// leaf access of the slot. A texture's or a sampler's resource ID is its handle: its index is the
+/// argument buffer's member, a texture's or a sampler's by `table`) or thread pointer `ptr`: two
+/// words, contained like any leaf access there. A texture's or a sampler's resource ID is its handle: its index is the
 /// element of the set-1 arrays (`identity_handle`, `identity_sampler_id`), and no table is
 /// searched.
 fn lookup(
@@ -1374,6 +1479,7 @@ fn lookup(
     let access = match cx.memory.repr(ptr) {
         // A nested argument buffer's member: its address was loaded from memory.
         Some(Repr::BufPtr { wide: true, .. }) => IdLoad::Wide(WideAccess::of(cx, ptr, leaf)?),
+        Some(Repr::PrivPtr(_)) => IdLoad::Thread(super::cell::id_access(cx, ptr, align)?),
         _ => {
             let (targets, null, in_blob) = super::buffer_roots(cx, ptr, m)?;
             if in_blob {
@@ -1457,6 +1563,7 @@ pub fn emit(
                     super::emit::access_at(cx, fb, a, p, m, None)?
                 }
                 IdLoad::Wide(a) => super::dynamic::wide_access(cx, fb, a, None)?,
+                IdLoad::Thread(a) => super::local::emit_access(cx, fb, a, None)?,
             };
             let Some(id) = id else {
                 return Err(cx.fail("a resource-id load without a value"));

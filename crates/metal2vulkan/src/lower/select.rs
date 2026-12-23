@@ -1285,14 +1285,14 @@ fn select_body(
     }
     // The index extensions and words, before any family asks for them.
     access::index::plan_extensions(cx, m)?;
+    // The encodings each pointer-cell slot group's loads read, before any store.
+    access::cell::plan_reads(cx, m)?;
     // The handle words, before any use of one is selected.
     access::handle::plan_words(cx, m)?;
     // The spin reads, before any atomic is selected.
     access::atomic::spin::plan(cx, m)?;
     // The indirect-command object words, before any use of one is selected.
     access::object::plan_objects(cx, m)?;
-    // The encodings each pointer-cell slot group's loads read, before any store.
-    access::cell::plan_reads(cx, m)?;
     // The primitive-data stores nothing reads back, before any store.
     raytracing::plan_unread_stores(cx, m)?;
     select_params(cx, &used)?;
@@ -1815,7 +1815,7 @@ fn identity_refusal(plan: &Plan) -> Option<(IdentityCause, String)> {
     }
     let t = &plan.families.texture;
     // An argument buffer's texture is the element its resource ID's index names in its class's
-    // array (`access::handle::emit_identity_handle`), with no other class to read it through and
+    // array (`access::handle::identity_handle`), with no other class to read it through and
     // nothing of its word but the out-of-bounds alpha.
     for h in t.heap.values() {
         if h.decl.as_ref().and_then(texture::identity_class) != h.class {
@@ -1832,7 +1832,7 @@ fn identity_refusal(plan: &Plan) -> Option<(IdentityCause, String)> {
     // Samples only of a texture slot or an argument buffer's texture through a runtime sampler
     // slot, a constexpr sampler (`sampler::IdentitySampling`, `SamplerPlan::heap_identity`) or an
     // argument buffer's sampler (its resource ID the handle,
-    // `access::handle::emit_identity_sampler`), a runtime sampler's word read from its
+    // `access::handle::identity_sampler_id`), a runtime sampler's word read from its
     // resource ID, and a 1D or 2D texture slot's bicubic sample, the bound format's treatment read
     // from its push field (`PushField::BicubicTexels`): no specialization of a slot's state.
     // Constexpr samplers a lane chooses among beside an argument buffer's texture read the set-1

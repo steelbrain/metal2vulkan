@@ -7,7 +7,11 @@
 //!
 //! - a `u32` word ([`Encoding::Word`]): an arena offset (threadgroup, private, a handle array, a
 //!   buffer table) or a handle index (the null handle is 0);
-//! - two `u32` words ([`Encoding::Pair`]): a narrow fat pointer `(root, offset)` (root 0 is null).
+//! - two `u32` words ([`Encoding::Pair`]): a narrow fat pointer `(root, offset)` (root 0 is null);
+//! - an argument buffer's texture or sampler ([`Encoding::Heap`]): its heap handle, a `u32` for a
+//!   texture and the two words of its resource ID for a sampler. A slot's handle or a constexpr
+//!   sampler stored where such loads read it is made a heap handle there, as a merge makes it one
+//!   (`access::handle`).
 //!
 //! The representations agree between a store and every load of its slot: a load's roots contain
 //! the stored pointer's, in one address space and one class (provenance joins them), and each
@@ -34,13 +38,19 @@
 //! bytes. An alloca whose address escapes (into memory, a call, an integer or an aggregate) is
 //! open, as is one whose pointer slot a data access or a copy other than a slot copy meets, unless
 //! it is a pool, which holds arena pointers alone, each of which a cell encodes
-//! (`memory::provenance::cells`). A pointer no cell encodes (a heap texture or sampler handle, the
-//! constants below) stored there writes nothing.
+//! (`memory::provenance::cells`). A heap texture or sampler handle, or a pointer no cell encodes
+//! (the constants below), stored there writes nothing.
+//!
+//! **Handles beside data**. An alloca whose slots a data access meets does not forward: its
+//! pointer loads read the bytes. The bytes of a texture or sampler handle are its resource ID,
+//! which the frontend's own copies of an argument buffer's members move as integers or by
+//! `memcpy`, and which a load reads there (`access::handle`). A store of a slot's handle, of a
+//! constexpr sampler or of an argument buffer's sampler writes that ID ([`data_store`]).
 //!
 //! Not implemented (`Unsupported{Lowering(Access), NotImplemented}`), where a load reads the slot:
-//! a heap texture or sampler handle, a constant pointer other than null, a threadgroup global's
-//! address, or a blob-form constant global's address; and a store whose slot group's loads read
-//! two encodings, and atomic cell accesses.
+//! a constant pointer other than null (a constexpr sampler among them), a threadgroup global's
+//! address, or a blob-form constant global's address; a store whose slot group's loads read two
+//! encodings; a store of an argument buffer's texture beside data; and atomic cell accesses.
 
 use std::collections::BTreeMap;
 
@@ -51,14 +61,15 @@ use crate::lower::arith::{Form, Held};
 use crate::lower::emit::EmitCx;
 use crate::lower::select::SelectCx;
 use crate::memory::arena::Arena;
+use crate::memory::handles;
 use crate::memory::leaf::{self, Leaf, Path};
-use crate::memory::provenance::{PrivForm, Repr, Root};
+use crate::memory::provenance::{HandleClass, PrivForm, Repr, Root};
 use crate::spirv::builder::FunctionBuilder;
 use crate::spirv::error::BResult;
 
 use super::emit::side;
 use super::local::{self, Home, LocalAccess, LocalPtr};
-use super::{blob, is_ptr_ty, operand, refuse, PtrSide};
+use super::{blob, handle, is_ptr_ty, operand, refuse, PtrSide};
 
 /// How a cell slot holds a pointer.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -67,6 +78,8 @@ pub enum Encoding {
     Word,
     /// A narrow fat pointer `(root, offset)`.
     Pair,
+    /// An argument buffer's texture or sampler, as its heap handle.
+    Heap(HandleClass),
 }
 
 /// What a cell store writes.
@@ -82,17 +95,19 @@ pub enum CellValue {
     Blob(LocalPtr),
     /// The null or an undefined pointer: zeros.
     Zero,
+    /// A static handle, as the heap handle the slot's loads read (`handle::plan_sides`).
+    Side(ValueId),
+    /// A static handle, as its resource ID ([`data_store`]).
+    Id(ValueId),
 }
 
 /// The encodings the loads of one slot group read ([`plan_reads`]).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub struct Reads {
-    /// Some load reads a `u32` word.
-    word: bool,
-    /// Some load reads a narrow fat pointer.
-    pair: bool,
-    /// Some load reads no cell encoding: a wide pointer's guest address, or a representation no
-    /// cell holds (that load is refused).
+    /// The encoding the first load reads.
+    one: Option<Encoding>,
+    /// Some load reads another encoding, or none: a wide pointer's guest address, or a
+    /// representation no cell holds (that load is refused).
     other: bool,
 }
 
@@ -102,8 +117,7 @@ impl Reads {
     /// internal invariant above all, is the planning's own failure and propagates.
     fn add(&mut self, enc: Result<Option<Encoding>, Error>) -> Result<(), Error> {
         match enc {
-            Ok(Some(Encoding::Word)) => self.word = true,
-            Ok(Some(Encoding::Pair)) => self.pair = true,
+            Ok(Some(enc)) => self.other |= *self.one.get_or_insert(enc) != enc,
             Ok(None) | Err(Error::Unsupported(_)) => self.other = true,
             Err(e) => return Err(e),
         }
@@ -112,11 +126,15 @@ impl Reads {
 
     /// Whether every load reads `enc`.
     fn only(self, enc: Encoding) -> bool {
-        !self.other
-            && match enc {
-                Encoding::Word => !self.pair,
-                Encoding::Pair => !self.word,
-            }
+        !self.other && self.one.is_none_or(|one| one == enc)
+    }
+
+    /// The class of the heap handles every load reads, when they do.
+    pub(super) fn heap(self) -> Option<HandleClass> {
+        match self.one {
+            Some(Encoding::Heap(class)) if !self.other => Some(class),
+            _ => None,
+        }
     }
 }
 
@@ -199,7 +217,12 @@ fn encoding(cx: &SelectCx<'_>, v: Value) -> Result<Option<Encoding>, Error> {
         Repr::Handle { cands, .. }
             if cx.memory.roots(cands).binary_search(&Root::Dynamic).is_ok() =>
         {
-            return Err(refuse(AccessCause::PointerCell))
+            match handles::heap_handle(cx.memory, v) {
+                Some(class @ (HandleClass::Texture | HandleClass::Sampler)) => {
+                    Encoding::Heap(class)
+                }
+                _ => return Err(refuse(AccessCause::PointerCell)),
+            }
         }
         Repr::Handle { .. }
         | Repr::TgPtr
@@ -219,8 +242,8 @@ fn encoding(cx: &SelectCx<'_>, v: Value) -> Result<Option<Encoding>, Error> {
 /// The leaf of an encoding at a slot aligned to `align` bytes.
 fn leaf(enc: Encoding, align: Option<Align>) -> Leaf {
     let lanes = match enc {
-        Encoding::Word => 1,
-        Encoding::Pair => 2,
+        Encoding::Word | Encoding::Heap(HandleClass::Texture) => 1,
+        Encoding::Pair | Encoding::Heap(_) => 2,
     };
     Leaf {
         form: Form {
@@ -239,6 +262,15 @@ fn leaf(enc: Encoding, align: Option<Align>) -> Leaf {
     }
 }
 
+/// The private-arena access of the resource ID at thread pointer `ptr`.
+pub(super) fn id_access(
+    cx: &mut SelectCx<'_>,
+    ptr: Value,
+    align: Option<Align>,
+) -> Result<LocalAccess, Error> {
+    slot(cx, ptr, Encoding::Heap(HandleClass::Sampler), align)
+}
+
 /// The private-arena access of the slot `ptr` addresses.
 fn slot(
     cx: &mut SelectCx<'_>,
@@ -248,7 +280,7 @@ fn slot(
 ) -> Result<LocalAccess, Error> {
     let home = Home::Arena(Arena::Private);
     if local::home_of(cx, ptr) != Some(home) {
-        return Err(cx.invariant("a forwarding cell outside the private arena"));
+        return Err(cx.invariant("a pointer slot outside the private arena"));
     }
     local::use_arena(cx, Arena::Private)?;
     Ok(LocalAccess {
@@ -373,7 +405,8 @@ fn group_reads(cx: &SelectCx<'_>, at: InstId) -> Result<Option<Reads>, Error> {
 
 /// The encoding and value store `at` writes: its pointer's own (`own`) when every load of its
 /// slot group reads that or none reads it, a blob pointer as `(BLOB_ROOT, offset)` when they all
-/// read a fat pointer, and zeros whatever they read.
+/// read a fat pointer, a static handle as a heap one when they all read those, and zeros whatever
+/// they read.
 fn agree(
     cx: &SelectCx<'_>,
     at: InstId,
@@ -384,6 +417,11 @@ fn agree(
         return Ok(own);
     };
     let (enc, value) = own;
+    if let (Some(class), CellValue::Value(v)) = (reads.heap(), value) {
+        if cx.families.access.heap_sides.contains_key(&v) {
+            return Ok((Encoding::Heap(class), CellValue::Side(v)));
+        }
+    }
     if value == CellValue::Zero || reads.only(enc) {
         return Ok(own);
     }
@@ -414,7 +452,7 @@ pub fn select(
         }
     }
     if !cx.memory.cells.accesses.contains(&at) {
-        return Ok(None);
+        return data_store(cx, at, inst);
     }
     // A pointer word whose pointer takes the integer path (a wide pointer's guest address) is
     // loaded as data.
@@ -471,9 +509,12 @@ pub fn select(
                     Err(e) => Err(e),
                 },
             };
-            // A pointer no cell encodes, stored where no load reads it, writes nothing.
+            // An argument buffer's handle, or a pointer no cell encodes, stored where no load
+            // reads it, writes nothing.
             let own = match own {
-                Err(Error::Unsupported(_)) if group_reads(cx, at)?.is_none() => {
+                Ok((Encoding::Heap(_), _)) | Err(Error::Unsupported(_))
+                    if group_reads(cx, at)?.is_none() =>
+                {
                     return Ok(Some(CellStrategy::Unread));
                 }
                 own => own?,
@@ -487,6 +528,41 @@ pub fn select(
         // An atomic cell access (a volatile one is selected as the plain one).
         _ => return Err(refuse(AccessCause::AtomicMemory)),
     }))
+}
+
+/// Select a plain store of a texture or sampler handle into private memory that holds data (module
+/// doc, **Handles beside data**): the handle's resource ID. `None` for any other store, and for an
+/// argument buffer's texture, whose handle no longer has its ID.
+fn data_store(
+    cx: &mut SelectCx<'_>,
+    at: InstId,
+    inst: &Inst,
+) -> Result<Option<CellStrategy>, Error> {
+    let InstKind::Store {
+        val,
+        ptr,
+        align,
+        volatile: false,
+        atomic: None,
+    } = &inst.kind
+    else {
+        return Ok(None);
+    };
+    if local::home_of(cx, *ptr) != Some(Home::Arena(Arena::Private)) {
+        return Ok(None);
+    }
+    let access = &cx.families.access;
+    let value = match cx.values.id(*val) {
+        Some(v) if access.data_handles.contains(&at) => CellValue::Id(v),
+        _ if handles::heap_handle(cx.memory, *val) == Some(HandleClass::Sampler) => {
+            CellValue::Value(operand(cx, *val)?)
+        }
+        _ => return Ok(None),
+    };
+    Ok(Some(CellStrategy::Store(CellAccess {
+        access: id_access(cx, *ptr, *align)?,
+        value: Some(value),
+    })))
 }
 
 /// Emit cell strategy `s`, defining value `vid` for a load.
@@ -509,6 +585,8 @@ pub fn emit(
                 Some(CellValue::Offset(o)) => fb.u32_value(o)?,
                 Some(CellValue::Blob(p)) => side(cx, fb, PtrSide::Blob(p))?,
                 Some(CellValue::Zero) => leaf::zero(fb, &a.access.leaf)?,
+                Some(CellValue::Side(x)) => handle::emit_side(cx, fb, x, false)?,
+                Some(CellValue::Id(x)) => handle::emit_side(cx, fb, x, true)?,
                 None => return Err(cx.fail("a cell store without a value")),
             };
             local::emit_access(cx, fb, &a.access, Some(v))?;

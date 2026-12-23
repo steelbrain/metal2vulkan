@@ -473,12 +473,13 @@ fn accept<P: PipelineArtifact>(
 /// The cause of the product refusal `error`, by its name (`Cause`'s `Debug`), where it is one the
 /// case checker's layoutless trace (`executor_contract::layoutless_handles`) exists to predict for
 /// an entry that reads handles out of a plain buffer: a pointer held in a memory cell in a form the
-/// lowering does not hold (`AccessCause::PointerCell`; for a handle, one of a dynamic root, which
-/// the thread-memory reason predicts), or a texture or sampler handle the handle domain does not
-/// lower (`Cause::ArgumentBuffer`), but `ArgumentBufferCause::HeapFeatures`, which names device
-/// capabilities a profile lacks, not a structure. `AccessCause::HandleUse` is none: it also names
-/// uses of handle arrays and of handle parameters of no slot, which no plain buffer's handle
-/// reaches, so its refusal says nothing of what the trace raises.
+/// lowering does not hold (`AccessCause::PointerCell`; for a handle, one stored where the loads read
+/// another form, which the thread-memory reason predicts), or a texture or sampler handle the
+/// handle domain does not lower (`Cause::ArgumentBuffer`), but `ArgumentBufferCause::HeapFeatures`,
+/// which names device capabilities a profile lacks, not a structure. `AccessCause::HandleUse` is
+/// none: beside a plain buffer's handle stored into memory that holds data, it names uses of handle
+/// arrays and of handle parameters of no slot, which no plain buffer's handle reaches, so its
+/// refusal says nothing of what the trace raises.
 pub fn handle_cause(error: &Error) -> Option<String> {
     let Error::Unsupported(refusal) = error else {
         return None;

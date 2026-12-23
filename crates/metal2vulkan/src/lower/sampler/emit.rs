@@ -1277,7 +1277,7 @@ pub(super) fn identity_sampler_element(
 
 /// Field `field` of the sampler table entry an argument buffer's sampler handle `handle` names: the
 /// handle is the entry's index, the null entry's 0 for a missed or null id. Under the identity
-/// domains the handle is the sampler's resource ID (`access::handle::emit_identity_sampler`): the
+/// domains the handle is the sampler's resource ID (`access::handle::identity_sampler_id`): the
 /// element is its guarded index and the flags its word.
 fn heap_sampler_field(
     cx: &mut EmitCx<'_>,

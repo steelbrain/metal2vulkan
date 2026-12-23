@@ -1739,7 +1739,7 @@ fn chosen_constexpr_samplers_beside_an_argument_buffer_texture_are_one_sample_wh
 /// texture through the sampler the argument buffer holds beside it
 /// (`engine/tail_argument_samplers`' kernels and `engine/tail_argument_cube_gradient`'s) takes the
 /// sampler's resource ID from the member's 8 bytes as its handle
-/// (`access::handle::emit_identity_sampler`): the sampler is the element of the set-1 sampler array
+/// (`access::handle::identity_sampler_id`): the sampler is the element of the set-1 sampler array
 /// of its use that the ID's guarded index names, and its word's fields are the ID's high word. No
 /// sampler table, nothing in set 0, and no sampler slot's ID, constexpr sampler index or execution
 /// status address pushed. Each passes L3 on every profile.

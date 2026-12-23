@@ -779,8 +779,12 @@ pub struct AccessPlan {
     /// The `select`s and `phi`s that take a static handle beside an argument buffer's
     /// ([`handle`]).
     pub heap_merges: BTreeSet<InstId>,
-    /// The static handles those merges take, each with its heap handle's parts.
+    /// The static handles those merges take, and those stored where argument buffers' handles are
+    /// read, each with its heap handle's parts.
     pub heap_sides: BTreeMap<ValueId, handle::HeapSide>,
+    /// The stores of static handles into thread memory held as data, each writing its handle's
+    /// resource ID ([`cell`]).
+    pub data_handles: BTreeSet<InstId>,
     /// The encodings the loads of each pointer-cell slot group read ([`cell`]), by group: planned
     /// before any store is selected ([`cell::plan_reads`]).
     pub cell_reads: BTreeMap<InstId, cell::Reads>,
@@ -854,7 +858,7 @@ pub struct AccessPlan {
     /// A heap read the shader checks observes its texel's alpha (`lower::texture`): every heap
     /// handle carries its texture's out-of-bounds-alpha flag beside its element
     /// (`memory::handles::Lookup::Flagged`), from the resource ID's word
-    /// (`access::handle::emit_identity_handle`).
+    /// (`access::handle::identity_handle`).
     pub heap_alpha: bool,
     /// Some visible-function table is read by its resource ID ([`function_table`]), which takes
     /// the zero range's address ([`place_zero_address`]).
