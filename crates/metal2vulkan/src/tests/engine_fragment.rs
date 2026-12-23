@@ -1629,6 +1629,64 @@ fn a_fragment_functions_derivatives_are_fine() {
     assert!(compiled >= 10, "{compiled} profiles compiled it");
 }
 
+/// A derivative of a `half` is a `half`, as Metal's library declares it: the `float` difference a
+/// device computes, which need be no `half`, is read by nothing but its rounding, `fwidth`'s two
+/// among them, on every committed profile. `fwidth`'s sum is the device's 16-bit one, whose
+/// rounding no driver folds, where the device has it.
+#[test]
+fn a_derivative_of_a_half_is_rounded_to_half() {
+    const DX_AND_DY: [u32; 2] = [210, 211]; // OpDPdxFine, OpDPdyFine
+    const FWIDTH: u32 = 212; // OpFwidthFine
+    const ROUNDINGS: [u32; 2] = [115, 116]; // OpFConvert, OpQuantizeToF16
+    const FUNCTION: u32 = 54; // OpFunction
+    const FLOAT_TYPE: u32 = 22; // OpTypeFloat
+    const SUM: u32 = 129; // OpFAdd
+    let Some(bc) = fixture("fragment_half_derivatives") else {
+        return;
+    };
+    for (stem, p) in committed_profiles().expect("committed profiles") {
+        let a = compile(&bc, "hd_differences", &p).unwrap_or_else(|e| panic!("{stem}: {e}"));
+        let words = &a.module.words;
+        let mut code = Vec::new();
+        let mut i = 5;
+        while i < words.len() {
+            let len = (words[i] >> 16) as usize;
+            assert!(len > 0 && i + len <= words.len(), "malformed module");
+            code.push((words[i] & 0xFFFF, &words[i + 1..i + len]));
+            i += len;
+        }
+        let half = (code.iter())
+            .find(|(op, operands)| *op == FLOAT_TYPE && operands[1] == 16)
+            .map(|(_, operands)| operands[0]);
+        let code = code
+            .into_iter()
+            .skip_while(|(op, _)| *op != FUNCTION)
+            .collect::<Vec<_>>();
+        assert!(code.iter().all(|(op, _)| *op != FWIDTH), "{stem}");
+        let sums = (code.iter().filter(|(op, _)| *op == SUM))
+            .map(|(_, operands)| Some(operands[0]) == half)
+            .collect::<Vec<bool>>();
+        assert_eq!(sums, [p.fields().leaf.float16], "{stem}: a 16-bit sum");
+        for derivative in DX_AND_DY {
+            let made = (code.iter().filter(|(op, _)| *op == derivative))
+                .map(|(_, operands)| operands[1])
+                .collect::<Vec<u32>>();
+            assert_eq!(made.len(), 2, "{stem}: opcode {derivative}");
+            for id in made {
+                let readers = (code.iter())
+                    .filter(|(op, operands)| *op != derivative && operands.contains(&id))
+                    .map(|(op, _)| *op)
+                    .collect::<Vec<u32>>();
+                assert!(
+                    !readers.is_empty() && readers.iter().all(|op| ROUNDINGS.contains(op)),
+                    "{stem}: opcode {derivative} is read by {readers:?}"
+                );
+            }
+        }
+        link_and_validate(&a, &p).unwrap_or_else(|e| panic!("{stem}: L3: {e}"));
+    }
+}
+
 /// The `SubpassData` images module `words` declares (`OpTypeImage` of that dimension).
 fn subpass_images(words: &[u32]) -> usize {
     let (mut i, mut n) = (5, 0);

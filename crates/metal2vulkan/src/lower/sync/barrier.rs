@@ -64,14 +64,19 @@
 //!   are four consecutive linear threads; the kernel then depends on `LocalSizeConstraint{multiple:
 //!   4}`, and the flattened simd tiers refuse it (`ComputeDerivativesWithSimd`,
 //!   `dispatch::plan_kernel`). A vertex function has no derivatives. Derivatives are tangled.
+//!   A `half`'s are rounded to `half`, and its `fwidth` is the rounded sum of the magnitudes of its
+//!   two rounded derivatives, as on an M3 Max (macOS 27.0.1, `half-derivatives` of the conformance
+//!   suite).
 
 use crate::air::intrinsics::{
     AirIntrinsic, Derivative, DerivativeOp, MemFlags, MemoryOrder as AirOrder, Sync, ThreadScope,
 };
-use crate::air::ir::{Callee, Inst, InstId, InstKind, Value, ValueId};
+use crate::air::ir::{BinOp as AirBin, Callee, Inst, InstId, InstKind, Value, ValueId};
 use crate::device::requirements::VkFeature;
 use crate::device::subgroup::{OpBits, SimdClass, Tier};
 use crate::error::{Capability, Error, Feature, LowerFamily, Unsupported};
+use crate::lower::arith::legal::{form_on, FloatFmt};
+use crate::lower::arith::{narrow, ops, Form};
 use crate::lower::emit::EmitCx;
 use crate::lower::select::{FamilyPlans, Plan, SelectCx};
 use crate::lower::strategy::{FamilyStrategy, Strategy};
@@ -79,7 +84,9 @@ use crate::pipeline::facts::RuntimeFact;
 use crate::pipeline::sym::{PushField, Stage, SEQ_CST_FENCE_WORD};
 use crate::spirv::builder::{FunctionBuilder, ModuleBuilder};
 use crate::spirv::error::BResult;
-use crate::spirv::ir::{AtomicOp, BinOp, DerivOp, ExecMode, MemoryOrder, Scope, Semantics};
+use crate::spirv::ids::Value as SValue;
+use crate::spirv::ir::{AtomicOp, BinOp, Contraction, DerivOp, ExecMode, GlslOp, MemoryOrder};
+use crate::spirv::ir::{Scope, Semantics};
 use std::borrow::Cow;
 
 fn not_lowered() -> Error {
@@ -149,11 +156,12 @@ pub struct Fence {
     pub total: bool,
 }
 
-/// A derivative of `value`.
+/// A derivative of `value`, whose type and the result's is `form` ([`derivative`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Deriv {
     pub op: DerivOp,
     pub value: ValueId,
+    pub form: Form,
 }
 
 /// The sync::barrier strategies.
@@ -190,7 +198,7 @@ impl FamilyStrategy for BarrierStrategy {
             BarrierStrategy::Barrier(b) => 16 + TOTAL_ORDER_WORDS * u32::from(b.total),
             BarrierStrategy::Fence(f) => 12 + TOTAL_ORDER_WORDS * u32::from(f.total),
             BarrierStrategy::NoFence => 0,
-            BarrierStrategy::Derivative(_) => 4,
+            BarrierStrategy::Derivative(d) => 28 + 3 * narrow::round_words(d.form),
         }
     }
 }
@@ -496,11 +504,11 @@ fn select_derivative(
     let [a] = args else {
         return Err(cx.invariant("a derivative without one operand"));
     };
-    // The operand and the result share the operand's lowered representation.
+    // The operand and the result share the operand's type.
     let ty = cx
         .value_ty(*a)
         .ok_or_else(|| cx.invariant("a derivative operand without a type"))?;
-    cx.lowered_repr(*a, ty)?;
+    let form = form_on(cx.entry, cx.profile, ty)?;
     let value = cx
         .values
         .id(*a)
@@ -518,7 +526,7 @@ fn select_derivative(
     };
     cx.tangled.insert(id);
     cx.derivatives.insert(id);
-    Ok(BarrierStrategy::Derivative(Deriv { op, value }))
+    Ok(BarrierStrategy::Derivative(Deriv { op, value, form }))
 }
 
 /// The scope a barrier or fence of Metal scope `scope` is emitted at: a simdgroup scope is
@@ -585,7 +593,7 @@ pub fn emit(
         BarrierStrategy::NoFence => Ok(()),
         BarrierStrategy::Derivative(d) => {
             let a = cx.operand(fb, d.value)?;
-            let x = fb.derivative(d.op, a)?;
+            let x = derivative(fb, d.op, d.form, a)?;
             match cx.plan.values.inst(at) {
                 Some(v) => {
                     cx.define(v, x);
@@ -595,6 +603,32 @@ pub fn emit(
             }
         }
     }
+}
+
+/// The derivative `op` of `a`, a value of type `form`, as a value of that type: a `half`'s is
+/// rounded to a `half`, which a difference of two need not be, and its `fwidth` is the rounded sum
+/// of the magnitudes of its two rounded derivatives, as Metal computes it: the device's 16-bit sum
+/// where the module computes `half` so, which keeps its rounding on a driver that folds a
+/// conversion's round trip.
+fn derivative(fb: &mut FunctionBuilder<'_>, op: DerivOp, form: Form, a: SValue) -> BResult<SValue> {
+    let (along_x, along_y) = match op {
+        DerivOp::Fwidth if form.is_narrow() => (DerivOp::DPdx, DerivOp::DPdy),
+        DerivOp::FwidthFine if form.is_narrow() => (DerivOp::DPdxFine, DerivOp::DPdyFine),
+        _ => {
+            let x = fb.derivative(op, a)?;
+            return narrow::round(fb, form, x);
+        }
+    };
+    let x = derivative(fb, along_x, form, a)?;
+    let x = fb.glsl(GlslOp::FAbs, &[x])?;
+    let y = derivative(fb, along_y, form, a)?;
+    let y = fb.glsl(GlslOp::FAbs, &[y])?;
+    if form.float_fmt() == Some(FloatFmt::Half) && fb.module().sixteen_bit_half() {
+        let apart = Contraction::Forbidden;
+        return ops::f16_binary(fb, AirBin::FAdd, form.lanes, apart, x, y);
+    }
+    let sum = fb.binary(BinOp::FAdd, x, y)?;
+    narrow::round(fb, form, sum)
 }
 
 #[cfg(test)]
