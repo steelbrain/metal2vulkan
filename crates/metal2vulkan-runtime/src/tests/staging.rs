@@ -218,6 +218,7 @@ fn a_copy_s_bands_hold_whole_rows_of_at_most_a_band() {
 mod on_device {
     use crate::device::lock;
     use crate::memory::{free_loose, QUIET_NANOS};
+    use crate::own_buffer::OwnKind;
     use crate::staging::{REGIONS, REGION_LEN};
     use crate::tests::command::on_device::{each_device, within, Release, Resume};
     use crate::tests::labels::Label;
@@ -225,6 +226,7 @@ mod on_device {
         Device, HostBytes, PixelFormat, Region, StorageMode, Texture, TextureDescriptor,
         TextureType, TextureUsage,
     };
+    use std::sync::atomic::Ordering::Relaxed;
     use std::sync::{Arc, Barrier};
     use std::thread;
     use std::time::Duration;
@@ -612,6 +614,52 @@ mod on_device {
                 read == bytes,
                 "{name}: the bytes read are the bytes written"
             );
+            drop(clock);
+        });
+    }
+
+    /// A write of the whole of a 3840 x 2160 `RGBA8Unorm` texture, eight bands, twice a region's
+    /// bytes, on a device whose every make of a staging region past the first fails out of memory
+    /// (`Stands::fail_own`): it waits for the first region's spans, makes no other, and its texels
+    /// read back as written, by a read that meets the same.
+    #[test]
+    fn every_device_copies_through_one_region_where_no_other_can_be_made() {
+        each_device(Label::StagingFurtherRefused, |name, _, device| {
+            // Held, so the device does not go quiet and give the first region back meanwhile.
+            let clock = device.core().pool.hold_idle_clock();
+            replace(name, &texture(name, &device));
+            let size = [3840, 2160, 1];
+            let large = shared(name, &device, PixelFormat::RGBA8Unorm, size);
+            let row: u64 = 3840 * 4;
+            let bytes = pattern(row * 2160);
+            let whole = Region {
+                origin: [0; 3],
+                size,
+            };
+            let counters = device.counters();
+            let made = counters.metrics().staging_region_allocations.count;
+            let fails = &device.core().stands.fail_own[OwnKind::Staging.place()];
+            fails.store(u32::MAX, Relaxed);
+            let written = large.replace_region(whole, 0, 0, HostBytes::from(&bytes[..]), row, 0);
+            let mut read = vec![0_u8; bytes.len()];
+            let answered = large.get_bytes(&mut read, row, 0, whole, 0, 0);
+            let refused = u32::MAX - fails.swap(0, Relaxed);
+            written.unwrap_or_else(|error| panic!("{name}: a replace: {error}"));
+            answered.unwrap_or_else(|error| panic!("{name}: a read: {error}"));
+            assert!(refused > 0, "{name}: a further region was asked");
+            assert_eq!(
+                (
+                    counters.gauges().staging_bytes,
+                    counters.metrics().staging_region_allocations.count - made
+                ),
+                (REGION_LEN, 0),
+                "{name}: the bytes staged and the further regions made"
+            );
+            assert!(
+                read == bytes,
+                "{name}: the bytes read are the bytes written"
+            );
+            println!("staging further refused: {name}: {refused} makes refused, one region");
             drop(clock);
         });
     }

@@ -1623,8 +1623,9 @@ impl Work {
     /// made, and takes its span there.
     /// The call takes the staging lock ([`Work::staging`]) and no work lock, but where it submits
     /// the uploads. The call is one of the device's events
-    /// ([`Pool::event`](crate::memory::Pool::event)). Where every region is made and none has
-    /// room, the call waits, without the locks, for what frees a region's oldest span: the earliest
+    /// ([`Pool::event`](crate::memory::Pool::event)). Where every region is made, or the make of a
+    /// further one failed, as it does on a device short of memory, and none made has room, the
+    /// call waits, without the locks, for what frees a region's oldest span: the earliest
     /// submission that carries one, or, where none is submitted, the uploads not yet submitted,
     /// submitted then, under the work lock. Where other calls hold every
     /// region's oldest span, still writing its bytes or reading them, the call sleeps on
@@ -1633,7 +1634,7 @@ impl Work {
     /// span until [`unread`](Self::unread), for a copy the host reads once it completed. The
     /// caller passes the stage to [`upload`](Self::upload).
     ///
-    /// Err: [`Error::Quiesced`]; what making a region can return; [`Error::Vulkan`] with
+    /// Err: [`Error::Quiesced`]; what making the first region can return; [`Error::Vulkan`] with
     /// `VK_ERROR_DEVICE_LOST` where the device is lost while the call waits.
     pub(crate) fn stage(&self, core: &Core, len: u64, read: bool) -> Result<Stage, Error> {
         debug_assert!(len <= BAND_LEN, "a band of {len} bytes");
@@ -1644,6 +1645,8 @@ impl Work {
         // The progress value known complete: what the completion thread has seen, or what this
         // call waited for.
         let mut completed = core.done.completed();
+        // Whether this call's make of a further region failed.
+        let mut short = false;
         loop {
             if staging.closed {
                 return Err(Error::Quiesced);
@@ -1668,9 +1671,18 @@ impl Work {
                     });
                 }
             }
-            // No room: a region more, in the first free slot.
-            if staging.regions.iter().any(Option::is_none) {
-                staging = self.make_region(core, staging)?;
+            // No room: a region more, in the first free slot, unless this call could make none and
+            // one is made, whose spans come free.
+            let made = staging.regions.iter().flatten().count();
+            if made < REGIONS && !(short && made > 0) {
+                staging = match self.make_region(core, staging) {
+                    Ok(staging) => staging,
+                    Err(_) if made > 0 => {
+                        short = true;
+                        self.staging()
+                    }
+                    Err(error) => return Err(error),
+                };
                 continue;
             }
             // What frees a span soonest: the earliest submission that carries a region's oldest,

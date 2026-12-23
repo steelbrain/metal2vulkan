@@ -1372,6 +1372,7 @@ labels! {
     StagingFill = "staging_fill",
     StagingFirstCopies = "staging_first_copies",
     StagingFurtherGone = "staging_further_gone",
+    StagingFurtherRefused = "staging_further_refused",
     StagingLockOrder = "staging_lock_order",
     StagingNoWait = "staging_no_wait",
     StallReadings = "stall_readings",

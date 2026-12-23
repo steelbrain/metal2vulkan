@@ -3426,40 +3426,41 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
   copy's thread (a copy that comes during a make waits for it, so one region is made at a time),
   and kept while the device is in use, so a copy that finds room in it allocates no memory. A
   copy that finds no room in the regions made makes a further region on its thread, while fewer
-  than four are made, and goes on without a wait. A further region is given back once no span of
-  it has been live for a second, whether or not the device is in use, and at once for a call short
-  of memory; once the device is quiet, every further region with no span live is given back, and
-  the first too where the device holds no block of the pool (a block the consumer took, a
-  texture block, or one of the runtime's own), and the next copy makes one again
-  (`Metrics::staging_region_allocations` counts each make). While the device holds such a
-  block, the first region stays through the quiet, so the copy after it allocates no memory.
-  Their bytes are never zeroed: each copy's span is written, by the host or by the copy,
-  before anything reads it. Each region is a ring: each copy takes a span at a multiple of 256
-  bytes in the first region with room, free again once the submission that carries the copy
-  completes and no `get_bytes` reads it. The uploads not yet submitted go, without a wait, once
-  their copies' spans take 8 MiB, so the GPU copies while the host writes the next. Where the
-  four regions have no room, the call waits for the earliest submission that carries a region's
-  oldest span, submitting the uploads first where none is submitted (`Metrics::upload_waits`);
-  where other calls still write the bytes of every region's oldest span, or hold them for a
-  `get_bytes` to read, it sleeps until a call releases one (`Metrics::staging_sleeps`). A copy
-  takes its span under the staging regions' own lock, and the work lock once a band, to record
-  the band's copy into the upload; a call that finds no room takes the work lock too, to submit
-  the uploads it waits for. A copy longer than 4 MiB goes through the regions in bands of whole rows of at most 4 MiB, each a span
-  of its own and a copy command of its own between two layout moves of the subresource of its
-  own, so no copy of any length allocates memory past the regions: a `replace_region`'s bands are
-  recorded as they are written, the GPU copying earlier ones while the host writes later ones, and
-  a `get_bytes`'s band is submitted, waited for and copied out before the next. The trade, against
-  a Shared staging buffer of the copy's own length made and freed per call: a burst of copies with
-  more than 16 MiB in flight holds up to 64 MiB of host memory until a second after its last use
-  of each further region, and makes each further region it needs once, on the thread of the copy
-  that first finds no room; since a further region is given back a second after its last use, a
-  program whose bursts past 16 MiB in flight come less often than once a second makes it again at
-  each burst, about 1 ms more a burst than that form on an RTX 2080, the price of holding no 64 MiB
-  idle; a large read takes several short waits, one a band, where that form takes one allocation and
-  one wait; and with 64 MiB in flight, a write's call waits for room where the GPU copies slower
-  than the host writes. That form's `vkAllocateMemory` alone took 88 ms in the longest call measured
-  on a Radeon 780M and 30 and 39 ms in the two longest on an RTX 2080. `Gauges::staging_bytes`
-  counts the regions made.
+  than four are made, and goes on without a wait; where that make fails, as on a device short of
+  memory, it waits for room in the regions made, so a copy fails for want of staging only where the
+  first region cannot be made. A further region is given back once no span of it has been live for a
+  second, whether or not the device is in use, and at once for a call short of memory; once the
+  device is quiet, every further region with no span live is given back, and the first too where the
+  device holds no block of the pool (a block the consumer took, a texture block, or one of the
+  runtime's own), and the next copy makes one again (`Metrics::staging_region_allocations` counts
+  each make). While the device holds such a block, the first region stays through the quiet, so the
+  copy after it allocates no memory. Their bytes are never zeroed: each copy's span is written, by
+  the host or by the copy, before anything reads it. Each region is a ring: each copy takes a span
+  at a multiple of 256 bytes in the first region with room, free again once the submission that
+  carries the copy completes and no `get_bytes` reads it. The uploads not yet submitted go, without
+  a wait, once their copies' spans take 8 MiB, so the GPU copies while the host writes the next.
+  Where the four regions have no room, the call waits for the earliest submission that carries a
+  region's oldest span, submitting the uploads first where none is submitted
+  (`Metrics::upload_waits`); where other calls still write the bytes of every region's oldest span,
+  or hold them for a `get_bytes` to read, it sleeps until a call releases one
+  (`Metrics::staging_sleeps`). A copy takes its span under the staging regions' own lock, and the
+  work lock once a band, to record the band's copy into the upload; a call that finds no room takes
+  the work lock too, to submit the uploads it waits for. A copy longer than 4 MiB goes through the
+  regions in bands of whole rows of at most 4 MiB, each a span of its own and a copy command of its
+  own between two layout moves of the subresource of its own, so no copy of any length allocates
+  memory past the regions: a `replace_region`'s bands are recorded as they are written, the GPU
+  copying earlier ones while the host writes later ones, and a `get_bytes`'s band is submitted,
+  waited for and copied out before the next. The trade, against a Shared staging buffer of the
+  copy's own length made and freed per call: a burst of copies with more than 16 MiB in flight holds
+  up to 64 MiB of host memory until a second after its last use of each further region, and makes
+  each further region it needs once, on the thread of the copy that first finds no room; since a
+  further region is given back a second after its last use, a program whose bursts past 16 MiB in
+  flight come less often than once a second makes it again at each burst, about 1 ms more a burst
+  than that form on an RTX 2080, the price of holding no 64 MiB idle; a large read takes several
+  short waits, one a band, where that form takes one allocation and one wait; and with 64 MiB in
+  flight, a write's call waits for room where the GPU copies slower than the host writes. That
+  form's `vkAllocateMemory` alone took 88 ms in the longest call measured on a Radeon 780M and 30
+  and 39 ms in the two longest on an RTX 2080. `Gauges::staging_bytes` counts the regions made.
 - `Texture::new_texture_view(pixel_format, texture_type, levels, slices, index)` is
   `newTextureViewWithPixelFormat:textureType:levels:slices:`, and with the texture's own type and
   every level and slice `newTextureViewWithPixelFormat:`. A view is a texture over the parent's
