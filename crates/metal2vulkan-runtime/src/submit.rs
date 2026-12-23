@@ -2314,7 +2314,8 @@ impl WorkState {
     /// last commit. An image made before it moves in the upload sealed at that commit, which lists
     /// it ([`Upload::homes`]) and goes ahead of the committed command buffers: the move and its
     /// zeroing may discard every byte of the image, those a command buffer committed since writes
-    /// among them, so it never waits for a later upload.
+    /// among them, so it never waits for a later upload. An upload sealed by a flush alone, with no
+    /// commit since, takes none: the move goes with the call, ahead of the next commit still.
     ///
     /// Err: as [`current`](Self::current).
     fn current_holding(
@@ -2322,7 +2323,7 @@ impl WorkState {
         core: &Core,
         held: &[Held],
     ) -> Result<(&mut Upload, Vec<Homing>), Error> {
-        self.current(core)?;
+        let number = self.current(core)?.number;
         let mut homes = Vec::new();
         for item in held {
             let Held::Texture(image) = item else {
@@ -2336,6 +2337,7 @@ impl WorkState {
             // `sealed` still records: only the submission that takes it from there, under this
             // lock, ends its command buffer (`submit`).
             let sealed = (self.sealed.iter_mut().rev())
+                .filter(|upload| upload.number < number)
                 .find(|upload| (upload.homes.iter()).any(|home| home.as_ptr() == listed));
             match sealed {
                 Some(upload) => {
