@@ -73,7 +73,7 @@ use crate::ir::{Type, TypeId, TypeTable, Visibility};
 use super::adapt;
 use super::fc;
 use super::fold::Folder;
-use super::renumber::{bodies, inst_refs, isomorphism, Bodies, Renumber, Syms};
+use super::renumber::{bodies, isomorphism, reached, Bodies, Renumber, Syms};
 use super::rewrite::{copied, filled, hold, invariant, retarget, scoped};
 use super::sccp::{self, FcState, Undefined};
 use super::static_init::{self, Unevaluable};
@@ -1041,102 +1041,22 @@ fn reach(
     m: &mut Meter,
     held: &mut usize,
 ) -> Result<Result<Plan, Error>, Error> {
-    let mut keep_f = filled(m, held, parts.funcs.len(), false)?;
-    let mut keep_g = filled(m, held, parts.globals.len(), false)?;
-    let mut keep_c = filled(m, held, parts.consts.len(), false)?;
-    let mut fstack = Vec::new();
-    let mut cstack: Vec<ConstId> = Vec::new();
-    match root {
-        Item::Func(f) => {
-            let k = keep_f
-                .get_mut(f.index())
-                .ok_or_else(|| invariant("the root out of range"))?;
-            *k = true;
-            fstack.push(f);
-        }
-        Item::Global(g) => {
-            let k = keep_g
-                .get_mut(g.index())
-                .ok_or_else(|| invariant("the root out of range"))?;
-            *k = true;
-            cstack.extend(parts.globals.get(g).and_then(|g| g.init));
-        }
-    }
-    loop {
-        while let Some(c) = cstack.pop() {
-            m.tick(1)?;
-            let slot = keep_c
-                .get_mut(c.index())
-                .ok_or_else(|| invariant("constant out of range"))?;
-            if *slot {
-                continue;
-            }
-            *slot = true;
-            let k = parts
-                .consts
-                .get(c)
-                .ok_or_else(|| invariant("constant out of range"))?;
-            hold(m, held, std::mem::size_of_val(k.value.children()))?;
-            cstack.extend_from_slice(k.value.children());
-            match k.value {
-                Const::GlobalAddr(g) => {
-                    let kg = keep_g
-                        .get_mut(g.index())
-                        .ok_or_else(|| invariant("global out of range"))?;
-                    if !*kg {
-                        *kg = true;
-                        match parts.globals.get(g).map(|g| (g.init, g.name)) {
-                            Some((Some(init), _)) => cstack.push(init),
-                            // A dynamic-library import: the search resolves it.
-                            Some((None, _)) if imports.binary_search(&Item::Global(g)).is_ok() => {}
-                            // Any other global the module only declares is defined nowhere
-                            // linking reads.
-                            Some((None, gname)) => {
-                                let gname = parts.symbols.get(gname).unwrap_or(b"?");
-                                return Ok(Err(not_implemented(gname, "global")));
-                            }
-                            None => return Err(invariant("global out of range")),
-                        }
-                    }
-                }
-                Const::FuncAddr(g) => {
-                    if let Some(k) = keep_f.get_mut(g.index()) {
-                        if !*k {
-                            *k = true;
-                            fstack.push(g);
-                        }
-                    }
-                }
-                _ => {}
-            }
-        }
-        let Some(f) = fstack.pop() else {
-            break;
-        };
-        m.tick(1)?;
-        let body = parts.funcs.get(f).and_then(|f| f.body.as_ref());
-        for inst in body.into_iter().flat_map(|b| b.insts.values()) {
-            m.tick(1)?;
-            inst_refs(
-                &inst.kind,
-                inst.ty,
-                |c| cstack.push(c),
-                |g| {
-                    if let Some(k) = keep_f.get_mut(g.index()) {
-                        if !*k {
-                            *k = true;
-                            fstack.push(g);
-                        }
-                    }
-                },
-                |_| {},
-            );
+    let module = (&parts.funcs, &parts.globals, &parts.consts);
+    let (funcs, globals) = reached(module, root, true, m, held)?;
+    for &g in &globals.order {
+        let global = (parts.globals.get(g)).ok_or_else(|| invariant("global out of range"))?;
+        // A dynamic-library import is the search's to resolve. Any other global the module only
+        // declares is defined nowhere linking reads.
+        let declared = global.init.is_none() && root != Item::Global(g);
+        if declared && imports.binary_search(&Item::Global(g)).is_err() {
+            let name = parts.symbols.get(global.name).unwrap_or(b"?");
+            return Ok(Err(not_implemented(name, "global")));
         }
     }
     Ok(Ok(Plan {
         root,
-        keep_g,
-        keep_f,
+        keep_g: globals.keep,
+        keep_f: funcs.keep,
     }))
 }
 

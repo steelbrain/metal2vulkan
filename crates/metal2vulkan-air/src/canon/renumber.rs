@@ -21,15 +21,16 @@ use std::sync::Arc;
 use crate::budget::Meter;
 use crate::error::Error;
 use crate::intrinsics::{AgxOp, LlvmIntrinsic, Template};
-use crate::ir::{Body, Call, CallAttrs, Callee, Const, ConstExpr, ConstId};
+use crate::ir::{Arena, Body, Call, CallAttrs, Callee, Const, ConstExpr, ConstId};
 use crate::ir::{ConstTable, Constant, FnAttrs, FuncId, Function, Global, GlobalId, Idx};
 use crate::ir::{InstKind, ParamAttrs, Section, Sym, Symbols, Type, TypeId};
 use crate::ir::{TypeTable, Value};
 
-use super::rewrite::{filled, invariant};
+use super::link::Item;
+use super::rewrite::{filled, hold, invariant};
 
 /// Call `f` on every constant, function, and type an instruction names directly.
-pub(super) fn inst_refs(
+fn inst_refs(
     kind: &InstKind,
     ty: TypeId,
     mut on_const: impl FnMut(ConstId),
@@ -63,6 +64,112 @@ pub(super) fn inst_refs(
             }
         }
         _ => {}
+    }
+}
+
+/// Items of one kind, each recorded once, in the order they were first reached.
+pub(super) struct Kept<I> {
+    /// By id: whether the item was reached.
+    pub keep: Vec<bool>,
+    pub order: Vec<I>,
+}
+
+impl<I: Idx> Kept<I> {
+    fn new(n: usize, m: &mut Meter, held: &mut usize) -> Result<Kept<I>, Error> {
+        // An item is pushed at most once, so the order never grows past `n`.
+        let mut order = Vec::new();
+        m.reserve(&mut order, n)?;
+        *held = held.saturating_add(n.saturating_mul(std::mem::size_of::<I>()));
+        let keep = filled(m, held, n, false)?;
+        Ok(Kept { keep, order })
+    }
+
+    /// Record item `i`; whether it was not reached before.
+    fn reach(&mut self, i: I) -> bool {
+        match self.keep.get_mut(i.index()) {
+            Some(k) if !*k => {
+                *k = true;
+                self.order.push(i);
+                true
+            }
+            _ => false,
+        }
+    }
+}
+
+/// The functions and globals item `root` reaches, itself included: through the calls and constants
+/// of its body or its initializer, and those of the initializers they name; and, where `bodies`,
+/// through the bodies of the functions it reaches too. A body's functions come in the order it
+/// calls them, then what its constants name, depth first in the order it names them and each
+/// constant its parts.
+pub(super) fn reached(
+    (funcs, globals, consts): (
+        &Arena<FuncId, Function>,
+        &Arena<GlobalId, Global>,
+        &ConstTable,
+    ),
+    root: Item,
+    bodies: bool,
+    m: &mut Meter,
+    held: &mut usize,
+) -> Result<(Kept<FuncId>, Kept<GlobalId>), Error> {
+    let mut kept_f = Kept::new(funcs.len(), m, held)?;
+    let mut kept_g = Kept::new(globals.len(), m, held)?;
+    let mut keep_c = filled(m, held, consts.len(), false)?;
+    let mut stack: Vec<ConstId> = Vec::new();
+    let found = match root {
+        Item::Func(f) => kept_f.reach(f),
+        Item::Global(g) => {
+            stack.extend(globals.get(g).and_then(|g| g.init));
+            kept_g.reach(g)
+        }
+    };
+    if !found {
+        return Err(invariant("the root out of range"));
+    }
+    let mut next = 0usize;
+    loop {
+        while let Some(c) = stack.pop() {
+            m.tick(1)?;
+            let k = consts
+                .get(c)
+                .ok_or_else(|| invariant("constant out of range"))?;
+            match keep_c.get_mut(c.index()) {
+                Some(kept) if !*kept => *kept = true,
+                _ => continue,
+            }
+            hold(m, held, std::mem::size_of_val(k.value.children()))?;
+            stack.extend(k.value.children().iter().rev());
+            match k.value {
+                Const::GlobalAddr(g) if kept_g.reach(g) => {
+                    stack.extend(globals.get(g).and_then(|g| g.init));
+                }
+                Const::FuncAddr(f) => {
+                    kept_f.reach(f);
+                }
+                _ => {}
+            }
+        }
+        let Some(&f) = kept_f.order.get(next).filter(|_| bodies || next == 0) else {
+            return Ok((kept_f, kept_g));
+        };
+        next += 1;
+        m.tick(1)?;
+        let body = funcs.get(f).and_then(|f| f.body.as_ref());
+        for inst in body.into_iter().flat_map(|b| b.insts.values()) {
+            m.tick(1)?;
+            inst_refs(
+                &inst.kind,
+                inst.ty,
+                |c| stack.push(c),
+                |f| {
+                    kept_f.reach(f);
+                },
+                |_| {},
+            );
+        }
+        // The walk pops the last pushed first.
+        stack.reverse();
     }
 }
 
