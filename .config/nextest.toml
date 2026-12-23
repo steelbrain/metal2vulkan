@@ -47,3 +47,13 @@ success-output = 'immediate'
 [[profile.default.overrides]]
 filter = 'package(metal2vulkan-runtime) & test(/::every_home_move_rt_records_is_counted$/)'
 success-output = 'immediate'
+
+# The runtime's device tests of a copied page's place print, where they pass too, the device, its
+# driver's version, the memory types, the allocations and the pages copied, so that a green run can
+# be compared with a red one. The ignored soak among them takes the device and the host whole.
+[[profile.default.overrides]]
+filter = 'package(metal2vulkan-runtime) & test(/::page_places::on_device::/)'
+success-output = 'immediate'
+
+[[profile.default.overrides]]
+filter = 'package(metal2vulkan-runtime) & test(/::page_places::on_device::soak_/)'

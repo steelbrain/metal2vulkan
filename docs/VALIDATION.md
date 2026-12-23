@@ -334,6 +334,19 @@ RUSTFLAGS='-Dwarnings --cfg m2v_gpu' cargo nextest run --release -p metal2vulkan
   --all-features -j 1 -E 'test(/_fuzz::.*_on_the_device/)'
 ```
 
+**Copied pages** (`crates/metal2vulkan-runtime/src/tests/page_places.rs`): threads that share one
+queue blit 1 MiB buffers, and the CPU compares each 4 KiB page of them after every turn. The suites
+run the pattern for 3 s, which holds the pattern and the comparison. An ignored soak runs it alone
+on eight threads, until its first wrong page or for 210 s. On a UHD Graphics 630 with Intel's
+Windows driver 31.0.101.2140 the soak met a wrong page after 31.7 s, and a plain Vulkan program of
+that pattern met one 38 times in 1,295 s. Both print the device, the driver's version, the memory
+types, the allocations and the pages copied, where they pass too:
+
+```sh
+RUSTFLAGS='--cfg m2v_gpu' cargo nextest run -p metal2vulkan-runtime --all-features \
+  --run-ignored only -E 'test(/::page_places::.*::soak_/)'
+```
+
 ## The matrix
 
 The matrix checks one commit on every lab GPU and on lavapipe at once. The lab's round runs it at

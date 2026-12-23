@@ -999,6 +999,8 @@ labels! {
     PaddedPhotoSurface = "padded_photo_surface",
     PaddedPhotoTime = "padded_photo_time",
     PaddedPhotoVariants = "padded_photo_variants",
+    PagePlaces = "page_places",
+    PagePlacesSoak = "page_places_soak",
     PartialCopies = "partial_copies",
     PassCountsAlphaPlane = "pass_counts_alpha_plane",
     PassCountsAlphaPlaneUnread = "pass_counts_alpha_plane_unread",
