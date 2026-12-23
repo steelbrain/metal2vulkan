@@ -15,6 +15,9 @@ const RADV: ([u32; 3], u32) = ([65_535; 3], 4_194_304);
 /// The task grid of the RTX 50 profiles: 4,194,304 along `x`, 65,535 along `y` and `z`.
 const NVIDIA: ([u32; 3], u32) = ([4_194_304, 65_535, 65_535], 4_194_304);
 
+/// A threadgroup of 2^64 + 4 threads.
+const PAST_64_BITS: [u32; 3] = [769_546, 494_770, 48_448_661];
+
 /// The refusal of a call's result, where it is one.
 fn refused<T>(result: Result<T, Error>) -> Option<Refusal> {
     match result {
@@ -65,6 +68,8 @@ fn a_mesh_threadgroup_past_metal_s_maximum_or_the_device_s_is_refused_by_its_own
         ([0, 1, 1], [1; 3], Stage::Object, [0, 1, 1]),
         ([1; 3], [1025, 1, 1], Stage::Mesh, [1025, 1, 1]),
         ([32, 32, 2], [1; 3], Stage::Object, [32, 32, 2]),
+        // 2^64 + 4 threads.
+        ([1; 3], PAST_64_BITS, Stage::Mesh, PAST_64_BITS),
     ] {
         let max = 128;
         assert_eq!(
@@ -238,6 +243,14 @@ fn an_object_grid_past_the_task_limits_runs_in_pieces() {
         limited(launch(grid, RADV)),
         Some(Limit::ObjectThreadgroups { groups: grid, max })
     );
+    // Counts whose product passes 64 bits: 2^64 and 2^64 + 4.
+    for grid in [[1 << 22, 1 << 21, 1 << 21], PAST_64_BITS] {
+        assert_eq!(
+            limited(launch(grid, RADV)),
+            Some(Limit::ObjectThreadgroups { groups: grid, max }),
+            "{grid:?}"
+        );
+    }
     let bytes = records([65_535, 64, 1], 3);
     assert_eq!(bytes.len(), 3 * RECORD as usize);
     assert_eq!(bytes[12..16], 65_535u32.to_le_bytes());

@@ -12,7 +12,8 @@
 //! its kernel does not read, a dispatch of four textures and eight buffers within its instruction
 //! budget and, past a dispatch of one buffer, within its buffer form's bar, a dispatch with its own
 //! `set_bytes` before it within the address form's instruction budget, a command buffer's
-//! first dispatch in a serial encoder at what it costs in a concurrent one, and Metal's refusals.
+//! first dispatch in a serial encoder at what it costs in a concurrent one, and Metal's refusals,
+//! that of a threadgroup whose threads pass 64 bits among them.
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 pub(crate) mod on_device {
@@ -1545,6 +1546,24 @@ entry:
             drop((queue, buffers));
             (device.release_block(block)).unwrap_or_else(|error| panic!("{name}: {error}"));
         });
+    }
+
+    /// A threadgroup of 2^64 + 4 threads, which a 64-bit product counts as 4, is past Metal's
+    /// maximum, as one of 1,025 is; one of the maximum is within it. No device is opened.
+    #[test]
+    fn a_threadgroup_whose_threads_pass_64_bits_is_past_metal_s_maximum() {
+        let interface = interface(Vec::new(), Vec::new(), 0);
+        let checked = |size| crate::encoder::size_checked(&interface, size);
+        assert!(checked([32, 32, 1]).is_ok());
+        for size in [[1_025, 1, 1], [769_546, 494_770, 48_448_661]] {
+            let max = 1024;
+            match checked(size) {
+                Err(Error::Refused(refusal)) => {
+                    assert_eq!(refusal, Refusal::ThreadgroupSize { size, max })
+                }
+                other => panic!("{size:?}: {other:?}"),
+            }
+        }
     }
 
     /// A dispatch whose kernel takes a bound buffer's address to be a multiple of an alignment
