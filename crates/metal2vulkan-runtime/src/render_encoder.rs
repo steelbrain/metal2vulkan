@@ -1121,6 +1121,9 @@ pub struct RenderCommandEncoder {
     patch_indices: [u64; 2],
     /// Whether the pipeline state renders into the pass's attachments' formats.
     renders_into: bool,
+    /// The last content a set made for the pass failed: the next set of the state that is set
+    /// makes it again, where one of the same state does nothing otherwise.
+    set_failed: bool,
     /// The viewports set whose depth range reaches past `[0, 1]` (`set_viewport`), bit `i`
     /// viewport `i`, found when they are set.
     past: u16,
@@ -1349,6 +1352,7 @@ impl CommandBuffer {
             factor_scale: 0.0,
             patch_indices: [0; 2],
             renders_into: false,
+            set_failed: false,
             past: 0,
             mapped: 0,
             refused: Some(DrawKind::AttachmentFormats),
@@ -2033,12 +2037,15 @@ impl RenderCommandEncoder {
     /// Err: [`Refusal::OtherDevice`] for another device's state; the error of making that content
     /// (as `new_render_pipeline_state`), whose draws the encoder then refuses: as
     /// `DrawKind::AttachmentFormats` where the state lacked colours, else as
-    /// `DrawKind::FetchedAttachment` where they fetch a 2D array attachment.
+    /// `DrawKind::FetchedAttachment` where they fetch a 2D array attachment. The state set again
+    /// tries to make it again.
     pub fn set_render_pipeline_state(&mut self, state: &RenderPipelineState) -> Result<(), Error> {
         if !state.is_of(self.building().device.core()) {
             return Err(Error::Refused(Refusal::OtherDevice));
         }
-        if self.base.as_ref().is_some_and(|set| set.is(state)) {
+        if self.base.as_ref().is_some_and(|set| set.is(state))
+            && !std::mem::take(&mut self.set_failed)
+        {
             return Ok(());
         }
         (self.command_buffer).bound(state.inner.tag.load(Relaxed), true);
@@ -2063,6 +2070,7 @@ impl RenderCommandEncoder {
         // Where that content failed, the state itself renders into the pass only where it lacked
         // no colour.
         self.renders_into = failed.is_none() || lacked == 0;
+        self.set_failed = failed.is_some();
         // SAFETY: as above.
         let lent = unsafe { self.building().lend_render_pipeline(&drawn) };
         self.set_base(lent);
@@ -2079,6 +2087,7 @@ impl RenderCommandEncoder {
     fn set_unrasterized(&mut self, state: &RenderPipelineState) -> Result<(), Error> {
         let made = state.unrasterized(&self.pass);
         self.renders_into = made.is_ok();
+        self.set_failed = made.is_err();
         // SAFETY: the encoder holds the borrow, and it ends before its command buffer commits.
         let lent = unsafe {
             self.building()
@@ -6245,12 +6254,14 @@ impl RenderCommandEncoder {
             return (runs.iter().enumerate()).try_for_each(|(at, of)| run(self, at, of));
         }
         let (own, renders_into) = (self.base.clone(), self.renders_into);
+        let set_failed = self.set_failed;
         let done = (runs.iter().enumerate()).try_for_each(|(at, of)| {
             if let Some(state) = &of.state {
                 self.set_render_pipeline_state(state)?;
             }
             run(self, at, of)
         });
+        self.set_failed |= set_failed;
         match (own, &self.base) {
             (Some(own), Some(set)) if own.is(set) => {}
             (Some(own), _) => {
