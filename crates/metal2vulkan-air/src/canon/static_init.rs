@@ -118,7 +118,7 @@ impl SVal {
     }
 
     /// This value, computed from one undefined by `by` where there is such.
-    fn from_part(self, by: Option<Undefined>) -> SVal {
+    fn undefined_by(self, by: Option<Undefined>) -> SVal {
         match (self, by) {
             (SVal::C(c), Some(by)) => SVal::Part(c, by),
             (SVal::Part(c, i), Some(by)) => SVal::Part(c, i.min(by)),
@@ -824,7 +824,7 @@ impl<'a> Eval<'a> {
             }
             _ => return Err(not_evaluable(at)),
         };
-        Ok(Step::Next(Some(v.from_part(self.part))))
+        Ok(Step::Next(Some(v.undefined_by(self.part))))
     }
 
     /// The IR type of an operand of `fr`'s function.
@@ -1294,7 +1294,7 @@ impl<'a> Eval<'a> {
                 None => None,
             };
             return match (value, by) {
-                (Some(c), by) => Ok(SVal::C(c).from_part(by)),
+                (Some(c), by) => Ok(SVal::C(c).undefined_by(by)),
                 (None, Some(by)) => Ok(SVal::Fc(by)),
                 (None, None) => Err(not_evaluable(at.clone())),
             };
@@ -1317,7 +1317,7 @@ impl<'a> Eval<'a> {
             })
             .collect::<Result<_, _>>()?;
         let mut next = consts.into_iter();
-        Ok(SVal::C(self.build(ty, &mut next, at, m)?).from_part(by))
+        Ok(SVal::C(self.build(ty, &mut next, at, m)?).undefined_by(by))
     }
 
     /// The lanes of a type each of whose bytes in memory is a byte of one lane's value: an
@@ -1559,7 +1559,7 @@ impl<'a> Eval<'a> {
             let mut out = Vec::with_capacity(images.len());
             for (o, t, image, by) in &images {
                 let k = self.bytes_const(*t, image, m)?.ok_or_else(err)?;
-                out.push((*o, SVal::C(k).from_part(*by)));
+                out.push((*o, SVal::C(k).undefined_by(*by)));
             }
             Ok(out)
         });
@@ -1670,7 +1670,7 @@ impl<'a> Eval<'a> {
                 let mut work = vec![(ty, c)];
                 while let Some((t, k)) = work.pop() {
                     if leaf(self.types, t) {
-                        out.push(SVal::C(k).from_part(v.part()));
+                        out.push(SVal::C(k).undefined_by(v.part()));
                         continue;
                     }
                     let members = self.members(t, k, at, m)?;
