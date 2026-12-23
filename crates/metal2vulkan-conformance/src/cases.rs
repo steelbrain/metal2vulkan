@@ -179,6 +179,7 @@ pub mod render_draw_forms;
 pub mod render_pass_descriptors;
 pub mod render_residency;
 pub mod render_state;
+pub mod resolve_one_aspect;
 pub mod resolve_read_only;
 pub mod resolve_then_load;
 pub mod resource_facts;
@@ -738,6 +739,7 @@ pub fn all() -> Vec<Box<dyn Case>> {
     cases.extend(stencil_resolve_pairs::all());
     cases.extend(stencil_beside_depth_samples::all());
     cases.extend(stencil_resolved_sample::all());
+    cases.push(Box::new(resolve_one_aspect::ResolveOneAspect));
     cases.extend(layered_targets::all());
     cases.extend(pass_attachment_pairs::all());
     cases.extend(pass_bound_pairs::all());
