@@ -908,16 +908,23 @@ pub enum Feature {
     /// imageblock's stage, parameters, layout, data operands, memory or slice write of a shape not
     /// modelled. Tile functions run on single-sample passes.
     Imageblocks,
-    /// A ray tracing intrinsic that does not decode: an intersector whose tags the grammar
-    /// rejects, or an `intersection_query` operation.
+    /// Ray tracing on a device without `rayQuery`, `accelerationStructure` and
+    /// `bufferDeviceAddress`, and forms no lowering is built for: an intersector of motion or
+    /// curves, an `intersection_query`, an acceleration structure that is not one entry argument,
+    /// or an intersection's primitive data.
     RayTracing,
-    /// A `matmul2d` or tensor form the canonical expansion does not model.
+    /// A Metal 4 tensor outside `matmul2d`'s modeled forms: one bound as an argument or an argument
+    /// buffer's member, an operation of one made in the function (an element, a stride), or a
+    /// `matmul2d` of extents, operands or a header's spelling that has no expansion.
     Tensors,
     /// A vertex function of a pass with a rasterization rate map that writes a viewport or
     /// render-target array index or follows tessellation, or any on a device without
     /// `shaderOutputViewportIndex`, `shaderDrawParameters` and `multiViewport`.
     RasterizationRateMap,
-    /// An undecoded indirect-command-buffer encoding intrinsic.
+    /// An indirect command encoded by a shader in a form not built (a compute command, a pipeline
+    /// state, a barrier, an object or mesh buffer, a buffer's own stride, or a draw of another
+    /// primitive type than triangles), or on a device without a feature it needs (the stage's
+    /// stores, `shaderDrawParameters`).
     GpuEncodedIndirectCommands,
 
     // ---- Device ----

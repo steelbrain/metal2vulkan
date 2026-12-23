@@ -37,7 +37,8 @@ The same lines are the runtime's `basis()` of those enums, which it writes into 
     scripts/refusal-surface/refusal_surface.py --check         # fail when a variant, its
                                                                # condition, basis or reach mark is
                                                                # stale (the site lists may drift),
-                                                               # or basis.rs is
+                                                               # has no doc comment, or basis.rs
+                                                               # is stale
     scripts/refusal-surface/refusal_surface.py --table         # print the plain table only
     scripts/refusal-surface/refusal_surface.py --missing-basis # list refusals whose basis is
                                                                # absent or malformed
@@ -1153,6 +1154,10 @@ def main():
             for r in stale[:10]:
                 print("changed:", " | ".join(r)[:200], file=sys.stderr)
             print("docs/REFUSALS.md is stale: rerun scripts/refusal-surface/refusal_surface.py", file=sys.stderr)
+            return 1
+        blank = [f"{s}::{v['name']}" for s, (_, out) in tables.items() for v in out if not v["what"]]
+        if blank:
+            print(f"no doc comment says what it blocks: {', '.join(blank)}", file=sys.stderr)
             return 1
         if missing:
             print(f"{len(missing)} variants without a reach mark (--missing-reach)", file=sys.stderr)
