@@ -98,3 +98,32 @@ pub(crate) fn steps<'a>(
         Some(step)
     })
 }
+
+/// The constant byte displacement of `getelementptr src_ty, _, indices..`; `None` where an index is
+/// no constant, the path names nothing, or it is not laid out.
+pub(crate) fn displacement(
+    tables: (&TypeTable, &ConstTable),
+    layouts: &TypeLayouts,
+    src_ty: TypeId,
+    indices: &[Value],
+) -> Option<i64> {
+    let mut off = 0i64;
+    for step in steps(tables, layouts, src_ty, indices) {
+        let by = match step? {
+            Step::Field(offset) => i64::try_from(offset).ok()?,
+            Step::Elements {
+                konst, elem, over, ..
+            } => {
+                let l = layouts.get(elem)?;
+                // LLVM steps a vector by its element's allocation size, which is where the element
+                // is stored only for byte-sized elements.
+                if matches!(over, Over::Vector(_)) && l.alloc_size != l.store_size {
+                    return None;
+                }
+                konst?.checked_mul(i64::try_from(l.alloc_size).ok()?)?
+            }
+        };
+        off = off.checked_add(by)?;
+    }
+    Some(off)
+}

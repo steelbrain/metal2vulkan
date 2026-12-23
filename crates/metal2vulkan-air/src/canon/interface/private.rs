@@ -46,7 +46,7 @@
 use crate::budget::Meter;
 use crate::error::Error;
 use crate::intrinsics::LlvmIntrinsic;
-use crate::ir::gep::{self, Over, Step};
+use crate::ir::gep;
 use crate::ir::{
     Body, Call, Callee, CastOp, ConstTable, Idx, Inst, InstId, InstKind, Type, TypeId, TypeLayouts,
     TypeTable, Value,
@@ -425,28 +425,9 @@ impl<'a> Private<'a> {
         self.consts.int(self.types, *v?)
     }
 
-    /// The constant byte displacement of `getelementptr src_ty, _, idx..` (`None`: not constant,
-    /// or not laid out).
+    /// The constant byte displacement of `getelementptr src_ty, _, idx..` ([`gep::displacement`]).
     fn displacement(&self, src_ty: TypeId, idx: &[Value]) -> Option<i64> {
-        let mut off = 0i64;
-        for step in gep::steps((self.types, self.consts), self.layouts, src_ty, idx) {
-            let by = match step? {
-                Step::Field(offset) => i64::try_from(offset).ok()?,
-                Step::Elements {
-                    konst, elem, over, ..
-                } => {
-                    let l = self.layouts.get(elem)?;
-                    // LLVM steps a vector by its element's allocation size, which is where the
-                    // element is stored only for byte-sized elements.
-                    if matches!(over, Over::Vector(_)) && l.alloc_size != l.store_size {
-                        return None;
-                    }
-                    konst?.checked_mul(i64::try_from(l.alloc_size).ok()?)?
-                }
-            };
-            off = off.checked_add(by)?;
-        }
-        Some(off)
+        gep::displacement((self.types, self.consts), self.layouts, src_ty, idx)
     }
 
     /// Whether instruction `inst` produces a (scalar) pointer.

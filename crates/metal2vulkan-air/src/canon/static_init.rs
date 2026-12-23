@@ -70,6 +70,7 @@ use crate::error::{Error, Feature, Unsupported};
 use crate::intrinsics::{
     AirIntrinsic, Convert, FunctionConstant, LlvmIntrinsic, NumKind, Rounding,
 };
+use crate::ir::gep;
 use crate::ir::inst::switch_dest;
 use crate::ir::layout::Endian;
 use crate::ir::ConstId;
@@ -1004,8 +1005,7 @@ impl<'a> Eval<'a> {
                 })) => c = *v,
                 Some(Const::Expr(ConstExpr::Gep { src_ty, ops, .. })) => {
                     let (base, idx) = ops.split_first().ok_or_else(|| not_evaluable(at.clone()))?;
-                    let idx: Vec<SVal> = idx.iter().map(|&k| SVal::C(k)).collect();
-                    let off = self.offset(*src_ty, &idx, at)?;
+                    let off = self.offset(*src_ty, idx.iter().map(|&k| Some(k)), at)?;
                     extra = extra
                         .checked_add(off)
                         .ok_or_else(|| not_evaluable(at.clone()))?;
@@ -1016,61 +1016,22 @@ impl<'a> Eval<'a> {
         }
     }
 
-    /// The byte offset of `getelementptr src_ty, _, idx...` (constant indices only).
-    fn offset(&self, src_ty: TypeId, idx: &[SVal], at: &Location) -> Result<u64, Error> {
-        let err = || not_evaluable(at.clone());
-        let index = |v: &SVal| -> Result<i64, Error> {
-            let SVal::C(c) = *v else { return Err(err()) };
-            let bits = self
-                .folder
-                .consts
-                .ty(c)
-                .and_then(|t| self.types.int_bits(t))
-                .ok_or_else(err)?;
-            let x = self.folder.int(c).ok_or_else(err)?;
-            let shift = 64 - u32::from(bits.clamp(1, 64));
-            Ok(((x << shift) as i64) >> shift)
-        };
-        let Some((first, rest)) = idx.split_first() else {
-            return Ok(0);
-        };
-        let size = self.layouts.alloc_size(src_ty).ok_or_else(err)?;
-        let mut off = index(first)?
-            .checked_mul(i64::try_from(size).map_err(|_| err())?)
-            .ok_or_else(err)?;
-        let mut ty = src_ty;
-        for x in rest {
-            let i = index(x)?;
-            let (step, next) = match self.types.get(ty) {
-                Some(Type::Struct { fields, .. }) => {
-                    let k = usize::try_from(i).map_err(|_| err())?;
-                    let offs = self.layouts.field_offsets(ty).ok_or_else(err)?;
-                    let o = *offs.get(k).ok_or_else(err)?;
-                    (
-                        i64::try_from(o).map_err(|_| err())?,
-                        *fields.get(k).ok_or_else(err)?,
-                    )
-                }
-                // A vector steps by its element's allocation size (LLVM's GEP rule), taken only
-                // for byte-sized elements, where that is also where the element is stored.
-                Some(Type::Array { elem, .. } | Type::Vector { elem, .. }) => {
-                    let l = self.layouts.get(*elem).ok_or_else(err)?;
-                    let vector = matches!(self.types.get(ty), Some(Type::Vector { .. }));
-                    if vector && l.alloc_size != l.store_size {
-                        return Err(err());
-                    }
-                    (
-                        i.checked_mul(i64::try_from(l.alloc_size).map_err(|_| err())?)
-                            .ok_or_else(err)?,
-                        *elem,
-                    )
-                }
-                _ => return Err(err()),
-            };
-            off = off.checked_add(step).ok_or_else(err)?;
-            ty = next;
-        }
-        u64::try_from(off).map_err(|_| err())
+    /// The byte offset of `getelementptr src_ty, _, idx...` (constant indices only, and none that
+    /// leads before the base).
+    fn offset(
+        &self,
+        src_ty: TypeId,
+        idx: impl Iterator<Item = Option<ConstId>>,
+        at: &Location,
+    ) -> Result<u64, Error> {
+        idx.map(|c| c.map(Value::Const))
+            .collect::<Option<Vec<_>>>()
+            .and_then(|idx| {
+                let tables = (self.types, &*self.folder.consts);
+                gep::displacement(tables, self.layouts, src_ty, &idx)
+            })
+            .and_then(|off| u64::try_from(off).ok())
+            .ok_or_else(|| not_evaluable(at.clone()))
     }
 
     fn gep(&self, src_ty: TypeId, base: SVal, idx: &[SVal], at: &Location) -> Result<SVal, Error> {
@@ -1084,6 +1045,10 @@ impl<'a> Eval<'a> {
                 .ok_or_else(|| not_evaluable(at.clone()))?,
             SVal::Fc(_) | SVal::Part(..) | SVal::Opaque => return Ok(base),
         };
+        let idx = idx.iter().map(|v| match v {
+            SVal::C(c) => Some(*c),
+            _ => None,
+        });
         let off = self.offset(src_ty, idx, at)?;
         Ok(SVal::Ptr(
             g,
