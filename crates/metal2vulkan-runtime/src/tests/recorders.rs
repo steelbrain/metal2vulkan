@@ -6,7 +6,8 @@
 //! again. A command buffer of many segments leaves its recorder with a command buffer for each;
 //! once the device is quiet the idle recorders keep `QUIET_SPARE` past their first ones, and the
 //! driver's memory behind the others goes back. A frame like the one before it makes no command
-//! buffer anew, in use or after a quiet second.
+//! buffer anew, in use or after a quiet second. A completed handler's own reads and uploads of
+//! textures give back their recorders, and the textures it dropped their memory, while it runs.
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 pub(crate) mod on_device {
@@ -16,7 +17,10 @@ pub(crate) mod on_device {
     use crate::record::{self, Recorder, IDLE_MAX, QUIET_SPARE, WARM};
     use crate::tests::command::on_device::{each_device, fill, finished, within, word, Arena};
     use crate::tests::labels::Label;
-    use crate::{Buffer, CommandBuffer, CommandQueue};
+    use crate::{
+        Buffer, CommandBuffer, CommandQueue, Device, IndexClass, PixelFormat, Region, StorageMode,
+        TextureDescriptor, TextureType,
+    };
 
     /// A resource id each recorder marks, so its hazard table holds 4,096 marks.
     const ID: u32 = 4095;
@@ -46,6 +50,110 @@ pub(crate) mod on_device {
         for recorder in recorders {
             core.recorders.give_back(core, recorder);
         }
+    }
+
+    /// A completed handler, which holds every round of the completion side while it runs, reads one
+    /// small texture 200 times: the reads make few recorders past the few they keep in flight. Then
+    /// it makes, writes and drops forty textures of 8 MiB, twice: each written whole, which waits for
+    /// staging, then each written in a corner, which waits for nothing. While the handler still runs
+    /// and drops small ones, the images left alive fall within those of the uploads not yet submitted
+    /// (64 MiB) and of the few that completed and are kept.
+    #[test]
+    fn a_handler_s_reads_and_uploads_give_back_what_completed() {
+        use crate::submit::{UPLOADS_KEPT, UPLOAD_BYTES};
+        use std::{
+            sync::mpsc,
+            time::{Duration, Instant},
+        };
+        const LEN: u64 = 8 << 20;
+        let bound = UPLOAD_BYTES + (UPLOADS_KEPT as u64 + 3) * LEN;
+        each_device(Label::RecordersInAHandler, |name, _, device| {
+            let core = device.core();
+            (device.grant_indices(IndexClass::Texture, 4096, 1)).expect("a grant");
+            let texture = move |device: &Device, side: [u32; 2]| {
+                let mut d = TextureDescriptor::new(
+                    TextureType::Type2D,
+                    PixelFormat::RGBA8Unorm,
+                    side[0],
+                    side[1],
+                );
+                d.storage_mode = StorageMode::Shared;
+                device.new_texture(&d, Some(4096)).expect("a texture")
+            };
+            let region = |side: [u32; 2]| Region {
+                origin: [0; 3],
+                size: [side[0], side[1], 1],
+            };
+            let small = texture(&device, [16, 16]);
+            (small.replace_region(region([16, 16]), 0, 0, (&[7; 1024][..]).into(), 64, 0))
+                .expect("an upload");
+            let (own, (say, said)) = (device.clone(), mpsc::channel());
+            let queue = device.new_command_queue(4).expect("a queue");
+            let command_buffer = queue.command_buffer().expect("a command buffer");
+            (command_buffer.add_completed_handler(move |_| {
+                let core = own.core();
+                let made = core.recorders.made();
+                let mut bytes = [0; 1024];
+                for _ in 0..200 {
+                    (small.get_bytes(&mut bytes, 64, 0, region([16, 16]), 0, 0)).expect("a read");
+                }
+                let made = core.recorders.made() - made;
+                let held = || {
+                    let gauges = own.counters().gauges();
+                    gauges.texture_block_bytes + gauges.texture_own_bytes
+                };
+                let before = held();
+                let texels = vec![1u8; LEN as usize];
+                let side = [2048, 1024];
+                let left = [side, [16, 16]].map(|filled| {
+                    let row = u64::from(filled[0]) * 4;
+                    let bytes = &texels[..(row * u64::from(filled[1])) as usize];
+                    for _ in 0..40 {
+                        let large = texture(&own, side);
+                        (large.replace_region(region(filled), 0, 0, bytes.into(), row, 0))
+                            .expect("an upload");
+                        drop(large);
+                    }
+                    // The reaper gives back what completed as it looks at a later release, and the
+                    // last few textures completed behind the last of the forty.
+                    let deadline = Instant::now() + Duration::from_secs(10);
+                    while held() > before + bound && Instant::now() < deadline {
+                        let later = texture(&own, [16, 16]);
+                        (later.replace_region(
+                            region([16, 16]),
+                            0,
+                            0,
+                            (&[7; 1024][..]).into(),
+                            64,
+                            0,
+                        ))
+                        .expect("an upload");
+                        drop(later);
+                        std::thread::sleep(Duration::from_millis(1));
+                    }
+                    held().saturating_sub(before)
+                });
+                let _ = say.send((made, left, bytes == [7; 1024]));
+            }))
+            .expect("a handler");
+            command_buffer.commit().expect("a commit");
+            finished(name, &command_buffer);
+            let (made, left, read) = said.recv().expect("the handler ran");
+            println!("{name}: 200 reads made {made} recorders; forty textures left {left:?} bytes");
+            assert!(read, "{name}: the bytes read");
+            assert!(
+                made <= UPLOADS_KEPT as u64 + 2,
+                "{name}: {made} recorders made"
+            );
+            assert!(
+                left.iter().all(|&left| left <= bound),
+                "{name}: {left:?} bytes held for textures dropped"
+            );
+            within("the recorders to come back", || {
+                core.recorders.taken() == core.recorders.resets()
+            });
+            drop((command_buffer, queue, device));
+        });
     }
 
     /// A burst of [`IDLE_MAX`] and 8 recorders, given back: the first [`WARM`] kept their memory and

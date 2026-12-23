@@ -480,6 +480,8 @@ fn do_job(core: &Arc<Core>, job: Job) {
                 let held = Held::Texture(image);
                 core.work.release(core, &held, bytes);
             }
+            // The textures released before it, which uploads submitted since hold.
+            core.done.give_back_reached(core);
             reaper.done();
         }
         Job::Teardown(teardown) => teardown(core),

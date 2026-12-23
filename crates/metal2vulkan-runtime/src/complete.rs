@@ -54,7 +54,7 @@ use crate::event::{EventInner, Listener};
 use crate::fault::{self, FaultRange, LossTiming, Timed};
 use crate::queue::QueueInner;
 use crate::record::Recorder;
-use crate::submit::{Ended, Finished, Unsignalled, Upload};
+use crate::submit::{Ended, Finished, Unsignalled, Upload, UPLOADS_KEPT};
 use crate::times::{self, Calibration, Pair, Spans};
 use ash::vk;
 use std::collections::VecDeque;
@@ -236,6 +236,12 @@ impl DoneState {
         self.cbs_in_flight += 1;
         let at = (self.flight).partition_point(|other| other.value <= command.value);
         self.flight.insert(at, command);
+    }
+
+    /// The uploads among the first `reached` in flight.
+    fn uploads(&self, reached: usize) -> usize {
+        let upload = |retiree: &&Retiree| matches!(retiree.item, Item::Upload(_));
+        self.flight.range(..reached).filter(upload).count()
     }
 }
 
@@ -721,6 +727,57 @@ impl Done {
         );
         state.watched.extend(watch);
         self.wake(&mut state, true);
+    }
+
+    /// From a thread that saw progress `value` complete: where more than [`UPLOADS_KEPT`] uploads up
+    /// to it are still in flight, gives back what they hold and their recorders, on this thread. A
+    /// round of the completion side does so otherwise, and none begins while a handler or a listener
+    /// runs, whose own calls may be what uploads. The GPU is done with each, and nothing else of the
+    /// round's order depends on it: the last retiree up to `value` stays in its place, as an
+    /// [`Item::Part`] where it was an upload, so the round sees the same progress. An upload the
+    /// submit thread has not handed over yet stays too, for a later call or the round.
+    pub(crate) fn give_back_uploads(&self, core: &Core, value: u64) {
+        let mut state = self.lock();
+        let reached = state
+            .flight
+            .partition_point(|retiree| retiree.value <= value);
+        if state.uploads(reached) <= UPLOADS_KEPT {
+            return;
+        }
+        let mut uploads = Vec::new();
+        let mut at = 0;
+        state.flight.retain_mut(|retiree| {
+            at += 1;
+            match retiree.item {
+                Item::Upload(_) | Item::Part if at <= reached => {
+                    uploads.push(std::mem::replace(&mut retiree.item, Item::Part));
+                    at == reached
+                }
+                _ => true,
+            }
+        });
+        drop(state);
+        for item in uploads {
+            if let Item::Upload(upload) = item {
+                upload.retire(core);
+            }
+        }
+    }
+
+    /// [`give_back_uploads`](Self::give_back_uploads) up to the progress the semaphore reached, from
+    /// a thread that waited for none of it: the reaper, as it looks at a texture released while an
+    /// upload held it. The semaphore is read only where more than [`UPLOADS_KEPT`] uploads are in
+    /// flight. A lost device's stay for the round.
+    pub(crate) fn give_back_reached(&self, core: &Core) {
+        {
+            let state = self.lock();
+            if state.uploads(state.flight.len()) <= UPLOADS_KEPT {
+                return;
+            }
+        }
+        if let Ok(value) = self.read(core) {
+            self.give_back_uploads(core, value);
+        }
     }
 
     /// Command buffers that retire with no submission of their own, each with its error where

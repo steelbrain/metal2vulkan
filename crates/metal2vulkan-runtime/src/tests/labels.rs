@@ -1237,6 +1237,7 @@ labels! {
     RealSizeTwoTargetLoops = "real_size_two_target_loops",
     RecordersBurst = "recorders_burst",
     RecordersFrames = "recorders_frames",
+    RecordersInAHandler = "recorders_in_a_handler",
     RecordersQuiet = "recorders_quiet",
     RefusedComputeNames = "refused_compute_names",
     ReleaseAfterLoss = "release_after_loss",

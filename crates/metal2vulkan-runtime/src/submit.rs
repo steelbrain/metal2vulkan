@@ -185,6 +185,12 @@ pub(crate) fn room(in_flight: &VecDeque<(u64, u64)>, run: u64) -> bool {
 /// longer than this gets one more submission behind it each time, in its place in the order.
 pub(crate) const ROOM_LIMIT: Duration = Duration::from_secs(15);
 
+/// The uploads that completed and wait for a round of the completion side, past which a read's own
+/// thread, or the reaper as it looks at a released texture, gives them back
+/// (`Done::give_back_uploads`): the round takes them on its own thread where no handler holds it,
+/// so a plain loop of reads resets no command pool.
+pub(crate) const UPLOADS_KEPT: usize = 8;
+
 /// The calls the uploads not yet submitted record at most: a call past them waits for them to
 /// complete.
 pub(crate) const UPLOAD_ENTRIES: usize = 4096;

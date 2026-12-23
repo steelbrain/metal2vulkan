@@ -9546,6 +9546,7 @@ impl Texture {
             }
             core.work.unread(&stage);
             waited?;
+            core.done.give_back_uploads(core, value);
         }
         Ok(())
     }
