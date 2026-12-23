@@ -38,6 +38,8 @@
 //!   barrier interrupts the rendering.
 //! - P written before and after an event wait another queue's write of Q runs behind, and Q before
 //!   it and P after it where that queue wrote P: the write after the wait finds what the queue ran.
+//! - One encoder that binds memory another API shares and whose second dispatch's check ends the
+//!   segment: both segments hand that memory over.
 //! - A host write of a texture a buffer's fill left stale: the host write moves it, its next GPU
 //!   write (its mipmaps, a blit into another region, a pass that loads it) moves nothing, and the
 //!   region the host wrote holds the host's texels.
@@ -62,11 +64,11 @@ mod on_device {
     use crate::texture::TextureObject;
     use crate::{
         Block, Buffer, BufferLayout, ColorAttachmentDescriptor, CommandBuffer, CommandQueue,
-        ComputeCommandEncoder, CullMode, Device, DispatchType, Error, FunctionDescriptor, Gap,
-        HeapRange, HostBytes, IndexBuffer, IndexClass, IndexType, LoadAction, MemoryClass,
-        PixelFormat, PrimitiveType, Region, RenderPassDescriptor, RenderPipelineDescriptor,
-        RenderPipelineState, StageSource, StorageMode, StoreAction, TextureDescriptor,
-        TexturePlace, TextureType, TextureUsage, VisibilityResultMode,
+        ComputeCommandEncoder, CullMode, Device, DispatchType, Error, ExportHandle,
+        FunctionDescriptor, Gap, HeapRange, HostBytes, IndexBuffer, IndexClass, IndexType,
+        LoadAction, MemoryClass, PixelFormat, PrimitiveType, Region, RenderPassDescriptor,
+        RenderPipelineDescriptor, RenderPipelineState, StageSource, StorageMode, StoreAction,
+        TextureDescriptor, TexturePlace, TextureType, TextureUsage, VisibilityResultMode,
     };
     use metal2vulkan::library::{FunctionConstantValue, FunctionConstantValues, Library};
     use metal2vulkan::metal::{DataType, VertexFormat};
@@ -311,6 +313,68 @@ mod on_device {
             drop((p, q, inputs, out, buffers, queue));
             (device.release_block(block)).unwrap_or_else(|error| panic!("{name}: {error}"));
             println!("heap checks: {name}: a check behind an alias's read heads a segment");
+        });
+    }
+
+    /// One encoder with a buffer in a block another API shares bound: a dispatch that reads P into
+    /// it, then one that writes Q from it, before which the segment ends for Q's check. Both
+    /// segments use the buffer, so both hand it over, though it was bound in the first alone.
+    #[test]
+    fn every_device_hands_shared_memory_over_on_both_sides_of_a_heap_check() {
+        let Some(libraries) = libraries() else {
+            return;
+        };
+        each_device(Label::AliasHandedOver, |name, _, device| {
+            let foreign = (device.extensions().iter())
+                .any(|n| n.as_c_str() == ash::ext::queue_family_foreign::NAME);
+            let Some(handle) = ExportHandle::ALL.into_iter().find(|handle| {
+                device.core().exports.offers(*handle) && (foreign || !handle.foreign())
+            }) else {
+                println!("heap checks: {name}: SKIPPED: exports no memory");
+                return;
+            };
+            let kernels = kernels(name, &device, &libraries);
+            let _grant = (device.grant_indices(IndexClass::Texture, FIRST, 4))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let (block, heap) = heap(name, &device);
+            let Pair { p, q, inputs, .. } = pair(name, &device, heap);
+            let (shared, export) = (device.new_exported_block(handle, TEXELS))
+                .unwrap_or_else(|error| panic!("{name}: {handle:?}: {error}"));
+            let texels = (device.new_buffer(shared.id, 0, TEXELS, None))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let queue = device.new_command_queue(4).expect("a queue");
+            settle(name, &queue, &kernels, [(&q, &inputs[1]), (&p, &inputs[0])]);
+            let encode = || {
+                let cb = queue.command_buffer().expect("a command buffer");
+                let mut e = (cb.compute_command_encoder(DispatchType::Serial)).expect("an encoder");
+                done(name, e.set_buffer(Some(&texels), 0, 0));
+                done(name, e.set_bytes(&p.width.to_ne_bytes(), 1));
+                for (state, texture) in [(&kernels.read, &p.texture), (&kernels.write, &q.view)] {
+                    done(name, e.set_compute_pipeline_state(state));
+                    done(name, e.set_texture(Some(texture), 0));
+                    done(name, e.dispatch_threads([p.width, p.height, 1], [8, 8, 1]));
+                }
+                e.end_encoding();
+                cb
+            };
+            let listed = encode();
+            let (checks, handed) = (
+                listed.alias_checks_for_test(),
+                listed.handed_over_for_test(),
+            );
+            println!("heap checks: {name}: {handle:?}: checks {checks:?}, handed over {handed:?}");
+            // And one that runs, under the validation layer.
+            run(name, &encode());
+            assert_eq!(checks, [0, 1], "{name}: a segment ended for Q's check");
+            assert_eq!(
+                handed,
+                [1, 1],
+                "{name}: the segments that hand the block over"
+            );
+            drop((listed, p, q, inputs, texels, export, queue));
+            for block in [block, shared] {
+                (device.release_block(block)).unwrap_or_else(|error| panic!("{name}: {error}"));
+            }
         });
     }
 

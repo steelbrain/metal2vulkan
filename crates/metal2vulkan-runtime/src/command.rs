@@ -827,6 +827,9 @@ pub(crate) struct Segment {
     /// its start and releases it to that family at its end, before its signals
     /// (`crate::submit::parts`).
     pub(crate) handed: HandedList,
+    /// It goes on with the encoder of the segment before it, which a check of a heap placement
+    /// ended ([`Building::aliases`]): the encoder's bindings, noted for that one, are its too.
+    continues: bool,
     /// The checks at its head and its writes of heap placements with links (`crate::alias`),
     /// where it has any: staged, a command buffer of moves leads it where the checks find one
     /// owed.
@@ -1869,6 +1872,18 @@ impl CommandBuffer {
             .collect()
     }
 
+    /// For the device tests: how many resources in memory another API shares each of its segments
+    /// so far hands over (`crate::handed`), in order, listed as its commit lists them.
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    pub(crate) fn handed_over_for_test(&self) -> Vec<usize> {
+        let mut state = self.state();
+        let building = (state.building.as_deref_mut()).expect("a command buffer not yet committed");
+        building.list_handed();
+        (building.gpu.segments.iter())
+            .map(|segment| (&segment.handed).into_iter().count())
+            .collect()
+    }
+
     /// For the device tests: keeps `textures` and `states` until the command buffer retires, as
     /// an encoder that binds them does.
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
@@ -2144,10 +2159,11 @@ impl Building {
     /// from what its encoder calls noted ([`ByKind::handed`](crate::kept::ByKind::handed)), once
     /// its commands end at its commit, off the work lock. In order: a segment after one that
     /// signals takes that one's list first, as a resource kept after the signal is kept for the
-    /// command that split; then each resource noted in it, with each living resource that aliases
-    /// its memory (`crate::handed::HandedList`), each surface's set taken once for the commit
-    /// (`crate::handed::Taken`), whatever its segments, and dropped here. The notes go; none is
-    /// read past here. A command buffer that noted none pays one length test.
+    /// command that split, and so does one that goes on with the encoder of the one before it
+    /// ([`Segment::continues`]); then each resource noted in it, with each living resource that
+    /// aliases its memory (`crate::handed::HandedList`), each surface's set taken once for the
+    /// commit (`crate::handed::Taken`), whatever its segments, and dropped here. The notes go; none
+    /// is read past here. A command buffer that noted none pays one length test.
     fn list_handed(&mut self) {
         let Gpu { segments, kept, .. } = &mut *self.gpu;
         if kept.handed.is_empty() {
@@ -2158,7 +2174,9 @@ impl Building {
         for at in 0..segments.len() {
             let (before, from) = segments.split_at_mut(at);
             let segment = &mut from[0];
-            if let Some(last) = before.last().filter(|last| !last.signals.is_empty()) {
+            if let Some(last) =
+                (before.last()).filter(|last| segment.continues || !last.signals.is_empty())
+            {
                 segment.handed.clone_from(&last.handed);
             }
             while let Some((noted, _)) = kept.handed.get(next).filter(|(_, of)| *of == at) {
@@ -2429,6 +2447,7 @@ impl Building {
             && marks.splits(uses, kept)
         {
             self.split()?;
+            self.last().continues = true;
             self.opens_look();
         }
         Ok(self.alias_marks(uses))

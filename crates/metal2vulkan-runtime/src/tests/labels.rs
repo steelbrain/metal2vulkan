@@ -117,6 +117,7 @@ labels! {
     AliasEvents = "alias_events",
     AliasExamined = "alias_examined",
     AliasFirstUse = "alias_first_use",
+    AliasHandedOver = "alias_handed_over",
     AliasHeapOver = "alias_heap_over",
     AliasHostWrite = "alias_host_write",
     AliasInPlace = "alias_in_place",
