@@ -40,30 +40,9 @@ walks the flow in the order a consumer meets it:
 Every `air.simd_*` operation keeps Metal's 32-lane simdgroup; there is no option to use the
 driver's subgroup width instead.
 
-A `half` computed in `float` rounds through the device's conversion to 16 bits and back, Metal's
-`half(float)` under the float controls the entry declares, where the driver keeps that pair (ANV,
-RADV). Elsewhere it rounds through the device's own conversion, or its `OpQuantizeToF16` alone
-without `shaderFloat16` (which may flush a value below the smallest normal `half`), and the
-pipeline records `NativeHalfConversion` or `NativeHalfQuantize`. NVIDIA's driver (615.71.09) folds the pair even under the float controls, so its
-rounding there is the device's conversion, or none; its pipelines still declare the float controls
-and compute a `half` `+`, `-`, `*`, `/` and `sqrt` with the device's 16-bit instructions, as ANV's
-and RADV's do. RADV's compiler fuses a `float` addition, subtraction, multiply or fused
-multiply-add into the conversion of its result and rounds the exact result once. On a device
-`Device::from_queries` made (`metal2vulkan-runtime`), which reads no driver identity, every device with
-the float controls takes the pair, NVIDIA's included, and every pipeline that rounds through it
-records `NativeHalfConversion`, as a driver's compiler may fold the pair or fuse the operation so.
-Every device with `shaderFloat16` computes `half` on those 16-bit instructions, its entry declaring
-the 16-bit float controls the device offers and Vulkan's independence rules allow. Without
-`DenormPreserve` (lavapipe) the pipeline records `DeviceHalfDenormals`: a half denormal may flush
-to zero. Without `RoundingModeRTE` (MoltenVK and KosmicKrisp, whose rounding modes are not
-independent) the direction of a rounding is the device's, within `NativeHalfConversion`, and
-`SignedZeroInfNanPreserve` is declared only for an operation that is not fast. A `half` read from memory or from its bits is the device's widening on every device (an
-`OpFConvert` of the bits read as a 16-bit float with `shaderFloat16`, `GLSL.std.450
-UnpackHalf2x16` without it), and a `half` stored or reinterpreted as bits, unless they are the
-bits it was loaded from, the device's narrowing (an `OpFConvert` to 16 bits, `GLSL.std.450
-PackHalf2x16` without `shaderFloat16`); the pipeline records `NativeNanEncoding` (a NaN's bits)
-and, where that conversion is not under the float controls, `NativeHalfConversion` (a denormal the
-device may flush).
+How a `half` rounds, keeps its denormals and encodes a NaN on each device is in the notes
+`NativeHalfConversion`, `DeviceHalfDenormals`, `NativeHalfQuantize` and `NativeNanEncoding`
+([API.md](API.md), section 9).
 
 To read AIR without translating it (list a metallib's functions, decode a module into typed IR,
 read its entry points' bindings, canonicalize an entry under function-constant values), depend on

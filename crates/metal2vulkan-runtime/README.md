@@ -2438,9 +2438,8 @@ exported block, an exported surface in either form, and a Direct3D 11 import.
   thread did, the longest 35.5 ms. The pool keeps one wholly free 16 MiB unit per class made ahead,
   so textures made in a burst, faster than one allocation each, take their blocks on the call, and
   that `Device::new_texture` waits for the allocation: 49 of the session's 350 texture blocks were
-  made so, the longest in 29.06 ms. The pool holds no more memory ahead to avoid it. A take does not
-  wait for an allocation the block-maker thread is making, which would inherit that allocation's
-  tail.
+  made so, the longest in 29.06 ms. The pool holds no more memory ahead to avoid it. A take that
+  waits for the unit that thread is making (`Metrics::take_unit_waits`) waits out that make's tail.
 - NVIDIA's Linux driver allocates host-visible memory at about 0.14 ms per MiB on an RTX 3090 and
   0.2 ms per MiB on an RTX 2080, in every form we tried (plain, with a device address, dedicated,
   cached or not), against about 0.03 ms per MiB for device-local memory on the 3090. Device-local
@@ -2498,9 +2497,11 @@ exported block, an exported surface in either form, and a Direct3D 11 import.
   memory and 20.5 to 21.0 GiB of page cache, 16 MiB makes met 5.2 and 6.9 compaction stalls each on
   average in two passes, and the longest submit held behind one took 13.87 ms (a standalone
   program). In a guest walk on a 780M the long 16 MiB makes met 5 to 18 compaction stalls each, and
-  8 of the 9 submits of 5.3 to 22.6 ms waited behind a make. The runtime keeps its one unit length
-  on every device, since a shorter unit would move makes onto the take path (a take longer than a
-  unit allocates on the caller's thread), and it keeps no memory to avoid the call.
+  8 of the 9 submits of 5.3 to 22.6 ms waited behind a make. In another walk there two makes
+  back to back took 680 and 756 ms, and nothing was presented for 1.49 s; one of 549 ms was met on
+  an RX 7900 XTX. The runtime keeps its one unit length on every device, since a shorter unit would
+  move makes onto the take path (a take longer than a unit allocates on the caller's thread), and it
+  keeps no memory to avoid the call.
 - An allocation, a submission or a recording that fails for want of memory frees only the pool's idle
   allocations whose work completed, and what was given back with no work to wait for, before its
   second call, and an allocation waits for no work: memory that a command buffer in flight
@@ -4783,11 +4784,6 @@ same colour with the larger mantissas.
   and 7,680 bytes; the walk met one such texture. The 1024 x 1024 `420f` surfaces of `RGB8_420_2P`
   (216 textures) and the 512 x 512 `444f` ones of `RGB8_444_2P` (39) it met lie in place on each of
   those devices.
-- A clear of a depth attachment converts the clear depth to a fixed-point code by the device's
-  rounding, which Vulkan lets be either of the two codes nearest it ("Conversion From Floating-Point
-  to Normalized Fixed-Point"): KosmicKrisp (Mesa 26.3.1, on an Apple M3 Max) clears a `Depth16Unorm`
-  texture to 0.25 as code 16383, where rounding to nearest gives 16384. No static note covers a
-  clear's conversion.
 - A null write ends every `vkUpdateDescriptorSets` call of set 1 or set 2 that leaves a view the
   last write of an image array: the sampled textures', the storage textures' or the second
   planes', each at an element of its own that no shader reads (Set 1 and index grants), at one
@@ -7396,16 +7392,17 @@ cache is answered compile-required on both.
   is dispatched at: the state's main pipeline at the descriptor's
   `requiredThreadsPerThreadgroup` where the kernel takes no threadgroup memory length from the
   encoder, and otherwise at a `prepare_dispatch` call or its first dispatch at that size.
-- A kernel that observes its threadgroup partition runs in workgroups of its own threadgroup
-  size, never in tiles. On Intel's Windows driver (101.2145) for the UHD 630, a kernel that
-  touches a buffer per thread through its device address runs slower in narrow square workgroups
-  than in tiles or in wide workgroups. Over a 2048x2048 grid of `RGBA16Float` texels, a kernel
-  reading one texel and storing 16 bytes per thread took 7,775 µs in 16x16 workgroups, against
-  3,721 µs in tiles and 3,735 µs in 128x2 workgroups; one reading 16 bytes and writing one texel
-  took 6,554 µs, against 4,634 and 4,735 µs. Bound through storage-buffer descriptors, the two
-  took 3,585 and 4,605 µs in 16x16 workgroups; the runtime binds buffers only by address. In the
-  two recorded streams measured, kernels that observe their partition, store to device memory and
-  run threadgroups 32 threads wide or narrower ran 2.0% and 3.4% of the threads dispatched.
+- A kernel that observes its threadgroup partition runs in workgroups of its own threadgroup size,
+  never in tiles. On Intel's Windows driver (101.2145) for the UHD 630, a kernel that touches a
+  buffer per thread through its device address runs slower in narrow square workgroups than in tiles
+  or in wide workgroups. Over a 2048x2048 grid of `RGBA16Float` texels, a kernel reading one texel
+  and storing 16 bytes per thread took 7,775 µs in 16x16 workgroups, against 3,721 µs in tiles and
+  3,735 µs in 128x2 workgroups; one reading 16 bytes and writing one texel took 6,554 µs, against
+  4,634 and 4,735 µs. Bound through storage-buffer descriptors, the two took 3,585 and 4,605 µs in
+  16x16 workgroups; that driver offers no pipeline robustness, so the runtime reads and writes them
+  at addresses there (Bound kernel buffers). In the two recorded streams measured, kernels that
+  observe their partition, store to device memory and run threadgroups 32 threads wide or narrower
+  ran 2.0% and 3.4% of the threads dispatched.
 - A kernel that does not observe its threadgroup partition and is not image-only runs a grid more
   than one deep in the tiles its regions carry, as it does a grid one deep. On an RX 550 (RADV,
   Mesa 26.2.6), a kernel storing 4 bytes per thread through its device address took 2.6, 9.4 and
@@ -7427,9 +7424,6 @@ cache is answered compile-required on both.
   descriptors.
 - A dispatch of a size other than the descriptor's `requiredThreadsPerThreadgroup`, which Metal's
   validation stops, runs at the size it gives.
-- NVIDIA 615.71.09 on GA10x gives sign-extended bits for a mask over a signed clamp, to exactly N
-  bits' range, of a sum or difference of two values sign-extended from N bits; not reproduced on
-  620.70.06.
 - A kernel past the stage bound is made only from its helper's compile (Kernels past the stage
   bound, above). On a device with no cache directory, or whose driver writes no pipeline cache
   header (lavapipe in Mesa 26.2.4), on a driver that answers compile-required for its helper's
@@ -7799,11 +7793,8 @@ cache is answered compile-required on both.
   leave no room for the instance stride or the scale. Metal draws both.
 - A fragment function with imageblock data, an input or an output declared `[[imageblock_data]]`, is
   refused at creation on every device, an `Error::Translation` naming `Imageblocks`
-  (`NotImplemented`): the translator has no form for it. The runtime has refused such a function on
-  every device all along, worded otherwise before: the only form the translator had bound a storage
-  image through a descriptor, which the identity domains the runtime compiles under hold none of.
-  The states-only plays of the 35 replay streams on lavapipe refuse none of their render or compute
-  states.
+  (`NotImplemented`): the translator has no form for it. The states-only plays of the 35 replay
+  streams on lavapipe refuse none of their render or compute states.
 - On a device that does not list `VK_EXT_shader_stencil_export`, a fragment function's `[[stencil]]`
   output is drawn by bits (`RuntimeFact::StencilBitDraws`). Each draw through its state is drawn
   once under the stencil reference 0, then once for each bit of the low 8 of the write masks of the
@@ -7889,8 +7880,7 @@ cache is answered compile-required on both.
   early depth and stencil tests, is refused at creation on every device, an `Error::Translation`
   naming `PostDepthCoverage` (`NotImplemented`). Vulkan's one form for it is
   `VK_EXT_post_depth_coverage`, which the floor does not enable, and the translator keeps no
-  lowering for it. The runtime has refused it on every device all along, worded before as the
-  extension the device lacked. If a guest meets it, it is built on that extension, with its tests.
+  lowering for it. If a guest meets it, it is built on that extension, with its tests.
 - Intel's Windows driver 101.2140 on the UHD Graphics 630 runs a fragment function that interpolates
   at a sample (`interpolate_at_sample`) once for each covered sample of a pixel of four, each run's
   `[[sample_mask]]` holding that sample's bit alone, where Metal runs it once with the pixel's whole
@@ -9325,13 +9315,14 @@ cache is answered compile-required on both.
   value into the whole 600 by 600 resolve texture, where here it reaches the band alone, as with the
   whole-level clear above.
 - A `Clear` load of an attachment that holds anything but 32-bit floats or integers stores the
-  device's conversion of the clear value's `float`. Of a unorm or snorm colour, and a
-  `Depth16Unorm` or `Depth24Unorm_Stencil8` depth, Vulkan lets it store either code nearest the
-  value; an sRGB channel is encoded by the device's own transfer; and a half-float or small-float
-  channel is narrowed by the device's own rounding. Metal stores its own clear's code, which is
-  unmeasured, at a tie between two codes and through its twelve-bit sRGB table
-  (`PrecisionNote::DeviceColorConversion`, which `RenderPassDescriptor::precision_notes` announces
-  for such a pass, decided by its descriptor).
+  device's conversion of the clear value's `float`. Of a unorm or snorm colour, and a `Depth16Unorm`
+  or `Depth24Unorm_Stencil8` depth, Vulkan lets it store either code nearest the value: KosmicKrisp
+  (Mesa 26.3.1, on an Apple M3 Max) clears a `Depth16Unorm` texture to 0.25 as code 16383, where
+  rounding to nearest gives 16384. An sRGB channel is encoded by the device's own transfer; and a
+  half-float or small-float channel is narrowed by the device's own rounding. Metal stores its own
+  clear's code, which is unmeasured, at a tie between two codes and through its twelve-bit sRGB
+  table (`PrecisionNote::DeviceColorConversion`, which `RenderPassDescriptor::precision_notes`
+  announces for such a pass, decided by its descriptor).
 - Outside the depth and stencil exception above (Render encoders), a `DontCare` store action
   stores (`VK_ATTACHMENT_STORE_OP_STORE`), as `Store` does. An `Unknown` one always stores.
   Vulkan fixes a rendering's store operation as the rendering begins, and
