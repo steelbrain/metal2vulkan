@@ -29,7 +29,12 @@
 //!   folds at that offset: the dispatch checks a uniform view's address against its argument's
 //!   alignment (`Interface::uniform_masks`), as it checks a pushed one's.
 //!
-//! A further test compiles that kernel to read its constant-space arguments through uniform
+//! `cv_narrow`, whose two constant-space arguments hold fields of 16 and 8 bits, reads them in the
+//! device's own form and on the device described with that raised range, each argument a buffer of
+//! its own bytes and a `setBytes` copy, and writes the words the host computes with no variant
+//! made; its table ends 2 bytes into a word, which the kernel reads whole.
+//!
+//! A further test compiles `cv_fields` to read its constant-space arguments through uniform
 //! buffers (`LoweringInputs::uniform_constant_buffers`): its state's make is refused, naming the
 //! table's index (`KernelInputKind::UniformConstantBuffer`).
 //!
@@ -208,7 +213,17 @@ mod on_device {
 
     /// The state of `cv_fields` the runtime lowers.
     fn lowered(name: &str, device: &Device, library: &Library) -> ComputePipelineState {
-        let function = library.function("cv_fields").expect("the kernel");
+        state_of(name, device, library, "cv_fields")
+    }
+
+    /// The state of `kernel` the runtime lowers.
+    fn state_of(
+        name: &str,
+        device: &Device,
+        library: &Library,
+        kernel: &str,
+    ) -> ComputePipelineState {
+        let function = library.function(kernel).expect("the kernel");
         let descriptor = ComputePipelineDescriptor::new(StageSource::Function(
             FunctionDescriptor::new(function),
         ));
@@ -396,6 +411,122 @@ mod on_device {
         let fixture = fixture();
         each_device_with(storage_range_raised, |name, _, device| {
             moved_back(name, &device, &fixture);
+        });
+    }
+
+    /// `cv_narrow`'s struct: a `half` 3.5, the `ushort` 0x8003, a word, the `uchar` 0xc8, the
+    /// `char` -100, the `short` -30000, a `bool` that is true, 3 bytes of padding, two `half`s of
+    /// 2.0 and 0.5, 4 bytes of padding, and three `half`s of 1.5, -4.0 and 2.25.
+    fn narrow_fields() -> [u8; 32] {
+        let mut bytes = [0; 32];
+        bytes[0..2].copy_from_slice(&0x4300_u16.to_le_bytes());
+        bytes[2..4].copy_from_slice(&0x8003_u16.to_le_bytes());
+        bytes[4..8].copy_from_slice(&0x9e37_79b9_u32.to_le_bytes());
+        bytes[8] = 0xc8;
+        bytes[9..10].copy_from_slice(&(-100_i8).to_le_bytes());
+        bytes[10..12].copy_from_slice(&(-30_000_i16).to_le_bytes());
+        bytes[12] = 1;
+        bytes[16..20].copy_from_slice(&0x3800_4000_u32.to_le_bytes());
+        bytes[24..28].copy_from_slice(&0xc400_3e00_u32.to_le_bytes());
+        bytes[28..30].copy_from_slice(&0x4080_u16.to_le_bytes());
+        bytes
+    }
+
+    /// `cv_narrow`'s table: 5 `ushort`s, 10 bytes, so its last word is half inside it.
+    const NARROW_TABLE: [u16; 5] = [0x1111, 0xfedc, 0x3333, 0x4444, 0xa5c3];
+
+    /// Thread `index`'s word, as `cv_narrow` makes it of [`narrow_fields`] and [`NARROW_TABLE`].
+    fn narrow_word(index: u32) -> u32 {
+        let folded = index.wrapping_mul(0x8003).wrapping_add(0x9e37_79b9);
+        let folded = (folded ^ 0xc8).wrapping_add(-100_i32 as u32);
+        let folded = (folded ^ -30_000_i32 as u32).wrapping_add(u32::from(NARROW_TABLE[1]));
+        let folded = (folded ^ u32::from(NARROW_TABLE[4])).wrapping_add(28);
+        let folded = (folded ^ 0x3800_4000).wrapping_add(0xc400_3e00);
+        !folded.wrapping_add(18)
+    }
+
+    /// `cv_narrow`, whose two constant-space arguments hold fields of 16 and 8 bits, over each
+    /// bound as a buffer of its own bytes and as a `setBytes` copy: each thread's word is the
+    /// host's, and no variant is made at a dispatch. The table's last entry is the first half of a
+    /// word that runs 2 bytes past the table's end, which a uniform view, read in words, holds
+    /// whole.
+    fn narrow_case(name: &str, device: &Device, library: &Library) {
+        let state = state_of(name, device, library, "cv_narrow");
+        let table: Vec<u8> = (NARROW_TABLE.iter())
+            .flat_map(|v| v.to_le_bytes())
+            .collect();
+        let held = |bytes: &[u8]| {
+            let buffer = shared(name, device, bytes.len() as u64);
+            let contents = buffer.contents().expect("a Shared buffer").cast::<u8>();
+            for (i, &byte) in bytes.iter().enumerate() {
+                // SAFETY: the byte lies in the buffer, which no GPU work uses yet.
+                unsafe { contents.as_ptr().add(i).write_volatile(byte) };
+            }
+            buffer
+        };
+        let buffers = [held(&narrow_fields()), held(&table)];
+        let at_encode = || device.counters().metrics().translations_at_encode;
+        let before = at_encode();
+        for copied in [false, true] {
+            let destination = shared(name, device, u64::from(THREADS) * 4);
+            let queue = device.new_command_queue(1).expect("a queue");
+            let command_buffer = queue.command_buffer().expect("a command buffer");
+            let mut encoder =
+                (command_buffer.compute_command_encoder(DispatchType::Serial)).expect("an encoder");
+            encoder.set_compute_pipeline_state(&state).expect("a state");
+            for (index, (buffer, bytes)) in
+                (0..).zip(buffers.iter().zip([&narrow_fields()[..], &table]))
+            {
+                match copied {
+                    true => encoder.set_bytes(bytes, index),
+                    false => encoder.set_buffer(Some(buffer), 0, index),
+                }
+                .unwrap_or_else(|error| panic!("{name}: argument {index}: {error}"));
+            }
+            (encoder.set_buffer(Some(&destination), 0, 2)).expect("the destination");
+            (encoder.dispatch_threads([THREADS, 1, 1], [64, 1, 1]))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            encoder.end_encoding();
+            ran(name, &command_buffer);
+            let contents = (destination.contents())
+                .expect("a Shared buffer")
+                .cast::<u32>();
+            for index in 0..THREADS {
+                // SAFETY: the buffer is alive and holds `THREADS` words, and its work completed.
+                let word = unsafe { contents.as_ptr().add(index as usize).read_volatile() };
+                assert_eq!(
+                    word,
+                    narrow_word(index),
+                    "{name}: thread {index}'s word, the arguments copied: {copied}"
+                );
+            }
+        }
+        assert_eq!(at_encode(), before, "{name}: a variant made at a dispatch");
+        println!(
+            "{name}: uniform views {}: narrow fields of constant arguments read",
+            device.core().constant_views
+        );
+    }
+
+    /// [`narrow_case`] in the device's own form.
+    #[test]
+    fn every_device_reads_narrow_fields_of_constant_arguments() {
+        let fixture = fixture();
+        each_device(|name, _, device| {
+            narrow_case(name, &device, &fixture);
+        });
+    }
+
+    /// [`narrow_case`] on the device described as [`storage_range_raised`] says, which binds both
+    /// arguments as uniform buffers where its other answers allow.
+    #[test]
+    fn every_device_reads_narrow_fields_through_uniform_views() {
+        let fixture = fixture();
+        each_device_with(storage_range_raised, |name, _, device| {
+            if !binds(name, &device) {
+                return;
+            }
+            narrow_case(name, &device, &fixture);
         });
     }
 

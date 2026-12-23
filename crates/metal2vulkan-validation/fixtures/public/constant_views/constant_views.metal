@@ -22,6 +22,9 @@
 //   (Metal's compiler makes the pointer select a select of the two indices).
 // - `cv_copy`: a `constant` struct of 160 `uint4`s copied whole into threadgroup memory by one
 //   thread, a copy longer than the translator unrolls.
+// - `cv_narrow`: fields of 16 and 8 bits, signed and not, one of them the high half of its word, two
+//   `half` vectors and a `bool`, beside a word, of one `constant` struct, and two entries of a
+//   `constant ushort` table, which holds nothing wider.
 #include <metal_stdlib>
 using namespace metal;
 
@@ -122,4 +125,29 @@ kernel void cv_copy(constant Big &big [[buffer(0)]],
     threadgroup_barrier(mem_flags::mem_threadgroup);
     uint4 e = shared.v[index % 160];
     destination[index] = fold(index, e);
+}
+
+struct Narrow {
+    half scale;
+    ushort step;
+    uint word;
+    uchar byte;
+    char low;
+    short offset;
+    bool flip;
+    half2 pair;
+    half3 lanes;
+};
+
+kernel void cv_narrow(constant Narrow &fields [[buffer(0)]],
+                      constant ushort *table [[buffer(1)]],
+                      device uint *destination [[buffer(2)]],
+                      uint index [[thread_position_in_grid]]) {
+    uint folded = index * uint(fields.step) + fields.word;
+    folded = (folded ^ uint(fields.byte)) + uint(int(fields.low));
+    folded = (folded ^ uint(int(fields.offset))) + uint(table[1]);
+    folded = (folded ^ uint(table[4])) + uint(float(fields.scale) * 8.0f);
+    folded = (folded ^ as_type<uint>(fields.pair)) + as_type<uint>(fields.lanes.xy);
+    folded += uint(float(fields.lanes.z) * 8.0f);
+    destination[index] = fields.flip ? ~folded : folded;
 }

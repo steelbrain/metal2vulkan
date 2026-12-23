@@ -18,6 +18,9 @@
 //!   reads; `cv_select`'s, read at one of two constant indices the thread's
 //!   index selects; and `cv_copy`'s struct, copied whole into threadgroup memory by a copy longer
 //!   than the translator unrolls, so it loops.
+//! - `cv_narrow` reads fields of 16 and 8 bits, `half` vectors and a word of one struct, and two
+//!   entries of a `ushort` table: both are uniform views, read in words, so the module has no
+//!   buffer of a type narrower than a word.
 //! - A constant argument whose address a kernel writes into a render command is a uniform view too:
 //!   the command takes the argument's address, which is no access of it. So is `frame` of
 //!   `engine/icb_encodes_read_buffers`, which its kernel also reads at a constant offset, and so are
@@ -37,7 +40,7 @@ use crate::pipeline::testing::{
     buffer_ref, compile_with, fixtures_dir, link_and_validate, llvm_assemble,
 };
 use crate::spirv_binary::{parse_bytes, Operand};
-use crate::spv::{Op, StorageClass};
+use crate::spv::{Capability, Op, StorageClass};
 use crate::vk;
 
 /// The fixture, under the fixtures directory.
@@ -169,6 +172,52 @@ fn a_constant_argument_read_at_constant_offsets_is_a_uniform_view_from_its_bind_
             "{what}: access chains into the uniform view at offsets that are not constants: \
              {dynamic:?}"
         );
+    }
+}
+
+#[test]
+fn a_constant_argument_with_narrow_fields_is_a_uniform_view_of_words() {
+    let bc = bitcode();
+    for (stem, p) in &uniform_profiles() {
+        let what = format!("cv_narrow on {stem}");
+        let (a, words) = compiled(&bc, "cv_narrow", stem, p);
+        assert_eq!(
+            views(&a),
+            BTreeMap::from([
+                (0, vk::DescriptorType::UNIFORM_BUFFER),
+                (1, vk::DescriptorType::UNIFORM_BUFFER),
+                (2, vk::DescriptorType::STORAGE_BUFFER),
+            ]),
+            "{what}: the views"
+        );
+        for index in [0, 1] {
+            assert!(
+                !pushes_bind_offset(&a, index),
+                "{what}: slot {index}'s bind offset is pushed: {:?}",
+                a.interface.push.fields
+            );
+        }
+        let (loads, dynamic) = uniform_loads(&words);
+        assert!(loads >= 8, "{what}: {loads} uniform loads");
+        assert!(
+            dynamic.is_empty(),
+            "{what}: access chains into a uniform view at offsets that are not constants: \
+             {dynamic:?}"
+        );
+        let bytes: Vec<u8> = words.iter().flat_map(|w| w.to_le_bytes()).collect();
+        let module = parse_bytes(&bytes).expect("parse");
+        for narrow in [
+            Capability::StorageBuffer16BitAccess,
+            Capability::UniformAndStorageBuffer16BitAccess,
+            Capability::StorageBuffer8BitAccess,
+            Capability::UniformAndStorageBuffer8BitAccess,
+        ] {
+            assert!(
+                !(module.instructions.iter()).any(|i| i.opcode == Op::Capability
+                    && i.operands.first() == Some(&Operand::Word(narrow as u32))),
+                "{what}: declares {narrow:?}"
+            );
+        }
     }
 }
 
