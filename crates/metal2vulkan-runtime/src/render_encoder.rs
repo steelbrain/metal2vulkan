@@ -912,7 +912,7 @@ enum Call<'a> {
 /// commands.
 #[derive(Clone, Copy)]
 struct Apart<'a> {
-    execution: &'a OnceCell<Box<Execution>>,
+    execution: &'a OnceCell<Execution>,
     at: u32,
     of: u32,
 }
@@ -5487,14 +5487,14 @@ impl RenderCommandEncoder {
                     None => {
                         let commands = (buffer, sequences, buffer.size());
                         made = Some(Execution::of(core, of, commands, kinds)?);
-                        (made.as_deref(), 0)
+                        (made.as_ref(), 0)
                     }
                     Some(apart) => {
                         if apart.execution.get().is_none() {
                             let first = Execution::of(core, of, (buffer, apart.of, 1), kinds)?;
                             _ = apart.execution.set(first);
                         }
-                        (apart.execution.get().map(|run| &**run), apart.at)
+                        (apart.execution.get(), apart.at)
                     }
                 }
             }

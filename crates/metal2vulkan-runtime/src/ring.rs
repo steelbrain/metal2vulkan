@@ -67,15 +67,14 @@
 //! the CPU gives, point the vertex function's range at (the translator's
 //! `PushField::IndirectRange`). Nothing writes it after its first ask.
 
-use crate::counters::{Gauge, Metric, Site};
+use crate::counters::Gauge;
 use crate::device::{lock, Core};
 use crate::error::{Error, Limit};
-use crate::fault::RangeKind;
-use crate::floor;
 use crate::memory::{self, Due, Internal, Mapping, Pass, Stamp, Wake};
+use crate::own_buffer::{OwnBuffer, OwnKind};
 use ash::vk;
 use metal2vulkan::device::DeviceProfile;
-use std::ptr::NonNull;
+use std::panic::{self, AssertUnwindSafe};
 use std::sync::{Arc, Condvar, Mutex, OnceLock, PoisonError};
 
 /// A chunk's length: the most one write takes.
@@ -145,9 +144,7 @@ enum Next {
 }
 
 struct RingBlock {
-    buffer: vk::Buffer,
-    memory: vk::DeviceMemory,
-    address: u64,
+    own: OwnBuffer,
     /// Its free chunks.
     free: Vec<Chunk>,
     /// Its chunks ([`chunk_starts`]).
@@ -162,14 +159,6 @@ struct RingBlock {
 struct Idle {
     since: Stamp,
     low: usize,
-}
-
-/// A block made ([`make`]), before the ring keeps it or a write takes it as its own.
-struct Made {
-    buffer: vk::Buffer,
-    memory: vk::DeviceMemory,
-    /// Its allocation's bytes.
-    bytes: u64,
 }
 
 /// A chunk: its device address, its host address, and its block's buffer with its offset there.
@@ -331,12 +320,20 @@ impl Ring {
         waited(core, since);
         state.next = Next::Take;
         drop(state);
-        let made = make(core, BLOCK);
+        // A panic of the consumer's unmap in it goes on out of the call, once the other takes may
+        // make the block.
+        let made = panic::catch_unwind(AssertUnwindSafe(|| make(core, BLOCK)));
         let mut state = lock(&self.state);
         state.next = Next::Unasked;
         self.changed.notify_all();
-        let (block, address, host) = made?;
-        let chunk = state.add(block, address, host, self.chunk_align);
+        let made = match made {
+            Ok(made) => made?,
+            Err(panicked) => {
+                drop(state);
+                panic::resume_unwind(panicked)
+            }
+        };
+        let chunk = state.add(made, self.chunk_align);
         core.counters.rise(Gauge::RingBlocks);
         state.taken();
         Ok(chunk)
@@ -350,8 +347,7 @@ impl Ring {
         let mut state = lock(&self.state);
         state.next = Next::Unasked;
         self.changed.notify_all();
-        let (block, address, host) = made?;
-        let first = state.add(block, address, host, self.chunk_align);
+        let first = state.add(made?, self.chunk_align);
         core.counters.rise(Gauge::RingBlocks);
         state.give(vec![first], core.pool.stamp());
         Ok(())
@@ -485,7 +481,9 @@ impl Ring {
             .rev()
             .filter_map(|index| {
                 let block = &state.blocks[index];
-                (block.idle.is_some() && block.address < end && wanted < block.address + BLOCK)
+                (block.idle.is_some()
+                    && block.own.address < end
+                    && wanted < block.own.address + BLOCK)
                     .then(|| state.remove(index))
             })
             .collect();
@@ -494,10 +492,6 @@ impl Ring {
             state.next = Next::Maker;
         }
         drop(state);
-        for _ in &gone {
-            // Out of the ring: its gauge falls with the ring's blocks, before the free.
-            core.counters.fall(Gauge::RingBlocks);
-        }
         if ask && !core.pool.ask(Internal::RingBlock) {
             self.unasked();
         }
@@ -540,25 +534,18 @@ impl Ring {
             .unwrap_or_else(|error| error.into_inner());
         let freed = state.blocks.len();
         for block in state.blocks.drain(..) {
-            // SAFETY: by the caller; freeing the memory unmaps it.
-            unsafe {
-                device.destroy_buffer(block.buffer, None);
-                device.free_memory(block.memory, None);
-            }
+            // SAFETY: by the caller.
+            unsafe { block.own.destroy(device) };
         }
-        state.free = 0;
-        self.nil.take();
-        self.zero.take();
         freed
     }
 }
 
 impl State {
-    /// Keeps a block made at `address`, mapped at `host`, whose writes lie at multiples of
-    /// `align`: its chunks but the first are free, and the first is the caller's
-    /// ([`chunk_starts`]).
-    fn add(&mut self, made: Made, address: u64, host: Mapping, align: u64) -> Chunk {
-        let buffer = made.buffer;
+    /// Keeps the block `own`, whose writes lie at multiples of `align`: its chunks but the first
+    /// are free, and the first is the caller's ([`chunk_starts`]).
+    fn add(&mut self, own: OwnBuffer, align: u64) -> Chunk {
+        let (buffer, address, host) = (own.buffer, own.address, own.host());
         let (skew, chunks) = chunk_starts(address, align);
         let chunk = |index: u64| {
             let offset = skew + index * CHUNK;
@@ -573,9 +560,7 @@ impl State {
         let free: Vec<Chunk> = (1..chunks).rev().map(chunk).collect();
         self.free += free.len();
         self.blocks.push(RingBlock {
-            buffer,
-            memory: made.memory,
-            address,
+            own,
             free,
             chunks: chunks as usize,
             idle: None,
@@ -614,7 +599,8 @@ impl State {
     fn give(&mut self, chunks: Vec<Chunk>, now: Stamp) -> bool {
         let mut idle = Vec::new();
         for chunk in chunks {
-            let Some(index) = (self.blocks.iter()).position(|block| block.buffer == chunk.buffer)
+            let Some(index) =
+                (self.blocks.iter()).position(|block| block.own.buffer == chunk.buffer)
             else {
                 continue;
             };
@@ -647,11 +633,7 @@ impl State {
         {
             idle.low = idle.low.saturating_sub(block.chunks);
         }
-        memory::Loose::RingBlock {
-            buffer: block.buffer,
-            memory: block.memory,
-            bytes: BLOCK,
-        }
+        memory::Loose::Buffer(block.own, Some((Gauge::RingBlocks, 1)))
     }
 }
 
@@ -676,90 +658,11 @@ fn waited(core: &Core, since: Option<u64>) {
     }
 }
 
-/// Makes a block of `len` bytes, the ring's ([`BLOCK`]) or a long write's own: a buffer with
-/// every buffer usage on an allocation of the ring type with a device address, mapped. Returns it
-/// with its device and host addresses. Its allocation is counted at [`Site::RingBlock`] on a
-/// consumer's thread.
-fn make(core: &Core, len: u64) -> Result<(Made, u64, Mapping), Error> {
+/// A block of `len` bytes, the ring's ([`BLOCK`]) or a long write's own ([`OwnBuffer::make`]).
+fn make(core: &Core, len: u64) -> Result<OwnBuffer, Error> {
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     core.ring.meet_park();
-    let device = &core.device;
-    let info = vk::BufferCreateInfo::default()
-        .size(len)
-        .usage(floor::BUFFER_USAGE)
-        .sharing_mode(vk::SharingMode::EXCLUSIVE);
-    // SAFETY: the device is live.
-    let buffer =
-        unsafe { device.create_buffer(&info, None) }.map_err(Error::vulkan("vkCreateBuffer"))?;
-    // SAFETY: `buffer` is the device's.
-    let requirements = unsafe { device.get_buffer_memory_requirements(buffer) };
-    let mut flags =
-        vk::MemoryAllocateFlagsInfo::default().flags(vk::MemoryAllocateFlags::DEVICE_ADDRESS);
-    let allocate = vk::MemoryAllocateInfo::default()
-        .allocation_size(requirements.size)
-        .memory_type_index(core.memory_types.ring)
-        .push_next(&mut flags);
-    // SAFETY: the floor chose the ring type for buffers of this usage, and `bufferDeviceAddress`
-    // is enabled.
-    let allocated = unsafe {
-        memory::allocate(
-            device,
-            &core.counters,
-            core.max_allocations,
-            &allocate,
-            Some(Site::RingBlock),
-        )
-    };
-    let memory = match allocated {
-        Ok(memory) => memory,
-        Err(error) => {
-            // SAFETY: `buffer` is unused.
-            unsafe { device.destroy_buffer(buffer, None) };
-            return Err(error);
-        }
-    };
-    core.counters.count(Metric::BlocksMade);
-    let block = Made {
-        buffer,
-        memory,
-        bytes: requirements.size,
-    };
-    match finish(device, &block) {
-        Ok((address, host)) => {
-            // Noted; freed by the idle rule (`Ring::due`), after its command buffer (a long
-            // write's own) or at the teardown.
-            (core.spans).made(block.buffer, address, len, RangeKind::RingBlock);
-            Ok((block, address, host))
-        }
-        Err(error) => {
-            // SAFETY: nothing uses the block.
-            unsafe {
-                device.destroy_buffer(block.buffer, None);
-                memory::free(device, block.memory);
-            }
-            core.counters.fall(Gauge::Blocks);
-            Err(error)
-        }
-    }
-}
-
-/// Binds a ring block's memory, reads its address and maps it.
-fn finish(device: &ash::Device, block: &Made) -> Result<(u64, Mapping), Error> {
-    // SAFETY: the allocation is the buffer's size and of a type its requirements allow.
-    unsafe { device.bind_buffer_memory(block.buffer, block.memory, 0) }
-        .map_err(Error::vulkan("vkBindBufferMemory"))?;
-    let info = vk::BufferDeviceAddressInfo::default().buffer(block.buffer);
-    // SAFETY: the buffer has device-address usage and is bound.
-    let address = unsafe { device.get_buffer_device_address(&info) };
-    // SAFETY: the ring type is host-visible, and the memory is not mapped.
-    let pointer =
-        unsafe { device.map_memory(block.memory, 0, vk::WHOLE_SIZE, vk::MemoryMapFlags::empty()) }
-            .map_err(Error::vulkan("vkMapMemory"))?;
-    let host = NonNull::new(pointer.cast::<u8>()).ok_or(Error::Vulkan {
-        call: "vkMapMemory",
-        result: vk::Result::ERROR_MEMORY_MAP_FAILED,
-    })?;
-    Ok((address, Mapping::new(host)))
+    OwnBuffer::make(core, OwnKind::RingBlock, len)
 }
 
 /// What a `set_bytes` copy's bound, its length rounded up to a multiple of it, is a multiple of on
@@ -796,7 +699,7 @@ pub(crate) struct Writes {
 /// What a command buffer's part of the ring holds beside its own chunks.
 enum Own {
     /// The block of a write longer than a chunk.
-    Block(memory::Loose),
+    Block(OwnBuffer),
     /// Writes two command buffers' commands read ([`Writes::share`]): the last of the two to
     /// retire, or to drop uncommitted, gives them back.
     Shared(Arc<Writes>),
@@ -914,7 +817,8 @@ impl Writes {
                 max: core.max_block_len,
             }));
         }
-        let (made, address, host) = make(core, len)?;
+        let made = make(core, len)?;
+        let (buffer, address, host) = (made.buffer, made.address, made.host());
         let skew = address.next_multiple_of(align) - address;
         // SAFETY: `skew + bytes.len() + tail` lies in the block, which this command buffer alone
         // holds and no work reads yet.
@@ -923,14 +827,10 @@ impl Writes {
             let end = skew + bytes.len() as u64;
             std::ptr::write_bytes(host.at(end).as_ptr(), 0, tail as usize);
         }
-        self.own.push(Own::Block(memory::Loose::RingBlock {
-            buffer: made.buffer,
-            memory: made.memory,
-            bytes: made.bytes,
-        }));
+        self.own.push(Own::Block(made));
         Ok(Placed {
             address: address + skew,
-            buffer: made.buffer,
+            buffer,
             offset: skew,
         })
     }
@@ -967,7 +867,10 @@ impl Writes {
                 // SAFETY: the command buffer that wrote the block retired or never ran, and so
                 // did one that shares its writes, so no pending work reads it, and the block's
                 // buffer is the only thing bound to its memory.
-                Own::Block(block) => unsafe { core.pool.give_back_loose(block) },
+                Own::Block(block) => unsafe {
+                    core.pool
+                        .give_back_loose(memory::Loose::Buffer(block, None));
+                },
                 Own::Shared(shared) => {
                     if let Some(writes) = Arc::into_inner(shared) {
                         writes.give_back(core);

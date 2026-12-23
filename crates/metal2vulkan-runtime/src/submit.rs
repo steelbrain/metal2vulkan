@@ -76,7 +76,7 @@ use crate::capture::{self, Captured, Changes, CopyIn, Modified};
 use crate::coherence::{self, Point, Range, Ranges};
 use crate::command::{self, CbInner, CommandBufferError, DeviceLoss, Handler, Pending, Segment};
 use crate::complete;
-use crate::counters::{home_moves, Counters, Gauge, Metric, Site};
+use crate::counters::{home_moves, Counters, Gauge, Metric};
 use crate::device::{lock, Core};
 use crate::either;
 use crate::error::Error;
@@ -84,7 +84,7 @@ use crate::event::EventInner;
 use crate::fault::{self, Timed};
 use crate::fill;
 use crate::handed::{self, Hand, Handed, Owed};
-use crate::memory::{Block, BlockId, Due, Pass, Wake, QUIET_NANOS};
+use crate::memory::{Block, BlockId, Due, Loose, Pass, Wake, QUIET_NANOS};
 use crate::over::{self, Leans, PrivateOvers};
 use crate::queue::QueueInner;
 use crate::record::{self, Reach, Recorder};
@@ -96,6 +96,7 @@ use crate::unsubmitted::{self, By, Spent, UnsubmittedCause};
 use ash::vk;
 use std::cell::Cell;
 use std::collections::{HashMap, VecDeque};
+use std::panic::{self, AssertUnwindSafe};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError, Weak};
 use std::time::{Duration, Instant};
@@ -1659,11 +1660,11 @@ impl Work {
                         region: slot,
                         number,
                         len,
-                        buffer: region.buffer,
+                        buffer: region.own.buffer,
                         offset,
                         host: region.host(offset),
-                        memory: region.memory,
-                        size: region.size,
+                        memory: region.own.memory,
+                        size: region.own.bytes,
                     });
                 }
             }
@@ -1785,13 +1786,21 @@ impl Work {
         }
         staging.region_making = true;
         drop(staging);
-        let made = Region::new(core, REGION_LEN, Site::StagingRegion);
+        // A panic of the consumer's unmap in it goes on out of the call, once the calls waiting
+        // for this make may make one themselves.
+        let made = panic::catch_unwind(AssertUnwindSafe(|| Region::new(core)));
         let mut staging = self.staging();
         staging.region_making = false;
         // The calls waiting for this make look again: at the region, or, where it failed, to
         // make one themselves.
         self.spans.notify_all();
-        let made = made?;
+        let made = match made {
+            Ok(made) => made?,
+            Err(panicked) => {
+                drop(staging);
+                panic::resume_unwind(panicked)
+            }
+        };
         // Only a make fills a slot, one at a time, and the caller found one free.
         match (
             staging.closed,
@@ -1810,7 +1819,7 @@ impl Work {
             _ => {
                 drop(staging);
                 // SAFETY: the device closed while it was made; nothing used it.
-                unsafe { made.free(core) };
+                unsafe { made.own.free(core) };
                 staging = self.staging();
             }
         }
@@ -1842,7 +1851,7 @@ impl Work {
         pass: Pass,
         first: bool,
         held: &mut bool,
-    ) -> Option<Result<Region, Wake>> {
+    ) -> Option<Result<Loose, Wake>> {
         let mut staging = self.staging();
         if staging.region_making || staging.closed {
             return None;
@@ -1886,10 +1895,9 @@ impl Work {
         let Some(slot) = gone else {
             return wake.map(Err);
         };
-        let region = staging.regions[slot].take()?;
-        drop(staging);
-        core.counters.fall_by(Gauge::StagingBytes, REGION_LEN);
-        Some(Ok(region))
+        staging.regions[slot]
+            .take()
+            .map(|region| Ok(region.into_loose()))
     }
 
     /// At teardown: the staging regions, for the core to free.

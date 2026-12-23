@@ -27,13 +27,13 @@
 //! before the next is taken. So no copy, of any length, allocates memory past the regions.
 
 use crate::coherence::Range;
-use crate::counters::{Gauge, Site};
+use crate::counters::Gauge;
 use crate::device::Core;
 use crate::error::Error;
-use crate::memory::{self, Mapping, MemoryClass};
+use crate::memory::{Loose, Mapping};
+use crate::own_buffer::{OwnBuffer, OwnKind};
 use ash::vk;
 use std::collections::VecDeque;
-use std::ptr::NonNull;
 
 /// The alignment of every span: a multiple of every texel block's bytes, of the 4 a depth or
 /// stencil copy needs, and of every device's optimal copy offset alignment.
@@ -227,15 +227,10 @@ impl Ring {
     }
 }
 
-/// A ring of host-visible bytes: its buffer, the allocation of its own that the buffer spans, its
-/// mapping, and its ring: one of the device's staging regions, of [`REGION_LEN`] bytes.
+/// One of the device's staging regions, of [`REGION_LEN`] bytes: its buffer on memory of its own,
+/// mapped, and its ring.
 pub(crate) struct Region {
-    pub(crate) buffer: vk::Buffer,
-    pub(crate) memory: vk::DeviceMemory,
-    /// The allocation's size, at least `len`.
-    pub(crate) size: u64,
-    host: Mapping,
-    len: u64,
+    pub(crate) own: OwnBuffer,
     pub(crate) ring: Ring,
     /// For a further region: the idle rule's clock (`crate::memory::Pool::clock`) when its pass
     /// first found no span of it live, since when none has been taken; `None` while one is.
@@ -243,12 +238,10 @@ pub(crate) struct Region {
 }
 
 impl Region {
-    /// A region of `len` bytes, as the driver leaves them: each user writes a span before it reads
-    /// it.
+    /// A region, its bytes as the driver leaves them: each user writes a span before it reads it.
     ///
-    /// Err: what [`memory::allocate`] returns; [`Error::Vulkan`] where the buffer cannot be made,
-    /// bound or mapped.
-    pub(crate) fn new(core: &Core, len: u64, site: Site) -> Result<Region, Error> {
+    /// Err: what [`OwnBuffer::make`] returns.
+    pub(crate) fn new(core: &Core) -> Result<Region, Error> {
         #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
         {
             let park = crate::device::lock(&core.stands.park_region).take();
@@ -257,37 +250,23 @@ impl Region {
                 park.wait();
             }
         }
-        let (buffer, memory, host, size) = host_buffer(core, len, site)?;
         Ok(Region {
-            buffer,
-            memory,
-            size,
-            host,
-            len,
-            ring: Ring::new(len),
+            own: OwnBuffer::make(core, OwnKind::Staging, REGION_LEN)?,
+            ring: Ring::new(REGION_LEN),
             empty_since: None,
         })
     }
 
     /// The host address of the byte at `offset`, at most the region's length.
     pub(crate) fn host(&self, offset: u64) -> Mapping {
-        debug_assert!(offset <= self.len);
+        debug_assert!(offset <= self.own.len);
         // SAFETY: the mapping spans the region, and `offset` is in it or one past its end.
-        Mapping::new(unsafe { self.host.at(offset) })
+        Mapping::new(unsafe { self.own.host().at(offset) })
     }
 
-    /// Frees the region, and its allocation's gauge.
-    ///
-    /// # Safety
-    ///
-    /// No GPU work that uses it is pending, and no host reads or writes it.
-    pub(crate) unsafe fn free(self, core: &Core) {
-        // SAFETY: the caller's; freeing the memory unmaps it.
-        unsafe {
-            core.device.destroy_buffer(self.buffer, None);
-            memory::free(&core.device, self.memory);
-        }
-        core.counters.fall(Gauge::Blocks);
+    /// It, out of the device's regions, to free.
+    pub(crate) fn into_loose(self) -> Loose {
+        Loose::Buffer(self.own, Some((Gauge::StagingBytes, REGION_LEN)))
     }
 }
 
@@ -312,82 +291,4 @@ impl Stage {
     pub(crate) fn range(&self, atom: u64) -> Option<Range> {
         Range::widened(self.memory, self.offset, self.len, self.size, atom)
     }
-}
-
-/// A buffer of `len` bytes for copies to and from images, bound to an allocation of its own of the
-/// Shared type, mapped whole, its allocation counted at `site`; with the allocation's size.
-fn host_buffer(
-    core: &Core,
-    len: u64,
-    site: Site,
-) -> Result<(vk::Buffer, vk::DeviceMemory, Mapping, u64), Error> {
-    let device = &core.device;
-    let info = vk::BufferCreateInfo::default()
-        .size(len)
-        .usage(vk::BufferUsageFlags::TRANSFER_SRC | vk::BufferUsageFlags::TRANSFER_DST)
-        .sharing_mode(vk::SharingMode::EXCLUSIVE);
-    // SAFETY: the device is live.
-    let buffer =
-        unsafe { device.create_buffer(&info, None) }.map_err(Error::vulkan("vkCreateBuffer"))?;
-    // SAFETY: the buffer is the device's.
-    let requirements = unsafe { device.get_buffer_memory_requirements(buffer) };
-    let allocate = vk::MemoryAllocateInfo::default()
-        .allocation_size(requirements.size)
-        .memory_type_index(core.memory_type(MemoryClass::Shared));
-    // SAFETY: the Shared type serves a buffer of every usage, so one of fewer too.
-    let allocated = unsafe {
-        memory::allocate(
-            device,
-            &core.counters,
-            core.max_allocations,
-            &allocate,
-            Some(site),
-        )
-    };
-    let memory = match allocated {
-        Ok(memory) => memory,
-        Err(error) => {
-            // SAFETY: the buffer is unused.
-            unsafe { device.destroy_buffer(buffer, None) };
-            return Err(error);
-        }
-    };
-    // SAFETY: the allocation is the buffer's size, of a type it allows; the memory is
-    // host-visible and not mapped.
-    let mapped = unsafe {
-        device
-            .bind_buffer_memory(buffer, memory, 0)
-            .map_err(Error::vulkan("vkBindBufferMemory"))
-            .and_then(|()| {
-                device
-                    .map_memory(memory, 0, vk::WHOLE_SIZE, vk::MemoryMapFlags::empty())
-                    .map_err(Error::vulkan("vkMapMemory"))
-            })
-    };
-    let pointer = match mapped {
-        Ok(pointer) => pointer,
-        Err(error) => {
-            // SAFETY: nothing uses them.
-            unsafe {
-                device.destroy_buffer(buffer, None);
-                memory::free(device, memory);
-            }
-            core.counters.fall(Gauge::Blocks);
-            return Err(error);
-        }
-    };
-    // A successful map gives a non-null address.
-    let Some(pointer) = NonNull::new(pointer.cast::<u8>()) else {
-        // SAFETY: nothing uses them.
-        unsafe {
-            device.destroy_buffer(buffer, None);
-            memory::free(device, memory);
-        }
-        core.counters.fall(Gauge::Blocks);
-        return Err(Error::Vulkan {
-            call: "vkMapMemory",
-            result: vk::Result::ERROR_MEMORY_MAP_FAILED,
-        });
-    };
-    Ok((buffer, memory, Mapping::new(pointer), requirements.size))
 }

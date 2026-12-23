@@ -193,6 +193,8 @@ mod over_aliases;
 mod over_attachment_backs;
 mod over_causes;
 mod over_reads;
+#[cfg(any(m2v_gpu, m2v_cpu_icd))]
+mod own_buffers;
 mod padded_handles;
 mod page_places;
 mod partial_copies;

@@ -61,7 +61,8 @@
 //! - (o) The end of the last command buffer in flight wakes no thread that sleeps to the quiet time
 //!   already (`Pool::ended`), and the device is quiet at the quiet time from the last end.
 
-use crate::memory::{GateAt, Internal, Pool, IDLE_AGE_NANOS, QUIET_NANOS};
+use crate::memory::{GateAt, Internal, Loose, Pool, IDLE_AGE_NANOS, QUIET_NANOS};
+use crate::own_buffer::{OwnBuffer, OwnKind};
 use crate::submit_calls::SubmitCalls;
 use crate::tests::command::on_device::{
     each_device, fill, finished, stocked, within, Arena, PATIENCE,
@@ -690,36 +691,8 @@ fn a_shared_allocation_out_of_memory_waits_for_a_given_back_free_in_flight() {
             let unit = MemoryClass::Shared.block_len();
             let before = device.counters().metrics();
             let frees = HeldFrees::new(&core.submit_calls);
-            let vk_device = &core.device;
-            let info = vk::BufferCreateInfo::default()
-                .size(4096)
-                .usage(vk::BufferUsageFlags::TRANSFER_SRC)
-                .sharing_mode(vk::SharingMode::EXCLUSIVE);
-            // SAFETY: the device is live, and the create info valid.
-            let buffer = unsafe { vk_device.create_buffer(&info, None) }.expect("a buffer");
-            // SAFETY: the buffer is the device's.
-            let needs = unsafe { vk_device.get_buffer_memory_requirements(buffer) };
-            let allocate = vk::MemoryAllocateInfo::default()
-                .allocation_size(needs.size)
-                .memory_type_index(core.memory_type(MemoryClass::Shared));
-            // SAFETY: the Shared type serves a buffer of every usage.
-            let memory = unsafe {
-                crate::memory::allocate(
-                    vk_device,
-                    &core.counters,
-                    core.max_allocations,
-                    &allocate,
-                    None,
-                )
-            }
-            .expect("its memory");
-            // SAFETY: the memory is the buffer's own, of its length.
-            unsafe { vk_device.bind_buffer_memory(buffer, memory, 0) }.expect("a bind");
-            let loose = crate::memory::Loose::RingBlock {
-                buffer,
-                memory,
-                bytes: needs.size,
-            };
+            let own = OwnBuffer::make(core, OwnKind::Staging, 4096).expect("a buffer");
+            let loose = Loose::Buffer(own, None);
             // SAFETY: nothing uses the buffer or its memory.
             unsafe { pool.give_back_loose(loose) };
             let returned = AtomicBool::new(false);

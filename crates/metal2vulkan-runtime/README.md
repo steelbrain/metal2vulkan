@@ -479,26 +479,25 @@ in its memory.
   place of 1.3 ms, where frames of four or eight recorders took the same either way. With 32 kept,
   a frame of up to 32 command buffers, from one recorder, four or eight, took what it takes with
   none cut, on all three. A frame of more makes those past the bound again.
-- An allocation of the pool, a texture's allocation of its own, or an execution's preprocess region
-  (Indirect command buffers), whose call in its own memory type fails for want of memory (out of
-  device memory; a Shared one's out of host memory too; or the device's `maxMemoryAllocationCount`
+- An allocation (one of the pool, a texture's own, a parameter ring block, a staging region, the
+  zero source or an execution's preprocess region (Indirect command buffers); an import or an export
+  makes its call once) whose call in its own memory type fails for want of memory (out of device
+  memory; one the host maps, out of host memory too; or the device's `maxMemoryAllocationCount`
   reached, below) first has the pool free its idle allocations whose work completed, at once,
   whatever their age, each class's reserve kept and no work waited for, and what textures, surface
   imports and the parameter ring gave back that the block-maker thread has not taken up. The call
-  frees them itself,
-  on its own thread: a take's, a texture's or a preprocess region's allocation on the consumer's
-  thread, inside the consumer's call, and the block-maker thread's in its own pass for its own
-  makes; then it waits for the frees of the pool's that another thread had begun to end, of idle
-  memory or of memory given back to the block-maker thread. Where any free of the pool's ended after
-  the first call began (its own pass's, one in flight as it failed, or one that ended between), the
-  call is made once more in the same type (`Metrics::allocation_retries`, and
-  `allocation_retries_made` for those that went); only where that fails too does a Private
+  frees them itself, on its own thread: on the consumer's thread, inside the consumer's call (a
+  take, a new texture, a `set_bytes`, a draw, a `replace_region`), and the block-maker thread's in
+  its own pass for its own makes; then it waits for the frees of the pool's that another thread had
+  begun to end, of idle memory or of memory given back to the block-maker thread. Where any free of
+  the pool's ended after the first call began (its own pass's, one in flight as it failed, or one
+  that ended between), the call is made once more in the same type (`Metrics::allocation_retries`,
+  and `allocation_retries_made` for those that went); only where that fails too does a Private
   allocation out of device memory spill (below), and any other fail with the call's error. Where
-  none did, no second call is made.
-  The consumer's call so spends its own thread on those frees, each idle allocation's
-  `BlockMappings::unmap` and `vkFreeMemory`, each free after the submits it waits out as the
-  block-maker thread's do (Known gaps of memory blocks), and only where its allocation already
-  failed.
+  none did, no second call is made. The consumer's call so spends its own thread on those frees,
+  each idle allocation's `BlockMappings::unmap` and `vkFreeMemory`, each free after the submits it
+  waits out as the block-maker thread's do (Known gaps of memory blocks), and only where its
+  allocation already failed.
 - A Private allocation takes the device-local Private type. Where that allocation itself fails
   out of device memory (never a budget poll), it takes the next memory type the resource allows,
   in the device's order: `BlockInfo::device_local` is false for such a block, and
@@ -536,10 +535,10 @@ in its memory.
   allocation past the count undefined and does not promise `VK_ERROR_TOO_MANY_OBJECTS` for it, so
   the runtime counts its own: one more past it is `Limit::MemoryAllocations`, refused before the
   driver is called; `Gauges::blocks` counts those live. An idle allocation counts against it too,
-  so an allocation of the pool or a texture's own that meets it is refused only where the count is
-  still reached after the pool's idle allocations are freed (above). The limit is about 4.29
-  billion on RADV, NVIDIA's Linux driver and ANV, 8,401,685 on Intel's Windows driver for the UHD Graphics 630, and
-  4,096, Vulkan's minimum, on Mesa's Mac driver.
+  so an allocation but an import's or an export's that meets it is refused only where the count is
+  still reached after the pool's idle allocations are freed (above). The limit is about 4.29 billion
+  on RADV, NVIDIA's Linux driver and ANV, 8,401,685 on Intel's Windows driver for the UHD Graphics
+  630, and 4,096, Vulkan's minimum, on Mesa's Mac driver.
 - A block's bytes are undefined, new or taken again: the runtime zeroes nothing ahead of need, and
   asks the driver for no zeroed memory. A buffer reads zero where
   `Device::new_buffer` zeroes its range (below), as Metal zeroes a buffer from

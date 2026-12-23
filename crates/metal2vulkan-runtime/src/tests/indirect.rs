@@ -4349,10 +4349,12 @@ pub(crate) mod on_device {
             let counters = device.counters();
             let before = counters.metrics();
             let mut left = 0;
+            let kind = crate::own_buffer::OwnKind::Preprocess { bits: 0 };
+            let fails = &core.stands.fail_own[kind.place()];
             let executed = drawn(name, &device, &state, |e| {
-                core.stands.fail_private.store(1, Ordering::Relaxed);
+                fails.store(1, Ordering::Relaxed);
                 let executed = e.execute_commands_in_buffer(&commands, 0..N);
-                left = core.stands.fail_private.swap(0, Ordering::Relaxed);
+                left = fails.swap(0, Ordering::Relaxed);
                 ok(name, executed);
             });
             assert_eq!(left, 0, "{name}: the region's first call failed");

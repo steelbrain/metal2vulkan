@@ -302,7 +302,9 @@ mod on_device {
         const LEN: u64 = 64;
         let counters = Seen { name, device };
         settled(device);
-        within("the zero source", || device.core().filler.get().is_some());
+        within("the zero source", || {
+            device.core().zero_source.get().is_some()
+        });
         let made = counters.metrics();
         println!(
             "coherence: {name}: atom {atom:?}; at the zero source's make: flushes {}, bytes {}",

@@ -743,7 +743,7 @@ pub(crate) mod on_device {
             // Never quiet meanwhile, and the zero source made: the thread allocates and frees
             // nothing.
             let _clock = core.pool.hold_idle_clock();
-            wait_until(name, "the zero source", || core.filler.get().is_some());
+            wait_until(name, "the zero source", || core.zero_source.get().is_some());
             own_memory(name, &device, &replayed);
         }
         let after = (device.take_block(MemoryClass::Shared, 1))
@@ -809,7 +809,7 @@ pub(crate) mod on_device {
                 }
             }
         }
-        let zero_source = usize::from(core.filler.get().is_some());
+        let zero_source = usize::from(core.zero_source.get().is_some());
         assert_eq!(
             device.counters().gauges().blocks as usize,
             live.len() + zero_source,

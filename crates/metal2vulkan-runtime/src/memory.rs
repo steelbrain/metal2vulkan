@@ -11,6 +11,7 @@ use crate::device::{lock, Core};
 use crate::error::{Error, Limit, Refusal, Unreplayable};
 use crate::fault::RangeKind;
 use crate::floor;
+use crate::own_buffer::OwnBuffer;
 use crate::places::Ranges;
 use crate::reaching::{Reaching, Wait};
 use crate::reaper::{Free, Job};
@@ -227,9 +228,9 @@ pub(crate) fn idle_due(since: Stamp, now: Stamp) -> Due {
 pub(crate) enum Pass {
     /// What is due at this stamp ([`idle_due`]).
     At(Stamp),
-    /// Every idle allocation the rule weighs and each idle preprocess region and ring block the
-    /// rules of their own weigh, whatever their age, for a call short of memory
-    /// ([`free_idle_inline`]); each class's reserve stays.
+    /// Every idle allocation the rule weighs and each idle preprocess region, ring block and
+    /// staging region past the first the rules of their own weigh, whatever their age, for a call
+    /// short of memory ([`free_idle_inline`]); each class's reserve stays.
     Short,
     /// Everything idle, the further staging regions and every idle ring block past the first
     /// included, and the reserve of a class that holds no block and the first staging region
@@ -537,7 +538,10 @@ pub trait BlockMappings: Send + Sync {
     ///
     /// It runs once per allocation `map` accepted: before an idle allocation's free, on the
     /// block-maker thread, or on the consumer's thread inside a call that makes an allocation
-    /// (the calls [`map`](Self::map) names) whose first `vkAllocateMemory` failed for want of
+    /// (the calls [`map`](Self::map) names; and one whose parameters take a new block of the ring,
+    /// as a `set_bytes`, a draw or a dispatch may, a copy between a texture and the host, a fill
+    /// or a new texture that takes the zero source, and an execution of indirect commands, for its
+    /// preprocess region) whose first `vkAllocateMemory` failed for want of
     /// memory, which frees the idle allocations itself ahead of its second, or on the submit
     /// thread, whose `vkQueueSubmit2` or own recording failed for want of memory, ahead of its
     /// second, or inside
@@ -1290,7 +1294,7 @@ impl Drop for AheadHold<'_> {
 /// The staging regions are made by the copies that need them ([`crate::staging`]).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum Internal {
-    /// The zero source of the fills' and new textures' copies ([`crate::fill::Filler`]).
+    /// The zero source of the fills' and new textures' copies ([`crate::fill::make`]).
     ZeroSource,
     /// The parameter ring's next block ([`crate::ring`]).
     RingBlock,
@@ -1401,20 +1405,10 @@ pub(crate) enum Loose {
     /// A texture's own import of the dma-buf its buffer lies in
     /// (`crate::texture::Backing::OverImport`), whose pages the dma-buf's import counts.
     OverImport { memory: vk::DeviceMemory },
-    /// An idle preprocess region of `bytes`, its buffer and memory (`crate::indirect::Region`).
-    Preprocess {
-        buffer: vk::Buffer,
-        memory: vk::DeviceMemory,
-        bytes: u64,
-    },
-    /// A parameter ring block of `bytes`, its buffer and memory: an idle one of the ring
-    /// (`crate::ring::Ring::due`), or a long write's own after its command buffer
-    /// (`crate::ring::Writes`).
-    RingBlock {
-        buffer: vk::Buffer,
-        memory: vk::DeviceMemory,
-        bytes: u64,
-    },
+    /// A buffer on memory of its own, with the gauge besides [`Gauge::Blocks`] its free lowers, and
+    /// by how much: an idle preprocess region, parameter ring block or staging region, or a long
+    /// write's own block after its command buffer, which no such gauge counts.
+    Buffer(OwnBuffer, Option<(Gauge, u64)>),
 }
 
 impl Loose {
@@ -1423,9 +1417,8 @@ impl Loose {
     fn bytes(&self) -> u64 {
         match self {
             Loose::Texture { took, .. } => took.bytes,
-            Loose::SurfaceImport { bytes, .. }
-            | Loose::Preprocess { bytes, .. }
-            | Loose::RingBlock { bytes, .. } => *bytes,
+            Loose::SurfaceImport { bytes, .. } => *bytes,
+            Loose::Buffer(own, _) => own.bytes,
             // Its pages are the dma-buf import's, counted there.
             Loose::OverImport { .. } => 0,
         }
@@ -1910,9 +1903,9 @@ impl Pool {
     }
 
     /// For the device tests: has the block-maker thread free, now, every idle allocation the idle
-    /// rule weighs, and each idle preprocess region and ring block, whatever their age
-    /// ([`Pass::Short`]; the reserves stay), as a call short of memory frees them on its own thread
-    /// ([`free_idle_inline`]), and waits for its answer up to `deadline`: true once a pass of the
+    /// rule weighs, and each idle preprocess region, ring block and staging region past the first,
+    /// whatever their age ([`Pass::Short`]; the reserves stay), as a call short of memory frees
+    /// them on its own thread ([`free_idle_inline`]), and waits for its answer up to `deadline`: true once a pass of the
     /// thread that began after the ask has found nothing more to free, false at the deadline or
     /// where the thread is stopped. An allocation whose work is not yet complete stays. The caller
     /// holds no work lock, which the pass takes ([`crate::submit::Work::idle_region`]).
@@ -3925,31 +3918,16 @@ fn idle_step<'a>(
         return (pool.lock(), Idle::Freed);
     }
     let mut wake = Wake::default();
-    match (core.indirect.as_ref()).and_then(|indirect| indirect.due(pass)) {
-        Some(Ok(region)) => {
-            let free = Freeing::begin(pool, &mut state);
-            drop(state);
-            // SAFETY: an idle region is in no pending work.
-            unsafe { free_loose(core, region.into_loose()) };
-            free.ended();
-            return (pool.lock(), Idle::Freed);
+    let regions = || (core.indirect.as_ref()).and_then(|indirect| indirect.due(pass));
+    let ring = || core.ring.due(pass);
+    for due in [&regions as &dyn Fn() -> _, &ring] {
+        match due() {
+            // SAFETY: an idle region is in no pending work, nor is a block whose every chunk is
+            // free.
+            Some(Ok(loose)) => return unsafe { free_due(core, state, loose) },
+            Some(Err(due)) => wake = wake.min(due),
+            None => {}
         }
-        Some(Err(due)) => wake = wake.min(due),
-        None => {}
-    }
-    match core.ring.due(pass) {
-        Some(Ok(block)) => {
-            // Out of the ring: its gauge falls with the ring's blocks, before the free.
-            core.counters.fall(Gauge::RingBlocks);
-            let free = Freeing::begin(pool, &mut state);
-            drop(state);
-            // SAFETY: every chunk of the block is free, so no pending work reads it.
-            unsafe { free_loose(core, block) };
-            free.ended();
-            return (pool.lock(), Idle::Freed);
-        }
-        Some(Err(due)) => wake = wake.min(due),
-        None => {}
     }
     let mut gone = None;
     for class in MemoryClass::ALL {
@@ -3984,18 +3962,13 @@ fn idle_step<'a>(
         // The device tests' gate in this window, where they set one.
         #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
         pool.meet(|at| matches!(at, GateAt::Window));
-        let region = match core.work.idle_region(core, pass, first, held) {
-            Some(Ok(region)) => region,
-            Some(Err(due)) => return (pool.lock(), Idle::Wake(wake.min(due))),
-            None => return (pool.lock(), Idle::Wake(wake)),
+        return match core.work.idle_region(core, pass, first, held) {
+            // SAFETY: no copy uses the region, and none can reach it: it is out of the work's
+            // hands.
+            Some(Ok(region)) => unsafe { free_due(core, pool.lock(), region) },
+            Some(Err(due)) => (pool.lock(), Idle::Wake(wake.min(due))),
+            None => (pool.lock(), Idle::Wake(wake)),
         };
-        let mut state = pool.lock();
-        let free = Freeing::begin(pool, &mut state);
-        drop(state);
-        // SAFETY: no copy uses the region, and none can reach it: it is out of the work's hands.
-        unsafe { region.free(core) };
-        free.ended();
-        return (pool.lock(), Idle::Freed);
     };
     let free = Freeing::begin(pool, &mut state);
     pool.changed.notify_all();
@@ -4006,6 +3979,25 @@ fn idle_step<'a>(
     let mut state = pool.lock();
     state.freed[class.index()].note(len, crate::host_time());
     (state, Idle::Freed)
+}
+
+/// Frees `loose`, idle memory a step of the idle rule took out, with the pool's lock `state`
+/// dropped.
+///
+/// # Safety
+///
+/// As [`Pool::give_back_loose`].
+unsafe fn free_due<'a>(
+    core: &'a Core,
+    mut state: MutexGuard<'a, State>,
+    loose: Loose,
+) -> (MutexGuard<'a, State>, Idle) {
+    let free = Freeing::begin(&core.pool, &mut state);
+    drop(state);
+    // SAFETY: the caller's.
+    unsafe { free_loose(core, loose) };
+    free.ended();
+    (core.pool.lock(), Idle::Freed)
 }
 
 /// A free of the pool's in flight: from the hold of the pool's lock in which what it frees left
@@ -4084,12 +4076,14 @@ pub(crate) fn free_ahead_of_retry(core: &Core) {
 }
 
 /// The pass of a call that failed for want of memory, on its own thread: an allocation's
-/// ([`allocate_retried`]), a take's or an execution's preprocess region's on the consumer's thread,
+/// ([`allocate_retried`]), a take's or a runtime's own buffer's
+/// ([`OwnBuffer::make`](crate::own_buffer::OwnBuffer::make)) on the consumer's thread,
 /// the block-maker thread's for its makes and each class's first allocation in the device's making;
 /// and a submission's or a recording's on the submit thread ([`free_ahead_of_retry`]). It frees
 /// here, at once, the memory given back that waits for nothing and that the block-maker thread has
-/// not taken up ([`loose_step`]), then each idle preprocess region and parameter ring block and
-/// each idle allocation the idle rule weighs whose wait is over, whatever their age
+/// not taken up ([`loose_step`]), then each idle preprocess region, parameter ring block and
+/// staging region past the first and each idle allocation the idle rule weighs whose wait is over,
+/// whatever their age
 /// ([`Pass::Short`]); the reserves stay, and no work is waited for. The imported and exported
 /// blocks given back stay the block-maker thread's, which alone runs an import's release. A stopped
 /// pool frees nothing here: where the consumer's unmap panicked, the allocation it kept must stay
@@ -4197,8 +4191,8 @@ fn charge_host(core: &Core, bytes: u64) -> Result<(), Error> {
 /// it), its own pass's, one in flight as it failed, or one that ended between, the call is made
 /// once more ([`Metrics::allocation_retries`](crate::Metrics::allocation_retries)), and its result
 /// is the answer. Where none did, no second call is made. The caller holds neither the pool's lock
-/// nor the work lock, nor the lock of the idle preprocess regions or the parameter ring, which that
-/// free takes.
+/// nor the work lock, nor the lock of the idle preprocess regions, the parameter ring or the staging
+/// regions, which that free takes.
 pub(crate) fn allocate_retried<T>(
     core: &Core,
     class: MemoryClass,
@@ -5015,7 +5009,7 @@ fn bound(_: &Core, _: &Memory) -> bool {
 /// # Safety
 ///
 /// As [`Pool::give_back_loose`].
-unsafe fn free_loose(core: &Core, loose: Loose) {
+pub(crate) unsafe fn free_loose(core: &Core, loose: Loose) {
     let counters = &core.counters;
     match loose {
         Loose::Texture { memory, took } => {
@@ -5035,28 +5029,12 @@ unsafe fn free_loose(core: &Core, loose: Loose) {
             counters.fall(Gauge::Blocks);
             counters.fall(Gauge::OverImports);
         }
-        Loose::Preprocess {
-            buffer,
-            memory,
-            bytes,
-        } => {
-            (core.spans).freed(buffer, core.pool.in_flight(), None);
+        Loose::Buffer(own, gauge) => {
             // SAFETY: the caller's.
-            unsafe {
-                core.device.destroy_buffer(buffer, None);
-                free(&core.device, memory);
+            unsafe { own.free(core) };
+            if let Some((gauge, by)) = gauge {
+                counters.fall_by(gauge, by);
             }
-            counters.fall(Gauge::Blocks);
-            counters.fall_by(Gauge::PreprocessIdleBytes, bytes);
-        }
-        Loose::RingBlock { buffer, memory, .. } => {
-            (core.spans).freed(buffer, core.pool.in_flight(), None);
-            // SAFETY: the caller's; freeing the memory unmaps it.
-            unsafe {
-                core.device.destroy_buffer(buffer, None);
-                free(&core.device, memory);
-            }
-            counters.fall(Gauge::Blocks);
         }
     }
 }

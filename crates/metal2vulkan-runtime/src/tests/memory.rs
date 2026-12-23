@@ -139,6 +139,7 @@ mod on_device {
     use crate::device::lock;
     use crate::memory::Internal;
     use crate::memory::{IDLE_AGE_NANOS, IDLE_EVENTS};
+    use crate::own_buffer::{OwnBuffer, OwnKind};
     use crate::ring::{Writes, CHUNK, SPARE};
     use crate::tests::command::on_device::{
         finished, idle_clock_held, pass_events, stocked, Stocked, PATIENCE,
@@ -1615,36 +1616,8 @@ mod on_device {
     /// A buffer of 4 KiB in an allocation of its own, given back to the block-maker thread to free
     /// as a parameter ring block is (`Pool::give_back_loose`): one release waiting.
     fn give_back_loose(core: &crate::device::Core) {
-        let vk_device = &core.device;
-        let info = vk::BufferCreateInfo::default()
-            .size(4096)
-            .usage(vk::BufferUsageFlags::TRANSFER_SRC)
-            .sharing_mode(vk::SharingMode::EXCLUSIVE);
-        // SAFETY: the device is live, and the create info valid.
-        let buffer = unsafe { vk_device.create_buffer(&info, None) }.expect("a buffer");
-        // SAFETY: the buffer is the device's.
-        let needs = unsafe { vk_device.get_buffer_memory_requirements(buffer) };
-        let allocate = vk::MemoryAllocateInfo::default()
-            .allocation_size(needs.size)
-            .memory_type_index(core.memory_type(MemoryClass::Shared));
-        // SAFETY: the Shared type serves a buffer of every usage.
-        let memory = unsafe {
-            crate::memory::allocate(
-                vk_device,
-                &core.counters,
-                core.max_allocations,
-                &allocate,
-                None,
-            )
-        }
-        .expect("its memory");
-        // SAFETY: the memory is the buffer's own, of its length.
-        unsafe { vk_device.bind_buffer_memory(buffer, memory, 0) }.expect("a bind");
-        let loose = crate::memory::Loose::RingBlock {
-            buffer,
-            memory,
-            bytes: needs.size,
-        };
+        let own = OwnBuffer::make(core, OwnKind::Staging, 4096).expect("a buffer");
+        let loose = crate::memory::Loose::Buffer(own, None);
         // SAFETY: nothing uses the buffer or its memory.
         unsafe { core.pool.give_back_loose(loose) };
     }

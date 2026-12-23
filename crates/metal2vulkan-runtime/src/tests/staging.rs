@@ -217,7 +217,7 @@ fn a_copy_s_bands_hold_whole_rows_of_at_most_a_band() {
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
     use crate::device::lock;
-    use crate::memory::QUIET_NANOS;
+    use crate::memory::{free_loose, QUIET_NANOS};
     use crate::staging::{REGIONS, REGION_LEN};
     use crate::tests::command::on_device::{each_device, within, Release, Resume};
     use crate::tests::labels::Label;
@@ -821,7 +821,7 @@ mod on_device {
                     {
                         // SAFETY: no span of it is live, so no copy uses it, and none can reach
                         // it: it is out of the work's hands.
-                        unsafe { region.free(core) };
+                        unsafe { free_loose(core, region) };
                         taken += 1;
                     }
                     thread::yield_now();

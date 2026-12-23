@@ -11,7 +11,6 @@ use crate::error::{Error, Refusal, ReplayGap};
 use crate::export::Exports;
 use crate::extension::{self, ConsumerFeature, DeviceExtension};
 use crate::fault::{LossTiming, RecentCommandBuffer};
-use crate::fill::Filler;
 use crate::floor::{self, DriverBug, IndirectCommandForm, Queried};
 use crate::hazard::{HeapIds, Ids};
 use crate::import::Imports;
@@ -19,6 +18,7 @@ use crate::indirect::Form;
 use crate::instance::{Instance, PhysicalDevice};
 use crate::kernel_map::KernelMap;
 use crate::memory::{self, BlockId, BlockMappings, Memory, MemoryClass, Pool};
+use crate::own_buffer::OwnBuffer;
 use crate::pass::ResolveModes;
 use crate::pipeline::{PUSH_STAGES, VOTE_BYTES};
 use crate::places::Places;
@@ -379,7 +379,7 @@ pub(crate) struct Core {
     /// The blocks textures are placed in.
     pub(crate) places: Places,
     /// The zero source, once the block-maker thread made it ([`crate::fill::zeros`]).
-    pub(crate) filler: OnceLock<Filler>,
+    pub(crate) zero_source: OnceLock<OwnBuffer>,
     pub(crate) recorders: Recorders,
     pub(crate) work: Work,
     pub(crate) done: Done,
@@ -1069,7 +1069,7 @@ impl Device {
             exports,
             claims: Mutex::new(HashMap::new()),
             places: Places::new(),
-            filler: OnceLock::new(),
+            zero_source: OnceLock::new(),
             recorders: Recorders::new(family),
             work,
             done,
@@ -2397,6 +2397,16 @@ impl Core {
         })
     }
 
+    /// For the device tests: whether a make of a buffer on memory of its own for `kind` is to fail
+    /// out of device memory ([`fail_own`](crate::tests::stands::Stands::fail_own)).
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    pub(crate) fn fails_own(&self, kind: crate::own_buffer::OwnKind) -> bool {
+        let ordering = Ordering::Relaxed;
+        (self.stands.fail_own[kind.place()])
+            .try_update(ordering, ordering, |left| left.checked_sub(1))
+            .is_ok()
+    }
+
     /// The count of live allocations [`memory::allocate_spilling`] holds the device to: its
     /// `maxMemoryAllocationCount`, or the device tests' lower cap where they set one
     /// ([`allocation_cap`](crate::tests::stands::Stands::allocation_cap)).
@@ -2538,10 +2548,8 @@ impl Drop for Core {
         // gauge, `Gauges::threads` among them, reads zero once the core is gone.
         self.caches.join_removal();
         for region in self.work.take_regions() {
-            self.counters
-                .fall_by(Gauge::StagingBytes, crate::staging::REGION_LEN);
             // SAFETY: every upload that copied through it retired, and no call reads it.
-            unsafe { region.free(self) };
+            unsafe { memory::free_loose(self, region.into_loose()) };
         }
         // The idle preprocess regions of executions that retired after the teardown's.
         if let Some(indirect) = &self.indirect {
@@ -2559,7 +2567,7 @@ impl Drop for Core {
         unsafe { self.own.destroy(self) };
         // SAFETY: the device is idle; nothing reads the ring.
         let ring_blocks = unsafe { self.ring.destroy(&self.device) };
-        let filler = self.filler.take();
+        let zero_source = self.zero_source.take();
         // SAFETY: the device is idle, and nothing made from it is left but these objects.
         let zero_source = unsafe {
             self.device.destroy_pipeline_layout(self.layout, None);
@@ -2571,7 +2579,13 @@ impl Drop for Core {
             }
             self.arrays.destroy(&self.device, &self.counters);
             self.done.destroy(&self.device);
-            let zero_source = filler.is_some_and(|mut filler| filler.destroy(&self.device));
+            let zero_source = match zero_source {
+                Some(own) => {
+                    own.destroy(&self.device);
+                    true
+                }
+                None => false,
+            };
             self.device.destroy_device(None);
             zero_source
         };

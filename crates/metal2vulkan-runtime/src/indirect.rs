@@ -55,10 +55,10 @@ use crate::device::{lock, Core};
 use crate::dgc::{self, Dgc};
 use crate::encoded::Encoded;
 use crate::error::{Error, Gap, IndirectCommandsKind, Refusal, ZerosRefused};
-use crate::fault::RangeKind;
 use crate::floor::IndirectCommandLimits;
 use crate::kernel_map::Lru;
 use crate::memory::{self, Block, BlockCaptureInfo, BlockId};
+use crate::own_buffer::{OwnBuffer, OwnKind};
 use crate::pipeline::{address_word, FieldValue, PUSH_STAGES};
 use crate::record::{self, Reach};
 use crate::render::{DrawPlace, Draws, RenderCompiled, VERTEX};
@@ -732,58 +732,37 @@ fn idle_region<'a>(
         if !region.holds(need) {
             continue;
         }
-        if region.size == made {
+        if region.own.len == made {
             return Some(at);
         }
-        if region.size <= most && best.is_none_or(|(_, size)| region.size <= size) {
-            best = Some((at, region.size));
+        if region.own.len <= most && best.is_none_or(|(_, size)| region.own.len <= size) {
+            best = Some((at, region.own.len));
         }
     }
     best.map(|(at, _)| at)
 }
 
-/// A preprocess region: a buffer of its own, with
-/// `VK_BUFFER_USAGE_2_PREPROCESS_BUFFER_BIT_EXT`, on its own allocation.
+/// A preprocess region: a buffer with `VK_BUFFER_USAGE_2_PREPROCESS_BUFFER_BIT_EXT` on memory of its
+/// own.
 pub(crate) struct Region {
-    buffer: vk::Buffer,
-    memory: vk::DeviceMemory,
-    memory_type: u32,
-    address: u64,
-    size: u64,
+    own: OwnBuffer,
     /// When it last became idle ([`memory::Pool::stamp`]).
     idle_since: memory::Stamp,
 }
 
 impl Region {
-    /// It, for the block-maker thread to free ([`memory::Loose`]).
-    pub(crate) fn into_loose(self) -> memory::Loose {
-        memory::Loose::Preprocess {
-            buffer: self.buffer,
-            memory: self.memory,
-            bytes: self.size,
-        }
+    /// It, idle, to free ([`memory::Loose`]).
+    fn into_loose(self) -> memory::Loose {
+        let idle = (Gauge::PreprocessIdleBytes, self.own.len);
+        memory::Loose::Buffer(self.own, Some(idle))
     }
 
     /// Whether the region holds `need`, from its first byte at `need`'s alignment.
     fn holds(&self, need: &vk::MemoryRequirements) -> bool {
-        let start = self.address.next_multiple_of(need.alignment.max(1)) - self.address;
-        need.memory_type_bits & (1 << self.memory_type) != 0
-            && start.saturating_add(need.size) <= self.size
-    }
-
-    /// Frees it.
-    ///
-    /// # Safety
-    ///
-    /// No pending work uses it.
-    unsafe fn destroy(self, core: &Core) {
-        (core.spans).freed(self.buffer, core.pool.in_flight(), None);
-        // SAFETY: by the caller.
-        unsafe {
-            core.device.destroy_buffer(self.buffer, None);
-            memory::free(&core.device, self.memory);
-        }
-        core.counters.fall(Gauge::Blocks);
+        let own = &self.own;
+        let start = own.address.next_multiple_of(need.alignment.max(1)) - own.address;
+        need.memory_type_bits & (1 << own.memory_type) != 0
+            && start.saturating_add(need.size) <= own.len
     }
 }
 
@@ -1152,7 +1131,7 @@ impl Indirect {
             _ => Some(self.take(core, &need)?),
         };
         let address = (region.as_ref()).map_or(0, |region| {
-            region.address.next_multiple_of(need.alignment.max(1))
+            region.own.address.next_multiple_of(need.alignment.max(1))
         });
         let layout = |shape: &Option<(CommandDraw, Shape, u64)>| {
             (shape.as_ref()).map(|(_, shape, _)| Arc::clone(&shape.layout))
@@ -1175,7 +1154,7 @@ impl Indirect {
         let region = match found {
             Some(region) => {
                 core.counters
-                    .fall_by(Gauge::PreprocessIdleBytes, region.size);
+                    .fall_by(Gauge::PreprocessIdleBytes, region.own.len);
                 region
             }
             None => {
@@ -1183,12 +1162,15 @@ impl Indirect {
                 if evicted != 0 && memory::remade(evicted, core.pool.clock()) {
                     core.counters.count(Metric::PreprocessRegionsRemade);
                 }
-                // SAFETY: the device is live.
-                unsafe { make_region(core, made, need.memory_type_bits) }?
+                let bits = need.memory_type_bits;
+                Region {
+                    own: OwnBuffer::make(core, OwnKind::Preprocess { bits }, made)?,
+                    idle_since: memory::Stamp::default(),
+                }
             }
         };
         core.counters
-            .rise_by(Gauge::PreprocessUsedBytes, region.size);
+            .rise_by(Gauge::PreprocessUsedBytes, region.own.len);
         Ok(region)
     }
 
@@ -1198,18 +1180,18 @@ impl Indirect {
     /// free runs here, on the completion thread.
     fn give_back(&self, core: &Core, mut region: Region) {
         core.counters
-            .fall_by(Gauge::PreprocessUsedBytes, region.size);
+            .fall_by(Gauge::PreprocessUsedBytes, region.own.len);
         core.counters
-            .rise_by(Gauge::PreprocessIdleBytes, region.size);
+            .rise_by(Gauge::PreprocessIdleBytes, region.own.len);
         region.idle_since = core.pool.stamp();
         let mut freed = Vec::new();
         {
             let mut idle = lock(&self.regions);
             idle.push(region);
-            let mut bytes: u64 = idle.iter().map(|region| region.size).sum();
+            let mut bytes: u64 = idle.iter().map(|region| region.own.len).sum();
             while bytes > IDLE_BYTES && !idle.is_empty() {
                 let oldest = idle.remove(0);
-                bytes -= oldest.size;
+                bytes -= oldest.own.len;
                 freed.push(oldest);
             }
         }
@@ -1226,7 +1208,7 @@ impl Indirect {
     /// On the idle rule's pass `pass`: the oldest idle region, taken out, where the pass finds it
     /// due ([`memory::idle_due`]), as it finds every idle region for a call short of memory and
     /// once the device is quiet; else when it will be (`Err`). `None` where no region is idle.
-    pub(crate) fn due(&self, pass: memory::Pass) -> Option<Result<Region, memory::Wake>> {
+    pub(crate) fn due(&self, pass: memory::Pass) -> Option<Result<memory::Loose, memory::Wake>> {
         let mut idle = lock(&self.regions);
         let since = idle.first()?.idle_since;
         let due = match pass {
@@ -1234,7 +1216,7 @@ impl Indirect {
             memory::Pass::Short | memory::Pass::Quiet => memory::Due::Now,
         };
         Some(match due {
-            memory::Due::Now => Ok(idle.remove(0)),
+            memory::Due::Now => Ok(idle.remove(0).into_loose()),
             due => Err(memory::Wake::of(due)),
         })
     }
@@ -1312,10 +1294,8 @@ impl Indirect {
         drop((templates, shapes, layouts, zeros));
         let idle: Vec<Region> = lock(&self.regions).drain(..).collect();
         for region in idle {
-            core.counters
-                .fall_by(Gauge::PreprocessIdleBytes, region.size);
             // SAFETY: the device's threads are joined and its command buffers retired.
-            unsafe { region.destroy(core) };
+            unsafe { memory::free_loose(core, region.into_loose()) };
         }
     }
 
@@ -1508,7 +1488,7 @@ impl Drawn {
 pub(crate) enum Execution {
     /// By `vkCmdExecuteGeneratedCommandsEXT`: its shapes, what it holds until the command buffer
     /// retires, and its preprocess region's address.
-    Generated(Shapes, Executed, u64),
+    Generated(Box<(Shapes, Executed, u64)>),
     /// As multi-draws over the commands' records.
     Draws(RecordDraws),
 }
@@ -1526,26 +1506,24 @@ impl Execution {
         of: (&RenderCompiled, vk::Pipeline),
         (buffer, sequences, most): (&IndirectCommandBuffer, u32, u32),
         kinds: &'static [CommandDraw],
-    ) -> Result<Box<Execution>, Error> {
+    ) -> Result<Execution, Error> {
         let indirect = indirect(core)?;
-        Ok(Box::new(
-            match indirect.drawn(core, of, (buffer, most), kinds)? {
-                Drawn::Generated(shapes) => {
-                    let parts = sequences.div_ceil(shapes.part);
-                    let (executed, preprocess) = indirect.executed(core, &shapes, parts)?;
-                    Execution::Generated(shapes, executed, preprocess)
-                }
-                Drawn::Records(draws) => Execution::Draws(draws),
-            },
-        ))
+        Ok(match indirect.drawn(core, of, (buffer, most), kinds)? {
+            Drawn::Generated(shapes) => {
+                let parts = sequences.div_ceil(shapes.part);
+                let (executed, preprocess) = indirect.executed(core, &shapes, parts)?;
+                Execution::Generated(Box::new((shapes, executed, preprocess)))
+            }
+            Drawn::Records(draws) => Execution::Draws(draws),
+        })
     }
 
     /// `building`'s command buffer, which recorded the execution, holds what it does until it
     /// retires.
     #[inline(never)]
-    pub(crate) fn kept(self: Box<Self>, building: &mut Building) {
-        if let Execution::Generated(_, executed, _) = *self {
-            building.keep_executed(executed);
+    pub(crate) fn kept(self, building: &mut Building) {
+        if let Execution::Generated(generated) = self {
+            building.keep_executed(generated.1);
         }
     }
 
@@ -1593,7 +1571,8 @@ impl Execution {
             // the commands' type before each execution (which leaves the binding undefined too):
             // the records', which lives as long as the command buffer and of which no index is
             // read, as each command's token names its own buffer. Nothing keeps a command's own buffer.
-            Execution::Generated(shapes, _, preprocess) => {
+            Execution::Generated(generated) => {
+                let (shapes, _, preprocess) = &**generated;
                 let indirect =
                     (core.indirect.as_ref()).expect("a generated execution has its form");
                 let info = crate::dgc::PipelineInfo::new(pipeline);
@@ -1756,86 +1735,6 @@ impl Template {
     pub(crate) fn block(&self) -> &Arc<Block> {
         &self.block
     }
-}
-
-/// A preprocess region of `size` bytes in a memory type of `bits` and the buffer's own, its
-/// allocation made again after a free of the pool's idle memory where it fails for want of some
-/// ([`memory::allocate_retried`]).
-///
-/// # Safety
-///
-/// The device is live, and the caller holds none of the locks that free takes.
-unsafe fn make_region(core: &Core, size: u64, bits: u32) -> Result<Region, Error> {
-    let device = &core.device;
-    let mut usage = vk::BufferUsageFlags2CreateInfoKHR::default()
-        .usage(dgc::PREPROCESS_USAGE | vk::BufferUsageFlags2KHR::SHADER_DEVICE_ADDRESS);
-    let info = vk::BufferCreateInfo::default()
-        .size(size)
-        .sharing_mode(vk::SharingMode::EXCLUSIVE)
-        .push_next(&mut usage);
-    // SAFETY: the device is live, and the create info valid.
-    let buffer =
-        unsafe { device.create_buffer(&info, None) }.map_err(Error::vulkan("vkCreateBuffer"))?;
-    // SAFETY: the buffer is the device's.
-    let requirements = unsafe { device.get_buffer_memory_requirements(buffer) };
-    let allowed = bits & requirements.memory_type_bits;
-    if allowed == 0 {
-        // SAFETY: the buffer is unused.
-        unsafe { device.destroy_buffer(buffer, None) };
-        return Err(Error::Vulkan {
-            call: "vkGetGeneratedCommandsMemoryRequirementsEXT",
-            result: vk::Result::ERROR_OUT_OF_DEVICE_MEMORY,
-        });
-    }
-    let memory_type = memory::local_first(allowed, core.device_local);
-    let mut flags =
-        vk::MemoryAllocateFlagsInfo::default().flags(vk::MemoryAllocateFlags::DEVICE_ADDRESS);
-    let allocate = vk::MemoryAllocateInfo::default()
-        .allocation_size(requirements.size.max(size))
-        .memory_type_index(memory_type)
-        .push_next(&mut flags);
-    // One call of the region's allocation, made again after a free where it fails for want of
-    // memory, as an allocation of the pool is.
-    let call = || {
-        // The device tests' full device fails the call before the driver is called.
-        #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-        if let Some(error) = core.fails_first(MemoryClass::Private) {
-            return Err(error);
-        }
-        let max = core.max_allocations;
-        // SAFETY: the memory type is one the buffer allows, and `bufferDeviceAddress` is enabled.
-        unsafe { memory::allocate(device, &core.counters, max, &allocate, None) }
-    };
-    let memory = match memory::allocate_retried(core, MemoryClass::Private, call) {
-        Ok(memory) => memory,
-        Err(error) => {
-            // SAFETY: the buffer is unused.
-            unsafe { device.destroy_buffer(buffer, None) };
-            return Err(error);
-        }
-    };
-    let region = Region {
-        buffer,
-        memory,
-        memory_type,
-        address: 0,
-        size,
-        idle_since: memory::Stamp::default(),
-    };
-    // SAFETY: the memory is the buffer's type and size, and unbound.
-    if let Err(result) = unsafe { device.bind_buffer_memory(buffer, memory, 0) } {
-        // SAFETY: nothing uses it.
-        unsafe { region.destroy(core) };
-        return Err(Error::Vulkan {
-            call: "vkBindBufferMemory",
-            result,
-        });
-    }
-    let address_info = vk::BufferDeviceAddressInfo::default().buffer(buffer);
-    // SAFETY: the buffer is bound and of `SHADER_DEVICE_ADDRESS` usage.
-    let address = unsafe { device.get_buffer_device_address(&address_info) };
-    (core.spans).made(buffer, address, size, RangeKind::Preprocess);
-    Ok(Region { address, ..region })
 }
 
 impl Device {

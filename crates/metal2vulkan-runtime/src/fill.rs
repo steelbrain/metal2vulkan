@@ -2,10 +2,10 @@
 //! fill and copy commands, recorded into the upload that goes ahead of later commits; and the
 //! bytes outside whole words of a blit's fill of any value, copied from the same source.
 
-use crate::counters::{Counters, Gauge, Metric, Site};
 use crate::device::Core;
 use crate::error::Error;
-use crate::memory::{self, Internal};
+use crate::memory::Internal;
+use crate::own_buffer::{OwnBuffer, OwnKind};
 use crate::texture::CopyUnit;
 use ash::vk;
 
@@ -43,7 +43,7 @@ fn run_of(value: u8) -> u64 {
 }
 
 /// The commands that write one byte value over `offset..end`: a fill of the whole 4-byte words
-/// inside the range, and copies from the source ([`Filler`]) for the bytes outside them (a fill
+/// inside the range, and copies from the source ([`zeros`]) for the bytes outside them (a fill
 /// writes whole words only).
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) struct Plan {
@@ -208,9 +208,9 @@ pub(crate) fn zero_regions(
 /// it on its own thread, counted in
 /// [`Metrics::zero_source_allocations`](crate::Metrics::zero_source_allocations).
 ///
-/// Err: what [`Filler::new`] returns, where the block-maker thread made none.
+/// Err: what [`OwnBuffer::make`] returns, where the block-maker thread made none.
 pub(crate) fn zeros(core: &Core) -> Result<vk::Buffer, Error> {
-    if core.filler.get().is_none() {
+    if core.zero_source.get().is_none() {
         core.pool.await_made(Internal::ZeroSource);
         make(core)?;
     }
@@ -221,154 +221,39 @@ pub(crate) fn zeros(core: &Core) -> Result<vk::Buffer, Error> {
 /// records a copy from it made it first ([`zeros`]); a null handle, which no command reads, before
 /// then.
 pub(crate) fn made(core: &Core) -> vk::Buffer {
-    core.filler.get().map_or(vk::Buffer::null(), Filler::zeros)
+    core.zero_source
+        .get()
+        .map_or(vk::Buffer::null(), |own| own.buffer)
 }
 
 /// Makes the device's zero source where none is made yet: on the block-maker thread, or on a
 /// call's own thread where that thread made none. One made while another call's was kept first is
-/// destroyed.
+/// destroyed. It is the source of the copies [`record`] and [`zero_regions`] make: [`ZEROS`] bytes
+/// that read zero, then [`RUN`] bytes of each byte value ([`run_of`]), written once by the host
+/// here.
 ///
 /// Its memory is the parameter ring's type: device-local, so a copy of it crosses no host link on a
 /// discrete GPU, and host-visible and host-coherent, so the host writes it in place with no flush.
 ///
-/// Err: what [`Filler::new`] returns.
+/// Err: what [`OwnBuffer::make`] returns.
 pub(crate) fn make(core: &Core) -> Result<(), Error> {
-    if core.filler.get().is_some() {
+    if core.zero_source.get().is_some() {
         return Ok(());
     }
-    // SAFETY: the device is live; the ring's type is host-visible and host-coherent, and the
-    // floor chose it for buffers of every usage.
-    let filler = unsafe {
-        Filler::new(
-            &core.device,
-            core.memory_types.ring,
-            &core.counters,
-            core.max_allocations,
-        )
-    }?;
-    if let Err(mut second) = core.filler.set(filler) {
-        // SAFETY: nothing used it.
-        if unsafe { second.destroy(&core.device) } {
-            core.counters.fall(Gauge::Blocks);
+    let own = OwnBuffer::make(core, OwnKind::ZeroSource, SOURCE)?;
+    // SAFETY: the mapping spans the `SOURCE` bytes, which nothing else reads or writes yet and no
+    // one writes again.
+    unsafe {
+        let bytes = own.host().at(0).as_ptr();
+        // A new allocation's contents are undefined.
+        bytes.write_bytes(0, ZEROS as usize);
+        for value in 1..=u8::MAX {
+            (bytes.add(run_of(value) as usize)).write_bytes(value, RUN as usize);
         }
+    }
+    if let Err(second) = core.zero_source.set(own) {
+        // SAFETY: nothing used it.
+        unsafe { second.free(core) };
     }
     Ok(())
-}
-
-/// The source of the copies [`record`] and [`zero_regions`] make: [`ZEROS`] bytes that read zero,
-/// then [`RUN`] bytes of each byte value ([`run_of`]), written once by the host at its making.
-#[derive(Default)]
-pub(crate) struct Filler {
-    zeros: vk::Buffer,
-    zeros_memory: vk::DeviceMemory,
-    /// The memory type its allocation was asked of, for the device tests.
-    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-    pub(crate) memory_type: u32,
-}
-
-impl Filler {
-    /// Makes the zero source, whose allocation counts against `max_allocations`, the device's
-    /// `maxMemoryAllocationCount` ([`memory::allocate`]).
-    ///
-    /// # Safety
-    ///
-    /// `device` is live; `host_type` is a host-visible, host-coherent memory type that buffers of
-    /// every usage can use.
-    pub(crate) unsafe fn new(
-        device: &ash::Device,
-        host_type: u32,
-        counters: &Counters,
-        max_allocations: u32,
-    ) -> Result<Filler, Error> {
-        let mut filler = Filler::default();
-        // SAFETY: the caller's contract.
-        match unsafe { filler.make(device, host_type, counters, max_allocations) } {
-            Ok(()) => Ok(filler),
-            Err(error) => {
-                // SAFETY: nothing made is in use.
-                if unsafe { filler.destroy(device) } {
-                    counters.fall(Gauge::Blocks);
-                }
-                Err(error)
-            }
-        }
-    }
-
-    /// The zero source, for [`record`] and [`zero_regions`].
-    pub(crate) fn zeros(&self) -> vk::Buffer {
-        self.zeros
-    }
-
-    /// Destroys the zero source. True where it freed its allocation, whose gauge the caller
-    /// lowers.
-    ///
-    /// # Safety
-    ///
-    /// `device` is the one it was made on, and no command that reads it is pending. A null handle
-    /// is skipped.
-    pub(crate) unsafe fn destroy(&mut self, device: &ash::Device) -> bool {
-        let allocated = self.zeros_memory != vk::DeviceMemory::null();
-        // SAFETY: the caller's contract; destroying a null handle does nothing.
-        unsafe {
-            device.destroy_buffer(self.zeros, None);
-            if allocated {
-                memory::free(device, self.zeros_memory);
-            }
-        }
-        allocated
-    }
-
-    /// # Safety
-    ///
-    /// As [`Filler::new`]. What it made before an error stays in `self`, for
-    /// [`Filler::destroy`].
-    unsafe fn make(
-        &mut self,
-        device: &ash::Device,
-        host_type: u32,
-        counters: &Counters,
-        max_allocations: u32,
-    ) -> Result<(), Error> {
-        let zeros = vk::BufferCreateInfo::default()
-            .size(SOURCE)
-            .usage(vk::BufferUsageFlags::TRANSFER_SRC)
-            .sharing_mode(vk::SharingMode::EXCLUSIVE);
-        // SAFETY: the caller's contract; the buffer is made before it is bound, and the memory is
-        // mapped only here.
-        unsafe {
-            self.zeros = device
-                .create_buffer(&zeros, None)
-                .map_err(Error::vulkan("vkCreateBuffer"))?;
-            let requirements = device.get_buffer_memory_requirements(self.zeros);
-            let allocate = vk::MemoryAllocateInfo::default()
-                .allocation_size(requirements.size)
-                .memory_type_index(host_type);
-            self.zeros_memory = memory::allocate(
-                device,
-                counters,
-                max_allocations,
-                &allocate,
-                Some(Site::ZeroSource),
-            )?;
-            counters.count(Metric::BlocksMade);
-            #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-            {
-                self.memory_type = host_type;
-            }
-            device
-                .bind_buffer_memory(self.zeros, self.zeros_memory, 0)
-                .map_err(Error::vulkan("vkBindBufferMemory"))?;
-            let pointer = device
-                .map_memory(self.zeros_memory, 0, SOURCE, vk::MemoryMapFlags::empty())
-                .map_err(Error::vulkan("vkMapMemory"))?;
-            // A new allocation's contents are undefined.
-            let bytes = pointer.cast::<u8>();
-            bytes.write_bytes(0, ZEROS as usize);
-            for value in 1..=u8::MAX {
-                (bytes.add(run_of(value) as usize)).write_bytes(value, RUN as usize);
-            }
-            device.unmap_memory(self.zeros_memory);
-        }
-        Ok(())
-    }
 }

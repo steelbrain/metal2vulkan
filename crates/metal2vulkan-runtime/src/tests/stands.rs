@@ -15,6 +15,10 @@ pub(crate) struct Stands {
     /// How many more Shared allocations of the Shared type fail as out of host memory, before the
     /// driver is called.
     pub(crate) fail_shared: AtomicU32,
+    /// How many more makes of a buffer on memory of its own (`crate::own_buffer::OwnBuffer::make`)
+    /// fail out of device memory, before the driver is called, by what it is for
+    /// (`OwnKind::place`).
+    pub(crate) fail_own: [AtomicU32; 4],
     /// Where nonzero, the count of live allocations the pool's allocations and textures'
     /// allocations of their own are held to (`memory::allocate_spilling`), in place of
     /// `Core::max_allocations` where it is lower: their stand-in for a device at

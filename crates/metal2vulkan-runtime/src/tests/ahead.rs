@@ -128,7 +128,7 @@ mod on_device {
             // any call needs an internal.
             let made = counters.metrics();
             let staging_bytes = counters.gauges().staging_bytes;
-            let zero_source = core.filler.get().is_some();
+            let zero_source = core.zero_source.get().is_some();
             let ring_blocks = core.ring.chunks().map(|(blocks, _)| blocks);
 
             let mut calls = first_calls(name, &device);
@@ -187,17 +187,20 @@ mod on_device {
         let instance = crate::tests::validation::instance(&[]);
         let (_, vk_instance) = instance.raw();
         on_each_device(Label::ZeroSourceMemory, &instance, |name, _, device| {
-            within("the zero source", || device.core().filler.get().is_some());
-            let filler = device.core().filler.get().expect("the zero source");
+            within("the zero source", || {
+                device.core().zero_source.get().is_some()
+            });
+            let zero_source = device.core().zero_source.get().expect("the zero source");
             let types = device.memory_types();
             // SAFETY: the device's physical device is one of the instance's.
             let memory = unsafe {
                 vk_instance.get_physical_device_memory_properties(device.raw().physical_device)
             };
-            let flags = memory.memory_types_as_slice()[filler.memory_type as usize].property_flags;
+            let flags =
+                memory.memory_types_as_slice()[zero_source.memory_type as usize].property_flags;
             println!(
                 "{name}: the zero source in type {} with {}, Shared's type {}, the ring's {}",
-                filler.memory_type,
+                zero_source.memory_type,
                 crate::floor::flag_names(flags),
                 types.shared,
                 types.ring
@@ -207,7 +210,10 @@ mod on_device {
                 "{name}: the zero source's memory type {}",
                 crate::floor::flag_names(flags)
             );
-            assert_eq!(filler.memory_type, types.ring, "{name}: the ring's type");
+            assert_eq!(
+                zero_source.memory_type, types.ring,
+                "{name}: the ring's type"
+            );
         });
     }
 
@@ -235,7 +241,7 @@ mod on_device {
             let mut release = Release::of(&park);
             let core = device.core();
             assert!(
-                core.filler.get().is_none() && counters.gauges().staging_bytes == 0,
+                core.zero_source.get().is_none() && counters.gauges().staging_bytes == 0,
                 "{name}: an internal made before the block-maker thread's first work"
             );
             assert_eq!(core.ring.chunks(), Some((0, 0)), "{name}: a ring block");
