@@ -64,6 +64,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use crate::device::{DeviceProfile, FormatUsage, VkFeature};
 use crate::error::{Error, RuntimeInput};
 use crate::library::FunctionArtifact;
+use crate::lower::insert_sorted;
 use crate::metal;
 use crate::metal::format::{color_output_components, write_conversion, WriteConversion};
 use crate::metal::state::{alpha_factor, reads_second_output};
@@ -413,13 +414,8 @@ pub(crate) fn pipeline_writes(
 ) -> (Vec<PrecisionNote>, Vec<u32>) {
     let mut notes = a.precision.clone();
     let rounded = a.interface.io.rounded_colors.clone();
-    fn insert<T: Ord>(v: &mut Vec<T>, x: T) {
-        if let Err(at) = v.binary_search(&x) {
-            v.insert(at, x);
-        }
-    }
     if alpha_to_coverage && rounds_coverage_alpha(a) {
-        insert(&mut notes, PrecisionNote::CoverageReadsRoundedAlpha);
+        insert_sorted(&mut notes, PrecisionNote::CoverageReadsRoundedAlpha);
     }
     let attachment = |c: &u32| {
         usize::try_from(*c)
@@ -438,18 +434,18 @@ pub(crate) fn pipeline_writes(
         attachment(c).is_some_and(|s| blends_output(s) || (stores_output(s) && float_blended(c)))
     };
     if a.interface.io.half_blend_colors.iter().any(blended) {
-        insert(&mut notes, PrecisionNote::HalfOutputPrecision);
+        insert_sorted(&mut notes, PrecisionNote::HalfOutputPrecision);
     }
     // A `float` output of a module without fast math into a 16-bit float attachment's blend of one
     // and zero, which the pipeline blends ([`keeps_zero`]); its other blends record the device's
     // conversion already.
     let one_zero = |c: &u32| attachment(c).is_some_and(|s| blends_output(s) && one_zero_half(s));
     if a.interface.io.float_blend_colors.iter().any(one_zero) {
-        insert(&mut notes, PrecisionNote::HalfOutputPrecision);
+        insert_sorted(&mut notes, PrecisionNote::HalfOutputPrecision);
     }
     let stored = |c: &u32| attachment(c).is_some_and(stores_output);
     if a.interface.io.half_fast_colors.iter().any(stored) {
-        insert(&mut notes, PrecisionNote::HalfOutputFastMathBlend);
+        insert_sorted(&mut notes, PrecisionNote::HalfOutputFastMathBlend);
     }
     let srgb = |c: &u32| {
         attachment(c).is_some_and(|s| {
@@ -459,7 +455,7 @@ pub(crate) fn pipeline_writes(
         })
     };
     if a.interface.io.decoded_fetches.iter().any(srgb) {
-        insert(&mut notes, PrecisionNote::SrgbTexelDecode);
+        insert_sorted(&mut notes, PrecisionNote::SrgbTexelDecode);
     }
     (notes, rounded)
 }

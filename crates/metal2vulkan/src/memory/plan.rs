@@ -1040,10 +1040,24 @@ impl Planner<'_> {
             if !matches!(arg.space, AddrSpace::Device | AddrSpace::Constant) {
                 return Err(invariant("a buffer role outside device and constant space"));
             }
-            let slot = |index: u32| SlotRef {
-                stage,
-                class: SlotClass::Buffer,
-                index,
+            let slot = |index, element, u: &RootUse, size| SlotPlan {
+                slot: SlotRef {
+                    stage,
+                    class: SlotClass::Buffer,
+                    index,
+                },
+                param: b.param,
+                element,
+                space: arg.space,
+                argument_buffer,
+                access: AccessSet {
+                    read: u.read,
+                    write: u.write,
+                },
+                wide: self.wide_access(u),
+                atomic: u.atomic,
+                window: escaped_window(window::window(u.extent, size, dynamic), u),
+                guest_base: u.escapes || u.cross_compare,
             };
             if self.prov.abi.buffer_table(b.param).is_some() {
                 // A buffer table: one slot per element an access reaches. The table itself is only
@@ -1071,21 +1085,7 @@ impl Planner<'_> {
                         .checked_add(element)
                         .ok_or_else(|| not_lowered(AccessCause::OffsetWidth))?;
                     grow(&mut slots, 1, m)?;
-                    slots.push(SlotPlan {
-                        slot: slot(index),
-                        param: b.param,
-                        element: Some(element),
-                        space: arg.space,
-                        argument_buffer,
-                        access: AccessSet {
-                            read: eu.read,
-                            write: eu.write,
-                        },
-                        wide: self.wide_access(eu),
-                        atomic: eu.atomic,
-                        window: escaped_window(window::window(eu.extent, None, dynamic), eu),
-                        guest_base: eu.escapes || eu.cross_compare,
-                    });
+                    slots.push(slot(index, Some(element), eu, None));
                 }
                 continue;
             }
@@ -1098,21 +1098,7 @@ impl Planner<'_> {
                 return Err(not_lowered(AccessCause::BufferArray));
             }
             grow(&mut slots, 1, m)?;
-            slots.push(SlotPlan {
-                slot: slot(index),
-                param: b.param,
-                element: None,
-                space: arg.space,
-                argument_buffer,
-                access: AccessSet {
-                    read: u.read,
-                    write: u.write,
-                },
-                wide: self.wide_access(&u),
-                atomic: u.atomic,
-                window: escaped_window(window::window(u.extent, arg.buffer_size, dynamic), &u),
-                guest_base: u.escapes || u.cross_compare,
-            });
+            slots.push(slot(index, None, &u, arg.buffer_size));
         }
         Ok(slots)
     }

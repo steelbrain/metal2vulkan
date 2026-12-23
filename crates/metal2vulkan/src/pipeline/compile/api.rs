@@ -34,6 +34,7 @@ use crate::error::{
     MeshPipelineProblem, RuntimeInput, Unsupported,
 };
 use crate::library::{CompiledFunction, FunctionArtifact, FunctionCompileKey, FunctionStage};
+use crate::lower::insert_sorted;
 use crate::lower::select::LowerInputs;
 use crate::lower::simd::workgroup::arena_bytes;
 use crate::metal::PixelFormat;
@@ -1668,10 +1669,8 @@ pub(crate) fn stage_notes(a: &FunctionArtifact, linked: &Linked) -> (Vec<Precisi
         Stage::Fragment => &linked.fragment_notes[..],
         _ => &[][..],
     };
-    if !linked_notes.is_empty() {
-        precision_notes.extend(linked_notes);
-        precision_notes.sort_unstable();
-        precision_notes.dedup();
+    for &note in linked_notes {
+        insert_sorted(&mut precision_notes, note);
     }
     (precision_notes, rounded_colors)
 }
@@ -1859,13 +1858,8 @@ fn note_sample_position(
                 .builtins
                 .iter()
                 .any(|b| matches!(b, StageBuiltin::PointCoord | StageBuiltin::BaryCoord { .. }));
-        if reads
-            && !m
-                .precision_notes
-                .contains(&PrecisionNote::MultisamplePosition)
-        {
-            m.precision_notes.push(PrecisionNote::MultisamplePosition);
-            m.precision_notes.sort_unstable();
+        if reads {
+            insert_sorted(&mut m.precision_notes, PrecisionNote::MultisamplePosition);
         }
     }
 }
@@ -1885,13 +1879,7 @@ fn note_device_runs(
         if a.interface.stage != Stage::Fragment || !a.interface.writes_memory {
             continue;
         }
-        if !m
-            .precision_notes
-            .contains(&PrecisionNote::DeviceFragmentRuns)
-        {
-            m.precision_notes.push(PrecisionNote::DeviceFragmentRuns);
-            m.precision_notes.sort_unstable();
-        }
+        insert_sorted(&mut m.precision_notes, PrecisionNote::DeviceFragmentRuns);
     }
 }
 

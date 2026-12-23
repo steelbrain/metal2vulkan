@@ -672,12 +672,7 @@ pub(crate) fn push_working<T>(
     bytes: &mut usize,
     m: &mut Meter,
 ) -> Result<(), Error> {
-    if v.len() == v.capacity() {
-        let before = v.capacity();
-        grow(v, 1, m)?;
-        let additional = before.max(1).max(4);
-        *bytes = bytes.saturating_add(additional.saturating_mul(std::mem::size_of::<T>()));
-    }
+    grow_working(v, 1, bytes, m)?;
     v.push(x);
     Ok(())
 }
@@ -3603,6 +3598,9 @@ impl Walk<'_, '_> {
                 .and_then(|n| u64::try_from(n).ok())
                 .map(Reach::at)
         };
+        let bytes = |ty: crate::air::intrinsics::NumTy| {
+            Reach::at(u64::from(ty.elem.bits().div_ceil(8)) * u64::from(ty.lanes))
+        };
         let mut set = |i: usize, t: Touch, r: Option<Reach>| {
             if let Some(s) = out.get_mut(i) {
                 *s = Some((t, r));
@@ -3613,9 +3611,7 @@ impl Walk<'_, '_> {
                 op: AirIntrinsic::Atomic(a),
                 ..
             } => {
-                let n = Some(Reach::at(
-                    u64::from(a.ty.elem.bits().div_ceil(8)) * u64::from(a.ty.lanes),
-                ));
+                let n = Some(bytes(a.ty));
                 match a.op {
                     AtomicOp::Load => set(0, Touch::Read, n),
                     AtomicOp::Store => set(0, Touch::Write, n),
@@ -3630,9 +3626,7 @@ impl Walk<'_, '_> {
                 op: AirIntrinsic::Coherent(c),
                 ..
             } => {
-                let n = Some(Reach::at(
-                    u64::from(c.ty.elem.bits().div_ceil(8)) * u64::from(c.ty.lanes),
-                ));
+                let n = Some(bytes(c.ty));
                 match c.kind {
                     AccessKind::Load => set(0, Touch::Read, n),
                     AccessKind::Store => set(1, Touch::Write, n),
@@ -3648,8 +3642,7 @@ impl Walk<'_, '_> {
                     t.layout().index(crate::air::intrinsics::TexRole::Expected),
                     t.texel,
                 ) {
-                    let n = u64::from(texel.ty.elem.bits().div_ceil(8)) * u64::from(texel.ty.lanes);
-                    set(i, Touch::ReadWrite { atomic: false }, Some(Reach::at(n)));
+                    set(i, Touch::ReadWrite { atomic: false }, Some(bytes(texel.ty)));
                 }
             }
             // A slice write reads cells of the imageblock its pointer names a field of: in each,
@@ -3662,10 +3655,7 @@ impl Walk<'_, '_> {
                     .layout()
                     .index(crate::air::intrinsics::TexRole::Imageblock)
                 {
-                    let n = t
-                        .texel
-                        .map(|e| u64::from(e.ty.elem.bits().div_ceil(8)) * u64::from(e.ty.lanes));
-                    set(i, Touch::Read, n.map(Reach::at));
+                    set(i, Touch::Read, t.texel.map(|e| bytes(e.ty)));
                 }
             }
             Callee::Llvm {

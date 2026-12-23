@@ -48,6 +48,7 @@ use crate::library::{
     FunctionConstantValues, KernelFacts,
 };
 use crate::lower::dispatch::LocalSizeForm;
+use crate::lower::insert_sorted;
 use crate::lower::select::{LowerInputs, Plan};
 use crate::pipeline::artifact::{PrecisionNote, Reconvergence, StrategyCensus, StrategyUse};
 use crate::pipeline::compile::key::{DynamicKey, LinkedKey};
@@ -3082,20 +3083,16 @@ fn lower_bounded<K>(
         (half_specials, PrecisionNote::DeviceSignedZeroInfNan),
     ];
     for (recorded, note) in native_half {
-        if recorded && !precision.contains(&note) {
-            precision.push(note);
-            precision.sort_unstable();
+        if recorded {
+            insert_sorted(&mut precision, note);
         }
     }
     if numbering_differs {
-        precision.push(PrecisionNote::LinkedSamplerNumbering);
-        precision.sort_unstable();
+        insert_sorted(&mut precision, PrecisionNote::LinkedSamplerNumbering);
     }
     // A sample left to the device's sampler: the device's answer.
-    if plan.families.sampler.device_sampling && !precision.contains(&PrecisionNote::DeviceSampling)
-    {
-        precision.push(PrecisionNote::DeviceSampling);
-        precision.sort_unstable();
+    if plan.families.sampler.device_sampling {
+        insert_sorted(&mut precision, PrecisionNote::DeviceSampling);
     }
     // The passes since emission are done: the module records its interface and requirements.
     module.rederive()?;
@@ -3204,11 +3201,8 @@ fn lower_bounded<K>(
     }
     // Implementation-defined where a tangled instruction runs without maximal reconvergence
     // (`lower::simd` chooses the entry's reconvergence mode), which the stage's note records.
-    if reconvergence == Reconvergence::ImplementationDefined
-        && !precision.contains(&PrecisionNote::DeviceReconvergence)
-    {
-        precision.push(PrecisionNote::DeviceReconvergence);
-        precision.sort_unstable();
+    if reconvergence == Reconvergence::ImplementationDefined {
+        insert_sorted(&mut precision, PrecisionNote::DeviceReconvergence);
     }
     let artifact = Arc::new(FunctionArtifact {
         key,

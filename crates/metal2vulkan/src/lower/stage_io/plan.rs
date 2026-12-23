@@ -16,6 +16,7 @@ use crate::error::{
 };
 use crate::lower::arith::legal::{form_on, refuse_bfloat_color, refuse_int64_interface};
 use crate::lower::arith::{FloatFmt, Form, Held};
+use crate::lower::insert_sorted;
 use crate::lower::select::SelectCx;
 use crate::lower::stage_io::{
     fetch, refuse, AlphaPlane, IoObject, PlannedOutput, PlannedParam, Returned, RotatedSecond,
@@ -330,13 +331,6 @@ fn read_from(cx: &mut SelectCx<'_>, b: &ParamBinding, source: Source) {
         param: b.param,
         source,
     });
-}
-
-/// `item` in the ascending list `list`, once.
-fn insert_sorted<T: Ord>(list: &mut Vec<T>, item: T) {
-    if let Err(at) = list.binary_search(&item) {
-        list.insert(at, item);
-    }
 }
 
 /// Check that the profile can declare an output of dual-source index 1 to `attachment`:

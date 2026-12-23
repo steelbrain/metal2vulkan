@@ -40,3 +40,10 @@ pub mod tessellation;
 pub mod texture;
 pub mod users;
 pub mod view;
+
+/// `item` in the ascending list `list`, once.
+pub(crate) fn insert_sorted<T: Ord>(list: &mut Vec<T>, item: T) {
+    if let Err(at) = list.binary_search(&item) {
+        list.insert(at, item);
+    }
+}

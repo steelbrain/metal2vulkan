@@ -127,6 +127,7 @@ use crate::error::{
     Unsupported,
 };
 use crate::library::FunctionArtifact;
+use crate::lower::insert_sorted;
 use crate::metal::format::{write_conversion, WriteConversion};
 use crate::metal::{ColorWriteMask, CompareFunction, PixelFormat};
 use crate::pipeline::artifact::{PrecisionNote, StageModule};
@@ -532,10 +533,7 @@ pub(crate) fn note_vulkan_codes(
         .iter_mut()
         .filter(|m| m.stage == vk::ShaderStage::FRAGMENT)
     {
-        if !m.precision_notes.contains(&note) {
-            m.precision_notes.push(note);
-            m.precision_notes.sort_unstable();
-        }
+        insert_sorted(&mut m.precision_notes, note);
     }
 }
 
@@ -573,10 +571,7 @@ pub(crate) fn note_tile_store(d: &RenderPipelineDescriptor, modules: &mut [Stage
             .iter_mut()
             .filter(|m| !fragment || m.stage == vk::ShaderStage::FRAGMENT)
         {
-            if !m.precision_notes.contains(&note) {
-                m.precision_notes.push(note);
-                m.precision_notes.sort_unstable();
-            }
+            insert_sorted(&mut m.precision_notes, note);
         }
     }
 }

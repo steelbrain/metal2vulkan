@@ -61,6 +61,7 @@ use crate::device::DeviceProfile;
 use crate::error::{
     Capability, DescriptorError, Error, Feature, RuntimeInput, TessellationCause, Unsupported,
 };
+use crate::lower::insert_sorted;
 use crate::lower::stage_io::fetch::{class_match, encoding};
 use crate::metal::TessellationPartitionMode as Partition;
 use crate::pipeline::artifact::{PrecisionNote, StageModule};
@@ -256,9 +257,9 @@ pub fn note_evaluation_stage(c: &Control, modules: &mut [StageModule]) {
         .iter_mut()
         .filter(|m| m.stage == vk::ShaderStage::TESSELLATION_EVALUATION)
     {
-        m.precision_notes.extend(notes.iter().copied());
-        m.precision_notes.sort_unstable();
-        m.precision_notes.dedup();
+        for &note in &notes {
+            insert_sorted(&mut m.precision_notes, note);
+        }
     }
 }
 

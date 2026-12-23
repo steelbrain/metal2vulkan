@@ -496,7 +496,7 @@ fn co_enabled(features: impl Iterator<Item = VkFeature>) -> BTreeSet<VkFeature> 
 }
 
 /// The feature a stage create flag needs enabled.
-fn stage_flag_feature(flag: StageCreateFlag) -> VkFeature {
+pub(crate) fn stage_flag_feature(flag: StageCreateFlag) -> VkFeature {
     match flag {
         StageCreateFlag::RequireFullSubgroups => VkFeature::ComputeFullSubgroups,
         StageCreateFlag::AllowVaryingSubgroupSize => VkFeature::SubgroupSizeControl,
@@ -587,8 +587,8 @@ impl DeviceDescription {
     /// what it wants (normally all of it, merged into its own list) and passes the result to
     /// [`with_enabled`](DeviceDescription::with_enabled).
     ///
-    /// The set keeps Vulkan's co-enable rules: `multiviewTessellationShader` or
-    /// `multiviewGeometryShader` without `multiview` is left out. It names neither
+    /// The set keeps Vulkan's co-enable rule: `multiviewTessellationShader` without `multiview` is
+    /// left out. It names neither
     /// `robustBufferAccess` nor `robustBufferAccess2`, which the core does not read: it checks
     /// every buffer access in the shader. A consumer that enables `robustBufferAccess` itself
     /// keeps its rule beside the update-after-bind features of buffer descriptor types the set
@@ -614,9 +614,7 @@ impl DeviceDescription {
     /// `VK_KHR_portability_subset` where the description lists it
     /// (VUID-VkDeviceCreateInfo-pProperties-04451); or breaks a co-enable rule, naming its VUID:
     /// `multiviewTessellationShader` without `multiview`
-    /// (VUID-VkPhysicalDeviceMultiviewFeatures-multiviewTessellationShader-00581), or
-    /// `multiviewGeometryShader` without it
-    /// (VUID-VkPhysicalDeviceMultiviewFeatures-multiviewGeometryShader-00580).
+    /// (VUID-VkPhysicalDeviceMultiviewFeatures-multiviewTessellationShader-00581).
     pub fn with_enabled(mut self, enabled: &EnableSet) -> Result<DeviceDescription, Error> {
         let api = self.api_version;
         if let Some(f) = enabled.features.difference(&self.features).next() {

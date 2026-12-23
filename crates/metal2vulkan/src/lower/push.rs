@@ -189,8 +189,7 @@ pub const fn shape(f: PushField) -> FieldShape {
         PushField::AlphaTestReference => FieldShape::U32,
         // Eight samples' positions, two bytes each.
         PushField::SamplePositions => FieldShape::UVec4Array(1),
-        // Base vertex, base instance.
-        // The draw's vertices per primitive, and the stencil bit a draw keeps.
+        // The stencil bit a draw keeps.
         PushField::StencilBit => FieldShape::U32,
         // A constexpr sampler's index in its use's sampler array, the sampled-texture array's
         // element a fetched color attachment is read through, and the second-plane array's
@@ -235,7 +234,6 @@ pub const fn shape(f: PushField) -> FieldShape {
         PushField::TessellationFactorInstanceStride | PushField::TessellationFactorScale => {
             FieldShape::U32
         }
-        // A band's viewport half extent and half width, four `f32`s.
         // The floor's tail word, pushed zero.
         PushField::TailWord => FieldShape::U32,
     }

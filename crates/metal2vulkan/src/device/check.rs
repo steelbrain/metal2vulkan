@@ -3,17 +3,16 @@
 //! The finalize verifier derives a module's [`Requirements`] from what it contains; this check
 //! says whether the profile enabled all of it. A failure after `select` is a translator bug
 //! (`Internal(RequirementsExceedProfile)`), because selection only chooses what the profile has.
-//! The knowledge is ported from `src/vulkan.rs` (`VulkanTarget::validate`) and
-//! `src/vulkan/float_controls.rs`: every feature must be enabled, every property present, and the
-//! float-controls independence must admit the modes each entry point declares. SPIR-V
-//! capability/extension enablement is not re-derived here: `spirv::requirements` expresses it as
-//! the features, extensions, and properties it needs.
+//! Every feature must be enabled, every property present, and the float-controls independence must
+//! admit the modes each entry point declares. The SPIR-V capabilities and extensions are not
+//! looked at here: `spirv::requirements` states them as the features, extensions and properties
+//! they need.
 
 use crate::device::derive::{usage_class, UsageClass};
+use crate::device::enables::stage_flag_feature;
 use crate::device::profile::{DeviceProfile, Independence};
 use crate::device::requirements::{
-    FormatUsage, Requirements, StageCreateFlag, VkFeature, VkLimit, VkProperty,
-    WITHOUT_FORMAT_CAPABILITIES,
+    FormatUsage, Requirements, VkLimit, VkProperty, WITHOUT_FORMAT_CAPABILITIES,
 };
 use crate::error::{Capability, Error, Feature, Unsupported};
 use crate::vk;
@@ -95,10 +94,7 @@ impl DeviceProfile {
             }
         }
         for flag in &req.stage_flags {
-            let feature = match flag {
-                StageCreateFlag::RequireFullSubgroups => VkFeature::ComputeFullSubgroups,
-                StageCreateFlag::AllowVaryingSubgroupSize => VkFeature::SubgroupSizeControl,
-            };
+            let feature = stage_flag_feature(*flag);
             if !f.enabled.features.contains(&feature) {
                 return Err(Capability::Feature(feature));
             }
