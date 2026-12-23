@@ -54,15 +54,14 @@
 use std::borrow::Cow;
 
 use crate::air::ir::{
-    Align, BinOp as AirBin, CastOp, Const, Inst, InstId, InstKind, IntPredicate, Type, TypeId,
-    Value, ValueId,
+    Align, BinOp as AirBin, CastOp, Const, Inst, InstId, InstKind, IntPredicate, Type, Value,
+    ValueId,
 };
 use crate::budget::Meter;
 use crate::error::{AccessCause, Error, Feature, Unsupported};
-use crate::lower::arith::{Form, Held};
 use crate::lower::emit::{EmitCx, SlotMemo};
 use crate::lower::select::SelectCx;
-use crate::memory::leaf::{k32, Leaf, Path};
+use crate::memory::leaf::k32;
 use crate::memory::provenance::{gep_displacement, HandleClass, OffsetRange, Repr};
 use crate::memory::roots::k64;
 use crate::pipeline::sym::{PushField, SlotRef};
@@ -208,9 +207,6 @@ impl PointerValue {
     }
 }
 
-/// Whether `v` is a device or constant pointer constant that is the null root: `null`, `undef`,
-/// or `poison`. A threadgroup or private null is not: the arena families hold those pointers as
-/// offsets with no null value, so such a constant operand stays refused there.
 /// Whether `v` is the null pointer constant (or an undefined pointer), in any space.
 pub(super) fn null_pointer_constant(cx: &SelectCx<'_>, v: Value) -> bool {
     let Value::Const(c) = v else { return false };
@@ -220,6 +216,9 @@ pub(super) fn null_pointer_constant(cx: &SelectCx<'_>, v: Value) -> bool {
     )
 }
 
+/// Whether `v` is a device or constant pointer constant that is the null root: `null`, `undef`,
+/// or `poison`. A threadgroup or private null is not: the arena families hold those pointers as
+/// offsets with no null value, so such a constant operand stays refused there.
 pub(super) fn null_constant(cx: &SelectCx<'_>, v: Value) -> bool {
     let Value::Const(c) = v else { return false };
     matches!(
@@ -655,26 +654,6 @@ fn static_escape(cx: &SelectCx<'_>, v: Value) -> Result<Option<Kind>, Error> {
     })
 }
 
-/// The 8-byte leaf of a stored Metal address of AIR pointer type `ty` (a `u64`).
-fn address_leaf(cx: &SelectCx<'_>, ty: TypeId, align: Option<Align>) -> Result<Leaf, Error> {
-    if cx.memory.layouts.store_size(ty) != Some(8) {
-        return Err(refuse(AccessCause::PointerSize));
-    }
-    let held = Held::Int {
-        bits: 64,
-        container: 64,
-    };
-    Ok(Leaf {
-        form: Form { held, lanes: 1 },
-        bytes: 8,
-        path: if align.map_or(1, |a| a.bytes()) >= 4 {
-            Path::Aligned
-        } else {
-            Path::Bytes
-        },
-    })
-}
-
 /// A store of pointer `val` (taking the static form) through `ptr`: a leaf store of its
 /// address through a static-root destination, at the address a wide one holds, or into an arena's
 /// pointer cell (`dynamic::store_destination`). A destination in the blob, a typed object or a
@@ -690,7 +669,7 @@ fn store_pointer(
     let ty = cx
         .value_ty(val)
         .ok_or_else(|| cx.invariant("a stored pointer without a type"))?;
-    let leaf = address_leaf(cx, ty, align)?;
+    let leaf = dynamic::pointer_leaf(cx, ty, align)?;
     let to = match cx.memory.repr(ptr) {
         Some(Repr::BufPtr { wide: false, .. }) => {
             let (targets, null, in_blob) = buffer_roots(cx, ptr, m)?;

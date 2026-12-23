@@ -2206,22 +2206,6 @@ fn swapped(pred: IntPredicate) -> IntPredicate {
     }
 }
 
-/// The SPIR-V comparison of an LLVM integer predicate.
-fn int_compare(pred: IntPredicate) -> BinOp {
-    match pred {
-        IntPredicate::Eq => BinOp::IEqual,
-        IntPredicate::Ne => BinOp::INotEqual,
-        IntPredicate::Ugt => BinOp::UGreaterThan,
-        IntPredicate::Uge => BinOp::UGreaterThanEqual,
-        IntPredicate::Ult => BinOp::ULessThan,
-        IntPredicate::Ule => BinOp::ULessThanEqual,
-        IntPredicate::Sgt => BinOp::SGreaterThan,
-        IntPredicate::Sge => BinOp::SGreaterThanEqual,
-        IntPredicate::Slt => BinOp::SLessThan,
-        IntPredicate::Sle => BinOp::SLessThanEqual,
-    }
-}
-
 /// The declaration of `arena` as the open function reaches it: for a fragment function's tile
 /// memory, with the fragment's tile's first word in the pass's buffer.
 pub(super) fn decl_of(
@@ -2804,7 +2788,7 @@ pub fn emit(
         LocalStrategy::Compare { pred, a, b, .. } => {
             let a = ptr_value(cx, fb, *a)?;
             let b = ptr_value(cx, fb, *b)?;
-            fb.binary(int_compare(*pred), a, b)?
+            fb.binary(super::pointer::predicate_op(*pred), a, b)?
         }
         LocalStrategy::NullCompare { result, .. } => {
             let ty = fb.module().ty(SType::Bool)?;

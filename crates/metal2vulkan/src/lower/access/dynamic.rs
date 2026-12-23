@@ -450,7 +450,7 @@ pub fn param_value(
 }
 
 /// The 8-byte leaf of a stored pointer (its guest address, a `u64`).
-fn pointer_leaf(
+pub(super) fn pointer_leaf(
     cx: &SelectCx<'_>,
     ty: crate::air::ir::TypeId,
     align: Option<Align>,
@@ -1299,19 +1299,7 @@ pub fn emit(
         DynStrategy::Compare { pred, a, b } => {
             let a = metal_address(cx, fb, *a)?;
             let b = metal_address(cx, fb, *b)?;
-            let op = match pred {
-                IntPredicate::Eq => BinOp::IEqual,
-                IntPredicate::Ne => BinOp::INotEqual,
-                IntPredicate::Ugt => BinOp::UGreaterThan,
-                IntPredicate::Uge => BinOp::UGreaterThanEqual,
-                IntPredicate::Ult => BinOp::ULessThan,
-                IntPredicate::Ule => BinOp::ULessThanEqual,
-                IntPredicate::Sgt => BinOp::SGreaterThan,
-                IntPredicate::Sge => BinOp::SGreaterThanEqual,
-                IntPredicate::Slt => BinOp::SLessThan,
-                IntPredicate::Sle => BinOp::SLessThanEqual,
-            };
-            fb.binary(op, a, b)?
+            fb.binary(super::pointer::predicate_op(*pred), a, b)?
         }
     };
     cx.define(vid, r);
