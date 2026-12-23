@@ -367,6 +367,39 @@ fn a_patch_input_of_a_narrow_integer_format_converts_into_a_float() {
         }));
         assert_eq!(of(attribute, VertexFormat::UInt), refused, "UInt");
     }
+    // Through a linked pipeline, whose vertex input state projects the descriptor again.
+    let Some(fragments) = assemble_text("fragments", FRAGMENTS) else {
+        return;
+    };
+    let mut d = tessellation_pipeline(
+        &bc,
+        &fragments,
+        "tess_triangle_points",
+        Some("tess_fragment"),
+        Some(TessellationDescriptor::default()),
+    );
+    let narrow = [(0, VertexFormat::UChar4), (5, VertexFormat::Short2)];
+    for (attribute, format) in narrow {
+        let attributes = &mut d.vertex_descriptor.as_mut().expect("descriptor").attributes;
+        attributes.get_mut(&attribute).expect("attribute").format = format;
+    }
+    for (stem, _) in &with {
+        let p = (device(stem).compile_render_pipeline(&d, &Budget::standard()))
+            .unwrap_or_else(|e| panic!("{stem}: {e}"));
+        let pulled = &p.graphics.vertex_input.pulled;
+        for (attribute, format) in narrow {
+            assert!(
+                pulled
+                    .iter()
+                    .any(|a| (a.attribute, a.format) == (attribute, format)),
+                "{stem}: attribute {attribute}"
+            );
+        }
+        let evaluation = &p.stages[2].spirv;
+        for op in [Op::ConvertUToF, Op::ConvertSToF] {
+            assert!(!instructions(evaluation, op).is_empty(), "{stem}: {op:?}");
+        }
+    }
 }
 
 /// A control point's attribute on a layout of the `Constant` step function (rate 0) reads the

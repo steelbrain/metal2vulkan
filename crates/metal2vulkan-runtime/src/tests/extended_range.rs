@@ -1006,9 +1006,9 @@ pub(crate) mod on_device {
                     encoder.end_encoding();
                     draw::run(name, &command);
                     let row = SIDE as usize * 4;
-                    let mut got = vec![0; row * SIDE as usize];
-                    (color.get_bytes(&mut got, row as u64, got.len() as u64, region, 0, 0))
-                        .unwrap();
+                    let size = row * SIDE as usize;
+                    let mut got = vec![0; size];
+                    (color.get_bytes(&mut got, row as u64, size as u64, region, 0, 0)).unwrap();
                     let half = SIDE as usize / 2;
                     let line = [want[0].repeat(half), want[1].repeat(half)].concat();
                     assert_eq!(got, line.repeat(SIDE as usize), "{name}: {pf:?}");
