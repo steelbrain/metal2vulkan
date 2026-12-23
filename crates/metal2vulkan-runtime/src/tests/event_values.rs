@@ -5,8 +5,9 @@
 //! largest value is kept; a value the host sees is one a host wait confirmed, each value a GPU
 //! signal raises confirmed by exactly one wait before the host first sees it, a steady value
 //! asking for no wait and the completion thread waiting on the GPU, not spinning, for a value
-//! still to come; and a shared event's listeners run on one thread, not the posting one, in the
-//! order posted. The event's semaphore counts its signals: a signal Metal's value leaves out
+//! still to come; a signal, or a command buffer with nothing for the GPU, behind earlier work in
+//! flight wakes that thread for nothing; and a shared event's listeners run on one thread, not the
+//! posting one, in the order posted. The event's semaphore counts its signals: a signal Metal's value leaves out
 //! (lower, or below the host's value) does not move it, each other moves it by one however far
 //! Metal's value jumps, and many pending at once take consecutive counts.
 //!
@@ -18,7 +19,7 @@ use crate::tests::command::on_device::{
     each_device, fill, finished, shared_event, within, Arena, Busy, PATIENCE,
 };
 use crate::tests::labels::Label;
-use crate::{Buffer, CommandBuffer, CommandQueue, Device, Event, SharedEvent};
+use crate::{Buffer, CommandBuffer, CommandBufferStatus, CommandQueue, Device, Event, SharedEvent};
 use std::sync::mpsc;
 use std::time::Duration;
 
@@ -448,6 +449,101 @@ fn a_value_the_host_sees_is_one_a_host_wait_confirmed() {
         );
         assert_eq!(event.signaled_value(), later, "{name}");
         drop((first, second, busy, queue, event, device));
+    });
+}
+
+/// The completion thread's returns from its GPU wait while `body` commits work behind a command
+/// buffer in flight that the [`Busy`] gate holds, and 200 ms after it. The thread already waits for
+/// the gated one, so nothing committed behind it can retire or be seen first.
+fn wakes_behind(name: &str, device: &Device, queue: &CommandQueue, body: impl FnOnce()) -> u64 {
+    let mut arena = Arena::new(device);
+    let gated = queue.command_buffer().expect("a command buffer");
+    fill(&gated, &arena.buffer(), 1);
+    submitted(name, device, &gated);
+    // The progress semaphore's value and the wake semaphore's: the thread waits for the gated one.
+    within(name, || {
+        (device.core().done.gpu_wait()).is_some_and(|values| values.len() == 2)
+    });
+    let before = device.counters().event_reads().wakes;
+    body();
+    std::thread::sleep(Duration::from_millis(200));
+    device.counters().event_reads().wakes - before
+}
+
+/// A signal submitted behind earlier work in flight leaves the completion thread in its wait: the
+/// signal completes no earlier than that work, and the thread reads the event's signals as it wakes
+/// for it. The listener still runs, once, with the value, when the gate opens.
+#[test]
+fn a_signal_behind_work_in_flight_wakes_no_thread() {
+    each_device(Label::EventSignalWakes, |name, _, device| {
+        let event = shared_event(&device);
+        let queue = queue(&device);
+        let (send, receive) = mpsc::channel();
+        (event.notify_listener(5, move |value| {
+            let _ = send.send(value);
+        }))
+        .expect("a listener");
+        let busy = Busy::new(&device);
+        let mut signals = None;
+        let wakes = wakes_behind(name, &device, &queue, || {
+            signals = Some(signal(name, &device, &queue, event.as_event(), 5));
+        });
+        println!(
+            "{name}: a signal behind work in flight: {wakes} wake-ups of the completion thread"
+        );
+        assert_eq!(
+            wakes, 0,
+            "{name}: wake-ups for a signal that cannot have completed"
+        );
+        assert_eq!(event.signaled_value(), 0, "{name}: the GPU held");
+        busy.open();
+        assert_eq!(
+            receive.recv_timeout(PATIENCE),
+            Ok(5),
+            "{name}: the listener"
+        );
+        finished(name, signals.as_ref().expect("the signal's command buffer"));
+        assert_eq!(event.signaled_value(), 5, "{name}");
+        drop((signals, busy, queue, event, device));
+    });
+}
+
+/// A command buffer with nothing for the GPU, committed behind one of its queue's in flight,
+/// leaves the completion thread in its wait: it retires with that one, behind it. One committed
+/// with nothing in flight completes at once.
+#[test]
+fn a_command_buffer_with_nothing_for_the_gpu_behind_work_in_flight_wakes_no_thread() {
+    each_device(Label::CompletionEmptyWakes, |name, _, device| {
+        let queue = queue(&device);
+        let alone = queue.command_buffer().expect("a command buffer");
+        alone.commit().expect("a commit");
+        finished(name, &alone);
+        let busy = Busy::new(&device);
+        let empty = queue.command_buffer().expect("a command buffer");
+        let submissions = device.counters().metrics().submissions;
+        let wakes = wakes_behind(name, &device, &queue, || empty.commit().expect("a commit"));
+        println!(
+            "{name}: nothing for the GPU behind work in flight: {wakes} wake-ups of the completion \
+             thread"
+        );
+        assert_eq!(
+            wakes, 0,
+            "{name}: wake-ups for one that retires behind work in flight"
+        );
+        assert_eq!(
+            device.counters().metrics().submissions - submissions,
+            1,
+            "{name}: it takes no submission"
+        );
+        assert_ne!(
+            empty.status(),
+            CommandBufferStatus::Completed,
+            "{name}: the GPU held"
+        );
+        busy.open();
+        finished(name, &empty);
+        assert_eq!(empty.error(), None, "{name}");
+        drop((alone, empty, busy, queue, device));
     });
 }
 

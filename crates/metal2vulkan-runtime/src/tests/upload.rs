@@ -1137,13 +1137,6 @@ mod on_device {
         });
     }
 
-    /// The runtime's own command buffers, counted as they go and timed as they retire
-    /// (`Metrics::runtime_command_buffers`, `Metrics::runtime_command_buffer_gpu_nanos`): the
-    /// first commit carries one upload, of every call before it (a new texture's move home and
-    /// its zeroing, and a Managed device copy's zeroing), and, where Managed buffers keep a device
-    /// copy, the copy-in of the range `didModifyRange:` named: two, or one on a device of unified
-    /// memory. Then a `get_bytes` of the texture, whose upload goes alone, counts one more. On
-    /// lavapipe each pair is read, none untimed or read as not available, and each adds GPU time.
     /// An upload finds an object it holds in one look however many it holds: 1,024 textures are
     /// each written by a `replace_region` into the one upload not yet submitted (no commit, and
     /// their copies far short of half a staging region), and the last call looks for its texture
@@ -1191,13 +1184,19 @@ mod on_device {
         });
     }
 
+    /// The runtime's own command buffers, counted as they go (`Metrics::runtime_command_buffers`):
+    /// the first commit carries one upload, of every call before it (a new texture's move home and
+    /// its zeroing, and a Managed device copy's zeroing), and, where Managed buffers keep a device
+    /// copy, the copy-in of the range `didModifyRange:` named: two, or one on a device of unified
+    /// memory. Then a `get_bytes` of the texture, whose upload goes alone, counts one more. None of
+    /// them takes a pair of timestamps: beside them the device carves the one pair of the command
+    /// buffer they go with, which the later one takes again.
     #[test]
-    fn every_device_counts_and_times_its_own_command_buffers() {
+    fn every_device_counts_its_own_command_buffers_and_times_none() {
         use crate::tests::managed::on_device::new_managed;
         each_device_in_both_forms(Label::OwnCommandBuffers, |name, _, device| {
             let counters = device.counters();
             let copies = !device.has_unified_memory();
-            let timed = cfg!(m2v_cpu_icd);
             (device.grant_indices(IndexClass::Texture, 4096, 1)).expect("a grant");
             let cpu = (device.take_block(MemoryClass::Shared, 256))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
@@ -1209,11 +1208,9 @@ mod on_device {
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             let queue = device.new_command_queue(4).expect("a queue");
             let own = || {
-                let metrics = counters.metrics();
                 (
-                    metrics.runtime_command_buffers,
-                    metrics.runtime_command_buffer_gpu_nanos,
-                    metrics.untimed_command_buffers + metrics.stamps_not_available,
+                    counters.metrics().runtime_command_buffers,
+                    device.core().stamps.carved(),
                 )
             };
             let before = own();
@@ -1241,8 +1238,11 @@ mod on_device {
                 1 + u64::from(copies),
                 "{name}: the upload and the copy-in"
             );
-            assert!(!timed || committed.1 > before.1, "{name}: their GPU time");
-            assert!(!timed || committed.2 == before.2, "{name}: every pair read");
+            assert_eq!(
+                committed.1 - before.1,
+                1,
+                "{name}: the pairs of timestamps carved, the command buffer's alone"
+            );
 
             let mut bytes = vec![0u8; (side * side * 4) as usize];
             (texture.get_bytes(&mut bytes, u64::from(side * 4), 0, whole(side), 0, 0))
@@ -1261,8 +1261,7 @@ mod on_device {
             let flushed = own();
             println!("own command buffers: {name}: the flush {committed:?} -> {flushed:?}");
             assert_eq!(flushed.0 - committed.0, 1, "{name}: the upload alone");
-            assert!(!timed || flushed.1 > committed.1, "{name}: its GPU time");
-            assert!(!timed || flushed.2 == before.2, "{name}: every pair read");
+            assert_eq!(flushed.1, committed.1, "{name}: no pair for it");
             drop((command_buffer, after, queue, texture, managed, out));
             (device.release_block(out_block)).unwrap_or_else(|error| panic!("{name}: {error}"));
             (device.release_block(cpu)).unwrap_or_else(|error| panic!("{name}: {error}"));
