@@ -2263,9 +2263,15 @@ fn static_initializer_float_arithmetic_folds_where_every_ieee_evaluation_agrees(
         "store float 0x40200000, %a0, align 4"
     );
 
-    // Where evaluations can disagree, the initializer stays refused: a zero operand (the sign
-    // of the result under `nsz`), an infinite operand (`half(65535)` overflows), a subnormal
-    // result (flushed or not), an overflowing result, and `frem`.
+    // A zero operand: 0 - 1.
+    assert_eq!(
+        fold(Type::Float, BinOp::FAdd, minus_one, false, 0),
+        "store float 0xBF800000, %a0, align 4"
+    );
+
+    // Where evaluations can disagree, the initializer stays refused: an infinite operand
+    // (`half(65535)` overflows), a subnormal result (flushed or not), an overflowing result, and
+    // `frem`.
     let refused = |ty, op, k, swap, n| {
         let err = float_static_init(ty, op, k, swap, n).unwrap_err();
         assert!(
@@ -2273,7 +2279,6 @@ fn static_initializer_float_arithmetic_folds_where_every_ieee_evaluation_agrees(
             "{err:?}"
         );
     };
-    refused(Type::Float, BinOp::FAdd, minus_one, false, 0);
     refused(Type::Half, BinOp::FDiv, 0x3c00, true, 65535);
     refused(Type::Half, BinOp::FDiv, 0x3c00, true, 32768);
     refused(Type::Float, BinOp::FMul, 0x7f00_0000, false, 4);

@@ -22,8 +22,9 @@
 //! integer (as C++ converts it) or to `bool` (`x != 0`), and of a scalar one to a float (rounded
 //! to nearest even, as `sitofp` and `uitofp` are), unless it names `.sat` or a rounding to a float
 //! other than `rte` (a compute pipeline of OpenCL mode honors those), scalar `fadd`, `fsub`, `fmul`,
-//! `fdiv`, and `fneg` where every IEEE 754 evaluation agrees (finite normal operands, and a result
-//! that is an exact zero or normal: [`Folder::static_float_binop`]), GEPs with constant indices,
+//! `fdiv`, and `fneg` where every IEEE 754 evaluation agrees up to a zero's sign (zero or normal
+//! operands, no division by zero, and a result that is an exact zero or normal:
+//! [`Folder::static_float_binop`]), GEPs with constant indices,
 //! non-volatile loads and stores of globals, `llvm.{s,u}{max,min}` and `llvm.ctpop`, and the two
 //! function-constant intrinsics (`air.normalize_function_constant_predicate` maps an undefined
 //! operand to 0). Anything else (a loop, a load of an externally initialized global, a store

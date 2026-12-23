@@ -26,7 +26,7 @@ Columns:
 
 | Kind | Variants | With a site | Reach system | Reach app | Reach rare | Reach none | Unassessed |
 |---|---|---|---|---|---|---|---|
-| Translator and front-end refusals | 111 | 111 | 6 | 22 | 63 | 20 | 0 |
+| Translator and front-end refusals | 111 | 111 | 6 | 22 | 64 | 19 | 0 |
 | Translation caps | 14 | 14 | 0 | 0 | 7 | 7 | 0 |
 | Rate maps the compile layer does not compile | 5 | 5 | 0 | 0 | 4 | 1 | 0 |
 | The translation deadline | 1 | 1 | 0 | 0 | 0 | 1 | 0 |
@@ -61,7 +61,7 @@ Columns:
 | `CallingConvention` | A calling convention other than AIR's | every device (not implemented) | `ours` | via a helper: 3: `crates/metal2vulkan-air/src/bitcode/function.rs (call)`, `crates/metal2vulkan-air/src/bitcode/module.rs (function)` (+1) | `none`: LLVM calling conventions AIR does not use |
 | `UnknownIntrinsic` | An intrinsic outside the closed set | every device (not implemented) | `ours` | 2: `crates/metal2vulkan-air/src/error.rs (from)`, `crates/metal2vulkan/src/lower/select.rs (route)` | `rare`: AIR from a newer compiler (macOS 27 AIR 2.9) |
 | `AgxUnmodeled` | An AGX intrinsic whose semantics are not modeled | every device (not implemented) | `ours` | 1: `crates/metal2vulkan/src/lower/simd/agx.rs (unmodeled)` | `rare`: Apple's own libraries' AGX intrinsics |
-| `StaticInitializer` | A static initializer that cannot be evaluated | every device (not implemented) | `ours` | 1: `crates/metal2vulkan-air/src/error.rs (from)` | `none`: LLVM initializers AIR does not emit |
+| `StaticInitializer` | A static initializer that cannot be evaluated | every device (not implemented) | `ours` | 1: `crates/metal2vulkan-air/src/error.rs (from)` | `rare`: a program-scope constant computed from function constants by float vector arithmetic, a maths function, a conversion from a float, a division by zero, or a subnormal or overflowing value |
 | `Recursion` | Recursion (one variant) | every device (not implemented) | `ours` | 4: `crates/metal2vulkan-air/src/canon/mod.rs (recursion, 2 sites)`, `crates/metal2vulkan-air/src/canon/recursion.rs (dynamic_alloca)` (+1) | `rare`: recursion through visible functions |
 | `DynamicCall` | Indirect calls, function pointers, visible/intersection function tables (one variant) | every device (not implemented) | `ours` | 6: `crates/metal2vulkan-air/src/canon/devirt.rs (record)`, `crates/metal2vulkan-air/src/canon/devirt.rs (site)` (+4) | `rare`: function pointers and function tables |
 | `InlineAsm` | A call to inline assembly (`asm`) that an entry reaches, other than the empty `asm sideeffect "", ""` decode drops | every device (not implemented) | `ours` | 1: `crates/metal2vulkan-air/src/canon/mod.rs (post_check)` | `none`: inline assembly other than the empty asm("") decode drops, which MSL refuses to compile |

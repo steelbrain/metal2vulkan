@@ -148,9 +148,9 @@ impl FloatFormat {
         }
     }
 
-    /// Whether `x` (a value of this format) is finite, nonzero, and normal.
+    /// Whether `x` (a value of this format) is a zero, or finite and normal.
     fn plain(self, x: f64) -> bool {
-        x.is_finite() && x.abs() >= self.min_normal()
+        x == 0.0 || (x.is_finite() && x.abs() >= self.min_normal())
     }
 }
 
@@ -426,10 +426,12 @@ impl Folder<'_> {
     /// or `double` constants, typed `ty`. Only the static-initializer interpreter calls it; SCCP
     /// never folds float arithmetic.
     ///
-    /// Evaluated only where every IEEE 754 evaluation agrees, whatever the operation's fast-math
-    /// flags and the evaluator's denormal mode: each operand is finite, nonzero, and normal, and
-    /// the exact result is either zero (an exact cancellation, `+0` under round to nearest even)
-    /// or finite and above the least normal value before rounding. The result is the exact value
+    /// Evaluated only where every IEEE 754 evaluation agrees, up to the sign of a zero, whatever
+    /// the operation's fast-math flags and the evaluator's denormal mode: each operand is a zero,
+    /// or finite and normal, and no divisor is a zero. The exact result is then a zero (of a zero
+    /// operand, or an exact cancellation, `+0` under round to nearest even), an operand or its
+    /// negation (a sum with a zero), or has to be finite and above the least normal value before
+    /// rounding. A zero has the sign IEEE 754 gives it, which `nsz` allows beside the other. The result is the exact value
     /// rounded to nearest even: `float` and `double` in host IEEE arithmetic, `half` by rounding
     /// the `double` result once more, which is innocuous for these operations (53 ≥ 2·11 + 2
     /// significand bits). Anything else is `None`.
@@ -460,12 +462,19 @@ impl Folder<'_> {
             BinOp::FDiv => x / y,
             _ => return Ok(None),
         };
-        // Only a sum or difference of nonzero operands is exactly zero; a zero product or
-        // quotient is an underflow.
+        // Beside a zero, the result is a zero or the other operand's magnitude, exact, unless it
+        // divides. Of two nonzero operands only a sum or difference is exactly zero; a zero
+        // product or quotient is an underflow.
+        let beside_zero = x == 0.0 || y == 0.0;
         let cancels = matches!(op, BinOp::FAdd | BinOp::FSub);
-        let bits = if exact == 0.0 && cancels {
-            0
-        } else if !exact.is_finite() || exact.abs() <= format.min_normal() {
+        let bits = if op == BinOp::FDiv && y == 0.0 {
+            return Ok(None);
+        } else if exact == 0.0 && (beside_zero || cancels) {
+            match exact.is_sign_negative() {
+                true => format.sign(),
+                false => 0,
+            }
+        } else if !beside_zero && (!exact.is_finite() || exact.abs() <= format.min_normal()) {
             return Ok(None);
         } else {
             match format {
@@ -492,8 +501,8 @@ impl Folder<'_> {
         self.mk(ty, Const::Float(bits), m).map(Some)
     }
 
-    /// A static initializer's `fneg` of a scalar `half`, `float`, or `double` constant that is
-    /// finite, nonzero, and normal: its sign flipped. Anything else is `None`.
+    /// A static initializer's `fneg` of a scalar `half`, `float`, or `double` constant that is a
+    /// zero, or finite and normal: its sign flipped. Anything else is `None`.
     pub fn static_float_neg(
         &mut self,
         ty: TypeId,
@@ -503,13 +512,16 @@ impl Folder<'_> {
         let Some(format) = self.types.get(ty).and_then(FloatFormat::of) else {
             return Ok(None);
         };
-        let (Some(x), Some(Const::Float(bits))) = (self.float(a), self.value(a)) else {
+        let Some(x) = self.float(a) else {
             return Ok(None);
         };
         if self.ty(a) != Some(ty) || !format.plain(x) {
             return Ok(None);
         }
-        let bits = *bits ^ format.sign();
+        let bits = match self.value(a) {
+            Some(Const::Float(bits)) => *bits,
+            _ => 0,
+        } ^ format.sign();
         self.mk(ty, Const::Float(bits), m).map(Some)
     }
 
