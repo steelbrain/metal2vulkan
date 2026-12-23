@@ -323,6 +323,20 @@ fn loads_a_trip_or_a_buffer_write_may_change_stay() {
     }
 }
 
+/// A module with a loop and no uniform view has nothing to move, and is not walked.
+#[test]
+fn a_module_without_a_uniform_view_is_not_walked() {
+    let mut m = kernel(Shape::AtTop);
+    for g in &mut m.globals {
+        if g.class == StorageClass::Uniform {
+            g.class = StorageClass::StorageBuffer;
+        }
+    }
+    let mut work = meter();
+    assert_eq!(hoist_uniform_loads(&mut m, &mut work).expect("hoist"), 0);
+    assert_eq!(work.work(), 0);
+}
+
 /// No module holds a `Uniform` resource that is not a `Block` (what `BufferBlock` decorates in
 /// old SPIR-V: a writable buffer; the crate's grammar names no `BufferBlock`): the builder refuses
 /// one. A `Uniform` block is a view.

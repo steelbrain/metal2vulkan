@@ -809,6 +809,72 @@ struct Use {
     open: bool,
 }
 
+/// List in [`Cells`] the pointer accesses forwarding reads: the stores, loads, copies and zero
+/// fills of pointers, and what moves a pointer as its bits. Only a function that holds an alloca
+/// has a use for them.
+pub(super) fn list_accesses(cx: &mut Cx<'_>, body: &Body, m: &mut Meter) -> Result<(), Error> {
+    // The pointer stores and loads forwarding reads, found once; a store of a pointer's bits stores
+    // that pointer when its cells forward.
+    let bit_stores = bit_stores(cx, body, m)?;
+    grow(&mut cx.cells.stores, bit_stores.len(), m)?;
+    for &(_, _, p, ptr) in &bit_stores {
+        cx.cells.stores.push((p, ptr));
+    }
+    cx.cells.bit_stores = bit_stores;
+    // And a pointer-word load is a load of the pointer its `inttoptr`s are.
+    let word_loads = word_loads(cx, body, m)?;
+    for (addr, casts) in word_loads.values() {
+        for &c in casts {
+            if let Some(me) = cx.ptr_index(Value::Inst(c)) {
+                grow(&mut cx.cells.loads, 1, m)?;
+                cx.cells.loads.push((me as u32, *addr));
+            }
+        }
+    }
+    cx.cells.word_loads = word_loads;
+    // And a copy of pointer bits is a slot copy of their 8 bytes where its cells forward.
+    let bit_copies = bit_copies(cx, body, m)?;
+    grow(&mut cx.cells.copies, bit_copies.len(), m)?;
+    for &(l, s) in &bit_copies {
+        if let (Some(InstKind::Load { ptr: src, .. }), Some(InstKind::Store { ptr: dst, .. })) = (
+            body.insts.get(l).map(|i| &i.kind),
+            body.insts.get(s).map(|i| &i.kind),
+        ) {
+            cx.cells.copies.push((*dst, *src, 8));
+        }
+    }
+    cx.cells.bit_copies = bit_copies;
+    // And the pointers data may carry into a pool.
+    cx.cells.escapes = escapes(cx, body, m)?;
+    for (id, inst) in body.insts.iter() {
+        match &inst.kind {
+            InstKind::Store { val, ptr, .. } if cx.space_of_value(*val).is_some() => {
+                grow(&mut cx.cells.stores, 1, m)?;
+                cx.cells.stores.push((*val, *ptr));
+            }
+            InstKind::Load { ptr, .. } if cx.space_of(inst.ty).is_some() => {
+                if let Some(me) = cx.ptr_index(Value::Inst(id)) {
+                    grow(&mut cx.cells.loads, 1, m)?;
+                    cx.cells.loads.push((me as u32, *ptr));
+                }
+            }
+            InstKind::Call(call) => {
+                if let Some(copy) = constant_copy(cx, call) {
+                    grow(&mut cx.cells.copies, 1, m)?;
+                    cx.cells.copies.push(copy);
+                }
+                // A zero fill writes null over the cell slots it covers.
+                if let Some(fill) = zero_fill(cx, call) {
+                    grow(&mut cx.cells.zero_fills, 1, m)?;
+                    cx.cells.zero_fills.push(fill);
+                }
+            }
+            _ => {}
+        }
+    }
+    Ok(())
+}
+
 /// The allocas that pointers are stored into or loaded from and that the final facts of this
 /// round show are not closed (module doc), in order: every such alloca when some access goes
 /// through a thread-space pointer that may be `Dynamic`; and the closed ones whose slots are not
@@ -1355,7 +1421,7 @@ fn arena_only(cx: &Cx<'_>, a: InstId, m: &mut Meter) -> Result<bool, Error> {
 /// `bitcast`, `phi`, `select`, `freeze`), a compare, or a call of an `air.*` or `llvm.*` intrinsic
 /// (whose pointer operands are memory it reads or writes). One work unit per instruction and per
 /// operand.
-pub(super) fn escapes(cx: &Cx<'_>, body: &Body, m: &mut Meter) -> Result<Vec<Value>, Error> {
+fn escapes(cx: &Cx<'_>, body: &Body, m: &mut Meter) -> Result<Vec<Value>, Error> {
     let mut out = Vec::new();
     for (_, inst) in body.insts.iter() {
         m.tick(1)?;
@@ -1397,7 +1463,7 @@ pub(super) fn escapes(cx: &Cx<'_>, body: &Body, m: &mut Meter) -> Result<Vec<Val
 /// The stores of pointer bits in `body`: each plain store whose value is a `ptrtoint` of a pointer
 /// to an integer of the pointer's store size, every use of which is the value of a plain store;
 /// `(store, ptrtoint, pointer, address)`.
-pub(super) fn bit_stores(
+fn bit_stores(
     cx: &Cx<'_>,
     body: &Body,
     m: &mut Meter,
@@ -1474,7 +1540,7 @@ pub(super) fn bit_stores(
 /// The pointer-word loads of `body`: each plain integer load whose every use is an `inttoptr` that
 /// round-trips it (`provenance::round_trip`: to a pointer of the load's store size), with its
 /// address and those `inttoptr`s.
-pub(super) fn word_loads(
+fn word_loads(
     cx: &Cx<'_>,
     body: &Body,
     m: &mut Meter,
@@ -1540,11 +1606,7 @@ pub(super) fn word_loads(
 
 /// The copies of pointer bits in `body`: `(load, store)` for each store whose value is a plain
 /// integer load of a pointer's store size, every use of which is the value of a plain store.
-pub(super) fn bit_copies(
-    cx: &Cx<'_>,
-    body: &Body,
-    m: &mut Meter,
-) -> Result<Vec<(InstId, InstId)>, Error> {
+fn bit_copies(cx: &Cx<'_>, body: &Body, m: &mut Meter) -> Result<Vec<(InstId, InstId)>, Error> {
     let mut loads: BTreeSet<InstId> = BTreeSet::new();
     for (id, inst) in body.insts.iter() {
         m.tick(1)?;
@@ -1997,7 +2059,7 @@ fn note_access(
 
 /// The copy `call` is when it is a `memcpy` or `memmove` of a translation-time constant length
 /// between two thread-space pointers: `(destination, source, length)`.
-pub(super) fn constant_copy(cx: &Cx<'_>, call: &Call) -> Option<(Value, Value, u64)> {
+fn constant_copy(cx: &Cx<'_>, call: &Call) -> Option<(Value, Value, u64)> {
     let (2, Some(len)) = memory_intrinsic(cx, call)? else {
         return None;
     };
@@ -2010,7 +2072,7 @@ pub(super) fn constant_copy(cx: &Cx<'_>, call: &Call) -> Option<(Value, Value, u
 
 /// The zero fill `call` is when it is a `memset` of zero bytes of a translation-time constant,
 /// non-zero length into thread memory: `(address, length)` (module doc).
-pub(super) fn zero_fill(cx: &Cx<'_>, call: &Call) -> Option<(Value, u64)> {
+fn zero_fill(cx: &Cx<'_>, call: &Call) -> Option<(Value, u64)> {
     let (1, Some(len)) = memory_intrinsic(cx, call)? else {
         return None;
     };

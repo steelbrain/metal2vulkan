@@ -45,8 +45,8 @@ use crate::budget::Meter;
 use crate::error::Error;
 use crate::spirv::ids::{BlockId, Value};
 use crate::spirv::ir::{
-    GlobalKind, Inst, InstNode, LoopMeta, MemoryWrite, StorageClass, Terminator, Type, TypedModule,
-    ValueOrigin,
+    GlobalKind, GlobalVar, Inst, InstNode, LoopMeta, MemoryWrite, StorageClass, Terminator, Type,
+    TypedModule, ValueOrigin,
 };
 
 /// How deep an address's chain of moved instructions may go: a deeper one stays (a bound on the
@@ -56,7 +56,7 @@ const MAX_DEPTH: u32 = 64;
 /// Move the loads of uniform views that are the same on every trip of their loop out of it (the
 /// module docs). Returns the moves made: a load counts once for each loop it leaves.
 pub fn hoist_uniform_loads(m: &mut TypedModule, meter: &mut Meter) -> Result<u32, Error> {
-    if m.loops.is_empty() {
+    if m.loops.is_empty() || !m.globals.iter().any(|g| is_uniform_view(m, g)) {
         return Ok(0);
     }
     let writers = buffer_writers(m, meter)?;
@@ -507,24 +507,28 @@ fn pure(inst: &Inst) -> bool {
     )
 }
 
+/// Whether `g` is a uniform view: a `Uniform` descriptor resource whose type is a `Block`
+/// structure.
+fn is_uniform_view(m: &TypedModule, g: &GlobalVar) -> bool {
+    g.class == StorageClass::Uniform
+        && matches!(g.kind, GlobalKind::Resource(_))
+        && matches!(
+            m.types.get(g.pointee),
+            Ok(Type::Struct { layout: Some(l), .. }) if l.block
+        )
+}
+
 /// Whether the pointer `v` points into a uniform view: a chain of access indices from a
-/// module-scope `Uniform` descriptor resource whose type is a `Block` structure.
+/// module-scope variable that is one ([`is_uniform_view`]).
 fn uniform_view(m: &TypedModule, s: &Scratch, v: Value) -> bool {
     let mut v = v;
     for _ in 0..MAX_DEPTH {
         match m.values.get(v.index()).map(|d| d.origin) {
             Some(ValueOrigin::Global(g)) => {
-                let Some(g) = m.globals.get(g.index()) else {
-                    return false;
-                };
-                let block = matches!(
-                    m.types.get(g.pointee),
-                    Ok(Type::Struct { layout: Some(l), .. }) if l.block
-                );
-                return matches!(
-                    (g.class, &g.kind),
-                    (StorageClass::Uniform, GlobalKind::Resource(_))
-                ) && block;
+                return m
+                    .globals
+                    .get(g.index())
+                    .is_some_and(|g| is_uniform_view(m, g))
             }
             Some(ValueOrigin::Inst(_)) => match m.placed(&s.pos, v).map(|n| &n.inst) {
                 Some(Inst::AccessChain {

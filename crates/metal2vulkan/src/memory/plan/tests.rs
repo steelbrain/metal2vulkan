@@ -715,6 +715,45 @@ fn pointer_loads(e: &Entry, space: AddrSpace) -> Vec<InstId> {
         .collect()
 }
 
+/// A pointer is forwarded through an alloca's memory only, so a function without one is not
+/// walked for the accesses forwarding reads, nor for its verification: 512 loads cost at least
+/// four units each less than beside an alloca nothing uses.
+#[test]
+fn a_function_without_an_alloca_is_not_walked_for_pointer_cells() {
+    const LOADS: u64 = 512;
+    let work = |alloca: bool| {
+        let mut k = Kernel::new();
+        k.param(AddrSpace::Device, buffer(0, AddrSpace::Device, None));
+        let e = k.build(|fb| {
+            let i32t = fb.module().int(32);
+            let p0 = fb.module().ptr(AddrSpace::Thread);
+            let one = fb.module().const_int(i32t, 1);
+            if alloca {
+                fb.push(
+                    p0,
+                    InstKind::Alloca {
+                        ty: i32t,
+                        count: one,
+                        align: align(4),
+                    },
+                );
+            }
+            for _ in 0..LOADS {
+                load(fb, i32t, fb.arg(0));
+            }
+            fb.ret(None);
+        });
+        let mut m = meter();
+        analyze_memory(&e, &addressed(), &mut m).expect("analyze");
+        m.work()
+    };
+    let (with, without) = (work(true), work(false));
+    assert!(
+        with >= without + 4 * LOADS,
+        "{without} units without an alloca, {with} with one"
+    );
+}
+
 /// A thread's array of structs that holds thread pointers into itself at indices only the run
 /// knows, among its data, is a pool: its pointer loads read its pointers (or null), not
 /// `Dynamic` ones.

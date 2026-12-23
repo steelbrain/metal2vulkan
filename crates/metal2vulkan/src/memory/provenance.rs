@@ -2368,8 +2368,10 @@ pub fn analyze(e: &Entry, layouts: &TypeLayouts, m: &mut Meter) -> Result<Proven
         Some(b) => located(err, e, b, id),
         None => err,
     };
+    let mut allocas = false;
     for (id, inst) in body.insts.iter() {
         m.tick(1)?;
+        allocas |= matches!(inst.kind, InstKind::Alloca { .. });
         cx.check_ty(inst.ty).map_err(|err| at(err, id))?;
         if cx.space_of(inst.ty).is_none() {
             continue;
@@ -2415,64 +2417,12 @@ pub fn analyze(e: &Entry, layouts: &TypeLayouts, m: &mut Meter) -> Result<Proven
     }
     drop(fill);
 
-    // The pointer stores and loads forwarding reads, found once; a store of a pointer's bits stores
-    // that pointer when its cells forward.
-    let bit_stores = cells::bit_stores(&cx, body, m)?;
-    grow(&mut cx.cells.stores, bit_stores.len(), m)?;
-    for &(_, _, p, ptr) in &bit_stores {
-        cx.cells.stores.push((p, ptr));
-    }
-    cx.cells.bit_stores = bit_stores;
-    // And a pointer-word load is a load of the pointer its `inttoptr`s are.
-    let word_loads = cells::word_loads(&cx, body, m)?;
-    for (addr, casts) in word_loads.values() {
-        for &c in casts {
-            if let Some(me) = cx.ptr_index(Value::Inst(c)) {
-                grow(&mut cx.cells.loads, 1, m)?;
-                cx.cells.loads.push((me as u32, *addr));
-            }
-        }
-    }
-    cx.cells.word_loads = word_loads;
-    // And a copy of pointer bits is a slot copy of their 8 bytes where its cells forward.
-    let bit_copies = cells::bit_copies(&cx, body, m)?;
-    grow(&mut cx.cells.copies, bit_copies.len(), m)?;
-    for &(l, s) in &bit_copies {
-        if let (Some(InstKind::Load { ptr: src, .. }), Some(InstKind::Store { ptr: dst, .. })) = (
-            body.insts.get(l).map(|i| &i.kind),
-            body.insts.get(s).map(|i| &i.kind),
-        ) {
-            cx.cells.copies.push((*dst, *src, 8));
-        }
-    }
-    cx.cells.bit_copies = bit_copies;
-    // And the pointers data may carry into a pool.
-    cx.cells.escapes = cells::escapes(&cx, body, m)?;
-    for (id, inst) in body.insts.iter() {
-        match &inst.kind {
-            InstKind::Store { val, ptr, .. } if cx.space_of_value(*val).is_some() => {
-                grow(&mut cx.cells.stores, 1, m)?;
-                cx.cells.stores.push((*val, *ptr));
-            }
-            InstKind::Load { ptr, .. } if cx.space_of(inst.ty).is_some() => {
-                if let Some(me) = cx.ptr_index(Value::Inst(id)) {
-                    grow(&mut cx.cells.loads, 1, m)?;
-                    cx.cells.loads.push((me as u32, *ptr));
-                }
-            }
-            InstKind::Call(call) => {
-                if let Some(copy) = cells::constant_copy(&cx, call) {
-                    grow(&mut cx.cells.copies, 1, m)?;
-                    cx.cells.copies.push(copy);
-                }
-                // A zero fill writes null over the cell slots it covers.
-                if let Some(fill) = cells::zero_fill(&cx, call) {
-                    grow(&mut cx.cells.zero_fills, 1, m)?;
-                    cx.cells.zero_fills.push(fill);
-                }
-            }
-            _ => {}
-        }
+    // The accesses forwarding reads, found once. No other root forwards, so a function without an
+    // alloca needs none of them and no verification.
+    if allocas {
+        cells::list_accesses(&mut cx, body, m)?;
+    } else {
+        cx.cells.facts.all_open = true;
     }
 
     // The fixpoint, in rounds: every alloca forwards until the verification of a round's facts
