@@ -2,15 +2,15 @@
 //!
 //! A pointer phi's lowered representation refuses some incoming values, and each family that owns
 //! a representation asks about its own: a static fat pointer refuses a constant other than null
-//! and a blob pointer (`access::lowered_pointer`), a wide pointer anything neither null nor wide
-//! (`dynamic::lowered_pointer`). A local arena takes only planned threadgroup globals or private
-//! nulls as constants (`local::lowered_pointer`). Every read of the phi's representation (each
-//! operand, each block-crossing use) asked again, a walk of the incoming values per read, which
-//! was quadratic in a function whose many uses read a phi of many incoming values. Each answer is a
-//! function of the body, the memory plan, and the root sets selection read before any instruction
-//! (`root_sets`), so [`plan`] reads every pointer phi's incoming values once, before any
-//! instruction is selected: one work unit per phi and per incoming value, the table charged while
-//! selection runs.
+//! or a place in the constant blob (`access::lowered_pointer`), a wide pointer anything neither
+//! null nor wide (`dynamic::lowered_pointer`). A local arena takes only planned threadgroup globals
+//! or private nulls as constants (`local::lowered_pointer`). Every read of the phi's representation
+//! (each operand, each block-crossing use) asked again, a walk of the incoming values per read,
+//! which was quadratic in a function whose many uses read a phi of many incoming values. Each
+//! answer is a function of the body, the memory plan, and the root sets selection read before any
+//! instruction (`root_sets`), so [`plan`] reads every pointer phi's incoming values once, before
+//! any instruction is selected: one work unit per phi and per incoming value, the table charged
+//! while selection runs.
 
 use std::collections::BTreeMap;
 
@@ -40,11 +40,12 @@ pub(super) struct Incoming {
     /// Some incoming value is a constant other than the null pointer (or an undefined one),
     /// whatever its space.
     pub(super) not_null: bool,
-    /// The first incoming value, in order, that a static fat pointer refuses (a constant other
-    /// than null, or a blob pointer), or whose root set selection did not read.
+    /// The first incoming value, in order, that a static fat pointer refuses (a constant that is
+    /// neither null nor a place in the blob), or whose root set selection did not read.
     pub(super) fat: Fat,
     /// Some incoming value is neither the null pointer (a null constant, or a pointer loaded
-    /// through the null pointer) nor a wide pointer (a constant, or a pointer that is not wide).
+    /// through the null pointer) nor a wide pointer: a constant that names no place in the
+    /// pipeline's data (`dynamic::table`), or a pointer that is not wide.
     pub(super) not_wide: bool,
 }
 
@@ -53,7 +54,7 @@ pub(super) struct Incoming {
 pub(super) enum Fat {
     /// No refused incoming value.
     Plain,
-    /// A constant other than null, or a blob pointer: refused.
+    /// A constant that is neither null nor a place in the blob: refused.
     Refused,
     /// A buffer pointer whose root set selection did not read: an invariant violation.
     Unread,
@@ -100,21 +101,23 @@ fn fill(cx: &mut SelectCx<'_>, facts: &mut PhiFacts, m: &mut Meter) -> Result<()
             // A pointer loaded through the null pointer is the null pointer in any phi's form
             // (`pointer::phi_incoming`).
             let null = pointer::null_constant(cx, *x) || pointer::null_load(cx, *x);
+            let mut placed = false;
             if let Value::Const(c) = *x {
-                placed_only &= local::plan_phi_offset(cx, c, m)?;
+                placed = local::plan_phi_offset(cx, c, m)?;
+                placed_only &= placed;
             }
             constant |= is_const;
             not_null |= is_const && !pointer::null_pointer_constant(cx, *x);
-            not_wide |= !null && (is_const || !dynamic::is_wide(cx, *x));
+            not_wide |= !null
+                && match is_const {
+                    true => !dynamic::table(cx, *x)?,
+                    false => !dynamic::is_wide(cx, *x),
+                };
             if fat.is_none() {
-                if is_const && !null {
+                if is_const && !null && !placed {
                     fat = Some(Fat::Refused);
-                } else {
-                    match blob::is_blob(cx, *x) {
-                        Ok(true) => fat = Some(Fat::Refused),
-                        Ok(false) => {}
-                        Err(_) => fat = Some(Fat::Unread),
-                    }
+                } else if blob::is_blob(cx, *x).is_err() {
+                    fat = Some(Fat::Unread);
                 }
             }
         }

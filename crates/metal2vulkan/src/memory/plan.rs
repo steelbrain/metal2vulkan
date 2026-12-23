@@ -313,7 +313,7 @@ pub struct ConstGlobalPlan {
 pub struct ConstantBlob {
     pub bytes: Arc<[u8]>,
     /// The pipeline holds the bytes, a multiple of 16 of them, in memory the function reads at a
-    /// pushed address, not the module (`memory::blob`).
+    /// pushed address, not the module (`memory::blob`, `Planner::const_globals`).
     pub device: bool,
 }
 
@@ -808,7 +808,8 @@ impl Planner<'_> {
         let slots = self.slots(dynamic, m)?;
         // The unshared type size the function's typed objects may still declare.
         let mut room = super::alloca::MAX_UNSHARED;
-        let (const_globals, blob, const_bytes) = self.const_globals(&mut room, m)?;
+        let wide_roots = self.wide_roots(dynamic, m)?;
+        let (const_globals, blob, const_bytes) = self.const_globals(&wide_roots, &mut room, m)?;
         let tg_arena = self.threadgroup_arena(&[], m)?;
         let (priv_arena, typed_allocas, fragment_values, private_bytes) =
             self.private_memory(&mut room, const_bytes, m)?;
@@ -820,7 +821,13 @@ impl Planner<'_> {
             strided,
             shapes,
             root_sets,
-        } = self.reprs(&const_globals, &typed_allocas, &typed_shared, dynamic, m)?;
+        } = self.reprs(
+            &const_globals,
+            &typed_allocas,
+            &typed_shared,
+            &wide_roots,
+            m,
+        )?;
         let slot_roots = slot_roots(&slots, m)?;
         let const_index = const_index(&const_globals, m)?;
         let Planner { prov, layouts, .. } = self;
@@ -1153,7 +1160,8 @@ impl Planner<'_> {
     /// ([`ConstantBlob::device`]): the blob then also holds each typed one, and none counts as
     /// private memory. So no module holds a constant larger than that, which a driver would store
     /// element by element in each pipeline it makes. The function's own constants decide, never a
-    /// device fact.
+    /// device fact. A blob that holds a wide root (`wide_roots`) is the pipeline's too, whatever
+    /// its size, and moves no other constant.
     ///
     /// The blob is shared with the artifact, so it is allocated once, at its final length, after
     /// every constant is placed. Placing checks every blob-form constant's initializer for every
@@ -1166,6 +1174,7 @@ impl Planner<'_> {
     /// and the writer's own charges can still meet the ledger cap after the blob is allocated.
     fn const_globals(
         &self,
+        wide_roots: &BTreeSet<Root>,
         room: &mut u64,
         m: &mut Meter,
     ) -> Result<(Vec<ConstGlobalPlan>, Option<ConstantBlob>, u64), Error> {
@@ -1174,8 +1183,11 @@ impl Planner<'_> {
         let shared = |_: GlobalId, global: &Global| !global.thread_local;
         let module = (self.private_consts(&placed, shared)?)
             .saturating_add(super::blob::padded(placed.len as u64));
-        let device = module > crate::device::function_storage::FLOOR;
-        if device {
+        let moved = module > crate::device::function_storage::FLOOR;
+        // A pointer that is either a constant or an address is that address: the constant has one
+        // where the pipeline holds it. It merges, so it is in the blob already.
+        let device = moved || wide_roots.iter().any(|r| matches!(r, Root::Global(_)));
+        if moved {
             *room = start;
             placed = self.place_consts(room, true, m)?;
         }
@@ -2236,34 +2248,37 @@ impl Planner<'_> {
         Ok(false)
     }
 
+    /// The wide roots, of a function where a buffer pointer has a dynamic root (`dynamic`): the
+    /// component of that root over the buffer pointers' root sets, so a pointer and every operand
+    /// it is computed from share one width. A buffer root whose pointer escapes stays static: a
+    /// loaded pointer is the device address it holds, and an escaping root's stored or converted
+    /// address is `SlotGuestBase` plus its displacement.
+    ///
+    /// Each distinct set is joined once, so the union-find reads the roots of the interned sets,
+    /// not of every pointer.
+    fn wide_roots(&self, dynamic: bool, m: &mut Meter) -> Result<BTreeSet<Root>, Error> {
+        if !dynamic {
+            return Ok(BTreeSet::new());
+        }
+        let mut charged = 0;
+        let distinct = self.distinct_buffer_root_sets(&mut charged, m);
+        let wide = distinct.and_then(|distinct| {
+            let sets = distinct.iter().map(|id| self.prov.sets.get(*id));
+            super::roots::wide_roots(sets, m)
+        });
+        m.release(charged);
+        wide
+    }
+
     /// The representation of every pointer value, the offsets, and the handle-table classes.
     fn reprs(
         &self,
         const_globals: &[ConstGlobalPlan],
         typed_allocas: &[AllocaPlan],
         typed_shared: &[SharedPlan],
-        dynamic: bool,
+        wide_roots: &BTreeSet<Root>,
         m: &mut Meter,
     ) -> Result<Reprs, Error> {
-        // The wide roots: the component of the dynamic root over the buffer pointers' root sets, so
-        // a pointer and every operand it is computed from share one width. A buffer root whose
-        // pointer escapes stays static: a loaded pointer is the device address it holds, and an
-        // escaping root's stored or converted address is `SlotGuestBase` plus its displacement.
-        //
-        // Each distinct set is joined once, so the union-find reads the roots of the interned
-        // sets, not of every pointer.
-        let wide_roots = if dynamic {
-            let mut charged = 0;
-            let distinct = self.distinct_buffer_root_sets(&mut charged, m);
-            let wide = distinct.and_then(|distinct| {
-                let sets = distinct.iter().map(|id| self.prov.sets.get(*id));
-                super::roots::wide_roots(sets, m)
-            });
-            m.release(charged);
-            wide?
-        } else {
-            BTreeSet::new()
-        };
         let values = self.prov.values;
         let mut repr: Vec<Option<Repr>> = Vec::new();
         m.reserve(&mut repr, values.len())?;

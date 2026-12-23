@@ -20,7 +20,13 @@
 //! the same address truncated to the integer's width, 0 for the null constant. A slot root whose
 //! pointer escapes this way stays static (`memory::plan`), so a stored or converted slot pointer
 //! is `SlotGuestBase` plus its displacement (`access::pointer`). A pointer into the constant blob
-//! has no Metal address and is refused.
+//! alone has no Metal address and is refused.
+//!
+//! **Constant tables.** A pointer that is either a program-scope constant or a loaded address
+//! (`args.weights ? args.weights : defaults`) is wide, so the constant is in the wide component and
+//! needs an address: its blob is the pipeline's data (`memory::plan::ConstantBlob::device`), and a
+//! constant pointer into it is the data's pushed address plus its offset
+//! ([`DynamicPlan::tables`]). Its accesses are every wide pointer's.
 //!
 //! **Accesses** through a wide pointer are at the address it holds: the leaf's words from the
 //! 4-aligned address below it ([`wide_at`]). No access through a wide pointer is checked against
@@ -61,11 +67,10 @@
 //! `Volatile` (`access::volatile_form`).
 //!
 //! Not lowered yet (`Unsupported{Lowering(Access), NotImplemented}`): pointers stored in a typed
-//! object or a constant global, a wide root set holding the constant blob, and aggregate
-//! accesses.
+//! object or a constant global, and aggregate accesses.
 
 use std::borrow::Cow;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use crate::air::abi::{AbiInt, ParamBinding, ParamRole};
 use crate::air::intrinsics::{AccessKind, AirIntrinsic, Coherent as CoherentAccess};
@@ -92,7 +97,7 @@ use crate::spirv::ir::{BinOp, ConvOp, Type as SType};
 use super::local::{self, Home, LocalAccess};
 use super::psb::PsbMem;
 use super::{
-    is_ptr_ty, not_lowered, operand, refuse, static_roots, Access, AccessPlan, BufferReach,
+    blob, is_ptr_ty, not_lowered, operand, refuse, static_roots, Access, AccessPlan, BufferReach,
     IndexForm, SideReach, WideGepTerms,
 };
 
@@ -104,6 +109,10 @@ pub struct DynamicPlan {
     pub slots: BTreeSet<usize>,
     /// Buffer parameters whose value is a wide pointer.
     pub params: BTreeSet<u32>,
+    /// The constant pointers into the pipeline's constant data the function uses as wide ones,
+    /// each with its byte offset from the data's start, negative before it: its value is the
+    /// data's address plus the offset ([`table_operand`]).
+    pub tables: BTreeMap<ValueId, i64>,
     /// The function dereferences a wide pointer ([`plan_deref`]): its accesses take the null
     /// floor ([`NULL_FLOOR`]), its loads under it reading the zero range
     /// (`PushField::ZeroAddress`).
@@ -360,20 +369,62 @@ fn wide(cx: &SelectCx<'_>, v: Value) -> Option<RootSetId> {
     }
 }
 
-/// The wide operand `v`: refused unless it is a wide pointer value (a constant pointer is not
-/// materialized).
-fn wide_operand(cx: &SelectCx<'_>, v: Value) -> Result<ValueId, Error> {
+/// The wide operand `v`: a wide pointer value, or a constant pointer into the pipeline's constant
+/// data ([`DynamicPlan::tables`]); any other is refused.
+fn wide_operand(cx: &mut SelectCx<'_>, v: Value) -> Result<ValueId, Error> {
     if wide(cx, v).is_none() {
         return Err(refuse(AccessCause::ConstantOperand));
+    }
+    if table(cx, v)? {
+        return cx
+            .values
+            .id(v)
+            .ok_or_else(|| cx.invariant("a constant pointer out of the value range"));
     }
     operand(cx, v)
 }
 
+/// Whether `v` is a constant pointer into the pipeline's constant data where a wide pointer is
+/// used, which joins the plan's ([`DynamicPlan::tables`]).
+pub(super) fn table(cx: &mut SelectCx<'_>, v: Value) -> Result<bool, Error> {
+    let Value::Const(c) = v else {
+        return Ok(false);
+    };
+    if wide(cx, v).is_none() {
+        return Ok(false);
+    }
+    let (Some(offset), Some(id)) = (blob::constant_place(cx, c), cx.values.id(v)) else {
+        return Ok(false);
+    };
+    blob::use_blob(cx)?;
+    cx.families.access.dynamic.tables.insert(id, offset);
+    Ok(true)
+}
+
+/// The value of constant pointer `v` into the pipeline's constant data ([`DynamicPlan::tables`]):
+/// the data's address (`PushField::ConstantDataAddress`) plus its offset there. `None` for any
+/// other value.
+pub fn table_operand(
+    cx: &mut EmitCx<'_>,
+    fb: &mut FunctionBuilder<'_>,
+    v: ValueId,
+) -> BResult<Option<SValue>> {
+    let Some(&offset) = cx.plan.families.access.dynamic.tables.get(&v) else {
+        return Ok(None);
+    };
+    let data = cx.push_field(fb, PushField::ConstantDataAddress)?;
+    if offset == 0 {
+        return Ok(Some(data));
+    }
+    let offset = k64(fb, offset.cast_unsigned())?;
+    fb.binary(BinOp::IAdd, data, offset).map(Some)
+}
+
 /// Plan a use of wide pointer `v`, the address it holds: its static slots are reached by their
 /// device addresses. The slots are its root set's (`root_sets::SetFacts`), each with a window; a
-/// root that is neither null, dynamic, nor an accessed buffer slot (the constant blob, an arena, a
-/// slot the function never accesses) is refused. A set's slots join the plan's once, at its first
-/// such use.
+/// root that is neither null, dynamic, a constant of the pipeline's data, nor an accessed buffer
+/// slot (an arena, a slot the function never accesses) is refused. A set's slots join the plan's
+/// once, at its first such use.
 pub(super) fn plan_entry(cx: &mut SelectCx<'_>, v: Value) -> Result<ValueId, Error> {
     let roots = wide(cx, v).ok_or_else(|| refuse(AccessCause::PointerForm))?;
     let Some(set) = cx.root_sets.get_mut(roots) else {
@@ -391,15 +442,14 @@ pub(super) fn plan_entry(cx: &mut SelectCx<'_>, v: Value) -> Result<ValueId, Err
             .extend(slots.iter().copied());
         set.merged = true;
     }
-    operand(cx, v)
+    wide_operand(cx, v)
 }
 
 /// Plan a dereference of wide pointer `v` ([`plan_entry`]): the pointer is the address it holds,
 /// used as it is, unchecked and uncounted.
 pub(super) fn plan_deref(cx: &mut SelectCx<'_>, v: Value) -> Result<ValueId, Error> {
-    plan_entry(cx, v)?;
     cx.families.access.dynamic.derefs = true;
-    operand(cx, v)
+    plan_entry(cx, v)
 }
 
 /// The feature the product's own stores (a vertex function's capture records) need in `stage`
@@ -415,8 +465,9 @@ pub(crate) fn stage_stores(stage: Stage) -> impl Iterator<Item = VkFeature> {
 }
 
 /// The lowered representation of a wide pointer value `v` (`None` for any other value). A phi's
-/// incoming null constant is the null wide pointer (`pointer::phi_incoming`); a phi whose incoming
-/// value is another constant or not wide is refused.
+/// incoming null constant is the null wide pointer (`pointer::phi_incoming`), one into the
+/// pipeline's constant data its address there ([`table`]); a phi whose incoming value is another
+/// constant or not wide is refused.
 pub fn lowered_pointer(cx: &SelectCx<'_>, v: Value) -> Result<Option<DemoteTy>, Error> {
     if wide(cx, v).is_none() {
         return Ok(None);
@@ -596,7 +647,7 @@ pub fn select(
                 Value::Const(_) => return Err(refuse(AccessCause::ConstantCondition)),
                 c => operand(cx, *c)?,
             };
-            let side = |v: Value| -> Result<Side, Error> {
+            let mut side = |v: Value| -> Result<Side, Error> {
                 if super::pointer::null_pointer(cx, v) {
                     return Ok(Side::Null);
                 }

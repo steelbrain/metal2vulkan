@@ -400,6 +400,7 @@ labels! {
     TranslatorBudgets = "translator_budgets",
     ComputeWpsRagged = "compute_wps_ragged",
     ConstantDataBlock = "constant_data_block",
+    ConstantDataChosen = "constant_data_chosen",
     ConstantDataChunk = "constant_data_chunk",
     ConstantDataModules = "constant_data_modules",
     ConstantViews = "constant_views",

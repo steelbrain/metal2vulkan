@@ -1,5 +1,6 @@
 //! The constant data a pipeline holds for a stage (the translator's `StageModule::constant_data`):
-//! the program-scope constants of a function that has more than 16 KiB of them.
+//! the program-scope constants of a function that has more than 16 KiB of them, or one its function
+//! reads through a pointer that may also hold an address loaded from memory.
 //!
 //! Metal keeps such data once, in memory of the pipeline's own, and so does the runtime: the first
 //! dispatch or draw that reads it copies it into memory of the ring's type (`crate::ring`), which

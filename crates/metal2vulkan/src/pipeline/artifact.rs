@@ -163,7 +163,8 @@ pub struct StageModule {
     pub private_bytes: u64,
     /// The stage's constant data, a multiple of 16 bytes, where the module holds none of it: the
     /// program-scope constants of a function that has more than 16 KiB of them (the private memory
-    /// every device holds a thread). The consumer keeps the bytes in memory nothing writes, for as
+    /// every device holds a thread), or a constant one pointer may name where it may also hold an
+    /// address loaded from memory. The consumer keeps the bytes in memory nothing writes, for as
     /// long as the pipeline runs, and pushes the stage their address
     /// (`PushField::ConstantDataAddress`). `None` for a stage with no such field.
     pub constant_data: Option<Arc<[u8]>>,

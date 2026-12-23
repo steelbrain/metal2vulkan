@@ -71,9 +71,9 @@ use crate::spirv::ids::{DemoteTy, Value as SValue};
 use crate::spirv::ir::{BinOp, ConstBits, Constant, ConvOp, Type as SType};
 
 use super::dynamic::Source;
-use super::emit::fat_part;
+use super::emit::{blob_side, fat_part, side};
 use super::local::{self, Home, LocalPtr};
-use super::{blob, buffer_roots, dynamic, operand, psb, refuse, statics, AccessPlan};
+use super::{blob, buffer_roots, dynamic, operand, psb, refuse, statics, AccessPlan, PtrSide};
 
 /// Bytes a `u32` offset tells apart.
 const SPAN: i128 = 1 << 32;
@@ -804,7 +804,8 @@ pub fn null_operand(
 }
 
 /// The value phi `phi`'s copy on an incoming edge stores for incoming value `src`: a planned
-/// constant (including threadgroup offsets), a null in the phi's representation, or `src`'s value.
+/// constant (including threadgroup offsets), a null in the phi's representation, or `src`'s value;
+/// a place in the constant blob as the fat pointer `(BLOB_ROOT, offset)` where the phi is one.
 pub fn phi_incoming(
     cx: &mut EmitCx<'_>,
     fb: &mut FunctionBuilder<'_>,
@@ -815,26 +816,33 @@ pub fn phi_incoming(
     if let Some(x) = super::handle::phi_constant(cx, fb, phi, src)? {
         return Ok(x);
     }
+    let ty = phi_ty(cx, phi);
     if let Some(offset) = arena_constant(cx, src) {
-        if phi_ty(cx, phi) == Some(DemoteTy::ArenaOffset) {
-            return k32(fb, offset);
+        match ty {
+            Some(DemoteTy::ArenaOffset) => return k32(fb, offset),
+            Some(DemoteTy::FatPtr) => {
+                return side(cx, fb, PtrSide::Blob(LocalPtr::Offset(offset)));
+            }
+            _ => {}
         }
     }
     if null_source(cx, src) || null_load_source(cx, src) {
-        let ty = cx
-            .plan
-            .phis
-            .binary_search_by_key(&phi, |(v, _)| *v)
-            .ok()
-            .and_then(|i| cx.plan.phis.get(i))
-            .map(|(_, t)| t.clone());
-        if let Some(ty) = ty {
-            if let Some(x) = null_value(fb, &ty)? {
+        if let Some(ty) = &ty {
+            if let Some(x) = null_value(fb, ty)? {
                 return Ok(x);
             }
         }
     }
-    cx.operand(fb, src)
+    let x = cx.operand(fb, src)?;
+    // A blob pointer, its offset, where the phi is a fat pointer: placed under `BLOB_ROOT`.
+    let word = fb.module().ty(SType::Int {
+        width: 32,
+        signed: false,
+    })?;
+    if ty == Some(DemoteTy::FatPtr) && fb.value_ty(x)? == word {
+        return blob_side(fb, x);
+    }
+    Ok(x)
 }
 
 /// The lowered type of phi `phi`.

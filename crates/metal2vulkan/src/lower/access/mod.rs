@@ -646,8 +646,8 @@ fn held(s: &root_sets::Statics, m: &mut Meter) -> Result<Vec<Target>, Error> {
 
 /// The lowered representation of pointer value `v`: the fat pointer of a static-root buffer
 /// pointer. A phi's incoming null constant is the null fat pointer, which the copy on its edge
-/// materializes (`pointer::phi_incoming`); any other constant incoming pointer, and a blob offset
-/// (which would need a conversion on its edge), is refused.
+/// materializes (`pointer::phi_incoming`), as it places a pointer into the blob under
+/// [`BLOB_ROOT`]; any other constant incoming pointer is refused.
 pub fn lowered_pointer(cx: &SelectCx<'_>, v: Value) -> Result<DemoteTy, Error> {
     if let Some(d) = object::lowered_pointer(cx, v) {
         return Ok(d);
@@ -668,8 +668,7 @@ pub fn lowered_pointer(cx: &SelectCx<'_>, v: Value) -> Result<DemoteTy, Error> {
         return Ok(d);
     }
     statics(cx, v)?;
-    // A blob offset merging into a fat pointer would need a conversion on its edge (the phi's
-    // incoming values, read once per phi).
+    // The phi's incoming values, read once per phi.
     if let Some(e) = phis::incoming(cx, v)?.and_then(|i| phis::fat_refusal(cx, i)) {
         return Err(e);
     }

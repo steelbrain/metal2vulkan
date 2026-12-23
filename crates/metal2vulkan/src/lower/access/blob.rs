@@ -9,9 +9,10 @@
 //! word-composed leaf from the blob's words (`memory::blob`), the module's or the pipeline's at
 //! their pushed address, checked against their length on every load.
 //!
-//! The blob is constant: a store through a blob pointer is refused, as is a root set that mixes
-//! the blob with a parameter slot or null (not implemented: it needs the blob's root in the
-//! switch-at-use of `access`).
+//! The blob is constant: a store through a blob pointer is refused. A pointer that is either into
+//! the blob or into a parameter slot is a static fat pointer, which names the blob
+//! `access::BLOB_ROOT`; one that is either into the blob or an address loaded from memory is a wide
+//! pointer, and the blob the pipeline's, whose bytes have an address (`access::dynamic`).
 
 use crate::air::ir::{CastOp, Const, ConstId, Inst, InstId, InstKind, Value, ValueId};
 use crate::error::{AccessCause, Error};
@@ -21,7 +22,7 @@ use crate::memory::blob::{BlobPlace, BlobWords};
 use crate::memory::contain;
 use crate::memory::leaf::{self, k32, Leaf, WordMem};
 use crate::memory::plan::{ConstGlobalForm, MemoryPlan};
-use crate::memory::provenance::{Repr, RootSetId};
+use crate::memory::provenance::Repr;
 use crate::pipeline::sym::PushField;
 use crate::spirv::builder::FunctionBuilder;
 use crate::spirv::error::BResult;
@@ -30,7 +31,6 @@ use crate::spirv::ir::BinOp;
 
 use super::emit::index_u32;
 use super::local::LocalPtr;
-use super::root_sets::SetFacts;
 use super::{is_ptr_ty, operand, refuse, GepTerms};
 
 /// A leaf load from the blob, checked in the shader against the blob's length.
@@ -101,37 +101,15 @@ pub fn is_blob(cx: &SelectCx<'_>, v: Value) -> Result<bool, Error> {
     let Some(Repr::BufPtr { roots, wide: false }) = cx.memory.repr(v) else {
         return Ok(false);
     };
-    Ok(set_facts(cx, roots)?.blob)
-}
-
-/// A root set holding a blob global and anything else: a static fat pointer under
-/// `access::BLOB_ROOT`, unless it is wide.
-fn mixed(cx: &SelectCx<'_>, v: Value) -> Result<bool, Error> {
-    let Some(Repr::BufPtr { roots, .. }) = cx.memory.repr(v) else {
-        return Ok(false);
-    };
-    Ok(set_facts(cx, roots)?.any_blob && !is_blob(cx, v)?)
-}
-
-/// The facts of a buffer pointer's root set; one selection did not read is an invariant
-/// violation, as in `access::statics`.
-fn set_facts<'c>(cx: &'c SelectCx<'_>, roots: RootSetId) -> Result<&'c SetFacts, Error> {
     cx.root_sets
         .get(roots)
+        .map(|set| set.blob)
         .ok_or_else(|| cx.invariant("a buffer pointer's root set was not read"))
 }
 
 /// The lowered representation of blob pointer `v` (`DemoteTy::ArenaOffset`), `None` for any other
 /// pointer. A phi's constant incoming pointer is its blob offset (`local::plan_phi_offset`).
 pub fn lowered_pointer(cx: &SelectCx<'_>, v: Value) -> Result<Option<DemoteTy>, Error> {
-    if mixed(cx, v)? {
-        // A static fat pointer (`access::lowered_pointer`); the blob in a wide root set is not
-        // implemented.
-        return match cx.memory.repr(v) {
-            Some(Repr::BufPtr { wide: false, .. }) => Ok(None),
-            _ => Err(refuse(AccessCause::PointerJoin)),
-        };
-    }
     if !is_blob(cx, v)? {
         return Ok(None);
     }
@@ -173,15 +151,20 @@ pub fn blob_ptr(cx: &SelectCx<'_>, v: Value) -> Result<LocalPtr, Error> {
 /// The blob offset constant pointer `c` names ([`blob_ptr`]); `None` for a constant that names no
 /// place in the blob.
 pub(super) fn constant_offset(cx: &SelectCx<'_>, c: ConstId) -> Option<u32> {
+    // The truncation is the wrap.
+    constant_place(cx, c).map(|at| at as u32)
+}
+
+/// Where constant pointer `c` points, in bytes from the blob's start: negative before it, as an
+/// address made of it needs. `None` for a constant that names no place in the blob.
+pub(super) fn constant_place(cx: &SelectCx<'_>, c: ConstId) -> Option<i64> {
     let g = super::local::addressed_global(cx, c)?;
-    // The blob's bytes are charged to the ledger, whose cap is far below `u32`'s range.
-    let off = u32::try_from(global_offset(cx.memory, g)?).ok()?;
+    let off = i64::try_from(global_offset(cx.memory, g)?).ok()?;
     let displacement = match cx.entry.module.consts().get(c).map(|k| &k.value) {
         Some(Const::GlobalAddr(_)) => 0,
         _ => cx.memory.offset(Value::Const(c))?.exact()?,
     };
-    // The truncation is the wrap.
-    Some(off.wrapping_add(displacement as u32))
+    Some(off.wrapping_add(displacement))
 }
 
 /// A leaf load of AIR type `ty` with alignment `align` through blob pointer `ptr`.

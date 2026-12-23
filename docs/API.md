@@ -126,7 +126,10 @@ the runtime's, the command line's, the compile worker's and every validation too
   `StageModule::constant_data`, whose bytes the consumer keeps in memory nothing writes for as long
   as the pipeline runs, and whose address it pushes
   (`PushField::ConstantDataAddress`, a `u64`, a multiple of 16). Its loads are checked against its
-  length the same way, so an index past a table's end reads no other memory. An access of the slot whose byte offset is not a
+  length the same way, so an index past a table's end reads no other memory. A function where one
+  pointer may be either such a constant or an address loaded from memory has that constant there
+  too, of any size, and reads through that pointer at the address, as through every loaded pointer,
+  with no length checked. An access of the slot whose byte offset is not a
   translation-time constant is checked against the slot's buffer (`PushField::SlotBounds`), from
   the buffer's start to its end, as Metal's domain is the buffer: an offset before the bind
   offset reads and writes the buffer's bytes there. Outside the buffer, a load reads zero and a

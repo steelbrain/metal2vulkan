@@ -5706,13 +5706,14 @@ while the driver's exit handler waited on a lock, with every runtime thread alre
   them, and `private_arena_allocations` the takes that allocated. An indirect dispatch of such a kernel
   is `Gap::IndirectPrivateArena`: the GPU reads its counts, so the runtime can neither size its
   arena nor split it.
-- The program-scope constants of a function of any stage, where they pass 16 KiB together, are not in
+- The program-scope constants of a function of any stage, where they pass 16 KiB together, and a
+  constant that one pointer may name where it may also hold an address loaded from memory, are not in
   its module: the pipeline content holds them once
   (`StageModule::constant_data`), in memory of the parameter ring's type, written at the first
   dispatch or draw that reads them, which the GPU reads in place at the address each dispatch and
   draw pushes (`PushField::ConstantDataAddress`). Data of up to 64 KiB takes a chunk of the ring,
   and longer data a block of its own; the content gives it back when it goes. A load outside the
-  data reads zero.
+  data reads zero, but through a pointer that may hold a loaded address, which is read as it is.
 - `use_heap` is `useHeap:`, for the block a heap's memory is: the command buffer keeps the block
   until it retires, as it keeps a used buffer's block, so a heap given back while the work runs
   stays valid under it. It declares no access (Metal states no retention for it; keeping is the

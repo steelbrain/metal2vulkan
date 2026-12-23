@@ -1392,10 +1392,10 @@ pub enum AccessCause {
     /// 64 bits.
     PointerInteger,
     /// A `select` or phi of pointers whose sides the lowering cannot hold in one form: pointers
-    /// into different memories or of different shapes, constant data beside a buffer, or a wide
-    /// (64-bit address) pointer beside a static one; and the pointer member of a `phi` of
-    /// aggregates (a struct holding a pointer, merged from two branches) that such pointers reach,
-    /// or only null and undefined ones.
+    /// into different memories or of different shapes, a constant that is neither null nor a place
+    /// in constant data, or a wide (64-bit address) pointer beside a static one; and the pointer
+    /// member of a `phi` of aggregates (a struct holding a pointer, merged from two branches) that
+    /// such pointers reach, or only null and undefined ones.
     PointerJoin,
     /// A pointer stored in or loaded from memory whose size is not 8 bytes.
     PointerSize,

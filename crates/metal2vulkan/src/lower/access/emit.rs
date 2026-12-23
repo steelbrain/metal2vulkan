@@ -705,15 +705,20 @@ pub(super) fn side(
         }
         PtrSide::Blob(p) => {
             let off = super::blob::ptr_value(cx, fb, p)?;
-            let root = k32(fb, BLOB_ROOT)?;
-            let u = fb.module().ty(Type::Int {
-                width: 32,
-                signed: false,
-            })?;
-            let v2 = fb.module().ty(Type::Vector { elem: u, len: 2 })?;
-            fat(fb, v2, root, off)
+            blob_side(fb, off)
         }
     }
+}
+
+/// The fat pointer `(BLOB_ROOT, off)` of blob offset `off`.
+pub(super) fn blob_side(fb: &mut FunctionBuilder<'_>, off: SValue) -> BResult<SValue> {
+    let root = k32(fb, BLOB_ROOT)?;
+    let u = fb.module().ty(Type::Int {
+        width: 32,
+        signed: false,
+    })?;
+    let v2 = fb.module().ty(Type::Vector { elem: u, len: 2 })?;
+    fat(fb, v2, root, off)
 }
 
 /// Emit strategy `s` of instruction `at` into the open block.

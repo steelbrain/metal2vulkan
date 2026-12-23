@@ -8,6 +8,9 @@
 //! - `null`, `undef`, and `poison` pointers are the null root: as a `select` side, a phi's
 //!   incoming value, a GEP base, or an access's pointer, narrow or wide.
 //! - Pointers into one constant global compare by their offsets.
+//! - A pointer that is either a program-scope table or a parameter, chosen in branches, and one
+//!   that is either a table or a pointer loaded from memory, chosen in branches or by a `select`,
+//!   read the one chosen; the second gives the table an address, the pipeline's data's.
 //! - A static pointer converts to, and is stored as, its Metal address; stored volatile, its words
 //!   are volatile stores.
 //! - A pointer at a run-time displacement lies on either side of its slot's address, and one proven
@@ -37,6 +40,7 @@ use crate::spirv::interp::{run, Buffer, Config, Order, Resources};
 use crate::spirv::ir::{Inst, StorageClass, Type, TypedModule};
 
 use super::engine_word_phases::{bounds_word, slot_word};
+use super::identity_harness::with_constants;
 
 const HEADER: &str = "target datalayout = \"e-p:64:64:64-i1:8:8-i8:8:8-i16:16:16-i32:32:32-i64:64:64-f32:32:32-f64:64:64-v16:16:16-v24:32:32-v32:32:32-v48:64:64-v64:64:64-v96:128:128-v128:128:128-v192:256:256-v256:256:256-v512:512:512-v1024:1024:1024-n8:16:32\"\ntarget triple = \"air64_v28-apple-macosx26.0.0\"\n\n";
 
@@ -167,6 +171,8 @@ fn resources(
             }
             PushField::SlotBounds(s) => bounds_word(slots[s.index as usize].len(), 0).to_vec(),
             PushField::ZeroAddress => ZERO.to_le_bytes().to_vec(),
+            // `identity_harness::with_constants` maps the bytes.
+            PushField::ConstantDataAddress => vec![0; 8],
             other => panic!("unexpected push field {other:?}"),
         };
         push[at..at + bytes.len()].copy_from_slice(&bytes);
@@ -749,6 +755,208 @@ p_done:
                 ];
                 let at = 4 * t as usize;
                 assert_eq!(&w[at..at + 4], &want, "{what}: thread {t}");
+            }
+        }
+    }
+}
+
+/// The table `@tab` of sixteen floats: element `i` is `1.5 i + 0.25`.
+fn float_table() -> (String, Vec<f32>) {
+    let values: Vec<f32> = (0..16u8).map(|i| f32::from(i) * 1.5 + 0.25).collect();
+    let text: Vec<String> = values.iter().map(|v| format!("float {v:?}")).collect();
+    let decl = format!(
+        "@tab = internal addrspace(2) constant [16 x float] [{}], align 4\n",
+        text.join(", ")
+    );
+    (decl, values)
+}
+
+/// The bytes of `values`.
+fn le_floats(values: &[f32]) -> Vec<u8> {
+    values.iter().flat_map(|x| x.to_le_bytes()).collect()
+}
+
+/// The floats of `bytes`.
+fn floats(bytes: &[u8]) -> Vec<f32> {
+    words(bytes).into_iter().map(f32::from_bits).collect()
+}
+
+/// Thread `t` takes the `constant` parameter `b1` where it is odd and the table where it is even,
+/// in branches that also store, so no `select` stands for them: the table once at an address its
+/// arm computes (`&tab[t / 2]`) and once at a constant one (`&tab[2]`). It reads the first pointer
+/// at 1 and the second at `t`.
+#[test]
+fn a_table_or_a_parameter_chosen_in_branches_reads_the_one_chosen() {
+    const N: u32 = 8;
+    let (decl, tab) = float_table();
+    let body = "  %odd = trunc i32 %t to i1
+  %o = getelementptr inbounds i32, ptr addrspace(1) %b2, i32 %t
+  br i1 %odd, label %a, label %b
+a:
+  store i32 1, ptr addrspace(1) %o, align 4
+  br label %m
+b:
+  store i32 2, ptr addrspace(1) %o, align 4
+  %half = lshr i32 %t, 1
+  %c = getelementptr inbounds [16 x float], ptr addrspace(2) @tab, i32 0, i32 %half
+  br label %m
+m:
+  %p = phi ptr addrspace(2) [ %b1, %a ], [ %c, %b ]
+  %q = phi ptr addrspace(2) [ %b1, %a ], [ getelementptr inbounds ([16 x float], ptr addrspace(2) @tab, i32 0, i32 2), %b ]
+  %p1 = getelementptr inbounds float, ptr addrspace(2) %p, i32 1
+  %x = load float, ptr addrspace(2) %p1, align 4
+  %qt = getelementptr inbounds float, ptr addrspace(2) %q, i32 %t
+  %y = load float, ptr addrspace(2) %qt, align 4
+  %i0 = shl i32 %t, 1
+  %o0 = getelementptr inbounds float, ptr addrspace(1) %b0, i32 %i0
+  store float %x, ptr addrspace(1) %o0, align 4
+  %i1 = or i32 %i0, 1
+  %o1 = getelementptr inbounds float, ptr addrspace(1) %b0, i32 %i1
+  store float %y, ptr addrspace(1) %o1, align 4
+";
+    let text = kernel("either", 3, body, &decl)
+        .replace(
+            "ptr addrspace(1) noundef \"air-buffer-no-alias\" %b1",
+            "ptr addrspace(2) noundef \"air-buffer-no-alias\" %b1",
+        )
+        .replace(
+            "i32 1, i32 1, !\"air.read_write\", !\"air.address_space\", i32 1,",
+            "i32 1, i32 1, !\"air.read\", !\"air.address_space\", i32 2,",
+        );
+    let Some(bc) = assemble("either", &text) else {
+        return;
+    };
+    let given: Vec<f32> = (0..16u8).map(|i| 100.0 + f32::from(i)).collect();
+    for (what, p) in profiles() {
+        let (plan, m) = checked(&bc, "either", &p, &what);
+        let slots = vec![
+            vec![0xEE; 8 * N as usize],
+            le_floats(&given),
+            vec![0; 4 * N as usize],
+        ];
+        let res = resources(&plan, &slots, N, &|i| slot_guest(i as u64));
+        for out in run_orders(&m, &res, &what) {
+            let got = floats(&out[0]);
+            for t in 0..N as usize {
+                let want = match t % 2 {
+                    1 => [given[1], given[t]],
+                    _ => [tab[t / 2 + 1], tab[2 + t]],
+                };
+                assert_eq!(&got[2 * t..2 * t + 2], &want, "{what}: thread {t}");
+            }
+        }
+    }
+}
+
+/// `p = b0[0]`, a loaded pointer: the address of `b2`, or null. Thread `t` reads the table where it
+/// is null and `p` where it is not, through a `select` at `t` and through a phi of branches that
+/// store, whose table side is `&tab[3]`, at 1; and the table itself at a constant index and at `t`.
+/// The table is the pipeline's data, whose address the function is pushed.
+#[test]
+fn a_table_or_a_loaded_pointer_reads_the_one_chosen() {
+    const N: u32 = 8;
+    let (decl, tab) = float_table();
+    let body = "  %p = load ptr addrspace(2), ptr addrspace(1) %b0, align 8
+  %null = icmp eq ptr addrspace(2) %p, null
+  %s = select i1 %null, ptr addrspace(2) @tab, ptr addrspace(2) %p
+  %n = getelementptr inbounds i32, ptr addrspace(1) %b3, i32 %t
+  br i1 %null, label %a, label %b
+a:
+  store i32 1, ptr addrspace(1) %n, align 4
+  br label %m
+b:
+  store i32 2, ptr addrspace(1) %n, align 4
+  br label %m
+m:
+  %q = phi ptr addrspace(2) [ getelementptr inbounds ([16 x float], ptr addrspace(2) @tab, i32 0, i32 3), %a ], [ %p, %b ]
+  %st = getelementptr inbounds float, ptr addrspace(2) %s, i32 %t
+  %w = load float, ptr addrspace(2) %st, align 4
+  %q1 = getelementptr inbounds float, ptr addrspace(2) %q, i32 1
+  %x = load float, ptr addrspace(2) %q1, align 4
+  %y = load float, ptr addrspace(2) getelementptr inbounds ([16 x float], ptr addrspace(2) @tab, i32 0, i32 5), align 4
+  %zt = getelementptr inbounds [16 x float], ptr addrspace(2) @tab, i32 0, i32 %t
+  %z = load float, ptr addrspace(2) %zt, align 4
+  %v0 = insertelement <4 x float> undef, float %w, i32 0
+  %v1 = insertelement <4 x float> %v0, float %x, i32 1
+  %v2 = insertelement <4 x float> %v1, float %y, i32 2
+  %v3 = insertelement <4 x float> %v2, float %z, i32 3
+  %o = getelementptr inbounds <4 x float>, ptr addrspace(1) %b1, i32 %t
+  store <4 x float> %v3, ptr addrspace(1) %o, align 16
+";
+    let Some(bc) = assemble("loaded", &kernel("loaded", 4, body, &decl)) else {
+        return;
+    };
+    let given: Vec<f32> = (0..16u8).map(|i| 100.0 + f32::from(i)).collect();
+    for (what, p) in profiles() {
+        let (plan, m) = checked(&bc, "loaded", &p, &what);
+        let pushed = plan.push.fields.iter();
+        assert!(
+            pushed
+                .clone()
+                .any(|f| f.field == PushField::ConstantDataAddress),
+            "{what}: the table has an address"
+        );
+        for null in [false, true] {
+            let address = if null { 0 } else { slot_guest(2) };
+            let slots = vec![
+                address.to_le_bytes().to_vec(),
+                vec![0xEE; 16 * N as usize],
+                le_floats(&given),
+                vec![0; 4 * N as usize],
+            ];
+            let res = resources(&plan, &slots, N, &|i| slot_guest(i as u64));
+            let res = with_constants(&plan, res);
+            for out in run_orders(&m, &res, &what) {
+                let got = floats(&out[1]);
+                for t in 0..N as usize {
+                    let (w, x) = match null {
+                        true => (tab[t], tab[4]),
+                        false => (given[t], given[1]),
+                    };
+                    let want = [w, x, tab[5], tab[t]];
+                    assert_eq!(
+                        &got[4 * t..4 * t + 4],
+                        &want,
+                        "{what}, null {null}: thread {t}"
+                    );
+                }
+            }
+        }
+    }
+}
+
+/// As [`a_table_or_a_loaded_pointer_reads_the_one_chosen`], with the element before the one chosen
+/// as the constant: `&tab[-1]` or a loaded `p`, both read at `t + 1`. The table is the first of the
+/// pipeline's data, so its side starts 4 bytes under the data's address, not 4 GiB past it.
+#[test]
+fn a_table_s_place_before_its_start_or_a_loaded_pointer_reads_the_one_chosen() {
+    const N: u32 = 8;
+    let (decl, tab) = float_table();
+    let body = "  %p = load ptr addrspace(2), ptr addrspace(1) %b0, align 8
+  %null = icmp eq ptr addrspace(2) %p, null
+  %s = select i1 %null, ptr addrspace(2) getelementptr (float, ptr addrspace(2) @tab, i32 -1), ptr addrspace(2) %p
+  %i = add i32 %t, 1
+  %si = getelementptr float, ptr addrspace(2) %s, i32 %i
+  %x = load float, ptr addrspace(2) %si, align 4
+  %o = getelementptr inbounds float, ptr addrspace(1) %b1, i32 %t
+  store float %x, ptr addrspace(1) %o, align 4
+";
+    let Some(bc) = assemble("before", &kernel("before", 3, body, &decl)) else {
+        return;
+    };
+    let given: Vec<f32> = (0..16u8).map(|i| 100.0 + f32::from(i)).collect();
+    for (what, p) in profiles() {
+        let (plan, m) = checked(&bc, "before", &p, &what);
+        for (address, want) in [(0, &tab[..8]), (slot_guest(2), &given[1..9])] {
+            let slots = vec![
+                address.to_le_bytes().to_vec(),
+                vec![0xEE; 4 * N as usize],
+                le_floats(&given),
+            ];
+            let res = resources(&plan, &slots, N, &|i| slot_guest(i as u64));
+            let res = with_constants(&plan, res);
+            for out in run_orders(&m, &res, &what) {
+                assert_eq!(floats(&out[1]), want, "{what}, p {address:#x}");
             }
         }
     }

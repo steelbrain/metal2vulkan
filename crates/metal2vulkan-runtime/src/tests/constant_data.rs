@@ -16,6 +16,10 @@
 //! groups. The module that ran holds its data when the dispatch is recorded, which the test looks
 //! at before it commits the work.
 //!
+//! The kernel `chosen` reads a table of 256 elements, which the module could hold, through a
+//! pointer that is the table where the address its argument buffer holds is null and that address
+//! where it is not.
+//!
 //! `llvm-as` assembles the functions; without it the tests skip visibly.
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
@@ -28,7 +32,7 @@ mod on_device {
     use crate::tests::labels::Label;
     use crate::{
         Buffer, ComputePipelineDescriptor, Dispatch, DispatchType, Library, PrimitiveType,
-        RenderPassDescriptor, RenderPipelineDescriptor,
+        RenderPassDescriptor, RenderPipelineDescriptor, Resource, ResourceUsage,
     };
     use metal2vulkan_devtools::{llvm_assemble_text, AssembleError};
 
@@ -363,6 +367,85 @@ define void @cells_fragment(<4 x float> %pos, ptr addrspace(1) %b0, ptr addrspac
                 assert_eq!(wrong, None, "{what}: the first wrong element of {module:?}");
                 println!("{what}: {module:?}");
             }
+        });
+    }
+
+    /// `chosen`: `b0[at] = (*b1 ? *b1 : edges)[at]`.
+    fn chosen() -> String {
+        let edges: Vec<String> = (0..256)
+            .map(|i| format!("i32 {}", edge(i) as i32))
+            .collect();
+        format!(
+            r#"; Owned synthetic function: a table or the buffer an argument buffer names.
+source_filename = "chosen.metal"
+
+@edges = internal addrspace(2) constant [256 x i32] [{}], align 4
+
+define void @chosen(ptr addrspace(1) %b0, ptr addrspace(1) %b1, i32 %at) {{
+  %given = load ptr addrspace(2), ptr addrspace(1) %b1, align 8
+  %null = icmp eq ptr addrspace(2) %given, null
+  %w = select i1 %null, ptr addrspace(2) @edges, ptr addrspace(2) %given
+  %to = zext i32 %at to i64
+  %from = getelementptr inbounds i32, ptr addrspace(2) %w, i64 %to
+  %x = load i32, ptr addrspace(2) %from, align 4
+  %out = getelementptr inbounds i32, ptr addrspace(1) %b0, i64 %to
+  store i32 %x, ptr addrspace(1) %out, align 4
+  ret void
+}}
+
+!air.kernel = !{{!0}}
+!0 = !{{ptr @chosen, !1, !2}}
+!1 = !{{}}
+!2 = !{{!3, !4, !5}}
+!3 = !{{i32 0, !"air.buffer", !"air.location_index", i32 0, i32 1, !"air.read_write", !"air.address_space", i32 1, !"air.arg_type_size", i32 4, !"air.arg_type_align_size", i32 4, !"air.arg_type_name", !"uint", !"air.arg_name", !"b0"}}
+!4 = !{{i32 1, !"air.buffer", !"air.location_index", i32 1, i32 1, !"air.read", !"air.address_space", i32 1, !"air.arg_type_size", i32 8, !"air.arg_type_align_size", i32 8, !"air.arg_type_name", !"ulong", !"air.arg_name", !"b1"}}
+!5 = !{{i32 2, !"air.thread_position_in_grid", !"air.arg_type_name", !"uint", !"air.arg_name", !"at"}}
+"#,
+            edges.join(", ")
+        )
+    }
+
+    #[test]
+    fn every_device_reads_a_table_where_a_loaded_address_is_null() {
+        let bitcode = match llvm_assemble_text(&chosen()) {
+            Ok(bitcode) => bitcode,
+            Err(AssembleError::Missing(why)) => {
+                eprintln!("SKIPPED: {why}");
+                return;
+            }
+            Err(error) => panic!("chosen: {error:?}"),
+        };
+        let library = Library::from_air(&bitcode).expect("the library");
+        let table: Vec<u32> = (0..256).map(edge).collect();
+        let own: Vec<u32> = (0..256).map(triangle).collect();
+        each_device(Label::ConstantDataChosen, |name, _, device| {
+            let queue = device.new_command_queue(1).expect("a queue");
+            let mut buffers = Buffers::sized(&device, 1 << 20);
+            let given = buffers.of(&device, &bytes(&own));
+            let named = buffers.of(&device, &given.gpu_address().to_le_bytes());
+            let null = buffers.of(&device, &[0; 8]);
+            let mut out = || buffers.of(&device, &bytes(&[0xEEEE_EEEE; 256]));
+            let outs = [out(), out()];
+            let descriptor = ComputePipelineDescriptor::new(function(&library, "chosen"));
+            let kernel = (device
+                .new_compute_pipeline_state(&descriptor, crate::tests::no_constexpr_samplers))
+            .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let commands = queue.command_buffer().expect("a command buffer");
+            let mut encoder =
+                (commands.compute_command_encoder(DispatchType::Serial)).expect("an encoder");
+            encoder.set_compute_pipeline_state(&kernel).expect("state");
+            (encoder.use_resource(Resource::Buffer(&given), ResourceUsage::READ)).expect("given");
+            for (arguments, out) in [&null, &named].into_iter().zip(&outs) {
+                encoder.set_buffer(Some(out), 0, 0).expect("b0");
+                encoder.set_buffer(Some(arguments), 0, 1).expect("b1");
+                (encoder.dispatch_threads([256, 1, 1], [64, 1, 1]))
+                    .unwrap_or_else(|error| panic!("{name}: {error}"));
+            }
+            encoder.end_encoding();
+            run(name, &commands);
+            assert!(words(&outs[0], 256) == table, "{name}: the table");
+            assert!(words(&outs[1], 256) == own, "{name}: the buffer");
+            println!("{name}: a table and a loaded address through one pointer");
         });
     }
 }

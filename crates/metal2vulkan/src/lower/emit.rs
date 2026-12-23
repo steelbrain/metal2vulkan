@@ -869,6 +869,10 @@ impl<'a> EmitCx<'a> {
             if let Some(x) = access::pointer::null_operand(self, fb, v)? {
                 return Ok(x);
             }
+            // A constant table's address, where a wide pointer is used.
+            if let Some(x) = access::dynamic::table_operand(self, fb, v)? {
+                return Ok(x);
+            }
             return Err(self.fail(format!("{v:?} has no value in this block")));
         };
         match arith::materialize(fb, &k)? {
