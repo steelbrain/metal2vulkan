@@ -38,6 +38,12 @@ use crate::ir::{Function, Idx, Inst, InstId, InstKind, Symbols, Type, TypeId, Ty
 
 use super::rewrite::{filled, invariant, scoped};
 
+#[cfg(test)]
+thread_local! {
+    /// Tests only: the instructions of the inlined bodies this thread has built.
+    pub(super) static INLINED: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
 /// Inline every direct call to a defined function into `entry`'s body. `None` when the body
 /// calls no defined function. A refused call is located in the function that makes it and names
 /// its callee (`symbols`).
@@ -54,6 +60,8 @@ pub(super) fn inline(
         };
         let insts = sizes.insts(entry)?;
         m.cap(Limit::InlinedInstructions, insts)?;
+        #[cfg(test)]
+        INLINED.with(|n| n.set(n.get().saturating_add(insts)));
         let tables = Tables::build(funcs, types, &sizes, m, held)?;
         // The counts are exact: the inlined body holds no arena slack.
         let out = Body::with_capacity(usize_of(insts)?, usize_of(sizes.blocks(entry)?)?, m)?;

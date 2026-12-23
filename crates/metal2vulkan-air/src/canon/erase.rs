@@ -15,7 +15,7 @@
 use crate::budget::Meter;
 use crate::error::Error;
 use crate::ir::{Body, Const, ConstExpr, ConstId, ConstTable, Constant, Global, Idx};
-use crate::ir::{CastOp, InstKind, Value};
+use crate::ir::{CastOp, Inst, InstKind, TypeId, Value};
 
 use super::rewrite::{apply, invariant, scoped, BodyEdit};
 
@@ -101,6 +101,33 @@ pub(super) fn erase_globals<'g>(globals: impl Iterator<Item = &'g mut Global>, m
     }
 }
 
+/// What the no-op pointer cast `inst` casts, `None` for every other instruction. `value_ty` types
+/// an operand of its body.
+pub(super) fn cast_of(
+    inst: &Inst,
+    map: &[ConstId],
+    consts: &ConstTable,
+    value_ty: &dyn Fn(Value) -> Option<TypeId>,
+) -> Option<Value> {
+    let InstKind::Cast {
+        op: CastOp::Bitcast,
+        v,
+    } = inst.kind
+    else {
+        return None;
+    };
+    let src = match v {
+        Value::Const(c) => consts.ty(renamed(map, c)),
+        other => value_ty(other),
+    };
+    (src == Some(inst.ty)).then_some(v)
+}
+
+/// What constant `c` is renamed to.
+pub(super) fn renamed(map: &[ConstId], c: ConstId) -> ConstId {
+    map.get(c.index()).copied().unwrap_or(c)
+}
+
 /// Erase the no-op pointer casts of `body` and rename its constant operands through `map`.
 /// `value_ty` types an operand of the body. `None` when there is nothing to erase or rename: the
 /// body is already erased (every defined function is erased before inlining, so an inlined body
@@ -110,30 +137,17 @@ pub(super) fn erase_body(
     body: &Body,
     map: &[ConstId],
     consts: &ConstTable,
-    value_ty: &dyn Fn(Value) -> Option<crate::ir::TypeId>,
+    value_ty: &dyn Fn(Value) -> Option<TypeId>,
     m: &mut Meter,
 ) -> Result<Option<Body>, Error> {
-    let cmap = |c: ConstId| map.get(c.index()).copied().unwrap_or(c);
-    let erased = |inst: &crate::ir::Inst| match inst.kind {
-        InstKind::Cast {
-            op: CastOp::Bitcast,
-            v,
-        } => {
-            let src = match v {
-                Value::Const(c) => consts.ty(cmap(c)),
-                other => value_ty(other),
-            };
-            src == Some(inst.ty)
-        }
-        _ => false,
-    };
+    let cmap = |c: ConstId| renamed(map, c);
     let mut changes = false;
     for inst in body.insts.values() {
         m.tick(1)?;
         inst.kind.for_each_value(|v| {
             changes |= matches!(v, Value::Const(c) if cmap(c) != c);
         });
-        changes |= erased(inst);
+        changes |= cast_of(inst, map, consts, value_ty).is_some();
         if changes {
             break;
         }
@@ -145,10 +159,8 @@ pub(super) fn erase_body(
         let mut edit = BodyEdit::keep_all(body, m, held)?;
         for (i, inst) in body.insts.iter() {
             m.tick(1)?;
-            if let InstKind::Cast { v, .. } = inst.kind {
-                if erased(inst) {
-                    edit.replace(i, v);
-                }
+            if let Some(v) = cast_of(inst, map, consts, value_ty) {
+                edit.replace(i, v);
             }
         }
         apply(body, &edit, &cmap, m).map(Some)

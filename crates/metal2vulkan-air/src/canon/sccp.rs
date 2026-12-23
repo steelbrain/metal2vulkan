@@ -57,6 +57,7 @@
 //! order, and the fixed point, the folds, and the dead blocks are the same. Every meet, the
 //! index, and both worklists are metered.
 
+use std::borrow::Cow;
 use std::collections::{BTreeSet, HashMap, HashSet};
 
 use crate::budget::{vec_bytes, Meter};
@@ -65,7 +66,9 @@ use crate::error::{IntrinsicError, Location};
 use crate::intrinsics::MathFn;
 use crate::intrinsics::{AirIntrinsic, Bound, FunctionConstant, LlvmIntOp, LlvmIntrinsic, Math};
 use crate::ir::{Arena, BlockId, Body, Call, Callee, Const, ConstId, ConstTable, Constant, Global};
-use crate::ir::{ArgIdx, BinOp, FastMath, GlobalId, Idx, InstId, InstKind, Type, TypeId, Value};
+use crate::ir::{
+    ArgIdx, BinOp, FastMath, FuncId, Function, GlobalId, Idx, InstId, InstKind, Type, TypeId, Value,
+};
 
 use super::const_loads;
 use super::fold::{FloatClass, Folder, Parts};
@@ -75,7 +78,7 @@ use super::rewrite::{apply, filled, invariant, scoped, BodyEdit};
 /// an operation the IR leaves undefined (a static initializer's integer division or remainder by
 /// zero), which no constant names. A value undefined by both is the constant's: the lowest
 /// constant orders first.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub(super) enum Undefined {
     Constant(u32),
     Ir,
@@ -107,8 +110,8 @@ impl FcState {
 /// index into the solver's [`Sets`]), then `Bottom`. The flat meet ([`meet`]) meets two
 /// different values as `Bottom`; the meet that keeps a few constants ([`union`]) meets
 /// constants and sets as their union while it holds at most [`SET`].
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Lat {
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(super) enum Lat {
     Top,
     Const(ConstId),
     Set(u32),
@@ -211,7 +214,7 @@ thread_local! {
     static MEETS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
 }
 
-fn meet(a: Lat, b: Lat) -> Lat {
+pub(super) fn meet(a: Lat, b: Lat) -> Lat {
     #[cfg(test)]
     MEETS.with(|n| n.set(n.get().saturating_add(1)));
     match (a, b) {
@@ -370,6 +373,314 @@ pub(super) fn facts(
         Ok(())
     })?;
     Ok(Facts { of })
+}
+
+/// Per constant of the module, what leaves it undefined, for [`Demand`]: one table for every
+/// body, charged to `held`. Empty where every function constant is supplied.
+pub(super) fn undefined_constants(
+    consts: &ConstTable,
+    fcs: &HashMap<GlobalId, FcState>,
+    m: &mut Meter,
+    held: &mut usize,
+) -> Result<Vec<Option<Undefined>>, Error> {
+    match fcs.values().any(FcState::undefined) {
+        true => const_taints(consts, fcs, FcState::undefined, m, held),
+        false => Ok(Vec::new()),
+    }
+}
+
+/// SCCP's answers about single values of a function not inlined yet, each computed when it is
+/// asked for with what it depends on and nothing else ([`super::live`]).
+///
+/// An answer never says more than SCCP over the inlined body will: an argument holds what
+/// every call was found to pass, a call's result varies unless its function is one block, and a
+/// PHI whose value depends on itself varies. Two answers that a value still unknown here could
+/// change are not given: that of a float operation one constant operand decides (another operand
+/// that turns out a NaN decides it instead), and that of a branch on `undef`, left to the inlined
+/// body's check.
+pub(super) struct Demand<'b> {
+    solver: Solver<'b>,
+    funcs: &'b Arena<FuncId, Function>,
+    /// The calls whose results were asked for already.
+    returns: &'b mut Returns,
+    /// How many calls deep in the body asked about first this one is.
+    depth: usize,
+    /// The values being computed, each with how many of its operands were asked for.
+    work: Vec<(InstId, usize)>,
+}
+
+/// What each call of a one-block function returns, by the function and what its arguments hold: a
+/// flag's accessor, or a field's of a word of flags. One table serves every body of a module.
+#[derive(Default)]
+pub(super) struct Returns {
+    of: HashMap<(FuncId, Vec<Lat>), Lat>,
+    /// What the ledger was charged for them.
+    pub(super) bytes: usize,
+}
+
+/// The most calls deep an answer is looked for; the result of a deeper call varies.
+const CALLS: usize = 8;
+
+impl<'b> Demand<'b> {
+    /// Over `body`, whose arguments hold `args` (those past its end vary), one of the module's
+    /// functions `funcs`, with its [`undefined_constants`].
+    pub(super) fn new(
+        (body, args): (&'b Body, &'b [Lat]),
+        funcs: &'b Arena<FuncId, Function>,
+        taint: &'b [Option<Undefined>],
+        returns: &'b mut Returns,
+        m: &mut Meter,
+        held: &mut usize,
+    ) -> Result<Demand<'b>, Error> {
+        let solver = Solver {
+            body,
+            block_of: Vec::new(),
+            user_start: Vec::new(),
+            users: Vec::new(),
+            args,
+            taint: Cow::Borrowed(taint),
+            part: Vec::new(),
+            val: filled(m, held, body.insts.len(), Lat::Top)?,
+            sets: Sets::default(),
+            exec: Vec::new(),
+            edges: HashSet::new(),
+            phis: Phis::default(),
+            flow: Vec::new(),
+            ssa: Vec::new(),
+            called: true,
+            #[cfg(test)]
+            full_meet: false,
+            #[cfg(test)]
+            check_slots: false,
+        };
+        Ok(Demand {
+            solver,
+            funcs,
+            returns,
+            depth: 0,
+            work: Vec::new(),
+        })
+    }
+
+    /// The one successor of terminator `kind` its condition decides on, `None` where more than
+    /// one can follow. `open` tells whether a PHI's entry from a block can be the one it takes.
+    pub(super) fn taken(
+        &mut self,
+        kind: &InstKind,
+        cx: &mut Context<'_>,
+        open: impl Fn(InstId, BlockId) -> bool,
+        m: &mut Meter,
+        held: &mut usize,
+    ) -> Result<Option<BlockId>, Error> {
+        let cond = match kind {
+            InstKind::Br { dest, .. } => return Ok(Some(*dest)),
+            InstKind::CondBr { c, .. } => *c,
+            InstKind::Switch { v, .. } => *v,
+            _ => return Ok(None),
+        };
+        self.value(cond, cx, open, m, held)?;
+        let Decision::Taken(x) = self.solver.decide(cond, cx) else {
+            return Ok(None);
+        };
+        Ok(match kind {
+            InstKind::CondBr { t, f, .. } => Some(if x == 0 { *f } else { *t }),
+            InstKind::Switch { default, cases, .. } => {
+                let case = cases.iter().find(|&&(case, _)| case == x);
+                Some(case.map_or(*default, |&(_, d)| d))
+            }
+            _ => None,
+        })
+    }
+
+    /// What an argument passed `v` holds: a constant or an undefined value, or else it varies.
+    pub(super) fn passed(
+        &mut self,
+        v: Value,
+        cx: &mut Context<'_>,
+        open: impl Fn(InstId, BlockId) -> bool,
+        m: &mut Meter,
+        held: &mut usize,
+    ) -> Result<Lat, Error> {
+        self.value(v, cx, open, m, held).map(outside)
+    }
+
+    /// The value of `v`.
+    fn value(
+        &mut self,
+        v: Value,
+        cx: &mut Context<'_>,
+        open: impl Fn(InstId, BlockId) -> bool,
+        m: &mut Meter,
+        held: &mut usize,
+    ) -> Result<Lat, Error> {
+        self.ask(v, m, held)?;
+        while let Some((i, asked)) = self.work.pop() {
+            m.tick(1)?;
+            let kind = match self.solver.body.insts.get(i) {
+                Some(inst) => &inst.kind,
+                None => return Err(invariant("instruction out of range")),
+            };
+            // The operand to compute first, and how many are asked for with it.
+            let next = match kind {
+                InstKind::Phi { incoming, .. } => {
+                    let mut rest = incoming.iter().enumerate().skip(asked);
+                    let entry = |&(_, &(_, from)): &(usize, &(Value, BlockId))| open(i, from);
+                    let varies = asked
+                        .checked_sub(1)
+                        .and_then(|k| incoming.get(k))
+                        .is_some_and(|&(v, _)| merged(self.solver.lat(v)) == Lat::Bottom);
+                    let next = rest.find(entry).filter(|_| !varies);
+                    // Until it is computed, a PHI asked for by its own operands varies.
+                    let lat = match (next, varies) {
+                        (Some(_), _) | (None, true) => Lat::Bottom,
+                        (None, false) => self.phi(i, incoming, &open, m, held)?,
+                    };
+                    if let Some(slot) = self.solver.val.get_mut(i.index()) {
+                        *slot = lat;
+                    }
+                    next.map(|(k, &(v, _))| (v, k + 1))
+                }
+                InstKind::Call(call) if self.one_block(call).is_some() => {
+                    match call.args.get(asked) {
+                        Some(&v) => Some((v, asked + 1)),
+                        None => {
+                            let lat = self.returned(call, cx, m)?;
+                            self.solver.set(i, lat, m, held)?;
+                            None
+                        }
+                    }
+                }
+                _ => {
+                    let mut operands = (None, None);
+                    let mut k = 0;
+                    kind.for_each_value(|v| {
+                        match k {
+                            _ if k + 1 == asked => operands.0 = Some(v),
+                            _ if k == asked => operands.1 = Some(v),
+                            _ => {}
+                        }
+                        k += 1;
+                    });
+                    let last = operands.0.map(|v| self.solver.lat(v));
+                    // [`Solver::visit`] gives the answer once the operands it needs are computed: one
+                    // that varies leaves any operation but a `select` varying, and an address in an
+                    // unsupplied constant's global is that whatever its indices.
+                    let varies = last == Some(Lat::Bottom);
+                    let varies = varies && !matches!(kind, InstKind::Select { .. });
+                    let based = asked == 1 && matches!(last, Some(Lat::Fc(_)));
+                    let based = based && matches!(kind, InstKind::Gep { .. });
+                    match operands.1 {
+                        _ if varies => {
+                            self.solver.set(i, Lat::Bottom, m, held)?;
+                            None
+                        }
+                        Some(v) if !based => Some((v, asked + 1)),
+                        _ => {
+                            self.solver.visit(i, cx, m, held)?;
+                            None
+                        }
+                    }
+                }
+            };
+            if let Some((v, asked)) = next {
+                room(&mut self.work, 1, m, held)?;
+                self.work.push((i, asked));
+                self.ask(v, m, held)?;
+            } else if self.solver.lat(Value::Inst(i)) == Lat::Top {
+                // An operand not asked for leaves no answer: the value varies.
+                self.solver.set(i, Lat::Bottom, m, held)?;
+            }
+        }
+        Ok(self.solver.lat(v))
+    }
+
+    /// Put `v` on the work list where it is an instruction not asked for yet.
+    fn ask(&mut self, v: Value, m: &mut Meter, held: &mut usize) -> Result<(), Error> {
+        if let (Value::Inst(i), Lat::Top) = (v, self.solver.lat(v)) {
+            room(&mut self.work, 1, m, held)?;
+            self.work.push((i, 0));
+        }
+        Ok(())
+    }
+
+    /// The function of one block `call` calls and what it returns, where its result is looked for.
+    fn one_block(&self, call: &Call) -> Option<(FuncId, &'b Body, Value)> {
+        let Callee::Direct(f) = call.callee else {
+            return None;
+        };
+        let body = self.funcs.get(f)?.body.as_ref()?;
+        let last = body.insts.ids().last()?;
+        match body.insts.get(last).map(|i| &i.kind) {
+            Some(InstKind::Ret(Some(v))) if body.blocks.len() == 1 && self.depth < CALLS => {
+                Some((f, body, *v))
+            }
+            _ => None,
+        }
+    }
+
+    /// What `call` of a one-block function returns, its arguments' values computed.
+    fn returned(&mut self, call: &Call, cx: &mut Context<'_>, m: &mut Meter) -> Result<Lat, Error> {
+        let Some((f, body, v)) = self.one_block(call) else {
+            return Ok(Lat::Bottom);
+        };
+        let args = call.args.iter().map(|&v| outside(self.solver.lat(v)));
+        let key = (f, args.collect::<Vec<_>>());
+        if let Some(&lat) = self.returns.of.get(&key) {
+            return Ok(lat);
+        }
+        let lat = scoped(m, |m, held| {
+            let (funcs, taint) = (self.funcs, &*self.solver.taint);
+            let mut inner = Demand::new((body, &key.1), funcs, taint, self.returns, m, held)?;
+            inner.depth = self.depth + 1;
+            inner.value(v, cx, no_phi, m, held)
+        })?;
+        // Its one return is an entry of the PHI that takes the call's place.
+        let lat = merged(lat);
+        let bytes = (std::mem::size_of::<((FuncId, Vec<Lat>), Lat)>() + vec_bytes(&key.1)) * 2;
+        m.charge(bytes)?;
+        self.returns.bytes += bytes;
+        self.returns.of.insert(key, lat);
+        Ok(lat)
+    }
+
+    /// The value of PHI `i`, whose `open` entries' values are computed.
+    fn phi(
+        &mut self,
+        i: InstId,
+        incoming: &[(Value, BlockId)],
+        open: &impl Fn(InstId, BlockId) -> bool,
+        m: &mut Meter,
+        held: &mut usize,
+    ) -> Result<Lat, Error> {
+        m.tick(units(incoming.len()))?;
+        // As [`Phis`] merges them: literal constants as a set, every other entry flat.
+        let few = incoming.iter().all(|&(v, _)| matches!(v, Value::Const(_)));
+        let mut lat = Lat::Top;
+        for &(v, _) in incoming.iter().filter(|&&(_, from)| open(i, from)) {
+            let entry = merged(self.solver.lat(v));
+            lat = match few {
+                true => union(lat, entry, &mut self.solver.sets, m, held)?,
+                false => meet(lat, entry),
+            };
+        }
+        Ok(match lat {
+            Lat::Top => Lat::Bottom,
+            lat => lat,
+        })
+    }
+}
+
+/// The entries of a one-block body's PHIs: it has none.
+fn no_phi(_: InstId, _: BlockId) -> bool {
+    false
+}
+
+/// `lat` as another body names it: a set is the solver's own.
+fn outside(lat: Lat) -> Lat {
+    match lat {
+        Lat::Const(_) | Lat::Fc(_) => lat,
+        Lat::Top | Lat::Set(_) | Lat::Bottom => Lat::Bottom,
+    }
 }
 
 /// Make room for `extra` more items on a worklist, charging the capacity the growth adds to the
@@ -551,6 +862,7 @@ fn lat_of(val: &[Lat], taint: &[Option<Undefined>], v: Value) -> Lat {
 /// executable edges so far. An entry is met into its PHI when its edge becomes executable
 /// ([`Phis::open`]) and again each time its value changes on an executable edge
 /// ([`Phis::changed`]), one work unit an entry each time.
+#[derive(Default)]
 struct Phis {
     /// Per block, then one past the last: the slot of the block's first PHI.
     first: Vec<u32>,
@@ -781,8 +1093,10 @@ struct Solver<'b> {
     /// Users of each instruction (CSR: `user_start[i]..user_start[i+1]` in `users`).
     user_start: Vec<u32>,
     users: Vec<InstId>,
+    /// What the first arguments hold; every other one varies.
+    args: &'b [Lat],
     /// Per constant present when SCCP started: the unsupplied function constant it depends on.
-    taint: Vec<Option<Undefined>>,
+    taint: Cow<'b, [Option<Undefined>]>,
     /// Per constant present when SCCP started: what leaves the global it addresses undefined in
     /// part ([`FcState::partial`]). Empty where no global is.
     part: Vec<Option<Undefined>>,
@@ -795,6 +1109,8 @@ struct Solver<'b> {
     /// The two worklists, their capacity charged as they grow.
     flow: Vec<(BlockId, BlockId)>,
     ssa: Vec<InstId>,
+    /// The body is a function's before it is inlined ([`Demand`]).
+    called: bool,
     /// Tests only: meet every executable entry of a PHI at each visit, as SCCP once did.
     #[cfg(test)]
     full_meet: bool,
@@ -885,7 +1201,8 @@ impl<'b> Solver<'b> {
             block_of,
             user_start,
             users,
-            taint,
+            args: &[],
+            taint: Cow::Owned(taint),
             part,
             val: filled(m, held, n, Lat::Top)?,
             sets: Sets::default(),
@@ -894,6 +1211,7 @@ impl<'b> Solver<'b> {
             phis: Phis::new(body, first, m, held)?,
             flow: Vec::new(),
             ssa: Vec::new(),
+            called: false,
             #[cfg(test)]
             full_meet: false,
             #[cfg(test)]
@@ -902,6 +1220,9 @@ impl<'b> Solver<'b> {
     }
 
     fn lat(&self, v: Value) -> Lat {
+        if let Value::Arg(a) = v {
+            return self.args.get(a.index()).copied().unwrap_or(Lat::Bottom);
+        }
         lat_of(&self.val, &self.taint, v)
     }
 
@@ -914,7 +1235,7 @@ impl<'b> Solver<'b> {
             Lat::Const(k) => match cx.folder.int(k) {
                 Some(x) => Decision::Taken(x),
                 None => match cx.folder.consts.get(k).map(|c| &c.value) {
-                    Some(Const::Undef | Const::Poison) => Decision::Undef,
+                    Some(Const::Undef | Const::Poison) if !self.called => Decision::Undef,
                     _ => Decision::All,
                 },
             },
@@ -1191,6 +1512,9 @@ impl<'b> Solver<'b> {
         cx: &mut Context<'_>,
         m: &mut Meter,
     ) -> Result<Option<Lat>, Error> {
+        if self.called {
+            return Ok(None);
+        }
         let (mut nan, mut zero, mut run) = (None, false, false);
         for &v in ops {
             match self.lat(v) {

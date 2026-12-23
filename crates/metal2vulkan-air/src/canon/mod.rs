@@ -18,10 +18,12 @@
 //!    their stores become constant initializers; a global computed from an unsupplied constant is
 //!    as undefined as the constant.
 //! 5. **Pointer erasure**: casts between identical erased pointer types disappear, so typed- and
-//!    opaque-pointer bitcode of one program canonicalize identically. Each defined function is
-//!    erased in place before inlining, so the inlined body is built erased. Before it, each call
-//!    passing a thread-memory argument `byval` makes the callee's copy (an `alloca` and an
-//!    `llvm.memcpy`) and passes it plainly (`byval`).
+//!    opaque-pointer bitcode of one program canonicalize identically. Each function the
+//!    entry reaches is erased in place before inlining, so the inlined body is built erased. Before
+//!    it, each call passing a thread-memory argument `byval` makes the callee's copy (an `alloca`
+//!    and an `llvm.memcpy`) and passes it plainly (`byval`), and SCCP over each function the entry
+//!    reaches cuts the blocks the bound constants decide never run (`live`), so inlining copies
+//!    only what is left.
 //! 6. **Inlining**: every direct call to a defined function is inlined into the entry, after a
 //!    memoized size pre-pass checked against `Limit::InlinedInstructions`; a call cycle is
 //!    `Unsupported{Recursion}`. Between the pre-pass and building the inlined body, a value use of
@@ -139,6 +141,7 @@ mod legacy_matrix;
 mod link;
 #[cfg(test)]
 mod link_tests;
+mod live;
 mod matmul2d;
 mod members;
 pub mod opencl;
@@ -185,7 +188,7 @@ pub use link::{imports_dynamically, DynamicLinks, DynamicModule};
 use link::{Item, Stub, Stubs};
 pub use link::{LinkedCode, LinkedModule, LinkedName};
 pub use reads::{constants_read, ConstantRead};
-use rewrite::invariant;
+use rewrite::{invariant, scoped};
 
 /// One function-constant value: its Metal data type and its packed little-endian bytes (a
 /// `float3` is 12 bytes), as `MTLFunctionConstantValues` takes them.
@@ -562,7 +565,23 @@ pub fn specialize_dynamic(
     byval::explicit(&mut parts, m)?;
     let emap = erase::erase_consts(&mut parts.consts, m)?;
     erase::erase_globals(parts.globals.values_mut(), &emap);
-    erase_functions(&mut parts, &emap, m)?;
+    // The code the bound constants alone decide never runs goes before anything copies it: the
+    // functions left are what inlining takes, and only they are erased. A recursive part's calls
+    // are already recorded, so its bodies stay whole.
+    scoped(m, |m, held| {
+        let reached = match &recursion {
+            None => Some(live::narrow(
+                &mut parts,
+                (func, &candidates, &stubs),
+                (&fcs, &name),
+                &emap,
+                m,
+                held,
+            )?),
+            Some(_) => None,
+        };
+        erase_functions(&mut parts, reached.as_deref(), &emap, m)
+    })?;
     let inlined = inline::inline(
         &parts.funcs,
         (&parts.types, &parts.symbols),
@@ -990,15 +1009,18 @@ fn erased_entry(
     }
 }
 
-/// Erase every defined function's body in place, one at a time, each body replaced freed.
+/// Erase in place the body of each defined function of `reached` (of every one, when `None`), one
+/// at a time, each body replaced freed.
 fn erase_functions(
     parts: &mut ModuleParts,
+    reached: Option<&[bool]>,
     emap: &[crate::ir::ConstId],
     m: &mut Meter,
 ) -> Result<(), Error> {
     for index in 0..parts.funcs.len() {
         let f = FuncId::from_index(index).ok_or_else(|| invariant("function id space"))?;
-        if parts.funcs.get(f).is_some_and(|f| f.body.is_some()) {
+        let taken = reached.is_none_or(|r| r.get(index).copied().unwrap_or(false));
+        if taken && parts.funcs.get(f).is_some_and(|f| f.body.is_some()) {
             if let Some(body) = erased(parts, f, None, emap, m)? {
                 let function = parts
                     .funcs

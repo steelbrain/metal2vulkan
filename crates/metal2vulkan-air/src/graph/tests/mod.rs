@@ -7,7 +7,7 @@ use super::*;
 use crate::budget::{Budget, Meter, IRREDUCIBLE_DEPTH};
 use crate::error::{BudgetExceeded, Limit};
 
-mod generate;
+pub(crate) mod generate;
 mod reference;
 
 use generate::Rng;

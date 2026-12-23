@@ -239,4 +239,4 @@ fn ix(v: u32) -> usize {
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

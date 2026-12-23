@@ -27,9 +27,11 @@ mod conversions;
 mod float_compares;
 mod float_folds;
 mod forwarding;
+mod gated_calls;
 mod generic_pointers;
 mod global_bindings;
 mod global_builtins;
+mod live_blocks;
 mod opencl;
 mod private_memory;
 mod private_reach;
@@ -941,7 +943,7 @@ fn an_inlined_body_of_erased_functions_is_not_copied_to_erase_it() {
     let mut parts = m.finish().unwrap().into_parts();
     let mut ledger = meter();
     let emap = erase::erase_consts(&mut parts.consts, &mut ledger).unwrap();
-    erase_functions(&mut parts, &emap, &mut ledger).unwrap();
+    erase_functions(&mut parts, None, &emap, &mut ledger).unwrap();
     let inlined = inline::inline(
         &parts.funcs,
         (&parts.types, &parts.symbols),
