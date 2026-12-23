@@ -36,6 +36,8 @@
 //!   every write of memory, however the two are encoded, and the buffer holds what was written.
 //! - Two draws of one pass, the first writing P and the second a buffer over its bytes: that
 //!   barrier interrupts the rendering.
+//! - P written before and after an event wait another queue's write of Q runs behind, and Q before
+//!   it and P after it where that queue wrote P: the write after the wait finds what the queue ran.
 //! - A host write of a texture a buffer's fill left stale: the host write moves it, its next GPU
 //!   write (its mipmaps, a blit into another region, a pass that loads it) moves nothing, and the
 //!   region the host wrote holds the host's texels.
@@ -178,6 +180,97 @@ mod on_device {
             drop((p, q, inputs, queue));
             (device.release_block(block)).unwrap_or_else(|error| panic!("{name}: {error}"));
             println!("heap checks: {name}: resolved in the order the queue ran them");
+        });
+    }
+
+    /// Another queue's command buffer, B, runs between the halves of A, which signals an event and
+    /// waits for the next value of it:
+    /// - A writes P, B writes Q, A writes P again: that write moves P, as Q was written over it
+    ///   since, and leaves nothing for the next command buffer's write of half of P's rows to move,
+    ///   whose other half keeps its texels;
+    /// - A writes Q, B writes P, A writes half of P's rows: that write moves nothing, as P was
+    ///   written last, and the other half keeps B's texels.
+    ///
+    /// What A did before the wait says neither.
+    #[test]
+    fn every_device_resolves_a_heap_texture_s_move_after_an_event_wait_as_the_queue_ran() {
+        let Some(libraries) = libraries() else {
+            return;
+        };
+        each_device(Label::AliasEvents, |name, _, device| {
+            let kernels = kernels(name, &device, &libraries);
+            let _grant = (device.grant_indices(IndexClass::Texture, FIRST, 4))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let (block, heap) = heap(name, &device);
+            let Pair {
+                p,
+                q,
+                inputs,
+                _buffers: mut buffers,
+            } = pair(name, &device, heap);
+            let texels = input(&p);
+            let half = |t: &[f32]| t.iter().map(|value| value * 0.5).collect::<Vec<f32>>();
+            let halved = buffers.of(name, &device, &half(&texels));
+            let out = buffers.of(name, &device, &vec![0.0; texels.len()]);
+            let queues = [(); 2].map(|()| device.new_command_queue(4).expect("a queue"));
+            settle(
+                name,
+                &queues[0],
+                &kernels,
+                [(&q, &inputs[1]), (&p, &inputs[0])],
+            );
+            let event = device.new_event().expect("an event");
+            let mut value = 0;
+            // A's first write, B's between A's halves, and the rows of P A writes after them: the
+            // checks of A by segment, and the moves both record.
+            let mut halves = |first: (&Placed, &Buffer), between: (&Placed, &Buffer), rows| {
+                let before = moves(&device);
+                let [a, b] = [0, 1].map(|at| queues[at].command_buffer().expect("a buffer"));
+                write(name, &a, &kernels, first.0, first.1);
+                done(name, a.encode_signal_event(&event, value + 1));
+                done(name, a.encode_wait_for_event(&event, value + 2));
+                write_rows(name, &a, &kernels, (&p, rows), &inputs[0]);
+                done(name, b.encode_wait_for_event(&event, value + 1));
+                write(name, &b, &kernels, between.0, between.1);
+                done(name, b.encode_signal_event(&event, value + 2));
+                value += 2;
+                let checks = a.alias_checks_for_test();
+                a.commit().expect("a commit");
+                run(name, &b);
+                finished(name, &a);
+                assert_eq!(a.error(), None, "{name}");
+                (checks, moves(&device) - before)
+            };
+            // P's texels after a command buffer that writes its first 32 rows of `rows`' input, or
+            // none, and the moves that one records.
+            let after = |rows: Option<&Buffer>| {
+                let before = moves(&device);
+                let cb = queues[0].command_buffer().expect("a command buffer");
+                if let Some(input) = rows {
+                    write_rows(name, &cb, &kernels, (&p, 32), input);
+                }
+                read(name, &cb, &kernels, &p, &out);
+                run(name, &cb);
+                (floats(&out), moves(&device) - before)
+            };
+            let middle = texels.len() / 2;
+            let q_between = halves((&p, &halved), (&q, &inputs[1]), p.height);
+            let (got, next) = after(Some(&halved));
+            let kept =
+                got[middle..] == texels[middle..] && got[..middle] == half(&texels)[..middle];
+            println!("heap events: {name}: Q between: {q_between:?}, then {next}, kept {kept}");
+            let p_between = halves((&q, &inputs[1]), (&p, &halved), 32);
+            let (got, none) = after(None);
+            let kept_too =
+                got[..middle] == texels[..middle] && got[middle..] == half(&texels)[middle..];
+            println!("heap events: {name}: P between: {p_between:?}, then {none}, kept {kept_too}");
+            // Q was stale in both: its write is one move of each.
+            assert_eq!(q_between, (vec![1, 1], 2), "{name}: Q between");
+            assert_eq!((next, kept), (0, true), "{name}: P's next write");
+            assert_eq!(p_between, (vec![1, 1], 2), "{name}: P between");
+            assert_eq!((none, kept_too), (0, true), "{name}: P's texels");
+            drop((p, q, inputs, halved, out, buffers, queues));
+            (device.release_block(block)).unwrap_or_else(|error| panic!("{name}: {error}"));
         });
     }
 

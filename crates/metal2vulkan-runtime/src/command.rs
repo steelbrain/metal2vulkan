@@ -2217,6 +2217,8 @@ impl Building {
             self.split()?;
         }
         self.last().waits.push((Arc::clone(event), value));
+        // Another queue's commands, or the host's writes, may run before it is over.
+        self.marks = None;
         Ok(())
     }
 

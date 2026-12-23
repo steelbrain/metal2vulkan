@@ -42,8 +42,10 @@
 //!
 //! Inside a command buffer, encode order is the order its commands run in: [`Marks`] keeps what
 //! the command buffer did to the placements it touched, and a write of one that a link was
-//! written over since moves it in place. A write of one that nothing in the command buffer wrote,
-//! nor any of its links, depends on the placement as the command buffer starts: a check at the
+//! written over since moves it in place. An event wait ends the marks, as another queue's command
+//! buffer or a host write may run before it is over: the commands behind it start with none, as
+//! a command buffer's first do. A write of one that nothing in the command buffer wrote
+//! since, nor any of its links, depends on the placement as the segment starts: a check at the
 //! head of its segment ([`Aliased`]), which the submit thread resolves as it stages the segment,
 //! in the order the device's one queue runs segments, a move it finds owed going in a command
 //! buffer of its own ahead of the segment's, in its submit info ([`stage`]). The first use in the

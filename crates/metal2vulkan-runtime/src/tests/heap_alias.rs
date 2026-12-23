@@ -168,8 +168,8 @@ pub(crate) mod on_device {
     pub(crate) struct Placed {
         t: u32,
         format: PixelFormat,
-        width: u32,
-        height: u32,
+        pub(crate) width: u32,
+        pub(crate) height: u32,
         pub(crate) texture: Texture,
         pub(crate) view: Texture,
     }

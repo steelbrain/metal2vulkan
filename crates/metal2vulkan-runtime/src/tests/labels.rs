@@ -114,6 +114,7 @@ labels! {
     AliasBuffers = "alias_buffers",
     AliasDraw = "alias_draw",
     AliasDrawReads = "alias_draw_reads",
+    AliasEvents = "alias_events",
     AliasExamined = "alias_examined",
     AliasFirstUse = "alias_first_use",
     AliasHeapOver = "alias_heap_over",
