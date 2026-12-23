@@ -15,7 +15,8 @@
 //!
 //! - **A uniform view.** The load reads, through a chain of access indices, a module-scope
 //!   `Uniform` variable that is a descriptor resource whose type is a `Block` structure:
-//!   `lower::access::table` declares one for the spilled push fields, and no shader writes a
+//!   `lower::access::table` declares one for the spilled push fields, and `memory::views` for the
+//!   constant-space arguments of a device that binds them as uniform buffers. No shader writes a
 //!   `Uniform` block. The load is neither volatile nor `MakePointerVisible`.
 //! - **The same address on every trip.** Every operand of its address is defined outside the loop,
 //!   or by an instruction inside it that computes its value from its operands alone (arithmetic,
@@ -31,8 +32,8 @@
 //!   such write at all.
 //! - **Safe to read early.** A load in the loop's header, or in a block the header leads to
 //!   unconditionally and alone ([`entry_run`]), runs whenever the loop is entered, so it moves. A
-//!   load elsewhere in the loop runs on some trips or paths only, and stays: no buffer robustness
-//!   is enabled to make a read the loop would not have made safe.
+//!   load elsewhere in the loop runs on some trips or paths only, and stays: the pass does not ask
+//!   whether the device contains a read out of bounds that the loop would not have made.
 //!
 //! The loops are taken innermost first, so a load leaves every loop it is the same in. The moved
 //! values are the same values, computed earlier: nothing a dispatch computes changes.
@@ -379,8 +380,7 @@ fn hoist_loop(
         meter.tick(u32::try_from(block.insts.len()).unwrap_or(u32::MAX))?;
         let early = run.contains(&b);
         for (i, node) in block.insts.iter().enumerate() {
-            let (Some(v), Inst::Load { .. } | Inst::ImageFetch { .. }) = (node.result, &node.inst)
-            else {
+            let (Some(v), Inst::Load { .. }) = (node.result, &node.inst) else {
                 continue;
             };
             if early && movable(m, v, s, 0) {
@@ -493,8 +493,7 @@ fn invariant(m: &TypedModule, v: Value, s: &mut Scratch, depth: u32) -> bool {
 }
 
 /// Whether the body instruction defining `v` may move to the preheader: a load of a uniform view,
-/// a fetch of a texel form's texel, or an instruction [`pure`] admits, whose operands are all
-/// [`invariant`]. Memoized per loop.
+/// or an instruction [`pure`] admits, whose operands are all [`invariant`]. Memoized per loop.
 fn movable(m: &TypedModule, v: Value, s: &mut Scratch, depth: u32) -> bool {
     let stamp = s.stamp;
     if s.seen.get(v.index()).is_some_and(|&x| x == stamp) {

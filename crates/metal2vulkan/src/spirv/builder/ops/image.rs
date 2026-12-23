@@ -25,7 +25,7 @@ use crate::spirv::error::{BResult, ImageRule, OperandRule};
 use crate::spirv::ids::{TypeId, Value};
 use crate::spirv::ir::{
     ConstBits, Constant, DerivOp, Dim, ImageOperandKind as K, ImageOperands, ImageQuery, ImageType,
-    ImageUsage, Inst, MemAccess, SampleForm, TexelMemory, Type, ValueOrigin,
+    ImageUsage, Inst, SampleForm, TexelMemory, Type, ValueOrigin,
 };
 
 /// The most dynamic lanes an armed offset takes ([`ArmedOffset`]): three, `16^3` arms.
@@ -33,15 +33,6 @@ pub const ARMED_LANES: usize = 3;
 
 /// The values one dynamic lane of an armed offset takes: Metal's texel offset range, `[-8, 7]`.
 pub const ARM_VALUES: u32 = 16;
-
-/// How a sampled image was made, so a block it is not consumed in makes it again.
-#[derive(Clone, Copy, Debug)]
-enum Remake {
-    /// `OpSampledImage` of `image` and `sampler`.
-    Sampled { image: Value, sampler: Value },
-    /// The load of a combined image sampler through `ptr`.
-    Load { ptr: Value, access: MemAccess },
-}
 
 /// A dynamic texel offset the lowering asked to be taken as constants
 /// ([`FunctionBuilder::arm_offset`]). Where the device admits no `Offset` operand (a sample
@@ -179,9 +170,9 @@ impl FunctionBuilder<'_> {
             .and_then(|o| self.mb().offset_arms.get(&o).cloned())
     }
 
-    /// How sampled image `v` was made: an `OpSampledImage` of an image and a sampler, or the load
-    /// of a combined image sampler.
-    fn sampled_image_source(&self, op: crate::spv::Op, v: Value) -> BResult<Remake> {
+    /// The image and the sampler the `OpSampledImage` that made `v` joined, so a block `v` is not
+    /// made in makes it again. No resource is a combined image sampler, so nothing else makes one.
+    fn sampled_image_source(&self, op: crate::spv::Op, v: Value) -> BResult<(Value, Value)> {
         let ValueOrigin::Inst(b) = self.origin(v)? else {
             return Err(err(op, OperandRule::SampledImageBlock));
         };
@@ -190,8 +181,7 @@ impl FunctionBuilder<'_> {
             .get(b.index())
             .and_then(|block| block.insts.iter().rev().find(|n| n.result == Some(v)))
             .and_then(|n| match n.inst {
-                Inst::SampledImage { image, sampler } => Some(Remake::Sampled { image, sampler }),
-                Inst::Load { ptr, access } => Some(Remake::Load { ptr, access }),
+                Inst::SampledImage { image, sampler } => Some((image, sampler)),
                 _ => None,
             })
             .ok_or(err(op, OperandRule::SampledImageBlock))
@@ -241,7 +231,7 @@ impl FunctionBuilder<'_> {
         access: &dyn Fn(&mut FunctionBuilder<'_>, Value, &ImageOperands) -> BResult<Value>,
     ) -> BResult<Value> {
         self.sampled_image_value(op, sampled_image)?;
-        let source = self.sampled_image_source(op, sampled_image)?;
+        let (image, sampler) = self.sampled_image_source(op, sampled_image)?;
         let zero = arms.zero_arm();
         let mut offsets = Vec::with_capacity(usize::try_from(arms.arms()).unwrap_or(0));
         for a in 0..arms.arms() {
@@ -250,10 +240,7 @@ impl FunctionBuilder<'_> {
         let ops = *ops;
         let arm = |off: Option<Value>| -> ArmFn<'_, ()> {
             Box::new(move |fb, _| {
-                let si = match source {
-                    Remake::Sampled { image, sampler } => fb.sampled_image(image, sampler)?,
-                    Remake::Load { ptr, access } => fb.load(ptr, access)?,
-                };
+                let si = fb.sampled_image(image, sampler)?;
                 let mut o = ops;
                 o.offset = None;
                 o.const_offset = off;

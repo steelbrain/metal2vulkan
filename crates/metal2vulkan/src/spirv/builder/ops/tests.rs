@@ -1945,12 +1945,6 @@ fn glsl_instructions_check_their_contracts() {
         );
         let r = f.glsl(GlslOp::Length, &[v3]).expect("length");
         assert_eq!(ty(f, r), t.f32_);
-        let r = f.glsl(GlslOp::Cross, &[v3, v3]).expect("cross");
-        assert_eq!(ty(f, r), t.vec3);
-        assert_eq!(
-            f.glsl(GlslOp::Cross, &[v2, v2]),
-            ext_err(GlslOp::Cross, OperandRule::Category(0))
-        );
         assert_eq!(
             f.glsl(GlslOp::FindUMsb, &[u16v]),
             ext_err(GlslOp::FindUMsb, OperandRule::Width(0))
@@ -1976,8 +1970,6 @@ fn glsl_instructions_check_their_contracts() {
             },
         );
         assert_eq!(ty(f, r), want);
-        let r = f.glsl(GlslOp::Refract, &[v3, v3, x]).expect("refract");
-        assert_eq!(ty(f, r), t.vec3);
         let m32 = mty(
             f,
             Type::Matrix {

@@ -611,11 +611,11 @@ fn glsl_extended_instructions() {
     let m = compute(
         |t| {
             vec![
-                t.f32_, t.vec4, t.vec3, t.f16, t.f64_, t.i32_, t.u32_, t.ivec4, t.vec2,
+                t.f32_, t.vec4, t.f16, t.f64_, t.i32_, t.u32_, t.ivec4, t.vec2,
             ]
         },
         |f, p, _| {
-            let [x, xv, x3, h, d, i, u, iv, x2] = p else {
+            let [x, xv, h, d, i, u, iv, x2] = p else {
                 unreachable!()
             };
             use GlslOp::*;
@@ -632,9 +632,6 @@ fn glsl_extended_instructions() {
                     Fract,
                     Sqrt,
                     InverseSqrt,
-                    Normalize,
-                    Radians,
-                    Degrees,
                     Sin,
                     Cos,
                     Tan,
@@ -657,15 +654,14 @@ fn glsl_extended_instructions() {
                 ] {
                     f.glsl(op, &[*a]).unwrap_or_else(|e| panic!("{op:?}: {e}"));
                 }
-                for op in [Atan2, Pow, FMin, FMax, NMin, NMax, Step, Reflect, Distance] {
+                for op in [Atan2, Pow, FMin, FMax, NMin, NMax] {
                     f.glsl(op, &[*a, *a])
                         .unwrap_or_else(|e| panic!("{op:?}: {e}"));
                 }
-                for op in [FClamp, NClamp, FMix, SmoothStep, Fma, FaceForward] {
+                for op in [FClamp, NClamp, FMix, Fma] {
                     f.glsl(op, &[*a, *a, *a])
                         .unwrap_or_else(|e| panic!("{op:?}: {e}"));
                 }
-                f.glsl(Refract, &[*a, *a, *x]).expect("refract");
             }
             for a in [h, d] {
                 for op in [FAbs, Floor, Sqrt, Fract] {
@@ -676,10 +672,8 @@ fn glsl_extended_instructions() {
             }
             f.glsl(Ldexp, &[*x, *i]).expect("ldexp");
             f.glsl(Ldexp, &[*xv, *iv]).expect("ldexp vec");
-            f.glsl(Cross, &[*x3, *x3]).expect("cross");
             for a in [i, iv] {
                 f.glsl(SAbs, &[*a]).expect("sabs");
-                f.glsl(SSign, &[*a]).expect("ssign");
                 f.glsl(FindILsb, &[*a]).expect("findilsb");
                 f.glsl(FindSMsb, &[*a]).expect("findsmsb");
                 f.glsl(SMin, &[*a, *a]).expect("smin");
@@ -710,12 +704,11 @@ fn glsl_extended_instructions() {
 }
 
 #[test]
-fn glsl_matrix_instructions() {
+fn glsl_determinant() {
     let m = compute(
         |t| vec![t.mat4],
         |f, p, _| {
             f.glsl(GlslOp::Determinant, &[p[0]]).expect("determinant");
-            f.glsl(GlslOp::MatrixInverse, &[p[0]]).expect("inverse");
         },
     );
     assert_spirv_valid(m);

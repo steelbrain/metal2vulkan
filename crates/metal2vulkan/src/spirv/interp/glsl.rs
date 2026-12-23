@@ -95,7 +95,6 @@ pub(super) fn eval(p: &Prog<'_>, op: GlslOp, args: &[Value], vals: &[Val]) -> IR
             })
         }),
         GlslOp::SAbs => lanes(1, &|x| Ok(sext(at(x, 0)?, w).unsigned_abs() & mask(w))),
-        GlslOp::SSign => lanes(1, &|x| Ok(sext(at(x, 0)?, w).signum() as u64 & mask(w))),
         GlslOp::FMin => lanes(2, &|x| fmin(at(x, 0)?, at(x, 1)?)),
         GlslOp::FMax => lanes(2, &|x| fmax(at(x, 0)?, at(x, 1)?)),
         GlslOp::NMin => lanes(2, &|x| pick(at(x, 0)?, at(x, 1)?, true)),
@@ -119,13 +118,6 @@ pub(super) fn eval(p: &Prog<'_>, op: GlslOp, args: &[Value], vals: &[Val]) -> IR
         GlslOp::SClamp => lanes(3, &|x| {
             let (v, lo, hi) = (sext(at(x, 0)?, w), sext(at(x, 1)?, w), sext(at(x, 2)?, w));
             Ok(v.max(lo).min(hi) as u64 & mask(w))
-        }),
-        GlslOp::Step => lanes(2, &|x| {
-            r(if f(at(x, 1)?)? < f(at(x, 0)?)? {
-                0.0
-            } else {
-                1.0
-            })
         }),
         GlslOp::FMix => lanes(3, &|x| {
             let (a, b, t) = (at(x, 0)?, at(x, 1)?, at(x, 2)?);
@@ -203,20 +195,6 @@ pub(super) fn eval(p: &Prog<'_>, op: GlslOp, args: &[Value], vals: &[Val]) -> IR
                 u64::from(31 - v.leading_zeros())
             })
         }),
-        GlslOp::Cross => {
-            let (a, b) = (comps(0)?, comps(1)?);
-            let g = |v: &[u64], i: usize| -> IResult<u64> {
-                v.get(i).copied().ok_or_else(|| malformed("cross operand"))
-            };
-            let term = |i: usize, j: usize| -> IResult<u64> {
-                float::sub(
-                    w,
-                    float::mul(w, g(&a, i)?, g(&b, j)?)?,
-                    float::mul(w, g(&a, j)?, g(&b, i)?)?,
-                )
-            };
-            Ok(Val::from_comps(vec![term(1, 2)?, term(2, 0)?, term(0, 1)?]))
-        }
         GlslOp::PackHalf2x16 => {
             let c = comps(0)?;
             let mut out = 0u64;
