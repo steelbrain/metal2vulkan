@@ -389,4 +389,71 @@ mod on_device {
             println!("{name}: each vertex at a stride vertex input does not fetch at");
         });
     }
+
+    /// Bind offsets that are no multiple of the attribute's component size: a draw fetches from
+    /// the multiple below, as an Apple M3 Max does (`vertex-offset-misaligned`), whether the offset
+    /// comes with the buffer or alone, at a layout's own stride and at the bind's. Vulkan's vertex
+    /// input fetches at no other address (`VUID-vkCmdDraw-format-10389`).
+    #[test]
+    fn every_device_rounds_a_vertex_bind_s_offset_down_to_the_component() {
+        let Some(library) = library(&engine_dir().join("icb_render_stride_template.ll")) else {
+            return;
+        };
+        const OFFSETS: [u64; 6] = [0, 1, 2, 3, 5, 7];
+        // Byte `b` holds `0x10 + b`, so an element names the bytes read.
+        let bytes: Vec<u8> = (0x10..0x50).collect();
+        each_device(Label::VertexOffsets, |name, _, device| {
+            for (format, size) in [
+                (VertexFormat::UInt, 4),
+                (VertexFormat::UShort, 2),
+                (VertexFormat::UChar, 1),
+            ] {
+                let mut want = Vec::new();
+                for offset in OFFSETS {
+                    for v in 0..VERTICES {
+                        let at = (offset as usize / size) * size + 4 * v as usize;
+                        let mut element = [0; 4];
+                        element[..size].copy_from_slice(&bytes[at..at + size]);
+                        want.extend([u32::from_le_bytes(element), v]);
+                    }
+                }
+                for (stride, alone) in [(Some(4), false), (Some(4), true), (None, false)] {
+                    let label = format!("{name}, {format:?}, stride {stride:?}, alone {alone}");
+                    let mut d = descriptor(&library, ENTRY, false);
+                    let v = d.vertex_descriptor.as_mut().expect("a descriptor");
+                    v.attributes.get_mut(&0).expect("attribute").format = format;
+                    v.layouts.get_mut(&ATTRIBUTES).expect("layout").stride = stride;
+                    let mut buffers = Buffers::new(&device);
+                    let attributes = buffers.of(&device, &bytes);
+                    let out = buffers.of(&device, &vec![0xee; OFFSETS.len() * SEGMENT as usize]);
+                    let in_shader = drawn(&label, &device, &d, |e| {
+                        for (at, offset) in (0..).zip(OFFSETS) {
+                            ok(&label, e.set_vertex_buffer(Some(&out), at * SEGMENT, 0));
+                            let bound = match (stride, alone && at > 0) {
+                                (None, _) => e.set_vertex_buffer_with_attribute_stride(
+                                    Some(&attributes),
+                                    offset,
+                                    4,
+                                    ATTRIBUTES,
+                                ),
+                                (_, true) => e.set_vertex_buffer_offset(offset, ATTRIBUTES),
+                                (_, false) => {
+                                    e.set_vertex_buffer(Some(&attributes), offset, ATTRIBUTES)
+                                }
+                            };
+                            ok(&label, bound);
+                            ok(
+                                &label,
+                                e.draw_primitives(PrimitiveType::Point, 0, VERTICES, 1, 0),
+                            );
+                        }
+                    });
+                    assert!(!in_shader, "{label}: vertex input fetches");
+                    let got = words(&out, want.len());
+                    assert_eq!(got, want, "{label}: each vertex's element and id");
+                }
+            }
+            println!("{name}: each bind offset rounded down to the component");
+        });
+    }
 }
