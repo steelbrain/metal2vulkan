@@ -42,8 +42,7 @@
 //! ([`Unwritten`]), and each make from one tries the directory again.
 //!
 //! **A breach is final for its driver.** An entry that holds a breach refuses the pipeline
-//! ([`Gap::StageSize`]) with no helper asked again, and so does one whose cache data the driver
-//! answered compile-required for: that answer is kept as a breach. The key holds the driver's
+//! ([`Gap::StageSize`]) with no helper asked again. The key holds the driver's
 //! header, so a new driver version asks again. A [`StageBreach::Time`] or [`StageBreach::Ended`]
 //! entry holds the count of the device lives that met either, 1 or 2, and the last of them
 //! ([`life`]), as the host's state can cause both: kept in one life, it refuses in that life alone, and
@@ -56,6 +55,12 @@
 //! device given a higher ceiling it is a miss, and removed. A [`StageBreach::Ended`] entry, a
 //! helper that ended before its reply with no end of the consumer's, also holds the
 //! [`HELPER_VERSION`] it was kept under: under a later version it is a miss, and removed.
+//!
+//! **A compile-required answer is the device's own.** Where the driver answers compile-required for
+//! an entry's cache data, the make is refused ([`StageBreach::CompileRequired`]) and the entry
+//! stays as it is, as the cause may be what the process has loaded and not the data. The device
+//! holds the pipeline's key ([`Unloaded`]) and refuses its later makes with no entry read and no
+//! create; another device tries the entry again. No helper is asked for it, as the entry stands.
 //!
 //! **What the host caused is no breach.** A compile that ends out of host memory, out of device
 //! memory or with the device lost ([`of_the_host`]) says nothing of the kernel: nothing is kept of
@@ -124,6 +129,29 @@ impl Unwritten {
     }
 }
 
+/// The keys of the pipelines whose entry's data the driver answered compile-required for on a
+/// device, the last 32 of them, as many as the directory holds entries: their makes there are
+/// refused at once (the module docs).
+#[derive(Default)]
+pub(crate) struct Unloaded(Mutex<Vec<[u8; 32]>>);
+
+impl Unloaded {
+    /// Keeps `key`, and drops the oldest past the bound.
+    pub(crate) fn keep(&self, key: &[u8; 32]) {
+        let mut kept = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        kept.retain(|of| of != key);
+        kept.push(*key);
+        let past = kept.len().saturating_sub(STAGE_BOUNDS.entries);
+        kept.drain(..past);
+    }
+
+    /// Whether `key` is kept.
+    pub(crate) fn holds(&self, key: &[u8; 32]) -> bool {
+        let kept = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        kept.contains(key)
+    }
+}
+
 /// The bounds of the `stages/` directory.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct StageBounds {
@@ -132,7 +160,7 @@ pub(crate) struct StageBounds {
 }
 
 /// The directory of the entries, under the cache directory.
-const STAGES: &str = "stages";
+pub(crate) const STAGES: &str = "stages";
 /// The first bytes of a frame on the wire.
 const WIRE: &[u8; 8] = b"m2vstage";
 /// The wire's version: a frame of another is not read.
@@ -192,7 +220,9 @@ pub enum StageBreach {
     /// than out of host memory, out of device memory or device lost, of which nothing is kept).
     Compile,
     /// The driver answered compile-required for the helper's cache data
-    /// (`VK_PIPELINE_COMPILE_REQUIRED`): it would compile again in this process.
+    /// (`VK_PIPELINE_COMPILE_REQUIRED`): it would compile again in this process. No entry holds
+    /// it: the data stays, this device refuses the pipeline's later makes at once, and another
+    /// one tries the data again.
     CompileRequired,
     /// No Metal counterpart, as Metal compiles in its own compiler service: the helper ended
     /// before its whole reply ([`StageFill::Ended`]) and the consumer did not end it (no cap, no
@@ -205,16 +235,17 @@ pub enum StageBreach {
 }
 
 impl StageBreach {
-    const ALL: [StageBreach; 5] = [
+    /// The breaches an entry holds.
+    const KEPT: [StageBreach; 4] = [
         StageBreach::Memory,
         StageBreach::Time,
         StageBreach::Compile,
-        StageBreach::CompileRequired,
         StageBreach::Ended,
     ];
 
     /// Its byte in an entry. 2 was [`StageBreach::Compile`]'s while every result was kept, those
-    /// the host caused too, so an entry of it is one of no breach: a miss, and removed.
+    /// the host caused too, and 3 is [`StageBreach::CompileRequired`]'s, kept while one answer
+    /// refused in every life, so an entry of either is one of no breach: a miss, and removed.
     fn byte(self) -> u8 {
         match self {
             StageBreach::Memory => 0,
@@ -227,7 +258,7 @@ impl StageBreach {
 
     /// The breach of the byte `byte`, where it is one's.
     fn of_byte(byte: u8) -> Option<StageBreach> {
-        (StageBreach::ALL.into_iter()).find(|breach| breach.byte() == byte)
+        (StageBreach::KEPT.into_iter()).find(|breach| breach.byte() == byte)
     }
 
     /// Whether its entry counts the device lives that met it ([`Met`]).
@@ -509,8 +540,8 @@ fn gap(weight: u64, cause: StageGap) -> Error {
 /// feedback ([`timed_creation`]).
 ///
 /// Err: [`Error::StageUnfilled`] where the directory holds no entry for it; [`Gap::StageSize`]
-/// where it holds a breach, where the driver answers compile-required for its data (kept as a
-/// breach), on a device with no cache directory or whose driver writes no pipeline cache header;
+/// where it holds a breach, where the driver answers compile-required for its data, or answered so
+/// on this device before, on a device with no cache directory or whose driver writes no pipeline cache header;
 /// [`Error::Vulkan`] where the cache's, the module's or the pipeline's create fails otherwise.
 pub(crate) fn made(
     core: &Core,
@@ -531,6 +562,10 @@ pub(crate) fn made(
     let enables = core.enables();
     let of = pair.map_or((create, false), |[plain, _]| (plain, true));
     let key = key(&header, &enables, heavy, of);
+    let unloaded = gap(weight, StageGap::Breach(StageBreach::CompileRequired));
+    if core.unloaded.holds(&key) {
+        return Err(unloaded);
+    }
     let read = read_entry(
         &dir,
         &key,
@@ -614,10 +649,8 @@ pub(crate) fn made(
             Ok(pipelines[0])
         }
         Err((_, vk::Result::PIPELINE_COMPILE_REQUIRED)) => {
-            let breach = StageBreach::CompileRequired;
-            core.unwritten.forget(&key);
-            keep_entry(&dir, &key, &Entry::Breach(breach, 0), STAGE_BOUNDS);
-            Err(gap(weight, StageGap::Breach(breach)))
+            core.unloaded.keep(&key);
+            Err(unloaded)
         }
         Err((_, result)) => Err(Error::Vulkan {
             call: "vkCreateComputePipelines",
@@ -714,9 +747,13 @@ impl Device {
     /// runtime whose helper code changed asks again. A time breach and an ended one are kept with
     /// the count of the device lives that met either: the first refuses in this device's life
     /// alone, and a later device asks the helper once more; one kept in another life after it
-    /// refuses in every life. A directory that takes no entry keeps nothing.
+    /// refuses in every life. [`StageBreach::CompileRequired`] is held by this device alone, and
+    /// its entry stays. A directory that takes no entry keeps nothing.
     pub fn record_stage_breach(&self, request: &StageRequest, breach: StageBreach) {
         let core = self.core();
+        if breach == StageBreach::CompileRequired {
+            return core.unloaded.keep(&request.0.key);
+        }
         if let Some(dir) = core.caches.dir() {
             let dir = dir.join(STAGES);
             let key = &request.0.key;

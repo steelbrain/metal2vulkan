@@ -6795,9 +6795,11 @@ heaviest such stage's weight.
   where its compiler gives no message) is therefore asked again by each make, which the consumer
   bounds by asking once in its run. A breach is an entry of the same directory, and refuses the pipeline's makes (`Gap::StageSize`,
   `StageGap::Breach`) with no helper asked again (a time or an ended breach of one device life, in
-  that life alone: below). So does cache data the driver
-  answers compile-required for (`StageBreach::CompileRequired`): it is not filled a second time.
-  The stage key holds the driver's pipeline cache header, so a new driver version asks again.
+  that life alone: below). Cache data the driver answers compile-required for refuses them too
+  (`StageBreach::CompileRequired`), on that device alone: its entry stays, the device remembers the
+  last 32 such pipelines and refuses them with no entry read, and a new device, as after the
+  program's next start, tries the entry again. No helper is asked for it. The stage key holds the
+  driver's pipeline cache header, so a new driver version asks again.
 - A time breach and an ended one hold the count of the device lives that met either, 1 or 2, and
   the id of the last of them (a `Device` is one life; each made gets an id of its own), as a busy
   host can cause the one, and a driver that faults on an allocation that failed the other. Kept once, it refuses the
@@ -6815,8 +6817,7 @@ heaviest such stage's weight.
   with `Error::StageUnfilled` again: the consumer runs its helper under the higher ceiling, and the
   fill, or a breach kept under that ceiling, takes the entry's place. At the breach's ceiling or
   below, it refuses as before. A memory breach entry that holds the breach's byte alone, with no
-  ceiling after it, counts as kept under 0. Time, compile and compile-required breaches hold no
-  ceiling.
+  ceiling after it, counts as kept under 0. Time and compile breaches hold no ceiling.
 - An ended breach also holds the version of rt's helper code it was kept under (4 bytes), which rises
   with each change to what `serve_stage` does. Under a later version its entry is a miss and is
   removed, and the make is refused with `Error::StageUnfilled` again, so a fix of rt's helper asks

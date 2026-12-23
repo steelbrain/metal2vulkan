@@ -456,6 +456,8 @@ pub(crate) struct Core {
     pub(crate) stage_life: u64,
     /// The data of the last fills of heavy kernels whose entry the cache directory did not take.
     pub(crate) unwritten: crate::stage::Unwritten,
+    /// The pipelines whose entry the driver answered compile-required for (`crate::stage`).
+    pub(crate) unloaded: crate::stage::Unloaded,
     /// The compiled kernels by content, which every compute pipeline state of a content shares.
     pub(crate) kernels: KernelMap,
     /// The runtime's own kernels made so far (`crate::own`).
@@ -1093,6 +1095,7 @@ impl Device {
             host_memory_limit: options.host_memory_limit.unwrap_or(u64::MAX),
             stage_life: crate::stage::life(),
             unwritten: crate::stage::Unwritten::default(),
+            unloaded: crate::stage::Unloaded::default(),
             kernels: KernelMap::new(),
             own: crate::own::OwnKernels::default(),
             entries: metal2vulkan::pipeline::StageEntries::new(),

@@ -191,20 +191,16 @@ fn a_cut_or_foreign_entry_is_a_miss_and_is_removed() {
     assert!(!path(4).exists(), "another driver's data is removed");
     // Each breach but a time one or an ended one (`Entry::Met`) reads back as itself, and an unknown one is a
     // miss.
-    let breaches = [
-        StageBreach::Memory,
-        StageBreach::Compile,
-        StageBreach::CompileRequired,
-    ];
-    for (at, breach) in (10..).zip(breaches) {
+    for (at, breach) in (10..).zip([StageBreach::Memory, StageBreach::Compile]) {
         assert!(keep_entry(dir, &key(at), &Entry::Breach(breach, 0), bounds));
         let read = read_entry(dir, &key(at), &HEADER, 0, LIFE);
         assert_eq!(read, Some(Entry::Breach(breach, 0)));
     }
-    // An unknown breach, a time breach followed by a ceiling, and a memory breach followed by
-    // half of one.
+    // An unknown breach, a compile-required one, kept while one answer refused in every life, a
+    // time breach followed by a ceiling, and a memory breach followed by half of one.
     for kept in [
         &[1, 0xff][..],
+        &[1, 3],
         &[1, 1, 0, 0, 0, 0, 0, 0, 0, 0],
         &[1, 0, 0, 0, 0, 0],
     ] {
@@ -222,8 +218,8 @@ fn a_cut_or_foreign_entry_is_a_miss_and_is_removed() {
 
 /// A memory breach kept under a ceiling holds at that ceiling and below; above it, the entry is a
 /// miss and removed, so the make asks for a fill, and a fill's entry replaces the breach. A memory
-/// breach of its byte alone holds at 0 alone. The compile and compile-required breaches keep their
-/// byte alone and hold, as a time breach holds, and data reads back, under every ceiling.
+/// breach of its byte alone holds at 0 alone. The compile breach keeps its
+/// byte alone and holds, as a time breach holds, and data reads back, under every ceiling.
 #[test]
 fn a_memory_breach_holds_to_its_ceiling_and_is_a_miss_above_it() {
     let scratch = Scratch::new("stage-ceiling");
@@ -257,18 +253,16 @@ fn a_memory_breach_holds_to_its_ceiling_and_is_a_miss_above_it() {
         let read = read_entry(dir, &key(3), &HEADER, ceiling, LIFE);
         assert_eq!(read, (ceiling == 0).then_some(memory(0)), "at {ceiling}");
     }
-    let others = [StageBreach::Compile, StageBreach::CompileRequired];
-    for (at, breach) in (10..).zip(others) {
-        assert!(keep_entry(dir, &key(at), &Entry::Breach(breach, 0), bounds));
-        assert_eq!(len(at), 58, "{breach:?}: the frame, the key and the breach");
-        for ceiling in [0, a, u64::MAX] {
-            let read = read_entry(dir, &key(at), &HEADER, ceiling, LIFE);
-            assert_eq!(
-                read,
-                Some(Entry::Breach(breach, 0)),
-                "{breach:?} at {ceiling}"
-            );
-        }
+    let compile = Entry::Breach(StageBreach::Compile, 0);
+    assert!(keep_entry(dir, &key(10), &compile, bounds));
+    assert_eq!(len(10), 58, "the frame, the key and the breach");
+    for ceiling in [0, a, u64::MAX] {
+        let read = read_entry(dir, &key(10), &HEADER, ceiling, LIFE);
+        assert_eq!(
+            read.as_ref(),
+            Some(&compile),
+            "a compile breach at {ceiling}"
+        );
     }
     let time = Entry::Met(StageBreach::Time, met(dir, &key(15), LIFE));
     assert!(keep_entry(dir, &key(15), &time, bounds));
@@ -587,6 +581,18 @@ fn the_unwritten_fills_are_bounded() {
     assert_eq!(lens(&held), [none, none, len, Some(65), none, len]);
 }
 
+/// A device holds the last 32 pipelines whose entry the driver answered compile-required for, each
+/// once.
+#[test]
+fn the_pipelines_an_entry_did_not_make_are_bounded() {
+    let held = crate::stage::Unloaded::default();
+    for at in (0..34).chain([20, 2]) {
+        held.keep(&key(at));
+    }
+    let gone = (0..34).filter(|at| !held.holds(&key(*at)));
+    assert_eq!(gone.collect::<Vec<_>>(), [0, 1]);
+}
+
 /// A frame reads back whole; one of another wire version is refused as such; one cut short or
 /// changed in one byte reads as cut.
 #[test]
@@ -686,6 +692,7 @@ fn a_request_is_a_key_a_consumer_joins_fills_by() {
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 pub(crate) mod on_device {
     use super::Scratch;
+    use crate::stage::{keep_entry, Entry};
     use crate::tests::{devices_of_the_cfgs_kind, keeps_creations};
     use crate::{
         serve_stage, ComputePipelineDescriptor, Device, DeviceOptions, Dispatch, DispatchType,
@@ -1154,6 +1161,96 @@ pub(crate) mod on_device {
             let requests = [at(64), at(512)];
             assert!(!kept || requests[0] != requests[1], "{name}: {requests:?}");
             println!("{name}: a state of a bound of threads asks for no fill; entries kept {kept}");
+        }
+    }
+
+    /// Cache data the driver answers compile-required for stays the pipeline's entry: the make is
+    /// refused for it and nothing is written; the device's next make is refused with no entry read
+    /// (the file is away), and a later device tries the entry again, the driver's answer refusing
+    /// it, with no fill asked. The entry here is the data of an empty cache, which
+    /// holds the device's header and no pipeline. The threadgroup size is one no pipeline of this
+    /// test is ever made at, so the driver's own cache on disk holds none either.
+    #[test]
+    fn an_entry_the_driver_would_compile_again_is_kept_and_tried_by_a_later_device() {
+        let Some(descriptor) = observing([37, 3, 1]) else {
+            return;
+        };
+        let instance = crate::tests::validation::instance(&[]);
+        let devices = devices_of_the_cfgs_kind(&instance);
+        assert!(!devices.is_empty(), "no device of this cfg's kind");
+        crate::stage::TEST_BOUND.store(1, Relaxed);
+        for (name, physical) in &devices {
+            let scratch = Scratch::new("stage-compile-required");
+            let device = on(name, physical, Some(&scratch.0), 0);
+            if !crate::tests::keeps_a_blob(name, &device) {
+                println!("{name}: SKIPPED: its device keeps no entry");
+                continue;
+            }
+            let make = |device: &Device| {
+                (device
+                    .new_compute_pipeline_state(&descriptor, crate::tests::no_constexpr_samplers))
+                .map(|_| ())
+            };
+            let request = match make(&device) {
+                Err(Error::StageUnfilled(request)) => request,
+                other => panic!("{name}: {other:?}"),
+            };
+            let raw = &device.core().device;
+            // SAFETY: the cache is the device's, made with no data, and used by nothing else.
+            let empty = unsafe {
+                let info = ash::vk::PipelineCacheCreateInfo::default();
+                let cache = raw.create_pipeline_cache(&info, None).expect("a cache");
+                let data = raw.get_pipeline_cache_data(cache).expect("its data");
+                raw.destroy_pipeline_cache(cache, None);
+                data
+            };
+            // A breach kept for the request names its entry's file by the pipeline's key.
+            device.record_stage_breach(&request, StageBreach::Memory);
+            let stages = scratch.0.join(crate::stage::STAGES);
+            let path = (std::fs::read_dir(&stages).expect("the entries"))
+                .map(|entry| entry.expect("an entry").path())
+                .next()
+                .expect("the breach's entry");
+            let hex = path
+                .file_name()
+                .and_then(|name| name.to_str())
+                .expect("a key");
+            let key = std::array::from_fn(|at| {
+                u8::from_str_radix(&hex[2 * at..][..2], 16).expect("a key's byte")
+            });
+            let data = Entry::Data(empty);
+            assert!(keep_entry(&stages, &key, &data, crate::stage::STAGE_BOUNDS));
+            let kept = || std::fs::read(&path).expect("the entry");
+            let entry = kept();
+            let refused = |device: &Device, what: &str| {
+                let refused = make(device);
+                assert!(
+                    matches!(
+                        refused,
+                        Err(Error::Unsupported(Gap::StageSize {
+                            cause: StageGap::Breach(StageBreach::CompileRequired),
+                            ..
+                        }))
+                    ),
+                    "{name}: {what}: {refused:?}"
+                );
+            };
+            refused(&device, "the first make");
+            assert!(kept() == entry, "{name}: the entry stays");
+            let away = scratch.0.join("away");
+            std::fs::rename(&path, &away).expect("the entry away");
+            refused(&device, "a second make");
+            std::fs::rename(&away, &path).expect("the entry back");
+            drop(device);
+            let later = on(name, physical, Some(&scratch.0), 0);
+            assert!(!later.core().unloaded.holds(&key), "{name}: a later device");
+            refused(&later, "a later device's");
+            assert!(
+                later.core().unloaded.holds(&key),
+                "{name}: it tried the entry"
+            );
+            assert!(kept() == entry, "{name}: the entry stays");
+            println!("{name}: an entry the driver would compile again, kept over three makes");
         }
     }
 

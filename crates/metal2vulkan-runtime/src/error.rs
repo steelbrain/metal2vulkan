@@ -2191,9 +2191,11 @@ pub enum Gap {
 #[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum StageGap {
-    /// The kernel's entry holds a breach: what ended its helper's compile, or the driver's
-    /// compile-required answer to the helper's cache data
-    /// ([`Device::record_stage_breach`](crate::Device::record_stage_breach)). Kept until the
+    /// The kernel's entry holds a breach, what ended its helper's compile
+    /// ([`Device::record_stage_breach`](crate::Device::record_stage_breach)), or the driver
+    /// answered compile-required for the helper's cache data
+    /// ([`StageBreach::CompileRequired`](crate::StageBreach::CompileRequired)), which this device
+    /// alone holds. A breach is kept until the
     /// driver's version changes; a memory breach, until a device is given a higher
     /// [`DeviceOptions::stage_memory_ceiling`](crate::DeviceOptions::stage_memory_ceiling); a
     /// helper's own end before its reply ([`StageBreach::Ended`](crate::StageBreach::Ended)),
