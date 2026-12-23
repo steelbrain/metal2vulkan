@@ -34,6 +34,10 @@
 //! next one cannot extend it, a copy comes, or the encoder ends. The first barrier runs after
 //! every earlier command, as a copy's, the second making its writes visible to every later command.
 //!
+//! The first barrier of any of them is [`Building::order`]'s: after another's second barrier it has
+//! nothing to order, and records nothing unless it moves an image. So of N in a row N + 1 barriers
+//! are recorded.
+//!
 //! A synchronize of a Managed buffer with a device copy, or of a texture over one, is one
 //! `vkCmdCopyBuffer` of the copy into the consumer's bytes between the same two barriers, which
 //! marks the segment so its end reaches the host. Of any other resource it records nothing.
@@ -57,7 +61,6 @@ use crate::hazard::Access;
 use crate::indirect::{command_copy, reset_regions, IndirectCommandBuffer};
 use crate::over::Reached;
 use crate::pixel_format_info::pixel_format_info;
-use crate::record::{memory_barrier, Reach};
 use crate::texture::{
     copy_unit, place, slices, CopyUnit, Placed, Region, Rows, Texture, TextureDescriptor,
     TextureObject,
@@ -202,10 +205,9 @@ impl BlitCommandEncoder {
                     &vk::DependencyInfo::default().memory_barriers(&[written()]),
                 );
             }
-            self.building
-                .as_deref_mut()
-                .expect("an open encoder")
-                .count(Metric::BlitBarriers);
+            let building = self.building.as_deref_mut().expect("an open encoder");
+            building.count(Metric::BlitBarriers);
+            building.unordered().clear();
         }
     }
 
@@ -367,15 +369,14 @@ impl BlitCommandEncoder {
             (into, Access::ReadWrite),
         ];
         building.overs_before(overs, false)?;
-        let command = building.ordered_command()?;
-        // Marked after `ordered_command`, as in `buffer_copy`: the host reads a texture over a
+        let command = building.paying_command()?;
+        // Marked after `paying_command`, as in `buffer_copy`: the host reads a texture over a
         // Shared buffer's bytes in the buffer.
         if destination.host_reads() {
             building.wrote_host();
         }
         building.wrote_texture(destination);
         building.overs_after(overs, false);
-        let earlier = [memory_barrier(Reach::Commands)];
         let (away, back) = (moves.away(), moves.back());
         let between = [between()];
         let device = &core.device;
@@ -385,12 +386,7 @@ impl BlitCommandEncoder {
         // layout between the barriers: subresources of each side, or one in the general layout;
         // each region's two sides share no byte (`texture_copy`), and lie in both.
         unsafe {
-            device.cmd_pipeline_barrier2(
-                command,
-                &vk::DependencyInfo::default()
-                    .memory_barriers(&earlier)
-                    .image_memory_barriers(away),
-            );
+            building.order(command, away, Metric::BlitBarriers);
             for (n, regions) in commands.enumerate() {
                 if n > 0 {
                     let dependency = vk::DependencyInfo::default().memory_barriers(&between);
@@ -409,7 +405,7 @@ impl BlitCommandEncoder {
             close(core, command, back);
         }
         building.count(Metric::BlitBarriers);
-        building.count(Metric::BlitBarriers);
+        building.unordered().clear();
         building.count_by(Metric::HomeMoves, home_moves(away) + home_moves(back));
         Ok(())
     }
@@ -952,24 +948,20 @@ impl BlitCommandEncoder {
             .chain([(Reached::Buffer(destination.span()), Access::Write)])
         };
         building.overs_before(overs(), false)?;
-        let command = building.ordered_command()?;
+        let command = building.paying_command()?;
         building.overs_after(overs(), false);
-        // Marked after `ordered_command`, as a copy into a buffer is.
+        // Marked after `paying_command`, as a copy into a buffer is.
         if destination.is_shared() {
             building.wrote_host();
         }
         building.wrote_buffer(destination);
-        let earlier = [memory_barrier(Reach::Commands)];
         let between = [between()];
         let written = [written()];
         let device = &core.device;
         // SAFETY: the command buffer records outside any render pass and keeps both buffers until
         // it retires; the rest is the caller's.
         unsafe {
-            device.cmd_pipeline_barrier2(
-                command,
-                &vk::DependencyInfo::default().memory_barriers(&earlier),
-            );
+            building.order(command, &[], Metric::BlitBarriers);
             for (n, region) in chunks.regions().enumerate() {
                 if n > 0 {
                     let dependency = vk::DependencyInfo::default().memory_barriers(&between);
@@ -984,7 +976,7 @@ impl BlitCommandEncoder {
             );
         }
         building.count(Metric::BlitBarriers);
-        building.count(Metric::BlitBarriers);
+        building.unordered().clear();
         Ok(())
     }
 
@@ -1149,9 +1141,9 @@ impl BlitCommandEncoder {
             ],
         };
         building.overs_before(overs, false)?;
-        let command = building.ordered_command()?;
+        let command = building.paying_command()?;
         building.overs_after(overs, false);
-        // Marked after `ordered_command`, which may have split the recording at a signal: the
+        // Marked after `paying_command`, which may have split the recording at a signal: the
         // mark is the copy's own segment's.
         let host = match into_image {
             true => texture.host_reads(),
@@ -1174,7 +1166,6 @@ impl BlitCommandEncoder {
                 vk::AccessFlags2::TRANSFER_READ,
             ),
         };
-        let earlier = [memory_barrier(Reach::Commands)];
         // A copy into the image that writes its whole subresource moves it from undefined
         // (`TextureObject::away_into`).
         let away_of = |copy: &BufferCopy| match into_image {
@@ -1207,12 +1198,7 @@ impl BlitCommandEncoder {
         // `buffer_copy`, in the buffer's device range, its offset aligned as the command
         // requires, and each slab's bytes in the buffer share none with its texels.
         unsafe {
-            device.cmd_pipeline_barrier2(
-                command,
-                &vk::DependencyInfo::default()
-                    .memory_barriers(&earlier)
-                    .image_memory_barriers(away),
-            );
+            building.order(command, away, Metric::BlitBarriers);
             for copy in copies {
                 for (n, slab) in copy.slabs().enumerate() {
                     if n > 0 {
@@ -1243,7 +1229,7 @@ impl BlitCommandEncoder {
             close(core, command, back);
         }
         building.count(Metric::BlitBarriers);
-        building.count(Metric::BlitBarriers);
+        building.unordered().clear();
         building.count_by(Metric::HomeMoves, home_moves(away) + home_moves(back));
         Ok(())
     }
@@ -1300,7 +1286,7 @@ impl BlitCommandEncoder {
                 return Ok(());
             }
         }
-        let (core, building) = self.parts();
+        let (_, building) = self.parts();
         // The fill's segment marks what it does and takes the copies back owed to it, in a new
         // one past a signal.
         building.open_segment()?;
@@ -1315,23 +1301,16 @@ impl BlitCommandEncoder {
         }
         let overs = [(Reached::Buffer(buffer.span()), Access::Write)];
         building.overs_before(overs, false)?;
-        let command = building.ordered_command()?;
+        let command = building.paying_command()?;
         building.overs_after(overs, false);
-        // Marked after `ordered_command`, as a copy into a buffer is.
+        // Marked after `paying_command`, as a copy into a buffer is.
         if buffer.is_shared() {
             building.wrote_host();
         }
         building.wrote_buffer(buffer);
-        let earlier = [memory_barrier(Reach::Commands)];
-        let device = &core.device;
-        // SAFETY: the command buffer records outside any render pass.
-        unsafe {
-            device.cmd_pipeline_barrier2(
-                command,
-                &vk::DependencyInfo::default().memory_barriers(&earlier),
-            );
-        }
-        building.count(Metric::BlitBarriers);
+        building.order(command, &[], Metric::BlitBarriers);
+        // Until the run of fills closes.
+        building.wrote_memory();
         let single = buffer.object().placement().is_some()
             || building.copies_over()
             || buffer.managed_overs().is_some();
@@ -1403,17 +1382,13 @@ impl BlitCommandEncoder {
         copies: impl Iterator<Item = Vec<vk::BufferCopy>>,
     ) -> Result<(), Error> {
         let (core, building) = self.parts();
-        let command = building.ordered_command()?;
-        let earlier = [memory_barrier(Reach::Commands)];
+        let command = building.paying_command()?;
         let between = [between()];
         let written = [written()];
         let device = &core.device;
         // SAFETY: the command buffer records outside any render pass; the rest is the caller's.
         unsafe {
-            device.cmd_pipeline_barrier2(
-                command,
-                &vk::DependencyInfo::default().memory_barriers(&earlier),
-            );
+            building.order(command, &[], Metric::BlitBarriers);
             for (n, regions) in copies.enumerate() {
                 if n > 0 {
                     let dependency = vk::DependencyInfo::default().memory_barriers(&between);
@@ -1428,7 +1403,7 @@ impl BlitCommandEncoder {
             );
         }
         building.count(Metric::BlitBarriers);
-        building.count(Metric::BlitBarriers);
+        building.unordered().clear();
         Ok(())
     }
 
@@ -1616,7 +1591,7 @@ impl BlitCommandEncoder {
         }
         let overs = [(Reached::Texture(texture.object()), Access::ReadWrite)];
         building.overs_before(overs, false)?;
-        let command = building.ordered_command()?;
+        let command = building.paying_command()?;
         if texture.host_reads() {
             building.wrote_host();
         }
@@ -1629,7 +1604,6 @@ impl BlitCommandEncoder {
             texture.copy_layout(vk::ImageLayout::TRANSFER_DST_OPTIMAL),
         );
         let levels = d.mipmap_level_count;
-        let earlier = [memory_barrier(Reach::Commands)];
         // The first level is read; every other is written whole, its contents discarded.
         let away = [
             texture
@@ -1688,12 +1662,7 @@ impl BlitCommandEncoder {
         // different subresources, inside both; the image has the transfer usages every image
         // takes, and its format filters linearly in blits (checked above).
         unsafe {
-            device.cmd_pipeline_barrier2(
-                command,
-                &vk::DependencyInfo::default()
-                    .memory_barriers(&earlier)
-                    .image_memory_barriers(&away),
-            );
+            building.order(command, &away, Metric::BlitBarriers);
             for at in 1..levels {
                 let region = vk::ImageBlit {
                     src_subresource: layers(at - 1),
@@ -1728,10 +1697,11 @@ impl BlitCommandEncoder {
             }
             close(core, command, &back);
         }
-        // The chain's barriers: before it, between each level and the next, and after it.
-        for _ in 0..levels {
+        // The chain's barriers past its first: between each level and the next, and after it.
+        for _ in 1..levels {
             building.count(Metric::BlitBarriers);
         }
+        building.unordered().clear();
         building.count_by(Metric::HomeMoves, moved);
         Ok(())
     }
@@ -1816,8 +1786,8 @@ impl BlitCommandEncoder {
             let mut backs = Vec::new();
             building.managed_reach(buffer, &mut backs);
             building.managed_backs(backs)?;
-            let command = building.ordered_command()?;
-            // Marked after `ordered_command`, as a copy into a Shared buffer is. The copy writes
+            let command = building.paying_command()?;
+            // Marked after `paying_command`, as a copy into a Shared buffer is. The copy writes
             // the block of its bytes, which the host reads (`crate::coherence`).
             building.wrote_host();
             building.note_wrote_shared(Some(block.memory.id));
@@ -1829,17 +1799,13 @@ impl BlitCommandEncoder {
                     held.atom,
                 ));
             }
-            let earlier = [memory_barrier(Reach::Commands)];
             let written = [written()];
             let device = &core.device;
             // SAFETY: the command buffer records outside any render pass and keeps the buffer, its
             // block and its device copy until it retires; the copy's place and the buffer's range
             // of its block are each `length` bytes, and do not overlap.
             unsafe {
-                device.cmd_pipeline_barrier2(
-                    command,
-                    &vk::DependencyInfo::default().memory_barriers(&earlier),
-                );
+                building.order(command, &[], Metric::BlitBarriers);
                 device.cmd_copy_buffer(command, from, to, &[region]);
                 device.cmd_pipeline_barrier2(
                     command,
@@ -1847,7 +1813,7 @@ impl BlitCommandEncoder {
                 );
             }
             building.count(Metric::BlitBarriers);
-            building.count(Metric::BlitBarriers);
+            building.unordered().clear();
         }
         Ok(())
     }

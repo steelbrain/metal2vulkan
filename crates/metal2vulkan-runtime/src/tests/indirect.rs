@@ -654,8 +654,14 @@ pub(crate) mod on_device {
         );
         ok(name, e.set_render_pipeline_state(state));
         e.set_cull_mode(CullMode::None);
+        let executed = || device.counters().metrics().indirect_execution_commands;
+        let before = executed();
         body(&mut e);
         e.end_encoding();
+        assert!(
+            command_buffer.orders_memory() || executed() == before,
+            "{name}: an execution, which writes its preprocess buffer"
+        );
         run(name, &command_buffer);
         read(&color, 16)
     }

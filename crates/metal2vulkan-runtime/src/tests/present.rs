@@ -2155,9 +2155,9 @@ mod on_device {
                 unsafe { cb.acquire_drawable(&d.1, acq) }.unwrap();
                 p.frame(cb.clone(), clear, from);
                 let after = counters.metrics();
-                // The acquire's, the pass's first, which one that begins no rendering records
-                // none of, and the segment's end.
-                let barriers = 2 + u64::from(clear.is_some());
+                // The acquire's, which reaches every later command, and the segment's end: the
+                // pass moves nothing.
+                let barriers = 2;
                 assert!(cb.binary_wait_submitted(acq) && !cb.binary_wait_submitted(extra));
                 assert_eq!(
                     (

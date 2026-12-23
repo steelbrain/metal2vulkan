@@ -1,4 +1,4 @@
-//! What the barrier after a render pass names (`crate::command`).
+//! What the barrier after a render pass names (`crate::unordered`).
 //!
 //! The images alone that a pass rendered into or resolved into where nothing else reaches their
 //! memory; every write of memory after any other: a draw that wrote memory, a target placed in a
@@ -6,12 +6,225 @@
 //! (`crate::tests::layouts`). And between two commands with nothing unordered, none: a run of
 //! copies records one barrier between two.
 //!
+//! Every function that records a write outside a pass's rendering is a row of a table that says how
+//! the next barrier learns of it, held against the sources, so a new one cannot be left out. Each
+//! kind whose write no barrier of its own closes is held where it is made too
+//! (`CommandBuffer::orders_memory`): visibility results here, a resolve into a buffer's bytes in
+//! `resolve`, a surface's planes in `linear_planes` and `ycbcr_render`, an execution in `indirect`.
+//!
 //! The values each order needs are read back on every device: a fresh target read by the next
 //! pass's vertex function, at its first draw and at a later one; a target's bytes read through the
 //! buffer it lies over; a buffer that a fragment function wrote, as the next pass's indices; a
-//! target placed in a heap whose bytes a buffer then writes, and the reverse.
+//! target placed in a heap whose bytes a buffer then writes, and the reverse; a pass's visibility
+//! results, which a blit copies.
 //!
 //! `llvm-as` assembles the shaders; without it the tests that draw skip visibly.
+
+use crate::unordered::Unordered;
+use ash::vk;
+use ash::vk::Handle;
+
+/// Level `level` of layers `first..first + count`, the colour aspect.
+fn range(level: u32, first: u32, count: u32) -> vk::ImageSubresourceRange {
+    vk::ImageSubresourceRange {
+        aspect_mask: vk::ImageAspectFlags::COLOR,
+        base_mip_level: level,
+        level_count: 1,
+        base_array_layer: first,
+        layer_count: count,
+    }
+}
+
+/// A barrier's image, the layout it leaves it in and the writes it waits for, as words.
+fn seen(image: vk::Image, to: vk::ImageLayout, writes: vk::AccessFlags2) -> (u64, i32, u64) {
+    (image.as_raw(), to.as_raw(), writes.as_raw())
+}
+
+/// What the next barrier names, by what was written and what moves.
+#[test]
+fn a_barrier_names_the_images_written_or_every_write() {
+    let (a, b) = (vk::Image::from_raw(1), vk::Image::from_raw(2));
+    let general = vk::ImageLayout::GENERAL;
+    let sampled = vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL;
+    let color = vk::AccessFlags2::COLOR_ATTACHMENT_WRITE;
+    let move_of = |image, range, to| crate::pass::layout_barrier(image, range, general, to);
+    let named = |unordered: &Unordered, moves: &[_]| {
+        (unordered.barriers(moves)).map(|barriers| {
+            (barriers.as_slice().iter())
+                .map(|m| seen(m.image, m.new_layout, m.src_access_mask))
+                .collect::<Vec<_>>()
+        })
+    };
+    let mut unordered = Unordered::default();
+    assert_eq!(named(&unordered, &[]), Some(vec![]), "nothing written");
+    let still = [move_of(b, range(0, 0, 1), general)];
+    assert_eq!(named(&unordered, &still), Some(vec![]), "nothing moves");
+    let away = [move_of(b, range(0, 0, 1), sampled)];
+    let moved = seen(b, sampled, color);
+    assert_eq!(named(&unordered, &away), Some(vec![moved]), "a move alone");
+    unordered.image(a, range(1, 0, 2));
+    unordered.image(a, range(1, 1, 1));
+    let written = seen(a, general, color);
+    assert_eq!(named(&unordered, &[]), Some(vec![written]), "one image");
+    assert_eq!(
+        named(&unordered, &away),
+        Some(vec![written, moved]),
+        "an image written, another moved"
+    );
+    let whole = [move_of(a, range(1, 0, 2), sampled)];
+    assert_eq!(
+        named(&unordered, &whole),
+        Some(vec![seen(a, sampled, color)]),
+        "the image written moved whole"
+    );
+    let part = [move_of(a, range(1, 0, 1), sampled)];
+    assert_eq!(named(&unordered, &part), None, "a part of it moved");
+    unordered.memory();
+    assert_eq!(named(&unordered, &[]), None, "memory written");
+    unordered.clear();
+    assert_eq!(named(&unordered, &[]), Some(vec![]), "all ordered");
+    for image in 0..=crate::render_encoder::INLINE_BARRIERS as u64 {
+        assert!(!unordered.is_memory(), "{image} images held");
+        unordered.image(vk::Image::from_raw(image + 1), range(0, 0, 1));
+    }
+    assert!(unordered.is_memory(), "more images than it holds");
+}
+
+/// How a write recorded outside the pass's rendering is ordered before what comes after it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Ordered {
+    /// `Building::wrote_memory` after each such write, before the function's next one or its end.
+    Marked,
+    /// Its command buffer is `Building::command`'s or `ordered_command`'s, which note it.
+    Taken,
+    /// The function's own barrier after it orders it, and `Unordered::clear` says so.
+    Closed,
+    /// Its caller's: named beside it.
+    Caller,
+}
+
+/// Every function of the runtime that records a write outside a pass's rendering, by its file.
+const WRITES: &[(&str, &str, Ordered)] = &[
+    ("blit.rs", "record_texture_copies", Ordered::Closed),
+    ("blit.rs", "copy_into", Ordered::Closed),
+    ("blit.rs", "record_buffer_copies", Ordered::Closed),
+    ("blit.rs", "write_commands", Ordered::Closed),
+    ("blit.rs", "generate_mipmaps", Ordered::Closed),
+    ("blit.rs", "read_back_range", Ordered::Closed),
+    ("samples.rs", "sample_copy", Ordered::Taken),
+    // A run of fills: the blit encoder notes it as it opens and closes it with its barrier.
+    ("fill.rs", "record", Ordered::Caller),
+    ("encoder.rs", "record_dispatch", Ordered::Taken),
+    ("encoder.rs", "record_either", Ordered::Taken),
+    ("render_encoder.rs", "begin", Ordered::Marked),
+    ("render_encoder.rs", "end", Ordered::Marked),
+    ("render_encoder.rs", "execution_counts", Ordered::Taken),
+    (
+        "render_encoder.rs",
+        "record_ycbcr_rendering",
+        Ordered::Marked,
+    ),
+    ("render_encoder.rs", "resolve_loaded", Ordered::Marked),
+    ("render_encoder.rs", "shadow_copies", Ordered::Closed),
+    ("render_encoder.rs", "store_converted", Ordered::Marked),
+    ("visibility.rs", "write", Ordered::Marked),
+    // The pass's own rendering, which `render_encoder::rendered` notes at its end.
+    ("pass.rs", "begin", Ordered::Caller),
+    // Copies of textures over buffers, between two barriers of `over::record`.
+    ("over.rs", "record_side", Ordered::Caller),
+    // Command buffers of the runtime's own, each ended by a barrier of every write.
+    ("capture.rs", "copy_in", Ordered::Caller),
+    ("encoded.rs", "record", Ordered::Caller),
+    ("indirect.rs", "command_buffer", Ordered::Caller),
+    ("indirect.rs", "template", Ordered::Caller),
+    ("submit.rs", "restore", Ordered::Caller),
+    ("texture.rs", "record", Ordered::Caller),
+    ("contents.rs", "export_samples", Ordered::Caller),
+    ("contents.rs", "import_samples", Ordered::Caller),
+    ("contents.rs", "record_contents", Ordered::Caller),
+    ("tiled.rs", "record", Ordered::Caller),
+];
+
+/// The function a source line declares.
+fn declared(line: &str) -> Option<&str> {
+    let (before, after) = line.split_once("fn ")?;
+    let words = ["pub", "pub(crate)", "pub(super)", "const", "unsafe"];
+    if !before.split_whitespace().all(|word| words.contains(&word)) {
+        return None;
+    }
+    let end = after.find(|c: char| !c.is_alphanumeric() && c != '_')?;
+    Some(&after[..end])
+}
+
+/// Whether a source line records a write of memory outside a pass's rendering, or a rendering.
+fn writes(line: &str) -> bool {
+    [
+        ".cmd_copy_",
+        ".cmd_fill_",
+        ".cmd_update_buffer(",
+        ".cmd_dispatch",
+        ".cmd_clear_color_image(",
+        ".cmd_clear_depth_stencil_image(",
+        ".cmd_blit_",
+        ".cmd_resolve_",
+        ".cmd_begin_rendering(",
+    ]
+    .iter()
+    .any(|command| line.contains(command))
+}
+
+/// Each function that records a write outside a pass's rendering is one of [`WRITES`], ordered as
+/// its row says: one more, or one whose mark went, fails here.
+#[test]
+fn every_write_outside_a_rendering_is_noted_for_the_next_barrier() {
+    let mut found = Vec::new();
+    let mut wrong = Vec::new();
+    for (path, text) in crate::tests::product_sources() {
+        let file = path.rsplit('/').next().expect("a file's name").to_owned();
+        let lines: Vec<&str> = (text.lines())
+            .map(|line| line.split("//").next().unwrap_or_default())
+            .collect();
+        let starts: Vec<(usize, &str)> = (lines.iter().enumerate())
+            .filter_map(|(at, line)| Some((at, declared(line)?)))
+            .collect();
+        for (n, &(start, name)) in starts.iter().enumerate() {
+            let end = starts.get(n + 1).map_or(lines.len(), |next| next.0);
+            let body = &lines[start..end];
+            let at: Vec<usize> = (0..body.len()).filter(|&at| writes(body[at])).collect();
+            let (Some(&first), Some(&last)) = (at.first(), at.last()) else {
+                continue;
+            };
+            let Some(&(.., ordered)) =
+                (WRITES.iter()).find(|(of, function, _)| *of == file && *function == name)
+            else {
+                wrong.push(format!("{file}: {name} records a write and is no row"));
+                continue;
+            };
+            found.push((file.clone(), name.to_owned()));
+            let has = |lines: &[&str], what: &str| lines.iter().any(|line| line.contains(what));
+            let holds = match ordered {
+                Ordered::Marked => (at.iter().enumerate()).all(|(n, &from)| {
+                    let to = at.get(n + 1).copied().unwrap_or(body.len());
+                    has(&body[from..to], ".wrote_memory()")
+                }),
+                Ordered::Taken => {
+                    has(&body[..first], "ordered_command()") || has(&body[..first], ".command(")
+                }
+                Ordered::Closed => has(&body[last..], ".unordered().clear()"),
+                Ordered::Caller => true,
+            };
+            if !holds {
+                wrong.push(format!("{file}: {name} is not {ordered:?}"));
+            }
+        }
+    }
+    for (file, name, _) in WRITES {
+        if !found.iter().any(|(f, n)| f == file && n == name) {
+            wrong.push(format!("{file}: {name} records no write"));
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
@@ -26,7 +239,8 @@ mod on_device {
         ColorAttachmentDescriptor, CommandBuffer, CullMode, Error, FunctionDescriptor, HeapRange,
         IndexBuffer, IndexClass, IndexType, Library, LoadAction, MemoryClass, PixelFormat,
         PrimitiveType, RenderPassDescriptor, RenderPipelineDescriptor, StageSource, StorageMode,
-        StoreAction, Texture, TextureDescriptor, TextureType, TextureUsage,
+        StoreAction, Texture, TextureDescriptor, TextureType, TextureUsage, VisibilityResultMode,
+        VisibilityResultType,
     };
     use metal2vulkan::metal::ColorWriteMask;
     use metal2vulkan_devtools::{engine_dir, fixtures_dir};
@@ -336,6 +550,66 @@ mod on_device {
         });
     }
 
+    /// A pass's visibility results, copied into their buffer in place or added up there by the sum
+    /// kernel, are a write of memory after its rendering: a blit of the same command buffer copies
+    /// the count.
+    #[test]
+    fn every_device_orders_a_pass_s_visibility_results_before_a_copy_of_them() {
+        let Some(examples) = examples() else {
+            return;
+        };
+        let colored = descriptor(&examples, "colored_fragment", PixelFormat::RGBA8Unorm);
+        each_device(Label::PassBarrierVisibility, |name, _, device| {
+            let colored = state(name, &device, &colored);
+            let mut buffers = Buffers::new(&device);
+            let (positions, colors) = vertices(&device, &mut buffers);
+            let usage = TextureUsage::RENDER_TARGET;
+            let color = target(&device, PixelFormat::RGBA8Unorm, usage);
+            let queue = device.new_command_queue(4).expect("a queue");
+            for kind in [
+                VisibilityResultType::Reset,
+                VisibilityResultType::Accumulate,
+            ] {
+                let results = buffers.of(&device, &[0; 8]);
+                let copied = buffers.of(&device, &[0xaa; 8]);
+                let cb = queue.command_buffer().expect("a command buffer");
+                let mut d = pass(&color, None);
+                d.visibility_result_buffer = Some(results.clone());
+                d.visibility_result_type = kind;
+                let mut encoder = (cb.render_command_encoder(&d))
+                    .unwrap_or_else(|error| panic!("{name}: {error}"));
+                done(name, encoder.set_render_pipeline_state(&colored));
+                done(name, encoder.set_vertex_buffer(Some(&positions), 0, 0));
+                done(name, encoder.set_vertex_buffer(Some(&colors), 0, 1));
+                done(
+                    name,
+                    encoder.set_visibility_result_mode(VisibilityResultMode::Counting, 0),
+                );
+                done(
+                    name,
+                    encoder.draw_primitives(PrimitiveType::Triangle, 3, 3, 1, 0),
+                );
+                encoder.end_encoding();
+                assert!(cb.orders_memory(), "{name}: {kind:?}: the results");
+                let mut blit = cb.blit_command_encoder().expect("a blit encoder");
+                done(
+                    name,
+                    blit.copy_from_buffer_to_buffer(&results, 0, &copied, 0, 8),
+                );
+                blit.end_encoding();
+                run(name, &cb);
+                let count = copied.contents().expect("a Shared buffer");
+                // SAFETY: the buffer is alive, 8 bytes long, and no pending command reaches it.
+                let count = unsafe { std::slice::from_raw_parts(count.as_ptr(), 4) };
+                let whole = (SIDE * SIDE).to_le_bytes();
+                assert_eq!(
+                    count, whole,
+                    "{name}: {kind:?}: the samples of a whole target"
+                );
+            }
+        });
+    }
+
     /// A target placed in a heap, and a buffer over its bytes: a pass renders the target, another
     /// pass renders elsewhere, and a blit fills the buffer, whose bytes are then the fill's; and
     /// the reverse, whose texels are the pass's. The barrier after the pass is a global one, as is
@@ -393,7 +667,8 @@ mod on_device {
                 "{name}: the buffer's bytes, written over the target's"
             );
             println!("pass barriers: {name}: a buffer over a heap target: {globals} globals");
-            assert!(globals >= 5, "{name}: {globals} global barriers");
+            // After the placed target's pass, after the fill, after the copy, and the end's.
+            assert!(globals >= 4, "{name}: {globals} global barriers");
             let cb = queue.command_buffer().expect("a command buffer");
             let mut blit = cb.blit_command_encoder().expect("a blit encoder");
             done(name, blit.fill_buffer(&over, 0..bytes, 0x33));

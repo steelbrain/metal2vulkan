@@ -5819,8 +5819,11 @@ while the driver's exit handler waited on a lock, with every runtime thread alre
   image barriers, so its writes are visible to every later command through any resource over the
   same bytes, a heap's aliases among them, not through the image alone (Vulkan's memory aliasing
   asks a barrier between two aliases' uses to reach every byte they share). A copy so needs no
-  hazard tracking and leaves none: a command buffer of one copy has three barriers, the segment's
-  end among them. The encoder owes nothing at its end.
+  hazard tracking and leaves none: a command buffer of one copy that moves a texture has three
+  barriers, the segment's end among them. Where the first would move no image and every earlier
+  command is ordered already, behind another copy's second barrier or as the command buffer's first
+  command, it is not recorded: N copies between buffers in a row have N + 1 barriers after other
+  work. The encoder owes nothing at its end.
 - A texture of `Memoryless` storage on either side of any blit, of any size, and its mipmaps of
   more than one level, record nothing and fail the command buffer with
   `CommandBufferError::InvalidResource`, as plain Metal fails it (`MTLResource.h`: "Blit
@@ -5933,8 +5936,7 @@ while the driver's exit handler waited on a lock, with every runtime thread alre
   (101.2145) writes such a copy's rows floor(stride / M) × M bytes apart as one region where its
   offset is a multiple of M. It records the same two barriers as a copy between textures, the
   second's global memory barrier making a write into either visible to every later command, and a
-  write into a Shared buffer marks the segment, whose end barrier then reaches the host. A command
-  buffer of one copy into a Shared buffer has three barriers.
+  write into a Shared buffer marks the segment, whose end barrier then reaches the host.
 - A region whose bytes meet those of a texture in place over the buffer (`Buffer::new_texture`),
   either way, copies as two textures over one buffer do: in slabs, each shift that from a
   destination row to a source row on its bytes, the region's rows its `bytes_per_row` apart and
@@ -8147,12 +8149,27 @@ cache is answered compile-required on both.
   opens its command buffer (its command buffer's first command, or the first after an event's
   signal or wait) and moves no attachment records no first barrier: every command before it is
   in a command buffer that ended with a barrier ordering it before every later command on the
-  queue. The second, after the rendering ends, moves those attachments home and makes the pass's
+  queue. Nor does one right after a blit, whose last barrier did the same. The second, after the rendering ends, moves those attachments home and makes the pass's
   writes visible to every later command. Where no attachment moves, it is owed instead: the next
   command records it first, reaching every later command, and where the pass is the last command
   before the command buffer's end, the end's barrier is it. A command buffer of one pass whose
   attachments render at home has one barrier, its end's, one pass in `Metrics::passes`, and
   copies nothing.
+- The barrier after a pass that wrote its attachments and resolve textures and nothing else names
+  those images, not all memory: an image barrier each, from the attachment writes to every access
+  of an image, from every stage to every stage. A driver whose attachments and shaders share a
+  coherent cache then keeps it (on AMD, Mesa's RADV writes the whole second-level cache back and
+  drops it for a global barrier after a write, and not for an image it knows is coherent there).
+  It is a global barrier where the pass may have written anything else, or where the image's bytes
+  are another resource's too: a draw whose functions write memory, an execution of an indirect
+  command buffer, visibility results, a texture placed in a heap, over a buffer, of a surface or
+  of an import, one rendered in a stand-in or an image of floats, a resolve into a buffer's bytes,
+  resolves recorded with no rendering, a pass with no attachment, and more than 12 images since the last barrier. The barrier that ends
+  each `VkCommandBuffer` is a global one always. The Khronos validation layer's silence in a
+  recorded play is no proof of these barriers: over a whole play on a Radeon 780M (RADV, Mesa
+  26.3.2), with layer 1.4.363's synchronization checks asked for, a build that left out the barrier
+  before every pass drew no message either. The runtime's own tests hold them: which images and
+  writes each barrier names, and the values read after it.
 - Refused, as Metal's validation stops them: an attachment's texture made without `RenderTarget`
   usage, but a colour texture of one sample whose image has the attachment usage
   (`Refusal::AttachmentUsage`, Textures), a level or slice past its texture's

@@ -491,6 +491,7 @@ mod on_device {
             // The fixture's second triangle covers the whole of clip space, in blue.
             draw(encoder.draw_primitives(PrimitiveType::Triangle, 3, 3, 1, 0));
             encoder.end_encoding();
+            assert!(command_buffer.orders_memory(), "{name}: a plane's bytes");
             run(name, &command_buffer);
             copied(name, "one plane drawn", &device, before, marked, [0, 0], 0);
             let quarter = |x: u32, y: u32| match x < DRAWN && y < DRAWN {

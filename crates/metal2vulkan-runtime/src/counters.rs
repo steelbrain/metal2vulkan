@@ -3741,7 +3741,8 @@ pub struct Metrics {
     pub barriers: u64,
     /// Of [`barriers`](Self::barriers), the first barrier of each render pass, before it: it pays
     /// what is owed and moves the attachments from their home layouts to the pass's (none where
-    /// the pass opens its command buffer and moves nothing, where a copy or a move its first draw
+    /// the pass opens its command buffer or follows a blit, or an earlier barrier that no command
+    /// came after, and moves nothing, where a copy or a move its first draw
     /// needs goes ahead of it and leaves nothing to move, or where the pass neither
     /// begins a rendering nor resolves an image directly).
     pub pass_start_barriers: u64,
@@ -3752,7 +3753,9 @@ pub struct Metrics {
     /// Of [`barriers`](Self::barriers), those of blit commands: the two around each copy,
     /// synchronize copy and indirect command buffer reset, the two around a run of fills of one
     /// buffer that no alias or texture copy interrupts (further fills of the run record none), one
-    /// between two slabs of a copy between textures, and a mipmap chain's, one a level.
+    /// between two slabs of a copy between textures, and a mipmap chain's, one a level. The first
+    /// of a command's two is not recorded behind the second of the command before it, nor where it
+    /// opens its command buffer, unless it moves an image: N in a row record N + 1.
     pub blit_barriers: u64,
     /// Of [`barriers`](Self::barriers), those a dispatch records before it: at a hazard with an
     /// earlier dispatch of its encoder, or paying one an earlier command owed (an encoder that

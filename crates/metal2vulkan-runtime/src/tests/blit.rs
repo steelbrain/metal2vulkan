@@ -23,9 +23,9 @@
 //!   image of a 3D texture, an image of a 3D texture in a 2D texture, a slice of an array in
 //!   another slice of it, and a block-compressed region in another texture where the device makes
 //!   one, everything around each region kept; a texture's region into another of the same level
-//!   and slice, from the texture or from its view, the same. One copy alone is one submission, two barriers and
-//!   the segment's end, and copies no byte of the runtime's own; a barrier an encoder owed is paid
-//!   by the copy's first. Every gauge comes back to zero with the device. The bytes each copy
+//!   and slice, from the texture or from its view, the same. One copy alone is one submission, the
+//!   barrier after it, one before it where it moves an image, and the segment's end, and copies no
+//!   byte of the runtime's own; a barrier an encoder owed is paid by the copy's first. Every gauge comes back to zero with the device. The bytes each copy
 //!   must leave are plain Metal's: their FNV-1a 64 hashes are those of probe `blit_copy_layouts.m`
 //!   in the conformance crate (an Apple M3 Max, macOS 27.0.1, job m3-max-43464, plain and under
 //!   the validation layer). Overlapping regions of one level and slice leave the source's bytes
@@ -49,8 +49,8 @@
 //!   Bytes from a buffer land in a mipmap level, a slice of a 1D array and BC1 blocks, and a
 //!   slice's and a 3D region's bytes land in buffers at padded strides, everything around each
 //!   region kept and each result plain Metal's (job m3-max-43555); one copy into a Shared buffer
-//!   alone is one submission and three barriers, the segment's end reaching the host, and copies
-//!   no byte of the runtime's own.
+//!   alone is one submission, its barriers those of a copy between textures and the segment's end
+//!   reaching the host, and copies no byte of the runtime's own.
 //! - A copy between buffers takes ranges inside both buffers (`Refusal::BufferCopyRange`), at any
 //!   offsets and of any size, and, within one buffer, a source and a destination that share no
 //!   byte (`Refusal::BufferCopyOverlap`); a size of 0 copies nothing. Two buffers' ranges in one
@@ -65,11 +65,11 @@
 //!   buffer lands in the bytes shaders reach, which a synchronize brings to the host.
 //! - A fill takes any range inside the buffer: an empty range or one past the end is
 //!   `Refusal::FillRange`. Under a device cfg its bytes are plain Metal's (probe
-//!   `blit_fill_rules.m`, job m3-max-43571), at one submission and three barriers alone, a range
+//!   `blit_fill_rules.m`, job m3-max-43571), at one submission and two barriers alone, a range
 //!   off whole words too, each byte of the range and no other.
 //! - Under a device cfg: a synchronize brings the host's bytes of a Managed buffer up to date with
 //!   a fill before it, to plain Metal's bytes (probe `blit_synchronize_rules.m`, job
-//!   m3-max-43632): by one copy between two barriers where the buffer has a device copy, which
+//!   m3-max-43632): by one copy and a barrier after it where the buffer has a device copy, which
 //!   the fill alone does not reach; by nothing where it has none. Each is counted and is no
 //!   submission of its own; one of a texture over no buffer records nothing. A blit's segment
 //!   ends reaching the host exactly where it wrote Shared memory or synchronized a device copy.
@@ -1596,8 +1596,8 @@ pub(crate) mod on_device {
     }
 
     /// Bytes land where each copy names, everything around them kept; one copy alone costs one
-    /// submission and three barriers and copies nothing of the runtime's own; an owed barrier is
-    /// paid by the copy's first.
+    /// submission, the barrier after it and the end's, and one before it where it moves an image,
+    /// and copies nothing of the runtime's own; an owed barrier is paid by the copy's first.
     #[test]
     fn every_device_copies_between_textures() {
         each_device(Label::BlitTextures, |name, _, device| {
@@ -1711,7 +1711,7 @@ pub(crate) mod on_device {
                     after.bytes_copied - before.bytes_copied,
                     after.passes - before.passes,
                 ),
-                (1, 3, 0, 1),
+                (1, 2 + first_move(&before, &after), 0, 1),
                 "{name}: submissions, barriers, bytes copied, passes"
             );
             assert_eq!(
@@ -1788,8 +1788,8 @@ pub(crate) mod on_device {
             let after = counters.metrics();
             assert_eq!(
                 after.barriers - before.barriers,
-                3,
-                "{name}: the owed barrier"
+                2 + first_move(&before, &after),
+                "{name}: the owed barrier, with nothing before it to order"
             );
 
             // A block-compressed region, where the device makes the format.
@@ -1873,7 +1873,7 @@ pub(crate) mod on_device {
     }
 
     /// A copy within one subresource of one image, from a texture's view or from the texture
-    /// itself into the texture: disjoint regions copy, one submission and three barriers as any
+    /// itself into the texture: disjoint regions copy, one submission and the barriers of any
     /// copy, everything around the region kept; the same region copies nothing and records no
     /// command.
     #[test]
@@ -1941,7 +1941,7 @@ pub(crate) mod on_device {
                         after.barriers - before.barriers,
                         after.bytes_copied - before.bytes_copied,
                     ),
-                    (1, 3, 0),
+                    (1, 2 + first_move(&before, &after), 0),
                     "{name}: {case}: submissions, barriers, bytes copied"
                 );
                 let expected = copy.after();
@@ -1989,7 +1989,7 @@ pub(crate) mod on_device {
     /// kept: shifted toward higher and toward lower coordinates along x and along y, from a
     /// texture's view into the texture, along the depth of a 3D texture, and by whole blocks of
     /// BC1 where the device makes it. Each copy is one submission and copies no byte of the
-    /// runtime's own; each slab after the first costs one barrier more than a copy's three.
+    /// runtime's own; each slab after the first costs one barrier more than a copy.
     #[test]
     fn every_device_copies_overlapping_regions_from_the_source_before_the_copy() {
         each_device(Label::BlitOverlapping, |name, _, device| {
@@ -2138,7 +2138,7 @@ pub(crate) mod on_device {
                         after.barriers - before.barriers,
                         after.bytes_copied - before.bytes_copied,
                     ),
-                    (1, 2 + slabs, 0),
+                    (1, 1 + slabs + first_move(&before, &after), 0),
                     "{name}: {case}: submissions, barriers, bytes copied"
                 );
                 assert_eq!(to.read(), copy.after(), "{name}: {case}");
@@ -2159,7 +2159,7 @@ pub(crate) mod on_device {
     /// texture twice as wide at twice the pitch in place, rows of two pitches that meet at their
     /// starts, a row at a time but the first, which is its own. Each copy is one submission and
     /// copies no byte of the runtime's own, and none is refused; each slab after the first costs
-    /// one barrier more than a copy's three.
+    /// one barrier more than a copy.
     #[test]
     fn every_device_copies_between_textures_over_one_buffer_from_the_source_before_the_copy() {
         use crate::texture::TextureObject;
@@ -2265,7 +2265,7 @@ pub(crate) mod on_device {
                         after.barriers - metrics.barriers,
                         after.bytes_copied - metrics.bytes_copied,
                     ),
-                    (1, 2 + u64::from(slabs), 0),
+                    (1, 1 + u64::from(slabs) + first_move(&metrics, &after), 0),
                     "{name}: {case}: submissions, barriers, bytes copied"
                 );
             }
@@ -2309,7 +2309,7 @@ pub(crate) mod on_device {
                             after.barriers - metrics.barriers,
                             after.overlapping_copies_refused - metrics.overlapping_copies_refused,
                         ),
-                        (1, 2 + u64::from(HEIGHT - 1), 0),
+                        (1, u64::from(HEIGHT) + first_move(&metrics, &after), 0),
                         "{name}: {case}: submissions, barriers, refusals"
                     );
                 }
@@ -2332,7 +2332,7 @@ pub(crate) mod on_device {
     /// in slabs of that many bytes across; a region apart in one command. Each leaves the whole
     /// buffer holding the source's bytes from before the copy, every other byte kept, at one
     /// submission and no byte copied of the runtime's own, each slab after the first costing one
-    /// barrier more than a copy's three. Whole rows a memory alignment on, into the texture and
+    /// barrier more than a copy. Whole rows a memory alignment on, into the texture and
     /// out of it, copy a row at a time, each in slabs of that many bytes across; a region whose
     /// rows lie twice the texture's pitch apart from its first byte, into it and out of it, a row
     /// at a time but the first, which is its own. None is refused.
@@ -2498,7 +2498,7 @@ pub(crate) mod on_device {
                         after.bytes_copied - metrics.bytes_copied,
                         after.overlapping_copies_refused - metrics.overlapping_copies_refused,
                     ),
-                    (1, 2 + u64::from(slabs), 0, 0),
+                    (1, 1 + u64::from(slabs) + first_move(&metrics, &after), 0, 0),
                     "{name}: {case}: submissions, barriers, bytes copied, refusals"
                 );
             }
@@ -2643,7 +2643,7 @@ pub(crate) mod on_device {
                                 after.bytes_copied - metrics.bytes_copied,
                                 refusals,
                             ),
-                            (1, 1 + u64::from(rows), 0, 0),
+                            (1, u64::from(rows) + first_move(&metrics, &after), 0, 0),
                             "{name}: {case}: submissions, blit barriers, bytes copied, refusals"
                         ),
                         false => assert!(
@@ -2846,8 +2846,8 @@ pub(crate) mod on_device {
 
     /// Bytes from buffers land in a mipmap level, a 1D array's slice and BC1 blocks, and a
     /// slice's and a 3D region's bytes land in buffers at padded strides, as plain Metal leaves
-    /// them; one copy into a Shared buffer alone costs one submission and three barriers, the
-    /// segment's end reaching the host, and copies nothing of the runtime's own.
+    /// them; one copy into a Shared buffer alone costs one submission, a texture copy's barriers and
+    /// the segment's end, which reaches the host, and copies nothing of the runtime's own.
     #[test]
     fn every_device_copies_between_buffers_and_textures() {
         each_device(Label::BlitBuffers, |name, _, device| {
@@ -2956,7 +2956,7 @@ pub(crate) mod on_device {
                     after.bytes_copied - before.bytes_copied,
                     after.passes - before.passes,
                 ),
-                (1, 3, 0, 1),
+                (1, 2 + first_move(&before, &after), 0, 1),
                 "{name}: submissions, barriers, bytes copied, passes"
             );
             let rows = (0..4).map(|y| (((3 + y) * 8 + 2) * 4, 64 + y * 48));
@@ -3142,7 +3142,7 @@ pub(crate) mod on_device {
     }
 
     /// A fill's bytes are plain Metal's, everything around the range kept, at one submission and
-    /// three barriers alone, the segment's end reaching the host; so are a fill's of a range that
+    /// two barriers alone, the segment's end reaching the host; so are a fill's of a range that
     /// starts or ends off a whole 4-byte word, or both, the rows of the probe `blit_fill_rules.m`
     /// that Metal fills byte by byte (`offset-byte` 1..9, `length-byte` 4..10, `bytes` 3..13), and
     /// one of 2 bytes inside a word, each byte of the range and no other.
@@ -3174,7 +3174,7 @@ pub(crate) mod on_device {
                     after.bytes_copied - metrics.bytes_copied,
                     after.passes - metrics.passes,
                 ),
-                (1, 3, 0, 1),
+                (1, 2, 0, 1),
                 "{name}: submissions, barriers, bytes copied, passes"
             );
             let mut want = before;
@@ -3206,7 +3206,7 @@ pub(crate) mod on_device {
                         after.bytes_copied - metrics.bytes_copied,
                         after.passes - metrics.passes,
                     ),
-                    (1, 3, 0, 1),
+                    (1, 2, 0, 1),
                     "{name}: {start}..{end}: submissions, barriers, bytes copied, passes"
                 );
                 let mut want = before;
@@ -3229,17 +3229,18 @@ pub(crate) mod on_device {
                 .expect("a buffer");
             let queue = device.new_command_queue(4).expect("a queue");
             let counters = device.counters();
-            // Ascending fills share a barrier pair. Joining equal values keeps gaps and
-            // partial words intact. An overlap or a return to earlier bytes starts a new pair.
+            // Ascending fills share the barrier after them, the one before the first having
+            // nothing to order. Joining equal values keeps gaps and partial words intact. An
+            // overlap or a return to earlier bytes ends the run with a barrier of its own.
             for (ranges, values, barriers, records) in [
-                ([(1, 7), (7, 13), (16, 32)], [0x19, 0xf3, 0x47], 2, 3),
-                ([(1, 9), (7, 13), (16, 32)], [0x19, 0xf3, 0x47], 4, 3),
-                ([(16, 32), (1, 7), (6, 13)], [0x19, 0xf3, 0x47], 6, 3),
-                ([(4, 12), (12, 20), (20, 32)], [0x19; 3], 2, 1),
-                ([(4, 12), (12, 20), (20, 32)], [0x19, 0x19, 0xf3], 2, 2),
-                ([(4, 12), (16, 20), (24, 32)], [0x19; 3], 2, 3),
-                ([(1, 7), (7, 13), (13, 32)], [0x19; 3], 2, 3),
-                ([(1, 8), (8, 16), (16, 31)], [0x19; 3], 2, 3),
+                ([(1, 7), (7, 13), (16, 32)], [0x19, 0xf3, 0x47], 1, 3),
+                ([(1, 9), (7, 13), (16, 32)], [0x19, 0xf3, 0x47], 2, 3),
+                ([(16, 32), (1, 7), (6, 13)], [0x19, 0xf3, 0x47], 3, 3),
+                ([(4, 12), (12, 20), (20, 32)], [0x19; 3], 1, 1),
+                ([(4, 12), (12, 20), (20, 32)], [0x19, 0x19, 0xf3], 1, 2),
+                ([(4, 12), (16, 20), (24, 32)], [0x19; 3], 1, 3),
+                ([(1, 7), (7, 13), (13, 32)], [0x19; 3], 1, 3),
+                ([(1, 8), (8, 16), (16, 31)], [0x19; 3], 1, 3),
             ] {
                 let mut want = pattern(64, 21);
                 write(&buffer, &want);
@@ -3292,7 +3293,7 @@ pub(crate) mod on_device {
                 cb.commit().expect("commit");
                 finished(name, &cb);
                 assert_eq!(cb.error(), None, "{name}: {start}..{end}");
-                assert_eq!(counters.metrics().blit_barriers - before, 2, "{name}");
+                assert_eq!(counters.metrics().blit_barriers - before, 1, "{name}");
                 want[4..20].fill(0x19);
                 assert_eq!(read(&buffer), want, "{name}: {start}..{end}");
             }
@@ -3324,7 +3325,7 @@ pub(crate) mod on_device {
                 encoder.fill_buffer(other, 32..64, 0x57).expect("fill");
                 encoder.end_encoding();
                 run(name, &cb);
-                assert_eq!(counters.metrics().blit_barriers - before, 4, "{name}");
+                assert_eq!(counters.metrics().blit_barriers - before, 2, "{name}");
                 assert_eq!(crate::fill::record_calls() - recorded, 2, "{name}");
                 assert_eq!(read(target), [0x57; 64], "{name}");
             }
@@ -3351,7 +3352,7 @@ pub(crate) mod on_device {
             cb.commit().expect("commit");
             finished(name, &cb);
             assert_eq!(cb.error(), None, "{name}");
-            assert_eq!(counters.metrics().blit_barriers - before, 10, "{name}");
+            assert_eq!(counters.metrics().blit_barriers - before, 5, "{name}");
             let mut want = vec![0x44; 64];
             want[..4].fill(0x11);
             want[4..12].fill(0x22);
@@ -3362,7 +3363,7 @@ pub(crate) mod on_device {
     }
 
     /// A copy between two buffers of one block and one within a buffer land where they name,
-    /// everything around them kept, at one submission and three barriers alone, copying nothing
+    /// everything around them kept, at one submission and two barriers alone, copying nothing
     /// of the runtime's own; a copy into a Managed buffer lands in the bytes shaders reach, which a
     /// synchronize brings to the host.
     #[test]
@@ -3395,7 +3396,7 @@ pub(crate) mod on_device {
                     after.bytes_copied - metrics.bytes_copied,
                     after.passes - metrics.passes,
                 ),
-                (1, 3, 0, 1),
+                (1, 2, 0, 1),
                 "{name}: submissions, barriers, bytes copied, passes"
             );
             let mut want = into.clone();
@@ -3501,16 +3502,12 @@ pub(crate) mod on_device {
                 let mut want = before.clone();
                 want.copy_within(at as usize..(at + size) as usize, into as usize);
                 assert_eq!(read(&whole), want, "{name}: {case}: the heap's bytes");
-                let barriers = match chunks {
-                    0 => 0,
-                    chunks => 1 + chunks,
-                };
                 assert_eq!(
                     (
                         after.blit_barriers - metrics.blit_barriers,
                         after.bytes_copied - metrics.bytes_copied,
                     ),
-                    (barriers, 0),
+                    (chunks, 0),
                     "{name}: {case}: blit barriers, bytes copied"
                 );
             }
@@ -3592,6 +3589,13 @@ pub(crate) mod on_device {
     pub(crate) fn settled(device: &Device) {
         drop(stocked(device.core()));
         within("the pipeline cache", || device.core().caches.is_seeded());
+    }
+
+    /// The barrier before the first copy of a command buffer, whose counts grew from `before` to
+    /// `after`: 1 where the copy moved an image out of its home and back, 0 where nothing moves,
+    /// every earlier command being ordered by the end of the command buffer before.
+    fn first_move(before: &crate::Metrics, after: &crate::Metrics) -> u64 {
+        u64::from(after.home_moves > before.home_moves)
     }
 
     /// `command_buffer` committed and complete with no error.
@@ -3677,7 +3681,7 @@ pub(crate) mod on_device {
                     after.synchronizations - metrics.synchronizations,
                     counters.host_reaches() - reaches,
                 ),
-                (1, if copied { 5 } else { 3 }, 0, 1, 1),
+                (1, if copied { 3 } else { 2 }, 0, 1, 1),
                 "{name}: submissions, barriers, bytes copied, synchronizations, host reaches \
                  (device copy: {copied})"
             );

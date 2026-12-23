@@ -182,7 +182,9 @@ pub(crate) mod on_device {
     /// what the pass rendered into its image of floats before the store's draws read it (one for
     /// `RGB8_444_2P`, two for `RGB8_420_2P`: luma, then chroma), on a device with unified image
     /// layouts too, where nothing moves home. A pass that loads records a barrier after each load
-    /// draw, which orders the draw's writes before the rendering (`Metrics::other_barriers`).
+    /// draw, which orders the draw's writes before the rendering (`Metrics::other_barriers`). One
+    /// that stores leaves its planes for a barrier of every write of memory, and one that does not
+    /// may leave nothing past its end barrier.
     fn run(
         name: &str,
         device: &Device,
@@ -193,12 +195,15 @@ pub(crate) mod on_device {
         let before = own_draws(device);
         let ended = || device.counters().metrics().pass_home_barriers;
         let ended_before = ended();
+        let dispatched = || device.counters().metrics().ycbcr_store_dispatches;
+        let dispatched_before = dispatched();
         let others_before = others(device);
         let command_buffer = queue.command_buffer().expect("a command buffer");
         let mut encoder = (command_buffer.render_command_encoder(pass))
             .unwrap_or_else(|error| panic!("{name}: the pass: {error}"));
         draw(&mut encoder);
         encoder.end_encoding();
+        let ordered = command_buffer.orders_memory();
         command_buffer.commit().expect("a commit");
         finished(name, &command_buffer);
         assert_eq!(command_buffer.error(), None, "{name}");
@@ -207,6 +212,11 @@ pub(crate) mod on_device {
         assert!(
             stores == 0 || ended() > ended_before,
             "{name}: a pass that stores {stores} times records no end barrier before its store"
+        );
+        let stored = stores + dispatched() - dispatched_before;
+        assert!(
+            ordered || stored == 0 && ended() > ended_before,
+            "{name}: a pass that stores {stored} times leaves its writes of the planes unnoted"
         );
         assert!(
             others(device) - others_before >= loads,

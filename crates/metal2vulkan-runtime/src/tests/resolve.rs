@@ -1157,6 +1157,10 @@ pub(crate) mod on_device {
                         let encoder = (command_buffer.render_command_encoder(&walk))
                             .unwrap_or_else(|e| panic!("{name}: {kind} at {pitch}: {e}"));
                         encoder.end_encoding();
+                        assert!(
+                            command_buffer.orders_memory() || !in_place,
+                            "{name}: {kind} at {pitch}: {form}, a resolve into a buffer's bytes"
+                        );
                         read(command_buffer, &over);
                         if managed {
                             let mut blit = command_buffer.blit_command_encoder().expect("a blit");

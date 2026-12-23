@@ -28,6 +28,7 @@ use crate::ring::{Placed, Reserved, Writes};
 use crate::sampler::SamplerState;
 use crate::texture::{Attachment, Image, OverCopy, Texture, TextureInner, TextureObject};
 use crate::times::{self, Pair, Times};
+use crate::unordered::Unordered;
 use crate::visibility::{Queries, Query};
 use ash::vk;
 use std::ops::Range;
@@ -375,6 +376,9 @@ pub(crate) struct Building {
     /// reaches every later command ([`Reach::Commands`]), whatever the command that pays it
     /// names.
     owed_all: bool,
+    /// What the current segment's commands wrote since the last barrier that ordered every
+    /// earlier command before every later one ([`order`](Self::order)).
+    unordered: Unordered,
     /// The compute pipeline bound in the current segment's command buffer; set 1 is bound at the
     /// compute bind point with the first ([`bind_compute`](Self::bind_compute)).
     bound: Option<vk::Pipeline>,
@@ -919,6 +923,7 @@ impl CommandBuffer {
                         stamps: None,
                         owed: None,
                         owed_all: false,
+                        unordered: Unordered::default(),
                         bound: None,
                         views: crate::bound::Held::default(),
                         again: Again::default(),
@@ -1772,6 +1777,14 @@ impl CommandBuffer {
         capture::Names::of(&open.gpu.kept).addresses().collect()
     }
 
+    /// For the device tests: whether the next barrier orders every write of memory, and not
+    /// renderings' of images alone ([`Building::wrote_memory`]).
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    pub(crate) fn orders_memory(&self) -> bool {
+        self.building(|building| Ok(building.unordered.is_memory()))
+            .expect("a command buffer that records")
+    }
+
     /// For the device tests: records commands into the current segment with `f`, and keeps each
     /// buffer's block until the command buffer retires. The command buffer is to dispatch nothing
     /// after them: a barrier between dispatches orders only the dispatches before it.
@@ -2000,6 +2013,8 @@ impl Building {
             }
         }
         self.last().command = Some(command);
+        // The barrier that ended the command buffer before it ordered every earlier command.
+        self.unordered.clear();
         self.forget_bindings();
         #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
         self.loop_log.push(LoopEvent::Begin);
@@ -2222,11 +2237,13 @@ impl Building {
             let arguments = self.barrier(command, reach, owed.metric());
             self.hazards().restart(arguments);
         }
+        self.wrote_memory();
         Ok(command)
     }
 
     /// The current segment's command buffer, with what is owed left for the caller to pay
-    /// ([`owed`](Self::owed)): a dispatch's, which counts its barrier by all of its causes.
+    /// ([`owed`](Self::owed)): a dispatch's, which counts its barrier by all of its causes, and
+    /// takes the command buffer it records into from [`command`](Self::command).
     /// Commands after a signal go in a new segment.
     pub(crate) fn current_command(&mut self) -> Result<vk::CommandBuffer, Error> {
         self.current()
@@ -2240,8 +2257,16 @@ impl Building {
 
     /// The current segment's command buffer, for commands that record a barrier of their own
     /// first that orders every earlier command before every later one and makes their writes
-    /// visible to them (a blit's): it pays what is owed, and the hazard sets start again.
+    /// visible to them: it pays what is owed, and the hazard sets start again.
     pub(crate) fn ordered_command(&mut self) -> Result<vk::CommandBuffer, Error> {
+        let command = self.paying_command()?;
+        self.wrote_memory();
+        Ok(command)
+    }
+
+    /// [`ordered_command`](Self::ordered_command), for commands whose barrier is
+    /// [`order`](Self::order)'s.
+    pub(crate) fn paying_command(&mut self) -> Result<vk::CommandBuffer, Error> {
         let command = self.current()?;
         self.owed = None;
         self.owed_all = false;
@@ -2294,7 +2319,8 @@ impl Building {
     /// Records a barrier into `command`, the current segment's, reaching what the caller records
     /// next (`reach`), counted in `cause`, one of the barrier causes, and pays what is owed. The
     /// caller starts the hazard sets again where it has not, with whether the barrier reached
-    /// indirect argument reads, which this answers ([`Hazards::restart`]).
+    /// indirect argument reads, which this answers ([`Hazards::restart`]). One that reaches every
+    /// later command is [`order`](Self::order)'s.
     pub(crate) fn barrier(
         &mut self,
         command: vk::CommandBuffer,
@@ -2307,11 +2333,65 @@ impl Building {
             true => Reach::Commands,
             false => reach,
         };
-        record::barrier(&self.device.core().device, command, reach);
-        self.tally.count(cause);
+        match reach {
+            Reach::Commands => {
+                self.order(command, &[], cause);
+            }
+            reach => {
+                record::barrier(&self.device.core().device, command, reach);
+                self.tally.count(cause);
+            }
+        }
         self.owed = None;
         self.owed_all = false;
         reach.reaches_indirect()
+    }
+
+    /// Orders every earlier command before every later one, their writes visible to them, and
+    /// makes `moves`, layout changes of images, in one barrier into `command`, the current
+    /// segment's, outside any rendering, counted in `cause`, one of the barrier causes. The
+    /// barrier names every write of memory only where the commands since the last such one may
+    /// have written more than renderings' images (`crate::unordered`), which is the answer; none is
+    /// recorded where nothing is unordered and nothing moves.
+    pub(crate) fn order(
+        &mut self,
+        command: vk::CommandBuffer,
+        moves: &[vk::ImageMemoryBarrier2<'static>],
+        cause: Metric,
+    ) -> bool {
+        let images = self.unordered.barriers(moves);
+        self.unordered.clear();
+        let memory = [record::memory_barrier(Reach::Commands)];
+        let dependency = match &images {
+            Some(images) if images.is_empty() => return false,
+            Some(images) => vk::DependencyInfo::default().image_memory_barriers(images.as_slice()),
+            None => vk::DependencyInfo::default()
+                .memory_barriers(&memory)
+                .image_memory_barriers(moves),
+        };
+        // SAFETY: the command buffer records outside any rendering (the caller's word) and keeps
+        // each texture it uses until it retires; each image is in the layout its move leaves.
+        unsafe { (self.device.core().device).cmd_pipeline_barrier2(command, &dependency) };
+        self.tally.count(cause);
+        images.is_none()
+    }
+
+    /// The one function that notes a write of memory the runtime records itself outside the pass's
+    /// rendering and closes with no barrier of its own: visibility results' copies and sums, a
+    /// resolve's copy into a buffer's bytes, a pass's resolves recorded with no rendering, a
+    /// stand-in's copy, a two-plane attachment's store,
+    /// loads drawn or copied ahead of the rendering, and an execution's preprocess. The next
+    /// barrier then orders every write of memory ([`order`](Self::order)). Called after the write
+    /// and before the next. A dispatch, and any other command whose command buffer
+    /// [`command`](Self::command) gives, is noted there. `tests::pass_barriers` holds the list:
+    /// a function that records such a write and is not in it fails the test.
+    pub(crate) fn wrote_memory(&mut self) {
+        self.unordered.memory();
+    }
+
+    /// What the current segment's commands left for its next barrier ([`order`](Self::order)).
+    pub(crate) fn unordered(&mut self) -> &mut Unordered {
+        &mut self.unordered
     }
 
     /// A command's uses of heap placements with links, `uses` (`crate::alias`), before it is
@@ -2437,6 +2517,8 @@ impl Building {
         let over = crate::alias::takes_over(uses, since);
         if over {
             self.reached_looking();
+            // The barrier it needs is one of every write of memory.
+            self.unordered.memory();
             #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
             self.device.core().counters.took_over();
         }
@@ -2456,7 +2538,7 @@ impl Building {
     where
         I: Iterator<Item = (Option<&'a Arc<Placement>>, Access)>,
     {
-        if self.owed_all {
+        if self.owed_all && self.unordered.is_memory() {
             self.reached_looking();
         }
         let number = self.number();
@@ -2500,6 +2582,7 @@ impl Building {
                 &mut |metric| tally.count(metric),
             )
         };
+        self.unordered.clear();
         Ok(())
     }
 
@@ -2510,21 +2593,13 @@ impl Building {
     /// Err: [`Error::Vulkan`] where the command buffer cannot record.
     pub(crate) fn move_images(
         &mut self,
-        moves: &[vk::ImageMemoryBarrier2<'_>],
+        moves: &[vk::ImageMemoryBarrier2<'static>],
     ) -> Result<(), Error> {
         if moves.is_empty() {
             return Ok(());
         }
-        let command = self.ordered_command()?;
-        let memory = [record::memory_barrier(Reach::Commands)];
-        let dependency = vk::DependencyInfo::default()
-            .memory_barriers(&memory)
-            .image_memory_barriers(moves);
-        // SAFETY: the command buffer records outside any rendering (the caller's word) and keeps
-        // each texture its encoders use until it retires; each image is in the layout its move
-        // leaves.
-        unsafe { (self.device.core().device).cmd_pipeline_barrier2(command, &dependency) };
-        self.count(Metric::OtherBarriers);
+        let command = self.paying_command()?;
+        self.order(command, moves, Metric::OtherBarriers);
         self.count_by(Metric::HomeMoves, home_moves(moves));
         Ok(())
     }
@@ -2568,7 +2643,8 @@ impl Building {
     /// A render pass ended with no attachment to move home: the barrier that orders it before
     /// later commands is owed, recorded first by the segment's next command, reaching every later
     /// command, or paid by the segment's end barrier where none follows. A command buffer that
-    /// ends with a pass records one barrier after it, its end's.
+    /// ends with a pass records one barrier after it, its end's. What the pass wrote is noted
+    /// already ([`unordered`](Self::unordered)).
     pub(crate) fn owe_pass(&mut self) {
         self.owe(Owed::PassEnd);
         self.owed_all = true;
@@ -3450,6 +3526,7 @@ impl Building {
         // which holds its buffer, until it retires; each image is in its home layout between
         // commands.
         let host = unsafe { over::record(&core.device, command, &copies, &core.counters) };
+        self.unordered.clear();
         self.host_written |= host;
         Ok(())
     }
@@ -3479,6 +3556,7 @@ impl Building {
                 &core.counters,
             )
         };
+        self.unordered.clear();
         self.gpu
             .images
             .extend(backs.into_iter().map(|(_, _, image)| image));

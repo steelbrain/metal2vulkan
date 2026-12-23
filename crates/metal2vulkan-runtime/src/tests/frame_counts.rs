@@ -462,7 +462,14 @@ mod on_device {
                 ("home_moves", 3 * moves),
                 ("pushes", 2),
             ],
-            3 => vec![("passes", 1), ("barriers", 9), ("home_moves", 6 * moves)],
+            // One after each of the four and the end's, and one before each that moves an image:
+            // the first two, whose destinations they write whole, and, where a copy takes its
+            // source from home, the third.
+            3 => vec![
+                ("passes", 1),
+                ("barriers", 7 + moves),
+                ("home_moves", 6 * moves),
+            ],
             4 => {
                 let (barriers, home) = match (form.looped, form.moves) {
                     (true, true) => (7, 1),
@@ -500,7 +507,7 @@ mod on_device {
             _ => vec![
                 ("runtime_command_buffers", 1),
                 ("passes", 1),
-                ("barriers", 6),
+                ("barriers", 5 + moves),
                 ("upload_barriers", 3),
                 ("submit_barriers", 2),
                 ("home_moves", 3 * moves),

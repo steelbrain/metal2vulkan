@@ -1017,6 +1017,7 @@ labels! {
     PassBarrierImages = "pass_barrier_images",
     PassBarrierMemory = "pass_barrier_memory",
     PassBarrierVertexReads = "pass_barrier_vertex_reads",
+    PassBarrierVisibility = "pass_barrier_visibility",
     PassCountsAlphaPlane = "pass_counts_alpha_plane",
     PassCountsAlphaPlaneUnread = "pass_counts_alpha_plane_unread",
     PassCountsBlittedBefore = "pass_counts_blitted_before",

@@ -539,8 +539,8 @@ BUFFER_META"#;
             let after = counters.metrics();
             assert_eq!(
                 after.pass_start_barriers - before.pass_start_barriers,
-                1,
-                "{name}: the pass's first barrier, after the copy"
+                0,
+                "{name}: the pass's first barrier: the copy's own last orders the copy before it"
             );
             let want = texels(|_, y| if y < 4 { GREEN } else { BLACK });
             assert_eq!(read(&color, 4), want, "{name}: the texels");

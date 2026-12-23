@@ -21,13 +21,15 @@
 //! encoder is made, before those. An attachment a copy into a shadow or a move to the feedback
 //! layout takes ahead of the rendering leaves home in that work's own barrier instead, which
 //! orders every earlier command too. A pass with no attachment left to move records none after
-//! such work, nor where it opens its segment's command buffer: every earlier command is then in a
-//! command buffer whose end barrier orders it before every later command (`record::end`). An
-//! encoder that begins no rendering records none either, and moves home only what such work took.
-//! Its second, after `vkCmdEndRendering`, moves those attachments home and makes the pass's
-//! writes visible to every later command. Where none moves,
+//! such work, after a blit, nor where it opens its segment's command buffer: every earlier command
+//! is then ordered before every later one already (`Building::order`; an earlier command buffer's
+//! by its end barrier, `record::end`). An encoder that begins no rendering records none either,
+//! and moves home only what such work took. Its second, after `vkCmdEndRendering`, moves those
+//! attachments home and makes the pass's writes visible to every later command. Where none moves,
 //! that barrier is owed instead (`Building::owe_pass`): the segment's next command records it
 //! first, reaching every later command, and where none follows, the segment's end barrier is it.
+//! What the pass's barriers and the one after it name of the memory is `crate::unordered`'s: the
+//! images earlier renderings wrote where they wrote nothing else, every write where they may have.
 //! So a command buffer of one pass whose attachments render at home records one barrier, its
 //! end's. Under unified image layouts (`Core::home`) every attachment's home is general, so no
 //! pass moves one but to the feedback layout and back.
@@ -1522,10 +1524,6 @@ pub struct RenderCommandEncoder {
     begun: bool,
     /// The pass's first barrier is still to come ([`flush_away`](Self::flush_away)).
     away_deferred: bool,
-    /// Every earlier command is ordered before the pass's next one by a barrier recorded already:
-    /// its command buffer's opening, or that of a copy into a shadow or a move to the feedback
-    /// layout ahead of the rendering. A first barrier that moves no image is then not recorded.
-    opens_pass: bool,
     /// A copy back the encoder's work took left the pass's attachments and resolve textures
     /// behind their next write, which marks them written again
     /// ([`written_again`](Self::written_again)).
@@ -1636,7 +1634,6 @@ impl CommandBuffer {
             command,
             visibility,
             away_deferred,
-            opens_pass,
         } = match begun {
             Ok(opened) => opened,
             Err(error) => {
@@ -1717,7 +1714,6 @@ impl CommandBuffer {
             pass_drew: false,
             begun: false,
             away_deferred,
-            opens_pass,
             took_back: false,
             owed: false,
             moved: Vec::new(),
@@ -1825,7 +1821,6 @@ struct Opened {
     command: vk::CommandBuffer,
     visibility: Option<Lent<Buffer>>,
     away_deferred: bool,
-    opens_pass: bool,
 }
 
 /// Where the pass of an encoder comes from ([`CommandBuffer::encoder`]).
@@ -2007,16 +2002,18 @@ fn begin(
         })
     };
     building.overs_before_pass(overs_before(), whole)?;
-    let opens = building.opens_command_buffer();
-    let command = building.ordered_command()?;
-    // The pass's first barrier, recorded below or before its first draw, reaches every command.
-    building.reached();
+    let command = building.paying_command()?;
+    // The pass's first barrier, recorded below or before its first draw, reaches every command
+    // where they may have written any memory.
+    if building.unordered().is_memory() {
+        building.reached();
+    }
     // Set 2, which the load reads, bound before anything is marked or moved: nothing after fails.
     if planes_in {
         // SAFETY: `command` is the current segment's, recording outside any rendering.
         unsafe { building.bind_planes(core, command, vk::PipelineBindPoint::GRAPHICS) }?;
     }
-    // The attachments and resolve textures the pass writes, marked after `ordered_command`, which
+    // The attachments and resolve textures the pass writes, marked after `paying_command`, which
     // may have split the recording at a signal: the marks are the pass's own segment's
     // (`crate::over::ManagedOvers`, but for YCbCr planes, marked in `end()` after the store
     // draws). Each in Shared memory, a chroma plane too, is the pass's to write
@@ -2045,29 +2042,20 @@ fn begin(
     building.overs_after(overs_after(), false);
     building.count(Metric::Passes);
     if !planes_in && !wider_clear && !pass.stands_in {
-        let mut any_moves = false;
         for t in pass.each_target_mut() {
-            if t.moves() {
-                t.at_home = true;
-                any_moves = true;
-            }
+            t.at_home |= t.moves();
         }
         if pass.resolving {
             for r in pass.resolves_mut() {
-                if r.moves() {
-                    r.at_home = true;
-                    any_moves = true;
-                }
+                r.at_home |= r.moves();
             }
         }
         return Ok(Opened {
             command,
             visibility,
-            away_deferred: any_moves || !opens,
-            opens_pass: opens,
+            away_deferred: true,
         });
     }
-    let earlier = [memory_barrier(Reach::Commands)];
     let mut away = InlineBarriers::new();
     away.extend((pass.targets()).filter(|t| t.moves()).map(|t| {
         let old = match away_discards_old(t, pass) {
@@ -2095,24 +2083,10 @@ fn begin(
         s.barrier(vk::ImageLayout::UNDEFINED, to)
     }));
     let device = &core.device;
-    // A pass that opens its command buffer and moves no attachment needs no first barrier: each
-    // earlier command buffer on the queue ended with one that orders it before every later
-    // command.
-    if !(opens && away.is_empty()) {
-        // SAFETY: the command buffer records outside any render pass and keeps each attachment's
-        // texture until it retires; each attachment is in its home layout between commands,
-        // which the barrier moves to the layout the pass names.
-        unsafe {
-            device.cmd_pipeline_barrier2(
-                command,
-                &vk::DependencyInfo::default()
-                    .memory_barriers(&earlier)
-                    .image_memory_barriers(away.as_slice()),
-            );
-        }
-        building.count(Metric::PassStartBarriers);
-        building.count_by(Metric::HomeMoves, home_moves(away.as_slice()));
-    }
+    // Each attachment is in its home layout between commands, which the barrier moves to the
+    // layout the pass names.
+    building.order(command, away.as_slice(), Metric::PassStartBarriers);
+    building.count_by(Metric::HomeMoves, home_moves(away.as_slice()));
     // A stand-in the pass loads takes the plane's render area, after the barrier that ordered
     // the plane's earlier writes before it, and then moves to the attachment layout: a copy Metal
     // does not make.
@@ -2134,6 +2108,7 @@ fn begin(
                 )
             };
             core.counters.plane_copied(true, s.bytes(pass.reach));
+            building.wrote_memory();
         }
         let moves: Vec<_> = (loads.iter())
             .map(|s| s.barrier(into(s), s.layout))
@@ -2196,7 +2171,6 @@ fn begin(
         command,
         visibility,
         away_deferred: false,
-        opens_pass: false,
     })
 }
 
@@ -2212,6 +2186,33 @@ fn read_unmoved(building: &mut Building, heap: BlockId) -> Result<(), Error> {
         building.aliases(&uses, true)?;
     }
     Ok(())
+}
+
+/// Notes what a rendering of `pass` that just ended wrote, for the barrier after it
+/// ([`Building::order`]): its attachments' and resolve textures' images alone, where nothing else
+/// reaches the memory of any and no draw wrote memory (`wrote`); else any memory. A pass that
+/// renders in a stand-in or an image of floats, or copies what it resolved, writes the texture
+/// itself after its rendering, and one with no attachment has its reads alone to order.
+fn rendered(building: &mut Building, pass: &Pass, wrote: bool) {
+    let unordered = building.unordered();
+    let mut any = false;
+    for t in pass.targets() {
+        any = true;
+        if t.stand_in.is_some() || t.ycbcr.is_some() || !t.texture.memory_alone() {
+            return unordered.memory();
+        }
+        unordered.image(t.attachment.image, t.range());
+    }
+    let resolves = pass.resolving.then(|| pass.resolves());
+    for r in resolves.into_iter().flatten() {
+        if r.stand_in.is_some() || r.copy.is_some() || !r.texture.memory_alone() {
+            return unordered.memory();
+        }
+        unordered.image(r.attachment.image, crate::pass::range(&r.attachment));
+    }
+    if wrote || !any {
+        unordered.memory();
+    }
 }
 
 /// Before the end of a rendering the encoder began: the attachment feedback loop's enable set to
@@ -2276,6 +2277,7 @@ unsafe fn record_ycbcr_rendering(
             device.cmd_begin_rendering(command, &info);
             device.cmd_end_rendering(command);
         }
+        building.wrote_memory();
         return;
     };
     let push = block.to_le_bytes();
@@ -2308,6 +2310,7 @@ unsafe fn record_ycbcr_rendering(
         device.cmd_draw(command, 3, 1, 0, 0);
         device.cmd_end_rendering(command);
     }
+    building.wrote_memory();
 }
 
 impl RenderCommandEncoder {
@@ -4298,9 +4301,10 @@ impl RenderCommandEncoder {
         (self.drew, self.owed, self.pixel_owed) = (false, false, false);
         (self.read_alone, self.sampled_alone) = (0, 0);
         self.interrupt(false, |building, _, _| {
-            let command = building.ordered_command()?;
-            building.barrier(command, Reach::Commands, Metric::OtherBarriers);
-            building.reached();
+            let command = building.paying_command()?;
+            if building.order(command, &[], Metric::OtherBarriers) {
+                building.reached();
+            }
             Ok(())
         })
     }
@@ -4355,25 +4359,14 @@ impl RenderCommandEncoder {
         self.push_filled = false;
         (self.drew, self.owed, self.pixel_owed) = (false, false, false);
         (self.read_alone, self.sampled_alone) = (0, 0);
-        self.interrupt(false, |building, core, _| {
-            let command = building.ordered_command()?;
-            let memory = [memory_barrier(Reach::Commands)];
-            // SAFETY: the command buffer records outside any rendering; each range is in the
-            // layout it moves from: the attachment's in the layout the pass rendered it in, or at
-            // home where the pass's first barrier is still owed; the rest of the image at home.
-            unsafe {
-                core.device.cmd_pipeline_barrier2(
-                    command,
-                    &vk::DependencyInfo::default()
-                        .memory_barriers(&memory)
-                        .image_memory_barriers(&images),
-                )
-            };
-            building.count(Metric::OtherBarriers);
+        self.interrupt(false, |building, _, _| {
+            let command = building.paying_command()?;
+            // Each range is in the layout it moves from: the attachment's in the layout the pass
+            // rendered it in, or at home where the pass's first barrier is still owed; the rest of
+            // the image at home.
+            building.order(command, &images, Metric::OtherBarriers);
             Ok(())
-        })?;
-        self.opens_pass = true;
-        Ok(())
+        })
     }
 
     /// The aspects of the pass's depth and stencil attachment the next draw may write.
@@ -4450,30 +4443,18 @@ impl RenderCommandEncoder {
         }
         (self.drew, self.owed, self.pixel_owed) = (false, false, false);
         (self.read_alone, self.sampled_alone) = (0, 0);
-        self.interrupt(false, |building, core, pass| {
-            let command = building.ordered_command()?;
+        self.interrupt(false, |building, _, pass| {
+            let command = building.paying_command()?;
             changed(pass);
-            let memory = [memory_barrier(Reach::Commands)];
             let moves = [layout_barrier(image, range, from, to)];
             let moves = match from == to {
                 true => &moves[..0],
                 false => &moves[..],
             };
-            // SAFETY: the command buffer records outside any rendering, and the attachment's level
-            // and layers are in the layout the pass rendered them in.
-            unsafe {
-                core.device.cmd_pipeline_barrier2(
-                    command,
-                    &vk::DependencyInfo::default()
-                        .memory_barriers(&memory)
-                        .image_memory_barriers(moves),
-                )
-            };
-            building.count(Metric::OtherBarriers);
+            // The attachment's level and layers are in the layout the pass rendered them in.
+            building.order(command, moves, Metric::OtherBarriers);
             Ok(())
-        })?;
-        self.opens_pass = true;
-        Ok(())
+        })
     }
 
     /// Copies into each image's shadow what the draw's `reads`, each a texture and what the draw
@@ -4736,9 +4717,10 @@ impl RenderCommandEncoder {
             building.count(Metric::OtherBarriers);
             building.count_by(Metric::HomeMoves, home_moves(&away) + home_moves(&back));
             core.counters.attachment_read_copied(count, &copied_bytes);
+            // The copies write the shadows alone, each in the barrier that moved it back.
+            building.unordered().clear();
             Ok(())
         })?;
-        self.opens_pass = true;
         if pyramid {
             self.shadowed[0].held.pyramid = kept;
         }
@@ -6082,6 +6064,8 @@ impl RenderCommandEncoder {
             building.reaches_unbound(Unbound::IndirectCommands);
             building.note_reads_unbound();
             building.note_writes_unbound();
+            // Its preprocess writes memory too.
+            building.wrote_memory();
         }
         // The command buffer keeps the index buffer, the arguments' buffer and a patch draw's
         // index buffers until it retires, as it keeps a buffer bound to a slot: the GPU reads them
@@ -7474,15 +7458,13 @@ impl RenderCommandEncoder {
     /// Records `moves`, layout changes of images that are no attachment of the pass, before the
     /// next draw: between the rendering's end and its new beginning, or before it. Nothing where
     /// there are none.
-    fn move_images(&mut self, moves: &[vk::ImageMemoryBarrier2<'_>]) -> Result<(), Error> {
+    fn move_images(&mut self, moves: &[vk::ImageMemoryBarrier2<'static>]) -> Result<(), Error> {
         if moves.is_empty() {
             return Ok(());
         }
         (self.drew, self.owed, self.pixel_owed) = (false, false, false);
         (self.read_alone, self.sampled_alone) = (0, 0);
-        self.interrupt(false, |building, _, _| building.move_images(moves))?;
-        self.opens_pass = true;
-        Ok(())
+        self.interrupt(false, |building, _, _| building.move_images(moves))
     }
 
     /// Whether the pass wrote a heap placement with links other than by its draws' functions, once
@@ -7583,6 +7565,7 @@ impl RenderCommandEncoder {
                     &mut |m| building.count(m),
                 )
             };
+            building.unordered().clear();
             Ok(())
         })
     }
@@ -7779,7 +7762,7 @@ impl RenderCommandEncoder {
     /// and each attachment and resolve texture still at home to the layout the pass names. Called
     /// as the rendering begins, and before what the encoder records ahead of the rendering with no
     /// barrier of its own first. None where nothing is left to move and every earlier command is
-    /// ordered already (`opens_pass`).
+    /// ordered already ([`Building::order`]).
     fn flush_away(&mut self) {
         if !self.away_deferred {
             return;
@@ -7808,27 +7791,12 @@ impl RenderCommandEncoder {
                 r.at_home = false;
             }
         }
-        if !(self.opens_pass && away.is_empty()) {
-            let earlier = [memory_barrier(Reach::Commands)];
-            let device = &self.core.device;
-            let building = (self.building.as_deref_mut())
-                .expect("an encoder holds its command buffer's recording until it ends");
-            // SAFETY: the command buffer, the primary, records outside any render pass and keeps
-            // each attachment's texture until it retires; each attachment and resolve texture
-            // still marked `at_home` is in its home layout, which no copy or move ahead of the
-            // rendering left.
-            unsafe {
-                device.cmd_pipeline_barrier2(
-                    self.command,
-                    &vk::DependencyInfo::default()
-                        .memory_barriers(&earlier)
-                        .image_memory_barriers(away.as_slice()),
-                );
-            }
-            building.count(Metric::PassStartBarriers);
-            building.count_by(Metric::HomeMoves, home_moves(away.as_slice()));
-            self.opens_pass = false;
-        }
+        let command = self.command;
+        let building = self.building();
+        // Each attachment and resolve texture marked `at_home` until now is in its home layout,
+        // which no copy or move ahead of the rendering left.
+        building.order(command, away.as_slice(), Metric::PassStartBarriers);
+        building.count_by(Metric::HomeMoves, home_moves(away.as_slice()));
     }
 
     /// Begins the pass's rendering, with its load actions, where it has not begun: at the
@@ -7978,6 +7946,7 @@ impl RenderCommandEncoder {
         if !self.pass_drew {
             building.count(Metric::RenderingsBeforeFirstDraw);
         }
+        rendered(building, &self.pass, self.wrote);
         let recorded = record(building, core, &mut self.pass);
         // SAFETY: the command buffer records outside any rendering and keeps each attachment's
         // texture until it retires; each attachment stays in the layout the pass renders it in,
@@ -8117,6 +8086,8 @@ impl RenderCommandEncoder {
                 );
             }
         }
+        // No rendering ran, whose end notes the images it wrote.
+        self.building().wrote_memory();
         true
     }
 
@@ -8140,7 +8111,6 @@ impl RenderCommandEncoder {
             building.count(Metric::RenderingsNotBegun);
         }
         let core = &*self.core;
-        let later = [memory_barrier(Reach::Commands)];
         let looped = vk::ImageLayout::ATTACHMENT_FEEDBACK_LOOP_OPTIMAL_EXT;
         let moved = &self.moved;
         // A two-plane RGB attachment whose image of floats the store below draws into its planes
@@ -8188,6 +8158,7 @@ impl RenderCommandEncoder {
                 loop_ends(core, &mut building, self.command);
                 self.pass.end(device, self.command);
             }
+            rendered(&mut building, &self.pass, self.wrote);
         }
         self.copy_results(&mut building);
         if self.pass.resolving {
@@ -8200,18 +8171,10 @@ impl RenderCommandEncoder {
             // segment's next command's, or its end's.
             building.owe_pass();
         } else {
-            // SAFETY: the command buffer records outside any rendering; each attachment the
-            // barrier moves is in the layout the pass used it in.
-            unsafe {
-                device.cmd_pipeline_barrier2(
-                    self.command,
-                    &vk::DependencyInfo::default()
-                        .memory_barriers(&later)
-                        .image_memory_barriers(back.as_slice()),
-                );
+            // Each attachment the barrier moves is in the layout the pass used it in.
+            if building.order(self.command, back.as_slice(), Metric::PassHomeBarriers) {
+                building.reached();
             }
-            building.reached();
-            building.count(Metric::PassHomeBarriers);
             building.count_by(Metric::HomeMoves, home_moves(back.as_slice()));
         }
         // A resolve into a resolve image copies its render area into the buffer's bytes, at the
@@ -8239,6 +8202,7 @@ impl RenderCommandEncoder {
                 device.cmd_copy_image_to_buffer(self.command, image, source, copy.buffer, &[region])
             };
             (core.counters).resolve_copied(u64::from(width) * u64::from(height) * copy.texel);
+            building.wrote_memory();
             building.owe_pass();
         }
         // Each stand-in the pass stores from copies its render area into the plane, after the
@@ -8260,6 +8224,7 @@ impl RenderCommandEncoder {
                 )
             };
             (core.counters).plane_copied(false, s.bytes(self.pass.reach));
+            building.wrote_memory();
             building.owe_pass();
         }
         // Each two-plane RGB attachment the pass stores: the store draws its image of floats,
@@ -8450,6 +8415,7 @@ fn store_converted(
     building.overs_after(written, false);
     building.wrote_texture_managed(&t.texture);
     building.wrote_texture_managed(&y.chroma);
+    building.wrote_memory();
     building.owe_pass();
 }
 

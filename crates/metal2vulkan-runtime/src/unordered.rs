@@ -1,0 +1,151 @@
+//! What a command buffer's commands wrote since its last barrier that ordered every command before
+//! it: what the next such barrier has to make available.
+//!
+//! Most passes write their attachments and nothing else. The barrier after one then names those
+//! images, in place of all memory: a driver whose shaders and attachments share a coherent cache
+//! need not write that cache back and drop it for an image it knows is coherent there, and does
+//! for a global barrier of writes it cannot tell apart (Mesa's `radv_src_access_flush`). The
+//! execution dependency is the same, every earlier command before every later one, so a write
+//! after a read is ordered as it was.
+//!
+//! An image barrier covers the accesses through its image alone ("limited to only memory accesses
+//! to image in the subresource range", vkspec 1.4.366, `VkImageMemoryBarrier2`). So an image is
+//! kept only where nothing else reaches its bytes (`TextureObject::memory_alone`); every other
+//! write is of memory.
+
+use crate::pass::layout_barrier;
+use crate::render_encoder::{InlineBarriers, INLINE_BARRIERS};
+use ash::vk;
+
+/// Every access of an image, but the host's and a presentation's.
+const IMAGE_ACCESSES: vk::AccessFlags2 = vk::AccessFlags2::from_raw(
+    vk::AccessFlags2::SHADER_SAMPLED_READ.as_raw()
+        | vk::AccessFlags2::SHADER_STORAGE_READ.as_raw()
+        | vk::AccessFlags2::SHADER_STORAGE_WRITE.as_raw()
+        | vk::AccessFlags2::INPUT_ATTACHMENT_READ.as_raw()
+        | vk::AccessFlags2::COLOR_ATTACHMENT_READ.as_raw()
+        | vk::AccessFlags2::COLOR_ATTACHMENT_WRITE.as_raw()
+        | vk::AccessFlags2::DEPTH_STENCIL_ATTACHMENT_READ.as_raw()
+        | vk::AccessFlags2::DEPTH_STENCIL_ATTACHMENT_WRITE.as_raw()
+        | vk::AccessFlags2::TRANSFER_READ.as_raw()
+        | vk::AccessFlags2::TRANSFER_WRITE.as_raw(),
+);
+
+/// The writes of a rendering to an attachment of `aspects`: a depth or stencil attachment's
+/// resolve is a colour attachment's write (vkspec 1.4.366, 8.7, Render Pass Multisample Resolve
+/// Operations).
+fn attachment_writes(aspects: vk::ImageAspectFlags) -> vk::AccessFlags2 {
+    match aspects {
+        vk::ImageAspectFlags::COLOR => vk::AccessFlags2::COLOR_ATTACHMENT_WRITE,
+        _ => {
+            vk::AccessFlags2::COLOR_ATTACHMENT_WRITE
+                | vk::AccessFlags2::DEPTH_STENCIL_ATTACHMENT_WRITE
+        }
+    }
+}
+
+/// The writes no barrier made available yet: none, those of renderings to the images it holds, or
+/// any write of memory.
+#[derive(Default)]
+pub(crate) struct Unordered {
+    memory: bool,
+    /// The first `len` are held.
+    images: [(vk::Image, vk::ImageSubresourceRange); INLINE_BARRIERS],
+    len: usize,
+}
+
+impl Unordered {
+    /// A command may have written, or read, anything.
+    pub(crate) fn memory(&mut self) {
+        self.memory = true;
+    }
+
+    /// Whether the next barrier has to order more than renderings' writes to the images held.
+    pub(crate) fn is_memory(&self) -> bool {
+        self.memory
+    }
+
+    /// A barrier ordered every earlier command before every later one, their writes available and
+    /// visible.
+    pub(crate) fn clear(&mut self) {
+        (self.memory, self.len) = (false, 0);
+    }
+
+    /// A rendering wrote `range` of `image`, whose memory nothing else reaches. One more image than
+    /// it holds counts as memory.
+    pub(crate) fn image(&mut self, image: vk::Image, range: vk::ImageSubresourceRange) {
+        let held = &self.images[..self.len];
+        if held.iter().any(|(i, r)| *i == image && covers(r, &range)) {
+            return;
+        }
+        match self.images.get_mut(self.len) {
+            Some(slot) => {
+                *slot = (image, range);
+                self.len += 1;
+            }
+            None => self.memory = true,
+        }
+    }
+
+    /// The image barriers that order every earlier command before every later one and make
+    /// `moves`: one for each image held that no move takes whole, in the general layout on both
+    /// sides, which moves nothing whatever layout it is in ("the layout values are ignored",
+    /// vkspec 1.4.366, `VkImageMemoryBarrier2`, of two equal layouts), and the moves, each after
+    /// renderings' writes alone where it named every write; one between equal layouts of an image
+    /// not held is left out. None at all where nothing is held and nothing moves. `None` where they
+    /// are not enough: memory was written, or a move takes a part of what a rendering wrote of its
+    /// image.
+    pub(crate) fn barriers(
+        &self,
+        moves: &[vk::ImageMemoryBarrier2<'static>],
+    ) -> Option<InlineBarriers> {
+        if self.memory {
+            return None;
+        }
+        let mut barriers = InlineBarriers::new();
+        for (image, range) in &self.images[..self.len] {
+            let mut same = moves.iter().filter(|m| m.image == *image).peekable();
+            if same.clone().any(|m| covers(&m.subresource_range, range)) {
+                continue;
+            }
+            if same.peek().is_some() {
+                return None;
+            }
+            let general = vk::ImageLayout::GENERAL;
+            barriers.push(narrowed(&layout_barrier(*image, *range, general, general)));
+        }
+        let held = |image| self.images[..self.len].iter().any(|(i, _)| *i == image);
+        for m in moves {
+            // In its layout already, and nothing of it is unordered.
+            if m.old_layout != m.new_layout || held(m.image) {
+                barriers.push(narrowed(m));
+            }
+        }
+        Some(barriers)
+    }
+}
+
+/// `barrier`, whose writes before it are renderings' alone, naming those in place of every write,
+/// and an image's accesses after it in place of every access.
+fn narrowed(barrier: &vk::ImageMemoryBarrier2<'static>) -> vk::ImageMemoryBarrier2<'static> {
+    let mut narrow = *barrier;
+    if (narrow.src_access_mask).contains(vk::AccessFlags2::MEMORY_WRITE) {
+        narrow.src_access_mask = attachment_writes(barrier.subresource_range.aspect_mask);
+    }
+    if (narrow.dst_access_mask).contains(vk::AccessFlags2::MEMORY_READ) {
+        narrow.dst_access_mask = IMAGE_ACCESSES;
+    }
+    narrow
+}
+
+/// Whether `whole` holds every subresource of `part`.
+fn covers(whole: &vk::ImageSubresourceRange, part: &vk::ImageSubresourceRange) -> bool {
+    let end = |first: u32, count: u32| first.saturating_add(count);
+    whole.aspect_mask.contains(part.aspect_mask)
+        && whole.base_mip_level <= part.base_mip_level
+        && end(whole.base_mip_level, whole.level_count)
+            >= end(part.base_mip_level, part.level_count)
+        && whole.base_array_layer <= part.base_array_layer
+        && end(whole.base_array_layer, whole.layer_count)
+            >= end(part.base_array_layer, part.layer_count)
+}

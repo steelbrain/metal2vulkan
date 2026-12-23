@@ -2259,9 +2259,9 @@ mod on_device {
             let after = (device.counters().metrics(), barriers(handle));
             let recorded = after.1 - before.1;
             // At least: a move home, two for the replace, an upload's end, two for the blit, two
-            // for the pass (its start alone under unified image layouts), the segment's end, two
-            // for the read and its upload's end.
-            let least = if unified { 11 } else { 12 };
+            // for the pass (none under unified image layouts, where it moves nothing after the
+            // blit's last barrier), the segment's end, two for the read and its upload's end.
+            let least = if unified { 10 } else { 12 };
             assert!(
                 recorded >= least,
                 "{name}: {recorded} barrier commands recorded"
@@ -2285,7 +2285,7 @@ mod on_device {
             let pass_home = u64::from(!unified);
             assert_eq!(
                 grown,
-                [1, pass_home, 2, 0, 1, uploads, 0],
+                [pass_home, pass_home, 2, 0, 1, uploads, 0],
                 "{name}: pass start, pass home, blit, dispatch hazard, segment end, upload, other"
             );
             println!(
@@ -2503,10 +2503,10 @@ mod on_device {
             assert_eq!(clears, 0, "{name}: no texture zeroed");
             // At least the replace's upload's end and the read's.
             assert!(submit >= 2, "{name}: {submit} submit barriers");
-            // At least two for the replace, two for the blit, two for the pass (its start alone
-            // under unified image layouts, where the target moves nothing), the segment's end and
-            // two for the read.
-            let least = if device.core().unified_layouts { 8 } else { 9 };
+            // At least two for the replace, two for the blit, two for the pass (none under
+            // unified image layouts, where the target moves nothing), the segment's end and two
+            // for the read.
+            let least = if device.core().unified_layouts { 7 } else { 9 };
             assert!(
                 all - submit >= least,
                 "{name}: {} barriers at the calls",

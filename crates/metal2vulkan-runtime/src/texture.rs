@@ -10978,6 +10978,12 @@ pub(crate) trait TextureObject {
         })
     }
 
+    /// Whether its image's memory is reached through that image alone: neither placed in a heap,
+    /// nor over a buffer in place, nor a surface's plane or another import's or export's.
+    fn memory_alone(&self) -> bool {
+        (self.object().image_of()).is_some_and(|image| image._under.is_none())
+    }
+
     /// The Shared memory of the buffer it lies over or names the bytes of, where it has one
     /// ([`BufferObject::shared_range`]), or of its image's bytes in a heap's block, where it is
     /// placed in a Shared heap's (on a device with unified memory, [`Device::new_heap_texture`]):

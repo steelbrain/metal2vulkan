@@ -497,6 +497,7 @@ impl Results {
                     flags,
                 )
             };
+            building.wrote_memory();
         }
         if let Some(sums) = &self.sums {
             // SAFETY: by the caller.
@@ -666,6 +667,7 @@ impl Sums {
                 at += COUNT * u64::from(record.count);
             }
         }
+        building.wrote_memory();
         building.barrier(command, Reach::Commands, Metric::OtherBarriers);
         for (n, page) in self.pages.iter().enumerate() {
             if n > 0 {
@@ -686,6 +688,7 @@ impl Sums {
                 }
                 device.cmd_dispatch(command, page.records.len() as u32, 1, 1);
             }
+            building.wrote_memory();
             building.count_by(Metric::VisibilityResultsSummed, page.records.len() as u64);
         }
     }
