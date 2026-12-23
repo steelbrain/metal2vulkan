@@ -344,9 +344,6 @@ pub struct StageIoPlan {
     /// A function compiled under `LoweringInputs::indirect_records`: what it reads of its command's
     /// record ([`record`]).
     pub record: Option<record::CommandRecord>,
-    /// The color outputs a fragment function compiled under `LoweringInputs::zeroed_colors`
-    /// stores zero to at every return, one per such color.
-    pub zeroed: Vec<Link>,
     /// The varying objects a vertex function compiled under `LoweringInputs::widened_varyings`
     /// declares wider than it writes them: [`store`] writes the value's lanes and 0 in every lane
     /// past them.
@@ -1898,12 +1895,6 @@ pub fn emit_return(
             },
         };
         store(cx, fb, &link, index)?;
-    }
-    // The pass's colors the pipeline lacks, which plain Metal zeroes where the draw covers them.
-    let zeroed = cx.plan.families.stage_io.zeroed.clone();
-    for link in &zeroed {
-        let zero = ops::splat(fb, link.form, 0)?;
-        store(cx, fb, link, zero)?;
     }
     if let Some(i) = point {
         let g = global(cx, i)?;

@@ -1645,15 +1645,6 @@ pub enum StageIoCause {
     /// (`LoweringInputs::rotated_factors`) whose factor takes a lane of a channel the first output
     /// does not have.
     RotatedFactorLane,
-    /// A colour the function writes zero to because its pipeline lacks the attachment
-    /// (`LoweringInputs::zeroed_colors`), of a pixel format with no colour class: a 64-bit format
-    /// read as one `ulong`, or no colour format.
-    ZeroedColorFormat,
-    /// A colour input (`[[color(n)]]`) at a colour the function writes zero to because its
-    /// pipeline lacks the attachment (`LoweringInputs::zeroed_colors`): plain Metal refuses such a
-    /// pipeline whether or not the body reads the input, so the function compiled under those
-    /// inputs is no pipeline's.
-    ZeroedColorInput,
 }
 
 /// How a fragment input differs from what its pipeline's vertex or mesh function writes

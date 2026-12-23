@@ -155,9 +155,7 @@ pub struct GraphicsState {
     /// all the same. An index the pipeline has no attachment for is set where a first output
     /// names it in a function compiled without that input, though Metal discards that write;
     /// `Device::compile_render_pipeline` compiles every `Function` fragment stage with it, so only
-    /// color 0 under alpha to coverage, whose alpha the coverage reads, stays set there. An
-    /// attachment the variant zeroes for a pass the pipeline lacks
-    /// (`LoweringInputs::zeroed_colors`) is set, since the stage writes zero to it. 0 for a
+    /// color 0 under alpha to coverage, whose alpha the coverage reads, stays set there. 0 for a
     /// pipeline without a fragment function. The attachment's write mask is separate:
     /// [`color_attachments`](GraphicsState::color_attachments) gives an attachment that no first
     /// output names an empty mask.

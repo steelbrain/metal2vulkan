@@ -130,14 +130,6 @@ pub enum RuntimeFact {
     /// draw's pieces, within the task stage's limits, each run a part of Metal's object grid. Every
     /// object function has it.
     FoldedGroups,
-    /// The fragment function was compiled under `VariantKey::zeroed_colors`
-    /// (`LoweringInputs::zeroed_colors`): it writes zero to color attachment `color`, of pixel
-    /// format `format`, which its Metal pipeline lacks and the pass has, as plain Metal stores
-    /// zero bytes there at every sample a draw covers.
-    ZeroedColor {
-        color: u32,
-        format: crate::metal::PixelFormat,
-    },
     /// The fragment function was compiled under `LoweringInputs::dropped_colors` holding
     /// `color`: it keeps no output at that color attachment, which the render pass lacks and
     /// whose writes plain Metal drops. A draw whose pass has the attachment takes the variant
@@ -303,7 +295,6 @@ impl RuntimeFact {
             RuntimeFact::CallStackDepth { .. } => "CallStackDepth",
             RuntimeFact::OpenClMode => "OpenClMode",
             RuntimeFact::FoldedGroups => "FoldedGroups",
-            RuntimeFact::ZeroedColor { .. } => "ZeroedColor",
             RuntimeFact::DroppedColor { .. } => "DroppedColor",
             RuntimeFact::RotatedWeights => "RotatedWeights",
             RuntimeFact::TileThreadgroup { .. } => "TileThreadgroup",

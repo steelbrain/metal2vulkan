@@ -2342,7 +2342,6 @@ field	metal2vulkan::cache::VariantKey.rotated_weights	pub rotated_weights: bool
 field	metal2vulkan::cache::VariantKey.storage_images	pub storage_images: BTreeMap<SlotRef, StorageImageChoice>
 field	metal2vulkan::cache::VariantKey.tile_image_attachments	pub tile_image_attachments: bool
 field	metal2vulkan::cache::VariantKey.viewport_fold	pub viewport_fold: bool
-field	metal2vulkan::cache::VariantKey.zeroed_colors	pub zeroed_colors: BTreeMap<u32, crate::metal::PixelFormat>
 field	metal2vulkan::device::AllocationLimits.max_buffer_size	pub max_buffer_size: u64
 field	metal2vulkan::device::AllocationLimits.max_memory_allocation_size	pub max_memory_allocation_size: u64
 field	metal2vulkan::device::ApiVersion.major	pub major: u32
@@ -2873,7 +2872,6 @@ field	metal2vulkan::pipeline::LoweringInputs.word_colors	pub word_colors: BTreeM
 field	metal2vulkan::pipeline::LoweringInputs.xr_srgb_handles	pub xr_srgb_handles: bool
 field	metal2vulkan::pipeline::LoweringInputs.xr_srgb_slots	pub xr_srgb_slots: BTreeSet<SlotRef>
 field	metal2vulkan::pipeline::LoweringInputs.xr_srgb_state	pub xr_srgb_state: XrSrgbState
-field	metal2vulkan::pipeline::LoweringInputs.zeroed_colors	pub zeroed_colors: BTreeMap<u32, metal::PixelFormat>
 field	metal2vulkan::pipeline::MeshPipelineDescriptor.alpha_to_coverage	pub alpha_to_coverage: bool
 field	metal2vulkan::pipeline::MeshPipelineDescriptor.alpha_to_one	pub alpha_to_one: bool
 field	metal2vulkan::pipeline::MeshPipelineDescriptor.color_attachments	pub color_attachments: [Option<ColorAttachmentDescriptor>; 8]
@@ -10413,8 +10411,6 @@ variant	metal2vulkan::error::StageIoCause::InterfaceType	InterfaceType
 variant	metal2vulkan::error::StageIoCause::NarrowSignedColor	NarrowSignedColor
 variant	metal2vulkan::error::StageIoCause::PulledWindow	PulledWindow
 variant	metal2vulkan::error::StageIoCause::RotatedFactorLane	RotatedFactorLane
-variant	metal2vulkan::error::StageIoCause::ZeroedColorFormat	ZeroedColorFormat
-variant	metal2vulkan::error::StageIoCause::ZeroedColorInput	ZeroedColorInput
 variant	metal2vulkan::error::TessellationCause::AttributeStep	AttributeStep
 variant	metal2vulkan::error::TessellationCause::Builtin	Builtin
 variant	metal2vulkan::error::TessellationCause::ControlPointInput	ControlPointInput
@@ -10773,7 +10769,6 @@ variant	metal2vulkan::pipeline::RuntimeFact::VertexBufferStride	VertexBufferStri
 variant	metal2vulkan::pipeline::RuntimeFact::VertexFetch	VertexFetch { attr: u32 }
 variant	metal2vulkan::pipeline::RuntimeFact::ViewportCount	ViewportCount
 variant	metal2vulkan::pipeline::RuntimeFact::ViewportFold	ViewportFold
-variant	metal2vulkan::pipeline::RuntimeFact::ZeroedColor	ZeroedColor { color: u32, format: crate::metal::PixelFormat }
 variant	metal2vulkan::pipeline::SampleAspect::Color	Color(TexelBytes)
 variant	metal2vulkan::pipeline::SampleAspect::Depth16	Depth16
 variant	metal2vulkan::pipeline::SampleAspect::Depth24	Depth24

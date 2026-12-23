@@ -1,9 +1,6 @@
 //! A stage-interface refusal names the structure it met (`Cause::StageIo`), over the owned
-//! fixtures `engine/stage_io` and `engine/color_groups_fetch` compiled under lowering inputs a
-//! pipeline would not give them, and over functions written here as text:
+//! fixture `engine/stage_io` compiled under lowering inputs a pipeline would not give it, and over functions written here as text:
 //!
-//! - a zeroed colour of a format with no colour class is `ZeroedColorFormat`, and one the function
-//!   reads as a colour input is `ZeroedColorInput`, each at its attachment;
 //! - a rotated attachment's second output whose factor takes a lane the first output lacks is
 //!   `RotatedFactorLane`;
 //! - a `bool` vertex attribute is `InterfaceType`;
@@ -16,7 +13,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::error::{Attachment, Cause, Error, StageIoCause};
-use crate::metal::PixelFormat;
 use crate::pipeline::lower_inputs::{FactorLane, LoweringInputs};
 use crate::pipeline::testing::{
     compile, compile_with, engine_dir, llvm_assemble, llvm_assemble_text, profile, AssembleError,
@@ -60,38 +56,6 @@ fn assert_cause<T>(what: &str, r: Result<T, Error>, cause: StageIoCause, color: 
         }
         Err(e) => panic!("{what}: {e}"),
         Ok(_) => panic!("{what}: compiled"),
-    }
-}
-
-/// A zeroed colour (`LoweringInputs::zeroed_colors`) of a format with no colour class
-/// (`PixelFormat::Invalid`) is `ZeroedColorFormat`, and a zeroed colour the function reads as a
-/// colour input (`cg_fetch` reads colour 4) is `ZeroedColorInput`; each at its attachment.
-#[test]
-fn a_zeroed_color_names_why_it_is_not_lowered() {
-    let (Some(stage_io), Some(fetch)) = (fixture("stage_io"), fixture("color_groups_fetch")) else {
-        return;
-    };
-    let p = profile("lavapipe").expect("profile");
-    for (bc, entry, color, format, cause) in [
-        (
-            &stage_io,
-            "stage_io_fragment",
-            2,
-            PixelFormat::Invalid,
-            StageIoCause::ZeroedColorFormat,
-        ),
-        (
-            &fetch,
-            "cg_fetch",
-            4,
-            PixelFormat::RGBA8Unorm,
-            StageIoCause::ZeroedColorInput,
-        ),
-    ] {
-        let mut inputs = LoweringInputs::new();
-        inputs.zeroed_colors = BTreeMap::from([(color, format)]);
-        let r = compile_with(bc, entry, &p, &inputs);
-        assert_cause(entry, r, cause, Some(color));
     }
 }
 

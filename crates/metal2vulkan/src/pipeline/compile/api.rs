@@ -159,12 +159,11 @@ fn vertex_inputs_from<'a>(
     )
 }
 
-/// `keyed` of `d` as `Device::render_pipeline` compiles it under variant `v`: checked, the
-/// descriptor OpenGL mode makes of a rasterizing `void` vertex function, its attachments as the
-/// private logic operation draws them and with the variant's zeroed colors.
+/// `keyed` of `d` as `Device::render_pipeline` compiles it: checked, the descriptor OpenGL mode
+/// makes of a rasterizing `void` vertex function, and its attachments as the private logic
+/// operation draws them.
 fn with_render_descriptor<T>(
     d: &RenderPipelineDescriptor,
-    v: &VariantKey,
     p: &DeviceProfile,
     entries: &StageEntries,
     b: &Budget,
@@ -174,8 +173,7 @@ fn with_render_descriptor<T>(
     private_state::check_render(d)?;
     let unrasterized = private_state::unrasterized_void_vertex(d, entries, &mut Meter::new(b))?;
     let (operated, _) = private_state::logic_operation(unrasterized.as_ref(), p)?;
-    let zeroed = with_zeroed_colors(operated.as_ref(), v)?;
-    keyed(zeroed.as_ref())
+    keyed(operated.as_ref())
 }
 
 impl Device {
@@ -413,7 +411,7 @@ impl Device {
         entries: &StageEntries,
     ) -> Result<RenderPipelineKeys, Error> {
         guarded(|| {
-            with_render_descriptor(d, v, self.profile(), entries, b, |d| {
+            with_render_descriptor(d, self.profile(), entries, b, |d| {
                 let vertex = self.vertex_side(d, v, b, entries)?;
                 let (vertex_key, end) = self.placed_vertex(d, v, b, entries, &vertex)?;
                 let fragment_inputs = self.fragment_inputs(d, v, b, entries, (&vertex, end))?;
@@ -460,7 +458,7 @@ impl Device {
         entries: &StageEntries,
     ) -> Result<RenderStageInputs, Error> {
         guarded(|| {
-            with_render_descriptor(d, v, self.profile(), entries, b, |d| {
+            with_render_descriptor(d, self.profile(), entries, b, |d| {
                 let vertex = self.vertex_side(d, v, b, entries)?;
                 let masked = matches!(d.fragment, Some(StageSource::Function(_)))
                     && crate::pipeline::private_state::applied_masks(d).is_some();
@@ -684,9 +682,9 @@ impl Device {
         v: &VariantKey,
         m: &mut Meter,
     ) -> Result<RenderPipeline, Error> {
-        // A mesh draw's plan zeroes and drops no color.
-        if !v.zeroed_colors.is_empty() || !v.dropped_colors.is_empty() {
-            return Err(invariant("a mesh variant zeroing or dropping colors"));
+        // A mesh draw's plan drops no color.
+        if !v.dropped_colors.is_empty() {
+            return Err(invariant("a mesh variant dropping colors"));
         }
         check_mesh_fields(d)?;
         let p = self.profile();
@@ -971,8 +969,6 @@ impl Device {
         // needed.
         let (operated, logic) = crate::pipeline::private_state::logic_operation(d, p)?;
         let d = operated.as_ref();
-        let zeroed = with_zeroed_colors(d, v)?;
-        let d = zeroed.as_ref();
         let pass = || FragmentPass::from(d);
         // On a device without a fragment `PrimitiveId`, and behind a post-tessellation vertex
         // function, whether the vertex function writes the primitive ID's varying: the fragment
@@ -1333,41 +1329,6 @@ fn graphics_requirements(
         *needed = (*needed).max(u64::from(views));
     }
     Ok((graphics, requirements))
-}
-
-/// `d` as variant `v` compiles it: with each color of `v.zeroed_colors`, which `d` has no
-/// attachment at, added in its pixel format, every channel written and blending off, so link
-/// gives the attachment the zero the fragment function writes to it
-/// (`LoweringInputs::zeroed_colors`). `d` itself where `v` zeroes none. A key zeroing a color `d`
-/// has, or zeroing any where `d` has no fragment function, is no plan's (an invariant).
-fn with_zeroed_colors<'a>(
-    d: &'a RenderPipelineDescriptor,
-    v: &VariantKey,
-) -> Result<std::borrow::Cow<'a, RenderPipelineDescriptor>, Error> {
-    if v.zeroed_colors.is_empty() {
-        return Ok(std::borrow::Cow::Borrowed(d));
-    }
-    if d.fragment.is_none() {
-        return Err(invariant(
-            "a variant zeroing colors of a pipeline without a fragment function",
-        ));
-    }
-    let mut out = d.clone();
-    for (&color, &format) in &v.zeroed_colors {
-        match out.color_attachments.get_mut(color as usize) {
-            Some(slot @ None) => {
-                *slot = Some(crate::pipeline::descriptor::ColorAttachmentDescriptor::new(
-                    format,
-                ));
-            }
-            _ => {
-                return Err(invariant(
-                    "a variant zeroing a color the pipeline has, or past its colors",
-                ))
-            }
-        }
-    }
-    Ok(std::borrow::Cow::Owned(out))
 }
 
 fn invariant(detail: &str) -> Error {

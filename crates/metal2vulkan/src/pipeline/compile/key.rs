@@ -301,10 +301,6 @@ pub fn function_key(
     }
     // Appended only when set, in its derived `Debug` form (an ordered map of integers and plain
     // enums, a total encoding as `inputs_encoding`'s).
-    if !inputs.zeroed_colors.is_empty() {
-        h.bytes(b"zeroed-colors")
-            .bytes(format!("{:?}", inputs.zeroed_colors).as_bytes());
-    }
     if !inputs.dropped_colors.is_empty() {
         h.bytes(b"dropped-colors")
             .bytes(format!("{:?}", inputs.dropped_colors).as_bytes());

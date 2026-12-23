@@ -163,13 +163,6 @@ pub struct VariantKey {
         serde(default, with = "crate::pipeline::serde_pairs")
     )]
     pub extended_range: BTreeMap<SlotRef, crate::metal::format::ExtendedRange>,
-    /// Color attachments of the pass the render pipeline has no pixel format for, the pass's
-    /// pixel format of each by color index: plain Metal stores zero
-    /// bytes into each at every sample a draw covers. The variant's pipeline has each attachment
-    /// in that format, written whole and unblended, and its fragment function writes zero to it
-    /// (`LoweringInputs::zeroed_colors`).
-    #[cfg_attr(feature = "serde", serde(default))]
-    pub zeroed_colors: BTreeMap<u32, crate::metal::PixelFormat>,
     /// Color attachments the render pipeline has a pixel format for and the pass has none, by
     /// color index: plain Metal drops the fragment function's
     /// writes there. The variant's fragment function keeps no output at each
@@ -254,7 +247,6 @@ impl VariantKey {
             && !self.emulated_simdgroups
             && !self.partial_threadgroups
             && self.extended_range.is_empty()
-            && self.zeroed_colors.is_empty()
             && self.dropped_colors.is_empty()
             && !self.rotated_weights
             && self.line_band.is_none()
@@ -270,10 +262,10 @@ impl VariantKey {
 
     /// The lowering inputs of the function of `stage` under this key. For every function: its
     /// storage-image choices and its slots of an extended-range format. For a kernel: the
-    /// emulated simdgroups and the partial threadgroups. For the vertex function: the region viewports, the folds of the depth range and of the
-    /// viewport, and its commands' records.
-    /// For the fragment function: the colors it writes zero to and those it drops, the
-    /// rotated weights and the quads' primitive IDs. The key's other fields are
+    /// emulated simdgroups and the partial threadgroups. For the vertex function: the region
+    /// viewports, the folds of the depth range and of the viewport, and its commands' records.
+    /// For the fragment function: the colors it drops, the rotated weights and the quads'
+    /// primitive IDs. The key's other fields are
     /// not copied here: the line band is the pipeline's link's, and the render pipeline's compile
     /// reads the pulled attributes and the two forms of attachment reads (a vertex function's
     /// projection is derived from the vertex descriptor there too,
@@ -309,7 +301,6 @@ impl VariantKey {
             .map(|(s, x)| (*s, *x))
             .collect();
         if stage == crate::pipeline::sym::Stage::Fragment {
-            out.zeroed_colors = self.zeroed_colors.clone();
             out.dropped_colors = self.dropped_colors.clone();
             out.rotated_weights = self.rotated_weights;
         }

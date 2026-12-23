@@ -971,111 +971,6 @@ pub fn param(cx: &mut SelectCx<'_>, b: &ParamBinding) -> Result<(), Error> {
     Ok(())
 }
 
-/// Plan the zero a fragment function compiled under `LoweringInputs::zeroed_colors` writes to
-/// color attachment `color` of pixel format `format`, which its Metal pipeline lacks: an output
-/// variable at that color of the format's numeric class, four lanes, stored zero at every return
-/// (`StageIoPlan::zeroed`). Its interface lists it as the color's output, so link gives the
-/// attachment a write of every channel. Zero is every format's zero code, so no lane rounds; the
-/// map of the attachment's color writes is recorded as a written attachment's is. What the
-/// function writes to `color` itself is stored nowhere: plain Metal stores the zero there all the
-/// same (a Metal probe). A function that declares a color input at `color`, read or not, is no
-/// pipeline's: plain Metal refuses its pipeline whether or not the body reads the input
-/// (`pipeline::compile`'s `color_inputs_attached`), so compiled alone under such inputs it is not
-/// lowered.
-fn zeroed_output(
-    cx: &mut SelectCx<'_>,
-    color: u32,
-    format: crate::metal::PixelFormat,
-) -> Result<(), Error> {
-    let reads = cx.entry.ep.params.iter().any(|b| {
-        matches!(
-            b.role,
-            ParamRole::ColorInput {
-                index: AbiInt::Const(a),
-                ..
-            } if a == color
-        )
-    });
-    if reads {
-        return Err(refuse(StageIoCause::ZeroedColorInput));
-    }
-    // What Metal stores into an extended-range attachment the pipeline lacks is unmeasured (its
-    // tile holds decoded values, not the raw texel's bytes).
-    if crate::metal::format::ExtendedRange::of(format).is_some()
-        || crate::metal::format::extended_unorm(format)
-    {
-        return Err(Unsupported::not_implemented(Feature::Format).into());
-    }
-    cx.facts.insert(RuntimeFact::ZeroedColor { color, format });
-    let limits = &cx.profile.fields().limits;
-    if color >= limits.max_fragment_output_attachments {
-        return Err(limit(
-            Feature::InterfaceComponents,
-            VkLimit::MaxFragmentOutputAttachments,
-            u64::from(color) + 1,
-            limits.max_fragment_output_attachments,
-        ));
-    }
-    use crate::pipeline::sym::SampledType;
-    let (numeric, held) = match crate::metal::format::sampled_type(format) {
-        Some(SampledType::Float) => (
-            IoNumeric::Float,
-            Held::Float(crate::lower::arith::FloatFmt::F32),
-        ),
-        Some(SampledType::Uint) => (
-            IoNumeric::Uint,
-            Held::Int {
-                bits: 32,
-                container: 32,
-            },
-        ),
-        Some(SampledType::Sint) => (
-            IoNumeric::Sint,
-            Held::Int {
-                bits: 32,
-                container: 32,
-            },
-        ),
-        // A 64-bit color format (`RG32Uint` read as one `ulong`) is no attachment's.
-        Some(SampledType::Uint64) | None => return Err(refuse(StageIoCause::ZeroedColorFormat)),
-    };
-    let form = Form { held, lanes: 4 };
-    let io = IoType {
-        numeric,
-        components: 4,
-        source_bits: 32,
-        bfloat: false,
-    };
-    if let Some(rules) = cx.inputs.color_writes.get(&color).copied() {
-        cx.families
-            .stage_io
-            .interface
-            .color_writes
-            .insert(color, rules);
-    }
-    let key = VaryingKey::color(color, 0);
-    let sp = &mut cx.families.stage_io;
-    let object = user(sp, key.clone(), IoDir::Output, io, IoDecor::default())?;
-    push_var(
-        &mut sp.interface.outputs,
-        IoVariable {
-            key,
-            role: IoRole::Color {
-                attachment: color,
-                index: 0,
-            },
-            ty: io,
-        },
-    );
-    sp.zeroed.push(Link {
-        object,
-        place: Place::Whole,
-        form,
-    });
-    cx.descriptors.color_attachments = cx.descriptors.color_attachments.saturating_add(1);
-    Ok(())
-}
-
 /// Plan the `ViewportIndex` of a vertex function with outputs `outputs`, returning `returned`,
 /// compiled under `LoweringInputs::region_viewports`: its `DrawIndex`, "the zero-based index of
 /// the draw" of a `vkCmdDrawMultiEXT` or `vkCmdDrawMultiIndexedEXT` (the specification's
@@ -2012,16 +1907,13 @@ pub fn entry(cx: &mut SelectCx<'_>) -> Result<(), Error> {
         }
         // An output to a color the pass lacks is stored nowhere, as plain Metal drops it: no
         // output variable, so the pipeline writes no location without an attachment. So is one to a
-        // color the pipeline has no attachment for, and one to a color of the pass the pipeline
-        // lacks, where plain Metal stores zero bytes whatever the function writes (a Metal probe):
-        // the zero `zeroed_output` writes there is the color's output.
+        // color the pipeline has no attachment for.
         if let OutputRole::RenderTarget { attachment, .. } = &o.role {
-            if !dropped.is_empty() || !unattached.is_empty() || !cx.inputs.zeroed_colors.is_empty()
-            {
+            if !dropped.is_empty() || !unattached.is_empty() {
                 let AbiInt::Const(color) = attachment else {
                     return Err(cx.invariant("an attachment canonicalization left unresolved"));
                 };
-                if dropped.contains(color) || cx.inputs.zeroed_colors.contains_key(color) {
+                if dropped.contains(color) {
                     continue;
                 }
                 if unattached.contains(color) {
@@ -2229,14 +2121,6 @@ pub fn entry(cx: &mut SelectCx<'_>) -> Result<(), Error> {
     }
     if cx.inputs.indirect_records {
         command_record(cx)?;
-    }
-    // The pass's colors the pipeline lacks, which plain Metal zeroes where a draw covers them.
-    if cx.stage == Stage::Fragment {
-        let zeroed = cx.inputs.zeroed_colors.clone();
-        for (color, format) in zeroed {
-            zeroed_output(cx, color, format)
-                .map_err(|e| e.at_attachment(Attachment::Color(color)))?;
-        }
     }
     match cx.entry.ep.stage {
         // The tessellator emits triangles: no point size to default.
