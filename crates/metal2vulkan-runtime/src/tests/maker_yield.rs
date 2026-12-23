@@ -169,7 +169,9 @@ fn a_thread_that_makes_nothing_ahead_waits_for_nothing() {
 mod on_device {
     use super::HOLD;
     use crate::memory::{IDLE_AGE_NANOS, IDLE_EVENTS};
-    use crate::tests::command::on_device::{each_device, pass_events, stocked, within};
+    use crate::tests::command::on_device::{
+        each_device, each_device_with, idle_clock_held, pass_events, stocked, within,
+    };
     use crate::tests::labels::Label;
     use crate::MemoryClass;
     use std::thread;
@@ -181,7 +183,7 @@ mod on_device {
     /// take gives back waits for nothing.
     #[test]
     fn every_devices_block_maker_waits_out_a_submit_call_inside_the_driver() {
-        each_device(Label::MakerYield, |name, _, device| {
+        each_device_with(Label::MakerYield, idle_clock_held, |name, _, device| {
             let core = device.core();
             let counters = device.counters();
             // The idle clock held: nothing is passed over before the test moves it on, and the

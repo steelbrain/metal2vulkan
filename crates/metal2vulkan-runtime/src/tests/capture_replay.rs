@@ -194,6 +194,7 @@ mod on_device {
     use crate::fault::RangeKind;
     use crate::floor::DriverBug;
     use crate::memory::{MakerTest, Memory};
+    use crate::tests::command::on_device::idle_clock_held;
     use crate::tests::devices_of_the_cfgs_kind;
     use crate::tests::import::on_device::{free, host_memory, releasing};
     use crate::{
@@ -241,7 +242,7 @@ mod on_device {
         let devices = devices_of_the_cfgs_kind(&instance);
         assert!(!devices.is_empty(), "no device of this cfg's kind");
         for (name, physical) in &devices {
-            let device = Device::new(physical, DeviceOptions::default())
+            let device = Device::new(physical, idle_clock_held())
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             let core = device.core();
             core.pool.await_internals();
@@ -521,7 +522,7 @@ mod on_device {
         let devices = devices_of_the_cfgs_kind(&instance);
         assert!(!devices.is_empty(), "no device of this cfg's kind");
         for (name, physical) in &devices {
-            let device = Device::new(physical, DeviceOptions::default())
+            let device = Device::new(physical, idle_clock_held())
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             let core = device.core();
             core.pool.await_internals();
@@ -834,7 +835,7 @@ mod on_device {
         assert!(!devices.is_empty(), "no device of this cfg's kind");
         for (name, physical) in &devices {
             for ring in [false, true] {
-                let device = Device::new(physical, DeviceOptions::default())
+                let device = Device::new(physical, idle_clock_held())
                     .unwrap_or_else(|error| panic!("{name}: {error}"));
                 let core = device.core();
                 // Never quiet by the clock, so what the thread does not make is the replays' doing.

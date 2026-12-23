@@ -1222,6 +1222,11 @@ pub(crate) struct Pool {
     /// ([`hold_idle_clock`](Self::hold_idle_clock)).
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     held_clock: AtomicU64,
+    /// For the device tests: whether that hold is the one from the pool's making
+    /// ([`hold_idle_clock_from_making`](Self::hold_idle_clock_from_making)), which the test's own
+    /// takes over.
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    held_from_making: AtomicBool,
     /// For the device tests: the gate a step of the idle rule meets once with the pool's lock
     /// dropped ([`gate_window`](Self::gate_window)).
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
@@ -1774,6 +1779,8 @@ impl Pool {
             release_gates: Mutex::new(Vec::new()),
             #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
             held_clock: AtomicU64::new(0),
+            #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+            held_from_making: AtomicBool::new(false),
         }
     }
 
@@ -2188,12 +2195,29 @@ impl Pool {
         // The quiet time runs from the held time, set under the pool's lock with the hold, so no
         // pass reads the one without the other.
         let state = self.lock();
-        let at = crate::host_time().max(1);
-        let was = (self.held_clock).swap(at, Ordering::SeqCst);
-        assert_eq!(was, 0, "the idle clock is held already");
+        let held = self.held_clock.load(Ordering::SeqCst);
+        let at = match self.held_from_making.swap(false, Ordering::SeqCst) {
+            true => held,
+            false => {
+                assert_eq!(held, 0, "the idle clock is held already");
+                crate::host_time().max(1)
+            }
+        };
+        self.held_clock.store(at, Ordering::SeqCst);
         self.last_event.store(at, Ordering::SeqCst);
         drop(state);
         IdleClockHold(self)
+    }
+
+    /// For the device tests: holds the idle clock at the host time now, before the block-maker
+    /// thread starts (`DeviceOptions::idle_clock_held`). [`hold_idle_clock`](Self::hold_idle_clock)
+    /// takes the hold over, at the time it is held at; without one it lasts as long as the device.
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    pub(crate) fn hold_idle_clock_from_making(&self) {
+        let at = crate::host_time().max(1);
+        self.held_clock.store(at, Ordering::SeqCst);
+        self.last_event.store(at, Ordering::SeqCst);
+        self.held_from_making.store(true, Ordering::SeqCst);
     }
 
     /// For the device tests: has the block-maker thread finish a pass begun after this call,

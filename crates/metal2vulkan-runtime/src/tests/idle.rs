@@ -17,7 +17,8 @@
 mod on_device {
     use crate::memory::{IDLE_AGE_NANOS, IDLE_EVENTS, QUIET_NANOS};
     use crate::tests::command::on_device::{
-        each_device, finished, pass_events, shared_event, stocked, within, Stocked, PATIENCE,
+        each_device, each_device_with, finished, idle_clock_held, pass_events, shared_event,
+        stocked, within, Stocked, PATIENCE,
     };
     use crate::tests::labels::Label;
     use crate::{
@@ -163,7 +164,7 @@ mod on_device {
     #[test]
     fn every_device_holds_idle_long_allocations_of_stepping_lengths_under_their_bound() {
         use crate::memory::{ALLOCATION_LEN, IDLE_LONG_BYTES};
-        each_device(Label::IdleLongBound, |name, _, device| {
+        each_device_with(Label::IdleLongBound, idle_clock_held, |name, _, device| {
             let core = device.core();
             let pool = &core.pool;
             let counters = device.counters();

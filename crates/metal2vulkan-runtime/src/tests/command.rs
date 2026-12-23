@@ -394,6 +394,15 @@ pub(crate) mod on_device {
         on_each_device(test, &instance, body);
     }
 
+    /// The options of a device whose idle clock is held from its making
+    /// (`DeviceOptions::idle_clock_held`), for a test that counts what its pool made or freed.
+    pub(crate) fn idle_clock_held() -> DeviceOptions {
+        DeviceOptions {
+            idle_clock_held: true,
+            ..DeviceOptions::default()
+        }
+    }
+
     /// [`each_device`] with `options` for each device.
     pub(crate) fn each_device_with(
         test: Label,
@@ -4729,7 +4738,7 @@ pub(crate) mod on_device {
             let hook = Arc::new(Hook::default());
             let options = DeviceOptions {
                 block_mappings: Some(hook.clone() as Arc<dyn BlockMappings>),
-                ..DeviceOptions::default()
+                ..idle_clock_held()
             };
             let device = Device::new(physical, options).expect("a device");
             let counters = device.counters();
@@ -4819,7 +4828,7 @@ pub(crate) mod on_device {
             let hook = Arc::new(Hook::default());
             let options = DeviceOptions {
                 block_mappings: Some(hook.clone() as Arc<dyn BlockMappings>),
-                ..DeviceOptions::default()
+                ..idle_clock_held()
             };
             let device = Device::new(physical, options).expect("a device");
             let counters = device.counters();
@@ -4921,7 +4930,7 @@ pub(crate) mod on_device {
             let hook = Arc::new(Hook::default());
             let options = DeviceOptions {
                 block_mappings: Some(hook.clone() as Arc<dyn BlockMappings>),
-                ..DeviceOptions::default()
+                ..idle_clock_held()
             };
             let device = Device::new(physical, options).expect("a device");
             let counters = device.counters();
@@ -4989,7 +4998,7 @@ pub(crate) mod on_device {
             let hook = Arc::new(Hook::default());
             let options = DeviceOptions {
                 block_mappings: Some(hook.clone() as Arc<dyn BlockMappings>),
-                ..DeviceOptions::default()
+                ..idle_clock_held()
             };
             let device = Device::new(physical, options).expect("a device");
             let counters = device.counters();

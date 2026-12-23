@@ -819,6 +819,12 @@ pub struct DeviceOptions {
     /// from its first work on.
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     pub(crate) maker: memory::MakerTest,
+    /// For the device tests: the idle clock is held from the pool's making on, until the test's own
+    /// hold of it ([`memory::Pool::hold_idle_clock`]) drops, or for the device's life. For a test
+    /// that counts what the pool made or freed: however late its thread runs, the quiet time
+    /// ([`memory::QUIET_NANOS`]) does not pass before it looks.
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    pub(crate) idle_clock_held: bool,
     /// For the device tests: bytes added to the device address each allocation of the pool reads
     /// (`vkGetBufferDeviceAddress`), as a device that places its memory there would answer; 0
     /// for the device's own answer.
@@ -1346,6 +1352,10 @@ impl Device {
             granularity,
             alignment,
         );
+        #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+        if options.idle_clock_held {
+            pool.hold_idle_clock_from_making();
+        }
         let submit_calls = Arc::new(SubmitCalls::new(counters.clone()));
         let reaper = Reaper::new(counters.clone());
         let live = instance.teardowns().live();

@@ -14,7 +14,9 @@
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
     use crate::memory::{IDLE_AGE_NANOS, IDLE_EVENTS};
-    use crate::tests::command::on_device::{each_device, each_device_in_both_forms};
+    use crate::tests::command::on_device::{
+        each_device_in_both_forms_with, each_device_with, idle_clock_held,
+    };
     use crate::tests::compute::on_device::WORDS;
     use crate::tests::labels::Label;
     use crate::tests::managed::on_device::two_copy_rule;
@@ -37,7 +39,7 @@ mod on_device {
     /// reserve, and the next take of a unit is device-local.
     #[test]
     fn every_device_gives_back_a_spilled_reserve_once_a_device_local_one_is_idle() {
-        each_device(Label::SpillReserve, |name, _, device| {
+        each_device_with(Label::SpillReserve, idle_clock_held, |name, _, device| {
             let core = device.core();
             let counters = device.counters();
             let unit = MemoryClass::Private.block_len();
@@ -99,7 +101,7 @@ mod on_device {
 
     #[test]
     fn every_device_spills_private_memory_out_of_device_memory() {
-        each_device_in_both_forms(Label::Spill, |name, _, device| {
+        each_device_in_both_forms_with(Label::Spill, idle_clock_held, |name, _, device| {
             let core = device.core();
             let counters = device.counters();
             wait_until("a wholly free unit in each class", || {

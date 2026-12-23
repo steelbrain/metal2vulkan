@@ -314,15 +314,15 @@ fn host_memory_takes_the_first_coherent_listed_type_offered() {
 pub(crate) mod on_device {
     use crate::memory::Release;
     use crate::tests::command::on_device::{
-        each_device, each_device_in_both_forms, finished, stocked, within, Busy,
+        each_device, each_device_in_both_forms, finished, idle_clock_held, stocked, within, Busy,
     };
     use crate::tests::devices_of_the_cfgs_kind;
     use crate::tests::labels::Label;
     use crate::texture::TextureObject;
     use crate::{
-        BufferLayout, CommandBufferError, Device, DeviceLoss, DeviceOptions, Error, ImportHandle,
-        IndexClass, Limit, MemoryClass, Metrics, PixelFormat, Region, StorageMode,
-        TextureDescriptor, TexturePlace, TextureType, TextureUsage,
+        BufferLayout, CommandBufferError, Device, DeviceLoss, Error, ImportHandle, IndexClass,
+        Limit, MemoryClass, Metrics, PixelFormat, Region, StorageMode, TextureDescriptor,
+        TexturePlace, TextureType, TextureUsage,
     };
     use ash::vk;
     use std::alloc::Layout;
@@ -1065,7 +1065,7 @@ pub(crate) mod on_device {
         let devices = devices_of_the_cfgs_kind(&instance);
         assert!(!devices.is_empty(), "no device of this cfg's kind");
         for (name, physical) in &devices {
-            let device = Device::open(physical, DeviceOptions::default(), |limits| {
+            let device = Device::open(physical, idle_clock_held(), |limits| {
                 limits.max_memory_allocation_count = MAX;
             })
             .unwrap_or_else(|error| panic!("{name}: {error}"));

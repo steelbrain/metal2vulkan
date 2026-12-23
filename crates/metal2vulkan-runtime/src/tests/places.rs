@@ -94,7 +94,7 @@ fn ranges_under_load_never_overlap_and_end_whole() {
 mod on_device {
     use crate::counters::Site;
     use crate::memory::{IDLE_AGE_NANOS, IDLE_EVENTS};
-    use crate::tests::command::on_device::{pass_events, stocked, PATIENCE};
+    use crate::tests::command::on_device::{idle_clock_held, pass_events, stocked, PATIENCE};
     use crate::tests::devices_of_the_cfgs_kind;
     use crate::texture::TextureObject;
     use crate::{
@@ -215,7 +215,7 @@ mod on_device {
         let devices = devices_of_the_cfgs_kind(&instance);
         assert!(!devices.is_empty(), "no device of this cfg's kind");
         for (name, physical) in &devices {
-            let device = Device::new(physical, DeviceOptions::default())
+            let device = Device::new(physical, idle_clock_held())
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             let core = device.core();
             let counters = device.counters();

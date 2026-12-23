@@ -140,7 +140,9 @@ mod on_device {
     use crate::memory::Internal;
     use crate::memory::{IDLE_AGE_NANOS, IDLE_EVENTS};
     use crate::ring::{Writes, CHUNK, SPARE};
-    use crate::tests::command::on_device::{finished, pass_events, stocked, Stocked, PATIENCE};
+    use crate::tests::command::on_device::{
+        finished, idle_clock_held, pass_events, stocked, Stocked, PATIENCE,
+    };
     use crate::tests::compute::on_device::{add, WORDS};
     use crate::tests::devices_of_the_cfgs_kind;
     use crate::tests::labels::Label;
@@ -467,7 +469,7 @@ mod on_device {
     fn device_with(hook: &Arc<Hook>, physical: &crate::PhysicalDevice, name: &str) -> Device {
         let options = DeviceOptions {
             block_mappings: Some(Arc::clone(hook) as Arc<dyn BlockMappings>),
-            ..DeviceOptions::default()
+            ..idle_clock_held()
         };
         let device =
             Device::new(physical, options).unwrap_or_else(|error| panic!("{name}: {error}"));
@@ -841,7 +843,7 @@ mod on_device {
         let devices = devices_of_the_cfgs_kind(&instance);
         assert!(!devices.is_empty(), "no device of this cfg's kind");
         for (name, physical) in &devices {
-            let device = Device::new(physical, DeviceOptions::default())
+            let device = Device::new(physical, idle_clock_held())
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             let core = device.core();
             core.pool.await_internals();
@@ -1290,6 +1292,8 @@ mod on_device {
                     wait_until("the unit made ahead", || {
                         core.pool.stocked(MemoryClass::Shared)
                     });
+                    // From here on the idle age is the host clock's.
+                    drop(core.pool.hold_idle_clock());
                     device.release_block(unit).expect("a release");
                     pass_events(&device, IDLE_EVENTS);
                     None
@@ -2241,7 +2245,7 @@ mod on_device {
         let devices = devices_of_the_cfgs_kind(&instance);
         assert!(!devices.is_empty(), "no device of this cfg's kind");
         for (name, physical) in &devices {
-            let device = Device::new(physical, DeviceOptions::default())
+            let device = Device::new(physical, idle_clock_held())
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             let core = device.core();
             let counters = device.counters();
@@ -2267,6 +2271,8 @@ mod on_device {
             let made_ahead = counters.gauges().shared_idle_bytes;
             assert_eq!(made_ahead, len, "{name}: one Shared allocation made ahead");
             let before = counters.metrics();
+            // From here on the frees are the host clock's, while the commits go on.
+            drop(core.pool.hold_idle_clock());
 
             // Commits every 2 ms: a block given back 0.5 seconds in, the second once the first's
             // free ended, until the second's free ended.
@@ -2391,6 +2397,8 @@ mod on_device {
         for (name, physical) in &devices {
             let hook = Arc::new(Hook::default());
             let device = device_with(&hook, physical, name);
+            // The idle rule frees on the host's clock throughout.
+            drop(device.core().pool.hold_idle_clock());
             let counters = device.counters();
             let worker = device.clone();
             let mappings = Arc::clone(&hook);
@@ -2494,7 +2502,7 @@ mod on_device {
         let devices = devices_of_the_cfgs_kind(&instance);
         assert!(!devices.is_empty(), "no device of this cfg's kind");
         for (name, physical) in &devices {
-            let device = Device::open(physical, DeviceOptions::default(), |limits| {
+            let device = Device::open(physical, idle_clock_held(), |limits| {
                 limits.max_memory_allocation_count = MAX;
             })
             .unwrap_or_else(|error| panic!("{name}: {error}"));
