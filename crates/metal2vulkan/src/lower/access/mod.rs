@@ -115,7 +115,6 @@ pub mod quad;
 pub(crate) mod root_sets;
 pub mod table;
 pub mod tile;
-pub(crate) mod tile_memory;
 
 pub use emit::emit;
 

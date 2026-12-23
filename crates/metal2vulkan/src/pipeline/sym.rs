@@ -334,19 +334,15 @@ pub enum SpecKey {
     /// 1): Metal's `[[amplification_count]]`. A Vulkan pipeline is created per view mask, so the
     /// count is fixed with it.
     AmplificationCount,
-    /// The compute encoder's imageblock width (`setImageblockWidth:height:`, default 0); in a
-    /// fragment function that reaches its tile's threadgroup memory, the render pass's tile
-    /// width.
+    /// The compute encoder's imageblock width (`setImageblockWidth:height:`, default 0).
     ImageblockWidth,
-    /// The compute encoder's imageblock height (`setImageblockWidth:height:`, default 0); in a
-    /// fragment function that reaches its tile's threadgroup memory, the render pass's tile
-    /// height.
+    /// The compute encoder's imageblock height (`setImageblockWidth:height:`, default 0).
     ImageblockHeight,
     /// The width of the render area a tile dispatch covers (`renderTargetWidth`, default 0).
     RenderAreaWidth,
     /// The height of the render area a tile dispatch covers (`renderTargetHeight`, default 0).
     RenderAreaHeight,
-    /// The byte offset of a tile or fragment function's threadgroup argument `i` in its tile's
+    /// The byte offset of a tile function's threadgroup argument `i` in its tile's
     /// threadgroup memory (`setThreadgroupMemoryLength:offset:atIndex:`, default 0).
     TgOffset(u32),
     /// The bytes of each tile's threadgroup memory: the render pass's `threadgroupMemoryLength`

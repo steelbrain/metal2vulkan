@@ -243,9 +243,6 @@ pub struct EmitCx<'a> {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Invariant {
     Push(PushField),
-    /// A fragment function's tile's first word in the pass's tile memory buffer
-    /// (`access::tile_memory::base`), computed at entry (`access::tile_memory::emit_entry`).
-    TileBase,
     /// A kernel's slot of the runtime's private arena, placed as a pointer to its words
     /// ([`EmitCx::arena_slot`]), in the function's first block.
     ArenaSlot,
@@ -447,22 +444,6 @@ impl<'a> EmitCx<'a> {
         }
         let v = self.load_push_field(fb, field)?;
         self.remember(fb, Invariant::Push(field), v);
-        Ok(v)
-    }
-
-    /// The first word of a fragment function's tile memory in the pass's buffer, the tile that
-    /// `tile` places (`access::tile_memory::base`), computed once where it dominates:
-    /// `access::tile_memory::emit_entry` computes it in the function's first block.
-    pub(crate) fn tile_base(
-        &mut self,
-        fb: &mut FunctionBuilder<'_>,
-        tile: crate::memory::arena::FragmentTile,
-    ) -> BResult<SValue> {
-        if let Some(v) = self.recall(fb, Invariant::TileBase) {
-            return Ok(v);
-        }
-        let v = crate::lower::access::tile_memory::base(self, fb, tile)?;
-        self.remember(fb, Invariant::TileBase, v);
         Ok(v)
     }
 

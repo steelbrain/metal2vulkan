@@ -153,10 +153,7 @@ pub enum RuntimeFact {
     /// the pass's `threadgroupMemoryLength`). The consumer
     /// specializes `SpecKey::TgOffset(index)`, `SpecKey::TileThreadgroupLength` and
     /// `SpecKey::TileGridWidth`, binds the pass's `SyntheticBinding::TileMemory`, and refuses an
-    /// index the encoder did not set. A fragment
-    /// function's threadgroup arguments are the same memory: its draws read and write it in the
-    /// buffer, at its tile, which `SpecKey::ImageblockWidth` and `SpecKey::ImageblockHeight` (the
-    /// pass's tile size) place.
+    /// index the encoder did not set.
     TileThreadgroupMemory { index: u32 },
     /// The tile function declares an explicit imageblock that stands alone (no implicit one
     /// beside it, and not aliased onto one), of `data_size` bytes (`air.imageblock_data_size`)

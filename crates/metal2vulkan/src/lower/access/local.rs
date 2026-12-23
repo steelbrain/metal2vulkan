@@ -88,10 +88,9 @@
 //! Selecting a threadgroup access or parameter fixes the arena's shape once per function: the
 //! static part is checked against `maxComputeSharedMemorySize` there (`TgShape::check`), and the
 //! function depends on `ThreadgroupMemoryLength` of every region (the arena's layout does).
-//! A fragment function's threadgroup memory is its tile's, which persists across the render pass
-//! (`access::tile_memory`): its arena is that memory in the pass's buffer, no workgroup array, and
-//! a function's arguments make a tile function's and a fragment function's arena alike depend on
-//! `TileThreadgroupMemory` of each. No other stage has threadgroup memory.
+//! A fragment function's threadgroup memory is its tile's, which persists across the render pass:
+//! it is not implemented (`Unsupported{TileShading, NotImplemented}`). A tile function's arguments
+//! make its arena depend on `TileThreadgroupMemory` of each. No other stage has threadgroup memory.
 //!
 //! Atomics on the threadgroup arena and memory intrinsics on either arena are `access::atomic`'s
 //! and `access::copy`'s, which reach the arenas through this module.
@@ -802,8 +801,8 @@ pub(super) fn use_arena(cx: &mut SelectCx<'_>, arena: Arena) -> Result<(), Error
             }
             // A fragment function's threadgroup memory is its tile's: one allocation per tile,
             // shared by every fragment of the tile and kept across the render pass's draws and
-            // tile dispatches (MSL §4.4), as a tile function's is (`tile_memory`). An object or
-            // mesh function's is its workgroup's, as a kernel's.
+            // tile dispatches (MSL §4.4), as a tile function's is. An object or mesh function's is
+            // its workgroup's, as a kernel's.
             let fragment = match cx.stage {
                 Stage::Kernel | Stage::Object | Stage::Mesh => false,
                 Stage::Fragment => true,
@@ -816,33 +815,26 @@ pub(super) fn use_arena(cx: &mut SelectCx<'_>, arena: Arena) -> Result<(), Error
                 return Err(super::tile::threadgroup_variable());
             }
             let mut shape = TgShape::of(&cx.memory.tg_arena);
-            // A fragment function's arena is its tile's memory in the pass's buffer, no
-            // `Workgroup` variable.
-            if !fragment {
-                zero_threadgroup(cx)?;
-            }
             if fragment {
-                // Its arguments are its tile's memory in the pass's buffer, no workgroup array.
-                if shape.regions.is_empty() {
-                    return Err(refuse(AccessCause::StageMemory));
-                }
-                shape.fragment = Some(super::tile_memory::plan(cx));
-            } else {
-                shape.check(crate::lower::mesh::workgroup_limit(cx))?;
-                // An object function's arguments, whose lengths the render encoder sets: the
-                // binder checks them beside its arena's static part and its payload.
-                if cx.stage == Stage::Object && !shape.regions.is_empty() {
-                    let word = |bytes: u64| u32::try_from(bytes).unwrap_or(u32::MAX);
-                    cx.facts.insert(RuntimeFact::ObjectThreadgroupArena {
-                        static_bytes: word(shape.static_bytes().unwrap_or(u64::MAX)),
-                        payload: crate::lower::mesh::payload_extent(cx).map(word),
-                    });
-                }
+                return Err(match shape.regions.is_empty() {
+                    true => refuse(AccessCause::StageMemory),
+                    false => super::tile::not_implemented(),
+                });
+            }
+            zero_threadgroup(cx)?;
+            shape.check(crate::lower::mesh::workgroup_limit(cx))?;
+            // An object function's arguments, whose lengths the render encoder sets: the binder
+            // checks them beside its arena's static part and its payload.
+            if cx.stage == Stage::Object && !shape.regions.is_empty() {
+                let word = |bytes: u64| u32::try_from(bytes).unwrap_or(u32::MAX);
+                cx.facts.insert(RuntimeFact::ObjectThreadgroupArena {
+                    static_bytes: word(shape.static_bytes().unwrap_or(u64::MAX)),
+                    payload: crate::lower::mesh::payload_extent(cx).map(word),
+                });
             }
             // A tile function's arguments are its tile's threadgroup memory, which the render
-            // pass keeps across its tile dispatches (`tile::wrap_entry`), and so are a fragment
-            // function's.
-            shape.tile = (fragment || super::tile::is_tile(cx)) && !shape.regions.is_empty();
+            // pass keeps across its tile dispatches (`tile::wrap_entry`).
+            shape.tile = super::tile::is_tile(cx) && !shape.regions.is_empty();
             // Only a kernel's own workgroup arena may be of `float` words.
             let floats = cx.stage == Stage::Kernel && !super::tile::is_tile(cx);
             if !floats {
@@ -1350,9 +1342,6 @@ pub(crate) fn access(
     use_arena(cx, arena)?;
     if value.is_some() {
         writable(cx, arena)?;
-    }
-    if value.is_some() && arena == Arena::Threadgroup {
-        super::tile_memory::written(cx)?;
     }
     let align = align.map_or(1, |a| a.bytes());
     let proven = cx.memory.proven_align(cx.entry, ptr);
@@ -2205,28 +2194,22 @@ fn swapped(pred: IntPredicate) -> IntPredicate {
     }
 }
 
-/// The declaration of `arena` as the open function reaches it: for a fragment function's tile
-/// memory, with the fragment's tile's first word in the pass's buffer.
+/// The declaration of `arena` as the open function reaches it: for a private arena in device
+/// memory, with the invocation's slot.
 pub(super) fn decl_of(
     cx: &mut EmitCx<'_>,
     fb: &mut FunctionBuilder<'_>,
     arena: Arena,
 ) -> BResult<ArenaDecl> {
     let d = &cx.decl.families.access.local;
-    let (found, fragment) = match arena {
-        Arena::Threadgroup => (
-            d.tg.as_ref().map(|t| t.decl),
-            d.tg.as_ref().and_then(|t| t.fragment),
-        ),
-        Arena::Private => (d.private, None),
-        Arena::Payload => (d.payload, None),
+    let found = match arena {
+        Arena::Threadgroup => d.tg.as_ref().map(|t| t.decl),
+        Arena::Private => d.private,
+        Arena::Payload => d.payload,
     };
     let Some(mut decl) = found else {
         return Err(cx.fail(format!("the {arena:?} arena is not declared")));
     };
-    if let Some(tile) = fragment {
-        decl.tile_base = Some(cx.tile_base(fb, tile)?);
-    }
     if arena == Arena::Private && cx.plan.families.access.local.private_device {
         decl.slot = Some(cx.arena_slot(fb)?);
     }

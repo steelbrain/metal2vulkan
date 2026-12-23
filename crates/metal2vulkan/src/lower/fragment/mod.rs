@@ -508,10 +508,8 @@ pub(crate) fn loops(plan: &Plan) -> bool {
     plan.families.fragment.coverage.is_some_and(|c| c.looped)
 }
 
-/// The work before the body, in the function's first block: place the fragment's tile in the
-/// pass's tile memory.
+/// The work before the body, in the function's first block: the reads hoisted there.
 pub fn emit_entry(cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>) -> BResult<()> {
-    crate::lower::access::tile_memory::emit_entry(cx, fb)?;
     // The reads where some of the quad may have left, made here, where every invocation of the
     // quad runs, before any instruction of the body.
     let hoisted: Vec<_> = cx

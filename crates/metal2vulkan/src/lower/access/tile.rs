@@ -82,8 +82,7 @@
 //! in the function is a plain threadgroup one. Tiles are disjoint, one threadgroup each, so no word
 //! is copied by two threadgroups. A tile function that declares threadgroup variables is
 //! `InvalidDescriptor(TileThreadgroupVariable)`, as Metal refuses its pipeline. A fragment
-//! function's arguments are the same memory, which it reaches in the buffer itself
-//! (`access::tile_memory`).
+//! function's arguments are the same memory, which is not implemented.
 //!
 //! **An explicit imageblock that stands alone**: one no implicit imageblock stands beside and that
 //! is not aliased onto one. Metal keeps it in the tile memory a fragment function's
@@ -147,7 +146,7 @@ use crate::spirv::ir::{
 
 use super::imageblock::{self, ImageblockStrategy};
 
-fn not_implemented() -> Error {
+pub(super) fn not_implemented() -> Error {
     Unsupported::not_implemented(Feature::TileShading).into()
 }
 
@@ -163,21 +162,16 @@ pub(crate) fn is_tile(cx: &SelectCx<'_>) -> bool {
 
 /// The refusal of a tile function that declares threadgroup variables (`local::use_arena`,
 /// [`finish`]), as Metal refuses its pipeline: its threadgroup memory is its tile's, its
-/// `[[threadgroup(n)]]` arguments alone. A fragment function's is too (`access::tile_memory`), and
-/// Metal's compiler refuses its threadgroup variables.
+/// `[[threadgroup(n)]]` arguments alone. A fragment function's is too, and Metal's compiler refuses
+/// its threadgroup variables.
 pub(crate) fn threadgroup_variable() -> Error {
     Error::InvalidDescriptor(crate::error::DescriptorError::TileThreadgroupVariable)
 }
 
 /// Whether the tile function's threadgroup arena holds its tile's threadgroup memory: its
-/// `[[threadgroup(n)]]` arguments (`TgShape::tile`), which the entry stages ([`wrap_entry`]). A
-/// fragment function's (`TgShape::fragment`) is the pass's buffer itself, which nothing stages.
+/// `[[threadgroup(n)]]` arguments (`TgShape::tile`), which the entry stages ([`wrap_entry`]).
 pub fn has_memory(access: &super::AccessPlan) -> bool {
-    access
-        .local
-        .tg
-        .as_ref()
-        .is_some_and(|s| s.tile && s.fragment.is_none())
+    access.local.tg.as_ref().is_some_and(|s| s.tile)
 }
 
 /// One color attachment a layout of the tile function holds.

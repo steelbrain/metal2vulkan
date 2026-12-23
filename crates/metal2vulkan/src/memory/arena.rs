@@ -60,15 +60,6 @@
 //! in the layout. A tile function has no static threadgroup objects (Metal refuses its pipeline).
 //! The imageblock follows the tile's memory.
 //!
-//! **A fragment function's arena** (`TgShape::fragment`) is its tile's threadgroup memory itself,
-//! with no array of its own: a fragment has no workgroup, and the tile's fragments, its tile
-//! dispatches and the pass's other draws all share that memory. Its words are the fragment's tile's
-//! in the pass's `SyntheticBinding::TileMemory` storage buffer ([`ArenaDecl::tile_base`]: from word
-//! `t · TileThreadgroupLength / 4`, `t` the tile of the fragment's pixel,
-//! `lower::access::tile_memory`), its size `SpecKey::TileThreadgroupLength`, and region `n` at
-//! `SpecKey::TgOffset(n)` as a tile function's. Its sub-word stores are `Device`-scope word
-//! atomics: the words are a storage buffer's.
-//!
 //! **`maxComputeSharedMemorySize`** ([`TgShape::check`]): the static part (the objects, and the
 //! aligned start of the regions when there are any) is checked here against the profile; the
 //! specialized total, [`TgShape::static_bytes`] plus each region's length rounded up to 16, is
@@ -81,7 +72,7 @@ use crate::device::requirements::VkLimit;
 use crate::error::{Capability, Error, Feature, Unsupported};
 use crate::memory::leaf::{Coherence, WordMem, WordOps};
 use crate::memory::plan::ArenaLayout;
-use crate::pipeline::sym::{ResourceKind, ResourceSlot, SpecKey, Stage, SyntheticBinding};
+use crate::pipeline::sym::{SpecKey, Stage};
 use crate::spirv::builder::{FunctionBuilder, ModuleBuilder};
 use crate::spirv::error::{BResult, BuildError, Dangling};
 use crate::spirv::ids::{ConstId, GlobalId, TypeId, Value};
@@ -152,10 +143,6 @@ pub struct TgShape {
     /// A tile function's arena: the regions lie in the tile's threadgroup memory at the offsets
     /// the encoder sets (the module docs).
     pub tile: bool,
-    /// A fragment function's arena: the tile's threadgroup memory in the pass's buffer, the tile
-    /// that of the pixel of the `FragCoord` input, stage-IO object `fragment` (the module docs).
-    /// `tile` holds too.
-    pub fragment: Option<usize>,
     /// Whether the arena's words are `float`s (the module docs).
     pub words: TgWords,
     /// The bytes of workgroup memory the arena's array may take: the entry's limit less the
@@ -176,7 +163,6 @@ impl TgShape {
             regions: layout.dynamic.iter().map(|r| (r.param, r.index)).collect(),
             imageblock: None,
             tile: false,
-            fragment: None,
             words: TgWords::Unseen,
             room: u64::from(u32::MAX),
             scratch: None,
@@ -322,11 +308,6 @@ pub struct ArenaDecl {
     pub arena: Arena,
     pub global: Option<GlobalId>,
     pub size: ConstId,
-    /// A fragment function's threadgroup arena (the module docs): `global` is the pass's tile
-    /// memory buffer, a storage view, whose word `tile_base` (a `u32` of the function that emits
-    /// the access, `lower::access::tile_memory::base`) is the arena's word 0. `None` for an
-    /// arena that is its own array, and in the declaration, before a function computes it.
-    pub tile_base: Option<Value>,
     /// An arena of `float` words (the module docs): `global` is a `float` array.
     pub floats: bool,
     /// A private arena in device memory (`memory::plan::ArenaLayout::device`): the invocation's
@@ -336,7 +317,7 @@ pub struct ArenaDecl {
     pub slot: Option<Value>,
     /// A threadgroup arena's array bytes: its end (`size`) and the sink after it, within the
     /// device's limit (`sink_at`); an access the IR does not prove in range is clamped below them
-    /// ([`clamp_bound`]). `None` for any other arena, a fragment function's tile memory among them.
+    /// ([`clamp_bound`]). `None` for any other arena.
     pub array: Option<ConstId>,
 }
 
@@ -347,21 +328,6 @@ pub struct TgDecl {
     pub decl: ArenaDecl,
     pub regions: Vec<(u32, ConstId)>,
     pub imageblock: Option<ConstId>,
-    /// A fragment function's tile memory (`TgShape::fragment`): what places its tile in the
-    /// pass's buffer.
-    pub fragment: Option<FragmentTile>,
-}
-
-/// What places a fragment's tile in the pass's tile memory buffer (the module docs): the
-/// `FragCoord` input's stage-IO object, and the specialization constants `SpecKey::TileGridWidth`
-/// (the tiles across the render area) and `SpecKey::ImageblockWidth` and
-/// `SpecKey::ImageblockHeight` (the pass's tile size).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct FragmentTile {
-    pub coord: usize,
-    pub grid: ConstId,
-    pub width: ConstId,
-    pub height: ConstId,
 }
 
 fn u32_ty(mb: &mut ModuleBuilder) -> BResult<TypeId> {
@@ -562,10 +528,6 @@ pub fn declare_threadgroup(
     zeroed: bool,
 ) -> BResult<TgDecl> {
     let u32_ = u32_ty(mb)?;
-    // Its tile's memory in the pass's buffer: no `Workgroup` variable.
-    if let Some(coord) = shape.fragment {
-        return declare_fragment(mb, shape, coord);
-    }
     let mut regions = Vec::with_capacity(shape.regions.len());
     let mut imageblock = None;
     let size = if shape.regions.is_empty() && shape.imageblock.is_none() {
@@ -631,51 +593,11 @@ pub fn declare_threadgroup(
             global: Some(global),
             size: end.id(mb)?,
             array: Some(array_bytes.id(mb)?),
-            tile_base: None,
             floats,
             slot: None,
         },
         regions,
         imageblock,
-        fragment: None,
-    })
-}
-
-/// Declare a fragment function's threadgroup arena, its tile's memory (the module docs): the
-/// pass's tile memory buffer, a storage view of the fragment stage, each region at its
-/// `SpecKey::TgOffset`, and the size `SpecKey::TileThreadgroupLength`. A fragment has no
-/// imageblock region: the product refuses a fragment function's imageblock
-/// (`Feature::Imageblocks`).
-fn declare_fragment(mb: &mut ModuleBuilder, shape: &TgShape, coord: usize) -> BResult<TgDecl> {
-    let u32_ = u32_ty(mb)?;
-    let slot = ResourceSlot {
-        stage: Stage::Fragment,
-        kind: ResourceKind::Synthetic(SyntheticBinding::TileMemory),
-        index: 0,
-    };
-    let view = crate::memory::views::declare_at(mb, slot)?;
-    let mut regions = Vec::with_capacity(shape.regions.len());
-    for &(param, index) in &shape.regions {
-        regions.push((param, tile_offset(mb, index)?));
-    }
-    Ok(TgDecl {
-        decl: ArenaDecl {
-            arena: Arena::Threadgroup,
-            global: Some(view.global),
-            size: tile_length(mb)?,
-            tile_base: None,
-            floats: false,
-            slot: None,
-            array: None,
-        },
-        regions,
-        imageblock: None,
-        fragment: Some(FragmentTile {
-            coord,
-            grid: mb.spec(SpecKey::TileGridWidth, u32_, ConstBits(0))?,
-            width: mb.spec(SpecKey::ImageblockWidth, u32_, ConstBits(0))?,
-            height: mb.spec(SpecKey::ImageblockHeight, u32_, ConstBits(0))?,
-        }),
     })
 }
 
@@ -711,7 +633,6 @@ pub fn declare_payload(mb: &mut ModuleBuilder, size: u64) -> BResult<ArenaDecl> 
         arena: Arena::Payload,
         global: Some(global),
         size: bytes,
-        tile_base: None,
         floats: false,
         slot: None,
         array: None,
@@ -733,7 +654,6 @@ pub fn declare_private(mb: &mut ModuleBuilder, size: u64, device: bool) -> BResu
         arena: Arena::Private,
         global,
         size: bytes,
-        tile_base: None,
         floats: false,
         slot: None,
         array: None,
@@ -750,8 +670,7 @@ pub fn declare_private(mb: &mut ModuleBuilder, size: u64, device: bool) -> BResu
 pub struct ArenaMem(pub ArenaDecl, pub WordOps);
 
 impl ArenaMem {
-    /// A pointer to word `word` (a `u32` index) of the arena: of its array, for a fragment
-    /// function's tile memory word `tile_base + word` of the pass's buffer, or for a private arena
+    /// A pointer to word `word` (a `u32` index) of the arena: of its array, or for a private arena
     /// in device memory element `word` of its slot's words, the `PhysicalStorageBuffer` word
     /// `4 · word` bytes past the slot: one access chain from the pointer the function placed once.
     pub fn ptr(&self, fb: &mut FunctionBuilder<'_>, word: Value) -> BResult<Value> {
@@ -765,28 +684,7 @@ impl ArenaMem {
             }
         };
         let base = fb.module().global_value(global)?;
-        match self.0.tile_base {
-            None => fb.access_chain(base, &[word]),
-            Some(first) => {
-                let at = fb.binary(BinOp::IAdd, first, word)?;
-                let u32_ = u32_ty(fb.module())?;
-                let zero = fb.module().constant(Constant::Scalar {
-                    ty: u32_,
-                    bits: ConstBits(0),
-                })?;
-                let zero = fb.module().const_value(zero)?;
-                fb.access_chain(base, &[zero, at])
-            }
-        }
-    }
-
-    /// The scope of the arena's word atomics: its workgroup's, or for a fragment function's tile
-    /// memory, a storage buffer's, the device's.
-    pub fn scope(&self) -> Scope {
-        match self.0.tile_base {
-            None => Scope::Workgroup,
-            Some(_) => Scope::Device,
-        }
+        fb.access_chain(base, &[word])
     }
 }
 
@@ -843,9 +741,14 @@ impl WordMem for ArenaMem {
             Arena::Threadgroup | Arena::Payload => {
                 // Two relaxed word atomics: neighbouring bytes are shared with other invocations.
                 let clear = fb.binary(BinOp::BitwiseOr, keep, bits)?;
-                let scope = self.scope();
-                fb.atomic(AtomicOp::And, p, scope, Semantics::RELAXED, clear)?;
-                fb.atomic(AtomicOp::Or, p, scope, Semantics::RELAXED, bits)?;
+                fb.atomic(
+                    AtomicOp::And,
+                    p,
+                    Scope::Workgroup,
+                    Semantics::RELAXED,
+                    clear,
+                )?;
+                fb.atomic(AtomicOp::Or, p, Scope::Workgroup, Semantics::RELAXED, bits)?;
                 Ok(())
             }
             Arena::Private => {
@@ -877,7 +780,6 @@ mod tests {
             regions: regions.to_vec(),
             imageblock: None,
             tile: false,
-            fragment: None,
             words: TgWords::Unseen,
             room: 32768,
             scratch: None,

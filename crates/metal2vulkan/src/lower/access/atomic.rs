@@ -684,7 +684,6 @@ pub fn select(
     let mem = if threadgroup {
         local::use_arena(cx, Arena::Threadgroup)?;
         local::composed(cx, Arena::Threadgroup);
-        super::tile_memory::written(cx)?;
         AtomicMem::Threadgroup {
             ptr: local::access_ptr(
                 cx,
@@ -1209,21 +1208,7 @@ pub fn emit(
         None => None,
     };
     let model = barrier::memory_model(cx.plan);
-    // A fragment function's threadgroup memory is its tile's in the pass's buffer, a storage
-    // buffer the whole device reaches: its atomics are `Device`-scope, and order it as device
-    // memory.
-    let tile_base = match a.mem {
-        AtomicMem::Threadgroup { .. } => local::words_decl(cx, fb)?.tile_base,
-        _ => None,
-    };
     let (own, scope) = match a.mem {
-        AtomicMem::Threadgroup { .. } if tile_base.is_some() => (
-            MemFlags {
-                device: true,
-                ..MemFlags::default()
-            },
-            Scope::Device,
-        ),
         AtomicMem::Buffer { .. } => (
             MemFlags {
                 device: true,
@@ -1249,17 +1234,7 @@ pub fn emit(
         ),
     };
     // An AIR 2.9 atomic orders the memories its `mem_flags` name; any other its own. A fragment
-    // function's threadgroup memory is its tile, device memory, whichever memory the atomic itself
-    // accesses; a fragment function without a tile has no threadgroup memory for the flag to order.
-    // A spin read acquires its own.
-    let tile = cx
-        .decl
-        .families
-        .access
-        .local
-        .tg
-        .as_ref()
-        .is_some_and(|t| t.fragment.is_some());
+    // function has no threadgroup memory for the flag to order. A spin read acquires its own.
     let (flags, order) = match a.flags {
         _ if a.spin => (own, MemoryOrder::Acquire),
         Some(f)
@@ -1269,7 +1244,6 @@ pub fn emit(
                 MemFlags {
                     threadgroup: false,
                     threadgroup_imageblock: false,
-                    device: f.device || tile,
                     ..f
                 },
                 a.order,

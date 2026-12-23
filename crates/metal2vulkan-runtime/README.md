@@ -7044,16 +7044,16 @@ cache is answered compile-required on both.
   that driver on that architecture. The other form, `OpBitFieldUExtract(x, 0, N)`, loses the
   device on Intel's Windows driver 101.2145 (UHD 630) at a desktop's first pipelines, so it is not
   used. Test: `tests::narrow`'s `every_device_zero_extends_a_narrow_clamped_sum`.
+- A fragment function over its tile's threadgroup memory (a `[[threadgroup(n)]]` argument of a
+  fragment function) is `Error::Translation` of `Unsupported{TileShading}`, not implemented: the
+  golden table holds the refusal (`engine/cfit_fragment_tile_memory`). No guest of the consumer's
+  can ask for one: Metal's feature set tables give tile shaders and imageblocks from the Apple4
+  family, and both its guests, x86-64 and arm64, answer no Apple family.
 - Some forms are not lowered by the translator's identity domains, which every state is translated
   under, among them forms argument buffers take under `MTLArgumentBuffersTier1` or
   `MTLArgumentBuffersTier2`, which `Device::argument_buffers_support` answers: a state over a
   function that holds one is `Error::Translation` of `Unsupported{IdentityDomains}`, not
   implemented, whose symbol names the first form it holds. By form:
-  - a fragment function over its tile's threadgroup memory (a `[[threadgroup(n)]]` argument of a
-    fragment function): the golden table holds the refusal (`engine/cfit_fragment_tile_memory`). No
-    guest of the consumer's can ask for one: Metal's feature set tables give tile shaders and
-    imageblocks from the Apple4 family, and both its guests, x86-64 and arm64, answer no Apple
-    family;
   - a value from the encoder that the function reads and the identity domains do not source ("an
     encoder value the function reads as F", `F` the `PushField`): a descriptor-form slot's residual
     bind offset on a device whose kernels do not bind their buffers, `SlotBindOffset`; a bound
