@@ -559,11 +559,14 @@ class RuleTests(unittest.TestCase):
         fell = dict(held, **{f"{row}/allocations_in_use@busy2": 1})
         self.assertEqual(self.problems(recs(gauge=fell), None), [
             f"gauge {row}/allocations_in_use: 2 at busy1, 1 at busy2"])
-        # @busy1 is never compared with @200, nor @busy2 read alone.
+        # @busy1 is never compared with @200: each read alone lacks its own pair's other.
         self.assertEqual(self.problems(recs(gauge={f"{row}/blocks@200": 7,
                                                    f"{row}/ring_blocks@busy1": 1,
                                                    f"{row}/allocations_in_use@busy2": 5}),
-                                       None), [])
+                                       None),
+                         [f"gauge {row}/allocations_in_use: 5 at busy2 and no read at busy1 to hold it to",
+                          f"gauge {row}/blocks: 7 at iteration 200 and no read at iteration 100 to hold it to",
+                          f"gauge {row}/ring_blocks: 1 at busy1 and no read at busy2 to hold it to"])
         self.assertEqual(results.GAUGE_POINTS, ("100", "200", "busy1", "busy2", "drop"))
 
     def test_one_half_of_a_gauge_pair_without_the_other_fails_with_no_base(self):

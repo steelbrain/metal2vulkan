@@ -529,6 +529,47 @@ def flat_first(gauges, name, point):
     return first, gauges[f"{name}@{first}"]
 
 
+def half_pairs(gauges):
+    """The problems of GAUGES read at one point of a pair (FLAT_PAIRS) and not at the other: the read
+    that is there is held to nothing. A parked gauge's (PARKED_RECORDS) is held to nothing anyway,
+    and one read only at the device's drop has no pair."""
+    problems = []
+    for key, value in sorted(gauges.items()):
+        name, _, point = key.rpartition("@")
+        other = next((pair[pair[0] == point] for pair in FLAT_PAIRS if point in pair), None)
+        if other is not None and f"{name}@{other}" not in gauges and not name.startswith(PARKED_RECORDS):
+            problems.append(f"gauge {name}: {value} at {read_at(point)} and no read at {read_at(other)} to "
+                            "hold it to")
+    return problems
+
+
+#: The kinds of record a leg names where its base has one and it does not (vanished): the counts and
+#: the gauges a check of its own prints each time it runs.
+NAMED_KINDS = ("metric", "instructions", "gauge")
+#: The most keys a leg's line names of a list that can grow with a suite (vanished,
+#: changed_checks); past them it says how many more.
+NAMED_KEYS = 12
+
+
+def vanished(records, base):
+    """The keys of BASE, a leg's base records (None: none), that its RECORDS lack, `<kind> <key>`,
+    by kind: a check that stopped running prints nothing, and no rule that walks the records present
+    sees it. Named on the leg's line (verdict_line) and failing nothing, since a test renamed or
+    removed leaves its keys the same way. Left out: the metrics whose absence fails the leg
+    (EQUAL_METRICS, SLOW_REUSE), the parked records (PARKED_RECORDS) and the times."""
+    if base is None:
+        return []
+    return [f"{kind} {key}" for kind in NAMED_KINDS for key in sorted(base[kind])
+            if key not in records[kind] and not key.startswith(PARKED_RECORDS)
+            and not (kind == "metric" and (key.startswith(EQUAL_METRICS) or key in SLOW_REUSE))]
+
+
+def named(keys):
+    """KEYS in a leg's line: the first NAMED_KEYS, then how many more."""
+    more = len(keys) - NAMED_KEYS
+    return ", ".join(keys[:NAMED_KEYS]) + (f" and {more} more" if more > 0 else "")
+
+
 def leg_problems(leg, records, base, leg_id=None):
     """What fails a leg: a suite that failed, and its records' problems (record_problems)."""
     problems = []
@@ -555,6 +596,7 @@ def record_problems(leg, records, base, leg_id=None):
         if (was is not None and not name.startswith(PARKED_RECORDS) and value != was[1]
                 and (name.rpartition("/")[2] not in POOL_GAUGES or value > was[1])):
             problems.append(f"gauge {name}: {was[1]} at {read_at(was[0])}, {value} at {point}")
+    problems += half_pairs(gauges)
     most = records["metric"].get(RETURN_MOST)
     if most is not None and most > RETURN_BOUND:
         problems.append(f"metric {RETURN_MOST}: {most} past its bound {RETURN_BOUND}")
@@ -1228,7 +1270,8 @@ def verdict_line(leg_id, leg):
     """A judged leg's one line: its verdict, device, node, suites, records, base (its suites' bases,
     `{suite: sha}`: one sha where they share it, each with its suite where not, `no base` where it
     has none), jobs, the two-queue row's crossed-gap counts where it recorded them
-    (TWO_QUEUE_CROSSED), its first problems, the records it did not count and its parked lines."""
+    (TWO_QUEUE_CROSSED), its first problems, the records it did not count, the keys of its base it did
+    not print (`vanished`, that function's) and its parked lines."""
     tests = ", ".join(f"{name} {s['passed']}/{s['run']}" if s["run"] else f"{name} exit {s['exit']}"
                       for name, s in leg.get("suites", {}).items())
     counted = sum(len(values) for values in leg.get("records", {}).values())
@@ -1247,6 +1290,8 @@ def verdict_line(leg_id, leg):
         tail += " | " + " | ".join(leg["problems"][:4]) + (" ..." if len(leg["problems"]) > 4 else "")
     if leg.get("uncounted"):
         tail += " | not counted: " + ", ".join(leg["uncounted"])
+    if leg.get("vanished"):
+        tail += f" | {len(leg['vanished'])} of its base's records not printed: {named(leg['vanished'])}"
     if leg.get("parked"):
         tail += f" | parked: {len(leg['parked'])} ({leg['parked'][0]}" + (" ..." if len(leg["parked"]) > 1 else "") + ")"
     return f"{head}: {tail}"
