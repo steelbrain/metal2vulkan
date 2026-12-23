@@ -606,24 +606,11 @@ impl<'a> Emit<'a> {
                 *v = n;
             }
         });
-        match &mut kind {
-            InstKind::Br { dest, .. } => *dest = Self::target(fr, *dest, false)?,
-            InstKind::CondBr { t, f, .. } => {
-                *t = Self::target(fr, *t, false)?;
-                *f = Self::target(fr, *f, false)?;
+        kind.try_map_successors(|b| Self::target(fr, b, false))?;
+        if let InstKind::Phi { incoming, .. } = &mut kind {
+            for (_, p) in incoming.iter_mut() {
+                *p = Self::target(fr, *p, true)?;
             }
-            InstKind::Switch { default, cases, .. } => {
-                *default = Self::target(fr, *default, false)?;
-                for (_, b) in cases.iter_mut() {
-                    *b = Self::target(fr, *b, false)?;
-                }
-            }
-            InstKind::Phi { incoming, .. } => {
-                for (_, p) in incoming.iter_mut() {
-                    *p = Self::target(fr, *p, true)?;
-                }
-            }
-            _ => {}
         }
         Ok(kind)
     }

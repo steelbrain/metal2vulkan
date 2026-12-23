@@ -417,29 +417,16 @@ fn map_targets(
     kind: &mut InstKind,
     map_block: &dyn Fn(BlockId) -> Option<BlockId>,
 ) -> Result<(), Error> {
-    let target = |b: BlockId| map_block(b).ok_or_else(|| invariant("a branch to a dropped block"));
-    match kind {
-        InstKind::Br { dest, .. } => *dest = target(*dest)?,
-        InstKind::CondBr { t, f, .. } => {
-            *t = target(*t)?;
-            *f = target(*f)?;
-        }
-        InstKind::Switch { default, cases, .. } => {
-            *default = target(*default)?;
-            for (_, b) in cases.iter_mut() {
-                *b = target(*b)?;
-            }
-        }
-        InstKind::Phi { incoming, .. } => {
-            let kept: Vec<(Value, BlockId)> = incoming
-                .iter()
-                .filter_map(|&(v, b)| Some((v, map_block(b)?)))
-                .collect();
-            *incoming = kept.into_boxed_slice();
-        }
-        _ => {}
+    if let InstKind::Phi { incoming, .. } = kind {
+        let kept: Vec<(Value, BlockId)> = incoming
+            .iter()
+            .filter_map(|&(v, b)| Some((v, map_block(b)?)))
+            .collect();
+        *incoming = kept.into_boxed_slice();
     }
-    Ok(())
+    kind.try_map_successors(|b| {
+        map_block(b).ok_or_else(|| invariant("a branch to a dropped block"))
+    })
 }
 
 /// Keep, for each PHI, one entry per remaining predecessor edge: an edge that a folded branch

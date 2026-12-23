@@ -1405,25 +1405,12 @@ impl Recursion {
                 if let Some(e) = failed {
                     return Err(e);
                 }
-                match &mut kind {
-                    InstKind::Phi { incoming, .. } => {
-                        for (_, b) in incoming.iter_mut() {
-                            *b = shift(*b);
-                        }
+                if let InstKind::Phi { incoming, .. } = &mut kind {
+                    for (_, b) in incoming.iter_mut() {
+                        *b = shift(*b);
                     }
-                    InstKind::Br { dest, .. } => *dest = shift(*dest),
-                    InstKind::CondBr { t, f, .. } => {
-                        *t = shift(*t);
-                        *f = shift(*f);
-                    }
-                    InstKind::Switch { default, cases, .. } => {
-                        *default = shift(*default);
-                        for (_, b) in cases.iter_mut() {
-                            *b = shift(*b);
-                        }
-                    }
-                    _ => {}
                 }
+                kind.try_map_successors(|b| Ok::<_, Error>(shift(b)))?;
                 if let InstKind::Ret(v) = kind {
                     let args: Box<[Value]> = v.into_iter().collect();
                     out.push_inst(

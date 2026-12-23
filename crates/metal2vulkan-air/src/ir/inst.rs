@@ -598,6 +598,29 @@ impl InstKind {
             .chain(cases.iter().map(|&(_, b)| b))
     }
 
+    /// Rename each block a terminator goes to by `f`, in [`InstKind::successors`]' order; nothing
+    /// to a non-terminator, a PHI's incoming blocks among them. The first error ends the walk.
+    pub fn try_map_successors<E>(
+        &mut self,
+        mut f: impl FnMut(BlockId) -> Result<BlockId, E>,
+    ) -> Result<(), E> {
+        match self {
+            InstKind::Br { dest, .. } => *dest = f(*dest)?,
+            InstKind::CondBr { t, f: e, .. } => {
+                *t = f(*t)?;
+                *e = f(*e)?;
+            }
+            InstKind::Switch { default, cases, .. } => {
+                *default = f(*default)?;
+                for (_, b) in cases.iter_mut() {
+                    *b = f(*b)?;
+                }
+            }
+            _ => {}
+        }
+        Ok(())
+    }
+
     /// The loop hints attached to a terminator.
     pub fn loop_hints(&self) -> Option<&LoopHints> {
         match self {

@@ -1275,20 +1275,7 @@ impl Map<'_> {
                 *v = n;
             }
         });
-        match &mut kind {
-            InstKind::Br { dest, .. } => *dest = self.block(ctx, *dest)?,
-            InstKind::CondBr { t, f, .. } => {
-                *t = self.block(ctx, *t)?;
-                *f = self.block(ctx, *f)?;
-            }
-            InstKind::Switch { default, cases, .. } => {
-                *default = self.block(ctx, *default)?;
-                for (_, d) in cases.iter_mut() {
-                    *d = self.block(ctx, *d)?;
-                }
-            }
-            _ => {}
-        }
+        kind.try_map_successors(|b| self.block(ctx, b))?;
         Ok(kind)
     }
 }

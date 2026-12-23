@@ -6089,6 +6089,7 @@ method	metal2vulkan-air::ir::InstKind::is_terminator	pub fn is_terminator(&self)
 method	metal2vulkan-air::ir::InstKind::loop_hints	pub fn loop_hints(&self) -> Option<&LoopHints>
 method	metal2vulkan-air::ir::InstKind::opcode	pub fn opcode(&self) -> Opcode
 method	metal2vulkan-air::ir::InstKind::successors	pub fn successors(&self) -> impl Iterator<Item = BlockId> + '_
+method	metal2vulkan-air::ir::InstKind::try_map_successors	pub fn try_map_successors<E>(&mut self, mut f: impl FnMut(BlockId) -> Result<BlockId, E>) -> Result<(), E>
 method	metal2vulkan-air::ir::IntPredicate::mnemonic	pub fn mnemonic(self) -> &'static str
 method	metal2vulkan-air::ir::Linkage::keyword	pub fn keyword(self) -> &'static str
 method	metal2vulkan-air::ir::MemoryEffects::uniform	pub const fn uniform(m: ModRef) -> MemoryEffects

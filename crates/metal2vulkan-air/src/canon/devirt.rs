@@ -2098,24 +2098,11 @@ impl Emit<'_> {
         if let Some(e) = failed {
             return Err(e);
         }
-        match &mut kind {
-            InstKind::Br { dest, .. } => *dest = self.first(*dest)?,
-            InstKind::CondBr { t, f, .. } => {
-                *t = self.first(*t)?;
-                *f = self.first(*f)?;
+        kind.try_map_successors(|b| self.first(b))?;
+        if let InstKind::Phi { incoming, .. } = &mut kind {
+            for (_, p) in incoming.iter_mut() {
+                *p = self.last(*p)?;
             }
-            InstKind::Switch { default, cases, .. } => {
-                *default = self.first(*default)?;
-                for (_, b) in cases.iter_mut() {
-                    *b = self.first(*b)?;
-                }
-            }
-            InstKind::Phi { incoming, .. } => {
-                for (_, p) in incoming.iter_mut() {
-                    *p = self.last(*p)?;
-                }
-            }
-            _ => {}
         }
         Ok(kind)
     }
