@@ -20,7 +20,7 @@ use crate::hazard::{Access, Hazards, Marked};
 use crate::indirect::IndirectCommandBuffer;
 use crate::kept::{empty, ByKind, Handle, Lent, Uncounted, KEPT_BOUND};
 use crate::memory::{Block, BlockId};
-use crate::over::{self, Outside, Overs, Reached};
+use crate::over::{self, Outside, Overs, Reached, Through};
 use crate::pipeline::{Compiled, ComputePipelineState, Listed, PUSH_STAGES};
 use crate::queue::QueueInner;
 use crate::record::{self, Reach, Recorder};
@@ -3683,6 +3683,43 @@ impl Building {
         match (reached.iter_mut()).find(|(kept, _)| kept.id() == buffer.id()) {
             Some((_, written)) => *written |= access.writes(),
             None => reached.push((Arc::clone(buffer.object()), access.writes())),
+        }
+    }
+
+    /// Before a command that reaches `through`: marks what it does to Managed buffers' device copies
+    /// and to the textures over them in images of their own (`crate::over::ManagedOvers`), and
+    /// answers the copies back it takes first ([`managed_backs`](Self::managed_backs)). Its reaches
+    /// go before its writes: a texture it writes owes its copy back past the one it takes here.
+    pub(crate) fn managed_before<'a>(
+        &mut self,
+        through: impl Iterator<Item = (Through<'a>, Access)> + Clone,
+    ) -> Vec<over::Back> {
+        let mut backs = Vec::new();
+        for (through, access) in through.clone() {
+            if let Some(buffer) = through.device_copy() {
+                self.managed_reach(buffer, access, &mut backs);
+            }
+        }
+        for (through, access) in through {
+            if let (Through::Texture(texture), true) = (through, access.writes()) {
+                self.wrote_texture_managed(texture);
+            }
+        }
+        backs
+    }
+
+    /// A command recorded may write what it reaches of `through` with an access that writes: each
+    /// buffer ([`wrote_buffer`](Self::wrote_buffer)) and texture
+    /// ([`wrote_texture`](Self::wrote_texture)).
+    pub(crate) fn wrote_through<'a>(
+        &mut self,
+        through: impl Iterator<Item = (Through<'a>, Access)>,
+    ) {
+        for (through, _) in through.filter(|(_, access)| access.writes()) {
+            match through {
+                Through::Buffer(buffer) => self.wrote_buffer(buffer),
+                Through::Texture(texture) | Through::Rows(texture) => self.wrote_texture(texture),
+            }
         }
     }
 

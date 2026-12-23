@@ -21,7 +21,7 @@ use crate::indirect::IndirectCommandBuffer;
 use crate::kept::{Handle, Lent, Uncounted};
 use crate::kernel_map::{Aliases, Chroma, Kinds};
 use crate::memory::BlockId;
-use crate::over::{self, Reached, Span};
+use crate::over::{self, Reached, Span, Through};
 use crate::pipeline::{
     address_word, Compiled, ComputePipelineState, Field, FieldValue, Form, Interface, Kernel, Need,
     Place, VariantRefusal, WordsRun, PUSH_STAGES, SQUARE,
@@ -1791,8 +1791,11 @@ impl ComputeCommandEncoder {
             if let (true, Some(indirect)) = (interface.copies_commands, &core.indirect) {
                 indirect.no_command_copies()?;
             }
-            self.facts.managed = self.reaches_managed(interface);
-            self.facts.host = self.writes_host(interface);
+            let through = through(&self.slots, &self.textures, self.facts.rows, interface);
+            self.facts.managed = over::reaches_managed(through.clone());
+            self.facts.host = interface.writes_unbound
+                || self.declared.host_write
+                || over::writes_shared(through.clone());
             self.facts.module = (!interface.copies_commands).then_some(module);
             self.facts.filled = false;
             let building = recording(&mut self.building);
@@ -1810,20 +1813,7 @@ impl ComputeCommandEncoder {
             // bindings are the same until they change, which finds the facts again
             // (`crate::coherence`, `crate::capture`).
             if self.facts.host || self.facts.managed {
-                for &(slot, access) in &interface.buffers {
-                    if access.writes() {
-                        if let Some(Slot::Buffer { buffer, .. }) = self.slots.get(slot as usize) {
-                            building.wrote_buffer(&**buffer);
-                        }
-                    }
-                }
-                for &(slot, access) in &interface.textures {
-                    if access.writes() {
-                        if let Some(Some(texture)) = self.textures.get(slot as usize) {
-                            building.wrote_texture(&**texture);
-                        }
-                    }
-                }
+                building.wrote_through(through);
             }
         }
         let accesses = Accesses {
@@ -1885,41 +1875,12 @@ impl ComputeCommandEncoder {
                 }
             }
             if self.facts.managed {
-                // A binding of a Managed buffer with textures over its device copy takes their
-                // copies back first, and one whose compiled interface writes it owes them their
-                // copies in; a texture slot written owes its copy back
-                // (`crate::over::ManagedOvers`).
-                let mut backs = Vec::new();
-                for &(slot, access) in &interface.buffers {
-                    if let Some(Slot::Buffer { buffer, .. }) = self.slots.get(slot as usize) {
-                        if buffer.managed_overs().is_some() {
-                            building.managed_reach(&**buffer, access, &mut backs);
-                        }
-                    }
-                }
-                // A slot that takes its texture's rows reaches the buffer's device copy, as a
-                // buffer slot does.
-                for &(slot, access) in &interface.textures {
-                    if self.facts.rows >> slot & 1 == 0 {
-                        continue;
-                    }
-                    let Some(Some(texture)) = self.textures.get(slot as usize) else {
-                        continue;
-                    };
-                    if let Some(buffer) = texture.managed_over() {
-                        building.managed_reach(buffer, access, &mut backs);
-                    }
-                }
+                // A slot that reaches a Managed buffer's device copy, by the buffer or by a
+                // texture's rows, takes the copies back of the textures over it first, and one that writes it owes them their copies in; one that writes such a
+                // texture's image owes its copy back (`crate::over::ManagedOvers`).
+                let through = through(&self.slots, &self.textures, self.facts.rows, interface);
+                let backs = building.managed_before(through);
                 building.managed_backs(backs)?;
-                for &(slot, access) in &interface.textures {
-                    if let (true, Some(Some(texture))) =
-                        (access.writes(), self.textures.get(slot as usize))
-                    {
-                        if self.facts.rows >> slot & 1 == 0 {
-                            building.wrote_texture_managed(&**texture);
-                        }
-                    }
-                }
             }
             // The images it samples out of their home layout move first (`crate::away`).
             if self.samples_away > 0 {
@@ -2110,48 +2071,6 @@ impl ComputeCommandEncoder {
             }
         }
         rows
-    }
-
-    /// Whether a dispatch of a kernel of `interface` reaches a bound buffer that has a device
-    /// copy, writes a bound texture over one, or reaches one's rows (`DispatchFacts::rows`): the
-    /// only dispatches that may write a device copy through a slot, or owe a Managed buffer's
-    /// textures over its device copy their copies.
-    fn reaches_managed(&self, interface: &Interface) -> bool {
-        (interface.buffers.iter()).any(|&(slot, _)| {
-            matches!(
-                self.slots.get(slot as usize),
-                Some(Slot::Buffer { buffer, .. }) if buffer.held().1.is_some()
-            )
-        }) || (interface.textures.iter()).any(|&(slot, access)| {
-            (access.writes() || self.facts.rows >> slot & 1 == 1)
-                && matches!(
-                    self.textures.get(slot as usize),
-                    Some(Some(texture))
-                        if texture.over_buffer().is_some_and(|b| b.held().1.is_some())
-                )
-        })
-    }
-
-    /// Whether a dispatch of a kernel of `interface` writes what the host may read once the
-    /// command buffer completes: a Shared buffer or a texture over one, bound or declared, or
-    /// memory through an address outside the dispatch's resources.
-    fn writes_host(&self, interface: &Interface) -> bool {
-        interface.writes_unbound
-            || self.declared.host_write
-            || (interface.buffers.iter()).any(|&(slot, access)| {
-                access.writes()
-                    && matches!(
-                        self.slots.get(slot as usize),
-                        Some(Slot::Buffer { buffer, .. }) if buffer.is_shared()
-                    )
-            })
-            || (interface.textures.iter()).any(|&(slot, access)| {
-                access.writes()
-                    && matches!(
-                        self.textures.get(slot as usize),
-                        Some(Some(texture)) if texture.shared_block().is_some()
-                    )
-            })
     }
 }
 
@@ -3018,6 +2937,33 @@ impl Drop for ComputeCommandEncoder {
 /// An indirect dispatch's buffer, which it reads its counts from: its own id and its id in the
 /// hazard sets, its memory, and its placement where it lies in a heap.
 type Arguments<'a> = ([u32; 2], Span, Option<&'a Arc<Placement>>);
+
+/// What a dispatch of a kernel of `interface` reaches through its buffer and texture slots `slots`
+/// and `textures`, with its access, the texture slots `rows` (bit `i` slot `i`) by their textures'
+/// rows (`DispatchFacts::rows`).
+fn through<'a>(
+    slots: &'a [Slot],
+    textures: &'a [Option<Lent<Texture>>],
+    rows: u128,
+    interface: &'a Interface,
+) -> impl Iterator<Item = (Through<'a>, Access)> + Clone + 'a {
+    let buffers = (interface.buffers.iter()).filter_map(move |&(slot, access)| {
+        match slots.get(slot as usize) {
+            Some(Slot::Buffer { buffer, .. }) => {
+                Some((Through::Buffer(BufferObject::object(&**buffer)), access))
+            }
+            _ => None,
+        }
+    });
+    let textures = (interface.textures.iter()).filter_map(move |&(slot, access)| {
+        let texture = TextureObject::object(textures.get(slot as usize)?.as_deref()?);
+        Some(match rows >> slot & 1 == 1 {
+            true => (Through::Rows(texture), access),
+            false => (Through::Texture(texture), access),
+        })
+    });
+    buffers.chain(textures)
+}
 
 /// What a dispatch touches besides its pipeline's own facts.
 pub(crate) struct Accesses<'a> {

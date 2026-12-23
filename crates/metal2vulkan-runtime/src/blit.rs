@@ -60,7 +60,7 @@ use crate::error::{ChromaPairsGap, Error, Gap, Refusal, TextureBytesCause, TwoPl
 use crate::fence::Fence;
 use crate::hazard::Access;
 use crate::indirect::{command_copy, reset_regions, IndirectCommandBuffer};
-use crate::over::Reached;
+use crate::over::{Reached, Through};
 use crate::pixel_format_info::pixel_format_info;
 use crate::texture::{
     copy_unit, place, slices, CopyUnit, Placed, Region, Rows, Texture, TextureDescriptor,
@@ -1685,6 +1685,13 @@ enum Touched<'a> {
 }
 
 impl<'a> Touched<'a> {
+    fn through(self) -> Through<'a> {
+        match self {
+            Touched::Buffer(buffer) => Through::Buffer(buffer.object()),
+            Touched::Texture(texture, _) => Through::Texture(texture.object()),
+        }
+    }
+
     fn placement(self) -> Option<&'a Arc<Placement>> {
         match self {
             Touched::Buffer(buffer) => buffer.object().placement(),
@@ -1749,42 +1756,24 @@ impl Building {
             }
         }
         // The textures over a buffer's device copy go back to it first; a copy into the buffer
-        // owes them their copies in, and one into a texture over it its copy back
-        // (`crate::over::ManagedOvers`).
-        let mut backs = Vec::new();
-        for &(resource, access) in touched {
-            if let Touched::Buffer(buffer) = resource {
-                self.managed_reach(buffer, access, &mut backs);
-            }
-        }
+        // owes them their copies in, and one into a texture over it its copy back (`crate::over::ManagedOvers`).
+        let through = (touched.iter()).map(|&(resource, access)| (resource.through(), access));
+        let backs = self.managed_before(through.clone());
         self.managed_backs(backs)?;
-        for &(resource, access) in touched {
-            if let (Touched::Texture(texture, _), true) = (resource, access.writes()) {
-                self.wrote_texture_managed(texture);
-            }
-        }
         let overs = || (touched.iter()).map(|&(resource, access)| (resource.reached(), access));
         self.overs_before(overs(), false)?;
         let command = self.paying_command()?;
         self.overs_after(overs(), false);
+        self.wrote_through(through);
         // The host reads a texture over a Shared buffer's bytes in the buffer.
-        for &(resource, access) in touched {
-            if !access.writes() {
-                continue;
-            }
-            let host = match resource {
-                Touched::Buffer(buffer) => {
-                    self.wrote_buffer(buffer);
-                    buffer.is_shared()
+        if (touched.iter()).any(|&(resource, access)| {
+            access.writes()
+                && match resource {
+                    Touched::Buffer(buffer) => buffer.is_shared(),
+                    Touched::Texture(texture, _) => texture.host_reads(),
                 }
-                Touched::Texture(texture, _) => {
-                    self.wrote_texture(texture);
-                    texture.host_reads()
-                }
-            };
-            if host {
-                self.wrote_host();
-            }
+        }) {
+            self.wrote_host();
         }
         Ok(command)
     }

@@ -176,7 +176,7 @@ use crate::kept::{Handle, Lent, Loan, Uncounted};
 use crate::kernel_map::{Aliases, Chroma, Kinds};
 use crate::memory::BlockId;
 use crate::mesh_draw::{self, Launch, MeshCall, MeshGrid};
-use crate::over::{self, Outside, Reached};
+use crate::over::{self, Outside, Reached, Through};
 use crate::pass::{
     layout_barrier, ops, resolving, LoadAction, Pass, RenderPassDescriptor, Resolve, StandIn,
     StoreAction, Target, VisibilityResultType, YCbCrTarget,
@@ -574,28 +574,16 @@ impl Facts {
                     pass.targets().any(|t| bytes.meet(&t.texture))
                 })
             });
-        let copied = |buffer: &Arc<BufferInner>| buffer.held().1.is_some();
-        self.managed = (draws.buffers.iter())
-            .any(|&(table, slot, _)| tables[table].buffer(slot).is_some_and(copied))
-            || (draws.bindings.iter())
-                .any(|&DrawBinding { index, .. }| tables[VERTEX].buffer(index).is_some_and(copied))
-            || (draws.stored.iter()).any(|&(table, slot, access)| {
-                access.writes()
-                    && (tables[table].texture(slot))
-                        .and_then(|texture| texture.over_buffer())
-                        .is_some_and(copied)
+        // Of the textures, those written and those that may lie over a buffer.
+        let textures = (draws.stored.iter().copied())
+            .filter(|(.., access)| access.writes())
+            .chain(odd_slots(draws, tables));
+        let through = through(draws, tables, textures);
+        self.managed = over::reaches_managed(through.clone())
+            || (draws.bindings.iter()).any(|&DrawBinding { index, .. }| {
+                (tables[VERTEX].buffer(index)).is_some_and(|buffer| buffer.held().1.is_some())
             });
-        self.host = draws.writes_unbound
-            || declared.all.host_write
-            || (draws.buffers.iter()).any(|&(table, slot, access)| {
-                access.writes() && tables[table].buffer(slot).is_some_and(|b| b.is_shared())
-            })
-            || (draws.stored.iter()).any(|&(table, slot, access)| {
-                access.writes()
-                    && tables[table]
-                        .texture(slot)
-                        .is_some_and(|t| t.shared_block().is_some())
-            });
+        self.host = draws.writes_unbound || declared.all.host_write || over::writes_shared(through);
         Ok(())
     }
 }
@@ -1037,12 +1025,28 @@ impl Tables {
 fn odd_slots<'a>(
     draws: &'a Draws,
     tables: &'a [Tables; TABLES],
-) -> impl Iterator<Item = (usize, u32, Access)> + 'a {
+) -> impl Iterator<Item = (usize, u32, Access)> + Clone + 'a {
     let slots: &[(usize, u32, Access)] = match tables.iter().any(|table| table.odd != 0) {
         true => &draws.textures,
         false => &[],
     };
     (slots.iter().copied()).filter(|&(table, slot, _)| tables[table].is_odd(slot))
+}
+
+/// What a draw of `draws` with `tables` bound reaches through its buffer slots and the texture slots
+/// `textures`, with its access.
+fn through<'a>(
+    draws: &'a Draws,
+    tables: &'a [Tables; TABLES],
+    textures: impl Iterator<Item = (usize, u32, Access)> + Clone + 'a,
+) -> impl Iterator<Item = (Through<'a>, Access)> + Clone + 'a {
+    let buffers = (draws.buffers.iter()).filter_map(move |&(table, slot, access)| {
+        Some((Through::Buffer(tables[table].buffer(slot)?), access))
+    });
+    let textures = textures.filter_map(move |(table, slot, access)| {
+        Some((Through::Texture(tables[table].texture(slot)?), access))
+    });
+    buffers.chain(textures)
 }
 
 /// On a failed check the caller discards both caches and runs the original checks,
@@ -5620,20 +5624,8 @@ impl RenderCommandEncoder {
             // bindings are the same until they change, which finds the facts again
             // (`crate::coherence`, `crate::capture`).
             if self.facts.host || self.facts.managed {
-                for &(table, slot, access) in &draws.buffers {
-                    if access.writes() {
-                        if let Some(buffer) = self.tables[table].buffer(slot) {
-                            building.wrote_buffer(buffer);
-                        }
-                    }
-                }
-                for &(table, slot, access) in &draws.textures {
-                    if access.writes() {
-                        if let Some(texture) = self.tables[table].texture(slot) {
-                            building.wrote_texture(texture);
-                        }
-                    }
-                }
+                let textures = draws.textures.iter().copied();
+                building.wrote_through(through(draws, &self.tables, textures));
             }
         }
         // Metal orders a colour attachment's read (`[[color(n)]]`) after every earlier fragment of
@@ -7421,22 +7413,9 @@ impl RenderCommandEncoder {
                 building.overs_owed(reached.chain(vertex), outside)
             }
         };
-        let mut backs = Vec::new();
-        for &(table, slot, access) in &draws.buffers {
-            if let Some(buffer) = tables[table].buffer(slot) {
-                if buffer.managed_overs().is_some() {
-                    building.managed_reach(buffer, access, &mut backs);
-                }
-            }
-        }
-        for buffer in vertex_reads {
-            building.managed_reach(buffer, Access::Read, &mut backs);
-        }
-        for &(table, slot, access) in &draws.textures {
-            if let (true, Some(texture)) = (access.writes(), tables[table].texture(slot)) {
-                building.wrote_texture_managed(texture);
-            }
-        }
+        let read = vertex_reads.map(|buffer| (Through::Buffer(buffer), Access::Read));
+        let bound = through(draws, tables, draws.textures.iter().copied());
+        let backs = building.managed_before(bound.chain(read));
         self.overs_between(copies, backs)?;
         self.overs_after(commands);
         Ok(())

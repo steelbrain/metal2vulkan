@@ -57,6 +57,7 @@
 //! before costs a scan of a few spans. A command an encoder runs again with nothing set since finds
 //! the writes its last run left, and walks none of its own ([`Overs::changes()`]).
 
+use crate::buffer::{BufferInner, BufferObject};
 use crate::copy_out;
 use crate::counters::{home_moves, Counters, Gauge, Metric};
 use crate::device::lock;
@@ -151,6 +152,56 @@ pub(crate) enum Reached<'a> {
     /// A buffer, by the bytes of memory it lies in
     /// ([`BufferObject::span`](crate::buffer::BufferObject::span)).
     Buffer(Span),
+}
+
+/// What a command reaches memory through, a bound slot or a side of a copy, as the rules of a Managed
+/// buffer's device copy ([`ManagedOvers`]) and of what the host reads take it.
+#[derive(Clone, Copy)]
+pub(crate) enum Through<'a> {
+    Buffer(&'a Arc<BufferInner>),
+    /// A texture, by its image.
+    Texture(&'a Arc<TextureInner>),
+    /// A texture over a buffer in an image of its own, by its rows in the buffer
+    /// (`crate::texture::TexelRows`).
+    Rows(&'a Arc<TextureInner>),
+}
+
+impl<'a> Through<'a> {
+    /// The Managed buffer whose device copy it reaches the bytes of.
+    pub(crate) fn device_copy(self) -> Option<&'a Arc<BufferInner>> {
+        match self {
+            Through::Buffer(buffer) => buffer.held().1.map(|_| buffer),
+            Through::Texture(_) => None,
+            Through::Rows(texture) => texture.managed_over(),
+        }
+    }
+}
+
+/// Whether a command that reaches `through` reaches a device copy or writes a texture over one: the
+/// only commands that may write a device copy through a slot, or owe a Managed buffer's textures
+/// over its device copy their copies.
+pub(crate) fn reaches_managed<'a>(
+    mut through: impl Iterator<Item = (Through<'a>, Access)>,
+) -> bool {
+    through.any(|(through, access)| {
+        through.device_copy().is_some()
+            || matches!(through, Through::Texture(texture)
+                if access.writes() && texture.managed_over().is_some())
+    })
+}
+
+/// Whether a command that reaches `through` writes Shared memory: a Shared buffer, or a texture
+/// over one or in a Shared heap.
+pub(crate) fn writes_shared<'a>(mut through: impl Iterator<Item = (Through<'a>, Access)>) -> bool {
+    through.any(|(through, access)| {
+        access.writes()
+            && match through {
+                Through::Buffer(buffer) => buffer.is_shared(),
+                Through::Texture(texture) | Through::Rows(texture) => {
+                    texture.shared_block().is_some()
+                }
+            }
+    })
 }
 
 /// The images over a buffer of their own that the Shared rules copy among a texture's, its own
