@@ -64,29 +64,13 @@ use crate::Budget;
 
 use super::public_fixtures_engine::{assemble, fixtures, refusal};
 
-/// One golden table: where it is committed and the fixtures it takes. Its devices compile under
-/// the default policy, the runtime's.
-#[derive(Clone, Copy)]
-struct Golden {
-    /// The committed table, relative to the crate root.
-    table: &'static str,
-    /// The first lines of its header, before the bless command.
-    title: &'static str,
-    /// Whether it takes a fixture, by its source text.
-    takes: fn(&str) -> bool,
-}
+/// The committed table, relative to the crate root.
+const TABLE: &str = "tests/golden_hashes.tsv";
 
-/// The table of every fixture under the default policy.
-const DEFAULT: Golden = Golden {
-    table: "tests/golden_hashes.tsv",
-    title: "# Golden output hashes of the engine over the public fixtures x the committed\n\
-            # profiles (src/tests/golden_hashes.rs). Written by the bless; do not edit:\n",
-    takes: every,
-};
-
-fn every(_: &str) -> bool {
-    true
-}
+/// The first lines of its header, before the bless command.
+const TITLE: &str =
+    "# Golden output hashes of the engine over the public fixtures x the committed\n\
+                     # profiles (src/tests/golden_hashes.rs). Written by the bless; do not edit:\n";
 
 const BLESS: &str = "cargo nextest run -p metal2vulkan --all-features --run-ignored ignored-only \
                      -E 'test(bless_golden_hashes)'";
@@ -355,16 +339,6 @@ fn devices() -> Vec<(String, Device)> {
         out.push((stem, dev));
     }
     out.sort_by(|a, b| a.0.cmp(&b.0));
-    out
-}
-
-/// Every fixture `golden` takes as (table name, path).
-fn fixture_paths(golden: Golden) -> Vec<(String, PathBuf)> {
-    let mut out = fixtures();
-    out.retain(|(_, p)| {
-        let text = std::fs::read_to_string(p).unwrap_or_else(|e| panic!("{}: {e}", p.display()));
-        (golden.takes)(&text)
-    });
     out
 }
 
@@ -638,9 +612,9 @@ impl Table {
         out
     }
 
-    fn render(&self, golden: Golden) -> String {
+    fn render(&self) -> String {
         let mut s = String::new();
-        s.push_str(golden.title);
+        s.push_str(TITLE);
         s.push_str(&format!("#   {BLESS}\n"));
         s.push_str(
             "# A cell is the first 64 bits of SHA-256 over the final SPIR-V of its subject, or its\n\
@@ -717,14 +691,14 @@ impl Table {
     }
 }
 
-fn table_path(golden: Golden) -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join(golden.table)
+fn table_path() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join(TABLE)
 }
 
 /// The committed table; `None` before the first bless.
-fn committed(golden: Golden) -> Option<Table> {
-    let text = std::fs::read_to_string(table_path(golden)).ok()?;
-    Some(Table::parse(&text).unwrap_or_else(|e| panic!("{}: {e}", golden.table)))
+fn committed() -> Option<Table> {
+    let text = std::fs::read_to_string(table_path()).ok()?;
+    Some(Table::parse(&text).unwrap_or_else(|e| panic!("{TABLE}: {e}")))
 }
 
 /// The observed table and the fixtures that were skipped.
@@ -733,8 +707,8 @@ struct Observed {
     skipped: BTreeSet<String>,
 }
 
-fn observe(golden: Golden, devices: &[(String, Device)]) -> Observed {
-    let paths = fixture_paths(golden);
+fn observe(devices: &[(String, Device)]) -> Observed {
+    let paths = fixtures();
     let fixtures = parallel(paths.len(), |i| load(paths[i].0.clone(), &paths[i].1));
     let skipped = fixtures
         .iter()
@@ -933,7 +907,7 @@ fn check_storage_pair(observed: &Table, devices: &[(String, Device)]) -> usize {
 #[test]
 fn golden_hashes_match_the_table() {
     let devices = devices();
-    let observed = observe(DEFAULT, &devices);
+    let observed = observe(&devices);
     if !observed.skipped.contains(STORAGE_FIXTURE) {
         let swizzled = check_storage_pair(&observed.table, &devices);
         assert!(
@@ -941,7 +915,7 @@ fn golden_hashes_match_the_table() {
             "no committed profile swizzles a bgra8 storage texture"
         );
     }
-    matches_the_table(DEFAULT, &devices, &observed);
+    matches_the_table(&devices, &observed);
 }
 
 /// Every public fixture's subjects on every committed profile under the default policy, the
@@ -953,7 +927,7 @@ fn golden_hashes_match_the_table() {
 #[test]
 fn every_public_fixture_compiles_on_every_profile_without_a_translator_bug() {
     let devices = devices();
-    let observed = observe(DEFAULT, &devices);
+    let observed = observe(&devices);
     eprintln!(
         "{} rows x {} profiles compiled with no translator bug ({} fixture(s) skipped)",
         observed.table.rows.len(),
@@ -962,24 +936,23 @@ fn every_public_fixture_compiles_on_every_profile_without_a_translator_bug() {
     );
 }
 
-/// `golden`'s committed table holds `observed` cell for cell.
-fn matches_the_table(golden: Golden, devices: &[(String, Device)], observed: &Observed) {
-    let table = golden.table;
+/// The committed table holds `observed` cell for cell.
+fn matches_the_table(devices: &[(String, Device)], observed: &Observed) {
     if !observed.skipped.is_empty() {
         eprintln!(
             "SKIPPED {} fixture(s) whose assembler is not installed",
             observed.skipped.len()
         );
     }
-    let Some(committed) = committed(golden) else {
-        panic!("{table} is missing: bless it with\n  {BLESS}");
+    let Some(committed) = committed() else {
+        panic!("{TABLE} is missing: bless it with\n  {BLESS}");
     };
     let d = diff(&committed, observed);
     if !d.changed.is_empty() {
         let (was, now) = (committed.semantics, observed.table.semantics);
         match missing_bump(&committed, &observed.table) {
             true => panic!(
-                "{table}: SEMANTICS bump missing: output changed under an unchanged key: {} \
+                "{TABLE}: SEMANTICS bump missing: output changed under an unchanged key: {} \
                  cell(s) changed while their fixture source and profile fingerprint did not, and \
                  cache::SEMANTICS_VERSION (src/cache/mod.rs) is {now}, the table's at its last \
                  bless, so a cached artifact under the same key is stale. Bump it, and bless:\n  \
@@ -988,7 +961,7 @@ fn matches_the_table(golden: Golden, devices: &[(String, Device)], observed: &Ob
                 shown(&d.changed, &d.crossed)
             ),
             false => panic!(
-                "{table}: bless due: output changed under an unchanged key: {} cell(s) changed \
+                "{TABLE}: bless due: output changed under an unchanged key: {} cell(s) changed \
                  while their fixture source and profile fingerprint did not, under \
                  cache::SEMANTICS_VERSION {now}, above the table's {was}. Bless it with\n  \
                  {BLESS}\n{}",
@@ -999,7 +972,7 @@ fn matches_the_table(golden: Golden, devices: &[(String, Device)], observed: &Ob
     }
     if !d.stale.is_empty() {
         panic!(
-            "{table} is stale: {} cell(s) are new, gone, or under a changed fixture source or \
+            "{TABLE} is stale: {} cell(s) are new, gone, or under a changed fixture source or \
              profile (their keys changed, so no SEMANTICS_VERSION bump is needed): {}. Bless it \
              with\n  {BLESS}\n{}",
             d.stale.len(),
@@ -1008,7 +981,7 @@ fn matches_the_table(golden: Golden, devices: &[(String, Device)], observed: &Ob
         );
     }
     eprintln!(
-        "{table}: {} rows x {} profiles match",
+        "{TABLE}: {} rows x {} profiles match",
         observed.table.rows.len(),
         devices.len()
     );
@@ -1020,35 +993,31 @@ fn matches_the_table(golden: Golden, devices: &[(String, Device)], observed: &Ob
 #[test]
 #[ignore]
 fn bless_golden_hashes() {
-    {
-        let golden = DEFAULT;
-        let table = golden.table;
-        let devices = devices();
-        let observed = observe(golden, &devices);
+    let devices = devices();
+    let observed = observe(&devices);
+    assert!(
+        observed.skipped.is_empty(),
+        "refusing to bless without every assembler (skipped: {:?}); bless on macOS",
+        observed.skipped
+    );
+    if let Some(committed) = committed() {
+        let d = diff(&committed, &observed);
         assert!(
-            observed.skipped.is_empty(),
-            "refusing to bless without every assembler (skipped: {:?}); bless on macOS",
-            observed.skipped
-        );
-        if let Some(committed) = committed(golden) {
-            let d = diff(&committed, &observed);
-            assert!(
-                d.changed.is_empty() || !missing_bump(&committed, &observed.table),
-                "refusing to bless: SEMANTICS bump missing: {} cell(s) changed under an unchanged \
-                 key while cache::SEMANTICS_VERSION is {}, the table's at its last bless; bump it \
-                 first\n{}",
-                d.changed.len(),
-                committed.semantics,
-                shown(&d.changed, &d.crossed)
-            );
-        }
-        std::fs::write(table_path(golden), observed.table.render(golden)).expect("write the table");
-        eprintln!(
-            "{table}: blessed {} rows x {} profiles",
-            observed.table.rows.len(),
-            devices.len()
+            d.changed.is_empty() || !missing_bump(&committed, &observed.table),
+            "refusing to bless: SEMANTICS bump missing: {} cell(s) changed under an unchanged \
+             key while cache::SEMANTICS_VERSION is {}, the table's at its last bless; bump it \
+             first\n{}",
+            d.changed.len(),
+            committed.semantics,
+            shown(&d.changed, &d.crossed)
         );
     }
+    std::fs::write(table_path(), observed.table.render()).expect("write the table");
+    eprintln!(
+        "{TABLE}: blessed {} rows x {} profiles",
+        observed.table.rows.len(),
+        devices.len()
+    );
 }
 
 /// A stale line names the key that moved, and says nothing about a cell that did not move.
@@ -1165,9 +1134,9 @@ fn the_table_format_round_trips() {
         ],
         rows,
     };
-    assert_eq!(Table::parse(&t.render(DEFAULT)), Ok(t.clone()));
+    assert_eq!(Table::parse(&t.render()), Ok(t.clone()));
     // A table with no semantics line is refused: it would make every change a bless due.
-    let unversioned: String = (t.render(DEFAULT).lines())
+    let unversioned: String = (t.render().lines())
         .filter(|line| !line.starts_with("semantics\t"))
         .map(|line| format!("{line}\n"))
         .collect();
