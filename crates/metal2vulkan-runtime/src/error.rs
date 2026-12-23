@@ -1158,7 +1158,7 @@ pub enum Refusal {
     /// On an Apple M3 Max, macOS 27.0.1 (probe `whole_surface_copies.m` in the conformance crate),
     /// Metal's API validation layer stops both: "sourceTexture.width(8) at mip 0 must match
     /// destinationTexture.width(4) at mip level 0", and for a source of 16 x 16 and one level into
-    /// a destination of 8 x 8, "sourceLevel(1) must be < [sourceTexture mipmapLevelCount](1)".
+    /// a destination of 8 x 8, "`sourceLevel(1) must be < [sourceTexture mipmapLevelCount](1)`".
     /// Plain Metal copies the texels both levels hold in the first call; in the second it copies
     /// nothing from the 16 x 16 texture, and ends the process between 8 x 8 and 3 x 3.
     ///
