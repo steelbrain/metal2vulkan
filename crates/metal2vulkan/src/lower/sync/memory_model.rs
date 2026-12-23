@@ -72,56 +72,18 @@
 //!   not fence orderings in LLVM and never decode here; a relaxed ordering would emit nothing.
 
 use crate::air::intrinsics::MemFlags;
-use crate::air::ir::{Inst, InstId, InstKind, Ordering, SyncScope};
+use crate::air::ir::{Inst, InstKind, Ordering, SyncScope};
 use crate::device::requirements::VkFeature;
 use crate::device::DeviceProfile;
 use crate::error::{Capability, Error, Feature, LowerFamily, Unsupported};
-use crate::lower::emit::EmitCx;
 use crate::lower::select::{FamilyPlans, Plan, SelectCx, SlotChoice};
-use crate::lower::strategy::FamilyStrategy;
-use crate::lower::sync::barrier::{self, BarrierModel};
+use crate::lower::sync::barrier::{self, BarrierModel, BarrierStrategy, Fence};
 use crate::memory::leaf::Coherence;
 use crate::pipeline::interface::BufferForm;
 use crate::pipeline::sym::Stage;
-use crate::spirv::builder::{FunctionBuilder, ModuleBuilder};
+use crate::spirv::builder::ModuleBuilder;
 use crate::spirv::error::BResult;
-use crate::spirv::ir::{ExecMode, MemoryOrder, Scope, Semantics};
-use std::borrow::Cow;
-
-/// The sync::memory_model strategies.
-#[non_exhaustive]
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum MemoryModelStrategy {
-    /// A system-scope LLVM `fence`: `OpMemoryBarrier(Device, order | memories)`, and for a
-    /// `seq_cst` one (`total`) the add to the device's fence word after it
-    /// (`barrier::total_order`).
-    Fence {
-        flags: MemFlags,
-        order: MemoryOrder,
-        total: bool,
-    },
-    /// A single-thread fence: nothing is emitted.
-    NoFence,
-}
-
-impl FamilyStrategy for MemoryModelStrategy {
-    fn name(&self, _: &FamilyPlans) -> Cow<'static, str> {
-        Cow::Borrowed(match self {
-            MemoryModelStrategy::Fence { .. } => "memory_model.fence",
-            MemoryModelStrategy::NoFence => "memory_model.fence.none",
-        })
-    }
-
-    fn words(&self) -> u32 {
-        match self {
-            // The instruction and its scope and semantics constants, and a `seq_cst` fence's add.
-            MemoryModelStrategy::Fence { total, .. } => {
-                12 + barrier::TOTAL_ORDER_WORDS * u32::from(*total)
-            }
-            MemoryModelStrategy::NoFence => 0,
-        }
-    }
-}
+use crate::spirv::ir::{ExecMode, MemoryOrder, Scope};
 
 /// The memory-model family's part of the per-function plan (`select::FamilyPlans`).
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -235,12 +197,7 @@ pub fn check(plan: &MemoryModelPlan, p: &DeviceProfile) -> Result<(), Error> {
     if !p.fields().vulkan_memory_model {
         return Err(needs(VkFeature::VulkanMemoryModel));
     }
-    let device_scope = p
-        .fields()
-        .enabled
-        .features
-        .contains(&VkFeature::VulkanMemoryModelDeviceScope);
-    if (plan.device_scope || plan.coherent_resources) && !device_scope {
+    if (plan.device_scope || plan.coherent_resources) && !vulkan_model(p) {
         return Err(needs(VkFeature::VulkanMemoryModelDeviceScope));
     }
     Ok(())
@@ -313,29 +270,26 @@ fn fence_order(o: Ordering) -> Option<MemoryOrder> {
     }
 }
 
-/// Select the strategy of instruction `inst` of this family.
-pub fn select(
-    cx: &mut SelectCx<'_>,
-    _at: InstId,
-    inst: &Inst,
-) -> Result<MemoryModelStrategy, Error> {
+/// Select the strategy of LLVM `fence` `inst` (module docs), one of the barrier family's.
+pub fn select(cx: &mut SelectCx<'_>, inst: &Inst) -> Result<BarrierStrategy, Error> {
     let InstKind::Fence(a) = &inst.kind else {
         return Err(
             Unsupported::not_implemented(Feature::Lowering(LowerFamily::MemoryModel)).into(),
         );
     };
     let Some(order) = fence_order(a.ordering) else {
-        return Ok(MemoryModelStrategy::NoFence);
+        return Ok(BarrierStrategy::NoFence);
     };
     match a.scope {
-        SyncScope::SingleThread => Ok(MemoryModelStrategy::NoFence),
+        SyncScope::SingleThread => Ok(BarrierStrategy::NoFence),
         SyncScope::System => {
             note_device_scope(cx);
             let total = a.ordering == Ordering::SeqCst;
             if total {
                 barrier::total_order(cx);
             }
-            Ok(MemoryModelStrategy::Fence {
+            Ok(BarrierStrategy::Fence(Fence {
+                scope: Scope::Device,
                 flags: MemFlags {
                     device: true,
                     threadgroup: cx.stage.has_workgroup(),
@@ -345,32 +299,8 @@ pub fn select(
                 },
                 order,
                 total,
-            })
+            }))
         }
-    }
-}
-
-/// Emit strategy `s` of instruction `at` into the open block.
-pub fn emit(
-    cx: &mut EmitCx<'_>,
-    fb: &mut FunctionBuilder<'_>,
-    _at: InstId,
-    s: &MemoryModelStrategy,
-) -> BResult<()> {
-    match s {
-        MemoryModelStrategy::Fence {
-            flags,
-            order,
-            total,
-        } => {
-            let sem: Semantics = barrier::semantics(*flags, *order, barrier::memory_model(cx.plan));
-            fb.memory_barrier(Scope::Device, sem)?;
-            if *total {
-                barrier::add_to_fence_word(cx, fb, sem)?;
-            }
-            Ok(())
-        }
-        MemoryModelStrategy::NoFence => Ok(()),
     }
 }
 

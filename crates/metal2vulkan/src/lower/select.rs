@@ -929,9 +929,7 @@ fn select_inst(
         LowerFamily::Sampler => Strategy::Sampler(sampler::select(cx, at, inst)?),
         LowerFamily::Simd => Strategy::Simd(simd::select(cx, at, inst, m)?),
         LowerFamily::Barrier => Strategy::Barrier(sync::barrier::select(cx, at, inst)?),
-        LowerFamily::MemoryModel => {
-            Strategy::MemoryModel(sync::memory_model::select(cx, at, inst)?)
-        }
+        LowerFamily::MemoryModel => Strategy::Barrier(sync::memory_model::select(cx, inst)?),
         LowerFamily::Fragment => Strategy::Fragment(fragment::select(cx, at, inst)?),
         LowerFamily::Tessellation => Strategy::Tessellation(tessellation::select(cx, at, inst)?),
         LowerFamily::RayTracing => Strategy::RayTracing(raytracing::select(cx, at, inst, m)?),

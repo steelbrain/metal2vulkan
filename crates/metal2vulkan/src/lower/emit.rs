@@ -1387,7 +1387,6 @@ impl<'a> Emitter<'a> {
             Strategy::Sampler(s) => sampler::emit(cx, fb, id, s),
             Strategy::Simd(s) => simd::emit(cx, fb, id, s),
             Strategy::Barrier(s) => sync::barrier::emit(cx, fb, id, s),
-            Strategy::MemoryModel(s) => sync::memory_model::emit(cx, fb, id, s),
             Strategy::Fragment(s) => fragment::emit(cx, fb, id, s),
             Strategy::Tessellation(s) => tessellation::emit(cx, fb, id, s),
             Strategy::RayTracing(s) => raytracing::emit(cx, fb, id, s),

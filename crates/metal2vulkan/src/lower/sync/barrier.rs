@@ -170,7 +170,7 @@ pub struct Deriv {
 pub enum BarrierStrategy {
     /// `OpControlBarrier` (threadgroup or simdgroup barrier).
     Barrier(Barrier),
-    /// `OpMemoryBarrier` (`air.atomic.fence`).
+    /// `OpMemoryBarrier` (`air.atomic.fence`, a system-scope LLVM `fence`).
     Fence(Fence),
     /// A fence that orders nothing another invocation observes: nothing is emitted.
     NoFence,
