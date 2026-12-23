@@ -22,14 +22,15 @@
 //! 0.5, a tie the device may store as 127. A pass's image of floats holds the nearest-even `half`
 //! of each value a draw, a clear or a load writes there, read back by a blit and held bit for bit
 //! to a reference worked in `f64` over a table of the `half`'s edges. A target a pass loads beside
-//! such a texture keeps its texels, by the layouts its barriers name. The tests run under the
-//! layer, its synchronization validation where the job turns it on.
+//! such a texture keeps its texels, by the layouts its barriers name. No such texture holds a
+//! handle of the device in its planes or its images. The tests run under the layer, its
+//! synchronization validation where the job turns it on.
 //!
 //! `llvm-as` assembles the pipeline's functions; without it the draws skip visibly.
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 pub(crate) mod on_device {
-    use crate::tests::command::on_device::{each_device, finished};
+    use crate::tests::command::on_device::{each_device, fill, finished, shared_event};
     use crate::tests::compute::on_device::{step as adding, words, WORDS};
     use crate::tests::draw::on_device::{
         descriptor, examples, floats, library, state, vertices, Buffers,
@@ -38,12 +39,12 @@ pub(crate) mod on_device {
     use crate::tests::layouts::{followed, named, submitted, Ordered, Recording};
     use crate::texture::TextureObject;
     use crate::{
-        Buffer, BufferLayout, ClearColor, ColorAttachmentDescriptor, CommandQueue, Device,
-        DispatchType, Error, FunctionDescriptor, Gap, IndexClass, LoadAction, MemoryClass,
-        PixelFormat, PrimitiveType, Refusal, Region, RenderCommandEncoder, RenderPassDescriptor,
-        RenderPipelineDescriptor, RenderPipelineState, StageSource, StorageMode, StoreAction,
-        Texture, TextureDescriptor, TexturePlace, TextureType, TextureUsage, YCbCrMatrix,
-        YCbCrPlanesGap, YCbCrRange,
+        Buffer, BufferLayout, ClearColor, ColorAttachmentDescriptor, CommandBufferError,
+        CommandQueue, Device, DispatchType, Error, FunctionDescriptor, Gap, IndexClass, LoadAction,
+        MemoryClass, PixelFormat, PrimitiveType, Refusal, Region, RenderCommandEncoder,
+        RenderPassDescriptor, RenderPipelineDescriptor, RenderPipelineState, StageSource,
+        StorageMode, StoreAction, Texture, TextureDescriptor, TexturePlace, TextureType,
+        TextureUsage, YCbCrMatrix, YCbCrPlanesGap, YCbCrRange,
     };
     use ash::vk;
     use metal2vulkan::metal::BlendFactor;
@@ -746,6 +747,61 @@ pub(crate) mod on_device {
                     &bytes[..4]
                 );
             }
+        });
+    }
+
+    /// A texture over a surface's two planes holds its second plane, the buffer an image of it in
+    /// place lies over, and its image of floats once a pass made it, with no handle of the device:
+    /// with a command buffer held at an event wait that keeps such textures, a two-plane RGB one
+    /// that a pass rendered and one of the format with an alpha plane, the device's handles are the
+    /// test's two, the device and the event. The event then goes unsignalled, and with the test's
+    /// last handle the device is torn down, which ends the command buffer.
+    #[test]
+    fn every_device_counts_no_handle_in_a_texture_over_two_planes() {
+        each_device(Label::YcbcrPlanesHandles, |name, _, device| {
+            if !device.core().translator.profile().second_planes() {
+                println!("{name}: no second-plane array, no texture held as its planes");
+                return;
+            }
+            let first = IndexClass::Texture.range().start;
+            let _grant = (device.grant_indices(IndexClass::Texture, first, 2))
+                .unwrap_or_else(|error| panic!("{name}: a grant: {error}"));
+            let usage = TextureUsage::SHADER_READ | TextureUsage::RENDER_TARGET;
+            let surfaces = [surface(name, &device), surface(name, &device)];
+            let [rgb, alpha] = [
+                (PixelFormat::RGB84442P, &surfaces[0], first),
+                (PixelFormat::RGB10A82PXR10, &surfaces[1], first + 1),
+            ]
+            .map(|(pf, surface, at)| {
+                planes(surface, pf, usage, at)
+                    .unwrap_or_else(|error| panic!("{name}: {pf:?}: {error}"))
+            });
+            let queue = device.new_command_queue(4).expect("a queue");
+            run(name, &device, &queue, &cleared(&rgb), |_| {});
+            assert_eq!(
+                device.counters().gauges().ycbcr_float_images,
+                1,
+                "{name}: the image of floats"
+            );
+            let event = shared_event(&device);
+            let command_buffer = queue.command_buffer().expect("a command buffer");
+            (command_buffer.encode_wait_for_event(event.as_event(), 1)).expect("a wait");
+            fill(&command_buffer, &surfaces[0], 1);
+            (command_buffer.keep_for_test(&[&rgb, &alpha], &[])).expect("kept");
+            command_buffer.commit().expect("a commit");
+            drop((rgb, alpha, surfaces, queue));
+            assert_eq!(
+                device.handles(),
+                2,
+                "{name}: the test's device and event, and nothing the textures hold"
+            );
+            drop((event, device));
+            finished(name, &command_buffer);
+            assert_eq!(
+                command_buffer.error(),
+                Some(CommandBufferError::NotRun),
+                "{name}: ended by the teardown"
+            );
         });
     }
 

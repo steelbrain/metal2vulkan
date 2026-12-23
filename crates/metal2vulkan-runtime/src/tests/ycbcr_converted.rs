@@ -757,7 +757,7 @@ pub(crate) mod on_device {
                 let surface = surface(name, &device, &vec![0x5A; LEN as usize]);
                 let texture = target(name, &surface, pf, conversion, at);
                 let (_, chroma, _) = texture.ycbcr_target().expect("a converted target");
-                for (plane, t) in [("luma", &texture), ("chroma", chroma)] {
+                for (plane, t) in [("luma", &texture), ("chroma", &chroma)] {
                     let cause = t.copied_over().map(|(_, copy)| copy.kind.cause);
                     let mut store_lost = vk::FormatFeatureFlags2::empty();
                     let mut read_lost = vk::FormatFeatureFlags2::empty();

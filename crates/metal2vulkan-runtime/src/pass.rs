@@ -1604,7 +1604,7 @@ impl Pass {
             // A converted attachment's planes are the images its store kernel writes, never
             // attachments: their parts, of no view, stand in their place, the luma plane's
             // until the pass's begin puts its image of floats' there ([`Pass::floats`]).
-            let converted = ycbcr.and_then(|(.., converted)| converted);
+            let converted = (ycbcr.as_ref()).and_then(|&(.., converted)| converted);
             let attachment = match converted {
                 Some(_) => {
                     // As `attachment` refuses a place past the texture's one level and slice.
@@ -1644,7 +1644,7 @@ impl Pass {
                     let target = YCbCrTarget {
                         floats: None,
                         element,
-                        chroma: chroma.clone(),
+                        chroma,
                         planes,
                         reach: [0; 2],
                         halved: match converted {
@@ -2212,8 +2212,8 @@ fn planes(colors: &[Option<Target>], d: &RenderPassDescriptor) -> Result<Vec<Tar
         ) else {
             continue;
         };
-        let alpha = t.texture.object().alpha_plane();
-        let (texture, attachment) = match alpha {
+        let alpha = (t.texture.object().alpha_plane()).map(|plane| t.texture.beside(plane));
+        let (texture, attachment) = match &alpha {
             Some(alpha) => {
                 let at = (c.level, c.slice, Some(c.depth_plane), t.attachment.layers);
                 (alpha, alpha.attachment(at.0, at.1, at.2, at.3)?)

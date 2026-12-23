@@ -1594,6 +1594,7 @@ labels! {
     YcbcrCodes10LowBits = "ycbcr_codes_10_low_bits",
     YcbcrIntegerGreen = "ycbcr_integer_green",
     YcbcrPlanesHalves = "ycbcr_planes_halves",
+    YcbcrPlanesHandles = "ycbcr_planes_handles",
     YcbcrPlanesLoadStore = "ycbcr_planes_load_store",
     YcbcrPlanesLoadStoreSubsampled = "ycbcr_planes_load_store_subsampled",
     YcbcrPlanesOddTarget = "ycbcr_planes_odd_target",

@@ -361,9 +361,10 @@ impl TextureInner {
 /// array. That plane is a two-plane YCbCr texture's chroma plane, or the alpha plane of a texture
 /// of a format with a second plane of its own (`metal::format::second_plane`), which a pass
 /// renders as an attachment of its own ([`TextureInner::alpha_plane`]). The command buffers that
-/// use the texture hold it, and so hold the plane until they complete.
+/// use the texture hold it, and so hold the plane until they complete: the plane's texture alone,
+/// as they hold every texture, with no handle of the device.
 struct Planes {
-    plane: Texture,
+    plane: Arc<TextureInner>,
     /// An alpha plane's view that is the texture's element of set 2, read with its byte in every
     /// lane (the mapping `metal::format::second_plane` names), where shaders read the texture;
     /// `None` for one they do not read, which has no element there, and for a chroma plane, whose
@@ -536,13 +537,13 @@ fn linear_stores(core: &Core, planes: [PixelFormat; 2]) -> bool {
 struct Floats {
     /// The texture's second element: its index plus `TEXTURES`.
     element: u32,
-    /// The image's texture, once a pass made it.
-    made: Mutex<Option<Texture>>,
+    /// The image's texture alone, which holds no handle of the device, once a pass made it.
+    made: Mutex<Option<Arc<TextureInner>>>,
 }
 
 impl Drop for Planes {
     fn drop(&mut self) {
-        let core = &self.plane.inner.core;
+        let core = &self.plane.core;
         if let Some(element) = self.element {
             (core.pool).release(core, Free::PlaneView(element));
         }
@@ -554,7 +555,7 @@ impl Drop for Planes {
             (floats.made.get_mut())
                 .unwrap_or_else(std::sync::PoisonError::into_inner)
                 .as_ref()
-                .map(|texture| texture.inner.imaged().bytes)
+                .map(|texture| texture.imaged().bytes)
         });
         if let Some(bytes) = made {
             core.counters.fall(Gauge::YCbCrFloatImages);
@@ -1519,8 +1520,9 @@ enum Under {
     /// texture on a device without unified memory, whose image is one of its own
     /// ([`Device::new_heap_texture`]).
     Heap { block: Arc<Block>, at: Option<u64> },
-    /// The buffer a texture over a buffer lies over: its block, or its device copy.
-    Buffer { _buffer: Buffer },
+    /// The buffer a texture over a buffer lies over: its block, or its device copy. The buffer
+    /// itself, with no handle of the device: a command buffer that uses the texture holds this.
+    Buffer { _buffer: Arc<BufferInner> },
     /// A surface plane's image in place ([`Device::new_exported_surface`]): the opaque
     /// handle's allocation it is bound in, or none for a dma-buf's plane on its own import; or
     /// a Direct3D 11 texture's plane (`d3d11`, `Device::import_d3d11_surface`, on Windows). Its
@@ -3297,7 +3299,7 @@ impl Device {
                 }
                 (acquired, span) = (over.acquired, over.span);
                 let under = Under::Buffer {
-                    _buffer: buffer.clone(),
+                    _buffer: Arc::clone(buffer.object()),
                 };
                 (over.bind, Some(under))
             }
@@ -3506,7 +3508,7 @@ impl Device {
         let plane: Option<crate::arrays::Sampled> = (answered.as_ref())
             .and_then(|answered| {
                 let planes = &answered.planes;
-                let image = planes.plane.inner.imaged();
+                let image = planes.plane.imaged();
                 let view = match formats::second_plane(d.pixel_format) {
                     Some(_) => planes.element,
                     None => image.sampled,
@@ -7582,7 +7584,7 @@ impl TextureInner {
     /// A surface's second plane ([`Buffer::new_ycbcr_texture`]): a YCbCr texture's chroma
     /// plane or an alpha plane. A view in the texture's own format shares its alpha plane.
     /// Even a view of a view keeps the texture that owns both planes as its parent.
-    fn surface_plane(&self) -> Option<&Texture> {
+    fn surface_plane(&self) -> Option<&Arc<TextureInner>> {
         let root = self.root();
         root.planes
             .as_ref()
@@ -7592,13 +7594,13 @@ impl TextureInner {
 
     /// A command that reaches the texture reaches its surface's second plane too.
     pub(crate) fn plane_texture(&self) -> Option<&Arc<TextureInner>> {
-        self.surface_plane().map(|plane| &plane.inner)
+        self.surface_plane()
     }
 
     /// The alpha plane over a surface's second plane of a texture of a format with a second plane
     /// of its own (`metal::format::second_plane`, [`Buffer::new_ycbcr_texture`]), which a pass
     /// renders as an attachment of its own; `None` for any other texture.
-    pub(crate) fn alpha_plane(&self) -> Option<&Texture> {
+    pub(crate) fn alpha_plane(&self) -> Option<&Arc<TextureInner>> {
         self.surface_plane()
             .filter(|_| formats::second_plane(self.descriptor.pixel_format).is_some())
     }
@@ -7618,7 +7620,7 @@ impl TextureInner {
     /// Err: as [`PlaneFetch::ensure`].
     pub(crate) fn ensure_plane_fetch(&self) -> Result<Option<u32>, Error> {
         match (self.plane_fetches(), self.alpha_plane()) {
-            (Some(fetch), Some(plane)) => fetch.ensure(&plane.inner),
+            (Some(fetch), Some(plane)) => fetch.ensure(plane),
             _ => Ok(None),
         }
     }
@@ -8411,8 +8413,9 @@ impl Texture {
 
     /// The texture and, where it lies over a surface's two planes ([`Buffer::new_ycbcr_texture`]),
     /// its second plane's: each lies over bytes of its own.
-    pub(crate) fn surface_planes(&self) -> impl Iterator<Item = &Texture> {
-        std::iter::once(self).chain(self.inner.surface_plane())
+    pub(crate) fn surface_planes(&self) -> impl Iterator<Item = Texture> + '_ {
+        let second = self.inner.surface_plane().map(|plane| self.beside(plane));
+        std::iter::once(self.clone()).chain(second)
     }
 
     /// Of a texture over a Managed buffer that keeps a device copy ([`Buffer::new_texture`], in
@@ -8605,13 +8608,22 @@ impl Texture {
     /// element, its chroma plane, and a converted texture's layout, range and matrix; `None` for
     /// any other texture. The image itself is made at the pass's begin
     /// ([`ycbcr_floats`](Self::ycbcr_floats)).
-    pub(crate) fn ycbcr_target(&self) -> Option<(u32, &Texture, Option<ConvertedPlanes>)> {
+    pub(crate) fn ycbcr_target(&self) -> Option<(u32, Texture, Option<ConvertedPlanes>)> {
         let planes = self.inner.planes.as_ref()?;
         Some((
             planes.floats.as_ref()?.element,
-            &planes.plane,
+            self.beside(&planes.plane),
             planes.converted,
         ))
+    }
+
+    /// A handle, with this one's device, of a texture its own holds: a surface's second plane or
+    /// an image of floats, which are held without one ([`Planes`]).
+    pub(crate) fn beside(&self, inner: &Arc<TextureInner>) -> Texture {
+        Texture {
+            inner: Arc::clone(inner),
+            device: self.device.clone(),
+        }
     }
 
     /// The first of the run of set 1's level elements a converted texture's store writes its
@@ -8638,7 +8650,7 @@ impl Texture {
         }
         // A converted texture's planes are made for shader writes (`Buffer::new_ycbcr_texture`),
         // so each image has its storage view.
-        let views = [inner.imaged().storage, planes.plane.inner.imaged().storage];
+        let views = [inner.imaged().storage, planes.plane.imaged().storage];
         let [Some(luma), Some(chroma)] = views else {
             return Err(gap());
         };
@@ -8677,7 +8689,7 @@ impl Texture {
         let floats = floats.ok_or_else(gap)?;
         let mut made = lock(&floats.made);
         if let Some(texture) = made.as_ref() {
-            return Ok(texture.clone());
+            return Ok(self.beside(texture));
         }
         let mut f = TextureDescriptor::new(
             TextureType::Type2D,
@@ -8701,7 +8713,7 @@ impl Texture {
         core.counters.rise(Gauge::YCbCrFloatImages);
         core.counters
             .rise_by(Gauge::YCbCrFloatImageBytes, image.bytes);
-        *made = Some(texture.clone());
+        *made = Some(Arc::clone(&texture.inner));
         Ok(texture)
     }
 
@@ -8867,7 +8879,7 @@ impl Texture {
         let alpha = image
             .plane
             .as_ref()
-            .or_else(|| inner.alpha_plane().map(|plane| plane.inner.imaged()));
+            .or_else(|| inner.alpha_plane().map(|plane| plane.imaged()));
         let own_plane = second && pixel_format == p.pixel_format && alpha.is_some();
         if (second || alpha.is_some()) && reaches && !own_plane {
             return gap(TextureViewKind::SecondPlane);
@@ -11833,7 +11845,7 @@ impl Buffer {
             descriptor: d,
             word: Some(word.0),
             planes: Box::new(Planes {
-                plane: chroma,
+                plane: chroma.inner,
                 element: None,
                 fetch: None,
                 floats,
@@ -11930,7 +11942,7 @@ impl Buffer {
             descriptor: *d,
             word: None,
             planes: Box::new(Planes {
-                plane: alpha,
+                plane: alpha.inner,
                 element,
                 fetch,
                 floats: None,
