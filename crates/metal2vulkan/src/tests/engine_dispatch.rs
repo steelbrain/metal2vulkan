@@ -67,9 +67,14 @@ fn single(local: [u32; 3], groups: [u32; 3]) -> Dispatch {
     }
 }
 
-/// Run `m` (planned as `plan`) once in each scheduling order with the planner's values and return
-/// word 0 of buffer 0.
+/// Word 0 of [`run_words`]' buffer.
 fn run_word0(plan: &Plan, m: &TypedModule, d: &Dispatch) -> u32 {
+    run_words(plan, m, d, 4)[0]
+}
+
+/// Run `m` (planned as `plan`) once in each scheduling order with the planner's values and return
+/// buffer 0, of `count` words, which starts zero.
+fn run_words(plan: &Plan, m: &TypedModule, d: &Dispatch, count: usize) -> Vec<u32> {
     let mut spec = BTreeMap::new();
     spec.extend(crate::pipeline::threadgroup_constants(d.local));
     let mut push = vec![0u8; plan.push.push_range.map_or(0, |(_, end)| end as usize)];
@@ -103,14 +108,13 @@ fn run_word0(plan: &Plan, m: &TypedModule, d: &Dispatch) -> u32 {
                 index: 0,
             }),
             address: None,
-            bytes: vec![0; 16],
+            bytes: vec![0; 4 * count],
         }],
         push,
         spec,
     };
     let res = super::identity_harness::bind(m, res, &BTreeMap::new());
-    let mut words = Vec::new();
-    for order in [Order::Forward, Order::Reverse] {
+    let [first, second] = [Order::Forward, Order::Reverse].map(|order| {
         let cfg = Config {
             workgroups: d.groups,
             subgroup: SubgroupSize::W32,
@@ -118,11 +122,11 @@ fn run_word0(plan: &Plan, m: &TypedModule, d: &Dispatch) -> u32 {
             ..Config::default()
         };
         let out = run(m, &cfg, res.clone()).expect("run");
-        let b = &out.buffers[0];
-        words.push(u32::from_le_bytes([b[0], b[1], b[2], b[3]]));
-    }
-    assert_eq!(words[0], words[1], "order independent");
-    words[0]
+        let words = out.buffers[0].as_chunks::<4>().0;
+        words.iter().copied().map(u32::from_le_bytes).collect()
+    });
+    assert_eq!(first, second, "order independent");
+    first
 }
 
 /// Every kernel compiles on every M1 profile where its simd tier exists, links, relocates, and
@@ -414,6 +418,37 @@ fn edge_region_builtins_run_on_the_interpreter() {
     for (entry, d, want) in cases {
         let (plan, m) = typed_module(&bc, entry, &p).unwrap_or_else(|e| panic!("{entry}: {e}"));
         assert_eq!(run_word0(&plan, &m, &d), want, "{entry} {:?}", d.local);
+    }
+}
+
+/// A `ushort` grid position or size holds the low 16 bits of its value, as a scalar and as a
+/// vector: the 64 threads from 65520 on of a grid of 70000 write a position and a size each.
+#[test]
+fn a_ushort_grid_builtin_holds_its_low_bits() {
+    let Some(bc) = engine_fixture("kernel_ushort_grid.ll") else {
+        return;
+    };
+    let threads = [70_000, 1, 1];
+    let positions = Dispatch {
+        local: [64, 1, 1],
+        groups: [2, 1, 1],
+        multi: Some(([1023, 0, 0], threads, [64, 1, 1])),
+    };
+    let groups = Dispatch {
+        local: [1, 1, 1],
+        groups: [64, 1, 1],
+        multi: Some(([65_520, 0, 0], threads, [1, 1, 1])),
+    };
+    let want: Vec<u32> = (65_520..65_584)
+        .flat_map(|at| [at & 0xffff, threads[0] & 0xffff])
+        .collect();
+    for stem in PROFILES {
+        let p = profile(stem).expect(stem);
+        for (entry, d) in [("ushort_positions", &positions), ("ushort_groups", &groups)] {
+            let made = typed_module(&bc, entry, &p);
+            let (plan, m) = made.unwrap_or_else(|e| panic!("{stem} {entry}: {e}"));
+            assert_eq!(run_words(&plan, &m, d, 128), want, "{stem} {entry}");
+        }
     }
 }
 

@@ -50,7 +50,7 @@
 
 use crate::air::abi::{AbiInt, ParamBinding, Slot};
 use crate::error::{DescriptorError, Error, RuntimeInput, StageIoCause};
-use crate::lower::arith::Form;
+use crate::lower::arith::{ops, Form};
 use crate::lower::dispatch::Projection;
 use crate::lower::emit::EmitCx;
 use crate::lower::select::SelectCx;
@@ -258,24 +258,28 @@ pub(super) fn region_param(
     read_region(cx);
     cx.families.stage_io.params.push(PlannedParam {
         param: b.param,
-        source: Source::StageInRegion { size, projection },
+        source: Source::StageInRegion {
+            size,
+            projection,
+            form: io_form(cx, ty)?,
+        },
     });
     Ok(())
 }
 
-/// The stage-in region's origin (`size` false) or size (`size` true) projected by `projection`,
-/// read at the use.
+/// The stage-in region's origin (`size` false) or size (`size` true) projected by `projection`, a
+/// parameter of `form` narrower than its 32-bit words their low bits, read at the use.
 pub(super) fn region_value(
     cx: &mut EmitCx<'_>,
     fb: &mut FunctionBuilder<'_>,
     size: bool,
-    projection: Projection,
+    (projection, form): (Projection, Form),
 ) -> BResult<SValue> {
     let region = cx.push_field(fb, PushField::StageInRegion)?;
     let v = fb.composite_extract(region, &[u32::from(size)])?;
     let xyz = fb.vector_shuffle(v, v, &[0, 1, 2])?;
     match crate::lower::dispatch::project(fb, xyz, projection)? {
-        Some(x) => Ok(x),
+        Some(x) => ops::mask(fb, form, x),
         None => Err(cx.fail("a stage-in region value without its projection")),
     }
 }

@@ -820,31 +820,19 @@ fn builtin_facts_and_projections() {
     let int = |bits| ScalarTy::Int { bits };
     let pos = K::ThreadPositionInGrid;
     let idx = K::ThreadIndexInThreadgroup;
-    assert_eq!(
-        Projection::of(pos, &DemoteTy::Scalar(int(32))),
-        Some(Projection::Scalar { bits: 32 })
-    );
-    assert_eq!(
-        Projection::of(idx, &DemoteTy::Scalar(int(16))),
-        Some(Projection::Scalar { bits: 16 })
-    );
+    let one = DemoteTy::Scalar(int(32));
+    assert_eq!(Projection::of(pos, &one), Some(Projection::Scalar));
+    assert_eq!(Projection::of(idx, &one), Some(Projection::Scalar));
     let v = |len| DemoteTy::Vector { elem: int(32), len };
-    assert_eq!(
-        Projection::of(pos, &v(2)),
-        Some(Projection::Vector { bits: 32, len: 2 })
-    );
+    for len in [2, 3] {
+        let lanes = Some(Projection::Vector { len });
+        assert_eq!(Projection::of(pos, &v(len)), lanes);
+    }
     assert_eq!(Projection::of(idx, &v(2)), None, "a scalar builtin");
     assert_eq!(Projection::of(pos, &v(4)), None);
-    assert_eq!(Projection::of(pos, &DemoteTy::Scalar(int(8))), None);
-    assert_eq!(
-        Projection::of(pos, &DemoteTy::Scalar(ScalarTy::Float { bits: 32 })),
-        None
-    );
-    for p in [
-        Projection::Scalar { bits: 16 },
-        Projection::Vector { bits: 32, len: 3 },
-    ] {
-        assert_eq!(Projection::of(pos, &p.lowered()), Some(p));
+    let float = ScalarTy::Float { bits: 32 };
+    for other in [int(16), int(64), float] {
+        assert_eq!(Projection::of(pos, &DemoteTy::Scalar(other)), None);
     }
 }
 

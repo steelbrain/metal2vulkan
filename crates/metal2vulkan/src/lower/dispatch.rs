@@ -193,7 +193,7 @@ use crate::air::abi::{Builtin, ParamBinding, ParamRole};
 use crate::air::ir::{ArgIdx, Value};
 use crate::device::subgroup::{self, SimdClass, Tier};
 use crate::error::{Error, Feature, LowerFamily, Unsupported};
-use crate::lower::arith;
+use crate::lower::arith::{self, Form};
 use crate::lower::emit::EmitCx;
 use crate::lower::select::{Plan, SelectCx};
 use crate::pipeline::facts::RuntimeFact;
@@ -313,6 +313,19 @@ impl KernelBuiltin {
         )
     }
 
+    /// Whether the grid alone bounds the builtin's value, which then may not fit a `ushort`; any
+    /// other's does.
+    fn grid_sized(self) -> bool {
+        use KernelBuiltin as K;
+        matches!(
+            self,
+            K::ThreadPositionInGrid
+                | K::ThreadgroupPositionInGrid
+                | K::ThreadsPerGrid
+                | K::ThreadgroupsPerGrid
+        )
+    }
+
     /// Whether the builtin depends on the region of a multi-region dispatch.
     pub fn reads_grid(self) -> bool {
         use KernelBuiltin as K;
@@ -403,14 +416,14 @@ impl BuiltinSet {
     }
 }
 
-/// How a builtin's `u32`/`uvec3` value becomes its parameter's lowered representation
-/// (`arith::lowered_type` of the parameter's AIR type).
+/// The lanes of a builtin's `u32`/`uvec3` value its parameter takes, as the 32-bit integers an
+/// integer parameter of any width up to 32 bits is held in.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Projection {
-    /// A scalar of `bits` (16 or 32): the value, or `x` of a vector builtin.
-    Scalar { bits: u8 },
-    /// The first `len` (2 or 3) components of a vector builtin, as `bits`-wide integers.
-    Vector { bits: u8, len: u8 },
+    /// The value, or `x` of a vector builtin.
+    Scalar,
+    /// The first `len` (2 or 3) components of a vector builtin.
+    Vector { len: u8 },
 }
 
 impl Projection {
@@ -423,32 +436,16 @@ impl Projection {
     }
 
     /// The projection of a `uvec3` value (or its `x` for a scalar) onto lowered representation
-    /// `lowered`, if one exists: 16- or 32-bit integers of 1 to 3 lanes.
+    /// `lowered`, if one exists: 32-bit integers of 1 to 3 lanes.
     pub fn of_uvec3(lowered: &DemoteTy) -> Option<Projection> {
-        let int = |s: &ScalarTy| match s {
-            ScalarTy::Int {
-                bits: bits @ (16 | 32),
-            } => Some(*bits),
-            _ => None,
-        };
-        match lowered {
-            DemoteTy::Scalar(s) => int(s).map(|bits| Projection::Scalar { bits }),
+        const WORD: ScalarTy = ScalarTy::Int { bits: 32 };
+        match *lowered {
+            DemoteTy::Scalar(WORD) => Some(Projection::Scalar),
             DemoteTy::Vector {
-                elem,
+                elem: WORD,
                 len: len @ (2 | 3),
-            } => int(elem).map(|bits| Projection::Vector { bits, len: *len }),
+            } => Some(Projection::Vector { len }),
             _ => None,
-        }
-    }
-
-    /// The lowered representation this projection produces.
-    pub fn lowered(self) -> DemoteTy {
-        match self {
-            Projection::Scalar { bits } => DemoteTy::Scalar(ScalarTy::Int { bits }),
-            Projection::Vector { bits, len } => DemoteTy::Vector {
-                elem: ScalarTy::Int { bits },
-                len,
-            },
         }
     }
 }
@@ -460,6 +457,8 @@ pub struct PlannedParam {
     pub param: u32,
     pub builtin: KernelBuiltin,
     pub projection: Projection,
+    /// The form of its AIR type.
+    pub form: Form,
 }
 
 /// How a kernel's Vulkan workgroup size is expressed.
@@ -554,6 +553,7 @@ fn plan_param(cx: &SelectCx<'_>, b: &ParamBinding) -> Result<PlannedParam, Error
         param: b.param,
         builtin,
         projection,
+        form: arith::legal::form_on(cx.entry, cx.profile, ty)?,
     })
 }
 
@@ -826,6 +826,8 @@ fn param_value(
         cx.push_field(fb, PushField::DispatchRegion)
     })?;
     match project(fb, raw, p.projection)? {
+        // A narrower parameter holds the value's low bits; every other builtin's value fits it.
+        Some(x) if p.builtin.grid_sized() => arith::ops::mask(fb, p.form, x),
         Some(x) => Ok(x),
         None => Err(cx.fail(format!("parameter {} has no projection", b.param))),
     }
@@ -844,30 +846,21 @@ pub fn grid_position(cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>) -> BResu
     })
 }
 
-/// Project a builtin's `u32`/`uvec3` value `v` onto `p`, or `None` when the arith family does not
-/// produce `p`'s representation.
+/// The lanes of a builtin's `u32`/`uvec3` value `v` that `p` takes, or `None` where `v` does not
+/// have them.
 pub fn project(fb: &mut FunctionBuilder<'_>, v: SValue, p: Projection) -> BResult<Option<SValue>> {
-    let Some(want) = arith::spirv_type(fb.module(), &p.lowered())? else {
-        return Ok(None);
-    };
     let ty = fb.value_ty(v)?;
     let vector = matches!(fb.module().types().get(ty)?, Type::Vector { .. });
-    let (bits, narrowed) = match p {
-        Projection::Scalar { bits } if vector => (bits, fb.composite_extract(v, &[0])?),
-        Projection::Scalar { bits } => (bits, v),
-        Projection::Vector { bits, len } if vector && len < 3 => {
-            let comps: Vec<u32> = (0..u32::from(len)).collect();
-            (bits, fb.vector_shuffle(v, v, &comps)?)
+    Ok(match p {
+        Projection::Scalar if vector => Some(fb.composite_extract(v, &[0])?),
+        Projection::Scalar => Some(v),
+        Projection::Vector { len } if vector && len < 3 => {
+            let lanes: Vec<u32> = (0..u32::from(len)).collect();
+            Some(fb.vector_shuffle(v, v, &lanes)?)
         }
-        Projection::Vector { bits, .. } if vector => (bits, v),
-        Projection::Vector { .. } => return Ok(None),
-    };
-    let x = if bits == 32 {
-        narrowed
-    } else {
-        fb.convert(ConvOp::UConvert, narrowed, want)?
-    };
-    Ok((fb.value_ty(x)? == want).then_some(x))
+        Projection::Vector { .. } if vector => Some(v),
+        Projection::Vector { .. } => None,
+    })
 }
 
 /// Default values of the kernel's specialization constants. Production modules use

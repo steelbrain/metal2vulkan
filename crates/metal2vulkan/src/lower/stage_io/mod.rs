@@ -231,6 +231,7 @@ pub enum Source {
     StageInRegion {
         size: bool,
         projection: crate::lower::dispatch::Projection,
+        form: Form,
     },
     /// A `float` or `half` varying the fragment function reads flat because its vertex function
     /// writes it the same at every vertex of a primitive (`LoweringInputs::uniform_varyings`):
@@ -1191,8 +1192,12 @@ pub fn param_value(
         Some(Source::AmplificationCount(form)) => return amplification_count(fb, form),
         Some(Source::Unamplified(_)) => return unamplified_id(fb),
         Some(Source::Absent(form)) => return absent_zero(cx, fb, form, "input"),
-        Some(Source::StageInRegion { size, projection }) => {
-            return stage_in::region_value(cx, fb, size, projection)
+        Some(Source::StageInRegion {
+            size,
+            projection,
+            form,
+        }) => {
+            return stage_in::region_value(cx, fb, size, (projection, form));
         }
         Some(Source::Pulled(_)) => {
             return Err(cx.fail(format!(
