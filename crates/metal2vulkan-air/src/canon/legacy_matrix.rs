@@ -19,11 +19,11 @@ use std::collections::{BTreeMap, BTreeSet};
 use crate::budget::Meter;
 use crate::error::Error;
 use crate::intrinsics::{AirIntrinsic, SimdMatrix};
-use crate::ir::{Block, Body, Call, Callee, Const, ConstId, Constant, FuncId, Idx, Inst, InstId};
+use crate::ir::{Body, Call, Callee, Const, ConstId, Constant, FuncId, Inst, InstId};
 use crate::ir::{InstKind, ModuleParts, Type, TypeId, Value};
 
 use super::pieces::literal;
-use super::rewrite::invariant;
+use super::rewrite::{self, invariant, Becomes};
 
 /// An AIR 2.7 block operation's call: its declaration, its operation, and the call.
 fn legacy(kind: &InstKind) -> Option<(FuncId, SimdMatrix, &Call)> {
@@ -60,11 +60,12 @@ struct Plan {
 }
 
 impl Plan {
-    fn emitted(&self) -> u32 {
+    /// The descriptors built before the call.
+    fn emitted(&self) -> u64 {
         self.descriptors
             .iter()
             .filter(|d| matches!(d, Desc::Emit(_)))
-            .count() as u32
+            .count() as u64
     }
 }
 
@@ -234,85 +235,42 @@ pub(super) fn expand(body: Body, parts: &mut ModuleParts, m: &mut Meter) -> Resu
             },
         );
     }
-    // Each old instruction's id in the output: a rewritten call's comes after its descriptors.
-    let mut result = Vec::new();
-    m.reserve(&mut result, body.insts.len())?;
-    let mut next = 0u32;
-    for (i, _) in body.insts.iter() {
-        let n = 1 + plans.get(&i).map_or(0, Plan::emitted);
-        next = next
-            .checked_add(n)
-            .ok_or_else(|| invariant("instruction ids"))?;
-        result.push(InstId::new(next - 1));
-    }
-    let map = |val: Value| -> Result<Value, Error> {
-        match val {
-            Value::Inst(i) => result
-                .get(i.index())
-                .map(|&n| Value::Inst(n))
-                .ok_or_else(|| invariant("an operand out of range")),
-            other => Ok(other),
-        }
+    let becomes = |i: InstId| match plans.get(&i) {
+        Some(plan) => Becomes::Insts(plan.emitted() + 1),
+        None => Becomes::Itself,
     };
-    let remap = |kind: &mut InstKind| -> Result<(), Error> {
-        let mut failed = None;
-        kind.for_each_value_mut(|val| match map(*val) {
-            Ok(n) => *val = n,
-            Err(e) => {
-                failed.get_or_insert(e);
+    let out = rewrite::expand(
+        &body,
+        &mut (),
+        |_, i, _, _| Ok(becomes(i)),
+        |_, out, (i, inst), renamed, m| {
+            let Some(plan) = plans.get(&i) else {
+                return Ok(false);
+            };
+            let mut kind = renamed.kind(&inst.kind)?;
+            let InstKind::Call(call) = &mut kind else {
+                return Err(invariant("a rewritten instruction that is no call"));
+            };
+            let first = usize::from(matches!(plan.op, SimdMatrix::Store8x8 { .. }));
+            let mut args: Vec<Value> = call.args.iter().take(first + 1).copied().collect();
+            for d in &plan.descriptors {
+                args.push(match d {
+                    Desc::Ready(v) => renamed.value(*v)?,
+                    Desc::Emit(k) => {
+                        let kind = renamed.kind(k)?;
+                        Value::Inst(out.push_inst(Inst { ty: v2, kind }, m)?)
+                    }
+                });
             }
-        });
-        failed.map_or(Ok(()), Err)
-    };
-    let mut out = Body::default();
-    for (_, block) in body.blocks.iter() {
-        m.tick(1)?;
-        let start = InstId::new(u32::try_from(out.insts.len()).map_err(|_| invariant("ids"))?);
-        for i in block.inst_ids() {
-            let inst = body
-                .insts
-                .get(i)
-                .ok_or_else(|| invariant("instruction out of range"))?;
-            let mut kind = inst.kind.clone();
-            remap(&mut kind)?;
-            if let (Some(plan), InstKind::Call(call)) = (plans.get(&i), &mut kind) {
-                let mut operands = Vec::with_capacity(3);
-                for d in &plan.descriptors {
-                    operands.push(match d {
-                        Desc::Ready(v) => map(*v)?,
-                        Desc::Emit(k) => {
-                            let mut k = k.clone();
-                            remap(&mut k)?;
-                            Value::Inst(out.push_inst(Inst { ty: v2, kind: k }, m)?)
-                        }
-                    });
-                }
-                let first = usize::from(matches!(plan.op, SimdMatrix::Store8x8 { .. }));
-                let mut args: Vec<Value> = call.args.iter().take(first + 1).copied().collect();
-                args.extend(operands);
-                call.args = args.into();
-                if let Callee::Air { op, .. } = &mut call.callee {
-                    *op = AirIntrinsic::SimdMatrix(plan.op);
-                }
+            call.args = args.into();
+            if let Callee::Air { op, .. } = &mut call.callee {
+                *op = AirIntrinsic::SimdMatrix(plan.op);
             }
             out.push_inst(Inst { ty: inst.ty, kind }, m)?;
-            if result.get(i.index()).map(|r| r.index() + 1) != Some(out.insts.len()) {
-                return Err(invariant(
-                    "a rewritten call's length differs from its measure",
-                ));
-            }
-        }
-        let end = InstId::new(u32::try_from(out.insts.len()).map_err(|_| invariant("ids"))?);
-        out.blocks.push(
-            Block {
-                start,
-                end,
-                name: block.name,
-            },
-            m,
-        )?;
-    }
-    m.release(result.len().saturating_mul(std::mem::size_of::<InstId>()));
+            Ok(true)
+        },
+        m,
+    )?;
     body.release(m);
     // Each rewritten declaration takes the AIR 2.8 type: its pointer (and stored matrix), then
     // three `<2 x i64>`.
