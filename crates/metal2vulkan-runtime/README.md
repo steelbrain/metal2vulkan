@@ -9164,6 +9164,13 @@ pass's end orders its writes before every later command.
   beside the records as the states do, and split an execution into runs as they do, of a buffer whose
   commands inherit the encoder's state too; a buffer of triangles without strides or barriers keeps
   nothing.
+- `BlitCommandEncoder::copy_indirect_commands_to_buffer` copies the records of a range of commands
+  into a buffer of the program's, and the `CommandRecords` it answers reads them there once the
+  command buffer completed: each command's draw, the device addresses of its buffers, its strides,
+  its barrier and its own pipeline state, whichever of the CPU, a function and a blit encoded it.
+  Metal has no such call. What Metal's calls take as a buffer and an offset is one address, and a
+  patch draw's control points per patch and its factors' instance stride are not read back: no
+  record holds them.
 - A slot no encoding bound, a nil buffer and the index token of a command that reads no index name
   the device's indirect command zeros: one Private block of 64 KiB of zeros, taken with the
   device's first indirect command buffer and kept for its life.

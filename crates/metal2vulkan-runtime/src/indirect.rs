@@ -405,6 +405,12 @@ impl IndirectCommandBuffer {
         self.inner.records.memory.address + self.inner.offset
     }
 
+    /// No Metal counterpart: the bytes the records of `commands` of its commands take in a buffer
+    /// ([`BlitCommandEncoder::copy_indirect_commands_to_buffer`](crate::BlitCommandEncoder::copy_indirect_commands_to_buffer)).
+    pub fn records_length(&self, commands: u32) -> u64 {
+        u64::from(commands) * u64::from(self.layout().stride())
+    }
+
     /// Whether `core` is the device it was made on.
     pub(crate) fn is_of(&self, core: &Arc<Core>) -> bool {
         Arc::ptr_eq(&self.inner.core, core)

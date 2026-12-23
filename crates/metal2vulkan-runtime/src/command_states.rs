@@ -406,6 +406,18 @@ impl CommandStates {
     /// The runs of commands `range` that `by` executes, in order. A command with no state, of a
     /// buffer whose commands set their own (a reset one), ends no run and begins none.
     pub(crate) fn runs(&self, by: &Arc<Uncommitted>, range: Range<u32>) -> Runs {
+        self.gather(by, range, false)
+    }
+
+    /// What the CPU set of commands `range` that `by` copies out, in runs, those with no state of
+    /// their own among them.
+    pub(crate) fn snapshot(&self, by: &Arc<Uncommitted>, range: Range<u32>) -> Runs {
+        self.gather(by, range, true)
+    }
+
+    /// The runs of commands `range` that `by` reads, in order: with `all`, those of commands with
+    /// no state where they set their own too.
+    fn gather(&self, by: &Arc<Uncommitted>, range: Range<u32>, all: bool) -> Runs {
         let mut states = lock(&self.states);
         if !self.kept() {
             states.reads(by, range.clone());
@@ -431,7 +443,7 @@ impl CommandStates {
                 }
             }
             let look = states.look(command as usize);
-            if !self.inherits && look.state.is_none() {
+            if !all && !self.inherits && look.state.is_none() {
                 continue;
             }
             match runs.last_mut() {

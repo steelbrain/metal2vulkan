@@ -20,6 +20,7 @@ mod cache;
 mod capture;
 mod coherence;
 mod command;
+mod command_records;
 mod command_states;
 mod complete;
 mod copy_out;
@@ -91,6 +92,7 @@ pub use blit::{BlitCommandEncoder, BlitOption, BufferLayout, TexturePlace};
 pub use block::Block;
 pub use buffer::{Buffer, ModifiedRange, MAX_BUFFER_LENGTH, WHOLE_COPY_IN};
 pub use command::{CommandBuffer, CommandBufferError, CommandBufferStatus, DeviceLoss};
+pub use command_records::{CommandRecord, CommandRecords, RecordedDraw};
 pub use counters::{
     Counters, Gauges, IdleFrees, LenMakes, Metrics, OverCause, OverCopyKind, PlaneLayoutCause,
     SiteAllocations, Timed, VariantMake, VariantStart,

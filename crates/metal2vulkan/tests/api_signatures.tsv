@@ -715,6 +715,7 @@ enum	metal2vulkan-runtime::PassCut	#[derive(Clone, Copy, Debug, PartialEq, Eq)] 
 enum	metal2vulkan-runtime::PlaneLayoutCause	#[derive(Clone, Copy, Debug, PartialEq, Eq)] #[non_exhaustive] pub enum PlaneLayoutCause
 enum	metal2vulkan-runtime::PrecisionNote	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] pub enum PrecisionNote
 enum	metal2vulkan-runtime::RangeKind	#[derive(Clone, Copy, Debug, PartialEq, Eq)] #[non_exhaustive] pub enum RangeKind
+enum	metal2vulkan-runtime::RecordedDraw	#[derive(Clone, Copy, Debug, PartialEq, Eq)] #[non_exhaustive] pub enum RecordedDraw
 enum	metal2vulkan-runtime::Refusal	#[derive(Clone, Copy, Debug, PartialEq, Eq)] #[non_exhaustive] pub enum Refusal
 enum	metal2vulkan-runtime::RefusalBasis	#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] #[non_exhaustive] pub enum RefusalBasis
 enum	metal2vulkan-runtime::RenderPassKind	#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] #[non_exhaustive] pub enum RenderPassKind
@@ -1409,6 +1410,12 @@ field	metal2vulkan-runtime::CommandPatches.instance_count	pub instance_count: u3
 field	metal2vulkan-runtime::CommandPatches.number_of_patch_control_points	pub number_of_patch_control_points: u32
 field	metal2vulkan-runtime::CommandPatches.patch_count	pub patch_count: u32
 field	metal2vulkan-runtime::CommandPatches.patch_start	pub patch_start: u32
+field	metal2vulkan-runtime::CommandRecord.barrier	pub barrier: bool
+field	metal2vulkan-runtime::CommandRecord.draw	pub draw: Option<RecordedDraw>
+field	metal2vulkan-runtime::CommandRecord.fragment_buffers	pub fragment_buffers: Vec<Option<u64>>
+field	metal2vulkan-runtime::CommandRecord.render_pipeline_state	pub render_pipeline_state: Option<RenderPipelineState>
+field	metal2vulkan-runtime::CommandRecord.vertex_buffers	pub vertex_buffers: Vec<Option<u64>>
+field	metal2vulkan-runtime::CommandRecord.vertex_strides	pub vertex_strides: Vec<u32>
 field	metal2vulkan-runtime::ComputePipelineDescriptor.buffers	pub buffers: BTreeMap<u32, metal::Mutability>
 field	metal2vulkan-runtime::ComputePipelineDescriptor.kernel	pub kernel: StageSource
 field	metal2vulkan-runtime::ComputePipelineDescriptor.max_call_stack_depth	pub max_call_stack_depth: u32
@@ -6325,6 +6332,7 @@ method	metal2vulkan-runtime::BlitCommandEncoder::copy_from_texture	pub fn copy_f
 method	metal2vulkan-runtime::BlitCommandEncoder::copy_from_texture_to_buffer	pub fn copy_from_texture_to_buffer(&mut self, source: &Texture, from: TexturePlace, size: [u32; 3], destination: &Buffer, layout: BufferLayout) -> Result<(), Error>
 method	metal2vulkan-runtime::BlitCommandEncoder::copy_from_texture_to_buffer_with_options	pub fn copy_from_texture_to_buffer_with_options(&mut self, source: &Texture, from: TexturePlace, size: [u32; 3], destination: &Buffer, layout: BufferLayout, option: BlitOption) -> Result<(), Error>
 method	metal2vulkan-runtime::BlitCommandEncoder::copy_indirect_command_buffer	pub fn copy_indirect_command_buffer(&mut self, source: &IndirectCommandBuffer, source_range: Range<u32>, destination: &IndirectCommandBuffer, destination_index: u32) -> Result<(), Error>
+method	metal2vulkan-runtime::BlitCommandEncoder::copy_indirect_commands_to_buffer	pub fn copy_indirect_commands_to_buffer(&mut self, commands: &IndirectCommandBuffer, range: Range<u32>, destination: &Buffer, offset: u64) -> Result<CommandRecords, Error>
 method	metal2vulkan-runtime::BlitCommandEncoder::end_encoding	pub fn end_encoding(mut self)
 method	metal2vulkan-runtime::BlitCommandEncoder::fill_buffer	pub fn fill_buffer(&mut self, buffer: &Buffer, range: Range<u64>, value: u8) -> Result<(), Error>
 method	metal2vulkan-runtime::BlitCommandEncoder::generate_mipmaps	pub fn generate_mipmaps(&mut self, texture: &Texture) -> Result<(), Error>
@@ -6387,6 +6395,8 @@ method	metal2vulkan-runtime::CommandQueue::abandon	pub fn abandon(&self)
 method	metal2vulkan-runtime::CommandQueue::command_buffer	pub fn command_buffer(&self) -> Result<CommandBuffer, Error>
 method	metal2vulkan-runtime::CommandQueue::device	pub fn device(&self) -> &Device
 method	metal2vulkan-runtime::CommandQueue::send_now	pub fn send_now(&self, command_buffer: &CommandBuffer)
+method	metal2vulkan-runtime::CommandRecords::commands	pub fn commands(&self, bytes: &[u8]) -> Result<Vec<CommandRecord>, Error>
+method	metal2vulkan-runtime::CommandRecords::length	pub fn length(&self) -> u64
 method	metal2vulkan-runtime::ComputeCommandEncoder::barrier_after_queue_stages	pub fn barrier_after_queue_stages(&mut self)
 method	metal2vulkan-runtime::ComputeCommandEncoder::dispatch_threadgroups	pub fn dispatch_threadgroups(&mut self, threadgroups_per_grid: [u32; 3], threads_per_threadgroup: [u32; 3]) -> Result<(), Error>
 method	metal2vulkan-runtime::ComputeCommandEncoder::dispatch_threadgroups_with_indirect_buffer	pub fn dispatch_threadgroups_with_indirect_buffer(&mut self, buffer: &Buffer, offset: u64, threads_per_threadgroup: [u32; 3]) -> Result<(), Error>
@@ -6533,6 +6543,7 @@ method	metal2vulkan-runtime::HostBytes::len	pub fn len(&self) -> usize
 method	metal2vulkan-runtime::IndexClass::range	pub fn range(self) -> Range<u32>
 method	metal2vulkan-runtime::IndirectCommandBuffer::gpu_resource_id	pub fn gpu_resource_id(&self) -> u64
 method	metal2vulkan-runtime::IndirectCommandBuffer::indirect_render_command	pub fn indirect_render_command(&self, index: u32) -> Result<IndirectRenderCommand, Error>
+method	metal2vulkan-runtime::IndirectCommandBuffer::records_length	pub fn records_length(&self, commands: u32) -> u64
 method	metal2vulkan-runtime::IndirectCommandBuffer::reset	pub fn reset(&self, range: Range<u32>) -> Result<(), Error>
 method	metal2vulkan-runtime::IndirectCommandBuffer::size	pub fn size(&self) -> u32
 method	metal2vulkan-runtime::IndirectCommandBufferDescriptor::new	pub fn new() -> IndirectCommandBufferDescriptor
@@ -7396,6 +7407,8 @@ struct	metal2vulkan-runtime::CommandBuffer	#[derive(Clone)] pub struct CommandBu
 struct	metal2vulkan-runtime::CommandFactors	#[derive(Clone, Copy)] pub struct CommandFactors<'a>
 struct	metal2vulkan-runtime::CommandPatches	#[derive(Clone, Copy, Debug, PartialEq, Eq)] pub struct CommandPatches
 struct	metal2vulkan-runtime::CommandQueue	#[derive(Clone)] pub struct CommandQueue
+struct	metal2vulkan-runtime::CommandRecord	#[derive(Clone)] #[non_exhaustive] pub struct CommandRecord
+struct	metal2vulkan-runtime::CommandRecords	pub struct CommandRecords
 struct	metal2vulkan-runtime::ComputeCommandEncoder	pub struct ComputeCommandEncoder
 struct	metal2vulkan-runtime::ComputePipelineDescriptor	#[derive(Clone, Debug, PartialEq, Eq)] #[non_exhaustive] pub struct ComputePipelineDescriptor
 struct	metal2vulkan-runtime::ComputePipelineState	#[derive(Clone)] pub struct ComputePipelineState
@@ -9261,6 +9274,9 @@ variant	metal2vulkan-runtime::RangeKind::Preprocess	Preprocess
 variant	metal2vulkan-runtime::RangeKind::RingBlock	RingBlock
 variant	metal2vulkan-runtime::RangeKind::Sparse	Sparse
 variant	metal2vulkan-runtime::RangeKind::Surface	Surface
+variant	metal2vulkan-runtime::RecordedDraw::IndexedPrimitives	IndexedPrimitives { primitive_type: PrimitiveType, index_count: u32, index_type: IndexType, indices: Option<u64>, instance_count: u32, base_vertex: i32, base_instance: u32 }
+variant	metal2vulkan-runtime::RecordedDraw::Patches	Patches { patch_start: u32, patch_count: u32, instance_count: u32, base_instance: u32, factors: Option<u64>, patch_indices: Option<u64>, control_point_indices: Option<u64> }
+variant	metal2vulkan-runtime::RecordedDraw::Primitives	Primitives { primitive_type: PrimitiveType, vertex_start: u32, vertex_count: u32, instance_count: u32, base_instance: u32 }
 variant	metal2vulkan-runtime::Refusal::AliasingCopy	AliasingCopy { pixel_format: PixelFormat }
 variant	metal2vulkan-runtime::Refusal::ArgumentPlace	ArgumentPlace { place: u64, alignment: u64 }
 variant	metal2vulkan-runtime::Refusal::AttachmentFormat	AttachmentFormat { pixel_format: PixelFormat }

@@ -43,6 +43,7 @@
 
 use crate::buffer::{Buffer, BufferObject};
 use crate::command::{Building, CommandBuffer};
+use crate::command_records::CommandRecords;
 use crate::command_states::CommandStates;
 use crate::copy_out;
 use crate::counters::{home_moves, Metric};
@@ -659,7 +660,7 @@ impl BlitCommandEncoder {
         destination_offset: u64,
         size: u64,
     ) -> Result<(), Error> {
-        let (core, building) = self.parts();
+        let core = &self.core;
         if !source.is_of(core) || !destination.is_of(core) {
             return Err(Error::Refused(Refusal::OtherDevice));
         }
@@ -679,35 +680,64 @@ impl BlitCommandEncoder {
         else {
             return Ok(());
         };
+        let between = (from.buffer, to.buffer);
+        // SAFETY: each chunk's region lies in each buffer's device range and its source and
+        // destination share no byte (`buffer_to_buffer`).
+        unsafe { self.copy_into(Some(source), destination, between, chunks) }
+    }
+
+    /// Records `chunks` from the first of `buffers` into the second, `destination`'s, between a
+    /// fill's two barriers: from `source`, or, where that is none, from a block the command buffer
+    /// keeps already. It keeps both buffers until it retires.
+    ///
+    /// Err: [`Error::Vulkan`] where the command buffer cannot record.
+    ///
+    /// # Safety
+    ///
+    /// Each of the chunks' regions lies in both buffers and shares no byte with its other side.
+    #[inline(always)]
+    unsafe fn copy_into(
+        &mut self,
+        source: Option<&Buffer>,
+        destination: &Buffer,
+        buffers: (vk::Buffer, vk::Buffer),
+        chunks: BufferChunks,
+    ) -> Result<(), Error> {
+        let (core, building) = self.parts();
         // The copy's segment marks what it does and takes the copies back owed to it, in a new
         // one past a signal.
         building.open_segment()?;
-        building.keep(source);
+        if let Some(source) = source {
+            building.keep(source);
+        }
         building.keep(destination);
         // The textures over either device copy go back to it first; the destination's owe their
         // copies in (`crate::over::ManagedOvers`).
         let mut backs = Vec::new();
-        building.managed_reach(source, &mut backs);
+        if let Some(source) = source {
+            building.managed_reach(source, &mut backs);
+        }
         building.managed_reach(destination, &mut backs);
         building.managed_backs(backs)?;
         building.wrote_managed(destination);
         // A write of a heap buffer leaves the textures over its bytes stale (`crate::alias`).
         if building.aliased() {
             building.places(
-                [
-                    (source.object().placement(), Access::Read),
-                    (destination.object().placement(), Access::Write),
-                ]
-                .into_iter(),
+                (source
+                    .map(|source| (source.object().placement(), Access::Read))
+                    .into_iter())
+                .chain([(destination.object().placement(), Access::Write)]),
             )?;
         }
-        let overs = [
-            (Reached::Buffer(source.span()), Access::Read),
-            (Reached::Buffer(destination.span()), Access::Write),
-        ];
-        building.overs_before(overs, false)?;
+        let overs = || {
+            (source
+                .map(|source| (Reached::Buffer(source.span()), Access::Read))
+                .into_iter())
+            .chain([(Reached::Buffer(destination.span()), Access::Write)])
+        };
+        building.overs_before(overs(), false)?;
         let command = building.ordered_command()?;
-        building.overs_after(overs, false);
+        building.overs_after(overs(), false);
         // Marked after `ordered_command`, as a copy into a buffer is.
         if destination.is_shared() {
             building.wrote_host();
@@ -718,8 +748,7 @@ impl BlitCommandEncoder {
         let written = [written()];
         let device = &core.device;
         // SAFETY: the command buffer records outside any render pass and keeps both buffers until
-        // it retires; each chunk's region lies in each buffer's device range and its source and
-        // destination share no byte (`buffer_to_buffer`).
+        // it retires; the rest is the caller's.
         unsafe {
             device.cmd_pipeline_barrier2(
                 command,
@@ -731,7 +760,7 @@ impl BlitCommandEncoder {
                     device.cmd_pipeline_barrier2(command, &dependency);
                     building.count(Metric::BlitBarriers);
                 }
-                device.cmd_copy_buffer(command, from.buffer, to.buffer, &[region]);
+                device.cmd_copy_buffer(command, buffers.0, buffers.1, &[region]);
             }
             device.cmd_pipeline_barrier2(
                 command,
@@ -1229,6 +1258,58 @@ impl BlitCommandEncoder {
         // SAFETY: the command buffer keeps both blocks until it retires; each chunk's region lies
         // in both buffers' records and does not overlap its source (`command_copy`).
         unsafe { self.write_commands(from, to, copies) }
+    }
+
+    /// No Metal counterpart: the records of commands `range` of `commands`, as every command before
+    /// this one left them, copied to `offset` of `destination`, one `vkCmdCopyBuffer` between a
+    /// fill's two barriers. The [`CommandRecords`] it answers reads them there, once the command
+    /// buffer completed, whichever of the CPU, a function and a blit encoded them
+    /// ([`CommandRecords::commands`]); they take
+    /// [`IndirectCommandBuffer::records_length`] bytes, whose layout is this build's own. An empty
+    /// range records nothing.
+    ///
+    /// Err: [`Refusal::OtherDevice`] for another device's object; [`Refusal::CommandRange`] for a
+    /// range past the buffer's commands; [`Refusal::BufferCopyRange`] for records past the end of
+    /// `destination`; [`Error::Vulkan`] where the command buffer cannot record.
+    pub fn copy_indirect_commands_to_buffer(
+        &mut self,
+        commands: &IndirectCommandBuffer,
+        range: Range<u32>,
+        destination: &Buffer,
+        offset: u64,
+    ) -> Result<CommandRecords, Error> {
+        let (core, building) = self.parts();
+        if !commands.is_of(core) || !destination.is_of(core) {
+            return Err(Error::Refused(Refusal::OtherDevice));
+        }
+        if range.start > range.end || range.end > commands.size() {
+            return Err(Error::Refused(Refusal::CommandRange));
+        }
+        let layout = commands.layout();
+        let (records, base) = commands.records();
+        let from = Span {
+            buffer: records,
+            base,
+            len: layout.bytes(commands.size()),
+        };
+        let (reached, at) = destination.device_range();
+        let to = Span {
+            buffer: reached,
+            base: at,
+            len: destination.length(),
+        };
+        let first = layout.command(range.start);
+        let length = commands.records_length(range.end - range.start);
+        let chunks = buffer_to_buffer(from, first, to, offset, length, false)?;
+        let runs = (commands.states()).snapshot(building.uncommitted(), range.clone());
+        let read = CommandRecords::new((layout, commands.draws(), commands.nil()), range, runs);
+        if let Some(chunks) = chunks {
+            building.keep_block(commands.block());
+            // SAFETY: each chunk's region lies in the records and in the buffer's device range and
+            // its source and destination share no byte (`buffer_to_buffer`).
+            unsafe { self.copy_into(None, destination, (records, reached), chunks)? };
+        }
+        Ok(read)
     }
 
     /// `optimizeIndirectCommandBuffer:withRange:`: records nothing, the commands already in the
