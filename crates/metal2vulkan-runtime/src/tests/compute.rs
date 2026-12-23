@@ -27,7 +27,8 @@ pub(crate) mod on_device {
     use crate::{
         Buffer, CommandBuffer, ComputeCommandEncoder, ComputePipelineState, Device, DispatchType,
         Error, Gap, HeapRange, Limit, LoadAction, MemoryClass, PixelFormat, Refusal, RefusalBasis,
-        RenderPassDescriptor, StoreAction, TextureDescriptor, TextureType, TextureUsage,
+        RenderPassDescriptor, Resource, ResourceUsage, StoreAction, TextureDescriptor, TextureType,
+        TextureUsage,
     };
     use metal2vulkan::pipeline::{Axis, SpecKey};
 
@@ -2873,6 +2874,300 @@ entry:
                 check(what, (&state, &written), &a, &read, then);
             }
             drop((heaped, beside, written, read));
+            (device.release_block(block)).unwrap_or_else(|error| panic!("{name}: {error}"));
+        });
+    }
+
+    /// In a serial encoder a dispatch waits for what an earlier one did to its bytes through
+    /// another buffer over them, whichever of the two was made first, bound or declared; and two
+    /// buffers that share no byte wait for nothing, though a third covers both. The same where one
+    /// of the two lies in a heap, and where both dispatches read a heap's buffer beside them.
+    #[test]
+    fn every_device_orders_dispatches_through_two_buffers_over_the_same_bytes() {
+        each_device(Label::ComputeOverOneMemory, |name, _, device| {
+            let mut arena = Arena::new(&device);
+            let [a, b, c, o] = std::array::from_fn(|_| arena.buffer());
+            let [block, heaps] = [(); 2].map(|()| {
+                (device.take_block(MemoryClass::Shared, 1 << 16))
+                    .unwrap_or_else(|error| panic!("{name}: {error}"))
+            });
+            // Three heaps, a buffer of each, and one in no heap over the bytes of two of those.
+            let [beside, early, late] = [0, 4096, 8192].map(|offset| {
+                let heap = HeapRange {
+                    block: heaps.id,
+                    offset,
+                    len: 4096,
+                };
+                (device.new_heap_buffer(heap, 0, 256))
+                    .unwrap_or_else(|error| panic!("{name}: a heap's buffer: {error}"))
+            });
+            let [over_early, over_late] = [4096, 8192].map(|offset| {
+                (device.new_buffer(heaps.id, offset, 256, None))
+                    .unwrap_or_else(|error| panic!("{name}: a buffer: {error}"))
+            });
+            let [whole, left, right, twin] =
+                [(0, 1 << 16), (0, 256), (4096, 256), (0, 256)].map(|(offset, length)| {
+                    (device.new_buffer(block.id, offset, length, None))
+                        .unwrap_or_else(|error| panic!("{name}: a buffer: {error}"))
+                });
+            write_words(&a, |index| index);
+            for sevens in [&b, &beside] {
+                write_words(sevens, |_| 7);
+            }
+            // The buffer of sevens that every dispatch adds.
+            let added = std::cell::Cell::new(&b);
+            let state = add(&device);
+            let queue = device.new_command_queue(4).expect("a queue");
+            // What two dispatches of one serial encoder read and write, the first with `declared`
+            // declared written; the barriers after a write and those of a write after a read; and
+            // the buffer that shows the order, with the times its words hold `b`'s added.
+            let check = |what: &str,
+                         declared: Option<&Buffer>,
+                         [first, second]: [(&Buffer, &Buffer); 2],
+                         barriers: [u64; 2],
+                         (shown, times): (&Buffer, u32)| {
+                for buffer in [&left, &right, &early, &late, &c, &o] {
+                    write_words(buffer, |index| index);
+                }
+                let before = device.counters().metrics();
+                let command_buffer = queue.command_buffer().expect("a command buffer");
+                let mut encoder = (command_buffer.compute_command_encoder(DispatchType::Serial))
+                    .expect("an encoder");
+                if let Some(buffer) = declared {
+                    (encoder.use_resource(Resource::Buffer(buffer), ResourceUsage::WRITE))
+                        .expect("a declaration");
+                }
+                for (read, written) in [first, second] {
+                    dispatch(&mut encoder, &state, &[read, added.get(), written]);
+                }
+                encoder.end_encoding();
+                run(name, &command_buffer);
+                let after = device.counters().metrics();
+                let mut split = only(0, barriers[0]);
+                split[1] = barriers[1];
+                assert_eq!(sources(&after, &before), split, "{name}: {what}");
+                let sum: Vec<u32> = (0..WORDS as u32).map(|index| index + 7 * times).collect();
+                assert_eq!(words(shown), sum, "{name}: {what}");
+            };
+            let pairs = [
+                (
+                    "the covering buffer's write, a later one's read",
+                    &whole,
+                    &left,
+                ),
+                (
+                    "a later buffer's write, the covering one's read",
+                    &left,
+                    &whole,
+                ),
+                ("a buffer's write, its twin's read", &left, &twin),
+                ("the twin's write, the buffer's read", &twin, &left),
+                (
+                    "a heap's buffer's write, a later one's read",
+                    &early,
+                    &over_early,
+                ),
+                (
+                    "a later buffer's write, the heap's one's read",
+                    &over_early,
+                    &early,
+                ),
+                (
+                    "a buffer's write, a heap's later one's read",
+                    &over_late,
+                    &late,
+                ),
+                (
+                    "a heap's later buffer's write, the one's read",
+                    &late,
+                    &over_late,
+                ),
+            ];
+            let twice = [&b, &beside].map(|sevens| pairs.map(|pair| (sevens, pair)));
+            for (sevens, (what, written, read)) in twice.into_iter().flatten() {
+                added.set(sevens);
+                let both = [(&a, written), (read, &o)];
+                check(what, None, both, [1, 0], (&o, 2));
+                let after_read = [(read, &o), (&c, written)];
+                check(what, None, after_read, [0, 1], (&o, 1));
+            }
+            added.set(&b);
+            for (what, declared, read) in [
+                (
+                    "a declared write of a buffer, its twin's read",
+                    &left,
+                    &twin,
+                ),
+                (
+                    "a declared write of the twin, the buffer's read",
+                    &twin,
+                    &left,
+                ),
+            ] {
+                let both = [(&a, &c), (read, &o)];
+                check(what, Some(declared), both, [1, 0], (&o, 1));
+            }
+            let apart = [(&a, &left), (&right, &o)];
+            check("two that share no byte", None, apart, [0, 0], (&o, 1));
+            drop((whole, left, right, twin));
+            drop((beside, early, late, over_early, over_late));
+            for block in [block, heaps] {
+                (device.release_block(block)).unwrap_or_else(|error| panic!("{name}: {error}"));
+            }
+        });
+    }
+
+    /// A dispatch waits for what was done to its bytes through a buffer that no dispatch had used
+    /// when its own was first used, bound or declared: of two buffers over the same bytes the
+    /// first used is used again after the other. And so do the dispatches of two command buffers
+    /// recorded on two threads at once, each of which uses the two in another order: each finds its
+    /// own dependencies, whichever thread used which buffer first, and whichever commits second
+    /// reads what the other wrote.
+    #[test]
+    fn every_device_orders_a_dispatch_after_one_through_a_buffer_used_later() {
+        each_device(Label::ComputeOverUsedLater, |name, _, device| {
+            let mut arena = Arena::new(&device);
+            let [a, b, c, o, p, q] = std::array::from_fn(|_| arena.buffer());
+            let block = (device.take_block(MemoryClass::Shared, 256))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            // Two buffers over the same bytes that no dispatch used yet.
+            let pair = || -> [Buffer; 2] {
+                std::array::from_fn(|_| {
+                    (device.new_buffer(block.id, 0, 256, None))
+                        .unwrap_or_else(|error| panic!("{name}: a buffer: {error}"))
+                })
+            };
+            write_words(&a, |index| index);
+            write_words(&b, |_| 7);
+            write_words(&c, |index| 1000 + index);
+            let state = add(&device);
+            let queue = device.new_command_queue(4).expect("a queue");
+            let begin = || {
+                let command_buffer = queue.command_buffer().expect("a command buffer");
+                let encoder = (command_buffer.compute_command_encoder(DispatchType::Serial))
+                    .expect("an encoder");
+                (command_buffer, encoder)
+            };
+            let sum = |of: u32, times: u32| -> Vec<u32> {
+                (0..WORDS as u32)
+                    .map(|index| of + index + 7 * times)
+                    .collect()
+            };
+            // The barriers after a write and after a read alone since `before`.
+            let since = |before: &crate::Metrics| {
+                let found = sources(&device.counters().metrics(), before);
+                assert_eq!(found[2..], [0; 7], "{name}: barriers of other causes");
+                [found[0], found[1]]
+            };
+
+            let [first, second] = pair();
+            let before = device.counters().metrics();
+            let (command_buffer, mut encoder) = begin();
+            dispatch(&mut encoder, &state, &[&a, &b, &first]);
+            dispatch(&mut encoder, &state, &[&c, &b, &second]);
+            dispatch(&mut encoder, &state, &[&first, &b, &o]);
+            encoder.end_encoding();
+            run(name, &command_buffer);
+            assert_eq!(since(&before), [2, 0], "{name}: bound");
+            assert_eq!(words(&o), sum(1000, 2), "{name}: bound");
+            drop((first, second));
+
+            // Each dispatch reads the declared one: the second waits for the first's read, the
+            // third for the second's write.
+            let [first, second] = pair();
+            let before = device.counters().metrics();
+            let (command_buffer, mut encoder) = begin();
+            (encoder.use_resource(Resource::Buffer(&first), ResourceUsage::READ))
+                .expect("a declaration");
+            dispatch(&mut encoder, &state, &[&a, &b, &p]);
+            dispatch(&mut encoder, &state, &[&c, &b, &second]);
+            dispatch(&mut encoder, &state, &[&a, &b, &q]);
+            encoder.end_encoding();
+            run(name, &command_buffer);
+            assert_eq!(since(&before), [1, 1], "{name}: declared");
+            drop((first, second));
+
+            for round in 0..32 {
+                let [first, second] = pair();
+                write_words(&first, |index| index);
+                let before = device.counters().metrics();
+                let together = std::sync::Barrier::new(2);
+                let record = |dispatches: &[[&Buffer; 2]]| {
+                    let (command_buffer, mut encoder) = begin();
+                    together.wait();
+                    for &[read, written] in dispatches {
+                        dispatch(&mut encoder, &state, &[read, &b, written]);
+                    }
+                    encoder.end_encoding();
+                    command_buffer
+                };
+                let [writes, reads] = std::thread::scope(|scope| {
+                    let writes = scope.spawn(|| record(&[[&a, &first], [&second, &o]]));
+                    let reads =
+                        scope.spawn(|| record(&[[&second, &p], [&c, &second], [&first, &q]]));
+                    [writes, reads].map(|thread| thread.join().expect("a recording"))
+                });
+                // Either commits first, the other without a wait between.
+                let writes_first = round % 2 == 0;
+                let [one, other] = match writes_first {
+                    true => [&writes, &reads],
+                    false => [&reads, &writes],
+                };
+                one.commit()
+                    .unwrap_or_else(|error| panic!("{name}: {error}"));
+                run(name, other);
+                assert_eq!(since(&before), [2, 1], "{name}: round {round}");
+                let what = format!("{name}: round {round}, the writer first: {writes_first}");
+                assert_eq!(words(&o), sum(0, 2), "{what}");
+                assert_eq!(words(&p), sum(0, 1 + u32::from(writes_first)), "{what}");
+                assert_eq!(words(&q), sum(1000, 2), "{what}");
+            }
+            (device.release_block(block)).unwrap_or_else(|error| panic!("{name}: {error}"));
+        });
+    }
+
+    /// A declared buffer's older one is found however many resources were declared before it: after
+    /// twenty others, two buffers over the bytes of one a dispatch used before are declared read,
+    /// each twice, and the dispatch after one that writes the older waits for it.
+    #[test]
+    fn every_device_orders_a_dispatch_after_a_write_under_a_buffer_declared_past_many() {
+        each_device(Label::ComputeOverPastMany, |name, _, device| {
+            let mut arena = Arena::new(&device);
+            let [a, b, o] = std::array::from_fn(|_| arena.buffer());
+            let block = (device.take_block(MemoryClass::Shared, 1 << 16))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let buffer = |offset| {
+                (device.new_buffer(block.id, offset, 256, None))
+                    .unwrap_or_else(|error| panic!("{name}: a buffer: {error}"))
+            };
+            let [old, near, nearer] = [(); 3].map(|()| buffer(0));
+            let others: Vec<Buffer> = (1..=20).map(|at| buffer(at * 256)).collect();
+            write_words(&a, |index| index);
+            write_words(&b, |_| 7);
+            let state = add(&device);
+            let queue = device.new_command_queue(4).expect("a queue");
+            let serial = |command_buffer: &crate::CommandBuffer| {
+                (command_buffer.compute_command_encoder(DispatchType::Serial)).expect("an encoder")
+            };
+            let first = queue.command_buffer().expect("a command buffer");
+            let mut encoder = serial(&first);
+            dispatch(&mut encoder, &state, &[&a, &b, &old]);
+            encoder.end_encoding();
+            run(name, &first);
+            let before = device.counters().metrics();
+            let command_buffer = queue.command_buffer().expect("a command buffer");
+            let mut encoder = serial(&command_buffer);
+            for buffer in others.iter().chain([&near, &nearer, &near, &nearer]) {
+                (encoder.use_resource(Resource::Buffer(buffer), ResourceUsage::READ))
+                    .expect("a declaration");
+            }
+            dispatch(&mut encoder, &state, &[&a, &b, &old]);
+            dispatch(&mut encoder, &state, &[&a, &b, &o]);
+            encoder.end_encoding();
+            run(name, &command_buffer);
+            let after = device.counters().metrics();
+            assert_eq!(sources(&after, &before), only(0, 1), "{name}: the barriers");
+            drop((old, near, nearer, others));
             (device.release_block(block)).unwrap_or_else(|error| panic!("{name}: {error}"));
         });
     }
