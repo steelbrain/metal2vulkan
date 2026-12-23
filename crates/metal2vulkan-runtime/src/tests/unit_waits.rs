@@ -40,18 +40,21 @@ fn since(device: &Device, before: &Metrics) -> (u64, u64) {
 
 /// Four whole units of each class taken straight after one another: the first lands in the unit
 /// the class keeps, each later one begins as the block-maker thread was only just woken, and
-/// lands in the unit it makes, wherever in a pass it is. None allocates on this thread, and each block is the start of an
-/// allocation of its own.
+/// lands in the unit it makes, wherever in a pass it is. None allocates on this thread, and each
+/// block is the start of an allocation of its own.
 #[test]
 fn whole_units_taken_in_a_row_allocate_nothing_on_the_consumers_thread() {
     each_device(Label::UnitsInARow, |name, _, device| {
         let core = device.core();
         let clock = stocked(core).clock;
         for class in [MemoryClass::Shared, MemoryClass::Private] {
-            // Of both classes, so the thread is making neither as the takes begin.
             within("a wholly free unit of each class", || {
                 core.pool.stocked(MemoryClass::Shared) && core.pool.stocked(MemoryClass::Private)
             });
+            // The blocks of the round before are wholly free units again while the thread may still
+            // make the one its last take set off: once a pass finds nothing to do it makes neither
+            // class's as the takes begin.
+            core.pool.await_pass();
             let before = device.counters().metrics();
             let blocks: Vec<Block> = (0..4).map(|_| whole(name, &device, class)).collect();
             let (allocated, waited) = since(&device, &before);

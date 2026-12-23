@@ -43,6 +43,7 @@ mod on_device {
             let core = device.core();
             let counters = device.counters();
             let unit = MemoryClass::Private.block_len();
+            let clock = core.pool.hold_idle_clock();
             let take = |len| {
                 (device.take_block(MemoryClass::Private, len))
                     .unwrap_or_else(|error| panic!("{name}: {error}"))
@@ -79,12 +80,11 @@ mod on_device {
             let id = whole.id;
             release(whole);
             wait_until("the unit given back", || core.pool.holds(id));
-            // Both bounds of the idle rule pass.
+            // Both bounds of the idle rule pass, the idle age on the clock held.
             for _ in 0..=IDLE_EVENTS {
                 core.pool.event(crate::host_time());
             }
-            thread::sleep(Duration::from_nanos(2 * IDLE_AGE_NANOS));
-            core.pool.await_pass();
+            clock.advance(2 * IDLE_AGE_NANOS);
             let spilled = counters.gauges().spilled_bytes;
             let next = take(unit);
             println!(
