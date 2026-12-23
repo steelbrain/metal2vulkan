@@ -481,11 +481,10 @@ pub(crate) fn global_barriers(device: vk::Device) -> u64 {
     record().global_barriers.get(&device).copied().unwrap_or(0)
 }
 
-/// An image barrier as recorded: what it names, the layout it moves it from and the writes it
-/// waits for.
+/// An image barrier as recorded: the levels and layers it names, the layout it moves them from and
+/// the writes it waits for.
 #[derive(Clone, Copy)]
 pub(crate) struct ImageBarrier {
-    pub(crate) image: vk::Image,
     pub(crate) range: vk::ImageSubresourceRange,
     pub(crate) from: vk::ImageLayout,
     pub(crate) writes: vk::AccessFlags2,
@@ -1245,7 +1244,6 @@ unsafe extern "system" fn cmd_pipeline_barrier2(
         let mut record = record();
         (record.image_barriers.entry(device).or_default()).extend(barriers.iter().map(|b| {
             ImageBarrier {
-                image: b.image,
                 range: b.subresource_range,
                 from: b.old_layout,
                 writes: b.src_access_mask,
