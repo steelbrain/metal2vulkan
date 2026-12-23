@@ -372,6 +372,33 @@ fn the_render_only_row_draws_into_a_target_of_render_target_usage_alone() {
     assert!(plan.expect_textures.is_empty());
 }
 
+/// Each pass of `pass_chain` reads the texture the pass before drew into, and draws into another.
+#[test]
+fn each_pass_of_the_chain_reads_the_target_of_the_one_before() {
+    let plan = (WORKLOADS
+        .iter()
+        .find(|w| w.name == "pass_chain")
+        .unwrap()
+        .plan)();
+    assert!(plan.validate().is_ok());
+    let ends: Vec<(usize, usize)> = (plan.dispatches.iter())
+        .map(|dispatch| {
+            let Grid::Draw { target, .. } = dispatch.grid else {
+                panic!("a dispatch")
+            };
+            let read = dispatch.bindings.iter().find_map(|binding| match binding {
+                Binding::Texture { texture, .. } => Some(*texture),
+                _ => None,
+            });
+            (read.expect("a texture read"), target)
+        })
+        .collect();
+    assert_eq!(ends.len(), 64);
+    assert!(ends.iter().all(|(read, target)| read != target));
+    assert!(ends.windows(2).all(|two| two[1].0 == two[0].1));
+    assert_eq!((ends[0].0, ends[63].1), (1, 0), "the source, and the end");
+}
+
 /// A draw that resolves draws into a multisample target and resolves it into a 1-sample render
 /// target of its format and size; a multisample texture takes no texels of a kernel or the CPU.
 #[test]

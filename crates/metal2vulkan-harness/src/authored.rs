@@ -21,7 +21,7 @@ pub struct Workload {
 }
 
 /// The authored workloads.
-pub const WORKLOADS: [Workload; 66] = [
+pub const WORKLOADS: [Workload; 67] = [
     Workload {
         name: "bandwidth",
         plan: bandwidth,
@@ -245,6 +245,10 @@ pub const WORKLOADS: [Workload; 66] = [
     Workload {
         name: "bind_2000",
         plan: bind_2000,
+    },
+    Workload {
+        name: "pass_chain",
+        plan: pass_chain,
     },
     Workload {
         name: "texel_buffer_r8_write",
@@ -654,6 +658,55 @@ fn bind_2000() -> Plan {
         dispatch.bindings.push(buffer(0, [0, 2][other]));
         dispatch.bindings.push(texture(0, 1 + other));
     }
+    plan
+}
+
+/// The barriers between passes, timed: 64 passes in one command buffer, each a triangle over the
+/// whole of a 512 by 512 target whose fragment function (`own_pixel_fragment`) adds a flat colour
+/// to its pixel's texel of the pass before's target, as a chain of blurs or a composite reads the
+/// one before. The first reads a source texture, the ones between draw into two textures by turns,
+/// of `ShaderRead` and `RenderTarget` usage, and the last into the texture the row checks. Every
+/// sum is of sixteenths below 64, exact in `half`, so a pass that read a texel before the pass
+/// before had written it leaves another one.
+fn pass_chain() -> Plan {
+    const PASSES: usize = 64;
+    const COLOR: [f32; 4] = [0.0625, 0.125, 0.25, 0.5];
+    let mut plan = draws("pass_chain", 512, 1);
+    plan.buffers[1] = private(float_bytes(&[COLOR; 3].concat()));
+    let source = sixteenths(23, 512);
+    let end = (source.chunks(4))
+        .flat_map(|texel| (0..4).map(|c| texel[c] + PASSES as f32 * COLOR[c]))
+        .collect();
+    let mut between = TexturePlan::rgba16_float(512, 512, None);
+    between.usage = TextureUsage::SHADER_READ | TextureUsage::RENDER_TARGET;
+    // Texture 0 is the last pass's target, 1 the source, 2 and 3 the ones between.
+    (plan.textures).push(TexturePlan::rgba16_float(512, 512, Some(source)));
+    plan.textures.extend([between.clone(), between]);
+    let step = plan.dispatches[0].clone();
+    plan.dispatches = (0..PASSES)
+        .map(|pass| {
+            let mut step = step.clone();
+            let read = match pass {
+                0 => 1,
+                _ => 2 + (pass - 1) % 2,
+            };
+            step.bindings.push(texture(0, read));
+            step.grid = Grid::Draw {
+                fragment: "own_pixel_fragment",
+                target: match pass + 1 == PASSES {
+                    true => 0,
+                    false => 2 + pass % 2,
+                },
+                resolve: None,
+                vertex_count: 3,
+            };
+            step
+        })
+        .collect();
+    plan.expect_textures[0].values = Values::Floats {
+        values: end,
+        tolerance: 0.0,
+    };
     plan
 }
 
