@@ -4,8 +4,8 @@
 //! **Where.** The memory is the pointer's (memory analysis's representation, not the name): a
 //! static-root buffer pointer reaches buffer slots (a descriptor view or a device-address slot,
 //! several candidates dispatched by a switch-at-use on the root, like a plain access); a wide
-//! (dynamic-root) pointer reaches the allocation its root entry names, at the entry's device
-//! address (one code path for every candidate, as for a wide leaf access); a threadgroup-arena
+//! (dynamic-root) pointer reaches the word at the device address it holds
+//! (one code path for every candidate, as for a wide leaf access); a threadgroup-arena
 //! offset reaches the arena. An `air.atomic.global` names device memory and `air.atomic.local`
 //! threadgroup memory; a pointer of the other kind is refused. Every one of these memories is a
 //! `u32` word array, so a 32-bit atomic is one SPIR-V atomic on the word `offset >> 2` (Metal
@@ -81,15 +81,12 @@
 //! access, Mesa's RADV and ANV never showed a relaxed one a store that arrived after its first
 //! read.
 //!
-//! **Containment** is the plain access's: an in-shader check
-//! guards a view's atomic with `if_(inb)` (its result is 0 out of bounds, where Metal's is
-//! unmeasured); a device-address atomic out of bounds (a static slot's or a wide pointer's, checked
-//! against the root entry's size) operates on the write-only sink and yields 0; an arena atomic
-//! sits in `if_(inb)` against the arena's exact size. A wide pointer's atomic through root 0 (null
-//! or a resident-set miss) is counted under isolation, as a wide leaf access is; under the null
-//! floor (`dynamic::NULL_FLOOR`), one at an address under 64 KiB sits in `if_` and answers 0. A
-//! wide atomic's
-//! address is naturally aligned (`(bind_offset + offset) & ~(n - 1)`), as Metal atomic objects are.
+//! **Containment** is the plain access's: an in-shader check guards a buffer's atomic with
+//! `if_(inb)` (its result is 0 out of bounds, where Metal's is unmeasured), and an arena atomic
+//! sits in `if_(inb)` against the arena's exact size. A wide pointer's atomic is unchecked but for
+//! the null floor (`dynamic::NULL_FLOOR`): one at an address under 64 KiB sits in `if_` and
+//! answers 0. A wide atomic's address is naturally aligned (`at & ~(n - 1)`),
+//! as Metal atomic objects are.
 //!
 //! **Refused.** 64-bit atomics need `shaderBufferInt64Atomics` / `shaderSharedInt64Atomics`
 //! (`Unsupported{Int64Atomics}`); a 64-bit threadgroup atomic needs a `u64` view of the arena,
@@ -184,7 +181,7 @@ pub enum AtomicMem {
     },
     /// The threadgroup arena.
     Threadgroup { ptr: LocalPtr, contained: bool },
-    /// A wide (dynamic-root) buffer pointer: the device address its root entry names.
+    /// A wide (dynamic-root) buffer pointer: the device address it holds.
     Wide { ptr: ValueId },
     /// A word of the private arena (`air.atomic.private`): its leaf, read and written by its own
     /// thread alone.
@@ -287,7 +284,6 @@ impl AtomicAccess {
                     + 16u32.saturating_mul(targets.len() as u32 + 1)
             }
             AtomicMem::Threadgroup { .. } => op.saturating_add(96),
-            // The root entry's reads, the check, the sink, and the miss counter.
             AtomicMem::Wide { .. } => op.saturating_add(320),
             // The leaf's load and store around the operation.
             AtomicMem::Private(a) => a.leaf.cost().saturating_mul(2).saturating_add(op),
@@ -684,7 +680,7 @@ pub fn select(
             contained: local::contained(cx, Arena::Threadgroup),
         }
     } else if through_root {
-        // A wide pointer reaches every candidate through its root entry's device address, so a
+        // A wide pointer reaches every candidate through its device address, so a
         // typed atomic needs no slot moved; a 64-bit one may reach any slot's memory.
         cx.families.access.wide_atomics64 |= wide;
         memory_model::note_device_scope(cx);
@@ -1118,10 +1114,9 @@ fn on_target(fb: &mut FunctionBuilder<'_>, p: Prepared, o: Op) -> BResult<Option
         p: ptr,
         shift: field_shift(fb, o, p.off)?,
     };
-    match (p.inb, p.guard_store) {
-        (Some(inb), true) => guarded(fb, inb, at, o),
-        // A device address out of bounds already points at the sink.
-        (inb, _) => at_address(fb, at, inb, o),
+    match p.inb {
+        Some(inb) => guarded(fb, inb, at, o),
+        None => apply(fb, at, o),
     }
 }
 
@@ -1131,23 +1126,6 @@ fn field_shift(fb: &mut FunctionBuilder<'_>, o: Op, off: SValue) -> BResult<Opti
     match o.narrow {
         Some(_) => narrow::shift(fb, off).map(Some),
         None => Ok(None),
-    }
-}
-
-/// Apply `o` at device pointer `at`, which points at the sink when `inb` fails: 0 out of bounds.
-fn at_address(
-    fb: &mut FunctionBuilder<'_>,
-    at: At,
-    inb: Option<SValue>,
-    o: Op,
-) -> BResult<Option<SValue>> {
-    let r = apply(fb, at, o)?;
-    match (r, inb) {
-        (Some(r), Some(inb)) => {
-            let zero = konst(fb, o.word, 0)?;
-            fb.select(inb, r, zero).map(Some)
-        }
-        (r, _) => Ok(r),
     }
 }
 
@@ -1373,7 +1351,7 @@ pub fn emit(
             match w.inb {
                 // Under the null floor the atomic runs nothing and answers 0.
                 Some(live) => guarded(fb, live, at, o)?,
-                None => at_address(fb, at, None, o)?,
+                None => apply(fb, at, o)?,
             }
         }
         AtomicMem::Buffer { ptr, targets, .. } => {

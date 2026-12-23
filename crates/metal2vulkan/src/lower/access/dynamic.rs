@@ -79,7 +79,6 @@ use crate::error::{AccessCause, Error, LowerFamily};
 use crate::lower::arith::{Form, Held};
 use crate::lower::emit::EmitCx;
 use crate::lower::select::SelectCx;
-use crate::memory::contain;
 use crate::memory::leaf::{self, k32, Coherence, Leaf, Path, Units, WordOps};
 use crate::memory::provenance::{Repr, RootSetId};
 use crate::memory::roots::k64;
@@ -100,7 +99,7 @@ use super::{
 /// The access family's dynamic-root plan.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct DynamicPlan {
-    /// Memory-plan slots a wide access may reach: each is reached through the root table
+    /// Memory-plan slots a wide access may reach: each is reached by its device address
     /// (`BufferForm::Psb`).
     pub slots: BTreeSet<usize>,
     /// Buffer parameters whose value is a wide pointer.
@@ -193,14 +192,14 @@ pub enum DynStrategy {
     Copy { of: ValueId },
     /// `select c, t, f` (a side may be the null constant).
     Select { c: ValueId, t: Side, f: Side },
-    /// A pointer loaded from memory: its guest address, then the resident-set search.
+    /// A pointer loaded from memory: its guest address.
     LoadPointer(Source),
     /// A buffer pointer stored as a value: its guest address, an 8-byte leaf.
     StorePointer { to: Source, value: Side },
     /// `ptrtoint` of a buffer pointer to an `i<bits>` (at most 64): its guest address, truncated
     /// to the width.
     ToInt { of: Side, bits: u8 },
-    /// `inttoptr` of an `i64`: the resident-set search.
+    /// `inttoptr` of an `i64`.
     FromInt { of: ValueId },
     /// A leaf load through a wide pointer.
     Load(WideAccess),
@@ -227,19 +226,17 @@ pub enum DynStrategy {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Side {
     Ptr(ValueId),
-    /// The null pointer constant (Metal address 0; the wide pointer `(0, 0, 0, 0)`).
+    /// The null pointer constant (Metal address 0).
     Null,
 }
 
-/// SPIR-V words of one use of the search: the root table's address and the call.
+/// SPIR-V words added for an operation that takes a pointer in or out as its address.
 const CALL_WORDS: u32 = 24;
-/// SPIR-V words of one wide access before its leaf: the pointer's fields, the check, the sink
-/// selects, and the miss counter.
+/// An upper estimate of the SPIR-V words of one wide access before its leaf.
 const ACCESS_WORDS: u32 = 320;
-/// SPIR-V words of one wide pointer's Metal address: an entry read and an addition.
+/// An upper estimate of the SPIR-V words of one wide pointer's Metal address.
 const ADDRESS_WORDS: u32 = 72;
-/// SPIR-V words of one [`WideBase`]: the pointer's fields, the sink's address, and the miss
-/// counter.
+/// An upper estimate of the SPIR-V words of one [`WideBase`].
 pub const BASE_WORDS: u32 = 256;
 
 impl WideAccess {
@@ -326,12 +323,12 @@ impl DynStrategy {
     }
 }
 
-/// The root set of `v` when it is a wide pointer.
 /// Whether `v` is a wide pointer.
 pub(super) fn is_wide(cx: &SelectCx<'_>, v: Value) -> bool {
     wide(cx, v).is_some()
 }
 
+/// The root set of `v` when it is a wide pointer.
 fn wide(cx: &SelectCx<'_>, v: Value) -> Option<RootSetId> {
     match cx.memory.repr(v)? {
         Repr::BufPtr { roots, wide: true } => Some(roots),
@@ -348,12 +345,11 @@ fn wide_operand(cx: &SelectCx<'_>, v: Value) -> Result<ValueId, Error> {
     operand(cx, v)
 }
 
-/// Plan a read of wide pointer `v`'s root entry: its static slots go through the root table, so
-/// the binder writes their entries. The slots are its root set's (`root_sets::SetFacts`), each
-/// with a window; a root that is neither null, dynamic, nor an accessed buffer slot (the constant
-/// blob, an arena, a slot the function never accesses and therefore has no root entry for) is
-/// refused. A set's slots join the plan's once, at its first such read. Under the identity domains
-/// the pointer carries its address, and no entry is read.
+/// Plan a use of wide pointer `v`, the address it holds: its static slots are reached by their
+/// device addresses. The slots are its root set's (`root_sets::SetFacts`), each with a window; a
+/// root that is neither null, dynamic, nor an accessed buffer slot (the constant blob, an arena, a
+/// slot the function never accesses) is refused. A set's slots join the plan's once, at its first
+/// such use.
 pub(super) fn plan_entry(cx: &mut SelectCx<'_>, v: Value) -> Result<ValueId, Error> {
     let roots = wide(cx, v).ok_or_else(|| refuse(AccessCause::PointerForm))?;
     let Some(set) = cx.root_sets.get_mut(roots) else {
@@ -848,9 +844,8 @@ fn coherent(
     }))
 }
 
-/// A memory intrinsic's endpoint `v` when it is a wide pointer: its allocation, reached through the
-/// root entry as a leaf access's (the access's leaf is replaced per unit); `None` for another
-/// pointer.
+/// A memory intrinsic's endpoint `v` when it is a wide pointer, as a leaf access's (the access's
+/// leaf is replaced per unit); `None` for another pointer.
 pub(super) fn memory_endpoint(
     cx: &mut SelectCx<'_>,
     v: Value,
@@ -888,9 +883,8 @@ fn is_buffer_ptr(cx: &SelectCx<'_>, v: Value) -> bool {
 }
 
 /// A buffer pointer stored or converted to an integer: the null constant, or a wide pointer (every
-/// root whose pointer escapes is in the dynamic component, so its guest address is exact from its
-/// root entry). A pointer into the constant blob has no guest address, and any other operand is
-/// refused.
+/// root whose pointer escapes is in the dynamic component, so it holds its guest address). A
+/// pointer into the constant blob has no guest address, and any other operand is refused.
 fn stored(cx: &mut SelectCx<'_>, v: Value) -> Result<Side, Error> {
     if is_null(cx, v) {
         return Ok(Side::Null);
@@ -1024,17 +1018,14 @@ pub(super) fn wide_access(
     wide_at(fb, b, None, &a.leaf, stored)
 }
 
-/// A wide pointer's allocation in the open block: the root entry's fields the pointer carries and
-/// the containment bounds, for the leaf accesses at displacements from it (a memory intrinsic's
-/// units).
+/// A wide pointer in the open block, for the leaf accesses at displacements from it (a memory
+/// intrinsic's units).
 #[derive(Clone, Copy, Debug)]
 pub struct WideBase {
-    /// The entry's `host` (a `u64`).
+    /// The pointer's `host`, always 0 ([`fields`]).
     host: SValue,
-    /// The pointer's `at` (a `u64`).
+    /// The address the pointer holds (a `u64`).
     at: SValue,
-    /// The entry's `size` and the sink's address, under containment.
-    bounds: Option<(SValue, SValue)>,
     /// The zero range's address (`PushField::ZeroAddress`), where the function's accesses take the
     /// null floor ([`DynamicPlan::derefs`]).
     zero: Option<SValue>,
@@ -1043,8 +1034,8 @@ pub struct WideBase {
     units: Units,
 }
 
-/// Resolve wide pointer value `p` (a `u64vec4`, or an identity `u64`) for the accesses of `a`: with
-/// its coherence (a `*_coherent` access's, or the function's own) and volatility.
+/// Resolve wide pointer value `p` (a `u64`) for the accesses of `a`: with its
+/// coherence (a `*_coherent` access's, or the function's own) and volatility.
 pub(super) fn wide_base(
     cx: &mut EmitCx<'_>,
     fb: &mut FunctionBuilder<'_>,
@@ -1069,7 +1060,6 @@ fn base_with(
     Ok(WideBase {
         host,
         at,
-        bounds: None,
         zero,
         units: cx.plan.families.access.psb_units,
         ops: WordOps {
@@ -1081,10 +1071,8 @@ fn base_with(
     })
 }
 
-/// Load (or store `stored`) `leaf` at `d` bytes (a `u64`; `None` for 0) past `b`: the words at
-/// `host + (a & ~3)` for `a = at + d`, contained: the normative check in `u64`, the access at
-/// `select(inb, address, sink)`, and a load's value `select(inb, v, 0)`; an out-of-bounds store
-/// lands in the write-only sink.
+/// Load (or store `stored`) `leaf` at `d` bytes (a `u64`; `None` for 0) past `b`: the words from
+/// `a & ~3` for `a = at + d`, under the null floor where the function takes one.
 pub(super) fn wide_at(
     fb: &mut FunctionBuilder<'_>,
     b: WideBase,
@@ -1098,16 +1086,6 @@ pub(super) fn wide_at(
     };
     let (aligned, low) = super::psb::split_word(fb, at)?;
     let base = add64(fb, b.host, aligned)?;
-    let (base, low, inb) = match b.bounds {
-        Some((size, sink)) => {
-            let inb = contain::in_bounds(fb, at, size, u64::from(leaf.bytes))?;
-            let base = fb.select(inb, base, sink)?;
-            let zero = k32(fb, 0)?;
-            let low = fb.select(inb, low, zero)?;
-            (base, low, Some(inb))
-        }
-        None => (base, low, None),
-    };
     let mut mem = PsbMem::at(base).with(b.ops).with_units(b.units);
     // Under the null floor a load reads each unit at the zero range, and a store runs nothing.
     let live = match b.zero {
@@ -1122,13 +1100,7 @@ pub(super) fn wide_at(
         None => None,
     };
     match stored {
-        None => {
-            let v = leaf::load(fb, &mut mem, leaf, low)?;
-            Ok(Some(match inb {
-                Some(inb) => leaf::contained(fb, leaf, inb, v)?,
-                None => v,
-            }))
-        }
+        None => leaf::load(fb, &mut mem, leaf, low).map(Some),
         Some(v) => match live {
             Some(live) => {
                 let leaf = *leaf;
@@ -1140,7 +1112,6 @@ pub(super) fn wide_at(
                 Ok(None)
             }
             None => {
-                // An out-of-bounds store writes the sink, which no shader reads observably.
                 leaf::store(fb, &mut mem, leaf, low, v)?;
                 Ok(None)
             }
@@ -1161,10 +1132,10 @@ pub(super) struct AtomicAddress {
     pub(super) inb: Option<SValue>,
 }
 
-/// Where an atomic of `n` bytes (1, 2, 4, or 8) through wide pointer `ptr` operates: `host +
-/// (at & ~(w - 1))` of the pointer's fields for the word size `w =
-/// max(n, 4)`, naturally aligned as Metal atomic objects are, with the null floor's condition
-/// where the function dereferences a wide pointer ([`DynamicPlan::derefs`]).
+/// Where an atomic of `n` bytes (1, 2, 4, or 8) through wide pointer `ptr` operates: `at & ~(w -
+/// 1)` for the address `at` it holds and the word size `w = max(n, 4)`, naturally aligned as Metal
+/// atomic objects are, with the null floor's condition where the function dereferences a wide
+/// pointer ([`DynamicPlan::derefs`]).
 pub(super) fn atomic_address(
     cx: &mut EmitCx<'_>,
     fb: &mut FunctionBuilder<'_>,
@@ -1230,25 +1201,12 @@ fn truncated(fb: &mut FunctionBuilder<'_>, a: SValue, bits: u8) -> BResult<SValu
     }
 }
 
-/// The wide pointer of `side`: the operand, or `(0, 0, 0, 0)` for the null constant.
-fn wide_side(cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>, side: Side) -> BResult<SValue> {
-    match side {
-        Side::Ptr(p) => cx.operand(fb, p),
-        Side::Null => {
-            let zero = k64(fb, 0)?;
-            Ok(wide_of([zero; 4]))
-        }
-    }
-}
-
 /// The Metal address of wide pointer `side`, the address it holds (0 for the null constant).
 fn metal_address(cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>, side: Side) -> BResult<SValue> {
-    let p = match side {
-        Side::Null => return k64(fb, 0),
-        Side::Ptr(p) => cx.operand(fb, p)?,
-    };
-    // A wide pointer is the address it holds.
-    Ok(p)
+    match side {
+        Side::Null => k64(fb, 0),
+        Side::Ptr(p) => cx.operand(fb, p),
+    }
 }
 
 /// Emit dynamic strategy `s`, defining value `vid`.
@@ -1280,8 +1238,8 @@ pub fn emit(
         DynStrategy::Copy { of } => cx.operand(fb, *of)?,
         DynStrategy::Select { c, t, f } => {
             let c = cx.operand(fb, *c)?;
-            let t = wide_side(cx, fb, *t)?;
-            let f = wide_side(cx, fb, *f)?;
+            let t = metal_address(cx, fb, *t)?;
+            let f = metal_address(cx, fb, *f)?;
             fb.select(c, t, f)?
         }
         DynStrategy::FromInt { of } => {
@@ -1362,7 +1320,7 @@ pub fn emit(
 
 /// Plan a load of the 8-byte word at buffer pointer `ptr` (of AIR type `ty`, aligned `align`) as
 /// data, a `u64`: through a static root (a descriptor view or a static device-address slot), or
-/// a wide pointer's root entry. An indirect-command object's handle load reads its field this
+/// a wide pointer. An indirect-command object's handle load reads its field this
 /// way (`access::object`).
 pub(super) fn plan_word(
     cx: &mut SelectCx<'_>,

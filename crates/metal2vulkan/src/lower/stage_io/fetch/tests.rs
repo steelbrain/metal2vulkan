@@ -109,7 +109,7 @@ fn module_from(
     let read = SourceRead {
         mem: pulled::SourceMem(mem),
         off: read.off,
-        inb: read.inb,
+        inb: None,
     };
     let v = fetch_from(fb, read, encoding, form).expect("fetch");
     let u32_ = ops::ty(fb, u32_scalar()).expect("u32");

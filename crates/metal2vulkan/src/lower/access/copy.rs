@@ -3,7 +3,7 @@
 //! **Endpoints.** Each pointer operand is resolved like a plain access's: static-root buffer slots
 //! (descriptor views or device addresses; several candidates dispatched by a switch-at-use per
 //! leaf; a source's candidates may include the constant blob), a wide (dynamic-root) pointer's
-//! allocation (its root entry read once, each unit contained against it), the threadgroup or
+//! address (taken once), the threadgroup or
 //! private arena, or the constant blob (a source only). A typed object never reaches a memory
 //! intrinsic: an alloca or constant global with one is placed in the private arena or the blob by
 //! construction, so meeting one is an internal invariant failure.
@@ -110,8 +110,7 @@ pub enum Endpoint {
 impl Endpoint {
     /// An upper estimate of the SPIR-V words of one access of the endpoint whose leaf costs
     /// `per` words: per candidate slot with its containment and switch arm for buffers, the
-    /// address, the check, and the sink selects for a wide pointer, and the leaf with its offset
-    /// for an arena or the blob.
+    /// address for a wide pointer, and the leaf with its offset for an arena or the blob.
     pub fn access_words(&self, per: u32) -> u32 {
         match self {
             Endpoint::Buffer(a) => (a.targets.len() as u32)
@@ -144,8 +143,8 @@ impl Endpoint {
         }
     }
 
-    /// The SPIR-V words [`base`] emits once for the endpoint: a wide pointer's root-entry reads
-    /// and miss counter (0 for the others).
+    /// The SPIR-V words [`base`] emits once for the endpoint: a wide pointer's
+    /// ([`dynamic::BASE_WORDS`], 0 for the others).
     pub fn base_words(&self) -> u32 {
         match self {
             Endpoint::Wide(_) => dynamic::BASE_WORDS,
@@ -273,7 +272,7 @@ impl MemOp {
     pub fn words(&self) -> u32 {
         let side =
             |e: &Endpoint, leaf: &Leaf| -> u32 { e.access_words(leaf.cost().saturating_add(64)) };
-        // A wide endpoint reads its root entry once; a directed copy between addressed
+        // A wide endpoint takes its base once; a directed copy between addressed
         // endpoints computes their Metal addresses.
         let addressed = matches!(
             &self.src,

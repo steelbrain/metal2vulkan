@@ -192,7 +192,7 @@ fn address_read(
     Ok(SourceRead {
         mem: SourceMem(mem),
         off: a.off,
-        inb: a.inb,
+        inb: None,
     })
 }
 

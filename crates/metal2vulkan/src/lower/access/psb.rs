@@ -141,14 +141,12 @@ pub fn displacement(fb: &mut FunctionBuilder<'_>, m: Value, start: i64) -> BResu
     fb.binary(BinOp::IAdd, start, rel)
 }
 
-/// A PSB access prepared for the leaf: the word memory, the byte offset within its first word,
-/// and the containment condition (`None` without containment).
+/// A PSB access prepared for the leaf: the word memory and the byte offset within its first word.
 #[derive(Clone, Copy, Debug)]
 pub struct PsbAccess {
     pub mem: PsbMem,
     /// The byte offset (0 to 3) of the access within the memory's first word, a `u32`.
     pub off: Value,
-    pub inb: Option<Value>,
 }
 
 /// How a device-address memory reaches its units.
@@ -199,7 +197,6 @@ pub fn prepare_at(fb: &mut FunctionBuilder<'_>, address: Value, m: Value) -> BRe
             ..PsbMem::at(base)
         },
         off: low,
-        inb: None,
     })
 }
 
@@ -218,7 +215,6 @@ pub fn prepare_direct(base: Pair, m: Value, held: u32) -> PsbAccess {
             ..PsbMem::at(base.lo)
         },
         off: m,
-        inb: None,
     }
 }
 

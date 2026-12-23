@@ -309,10 +309,9 @@ impl WordMem for Mem {
 pub(super) struct Prepared {
     pub(super) mem: Mem,
     pub(super) off: SValue,
+    /// Whether the access is in range, where it is checked: a store or an atomic sits in
+    /// `if_(inb)`.
     pub(super) inb: Option<SValue>,
-    /// A store needs `if_(inb)`: a view's out-of-bounds offset is not redirected (a PSB access
-    /// already points at the sink), nor is a store's under the identity domains.
-    pub(super) guard_store: bool,
     /// A load out of bounds already reads zeros: its units' places select the zero range
     /// (`PsbMem::outside`), so its value takes no select.
     pub(super) reads_zero: bool,
@@ -409,15 +408,13 @@ fn prepare_access(
                 mem: Mem::Psb(mem),
                 off: a.off,
                 inb: Some(inb),
-                guard_store: true,
                 reads_zero: read,
             });
         }
         return Ok(Prepared {
             mem: Mem::Psb(mem),
             off: a.off,
-            inb: a.inb,
-            guard_store: false,
+            inb: None,
             reads_zero: false,
         });
     }
@@ -446,7 +443,6 @@ fn prepare_access(
             mem: Mem::View(ViewMem(view, ops, units)),
             off,
             inb: None,
-            guard_store: false,
             reads_zero: false,
         });
     }
@@ -459,7 +455,6 @@ fn prepare_access(
         mem: Mem::View(ViewMem(view, ops, units)),
         off,
         inb: Some(inb),
-        guard_store: true,
         reads_zero: false,
     })
 }
@@ -479,8 +474,8 @@ fn load_one(fb: &mut FunctionBuilder<'_>, leaf: &Leaf, p: Prepared) -> BResult<S
 /// ([`leaf::store`]).
 fn store_one(fb: &mut FunctionBuilder<'_>, leaf: &Leaf, p: Prepared, v: SValue) -> BResult<bool> {
     let mut mem = p.mem;
-    match (p.inb, p.guard_store) {
-        (Some(inb), true) => {
+    match p.inb {
+        Some(inb) => {
             let leaf = *leaf;
             let then: ArmFn<'_, bool> = Box::new(move |fb, merged| {
                 let mut mem = p.mem;
@@ -491,7 +486,7 @@ fn store_one(fb: &mut FunctionBuilder<'_>, leaf: &Leaf, p: Prepared, v: SValue) 
             fb.if_(&mut merged, inb, then, None)?;
             Ok(merged)
         }
-        _ => leaf::store(fb, &mut mem, leaf, p.off, v),
+        None => leaf::store(fb, &mut mem, leaf, p.off, v),
     }
 }
 

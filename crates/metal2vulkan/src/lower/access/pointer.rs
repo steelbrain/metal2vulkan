@@ -98,7 +98,7 @@ pub enum Addr {
     Null,
     /// A static-root fat pointer.
     Static(StaticAddr),
-    /// A wide pointer: `guest + bind_offset + offset` of its root entry.
+    /// A wide pointer: the address it holds.
     Wide(ValueId),
 }
 
