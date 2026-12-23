@@ -1468,14 +1468,6 @@ struct State {
     /// retry ([`Pool::await_frees`]). At most one a thread.
     freeing: Vec<u64>,
     free_next: u64,
-    /// For the device tests: the asks to free every idle allocation now
-    /// ([`Pool::free_idle_now`]), and those the block-maker thread answered: a pass of it that
-    /// began after the ask freed what the idle rule weighs and each idle preprocess region and
-    /// ring block, whatever its age.
-    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-    free_asked: u64,
-    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-    free_answered: u64,
     /// The internals asked of the block-maker thread and not yet taken up, by [`Internal::index`]:
     /// the zero source and the ring's first block from the device's making, and each later ring
     /// block a take asks for.
@@ -1531,12 +1523,15 @@ struct State {
     /// end ([`Pool::free_waiters`]).
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     free_waiters: usize,
-    /// For the device tests: the passes of the block-maker thread asked ([`Pool::await_pass`]),
-    /// and those it answered, each once a pass begun after its ask found nothing more to do.
+    /// For the device tests: the passes of the block-maker thread asked ([`Pool::ask_pass`]), and
+    /// those it answered, each once a pass begun after its ask found nothing more to do; and
+    /// whether one asked and not yet answered frees what is idle whatever its age.
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     passes_asked: u64,
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     passes_answered: u64,
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    short_asked: bool,
     /// For the device tests: the passes the block-maker thread began ([`Pool::passes_begun`]).
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     passes_begun: u64,
@@ -1701,10 +1696,6 @@ impl Pool {
                 freed: Default::default(),
                 freeing: Vec::new(),
                 free_next: 0,
-                #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-                free_asked: 0,
-                #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-                free_answered: 0,
                 // The device's fixed-size internals: the block-maker thread's first work.
                 asked: [true; INTERNALS],
                 replays: 0,
@@ -1732,6 +1723,8 @@ impl Pool {
                 passes_asked: 0,
                 #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
                 passes_answered: 0,
+                #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+                short_asked: false,
                 #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
                 passes_begun: 0,
             }),
@@ -1896,22 +1889,28 @@ impl Pool {
     /// holds no work lock, which the pass takes ([`crate::submit::Work::idle_region`]).
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     pub(crate) fn free_idle_now(&self, deadline: Instant) -> bool {
+        self.ask_pass(true, deadline)
+    }
+
+    /// For the device tests: asks the block-maker thread for a pass, one that frees what is idle
+    /// whatever its age where `short`, and waits for its answer up to `deadline`: true once a pass
+    /// that began after the ask has found nothing more to do, false at the deadline or where the
+    /// thread is stopped.
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    fn ask_pass(&self, short: bool, deadline: Instant) -> bool {
         let mut state = self.lock();
-        state.free_asked += 1;
-        let asked = state.free_asked;
+        state.passes_asked += 1;
+        state.short_asked |= short;
+        let asked = state.passes_asked;
         self.wake(&mut state);
-        loop {
-            if state.free_answered >= asked {
-                return true;
-            }
-            if state.stop {
+        while state.passes_answered < asked {
+            let left = deadline.saturating_duration_since(Instant::now());
+            if state.stop || left.is_zero() {
                 return false;
             }
-            state = match deadline.checked_duration_since(Instant::now()) {
-                Some(left) if !left.is_zero() => self.wait_for(state, left),
-                _ => return false,
-            };
+            state = self.wait_for(state, left);
         }
+        true
     }
 
     /// The frees of the pool's ended so far whose `vkFreeMemory` returned ([`Freeing`]), one
@@ -2183,20 +2182,11 @@ impl Pool {
     /// clock now is freed, and what is not stays.
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     pub(crate) fn await_pass(&self) {
-        let patience = crate::tests::command::on_device::PATIENCE;
-        let deadline = Instant::now() + patience;
-        let mut state = self.lock();
-        state.passes_asked += 1;
-        let asked = state.passes_asked;
-        self.wake(&mut state);
-        while state.passes_answered < asked {
-            let left = deadline.saturating_duration_since(Instant::now());
-            assert!(
-                !left.is_zero() && !state.stop,
-                "timed out waiting for a pass of the block-maker thread"
-            );
-            state = self.wait_for(state, left);
-        }
+        let deadline = Instant::now() + crate::tests::command::on_device::PATIENCE;
+        assert!(
+            self.ask_pass(false, deadline),
+            "timed out waiting for a pass of the block-maker thread"
+        );
     }
 
     /// For the device tests: the device's events counted so far ([`event`](Self::event)).
@@ -2251,11 +2241,10 @@ impl Pool {
         self.lock().free_waiters
     }
 
-    /// For the device tests: the asks to free every idle allocation now made so far
-    /// ([`free_idle_now`](Self::free_idle_now)).
+    /// For the device tests: the passes asked so far ([`ask_pass`](Self::ask_pass)).
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     pub(crate) fn asks(&self) -> u64 {
-        self.lock().free_asked
+        self.lock().passes_asked
     }
 
     /// For the device tests: the next thread at `at` meets `gate`, once, after those that meet the
@@ -3561,11 +3550,8 @@ pub(crate) fn run(core: Arc<Core>) {
             state.passes_begun += 1;
         }
         pool.age(&state);
-        // The device tests' asks to free every idle allocation now ([`Pool::free_idle_now`]) made
-        // before this pass, which the pass answers where it finds nothing to do.
-        #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-        let asked = state.free_asked;
-        // The device tests' asks for a pass ([`Pool::await_pass`]), answered as `asked` is.
+        // The device tests' asks for a pass ([`Pool::ask_pass`]) made before this one, which it
+        // answers where it finds nothing to do.
         #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
         let passes = state.passes_asked;
         // Awake, the thread weighs every event as it looks: none needs to wake it.
@@ -3721,7 +3707,7 @@ pub(crate) fn run(core: Arc<Core>) {
         // Asked by a device test to free them now, every idle one but the reserves.
         #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
         let pass = match pass {
-            Pass::At(_) if asked > state.free_answered => Pass::Short,
+            Pass::At(_) if state.short_asked => Pass::Short,
             pass => pass,
         };
         let step;
@@ -3741,13 +3727,10 @@ pub(crate) fn run(core: Arc<Core>) {
             continue;
         }
         #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-        if asked > state.free_answered {
-            state.free_answered = asked;
-            pool.changed.notify_all();
-        }
-        #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
         if passes > state.passes_answered {
             state.passes_answered = passes;
+            // A later ask's pass is still to come, and may be the one that frees what is idle.
+            state.short_asked &= state.passes_asked > passes;
             pool.changed.notify_all();
         }
         // In use, the device is quiet at `quiet_at` where nothing changes; quiet, the next event
