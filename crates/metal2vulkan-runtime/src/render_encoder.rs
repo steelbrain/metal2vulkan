@@ -1584,9 +1584,11 @@ fn begin(
         building.keep_render_pass(objects.held());
     }
     // Heap textures it renders into that an alias's write left stale move from undefined first
-    // (`crate::alias`), in the pass's own segment, a new one past a signal.
+    // (`crate::alias`), in the pass's own segment, a new one past a signal, whose command buffer
+    // begins before any is marked: a begin that fails marks nothing.
     building.open()?;
     if building.aliased() {
+        building.current()?;
         building.places(|| {
             (pass.targets().map(|t| &t.texture))
                 .chain(resolves().map(|r| &r.texture))
