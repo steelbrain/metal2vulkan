@@ -314,7 +314,7 @@ fn host_memory_takes_the_first_coherent_listed_type_offered() {
 pub(crate) mod on_device {
     use crate::memory::Release;
     use crate::tests::command::on_device::{
-        each_device, each_device_in_both_forms, finished, within, Busy,
+        each_device, each_device_in_both_forms, finished, stocked, within, Busy,
     };
     use crate::tests::devices_of_the_cfgs_kind;
     use crate::tests::labels::Label;
@@ -636,6 +636,9 @@ pub(crate) mod on_device {
             let alignment = *alignment;
             let len = (64u64 << 10).next_multiple_of(alignment);
             let (pointer, mapping) = host_memory(len, alignment);
+            // The block-maker thread's makes after the device's own, which the gauges below must not
+            // count, are done and held.
+            let _stocked = stocked(device.core());
             let before = counters.gauges();
             let (release, released) = releasing();
             // SAFETY: the memory is the test's, mapped until it unmaps it after the release.
@@ -993,6 +996,9 @@ pub(crate) mod on_device {
             };
             assert_ne!(base, libc::MAP_FAILED, "{name}: a shared mapping");
             let pointer = NonNull::new(base.cast::<u8>()).expect("a mapping's address");
+            // The block-maker thread's makes after the device's own, which the gauges below must not
+            // count, are done and held.
+            let _stocked = stocked(device.core());
             let before = counters.gauges();
             let (release, released) = releasing();
             // SAFETY: the memory is the test's, mapped until it unmaps it below.
@@ -1226,6 +1232,9 @@ pub(crate) mod on_device {
                 return;
             };
             let counters = device.counters();
+            // The block-maker thread's makes after the device's own, which the gauges below must not
+            // count, are done and held.
+            let _stocked = stocked(device.core());
             let before = counters.gauges();
             let Some(fds) = device.core().imports.dma_buf.as_ref() else {
                 match device.import_dma_buf((fd, LEN), LEN, None) {
@@ -1431,6 +1440,9 @@ pub(crate) mod on_device {
                 return;
             };
             let counters = device.counters();
+            // The block-maker thread's makes after the device's own, which the gauges below must not
+            // count, are done and held.
+            let _stocked = stocked(device.core());
             let before = counters.gauges();
             if device.core().imports.dma_buf.is_none() {
                 match device.import_dma_buf((fd, LEN), LEN, None) {

@@ -238,7 +238,9 @@ mod on_device {
                 return;
             };
 
-            // The refusals first, with nothing imported.
+            // The refusals first, with nothing imported. The block-maker thread's makes after the
+            // device's own, which the gauges must not count, are done, and held until the last read.
+            let held = stocked(device.core());
             let before = counters.gauges();
             match import_whole(&device, Vec::new(), None) {
                 Err(Error::Limit(Limit::ImportAlignment {
@@ -277,6 +279,7 @@ mod on_device {
                 (before.imports + 3, before.blocks + 3),
                 "{name}: each dma-buf one import"
             );
+            drop(held);
             assert_eq!(
                 counters.metrics().sparse_binds,
                 binds + 1,

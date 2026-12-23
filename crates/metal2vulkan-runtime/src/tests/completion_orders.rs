@@ -33,7 +33,9 @@
 //! completion.
 
 use crate::submit::UNSEEN_JOINS;
-use crate::tests::command::on_device::{each_device, finished, within, BODY_RUN, PATIENCE};
+use crate::tests::command::on_device::{
+    each_device, finished, stocked, within, BODY_RUN, PATIENCE,
+};
 use crate::tests::labels::Label;
 use crate::{
     host_time, Block, Buffer, CommandBuffer, CommandBufferStatus, CommandQueue, Device, Event,
@@ -978,6 +980,9 @@ fn every_device_s_commit_and_wait_takes_one_recorder_and_one_pair() {
         let (block, buffer) = private(&device, 256);
         let queue = queue(&device);
         let core = device.core();
+        // The unit the block-maker thread makes after the block's take is made, and nothing idle
+        // goes: the gauges move with the rounds alone.
+        let held = stocked(core);
         let (made, carved) = (core.recorders.made(), core.stamps.carved());
         let taken = || (core.recorders.made() - made, core.stamps.carved() - carved);
         let mut hundredth = None;
@@ -1006,6 +1011,7 @@ fn every_device_s_commit_and_wait_takes_one_recorder_and_one_pair() {
             gauges_100, gauges_200,
             "{name}: the gauges after the 100th wait and the 200th"
         );
+        drop(held);
         drop((buffer, block, queue, device));
     });
 }
