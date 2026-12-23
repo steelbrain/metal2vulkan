@@ -2957,9 +2957,9 @@ category, and says what makes an operation carry the note and what may differ. E
   mode (`RGB8_420_2P` clamps to its edge under every mode, `RGB8_444_2P` under a border mode,
   `YCBCR8_444_2P` takes every mode, its border texel the border colour with alpha 1, and
   `YCBCR8_420_2P` and `YCBCR10_420_2P` take both border modes so and clamp to the edge under every
-  other mode, both mirror modes among them), and a nearest sample, a read and a pixel fetch are
-  Metal's texel exactly and record nothing. The bound is the largest difference from Metal's sample,
-  recorded on an Apple M3 Max, over 12 x 6 texels of noise codes (the conformance suite's
+  other mode, both mirror modes among them), and a nearest sample, a read inside the texture and a
+  pixel fetch are Metal's texel exactly and record nothing (section 10 states a read outside). The
+  bound is the largest difference from Metal's sample, recorded on an Apple M3 Max, over 12 x 6 texels of noise codes (the conformance suite's
   `ycbcr-plane-samples-*`) under edge, border and repeat addressing, on lavapipe, the RX 7900 XTX,
   RX 550 and 780M, the Iris Xe, the RTX 3090, 2080 and 5080, and KosmicKrisp on the M3:
   `RGB8_420_2P` 0.158 on each, where the device filters the half-size chroma plane on its own grid;
@@ -3987,6 +3987,14 @@ named states the rule in full.
   others' 1), and another base mapping of a depth view would be a non-identity component mapping,
   whose opaque black border Vulkan defines only with `borderColorSwizzle`, outside the runtime's
   floor.
+- **A `read()` outside a 4:2:2 or two-plane YCbCr texture answers (0, 0, 0, 1)**, past its width or
+  height or at a level it does not have, as MSL 4.1 (section 6.13) states for every read out of
+  bounds. Measured, Metal on an Apple M3 Max answers that for a `YCBCR8_420_2P`, `YCBCR8_422_2P`,
+  `YCBCR8_444_2P` or `YCBCR10_420_2P` texture past its width or height, and otherwise a colour: for
+  `GBGR422`, `BGRG422`, `RGB8_420_2P` and `RGB10_420_2P` the nearest edge's texel, or one fixed
+  texel at a coordinate of `0xffffffff`; and for each of the eight, at level 1 of a texture of one
+  level, a colour at a coordinate inside
+  (`crates/metal2vulkan-conformance/probes/ycbcr_reads_outside.m`).
 - **A copy or `replaceRegion:` of an `RGB10A8_2P_XR10` texture moves the region's color words as
   documented Metal lays out a region.** Metal describes the format at 2 bytes a texel, where its
   color words take 4, and its copies and `replaceRegion:` of a Shared texture of the format, alone

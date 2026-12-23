@@ -4530,7 +4530,8 @@ same colour with the larger mantissas.
   its frames for about a second (989 ms at the 99th percentile): its content, whose fragment
   decodes 41 sample sites in line, took 111 ms to translate and its pipeline 870 ms to create. A
   second open in the same session waited for nothing, as the device keeps the content.
-- The content's read, nearest sample and gather of the texture are Metal's values exactly. A
+- The content's read inside the texture, nearest sample and gather are Metal's values exactly; a
+  read outside it is the accepted difference docs/API.md section 10 lists. A
   decoded texel reads its own pair and the pair beside it, four fetches, and the two taps of a
   footprint row share six, so a linear sample or a gather reads twelve texels where the device's
   own access reads four, and a bicubic sample sixty-four. A sample through a constexpr sampler
@@ -4560,9 +4561,9 @@ same colour with the larger mantissas.
   where the device's linear image lies there, and otherwise that plane's counted copy
   (`Metrics::over_copies`, of its cause). Only a function lowered for the texture reads its texels
   as Metal's (`LoweringInputs::two_plane_slots`, `two_plane_handles`, made as the set 2 paragraph
-  above says): a read, a pixel fetch and a nearest sample are Metal's texel exactly, under each
-  format's own addressing; a linear sample is the device's sample of each plane converted or taken
-  as it is, under `PrecisionNote::PlaneSampleConversion`; a gather is Metal's texel at each of its
+  above says): a read inside the texture, a pixel fetch and a nearest sample are Metal's texel
+  exactly, under each format's own addressing (a read outside it, docs/API.md section 10); a linear
+  sample is the device's sample of each plane converted or taken as it is, under `PrecisionNote::PlaneSampleConversion`; a gather is Metal's texel at each of its
   footprint's four texels, exactly; a bicubic sample is refused (`Feature::TwoPlaneBicubic`), as is,
   by `Gap::YCbCrPlanes`, a device whose limits hold no set 2, a swizzle and a view. A copy of its
   bytes (`Texture::get_bytes`, `Texture::replace_region`, a blit copy) is `Gap::TextureBytes`. The

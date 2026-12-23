@@ -1954,6 +1954,13 @@ fn read_as<'c>(cx: &mut EmitCx<'c>, fb: &mut FunctionBuilder<'_>, r: &Read) -> B
         (true, None) => fb.fetch(img, coord, &ops)?,
         (false, _) => fb.read(img, coord, &ops, mem)?,
     };
+    // A read the device's robustness bounds is answered zero out of bounds, which is Metal's texel
+    // only where the texel is the image's own: a decode of it, or of texels beside it, tests the
+    // read's operands itself, in its own arm.
+    let bounds = (!r.checked() && through.is_none() && sampled && !volume).then(|| {
+        let n = coord_len(&decl);
+        move |fb: &mut FunctionBuilder<'_>| unchecked_in_range(fb, img, (coord, n), level, sample)
+    });
     // A 4:2:2 texture's texel: its bytes decoded as Metal reads them, where the function decodes
     // its texture (`super::chroma`).
     let texel = match sampled && !volume && sample.is_none() && chroma_image(&decl) {
@@ -1962,26 +1969,16 @@ fn read_as<'c>(cx: &mut EmitCx<'c>, fb: &mut FunctionBuilder<'_>, r: &Read) -> B
                 ImageRef::Slot(index) => super::chroma::Bound::Slot(index),
                 ImageRef::Heap { handle, .. } => super::chroma::Bound::Handle(handle),
             };
-            let texel = super::chroma::read(cx, fb, (bound, img), coord, &ops, texel)?;
+            let texel = super::chroma::read(cx, fb, (bound, img), (coord, &ops), texel, bounds)?;
             // A texture held as its planes: the texel converted from both, where the function
             // converts its texture (`super::planes`).
-            super::planes::read(cx, fb, bound, (coord, &ops), texel)?
+            super::planes::read(cx, fb, bound, (coord, &ops), texel, bounds)?
         }
         false => texel,
     };
     // An extended-range texel's value: a texture held as UNORM codes mapped where its word names
-    // one, a slot's raw code decoded, before Metal's out-of-bounds texel is selected. A read the
-    // device's robustness bounds tests its operands in the arm, whose zero texel is not Metal's.
-    let bounds: Option<super::extended_unorm::InRange<'_>> =
-        match (r.checked(), &through, sampled, volume) {
-            (false, None, true, false) => {
-                let n = coord_len(&decl);
-                Some(Box::new(move |fb: &mut FunctionBuilder<'_>| {
-                    unchecked_in_range(fb, img, (coord, n), level, sample)
-                }))
-            }
-            _ => None,
-        };
+    // one, a slot's raw code decoded, before Metal's out-of-bounds texel is selected.
+    let bounds = bounds.map(|f| Box::new(f) as super::extended_unorm::InRange<'_>);
     let texel = extended_texel(cx, fb, (r, &decl), texel, bounds)?;
     let texel = match r.extended {
         Some(form) => {

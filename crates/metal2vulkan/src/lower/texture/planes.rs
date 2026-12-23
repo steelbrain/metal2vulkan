@@ -1629,7 +1629,8 @@ pub(crate) fn alpha_branched<'a, 'c>(
 /// A sampled read's texel `native` (the device's fetch, a `vec4` of `f32`, with operands `ops`)
 /// at `at` (a `uvec2`) of image `img`'s texture, bound at `bound`: Metal's texel where the
 /// function converts there ([`held`]), computed in a branch taken only where the texture is held
-/// as its planes ([`branched`]), else `native`; an `RGB10A8_2P_XR10` texel's alpha its second
+/// as its planes ([`branched`]) and its zero texel outside (`super::chroma::inside`), else
+/// `native`; an `RGB10A8_2P_XR10` texel's alpha its second
 /// plane's fetch with the same operands, in a branch taken only for that format
 /// ([`alpha_branched`]).
 pub(crate) fn read(
@@ -1638,6 +1639,7 @@ pub(crate) fn read(
     bound: Bound,
     (at, ops): (SValue, &ImageOperands),
     native: SValue,
+    in_range: Option<impl FnOnce(&mut FunctionBuilder<'_>) -> BResult<SValue>>,
 ) -> BResult<SValue> {
     let Some(held) = held(cx, fb, bound)? else {
         return Ok(native);
@@ -1645,7 +1647,8 @@ pub(crate) fn read(
     let alpha = held.clone();
     let v = branched(cx, fb, held, native, move |cx, fb, held| {
         let chroma = chroma_image(cx, fb, bound)?;
-        texel(fb, held, (native, chroma), at)
+        let v = texel(fb, held, (native, chroma), at)?;
+        super::chroma::inside(fb, in_range, v)
     })?;
     let ops = *ops;
     let plane = move |cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>| {

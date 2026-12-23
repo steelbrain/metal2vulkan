@@ -676,7 +676,7 @@ pub(crate) fn srgb_read(fb: &mut FunctionBuilder<'_>, x: SValue, half: bool) -> 
 }
 
 /// `x` (a `bool`) as `n` lanes.
-fn spread_bool(fb: &mut FunctionBuilder<'_>, x: SValue, n: u8) -> BResult<SValue> {
+pub(crate) fn spread_bool(fb: &mut FunctionBuilder<'_>, x: SValue, n: u8) -> BResult<SValue> {
     if n == 1 {
         return Ok(x);
     }
