@@ -87,9 +87,9 @@ pub enum InputsFrom<'a> {
     /// (`link::vertex::vertex_fetch_projection_for`), the key's vertex-stage inputs (`VariantKey::lowering_inputs`), the pipeline's
     /// `maxVertexCallStackDepth` (the `u32`), whether the pipeline's fragment function reads
     /// `[[primitive_id]]` where the pipeline carries it through a varying
-    /// ([`reads_primitive_id_varying`]). A vertex function writes the primitive ID's varying where
-    /// the device cannot declare a fragment `PrimitiveId`, and a post-tessellation one on every
-    /// device (`LoweringInputs::primitive_id_varying`),
+    /// ([`reads_primitive_id_varying`]). A post-tessellation vertex function writes the primitive
+    /// ID's varying on every device, and a plain one is refused where the device cannot declare a
+    /// fragment `PrimitiveId` (`LoweringInputs::primitive_id_varying`),
     /// and whether the pipeline state is made for indirect command buffers
     /// (`supportIndirectCommandBuffers`): a vertex function then pulls every attribute it reads
     /// and tests its command against the execution range (`LoweringInputs::indirect_range`).

@@ -42,8 +42,8 @@
 //!   which a vertex function writes in every variant, the one without `Layer` included.
 //!   The primitive ID (`IoRole::PrimitiveId`) is such a varying, read flat: a fragment function
 //!   compiled for a device that cannot declare a fragment `PrimitiveId` reads its
-//!   `[[primitive_id]]` from it, and its pipeline's
-//!   vertex function writes it, compiled under `LoweringInputs::primitive_id_varying`
+//!   `[[primitive_id]]` from it, as one behind a post-tessellation vertex function does, which
+//!   writes it, compiled under `LoweringInputs::primitive_id_varying`
 //!   (`NeedsInput(PrimitiveId)` otherwise, and for a fragment function that reads Vulkan's
 //!   `PrimitiveId` behind a vertex function that writes the varying). A mesh function writes none,
 //!   so a mesh render pipeline whose fragment function reads it is refused as needing

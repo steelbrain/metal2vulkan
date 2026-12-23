@@ -854,11 +854,10 @@ pub fn param(cx: &mut SelectCx<'_>, b: &ParamBinding) -> Result<(), Error> {
                 form: f,
             }
         }
-        // Metal's `[[primitive_id]]` is the flat varying the pipeline's vertex function writes
-        // (`IoRole::PrimitiveId`) on a device that cannot declare a fragment `PrimitiveId`
-        // (neither `geometryShader` nor `tessellationShader`), where the vertex function computes
-        // the primitive each vertex provokes, and under `LoweringInputs::primitive_id_varying`
-        // behind a vertex function compiled under it.
+        // Metal's `[[primitive_id]]` is the primitive ID's flat varying (`IoRole::PrimitiveId`)
+        // behind a post-tessellation vertex function, which writes it
+        // (`LoweringInputs::primitive_id_varying`), and on a device that cannot declare a
+        // fragment `PrimitiveId` (neither `geometryShader` nor `tessellationShader`).
         (ParamRole::Builtin(Builtin::PrimitiveId), Stage::Fragment)
             if !declarable(cx, B::PrimitiveId) || cx.inputs.primitive_id_varying =>
         {
@@ -1558,63 +1557,26 @@ fn zero_index(
 
 /// The primitive ID's flat `uint` variable in direction `dir` (`IoRole::PrimitiveId`): the input a
 /// fragment function reads as `[[primitive_id]]` on a device without a fragment `PrimitiveId` or
-/// under `LoweringInputs::primitive_id_varying`, or the output of a vertex function compiled under
-/// that field.
+/// under `LoweringInputs::primitive_id_varying`, or the output of a post-tessellation vertex
+/// function compiled under that field.
 pub(super) fn primitive_id(sp: &mut StageIoPlan, dir: IoDir) -> Result<usize, Error> {
     flat_uint(sp, VaryingKey::primitive_id(), IoRole::PrimitiveId, dir)
 }
 
-/// Where a vertex function reads its draw's first vertex, Vulkan's base vertex of a draw without
-/// indices: the `BaseVertex` builtin with `shaderDrawParameters`, lane 0 of
-/// `PushField::BaseVertexInstance` without (as for `[[base_vertex]]`, whose fact it states).
-fn first_vertex(cx: &mut SelectCx<'_>) -> super::FirstVertex {
-    cx.facts.insert(RuntimeFact::BaseVertexInstance);
-    if !cx.profile.fields().draw_parameters {
-        cx.push.insert(PushField::BaseVertexInstance);
-        return super::FirstVertex::Push;
-    }
-    let index = builtin(
-        &mut cx.families.stage_io,
-        B::BaseVertex,
-        IoDir::Input,
-        Shape::U32,
-        StageBuiltin::BaseVertex,
-    );
-    super::FirstVertex::Builtin { index }
-}
-
-/// Plan a vertex function's primitive ID (`LoweringInputs::primitive_id_varying`,
-/// [`super::PrimitiveIdStore`]): its varying, the vertex index it divides, the draw's first
-/// vertex (the `BaseVertex` builtin with `shaderDrawParameters`, lane 0 of
-/// `PushField::BaseVertexInstance` without, as for `[[base_vertex]]`), and
-/// `PushField::VerticesPerPrimitive`. A post-tessellation vertex function writes the patch's
-/// position, its patch input (`lower::tessellation`), which Metal's `[[primitive_id]]` behind it
-/// is: the patch's position in its draw, patch start included, the same in every instance and at
-/// every triangle the tessellator makes of the patch, with or without a patch index buffer
-/// (measured on an Apple M3 Max).
+/// Plan a vertex function's primitive ID (`LoweringInputs::primitive_id_varying`): a
+/// post-tessellation one writes the patch's position, its patch input (`lower::tessellation`),
+/// to the varying, which Metal's `[[primitive_id]]` behind it is: the patch's position in its
+/// draw, patch start included, the same in every instance and at every triangle the tessellator
+/// makes of the patch, with or without a patch index buffer (measured on an Apple M3 Max). A
+/// plain one, whose pipeline is on a device that cannot declare a fragment `PrimitiveId`, is
+/// refused.
 fn primitive_id_output(cx: &mut SelectCx<'_>) -> Result<(), Error> {
-    if matches!(cx.entry.ep.stage, AirStage::Vertex { patch: Some(_) }) {
-        crate::lower::tessellation::read_patch_position(cx)?;
-        let object = primitive_id(&mut cx.families.stage_io, IoDir::Output)?;
-        cx.families.stage_io.primitive_id = Some(super::PrimitiveIdStore::Patch { object });
-        return Ok(());
+    if !matches!(cx.entry.ep.stage, AirStage::Vertex { patch: Some(_) }) {
+        return Err(Unsupported::not_implemented(Feature::PrimitiveId).into());
     }
-    cx.push.insert(PushField::VerticesPerPrimitive);
-    let first = first_vertex(cx);
-    let sp = &mut cx.families.stage_io;
-    let vertex = builtin(
-        sp,
-        B::VertexIndex,
-        IoDir::Input,
-        Shape::U32,
-        StageBuiltin::VertexIndex,
-    );
-    let object = primitive_id(sp, IoDir::Output)?;
-    sp.primitive_id = Some(super::PrimitiveIdStore::Vertex {
-        vertex,
-        first,
-        object,
-    });
+    crate::lower::tessellation::read_patch_position(cx)?;
+    let object = primitive_id(&mut cx.families.stage_io, IoDir::Output)?;
+    cx.families.stage_io.primitive_id = Some(object);
     Ok(())
 }
 

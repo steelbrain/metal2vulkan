@@ -10730,7 +10730,6 @@ variant	metal2vulkan::pipeline::PushField::TextureLevelBase	TextureLevelBase(Slo
 variant	metal2vulkan::pipeline::PushField::TextureLevels	TextureLevels(SlotRef)
 variant	metal2vulkan::pipeline::PushField::TextureRows	TextureRows(SlotRef)
 variant	metal2vulkan::pipeline::PushField::VertexBufferStride	VertexBufferStride(u32)
-variant	metal2vulkan::pipeline::PushField::VerticesPerPrimitive	VerticesPerPrimitive
 variant	metal2vulkan::pipeline::PushField::ViewportCount	ViewportCount
 variant	metal2vulkan::pipeline::PushField::ViewportFold	ViewportFold
 variant	metal2vulkan::pipeline::PushField::ZeroAddress	ZeroAddress

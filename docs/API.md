@@ -1397,9 +1397,8 @@ Where Metal's rules differ from Vulkan's, the pipeline gives Metal's answer:
   builtin, reads 0, Metal's value with no vertex write.
 - `[[primitive_id]]` counts the draw's primitives in each instance from 0; vertex start, base
   vertex and base instance do not move it. A fragment stage declares `PrimitiveId` through
-  `geometryShader` or `tessellationShader`. Without both it reads a flat varying the vertex
-  function writes (`IoRole::PrimitiveId`, `PushField::VerticesPerPrimitive`); an indirect draw's
-  arguments are then read on the CPU only without `shaderDrawParameters`.
+  `geometryShader` or `tessellationShader`. On a device without both, a pipeline whose fragment
+  function reads it is refused (`NotImplemented(PrimitiveId)`).
   A draw of Metal's private quads or quad strip, which the consumer lists as two triangles a quad
   runs the fragment variant that reads `PrimitiveId` shifted
   right by one (`VariantKey::quad_primitive_ids`), as Metal counts one primitive a quad.

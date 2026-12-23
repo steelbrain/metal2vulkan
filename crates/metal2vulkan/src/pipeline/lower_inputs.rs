@@ -210,18 +210,11 @@ pub struct LoweringInputs {
     /// fragment `PrimitiveId` (neither `geometryShader` nor `tessellationShader`), and behind a
     /// post-tessellation vertex function on every device.
     ///
-    /// Under this field a vertex function writes the varying. A plain one writes it at each
-    /// return: `(VertexIndex - first) / n` in wrapping `u32` arithmetic, `first` the draw's first
-    /// vertex (Vulkan's base vertex of a draw without indices, read as `[[base_vertex]]` is) and
-    /// `n` its vertices per primitive, `PushField::VerticesPerPrimitive` (3 for a triangle list,
-    /// 2 for a line list, 1 for a strip or points). A primitive's flat inputs read its provoking
-    /// vertex, its first in a pipeline of Vulkan's default provoking vertex, at stream position
-    /// `n · i` of a list's primitive `i` and `i` of a strip's, so every fragment reads its
-    /// primitive's index in its instance, Metal's
-    /// `[[primitive_id]]` (Metal probes on the M3 Max, macOS 27.0.1). A post-tessellation vertex
-    /// function writes the patch's position in its draw there (`lower::tessellation`), patch
-    /// start included, in every instance, with or without a patch index buffer, where Vulkan's
-    /// `PrimitiveId` counts the draw's patches from 0 in each instance.
+    /// Under this field a post-tessellation vertex function writes the varying: the patch's
+    /// position in its draw (`lower::tessellation`), patch start included, in every instance, with
+    /// or without a patch index buffer, where Vulkan's `PrimitiveId` counts the draw's patches
+    /// from 0 in each instance. A plain vertex function is refused under it
+    /// (`NotImplemented(PrimitiveId)`).
     ///
     /// A fragment function reads `[[primitive_id]]` from the varying under this field, as it does
     /// without it on a device that cannot declare a fragment `PrimitiveId`.

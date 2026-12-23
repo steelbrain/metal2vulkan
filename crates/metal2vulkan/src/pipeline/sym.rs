@@ -479,13 +479,6 @@ pub enum PushField {
     GroupCountsAddress,
     /// Base vertex and base instance without `shaderDrawParameters`.
     BaseVertexInstance,
-    /// The draw's vertices per primitive `n`, a `u32`: 3 for a triangle list, 2 for a line list,
-    /// 1 for a strip or points. A vertex function compiled under
-    /// `LoweringInputs::primitive_id_varying` writes `(VertexIndex - first) / n` to the primitive
-    /// ID's varying (`IoRole::PrimitiveId`), `first` the draw's base vertex (Vulkan's `BaseVertex`
-    /// with `shaderDrawParameters`, lane 0 of `BaseVertexInstance` without). The binder writes it
-    /// for each draw without indices, direct or indirect.
-    VerticesPerPrimitive,
     /// Residual bind offset of a descriptor-form slot: the bind offset minus the descriptor base,
     /// modulo 2^32. A kernel's uniform view of a constant-space argument has none: its descriptor
     /// starts at the bind address (`LoweringInputs::uniform_constant_buffers`).
@@ -739,7 +732,6 @@ mod tests {
             PushField::DispatchRegion,
             PushField::GroupCountsAddress,
             PushField::BaseVertexInstance,
-            PushField::VerticesPerPrimitive,
             PushField::SlotBindOffset(slot(SlotClass::Buffer, 0)),
             PushField::SlotBindOffset(slot(SlotClass::Buffer, 7)),
             PushField::SlotGuestBase(slot(SlotClass::Buffer, 0)),

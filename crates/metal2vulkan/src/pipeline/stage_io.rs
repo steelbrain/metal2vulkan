@@ -18,10 +18,9 @@
 //! - [`IoRole::RenderTargetArrayIndex`]: the `[[render_target_array_index]]` a vertex function
 //!   writes, as written, carried to a fragment function that reads it. A flat `uint` varying for
 //!   link, one key ([`VaryingKey::render_target_array_index`]) on both sides.
-//! - [`IoRole::PrimitiveId`]: Metal's `[[primitive_id]]` on a device that cannot declare a
-//!   fragment `PrimitiveId`, which the pipeline's vertex function computes for the primitive each
-//!   vertex provokes. A flat `uint` varying for link, one key ([`VaryingKey::primitive_id`]) on
-//!   both sides.
+//! - [`IoRole::PrimitiveId`]: Metal's `[[primitive_id]]` behind a post-tessellation vertex
+//!   function, which writes the patch's position in its draw. A flat `uint` varying for link, one
+//!   key ([`VaryingKey::primitive_id`]) on both sides.
 //! - [`IoRole::IndirectCommand`]: the indirect command a draw of a multi-draw over an indirect
 //!   command buffer's records is, which the vertex function hands its fragment function. A flat
 //!   `uint` varying for link, one key ([`VaryingKey::indirect_command`]) on both sides.
@@ -748,17 +747,11 @@ pub enum IoRole {
     /// ([`StageIo::primitive_inputs`]).
     PrimitiveVarying { user: AirUserKey },
     /// Metal's `[[primitive_id]]` carried from a vertex function to its fragment function: the
-    /// flat `uint` output of a vertex function compiled under
-    /// `LoweringInputs::primitive_id_varying`, and the input a fragment function reads as its
-    /// `[[primitive_id]]` on a device that cannot declare a fragment `PrimitiveId` (neither
-    /// `geometryShader` nor `tessellationShader`) or under that field. A plain vertex function
-    /// writes at each vertex the index of the primitive the vertex provokes: a flat input reads the
-    /// primitive's provoking vertex, its first in a pipeline of Vulkan's default provoking vertex
-    /// (the Vulkan specification's primitive topologies),
-    /// whose stream position is the primitive's own times its vertex count in a list and the
-    /// primitive's own in a strip, so the vertex writes its stream position over the draw's vertex
-    /// count per primitive (`PushField::VerticesPerPrimitive`): Metal's count of the draw's
-    /// primitives in each instance (Metal probes on the M3 Max, macOS 27.0.1).
+    /// flat `uint` output of a post-tessellation vertex function compiled under
+    /// `LoweringInputs::primitive_id_varying`, the patch's position in its draw, and the input a
+    /// fragment function reads as its `[[primitive_id]]` under that field or on a device that
+    /// cannot declare a fragment `PrimitiveId` (neither `geometryShader` nor
+    /// `tessellationShader`), where no plain vertex function writes it.
     PrimitiveId,
     /// The indirect command a draw is, its index in its buffer: the flat `uint` output of a vertex function compiled under `LoweringInputs::indirect_records`, and the input
     /// a fragment function compiled under it finds its command's record by. No Metal function

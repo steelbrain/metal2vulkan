@@ -26,21 +26,11 @@
 //!   the feature.
 //! - On a device that enables neither of `PrimitiveId`'s capabilities (`geometryShader`,
 //!   `tessellationShader`), `[[primitive_id]]` reads a flat `uint` varying (`IoRole::PrimitiveId`)
-//!   that the pipeline's vertex function, compiled under `LoweringInputs::primitive_id_varying`,
-//!   writes at each return as `(VertexIndex - first) / n`, from the draw's base vertex and
-//!   `PushField::VerticesPerPrimitive`. Vulkan's flat inputs take the provoking vertex's
-//!   value ("The output values assigned are those of the provoking vertex of the primitive"), and
-//!   without a geometry, tessellation or mesh stage "the provoking vertex is determined by the
-//!   primitive topology": "the provoking vertex for p_i is v_3i" in a triangle list, "v_2i" in a
-//!   line list, and "v_i" in a strip and of points (the Vulkan specification's flat shading and
-//!   primitive topologies, in a pipeline of the first provoking vertex, Vulkan's default; under
-//!   `VK_EXT_provoking_vertex`'s last vertex a list's primitive `i` reads `(n i + n - 1) / n`, `i`
-//!   too, and a strip's `i` plus its primitives' vertices less one). So each
-//!   fragment reads `i`, its primitive's index among the draw's primitives of its instance, which
-//!   is Metal's `[[primitive_id]]`: restarted in each instance, moved by no vertex start, base
-//!   vertex or base instance, a flat varying taking the first vertex (Metal probes on the M3 Max,
-//!   macOS 27.0.1: lists, strips, lines, points, indirect draws). The varying's `VertexIndex` is a
-//!   draw's own only without indices.
+//!   that no plain vertex function writes, so a pipeline of the two is refused
+//!   `NotImplemented(PrimitiveId)`. Behind a post-tessellation vertex function every device reads
+//!   it from that varying, which the function, compiled under
+//!   `LoweringInputs::primitive_id_varying`, writes at each return: the patch's position in its
+//!   draw ([`store_primitive_id`]).
 //! - A `bool` varying (a vertex output or a fragment input) is a flat `uint` variable: written as
 //!   1 or 0, read as `!= 0`.
 //! - Vertex amplification: `[[amplification_id]]` is `ViewIndex` (the binder's view mask makes view
@@ -462,42 +452,10 @@ pub struct StageIoPlan {
     /// ([`read_interpolants_at_every_sample`]), and each such read takes its element
     /// ([`interpolate_at_every_sample`]).
     pub every_sample: BTreeMap<usize, u32>,
-    /// A vertex function compiled under `LoweringInputs::primitive_id_varying` writes the
-    /// primitive ID of each vertex's primitive to its varying ([`PrimitiveIdStore`]).
-    pub primitive_id: Option<PrimitiveIdStore>,
-}
-
-/// How a vertex function compiled under `LoweringInputs::primitive_id_varying` writes the
-/// primitive ID a fragment function reads from its varying, at each return, to its
-/// `IoRole::PrimitiveId` varying (`object`).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum PrimitiveIdStore {
-    /// A plain vertex function, on a device without a fragment `PrimitiveId`:
-    /// `(VertexIndex - first) / n` (`vertex` is the input builtin's object), in wrapping `u32`
-    /// arithmetic, `first` the draw's first vertex ([`FirstVertex`]) and `n`
-    /// `PushField::VerticesPerPrimitive`. A primitive's flat inputs read its provoking vertex, its
-    /// first in a pipeline of Vulkan's default provoking vertex, so each of its fragments reads
-    /// the index of the primitive in its instance.
-    Vertex {
-        vertex: usize,
-        first: FirstVertex,
-        object: usize,
-    },
-    /// A post-tessellation vertex function, on every device: the patch's position in its draw,
-    /// the patch input the control stage writes (`lower::tessellation`), the same at every vertex
-    /// the tessellator makes of the patch, so each fragment of each of its triangles reads it.
-    Patch { object: usize },
-}
-
-/// Where a vertex function's primitive ID reads its draw's first vertex, Vulkan's base vertex of
-/// a draw without indices (its `firstVertex`, in an indirect draw's arguments too).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum FirstVertex {
-    /// The `BaseVertex` builtin, stage-IO object `index` (`shaderDrawParameters`).
-    Builtin { index: usize },
-    /// Lane 0 of `PushField::BaseVertexInstance`, which the binder writes for each draw (an
-    /// indirect one's from its arguments read on the CPU).
-    Push,
+    /// The `IoRole::PrimitiveId` varying's object, to which a post-tessellation vertex function
+    /// compiled under `LoweringInputs::primitive_id_varying` writes the patch's position in its
+    /// draw at each return ([`store_primitive_id`]).
+    pub primitive_id: Option<usize>,
 }
 
 /// The second output (`[[color(n), index(1)]]`) a fragment function writes for an attachment held
@@ -2051,15 +2009,15 @@ pub(crate) fn metal_point_size(fb: &mut FunctionBuilder<'_>, size: SValue) -> BR
     fb.select(positive, held, one)
 }
 
-/// Store the primitive ID of the primitive the vertex provokes to its varying
-/// ([`PrimitiveIdStore`]): `(VertexIndex - first) / n`, `n` from
-/// `PushField::VerticesPerPrimitive`, or a post-tessellation function's patch position.
+/// Store the patch's position in its draw, the patch input the control stage writes
+/// (`lower::tessellation`), to the primitive ID's varying `object`: the same at every vertex the
+/// tessellator makes of the patch, so each fragment of each of its triangles reads it.
 fn store_primitive_id(
     cx: &mut EmitCx<'_>,
     fb: &mut FunctionBuilder<'_>,
-    p: PrimitiveIdStore,
+    object: usize,
 ) -> BResult<()> {
-    let link = |object| Link {
+    let link = Link {
         object,
         place: Place::Whole,
         form: Form {
@@ -2070,29 +2028,8 @@ fn store_primitive_id(
             lanes: 1,
         },
     };
-    let (vertex, first, object) = match p {
-        PrimitiveIdStore::Vertex {
-            vertex,
-            first,
-            object,
-        } => (vertex, first, object),
-        PrimitiveIdStore::Patch { object } => {
-            let id = crate::lower::tessellation::patch_position(cx, fb)?;
-            return store(cx, fb, &link(object), id);
-        }
-    };
-    let first = match first {
-        FirstVertex::Builtin { index } => fetch::load_raw_builtin(cx, fb, index)?,
-        FirstVertex::Push => {
-            let bases = cx.push_field(fb, PushField::BaseVertexInstance)?;
-            fb.composite_extract(bases, &[0])?
-        }
-    };
-    let per_primitive = cx.push_field(fb, PushField::VerticesPerPrimitive)?;
-    let vertex = fetch::load_raw_builtin(cx, fb, vertex)?;
-    let position = fb.binary(BinOp::ISub, vertex, first)?;
-    let id = fb.binary(BinOp::UDiv, position, per_primitive)?;
-    store(cx, fb, &link(object), id)
+    let id = crate::lower::tessellation::patch_position(cx, fb)?;
+    store(cx, fb, &link, id)
 }
 
 /// Output `o`'s part of the returned value `x`, as it is stored: its field, the amplification's

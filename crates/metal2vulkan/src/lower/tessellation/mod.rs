@@ -53,7 +53,7 @@
 //! A fragment function's `[[primitive_id]]` behind the function is the flat varying it writes at
 //! each return under `LoweringInputs::primitive_id_varying`: the patch's position in its draw, a
 //! `uint` patch input at the fixed location `TessellationStage::PATCH_POSITION_LOCATION`, which
-//! the control stage writes (`stage_io::PrimitiveIdStore::Patch`). Metal's value there is that
+//! the control stage writes. Metal's value there is that
 //! position, patch start included, the same in every instance and at every triangle the
 //! tessellator makes of the patch, with or without a patch index buffer, whose word at the
 //! position is the patch index (measured on an Apple M3 Max); Vulkan's `PrimitiveId` counts the
@@ -481,8 +481,7 @@ pub fn plan_entry(cx: &mut SelectCx<'_>) -> Result<(), Error> {
     Ok(())
 }
 
-/// Declare the patch-position input, which the function's primitive ID varying is
-/// (`stage_io::PrimitiveIdStore::Patch`).
+/// Declare the patch-position input, which the function's primitive ID varying is.
 pub fn read_patch_position(cx: &mut SelectCx<'_>) -> Result<(), Error> {
     eval(cx)?.position = true;
     Ok(())

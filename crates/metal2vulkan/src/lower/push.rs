@@ -191,7 +191,7 @@ pub const fn shape(f: PushField) -> FieldShape {
         // Base vertex, base instance.
         PushField::BaseVertexInstance => FieldShape::UVec2,
         // The draw's vertices per primitive, and the stencil bit a draw keeps.
-        PushField::VerticesPerPrimitive | PushField::StencilBit => FieldShape::U32,
+        PushField::StencilBit => FieldShape::U32,
         // A constexpr sampler's index in its use's sampler array, the sampled-texture array's
         // element a fetched color attachment is read through, and the second-plane array's
         // element its alpha plane is.

@@ -863,7 +863,6 @@ codec_enum! {
         AmplificationId, AmplificationLayerOffset, AmplificationViewportOffset,
         TextureIntegerChannels(f0),
         BicubicTexels(f0),
-        VerticesPerPrimitive,
         AlphaTestReference,
         LineBand,
         ArgumentTableAddress,

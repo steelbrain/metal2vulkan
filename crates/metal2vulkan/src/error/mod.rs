@@ -785,9 +785,9 @@ pub enum Feature {
     /// for a multisampled pass's read, or an attachment feedback loop or rasterization-order
     /// colour reads for a `BGR10_XR` or `BGRA10_XR` shader blend that needs the destination).
     FramebufferFetch,
-    /// `[[primitive_id]]` in a fragment function: behind a mesh function on a device without
-    /// geometry or tessellation shaders, whose fragment stage reads it from a varying no mesh
-    /// function writes.
+    /// `[[primitive_id]]` in a fragment function on a device without geometry or tessellation
+    /// shaders, whose fragment stage reads it from a varying: behind a mesh function or a plain
+    /// vertex function, neither of which writes it.
     PrimitiveId,
     /// Vertex amplification.
     VertexAmplification,
