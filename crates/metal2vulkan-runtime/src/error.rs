@@ -2621,11 +2621,13 @@ pub enum DrawKind {
     /// The triangle fill mode `Lines` (`setTriangleFillMode:`) on a device without
     /// `fillModeNonSolid`, which a pipeline's `polygonMode` `LINE` needs.
     FillMode,
-    /// A draw of lines or a line strip while the encoder's line width (Apple's `setLineWidth:`
-    /// SPI, [`RenderCommandEncoder::set_line_width`](crate::RenderCommandEncoder::set_line_width))
-    /// is not 1: Metal draws such a line as a parallelogram that width wide; the runtime draws
-    /// lines at width 1 alone, as Vulkan's wider lines are a device feature (`wideLines`) the
-    /// floor does not require.
+    /// A draw of lines or a line strip, of a mesh function that emits lines, or of triangles or
+    /// patches in the triangle fill mode `Lines`, while the encoder's line width (Apple's
+    /// `setLineWidth:` SPI,
+    /// [`RenderCommandEncoder::set_line_width`](crate::RenderCommandEncoder::set_line_width)) is
+    /// not 1: Metal draws such a line as a parallelogram that width wide; the runtime draws lines
+    /// at width 1 alone, as Vulkan's wider lines are a device feature (`wideLines`) the floor does
+    /// not require.
     LineWidth,
     /// No viewport or scissor rectangle, or more than Metal's 16 (`setViewports:count:`,
     /// `setScissorRects:count:`), which Metal's validation stops.

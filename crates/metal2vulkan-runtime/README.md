@@ -8259,8 +8259,9 @@ cache is answered compile-required on both.
   8-bit unorm code (`metal2vulkan::bind::alpha_test_code`), and its fragment function compares its
   color 0's alpha's code with it; a fragment that fails writes nothing.
 - An encoder also holds the line width (`set_line_width`, Apple's `setLineWidth:` SPI): 1 until
-  the encoder sets it, every width kept. Lines draw at width 1 alone; a draw of triangles runs at
-  any width, as Metal's filled triangles do.
+  the encoder sets it, every width kept. Lines, a mesh function's among them, and triangles' edges
+  in fill mode `Lines`, draw at width 1 alone; a draw of filled triangles runs at any width, as
+  Metal's do.
 - `draw_primitives` and `draw_indexed_primitives` are one `vkCmdDraw` or `vkCmdDrawIndexed` each.
   A draw pushes its functions' fields in the one push range (the addresses of their buffer slots
   plus offsets, the resource IDs of their textures and sampler states, the state's constexpr
@@ -8897,9 +8898,13 @@ cache is answered compile-required on both.
   `set_triangle_fill_mode`), and no viewport or scissor rectangle, or more than 16 (`Viewports`,
   `set_viewports`, `set_scissor_rects`), each refused where it is set, the encoder's state
   unchanged; the replay streams set Metal's defaults alone, which those setters take as nothing; a
-  draw of lines or a line strip while the encoder's line width (`set_line_width`, which keeps every
+  draw of lines or a line strip, of a mesh function that emits lines, or of triangles or patches in
+  fill mode `Lines`, while the encoder's line width (`set_line_width`, which keeps every
   width) is not 1 (`LineWidth`): Metal draws such a line as a parallelogram that width wide, and
-  Vulkan's wider lines are a device feature (`wideLines`) the floor does not require; a draw through
+  Vulkan's wider lines are a device feature (`wideLines`) the floor does not require (a native form
+  would be small, that feature enabled and the width as dynamic state on a device that has it, and
+  would serve only a program that calls this method, which Apple does not declare, with a width
+  other than 1); a draw through
   a viewport of a negative width or past the bounds of 16384 a side, or of a depth range past `[0,
   1]` where the draw's pass has a depth attachment or its fragment function may read
   `[[position]]`'s z or w, that no twin draws (for a vertex function that writes

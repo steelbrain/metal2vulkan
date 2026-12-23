@@ -1423,22 +1423,22 @@ impl Depths {
 /// what an earlier draw of the encoder wrote after a
 /// [`memory_barrier`](Self::memory_barrier).
 ///
-/// Built: a render pipeline state, the vertex and fragment functions' buffers, bytes, textures
-/// and sampler states, the stride a vertex buffer's or bytes' bind sets for a vertex layout of
+/// Built: a render pipeline state, the vertex and fragment functions' buffers, bytes, textures and
+/// sampler states, the stride a vertex buffer's or bytes' bind sets for a vertex layout of
 /// `MTLBufferLayoutStrideDynamic` (a fixed-function draw at a stride Vulkan's vertex input does not
-/// take is [`DrawKind::VertexStride`]), up to 16 viewports and scissor rectangles, the cull mode, the front-facing
-/// winding, the depth clip mode, the triangle fill modes `Fill` and `Lines`, a depth-stencil
-/// state's depth and stencil tests, the depth bias and its clamp, the stencil references, the
-/// blend color, the line width (lines drawn at 1 alone: a draw of lines at another width is
-/// [`DrawKind::LineWidth`]), the store actions an encoder sets for an attachment whose pass left
-/// them unknown, memory barriers, fences, draws of points, lines and triangles, indexed or not,
-/// draws of patches with a tessellation factor buffer, through a patch index buffer or not, and of
-/// indexed patches, each direct or indirect, executions of an
-/// indirect command buffer's indexed triangle draws, `useResource:`, `useHeap:`, and every
-/// visibility result mode, of a `Reset` pass and of an `Accumulate` one
-/// ([`VisibilityResultType::Accumulate`]). Not built,
-/// and so not methods: the store action options setters and tile functions. A draw of what the
-/// runtime does not build is [`Gap::Draw`], naming its [`DrawKind`].
+/// take is [`DrawKind::VertexStride`]), up to 16 viewports and scissor rectangles, the cull mode,
+/// the front-facing winding, the depth clip mode, the triangle fill modes `Fill` and `Lines`, a
+/// depth-stencil state's depth and stencil tests, the depth bias and its clamp, the stencil
+/// references, the blend color, the line width (lines drawn at 1 alone: a draw of lines, or of
+/// triangles in fill mode `Lines`, at another width is [`DrawKind::LineWidth`]), the store actions
+/// an encoder sets for an attachment whose pass left them unknown, memory barriers, fences, draws
+/// of points, lines and triangles, indexed or not, draws of patches with a tessellation factor
+/// buffer, through a patch index buffer or not, and of indexed patches, each direct or indirect,
+/// executions of an indirect command buffer's indexed triangle draws, `useResource:`, `useHeap:`,
+/// and every visibility result mode, of a `Reset` pass and of an `Accumulate` one
+/// ([`VisibilityResultType::Accumulate`]). Not built, and so not methods: the store action options
+/// setters and tile functions. A draw of what the runtime does not build is [`Gap::Draw`], naming
+/// its [`DrawKind`].
 ///
 /// Owned: one thread encodes at a time. Dropping it ends it, as
 /// [`end_encoding`](Self::end_encoding) does.
@@ -3683,10 +3683,11 @@ impl RenderCommandEncoder {
     /// in its headers (SPI): the width the encoder's later lines are drawn at, each encoder
     /// starting at Metal's 1. Every width is accepted and kept, as on Metal; 1 records nothing.
     /// The runtime draws lines at width 1 alone: Vulkan's wide lines are a device feature
-    /// (`wideLines`) the floor does not require, and no second form is built on it. A draw of
-    /// lines or a line strip while the width is not 1 is refused; a draw of triangles runs at any
-    /// width, as Metal draws filled triangles alike at every width (a triangle fill mode of
-    /// lines, which Metal draws at the width, is refused where it is set).
+    /// (`wideLines`) the floor does not require, and no second form is built on it. While the width
+    /// is not 1, a draw of lines or a line strip, or of a mesh function that emits lines, is
+    /// refused, and so is one of triangles or patches in the triangle fill mode `Lines`, whose
+    /// edges Metal draws at the width ([`DrawKind::LineWidth`]); filled triangles, which Metal
+    /// draws alike at every width, and points draw at any.
     pub fn set_line_width(&mut self, width: f32) {
         self.line_width = width;
     }
@@ -5849,12 +5850,14 @@ impl RenderCommandEncoder {
         if draws.first_instance_zero && (instances.is_none() || base_instance != 0) {
             return gap(DrawKind::DividedBaseInstance);
         }
-        let lines = matches!(
-            topology,
-            vk::PrimitiveTopology::LINE_LIST | vk::PrimitiveTopology::LINE_STRIP
-        );
-        if lines && self.line_width != 1.0 {
-            return gap(DrawKind::LineWidth);
+        // Lines, and the edges of triangles and patches in fill mode `Lines`.
+        if self.line_width != 1.0 {
+            use vk::PrimitiveTopology as T;
+            let drawn = compiled.mesh.map_or(topology, |mesh| mesh.drawn());
+            let edges = self.raster.lines && drawn != T::POINT_LIST;
+            if edges || matches!(drawn, T::LINE_LIST | T::LINE_STRIP) {
+                return gap(DrawKind::LineWidth);
+            }
         }
         // A fragment function's stencil output drawn by bits: the draws this draw takes and the
         // push offset of the bit each keeps, where it takes more than one.

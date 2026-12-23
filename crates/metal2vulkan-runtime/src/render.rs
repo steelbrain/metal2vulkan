@@ -827,6 +827,8 @@ const EXECUTION_WIDTH: u32 = 32;
 /// and mesh stages run each draw's threadgroup in.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct MeshThreads {
+    /// The list of what the mesh function emits (`GraphicsState::topology`).
+    pub(crate) topology: metal2vulkan::vk::PrimitiveTopology,
     /// `maxTotalThreadsPerObjectThreadgroup`: the translator's stated maximum, Metal's rule
     /// (`GraphicsState::max_total_threads_per_object_threadgroup`), capped by the task stage's
     /// `maxTaskWorkGroupInvocations` and `maxTaskWorkGroupSize[0]`; `None` without an object
@@ -856,6 +858,11 @@ pub(crate) struct MeshThreads {
 }
 
 impl MeshThreads {
+    /// [`topology`](Self::topology), as the device's calls name it.
+    pub(crate) fn drawn(&self) -> vk::PrimitiveTopology {
+        vk::PrimitiveTopology::from_raw(self.topology.as_raw())
+    }
+
     /// The threadgroups of `pipeline`, of descriptor `d`, on a device of `limits`.
     ///
     /// Err: [`Gap::RenderPipeline`] of [`RenderPipelineKind::Specialization`] for a stage whose
@@ -904,6 +911,7 @@ impl MeshThreads {
             false => (WorkGroupLimit::Width, width),
         };
         Ok(MeshThreads {
+            topology: g.topology,
             object: object.map(|(answer, _)| answer),
             mesh: mesh.0,
             workgroups: [object.map_or(0, |(_, workgroup)| workgroup), mesh.1],

@@ -36,6 +36,7 @@ fn limited<T>(result: Result<T, Error>) -> Option<Limit> {
 /// its width), on the 780M's task grid.
 fn threads(metal: [u32; 2], held: [u32; 2]) -> MeshThreads {
     MeshThreads {
+        topology: metal2vulkan::vk::PrimitiveTopology::TRIANGLE_LIST,
         object: (metal[0] > 0).then(|| metal[0].min(held[0])),
         mesh: metal[1].min(held[1]),
         workgroups: [metal[0].min(held[0]), metal[1].min(held[1])],
