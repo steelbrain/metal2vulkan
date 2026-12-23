@@ -131,7 +131,7 @@ pub fn prepare(view: &impl CfgView, meter: &mut Meter) -> Result<Prepared, Error
     let mut sc = prune::prune(view, meter)?;
     let output_cap = output_blocks_cap(sc.len() as u64, sc.edge_count() as u64);
     let prepared = irreducible::resolve_capped(&mut sc, view, meter, output_cap)
-        .and_then(|()| loops::Loops::compute(&sc, meter));
+        .and_then(|graph| loops::Loops::of(&sc, graph, meter));
     match prepared {
         Ok(loops) => Ok(Prepared {
             cfg: sc,

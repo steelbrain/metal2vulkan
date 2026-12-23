@@ -15,6 +15,34 @@ pub(super) use crate::graph::LoopId;
 
 pub(super) const NONE: u32 = u32::MAX;
 
+/// The working graph's control flow and loop forest, charged to the ledger until
+/// [`LoopGraph::release`] or [`Loops::of`].
+#[derive(Debug)]
+pub struct LoopGraph {
+    pub(super) cfg: Cfg<Node>,
+    pub(super) forest: LoopForest<Node>,
+}
+
+impl LoopGraph {
+    /// `sc`'s. On error nothing stays charged to `meter`'s ledger.
+    pub(super) fn of(sc: &StructCfg, meter: &mut Meter) -> Result<LoopGraph, Error> {
+        let cfg = Cfg::build(sc, meter)?;
+        match LoopForest::compute(&cfg, meter) {
+            Ok(forest) => Ok(LoopGraph { cfg, forest }),
+            Err(e) => {
+                meter.release(cfg.ledger_bytes());
+                Err(e.into())
+            }
+        }
+    }
+
+    /// Return the ledger bytes it keeps charged.
+    pub(super) fn release(self, meter: &mut Meter) {
+        meter.release(self.forest.ledger_bytes());
+        meter.release(self.cfg.ledger_bytes());
+    }
+}
+
 /// The loops of the prepared graph: its natural loops.
 ///
 /// Every loop is single-entry: its header dominates its blocks, and every edge into the loop from
@@ -35,19 +63,18 @@ pub struct Loops {
 }
 
 impl Loops {
-    /// P2 over a reducible `sc`. On error nothing stays charged to `meter`'s ledger.
-    pub fn compute(sc: &StructCfg, meter: &mut Meter) -> Result<Loops, Error> {
-        let cfg = Cfg::build(sc, meter)?;
+    /// P2 over a reducible `sc` and its `graph`, whose charge ends here but for the forest `Loops`
+    /// keeps. On error nothing of either stays charged to `meter`'s ledger.
+    pub(super) fn of(
+        sc: &StructCfg,
+        LoopGraph { cfg, forest }: LoopGraph,
+        meter: &mut Meter,
+    ) -> Result<Loops, Error> {
         let mut kept = Charged::default();
-        let mut held = 0;
-        let built = LoopForest::compute(&cfg, meter)
-            .map_err(Error::from)
-            .and_then(|forest| {
-                held = forest.ledger_bytes();
-                with_scratch(meter, |meter, scratch| {
-                    Self::build(sc, &cfg, forest, (&mut kept, scratch), meter)
-                })
-            });
+        let mut held = forest.ledger_bytes();
+        let built = with_scratch(meter, |meter, scratch| {
+            Self::build(sc, &cfg, forest, (&mut kept, scratch), meter)
+        });
         held += kept.bytes();
         meter.release(cfg.ledger_bytes());
         match built {

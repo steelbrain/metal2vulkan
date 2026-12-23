@@ -21,6 +21,7 @@
 //! Node splitting is never used (worst case exponential, and it would duplicate tangled code).
 
 use super::cfg::{Block, Content, Node, StructCfg, Term};
+use super::loops::LoopGraph;
 use super::CfgView;
 use crate::budget::{Meter, IRREDUCIBLE_DEPTH};
 use crate::error::{invariant, Error, Feature, Limit, Unsupported};
@@ -31,35 +32,26 @@ use crate::graph::{Cfg, LoopForest, LoopId};
 #[cfg(test)]
 pub fn resolve(sc: &mut StructCfg, view: &impl CfgView, meter: &mut Meter) -> Result<(), Error> {
     let cap = crate::budget::output_blocks_cap(sc.len() as u64, sc.edge_count() as u64);
-    resolve_capped(sc, view, meter, cap)
+    resolve_capped(sc, view, meter, cap).map(|graph| graph.release(meter))
 }
 
-/// P1 with an explicit output-node cap.
-pub fn resolve_capped(
+/// P1 with an explicit output-node cap. The answer is the control flow and the loops of the graph
+/// it leaves, still charged, which P2 reads ([`super::loops::Loops`]).
+pub(super) fn resolve_capped(
     sc: &mut StructCfg,
     view: &impl CfgView,
     meter: &mut Meter,
     cap: u64,
-) -> Result<(), Error> {
+) -> Result<LoopGraph, Error> {
     // Each round removes one level of irreducible nesting; the forest refuses deeper nests.
     for _ in 0..=IRREDUCIBLE_DEPTH {
-        let cfg = Cfg::build(&*sc, meter)?;
-        let step = match LoopForest::compute(&cfg, meter) {
-            Ok(forest) => {
-                let step = if forest.is_reducible_graph() {
-                    Ok(true)
-                } else {
-                    round(sc, view, &cfg, &forest, meter, cap).map(|()| false)
-                };
-                meter.release(forest.ledger_bytes());
-                step
-            }
-            Err(e) => Err(e.into()),
-        };
-        meter.release(cfg.ledger_bytes());
-        if step? {
-            return Ok(());
+        let graph = LoopGraph::of(sc, meter)?;
+        if graph.forest.is_reducible_graph() {
+            return Ok(graph);
         }
+        let resolved = round(sc, view, &graph.cfg, &graph.forest, meter, cap);
+        graph.release(meter);
+        resolved?;
     }
     Err(invariant(
         "irreducible resolution did not converge within the depth cap",

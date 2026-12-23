@@ -21,7 +21,7 @@ use std::ops::Range;
 
 use super::cfg::{Content, Node, StructCfg, Term};
 use super::irreducible;
-use super::loops::Loops;
+use super::loops::{LoopGraph, Loops};
 use super::prune;
 use super::testkit::generate::{self, Rng};
 use super::testkit::interp::{check_trace_equivalence, describe};
@@ -214,7 +214,8 @@ fn check(g: &TestCfg, seeds: Range<u64>) -> Result<(), Error> {
     }
 
     let before = describe(&sc);
-    let loops = Loops::compute(&sc, &mut m).unwrap();
+    let graph = LoopGraph::of(&sc, &mut m).unwrap();
+    let loops = Loops::of(&sc, graph, &mut m).unwrap();
     assert_eq!(describe(&sc), before, "P2 changed an edge");
     assert_eq!(
         m.ledger(),
@@ -470,8 +471,8 @@ fn output_cap_is_checked_before_allocating() {
     let mut sc = prune::prune(&g, &mut m).unwrap();
     let (len, bytes) = (sc.len(), sc.ledger_bytes());
     assert_eq!(
-        irreducible::resolve_capped(&mut sc, &g, &mut m, len as u64 + 2),
-        Err(Error::LimitExceeded(Limit::OutputBlocks))
+        irreducible::resolve_capped(&mut sc, &g, &mut m, len as u64 + 2).err(),
+        Some(Error::LimitExceeded(Limit::OutputBlocks))
     );
     assert_eq!(sc.len(), len, "a refused round added nodes");
     assert_eq!(sc.ledger_bytes(), bytes);
