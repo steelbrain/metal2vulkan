@@ -1251,24 +1251,32 @@ fn nanos(duration: Duration) -> u64 {
 
 impl Core {
     /// Waits, up to `deadline`, for the batch of progress `value` and every one before it. True
-    /// once they completed, or the device is lost and runs nothing more; false at the deadline.
+    /// once they completed, or the device is lost and runs nothing more; false at the deadline. A
+    /// call that fails otherwise, which says nothing of what is pending, is made again
+    /// ([`wait_through`]) until then.
     pub(crate) fn wait_progress(&self, value: u64, deadline: Option<Instant>) -> bool {
         let semaphores = [self.done.progress];
         let values = [value];
         let wait = vk::SemaphoreWaitInfo::default()
             .semaphores(&semaphores)
             .values(&values);
-        let nanos = deadline.map_or(u64::MAX, |deadline| {
-            nanos(deadline.saturating_duration_since(Instant::now()))
+        let mut done = false;
+        wait_through(self, || {
+            let left = deadline.map_or(u64::MAX, |deadline| {
+                nanos(deadline.saturating_duration_since(Instant::now()))
+            });
+            // SAFETY: the progress semaphore is the device's.
+            match unsafe { self.device.wait_semaphores(&wait, left) } {
+                Err(vk::Result::TIMEOUT) => Ok(()),
+                Ok(()) | Err(vk::Result::ERROR_DEVICE_LOST) => {
+                    done = true;
+                    Ok(())
+                }
+                // Past the deadline, no further call.
+                Err(_) if left == 0 => Ok(()),
+                failed => failed,
+            }
         });
-        // SAFETY: the progress semaphore is the device's.
-        let result = unsafe { self.device.wait_semaphores(&wait, nanos) };
-        // For the device tests: the call failed for want of memory (`Core::fail_waits`).
-        #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-        let result = match crate::record::fails(&self.fail_waits) {
-            true => Err(vk::Result::ERROR_OUT_OF_HOST_MEMORY),
-            false => result,
-        };
-        result != Err(vk::Result::TIMEOUT)
+        done
     }
 }
