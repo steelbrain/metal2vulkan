@@ -36,7 +36,8 @@
 //! stage's function key, and the [`LoweringInputs`] each function stage compiles under (see
 //! [`cache`](crate::cache)). Another variant of the pipeline is named by a
 //! [`VariantKey`](crate::cache::VariantKey). A render pipeline's keys under a variant are
-//! `Device::render_variant_key`'s; a compute pipeline compiles its kernel with
+//! `Device::render_variant_key`'s, and its stages' inputs alone, with no key and no plan of the
+//! vertex function, `Device::render_stage_inputs`'; a compute pipeline compiles its kernel with
 //! `Device::compile_function` under `VariantKey::lowering_inputs(Stage::Kernel)` and links it as
 //! `StageSource::Compiled`.
 //!
@@ -147,7 +148,7 @@ pub use own::{
 pub use table::FunctionHandle;
 // The vocabulary the pipeline surface reaches: render-pipeline keys, runtime facts and their
 // mechanisms, and the link symbols artifacts, layouts, and plans name.
-pub use compile::api::{CompileReport, RenderPipelineKeys};
+pub use compile::api::{CompileReport, RenderPipelineKeys, RenderStageInputs};
 // Translating one entry of a bare module.
 pub use compile::{
     EntryDescriptor, EntryPlan, EntryRef, LinkedSource, StageEntries, StandaloneModule,

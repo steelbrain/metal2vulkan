@@ -1915,7 +1915,10 @@ assert_eq!(linked, pipeline);
   the compile cost.
 - A render pipeline's stages compile under inputs that a decode of its functions learns.
   `render_pipeline_key` returns `RenderPipelineKeys`: each stage's function key, and the inputs to
-  compile a missing stage under. So does a compute pipeline's kernel:
+  compile a missing stage under. It plans the vertex function to learn where the fragment
+  function's push fields start; a caller that compiles the vertex function anyway asks
+  `render_stage_inputs`, which plans nothing, and sets the fragment inputs' `push_base` to the
+  compiled function's `fragment_push_base()`. A compute pipeline's kernel has the like:
   `kernel_inputs_read(&kernel, &inputs, &budget, &entries)` narrows the stage-input descriptor to
   the attributes its entry reads, and the kernel keys and compiles under those, so states that
   differ only in an attribute it never reads share one compiled function. Those are the plain

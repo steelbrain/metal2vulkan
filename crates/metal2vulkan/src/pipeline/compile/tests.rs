@@ -1344,6 +1344,86 @@ fn one_entry_set_specializes_a_sweeps_stages_once() {
     assert_eq!(apart, 16, "two stages specialized for each of the eight");
 }
 
+/// The stages' inputs without the keys (`Device::render_stage_inputs`) are the keys' but for where
+/// the fragment function's push fields start, which the compiled vertex function answers: they plan
+/// no vertex function, where the keys plan one. A state whose private sample mask drops a sample
+/// plans it, for the fragment function's one compile there, and its inputs are the keys' whole; so
+/// are those behind a compiled vertex stage, which plan nothing.
+#[test]
+fn a_render_pipelines_stage_inputs_are_its_keys_without_a_plan_of_the_vertex_function() {
+    use crate::pipeline::compile::StageEntries;
+    let Some(bc) = fixture("stage_io") else {
+        return;
+    };
+    let lib = Library::from_air(&bc).expect("library");
+    let function = |name| FunctionDescriptor::new(lib.function(name).expect("the function"));
+    let mut plain =
+        RenderPipelineDescriptor::new(StageSource::Function(function("stage_io_vertex_position")));
+    plain.fragment = Some(StageSource::Function(function(
+        "stage_io_fragment_primitive",
+    )));
+    plain.color_attachments[0] = Some(ColorAttachmentDescriptor::new(
+        metal::PixelFormat::RGBA8Unorm,
+    ));
+    let mut masked = plain.clone();
+    masked.raster_sample_count = 4;
+    masked.private.sample_mask = 0b0101;
+    let (budget, variant) = (Budget::standard(), crate::cache::VariantKey::new());
+    for (stem, dev) in [
+        ("moltenvk-m3", device("moltenvk-m3")),
+        ("runtime-floor", device("runtime-floor")),
+    ] {
+        let keyed = |d: &RenderPipelineDescriptor| {
+            let entries = StageEntries::new();
+            let keys = (dev.render_variant_key(d, &variant, &budget, &entries)).expect("the keys");
+            (keys, entries.push_ends())
+        };
+        let asked = |d: &RenderPipelineDescriptor| {
+            let entries = StageEntries::new();
+            let inputs = (dev.render_stage_inputs(d, &variant, &budget, &entries)).expect("inputs");
+            (inputs, entries.push_ends())
+        };
+        let (keys, planned) = keyed(&plain);
+        assert_eq!(planned, (1, 0), "{stem}: the keys plan the vertex function");
+        let (inputs, planned) = asked(&plain);
+        assert_eq!(planned, (0, 0), "{stem}: the inputs plan nothing");
+        assert_eq!(inputs.vertex, keys.vertex_inputs, "{stem}: the vertex's");
+        let vertex = inputs.vertex.expect("the vertex function's inputs");
+        let StageSource::Function(f) = &plain.vertex else {
+            panic!("a vertex function");
+        };
+        let vertex = dev.compile_function(f, &vertex, &budget).expect("compiles");
+        let mut fragment = inputs.fragment.expect("the fragment function's inputs");
+        assert_eq!(fragment.push_base, 0, "{stem}: the caller's to set");
+        fragment.push_base = vertex.fragment_push_base();
+        assert_eq!(
+            Some(fragment),
+            keys.fragment_inputs,
+            "{stem}: the fragment's"
+        );
+
+        let (keys, _) = keyed(&masked);
+        let (inputs, planned) = asked(&masked);
+        assert_eq!(planned, (1, 0), "{stem}: a mask's compile needs the base");
+        assert_eq!(
+            (inputs.vertex, inputs.fragment),
+            (keys.vertex_inputs, keys.fragment_inputs),
+            "{stem}: masked"
+        );
+
+        let mut behind = plain.clone();
+        behind.vertex = StageSource::Compiled(vertex);
+        let (keys, _) = keyed(&behind);
+        let (inputs, planned) = asked(&behind);
+        assert_eq!(planned, (0, 0), "{stem}: a compiled vertex stage");
+        assert_eq!(
+            (inputs.vertex, inputs.fragment),
+            (None, keys.fragment_inputs),
+            "{stem}: behind a compiled vertex stage"
+        );
+    }
+}
+
 /// The key on `Device::from_queries`' path is the same for an equal descriptor and on another
 /// device of the same profile, and differs from the descriptor's where one field group of it
 /// changes: the stages, the vertex descriptor, a colour attachment's every field, the depth and
