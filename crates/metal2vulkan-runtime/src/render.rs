@@ -620,7 +620,9 @@ pub(crate) struct Draws {
     /// Whether a stage before the fragments may touch what an earlier pass rendered, or write what
     /// an earlier command reads: it uses a texture slot or writes memory, or a function reads
     /// through something other than its slots. A pass that draws it waits for the passes before
-    /// it with every stage (`crate::unordered`).
+    /// it with every stage (`crate::unordered`). Counter samples between a pass's stages, which the
+    /// runtime does not take, would ask it of their pass too: the vertex stage's time would else
+    /// hold no wait for the passes before.
     pub(crate) early: bool,
     /// Whether a function copies render commands (`RuntimeFact::CommandCopies`), which each draw
     /// looks at (`Indirect::no_command_copies`).
@@ -788,6 +790,10 @@ pub(crate) struct RenderCompiled {
     allocated_size: u64,
     /// What a draw supplies.
     pub(crate) draws: Draws,
+    /// A pass whose barrier before a draw with it had the fragment stages alone wait came to a draw
+    /// that needs every stage to (`Draws::early`), for which its rendering ended: the next pass
+    /// such a draw begins waits with every stage from its start.
+    pub(crate) early_after: std::sync::atomic::AtomicBool,
     /// The samplers a state numbers, the vertex function's then the fragment function's, each in
     /// Metal's order, and each constexpr sampler a function samples through, by its place there,
     /// with its use.
@@ -1754,7 +1760,7 @@ impl crate::Device {
             constexpr_unstated,
         )?;
         Ok(RenderPipelineState {
-            inner: RenderInner::counted(RenderInner {
+            inner: Arc::new(RenderInner {
                 compiled,
                 tag: AtomicU64::new(0),
                 numbered,
@@ -1899,7 +1905,7 @@ fn render_pipeline_state(
         constexpr_unstated,
     )?;
     Ok(RenderPipelineState {
-        inner: RenderInner::counted(RenderInner {
+        inner: Arc::new(RenderInner {
             compiled,
             tag: AtomicU64::new(0),
             numbered,
@@ -3142,6 +3148,7 @@ impl RenderCompiled {
                 .map(|stage| size_of_val(&*stage.spirv) as u64)
                 .sum(),
             draws,
+            early_after: false.into(),
             numbered,
             constexprs,
             imageblock_sample,
@@ -4747,17 +4754,6 @@ fn linked(stage: Option<&StageSource>) -> LinkedFunctions {
 }
 
 impl RenderInner {
-    /// `inner`, alive from here on: counted, before any thread can draw with it, among the states
-    /// that have every pass wait for the passes before it with every stage. A pass that starts
-    /// once its thread has the state sees the count (the state reached it after), and one that
-    /// started before looks at the state itself as it draws with it.
-    fn counted(inner: RenderInner) -> Arc<RenderInner> {
-        if inner.compiled.early() {
-            inner.core().counters.rise(Gauge::EarlyStates);
-        }
-        Arc::new(inner)
-    }
-
     /// The device core the state was made on.
     pub(crate) fn core(&self) -> &Arc<Core> {
         &self.compiled.core
@@ -4785,20 +4781,7 @@ impl RenderInner {
 
 impl Drop for RenderInner {
     fn drop(&mut self) {
-        if self.compiled.early() {
-            self.core().counters.fall(Gauge::EarlyStates);
-        }
         self.numbered.release(&self.compiled.core);
-    }
-}
-
-impl RenderCompiled {
-    /// Whether a draw with it, or an execution of commands it draws, waits for the passes before
-    /// its own with every stage (`Draws::early`; an execution's stages are not looked at).
-    /// Counter samples between a pass's stages, which the runtime does not take, would ask it of
-    /// their pass too: the vertex stage's time would else hold no wait for the passes before.
-    pub(crate) fn early(&self) -> bool {
-        self.draws.early || self.indirect
     }
 }
 

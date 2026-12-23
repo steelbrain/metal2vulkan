@@ -1505,10 +1505,14 @@ pub struct RenderCommandEncoder {
     begun: bool,
     /// The pass's first barrier is still to come ([`flush_away`](Self::flush_away)).
     away_deferred: bool,
-    /// The pass's barriers from here on are of every stage: a state alive as it began needs them
-    /// (`RenderCompiled::early`), or one a draw set since; or it has a visibility result buffer,
-    /// whose results are copied after it.
+    /// The pass's barriers from here on are of every stage: the state of a draw so far needs them
+    /// (`Draws::early`), or an execution, whose commands' stages are not looked at; or the state
+    /// that began it began an earlier pass that came to need them (`RenderCompiled::early_after`);
+    /// or it has a visibility result buffer, whose results are copied after it.
     early: bool,
+    /// The state its first barrier was recorded for the draw of ([`flush_away`](Self::flush_away)),
+    /// borrowed as `pipeline` is.
+    began: Option<Lent<RenderPipelineState>>,
     /// A copy back the encoder's work took left the pass's attachments and resolve textures
     /// behind their next write, which marks them written again
     /// ([`written_again`](Self::written_again)).
@@ -1642,7 +1646,7 @@ impl CommandBuffer {
             positions: pass.positions.is_some(),
             ..Raster::default()
         };
-        let early = visibility.is_some() || core.counters.live(Gauge::EarlyStates) > 0;
+        let early = visibility.is_some();
         let tables = Loan::new(building.gpu_kept().render_tables.take().unwrap_or_default());
         let DrawLists { vertex, push } = building.gpu_kept().draw_lists.take().unwrap_or_default();
         Ok(RenderCommandEncoder {
@@ -1701,6 +1705,7 @@ impl CommandBuffer {
             begun: false,
             away_deferred,
             early,
+            began: None,
             took_back: false,
             owed: false,
             moved: Vec::new(),
@@ -4374,14 +4379,21 @@ impl RenderCommandEncoder {
     }
 
     /// Before a draw of a pass whose every stage waits (`early`): where the pass's barriers so far
-    /// had the fragment stages alone wait for an earlier pass, as its draw is of a state made since
-    /// it began, the rendering ends and one barrier of every stage goes before the draw. Where the
-    /// pass's first barrier is still to come, it is that one.
+    /// had the fragment stages alone wait for an earlier pass, as its draws so far needed no more,
+    /// the rendering ends and one barrier of every stage goes before the draw, and the next pass
+    /// that the same state begins waits with every stage from its start. Where the pass's first
+    /// barrier is still to come, it is that one.
     fn early_ordered(&mut self) -> Result<(), Error> {
         let to_come = !self.begun && self.away_deferred;
         match to_come || !self.building().unordered().waits() {
             true => Ok(()),
-            false => self.ordered(),
+            false => {
+                if let Some(began) = &self.began {
+                    let after = &began.inner.compiled.early_after;
+                    after.store(true, std::sync::atomic::Ordering::Relaxed);
+                }
+                self.ordered()
+            }
         }
     }
 
@@ -6906,7 +6918,9 @@ impl RenderCommandEncoder {
         (self.drew, self.owed) = (false, false);
         (self.read_alone, self.sampled_alone) = (0, 0);
         // The kernel records no barrier before it: before the rendering began, the pass's first
-        // barrier orders its read of the range after every earlier command.
+        // barrier orders its read of the range after every earlier command, of every stage, as the
+        // execution that follows needs it.
+        self.early = true;
         self.flush_away();
         self.interrupt(false, |building, core, _| {
             let command = building.ordered_command()?;
@@ -7827,6 +7841,11 @@ impl RenderCommandEncoder {
             for r in self.pass.resolves_mut() {
                 r.at_home = false;
             }
+        }
+        if let Some(state) = &self.pipeline {
+            let after = &state.inner.compiled.early_after;
+            self.early |= after.load(std::sync::atomic::Ordering::Relaxed);
+            self.began = Some(state.clone());
         }
         let (command, early) = (self.command, self.early);
         let building = self.building();
