@@ -478,15 +478,15 @@ the runtime's, the command line's, the compile worker's and every validation too
 - **A kernel's constant views** (`DeviceProfile::binds_constant_buffers`). On a device that binds
   a kernel's buffers, where the lowering inputs ask for it (`LoweringInputs::uniform_constant_buffers`,
   false by default; a runtime that can lower a kernel again per dispatch sets it), a kernel reads
-  each constant-space buffer argument it only reads, in units of 32 bits or wider, with no
-  ordered or atomic access, that is not a visible-function table, and that every access reaches
-  at a translation-time constant offset at or past the argument's address, through a uniform
-  buffer of set 0 at binding `31 + place` (std430, `u32[]` of `maxUniformBufferRange` words up to
-  2^31 bytes), and the pipeline takes robust buffer access 2 for uniform buffers too. The
+  each constant-space buffer argument it only reads, with no ordered or atomic access, that is
+  not a visible-function table, and that every access reaches at a translation-time constant
+  offset at or past the argument's address, through a uniform buffer of set 0 at binding
+  `31 + place` (std430, `u32[]` of `maxUniformBufferRange` words up to 2^31 bytes), and the pipeline takes robust buffer access 2 for uniform buffers too. The
   descriptor starts at the argument's address, a multiple of `DeviceProfile::uniform_base_alignment`
   (`max(minUniformBufferOffsetAlignment, robustUniformBufferAccessSizeAlignment, 16)`), so the slot
-  pushes no `PushField::SlotBindOffset` and each load indexes the view by a constant. A load the
-  translator makes speculative in the entry block (a `constant` reference read behind a bounds
+  pushes no `PushField::SlotBindOffset` and each load indexes the view by a constant, in words: a
+  field of 16 or 8 bits is read from its word, so the descriptor's range is the binding's length
+  rounded up to a multiple of 4. A load the translator makes speculative in the entry block (a `constant` reference read behind a bounds
   branch) is at its constant offset too, and the view's robust access contains it. An argument
   with an access at an offset the translator does not emit as a constant (an index the memory plan
   does not prove one value, a loop's or a thread's, a `select` or phi of pointers, a copy that
@@ -1567,7 +1567,8 @@ for dependency in &pipeline.dependencies {
   them. A consumer writes a storage view's descriptor only where a slot's buffer changes: a changed
   bind offset alone is a new push word. A uniform view (section 1, "A kernel's constant views")
   pushes no word: its descriptor starts at the slot's address, so a changed bind offset is a new
-  descriptor.
+  descriptor, and its range is the bytes from there to the buffer's end rounded up to a multiple of
+  4, since the view is read in words.
 - Under the identity domains, a buffer slot that an access may reach at a byte offset that is not a
   translation-time constant (an index the memory plan does not prove one value, a looping `memcpy`
   or `memset`, a pulled fetch), or that a load reaches where the program did not run it (section

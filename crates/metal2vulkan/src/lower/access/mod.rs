@@ -745,12 +745,12 @@ pub struct AccessPlan {
     /// The memory-plan slots of `robust_views`' storage views that are uniform views instead, on
     /// a device that binds constant-space arguments so (`DeviceProfile::binds_constant_buffers`):
     /// a constant-space argument that nothing writes, that no volatile or coherent access reaches,
-    /// whose units are words, `uvec2` and `uvec4`, that no visible-function table is, and that
-    /// every access reaches at a translation-time constant offset at or past the argument's
-    /// address (none of [`AccessPlan::indexed`] or [`AccessPlan::before`]), but one the dispatch
-    /// binds where no uniform range holds it (`LoweringInputs::storage_constant_buffers`). Its
-    /// descriptor starts at the bind address, so it pushes no `SlotBindOffset` and an access reads
-    /// it at its own offset, a constant.
+    /// that no visible-function table is, and that every access reaches at a translation-time
+    /// constant offset at or past the argument's address (none of [`AccessPlan::indexed`] or
+    /// [`AccessPlan::before`]), but one the dispatch binds where no uniform range holds it
+    /// (`LoweringInputs::storage_constant_buffers`). Its descriptor starts at the bind address, so
+    /// it pushes no `SlotBindOffset` and an access reads it at its own offset, a constant. Its
+    /// units are words, `uvec2` and `uvec4`: a narrower leaf is read from its word.
     pub uniform: BTreeSet<usize>,
     /// The words each uniform view declares (`DeviceProfile::uniform_view_words`); 0 where the
     /// function has none.
@@ -1223,7 +1223,6 @@ fn place_slots(cx: &mut SelectCx<'_>, m: &mut Meter) -> Result<Vec<Option<SlotCh
                 // A constant-space slot that nothing writes and that every access reaches at a
                 // constant offset at or past its address is a uniform view where the consumer asks
                 // for them and the device binds such slots so (`AccessPlan::uniform`).
-                let units = cx.families.access.units.get(&i).copied();
                 let uniform = bound
                     && cx.inputs.uniform_constant_buffers
                     && p.binds_constant_buffers()
@@ -1234,12 +1233,17 @@ fn place_slots(cx: &mut SelectCx<'_>, m: &mut Meter) -> Result<Vec<Option<SlotCh
                     && !plan.wide.write
                     && !plan.atomic
                     && !cx.families.access.ordered.contains(&i)
-                    && units.is_none_or(|u| !u.u8 && !u.u16)
                     && !cx.families.access.indexed.contains(&plan.slot)
                     && !cx.families.access.before.contains(&plan.slot);
                 if uniform {
                     cx.families.access.uniform.insert(i);
                     cx.families.access.uniform_words = p.uniform_view_words();
+                    // It is read in words: a uniform block of 2-byte or 1-byte units needs a
+                    // feature the translator asks no device for. A narrow unit at a constant
+                    // offset is its word shifted by a constant (`memory::leaf`).
+                    if let Some(units) = cx.families.access.units.get_mut(&i) {
+                        (units.u16, units.u8) = (false, false);
+                    }
                     // Its descriptor starts at the bind address: no residual is pushed.
                     cx.push.remove(&PushField::SlotBindOffset(plan.slot));
                 }

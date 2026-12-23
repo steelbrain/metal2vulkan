@@ -2816,9 +2816,9 @@ fn wrote_slot(of: usize, slot: u32) {
 /// - nothing bound, or a buffer or a copy of no bytes: a null descriptor, with 0.
 ///
 /// A uniform view (`uniform`, `DeviceProfile::binds_constant_buffers`) starts at the slot's
-/// address, with no word: a buffer's descriptor runs from its bind address through its last byte
-/// (a null descriptor where the bind offset is at or past its end), and a `set_bytes` copy's is as
-/// above, through its bound, at the uniform base alignment
+/// address, with no word: a buffer's descriptor runs from its bind address through the word its
+/// last byte lies in ([`view_bytes`]; a null descriptor where the bind offset is at or past its
+/// end), and a `set_bytes` copy's is as above, through its bound, at the uniform base alignment
 /// (`DeviceProfile::uniform_base_alignment`, at most
 /// `metal2vulkan::device::CONSTANT_COPY_ALIGNMENT`), its tail zeroed past its bound up to the next
 /// multiple of the device's `robustUniformBufferAccessSizeAlignment`
@@ -2841,7 +2841,7 @@ fn view(table: &Tables, slot: u32, bases: Bases, uniform: bool) -> (Descriptor, 
                 Some(range) => {
                     let (reached, at) = buffer.device_range();
                     debug_assert!((at + offset) % align == 0);
-                    ((reached, at + offset, range, true), 0)
+                    ((reached, at + offset, view_bytes(range), true), 0)
                 }
                 None => (null(true), 0),
             }
@@ -2933,6 +2933,15 @@ fn rounded_up(length: u64, align: u64) -> u64 {
     (length + (align - 1)) & !(align - 1)
 }
 
+/// The range of a uniform view of a buffer's last `length` bytes: `length` rounded up to a whole
+/// word. The kernel reads a field of 16 or 8 bits from its word, and a device whose
+/// `robustUniformBufferAccessSizeAlignment` is below 4 reads zero for a word that ends past the
+/// range. The view starts at a multiple of 16 in memory whose length is a multiple of 64
+/// ([`storage_constants`]), so the word lies within that memory.
+fn view_bytes(length: u64) -> u64 {
+    rounded_up(length, 4)
+}
+
 /// The slots `interface` reaches through uniform views (`DeviceProfile::binds_constant_buffers`)
 /// that `slots` binds where no uniform view holds them, bit `i` slot `i`: a buffer bound at an
 /// address that is not a multiple of the uniform base alignment, at which no uniform descriptor
@@ -2950,7 +2959,7 @@ fn storage_constants(table: &Tables, interface: &Interface, bases: Bases) -> u32
                 Some(Bound::Buffer { buffer, offset, .. }) if buffer.length() > *offset => {
                     let (_, at) = buffer.device_range();
                     (at + offset) & (bases.uniform - 1) == 0
-                        && buffer.length() - offset <= bases.range
+                        && view_bytes(buffer.length() - offset) <= bases.range
                         && !buffer.unpadded()
                 }
                 Some(Bound::Bytes(_, length, _)) => bases.holds_copy(u64::from(*length)),

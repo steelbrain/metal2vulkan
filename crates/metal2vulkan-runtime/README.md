@@ -10648,13 +10648,14 @@ bytes) and `maxPerStageUpdateAfterBindResources` holds set 1's arrays with set 0
 buffers and 31 uniform buffers past them (`Capabilities::constant_views`). There:
 
 - set 0 has 62 bindings, the 31 storage buffers and a uniform buffer at `31 + place` for each;
-  a kernel reads through a uniform buffer each constant-space argument it only reads, in units
-  of 32 bits or wider, with no ordered or atomic access, that is not a visible-function table,
-  and that every access reaches at a constant offset at or past the argument's address
+  a kernel reads through a uniform buffer each constant-space argument it only reads, with no
+  ordered or atomic access, that is not a visible-function table, and that every access reaches
+  at a constant offset at or past the argument's address
   (`LoweringInputs::uniform_constant_buffers`), and its pipeline takes robust buffer access 2
   for uniform buffers too;
-- a uniform descriptor starts at the argument's address and runs to its buffer's last byte, and
-  the slot pushes no bind offset, so a changed bind offset is a new descriptor; a `set_bytes` copy
+- a kernel reads a uniform buffer in words, a field of 16 or 8 bits from its word: its descriptor
+  starts at the argument's address and runs through the word its buffer's last byte lies in;
+- the slot pushes no bind offset, so a changed bind offset is a new descriptor; a `set_bytes` copy
   lies in the ring at a multiple of 64 bytes, its descriptor's range its bound (above), its tail
   zeroed past its bound up to the next multiple of `robustUniformBufferAccessSizeAlignment`;
 - a dispatch that binds such an argument at an address that is not a multiple of the larger of
