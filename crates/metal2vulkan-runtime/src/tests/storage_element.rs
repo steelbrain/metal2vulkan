@@ -653,10 +653,8 @@ declare void @air.write_texture_2d.v4f32(ptr addrspace(1), <2 x i32>, <4 x float
                 Some(next()),
             ))
             .unwrap_or_else(|error| panic!("{name}: the sRGB view: {error}"));
-            cases.push((
-                "an RGBA8UnormSRGB view of an RGBA8Unorm texture".into(),
-                view,
-            ));
+            let viewed = "an RGBA8UnormSRGB view of an RGBA8Unorm texture";
+            cases.push((viewed.into(), view));
             // The texture every draw's fragment function writes, through the argument buffer.
             let written = descriptor(PixelFormat::RGBA8Unorm, StorageMode::Shared);
             let written = (device.new_texture(&written, Some(next())))
@@ -701,6 +699,37 @@ declare void @air.write_texture_2d.v4f32(ptr addrspace(1), <2 x i32>, <4 x float
                     (unstored, other) => {
                         panic!("{name}: {case}, with no storage element {unstored:?}: {other:?}")
                     }
+                }
+                // A view declared written after its parent, which the declarations hold as one
+                // resource, with a draw after each and the parent's repeated between.
+                if *case == viewed {
+                    let answered = rendered(name, &device, &color, |encoder| {
+                        encoder.use_resource(Resource::Texture(&written), ResourceUsage::WRITE)?;
+                        encoder.set_vertex_buffer(Some(&positions), 0, 0)?;
+                        encoder.set_vertex_buffer(Some(&colors), 0, 1)?;
+                        encoder.set_fragment_buffer(Some(&argument), 0, 0)?;
+                        encoder.set_render_pipeline_state(&writing)?;
+                        for _ in 0..2 {
+                            encoder
+                                .use_resource(Resource::Texture(&parent), ResourceUsage::WRITE)?;
+                            encoder.draw_primitives(PrimitiveType::Triangle, 3, 3, 1, 0)?;
+                        }
+                        encoder.use_resource(Resource::Texture(texture), ResourceUsage::WRITE)?;
+                        let first = encoder.draw_primitives(PrimitiveType::Triangle, 3, 3, 1, 0);
+                        encoder.use_resource(Resource::Texture(&parent), ResourceUsage::WRITE)?;
+                        let again = encoder.draw_primitives(PrimitiveType::Triangle, 3, 3, 1, 0);
+                        assert_eq!(
+                            first.is_err(),
+                            again.is_err(),
+                            "{name}: {case}: the parent declared again: {again:?}"
+                        );
+                        first
+                    });
+                    assert_eq!(
+                        answered.is_err(),
+                        texture.unstored().is_some(),
+                        "{name}: {case}, declared after its parent: {answered:?}"
+                    );
                 }
                 (rendered(name, &device, &color, |encoder| {
                     encoder.use_resource(Resource::Texture(texture), ResourceUsage::WRITE)?;

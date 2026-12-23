@@ -27,24 +27,31 @@
 //! layer, the plane, at its level, of an image made `VK_IMAGE_CREATE_2D_ARRAY_COMPATIBLE_BIT`; the
 //! run prints them.
 //!
+//! A second test renders two planes of one level in one pass, on a texture made without `ShaderWrite`
+//! and a device opened without unified image layouts, where the pass moves the level out of its home
+//! layout and back: each level's planes 0 and 1 as colours 0 and 1, planes 2 and 3 of level 0
+//! cleared before and kept. Each pass moves its level once out and once home, whichever number of
+//! its planes it renders, and every texel is the pass's own answer.
+//!
 //! `llvm-as` assembles the fixtures; without it the test skips visibly.
 
-use crate::tests::command::on_device::{each_device, finished};
+use crate::tests::command::on_device::{each_device, each_device_with, finished};
 use crate::tests::draw::on_device::{
-    descriptor, examples, floats, library, state, vertices, Buffers, GREEN,
+    descriptor, examples, floats, library, run, state, vertices, Buffers, GREEN,
 };
 use crate::tests::labels::Label;
-use crate::tests::layouts::{rendered, Recording};
+use crate::tests::layouts::{home_moves, rendered, Recording};
 use crate::texture::TextureObject;
 use crate::Refusal;
 use crate::{
-    Buffer, BufferLayout, ComputePipelineDescriptor, ComputePipelineState, Device, DispatchType,
-    Error, FunctionDescriptor, HostBytes, IndexClass, LoadAction, NumberedSampler, PixelFormat,
-    PrimitiveType, Region, RenderPassDescriptor, RenderPipelineState, SamplerDescriptor,
-    SamplerState, StageSource, StorageMode, StoreAction, Texture, TextureDescriptor, TexturePlace,
-    TextureType, TextureUsage,
+    Buffer, BufferLayout, ColorAttachmentDescriptor, ComputePipelineDescriptor,
+    ComputePipelineState, Device, DeviceOptions, DispatchType, Error, FunctionDescriptor,
+    HostBytes, IndexClass, LoadAction, NumberedSampler, PixelFormat, PrimitiveType, Region,
+    RenderPassDescriptor, RenderPipelineState, SamplerDescriptor, SamplerState, StageSource,
+    StorageMode, StoreAction, Texture, TextureDescriptor, TexturePlace, TextureType, TextureUsage,
 };
 use ash::vk::{self, Handle};
+use metal2vulkan::metal::ColorWriteMask;
 use metal2vulkan_devtools::engine_dir;
 
 /// The deep texture's extent and levels.
@@ -579,5 +586,103 @@ fn every_device_renders_into_one_depth_plane_of_a_3d_texture_and_keeps_the_other
             );
             cell(name, &shared, (&drawn, first + n * TEXTURES), pf, kind);
         }
+    });
+}
+
+/// Passes over two depth planes of one level each, on a device whose attachments leave their home
+/// layout: planes 2 and 3 of level 0 cleared, then its planes 0 and 1, then level 1's two, each
+/// plane to a colour of its own, with a draw over the top half of the first of the pair. A barrier
+/// on a 3D image names every plane of its level, so a pass moves its level out and home once.
+#[test]
+fn every_device_moves_a_level_once_for_a_pass_over_two_of_its_depth_planes() {
+    let Some(examples) = examples() else {
+        return;
+    };
+    let _recording = Recording::start();
+    let options = || DeviceOptions {
+        without: crate::floor::UNIFIED_LAYOUT_EXTENSIONS,
+        ..DeviceOptions::default()
+    };
+    let format = PixelFormat::RGBA8Unorm;
+    // The second colour takes its load's clear alone.
+    let mut both = descriptor(&examples, "colored_fragment", format);
+    let mut masked = ColorAttachmentDescriptor::new(format);
+    masked.write_mask = ColorWriteMask::NONE;
+    both.color_attachments[1] = Some(masked);
+    each_device_with(Label::DepthPlanePairs, options, |name, _, device| {
+        let drawn = state(name, &device, &both);
+        let first = IndexClass::Texture.range().start;
+        let _textures = (device.grant_indices(IndexClass::Texture, first, 1))
+            .unwrap_or_else(|error| panic!("{name}: {error}"));
+        let mut d = TextureDescriptor::new(TextureType::Type3D, format, SIDE, SIDE);
+        d.depth = DEPTH;
+        d.mipmap_level_count = LEVELS;
+        d.usage = TextureUsage::SHADER_READ | TextureUsage::RENDER_TARGET;
+        d.storage_mode = StorageMode::Managed;
+        let texture =
+            (device.new_texture(&d, Some(first))).unwrap_or_else(|error| panic!("{name}: {error}"));
+        let mut buffers = Buffers::new(&device);
+        let (positions, colors) = vertices(&device, &mut buffers);
+        let [a, b] = [CLEAR_A, CLEAR_B].map(|n| color(Kind::Unorm8, n));
+        let queue = device.new_command_queue(4).expect("a queue");
+        let command_buffer = queue.command_buffer().expect("a command buffer");
+        let handle = device.core().device.handle();
+        let mut moves = Vec::new();
+        for (level, planes) in [(0, [2, 3]), (0, [0, 1]), (1, [0, 1])] {
+            let what = format!("level {level}'s planes {planes:?}");
+            let mut pass = RenderPassDescriptor::default();
+            for (c, (plane, clear)) in
+                (pass.color_attachments.iter_mut()).zip(planes.into_iter().zip([a, b]))
+            {
+                c.texture = Some(texture.clone());
+                c.level = level;
+                c.depth_plane = plane;
+                c.load_action = LoadAction::Clear;
+                c.store_action = StoreAction::Store;
+                let [red, green, blue, alpha] = clear.map(f64::from);
+                c.clear_color = crate::ClearColor::new(red, green, blue, alpha);
+            }
+            let before = home_moves(handle);
+            let mut encoder = (command_buffer.render_command_encoder(&pass))
+                .unwrap_or_else(|error| panic!("{name}: {what}: {error}"));
+            let ok = |result: Result<(), Error>| {
+                result.unwrap_or_else(|error| panic!("{name}: {what}: {error}"))
+            };
+            ok(encoder.set_render_pipeline_state(&drawn));
+            ok(encoder.set_vertex_buffer(Some(&positions), 0, 0));
+            ok(encoder.set_vertex_buffer(Some(&colors), 0, 1));
+            ok(encoder.draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0));
+            encoder.end_encoding();
+            moves.push(home_moves(handle) - before);
+        }
+        run(name, &command_buffer);
+        for level in 0..LEVELS {
+            let [w, h, d] = extent(&texture, level);
+            let mut got = vec![0; (4 * w * h * d) as usize];
+            let region = Region {
+                origin: [0; 3],
+                size: [w, h, d],
+            };
+            let (row, image) = (u64::from(4 * w), u64::from(4 * w * h));
+            (texture.get_bytes(&mut got, row, image, region, level, 0))
+                .unwrap_or_else(|error| panic!("{name}: level {level}: {error}"));
+            let want: Vec<u8> = (0..d)
+                .flat_map(|z| (0..h).flat_map(move |y| (0..w).map(move |_| (y, z))))
+                .flat_map(|(y, z)| {
+                    let clear = [a, b][(z % 2) as usize];
+                    Kind::Unorm8.bytes(passed(z % 2 == 0, Some(clear), h, y, clear))
+                })
+                .collect();
+            exact(name, &format!("level {level}"), &got, &want);
+        }
+        assert_eq!(
+            moves,
+            [2, 2, 2],
+            "{name}: each pass moves its level out of its home layout and back, once each"
+        );
+        println!(
+            "{name}: two planes of a level in one pass: each level moved out once and home once, \
+             every texel exact"
+        );
     });
 }

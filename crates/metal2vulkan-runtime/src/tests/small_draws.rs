@@ -8,6 +8,8 @@
 //!     draw with what was bound at its call: each of 64 draws colours its own pixel from its own
 //!     blocks and textures, in Shared buffers and in Managed ones, whose device copies hold what
 //!     the host wrote;
+//!   - draws whose textures change between ordinary ones and one of every kind a draw reads in a way
+//!     of its own ([`on_device::Kinds`]) each read the texture bound at the draw, at either slot;
 //!   - a commit that only declares a Managed buffer takes its copy-in, and draws of the next
 //!     commit read the bytes and take none;
 //!   - what a draw retires on the encoding thread, in user-space instructions, stays within a bar
@@ -19,18 +21,19 @@
 mod on_device {
     use crate::tests::command::on_device::{each_device_in_both_forms, open_each_device};
     use crate::tests::draw::on_device::{
-        floats, library, pass, read, run, state, target, Buffers, SIDE,
+        floats, library, pass, read, readable, run, state, target, Buffers, SIDE,
     };
     use crate::tests::labels::Label;
     use crate::{
-        BlockId, Buffer, ColorAttachmentDescriptor, Device, DeviceOptions, DispatchType, Error,
-        FunctionDescriptor, HeapRange, HostBytes, IndexBuffer, IndexClass, IndexType, Library,
-        MemoryClass, PixelFormat, PrimitiveType, Region, RenderCommandEncoder,
-        RenderPipelineDescriptor, RenderPipelineState, Resource, ResourceUsage, SamplerDescriptor,
-        SamplerState, StageSource, StorageMode, Texture, TextureDescriptor, TextureType,
-        TextureUsage,
+        BlockId, Buffer, ColorAttachmentDescriptor, CommandBufferError, Device, DeviceOptions,
+        DispatchType, Error, FunctionDescriptor, HeapRange, HostBytes, IndexBuffer, IndexClass,
+        IndexType, Library, MemoryClass, PixelFormat, PrimitiveType, Refusal, Region,
+        RenderCommandEncoder, RenderPipelineDescriptor, RenderPipelineState, Resource,
+        ResourceUsage, SamplerDescriptor, SamplerState, StageSource, StorageMode, Texture,
+        TextureDescriptor, TextureSwizzle, TextureSwizzleChannels, TextureType, TextureUsage,
+        YCbCrMatrix, YCbCrRange,
     };
-    use metal2vulkan::metal::VertexFormat;
+    use metal2vulkan::metal::{SamplerMipFilter, VertexFormat};
     use metal2vulkan::pipeline::{
         VertexAttributeDescriptor, VertexBufferLayoutDescriptor, VertexDescriptor,
     };
@@ -410,6 +413,348 @@ mod on_device {
         Ok(texels)
     }
 
+    /// The textures of [`every_device_draws_each_small_draw_after_a_change_of_its_textures_kinds`],
+    /// each of one colour over its whole level: what a draw samples there, by the sampler state
+    /// that samples it ([`Kinds::samplers`]).
+    struct Kinds {
+        /// The first [`Kinds::ORDINARY`] are ordinary: a draw reads each through its resource ID
+        /// alone. Every other is read, or bound, in a way of its own.
+        textures: Vec<(&'static str, Texture, [[u8; 4]; 2])>,
+        /// The second samples from level 1 on.
+        samplers: [SamplerState; 2],
+    }
+
+    impl Kinds {
+        const ORDINARY: usize = 4;
+
+        /// The textures, at indices from 4096, the last the pass's own `target`, which holds
+        /// opaque black where no draw reached it.
+        fn new(name: &str, device: &Device, buffers: &mut Buffers) -> (Kinds, Texture) {
+            use PixelFormat as P;
+            const READ: TextureUsage = TextureUsage::SHADER_READ;
+            (device.grant_indices(IndexClass::Texture, 4096, 32))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            (device.grant_indices(IndexClass::Sampler, 1, 2))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let mut index = 4096..;
+            let mut next = || index.next().expect("an index");
+            let described = |format, usage| {
+                let mut d = TextureDescriptor::new(TextureType::Type2D, format, 4, 4);
+                d.usage = usage;
+                d
+            };
+            let made = |d: &TextureDescriptor, index| {
+                (device.new_texture(d, Some(index)))
+                    .unwrap_or_else(|error| panic!("{name}: {:?}: {error}", d.pixel_format))
+            };
+            // Level `level` of `texture`, every texel `texel`.
+            let filled = |texture: Texture, level: u32, texel: &[u8]| {
+                let side = 4 >> level;
+                let region = Region {
+                    origin: [0; 3],
+                    size: [side, side, 1],
+                };
+                let bytes = texel.repeat((side * side) as usize);
+                let row = u64::from(side) * texel.len() as u64;
+                (texture.replace_region(
+                    region,
+                    level,
+                    0,
+                    HostBytes::from(&bytes[..]),
+                    row,
+                    row * u64::from(side),
+                ))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+                texture
+            };
+            // The three fields of 0 or 1 an extended-range format's 10 bits hold, blue lowest.
+            let words = |[r, g, b]: [bool; 3]| {
+                let code = |one| if one { 894u32 } else { 384 };
+                code(b) | code(g) << 10 | code(r) << 20
+            };
+            let mut textures = Vec::new();
+            let mut hold = |what, texture, colors: [[u8; 4]; 2]| {
+                textures.push((what, texture, colors));
+            };
+
+            let white = made(&described(P::RGBA8Unorm, READ), next());
+            hold("white", filled(white, 0, &[255; 4]), [[255; 4]; 2]);
+            let green = made(&described(P::BGRA8Unorm, READ), next());
+            let green = filled(green, 0, &[0, 255, 0, 255]);
+            hold("green", green, [[0, 255, 0, 255]; 2]);
+            let mut d = described(P::RGBA8Unorm, READ);
+            d.mipmap_level_count = 2;
+            let levels = filled(made(&d, next()), 0, &[255, 255, 0, 0]);
+            let levels = filled(levels, 1, &[0, 0, 255, 0]);
+            let of_levels = [[255, 255, 0, 0], [0, 0, 255, 0]];
+            let view =
+                (levels.new_texture_view(d.pixel_format, d.texture_type, 1..2, 0..1, Some(next())))
+                    .unwrap_or_else(|error| panic!("{name}: a view of a level: {error}"));
+            hold("two levels", levels, of_levels);
+            hold("a view of level 1", view, [[0, 0, 255, 0]; 2]);
+            assert_eq!(Kinds::ORDINARY, 4);
+
+            let mut d = described(P::RGBA8Unorm, READ);
+            d.swizzle = TextureSwizzleChannels {
+                red: TextureSwizzle::Green,
+                green: TextureSwizzle::Red,
+                blue: TextureSwizzle::Blue,
+                alpha: TextureSwizzle::Zero,
+            };
+            let swizzled = filled(made(&d, next()), 0, &[0, 255, 0, 255]);
+            hold("a swizzle", swizzled, [[255, 0, 0, 0]; 2]);
+            // Y0 Cb Y1 Cr.
+            let pairs = filled(made(&described(P::GBGR422, READ), next()), 0, &[0, 255]);
+            hold("4:2:2 pairs", pairs, [[255, 0, 255, 255]; 2]);
+            let field = |one: bool| (if one { 894u16 } else { 384 }) << 6;
+            let codes: Vec<u8> = [field(false), field(true), field(true), field(true)]
+                .iter()
+                .flat_map(|field| field.to_le_bytes())
+                .collect();
+            let codes = filled(made(&described(P::BGRA10XR, READ), next()), 0, &codes);
+            hold("extended-range codes", codes, [[255, 255, 0, 255]; 2]);
+            let coded = words([false, true, true]).to_le_bytes();
+            let coded = filled(made(&described(P::BGR10XRSRGB, READ), next()), 0, &coded);
+            hold("extended-range sRGB", coded, [[0, 255, 255, 255]; 2]);
+            let padded = made(&described(P::RG10UnormX12, READ), next());
+            let padded = filled(padded, 0, &[255, 255, 0, 0]);
+            hold("a padded plane", padded, [[255, 0, 0, 255]; 2]);
+            let stored = READ | TextureUsage::SHADER_WRITE;
+            let stored = made(&described(P::RGBA8UnormSRGB, stored), next());
+            let stored = filled(stored, 0, &[0, 255, 255, 0]);
+            hold("a storage alias", stored, [[0, 255, 255, 0]; 2]);
+            // Rows 256 bytes apart: the colour words, then an alpha byte a texel.
+            let mut bytes = vec![0; 2048];
+            for row in bytes[..1024].chunks_mut(256) {
+                row[..16].copy_from_slice(&words([true, false, true]).to_le_bytes().repeat(4));
+            }
+            let conversion = (YCbCrRange::Full, YCbCrMatrix::Bt601);
+            let two = described(P::RGB10A82PXR10, READ);
+            let planes = [(0, 256), (1024, 256)];
+            let planes = (buffers.of(device, &bytes))
+                .new_ycbcr_texture(&two, Some(next()), planes, conversion)
+                .unwrap_or_else(|error| panic!("{name}: two planes: {error}"));
+            hold("two planes", planes, [[255, 0, 255, 0]; 2]);
+            let mut bytes = vec![0; 1024];
+            for row in bytes.chunks_mut(256) {
+                row[..16].copy_from_slice(&[0, 0, 255, 255].repeat(4));
+            }
+            let mut d = described(P::RGBA8Unorm, READ);
+            d.storage_mode = StorageMode::Shared;
+            let over = (buffers.of(device, &bytes))
+                .new_texture(&d, Some(next()), 0, 256)
+                .unwrap_or_else(|error| panic!("{name}: over a buffer: {error}"));
+            hold("over a buffer", over, [[0, 0, 255, 255]; 2]);
+            // Made for no shader's reads: a pass clears it.
+            let target = made(
+                &described(P::RGBA8Unorm, TextureUsage::RENDER_TARGET),
+                next(),
+            );
+            let mut clear = pass(&target, None);
+            clear.color_attachments[0].clear_color = crate::ClearColor::new(1.0, 1.0, 0.0, 1.0);
+            let queue = device.new_command_queue(1).expect("a queue");
+            let command_buffer = queue.command_buffer().expect("a command buffer");
+            (command_buffer.render_command_encoder(&clear))
+                .unwrap_or_else(|error| panic!("{name}: {error}"))
+                .end_encoding();
+            run(name, &command_buffer);
+            hold("a render target alone", target, [[255, 255, 0, 255]; 2]);
+            let own = readable(device, P::RGBA8Unorm, 1, next());
+            hold("the pass's own target", own.clone(), [[0, 0, 0, 255]; 2]);
+
+            let mut second = SamplerDescriptor::new();
+            second.mip_filter = SamplerMipFilter::Nearest;
+            second.lod_min_clamp = 1.0;
+            let samplers = [(1, SamplerDescriptor::new()), (2, second)].map(|(index, d)| {
+                (device.new_sampler_state(&d, index))
+                    .unwrap_or_else(|error| panic!("{name}: {error}"))
+            });
+            (Kinds { textures, samplers }, own)
+        }
+    }
+
+    /// The pixel whose texel of a target every draw of the small state's samples: the fragment
+    /// function's position is two thirds of the texture along both axes at its triangle's one
+    /// pixel.
+    const SAMPLED: u32 = 5 * SIDE + 5;
+
+    /// Draws of one encoder, each over a pixel of its own, that change between ordinary textures and
+    /// one of each kind of [`Kinds`], at either slot, or none, and their sampler states, with the
+    /// light and the placement moved between some of them: each pixel holds what the textures and the
+    /// states bound at its draw answer. The one texture that a draw reads of the pass's own target is
+    /// at a pixel no draw reaches. Then a texture made for shader writes alone, bound after an
+    /// ordinary one, has its draw refused, and one of `Memoryless` storage fails its command buffer.
+    #[test]
+    fn every_device_draws_each_small_draw_after_a_change_of_its_textures_kinds() {
+        let Some(library) = functions() else {
+            return;
+        };
+        let d = small_descriptor(&library, false);
+        each_device_in_both_forms(Label::SmallDrawTextureKinds, |name, _, device| {
+            let ok = |result: Result<(), Error>| result.unwrap_or_else(|e| panic!("{name}: {e}"));
+            let state = state(name, &device, &d);
+            let mut buffers = Buffers::sized(&device, 4 * UPLOAD);
+            let (kinds, color) = Kinds::new(name, &device, &mut buffers);
+            let placements = spaced((0..SIDE * SIDE).map(placement));
+            let placements = buffers.of(&device, &placements);
+            let lights = buffers.of(&device, &spaced([light(255), light(0)]));
+            let streams = [
+                floats(&[
+                    -1.0, -1.0, 0.0, 1.0, 3.0, -1.0, 0.0, 1.0, -1.0, 3.0, 0.0, 1.0,
+                ]),
+                floats(&[0.0, 0.0, 1.0].repeat(3)),
+                floats(&[0.0, 0.0, 2.0, 0.0, 0.0, 2.0]),
+            ]
+            .map(|bytes| buffers.of(&device, &bytes));
+            let queue = device.new_command_queue(4).expect("a queue");
+            let mut random = Random(0xd1b5_4a32_d192_ed03);
+            let all = kinds.textures.len();
+            let mut changes = vec![[0u32; 2]; all];
+            let bound = |encoder: &mut RenderCommandEncoder, textures: [Option<usize>; 2]| {
+                ok(encoder.set_render_pipeline_state(&state));
+                for (stream, buffer) in (0u32..).zip(&streams) {
+                    ok(encoder.set_vertex_buffer(Some(buffer), 0, stream));
+                }
+                ok(encoder.set_vertex_buffer(Some(&placements), 0, PLACEMENT));
+                ok(encoder.set_fragment_buffer(Some(&lights), 0, LIGHT));
+                for (slot, texture) in (0u32..).zip(textures) {
+                    let texture = texture.map(|at| &kinds.textures[at].1);
+                    ok(encoder.set_fragment_texture(texture, slot));
+                    ok(encoder.set_fragment_sampler_state(Some(&kinds.samplers[0]), slot));
+                }
+            };
+            for round in 0..24 {
+                let command_buffer = queue.command_buffer().expect("a command buffer");
+                let mut encoder = (command_buffer.render_command_encoder(&pass(&color, None)))
+                    .unwrap_or_else(|error| panic!("{name}: {error}"));
+                let (mut textures, mut samplers) = ([Some(0), None], [0, 0]);
+                bound(&mut encoder, textures);
+                let mut red = 255;
+                let mut want = Vec::new();
+                let mut shown = Vec::new();
+                for pixel in 0..SIDE * SIDE {
+                    if pixel == SAMPLED {
+                        want.extend([0, 0, 0, 255]);
+                        shown.push("no draw".into());
+                        continue;
+                    }
+                    for slot in 0..2 {
+                        // Half the time an ordinary texture, so that most changes to and from
+                        // another kind are of an ordinary one's place.
+                        let to = match random.below(6) {
+                            0..=2 => Some(random.below(Kinds::ORDINARY as u64)),
+                            3 => Some(random.below(all as u64)),
+                            4 if slot == 1 => None,
+                            _ => textures[slot],
+                        };
+                        if to != textures[slot] {
+                            let texture = to.map(|at| &kinds.textures[at].1);
+                            ok(encoder.set_fragment_texture(texture, slot as u32));
+                            for (at, into) in [(textures[slot], 0), (to, 1)] {
+                                if let Some(at) = at {
+                                    changes[at][into] += 1;
+                                }
+                            }
+                            textures[slot] = to;
+                        }
+                        if random.below(4) == 0 {
+                            samplers[slot] = random.below(2);
+                            let sampler = &kinds.samplers[samplers[slot]];
+                            ok(encoder.set_fragment_sampler_state(Some(sampler), slot as u32));
+                        }
+                    }
+                    let place = u64::from(pixel) * STEP;
+                    ok(encoder.set_vertex_buffer_offset(place, PLACEMENT));
+                    if random.below(3) == 0 {
+                        red = [255, 0][random.below(2)];
+                        let place = STEP * u64::from(red == 0);
+                        ok(encoder.set_fragment_buffer_offset(place, LIGHT));
+                    }
+                    ok(encoder.draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0));
+                    let [mut base, glow] = [0, 1].map(|slot| {
+                        textures[slot].map_or([0; 4], |at| kinds.textures[at].2[samplers[slot]])
+                    });
+                    base[0] = base[0].min(red);
+                    want.extend([0, 1, 2, 3].map(|c| base[c].saturating_add(glow[c])));
+                    let named = textures.map(|at| at.map_or("nothing", |at| kinds.textures[at].0));
+                    shown.push(format!("{named:?} through {samplers:?}, red {red}"));
+                }
+                encoder.end_encoding();
+                run(name, &command_buffer);
+                let got = read(&color, 4);
+                for (pixel, shown) in shown.iter().enumerate() {
+                    let at = 4 * pixel..4 * pixel + 4;
+                    assert_eq!(
+                        got[at.clone()],
+                        want[at],
+                        "{name}: encoder {round}, pixel {pixel}: {shown}"
+                    );
+                }
+            }
+            for ((kind, ..), [from, to]) in kinds.textures.iter().zip(&changes) {
+                assert!(*from > 0 && *to > 0, "{name}: no change from or to {kind}");
+            }
+
+            // A texture its draw may not read, in an ordinary one's place, and an ordinary one in
+            // its place.
+            let mut d = TextureDescriptor::new(TextureType::Type2D, PixelFormat::RGBA8Unorm, 4, 4);
+            d.usage = TextureUsage::SHADER_WRITE;
+            let unread = (device.new_texture(&d, Some(4120)))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            d.usage = TextureUsage::RENDER_TARGET | TextureUsage::SHADER_READ;
+            d.storage_mode = StorageMode::Memoryless;
+            let memoryless = (device.new_texture(&d, Some(4121)))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let command_buffer = queue.command_buffer().expect("a command buffer");
+            let mut encoder = (command_buffer.render_command_encoder(&pass(&color, None)))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            bound(&mut encoder, [Some(0), None]);
+            let draw = |encoder: &mut RenderCommandEncoder| {
+                encoder.draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0)
+            };
+            ok(draw(&mut encoder));
+            ok(encoder.set_fragment_texture(Some(&unread), 0));
+            let refused = draw(&mut encoder);
+            assert!(
+                matches!(
+                    refused,
+                    Err(Error::Refused(Refusal::TextureUsageAtSlot { index: 0, .. }))
+                ),
+                "{name}: a draw that reads a texture of shader writes alone: {refused:?}"
+            );
+            ok(encoder.set_vertex_buffer_offset(STEP, PLACEMENT));
+            ok(encoder.set_fragment_texture(Some(&kinds.textures[1].1), 0));
+            ok(draw(&mut encoder));
+            encoder.end_encoding();
+            run(name, &command_buffer);
+            let texels = read(&color, 4);
+            assert_eq!(
+                texels[..12],
+                [255, 255, 255, 255, 0, 255, 0, 255, 0, 0, 0, 255],
+                "{name}: the draws around the refused one"
+            );
+            let command_buffer = queue.command_buffer().expect("a command buffer");
+            let mut encoder = (command_buffer.render_command_encoder(&pass(&color, None)))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            bound(&mut encoder, [Some(0), None]);
+            ok(draw(&mut encoder));
+            ok(encoder.set_fragment_texture(Some(&memoryless), 0));
+            ok(draw(&mut encoder));
+            encoder.end_encoding();
+            command_buffer.commit().expect("a commit");
+            (command_buffer.wait_until_completed()).unwrap_or_else(|e| panic!("{name}: {e}"));
+            assert_eq!(
+                command_buffer.error(),
+                Some(CommandBufferError::InvalidResource),
+                "{name}: a draw that reads a memoryless texture"
+            );
+            println!(
+                "{name}: {all} kinds of texture changed between draws at two slots, 63 draws in \
+                 each of 24 encoders, each with its own"
+            );
+        });
+    }
+
     /// A command buffer whose one compute encoder declares a Managed buffer and dispatches nothing
     /// takes the buffer's copy-in at its commit, and one committed behind it, with no wait between
     /// them, draws from the bytes and takes none. So a program starts its uploads ahead of the pass
@@ -498,12 +843,15 @@ mod on_device {
         Texture,
         /// Nothing but a `useResource:` that reads a buffer the draw has bound.
         Declared,
+        /// Nothing but a `useResource:` that writes a buffer the draw does not bind, the same at
+        /// each draw.
+        DeclaredWrite,
     }
 
     /// Each change, with the most instructions a draw after it may retire, its calls included: its
     /// buffers Shared, then Managed. Each is lavapipe's count in the lavapipe image (llvmpipe, LLVM
     /// 23.1.1, 128 bits, on an AMD Zen 4) plus a tenth, rounded up.
-    const CHANGES: [(Change, [u64; 2]); 9] = [
+    const CHANGES: [(Change, [u64; 2]); 10] = [
         (Change::Nothing, [1_556, 1_556]),
         (Change::Upload, [2_136, 2_137]),
         (Change::Aliased, [2_417, 2_418]),
@@ -511,8 +859,9 @@ mod on_device {
         (Change::Bytes, [2_301, 2_301]),
         (Change::Buffer, [2_207, 2_208]),
         (Change::Streams, [3_248, 3_276]),
-        (Change::Texture, [4_702, 4_607]),
+        (Change::Texture, [3_000, 3_000]),
         (Change::Declared, [1_708, 1_708]),
+        (Change::DeclaredWrite, [1_800, 1_800]),
     ];
 
     impl Change {
@@ -550,6 +899,10 @@ mod on_device {
                 }
                 Change::Declared => encoder
                     .use_resource(Resource::Buffer(&resources.uploads[0]), ResourceUsage::READ),
+                Change::DeclaredWrite => encoder.use_resource(
+                    Resource::Buffer(&resources.uploads[1]),
+                    ResourceUsage::WRITE,
+                ),
             }
         }
     }
