@@ -27,7 +27,7 @@ use crate::error::{Capability, Error, Feature, Unsupported};
 use crate::library::FunctionArtifact;
 use crate::pipeline::facts::RuntimeFact;
 use crate::pipeline::link::{link, LinkInputs};
-use crate::pipeline::lower_inputs::{AmplificationDraws, LoweringInputs};
+use crate::pipeline::lower_inputs::LoweringInputs;
 use crate::pipeline::relocate::relocate;
 use crate::pipeline::stage_io::StageBuiltin;
 use crate::pipeline::testing::{compile_with, engine_dir, llvm_assemble, AssembleError};
@@ -175,12 +175,6 @@ fn region_viewports_refuse_what_is_drawn_region_by_region() {
         refusal(&amplification, "amp_post_tessellation", &inputs(true)),
         not_implemented
     );
-    let mut amplified = inputs(true);
-    amplified.amplification_draws = Some(AmplificationDraws {
-        layered: false,
-        viewports: true,
-    });
-    assert_eq!(refusal(&viewports, "rfb_full", &amplified), not_implemented);
     let mut desc = description("lavapipe");
     assert!(desc.features.remove(&F::ShaderDrawParameters));
     let without = profile_of(desc);

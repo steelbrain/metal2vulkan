@@ -11,18 +11,6 @@
 //!   compiles as MoltenVK's does (`spirv-cross` and `xcrun metal`, compile only).
 //! - On the CPU interpreter, a vertex function run in two views reads each view as its
 //!   amplification id and the specialized count.
-//! - A render pipeline whose `maxVertexAmplificationCount` is above 1 is a multiview pipeline:
-//!   it needs `multiview` and as many of `maxMultiviewViewCount` as it amplifies, up to the
-//!   device's, and its render plan states the draw's view mask, base layer, and count, a count
-//!   above its maximum included; counts Metal would not draw with are `InvalidVertexAmplification`.
-//! - What multiview cannot express (view mappings that offset the viewport or name layers out of
-//!   order, more amplifications than the device's views, a `Layer` in either stage) draws one
-//!   amplification at a time: the plan's variant is `amplification_draws`, whose stages read the
-//!   amplification's id and offsets from push fields, and the draw's commands write each
-//!   amplification's before its draw. The variant's modules pass L3, its plan settles on itself, a
-//!   profile without `shaderOutputLayer` refuses the layered variant, a tessellation pipeline's
-//!   such draws are not implemented, and on the CPU interpreter each draw reads the amplification
-//!   its push data names.
 //!
 //! Every module that compiles passes L3 (`spirv-val` and requirements within the profile) under
 //! the stage-only numbering. `llvm-as` assembles the fixture; a missing tool skips visibly. No GPU

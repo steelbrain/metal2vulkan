@@ -1924,14 +1924,9 @@ fn draws(
             // names (`FieldValue::FetchedColor`); one read through an input attachment or a storage
             // image is a descriptor, which the translator refuses under the identity domains.
             RuntimeFact::FramebufferFetch { .. } => {}
-            // A vertex function's `[[render_target_array_index]]`, in its one form: the variant
-            // that writes `Layer`, which reads the pass's length from its push field
-            // (`FieldValue::RenderTargetArrayLength`). The variant that writes none renders every
-            // index into the pass's first layer, so a draw of it in a layered pass is not
-            // supplied.
-            RuntimeFact::RenderTargetArrayLength {
-                layer_dropped: false,
-            } => {}
+            // A vertex function's `[[render_target_array_index]]`, which reads the pass's length
+            // from its push field (`FieldValue::RenderTargetArrayLength`).
+            RuntimeFact::RenderTargetArrayLength => {}
             // A vertex function's `[[viewport_array_index]]`, which stores `ViewportIndex` 0 at or
             // past the encoder's viewport count, read from its push field
             // (`FieldValue::ViewportCount`).

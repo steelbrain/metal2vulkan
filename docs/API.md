@@ -1380,8 +1380,7 @@ Where Metal's rules differ from Vulkan's, the pipeline gives Metal's answer:
   refused, `Unsupported{Barycentrics}` needing the feature.
 - A vertex function stores `Layer` or `ViewportIndex` as it writes the index, on a device with
   `shaderOutputLayer` or `shaderOutputViewportIndex`; on a device without the output it is
-  refused needing it, as `Unsupported(LayeredRendering)`, or as
-  `Unsupported(VertexAmplification)` for an index the amplification's offset alone sets. Metal
+  refused needing it, as `Unsupported(LayeredRendering)`. Metal
   requires the same value at every vertex of a primitive ("If values differ, the behavior and
   value passed to the fragment function are undefined.", the Metal Shading Language
   specification), and Vulkan the same of `Layer` and `ViewportIndex`

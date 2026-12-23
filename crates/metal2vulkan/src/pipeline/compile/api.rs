@@ -1311,8 +1311,8 @@ fn graphics_requirements(
             .insert(VkFeature::VertexAttributeAccessBeyondStride);
     }
     // A multiview pipeline needs `multiview` and its view count whether or not a stage reads the
-    // view index; the binder draws more amplifications than the device has views one at a time, so
-    // the views it needs are at most those.
+    // view index; a draw of more amplifications than the device has views is the binder's to
+    // refuse, so the views it needs are at most those.
     // A mesh pipeline draws no amplification as a view: its draws of more than one amplification
     // are refused at the draw (`bind::graphics`), and one draws without multiview.
     let mesh = artifacts.iter().any(|a| a.interface.stage == Stage::Mesh);

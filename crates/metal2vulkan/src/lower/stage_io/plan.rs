@@ -18,8 +18,8 @@ use crate::lower::arith::legal::{form_on, refuse_bfloat_color, refuse_int64_inte
 use crate::lower::arith::{FloatFmt, Form, Held};
 use crate::lower::select::SelectCx;
 use crate::lower::stage_io::{
-    fetch, refuse, AlphaPlane, AmplifiedOutput, IoObject, PlannedOutput, PlannedParam, Returned,
-    RotatedSecond, Source, StageIoPlan,
+    fetch, refuse, AlphaPlane, IoObject, PlannedOutput, PlannedParam, Returned, RotatedSecond,
+    Source, StageIoPlan,
 };
 use crate::pipeline::artifact::PrecisionNote;
 use crate::pipeline::facts::RuntimeFact;
@@ -771,18 +771,13 @@ pub fn param(cx: &mut SelectCx<'_>, b: &ParamBinding) -> Result<(), Error> {
                 form: f,
             }
         }
-        // Drawn one amplification at a time, a stage reads its amplification from the push word the
-        // binder writes before each draw, not `ViewIndex`. A mesh function always does: a mesh
-        // pipeline draws one amplification at a time, without multiview.
-        (ParamRole::Builtin(Builtin::AmplificationId), _)
-            if cx.inputs.amplification_draws.is_some() || stage == Stage::Mesh =>
-        {
-            return pushed(cx, b, ty, PushField::AmplificationId);
+        // A mesh pipeline draws one amplification at a time, without multiview: a function that
+        // reads which one it is in is not built.
+        (ParamRole::Builtin(Builtin::AmplificationId), Stage::Mesh) => {
+            return Err(Unsupported::not_implemented(Feature::VertexAmplification).into());
         }
-        // A vertex function that writes its render target slice is never drawn amplified as
-        // views: the binder draws such a pipeline amplified only one amplification at a time, so
-        // outside that variant its amplification id is 0 in every draw (Metal's without
-        // amplification). It does not read `ViewIndex`, for which SPIRV-Cross (MoltenVK) gives a
+        // A vertex function that writes its render target slice is never drawn amplified, so its
+        // amplification id is 0 in every draw (Metal's without amplification). It does not read `ViewIndex`, for which SPIRV-Cross (MoltenVK) gives a
         // vertex function a second `[[render_target_array_index]]` output that Metal refuses beside
         // the function's own.
         (ParamRole::Builtin(Builtin::AmplificationId), Stage::Vertex) if writes_layer(cx) => {
@@ -886,19 +881,6 @@ pub fn param(cx: &mut SelectCx<'_>, b: &ParamBinding) -> Result<(), Error> {
             });
             return Ok(());
         }
-        // Drawn one amplification at a time beside a vertex function that writes no such index, a
-        // fragment function reads the amplification's offset as the index, as Metal adds it to the
-        // index the vertex function writes, 0 (a Metal probe on the M3 Max and an M4).
-        (ParamRole::Builtin(Builtin::RenderTargetArrayIndex), Stage::Fragment)
-            if cx.inputs.amplification_draws.is_some() =>
-        {
-            return pushed(cx, b, ty, PushField::AmplificationLayerOffset);
-        }
-        (ParamRole::Builtin(Builtin::ViewportArrayIndex), Stage::Fragment)
-            if cx.inputs.amplification_draws.is_some() =>
-        {
-            return pushed(cx, b, ty, PushField::AmplificationViewportOffset);
-        }
         // Beside a vertex function that writes no such index, on a device that cannot declare the
         // builtin, a fragment function reads 0, which the builtin would hold and Metal's function
         // reads there (Metal probes on the M3 Max, macOS 27.0.1: in a pass of four layers with
@@ -999,16 +981,6 @@ pub fn param(cx: &mut SelectCx<'_>, b: &ParamBinding) -> Result<(), Error> {
         },
     });
     Ok(())
-}
-
-/// An index a vertex function compiled under `LoweringInputs::amplification_draws` writes
-/// though it writes no such index of its own.
-#[derive(Clone, Copy)]
-enum AmplifiedIndex {
-    /// `Layer`, the amplification's render target slice offset.
-    Layer,
-    /// `ViewportIndex`, the amplification's viewport offset.
-    Viewport,
 }
 
 /// Plan the zero a fragment function compiled under `LoweringInputs::zeroed_colors` writes to
@@ -1116,66 +1088,13 @@ fn zeroed_output(
     Ok(())
 }
 
-/// Plan output `index` of a vertex function compiled under `LoweringInputs::amplification_draws`
-/// that writes no such index: stored as the amplification's offset below its count push field
-/// ([`AmplifiedOutput`]) where [`index_store`] stores it, to its builtin.
-/// Metal renders the amplification through the slice or viewport its offset names, the first at or
-/// past the count (a Metal probe on the M3 Max and an M4).
-fn amplified_output(cx: &mut SelectCx<'_>, index: AmplifiedIndex) -> Result<(), Error> {
-    let (raw, spirv, contract, offset, below) = match index {
-        AmplifiedIndex::Layer => (
-            RawIndex::Layer,
-            B::Layer,
-            StageBuiltin::Layer,
-            PushField::AmplificationLayerOffset,
-            PushField::RenderTargetArrayLength,
-        ),
-        AmplifiedIndex::Viewport => (
-            RawIndex::Viewport,
-            B::ViewportIndex,
-            StageBuiltin::ViewportIndex,
-            PushField::AmplificationViewportOffset,
-            PushField::ViewportCount,
-        ),
-    };
-    let store = index_store(cx, raw, true)?;
-    if store == IndexStore::Nowhere {
-        return Ok(());
-    }
-    if matches!(index, AmplifiedIndex::Viewport) {
-        cx.facts.insert(RuntimeFact::ViewportCount);
-    }
-    cx.push.insert(offset);
-    cx.push.insert(below);
-    let sp = &mut cx.families.stage_io;
-    let object = builtin(sp, spirv, IoDir::Output, Shape::U32, contract);
-    sp.amplified.push(AmplifiedOutput {
-        link: Link {
-            object,
-            place: Place::Whole,
-            form: Form {
-                held: Held::Int {
-                    bits: 32,
-                    container: 32,
-                },
-                lanes: 1,
-            },
-        },
-        offset,
-        below,
-    });
-    Ok(())
-}
-
 /// Plan the `ViewportIndex` of a vertex function with outputs `outputs`, returning `returned`,
 /// compiled under `LoweringInputs::region_viewports`: its `DrawIndex`, "the zero-based index of
 /// the draw" of a `vkCmdDrawMultiEXT` or `vkCmdDrawMultiIndexedEXT` (the specification's
 /// `DrawIndex`), and so its region's among the command's ([`super::RegionViewport`]). `DrawIndex`
 /// is dynamically uniform, so every vertex of a primitive stores the same index, as Vulkan's
 /// `ViewportIndex` asks. A function that
-/// writes its own viewport or slice index, and one under another field that moves its indices or
-/// position (`amplification_draws`), or that runs behind the
-/// tessellator, is `NotImplemented(RasterizationRateMap)`: the runtime draws those region by
+/// writes its own viewport or slice index, or that runs behind the tessellator, is `NotImplemented(RasterizationRateMap)`: the runtime draws those region by
 /// region. A device that cannot store `ViewportIndex` from a vertex function,
 /// read `DrawIndex` or take several viewports refuses it, naming the three features. A function
 /// without outputs rasterizes nothing and stores no index.
@@ -1184,7 +1103,6 @@ fn region_viewport(
     outputs: &[OutputBinding],
     returned: Returned,
 ) -> Result<(), Error> {
-    let i = &cx.inputs;
     let indexed = outputs.iter().any(|o| {
         matches!(
             o.role,
@@ -1192,7 +1110,7 @@ fn region_viewport(
         )
     });
     let tessellated = matches!(cx.entry.ep.stage, AirStage::Vertex { patch: Some(_) });
-    if indexed || tessellated || i.amplification_draws.is_some() {
+    if indexed || tessellated {
         return Err(Unsupported::not_implemented(Feature::RasterizationRateMap).into());
     }
     let f = cx.profile.fields();
@@ -1227,25 +1145,6 @@ fn region_viewport(
     sp.region_viewport = Some(super::RegionViewport {
         draw_index,
         viewport,
-    });
-    Ok(())
-}
-
-/// Plan builtin parameter `b` of AIR type `ty`, a scalar integer, as `u32` push field `field`
-/// ([`Source::Pushed`]).
-fn pushed(
-    cx: &mut SelectCx<'_>,
-    b: &ParamBinding,
-    ty: AirTypeId,
-    field: PushField,
-) -> Result<(), Error> {
-    refuse_int64_interface(cx.entry, ty)?;
-    let f = form_on(cx.entry, cx.profile, ty)?;
-    int_scalar(f)?;
-    cx.push.insert(field);
-    cx.families.stage_io.params.push(PlannedParam {
-        param: b.param,
-        source: Source::Pushed { field, form: f },
     });
     Ok(())
 }
@@ -1483,8 +1382,7 @@ enum IndexStore {
 /// Where a vertex function on `cx`'s profile stores index `index`: to its builtin, as the function
 /// writes it, where the profile enables `shaderOutputLayer` (`shaderOutputViewportIndex` for a
 /// viewport index), and nowhere, a viewport index on a profile without `multiViewport`. Otherwise
-/// refused as needing the output feature, as `VertexAmplification` for an index the function
-/// stores from the amplification's offset alone (`amplification`), else as `LayeredRendering`.
+/// refused `LayeredRendering` as needing the output feature.
 ///
 /// Metal and Vulkan ask the same of the value: "You must return the same value of
 /// `[[render_target_array_index]]` for every vertex in a primitive. If values differ, the behavior
@@ -1495,11 +1393,7 @@ enum IndexStore {
 /// (VUID-VkPipelineShaderStageCreateInfo-stage-02597). A function that keeps Metal's rule keeps
 /// Vulkan's with the index stored as written; where it breaks it, Metal gives no answer, and the
 /// slice or viewport is the device's choice.
-fn index_store(
-    cx: &SelectCx<'_>,
-    index: RawIndex,
-    amplification: bool,
-) -> Result<IndexStore, Error> {
+fn index_store(cx: &SelectCx<'_>, index: RawIndex) -> Result<IndexStore, Error> {
     let f = cx.profile.fields();
     let (native, output) = match index {
         RawIndex::Layer => (f.fragment.output_layer, VkFeature::ShaderOutputLayer),
@@ -1516,11 +1410,7 @@ fn index_store(
     {
         return Ok(IndexStore::Nowhere);
     }
-    Err(match amplification {
-        true => Unsupported::needs(Feature::VertexAmplification, Capability::Feature(output)),
-        false => Unsupported::needs(Feature::LayeredRendering, Capability::Feature(output)),
-    }
-    .into())
+    Err(Unsupported::needs(Feature::LayeredRendering, Capability::Feature(output)).into())
 }
 
 /// Whether the profile can declare fragment input builtin `b`: one of its enabling
@@ -2015,19 +1905,6 @@ pub fn entry(cx: &mut SelectCx<'_>) -> Result<(), Error> {
     cx.families.stage_io.interface.multisampled =
         cx.stage == Stage::Fragment && cx.inputs.multisampled;
     let outputs = cx.entry.ep.outputs.clone();
-    // Drawn one amplification at a time, a vertex function adds the amplification's offsets to
-    // the indices it writes, and writes those it does not where the draw needs them.
-    let amplified = cx
-        .inputs
-        .amplification_draws
-        .filter(|_| cx.stage == Stage::Vertex);
-    if let Some(d) = amplified {
-        cx.facts.insert(RuntimeFact::AmplificationDraws {
-            layered: d.layered,
-            viewports: d.viewports,
-        });
-    }
-    let offset = |field| amplified.map(|_| field);
     // The pipeline's colors the pass lacks, whose writes plain Metal drops: stated whether or
     // not the function writes them, so the plan settles on the variant.
     let dropped = match cx.stage {
@@ -2119,14 +1996,10 @@ pub fn entry(cx: &mut SelectCx<'_>) -> Result<(), Error> {
                 }
             }
         }
-        // The index as written, in the raw varying Metal's fragment function reads, plus the
-        // amplification's offset `field` where the vertex function is amplified.
-        let raw = |cx: &mut SelectCx<'_>, index: RawIndex, field: PushField| {
+        // The index as written, in the raw varying Metal's fragment function reads.
+        let raw = |cx: &mut SelectCx<'_>, index: RawIndex| {
             let f = io_form(cx, ty)?;
             int_scalar(f)?;
-            if amplified.is_some() {
-                cx.push.insert(field);
-            }
             let sp = &mut cx.families.stage_io;
             let object = raw_index(sp, index, IoDir::Output)?;
             sp.outputs.push(PlannedOutput {
@@ -2141,24 +2014,14 @@ pub fn entry(cx: &mut SelectCx<'_>) -> Result<(), Error> {
                 rotated: false,
                 alpha_red: false,
                 opaque: false,
-                offset: offset(field),
                 unwritten,
             });
             Ok::<(), Error>(())
         };
         if matches!(o.role, OutputRole::RenderTargetArrayIndex) && cx.stage == Stage::Vertex {
             // The slice a vertex function chooses selects one only in a pass of at least two
-            // layers. Drawn one amplification at a time, a pass of one layer writes no `Layer`. In
-            // every variant the raw varying holds the index as written, which Metal's fragment
-            // function reads.
-            let dropped = amplified.is_some_and(|d| !d.layered);
-            cx.facts.insert(RuntimeFact::RenderTargetArrayLength {
-                layer_dropped: dropped,
-            });
-            if dropped {
-                raw(cx, RawIndex::Layer, PushField::AmplificationLayerOffset)?;
-                continue;
-            }
+            // layers.
+            cx.facts.insert(RuntimeFact::RenderTargetArrayLength);
         }
         // The tessellator emits only triangles, so a post-tessellation vertex function's point
         // size sizes nothing and dropping it is exact: stored nowhere, as a gated-off output, its
@@ -2236,17 +2099,12 @@ pub fn entry(cx: &mut SelectCx<'_>) -> Result<(), Error> {
         }
         // On a device without `multiViewport` a draw has one viewport, so the index selects
         // viewport 0 whatever it is: no `ViewportIndex` is stored, and the raw varying holds the
-        // index as written, which Metal's fragment function reads. Drawn one amplification at a
-        // time, it holds the index plus the amplification's offset.
+        // index as written, which Metal's fragment function reads.
         if matches!(o.role, OutputRole::ViewportArrayIndex)
             && cx.stage == Stage::Vertex
-            && index_store(cx, RawIndex::Viewport, false)? == IndexStore::Nowhere
+            && index_store(cx, RawIndex::Viewport)? == IndexStore::Nowhere
         {
-            raw(
-                cx,
-                RawIndex::Viewport,
-                PushField::AmplificationViewportOffset,
-            )?;
+            raw(cx, RawIndex::Viewport)?;
             continue;
         }
         // A color output's refusal is tied to its attachment.
@@ -2261,23 +2119,15 @@ pub fn entry(cx: &mut SelectCx<'_>) -> Result<(), Error> {
         // count: `ViewportIndex` holds 0 at or past it, where Metal draws through viewport 0. Its
         // render target slice index selects a layer only below the pass's length: `Layer` holds 0
         // at or past it, where Metal renders the pass's first layer. For each the raw varying holds
-        // the index as written, which Metal's fragment function reads. Drawn one amplification at a
-        // time, each holds the index plus the amplification's offset, and the raw varying that sum,
-        // which Metal's fragment function reads.
+        // the index as written, which Metal's fragment function reads.
         let raw = match o.role {
             OutputRole::ViewportArrayIndex if cx.stage == Stage::Vertex => {
                 cx.facts.insert(RuntimeFact::ViewportCount);
-                Some((
-                    RawIndex::Viewport,
-                    PushField::ViewportCount,
-                    PushField::AmplificationViewportOffset,
-                ))
+                Some((RawIndex::Viewport, PushField::ViewportCount))
             }
-            OutputRole::RenderTargetArrayIndex if cx.stage == Stage::Vertex => Some((
-                RawIndex::Layer,
-                PushField::RenderTargetArrayLength,
-                PushField::AmplificationLayerOffset,
-            )),
+            OutputRole::RenderTargetArrayIndex if cx.stage == Stage::Vertex => {
+                Some((RawIndex::Layer, PushField::RenderTargetArrayLength))
+            }
             _ => None,
         };
         // A color output of dual-source index 0 rounds to the code Metal stores where the
@@ -2356,23 +2206,18 @@ pub fn entry(cx: &mut SelectCx<'_>) -> Result<(), Error> {
         // Metal's alpha to one replaces color 0's alpha, in the function's first output there.
         let opaque = color == Some(0) && cx.inputs.opaque_color;
         cx.families.stage_io.interface.opaque_color |= opaque;
-        let added = raw.and_then(|(_, _, field)| offset(field));
         cx.families.stage_io.outputs.push(PlannedOutput {
             field: o.field,
             link,
-            below: raw.map(|(_, count, _)| count),
+            below: raw.map(|(_, count)| count),
             color,
             rotated,
             alpha_red,
             opaque,
-            offset: added,
             unwritten,
         });
-        if let Some((index, count, _)) = raw {
+        if let Some((index, count)) = raw {
             cx.push.insert(count);
-            if let Some(field) = added {
-                cx.push.insert(field);
-            }
             let sp = &mut cx.families.stage_io;
             let object = raw_index(sp, index, IoDir::Output)?;
             sp.outputs.push(PlannedOutput {
@@ -2383,7 +2228,6 @@ pub fn entry(cx: &mut SelectCx<'_>) -> Result<(), Error> {
                 rotated: false,
                 alpha_red: false,
                 opaque: false,
-                offset: added,
                 unwritten,
             });
         }
@@ -2406,19 +2250,6 @@ pub fn entry(cx: &mut SelectCx<'_>) -> Result<(), Error> {
         && (sp.interface.outputs.iter()).any(|o| matches!(o.role, IoRole::Color { .. }))
     {
         return Err(stencil_export_refused());
-    }
-    // The indices a draw of one amplification stores though the function writes none: `Layer`
-    // in a pass of at least two layers, and `ViewportIndex` under mappings that offset the
-    // viewport, each the amplification's offset held below its count as an index the function
-    // wrote would be. A function without outputs rasterizes nothing.
-    if let Some(d) = amplified.filter(|_| returned != Returned::Void) {
-        let writes = |role: fn(&OutputRole) -> bool| outputs.iter().any(|o| role(&o.role));
-        if d.layered && !writes(|r| matches!(r, OutputRole::RenderTargetArrayIndex)) {
-            amplified_output(cx, AmplifiedIndex::Layer)?;
-        }
-        if d.viewports && !writes(|r| matches!(r, OutputRole::ViewportArrayIndex)) {
-            amplified_output(cx, AmplifiedIndex::Viewport)?;
-        }
     }
     if cx.inputs.region_viewports && cx.stage == Stage::Vertex {
         region_viewport(cx, &outputs, returned)?;
@@ -2727,7 +2558,7 @@ fn output(cx: &mut SelectCx<'_>, o: &OutputBinding, ty: AirTypeId) -> Result<Lin
                     StageBuiltin::ViewportIndex,
                 ),
             };
-            let store = index_store(cx, index, false)?;
+            let store = index_store(cx, index)?;
             let f = io_form(cx, ty)?;
             int_scalar(f)?;
             match store {

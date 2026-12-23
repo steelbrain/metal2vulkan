@@ -2478,9 +2478,8 @@ pub enum DrawInputCause {
     /// functions are its vertex and fragment functions.
     Stage,
     /// A fact of the module the encoder does not supply: a `RuntimeFact` the runtime does not
-    /// name, an address alignment of a slot that is not a buffer or that is not a power of two, or
-    /// a layer index the translator's variant drops (`RuntimeFact::RenderTargetArrayLength` with
-    /// `layer_dropped`). Metal's counterpart is the draw's state the fact stands for.
+    /// name, or an address alignment of a slot that is not a buffer or that is not a power of two.
+    /// Metal's counterpart is the draw's state the fact stands for.
     RuntimeFact {
         /// The fact's name (`RuntimeFact::name`), such as `"DispatchGrid"`.
         fact: &'static str,

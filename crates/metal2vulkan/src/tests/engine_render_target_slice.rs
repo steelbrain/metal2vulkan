@@ -9,8 +9,6 @@
 //!   default length 0 and 1 render every index into slice 0). It also writes the index as written
 //!   to a flat varying (`IoRole::RenderTargetArrayIndex`), which a fragment function that reads the
 //!   slice reads in place of `Layer`.
-//! - The render plan asks for no variant at any length.
-//! - Amplified draws are never views: they draw one amplification at a time.
 //!
 //! Every module that compiles passes L3 (`spirv-val` and requirements within the profile).
 //! `llvm-as` assembles the fixtures; a missing tool skips visibly. No GPU is used.
@@ -69,12 +67,9 @@ fn render(bc: &[u8], vertex: &str, fragment: Option<&str>, max: u32) -> RenderPi
     d
 }
 
-/// The `RenderTargetArrayLength` fact of `p`'s vertex function, if it chooses its slice.
-fn layer_fact(p: &RenderPipeline) -> Option<bool> {
-    p.dependencies.iter().find_map(|d| match d.fact {
-        RuntimeFact::RenderTargetArrayLength { layer_dropped } => Some(layer_dropped),
-        _ => None,
-    })
+/// Whether `p`'s vertex function chooses its slice (its `RenderTargetArrayLength` fact).
+fn layer_fact(p: &RenderPipeline) -> bool {
+    (p.dependencies.iter()).any(|d| d.fact == RuntimeFact::RenderTargetArrayLength)
 }
 
 /// Every stage of `p` passes L3 on `dev`.
@@ -239,7 +234,7 @@ fn the_pipeline_states_which_indices_its_vertex_function_writes() {
             let p = dev
                 .compile_render_pipeline(&render(&bc, vertex, fragment, 1), &budget)
                 .unwrap_or_else(|e| panic!("{what}: {e}"));
-            assert_eq!(layer_fact(&p).is_some(), layer, "{what}");
+            assert_eq!(layer_fact(&p), layer, "{what}");
             assert_eq!(p.graphics.writes_viewport_index, viewport, "{what}");
             assert_eq!(p.graphics.vertex_writes_memory, memory, "{what}");
             assert!(!p.graphics.writes_point_size, "{what}");

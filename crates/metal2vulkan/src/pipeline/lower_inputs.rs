@@ -261,25 +261,6 @@ pub struct LoweringInputs {
     /// function with buffer arguments behind one compiled under it. Needs `shaderDrawParameters`.
     #[cfg_attr(feature = "serde", serde(default))]
     pub indirect_records: bool,
-    /// The function's render pipeline draws each vertex amplification as a draw of its own
-    /// (`VariantKey::amplification_draws`), where Vulkan multiview cannot draw the encoder's
-    /// mappings as Metal renders them. Under it a vertex or fragment function reads its
-    /// `[[amplification_id]]` from `PushField::AmplificationId`, which the binder writes before
-    /// each of those draws, not from `ViewIndex`. A vertex function adds the amplification's render
-    /// target slice offset (`PushField::AmplificationLayerOffset`) to the slice index it writes (0
-    /// where it writes none) and stores `Layer` as that sum where it is below the pass's length and
-    /// 0 where it is not, only under [`AmplificationDraws::layered`]; it adds the viewport offset
-    /// (`PushField::AmplificationViewportOffset`) to its viewport index and stores `ViewportIndex`
-    /// as that sum below the draw's viewport count and 0 at or past it, where it writes an index of
-    /// its own or under [`AmplificationDraws::viewports`]. On a device without `multiViewport` it
-    /// stores no viewport at all. The raw index varyings it writes hold the sums. A fragment
-    /// function reads its `[[render_target_array_index]]` and `[[viewport_array_index]]` from those
-    /// varyings where its vertex function writes the index (`render_target_array_index_varying`,
-    /// `viewport_index_varying`), and otherwise as the offsets themselves, from the push fields.
-    /// The vertex function states `RuntimeFact::AmplificationDraws`. Any other function compiles as
-    /// without it.
-    #[cfg_attr(feature = "serde", serde(default))]
-    pub amplification_draws: Option<AmplificationDraws>,
     /// How each color attachment the fragment function writes takes each channel of its float
     /// output (red, green, blue, alpha; `None` for a channel the format lacks), where the
     /// attachment's format converts it (a normalized, sRGB or small float format) or blends it in
@@ -632,8 +613,7 @@ pub struct LoweringInputs {
     /// `DrawIndex` (`shaderDrawParameters`) and to take several viewports (`multiViewport`):
     /// `Unsupported(RasterizationRateMap)` names them otherwise. A
     /// function that writes its own `[[viewport_array_index]]` or
-    /// `[[render_target_array_index]]`, one compiled under `amplification_draws`, and a
-    /// post-tessellation vertex function, is
+    /// `[[render_target_array_index]]`, and a post-tessellation vertex function, is
     /// `NotImplemented(RasterizationRateMap)` under it: the
     /// runtime draws those region by region. The vertex function states
     /// `RuntimeFact::RegionViewports`. A fragment function compiled under it (behind such a vertex
@@ -1141,31 +1121,6 @@ pub enum ChannelWrite {
 impl ChannelWrite {
     pub(crate) fn is_float_blend(self) -> bool {
         matches!(self, Self::FloatBlend { .. })
-    }
-}
-
-/// What a vertex function compiled for draws of one amplification each writes beyond its own
-/// outputs (`LoweringInputs::amplification_draws`, `VariantKey::amplification_draws`).
-#[non_exhaustive]
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
-#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
-pub struct AmplificationDraws {
-    /// The render pass has at least two layers (`renderTargetArrayLength` above 1): the vertex
-    /// function writes `Layer`, its own slice index plus the amplification's offset, 0 at or past
-    /// the pass's length. In a pass of one layer every amplification renders it, and no `Layer`
-    /// is written.
-    pub layered: bool,
-    /// A view mapping offsets the viewport: a vertex function that writes no viewport index of
-    /// its own writes `ViewportIndex` as the amplification's offset, 0 at or past the draw's
-    /// viewport count. One that writes its own adds the offset whatever this says.
-    pub viewports: bool,
-}
-
-impl AmplificationDraws {
-    /// The draws of a pass of more than one layer (`layered`) under mappings that offset the
-    /// viewport (`viewports`).
-    pub fn new(layered: bool, viewports: bool) -> AmplificationDraws {
-        AmplificationDraws { layered, viewports }
     }
 }
 

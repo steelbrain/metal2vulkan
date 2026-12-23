@@ -572,18 +572,6 @@ fn function_keys_cover_their_inputs() {
     let layer = a.function_compile_key(&fd, &layer);
     assert_ne!(with_true, layer);
     assert_ne!(viewport, layer);
-    // So are draws of one amplification each, by what the vertex function writes.
-    let draws = |layered, viewports| {
-        let mut i = LoweringInputs::new();
-        i.amplification_draws = Some(crate::pipeline::AmplificationDraws::new(layered, viewports));
-        a.function_compile_key(&fd, &i)
-    };
-    let plain = draws(false, false);
-    assert_ne!(with_true, plain);
-    assert_ne!(layer, plain);
-    assert_ne!(plain, draws(true, false));
-    assert_ne!(plain, draws(false, true));
-    assert_ne!(draws(true, false), draws(false, true));
     // So is how the fragment function rounds its color outputs, by attachment and rule.
     use crate::pipeline::ChannelWrite;
     let writes = |entries: &[(u32, [Option<ChannelWrite>; 4])]| {
@@ -729,7 +717,6 @@ fn the_inputs_encoding_is_the_earlier_derived_debug() {
                 .replace(", quad_primitive_ids: false", "")
                 .replace(", indirect_range: false", "")
                 .replace(", indirect_records: false", "")
-                .replace(", amplification_draws: None", "")
                 .replace(", color_writes: {}", "")
                 .replace(", primitive_varyings: {}", "")
                 .replace(", absent_varyings: {}", "")

@@ -2327,7 +2327,6 @@ field	metal2vulkan::bind::StageInRegion.origin	pub origin: [u32; 3]
 field	metal2vulkan::bind::StageInRegion.size	pub size: [u32; 3]
 field	metal2vulkan::cache::SpecializationKey.data	pub data: Vec<u8>
 field	metal2vulkan::cache::SpecializationKey.entries	pub entries: Vec<vk::SpecializationMapEntry>
-field	metal2vulkan::cache::VariantKey.amplification_draws	pub amplification_draws: Option<crate::pipeline::AmplificationDraws>
 field	metal2vulkan::cache::VariantKey.depth_range_fold	pub depth_range_fold: bool
 field	metal2vulkan::cache::VariantKey.dropped_colors	pub dropped_colors: BTreeSet<u32>
 field	metal2vulkan::cache::VariantKey.emulated_simdgroups	pub emulated_simdgroups: bool
@@ -2677,8 +2676,6 @@ field	metal2vulkan::metal::state::StencilOpState.write_mask	pub write_mask: u32
 field	metal2vulkan::pipeline::AccessSet.read	pub read: bool
 field	metal2vulkan::pipeline::AccessSet.write	pub write: bool
 field	metal2vulkan::pipeline::AliasView.image_format	pub image_format: vk::Format
-field	metal2vulkan::pipeline::AmplificationDraws.layered	pub layered: bool
-field	metal2vulkan::pipeline::AmplificationDraws.viewports	pub viewports: bool
 field	metal2vulkan::pipeline::BlendState.alpha_op	pub alpha_op: vk::BlendOp
 field	metal2vulkan::pipeline::BlendState.color_op	pub color_op: vk::BlendOp
 field	metal2vulkan::pipeline::BlendState.dst_alpha	pub dst_alpha: vk::BlendFactor
@@ -2818,7 +2815,6 @@ field	metal2vulkan::pipeline::LinkedFunctions.private_functions	pub private_func
 field	metal2vulkan::pipeline::LoweringInputs.absent_varyings	pub absent_varyings: BTreeSet<VaryingKey>
 field	metal2vulkan::pipeline::LoweringInputs.alpha_in_red_colors	pub alpha_in_red_colors: BTreeSet<u32>
 field	metal2vulkan::pipeline::LoweringInputs.alpha_test	pub alpha_test: Option<crate::metal::CompareFunction>
-field	metal2vulkan::pipeline::LoweringInputs.amplification_draws	pub amplification_draws: Option<AmplificationDraws>
 field	metal2vulkan::pipeline::LoweringInputs.arrayed_fetches	pub arrayed_fetches: BTreeSet<u32>
 field	metal2vulkan::pipeline::LoweringInputs.chroma_handles	pub chroma_handles: bool
 field	metal2vulkan::pipeline::LoweringInputs.chroma_pairs	pub chroma_pairs: BTreeSet<SlotRef>
@@ -6959,7 +6955,6 @@ method	metal2vulkan::metal::sampler::SamplerUse::with_lod_bias	pub fn with_lod_b
 method	metal2vulkan::metal::sampler::SamplerWord::nearest_pixel	pub fn nearest_pixel(integer: bool) -> u32
 method	metal2vulkan::metal::sampler::SamplerWord::of	pub fn of(desc: &SamplerDescriptor) -> SamplerWord
 method	metal2vulkan::pipeline::AliasView::new	pub fn new(image_format: vk::Format) -> AliasView
-method	metal2vulkan::pipeline::AmplificationDraws::new	pub fn new(layered: bool, viewports: bool) -> AmplificationDraws
 method	metal2vulkan::pipeline::BandPrimitive::patch_control_points	pub fn patch_control_points(self) -> u32
 method	metal2vulkan::pipeline::BlendState::reads_second_output	pub fn reads_second_output(&self) -> bool
 method	metal2vulkan::pipeline::ColorAttachmentDescriptor::new	pub fn new(pixel_format: metal::PixelFormat) -> ColorAttachmentDescriptor
@@ -7506,7 +7501,6 @@ struct	metal2vulkan::metal::state::StencilOpState	#[cfg_attr(feature = "serde", 
 struct	metal2vulkan::pipeline::AccessSet	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)] #[non_exhaustive] pub struct AccessSet
 struct	metal2vulkan::pipeline::AirUserKey	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] pub struct AirUserKey(pub Box<[u8]>)
 struct	metal2vulkan::pipeline::AliasView	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] #[non_exhaustive] pub struct AliasView
-struct	metal2vulkan::pipeline::AmplificationDraws	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)] #[non_exhaustive] pub struct AmplificationDraws
 struct	metal2vulkan::pipeline::BlendState	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] #[non_exhaustive] pub struct BlendState
 struct	metal2vulkan::pipeline::BufferSlot	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] #[non_exhaustive] pub struct BufferSlot
 struct	metal2vulkan::pipeline::ColorAttachmentDescriptor	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] #[non_exhaustive] pub struct ColorAttachmentDescriptor
@@ -10687,9 +10681,6 @@ variant	metal2vulkan::pipeline::PrecisionNote::UnorderedFetchWithinDraw	Unordere
 variant	metal2vulkan::pipeline::PrecisionNote::VertexSimdgroupGrouping	VertexSimdgroupGrouping
 variant	metal2vulkan::pipeline::PrecisionNote::ViewBaseTexelOffset	ViewBaseTexelOffset
 variant	metal2vulkan::pipeline::PushField::AlphaTestReference	AlphaTestReference
-variant	metal2vulkan::pipeline::PushField::AmplificationId	AmplificationId
-variant	metal2vulkan::pipeline::PushField::AmplificationLayerOffset	AmplificationLayerOffset
-variant	metal2vulkan::pipeline::PushField::AmplificationViewportOffset	AmplificationViewportOffset
 variant	metal2vulkan::pipeline::PushField::ArgumentTableAddress	ArgumentTableAddress
 variant	metal2vulkan::pipeline::PushField::BaseVertexInstance	BaseVertexInstance
 variant	metal2vulkan::pipeline::PushField::BicubicTexels	BicubicTexels(SlotRef)
@@ -10744,7 +10735,6 @@ variant	metal2vulkan::pipeline::ResourceKind::InputAttachment	InputAttachment(u3
 variant	metal2vulkan::pipeline::RuntimeFact::AccelerationStructureInstanceCount	AccelerationStructureInstanceCount { slot: SlotRef }
 variant	metal2vulkan::pipeline::RuntimeFact::AddressAlignment	AddressAlignment { slot: SlotRef, align: u32 }
 variant	metal2vulkan::pipeline::RuntimeFact::AmplificationCount	AmplificationCount
-variant	metal2vulkan::pipeline::RuntimeFact::AmplificationDraws	AmplificationDraws { layered: bool, viewports: bool }
 variant	metal2vulkan::pipeline::RuntimeFact::BaseVertexInstance	BaseVertexInstance
 variant	metal2vulkan::pipeline::RuntimeFact::CallStackDepth	CallStackDepth { depth: u32 }
 variant	metal2vulkan::pipeline::RuntimeFact::CommandCopies	CommandCopies
@@ -10769,7 +10759,7 @@ variant	metal2vulkan::pipeline::RuntimeFact::PredicationVote	PredicationVote
 variant	metal2vulkan::pipeline::RuntimeFact::PrivateArena	PrivateArena { slot_bytes: u32 }
 variant	metal2vulkan::pipeline::RuntimeFact::QuadPrimitiveIds	QuadPrimitiveIds
 variant	metal2vulkan::pipeline::RuntimeFact::RegionViewports	RegionViewports
-variant	metal2vulkan::pipeline::RuntimeFact::RenderTargetArrayLength	RenderTargetArrayLength { layer_dropped: bool }
+variant	metal2vulkan::pipeline::RuntimeFact::RenderTargetArrayLength	RenderTargetArrayLength
 variant	metal2vulkan::pipeline::RuntimeFact::RobustStorageBuffers	RobustStorageBuffers
 variant	metal2vulkan::pipeline::RuntimeFact::RotatedWeights	RotatedWeights
 variant	metal2vulkan::pipeline::RuntimeFact::SampleCount	SampleCount

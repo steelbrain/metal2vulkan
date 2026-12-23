@@ -64,10 +64,8 @@ pub enum RuntimeFact {
     /// in a render pass whose `renderTargetArrayLength` is at least 2: it reads the length from
     /// `PushField::RenderTargetArrayLength`, which the binder writes per draw, and stores `Layer`
     /// as 0 for an index at or past it, where Metal renders the pass's first layer, so in a pass of
-    /// at most one layer every index renders slice 0. `layer_dropped` states that it was compiled
-    /// to draw one amplification at a time in a pass of one layer
-    /// (`LoweringInputs::amplification_draws`, not layered), which writes no `Layer`.
-    RenderTargetArrayLength { layer_dropped: bool },
+    /// at most one layer every index renders slice 0.
+    RenderTargetArrayLength,
     /// The kernel reads the compute encoder's stage-in region (`setStageInRegion:`): a
     /// `[[stage_in]]` attribute stepping by thread position clamps its element to the region and
     /// adds the region's origin, and `[[grid_origin]]`/`[[grid_size]]` read the region
@@ -127,16 +125,6 @@ pub enum RuntimeFact {
     /// otherwise); a `Function` kernel is compiled under its pipeline's. Nothing on the device
     /// reads it.
     OpenClMode,
-    /// The vertex function was compiled under `VariantKey::amplification_draws`
-    /// (`LoweringInputs::amplification_draws` of these fields): its pipeline draws each vertex
-    /// amplification as a draw of its own, amplification-major as Metal renders them (a Metal probe
-    /// on the M3 Max and an M4), and reads the amplification and its view mapping's offsets from
-    /// `PushField::AmplificationId`, `AmplificationLayerOffset` and `AmplificationViewportOffset`,
-    /// which the binder writes before each of those draws. With `layered` it writes `Layer` (the
-    /// pass has at least two layers), and with `viewports` it writes `ViewportIndex` where it
-    /// writes no viewport index of its own (a mapping offsets the viewport). Its plans state the
-    /// variant the shape's amplification asks for.
-    AmplificationDraws { layered: bool, viewports: bool },
     /// The object function reads its draw's group counts at its `PushField::GroupCountsAddress` and
     /// the rest of its region from its own `PushField::DispatchRegion`, and folds the counts: its
     /// draw's pieces, within the task stage's limits, each run a part of Metal's object grid. Every
@@ -302,7 +290,7 @@ impl RuntimeFact {
             RuntimeFact::AmplificationCount => "AmplificationCount",
             RuntimeFact::EmulatedSimdgroups => "EmulatedSimdgroups",
             RuntimeFact::ImageblockSize { .. } => "ImageblockSize",
-            RuntimeFact::RenderTargetArrayLength { .. } => "RenderTargetArrayLength",
+            RuntimeFact::RenderTargetArrayLength => "RenderTargetArrayLength",
             RuntimeFact::StageInRegion => "StageInRegion",
             RuntimeFact::StageInStride { .. } => "StageInStride",
             RuntimeFact::TileFunction => "TileFunction",
@@ -314,7 +302,6 @@ impl RuntimeFact {
             RuntimeFact::ViewportCount => "ViewportCount",
             RuntimeFact::CallStackDepth { .. } => "CallStackDepth",
             RuntimeFact::OpenClMode => "OpenClMode",
-            RuntimeFact::AmplificationDraws { .. } => "AmplificationDraws",
             RuntimeFact::FoldedGroups => "FoldedGroups",
             RuntimeFact::ZeroedColor { .. } => "ZeroedColor",
             RuntimeFact::DroppedColor { .. } => "DroppedColor",

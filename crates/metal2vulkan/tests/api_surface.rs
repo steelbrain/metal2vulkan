@@ -408,7 +408,6 @@ surface! {
         struct PipelineLayout N;
         struct PushConstantRange N;
         struct AliasView N;
-        struct AmplificationDraws N;
         enum ChannelWrite N;
         struct ExtendedRangeColor N;
         struct ExtendedUnormBlend N;

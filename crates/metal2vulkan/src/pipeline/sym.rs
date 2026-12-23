@@ -450,20 +450,6 @@ pub enum PushField {
     /// How the records at [`PushField::IndirectRecords`] lie and which of their fields the draw
     /// takes (`u32`, `IndirectDrawLayout::push_word`), 0 for a direct draw. Placed beside them.
     IndirectLayout,
-    // The three amplification words come right after the addresses in the order, so every stage
-    // window holds them (at most 32 bytes before them, 12 of them): a draw of one amplification
-    // writes them alone, between its draws, never through an `ArgumentTable`.
-    /// The amplification (`u32`) a draw of one amplification draws, which a function compiled
-    /// under `LoweringInputs::amplification_draws` reads as its `[[amplification_id]]`.
-    AmplificationId,
-    /// That amplification's `renderTargetArrayIndexOffset` (`u32`, its view mapping's; 0 for
-    /// `nil` mappings): under `LoweringInputs::amplification_draws` a vertex function adds it to
-    /// the render target slice index it writes (0 where it writes none), and a fragment
-    /// function whose vertex function writes none reads it as its `[[render_target_array_index]]`.
-    AmplificationLayerOffset,
-    /// That amplification's `viewportArrayIndexOffset` (`u32`), added to the viewport index and
-    /// read as `AmplificationLayerOffset` is.
-    AmplificationViewportOffset,
     /// Region base and grid of a multi-region dispatch (`lower::dispatch`'s module docs). Under
     /// the identity domains every dispatch the host knows is a region: its first threadgroup in
     /// Metal's grid (0 unless the consumer splits the dispatch), Metal's threadgroup size, and
@@ -548,9 +534,9 @@ pub enum PushField {
     /// viewports, which keeps every index 0, as Metal's one default viewport does.
     ViewportCount,
     /// The render pass's `renderTargetArrayLength` (`u32`) for a vertex function that writes
-    /// `[[render_target_array_index]]` and writes `Layer` (`RuntimeFact::RenderTargetArrayLength`
-    /// without `layer_dropped`): it stores `Layer` as 0
-    /// for an index at or past it, as Metal renders the pass's first layer there.
+    /// `[[render_target_array_index]]` and writes `Layer` (`RuntimeFact::RenderTargetArrayLength`): it
+    /// stores `Layer` as 0 for an index at or past it, as Metal renders the pass's first layer
+    /// there.
     RenderTargetArrayLength,
     /// The patch index buffer's residual bind offset (`u32`), as `SlotBindOffset`'s: a field of
     /// a tessellation pipeline's synthesized control stage.

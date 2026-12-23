@@ -27,7 +27,7 @@
 //!   function that writes `[[render_target_array_index]]` (the owned fixture `engine/rt6_layered`'s
 //!   `rt6_layered_vertex`, which reads it from `constant` memory at its instance) compiles in its
 //!   one form: it pushes the pass's length (`RenderTargetArrayLength`) in its window, depends on
-//!   `RuntimeFact::RenderTargetArrayLength` with no dropped layer, and declares `Layer`.
+//!   `RuntimeFact::RenderTargetArrayLength`, and declares `Layer`.
 //! - On `Device::from_queries`' profile of lavapipe, which enables `multiViewport` and
 //!   `shaderOutputViewportIndex`, a vertex function that writes `[[viewport_array_index]]` (the
 //!   owned fixture `engine/rt6_viewports`'s `rt6_select`, which selects its instance's viewport)
@@ -123,10 +123,8 @@ fn from_queries_pushes_the_pass_s_length_to_a_vertex_function_that_writes_its_sl
         "the vertex function pushes the pass's length in its window"
     );
     assert!(
-        (p.dependencies.iter()).any(|dependency| dependency.fact
-            == RuntimeFact::RenderTargetArrayLength {
-                layer_dropped: false
-            }),
+        (p.dependencies.iter())
+            .any(|dependency| dependency.fact == RuntimeFact::RenderTargetArrayLength),
         "the vertex function depends on the length, its layer kept"
     );
     assert!(

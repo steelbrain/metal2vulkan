@@ -148,14 +148,6 @@ pub struct VariantKey {
     /// runs simdgroups on whole subgroups.
     #[cfg_attr(feature = "serde", serde(default))]
     pub emulated_simdgroups: bool,
-    /// The render pipeline draws each vertex amplification as a draw of its own
-    /// (`LoweringInputs::amplification_draws` for its vertex and fragment functions): the variant a
-    /// shape whose amplification Vulkan multiview cannot draw as Metal renders it asks for (a `nil`
-    /// mapping above a count of 1, layers out of order, apart or repeated, a viewport offset, a
-    /// stage that chooses or reads its slice, or more amplifications than the device has views;
-    /// `bind::graphics`).
-    #[cfg_attr(feature = "serde", serde(default))]
-    pub amplification_draws: Option<crate::pipeline::AmplificationDraws>,
     /// The kernel runs a ragged `dispatchThreads` grid in the threadgroups its threads fill, at the
     /// call's threadgroup size, the last along an axis Metal's partial threadgroup
     /// (`LoweringInputs::partial_threadgroups`): the variant such a dispatch of a kernel that
@@ -260,7 +252,6 @@ impl VariantKey {
     pub fn is_empty(&self) -> bool {
         self.storage_images.is_empty()
             && !self.emulated_simdgroups
-            && self.amplification_draws.is_none()
             && !self.partial_threadgroups
             && self.extended_range.is_empty()
             && self.zeroed_colors.is_empty()
@@ -279,8 +270,7 @@ impl VariantKey {
 
     /// The lowering inputs of the function of `stage` under this key. For every function: its
     /// storage-image choices and its slots of an extended-range format. For a kernel: the
-    /// emulated simdgroups and the partial threadgroups. For the vertex and fragment functions: the draws of one amplification
-    /// each. For the vertex function: the region viewports, the folds of the depth range and of the
+    /// emulated simdgroups and the partial threadgroups. For the vertex function: the region viewports, the folds of the depth range and of the
     /// viewport, and its commands' records.
     /// For the fragment function: the colors it writes zero to and those it drops, the
     /// rotated weights and the quads' primitive IDs. The key's other fields are
@@ -305,9 +295,6 @@ impl VariantKey {
             self.emulated_simdgroups && stage == crate::pipeline::sym::Stage::Kernel;
         out.partial_threadgroups =
             self.partial_threadgroups && stage == crate::pipeline::sym::Stage::Kernel;
-        out.amplification_draws = self
-            .amplification_draws
-            .filter(|_| stage != crate::pipeline::sym::Stage::Kernel);
         out.region_viewports =
             self.region_viewports && stage == crate::pipeline::sym::Stage::Vertex;
         out.depth_range_fold =

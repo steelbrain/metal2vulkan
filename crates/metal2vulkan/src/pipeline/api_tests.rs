@@ -97,7 +97,6 @@ mod serde_round_trips {
         round_trip(&VariantKey {
             storage_images,
             emulated_simdgroups: true,
-            amplification_draws: Some(AmplificationDraws::new(true, false)),
             partial_threadgroups: true,
             extended_range: BTreeMap::from([(
                 slot(Stage::Kernel, SlotClass::Texture, 5),
@@ -201,7 +200,6 @@ mod serde_round_trips {
                     ],
                 ),
             ]),
-            amplification_draws: Some(AmplificationDraws::new(false, true)),
             primitive_varyings: BTreeSet::from([
                 VaryingKey::user(b"weight"),
                 VaryingKey::viewport_index(),

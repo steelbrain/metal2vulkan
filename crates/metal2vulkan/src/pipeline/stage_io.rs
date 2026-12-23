@@ -360,8 +360,8 @@ pub struct StageIo {
     /// that cannot declare them (`Layer` needs `geometryShader` or `shaderOutputLayer`,
     /// `ViewportIndex` `multiViewport` or `shaderOutputViewportIndex`), sorted: compiled for a
     /// pipeline where no stage writes the index (neither under
-    /// `LoweringInputs::render_target_array_index_varying` or
-    /// `LoweringInputs::viewport_index_varying` nor under `LoweringInputs::amplification_draws`),
+    /// `LoweringInputs::render_target_array_index_varying` nor
+    /// `LoweringInputs::viewport_index_varying`),
     /// whose builtin would hold 0, which Metal's `[[render_target_array_index]]` and
     /// `[[viewport_array_index]]` read there too. Link counts each as a read of its builtin: one
     /// beside a vertex function that writes the index is `NeedsInput`, and `Layer` here makes the

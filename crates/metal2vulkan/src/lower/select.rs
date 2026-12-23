@@ -1795,10 +1795,7 @@ fn identity_pushes(field: PushField, loc: PushLoc, views: bool) -> bool {
         | PushField::IndirectBase
         | PushField::IndirectRecords
         | PushField::IndirectLayout => true,
-        PushField::AmplificationId
-        | PushField::AmplificationLayerOffset
-        | PushField::AmplificationViewportOffset
-        | PushField::BaseVertexInstance
+        PushField::BaseVertexInstance
         | PushField::TessellationFactorOffset
         | PushField::TessellationFactorInstanceStride
         | PushField::TessellationFactorScale

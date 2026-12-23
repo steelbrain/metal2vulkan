@@ -225,12 +225,6 @@ pub enum Source {
     /// A fragment function's stage input its pipeline's linking drops and no vertex output writes
     /// (`LoweringInputs::absent_varyings`): zero of this lowered form, no interface variable.
     Absent(Form),
-    /// A `u32` push field read into an integer of this form: under
-    /// `LoweringInputs::amplification_draws`, `[[amplification_id]]` from
-    /// `PushField::AmplificationId`, and a fragment function's `[[render_target_array_index]]`
-    /// or `[[viewport_array_index]]` whose vertex function writes none from the amplification's
-    /// offset.
-    Pushed { field: PushField, form: Form },
     /// A kernel's `[[grid_origin]]` (`size` false) or `[[grid_size]]` (`size` true): the
     /// stage-in region's, from `PushField::StageInRegion`, projected like a dispatch builtin.
     StageInRegion {
@@ -304,26 +298,11 @@ pub struct PlannedOutput {
     /// A fragment function's first output to color 0, whose alpha Metal's alpha to one replaces
     /// before the function converts, rotates or blends it (`LoweringInputs::opaque_color`).
     pub opaque: bool,
-    /// The `u32` push field added to the part before `below` holds it: under
-    /// `LoweringInputs::amplification_draws`, the amplification's offset added to a vertex
-    /// function's viewport and render target slice indices, in their builtins and raw varyings
-    /// alike.
-    pub offset: Option<PushField>,
     /// A vertex function's viewport or render target slice index it never writes
     /// ([`returns_undefined`]): the part is 0, the index Metal gives no value, so `Layer` and
     /// `ViewportIndex` hold the same value at every vertex of a primitive, as Vulkan asks
     /// (VUID-VkPipelineShaderStageCreateInfo-stage-02596 and -02597).
     pub unwritten: bool,
-}
-
-/// An output a vertex function compiled under `LoweringInputs::amplification_draws` stores
-/// though it writes no such output of its own: `Layer` or `ViewportIndex` as the amplification's
-/// offset (`offset`), 0 where that is at or past the count push field `below`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub struct AmplifiedOutput {
-    pub link: Link,
-    pub offset: PushField,
-    pub below: PushField,
 }
 
 /// The `ViewportIndex` a vertex function compiled under `LoweringInputs::region_viewports` stores:
@@ -355,13 +334,8 @@ pub struct StageIoPlan {
     /// One per output of the specialized entry, in output order (a gated-off output is not
     /// one); a vertex function's `[[viewport_array_index]]` is two, its `ViewportIndex` and then
     /// the raw varying, and its `[[render_target_array_index]]` two, its `Layer` and then the raw
-    /// varying, or drawn one amplification at a time in a pass of one layer the raw varying
-    /// alone.
+    /// varying.
     pub outputs: Vec<PlannedOutput>,
-    /// The outputs a vertex function compiled under `LoweringInputs::amplification_draws` stores
-    /// beyond its own: `Layer` and `ViewportIndex` from the amplification's offsets where it
-    /// writes no such index.
-    pub amplified: Vec<AmplifiedOutput>,
     /// A vertex function compiled under `LoweringInputs::region_viewports` that returns outputs:
     /// its `DrawIndex` input, which it stores to its `ViewportIndex` output at every return.
     pub region_viewport: Option<RegionViewport>,
@@ -1208,7 +1182,6 @@ pub fn emit_entry(cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>) -> BResult<
             | Source::AmplificationCount(_)
             | Source::Unamplified(_)
             | Source::Absent(_)
-            | Source::Pushed { .. }
             | Source::DrawBase { .. }
             | Source::StageInRegion { .. }
             | Source::Uniform(_)
@@ -1253,10 +1226,6 @@ pub fn param_value(
         Some(Source::AmplificationCount(form)) => return amplification_count(fb, form),
         Some(Source::Unamplified(_)) => return unamplified_id(fb),
         Some(Source::Absent(form)) => return absent_zero(cx, fb, form, "input"),
-        Some(Source::Pushed { field, form }) => {
-            let x = cx.push_field(fb, field)?;
-            return ops::mask(fb, form, x);
-        }
         Some(Source::DrawBase { base, form }) => {
             let v = cx.push_field(fb, PushField::BaseVertexInstance)?;
             let x = fb.composite_extract(v, &[base.lane()])?;
@@ -1923,13 +1892,6 @@ pub fn emit_return(
     if let (Some(_), Some(p)) = (v, primitive_id) {
         store_primitive_id(cx, fb, p)?;
     }
-    // The indices a draw of one amplification stores though the function writes none.
-    let amplified = cx.plan.families.stage_io.amplified.clone();
-    for o in &amplified {
-        let part = cx.push_field(fb, o.offset)?;
-        let part = below_count(cx, fb, part, o.below)?;
-        store(cx, fb, &o.link, part)?;
-    }
     // A rate-mapped pass's region drawn among others: its draw's index selects its viewport.
     if let (Some(_), Some(r)) = (v, cx.plan.families.stage_io.region_viewport) {
         let index = fetch::load_raw_builtin(cx, fb, r.draw_index)?;
@@ -2032,8 +1994,8 @@ fn store_primitive_id(
     store(cx, fb, &link, id)
 }
 
-/// Output `o`'s part of the returned value `x`, as it is stored: its field, the amplification's
-/// offset added, held below its count, and a color's rounding.
+/// Output `o`'s part of the returned value `x`, as it is stored: its field, held below its
+/// count, and a color's rounding.
 fn output_part(
     cx: &mut EmitCx<'_>,
     fb: &mut FunctionBuilder<'_>,
@@ -2057,13 +2019,6 @@ fn output_part(
         }
         Returned::Struct => fb.composite_extract(x, &[o.field])?,
         Returned::Value | Returned::Void => x,
-    };
-    let part = match o.offset {
-        Some(offset) => {
-            let offset = cx.push_field(fb, offset)?;
-            fb.binary(BinOp::IAdd, part, offset)?
-        }
-        None => part,
     };
     let part = match o.below {
         Some(count) => below_count(cx, fb, part, count)?,

@@ -740,9 +740,7 @@ fn target_index(cx: &mut SelectCx<'_>, which: TargetIndex) -> Result<MeshStrateg
                 )
                 .into());
             }
-            cx.facts.insert(RuntimeFact::RenderTargetArrayLength {
-                layer_dropped: false,
-            });
+            cx.facts.insert(RuntimeFact::RenderTargetArrayLength);
             (
                 B::Layer,
                 StageBuiltin::Layer,

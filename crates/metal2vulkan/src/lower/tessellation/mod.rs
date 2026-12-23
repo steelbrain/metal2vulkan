@@ -689,11 +689,6 @@ pub fn select_param(cx: &mut SelectCx<'_>, b: &ParamBinding) -> Result<(), Error
                 Source::PushedBaseInstance { form }
             }
         }
-        // A tessellation pipeline is drawn amplified as views only: the binder does not draw its
-        // patches one amplification at a time.
-        ParamRole::Builtin(Builtin::AmplificationId) if cx.inputs.amplification_draws.is_some() => {
-            return Err(Unsupported::not_implemented(Feature::VertexAmplification).into())
-        }
         ParamRole::Builtin(Builtin::AmplificationId) => {
             refuse_int64_interface(cx.entry, ty)?;
             let form = int_scalar(form_on(cx.entry, cx.profile, ty)?)?;
