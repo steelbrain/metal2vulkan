@@ -1441,11 +1441,11 @@ impl Device {
     /// completed handlers may still be running as it returns.
     ///
     /// True once all of that holds; false where `timeout` passed first: a command buffer still
-    /// held (waiting for an event's value, or for room in its queue), or still running on the
-    /// GPU. A command buffer committed during the wait is waited for too. A Managed buffer's
-    /// copy-in that a commit took whose command buffer ended without running waits for the next
-    /// command buffer submitted, or for
-    /// [`settle_managed_copies`](Device::settle_managed_copies), and not for this.
+    /// held (waiting for an event's value, or for room in its queue), still running on the GPU, or
+    /// behind a completed handler or a listener of any queue that has not returned. A command
+    /// buffer committed during the wait is waited for too. A Managed buffer's copy-in that a commit
+    /// took whose command buffer ended without running waits for the next command buffer submitted,
+    /// or for [`settle_managed_copies`](Device::settle_managed_copies), and not for this.
     ///
     /// Err: [`Refusal::InScheduledHandler`] in a scheduled handler, and
     /// [`Refusal::WaitOnOwnThread`] in a completed handler or a listener while a command buffer

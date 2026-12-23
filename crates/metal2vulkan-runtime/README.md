@@ -938,9 +938,9 @@ enables it (Chosen by a query, "Capture and replay"):
   every command buffer committed is no longer in flight and every upload recorded has completed
   on the GPU, waited on the runtime's own completion with nothing stopped; false where the
   timeout passed first, a command buffer still held (on an event's value, or for room in its
-  queue) or running. It is refused in a scheduled handler, and in a completed handler or a
-  listener while work is in flight; it answers the loss on a lost device, and `Error::Quiesced`
-  after a quiesce.
+  queue), running, or behind a completed handler or listener that has not returned. It is refused in
+  a scheduled handler, and in a completed handler or a listener while work is in flight; it answers
+  the loss on a lost device, and `Error::Quiesced` after a quiesce.
 
 ### The consumer's mappings
 
@@ -978,6 +978,11 @@ A consumer that maps the pool's memory itself, into a guest for instance, passes
 - Neither runs under the pool's lock, calls into the runtime or drops a runtime handle. Imported
   blocks are not the pool's, and neither runs for them. An allocation made after a quiesce is
   neither mapped nor unmapped.
+- A handler or a listener that panics (`add_scheduled_handler`, `add_submitted_handler`,
+  `add_completed_handler`, `notify_listener`) has returned as far as the runtime goes: the panic
+  ends at the call, once the process's panic hook has run on that thread, and the thread goes on
+  with the next handler, so no later command buffer stays unsubmitted or unretired. A consumer that
+  ends its process at a panic does so in that hook, where the thread still has its name.
 
 The pool's allocations are in the guest's range whole, their free ranges and the runtime's own
 staging blocks included; the consumer hands the guest blocks only. A block given back stays mapped
@@ -4997,17 +5002,21 @@ same colour with the larger mantissas.
   `waitUntilScheduled` names both events, the command buffer scheduled and its scheduled
   handlers invoked. Every queue's later submissions wait while it runs, those of command buffers
   held in a group or for room included, so a scheduled handler that blocks outside the runtime
-  until such a command buffer completes never returns, where Metal, running it on a thread of its
-  own, would go on: a known gap. While the completion thread runs a round it sees no completion,
-  so work held for room waits for the round's end, or until nothing was seen complete for 15
-  seconds: a completed handler or listener that runs longer than the work in flight leaves the GPU
-  idle until then, where Metal, running it on a thread of its own, would go on: a known gap. A
-  scheduled handler may run while another command buffer's completed handler runs on the completion
-  thread. A scheduled handler may read the command buffer's status and times, enqueue command buffers, make objects that take no upload, and do the consumer's own
-  work. Each call that may wait for the submit thread is `Refusal::InScheduledHandler` in it, on
-  every device: `commit`, the waits (`wait_until_scheduled`, `wait_until_completed`,
-  `wait_until_signaled_value`), the uploads and readbacks (`replace_region`, `get_bytes`,
-  `zero_block_range`), and the objects that take an upload (`new_managed_buffer`, and
+  until such a command buffer completes, or on a lock held by a thread inside a call that waits for
+  a submission (an upload, a readback, `wait_until_completed`), never returns, where Metal, running
+  it on a thread of its own, would go on: a known gap. While the completion thread runs a round it
+  sees no completion, so work held for room waits for the round's end, or until nothing was seen
+  complete for 15 seconds: a completed handler or listener that runs longer than the work in flight
+  leaves the GPU idle until then, and one that blocks outside the runtime until another handler or
+  listener has run, or until any command buffer of the device completes, never returns, and nothing
+  of the device completes after it, where Metal, running each queue's handlers on threads of their
+  own, would go on: a known gap. A scheduled handler may run
+  while another command buffer's completed handler runs on the completion thread. A scheduled
+  handler may read the command buffer's status and times, enqueue command buffers, make objects that
+  take no upload, and do the consumer's own work. Each call that may wait for the submit thread is
+  `Refusal::InScheduledHandler` in it, on every device: `commit`, the waits (`wait_until_scheduled`,
+  `wait_until_completed`, `wait_until_signaled_value`), the uploads and readbacks (`replace_region`,
+  `get_bytes`, `zero_block_range`), and the objects that take an upload (`new_managed_buffer`, and
   `new_buffer` zeroing a buffer in a Private block). Metal runs a scheduled handler on a thread of
   its own, where those calls run. The submit thread wakes no other thread for a scheduled handler.
 - The completion thread retires command buffers as the progress semaphore reaches them, a

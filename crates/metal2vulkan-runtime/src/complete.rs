@@ -1449,7 +1449,7 @@ fn round<'a>(core: &'a Arc<Core>, rounds: &mut Rounds) -> Option<MutexGuard<'a, 
         for (listener, value) in fire {
             #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
             done.enter(format!("a listener of the value {value}"));
-            listener(value);
+            command::run_handler(|| listener(value));
         }
         #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
         done.enter("dropping the events the round is done with".to_owned());

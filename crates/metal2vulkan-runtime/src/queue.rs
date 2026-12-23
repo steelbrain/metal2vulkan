@@ -113,7 +113,8 @@ impl CommandQueue {
     /// `commandBuffer`: waits, as Metal does, while the queue's maximum count of its command
     /// buffers are made and not yet completed, or until [`Device::quiesce`], which ends the wait.
     /// `commandBufferWithUnretainedReferences` is the same call: what a command buffer keeps is one
-    /// reference per object it uses.
+    /// reference per object it uses. A completed command buffer's place comes free as it retires,
+    /// behind the completed handlers and listeners of any queue that run before it.
     ///
     /// Err: [`Error::Quiesced`]; [`Refusal::WaitOnOwnThread`] in a handler or a listener of its
     /// device where the queue's maximum count are made and not yet completed.

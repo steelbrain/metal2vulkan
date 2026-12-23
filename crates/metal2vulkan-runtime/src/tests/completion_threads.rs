@@ -5,13 +5,15 @@
 //! handler or listener runs beside another, and each comes in the order one thread gave; the
 //! device answers a loss before the host thread ends what it lost; a device that completes nothing
 //! is asked by a submission whether it is lost, and one that completes work never; the device's last
-//! handle dropped in a listener on the host thread is torn down by the reaper; and a wait for an
-//! idle device in a handler is refused where work is committed during it. On macOS the threads that
-//! run handlers and listeners have the user-initiated class.
+//! handle dropped in a listener on the host thread is torn down by the reaper; a handler or a
+//! listener that panics ends no thread; and a wait for an idle device in a handler is refused where
+//! work is committed during it. On macOS the threads that run handlers and listeners have the
+//! user-initiated class.
 //!
 //! The GPU work stays pending while a test looks: a [`Busy`] gate submitted ahead of it holds every
 //! later command of the device's one `VkQueue` until the test opens it.
 
+use crate::device::lock;
 use crate::memory::GateAt;
 use crate::tests::command::on_device::{
     each_device, fill, finished, shared_event, within, Arena, Busy, PATIENCE,
@@ -641,6 +643,84 @@ fn the_threads_that_run_handlers_have_the_user_initiated_class() {
         );
         println!("{name}: three threads at the user-initiated class");
         drop((busy, event, command_buffer, queue, target, arena, device));
+    });
+}
+
+/// A scheduled handler, a completed handler and a listener that panic each end there: the process's
+/// panic hook runs on the runtime's own thread, by its name, the handlers after them run, both
+/// waits for their command buffer return, and so do both for the next one.
+#[test]
+fn a_panicking_handler_ends_no_thread() {
+    const MEANT: &str = "a panic this test means";
+    let threads = Arc::new(Mutex::new(Vec::new()));
+    let (hooked, before) = (Arc::clone(&threads), std::panic::take_hook());
+    std::panic::set_hook(Box::new(move |info| {
+        match info.payload().downcast_ref::<&str>() {
+            Some(&MEANT) => lock(&hooked).push(thread_name()),
+            _ => before(info),
+        }
+    }));
+    each_device(Label::HandlerPanics, |name, _, device| {
+        /// The two waits' answers, asked on a thread of their own; None where one never returns.
+        fn waits(command_buffer: &CommandBuffer) -> Option<[Result<(), Error>; 2]> {
+            let (answers, answered) = mpsc::channel();
+            let waited = command_buffer.clone();
+            std::thread::spawn(move || {
+                let scheduled = waited.wait_until_scheduled();
+                let _ = answers.send([scheduled, waited.wait_until_completed()]);
+            });
+            answered.recv_timeout(PATIENCE).ok()
+        }
+
+        let queue = queue(&device);
+        let event = shared_event(&device);
+        let ran = Arc::new(Mutex::new(Vec::new()));
+        let runs = |what: &'static str| {
+            let ran = Arc::clone(&ran);
+            move || lock(&ran).push(what)
+        };
+        let command_buffer = queue.command_buffer().expect("a command buffer");
+        let (scheduled, completed, heard) = (runs("scheduled"), runs("completed"), runs("heard"));
+        (command_buffer.add_scheduled_handler(|_| std::panic::panic_any(MEANT)))
+            .expect("a handler");
+        (command_buffer.add_scheduled_handler(move |_| scheduled())).expect("a handler");
+        (command_buffer.add_completed_handler(|_| std::panic::panic_any(MEANT)))
+            .expect("a handler");
+        (command_buffer.add_completed_handler(move |_| completed())).expect("a handler");
+        (event.notify_listener(1, |_| std::panic::panic_any(MEANT))).expect("a listener");
+        (event.notify_listener(2, move |_| heard())).expect("a listener");
+        (command_buffer.encode_signal_event(event.as_event(), 1)).expect("a signal");
+        command_buffer.commit().expect("a commit");
+        let first = waits(&command_buffer);
+        let next = queue.command_buffer().expect("a command buffer");
+        (next.encode_signal_event(event.as_event(), 2)).expect("a signal");
+        next.commit().expect("a commit");
+        let second = waits(&next);
+        let answers = [first, second];
+        if !(answers.iter()).all(|both| matches!(both, Some([Ok(()), Ok(())]))) {
+            // A thread these drops wait for has ended: kept, so the test ends.
+            std::mem::forget((next, command_buffer, event, queue, device));
+            panic!("{name}: the two waits of each command buffer: {answers:?}");
+        }
+        within(name, || lock(&ran).len() == 3);
+        assert_eq!(
+            *lock(&ran),
+            ["scheduled", "completed", "heard"],
+            "{name}: the handlers after them"
+        );
+        assert_eq!(
+            (command_buffer.error(), next.error()),
+            (None, None),
+            "{name}"
+        );
+        let threads: Vec<_> = lock(&threads).drain(..).collect();
+        println!("{name}: the hook ran on {threads:?}");
+        assert_eq!(threads.len(), 3, "{name}: a hook for each panic");
+        assert_eq!(threads[0], "m2v-submit", "{name}: the scheduled handler's");
+        assert!(
+            (threads[1..].iter()).all(|thread| thread == COMPLETION || thread == HOST),
+            "{name}: the completed handler's and the listener's: {threads:?}"
+        );
     });
 }
 

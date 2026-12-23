@@ -1276,7 +1276,9 @@ impl CommandBuffer {
     /// an upload. [`Device::quiesce`](crate::Device::quiesce) answers false in it, and a device
     /// whose last handle drops in it ends once the handler returns, as in a completed handler.
     /// Those calls are refused because the handler runs on the submit thread, the one they would
-    /// wait for.
+    /// wait for. For the same reason a handler that waits outside the runtime, on a lock or a
+    /// semaphore, for a thread inside one of those calls, or for a command buffer's completion,
+    /// never returns.
     ///
     /// It may be added while an encoder of the command buffer is open, as every handler and
     /// [`enqueue`](Self::enqueue) may: an Apple M3 Max (macOS 27.0.1, job 111457) takes a
@@ -1324,7 +1326,10 @@ impl CommandBuffer {
     /// completion thread,
     /// which runs the completed handlers and listeners of all its queues in turn, so a wait in one
     /// for what that thread has not yet done is [`Refusal::WaitOnOwnThread`], and one already met
-    /// answers at once.
+    /// answers at once. The runtime cannot see a lock or a semaphore of the program's own: a
+    /// handler or a listener that waits there for another handler, a listener or the completion of
+    /// any command buffer of the device never returns, and nothing of the device completes after
+    /// it, where Metal runs the other queues' handlers on.
     ///
     /// Err: [`Refusal::Committed`].
     pub fn add_completed_handler(
@@ -3988,19 +3993,12 @@ pub(crate) fn not_in_scheduled_handler() -> Result<(), Error> {
 /// command buffer scheduled, before its submission goes to the driver (after, for one that
 /// presents a drawable) and before it is handed on to the completion thread.
 pub(crate) fn run_scheduled(inner: Arc<CbInner>, handlers: Vec<Handler>) {
-    /// A wait for scheduling returns after the scheduled handlers, even on a panic.
-    struct Scheduled(Arc<CbInner>);
-    impl Drop for Scheduled {
-        fn drop(&mut self) {
-            let mut state = lock(&self.0.state);
-            state.scheduled_ran = true;
-            if state.schedule_waiters > 0 {
-                state.notify(&self.0.scheduled);
-            }
-        }
+    run_submit_handlers(Arc::clone(&inner), handlers);
+    let mut state = lock(&inner.state);
+    state.scheduled_ran = true;
+    if state.schedule_waiters > 0 {
+        state.notify(&inner.scheduled);
     }
-    let _scheduled = Scheduled(Arc::clone(&inner));
-    run_submit_handlers(inner, handlers);
 }
 
 /// Runs handlers on the submit thread, outside all runtime locks. Scheduled and submitted
@@ -4009,17 +4007,21 @@ pub(crate) fn run_submit_handlers(
     inner: Arc<CbInner>,
     handlers: impl IntoIterator<Item = Handler>,
 ) {
-    struct Running(bool);
-    impl Drop for Running {
-        fn drop(&mut self) {
-            IN_SCHEDULED_HANDLER.set(self.0);
-        }
-    }
-    let _running = Running(IN_SCHEDULED_HANDLER.replace(true));
+    let before = IN_SCHEDULED_HANDLER.replace(true);
     let handle = CommandBuffer { inner };
     for handler in handlers {
-        handler(&handle);
+        run_handler(|| handler(&handle));
     }
+    IN_SCHEDULED_HANDLER.set(before);
+}
+
+/// Runs a handler or a listener of the consumer's. A panic of it ends here, its message written by
+/// the process's panic hook as it began: the thread goes on with the next one and with what is
+/// due after it, so no command buffer behind it stays unsubmitted or unretired.
+pub(crate) fn run_handler(handler: impl FnOnce()) {
+    drop(std::panic::catch_unwind(std::panic::AssertUnwindSafe(
+        handler,
+    )));
 }
 
 /// On the completion thread: retires a command buffer that completed (`error` None), with its GPU
@@ -4141,7 +4143,7 @@ pub(crate) fn retire(
                  {completed} completed ones"
             ));
         }
-        handler(&handle);
+        run_handler(|| handler(&handle));
     }
     // What it used goes back once its own handlers returned, so they waited for none of it, and
     // before a wait for its completion returns, so the waiter's next commit takes it again. But its

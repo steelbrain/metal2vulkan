@@ -6048,8 +6048,9 @@ pub(crate) mod on_device {
 
     /// On the completion thread, in a completed handler and in a listener, a wait for what that
     /// thread has not yet done is refused with `WaitOnOwnThread`, a timed one too, never false at
-    /// its timeout, and one already met answers at once: the handler's own command buffer has completed. A command buffer asked of a full
-    /// queue is refused there and in a scheduled handler, on the submit thread.
+    /// its timeout, and one already met answers at once: the handler's own command buffer has
+    /// completed. A command buffer asked of a full queue is refused there and in a scheduled
+    /// handler, on the submit thread.
     #[test]
     fn every_device_refuses_in_a_handler_each_wait_its_own_thread_would_have_to_end() {
         each_device(Label::OwnThreadWaits, |name, _, device| {
