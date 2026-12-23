@@ -25,10 +25,10 @@ mod on_device {
     use crate::tests::labels::Label;
     use crate::texture::TextureObject;
     use crate::{
-        ColorAttachmentDescriptor, Device, Error, FunctionDescriptor, HostBytes, IndexClass,
-        LoadAction, MemoryClass, PixelFormat, PrimitiveType, Region, RenderPassDescriptor,
-        RenderPipelineDescriptor, StageSource, StorageMode, StoreAction, TextureDescriptor,
-        TextureType, TextureUsage,
+        ClearColor, ColorAttachmentDescriptor, Device, Error, FunctionDescriptor, HostBytes,
+        IndexClass, LoadAction, MemoryClass, PixelFormat, PrimitiveType, Region,
+        RenderPassDescriptor, RenderPipelineDescriptor, StageSource, StorageMode, StoreAction,
+        TextureDescriptor, TextureType, TextureUsage,
     };
     use metal2vulkan::metal::{BlendFactor, ColorWriteMask};
     use metal2vulkan_devtools::fixtures_dir;
@@ -442,6 +442,104 @@ mod on_device {
                 other.takes_input()
             );
             drop((command_buffer, upload, queue, pass, other, buffer, block));
+        });
+    }
+
+    /// A read of a target at the fragment's own pixel, after an interruption that ordered the
+    /// pass's clear with everything else, waits on no barrier of its own. A pass over a shader-read
+    /// `RGBA8Unorm` render target, cleared to red, of a draw that writes blue but in every fourth
+    /// column from the first, whose fragments it discards, and counts its runs in a buffer, then,
+    /// after a memory barrier, a read of each pixel plus green. The barrier ends the rendering, as
+    /// the draw wrote memory, records one global barrier and begins it again, and no by-region
+    /// barrier follows inside the rendering (`Metrics::in_pass_barriers` 0) in any form: through
+    /// the feedback loop the read moves the image, and in place, through the input attachment, it
+    /// needs none.
+    #[test]
+    fn every_device_reads_in_place_after_an_interruption_with_no_barrier_of_its_own() {
+        let (Some(library), Some(writers)) = (
+            examples(),
+            crate::tests::draw::on_device::library(
+                &metal2vulkan_devtools::engine_dir().join("smw_writers.ll"),
+            ),
+        ) else {
+            return;
+        };
+        let own = descriptor(&library, "own_pixel_fragment", PixelFormat::RGBA8Unorm);
+        let function = |name| {
+            StageSource::Function(FunctionDescriptor::new(
+                writers.function(name).expect("the function"),
+            ))
+        };
+        let mut writer = RenderPipelineDescriptor::new(function("smw_full"));
+        writer.fragment = Some(function("smw_store"));
+        writer.color_attachments[0] = Some(ColorAttachmentDescriptor::new(PixelFormat::RGBA8Unorm));
+        let label = Label::InPlaceReadsInterrupted;
+        each_device_and_without(label, Without::FeedbackLoop, |name, _, device| {
+            (device.grant_indices(IndexClass::Texture, 4096, 1))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let (writer, own) = (state(name, &device, &writer), state(name, &device, &own));
+            let mut buffers = Buffers::new(&device);
+            let positions = buffers.of(&device, &floats(&[-1.0, -1.0, 3.0, -1.0, -1.0, 3.0]));
+            let greens = buffers.of(&device, &floats(&[[0.0, 1.0, 0.0, 0.0]; 3].concat()));
+            let runs = buffers.of(&device, &[0; 4]);
+            let color = readable(&device, PixelFormat::RGBA8Unorm, 1, 4096);
+            let in_place = !device.core().capabilities.feedback_loop && color.takes_input();
+            let queue = device.new_command_queue(4).expect("a queue");
+            let counters = device.counters();
+            settled(&device);
+            let before = counters.metrics();
+            let command_buffer = queue.command_buffer().expect("a command buffer");
+            let mut pass = crate::tests::draw::on_device::pass(&color, None);
+            let c = &mut pass.color_attachments[0];
+            c.load_action = LoadAction::Clear;
+            c.clear_color = ClearColor {
+                red: 1.0,
+                green: 0.0,
+                blue: 0.0,
+                alpha: 1.0,
+            };
+            c.store_action = StoreAction::Store;
+            let mut encoder = (command_buffer.render_command_encoder(&pass))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let ok = |result: Result<(), Error>| result.unwrap_or_else(|e| panic!("{name}: {e}"));
+            ok(encoder.set_vertex_bytes(&0f32.to_le_bytes(), 0));
+            // Blue, four halves.
+            ok(encoder.set_fragment_bytes(&[0, 0, 0, 0, 0, 0x3c, 0, 0x3c], 0));
+            ok(encoder.set_fragment_buffer(Some(&runs), 0, 1));
+            ok(encoder.set_render_pipeline_state(&writer));
+            ok(encoder.draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0));
+            ok(encoder.memory_barrier());
+            ok(encoder.set_vertex_buffer(Some(&positions), 0, 0));
+            ok(encoder.set_vertex_buffer(Some(&greens), 0, 1));
+            ok(encoder.set_fragment_texture(Some(&color), 0));
+            ok(encoder.set_render_pipeline_state(&own));
+            ok(encoder.draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0));
+            encoder.end_encoding();
+            run(name, &command_buffer);
+            let after = counters.metrics();
+            let texel = |x: u32| match x % 4 {
+                0 => [255, 255, 0, 255],
+                _ => READ_PLUS_GREEN,
+            };
+            let row: Vec<u8> = (0..SIDE).flat_map(texel).collect();
+            assert_eq!(
+                read(&color, 4),
+                row.repeat(SIDE as usize),
+                "{name}: every texel plus green"
+            );
+            let counted = [
+                after.attachment_in_place_reads - before.attachment_in_place_reads,
+                after.in_pass_barriers - before.in_pass_barriers,
+            ];
+            assert_eq!(
+                counted,
+                [u64::from(in_place), 0],
+                "{name}: reads in place, and barriers inside the rendering"
+            );
+            println!(
+                "in_place_reads: {name}: {} read in place after an interruption",
+                counted[0]
+            );
         });
     }
 

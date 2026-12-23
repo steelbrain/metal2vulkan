@@ -841,6 +841,7 @@ labels! {
     InPlaceReads = "in_place_reads",
     InPlaceReadsBlended = "in_place_reads_blended",
     InPlaceReadsBeyond = "in_place_reads_beyond",
+    InPlaceReadsInterrupted = "in_place_reads_interrupted",
     InPlaceReadsUnordered = "in_place_reads_unordered",
     InPlaceViews = "in_place_views",
     IndexBuffersKept = "index_buffers_kept",
