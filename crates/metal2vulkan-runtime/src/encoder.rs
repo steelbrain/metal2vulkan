@@ -969,9 +969,16 @@ impl ComputeCommandEncoder {
                 stride: kept,
                 ..
             } => {
+                // The slot's stride is a word of the push window alone; its offset is a fact too.
+                let moved = *bound != offset;
+                if *kept != stride {
+                    *kept = stride;
+                    self.facts.filled = false;
+                }
                 *bound = offset;
-                *kept = stride;
-                self.changed();
+                if moved {
+                    self.changed();
+                }
                 Ok(())
             }
             _ => Err(Error::Refused(Refusal::NoBufferAtIndex { index })),
@@ -1049,6 +1056,8 @@ impl ComputeCommandEncoder {
             .iter_mut()
             .find(|(set, _)| *set == index)
         {
+            // The length the last dispatch's pipeline was found with.
+            Some((_, set)) if *set == length => return Ok(()),
             Some((_, set)) => *set = length,
             None => self.threadgroup_lengths.push((index, length)),
         }
@@ -1178,22 +1187,36 @@ impl ComputeCommandEncoder {
                 Resource::IndirectCommandBuffer(_) => {}
             }
         }
-        self.declared_shared_write |= access.writes() && shared;
-        if access.writes() && self.declared_unstored_write.is_none() {
-            self.declared_unstored_write = unstored;
+        // A declaration that adds nothing to those made leaves the next dispatch's facts as they
+        // are.
+        let mut changed = false;
+        if access.writes() {
+            changed |= shared && !self.declared_shared_write;
+            self.declared_shared_write |= shared;
+            if self.declared_unstored_write.is_none() {
+                changed |= unstored.is_some();
+                self.declared_unstored_write = unstored;
+            }
         }
-        self.changed();
         match self
             .declared
             .iter_mut()
             .find(|(declared, ..)| *declared == id)
         {
-            Some((_, declared, ..)) => *declared = merge(*declared, access),
+            Some((_, declared, ..)) => {
+                let merged = merge(*declared, access);
+                changed |= *declared != merged;
+                *declared = merged;
+            }
             None => {
+                changed = true;
                 self.copied += over::copied(texture.as_deref());
                 self.samples_away += away::moves(texture.as_deref());
                 self.declared.push((id, access, texture, span, place));
             }
+        }
+        if changed {
+            self.changed();
         }
         Ok(())
     }
