@@ -1185,6 +1185,15 @@ pub(crate) struct Pool {
     /// The block-maker thread found the device quiet and gave back what it kept ([`QUIET_NANOS`]):
     /// it makes nothing ahead of need until the next event, which clears this and wakes it.
     quiet: AtomicBool,
+    /// The block-maker thread sleeps no longer than to the end of the quiet time it read with no
+    /// command buffer in flight, and waits for nothing the end of one changes: at that time it
+    /// reads the last end again, so the last command buffer's end need not wake it
+    /// ([`ended`](Self::ended)). Set under the pool's lock as it goes to sleep, and cleared as a
+    /// pass begins, before the pass reads the command buffers in flight.
+    sleeps_to_quiet: AtomicBool,
+    /// The calls that wait for no command buffer to be in flight
+    /// ([`await_retired`](Self::await_retired)), each counted before it reads whether one is.
+    awaiting_retired: AtomicU64,
     /// When the last command buffer in flight ended ([`ended`](Self::ended)), on the idle rule's
     /// clock ([`clock`](Self::clock)): the quiet time runs from it, or from the last event, the
     /// later.
@@ -1773,6 +1782,8 @@ impl Pool {
             #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
             rounds: AtomicU64::new(0),
             awaiting: AtomicBool::new(false),
+            sleeps_to_quiet: AtomicBool::new(false),
+            awaiting_retired: AtomicU64::new(0),
             mappings,
             counters,
             granule: GRANULE.max(granularity.next_power_of_two()),
@@ -1870,15 +1881,22 @@ impl Pool {
     /// A command buffer committed retired, completed or ended; `unbound` as it was committed
     /// ([`committed`](Self::committed)). Each notes when it ended, before it leaves the count, so
     /// a thread that reads none in flight reads the last one's end too; the last one in flight
-    /// wakes the calls waiting for none to be ([`await_retired`](Self::await_retired)) and the
-    /// block-maker thread, whose quiet time may start from then ([`QUIET_NANOS`]).
+    /// wakes the calls waiting for none to be ([`await_retired`](Self::await_retired)), and the
+    /// block-maker thread, whose quiet time may start from then ([`QUIET_NANOS`]), where it does not
+    /// sleep to such a time already ([`sleeps_to_quiet`](Self::sleeps_to_quiet)). The end leaves the
+    /// count before it reads either, and each is set or cleared before its thread reads the count,
+    /// so the end wakes a thread that read it in flight.
     pub(crate) fn ended(&self, unbound: bool) {
         if unbound {
             self.unbound_in_flight.fetch_sub(1, Ordering::SeqCst);
         }
         self.last_end.fetch_max(self.clock(), Ordering::SeqCst);
         let last = self.in_flight.fetch_sub(1, Ordering::SeqCst) == 1;
-        if last {
+        let wanted = || {
+            !self.sleeps_to_quiet.load(Ordering::SeqCst)
+                || self.awaiting_retired.load(Ordering::SeqCst) != 0
+        };
+        if last && wanted() {
             let mut state = self.lock();
             self.wake(&mut state);
         }
@@ -1888,6 +1906,7 @@ impl Pool {
     /// ([`in_flight`](Self::in_flight)): true once none is, false at the deadline. Woken by the
     /// last one's end ([`ended`](Self::ended)), which takes the pool's lock to wake it.
     pub(crate) fn await_retired(&self, deadline: Option<Instant>) -> bool {
+        self.awaiting_retired.fetch_add(1, Ordering::SeqCst);
         let mut state = self.lock();
         let retired = loop {
             if self.in_flight() == 0 {
@@ -1902,6 +1921,7 @@ impl Pool {
             };
         };
         drop(state);
+        self.awaiting_retired.fetch_sub(1, Ordering::SeqCst);
         retired
     }
 
@@ -3675,6 +3695,8 @@ pub(crate) fn run(core: Arc<Core>) {
         let passes = state.passes_asked;
         // Awake, the thread weighs every event as it looks: none needs to wake it.
         pool.due_events.store(u64::MAX, Ordering::SeqCst);
+        // Before the command buffers in flight are read: the end of one read here wakes the thread.
+        pool.sleeps_to_quiet.store(false, Ordering::SeqCst);
         // The device's events counted, and whether the device is quiet: no command buffer in
         // flight, and no event for the quiet time since the later of the last event's time and
         // the last command buffer's end. The time is read after the count, so it is no older than
@@ -3855,7 +3877,8 @@ pub(crate) fn run(core: Arc<Core>) {
         }
         // In use, the device is quiet at `quiet_at` where nothing changes; quiet, the next event
         // wakes the thread ([`Pool::event`]).
-        if let Some(at) = quiet_at.filter(|_| !quiet) {
+        let to_quiet = quiet_at.filter(|_| !quiet);
+        if let Some(at) = to_quiet {
             wake = wake.min(Wake {
                 at: Some(at),
                 events: None,
@@ -3880,6 +3903,10 @@ pub(crate) fn run(core: Arc<Core>) {
         // read, so a round before that store is seen by that read, and a round after it takes the
         // lock in `Pool::retired` and wakes the thread, counted.
         pool.awaiting.store(held, Ordering::SeqCst);
+        // A class whose make the host-memory limit refused is looked at again as the device's work
+        // ends: what the work held may have left the charge.
+        let limited = state.limited.iter().any(Option::is_some);
+        (pool.sleeps_to_quiet).store(to_quiet.is_some() && !limited, Ordering::SeqCst);
         state.maker = Maker::Asleep(state.wakes);
         pool.tell(&state);
         state = match wake.at {
