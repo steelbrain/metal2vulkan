@@ -9,12 +9,12 @@
 //! A `half` one takes [`Route::F16Native`] where the profile has `shaderFloat16`
 //! ([`narrow::half_in_16_bits`]): the device's `Fma` on 16-bit floats between the same exact
 //! conversions, which the module's 16-bit holding then removes (`spirv::half_hold`), so the
-//! operands and the result stay 16-bit floats. The instruction is decorated `NoContraction`: a
-//! device that may contract an `Fma` may also split it into a multiply and an add it hopes to fuse
-//! again, each rounded, and Mesa's compiler does (`nir_opt_algebraic.py`). Its precision is still
-//! Vulkan's for `Fma`, inherited from an `OpFMul` followed by an `OpFAdd`, each correctly rounded
-//! to `half`, where Metal's rounds once: noted `PrecisionNote::NativeFma`, as [`Route::Native`] is. Every other `half` one takes [`Route::Native`]: the device's `float`
-//! `Fma` of the operands held in `float`, whose product is exact there, rounded to `half`.
+//! operands and the result stay 16-bit floats. Its precision is Vulkan's for `Fma`, inherited from
+//! an `OpFMul` followed by an `OpFAdd`, each correctly rounded to `half`, where Metal's rounds
+//! once: noted `PrecisionNote::NativeFma`, as [`Route::Native`] is. Vulkan also lets a device split
+//! an instruction without `NoContraction` into the two; this one carries no such decoration, which
+//! costs time on devices that round once without it. Every other `half` one takes
+//! [`Route::Native`]: the device's `float` `Fma` of the operands held in `float`, whose product is exact there, rounded to `half`.
 
 use crate::device::DeviceProfile;
 use crate::lower::arith::legal::{FloatFmt, Form};
@@ -22,14 +22,13 @@ use crate::lower::arith::narrow;
 use crate::spirv::builder::FunctionBuilder;
 use crate::spirv::error::{BResult, BuildError, TypeRule};
 use crate::spirv::ids::Value;
-use crate::spirv::ir::{Contraction, ConvOp, GlslOp, Type};
+use crate::spirv::ir::{ConvOp, GlslOp, Type};
 
 /// How a fused multiply-add computes its result.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Route {
-    /// A `half` fused multiply-add by the device's `Fma` on 16-bit floats, decorated
-    /// `NoContraction` so that no device splits it: within Vulkan's precision rather than rounded
-    /// once by its promise (`PrecisionNote::NativeFma`) ([`half_route`]).
+    /// A `half` fused multiply-add by the device's `Fma` on 16-bit floats: within Vulkan's
+    /// precision rather than rounded once (`PrecisionNote::NativeFma`) ([`half_route`]).
     F16Native,
     /// The device's `GLSL.std.450 Fma` on the `float` lanes (a `half`'s held in `float`, its
     /// result rounded to `half`), within Vulkan's precision rather than rounded once
@@ -133,8 +132,8 @@ pub fn emit(fb: &mut FunctionBuilder<'_>, fma: Fma, args: &[Value]) -> BResult<V
 
 /// The `half` fused multiply-add of `a`, `b`, `c` (`half` values held in `float` lanes of
 /// `lanes` lanes) by the device's `Fma` on 16-bit floats ([`Route::F16Native`]): each operand
-/// converted to 16 bits, exactly since it is a `half`, the instruction, `NoContraction`, and its
-/// result widened, exactly, within Vulkan's precision for `Fma`, noted.
+/// converted to 16 bits, exactly since it is a `half`, the instruction, and its result widened,
+/// exactly, within Vulkan's precision for `Fma`, noted.
 fn f16(fb: &mut FunctionBuilder<'_>, lanes: u8, [a, b, c]: [Value; 3]) -> BResult<Value> {
     let lanes_of = |fb: &mut FunctionBuilder<'_>, width: u8| -> BResult<_> {
         let e = fb.module().ty(Type::Float { width })?;
@@ -146,6 +145,6 @@ fn f16(fb: &mut FunctionBuilder<'_>, lanes: u8, [a, b, c]: [Value; 3]) -> BResul
     let (h, w) = (lanes_of(fb, 16)?, lanes_of(fb, 32)?);
     let narrow = |fb: &mut FunctionBuilder<'_>, x: Value| fb.convert(ConvOp::FConvert, x, h);
     let (a, b, c) = (narrow(fb, a)?, narrow(fb, b)?, narrow(fb, c)?);
-    let r = fb.glsl_with(GlslOp::Fma, &[a, b, c], Contraction::Forbidden)?;
+    let r = fb.glsl(GlslOp::Fma, &[a, b, c])?;
     fb.convert(ConvOp::FConvert, r, w)
 }

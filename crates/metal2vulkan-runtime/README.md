@@ -7208,11 +7208,12 @@ cache is answered compile-required on both.
 - A `half` `fma` on a device with `shaderFloat16` is the device's 16-bit `Fma`
   (`PrecisionNote::NativeFma`), whichever 16-bit float controls the device offers. Vulkan
   gives `Fma` the precision of a multiply followed by an add, each rounded, where Metal's rounds
-  once. RADV (Mesa 26.2.6) on an RX 7900 XTX does not round it once: over a chain of 1,024
-  dependent `half` `fma`s, 1,622,016 lanes ended up to 9 `half` ulp from Metal's. NVIDIA's driver
-  on an RTX 3090 and Intel's Windows driver on a UHD 630 matched Metal in every lane of the same
-  chains. Elsewhere a `half` `fma` is the device's `float` `Fma` on the operands, rounded to
-  `half`, within one `half` ulp.
+  once. KosmicKrisp (Mesa 26.3.1, an M3 Max) splits it into the two in a kernel without fast math:
+  of 15,253,137 triples of finite `half`s 1,442,024 answers differ from Metal's, none in a kernel of
+  fast math. An RTX 2080, a Radeon 780M, an RX 7900 XTX and an Iris Xe round every one once, and
+  each step of a chain of 1,024 (driver 620.85.02 on the RTX 2080, Mesa 26.3.2 on the Radeons, Mesa
+  26.2.6 on the Iris Xe). Elsewhere a `half` `fma` is the device's `float` `Fma` on the operands,
+  rounded to `half`, within one `half` ulp.
 - A compute or render pipeline state answers no `gpuResourceID`
   (`MTLComputePipelineState.gpuResourceID`, `MTLRenderPipelineState.gpuResourceID`): neither type
   has the call, so the runtime gives no word for a program to write into an argument buffer's

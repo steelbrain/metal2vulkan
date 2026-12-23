@@ -1653,9 +1653,8 @@ fn fma16_and_marks(words: &[u32]) -> (usize, usize) {
 /// On `Device::from_queries`' profile (`HalfFma::Native`) a `half` fused multiply-add is the
 /// device's 16-bit `Fma` wherever the profile has `shaderFloat16`
 /// (`fma::Route::F16Native`: RADV, ANV and NVIDIA's captures, lavapipe's and MoltenVK's): the
-/// module computes it on 16-bit floats with no conversion around it, the `Fma` itself is the one
-/// instruction decorated `NoContraction`, so that no device splits it into a multiply and an add,
-/// and it records `PrecisionNote::NativeFma`, as
+/// module computes it on 16-bit floats with no conversion around it, so no
+/// instruction is decorated `NoContraction`, and it records `PrecisionNote::NativeFma`, as
 /// the device's `float` `Fma` rounded to `half` does on the floor, without `shaderFloat16`. The 16-bit `Fma`
 /// rounds [`half_fma_kernel`]'s sum once on the interpreter, the `float` one twice.
 #[test]
@@ -1696,7 +1695,7 @@ fn a_half_fused_multiply_add_is_the_devices_16_bit_fma_on_from_queries() {
         );
         let (fmas, marks) = fma16_and_marks(&a.module.words);
         if sixteen_bits {
-            assert_eq!((fmas, marks), (1, 1), "{what}: 16-bit Fma, NoContraction");
+            assert_eq!((fmas, marks), (1, 0), "{what}: 16-bit Fma, NoContraction");
             sixteen.push(stem);
         } else {
             assert_eq!(fmas, 0, "{what}: 16-bit Fma");

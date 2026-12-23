@@ -3108,13 +3108,16 @@ category, and says what makes an operation carry the note and what may differ. E
   `float` fused multiply-add, or a `half` one on a device without `shaderFloat16`, is the device's
   `GLSL.std.450 Fma` (on the
   `half` operands held in `float`, its result rounded to `half`), where Metal's rounds once. On a
-  device with `shaderFloat16` a `half` one is the device's 16-bit `Fma` on the `half` operands,
-  decorated `NoContraction` so that no compiler splits it into a multiply and an add. Metal's
-  `half` `fma` is "Correctly rounded" (Metal Shading Language Specification 4.1, table 8.3);
-  Vulkan's `fma()` is "Inherited from OpFMul followed by OpFAdd", so one rounding is what a driver
-  gives and not what Vulkan promises. Counted: of 15,253,137 triples of finite `half`s, KosmicKrisp
-  (Mesa 26.3.1) on an M3 Max answers every one as Metal does there; undecorated, it wrote a multiply
-  and an add, and 1,442,024 differed. Recorded bound: a `half` result
+  device with `shaderFloat16` a `half` one is the device's 16-bit `Fma` on the `half` operands.
+  Metal's `fma` is "Correctly rounded" (Metal Shading Language Specification 4.1, tables 8.1 and
+  8.3); Vulkan's `fma()` is "Inherited from OpFMul followed by OpFAdd", so one rounding is what a
+  driver gives and not what Vulkan promises. Counted: of 15,253,137 triples of finite `half`s, an
+  RTX 2080 (driver 620.85.02), RADV (Mesa 26.3.2) on a Radeon 780M and an RX 7900 XTX, and ANV (Mesa
+  26.2.6) on an Iris Xe answer every one as rounded once, and so does KosmicKrisp (Mesa 26.3.1) on an
+  M3 Max in a kernel of fast math. In a kernel without it KosmicKrisp writes a multiply and an add:
+  1,442,024 answers differ from Metal's, 6,939 of them at an infinity, and of 16,777,216 triples of
+  `float`s it rounds 4,714,612 otherwise than once, where the other four round every one once.
+  Recorded bound: a `half` result
   held in `float` within one `half` ulp of Metal's; a `float` one, and a 16-bit one, within half an
   ulp of the product plus half an ulp of the result, in its own format, but where the unfused
   product overflows: an unfused `half` product can overflow where Metal's fused result is finite,
