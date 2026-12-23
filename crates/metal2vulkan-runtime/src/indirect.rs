@@ -1784,15 +1784,15 @@ unsafe fn make_region(core: &Core, size: u64, bits: u32) -> Result<Region, Error
     // SAFETY: the buffer is the device's.
     let requirements = unsafe { device.get_buffer_memory_requirements(buffer) };
     let allowed = bits & requirements.memory_type_bits;
-    let types = (0..u32::BITS).filter(|&index| allowed & (1 << index) != 0);
-    let Some(memory_type) = types.min_by_key(|&index| core.device_local & (1 << index) == 0) else {
+    if allowed == 0 {
         // SAFETY: the buffer is unused.
         unsafe { device.destroy_buffer(buffer, None) };
         return Err(Error::Vulkan {
             call: "vkGetGeneratedCommandsMemoryRequirementsEXT",
             result: vk::Result::ERROR_OUT_OF_DEVICE_MEMORY,
         });
-    };
+    }
+    let memory_type = memory::local_first(allowed, core.device_local);
     let mut flags =
         vk::MemoryAllocateFlagsInfo::default().flags(vk::MemoryAllocateFlags::DEVICE_ADDRESS);
     let allocate = vk::MemoryAllocateInfo::default()

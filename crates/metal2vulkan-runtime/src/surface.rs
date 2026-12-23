@@ -894,11 +894,10 @@ pub(crate) fn opaque_starts(shapes: &[PlaneShape], starts: &[u64]) -> Result<(),
 /// all take it, else the lowest of `device_local`'s, else the lowest; `None` where none.
 pub(crate) fn type_of(bits: &[u32], private: u32, device_local: u32) -> Option<u32> {
     let bits = bits.iter().fold(u32::MAX, |all, b| all & b);
-    match (bits, bits & device_local) {
-        (0, _) => None,
-        (bits, _) if bits & (1 << private) != 0 => Some(private),
-        (_, 0) => Some(bits.trailing_zeros()),
-        (_, local) => Some(local.trailing_zeros()),
+    match bits {
+        0 => None,
+        bits if bits & (1 << private) != 0 => Some(private),
+        bits => Some(memory::local_first(bits, device_local)),
     }
 }
 

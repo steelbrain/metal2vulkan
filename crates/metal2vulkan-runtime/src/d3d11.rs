@@ -381,17 +381,14 @@ impl Device {
         unsafe { win32.get_memory_win32_handle_properties(HANDLE, raw, &mut properties) }
             .map_err(Error::vulkan("vkGetMemoryWin32HandlePropertiesKHR"))?;
         let bits = properties.memory_type_bits & needs.memory_type_bits;
-        let index = match (bits, bits & core.device_local) {
-            (0, _) => {
-                return Err(Error::Limit(Limit::ImportType {
-                    handle,
-                    offered: properties.memory_type_bits,
-                    listed: needs.memory_type_bits,
-                }));
-            }
-            (bits, 0) => bits.trailing_zeros(),
-            (_, local) => local.trailing_zeros(),
-        };
+        if bits == 0 {
+            return Err(Error::Limit(Limit::ImportType {
+                handle,
+                offered: properties.memory_type_bits,
+                listed: needs.memory_type_bits,
+            }));
+        }
+        let index = memory::local_first(bits, core.device_local);
         let mut import = vk::ImportMemoryWin32HandleInfoKHR::default()
             .handle_type(HANDLE)
             .handle(raw);

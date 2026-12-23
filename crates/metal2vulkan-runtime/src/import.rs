@@ -114,17 +114,11 @@ impl DmaBufTypes {
     /// Of the device's memory `types`.
     pub(crate) fn of(types: &[vk::MemoryType]) -> DmaBufTypes {
         let with = |flags: vk::MemoryPropertyFlags| {
-            (0u32..)
-                .zip(types)
-                .filter(|(_, kind)| kind.property_flags.contains(flags))
-                .fold(0, |bits, (index, _)| bits | 1 << index)
+            memory::types_where(types, |kind| kind.property_flags.contains(flags))
         };
         let heaps = std::array::from_fn(|index| {
             types.get(index).map_or(0, |kind| {
-                (0u32..)
-                    .zip(types)
-                    .filter(|(_, other)| other.heap_index == kind.heap_index)
-                    .fold(0, |bits, (other, _)| bits | 1 << other)
+                memory::types_where(types, |other| other.heap_index == kind.heap_index)
             })
         });
         DmaBufTypes {
@@ -184,10 +178,9 @@ impl Imports {
             && enabled(ash::ext::external_memory_dma_buf::NAME)
             && importable(ImportHandle::DmaBuf))
         .then(|| ash::khr::external_memory_fd::Device::new(instance, device));
-        let coherent = (0u32..)
-            .zip(memory.memory_types_as_slice())
-            .filter(|(_, kind)| kind.property_flags.contains(COHERENT))
-            .fold(0, |bits, (index, _)| bits | 1 << index);
+        let coherent = memory::types_where(memory.memory_types_as_slice(), |kind| {
+            kind.property_flags.contains(COHERENT)
+        });
         #[cfg(unix)]
         let dma_buf_types = DmaBufTypes::of(memory.memory_types_as_slice());
         Imports {

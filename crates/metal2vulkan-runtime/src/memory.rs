@@ -58,6 +58,25 @@ pub(crate) const BASE_ADDRESS: u64 = 16;
 /// block's first byte is placed at one from the allocation's.
 const BASE_ALIGN: u64 = 2 << 20;
 
+/// The memory types of `types`, a device's, that `holds` takes, one bit each.
+pub(crate) fn types_where(
+    types: &[vk::MemoryType],
+    holds: impl Fn(&vk::MemoryType) -> bool,
+) -> u32 {
+    (0u32..)
+        .zip(types)
+        .filter(|(_, kind)| holds(kind))
+        .fold(0, |bits, (index, _)| bits | 1 << index)
+}
+
+/// The first memory type of `types`, which holds one, a type of `device_local` before any other.
+pub(crate) fn local_first(types: u32, device_local: u32) -> u32 {
+    match types & device_local {
+        0 => types.trailing_zeros(),
+        local => local.trailing_zeros(),
+    }
+}
+
 /// The idle age, in nanoseconds of [`host_time`](crate::host_time): 250 ms, one value for every
 /// device, the least time what the device keeps idle stays before the idle rule weighs it
 /// ([`idle_due`]). An allocation is idle once it holds no live block: its idle time starts when

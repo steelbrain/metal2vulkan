@@ -5952,31 +5952,19 @@ impl Unmade {
     }
 }
 
-/// Lowest bit in `mask & local` when non-zero, else lowest bit in `mask`.
-fn prefer_local(mask: u32, local: u32) -> u32 {
-    match mask & local {
-        0 => mask.trailing_zeros(),
-        local => local.trailing_zeros(),
-    }
-}
-
 /// Memory types carrying `LAZILY_ALLOCATED` without `HOST_VISIBLE` or `PROTECTED`.
 pub(crate) fn lazily_allocated_memory_types(memory: &vk::PhysicalDeviceMemoryProperties) -> u32 {
     let forbidden = vk::MemoryPropertyFlags::HOST_VISIBLE | vk::MemoryPropertyFlags::PROTECTED;
-    (0..u32::BITS)
-        .zip(memory.memory_types_as_slice())
-        .filter(|(_, kind)| {
-            kind.property_flags
-                .contains(vk::MemoryPropertyFlags::LAZILY_ALLOCATED)
-                && !kind.property_flags.intersects(forbidden)
-        })
-        .fold(0, |bits, (i, _)| bits | 1 << i)
+    memory::types_where(memory.memory_types_as_slice(), |kind| {
+        (kind.property_flags).contains(vk::MemoryPropertyFlags::LAZILY_ALLOCATED)
+            && !kind.property_flags.intersects(forbidden)
+    })
 }
 
 /// Picks a lazily allocated memory type allowed by `bits`, preferring `local`.
 pub(crate) fn choose_lazily_allocated_memory_type(bits: u32, lazy: u32, local: u32) -> Option<u32> {
     let mask = bits & lazy;
-    (mask != 0).then(|| prefer_local(mask, local))
+    (mask != 0).then(|| memory::local_first(mask, local))
 }
 
 /// Effective lazily allocated memory type bitmask: `core.lazily_allocated`, or `core.device_local`
@@ -7149,7 +7137,7 @@ impl Made {
             } else {
                 // Vulkan gives every non-transient image of no external handle type a non-lazy
                 // device-local type.
-                (prefer_local(bits, core.device_local), bits)
+                (memory::local_first(bits, core.device_local), bits)
             };
             let mut dedicated = vk::MemoryDedicatedAllocateInfo::default().image(image);
             let allocate = vk::MemoryAllocateInfo::default()

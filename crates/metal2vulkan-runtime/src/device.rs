@@ -1013,13 +1013,10 @@ impl Device {
             independent_none: vulkan12.independent_resolve_none == vk::TRUE,
             independent: vulkan12.independent_resolve == vk::TRUE,
         };
-        let device_local = (0u32..)
-            .zip(capabilities.memory.memory_types_as_slice())
-            .filter(|(_, kind)| {
-                kind.property_flags
-                    .contains(vk::MemoryPropertyFlags::DEVICE_LOCAL)
-            })
-            .fold(0, |bits, (index, _)| bits | 1 << index);
+        let device_local =
+            memory::types_where(capabilities.memory.memory_types_as_slice(), |kind| {
+                (kind.property_flags).contains(vk::MemoryPropertyFlags::DEVICE_LOCAL)
+            });
         let lazily_allocated = crate::texture::lazily_allocated_memory_types(&capabilities.memory);
 
         let work = Work::new();
