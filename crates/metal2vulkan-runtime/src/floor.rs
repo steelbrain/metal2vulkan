@@ -357,8 +357,6 @@ impl IndirectCommandForm {
             } => IndirectCommandLimits {
                 sequences: u32::MAX,
                 tokens: u32::MAX,
-                token_offset: u32::MAX,
-                stride: u32::MAX,
                 tessellation_stages,
             },
         }
@@ -366,22 +364,16 @@ impl IndirectCommandForm {
 }
 
 /// No Metal counterpart: what a device with [`INDIRECT_COMMANDS`] offers an indirect command
-/// buffer's execution: the most commands one execution runs, tokens a command takes, bytes into a
-/// command a token reads, and bytes of a command
-/// (`VkPhysicalDeviceDeviceGeneratedCommandsPropertiesEXT`'s `maxIndirectSequenceCount`,
-/// `maxIndirectCommandsTokenCount`, `maxIndirectCommandsTokenOffset` and
-/// `maxIndirectCommandsIndirectStride`), and whether its executions run the tessellation stages
-/// (its `supportedIndirectCommandsShaderStages`).
+/// buffer's execution: the most commands one execution runs and tokens a command takes
+/// (`VkPhysicalDeviceDeviceGeneratedCommandsPropertiesEXT`'s `maxIndirectSequenceCount` and
+/// `maxIndirectCommandsTokenCount`), and whether its executions run the tessellation stages (its
+/// `supportedIndirectCommandsShaderStages`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct IndirectCommandLimits {
     /// `maxIndirectSequenceCount`.
     pub sequences: u32,
     /// `maxIndirectCommandsTokenCount`.
     pub tokens: u32,
-    /// `maxIndirectCommandsTokenOffset`.
-    pub token_offset: u32,
-    /// `maxIndirectCommandsIndirectStride`.
-    pub stride: u32,
     /// `supportedIndirectCommandsShaderStages` holds the tessellation control and evaluation
     /// stages, which an execution of patch draws of either kind runs: a buffer of them is refused
     /// without
@@ -692,6 +684,108 @@ pub struct Features {
     /// `VK_EXT_graphics_pipeline_library`: read where the device lists it, and
     /// `graphicsPipelineLibrary` enabled with [`PIPELINE_LIBRARY_EXTENSIONS`] alone.
     pub graphics_pipeline_library: vk::PhysicalDeviceGraphicsPipelineLibraryFeaturesEXT<'static>,
+}
+
+impl Features {
+    /// Every structure chained, for a query of what a device reports or a device's creation: the
+    /// core features, and each extension's structure where `has` holds for the extension, as
+    /// Vulkan takes it only of a device that lists it, and at creation of one that enables it. A
+    /// structure added to [`Features`] fails to compile here until it is chained.
+    pub(crate) fn chain(&mut self, has: impl Fn(&CStr) -> bool) -> vk::PhysicalDeviceFeatures2<'_> {
+        let Features {
+            core,
+            vulkan11,
+            vulkan12,
+            vulkan13,
+            maximal_reconvergence,
+            subgroup_uniform_control_flow,
+            quad_control,
+            interlock,
+            barycentric,
+            robustness2,
+            portability,
+            feedback_loop,
+            feedback_loop_dynamic,
+            local_read,
+            divisor,
+            raster_order,
+            border_swizzle,
+            linear_attachment,
+            fault,
+            line_rasterization,
+            generated_commands,
+            maintenance5,
+            maintenance8,
+            pipeline_robustness,
+            extended_dynamic_state,
+            mesh,
+            tile_image,
+            unified_layouts,
+            graphics_pipeline_library,
+        } = self;
+        let mut chain = vk::PhysicalDeviceFeatures2::default()
+            .features(*core)
+            .push_next(vulkan11)
+            .push_next(vulkan12)
+            .push_next(vulkan13);
+        macro_rules! of {
+            ($($structure:ident: $($extension:expr),+;)+) => {
+                $(if $(has($extension))||+ {
+                    chain = chain.push_next($structure);
+                })+
+            };
+        }
+        of! {
+            maximal_reconvergence: ash::khr::shader_maximal_reconvergence::NAME;
+            subgroup_uniform_control_flow: ash::khr::shader_subgroup_uniform_control_flow::NAME;
+            quad_control: ash::khr::shader_quad_control::NAME;
+            interlock: ash::ext::fragment_shader_interlock::NAME;
+            barycentric: ash::khr::fragment_shader_barycentric::NAME;
+            robustness2: ash::ext::robustness2::NAME;
+            portability: ash::khr::portability_subset::NAME;
+            feedback_loop: ash::ext::attachment_feedback_loop_layout::NAME;
+            feedback_loop_dynamic: ash::ext::attachment_feedback_loop_dynamic_state::NAME;
+            local_read: ash::khr::dynamic_rendering_local_read::NAME;
+            divisor: ash::khr::vertex_attribute_divisor::NAME,
+                ash::ext::vertex_attribute_divisor::NAME;
+            raster_order: ash::ext::rasterization_order_attachment_access::NAME;
+            border_swizzle: ash::ext::border_color_swizzle::NAME;
+            linear_attachment: ash::nv::linear_color_attachment::NAME;
+            fault: ash::ext::device_fault::NAME;
+            line_rasterization: ash::ext::line_rasterization::NAME;
+            generated_commands: crate::dgc::NAME;
+            maintenance5: ash::khr::maintenance5::NAME;
+            maintenance8: MAINTENANCE8;
+            pipeline_robustness: ash::ext::pipeline_robustness::NAME;
+            extended_dynamic_state: ash::ext::extended_dynamic_state::NAME;
+            mesh: ash::ext::mesh_shader::NAME;
+            tile_image: ash::ext::shader_tile_image::NAME;
+            unified_layouts: UNIFIED_LAYOUT_EXTENSIONS[0];
+            graphics_pipeline_library: ash::ext::graphics_pipeline_library::NAME;
+        }
+        chain
+    }
+
+    /// Whether every one of `features` is reported here.
+    fn all(&mut self, features: &[Feature]) -> bool {
+        (features.iter()).all(|feature| *(feature.field)(self) == vk::TRUE)
+    }
+
+    /// Takes each of `features` as `reported` has it.
+    fn take<'a>(
+        &mut self,
+        reported: &mut Features,
+        features: impl IntoIterator<Item = &'a Feature>,
+    ) {
+        for feature in features {
+            *(feature.field)(self) = *(feature.field)(reported);
+        }
+    }
+}
+
+/// Whether `extensions`, those a device lists, hold `name`.
+fn lists(extensions: &[CString], name: &CStr) -> bool {
+    extensions.iter().any(|listed| listed.as_c_str() == name)
 }
 
 /// One feature: the Vulkan structure that reports it, its member as ash spells it, the member, and
@@ -1810,12 +1904,12 @@ unsafe fn query(
             .filter_map(|extension| extension.extension_name_as_c_str().ok())
             .map(CStr::to_owned)
             .collect();
-        let generated_listed =
-            (queried.extensions.iter()).any(|name| name.as_c_str() == crate::dgc::NAME);
-        let tile_image_listed = (queried.extensions.iter())
-            .any(|name| name.as_c_str() == ash::ext::shader_tile_image::NAME);
-        let library_listed = (queried.extensions.iter())
-            .any(|name| name.as_c_str() == ash::ext::graphics_pipeline_library::NAME);
+        let generated_listed = lists(&queried.extensions, crate::dgc::NAME);
+        let tile_image_listed = lists(&queried.extensions, ash::ext::shader_tile_image::NAME);
+        let library_listed = lists(
+            &queried.extensions,
+            ash::ext::graphics_pipeline_library::NAME,
+        );
         let mut properties =
             vk::PhysicalDeviceProperties2::default().push_next(&mut queried.vulkan12);
         if generated_listed {
@@ -1837,178 +1931,14 @@ unsafe fn query(
         queried.pipeline_library.p_next = std::ptr::null_mut();
         // An extension's feature structure may be read only from a device that lists the
         // extension; on another, its features stay false.
-        let listed = |extension: &CStr| {
-            queried
-                .extensions
-                .iter()
-                .any(|name| name.as_c_str() == extension)
-        };
-        let maximal_reconvergence_listed = listed(ash::khr::shader_maximal_reconvergence::NAME);
-        let uniform_control_flow_listed =
-            listed(ash::khr::shader_subgroup_uniform_control_flow::NAME);
-        let quad_control_listed = listed(ash::khr::shader_quad_control::NAME);
-        let interlock_listed = listed(ash::ext::fragment_shader_interlock::NAME);
-        let barycentric_listed = listed(ash::khr::fragment_shader_barycentric::NAME);
-        let robustness2_listed = listed(ash::ext::robustness2::NAME);
-        let portability_listed = listed(ash::khr::portability_subset::NAME);
-        let feedback_loop_listed = listed(ash::ext::attachment_feedback_loop_layout::NAME);
-        let feedback_loop_dynamic_listed =
-            listed(ash::ext::attachment_feedback_loop_dynamic_state::NAME);
-        let local_read_listed = listed(ash::khr::dynamic_rendering_local_read::NAME);
-        let divisor_listed = listed(ash::khr::vertex_attribute_divisor::NAME)
-            || listed(ash::ext::vertex_attribute_divisor::NAME);
-        let raster_order_listed = listed(ash::ext::rasterization_order_attachment_access::NAME);
-        let border_swizzle_listed = listed(ash::ext::border_color_swizzle::NAME);
-        let linear_attachment_listed = listed(ash::nv::linear_color_attachment::NAME);
-        let fault_listed = listed(ash::ext::device_fault::NAME);
-        let line_rasterization_listed = listed(ash::ext::line_rasterization::NAME);
-        let maintenance5_listed = listed(ash::khr::maintenance5::NAME);
-        let maintenance8_listed = listed(MAINTENANCE8);
-        let pipeline_robustness_listed = listed(ash::ext::pipeline_robustness::NAME);
-        let extended_dynamic_state_listed = listed(ash::ext::extended_dynamic_state::NAME);
-        let mesh_listed = listed(ash::ext::mesh_shader::NAME);
-        let unified_layouts_listed = UNIFIED_LAYOUT_EXTENSIONS.iter().all(|&name| listed(name));
-
-        let Features {
-            core,
-            vulkan11,
-            vulkan12,
-            vulkan13,
-            maximal_reconvergence,
-            subgroup_uniform_control_flow,
-            quad_control,
-            interlock,
-            barycentric,
-            robustness2,
-            portability,
-            feedback_loop,
-            feedback_loop_dynamic,
-            local_read,
-            divisor,
-            raster_order,
-            border_swizzle,
-            linear_attachment,
-            fault,
-            line_rasterization,
-            generated_commands,
-            maintenance5,
-            maintenance8,
-            pipeline_robustness,
-            extended_dynamic_state,
-            mesh,
-            tile_image,
-            unified_layouts,
-            graphics_pipeline_library,
-        } = &mut queried.features;
-        let mut features = vk::PhysicalDeviceFeatures2::default()
-            .push_next(&mut *vulkan11)
-            .push_next(&mut *vulkan12)
-            .push_next(&mut *vulkan13);
-        if maximal_reconvergence_listed {
-            features = features.push_next(&mut *maximal_reconvergence);
-        }
-        if uniform_control_flow_listed {
-            features = features.push_next(&mut *subgroup_uniform_control_flow);
-        }
-        if quad_control_listed {
-            features = features.push_next(&mut *quad_control);
-        }
-        if interlock_listed {
-            features = features.push_next(&mut *interlock);
-        }
-        if barycentric_listed {
-            features = features.push_next(&mut *barycentric);
-        }
-        if robustness2_listed {
-            features = features.push_next(&mut *robustness2);
-        }
-        if portability_listed {
-            features = features.push_next(&mut *portability);
-        }
-        if feedback_loop_listed {
-            features = features.push_next(&mut *feedback_loop);
-        }
-        if feedback_loop_dynamic_listed {
-            features = features.push_next(&mut *feedback_loop_dynamic);
-        }
-        if local_read_listed {
-            features = features.push_next(&mut *local_read);
-        }
-        if divisor_listed {
-            features = features.push_next(&mut *divisor);
-        }
-        if raster_order_listed {
-            features = features.push_next(&mut *raster_order);
-        }
-        if border_swizzle_listed {
-            features = features.push_next(&mut *border_swizzle);
-        }
-        if linear_attachment_listed {
-            features = features.push_next(&mut *linear_attachment);
-        }
-        if fault_listed {
-            features = features.push_next(&mut *fault);
-        }
-        if line_rasterization_listed {
-            features = features.push_next(&mut *line_rasterization);
-        }
-        if generated_listed {
-            features = features.push_next(&mut *generated_commands);
-        }
-        if maintenance5_listed {
-            features = features.push_next(&mut *maintenance5);
-        }
-        if maintenance8_listed {
-            features = features.push_next(&mut *maintenance8);
-        }
-        if pipeline_robustness_listed {
-            features = features.push_next(&mut *pipeline_robustness);
-        }
-        if extended_dynamic_state_listed {
-            features = features.push_next(&mut *extended_dynamic_state);
-        }
-        if mesh_listed {
-            features = features.push_next(&mut *mesh);
-        }
-        if tile_image_listed {
-            features = features.push_next(&mut *tile_image);
-        }
-        if unified_layouts_listed {
-            features = features.push_next(&mut *unified_layouts);
-        }
-        if library_listed {
-            features = features.push_next(&mut *graphics_pipeline_library);
-        }
+        let listed = |extension: &CStr| lists(&queried.extensions, extension);
+        let mut features = queried.features.chain(listed);
         instance.get_physical_device_features2(physical, &mut features);
-        *core = features.features;
-        vulkan11.p_next = std::ptr::null_mut();
-        vulkan12.p_next = std::ptr::null_mut();
-        vulkan13.p_next = std::ptr::null_mut();
-        maximal_reconvergence.p_next = std::ptr::null_mut();
-        subgroup_uniform_control_flow.p_next = std::ptr::null_mut();
-        quad_control.p_next = std::ptr::null_mut();
-        interlock.p_next = std::ptr::null_mut();
-        barycentric.p_next = std::ptr::null_mut();
-        robustness2.p_next = std::ptr::null_mut();
-        portability.p_next = std::ptr::null_mut();
-        feedback_loop.p_next = std::ptr::null_mut();
-        feedback_loop_dynamic.p_next = std::ptr::null_mut();
-        local_read.p_next = std::ptr::null_mut();
-        divisor.p_next = std::ptr::null_mut();
-        raster_order.p_next = std::ptr::null_mut();
-        border_swizzle.p_next = std::ptr::null_mut();
-        linear_attachment.p_next = std::ptr::null_mut();
-        fault.p_next = std::ptr::null_mut();
-        line_rasterization.p_next = std::ptr::null_mut();
-        generated_commands.p_next = std::ptr::null_mut();
-        maintenance5.p_next = std::ptr::null_mut();
-        maintenance8.p_next = std::ptr::null_mut();
-        pipeline_robustness.p_next = std::ptr::null_mut();
-        extended_dynamic_state.p_next = std::ptr::null_mut();
-        mesh.p_next = std::ptr::null_mut();
-        tile_image.p_next = std::ptr::null_mut();
-        unified_layouts.p_next = std::ptr::null_mut();
-        graphics_pipeline_library.p_next = std::ptr::null_mut();
+        let (core, mut next) = (features.features, features.p_next);
+        while let Some(structure) = next.cast::<vk::BaseOutStructure<'_>>().as_mut() {
+            next = std::mem::replace(&mut structure.p_next, std::ptr::null_mut()).cast();
+        }
+        queried.features.core = core;
 
         queried.families = instance.get_physical_device_queue_family_properties(physical);
         queried.memory = instance.get_physical_device_memory_properties(physical);
@@ -2038,22 +1968,16 @@ pub(crate) fn decide(device: &Queried) -> Result<Capabilities, BelowFloor> {
             missing: vec![Missing::Version(device.version)],
         });
     }
+    let listed = |extension: &CStr| lists(&device.extensions, extension);
     let mut missing = Vec::new();
     for &extension in DEVICE_EXTENSIONS {
-        if !device
-            .extensions
-            .iter()
-            .any(|name| name.as_c_str() == extension)
-        {
+        if !listed(extension) {
             missing.push(Missing::Extension(extension));
         }
     }
     let mut reported = device.features;
     let mut features = Features::default();
-    let portability = device
-        .extensions
-        .iter()
-        .any(|name| name.as_c_str() == ash::khr::portability_subset::NAME);
+    let portability = listed(ash::khr::portability_subset::NAME);
     let portability: &[Feature] = if portability { PORTABILITY } else { &[] };
     for feature in REQUIRED.iter().chain(portability) {
         if *(feature.field)(&mut reported) == vk::TRUE {
@@ -2102,110 +2026,64 @@ pub(crate) fn decide(device: &Queried) -> Result<Capabilities, BelowFloor> {
     if capture_replay {
         features.vulkan12.buffer_device_address_capture_replay = vk::TRUE;
     }
-    for feature in (OPTIONAL.iter().chain(PORTABILITY_STATED))
+    let asked = (OPTIONAL.iter().chain(PORTABILITY_STATED))
         .chain(STEP_RATES)
         .chain(MIN_LOD_CLAMPS)
         .chain(FILL_MODES)
         .chain(ALPHA_TO_ONE)
         .chain(QUAD_CONTROL)
-        .chain(PIXEL_INTERLOCK)
-    {
-        *(feature.field)(&mut features) = *(feature.field)(&mut reported);
-    }
-    let listed =
-        |extension: &CStr| (device.extensions.iter()).any(|name| name.as_c_str() == extension);
+        .chain(PIXEL_INTERLOCK);
+    features.take(&mut reported, asked);
     // The floor's limits hold the sampled-texture array's second elements
     // (`arrays::SAMPLED_ELEMENTS`): every device that meets it reads attachments.
     let attachment_reads = true;
-    let feedback_loop = ATTACHMENT_READ_EXTENSIONS.iter().all(|&name| listed(name))
-        && (ATTACHMENT_READS.iter()).all(|feature| *(feature.field)(&mut reported) == vk::TRUE);
-    if feedback_loop {
-        for feature in ATTACHMENT_READS {
-            *(feature.field)(&mut features) = vk::TRUE;
-        }
-    }
+    let mut offered = |extensions: &[&CStr], features: &[Feature]| {
+        extensions.iter().all(|&name| listed(name)) && reported.all(features)
+    };
+    let feedback_loop = offered(ATTACHMENT_READ_EXTENSIONS, ATTACHMENT_READS);
     let tile_image_color_read = feedback_loop
-        && TILE_IMAGE_EXTENSIONS.iter().all(|&name| listed(name))
-        && (TILE_IMAGE.iter()).all(|feature| *(feature.field)(&mut reported) == vk::TRUE)
+        && offered(TILE_IMAGE_EXTENSIONS, TILE_IMAGE)
         && device
             .tile_image
             .shader_tile_image_coherent_read_accelerated
             == vk::TRUE;
-    if tile_image_color_read {
-        for feature in TILE_IMAGE {
-            *(feature.field)(&mut features) = vk::TRUE;
-        }
-    }
-    let unified_layouts = UNIFIED_LAYOUT_EXTENSIONS.iter().all(|&name| listed(name))
-        && (UNIFIED_LAYOUTS.iter()).all(|feature| *(feature.field)(&mut reported) == vk::TRUE);
-    if unified_layouts {
-        for feature in UNIFIED_LAYOUTS {
-            *(feature.field)(&mut features) = vk::TRUE;
-        }
-    }
-    let raster_order = !feedback_loop
-        && RASTER_ORDER_EXTENSIONS.iter().all(|&name| listed(name))
-        && (RASTER_ORDER.iter()).all(|feature| *(feature.field)(&mut reported) == vk::TRUE);
-    if raster_order {
-        for feature in RASTER_ORDER {
-            *(feature.field)(&mut features) = vk::TRUE;
-        }
-    }
-    let border_swizzle = BORDER_SWIZZLE_EXTENSIONS.iter().all(|&name| listed(name))
-        && (BORDER_SWIZZLE.iter()).all(|feature| *(feature.field)(&mut reported) == vk::TRUE);
-    if border_swizzle {
-        for feature in BORDER_SWIZZLE {
-            *(feature.field)(&mut features) = vk::TRUE;
-        }
-    }
-    let barycentric = BARYCENTRIC_EXTENSIONS.iter().all(|&name| listed(name))
-        && (BARYCENTRICS.iter()).all(|feature| *(feature.field)(&mut reported) == vk::TRUE);
-    if barycentric {
-        for feature in BARYCENTRICS {
-            *(feature.field)(&mut features) = vk::TRUE;
-        }
-    }
-    if listed(ash::nv::linear_color_attachment::NAME) {
-        for feature in LINEAR_ATTACHMENTS {
-            *(feature.field)(&mut features) = *(feature.field)(&mut reported);
-        }
-    }
-    if listed(ash::ext::device_fault::NAME) {
-        for feature in FAULT_REPORTS {
-            *(feature.field)(&mut features) = *(feature.field)(&mut reported);
-        }
-    }
-    if listed(ash::ext::pipeline_robustness::NAME)
-        && kernel_buffers_fit(device, KERNEL_BUFFER_BINDINGS)
-    {
-        for feature in PIPELINE_ROBUSTNESS {
-            *(feature.field)(&mut features) = *(feature.field)(&mut reported);
-        }
-    }
-    if listed(ash::ext::extended_dynamic_state::NAME) {
-        for feature in EXTENDED_DYNAMIC_STATE {
-            *(feature.field)(&mut features) = *(feature.field)(&mut reported);
-        }
-    }
-    let indirect_commands = indirect_commands(device, &mut features);
-    let mesh = MESH_EXTENSIONS.iter().all(|&name| listed(name))
-        && (MESH_STAGES.iter()).all(|feature| *(feature.field)(&mut reported) == vk::TRUE);
-    if mesh {
-        for feature in MESH_STAGES {
-            *(feature.field)(&mut features) = vk::TRUE;
-        }
-    }
+    let unified_layouts = offered(UNIFIED_LAYOUT_EXTENSIONS, UNIFIED_LAYOUTS);
+    let raster_order = !feedback_loop && offered(RASTER_ORDER_EXTENSIONS, RASTER_ORDER);
+    let border_swizzle = offered(BORDER_SWIZZLE_EXTENSIONS, BORDER_SWIZZLE);
+    let barycentric = offered(BARYCENTRIC_EXTENSIONS, BARYCENTRICS);
+    let mesh = offered(MESH_EXTENSIONS, MESH_STAGES);
     let library = &device.pipeline_library;
-    let pipeline_libraries = PIPELINE_LIBRARY_EXTENSIONS.iter().all(|&name| listed(name))
-        && (PIPELINE_LIBRARIES.iter()).all(|feature| *(feature.field)(&mut reported) == vk::TRUE)
+    let pipeline_libraries = offered(PIPELINE_LIBRARY_EXTENSIONS, PIPELINE_LIBRARIES)
         && library.graphics_pipeline_library_fast_linking == vk::TRUE
         && library.graphics_pipeline_library_independent_interpolation_decoration == vk::TRUE
         && !device.driver_bugs.contains(&DriverBug::PipelineLibraries);
-    if pipeline_libraries {
-        for feature in PIPELINE_LIBRARIES {
-            *(feature.field)(&mut features) = vk::TRUE;
+    let kernel_buffers = listed(ash::ext::pipeline_robustness::NAME)
+        && kernel_buffers_fit(device, KERNEL_BUFFER_BINDINGS);
+    for (enabled, group) in [
+        (feedback_loop, ATTACHMENT_READS),
+        (tile_image_color_read, TILE_IMAGE),
+        (unified_layouts, UNIFIED_LAYOUTS),
+        (raster_order, RASTER_ORDER),
+        (border_swizzle, BORDER_SWIZZLE),
+        (barycentric, BARYCENTRICS),
+        (mesh, MESH_STAGES),
+        (pipeline_libraries, PIPELINE_LIBRARIES),
+        (
+            listed(ash::nv::linear_color_attachment::NAME),
+            LINEAR_ATTACHMENTS,
+        ),
+        (listed(ash::ext::device_fault::NAME), FAULT_REPORTS),
+        (kernel_buffers, PIPELINE_ROBUSTNESS),
+        (
+            listed(ash::ext::extended_dynamic_state::NAME),
+            EXTENDED_DYNAMIC_STATE,
+        ),
+    ] {
+        if enabled {
+            features.take(&mut reported, group);
         }
     }
+    let indirect_commands = indirect_commands(device, &mut features);
     Ok(Capabilities {
         float16: features.vulkan12.shader_float16 == vk::TRUE,
         storage_read_without_format: features.core.shader_storage_image_read_without_format
@@ -2284,8 +2162,8 @@ pub(crate) fn decide(device: &Queried) -> Result<Capabilities, BelowFloor> {
 /// and a command of the runtime's largest layout (`IndirectDrawLayout`'s stride of 560 bytes, and a
 /// token at most that far in).
 fn indirect_commands(device: &Queried, features: &mut Features) -> Option<IndirectCommandForm> {
-    let listed = |name: &CStr| (device.extensions.iter()).any(|listed| listed.as_c_str() == name);
-    let reported = &device.features;
+    let listed = |name: &CStr| lists(&device.extensions, name);
+    let mut reported = device.features;
     let p = &device.generated_commands;
     let most = metal2vulkan::pipeline::IndirectDrawLayout::MAX_SLOTS;
     let largest = metal2vulkan::pipeline::IndirectDrawLayout::new(most, most)
@@ -2299,14 +2177,10 @@ fn indirect_commands(device: &Queried, features: &mut Features) -> Option<Indire
         && p.max_indirect_commands_indirect_stride >= largest
         && p.max_indirect_commands_token_offset >= largest;
     if !offered {
-        let mut reported = device.features;
-        let short = |feature: &Feature| *(feature.field)(&mut reported) != vk::TRUE;
-        if both || INDIRECT_DRAWS.iter().any(short) {
+        if both || !reported.all(INDIRECT_DRAWS) {
             return None;
         }
-        for feature in INDIRECT_DRAWS {
-            *(feature.field)(features) = vk::TRUE;
-        }
+        features.take(&mut reported, INDIRECT_DRAWS);
         return Some(IndirectCommandForm::Draws {
             most: device.limits.max_draw_indirect_count,
             tessellation_stages: !device
@@ -2314,14 +2188,10 @@ fn indirect_commands(device: &Queried, features: &mut Features) -> Option<Indire
                 .contains(&DriverBug::IndirectPatchInstances),
         });
     }
-    for feature in INDIRECT_COMMAND_FEATURES {
-        *(feature.field)(features) = vk::TRUE;
-    }
+    features.take(&mut reported, INDIRECT_COMMAND_FEATURES);
     Some(IndirectCommandForm::Generated(IndirectCommandLimits {
         sequences: p.max_indirect_sequence_count,
         tokens: p.max_indirect_commands_token_count,
-        token_offset: p.max_indirect_commands_token_offset,
-        stride: p.max_indirect_commands_indirect_stride,
         tessellation_stages: p.supported_shader_stages.contains(crate::dgc::PATCH_STAGES),
     }))
 }

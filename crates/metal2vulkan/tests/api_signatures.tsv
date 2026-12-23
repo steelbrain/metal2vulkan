@@ -2271,9 +2271,7 @@ field	metal2vulkan-runtime::floor::Features.vulkan11	pub vulkan11: vk::PhysicalD
 field	metal2vulkan-runtime::floor::Features.vulkan12	pub vulkan12: vk::PhysicalDeviceVulkan12Features<'static>
 field	metal2vulkan-runtime::floor::Features.vulkan13	pub vulkan13: vk::PhysicalDeviceVulkan13Features<'static>
 field	metal2vulkan-runtime::floor::IndirectCommandLimits.sequences	pub sequences: u32
-field	metal2vulkan-runtime::floor::IndirectCommandLimits.stride	pub stride: u32
 field	metal2vulkan-runtime::floor::IndirectCommandLimits.tessellation_stages	pub tessellation_stages: bool
-field	metal2vulkan-runtime::floor::IndirectCommandLimits.token_offset	pub token_offset: u32
 field	metal2vulkan-runtime::floor::IndirectCommandLimits.tokens	pub tokens: u32
 field	metal2vulkan-runtime::floor::Maintenance8Features.maintenance8	pub maintenance8: vk::Bool32
 field	metal2vulkan-runtime::floor::MemoryTypes.private	pub private: u32

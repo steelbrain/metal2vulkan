@@ -9413,8 +9413,7 @@ of its command buffer reads: a render pass's end orders its writes before every 
   buffer input mode, the vertex and fragment stages in `supportedIndirectCommandsShaderStages`,
   and a stride and a token offset of the largest record (560 bytes), and keeps the device's limits
   in `floor::IndirectCommandLimits`: `maxIndirectSequenceCount` (`sequences`, the most commands
-  of a buffer), `maxIndirectCommandsTokenCount` (`tokens`), `maxIndirectCommandsTokenOffset`
-  (`token_offset`), `maxIndirectCommandsIndirectStride` (`stride`), and whether
+  of a buffer), `maxIndirectCommandsTokenCount` (`tokens`), and whether
   `supportedIndirectCommandsShaderStages` holds the tessellation control and evaluation stages
   (`tessellation_stages`), which an execution of patch draws of either kind runs: without them a
   buffer of patch draws alone is refused at its making, and one that holds plain or indexed draws

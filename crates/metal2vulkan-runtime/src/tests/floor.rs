@@ -211,8 +211,6 @@ fn indirect_commands_take_both_extensions_or_neither() {
         Some(IndirectCommandForm::Generated(IndirectCommandLimits {
             sequences: 1 << 20,
             tokens: 16,
-            token_offset: 2047,
-            stride: 2048,
             tessellation_stages: false,
         }))
     );
@@ -2686,112 +2684,8 @@ fn every_device_the_loader_lists_is_above_the_floor() {
         let queues = [vk::DeviceQueueCreateInfo::default()
             .queue_family_index(capabilities.queue_family)
             .queue_priorities(&priorities)];
-        let Features {
-            core,
-            mut vulkan11,
-            mut vulkan12,
-            mut vulkan13,
-            mut maximal_reconvergence,
-            mut subgroup_uniform_control_flow,
-            mut quad_control,
-            mut interlock,
-            mut barycentric,
-            mut robustness2,
-            mut portability,
-            mut feedback_loop,
-            mut feedback_loop_dynamic,
-            mut local_read,
-            mut raster_order,
-            mut divisor,
-            mut border_swizzle,
-            mut linear_attachment,
-            mut fault,
-            mut line_rasterization,
-            mut generated_commands,
-            mut maintenance5,
-            mut maintenance8,
-            mut pipeline_robustness,
-            mut extended_dynamic_state,
-            mut mesh,
-            mut tile_image,
-            mut unified_layouts,
-            mut graphics_pipeline_library,
-        } = capabilities.features;
-        let mut features = vk::PhysicalDeviceFeatures2::default()
-            .features(core)
-            .push_next(&mut vulkan11)
-            .push_next(&mut vulkan12)
-            .push_next(&mut vulkan13)
-            .push_next(&mut robustness2)
-            .push_next(&mut line_rasterization);
-        let enabled = |name: &std::ffi::CStr| capabilities.extensions.contains(&name);
-        if enabled(ash::khr::shader_maximal_reconvergence::NAME) {
-            features = features.push_next(&mut maximal_reconvergence);
-        }
-        if enabled(ash::khr::shader_subgroup_uniform_control_flow::NAME) {
-            features = features.push_next(&mut subgroup_uniform_control_flow);
-        }
-        if enabled(ash::khr::shader_quad_control::NAME) {
-            features = features.push_next(&mut quad_control);
-        }
-        if enabled(ash::ext::fragment_shader_interlock::NAME) {
-            features = features.push_next(&mut interlock);
-        }
-        if enabled(ash::khr::fragment_shader_barycentric::NAME) {
-            features = features.push_next(&mut barycentric);
-        }
-        if enabled(ash::khr::portability_subset::NAME) {
-            features = features.push_next(&mut portability);
-        }
-        if capabilities.feedback_loop {
-            features = features
-                .push_next(&mut feedback_loop)
-                .push_next(&mut feedback_loop_dynamic)
-                .push_next(&mut local_read);
-        }
-        if capabilities.tile_image_color_read {
-            features = features.push_next(&mut tile_image);
-        }
-        if capabilities.unified_layouts {
-            features = features.push_next(&mut unified_layouts);
-        }
-        if capabilities.pipeline_libraries {
-            features = features.push_next(&mut graphics_pipeline_library);
-        }
-        if capabilities.raster_order {
-            features = features.push_next(&mut raster_order);
-        }
-        if enabled(ash::khr::vertex_attribute_divisor::NAME)
-            || enabled(ash::ext::vertex_attribute_divisor::NAME)
-        {
-            features = features.push_next(&mut divisor);
-        }
-        if enabled(ash::ext::border_color_swizzle::NAME) {
-            features = features.push_next(&mut border_swizzle);
-        }
-        if enabled(ash::nv::linear_color_attachment::NAME) {
-            features = features.push_next(&mut linear_attachment);
-        }
-        if enabled(ash::ext::device_fault::NAME) {
-            features = features.push_next(&mut fault);
-        }
-        if let Some(IndirectCommandForm::Generated(_)) = capabilities.indirect_commands {
-            features = features
-                .push_next(&mut generated_commands)
-                .push_next(&mut maintenance5);
-        }
-        if enabled(crate::floor::MAINTENANCE8) {
-            features = features.push_next(&mut maintenance8);
-        }
-        if enabled(ash::ext::pipeline_robustness::NAME) {
-            features = features.push_next(&mut pipeline_robustness);
-        }
-        if enabled(ash::ext::extended_dynamic_state::NAME) {
-            features = features.push_next(&mut extended_dynamic_state);
-        }
-        if enabled(ash::ext::mesh_shader::NAME) {
-            features = features.push_next(&mut mesh);
-        }
+        let mut features = capabilities.features;
+        let mut features = features.chain(|name| capabilities.extensions.contains(&name));
         let extensions: Vec<*const c_char> = capabilities
             .extensions
             .iter()

@@ -986,42 +986,9 @@ impl Device {
         let queue_info = vk::DeviceQueueCreateInfo::default()
             .queue_family_index(family)
             .queue_priorities(&priorities);
-        // Every structure of the floor's features goes in the chain: a structure added to
-        // `floor::Features` fails to compile here until it is chained.
         // SAFETY: as for the floor check.
-        let (enabled_features, consumer_features) =
+        let (mut enabled_features, consumer_features) =
             unsafe { consumer_features(vk_instance, raw, &capabilities, &options.features) };
-        let floor::Features {
-            core,
-            mut vulkan11,
-            mut vulkan12,
-            mut vulkan13,
-            mut maximal_reconvergence,
-            mut subgroup_uniform_control_flow,
-            mut quad_control,
-            mut interlock,
-            mut barycentric,
-            mut robustness2,
-            mut portability,
-            mut feedback_loop,
-            mut feedback_loop_dynamic,
-            mut local_read,
-            mut divisor,
-            mut raster_order,
-            mut border_swizzle,
-            mut linear_attachment,
-            mut fault,
-            mut line_rasterization,
-            mut generated_commands,
-            mut maintenance5,
-            mut maintenance8,
-            mut pipeline_robustness,
-            mut extended_dynamic_state,
-            mut mesh,
-            mut tile_image,
-            mut unified_layouts,
-            mut graphics_pipeline_library,
-        } = enabled_features;
         // `sparseBinding` for imports of dma-bufs behind a sparse buffer
         // (`Device::import_dma_bufs`), only where the device's queries offer that: it changes no
         // other path, as only such an import makes a sparse buffer.
@@ -1035,86 +1002,9 @@ impl Device {
                 capabilities.buffer_device_address_capture_replay,
             )
         };
-        let core = vk::PhysicalDeviceFeatures {
-            sparse_binding: core.sparse_binding | vk::Bool32::from(sparse.is_some()),
-            ..core
-        };
-        let mut features = vk::PhysicalDeviceFeatures2::default()
-            .features(core)
-            .push_next(&mut vulkan11)
-            .push_next(&mut vulkan12)
-            .push_next(&mut vulkan13)
-            .push_next(&mut robustness2)
-            .push_next(&mut line_rasterization);
+        enabled_features.core.sparse_binding |= vk::Bool32::from(sparse.is_some());
         // An optional extension's structure goes in only where the extension is enabled.
-        let enabled = |name: &std::ffi::CStr| capabilities.extensions.contains(&name);
-        if enabled(ash::khr::shader_maximal_reconvergence::NAME) {
-            features = features.push_next(&mut maximal_reconvergence);
-        }
-        if enabled(ash::khr::shader_subgroup_uniform_control_flow::NAME) {
-            features = features.push_next(&mut subgroup_uniform_control_flow);
-        }
-        if enabled(ash::khr::shader_quad_control::NAME) {
-            features = features.push_next(&mut quad_control);
-        }
-        if enabled(ash::ext::fragment_shader_interlock::NAME) {
-            features = features.push_next(&mut interlock);
-        }
-        if enabled(ash::khr::fragment_shader_barycentric::NAME) {
-            features = features.push_next(&mut barycentric);
-        }
-        if enabled(ash::khr::portability_subset::NAME) {
-            features = features.push_next(&mut portability);
-        }
-        if capabilities.feedback_loop {
-            features = features
-                .push_next(&mut feedback_loop)
-                .push_next(&mut feedback_loop_dynamic)
-                .push_next(&mut local_read);
-        }
-        if capabilities.tile_image_color_read {
-            features = features.push_next(&mut tile_image);
-        }
-        if capabilities.unified_layouts {
-            features = features.push_next(&mut unified_layouts);
-        }
-        if capabilities.raster_order {
-            features = features.push_next(&mut raster_order);
-        }
-        if enabled(ash::khr::vertex_attribute_divisor::NAME)
-            || enabled(ash::ext::vertex_attribute_divisor::NAME)
-        {
-            features = features.push_next(&mut divisor);
-        }
-        if enabled(ash::ext::border_color_swizzle::NAME) {
-            features = features.push_next(&mut border_swizzle);
-        }
-        if enabled(ash::nv::linear_color_attachment::NAME) {
-            features = features.push_next(&mut linear_attachment);
-        }
-        if enabled(ash::ext::device_fault::NAME) {
-            features = features.push_next(&mut fault);
-        }
-        if let Some(IndirectCommandForm::Generated(_)) = capabilities.indirect_commands {
-            features = features
-                .push_next(&mut generated_commands)
-                .push_next(&mut maintenance5);
-        }
-        if enabled(floor::MAINTENANCE8) {
-            features = features.push_next(&mut maintenance8);
-        }
-        if enabled(ash::ext::pipeline_robustness::NAME) {
-            features = features.push_next(&mut pipeline_robustness);
-        }
-        if enabled(ash::ext::extended_dynamic_state::NAME) {
-            features = features.push_next(&mut extended_dynamic_state);
-        }
-        if enabled(ash::ext::mesh_shader::NAME) {
-            features = features.push_next(&mut mesh);
-        }
-        if capabilities.pipeline_libraries {
-            features = features.push_next(&mut graphics_pipeline_library);
-        }
+        let mut features = enabled_features.chain(|name| capabilities.extensions.contains(&name));
         // SAFETY: as for the floor check.
         let listed = unsafe { vk_instance.enumerate_device_extension_properties(raw) }
             .map_err(Error::vulkan("vkEnumerateDeviceExtensionProperties"))?;
