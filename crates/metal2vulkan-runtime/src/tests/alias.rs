@@ -1773,18 +1773,24 @@ mod on_device {
                     }
                 }
                 read(name, &cb, &kernels, &p, &out);
+                // The reaper looks at the release of a texture whose image something else keeps
+                // through a handle of its own, for a moment: the handles are counted past it.
+                let kept = || {
+                    within("the reaper", || device.core().reaper.idle());
+                    image.strong_count()
+                };
                 let mut t = Some(t);
                 if !held {
                     drop(t.take());
                 }
-                let handles = image.strong_count();
+                let handles = kept();
                 if handles == 0 {
                     lines.push((rendering, held, 0, 0, false));
                     continue;
                 }
                 cb.commit().expect("a commit");
                 drop(t.take());
-                let handles = image.strong_count();
+                let handles = kept();
                 if held {
                     match handles {
                         0 => queue.abandon(),
