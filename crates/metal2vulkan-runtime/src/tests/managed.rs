@@ -3294,6 +3294,61 @@ pub(crate) mod on_device {
         });
     }
 
+    /// A texture made over a Managed buffer after a commit took a range of it, that command buffer
+    /// still in the group held behind the busy gate ([`behind_busy`]), reads the bytes named, in a
+    /// command buffer that joins the group: the copy into the texture's image goes behind the copy
+    /// of the range.
+    #[test]
+    fn every_device_reads_a_texture_made_over_a_managed_buffer_behind_a_held_capture() {
+        each_device_in_both_forms(|name, _, device| {
+            let cpu = (device.take_block(MemoryClass::Shared, 1)).expect("a block");
+            let managed = new_managed(&device, cpu.id, 0, OVER_LEN, 0).expect("a buffer");
+            let mut arena = Arena::new(&device);
+            let out = arena.buffer();
+            let queue = device.new_command_queue(16).expect("a queue");
+            let index = IndexClass::Texture.range().start;
+            (device.grant_indices(IndexClass::Texture, index, 1)).expect("a grant");
+            write(&managed, 0, &[0x11; OVER_LEN as usize]);
+            managed.did_modify_range_only(0, OVER_LEN).expect("a name");
+            let older = queue.command_buffer().expect("a command buffer");
+            (older.record_for_test(&[&managed], |_, _| {})).expect("a name");
+            older.commit().expect("a commit");
+            finished(name, &older);
+            let bytes: Vec<u8> = (0..OVER_LEN).map(|i| (i % 251) as u8 + 1).collect();
+            let mut kept = Vec::new();
+            behind_busy(name, &device, &queue, |_, _, _| {
+                write(&managed, 0, &bytes);
+                managed.did_modify_range_only(0, OVER_LEN).expect("a name");
+                let capturing = queue.command_buffer().expect("a command buffer");
+                (capturing.record_for_test(&[&managed], |_, _| {})).expect("a name");
+                capturing.commit().expect("a commit");
+                let mut d = TextureDescriptor::new(
+                    TextureType::Type2D,
+                    PixelFormat::RGBA8Unorm,
+                    OVER_TEXELS[0],
+                    OVER_TEXELS[1],
+                );
+                d.usage = TextureUsage::SHADER_READ;
+                let texture = (managed.new_texture(&d, Some(index), 0, OVER_PITCH))
+                    .unwrap_or_else(|error| panic!("{name}: {error}"));
+                let reader = queue.command_buffer().expect("a command buffer");
+                read_over(&reader, &texture, &out);
+                reader.commit().expect("a commit");
+                within(name, || reader.status() == CommandBufferStatus::Scheduled);
+                kept.extend([capturing, reader]);
+            });
+            for cb in &kept {
+                finished(name, cb);
+                assert_eq!(cb.error(), None, "{name}");
+            }
+            let rows = over_rows(&bytes);
+            let got = read(&out, rows.len());
+            assert!(got == rows, "{name}: the texture reads {:?}", &got[..8]);
+            drop((older, kept, managed, out, arena, queue));
+            device.release_block(cpu).expect("a release");
+        });
+    }
+
     /// [`over_read_before_a_capture`] with R in the group held when C commits.
     #[test]
     fn every_device_reads_a_managed_texture_over_in_a_group_ahead_of_a_later_capture() {
