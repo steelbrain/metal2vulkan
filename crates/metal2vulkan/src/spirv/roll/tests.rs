@@ -4,7 +4,7 @@ use super::*;
 use crate::budget::Budget;
 use crate::device::profile::DeviceProfile;
 use crate::pipeline::sym::{ResourceKind, ResourceSlot, Stage};
-use crate::spirv::builder::constructs::{ArmEnd, LoopSpec};
+use crate::spirv::builder::constructs::{ArmEnd, ArmFn, LoopSpec};
 use crate::spirv::builder::{FunctionBuilder, ModuleBuilder};
 use crate::spirv::error::BResult;
 use crate::spirv::interp::{run, run_with_images, Buffer, Config, Image, Resources};
@@ -933,8 +933,9 @@ fn a_region_whose_extra_add_reads_its_own_value_stays_out_of_the_loop() {
 /// `k` regions reading `in = [seed, obase, sel_0, ...]`, each a switch on a selector loaded
 /// before the run, one per region, so the run's first block ends in a switch whose selector
 /// differs by trip: region `j` computes `x = seed + 10 (j + 1)`, then `y = 2 x` for selector 0,
-/// `x + 7` for 1, and `x + 1` otherwise, and stores `y` to `out[obase + 2 + j]`.
-fn switch_kernel(k: u32) -> TypedModule {
+/// `x + 7` for 1, and `x + 1` otherwise, and stores `y` to `out[obase + 2 + j]`. The switches are
+/// the use of a value one of several slots holds where `at_use` ([`FunctionBuilder::switch_at_use`]).
+fn switch_kernel(k: u32, at_use: bool) -> TypedModule {
     let mut b = ModuleBuilder::new();
     let input = buffer(&mut b, 0);
     let out = buffer(&mut b, 1);
@@ -950,34 +951,36 @@ fn switch_kernel(k: u32) -> TypedModule {
         for (j, sel) in (0..k).zip(sels) {
             let add = c32(f, 10 * (j + 1));
             let x = f.binary(BinOp::IAdd, seed, add)?;
-            let y = f.switch_(
-                &mut (),
-                sel,
-                vec![
-                    (
-                        vec![0],
-                        Box::new(move |f: &mut FunctionBuilder<'_>, _: &mut ()| {
-                            let two = c32(f, 2);
-                            Ok(ArmEnd::FallThrough(vec![f.binary(BinOp::IMul, x, two)?]))
-                        }),
-                    ),
-                    (
-                        vec![1],
-                        Box::new(move |f: &mut FunctionBuilder<'_>, _: &mut ()| {
-                            let seven = c32(f, 7);
-                            Ok(ArmEnd::FallThrough(vec![f.binary(
-                                BinOp::IAdd,
-                                x,
-                                seven,
-                            )?]))
-                        }),
-                    ),
-                ],
+            let cases: Vec<(Vec<u32>, ArmFn<'_, ()>)> = vec![
+                (
+                    vec![0],
+                    Box::new(move |f: &mut FunctionBuilder<'_>, _: &mut ()| {
+                        let two = c32(f, 2);
+                        Ok(ArmEnd::FallThrough(vec![f.binary(BinOp::IMul, x, two)?]))
+                    }),
+                ),
+                (
+                    vec![1],
+                    Box::new(move |f: &mut FunctionBuilder<'_>, _: &mut ()| {
+                        let seven = c32(f, 7);
+                        Ok(ArmEnd::FallThrough(vec![f.binary(
+                            BinOp::IAdd,
+                            x,
+                            seven,
+                        )?]))
+                    }),
+                ),
+            ];
+            let default: ArmFn<'_, ()> =
                 Box::new(move |f: &mut FunctionBuilder<'_>, _: &mut ()| {
                     let one = c32(f, 1);
                     Ok(ArmEnd::FallThrough(vec![f.binary(BinOp::IAdd, x, one)?]))
-                }),
-            )?;
+                });
+            let y = if at_use {
+                f.switch_at_use(&mut (), sel, cases, default)?
+            } else {
+                f.switch_(&mut (), sel, cases, default)?
+            };
             let y = *y.0.first().expect("phi");
             let at = c32(f, 2 + j);
             let idx = f.binary(BinOp::IAdd, obase, at)?;
@@ -1002,8 +1005,21 @@ fn switch_kernel(k: u32) -> TypedModule {
 /// overflowed an index.)
 #[test]
 fn a_switch_on_a_selector_from_before_the_run_takes_its_trips_selector() {
+    check_switch_run(false);
+}
+
+/// So does a switch over the slots a pointer or a texture may name (`TypedModule::switches_at_use`):
+/// the module lists the loop's switch, and no longer the block that ended in the second region's,
+/// which ends in the loop's exit test.
+#[test]
+fn a_run_that_starts_with_a_switch_at_use_rolls_to_a_valid_module() {
+    check_switch_run(true);
+}
+
+/// Rolls [`switch_kernel`]'s four regions and runs both forms for every pattern of selectors.
+fn check_switch_run(at_use: bool) {
     let k = 4u32;
-    let orig = switch_kernel(k);
+    let orig = switch_kernel(k, at_use);
     let mut m = orig.clone();
     let loops = roll(&mut m, 0, 1, &mut meter()).expect("roll");
     assert_eq!(loops, 1, "one run rolled");
@@ -1015,6 +1031,7 @@ fn a_switch_on_a_selector_from_before_the_run_takes_its_trips_selector() {
         1,
         "the rolled loop"
     );
+    assert_eq!(!m.switches_at_use().is_empty(), at_use);
     m.rederive().expect("the rolled module's records");
     assert_valid(m.clone(), &moltenvk());
     for pattern in 0u32..81 {

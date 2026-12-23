@@ -2695,6 +2695,9 @@ fn apply(m: &mut TypedModule, plan: &Plan) -> Result<(), Error> {
             f: x,
         };
     }
+    // Region 1's first construct left the module with its region, and with it the switch its first
+    // block, this one, ended in.
+    m.switches_at_use.retain(|h| *h != plan.e);
     block_mut(m, brk)?.term = Terminator::Branch(mg);
     block_mut(m, x)?.term = Terminator::Branch(cont);
     block_mut(m, cont)?.term = Terminator::Branch(h);
