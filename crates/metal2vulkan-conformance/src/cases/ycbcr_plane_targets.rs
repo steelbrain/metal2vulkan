@@ -17,6 +17,7 @@
 //! | `ycbcr-plane-targets-444-wide-clear-beside-small` | a 40 x 36 `444f` texture cleared beside the 3 x 3 target cleared |
 //! | `ycbcr-plane-targets-420-sweep` | a 16 x 8 `420f` texture cleared, then one draw a texel, so each 2 x 2 group's four blues and four reds are chosen values: codes whose sum lands on a half, a quarter or three quarters of a code, low, middle and high, and values between codes |
 //! | `ycbcr-plane-targets-odd-makes` | whether Metal makes a texture over a `420f` surface of an odd width, an odd height or both, of shader-read usage, of render-target usage too and of Metal's unknown usage, and one over a `444f` surface of an odd size of render-target usage: each answer, no pass |
+//! | `ycbcr-plane-targets-odd-makes-codes10` | the same of `RGB10_420_2P` over an `x420` surface, and of an even size |
 //!
 //! Each surface's codes are stated in its buffer, which the Metal side lays out as an IOSurface of
 //! the same plane offsets and pitches (`Side::plane_target`), the bytes between the rows `0xee`.
@@ -104,7 +105,10 @@ struct Surface {
 impl Surface {
     /// Whether the chroma plane holds a pair for each 2 x 2 group of texels.
     fn halved(&self) -> bool {
-        self.format == PixelFormat::RGB84202P
+        matches!(
+            self.format,
+            PixelFormat::RGB84202P | PixelFormat::RGB104202P
+        )
     }
 
     /// The chroma plane's extent in pairs.
@@ -585,8 +589,10 @@ pub fn all() -> Vec<Box<dyn Case>> {
             Alone,
             (&SWEEP_DRAWS[..], &[]),
         ),
-        Box::new(OddMakes),
     ]
+    .into_iter()
+    .chain(ODD.map(|case| Box::new(case) as Box<dyn Case>))
+    .collect()
 }
 
 /// The clear colour of codes red, green and blue, opaque.
@@ -840,18 +846,21 @@ impl Usage {
     }
 }
 
-/// The surfaces of odd sizes [`OddMakes`] asks for, each with its usage: a `420f` surface 7 x 5,
-/// 7 x 4 and 8 x 5, of each usage, and a `444f` one 7 x 5 of render-target usage.
-const ODD_MAKES: [(Surface, Usage); 10] = {
-    const fn odd(ostype: [u8; 4], format: PixelFormat, size: [u32; 2]) -> Surface {
-        Surface {
-            ostype,
-            format,
-            size,
-            row: 64,
-            codes: Codes::Wide,
-        }
+/// The surface of `size` texels an [`OddMakes`] case makes a texture of `format` over.
+const fn odd(ostype: [u8; 4], format: PixelFormat, size: [u32; 2]) -> Surface {
+    Surface {
+        ostype,
+        format,
+        size,
+        row: 64,
+        codes: Codes::Wide,
     }
+}
+
+/// The surfaces of odd sizes `ycbcr-plane-targets-odd-makes` asks for, each with its usage: a
+/// `420f` surface 7 x 5, 7 x 4 and 8 x 5, of each usage, and a `444f` one 7 x 5 of render-target
+/// usage.
+const ODD_MAKES: [(Surface, Usage); 10] = {
     const F420: [u8; 4] = *b"420f";
     const F444: [u8; 4] = *b"444f";
     let rgb420 = PixelFormat::RGB84202P;
@@ -869,12 +878,49 @@ const ODD_MAKES: [(Surface, Usage); 10] = {
     ]
 };
 
-/// `ycbcr-plane-targets-odd-makes`: whether a texture over each surface of `ODD_MAKES` is made,
-/// each answer at a site of its own, `make/<format>-<width>x<height>-<usage>`, and nothing past it:
+/// The surfaces `ycbcr-plane-targets-odd-makes-codes10` asks for: an `x420` surface 7 x 5, 7 x 4,
+/// 8 x 5 and 8 x 4, of each usage. Its bytes are `Codes::Wide`'s, laid out as a byte surface's:
+/// nothing reads them.
+const ODD_MAKES_CODES10: [(Surface, Usage); 12] = {
+    const X420: [u8; 4] = *b"x420";
+    let codes = PixelFormat::RGB104202P;
+    [
+        (odd(X420, codes, [7, 5]), Usage::Read),
+        (odd(X420, codes, [7, 5]), Usage::Render),
+        (odd(X420, codes, [7, 5]), Usage::Unknown),
+        (odd(X420, codes, [7, 4]), Usage::Read),
+        (odd(X420, codes, [7, 4]), Usage::Render),
+        (odd(X420, codes, [7, 4]), Usage::Unknown),
+        (odd(X420, codes, [8, 5]), Usage::Read),
+        (odd(X420, codes, [8, 5]), Usage::Render),
+        (odd(X420, codes, [8, 5]), Usage::Unknown),
+        (odd(X420, codes, [8, 4]), Usage::Read),
+        (odd(X420, codes, [8, 4]), Usage::Render),
+        (odd(X420, codes, [8, 4]), Usage::Unknown),
+    ]
+};
+
+/// `ycbcr-plane-targets-odd-makes` and `ycbcr-plane-targets-odd-makes-codes10`: whether a texture
+/// over each surface of `makes` is made, each answer at a site of its own, `make/<format>-<width>x<height>-<usage>`, and nothing past it:
 /// true where the side made it, false where it answered as Metal does a make it does not take
 /// (`OddMakes::not_made`), and any other failure as itself. Each surface holds `Codes::Wide`'
 /// codes.
-pub struct OddMakes;
+pub struct OddMakes {
+    name: &'static str,
+    makes: &'static [(Surface, Usage)],
+}
+
+/// The two cases.
+const ODD: [OddMakes; 2] = [
+    OddMakes {
+        name: "ycbcr-plane-targets-odd-makes",
+        makes: &ODD_MAKES,
+    },
+    OddMakes {
+        name: "ycbcr-plane-targets-odd-makes-codes10",
+        makes: &ODD_MAKES_CODES10,
+    },
+];
 
 /// The variant the Metal side records `newTextureWithDescriptor:iosurface:plane:`'s nil under.
 const METAL_NIL: &str = "NewTextureWithIOSurfacePlane";
@@ -911,6 +957,7 @@ impl OddMakes {
         let [width, height] = surface.size;
         let format = match surface.format {
             PixelFormat::RGB84202P => "420",
+            PixelFormat::RGB104202P => "codes10",
             _ => "444",
         };
         format!("make/{format}-{width}x{height}-{}", usage.word())
@@ -919,7 +966,7 @@ impl OddMakes {
 
 impl Case for OddMakes {
     fn name(&self) -> &'static str {
-        "ycbcr-plane-targets-odd-makes"
+        self.name
     }
 
     fn metal_source(&self) -> MetalSource {
@@ -936,7 +983,7 @@ impl Case for OddMakes {
 
     fn inputs(&self) -> Result<Vec<Input>, String> {
         let mut inputs = Vec::new();
-        for make in &ODD_MAKES {
+        for make in self.makes {
             let (surface, usage) = make;
             let mut words = surface.words();
             words.push(usage.byte());
@@ -950,7 +997,7 @@ impl Case for OddMakes {
     }
 
     fn run(&self, side: &mut dyn Side, sites: &mut Sites) -> Result<(), Abort> {
-        for make in &ODD_MAKES {
+        for make in self.makes {
             let (surface, usage) = make;
             let at = Self::site(make);
             let buffer = made(
@@ -994,10 +1041,10 @@ mod tests {
     /// the row's bytes, and the chroma plane begins past the luma plane.
     #[test]
     fn every_surface_s_planes_fit_their_rows() {
-        let odd = ODD_MAKES.map(|(surface, _)| surface);
+        let odd = (ODD_MAKES.iter().chain(&ODD_MAKES_CODES10)).map(|(surface, _)| surface);
         for surface in [NARROW, WIDE_420, WIDE_444, LARGE_444, SWEEP]
             .iter()
-            .chain(&odd)
+            .chain(odd)
         {
             let [columns, _] = surface.pairs();
             assert!(u64::from(surface.size[0]) <= surface.row, "{surface:?}");
