@@ -292,7 +292,7 @@ pub enum MeshStrategy {
     /// vertex or primitive data, culled, primitive id): the output's index in
     /// [`MeshPlan::outputs`].
     Element { output: usize },
-    /// `set_clip_distance(vertex, index, value)`: element `index` of the vertex's clip distances.
+    /// `set_clip_distance(index, vertex, value)`: element `index` of the vertex's clip distances.
     ClipDistance { output: usize, count: u32 },
     /// `set_render_target_array_index` or `set_viewport_array_index`: the primitive's `Layer` or
     /// `ViewportIndex` builtin (`output`) holds the index where it is below the `u32` push field
@@ -1219,8 +1219,9 @@ pub fn emit(
             store_output(cx, fb, output, at, None, value)
         }
         MeshStrategy::ClipDistance { output, count } => {
-            let at = arg(cx, fb, args, 1)?;
-            let index = arg(cx, fb, args, 2)?;
+            // A distance's index precedes its vertex.
+            let index = arg(cx, fb, args, 1)?;
+            let at = arg(cx, fb, args, 2)?;
             let value = arg(cx, fb, args, 3)?;
             let n = fb.u32_value(count)?;
             let inside = fb.binary(BinOp::ULessThan, index, n)?;

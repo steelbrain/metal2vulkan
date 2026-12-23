@@ -16,7 +16,7 @@ pub enum Mesh {
     Position,
     /// `air.set_point_size_mesh`: `void (mesh, i32 vertex, float)`.
     PointSize,
-    /// `air.set_clip_distance_mesh`: `void (mesh, i32 vertex, i32 index, float)`.
+    /// `air.set_clip_distance_mesh`: `void (mesh, i32 index, i32 vertex, float)`.
     ClipDistance,
     /// `air.set_vertex_data_mesh.<T>`: `void (mesh, i32 slot, i32 vertex, T)`.
     VertexData(NumTy),
