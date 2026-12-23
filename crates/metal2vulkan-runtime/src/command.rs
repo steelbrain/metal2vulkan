@@ -627,7 +627,8 @@ pub(crate) struct Gpu {
     /// copy-in (`crate::capture`), which is then its submission: set by the submit thread as its
     /// group goes. The copy's GPU run is the runtime's own, so its stages count none ([`retire`]).
     pub(crate) copy_in_only: bool,
-    /// The images of released textures whose copies back the commands make, kept until the
+    /// The images of released textures whose copies back the commands make, and those of heap
+    /// textures a `useHeap:` found not yet moved ([`Building::reads_unmoved`]), kept until the
     /// command buffer retires.
     pub(crate) images: Vec<Arc<Image>>,
     /// The fences its encoders wait on and update: the submit thread orders it after another
@@ -2505,6 +2506,34 @@ impl Building {
             self.open()?;
         }
         Ok(self.alias_marks(uses))
+    }
+
+    /// A `useHeap:` of the heaps in block `heap`, inside a rendering where `rendering`: a read of
+    /// each texture there not yet moved from the undefined layout it is made in
+    /// ([`crate::alias::unmoved`]). It moves nothing in place: its checks lead the segment, outside
+    /// a rendering a new one past a signal. The program may release such a texture before the
+    /// segment is staged, so the command buffer keeps the image of each a check is added for, which
+    /// that check's move names, until it retires; one that needs none is named by an earlier
+    /// command, which keeps its texture, or by an earlier `useHeap:`, or holds another's bytes.
+    ///
+    /// Err: as [`aliases`](Self::aliases).
+    pub(crate) fn reads_unmoved(&mut self, heap: BlockId, rendering: bool) -> Result<(), Error> {
+        let unmoved = crate::alias::unmoved(self.device.core(), heap);
+        if unmoved.is_empty() {
+            return Ok(());
+        }
+        if !rendering {
+            self.open()?;
+        }
+        let marks = self.marks.as_deref();
+        let checked = (unmoved.iter())
+            .filter(|(place, _)| marks.is_none_or(|marks| marks.checks(place, Use::Heap)));
+        (self.gpu.images).extend(checked.map(|(_, image)| Arc::clone(image)));
+        let uses: Vec<_> = (unmoved.iter())
+            .map(|(place, _)| (place, Use::Heap))
+            .collect();
+        self.aliases(&uses, rendering)?;
+        Ok(())
     }
 
     /// The marks and the checks of a command's uses of heap placements with links, `uses`, in the

@@ -2224,20 +2224,6 @@ fn begin(
     })
 }
 
-/// A read of each texture of the heap in block `heap` not yet moved from the undefined layout it is
-/// made in ([`RenderCommandEncoder::use_heap`]).
-fn read_unmoved(building: &mut Building, heap: BlockId) -> Result<(), Error> {
-    let unmoved = alias::unmoved(building.device.core(), heap);
-    let uses: Vec<_> = (unmoved.iter())
-        .map(|place| (place, alias::Use::Heap))
-        .collect();
-    if !uses.is_empty() {
-        // A read moves nothing in place, so the rendering goes on.
-        building.aliases(&uses, true)?;
-    }
-    Ok(())
-}
-
 /// Notes what a rendering of `pass` that just ended wrote, for the barrier after it
 /// ([`Building::order`]): its attachments' and resolve textures' images alone, where nothing else
 /// reaches the memory of any and no draw wrote memory (`wrote`); else any memory. A pass that
@@ -4989,7 +4975,8 @@ impl RenderCommandEncoder {
         let building = self.building();
         let block = building.device.block(heap)?;
         building.keep_block(&block);
-        read_unmoved(building, heap)?;
+        // A read moves nothing in place, so the rendering goes on.
+        building.reads_unmoved(heap, true)?;
         if !self.declared.heaps.contains(&heap) {
             self.declared.heaps.push(heap);
             // An attachment in the heap that the pass holds out of its home layout.

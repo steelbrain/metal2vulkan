@@ -34,6 +34,9 @@
 //! - So behind a render pass that follows an event signal: its attachment keeps the number of the
 //!   segment that runs the pass, not of the one the signal ended.
 //! - A `useHeap:` that follows an event signal: its checks lead the segment behind the signal.
+//! - A `useHeap:` of a heap whose texture was never used, released before the commit or behind an
+//!   event wait: the command buffer keeps the texture's image, which its check moves, until it
+//!   retires.
 //! - A `useHeap:` of a heap whose texture lies over a buffer written since: no texture moves.
 //! - T written, then a buffer over its bytes: the buffer's write asks for one barrier that reaches
 //!   every write of memory, however the two are encoded, and the buffer holds what was written.
@@ -1707,6 +1710,112 @@ mod on_device {
             assert_eq!(lines, want, "{name}: (checks, moves, upload barriers)");
             assert_eq!(host_reads, [1, 0], "{name}: U's host reads");
             drop((p, q, r, s, u, p_in, q_in, out, buffers, queue));
+            (device.release_block(block)).unwrap_or_else(|error| panic!("{name}: {error}"));
+        });
+    }
+
+    /// T, placed over P's bytes and never used, in a heap a compute or a render encoder declares
+    /// (`useHeap:`), which adds a check that moves T's image as the submit thread stages the
+    /// segment. T is released before the commit, or once the command buffer is committed and held
+    /// behind an event wait. Its image lives until the command buffer retires, and goes then; a
+    /// second `useHeap:` keeps it no second time. Where the image is gone too early the command
+    /// buffer never runs, as its move would name a destroyed image.
+    #[test]
+    fn every_device_keeps_the_image_of_a_texture_released_after_its_heap_s_declaration() {
+        let Some(libraries) = libraries() else {
+            return;
+        };
+        each_device(Label::AliasHeapReleased, |name, _, device| {
+            let kernels = kernels(name, &device, &libraries);
+            let _grant = (device.grant_indices(IndexClass::Texture, FIRST, 5))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let (block, heap) = heap(name, &device);
+            let format = PixelFormat::RGBA16Float;
+            let p = place(name, &device, heap, (0, format, 64, 64), FIRST);
+            let mut buffers = Buffers::new(name, &device, 1);
+            let out = buffers.of(name, &device, &vec![0.0; input(&p).len()]);
+            let color = target(
+                &device,
+                PixelFormat::RGBA8Unorm,
+                TextureUsage::RENDER_TARGET,
+            );
+            let queue = device.new_command_queue(4).expect("a queue");
+            let event = device.new_shared_event().expect("a shared event");
+            let mut value = 0;
+            let mut lines = Vec::new();
+            for (rendering, held) in [(false, false), (false, true), (true, false), (true, true)] {
+                let t = place(name, &device, heap, (1, format, 64, 64), FIRST + 2);
+                let image = {
+                    let placed = t.texture.object().placement().expect("a placement");
+                    assert!(placed.unmoved(), "{name}: T placed over P's bytes");
+                    placed.image()
+                };
+                let before = moves(&device);
+                let cb = queue.command_buffer().expect("a command buffer");
+                if held {
+                    value += 1;
+                    done(name, cb.encode_wait_for_event(event.as_event(), value));
+                }
+                for _ in 0..2 {
+                    match rendering {
+                        true => {
+                            let mut e = (cb.render_command_encoder(&pass(&color, None)))
+                                .unwrap_or_else(|error| panic!("{name}: {error}"));
+                            done(name, e.use_heap(block.id));
+                            e.end_encoding();
+                        }
+                        false => {
+                            let mut e = (cb.compute_command_encoder(DispatchType::Serial))
+                                .expect("an encoder");
+                            done(name, e.use_heap(block.id));
+                            e.end_encoding();
+                        }
+                    }
+                }
+                read(name, &cb, &kernels, &p, &out);
+                let mut t = Some(t);
+                if !held {
+                    drop(t.take());
+                }
+                let handles = image.strong_count();
+                if handles == 0 {
+                    lines.push((rendering, held, 0, 0, false));
+                    continue;
+                }
+                cb.commit().expect("a commit");
+                drop(t.take());
+                let handles = image.strong_count();
+                if held {
+                    match handles {
+                        0 => queue.abandon(),
+                        _ => event.set_signaled_value(value),
+                    }
+                }
+                finished(name, &cb);
+                if handles > 0 {
+                    assert_eq!(cb.error(), None, "{name}");
+                }
+                drop(cb);
+                // A retired command buffer lets go of its resources just after its wait returns.
+                let deadline = Instant::now() + Duration::from_secs(10);
+                while image.strong_count() > 0 && Instant::now() < deadline {
+                    std::thread::yield_now();
+                }
+                let freed = image.strong_count() == 0;
+                lines.push((rendering, held, handles, moves(&device) - before, freed));
+            }
+            println!(
+                "heap released: {name}: (in a pass, held, handles of the image after the release, \
+                 moves, freed after) {lines:?}"
+            );
+            let wrong: Vec<_> = (lines.iter())
+                .filter(|&&(_, held, handles, moved, freed)| {
+                    // Not held, the command buffer may have retired by now, which let it go.
+                    !(moved == 1 && freed && (handles == 1 || (!held && handles == 0)))
+                })
+                .collect();
+            assert!(wrong.is_empty(), "{name}: {wrong:?}");
+            drop((p, out, buffers, color, event, queue));
             (device.release_block(block)).unwrap_or_else(|error| panic!("{name}: {error}"));
         });
     }

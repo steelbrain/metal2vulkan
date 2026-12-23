@@ -120,6 +120,7 @@ labels! {
     AliasFirstUse = "alias_first_use",
     AliasHandedOver = "alias_handed_over",
     AliasHeapAfterSignal = "alias_heap_after_signal",
+    AliasHeapReleased = "alias_heap_released",
     AliasHeapOver = "alias_heap_over",
     AliasHostWrite = "alias_host_write",
     AliasInPlace = "alias_in_place",

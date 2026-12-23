@@ -3370,6 +3370,9 @@ impl Device {
                 .is_some_and(|named| matches!(named.form, Form::Copied(_))),
             _under: block,
         });
+        if let Some(place) = &place {
+            place.imaged(&image);
+        }
         if image.copied_over {
             core.counters.copied_over_made(image.image);
         }

@@ -5,7 +5,7 @@
 //! attachments, given what the first one's holds; each object it holds is then the second command
 //! buffer's to keep.
 
-use super::{read_unmoved, Declarations, RenderCommandEncoder, Source};
+use super::{Declarations, RenderCommandEncoder, Source};
 use crate::buffer::BufferObject;
 use crate::command::{Building, CommandBuffer};
 use crate::error::{Error, Refusal};
@@ -142,7 +142,7 @@ impl RenderCommandEncoder {
             return Ok(());
         };
         for &heap in &from.declared.heaps {
-            read_unmoved(building, heap)?;
+            building.reads_unmoved(heap, true)?;
         }
         self.declared = carried(&from.declared, building, before);
         let mut bytes = false;

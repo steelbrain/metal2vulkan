@@ -1,6 +1,6 @@
 //! Compute command encoders: their binding state, their dispatches, and where barriers go.
 
-use crate::alias::{Placement, Use};
+use crate::alias::Placement;
 use crate::arena;
 use crate::away::{self, Away};
 use crate::bound::{null, Descriptor};
@@ -1298,14 +1298,7 @@ impl ComputeCommandEncoder {
         let building = self.building();
         let block = building.device.block(heap)?;
         building.keep_block(&block);
-        let unmoved = crate::alias::unmoved(building.device.core(), heap);
-        if !unmoved.is_empty() {
-            let uses: Vec<_> = unmoved.iter().map(|place| (place, Use::Heap)).collect();
-            // A declaration moves nothing in place: its checks lead the segment, a new one past
-            // a signal.
-            building.open()?;
-            building.aliases(&uses, false)?;
-        }
+        building.reads_unmoved(heap, false)?;
         self.heaps = true;
         Ok(())
     }
