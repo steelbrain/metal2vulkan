@@ -19,7 +19,7 @@
 //! (`F420`), each with no matrix attachment, which Metal reads as BT.601. The runtime holds it as
 //! an `R8Unorm` luma plane and an `RG8Unorm` chroma plane, as it holds `RGB8_420_2P`.
 //! The `*-x420-codes` and `*-xf20-codes` cases ask it of `RGB10_420_2P` over an `x420` and an
-//! `xf20` surface ([`CODES`]), whose texels are the codes, which the runtime holds as it holds
+//! `xf20` surface (`CODES`), whose texels are the codes, which the runtime holds as it holds
 //! `YCBCR10_420_2P`: its nearest samples under every address mode, and its linear samples where a
 //! clamp to the edge is told from the mode's own answer.
 //!
