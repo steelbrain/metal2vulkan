@@ -84,7 +84,7 @@ const JUDGED: [(&str, &[&str], &[&str]); 14] = [
 /// `report` and end `ended`, through frame `last` (`None`: the whole stream), one line each:
 /// `M2V-MATRIX metric replay-rt/STEM/RANGE/NAME N`, `STEM` the first segment's (whitespace made
 /// `_`), `RANGE` `through-F` or `whole`, and `N` the play's executed total ([`Report::total`]).
-/// Then its checks' ([`check_records`]). A play that stopped, one that ended before frame `last`'s
+/// Then its checks' (`check_records`). A play that stopped, one that ended before frame `last`'s
 /// present, and one whose backend skipped anything (no gate result) give none.
 pub fn judged_records(
     first: &Path,
