@@ -31,8 +31,8 @@
 //! region, so the pass is O((n + e) log n) overall.
 
 use super::cfg::Term;
-use super::cfg::{at, at_mut, invariant, to_u32, with_scratch, Content, Node, Scratch, StructCfg};
-use super::loops::{LoopIx, Loops, NONE};
+use super::cfg::{at, at_mut, invariant, to_u32, with_scratch, Charged, Content, Node, StructCfg};
+use super::loops::{LoopId, Loops, NONE};
 use super::normalize::{Normalizer, Target};
 use super::tree::{Label, Stmt, StmtId, StructTree};
 use crate::budget::Meter;
@@ -63,7 +63,7 @@ pub(super) fn structure(
             loops,
             unrolling,
             local: scratch.filled(meter, sc.len(), NONE)?,
-            body: scratch.filled(meter, loops.len(), None)?,
+            body: scratch.filled(meter, loops.forest.len(), None)?,
             items: Vec::new(),
             succ_start: Vec::new(),
             succ: Vec::new(),
@@ -96,7 +96,7 @@ pub(super) fn structure(
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Item {
     Own(Node),
-    Child(LoopIx),
+    Child(LoopId),
 }
 
 /// One of two iterator types.
@@ -117,12 +117,10 @@ impl<T, A: Iterator<Item = T>, B: Iterator<Item = T>> Iterator for Either<A, B> 
 }
 
 /// The node an item stands for (a collapsed loop by its header).
-fn item_node(loops: &Loops, item: Item) -> Result<Node, Error> {
+fn item_node(loops: &Loops, item: Item) -> Node {
     match item {
-        Item::Own(n) => Ok(n),
-        Item::Child(c) => loops
-            .header(c)
-            .ok_or_else(|| invariant(format!("loop {c:?} out of range"))),
+        Item::Own(n) => n,
+        Item::Child(c) => loops.forest.header(c),
     }
 }
 
@@ -171,7 +169,7 @@ impl Graph for RegionGraph<'_> {
 
 /// What one region's placement reads.
 struct Place<'r> {
-    region: Option<LoopIx>,
+    region: Option<LoopId>,
     dom: &'r DomTree<u32>,
     cfg: &'r Cfg<u32>,
     norm: &'r Normalizer,
@@ -204,24 +202,22 @@ impl Builder<'_> {
     /// Structure one region and return its tree.
     fn region(
         &mut self,
-        region: Option<LoopIx>,
+        region: Option<LoopId>,
         norm: &mut Normalizer,
         tree: &mut StructTree,
         meter: &mut Meter,
-        scratch: &mut Scratch,
+        scratch: &mut Charged,
     ) -> Result<StmtId, Error> {
         let (sc, loops) = (self.sc, self.loops);
         norm.enter(loops, region, meter)?;
         self.collect_items(region, meter, scratch)?;
         let count = self.items.len();
         for i in 0..count {
-            let n = item_node(loops, *at(&self.items, i)?)?;
+            let n = item_node(loops, *at(&self.items, i)?);
             *at_mut(&mut self.local, n.index())? = to_u32(i)?;
         }
         let entry_node = match region {
-            Some(r) => loops
-                .header(r)
-                .ok_or_else(|| invariant("region loop out of range"))?,
+            Some(r) => loops.forest.header(r),
             None => sc.entry(),
         };
         let entry = *at(&self.local, entry_node.index())?;
@@ -272,9 +268,9 @@ impl Builder<'_> {
     /// The region's items: own blocks, then directly nested loops.
     fn collect_items(
         &mut self,
-        region: Option<LoopIx>,
+        region: Option<LoopId>,
         meter: &mut Meter,
-        scratch: &mut Scratch,
+        scratch: &mut Charged,
     ) -> Result<(), Error> {
         let (sc, loops) = (self.sc, self.loops);
         self.items.clear();
@@ -292,7 +288,7 @@ impl Builder<'_> {
             None => {
                 for (n, _) in sc.blocks() {
                     meter.tick(1)?;
-                    if loops.innermost(n).is_none() {
+                    if loops.forest.innermost(n).is_none() {
                         scratch.push(meter, &mut self.items, Item::Own(n))?;
                     }
                 }
@@ -312,7 +308,7 @@ impl Builder<'_> {
         entry: u32,
         tree: &mut StructTree,
         meter: &mut Meter,
-        scratch: &mut Scratch,
+        scratch: &mut Charged,
     ) -> Result<StmtId, Error> {
         let sc = self.sc;
         let count = self.items.len();
@@ -385,7 +381,7 @@ impl Builder<'_> {
         x: u32,
         tree: &mut StructTree,
         meter: &mut Meter,
-        scratch: &mut Scratch,
+        scratch: &mut Charged,
     ) -> Result<StmtId, Error> {
         let (sc, loops) = (self.sc, self.loops);
         let stmt = match item {

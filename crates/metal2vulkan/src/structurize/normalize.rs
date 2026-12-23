@@ -18,8 +18,8 @@
 //! innermost loop first) and the classification of every edge target seen from a region
 //! (`Normalizer::classify`).
 
-use super::cfg::{at, at_mut, invariant, to_u32, Node, SelVar};
-use super::loops::{Kept, LoopIx, Loops, NONE};
+use super::cfg::{at, at_mut, invariant, to_u32, Charged, Node, SelVar};
+use super::loops::{LoopId, Loops, NONE};
 use crate::budget::Meter;
 use crate::error::Error;
 
@@ -42,9 +42,9 @@ pub(super) struct Normalizer {
     exit_sel: Vec<u32>,
     /// Node -> its index among the current region loop's exit targets (valid only for them).
     exit_slot: Vec<u32>,
-    region: Option<LoopIx>,
+    region: Option<LoopId>,
     selectors: u32,
-    kept: Kept,
+    kept: Charged,
 }
 
 impl Normalizer {
@@ -56,9 +56,9 @@ impl Normalizer {
         first_selector: u32,
         meter: &mut Meter,
     ) -> Result<Normalizer, Error> {
-        let mut kept = Kept::default();
+        let mut kept = Charged::default();
         let tables = (|| {
-            let mut exit_sel = kept.filled(meter, loops.len(), NONE)?;
+            let mut exit_sel = kept.filled(meter, loops.forest.len(), NONE)?;
             let exit_slot = kept.filled(meter, nodes, NONE)?;
             let mut next = first_selector;
             for l in loops.innermost_first() {
@@ -94,7 +94,7 @@ impl Normalizer {
     }
 
     /// The exit selector of `l`, when it has two or more exit targets.
-    pub(super) fn exit_sel(&self, l: LoopIx) -> Option<SelVar> {
+    pub(super) fn exit_sel(&self, l: LoopId) -> Option<SelVar> {
         self.exit_sel
             .get(l.index())
             .copied()
@@ -106,7 +106,7 @@ impl Normalizer {
     pub(super) fn enter(
         &mut self,
         loops: &Loops,
-        region: Option<LoopIx>,
+        region: Option<LoopId>,
         meter: &mut Meter,
     ) -> Result<(), Error> {
         self.region = region;
@@ -124,19 +124,19 @@ impl Normalizer {
     /// P1 establishes: `Error::Internal(Invariant)`.
     pub(super) fn classify(&self, loops: &Loops, t: Node) -> Result<Target, Error> {
         if let Some(r) = self.region {
-            if loops.header(r) == Some(t) {
+            if loops.forest.header(r) == t {
                 return Ok(Target::Continue);
             }
-            if !loops.contains(r, t) {
+            if !loops.forest.contains(r, t) {
                 return Ok(Target::Exit(*at(&self.exit_slot, t.index())?));
             }
         }
-        let inner = loops.innermost(t);
+        let inner = loops.forest.innermost(t);
         if inner == self.region {
             return Ok(Target::Local(t));
         }
-        match loops.loop_of_header(t) {
-            Some(c) if loops.parent(c) == self.region => Ok(Target::Local(t)),
+        match loops.forest.loop_of_header(t) {
+            Some(c) if loops.forest.parent(c) == self.region => Ok(Target::Local(t)),
             _ => Err(invariant(format!(
                 "edge into {t:?} enters loop {inner:?} below region {:?} not at a child header",
                 self.region

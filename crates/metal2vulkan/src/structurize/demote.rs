@@ -13,8 +13,7 @@
 //! construction, so control's `NonDemotableMerge` cannot arise here. A view that lists a value
 //! twice breaks its contract: `Error::Internal(Invariant)`.
 
-use super::cfg::{invariant, with_scratch, Scratch};
-use super::loops::Kept;
+use super::cfg::{invariant, with_scratch, Charged};
 use super::CfgView;
 use crate::air::ir::ValueId;
 use crate::budget::Meter;
@@ -46,7 +45,7 @@ pub(super) struct Demoted {
 /// P4. On error nothing stays charged to `meter`'s ledger.
 pub(super) fn demote(view: &impl CfgView, meter: &mut Meter) -> Result<Demoted, Error> {
     let (cross, phis) = (view.cross_block_values(), view.phis());
-    let mut kept = Kept::default();
+    let mut kept = Charged::default();
     let result = with_scratch(meter, |meter, scratch| {
         distinct(
             cross.iter().map(|(v, _)| *v),
@@ -94,7 +93,7 @@ fn distinct(
     len: usize,
     what: &str,
     meter: &mut Meter,
-    scratch: &mut Scratch,
+    scratch: &mut Charged,
 ) -> Result<(), Error> {
     let mut sorted = scratch.with_capacity(meter, len)?;
     sorted.extend(values);
@@ -114,9 +113,9 @@ fn distinct(
 fn kept_ty<'t>(
     ty: &'t DemoteTy,
     stack: &mut Vec<&'t DemoteTy>,
-    kept: &mut Kept,
+    kept: &mut Charged,
     meter: &mut Meter,
-    scratch: &mut Scratch,
+    scratch: &mut Charged,
 ) -> Result<DemoteTy, Error> {
     meter.tick(1)?;
     let mut heap = 0usize;

@@ -15,7 +15,7 @@
 //! - **P1** ([`irreducible`]): multi-entry dispatch until the graph is reducible,
 //!   refusing tangled irreducible regions (`IrreducibleConvergent`), nesting deeper than
 //!   `Limit::IrreducibleDepth`, and output above `Limit::OutputBlocks`.
-//! - **P2** ([`loops`]): the loop nest of the reducible graph, its natural loops.
+//! - **P2** ([`loops`]): the loops of the reducible graph, its natural loops.
 //! - **P3** is retired: no loop-exit tail joins its loop. AGX runs a tail
 //!   after the loop it leaves, with every invocation that left through it, and so does P5's exit
 //!   dispatch.
@@ -131,8 +131,7 @@ pub fn prepare(view: &impl CfgView, meter: &mut Meter) -> Result<Prepared, Error
     let mut sc = prune::prune(view, meter)?;
     let output_cap = output_blocks_cap(sc.len() as u64, sc.edge_count() as u64);
     let prepared = irreducible::resolve_capped(&mut sc, view, meter, output_cap)
-        .and_then(|()| loops::LoopNest::compute(&sc, meter))
-        .and_then(|nest| nest.finish(&sc, meter));
+        .and_then(|()| loops::Loops::compute(&sc, meter));
     match prepared {
         Ok(loops) => Ok(Prepared {
             cfg: sc,
@@ -162,7 +161,7 @@ fn structure_prepared(
     meter: &mut Meter,
 ) -> Result<tree::Structured, Error> {
     let (sc, loops) = (&prepared.cfg, &prepared.loops);
-    let charged = loops.loops().len() * std::mem::size_of::<Unrolling>();
+    let charged = loops.forest.len() * std::mem::size_of::<Unrolling>();
     meter.charge(charged)?;
     let result = loop_unrolling(view, sc, loops, meter)
         .and_then(|unrolling| structure_loops(view, prepared, &unrolling, meter));
@@ -179,8 +178,8 @@ fn loop_unrolling(
     loops: &loops::Loops,
     meter: &mut Meter,
 ) -> Result<Vec<Unrolling>, Error> {
-    let mut out = Vec::with_capacity(loops.loops().len());
-    for l in loops.loops() {
+    let mut out = Vec::with_capacity(loops.forest.len());
+    for l in loops.forest.loops() {
         let mut asked = Unrolling::Driver;
         for node in loops.own_blocks(l) {
             meter.tick(1)?;

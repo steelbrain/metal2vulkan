@@ -21,7 +21,7 @@ use std::ops::Range;
 
 use super::cfg::{Content, Node, StructCfg, Term};
 use super::irreducible;
-use super::loops::{LoopNest, Loops};
+use super::loops::Loops;
 use super::prune;
 use super::testkit::generate::{self, Rng};
 use super::testkit::interp::{check_trace_equivalence, describe};
@@ -99,24 +99,40 @@ fn check_loops(sc: &StructCfg, loops: &Loops) {
     let mut m = meter();
     let cfg = Cfg::build(sc, &mut m).unwrap();
     let dom = DomTree::compute(&cfg, &mut m).unwrap();
-    let natural = LoopForest::compute(&cfg, &mut m).unwrap();
-    assert!(natural.is_reducible_graph());
-    assert_eq!(
-        natural.len(),
-        loops.len(),
-        "P2 must not create or drop loops"
-    );
-    for l in loops.loops() {
-        let h = loops.header(l).unwrap();
-        assert_eq!(loops.loop_of_header(h), Some(l));
-        let blocks: BTreeSet<Node> = loops.blocks(l).collect();
-        assert_eq!(blocks.len(), loops.blocks(l).len(), "a block listed twice");
-        // The loop is the natural loop of the same header: no exit tail joins it.
-        let nl = natural.loop_of_header(h).expect("header of a natural loop");
-        let natural_blocks: BTreeSet<Node> = natural.blocks(nl).collect();
-        assert_eq!(blocks, natural_blocks, "{l:?} is not its natural loop");
+    assert!(loops.forest.is_reducible_graph());
+    // The order the later passes take the loops in: a preorder walk whose siblings come by
+    // ascending RPO of their headers, last to first.
+    let mut walk = Vec::new();
+    let mut stack: Vec<_> = loops.top_level().collect();
+    stack.reverse();
+    while let Some(l) = stack.pop() {
+        walk.push(l);
+        let nested: Vec<_> = loops.children(l).collect();
+        assert!(nested.iter().all(|&c| loops.forest.parent(c) == Some(l)));
+        let rpo = |&c: &_| cfg.rpo_number(loops.forest.header(c));
+        assert!(nested.is_sorted_by_key(rpo));
+        stack.extend(nested.into_iter().rev());
+    }
+    assert_eq!(walk.len(), loops.forest.len(), "a loop no walk reaches");
+    walk.reverse();
+    assert_eq!(loops.innermost_first().collect::<Vec<_>>(), walk);
+    for l in loops.forest.loops() {
+        let h = loops.forest.header(l);
+        assert_eq!(loops.forest.loop_of_header(h), Some(l));
+        let blocks: BTreeSet<Node> = loops.forest.blocks(l).collect();
+        assert_eq!(
+            blocks.len(),
+            loops.forest.blocks(l).len(),
+            "a block listed twice"
+        );
+        let own: Vec<Node> = loops.own_blocks(l).collect();
+        assert!(own.is_sorted_by_key(|&b| cfg.rpo_number(b)));
+        let of_loop = |b: &&Node| loops.forest.innermost(**b) == Some(l);
+        let expected: BTreeSet<Node> = blocks.iter().filter(of_loop).copied().collect();
+        assert_eq!(own.iter().copied().collect::<BTreeSet<_>>(), expected);
+        assert_eq!(own.len(), expected.len(), "an own block listed twice");
         for &b in &blocks {
-            assert!(loops.contains(l, b));
+            assert!(loops.forest.contains(l, b));
             assert!(dom.dominates(h, b), "{h:?} does not dominate member {b:?}");
             if b != h {
                 for p in cfg.predecessors(b) {
@@ -128,9 +144,9 @@ fn check_loops(sc: &StructCfg, loops: &Loops) {
                 }
             }
         }
-        if let Some(p) = loops.parent(l) {
-            assert!(loops.loop_contains(p, l));
-            assert!(blocks.iter().all(|&b| loops.contains(p, b)));
+        if let Some(p) = loops.forest.parent(l) {
+            assert!(loops.forest.loop_contains(p, l));
+            assert!(blocks.iter().all(|&b| loops.forest.contains(p, b)));
         }
         // Exit targets: exactly the successors outside the loop, in RPO.
         let mut exits: Vec<Node> = blocks
@@ -144,10 +160,14 @@ fn check_loops(sc: &StructCfg, loops: &Loops) {
         assert_eq!(loops.exits(l).collect::<Vec<_>>(), exits);
     }
     for (n, _) in sc.blocks() {
-        let member_of: Vec<_> = loops.loops().filter(|&l| loops.contains(l, n)).collect();
-        match loops.innermost(n) {
+        let member_of: Vec<_> = loops
+            .forest
+            .loops()
+            .filter(|&l| loops.forest.contains(l, n))
+            .collect();
+        match loops.forest.innermost(n) {
             None => assert!(member_of.is_empty()),
-            Some(i) => assert!(member_of.iter().all(|&l| loops.loop_contains(l, i))),
+            Some(i) => assert!(member_of.iter().all(|&l| loops.forest.loop_contains(l, i))),
         }
     }
 }
@@ -194,8 +214,7 @@ fn check(g: &TestCfg, seeds: Range<u64>) -> Result<(), Error> {
     }
 
     let before = describe(&sc);
-    let nest = LoopNest::compute(&sc, &mut m).unwrap();
-    let loops = nest.finish(&sc, &mut m).unwrap();
+    let loops = Loops::compute(&sc, &mut m).unwrap();
     assert_eq!(describe(&sc), before, "P2 changed an edge");
     assert_eq!(
         m.ledger(),
@@ -570,7 +589,7 @@ fn deep_graphs_do_not_recurse() {
     let g = TestCfg::from_successors(&succ);
     let mut m = meter();
     let p = prepare(&g, &mut m).unwrap();
-    assert_eq!(p.loops.len(), depth as usize);
+    assert_eq!(p.loops.forest.len(), depth as usize);
     p.release(&mut m);
 }
 

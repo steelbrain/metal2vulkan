@@ -20,7 +20,7 @@ use super::interp::{End, Run};
 use super::view::{TestCfg, TestKind};
 use crate::air::ir::{BlockId, ValueId};
 use crate::structurize::cfg::Content;
-use crate::structurize::loops::LoopIx;
+use crate::structurize::loops::LoopId;
 use crate::structurize::Prepared;
 
 /// Per original block, the lane sets of its executions, sorted (so multisets compare as
@@ -75,13 +75,13 @@ pub fn ideal(g: &TestCfg, p: &Prepared, seeds: &[u64], events: usize) -> Option<
 }
 
 /// The loops of the prepared graph containing original block `b`, outermost first.
-fn chain(p: &Prepared, b: BlockId) -> Vec<LoopIx> {
+fn chain(p: &Prepared, b: BlockId) -> Vec<LoopId> {
     let n = p.cfg.node_of(b).expect("reachable block");
     let mut out = Vec::new();
-    let mut l = p.loops.innermost(n);
+    let mut l = p.loops.forest.innermost(n);
     while let Some(x) = l {
         out.push(x);
-        l = p.loops.parent(x);
+        l = p.loops.forest.parent(x);
     }
     out.reverse();
     out
@@ -98,7 +98,7 @@ fn run_keyed(
 ) -> Run {
     let mut h = Hash::seeded(seed);
     let mut trace = Vec::new();
-    let mut stack: Vec<(LoopIx, u32)> = Vec::new();
+    let mut stack: Vec<(LoopId, u32)> = Vec::new();
     let mut b = BlockId::new(0);
     let end = loop {
         if trace.len() == events {
@@ -108,7 +108,10 @@ fn run_keyed(
         h.exec(b);
         let n = p.cfg.node_of(b).expect("reachable block");
         let loops = chain(p, b);
-        while stack.last().is_some_and(|(l, _)| !p.loops.contains(*l, n)) {
+        while stack
+            .last()
+            .is_some_and(|(l, _)| !p.loops.forest.contains(*l, n))
+        {
             stack.pop();
         }
         assert!(
@@ -117,14 +120,14 @@ fn run_keyed(
         );
         let depth = stack.len();
         if let Some((l, count)) = stack.last_mut() {
-            if p.loops.header(*l) == Some(n) && loops.len() == depth {
+            if p.loops.forest.header(*l) == n && loops.len() == depth {
                 *count += 1;
             }
         }
         for l in &loops[stack.len()..] {
             assert_eq!(
-                p.loops.header(*l),
-                Some(n),
+                p.loops.forest.header(*l),
+                n,
                 "{l:?} entered below its header"
             );
             stack.push((*l, 1));

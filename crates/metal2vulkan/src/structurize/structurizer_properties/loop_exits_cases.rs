@@ -21,10 +21,11 @@ fn loops_of(succ: &[Vec<u32>]) -> BTreeMap<u32, BTreeSet<u32>> {
     };
     let loops = p
         .loops
+        .forest
         .loops()
         .map(|l| {
-            let h = original(p.loops.header(l).unwrap());
-            (h, p.loops.blocks(l).map(original).collect())
+            let h = original(p.loops.forest.header(l));
+            (h, p.loops.forest.blocks(l).map(original).collect())
         })
         .collect();
     p.release(&mut m);
