@@ -63,7 +63,7 @@ fn pending(event: &Event) -> Vec<u64> {
 /// The value the GPU's signals raised `event` to, as a host wait confirmed it, no host set in it.
 fn signalled(event: &Event) -> u64 {
     let state = lock(&event.inner().state);
-    (event.inner().reached(&state, None)).expect("the progress timeline's value")
+    event.inner().reached(&state, None)
 }
 
 /// The holds for an event's value the submit thread made, of every length.

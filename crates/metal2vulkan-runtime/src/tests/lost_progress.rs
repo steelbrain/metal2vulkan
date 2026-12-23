@@ -30,12 +30,12 @@ fn a_value_above_every_submission_s_is_a_lost_device() {
 mod on_device {
     use super::LOST;
     use crate::tests::command::on_device::{
-        each_device, fill, finished, shared_event, within, Arena, Busy,
+        each_device, fill, finished, shared_event, within, Arena, Busy, PATIENCE,
     };
     use crate::tests::labels::Label;
     use crate::{CommandBufferError, CommandBufferStatus};
     use std::sync::atomic::{AtomicU64, Ordering::SeqCst};
-    use std::sync::Arc;
+    use std::sync::{mpsc, Arc};
     use std::time::Duration;
 
     /// `count` command buffers, each a submission of its own held behind a gate, each signalling
@@ -137,5 +137,83 @@ mod on_device {
     #[test]
     fn command_buffers_a_lost_device_reports_complete_end_lost() {
         ends_lost(Label::LostProgressTwo, 2, false);
+    }
+
+    /// A shared event's value a GPU signal raised, which the host has read before the completion
+    /// thread took the signal in, stays at the device's loss: the consumer's report, or the
+    /// semaphores' answers (`answered`). The thread is held in a completed handler from before the
+    /// signal until past the loss. Then a host wait for that value answers true and its listener
+    /// has run with it, and neither for the signal still behind a gate.
+    fn keeps_a_value_seen(label: Label, answered: bool) {
+        each_device(label, |name, _, device| {
+            let core = device.core();
+            let mut arena = Arena::new(&device);
+            let filled = arena.buffer();
+            let event = shared_event(&device);
+            let heard = [(); 2].map(|()| Arc::new(AtomicU64::new(0)));
+            for (value, heard) in [5, 6].into_iter().zip(&heard) {
+                let hears = Arc::clone(heard);
+                (event.notify_listener(value, move |value| hears.store(value, SeqCst)))
+                    .expect("a listener");
+            }
+            let queue = device.new_command_queue(4).expect("a queue");
+            let (entered, enters) = mpsc::channel();
+            let (go, goes) = mpsc::channel::<()>();
+            let holder = queue.command_buffer().expect("a command buffer");
+            fill(&holder, &filled, 7);
+            (holder.add_completed_handler(move |_| {
+                entered.send(()).expect("the test waits");
+                let _ = goes.recv_timeout(PATIENCE);
+            }))
+            .expect("a handler");
+            holder.commit().expect("a commit");
+            (enters.recv_timeout(PATIENCE)).expect("the handler that holds the thread");
+
+            let signals = |value: u64| {
+                let command_buffer = queue.command_buffer().expect("a command buffer");
+                fill(&command_buffer, &filled, 7);
+                (command_buffer.encode_signal_event(event.as_event(), value)).expect("a signal");
+                command_buffer.commit().expect("a commit");
+                command_buffer
+            };
+            let first = signals(5);
+            within("the signal", || event.signaled_value() == 5);
+            let busy = Busy::new(&device);
+            let second = signals(6);
+            within("the submission", || {
+                core.done.command_buffers_in_flight() == 2
+            });
+            match answered {
+                true => core.lost_answers.store(true, SeqCst),
+                false => device.report_loss(LOST),
+            }
+            let at_loss = event.signaled_value();
+            go.send(()).expect("the handler waits");
+            within("the loss", || device.loss().is_some());
+            busy.open();
+            for command_buffer in [&holder, &first, &second] {
+                finished(name, command_buffer);
+            }
+            assert_eq!(at_loss, 5, "{name}: the value at the loss, the thread held");
+            assert_eq!(event.signaled_value(), 5, "{name}: the value past the loss");
+            for (value, met) in [(5, true), (6, false)] {
+                let waited = event.wait_until_signaled_value(value, Duration::ZERO);
+                assert_eq!(waited.expect("a wait"), met, "{name}: a wait for {value}");
+            }
+            within("the listener", || heard[0].load(SeqCst) == 5);
+            assert_eq!(heard[1].load(SeqCst), 0, "{name}: the other listener");
+            println!("lost progress: {name}: a value seen stays");
+            drop((holder, first, second, queue, event, busy, arena));
+        });
+    }
+
+    #[test]
+    fn a_value_the_host_saw_stays_at_a_loss_the_consumer_reports() {
+        keeps_a_value_seen(Label::LostProgressSeenReported, false);
+    }
+
+    #[test]
+    fn a_value_the_host_saw_stays_at_a_loss_the_semaphores_answer() {
+        keeps_a_value_seen(Label::LostProgressSeenAnswered, true);
     }
 }

@@ -1151,7 +1151,7 @@ fn round<'a>(core: &'a Arc<Core>, rounds: &mut Rounds) -> Option<MutexGuard<'a, 
     if state.lost {
         // The signals pending never come: the host waits for them end first.
         for event in state.watched.drain(..) {
-            event.lose();
+            event.lose(&mut fire);
         }
         if let Some(last) = state.flight.back().map(|retiree| retiree.value) {
             // Nothing is pending once the device is idle, which a lost device reaches at once:

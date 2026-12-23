@@ -852,6 +852,8 @@ labels! {
     LoopEnables = "loop_enables",
     LostProgressEvent = "lost_progress_event",
     LostProgressOne = "lost_progress_one",
+    LostProgressSeenAnswered = "lost_progress_seen_answered",
+    LostProgressSeenReported = "lost_progress_seen_reported",
     LostProgressTwo = "lost_progress_two",
     LostWritesDiscard = "lost_writes_discard",
     LostWritesEarlyTests = "lost_writes_early_tests",

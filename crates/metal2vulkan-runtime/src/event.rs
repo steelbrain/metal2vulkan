@@ -157,10 +157,7 @@ impl Event {
         let (signalled, floor) = {
             let state = lock(&inner.state);
             // A lost device answers with what was seen before the loss.
-            let signalled = inner
-                .reached(&state, None)
-                .map_or(state.observed, |reached| reached.max(state.observed));
-            (signalled, state.floor)
+            (inner.reached(&state, None), state.floor)
         };
         if let Some(coherence) = &inner.core.coherence {
             inner.seen(coherence, signalled);
@@ -256,9 +253,9 @@ impl SharedEvent {
             // before it are the host's first.
             let met = match state.floor.max(state.observed) >= value {
                 true => Some(state.observed),
-                false => (inner.reached(&state, Some(value)).ok())
-                    .filter(|&reached| reached >= value)
-                    .map(|reached| reached.max(state.observed)),
+                false => {
+                    Some(inner.reached(&state, Some(value))).filter(|&reached| reached >= value)
+                }
             };
             if let Some(signalled) = met {
                 drop(state);
@@ -337,25 +334,30 @@ impl EventInner {
     /// progress timeline's counter: the last of them it reached is waited for with a timeout of 0
     /// (the completion thread's module doc). `wanted` is a value the caller waits for: where that
     /// wait does not confirm the read, the first signal that reaches `wanted` is waited for in its
-    /// place. With nothing pending past what was confirmed it makes no call.
+    /// place. With nothing pending past what was confirmed it makes no call. Where the read or a
+    /// wait fails, as on a lost device, it is the value at what was confirmed before, so it never
+    /// falls.
+    pub(crate) fn reached(&self, state: &EventState, wanted: Option<u64>) -> u64 {
+        // A failure confirms nothing: the calls that submit and retire find the loss themselves.
+        let _ = self.confirm(state, wanted);
+        state.value_at(self.core.done.confirmed())
+    }
+
+    /// [`reached`](Self::reached)'s calls, which raise what the device's host waits confirmed.
     ///
-    /// Err: [`Error::Vulkan`] where the read or a wait fails, `VK_ERROR_DEVICE_LOST` for a counter
-    /// above every submission's value too (`complete::judge`).
-    pub(crate) fn reached(&self, state: &EventState, wanted: Option<u64>) -> Result<u64, Error> {
+    /// Err: the read's or a wait's failure, `VK_ERROR_DEVICE_LOST` for a counter above every
+    /// submission's value too (`complete::judge`).
+    fn confirm(&self, state: &EventState, wanted: Option<u64>) -> Result<(), DeviceLoss> {
         let done = &self.core.done;
         let confirmed = done.confirmed();
         if (state.pending.back()).is_none_or(|&(progress, _)| progress <= confirmed) {
-            return Ok(state.value_at(confirmed));
+            return Ok(());
         }
-        let of = |loss: DeviceLoss| Error::Vulkan {
-            call: loss.call,
-            result: loss.result,
-        };
         #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
         self.core
             .counters
             .event_read(crate::counters::event_step::READ);
-        let read = state.last_at(done.read(&self.core).map_err(of)?);
+        let read = state.last_at(done.read(&self.core)?);
         let wanted = wanted.and_then(|value| state.first_reaching(value));
         let first = read.filter(|&read| confirmed < read);
         let second =
@@ -365,8 +367,9 @@ impl EventInner {
             self.core
                 .counters
                 .event_read(crate::counters::event_step::WAIT);
-            if complete::reached_by_wait(&self.core, progress).map_err(of)? {
-                return Ok(state.value_at(done.confirm(progress)));
+            if complete::reached_by_wait(&self.core, progress)? {
+                done.confirm(progress);
+                return Ok(());
             }
         }
         #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
@@ -375,7 +378,7 @@ impl EventInner {
                 .counters
                 .event_read(crate::counters::event_step::NOT_YET);
         }
-        Ok(state.value_at(confirmed))
+        Ok(())
     }
 
     /// In a round of the completion side, which a host wait told the submissions up to `progress`
@@ -384,28 +387,23 @@ impl EventInner {
     /// that value. Returns whether signals are still pending.
     pub(crate) fn observe(&self, progress: u64, fire: &mut Vec<(Listener, u64)>) -> bool {
         let mut state = lock(&self.state);
-        let seen = (state.pending).partition_point(|&(at, _)| at <= progress);
-        let last = state.pending.drain(..seen).next_back();
-        if let Some((_, value)) = last {
-            state.observed = value;
+        if state.see(progress) {
             self.changed.notify_all();
         }
-        let value = state.observed.max(state.floor);
-        fire.extend(
-            state
-                .listeners
-                .extract_if(.., |(at, _)| *at <= value)
-                .map(|(_, listener)| (listener, value)),
-        );
+        state.take_reached(fire);
         if state.pending.is_empty() {
             state.watched = false;
         }
         state.watched
     }
 
-    /// At a loss: the pending signals never come, so the host waits for them end.
-    pub(crate) fn lose(&self) {
+    /// In a round of the completion side, at a loss: the pending signals never come, so the host
+    /// waits for them end. Those of the submissions a host wait confirmed came before it, and the
+    /// host may have seen their value: they are taken in first, as [`observe`](Self::observe) does.
+    pub(crate) fn lose(&self, fire: &mut Vec<(Listener, u64)>) {
         let mut state = lock(&self.state);
+        state.see(self.core.done.confirmed());
+        state.take_reached(fire);
         state.lost = true;
         state.pending.clear();
         state.watched = false;
@@ -432,6 +430,27 @@ impl EventState {
         self.submitted = value;
         self.signaller = committed;
         self.pending.push_back((UNSUBMITTED, value));
+    }
+
+    /// The submissions up to `progress` completed: the pending signals they carry are seen, and the
+    /// event's value is the last one's. Whether there was one.
+    fn see(&mut self, progress: u64) -> bool {
+        let seen = (self.pending).partition_point(|&(at, _)| at <= progress);
+        let last = self.pending.drain(..seen).next_back();
+        if let Some((_, value)) = last {
+            self.observed = value;
+        }
+        last.is_some()
+    }
+
+    /// Takes out the listeners the event's value reaches, each with that value.
+    fn take_reached(&mut self, fire: &mut Vec<(Listener, u64)>) {
+        let value = self.observed.max(self.floor);
+        fire.extend(
+            (self.listeners)
+                .extract_if(.., |(at, _)| *at <= value)
+                .map(|(_, listener)| (listener, value)),
+        );
     }
 
     /// The event's GPU value once every submission up to `progress` completed.
