@@ -27,13 +27,12 @@ use crate::budget::Meter;
 use crate::error::Error;
 use crate::intrinsics::{AirIntrinsic, Fragment};
 use crate::ir::{
-    AddrSpace, Align, BinOp, Block, Body, Call, Callee, CastOp, Const, ConstId, Constant, FastMath,
-    FloatPredicate, Idx, Inst, InstId, InstKind, IntFlags, IntPredicate, ModuleParts, Type, TypeId,
-    Value,
+    AddrSpace, Align, BinOp, Body, Call, Callee, CastOp, Const, ConstId, Constant, FastMath,
+    FloatPredicate, Inst, InstKind, IntFlags, IntPredicate, ModuleParts, Type, TypeId, Value,
 };
 
 use super::rate_map_data as format;
-use super::rewrite::invariant;
+use super::rewrite::{self, invariant, Becomes};
 
 /// The direction of a decoded call.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -461,7 +460,7 @@ impl Sink<'_> {
 }
 
 /// The number of instructions one call of `shape` becomes.
-fn decoder_len(shape: Shape, v: &Vocab, m: &mut Meter) -> Result<u32, Error> {
+fn decoder_len(shape: Shape, v: &Vocab, m: &mut Meter) -> Result<u64, Error> {
     let mut scratch = Body::default();
     let mut s = Sink {
         out: &mut scratch,
@@ -471,7 +470,7 @@ fn decoder_len(shape: Shape, v: &Vocab, m: &mut Meter) -> Result<u32, Error> {
     s.decode(shape, any, any, any, m)?;
     let len = scratch.insts.len();
     scratch.release(m);
-    u32::try_from(len).map_err(|_| invariant("decoder length"))
+    Ok(len as u64)
 }
 
 /// Replace every rate-map call of `body` by its decoder.
@@ -480,7 +479,7 @@ pub(super) fn expand(body: Body, parts: &mut ModuleParts, m: &mut Meter) -> Resu
         return Ok(body);
     }
     let v = Vocab::new(parts, m)?;
-    let mut lens = [0u32; Shape::ALL.len()];
+    let mut lens = [0u64; Shape::ALL.len()];
     for (len, shape) in lens.iter_mut().zip(Shape::ALL) {
         *len = decoder_len(shape, &v, m)?;
     }
@@ -490,81 +489,26 @@ pub(super) fn expand(body: Body, parts: &mut ModuleParts, m: &mut Meter) -> Resu
             .map(|(_, len)| len)
             .ok_or_else(|| invariant("a decoder shape not measured"))
     };
-    // Each old instruction's id in the output: a decoded call's is its decoder's last.
-    let mut result = Vec::new();
-    m.reserve(&mut result, body.insts.len())?;
-    let mut next = 0u32;
-    for (_, inst) in body.insts.iter() {
-        let n = match decoded(&inst.kind) {
-            Some((shape, _)) => len_of(shape)?,
-            None => 1,
-        };
-        next = next
-            .checked_add(n)
-            .ok_or_else(|| invariant("instruction ids"))?;
-        result.push(InstId::new(next - 1));
-    }
-    let map = |val: Value| -> Result<Value, Error> {
-        match val {
-            Value::Inst(i) => result
-                .get(i.index())
-                .map(|&n| Value::Inst(n))
-                .ok_or_else(|| invariant("an operand out of range")),
-            other => Ok(other),
-        }
-    };
-    let mut out = Body::default();
-    for (_, block) in body.blocks.iter() {
-        m.tick(1)?;
-        let start = InstId::new(u32::try_from(out.insts.len()).map_err(|_| invariant("ids"))?);
-        for i in block.inst_ids() {
-            let inst = body
-                .insts
-                .get(i)
-                .ok_or_else(|| invariant("instruction out of range"))?;
-            match decoded(&inst.kind) {
-                Some((shape, call)) => {
-                    let [c, ptr, layer] = call.args.as_ref() else {
-                        return Err(invariant("a rate-map call without three operands"));
-                    };
-                    let (c, ptr, layer) = (map(*c)?, map(*ptr)?, map(*layer)?);
-                    let mut s = Sink {
-                        out: &mut out,
-                        v: &v,
-                    };
-                    s.decode(shape, c, ptr, layer, m)?;
-                }
-                None => {
-                    let mut kind = inst.kind.clone();
-                    let mut failed = None;
-                    kind.for_each_value_mut(|val| match map(*val) {
-                        Ok(n) => *val = n,
-                        Err(e) => {
-                            failed.get_or_insert(e);
-                        }
-                    });
-                    if let Some(e) = failed {
-                        return Err(e);
-                    }
-                    out.push_inst(Inst { ty: inst.ty, kind }, m)?;
-                }
-            }
-            let want = result.get(i.index()).map(|r| r.index() + 1);
-            if want != Some(out.insts.len()) {
-                return Err(invariant("the decoder's length differs from its measure"));
-            }
-        }
-        let end = InstId::new(u32::try_from(out.insts.len()).map_err(|_| invariant("ids"))?);
-        out.blocks.push(
-            Block {
-                start,
-                end,
-                name: block.name,
-            },
-            m,
-        )?;
-    }
-    m.release(result.len().saturating_mul(std::mem::size_of::<InstId>()));
+    let out = rewrite::expand(
+        &body,
+        &mut (),
+        |_, _, inst, _| match decoded(&inst.kind) {
+            Some((shape, _)) => Ok(Becomes::Insts(len_of(shape)?)),
+            None => Ok(Becomes::Itself),
+        },
+        |_, out, (_, inst), renamed, m| {
+            let Some((shape, call)) = decoded(&inst.kind) else {
+                return Ok(false);
+            };
+            let [c, ptr, layer] = call.args.as_ref() else {
+                return Err(invariant("a rate-map call without three operands"));
+            };
+            let [c, ptr, layer] = [*c, *ptr, *layer].map(|v| renamed.value(v));
+            Sink { out, v: &v }.decode(shape, c?, ptr?, layer?, m)?;
+            Ok(true)
+        },
+        m,
+    )?;
     // The body the decoders replaced is freed.
     body.release(m);
     Ok(out)
