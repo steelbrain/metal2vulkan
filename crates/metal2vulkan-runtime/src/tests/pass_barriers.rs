@@ -180,7 +180,10 @@ fn every_write_outside_a_rendering_is_noted_for_the_next_barrier() {
     let mut found = Vec::new();
     let mut wrong = Vec::new();
     for (path, text) in crate::tests::product_sources() {
-        let file = path.rsplit('/').next().expect("a file's name").to_owned();
+        // Windows parts a path's names with a backslash.
+        let file = (path.rsplit(['/', '\\']).next())
+            .expect("a file's name")
+            .to_owned();
         let lines: Vec<&str> = (text.lines())
             .map(|line| line.split("//").next().unwrap_or_default())
             .collect();
