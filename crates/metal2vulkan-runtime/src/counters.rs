@@ -149,10 +149,13 @@ pub(crate) enum FirstUse {
     /// A state's main pipeline, which its `finish_pipeline` makes, met by a dispatch or a draw
     /// before that make ended ([`Metrics::first_use_unfinished_waits`]).
     Unfinished,
+    /// A kernel or a draw of the runtime's own, which no state of the program names
+    /// ([`Metrics::first_use_own_waits`]).
+    Own,
 }
 
 /// The number of [`FirstUse`] sites.
-const FIRST_USE_SITES: usize = FirstUse::Unfinished as usize + 1;
+const FIRST_USE_SITES: usize = FirstUse::Own as usize + 1;
 
 /// One of a render content's two graphics pipeline libraries a `VkPipeline` links, counted on its
 /// own in [`Metrics`].
@@ -3111,12 +3114,13 @@ impl Counters {
         };
         let first_use =
             |site: FirstUse| (a.first_use_sites[site as usize].each_ref()).map(|n| n.load(Relaxed));
-        let [variant, lines, points, raster, unfinished] = [
+        let [variant, lines, points, raster, unfinished, own] = [
             FirstUse::Variant,
             FirstUse::Lines,
             FirstUse::Points,
             FirstUse::Raster,
             FirstUse::Unfinished,
+            FirstUse::Own,
         ]
         .map(first_use);
         let made_ahead = (a.made_ahead.each_ref()).map(|n| n.load(Relaxed));
@@ -3295,6 +3299,9 @@ impl Counters {
             first_use_unfinished_waits: unfinished[0],
             first_use_unfinished_wait_nanos: unfinished[1],
             first_use_unfinished_wait_max_nanos: unfinished[2],
+            first_use_own_waits: own[0],
+            first_use_own_wait_nanos: own[1],
+            first_use_own_wait_max_nanos: own[2],
             made_ahead_variants: made_ahead[0],
             made_ahead_variant_nanos: made_ahead[1],
             word_pipelines_created: word_pipelines[0],
@@ -4226,9 +4233,10 @@ pub struct Metrics {
     /// for a workgroup size (a threadgroup size, or the tile of an image-only kernel's grid more
     /// than one deep) or threadgroup memory lengths no state of the kernel's content had run with
     /// before, for a render content's first draw of lines or of points, or under the depth
-    /// clip mode `Clamp` or the triangle fill mode `Lines`, or for a state's main pipeline
+    /// clip mode `Clamp` or the triangle fill mode `Lines`, for a state's main pipeline
     /// before its `finish_pipeline` had made it
-    /// ([`first_use_unfinished_waits`](Self::first_use_unfinished_waits)).
+    /// ([`first_use_unfinished_waits`](Self::first_use_unfinished_waits)), or for a kernel or a
+    /// draw of the runtime's own ([`first_use_own_waits`](Self::first_use_own_waits)).
     pub first_use_waits: u64,
     /// The nanoseconds of [`host_time`](crate::host_time) the first-use waits took, in total.
     pub first_use_wait_nanos: u64,
@@ -4287,6 +4295,18 @@ pub struct Metrics {
     /// The longest of the [`first_use_unfinished_waits`](Self::first_use_unfinished_waits), in
     /// nanoseconds; a maximum since the device was made.
     pub first_use_unfinished_wait_max_nanos: u64,
+    /// Of the [`first_use_waits`](Self::first_use_waits), those for a kernel or a draw of the
+    /// runtime's own, which no state of the program names: the sums of visibility results, a
+    /// two-plane or converted YCbCr attachment's loads and stores, and copies between multisample
+    /// textures and buffers. The first call on the device that needs one translates it and makes
+    /// its pipeline, as it encodes. A call that waits while another thread makes one is not
+    /// counted.
+    pub first_use_own_waits: u64,
+    /// The nanoseconds of the [`first_use_own_waits`](Self::first_use_own_waits), in total.
+    pub first_use_own_wait_nanos: u64,
+    /// The longest of the [`first_use_own_waits`](Self::first_use_own_waits), in nanoseconds; a
+    /// maximum since the device was made.
+    pub first_use_own_wait_max_nanos: u64,
     /// The compute kernels' pipelines that
     /// [`prepare_dispatch`](crate::ComputePipelineState::prepare_dispatch) made on its caller's
     /// thread, ahead of the dispatches that run them (`vkCreateComputePipelines`).

@@ -504,7 +504,7 @@ mod on_device {
         each_device(Label::VisibilitySums, |name, _, device| {
             let state = state(name, &device, &d);
             let counters = device.counters();
-            let before = counters.metrics().visibility_results_summed;
+            let before = counters.metrics();
             let mut buffers = Buffers::new(&device);
             let (positions, colors) = triangles(&device, &mut buffers);
             let start: [u64; 8] = [100, 5, 7, CARRY, WRAP, 0, 2, 9];
@@ -583,8 +583,12 @@ mod on_device {
                 "{name}: the second command buffer's words"
             );
             // Each mode of the three `Accumulate` passes; the `Reset` pass's is copied in place.
-            let summed = counters.metrics().visibility_results_summed - before;
+            let after = counters.metrics();
+            let summed = after.visibility_results_summed - before.visibility_results_summed;
             assert_eq!(summed, 11, "{name}: the results summed");
+            // The first pass's end made the sum kernel's pipeline, for the later passes too.
+            let waits = after.first_use_own_waits - before.first_use_own_waits;
+            assert_eq!(waits, 1, "{name}: waits for a kernel of the runtime's own");
             println!("{name}: Accumulate passes summed into {second:x?}");
         });
     }

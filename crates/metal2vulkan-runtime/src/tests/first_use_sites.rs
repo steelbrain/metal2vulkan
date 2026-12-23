@@ -14,6 +14,7 @@ fn each_first_use_wait_adds_to_its_site_and_the_total() {
     counters.first_use_wait(FirstUse::Lines, 11_000);
     counters.first_use_wait(FirstUse::Points, 5_000);
     counters.first_use_wait(FirstUse::Raster, 13_000);
+    counters.first_use_wait(FirstUse::Own, 2_000);
     let m = counters.metrics();
     assert_eq!(
         (
@@ -49,11 +50,19 @@ fn each_first_use_wait_adds_to_its_site_and_the_total() {
     );
     assert_eq!(
         (
+            m.first_use_own_waits,
+            m.first_use_own_wait_nanos,
+            m.first_use_own_wait_max_nanos
+        ),
+        (1, 2_000, 2_000)
+    );
+    assert_eq!(
+        (
             m.first_use_waits,
             m.first_use_wait_nanos,
             m.first_use_wait_max_nanos
         ),
-        (5, 39_000, 13_000)
+        (6, 41_000, 13_000)
     );
 }
 

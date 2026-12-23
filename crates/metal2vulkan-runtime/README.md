@@ -6328,9 +6328,11 @@ while the driver's exit handler waited on a lock, with every runtime thread alre
   for a new workgroup size, threadgroup memory lengths, imageblock size or tiles), `first_use_line_waits` (a
   render content's line-class pipeline), `first_use_point_waits` (its point-class pipeline),
   `first_use_raster_waits` (its pipeline under the depth clip mode `Clamp` or the triangle fill
-  mode `Lines`) and `first_use_unfinished_waits` (a state's main pipeline, compute or render,
+  mode `Lines`), `first_use_unfinished_waits` (a state's main pipeline, compute or render,
   before its `finish_pipeline` made it, and the pipeline of a render state drawn without the
-  colours its pass lacks, which no `finish_pipeline` makes).
+  colours its pass lacks, which no `finish_pipeline` makes) and `first_use_own_waits` (a kernel or
+  a draw of the runtime's own: visibility results summed, a YCbCr attachment loaded or stored, a
+  multisample texture copied to or from a buffer).
   No dispatch lowers a function. `Counters::variant_makes(from)` answers the kept makes of
   kernels' `VkPipeline`s numbered `from` or later, the last 256 to end on the device, each a
   `VariantMake`: its key (the `DispatchVariant` its dispatches answer), who started it

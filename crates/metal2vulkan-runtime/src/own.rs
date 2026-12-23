@@ -12,10 +12,11 @@
 //! A kernel that reads an image of the runtime's own, which no index of set 1 names, reads it
 //! through a set 1 of its own that holds that image alone ([`Reads`]).
 
-use crate::counters::{Gauge, OWN};
+use crate::counters::{FirstUse, Gauge, OWN};
 use crate::device::{lock, Core};
 use crate::error::Error;
 use crate::pipeline::made_through_cache;
+use crate::times::host_time;
 use ash::vk;
 use metal2vulkan::pipeline::{
     own_draw, own_kernel, own_ycbcr_draw, OwnDrawModules, OwnKernel, SampleAspect, SampleBytes,
@@ -251,6 +252,11 @@ fn module(core: &Core, words: &[u32]) -> Result<vk::ShaderModule, Error> {
     })
 }
 
+/// The calling thread waited since `began` for a pipeline of the runtime's own.
+fn waited(core: &Core, began: u64) {
+    (core.counters).first_use_wait(FirstUse::Own, host_time().saturating_sub(began));
+}
+
 /// `kernel`'s pipeline of `layout` among `made`, made now where it is not yet
 /// ([`OwnKernels::pipeline`]).
 fn kernel_pipeline(
@@ -262,6 +268,7 @@ fn kernel_pipeline(
     if let Some(&(_, _, pipeline)) = made.iter().find(|(held, ..)| *held == kernel) {
         return Ok(pipeline);
     }
+    let began = host_time();
     let words = own_kernel(kernel, core.translator.profile()).map_err(Error::translation)?;
     let module = module(core, &words)?;
     let stage = vk::PipelineShaderStageCreateInfo::default()
@@ -280,6 +287,7 @@ fn kernel_pipeline(
     match pipeline {
         Ok(pipeline) => {
             made.push((kernel, module, pipeline));
+            waited(core, began);
             Ok(pipeline)
         }
         Err(error) => {
@@ -437,6 +445,7 @@ impl OwnKernels {
         if let Some(&(_, _, pipeline)) = drawn.iter().find(|(held, ..)| *held == key) {
             return Ok(pipeline);
         }
+        let began = host_time();
         let words = own_draw(key.write, core.translator.profile()).map_err(Error::translation)?;
         let multisample = vk::PipelineMultisampleStateCreateInfo::default()
             .rasterization_samples(key.samples)
@@ -485,6 +494,7 @@ impl OwnKernels {
         };
         let (modules, pipeline) = draw_pipeline(core, &words, states)?;
         drawn.push((key, modules, pipeline));
+        waited(core, began);
         Ok(pipeline)
     }
 
@@ -495,6 +505,7 @@ impl OwnKernels {
         if let Some(&(_, _, pipeline)) = list.iter().find(|(held, ..)| *held == draw) {
             return Ok(pipeline);
         }
+        let began = host_time();
         let words = own_ycbcr_draw(draw, core.translator.profile()).map_err(Error::translation)?;
         let (formats, layout): (&[vk::Format], _) = match draw {
             YCbCrDraw::StoreRgb84442p => {
@@ -517,6 +528,7 @@ impl OwnKernels {
         };
         let (modules, pipeline) = draw_pipeline(core, &words, states)?;
         list.push((draw, modules, pipeline));
+        waited(core, began);
         Ok(pipeline)
     }
 
