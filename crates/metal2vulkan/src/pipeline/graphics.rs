@@ -21,7 +21,9 @@ pub struct GraphicsState {
     /// The list topology of the descriptor's topology class (`PATCH_LIST` for tessellation). The
     /// topology is never dynamic state: the consumer creates the pipeline with the draw's topology
     /// within the class and the primitive restart Metal applies to it, both from
-    /// [`metal::state::input_assembly`].
+    /// [`metal::state::input_assembly`]. For a mesh render pipeline, which has no input assembly,
+    /// the list of what its mesh function emits: `POINT_LIST`, `LINE_LIST` or `TRIANGLE_LIST` for
+    /// `topology::point`, `line` or `triangle`.
     pub topology: vk::PrimitiveTopology,
     /// Color attachments by Metal index; `None` for an absent attachment. Past the last, the
     /// alpha plane of each `RGB10A8_2P_XR10` attachment, in index order

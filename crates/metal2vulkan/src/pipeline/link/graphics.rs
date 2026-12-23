@@ -797,6 +797,33 @@ fn reads_barycentric_coord(io: &StageIo) -> bool {
         .any(|b| matches!(b, StageBuiltin::BaryCoord { .. }))
 }
 
+/// The list of what a mesh function emits (`GraphicsState::topology`), from the execution mode its
+/// module `words`, which this crate wrote, states (`lower::mesh`): triangles where it states
+/// neither points nor lines.
+pub(crate) fn mesh_topology(words: &[u32]) -> vk::PrimitiveTopology {
+    use crate::spv::{ExecutionMode, Op};
+    let mut rest = words.get(5..).unwrap_or_default();
+    while let Some(&first) = rest.first() {
+        let count = (first >> 16) as usize;
+        let Some((inst, after)) = rest.split_at_checked(count).filter(|_| count > 0) else {
+            break;
+        };
+        rest = after;
+        if first & 0xFFFF == Op::ExecutionMode as u32 {
+            match inst.get(2).copied() {
+                Some(mode) if mode == ExecutionMode::OutputPoints as u32 => {
+                    return vk::PrimitiveTopology::POINT_LIST
+                }
+                Some(mode) if mode == ExecutionMode::OutputLinesEXT as u32 => {
+                    return vk::PrimitiveTopology::LINE_LIST
+                }
+                _ => {}
+            }
+        }
+    }
+    vk::PrimitiveTopology::TRIANGLE_LIST
+}
+
 /// Whether `words`, a module this crate wrote, statically uses `GLSL.std.450`'s
 /// `InterpolateAtSample` (`GraphicsState::interpolates_at_sample`): an `OpExtInst` of instruction
 /// 77 through the result of the `OpExtInstImport` that names that set. A malformed instruction

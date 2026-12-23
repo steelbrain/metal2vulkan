@@ -428,7 +428,8 @@ pub fn link(
             let fragment = stages.get(at + 1).copied();
             let opaque = r.opaque(p);
             let (r, opaque) = (opaque.as_ref().unwrap_or(r), opaque.is_some());
-            let gs = render_state((r, opaque), ifaces[at], fragment, &vi, None, p)?;
+            let mut gs = render_state((r, opaque), ifaces[at], fragment, &vi, None, p)?;
+            gs.topology = graphics::mesh_topology(&stages[at].module.words);
             fragment_notes = conversion_notes(r, fragment, p);
             (vi, Some(gs))
         }
