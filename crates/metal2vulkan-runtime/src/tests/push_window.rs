@@ -202,7 +202,7 @@ define void @wide({}) {{\nentry:\n{body}  %out = getelementptr inbounds i32, ptr
             });
             let read = Resource::Buffer(&buffers[0]);
             type Set<'a> = &'a dyn Fn(Encoder<'_>) -> Result<(), Error>;
-            let steps: [(&str, Set<'_>, [bool; 3]); 14] = [
+            let steps: [(&str, Set<'_>, [bool; 3]); 15] = [
                 ("the offset held", &|e| e.set_buffer_offset(0, 0), [true; 3]),
                 (
                     "a stride",
@@ -222,6 +222,15 @@ define void @wide({}) {{\nentry:\n{body}  %out = getelementptr inbounds i32, ptr
                 (
                     "the slot's buffer at an offset",
                     &|e| e.set_buffer(Some(&buffers[0]), 8, 0),
+                    [true, false, true],
+                ),
+                (
+                    "two slots' offsets",
+                    &|e| {
+                        e.set_buffer_offset(4, 1)?;
+                        e.set_buffer_offset(12, 0)?;
+                        e.set_buffer_offset(4, 1)
+                    },
                     [true, false, true],
                 ),
                 (
@@ -294,8 +303,19 @@ define void @wide({}) {{\nentry:\n{body}  %out = getelementptr inbounds i32, ptr
                 }
                 encoder.dispatch_threads(grid, grid).expect("a dispatch");
             }
-            for (offset, runs) in [(2, false), (4, true), (6, false), (0, true)] {
+            // The last two after another slot moved to an offset it takes.
+            for (at, (offset, runs)) in (0..).zip([
+                (2, false),
+                (4, true),
+                (6, false),
+                (0, true),
+                (2, false),
+                (8, true),
+            ]) {
                 encoder.set_buffer_offset(offset, 0).expect("an offset");
+                if at >= 4 {
+                    encoder.set_buffer_offset(4 * at, 1).expect("an offset");
+                }
                 let ran = encoder.dispatch_threads(grid, grid);
                 match runs {
                     true => ran.unwrap_or_else(|error| panic!("{name}: at {offset}: {error}")),

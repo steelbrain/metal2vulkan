@@ -367,13 +367,13 @@ struct DispatchFacts {
     /// texture over one, bound or declared, or through an address outside the dispatch's
     /// resources.
     host: bool,
-    /// The buffer slots whose offset moved since the facts were found, bit `i` slot `i`: with
-    /// [`aligned`](Self::aligned) unset, all that changed since.
-    moved: u32,
-    /// The buffer slots bound where the state's own module does not take them, which its variant
-    /// does (`LoweringInputs::word_bound_buffers`, `LoweringInputs::storage_constant_buffers`), bit
-    /// `i` slot `i`, found with the alignments: one of them moved may need another variant.
-    off_place: u32,
+    /// With [`aligned`](Self::aligned) unset, the buffer slot whose offset moved since the facts
+    /// were found, plus one, or [`SEVERAL_MOVED`], where moves are all that changed since; else 0.
+    /// With it set, [`OFF_PLACE`] where a buffer is bound where the state's own module does not
+    /// take it, which its variant does (`LoweringInputs::word_bound_buffers`,
+    /// `LoweringInputs::storage_constant_buffers`): a move may then need another variant, and the
+    /// next dispatch finds the facts again. One byte, for the encoder moves whole at its making.
+    moved: u8,
     /// The nil buffer's address where a buffer argument the kernels reach is bound to nothing
     /// (`Ring::nil`), else 0, and the zero range's where the kernels check a load (`Ring::zero`),
     /// else 0, found with the alignments.
@@ -410,19 +410,41 @@ struct DispatchFacts {
     filled: bool,
 }
 
+/// [`DispatchFacts::moved`] where more than one slot moved.
+const SEVERAL_MOVED: u8 = BUFFER_SLOTS as u8 + 1;
+
+/// [`DispatchFacts::moved`] where a buffer is bound off its place.
+const OFF_PLACE: u8 = u8::MAX;
+
 impl DispatchFacts {
+    /// The buffer of slot `slot` moved to another offset.
+    fn move_slot(&mut self, slot: usize) {
+        let one = slot as u8 + 1;
+        self.moved = match (self.aligned, self.moved) {
+            (true, 0) => one,
+            // Where the facts are to be found again, every slot is looked at.
+            (true, _) | (false, 0) => 0,
+            (false, moved) if moved == one => one,
+            (false, _) => SEVERAL_MOVED,
+        };
+        self.aligned = false;
+        self.filled = false;
+    }
+
     /// At a dispatch that finds [`aligned`](Self::aligned) unset: takes the slots of `slots` that
     /// moved since the facts were found, and whether the facts hold, `aligned` set again: where some
-    /// moved and nothing else changed, and the state's own module, of `interface`, took each before
-    /// and it and the content that runs take each now. Any other move may change the variant that
-    /// runs.
+    /// moved and nothing else changed, the state's own module, of `interface`, having taken every
+    /// buffer before, and it and the content that runs take each now. Any other move may change the
+    /// variant that runs.
     fn take_moved(&mut self, slots: &[Slot], interface: &Interface, bases: Bases) -> bool {
-        let moved = self.moved;
+        let moved = match self.moved {
+            0 => return false,
+            SEVERAL_MOVED => u32::MAX,
+            one => 1 << (one - 1),
+        };
         self.moved = 0;
         let off = |interface: &Interface| moved_off_place(slots, interface, bases, moved);
-        self.aligned = moved != 0
-            && moved & self.off_place == 0
-            && !off(interface)
+        self.aligned = !off(interface)
             && !(self.variant.as_ref()).is_some_and(|ran| off(&ran.whole.interface));
         self.aligned
     }
@@ -641,17 +663,6 @@ impl ComputeCommandEncoder {
         self.facts = DispatchFacts::default();
     }
 
-    /// The buffer of slot `slot` moved to another offset: the next dispatch looks at the slot's
-    /// alignment again and fills its parameters.
-    fn moved(&mut self, slot: usize) {
-        // Where a change since makes the next dispatch find its facts again, it looks at every slot.
-        if self.facts.aligned || self.facts.moved != 0 {
-            self.facts.moved |= 1 << slot;
-        }
-        self.facts.aligned = false;
-        self.facts.filled = false;
-    }
-
     /// `setComputePipelineState:`. The command buffer keeps the state until it retires.
     ///
     /// Err: [`Refusal::OtherDevice`] for another device's state.
@@ -762,7 +773,7 @@ impl ComputeCommandEncoder {
         };
         self.slots[slot] = bound;
         match moved {
-            true => self.moved(slot),
+            true => self.facts.move_slot(slot),
             false => self.changed(),
         }
         Ok(())
@@ -1023,7 +1034,7 @@ impl ComputeCommandEncoder {
                 }
                 *bound = offset;
                 if moved {
-                    self.moved(slot);
+                    self.facts.move_slot(slot);
                 }
                 Ok(())
             }
@@ -1639,7 +1650,7 @@ impl ComputeCommandEncoder {
             // (`LoweringInputs::storage_constant_buffers`), but those bound below their argument's
             // alignment, which the variant reaches at their addresses.
             let constants = storage_constants(&self.slots, interface, self.core.bases) & !words;
-            self.facts.off_place = words | constants;
+            let off_place = words | constants != 0;
             let words = u64::from(words) | u64::from(constants) << 32;
             // The texture slots that take their textures' rows, which the content lowered for
             // texture rows reads, writes and sizes; but where that content reads the rows table of
@@ -1752,6 +1763,10 @@ impl ComputeCommandEncoder {
                 recording(&mut self.building).hold_content(variant);
             }
             self.facts.aligned = true;
+            self.facts.moved = match off_place {
+                true => OFF_PLACE,
+                false => 0,
+            };
         }
         let variant = self.facts.variant.as_deref();
         // The images over a Managed buffer's device copy the kernel uses of textures with rows
