@@ -669,7 +669,7 @@ fn the_arrays_of_one_written_storage_binding_say_they_alias() {
             let Some(bc) = assemble(&views_text(stage, atomic, write)) else {
                 return;
             };
-            let (mut taken, mut alone) = (0, 0);
+            let mut taken = 0;
             for (stem, p) in identity_profiles() {
                 let label = format!("{stem}: {stage}, atomic {atomic}, write {write}");
                 let a = match compile_kept(&bc, "heap_views", &p) {
@@ -692,22 +692,16 @@ fn the_arrays_of_one_written_storage_binding_say_they_alias() {
                 }
                 let (variables, aliased) = at_binding(&words, TEXEL_BUFFERS, Decoration::Aliased);
                 assert_eq!(variables.len(), arrays, "{label}");
-                assert!(uint >= 1 + usize::from(atomic), "{label}: {uint} arrays");
-                // One `uint` array has no other to meet; a device that holds texture buffers as
-                // words declares its `R32ui` one for them too.
-                let want = if uint > 1 { uint } else { 0 };
-                assert_eq!(
-                    aliased.len(),
-                    want,
-                    "{label}: `Aliased` of {uint} `uint` arrays"
-                );
+                // The formatless array and the `R32ui` one: the atomic's, or that of the texture
+                // buffers a device holds as words, which is an array of `uint` too.
+                assert_eq!(uint, 2, "{label}: `uint` arrays");
+                assert!(!write || arrays > uint, "{label}: no `float` array");
+                assert_eq!(aliased.len(), uint, "{label}: `Aliased` of {arrays} arrays");
                 let (_, unwritten) = at_binding(&words, TEXEL_BUFFERS, Decoration::NonWritable);
                 assert!(unwritten.is_empty(), "{label}: `NonWritable` {unwritten:?}");
                 taken += 1;
-                alone += usize::from(uint == 1);
             }
             assert!(taken > 0, "{stage}: no profile takes it");
-            assert!(atomic || alone > 0, "{stage}: no `uint` array stands alone");
         }
     }
 }

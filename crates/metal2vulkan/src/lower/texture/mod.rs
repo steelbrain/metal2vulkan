@@ -132,7 +132,9 @@
 //! - They are two variables of one binding. Every storage-image class is a variable of set 1's one
 //!   storage-image binding, and every storage texel-buffer class of its one storage texel-buffer
 //!   binding (`pipeline::link`'s identity set), as variables of one set and binding may be
-//!   ("DescriptorSet and Binding Assignment").
+//!   ("DescriptorSet and Binding Assignment"). Where the module writes through either, the
+//!   serializer decorates both `Aliased`, without which a consumer may take a read after the atomic
+//!   for the read before it (SPIR-V 2.18.2).
 //! - Each element holds its texture's own view: the consumer writes element `i` once, with the
 //!   storage view of the texture at index `i` in that texture's own format, so a group member of
 //!   another format (an `RGBA8Uint` texture beside the atomic's `R32Uint` one) is, through the

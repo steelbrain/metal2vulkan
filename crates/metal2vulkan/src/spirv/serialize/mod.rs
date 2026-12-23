@@ -1029,8 +1029,9 @@ impl Ser<'_> {
         // Explicitly laid-out `Workgroup` blocks share one allocation; when an entry declares
         // more than one, each must say it aliases the others.
         let mut workgroup_blocks = 0usize;
-        // Read-only storage resources of a graphics stage, unwritten buffers of a compute stage.
-        let read_only = non_writable::read_only_resources(m)?;
+        // Read-only storage resources of a graphics stage, unwritten buffers of a compute stage; and
+        // the storage image arrays that may hold one texture the module writes.
+        let storage = non_writable::decorated(m)?;
         for g in &m.interface {
             let gv = m
                 .globals
@@ -1074,12 +1075,13 @@ impl Ser<'_> {
                             }
                             // Two Metal buffer slots may be bound to the same memory, so every
                             // writable view of a Metal buffer is `Aliased`.
-                            if slot.kind == ResourceKind::Buffer
-                                && gv.class == StorageClass::StorageBuffer
+                            if (slot.kind == ResourceKind::Buffer
+                                && gv.class == StorageClass::StorageBuffer)
+                                || storage.aliased.contains(g)
                             {
                                 self.decorate(w, id, Decoration::Aliased, &[])?;
                             }
-                            if read_only.contains(g) {
+                            if storage.read_only.contains(g) {
                                 self.decorate(w, id, Decoration::NonWritable, &[])?;
                             }
                             if m.coherent.contains(g) {

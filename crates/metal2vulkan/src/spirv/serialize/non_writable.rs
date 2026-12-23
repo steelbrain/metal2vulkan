@@ -1,5 +1,6 @@
-//! `NonWritable` on the read-only storage resources of graphics stages, and on the unwritten
-//! buffers of compute stages.
+//! What the module does to the memory of its storage resources: `NonWritable` on the read-only ones
+//! of graphics stages and on the unwritten buffers of compute stages, and `Aliased` on the storage
+//! image arrays that may hold one texture the module writes.
 //!
 //! Vulkan requires every storage buffer, storage image, and storage texel buffer variable of a
 //! vertex or tessellation (fragment) stage to be decorated `NonWritable` unless the pipeline enables
@@ -17,15 +18,28 @@
 //! The decision is structural and conservative: a resource variable is read-only when no store,
 //! memory copy, atomic, or image write reaches it or any other variable of its binding (a Metal
 //! buffer slot's word view and its narrow views, `ModuleBuilder::resource_view`, are one memory, so
-//! a view nothing writes still holds memory another view writes). A pointer or image is traced to
-//! its variable through `OpAccessChain`, `OpLoad` of an image, and `OpImageTexelPointer`; a written
-//! pointer or image that does not trace to one variable (a function parameter, a phi, a selected
-//! value) counts as a write to every variable of its kind, so a variable is never marked
-//! `NonWritable` while something may write it.
+//! a view nothing writes still holds memory another view writes; set 1's storage images are the
+//! arrays of one binding, and its storage texel buffers those of another, `pipeline::link`). A
+//! pointer or image is traced to its variable through `OpAccessChain`, `OpLoad` of an image, and
+//! `OpImageTexelPointer`; a written pointer or image that does not trace to one variable (a function
+//! parameter, a phi, a selected value) counts as a write to every variable of its kind, so a
+//! variable is never marked `NonWritable` while something may write it.
+//!
+//! Two variables that reach one memory must both be `Aliased` where the module writes it: without
+//! it a consumer may assume the write reaches nothing the other variable reads (SPIR-V 2.18.2), and
+//! take a read after a texture atomic for an equal one before it. A Metal buffer's views say so
+//! where they are declared. Of set 1's arrays, those of one shape and numeric type may hold one
+//! texture at an element (`lower::texture::slot`): a texture atomic's `R32ui` or `R32i` array, the
+//! `R32ui` one of the texture buffers held as words, and the formatless array the same textures are
+//! read and written through. The others hold, at any element, a texture no access of these may
+//! reach, and stay undecorated.
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use crate::pipeline::sym::ResourceSlot;
+use crate::pipeline::sym::{
+    HandleClass, ImageAccess, ImageDim, ImageHandleClass, ResourceKind, ResourceSlot, SampledType,
+    StorageFormatClass,
+};
 use crate::spirv::error::BResult;
 use crate::spirv::ids::{GlobalId, TypeId, Value};
 use crate::spirv::ir::{
@@ -40,107 +54,190 @@ enum Kind {
     Image,
 }
 
-/// The resource variables of a graphics module (vertex, tessellation, or fragment) that nothing
-/// writes; of a compute module, the variables of its unwritten buffer bindings that nothing writes
-/// (see the module docs).
-pub(super) fn read_only_resources(m: &TypedModule) -> BResult<BTreeSet<GlobalId>> {
-    let mut out = BTreeSet::new();
-    let compute = matches!(m.entry.model, ExecModel::GLCompute);
-    if compute && m.unwritten_buffers.is_empty() {
-        return Ok(out);
+/// The storage resource variables whose memory the module docs' rules decorate.
+#[derive(Debug, Default)]
+pub(super) struct Decorated {
+    /// `NonWritable`: of a graphics module (vertex, tessellation, or fragment), the variables of the
+    /// bindings nothing writes; of a compute module, the variables of its unwritten buffer bindings
+    /// that nothing writes.
+    pub(super) read_only: BTreeSet<GlobalId>,
+    /// `Aliased`: the storage image arrays, two or more, that may hold one texture the module
+    /// writes through one of them.
+    pub(super) aliased: BTreeSet<GlobalId>,
+}
+
+/// `slot` of a resource of kind `kind` with `f` of its class, where it is one of set 1's storage
+/// image arrays: what those of one binding, or of one texture, have in common names them all.
+fn with_heap_class(
+    kind: Kind,
+    slot: ResourceSlot,
+    f: impl FnOnce(ImageHandleClass) -> ImageHandleClass,
+) -> ResourceSlot {
+    match slot.kind {
+        ResourceKind::Heap(HandleClass::Image(class)) if kind == Kind::Image => ResourceSlot {
+            kind: ResourceKind::Heap(HandleClass::Image(f(class))),
+            ..slot
+        },
+        _ => slot,
     }
-    let mut candidates: Vec<(GlobalId, Kind, ResourceSlot)> = Vec::new();
+}
+
+/// `slot` with the class every variable of its descriptor binding has: set 1 holds its storage
+/// texel buffers in one binding and its other storage images in another, whatever their classes.
+fn binding(kind: Kind, slot: ResourceSlot) -> ResourceSlot {
+    with_heap_class(kind, slot, |class| ImageHandleClass {
+        dim: match class.dim {
+            ImageDim::Buffer => ImageDim::Buffer,
+            _ => ImageDim::D2,
+        },
+        arrayed: false,
+        multisampled: false,
+        sampled_type: SampledType::Float,
+        depth_compare: false,
+        access: ImageAccess::Storage,
+        format: StorageFormatClass::Unknown,
+    })
+}
+
+/// `slot` with the class every array that may hold its textures has: its own, the format aside.
+fn textures(kind: Kind, slot: ResourceSlot) -> ResourceSlot {
+    with_heap_class(kind, slot, |class| ImageHandleClass {
+        format: StorageFormatClass::Unknown,
+        ..class
+    })
+}
+
+/// The variables of `m` each rule of the module docs decorates.
+pub(super) fn decorated(m: &TypedModule) -> BResult<Decorated> {
+    let mut out = Decorated::default();
+    let compute = matches!(m.entry.model, ExecModel::GLCompute);
+    let mut resources: Vec<(GlobalId, Kind, ResourceSlot)> = Vec::new();
+    // The storage images by the textures they may hold.
+    let mut images: BTreeMap<ResourceSlot, Vec<GlobalId>> = BTreeMap::new();
+    let mut asked = false;
     for (i, g) in m.globals.iter().enumerate() {
         let GlobalKind::Resource(slot) = g.kind else {
             continue;
         };
-        if compute && !m.unwritten_buffers.contains(&slot) {
-            continue;
-        }
         let kind = match g.class {
             StorageClass::StorageBuffer => Some(Kind::Buffer),
             StorageClass::UniformConstant if storage_image(m, g.pointee)? => Some(Kind::Image),
             _ => None,
         };
         if let (Some(kind), Ok(i)) = (kind, u32::try_from(i)) {
-            candidates.push((GlobalId::new(i), kind, slot));
+            let g = GlobalId::new(i);
+            resources.push((g, kind, slot));
+            asked |= !compute || m.unwritten_buffers.contains(&slot);
+            if kind == Kind::Image {
+                images.entry(textures(kind, slot)).or_default().push(g);
+            }
         }
     }
-    if candidates.is_empty() {
+    images.retain(|_, held| held.len() > 1);
+    if !asked && images.is_empty() {
         return Ok(out);
     }
-    // What each traced value derives from.
-    let mut from: BTreeMap<Value, Value> = BTreeMap::new();
-    for b in &m.blocks {
-        for node in &b.insts {
-            let Some(r) = node.result else { continue };
-            match &node.inst {
-                Inst::AccessChain { base, .. } => {
-                    from.insert(r, *base);
-                }
-                Inst::ImageTexelPointer { image, .. } => {
-                    from.insert(r, *image);
-                }
-                Inst::Load { ptr, .. } if is_image(m, m.value(r)?.ty)? => {
-                    from.insert(r, *ptr);
-                }
-                _ => {}
-            }
-        }
-    }
-    let root = |mut v: Value| -> BResult<Option<GlobalId>> {
-        // Each step moves to an operand defined earlier in the derivation; the map is finite, so
-        // the walk ends within its size.
-        for _ in 0..=from.len() {
-            match m.value(v)?.origin {
-                ValueOrigin::Global(g) => return Ok(Some(g)),
-                ValueOrigin::Inst(_) => match from.get(&v) {
-                    Some(b) => v = *b,
-                    None => return Ok(None),
-                },
-                _ => return Ok(None),
-            }
-        }
-        Ok(None)
-    };
-    let mut written: BTreeSet<GlobalId> = BTreeSet::new();
-    let mut every: BTreeSet<Kind> = BTreeSet::new();
-    let mut write = |v: Value, kind: Kind| -> BResult<()> {
-        match root(v)? {
-            Some(g) => {
-                written.insert(g);
-            }
-            None => {
-                every.insert(kind);
-            }
-        }
-        Ok(())
-    };
-    for b in &m.blocks {
-        for node in &b.insts {
-            match memory_write(&node.inst) {
-                Some(Write::Pointer(ptr)) => match pointer_class(m, ptr)? {
-                    Some(StorageClass::StorageBuffer) => write(ptr, Kind::Buffer)?,
-                    Some(StorageClass::Image) => write(ptr, Kind::Image)?,
-                    _ => {}
-                },
-                Some(Write::Image(image)) => write(image, Kind::Image)?,
-                None => {}
-            }
+    let writes = Writes::of(m)?;
+    for held in images.into_values() {
+        if held.iter().any(|g| writes.reach(*g, Kind::Image)) {
+            out.aliased.extend(held);
         }
     }
     // A binding is written when any of its variables is.
-    let written_slots: BTreeSet<ResourceSlot> = candidates
+    let written: BTreeSet<ResourceSlot> = resources
         .iter()
-        .filter(|(g, _, _)| written.contains(g))
-        .map(|(_, _, slot)| *slot)
+        .filter(|(g, kind, _)| writes.reach(*g, *kind))
+        .map(|(_, kind, slot)| binding(*kind, *slot))
         .collect();
-    for (g, kind, slot) in candidates {
-        if !every.contains(&kind) && !written_slots.contains(&slot) {
-            out.insert(g);
+    for (g, kind, slot) in resources {
+        if (!compute || m.unwritten_buffers.contains(&slot))
+            && !written.contains(&binding(kind, slot))
+        {
+            out.read_only.insert(g);
         }
     }
     Ok(out)
+}
+
+/// The resource variables a module's writes may reach.
+struct Writes {
+    /// The variables a write traces to.
+    written: BTreeSet<GlobalId>,
+    /// The kinds some write does not trace to one variable of: it may reach every one.
+    every: BTreeSet<Kind>,
+}
+
+impl Writes {
+    /// Whether a write may reach variable `g` of kind `kind`.
+    fn reach(&self, g: GlobalId, kind: Kind) -> bool {
+        self.every.contains(&kind) || self.written.contains(&g)
+    }
+
+    fn of(m: &TypedModule) -> BResult<Writes> {
+        // What each traced value derives from.
+        let mut from: BTreeMap<Value, Value> = BTreeMap::new();
+        for b in &m.blocks {
+            for node in &b.insts {
+                let Some(r) = node.result else { continue };
+                match &node.inst {
+                    Inst::AccessChain { base, .. } => {
+                        from.insert(r, *base);
+                    }
+                    Inst::ImageTexelPointer { image, .. } => {
+                        from.insert(r, *image);
+                    }
+                    Inst::Load { ptr, .. } if is_image(m, m.value(r)?.ty)? => {
+                        from.insert(r, *ptr);
+                    }
+                    _ => {}
+                }
+            }
+        }
+        let root = |mut v: Value| -> BResult<Option<GlobalId>> {
+            // Each step moves to an operand defined earlier in the derivation; the map is finite, so
+            // the walk ends within its size.
+            for _ in 0..=from.len() {
+                match m.value(v)?.origin {
+                    ValueOrigin::Global(g) => return Ok(Some(g)),
+                    ValueOrigin::Inst(_) => match from.get(&v) {
+                        Some(b) => v = *b,
+                        None => return Ok(None),
+                    },
+                    _ => return Ok(None),
+                }
+            }
+            Ok(None)
+        };
+        let mut writes = Writes {
+            written: BTreeSet::new(),
+            every: BTreeSet::new(),
+        };
+        let mut write = |v: Value, kind: Kind| -> BResult<()> {
+            match root(v)? {
+                Some(g) => {
+                    writes.written.insert(g);
+                }
+                None => {
+                    writes.every.insert(kind);
+                }
+            }
+            Ok(())
+        };
+        for b in &m.blocks {
+            for node in &b.insts {
+                match memory_write(&node.inst) {
+                    Some(Write::Pointer(ptr)) => match pointer_class(m, ptr)? {
+                        Some(StorageClass::StorageBuffer) => write(ptr, Kind::Buffer)?,
+                        Some(StorageClass::Image) => write(ptr, Kind::Image)?,
+                        _ => {}
+                    },
+                    Some(Write::Image(image)) => write(image, Kind::Image)?,
+                    None => {}
+                }
+            }
+        }
+        Ok(writes)
+    }
 }
 
 /// The memory an instruction writes.
