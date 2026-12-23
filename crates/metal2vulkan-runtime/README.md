@@ -6559,11 +6559,18 @@ changes included), or that the driver refuses, is removed, and the empty cache s
 creation has been quiet for 20 ms (no creation running and none ending) after a creation, the reaper
 looks at the cache: it reads the cache's size (`vkGetPipelineCacheData` with no buffer), and where
 its size at least doubled since the last write, writes the cache's data over the blob: a
-temporary file renamed over it, never appended to. So it writes at most once a quiet period, a run
-that makes no new pipeline writes nothing, and the data of a device's writes over its life, the
-drop's below among them, comes to at most three times the data it leaves, where the cache stayed
-within its bound (below). A crash loses the pipelines made since the last write, at most those
-made since the cache's size last doubled; a later run compiles them again. The look's reads run
+temporary file renamed over it, never appended to. Where the blob lacks a second of compile time or
+more (the time of the creation calls the cache did not answer since the last write), the reaper
+wakes once more after 10 s with no creation and writes the cache's data where it grew at all: a
+late write. A device's late writes come to at most 512 MiB, two caches at the bound; the first
+that does not fit is not made, nor any after it. So the reaper writes at most twice a quiet
+period, a run that makes no new pipeline writes nothing, and the data of a device's writes over
+its life, the drop's below among them, comes to at most three times the data it leaves and the
+late writes' 512 MiB, where the cache stayed within its bound (below). A process killed loses the
+pipelines made since the last write, which a later run compiles again: less than a second of compile
+time and what was made since creation was last quiet for 10 s, but, once the late writes' 512 MiB
+are spent, everything made since the cache's size last doubled, and, of a cache that passes the
+bound of 256 MiB, everything made since its last write. The look's reads run
 under a lock every creation holds shared, which the look takes exclusive by a try, so none of
 them runs during a creation (which Vulkan allows, and during which Intel's Windows driver
 101.2145 for the UHD 630 has faulted reading the data): a look that finds a creation begun since
@@ -6571,6 +6578,10 @@ creation was quiet is skipped until creation is quiet again
 (`Metrics::pipeline_cache_looks_skipped`), and a creation that begins during a look waits for that
 look alone (`Metrics::pipeline_cache_lock_waits` counts those waits,
 `pipeline_cache_lock_wait_nanos` their time and `pipeline_cache_lock_wait_max_nanos` the longest).
+A late write, which comes in the middle of a run, holds the lock only while the cache is merged into
+an empty one of the reaper's own (`vkMergePipelineCaches`). It reads that one with the lock let go
+and destroys it before it writes the file; where the driver has no memory for it, the late write is
+skipped and counted in `Metrics::pipeline_cache_writes_skipped`.
 The process's first creation runs alone, on whichever device: one that begins on another thread
 meanwhile waits for it, counted the same way, and every later one runs beside others. Vulkan lets
 threads create at once, but NVIDIA's Linux driver (615.71.09 and 620.85.02) has faulted inside

@@ -4008,7 +4008,8 @@ pub struct Metrics {
     /// Compiled contents, compute or render, a state's make dropped because an equal one landed
     /// in the device's map of contents first; the state takes the map's. No Metal counterpart.
     pub kernel_makes_dropped: u64,
-    /// Writes of the pipeline cache's data over the device's blob skipped: because the data was
+    /// Writes of the pipeline cache's data over the device's blob skipped: because the driver had
+    /// no memory for the copy a late write reads; because the data was
     /// past the bound of 256 MiB, as at the device's teardown where the cache grew past it after
     /// the reaper's last look, or because a quiesce's deadline passed before the reaper's last
     /// write began: a creation still ran, which that write waits for until the deadline, or the
@@ -4019,8 +4020,9 @@ pub struct Metrics {
     pub pipeline_cache_writes_skipped: u64,
     /// Bytes written to the cache directory ([`DeviceOptions::pipeline_cache_dir`]): lowered
     /// kernels, and the device's pipeline cache blob each time it is written: once creation is
-    /// quiet where the cache's size at least doubled since the last write, and at the
-    /// device's drop where it changed.
+    /// quiet where the cache's size at least doubled since the last write, after 10 s with no
+    /// creation where the blob lacks a second of compile time or more (at most 512 MiB of such
+    /// writes a device), and at the device's drop where it changed.
     ///
     /// [`DeviceOptions::pipeline_cache_dir`]: crate::DeviceOptions::pipeline_cache_dir
     pub cache_bytes_written: u64,

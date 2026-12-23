@@ -22,16 +22,23 @@
 //! The reaper writes the cache's data over the blob, a temporary file renamed over it and never
 //! appended to, once creation is quiet (no creation running and none for [`QUIET_NANOS`]) after a
 //! creation: at most once a quiet period, and only where the size the driver gives at least
-//! doubled since the last write, so a run that makes nothing new writes nothing. The reaper's end,
+//! doubled since the last write, so a run that makes nothing new writes nothing. Where the blob
+//! lacks [`LATE_COMPILED`] of compile time or more, the creation calls' time the cache did not
+//! answer, the reaper looks once more after [`LATE_NANOS`] with no creation, and writes what grew
+//! at all: a late write. A device's late writes come to at most [`LATE_BYTES`]; the first that
+//! does not fit is the last asked for. It comes in the middle of a run, so it reads a cache of
+//! its own that the device's was merged into. The reaper's end,
 //! at a quiesce or at the device's teardown, writes it once more where the size changed at all,
 //! so a process that ends after a quiesce, with no drop, keeps what it made: where a creation
 //! still runs, it waits for it until the quiesce's deadline, past which it is skipped and counted
 //! (`Metrics::pipeline_cache_writes_skipped`). The device's drop writes it where it changed since.
 //! So the data of a device's writes over its life comes to at most three times the data it
-//! leaves, where the cache stays within its bound: the looks' to at most twice the last one's,
-//! and the last write's to what it leaves. A crash between writes loses the pipelines made since
-//! the last, at most those made since the cache's size last doubled. No guest call waits for a
-//! write.
+//! leaves and the late writes' [`LATE_BYTES`], where the cache stays within its bound: the other
+//! looks' to at most twice the last one's, and the last write's to what it leaves. A process
+//! killed between writes loses the pipelines made since the last: less than [`LATE_COMPILED`] of
+//! compile time, and what was made since creation was last quiet for [`LATE_NANOS`]; once the late
+//! writes' bytes are spent, those made since the cache's size last doubled; and of a cache past
+//! the bound, all it made since the last write. No guest call waits for a write.
 //!
 //! **Reads exclude creations.** Every creation holds a lock shared ([`Caches::creations`]) from
 //! before it takes a cache until it ends, and the reaper's look holds it exclusive around its
@@ -39,7 +46,11 @@
 //! creation was quiet, the look is skipped and counted (`Metrics::pipeline_cache_looks_skipped`),
 //! and the reaper looks again once creation is quiet again. So the reaper never waits for a
 //! creation, and a creation that begins during a look waits for that look alone, its wait counted
-//! (`Metrics::pipeline_cache_lock_wait_nanos`). Vulkan lets a thread read an internally
+//! (`Metrics::pipeline_cache_lock_wait_nanos`): for a late write only while the cache is merged
+//! into an empty one of the reaper's (`vkMergePipelineCaches`), whose data is read once the lock
+//! is let go, and which is destroyed before the file is written. A creation
+//! beside a read of 220 MB waits about 40 ms on an Iris Xe, with our lock or without it, and beside
+//! the merge under 5 ms. Vulkan lets a thread read an internally
 //! synchronized cache's data while another creates through it, but Intel's Windows driver
 //! (101.2145) for the UHD Graphics 630 has faulted inside `vkGetPipelineCacheData` so.
 //!
@@ -200,6 +211,15 @@ pub(crate) const PIPELINE_CACHE_BOUND: u64 = 256 << 20;
 /// How long pipeline creation stays quiet, no creation running and none ending, before the
 /// reaper looks at the cache: 20 ms, in nanoseconds of [`host_time`].
 const QUIET_NANOS: u64 = 20_000_000;
+
+/// How long no creation has ended when the reaper looks for a late write, in nanoseconds.
+const LATE_NANOS: u64 = 10_000_000_000;
+
+/// The compile time the blob lacks that is worth a late write, in nanoseconds.
+pub(crate) const LATE_COMPILED: u64 = 1_000_000_000;
+
+/// The most bytes of data a device's late writes come to: two caches at the bound.
+const LATE_BYTES: u64 = 2 * PIPELINE_CACHE_BOUND;
 /// The age past which a blob's or a stage entry's temporary file ([`write_whole`]) is a write's
 /// that ended before its rename, its process killed or crashed, and the prune of its directory
 /// removes it ([`prune_blobs`], `crate::stage`'s): a write's file lives only for that write. A
@@ -1358,6 +1378,12 @@ pub(crate) struct Caches {
     created: AtomicU64,
     /// Set by a creation's end, cleared by the reaper's look at the cache.
     grown: AtomicBool,
+    /// The time of the creation calls the cache did not answer since the reaper last wrote the
+    /// blob, in nanoseconds: what a late write would keep.
+    unwritten: AtomicU64,
+    /// The bytes the device's late writes may still take, of [`LATE_BYTES`]; none once one did not
+    /// fit.
+    late_room: AtomicU64,
     /// [`PIPELINE_CACHE_BOUND`], lower in a test.
     bound: AtomicU64,
     /// The lowerings, refusals and records waiting for the reaper to write them.
@@ -1365,6 +1391,12 @@ pub(crate) struct Caches {
     /// Whether the reaper's writes wait, for a test.
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     writes_stalled: AtomicBool,
+    /// The caches late writes merged into and have not destroyed.
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    merged_live: AtomicUsize,
+    /// Whether a late write's merge answers as a driver out of memory does, for a test.
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    merges_refused: AtomicBool,
     /// Whether the reaper has seeded the cache from the blob, or found none to take.
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     seeded: AtomicBool,
@@ -1468,6 +1500,14 @@ struct Pipelines {
     /// The size of the current cache's data when the blob was last written from it, or its write
     /// skipped past the bound, or when it was made: what the next write must grow past.
     written: u64,
+}
+
+/// What a look writes the blob from.
+enum Grown {
+    /// The cache's data, read under [`Caches::creations`].
+    Data(Vec<u8>),
+    /// A cache of the look's own, the device's merged into it, for a late write to read.
+    Merged(vk::PipelineCache),
 }
 
 /// A `VkPipelineCache` of the device's, held by each creation through it.
@@ -1582,6 +1622,8 @@ impl Pending {
 pub(crate) struct Creation<'a> {
     core: &'a Core,
     cache: Option<Arc<PipelineCache>>,
+    /// The create call's time where the cache did not answer it, in nanoseconds.
+    compiled: u64,
     _shared: RwLockReadGuard<'a, ()>,
     /// Held by the process's first creation: let go last.
     _first: Option<Alone<'static>>,
@@ -1651,6 +1693,12 @@ impl Creation<'_> {
             .as_ref()
             .map_or(vk::PipelineCache::null(), |cache| cache.0)
     }
+
+    /// Ends the creation, whose call compiled for `nanos` nanoseconds: none where the cache
+    /// answered it or it made nothing.
+    pub(crate) fn end(mut self, nanos: u64) {
+        self.compiled = nanos;
+    }
 }
 
 impl Drop for Creation<'_> {
@@ -1658,6 +1706,7 @@ impl Drop for Creation<'_> {
         let caches = &self.core.caches;
         #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
         caches.sharing.fetch_sub(1, SeqCst);
+        caches.unwritten.fetch_add(self.compiled, Relaxed);
         caches.created.fetch_max(host_time(), Relaxed);
         caches.creating.fetch_sub(1, SeqCst);
         // The first creation since the reaper's last look tells it to look again once creation
@@ -1692,6 +1741,7 @@ pub(crate) fn creation(core: &Core) -> Creation<'_> {
     Creation {
         core,
         cache,
+        compiled: 0,
         _shared: shared,
         _first: first,
     }
@@ -1762,10 +1812,16 @@ impl Caches {
             creating: AtomicUsize::new(0),
             created: AtomicU64::new(0),
             grown: AtomicBool::new(false),
+            unwritten: AtomicU64::new(0),
+            late_room: AtomicU64::new(LATE_BYTES),
             bound: AtomicU64::new(PIPELINE_CACHE_BOUND),
             pending: Mutex::new(Pending::new(PENDING_BYTES)),
             #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
             writes_stalled: AtomicBool::new(false),
+            #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+            merged_live: AtomicUsize::new(0),
+            #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+            merges_refused: AtomicBool::new(false),
             #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
             seeded: AtomicBool::new(false),
             #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
@@ -1865,6 +1921,45 @@ impl Caches {
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     pub(crate) fn set_bound(&self, bytes: u64) {
         self.bound.store(bytes, Relaxed);
+    }
+
+    /// Has the blob lack `compiled` nanoseconds of compile time, and creation quiet for all but
+    /// `left` of a late write's wait, for a test.
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    pub(crate) fn set_unwritten(&self, compiled: u64, left: Duration) {
+        let ended = (host_time() + left.as_nanos() as u64).saturating_sub(LATE_NANOS);
+        self.created.store(ended, Relaxed);
+        self.unwritten.store(compiled, Relaxed);
+    }
+
+    /// Has the cache stand a byte past the size last written, for a test.
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    pub(crate) fn grow_by_a_byte(&self) {
+        lock(&self.pipelines).written -= 1;
+    }
+
+    /// The caches late writes merged into and have not destroyed.
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    pub(crate) fn merged_live(&self) -> usize {
+        self.merged_live.load(SeqCst)
+    }
+
+    /// The compile time the blob lacks, in nanoseconds.
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    pub(crate) fn unwritten(&self) -> u64 {
+        self.unwritten.load(Relaxed)
+    }
+
+    /// Has the driver refuse a late write's merge, or take it again, for a test.
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    pub(crate) fn refuse_merges(&self, refused: bool) {
+        self.merges_refused.store(refused, Relaxed);
+    }
+
+    /// Sets the bytes late writes have left, for a test.
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    pub(crate) fn set_late_room(&self, bytes: u64) {
+        self.late_room.store(bytes, Relaxed);
     }
 
     /// The caches a fresh one replaced and the reaper has not destroyed yet.
@@ -2125,17 +2220,42 @@ impl Caches {
     }
 
     /// When the reaper is to look at the cache ([`Caches::look`]), at `now` in nanoseconds of
-    /// [`host_time`]: none where no creation ended since its last look; else once creation has
-    /// been quiet, no creation running and none ending, for [`QUIET_NANOS`], zero once it has.
+    /// [`host_time`]: where a creation ended since its last look, once creation has been quiet, no
+    /// creation running and none ending, for [`QUIET_NANOS`], zero once it has; else where a late
+    /// write is due ([`Caches::late_in`]), and none where it is not.
     pub(crate) fn look_in(&self, now: u64) -> Option<Duration> {
         if !self.grown.load(SeqCst) {
-            return None;
+            return self.late_in(now);
         }
         if self.creating.load(SeqCst) > 0 {
             return Some(Duration::from_nanos(QUIET_NANOS));
         }
-        let quiet = self.created.load(Relaxed).saturating_add(QUIET_NANOS);
-        Some(Duration::from_nanos(quiet.saturating_sub(now)))
+        Some(self.quiet_in(QUIET_NANOS, now))
+    }
+
+    /// How long until no creation has ended for `nanos` nanoseconds, zero once none has.
+    fn quiet_in(&self, nanos: u64, now: u64) -> Duration {
+        let quiet = self.created.load(Relaxed).saturating_add(nanos);
+        Duration::from_nanos(quiet.saturating_sub(now))
+    }
+
+    /// When a late write is due: once no creation has ended for [`LATE_NANOS`], where the blob
+    /// lacks [`LATE_COMPILED`] and late writes have bytes left. None while a creation runs, whose
+    /// end wakes the reaper.
+    fn late_in(&self, now: u64) -> Option<Duration> {
+        let worth = self.unwritten.load(Relaxed) >= LATE_COMPILED
+            && self.late_room.load(Relaxed) > 0
+            && self.creating.load(SeqCst) == 0
+            && self.blob_to_write().is_some();
+        worth.then(|| self.quiet_in(LATE_NANOS, now))
+    }
+
+    /// Takes a late write of `size` bytes from what late writes have left, where it fits; where it
+    /// does not, no later one is asked for.
+    fn take_late(&self, size: u64) -> bool {
+        let left = self.late_room.load(Relaxed).checked_sub(size);
+        self.late_room.store(left.unwrap_or(0), Relaxed);
+        left.is_some()
     }
 
     /// [`Caches::creations`] held shared, for a creation: at once where no look holds it, else
@@ -2162,8 +2282,9 @@ impl Caches {
 
     /// On the reaper, creation quiet: where no creation began since, holds [`Caches::creations`]
     /// exclusive while it reads the cache's size, and past the bound starts a fresh cache, else
-    /// reads its data where it at least doubled since the last write; then lets
-    /// creations go on, writes the blob, and destroys each replaced cache no creation holds. Where
+    /// reads its data where it at least doubled since the last write or a late write is due
+    /// ([`Caches::late_in`]); then lets creations go on, writes the blob, and destroys each replaced
+    /// cache no creation holds. Where
     /// a creation began since creation was quiet, the look is skipped and counted
     /// (`Metrics::pipeline_cache_looks_skipped`), and the reaper looks again once creation is quiet
     /// again.
@@ -2186,8 +2307,16 @@ impl Caches {
         #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
         self.held_alone(false);
         drop(alone);
-        if let Some((path, data, size)) = write {
-            self.write(path, &data, size, counters);
+        if let Some((path, grown, size)) = write {
+            let data = match grown {
+                Grown::Data(data) => Some(data),
+                // SAFETY: the look's own cache, of the device.
+                Grown::Merged(merged) => unsafe { self.take_data(device, merged) },
+            };
+            match data {
+                Some(data) => self.write(path, &data, size, counters),
+                None => counters.count(Metric::PipelineCacheWritesSkipped),
+            }
         }
         // SAFETY: the caller's contract.
         unsafe { self.reap(device) };
@@ -2197,8 +2326,9 @@ impl Caches {
             .fetch_add(1, std::sync::atomic::Ordering::Release);
     }
 
-    /// The work of [`Caches::look`] while it holds [`Caches::creations`] exclusive: the blob, the
-    /// cache's data and its size where the look writes them.
+    /// The work of [`Caches::look`] while it holds [`Caches::creations`] exclusive: the blob, what
+    /// to write it from and the cache's size, where the look writes. A late write whose merge the
+    /// driver refuses, out of memory, is skipped and counted.
     ///
     /// # Safety
     ///
@@ -2207,9 +2337,14 @@ impl Caches {
         &self,
         device: &ash::Device,
         counters: &Counters,
-    ) -> Option<(&Path, Vec<u8>, u64)> {
+    ) -> Option<(&Path, Grown, u64)> {
         #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
         self.alone_hold.pass();
+        let late = self.late_in(host_time()) == Some(Duration::ZERO);
+        if late {
+            // Whatever the look finds, so the reaper wakes for it once.
+            self.unwritten.store(0, Relaxed);
+        }
         let current = lock(&self.pipelines).current.clone()?;
         // SAFETY: the cache is the device's.
         let size = unsafe { data_size(device, current.0) };
@@ -2224,19 +2359,74 @@ impl Caches {
             pipelines.retired.extend(old);
             pipelines.written = fresh_size;
             drop(pipelines);
+            self.unwritten.store(0, Relaxed);
             counters.set(Gauge::PipelineCacheBytes, fresh_size);
             counters.count(Metric::PipelineCachesReplaced);
             return None;
         }
         let written = lock(&self.pipelines).written;
-        let path = self
-            .blob_to_write()
-            .filter(|_| size > written && size >= written.saturating_mul(2))?;
+        let path = self.blob_to_write()?;
+        let doubled = size > written && size >= written.saturating_mul(2);
+        if !doubled && !(late && size > written && self.take_late(size)) {
+            return None;
+        }
+        self.unwritten.store(0, Relaxed);
         #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
         counters.read_cache_data();
+        if !doubled {
+            // SAFETY: the cache is the device's.
+            let merged = unsafe { self.merged(device, current.0) };
+            if merged.is_none() {
+                counters.count(Metric::PipelineCacheWritesSkipped);
+            }
+            return Some((path, Grown::Merged(merged?), size));
+        }
         // SAFETY: the cache is the device's.
         let data = unsafe { device.get_pipeline_cache_data(current.0) }.ok()?;
-        Some((path, data, size))
+        Some((path, Grown::Data(data), size))
+    }
+
+    /// A new cache that `current` is merged into; none where the driver refuses either call.
+    ///
+    /// # Safety
+    ///
+    /// `current` is `device`'s.
+    unsafe fn merged(
+        &self,
+        device: &ash::Device,
+        current: vk::PipelineCache,
+    ) -> Option<vk::PipelineCache> {
+        #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+        if self.merges_refused.load(Relaxed) {
+            return None;
+        }
+        // SAFETY: no data.
+        let merged = unsafe { make_cache(device, &[]) }?;
+        // SAFETY: the caches are the device's, and no other thread has the new one.
+        if unsafe { device.merge_pipeline_caches(merged, &[current]) }.is_err() {
+            // SAFETY: nothing uses it.
+            unsafe { device.destroy_pipeline_cache(merged, None) };
+            return None;
+        }
+        #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+        self.merged_live.fetch_add(1, SeqCst);
+        Some(merged)
+    }
+
+    /// The data of `merged`, a cache [`Caches::merged`] made, which is destroyed; none where the
+    /// driver gives none.
+    ///
+    /// # Safety
+    ///
+    /// `merged` is `device`'s, and nothing else uses it.
+    unsafe fn take_data(&self, device: &ash::Device, merged: vk::PipelineCache) -> Option<Vec<u8>> {
+        // SAFETY: the caller's contract.
+        let data = unsafe { device.get_pipeline_cache_data(merged) }.ok();
+        // SAFETY: the caller's contract.
+        unsafe { device.destroy_pipeline_cache(merged, None) };
+        #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+        self.merged_live.fetch_sub(1, SeqCst);
+        data
     }
 
     /// Destroys each replaced cache that no creation holds.

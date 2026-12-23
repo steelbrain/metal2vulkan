@@ -1910,8 +1910,8 @@ pub(crate) fn created_through_cache(
 ) -> Result<vk::Pipeline, Error> {
     let creation = cache::creation(core);
     let cache = creation.handle();
-    let made = timed_creation(core, origin, |feedback| create(cache, feedback));
-    drop(creation);
+    let (made, compiled) = timed_creation(core, origin, |feedback| create(cache, feedback));
+    creation.end(compiled);
     Ok(made.map_err(|(_, result)| Error::Vulkan { call, result })?[0])
 }
 
@@ -1923,11 +1923,13 @@ pub(crate) fn created_through_cache(
 /// where it is among the device's slowest (`Counters::slow_pipelines`), and where it
 /// made the pipeline, its feedback's flags (`Metrics::pipeline_cache_hits`,
 /// `Metrics::pipeline_cache_misses`), which count nothing where the driver left them invalid.
+/// Beside what the call made, its time in nanoseconds where it made the pipeline and no feedback
+/// says the cache answered it, else none.
 pub(crate) fn timed_creation(
     core: &Core,
     origin: &Origin,
     create: impl FnOnce(&mut vk::PipelineCreationFeedbackCreateInfo<'_>) -> Created,
-) -> Created {
+) -> (Created, u64) {
     let mut feedback = vk::PipelineCreationFeedback::default();
     let mut chained =
         vk::PipelineCreationFeedbackCreateInfo::default().pipeline_creation_feedback(&mut feedback);
@@ -1941,7 +1943,10 @@ pub(crate) fn timed_creation(
     };
     core.counters
         .pipeline_creation(origin, (began, nanos, in_flight), flags);
-    made
+    let answered = vk::PipelineCreationFeedbackFlags::VALID
+        | vk::PipelineCreationFeedbackFlags::APPLICATION_PIPELINE_CACHE_HIT;
+    let compiled = made.is_ok() && !flags.contains(answered);
+    (made, if compiled { nanos } else { 0 })
 }
 
 /// Whether `error` is a refusal of a kernel past the stage bound: a make that only the consumer's

@@ -1010,11 +1010,15 @@ mod on_device {
             // The ninth: a sleep in place of a driver's call, since no pipeline can be made to take
             // longer than the slowest at will.
             let longer = std::time::Duration::from_nanos(full[0].driver_nanos + 1);
-            let made = crate::pipeline::timed_creation(device.core(), &OWN, |_| {
+            let (made, compiled) = crate::pipeline::timed_creation(device.core(), &OWN, |_| {
                 std::thread::sleep(longer);
                 Err((Vec::new(), ash::vk::Result::ERROR_UNKNOWN))
             });
             assert!(made.is_err(), "{name}");
+            assert_eq!(
+                compiled, 0,
+                "{name}: nothing made, nothing for the blob to keep"
+            );
             let after = counters.slow_pipelines();
             assert_eq!(
                 (after[0].functions, after[0].cache_hit),
@@ -4267,6 +4271,144 @@ attributes #1 = { convergent nounwind willreturn }
                 written <= 3 * left,
                 "{name}: {writes} writes of {written} bytes, past three times the {left}-byte blob"
             );
+        }
+    }
+
+    /// What a process killed on a long wait keeps: a kernel that grows the cache by less than half
+    /// leaves it out of the blob, and once the blob lacks a second of compile time (set here, as
+    /// no kernel compiles that long on every device), the reaper writes the cache 10 s after the
+    /// last creation (all but [`LEFT`] of them passed here), with the device open and no thread
+    /// asking. The file is then the cache's data whole, and a device on a copy of it compiles
+    /// nothing. The reaper is not woken for less, nor again after the write, nor once a late write
+    /// did not fit what they have left, whatever the blob lacks from then on.
+    #[test]
+    fn every_device_writes_a_grown_cache_once_creation_stays_quiet() {
+        /// Of a late write's wait, what the reaper has to sleep.
+        const LEFT: std::time::Duration = std::time::Duration::from_millis(200);
+        const KERNELS: [&str; 6] = [
+            "a1_bool_from_float",
+            "a1_bool_from_float_precise",
+            "a1_sign_and_division",
+            "a1_sign_and_division_precise",
+            "a1_pow_special_values",
+            "a1_pack_rounding",
+        ];
+        use crate::cache::LATE_COMPILED;
+        let Some(descriptors) = (KERNELS.iter())
+            .map(|kernel| descriptor(kernel))
+            .collect::<Option<Vec<_>>>()
+        else {
+            return;
+        };
+        let (last, first) = descriptors.split_last().expect("the kernels");
+        let instance = crate::tests::validation::instance(&[]);
+        let devices = devices_of_the_cfgs_kind(&instance);
+        assert!(!devices.is_empty(), "no device of this cfg's kind");
+        for (name, physical) in &devices {
+            let dir = |what: &str| {
+                let dir = format!("m2v-rt-late-{what}-{}", std::process::id());
+                let dir = std::env::temp_dir().join(dir);
+                let _ = std::fs::remove_dir_all(&dir);
+                dir
+            };
+            let (own, copy) = (dir("own"), dir("copy"));
+            let device = on_directory(name, physical, &own);
+            let keeps = || keeps_creations(name, physical, |d| drop(state(name, d, last)));
+            if !keeps_a_blob(name, &device) || !keeps() {
+                drop(device);
+                let _ = std::fs::remove_dir_all(&own);
+                continue;
+            }
+            let core = device.core();
+            let caches = &core.caches;
+            let writes = || caches.looks_and_writes().1;
+            let due = || caches.look_in(crate::times::host_time());
+            // SAFETY: the caches are the device's.
+            let data = || unsafe { caches.data(&core.device) }.expect("the cache's data");
+            let blob = caches.blob().expect("a cache directory").to_path_buf();
+            let read = || std::fs::read(&blob).expect("the blob");
+            // Up to the first that the look leaves out of the blob, which a kill would lose.
+            let mut states = Vec::new();
+            let left_out = first.iter().find(|descriptor| {
+                states.push(state_and_look(name, &device, descriptor));
+                read().len() < data().len()
+            });
+            assert!(
+                left_out.is_some(),
+                "a kernel that does not double the cache"
+            );
+            let compiled = caches.unwritten();
+            assert!(compiled > 0, "{name}: its compile time counted");
+
+            let before = writes();
+            caches.set_unwritten(LATE_COMPILED - 1, std::time::Duration::ZERO);
+            assert_eq!(due(), None, "{name}: less than a second waits for no write");
+            let set = std::time::Instant::now();
+            caches.set_unwritten(LATE_COMPILED, LEFT);
+            core.reaper.poke();
+            within("the late write", || writes() > before);
+            println!(
+                "late write: {name}: {} bytes, {:?} after its wait was set, {compiled} ns compiled",
+                read().len(),
+                set.elapsed()
+            );
+            assert!(set.elapsed() >= LEFT, "{name}: before the wait's end");
+            assert!(
+                crate::cache::unframe(&read()).is_some(),
+                "{name}: the blob whole"
+            );
+            assert_eq!((writes(), due()), (before + 1, None), "{name}: woken again");
+
+            // A process after the kill: the directory as it is now, the first device still open.
+            std::fs::create_dir_all(&copy).expect("a directory");
+            let file = blob.file_name().expect("the blob's name");
+            std::fs::copy(&blob, copy.join(file)).expect("the blob copied");
+            let next = on_directory(name, physical, &copy);
+            assert!(keeps_a_blob(name, &next));
+            let again: Vec<_> = (first.iter().take(states.len()))
+                .map(|descriptor| state(name, &next, descriptor))
+                .collect();
+            let metrics = next.counters().metrics();
+            assert_eq!(
+                (metrics.pipelines_created, metrics.pipeline_cache_misses),
+                (states.len() as u64, 0),
+                "{name}: a kernel compiled again"
+            );
+            assert_eq!(next.core().caches.unwritten(), 0, "{name}: an answered one");
+            drop((again, next));
+
+            // Ten more writes, the cache a byte larger before each: none leaves its merged cache.
+            for write in 1..=10 {
+                caches.grow_by_a_byte();
+                caches.set_unwritten(LATE_COMPILED, std::time::Duration::ZERO);
+                core.reaper.poke();
+                within("a write", || writes() == before + 1 + write);
+                assert_eq!(caches.merged_live(), 0, "{name}: after write {write}");
+            }
+
+            // One more kernel, with no memory for the merge, and then no room for the cache.
+            states.push(state_and_look(name, &device, last));
+            assert!(read().len() < data().len(), "{name}: the blob lacks it");
+            let before = writes();
+            let skipped = || (device.counters().metrics()).pipeline_cache_writes_skipped;
+            for (refused, room, skips) in [(true, u64::MAX, 1), (false, 1, 0)] {
+                caches.refuse_merges(refused);
+                caches.set_late_room(room);
+                let (looks, earlier) = (caches.looks_and_writes().0, skipped());
+                caches.set_unwritten(LATE_COMPILED, LEFT);
+                core.reaper.poke();
+                within("the look", || caches.looks_and_writes().0 > looks);
+                assert_eq!(writes(), before, "{name}: written, refused {refused}");
+                assert_eq!(skipped() - earlier, skips, "{name}: refused {refused}");
+                assert_eq!(due(), None, "{name}: asked for again, refused {refused}");
+            }
+            caches.set_unwritten(LATE_COMPILED, std::time::Duration::ZERO);
+            assert_eq!(due(), None, "{name}: asked for again");
+            drop(states);
+            drop(device);
+            for dir in [own, copy] {
+                let _ = std::fs::remove_dir_all(&dir);
+            }
         }
     }
 
