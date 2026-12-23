@@ -9,11 +9,12 @@
 //! construction, so meeting one is an internal invariant failure.
 //!
 //! **Leaves.** The length is split into units of the widest leaf both endpoints' alignments
-//! allow: 4-byte words when both are word-aligned, else single bytes; a word copy's last
-//! `len mod 4` bytes are byte leaves. An endpoint is word-aligned when its call-site `align` is at
-//! least 4, or when it is an arena or blob pointer whose offset is a translation-time constant
-//! multiple of 4 (an object's placed offset displaced by constant GEPs; both memories start at a
-//! word). A `memcpy` or `memmove` of a constant multiple of 16 bytes with a static buffer endpoint,
+//! allow: 4-byte words when both are word-aligned, else 2-byte units for a constant even length
+//! when both are aligned to 2, else single bytes; a word copy's last `len mod 4` bytes are byte
+//! leaves. An endpoint's alignment is its call-site `align`, or that of the offset of an arena or
+//! blob pointer known at translation time (an object's placed offset displaced by constant GEPs;
+//! both memories start at a word), whichever is larger. A `memcpy` or `memmove` of a constant
+//! multiple of 16 bytes with a static buffer endpoint,
 //! every buffer endpoint's call-site `align` at least 16 and its offset proven a multiple of 16
 //! (`MemoryPlan::proven_align`: the call-site `align` alone is no proof, `memory::leaf`'s
 //! placement), and every other endpoint word-aligned, moves 16-byte `uvec4` units instead: a
@@ -23,7 +24,7 @@
 //! (`memory::leaf`), each contained exactly as a plain access of that leaf, so a byte store never
 //! disturbs a neighbour (the sub-word atomics); an arena unit at a constant offset that ends inside
 //! the arena's translation-time size has no check, which could only pass. `memset` stores the byte
-//! pattern (`byte · 0x01010101` for a word).
+//! pattern (`byte · 0x01010101` for a word, `byte · 0x0101` for a 2-byte unit).
 //!
 //! **Loops.** Up to [`UNROLL_UNITS`] units of a constant length are unrolled, a 16-byte unit
 //! counting as the four words it moves ([`unroll_units`]). A longer copy or fill is a counted loop
@@ -190,7 +191,7 @@ pub enum Length {
 pub struct MemOp {
     pub dst: Endpoint,
     pub src: Source,
-    /// Bytes per unit: 16 (a constant-length copy only), 4, or 1.
+    /// Bytes per unit: 16 (a constant-length copy only), 4, 2 (a constant even length only), or 1.
     pub unit: u32,
     pub length: Length,
 }
@@ -325,7 +326,7 @@ impl MemOp {
     }
 }
 
-/// The leaf of an `n`-byte unit (16, 4, or 1): four `u32` words moved as one `uvec4` where the
+/// The leaf of an `n`-byte unit (16, 4, 2, or 1): four `u32` words moved as one `uvec4` where the
 /// memory has a `uvec4` view, else an unsigned integer of `8n` bits in a `u32`.
 fn unit_leaf(n: u32) -> Leaf {
     if n == 16 {
@@ -651,7 +652,8 @@ enum Span {
 /// other endpoint word-aligned, moves 16: each unit's descriptor offset is a multiple of 16, so a
 /// `uvec4` view element holds exactly its bytes, and every other memory moves a 16-byte unit as
 /// its four words, which needs only word alignment. Otherwise a unit is a word when both endpoints
-/// are word-aligned, else a byte.
+/// are word-aligned, 2 bytes when the length is a constant even one and both are aligned to 2, else
+/// a byte: a store of 2 bytes into words takes the two atomics that a store of one byte takes.
 fn unit_of(dst: (&Endpoint, u64, u64), from: Option<(&Endpoint, u64, u64)>, span: &Span) -> u32 {
     let ends = || std::iter::once(dst).chain(from);
     let vec4 = from.is_some()
@@ -665,6 +667,10 @@ fn unit_of(dst: (&Endpoint, u64, u64), from: Option<(&Endpoint, u64, u64)>, span
         16
     } else if ends().all(|(e, call, _)| known_align(e, call) >= 4) {
         4
+    } else if matches!(*span, Span::Bytes(len) if len % 2 == 0)
+        && ends().all(|(e, call, _)| known_align(e, call) >= 2)
+    {
+        2
     } else {
         1
     }
@@ -946,10 +952,11 @@ enum Feed<'a> {
 
 /// The fill pattern of an `n`-byte unit from fill byte `byte` (a constant for a constant byte).
 fn pattern(fb: &mut FunctionBuilder<'_>, byte: SValue, n: u32) -> BResult<SValue> {
-    if n == 1 {
-        return Ok(byte);
-    }
-    let splat = fb.u32_value(0x0101_0101)?;
+    let splat = match n {
+        1 => return Ok(byte),
+        2 => fb.u32_value(0x0101)?,
+        _ => fb.u32_value(0x0101_0101)?,
+    };
     u32_op(fb, BinOp::IMul, byte, splat)
 }
 
