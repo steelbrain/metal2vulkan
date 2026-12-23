@@ -76,8 +76,9 @@ use crate::device::{lock, Core};
 use crate::error::Error;
 use crate::hazard::{Access, HeapId};
 use crate::memory::BlockId;
+use crate::pass::layout_barrier;
 use crate::record::{end_own, memory_barrier, next_own, Reach, Recorder};
-use crate::texture::Image;
+use crate::texture::{whole, Image};
 use ash::vk;
 use std::collections::HashMap;
 use std::hash::{BuildHasherDefault, DefaultHasher};
@@ -97,23 +98,8 @@ impl Homed {
     /// The move of the whole image from undefined to its home layout, after every earlier
     /// command's writes and before every later command's reads and writes.
     fn barrier(self) -> vk::ImageMemoryBarrier2<'static> {
-        vk::ImageMemoryBarrier2::default()
-            .src_stage_mask(vk::PipelineStageFlags2::ALL_COMMANDS)
-            .src_access_mask(vk::AccessFlags2::MEMORY_WRITE)
-            .dst_stage_mask(vk::PipelineStageFlags2::ALL_COMMANDS)
-            .dst_access_mask(vk::AccessFlags2::MEMORY_READ | vk::AccessFlags2::MEMORY_WRITE)
-            .old_layout(vk::ImageLayout::UNDEFINED)
-            .new_layout(self.home)
-            .src_queue_family_index(vk::QUEUE_FAMILY_IGNORED)
-            .dst_queue_family_index(vk::QUEUE_FAMILY_IGNORED)
-            .image(self.image)
-            .subresource_range(vk::ImageSubresourceRange {
-                aspect_mask: self.aspects,
-                base_mip_level: 0,
-                level_count: vk::REMAINING_MIP_LEVELS,
-                base_array_layer: 0,
-                layer_count: vk::REMAINING_ARRAY_LAYERS,
-            })
+        let undefined = vk::ImageLayout::UNDEFINED;
+        layout_barrier(self.image, whole(self.aspects), undefined, self.home)
     }
 }
 

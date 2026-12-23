@@ -56,6 +56,7 @@ use crate::hazard::{Access, HeapId};
 use crate::host_bytes::HostBytes;
 use crate::memory::{self, Block, BlockId, MemoryClass, Own};
 use crate::over::{Reached, Span};
+use crate::pass::moved;
 use crate::places::Place;
 use crate::reaper::{Free, Job};
 use crate::shadow::{self, Area};
@@ -1751,16 +1752,10 @@ impl Image {
             return None;
         }
         let all = vk::PipelineStageFlags2::ALL_COMMANDS;
-        let barrier = vk::ImageMemoryBarrier2::default()
+        let barrier = moved(self.image, whole(self.aspects), self.first, self.home)
             .src_stage_mask(all)
             .dst_stage_mask(all)
-            .dst_access_mask(vk::AccessFlags2::MEMORY_READ | vk::AccessFlags2::MEMORY_WRITE)
-            .old_layout(self.first)
-            .new_layout(self.home)
-            .src_queue_family_index(vk::QUEUE_FAMILY_IGNORED)
-            .dst_queue_family_index(vk::QUEUE_FAMILY_IGNORED)
-            .image(self.image)
-            .subresource_range(whole(self.aspects));
+            .dst_access_mask(vk::AccessFlags2::MEMORY_READ | vk::AccessFlags2::MEMORY_WRITE);
         Some(barrier)
     }
 
@@ -1791,19 +1786,13 @@ impl Image {
             false => self.first,
         };
         let every = vk::AccessFlags2::MEMORY_READ | vk::AccessFlags2::MEMORY_WRITE;
-        let barrier = vk::ImageMemoryBarrier2::default()
-            .src_queue_family_index(vk::QUEUE_FAMILY_IGNORED)
-            .dst_queue_family_index(vk::QUEUE_FAMILY_IGNORED)
-            .image(self.image)
-            .subresource_range(whole(self.aspects));
+        let barrier = |old, new| moved(self.image, whole(self.aspects), old, new);
         let Some(zero) = self.zero else {
-            let first = barrier
+            let first = barrier(first, self.home)
                 .src_stage_mask(vk::PipelineStageFlags2::NONE)
                 .src_access_mask(vk::AccessFlags2::NONE)
                 .dst_stage_mask(vk::PipelineStageFlags2::ALL_COMMANDS)
-                .dst_access_mask(every)
-                .old_layout(first)
-                .new_layout(self.home);
+                .dst_access_mask(every);
             // Over a dma-buf's import, the acquire of the image and of the buffer's range under it
             // from the other side, in one barrier. Vulkan makes "the contents of the underlying
             // memory accessible" by an acquire, of which the undefined layout the image is made in
@@ -1890,13 +1879,11 @@ impl Image {
             _ => self.copy_layout(vk::ImageLayout::TRANSFER_DST_OPTIMAL),
         };
         Some(Homing {
-            first: barrier
+            first: barrier(first, transfer)
                 .src_stage_mask(vk::PipelineStageFlags2::NONE)
                 .src_access_mask(vk::AccessFlags2::NONE)
                 .dst_stage_mask(vk::PipelineStageFlags2::ALL_TRANSFER)
-                .dst_access_mask(vk::AccessFlags2::TRANSFER_WRITE)
-                .old_layout(first)
-                .new_layout(transfer),
+                .dst_access_mask(vk::AccessFlags2::TRANSFER_WRITE),
             buffer: None,
             zero: Some(Zeroing {
                 image: self.image,
@@ -1904,13 +1891,11 @@ impl Image {
                 zero,
                 bytes: self.bytes,
                 layout: transfer,
-                home: barrier
+                home: barrier(transfer, self.home)
                     .src_stage_mask(vk::PipelineStageFlags2::ALL_TRANSFER)
                     .src_access_mask(vk::AccessFlags2::TRANSFER_WRITE)
                     .dst_stage_mask(vk::PipelineStageFlags2::ALL_COMMANDS)
-                    .dst_access_mask(every)
-                    .old_layout(transfer)
-                    .new_layout(self.home),
+                    .dst_access_mask(every),
             }),
             restore: None,
         })
@@ -5912,7 +5897,7 @@ unsafe fn destroy_views(device: &ash::Device, views: Vec<vk::ImageView>) {
 }
 
 /// Every level and layer of an image of `aspects`.
-fn whole(aspects: vk::ImageAspectFlags) -> vk::ImageSubresourceRange {
+pub(crate) fn whole(aspects: vk::ImageAspectFlags) -> vk::ImageSubresourceRange {
     vk::ImageSubresourceRange {
         aspect_mask: aspects,
         base_mip_level: 0,
@@ -7769,19 +7754,14 @@ impl TextureInner {
     ) -> vk::ImageMemoryBarrier2<'static> {
         let volume = self.descriptor.texture_type == TextureType::Type3D;
         let [base_array_layer, layer_count] = barrier_layers(volume, placed.layer, 1);
-        vk::ImageMemoryBarrier2::default()
-            .old_layout(old)
-            .new_layout(new)
-            .src_queue_family_index(vk::QUEUE_FAMILY_IGNORED)
-            .dst_queue_family_index(vk::QUEUE_FAMILY_IGNORED)
-            .image(image.image)
-            .subresource_range(vk::ImageSubresourceRange {
-                aspect_mask: image.aspects,
-                base_mip_level: placed.level,
-                level_count: 1,
-                base_array_layer,
-                layer_count,
-            })
+        let range = vk::ImageSubresourceRange {
+            aspect_mask: image.aspects,
+            base_mip_level: placed.level,
+            level_count: 1,
+            base_array_layer,
+            layer_count,
+        };
+        moved(image.image, range, old, new)
     }
 
     /// The buffer a texture over a buffer lies over ([`Buffer::new_texture`]).
@@ -8307,19 +8287,14 @@ impl TextureInner {
         let d = &self.descriptor;
         let [base_array_layer, layer_count] =
             barrier_layers(d.texture_type == TextureType::Type3D, layer, slices(d));
-        vk::ImageMemoryBarrier2::default()
-            .old_layout(old.unwrap_or(home))
-            .new_layout(new.unwrap_or(home))
-            .src_queue_family_index(vk::QUEUE_FAMILY_IGNORED)
-            .dst_queue_family_index(vk::QUEUE_FAMILY_IGNORED)
-            .image(image.image)
-            .subresource_range(vk::ImageSubresourceRange {
-                aspect_mask: image.aspects,
-                base_mip_level: level + levels.start,
-                level_count: levels.end - levels.start,
-                base_array_layer,
-                layer_count,
-            })
+        let range = vk::ImageSubresourceRange {
+            aspect_mask: image.aspects,
+            base_mip_level: level + levels.start,
+            level_count: levels.end - levels.start,
+            base_array_layer,
+            layer_count,
+        };
+        moved(image.image, range, old.unwrap_or(home), new.unwrap_or(home))
     }
 }
 
@@ -9106,7 +9081,7 @@ impl Texture {
             true => vk::ImageLayout::PRESENT_SRC_KHR,
             false => vk::ImageLayout::UNDEFINED,
         };
-        vk::ImageMemoryBarrier2::default()
+        moved(image.image, whole(image.aspects), old, image.home)
             .src_stage_mask(
                 vk::PipelineStageFlags2::COLOR_ATTACHMENT_OUTPUT
                     | vk::PipelineStageFlags2::TRANSFER,
@@ -9114,12 +9089,6 @@ impl Texture {
             .src_access_mask(vk::AccessFlags2::NONE)
             .dst_stage_mask(vk::PipelineStageFlags2::ALL_COMMANDS)
             .dst_access_mask(vk::AccessFlags2::MEMORY_READ | vk::AccessFlags2::MEMORY_WRITE)
-            .old_layout(old)
-            .new_layout(image.home)
-            .src_queue_family_index(vk::QUEUE_FAMILY_IGNORED)
-            .dst_queue_family_index(vk::QUEUE_FAMILY_IGNORED)
-            .image(image.image)
-            .subresource_range(whole(image.aspects))
     }
 
     /// `gpuResourceID`: its index and the translator's `TextureWord` of its pixel format and
@@ -10453,17 +10422,12 @@ pub(crate) trait TextureObject {
     /// operations order the presentation engine's reads (Vulkan's note on `VkPresentInfoKHR`).
     fn present_barrier(&self) -> vk::ImageMemoryBarrier2<'static> {
         let image = self.object().imaged();
-        vk::ImageMemoryBarrier2::default()
+        let present = vk::ImageLayout::PRESENT_SRC_KHR;
+        moved(image.image, whole(image.aspects), image.home, present)
             .src_stage_mask(vk::PipelineStageFlags2::ALL_COMMANDS)
             .src_access_mask(vk::AccessFlags2::MEMORY_WRITE)
             .dst_stage_mask(vk::PipelineStageFlags2::NONE)
             .dst_access_mask(vk::AccessFlags2::NONE)
-            .old_layout(image.home)
-            .new_layout(vk::ImageLayout::PRESENT_SRC_KHR)
-            .src_queue_family_index(vk::QUEUE_FAMILY_IGNORED)
-            .dst_queue_family_index(vk::QUEUE_FAMILY_IGNORED)
-            .image(image.image)
-            .subresource_range(whole(image.aspects))
     }
 
     /// Its id as bytes, which a pass's attachments and the copies over buffers name it by: a

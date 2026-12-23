@@ -48,6 +48,7 @@ use crate::command::DeviceLoss;
 use crate::counters::{home_moves, Counters, Metric};
 use crate::device::Core;
 use crate::error::Error;
+use crate::pass;
 use crate::record::{end_own, memory_barrier, next_own, Reach, Recorder};
 use crate::texture::{TextureInner, TextureObject};
 use ash::vk;
@@ -135,19 +136,14 @@ impl Fill {
         old: vk::ImageLayout,
         new: vk::ImageLayout,
     ) -> vk::ImageMemoryBarrier2<'static> {
-        vk::ImageMemoryBarrier2::default()
-            .old_layout(old)
-            .new_layout(new)
-            .src_queue_family_index(vk::QUEUE_FAMILY_IGNORED)
-            .dst_queue_family_index(vk::QUEUE_FAMILY_IGNORED)
-            .image(self.image)
-            .subresource_range(vk::ImageSubresourceRange {
-                aspect_mask: self.aspects,
-                base_mip_level: levels.start,
-                level_count: levels.end - levels.start,
-                base_array_layer: 0,
-                layer_count: 1,
-            })
+        let range = vk::ImageSubresourceRange {
+            aspect_mask: self.aspects,
+            base_mip_level: levels.start,
+            level_count: levels.end - levels.start,
+            base_array_layer: 0,
+            layer_count: 1,
+        };
+        pass::moved(self.image, range, old, new)
     }
 
     /// The blit that makes `level` from the one above it, the level whole.

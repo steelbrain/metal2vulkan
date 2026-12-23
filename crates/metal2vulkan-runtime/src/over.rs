@@ -64,6 +64,7 @@ use crate::device::lock;
 use crate::hazard::Access;
 use crate::kept::AddressHasher;
 use crate::memory::{Block, BlockId};
+use crate::pass::moved;
 use crate::record::{memory_barrier, Reach};
 use crate::texture::{Image, OverCopy, TextureInner, TextureObject};
 use ash::vk;
@@ -694,19 +695,14 @@ pub(crate) unsafe fn record_side(
         false => copy.back_layout,
     };
     let image = |copy: &OverCopy, old, new| {
-        vk::ImageMemoryBarrier2::default()
-            .old_layout(old)
-            .new_layout(new)
-            .src_queue_family_index(vk::QUEUE_FAMILY_IGNORED)
-            .dst_queue_family_index(vk::QUEUE_FAMILY_IGNORED)
-            .image(copy.image)
-            .subresource_range(vk::ImageSubresourceRange {
-                aspect_mask: copy.aspects,
-                base_mip_level: 0,
-                level_count: 1,
-                base_array_layer: 0,
-                layer_count: 1,
-            })
+        let first = vk::ImageSubresourceRange {
+            aspect_mask: copy.aspects,
+            base_mip_level: 0,
+            level_count: 1,
+            base_array_layer: 0,
+            layer_count: 1,
+        };
+        moved(copy.image, first, old, new)
     };
     let from = |copy: &OverCopy| match into {
         true => vk::ImageLayout::UNDEFINED,
