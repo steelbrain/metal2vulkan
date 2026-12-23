@@ -21,7 +21,9 @@ use crate::pipeline::descriptor::{
 };
 use crate::pipeline::link::vertex::{vertex_fetch_projection, vertex_fetch_projection_for};
 use crate::pipeline::link::{link, LinkInputs, LinkTable};
-use crate::pipeline::lower_inputs::{LoweringInputs, VertexFetch, VertexFetchProjection};
+use crate::pipeline::lower_inputs::{
+    ColorForm, LoweringInputs, VertexFetch, VertexFetchProjection,
+};
 use crate::pipeline::relocate::relocate;
 use crate::pipeline::stage_io::{
     DepthMode, Interpolation, IoNumeric, IoRole, Sampling, StageBuiltin,
@@ -1014,7 +1016,10 @@ fn a_half_color_output_is_declared_32_bit_on_every_device() {
         let words = validate(&float, &alone(&float, &p), &p);
         assert!(output_widths(&words).iter().all(|w| *w == 32), "{stem}");
         let mut inputs = LowerInputs::new();
-        inputs.rotated_colors.insert(0);
+        inputs.held_colors.entry(0).or_default().form = ColorForm::Rotated {
+            alpha_in_red: false,
+            inexact: false,
+        };
         let rotated = compile_with(&bc, "stage_io_fragment_point", &p, &inputs).expect("rotated");
         let words = validate(&rotated, &alone(&rotated, &p), &p);
         assert_eq!(output_widths(&words), [32], "{stem}");

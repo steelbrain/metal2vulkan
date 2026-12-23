@@ -726,6 +726,7 @@ enum	metal2vulkan::pipeline::BindingSource	#[cfg_attr(feature = "serde", derive(
 enum	metal2vulkan::pipeline::BufferForm	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] #[non_exhaustive] pub enum BufferForm
 enum	metal2vulkan::pipeline::BufferKind	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] #[non_exhaustive] pub enum BufferKind
 enum	metal2vulkan::pipeline::ChannelWrite	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] #[non_exhaustive] pub enum ChannelWrite
+enum	metal2vulkan::pipeline::ColorForm	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)] #[non_exhaustive] pub enum ColorForm
 enum	metal2vulkan::pipeline::ConvertedLayout	#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] #[non_exhaustive] pub enum ConvertedLayout
 enum	metal2vulkan::pipeline::EntryRef	#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] pub enum EntryRef<'a>
 enum	metal2vulkan::pipeline::FactorLane	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] #[non_exhaustive] pub enum FactorLane
@@ -2586,6 +2587,9 @@ field	metal2vulkan::pipeline::GraphicsState.topology	pub topology: vk::Primitive
 field	metal2vulkan::pipeline::GraphicsState.vertex_writes_memory	pub vertex_writes_memory: bool
 field	metal2vulkan::pipeline::GraphicsState.writes_point_size	pub writes_point_size: bool
 field	metal2vulkan::pipeline::GraphicsState.writes_viewport_index	pub writes_viewport_index: bool
+field	metal2vulkan::pipeline::HeldColor.factors	pub factors: Option<[FactorLane; 4]>
+field	metal2vulkan::pipeline::HeldColor.form	pub form: ColorForm
+field	metal2vulkan::pipeline::HeldColor.rules	pub rules: [Option<ChannelWrite>; 4]
 field	metal2vulkan::pipeline::ImageHandleClass.access	pub access: ImageAccess
 field	metal2vulkan::pipeline::ImageHandleClass.arrayed	pub arrayed: bool
 field	metal2vulkan::pipeline::ImageHandleClass.depth_compare	pub depth_compare: bool
@@ -2603,18 +2607,15 @@ field	metal2vulkan::pipeline::LinkedFunctions.functions	pub functions: Vec<Linke
 field	metal2vulkan::pipeline::LinkedFunctions.groups	pub groups: BTreeMap<String, Vec<LinkedFunction>>
 field	metal2vulkan::pipeline::LinkedFunctions.private_functions	pub private_functions: Vec<LinkedFunction>
 field	metal2vulkan::pipeline::LoweringInputs.absent_varyings	pub absent_varyings: BTreeSet<VaryingKey>
-field	metal2vulkan::pipeline::LoweringInputs.alpha_in_red_colors	pub alpha_in_red_colors: BTreeSet<u32>
 field	metal2vulkan::pipeline::LoweringInputs.alpha_test	pub alpha_test: Option<crate::metal::CompareFunction>
 field	metal2vulkan::pipeline::LoweringInputs.arrayed_fetches	pub arrayed_fetches: BTreeSet<u32>
 field	metal2vulkan::pipeline::LoweringInputs.chroma_handles	pub chroma_handles: bool
 field	metal2vulkan::pipeline::LoweringInputs.chroma_pairs	pub chroma_pairs: BTreeSet<SlotRef>
-field	metal2vulkan::pipeline::LoweringInputs.color_writes	pub color_writes: BTreeMap<u32, [Option<ChannelWrite>; 4]>
 field	metal2vulkan::pipeline::LoweringInputs.depth_compare_clamp_mask	pub depth_compare_clamp_mask: u32
 field	metal2vulkan::pipeline::LoweringInputs.depth_range_fold	pub depth_range_fold: bool
 field	metal2vulkan::pipeline::LoweringInputs.emulated_simdgroups	pub emulated_simdgroups: bool
 field	metal2vulkan::pipeline::LoweringInputs.extended_range	pub extended_range: BTreeMap<SlotRef, metal::format::ExtendedRange>
-field	metal2vulkan::pipeline::LoweringInputs.extended_range_colors	pub extended_range_colors: BTreeMap<u32, ExtendedRangeColor>
-field	metal2vulkan::pipeline::LoweringInputs.extended_unorm_colors	pub extended_unorm_colors: BTreeMap<u32, ExtendedUnormColor>
+field	metal2vulkan::pipeline::LoweringInputs.held_colors	pub held_colors: BTreeMap<u32, HeldColor>
 field	metal2vulkan::pipeline::LoweringInputs.indirect_range	pub indirect_range: bool
 field	metal2vulkan::pipeline::LoweringInputs.indirect_records	pub indirect_records: bool
 field	metal2vulkan::pipeline::LoweringInputs.input_attachments	pub input_attachments: BTreeMap<u32, SampledType>
@@ -2633,9 +2634,6 @@ field	metal2vulkan::pipeline::LoweringInputs.primitive_varyings	pub primitive_va
 field	metal2vulkan::pipeline::LoweringInputs.push_base	pub push_base: u32
 field	metal2vulkan::pipeline::LoweringInputs.region_viewports	pub region_viewports: bool
 field	metal2vulkan::pipeline::LoweringInputs.render_target_array_index_varying	pub render_target_array_index_varying: bool
-field	metal2vulkan::pipeline::LoweringInputs.rotated_blends	pub rotated_blends: BTreeSet<u32>
-field	metal2vulkan::pipeline::LoweringInputs.rotated_colors	pub rotated_colors: BTreeSet<u32>
-field	metal2vulkan::pipeline::LoweringInputs.rotated_factors	pub rotated_factors: BTreeMap<u32, [FactorLane; 4]>
 field	metal2vulkan::pipeline::LoweringInputs.sample_mask	pub sample_mask: Option<[u32; 4]>
 field	metal2vulkan::pipeline::LoweringInputs.signed_color_attachments	pub signed_color_attachments: BTreeSet<u32>
 field	metal2vulkan::pipeline::LoweringInputs.stage_input	pub stage_input: Option<StageInputDescriptor>
@@ -2657,7 +2655,6 @@ field	metal2vulkan::pipeline::LoweringInputs.viewport_fold	pub viewport_fold: bo
 field	metal2vulkan::pipeline::LoweringInputs.viewport_index_varying	pub viewport_index_varying: bool
 field	metal2vulkan::pipeline::LoweringInputs.widened_varyings	pub widened_varyings: BTreeMap<VaryingKey, u8>
 field	metal2vulkan::pipeline::LoweringInputs.word_bound_buffers	pub word_bound_buffers: BTreeSet<SlotRef>
-field	metal2vulkan::pipeline::LoweringInputs.word_colors	pub word_colors: BTreeMap<u32, metal::format::WordAttachment>
 field	metal2vulkan::pipeline::LoweringInputs.xr_srgb_handles	pub xr_srgb_handles: bool
 field	metal2vulkan::pipeline::LoweringInputs.xr_srgb_slots	pub xr_srgb_slots: BTreeSet<SlotRef>
 field	metal2vulkan::pipeline::LoweringInputs.xr_srgb_state	pub xr_srgb_state: XrSrgbState
@@ -6719,6 +6716,9 @@ method	metal2vulkan::pipeline::GraphicsState::color_blend_attachments	pub fn col
 method	metal2vulkan::pipeline::GraphicsState::new	pub fn new(topology: vk::PrimitiveTopology, rasterization_samples: vk::SampleCountFlags) -> GraphicsState
 method	metal2vulkan::pipeline::HandleClass::sampler	pub fn sampler(use_: crate::metal::sampler::SamplerUse) -> HandleClass
 method	metal2vulkan::pipeline::HandleClass::sampler_use	pub fn sampler_use(self) -> Option<crate::metal::sampler::SamplerUse>
+method	metal2vulkan::pipeline::HeldColor::raw	pub fn raw(&self) -> Option<ExtendedRangeColor>
+method	metal2vulkan::pipeline::HeldColor::unorm	pub fn unorm(&self) -> Option<ExtendedUnormColor>
+method	metal2vulkan::pipeline::HeldColor::word	pub fn word(&self) -> Option<metal::format::WordAttachment>
 method	metal2vulkan::pipeline::IndirectDrawLayout::bytes	pub fn bytes(self, capacity: u32) -> u64
 method	metal2vulkan::pipeline::IndirectDrawLayout::command	pub fn command(self, command: u32) -> u64
 method	metal2vulkan::pipeline::IndirectDrawLayout::control_point_indices	pub fn control_point_indices(self) -> u32
@@ -7232,6 +7232,7 @@ struct	metal2vulkan::pipeline::ExtendedUnormColor	#[cfg_attr(feature = "serde", 
 struct	metal2vulkan::pipeline::FunctionDescriptor	#[derive(Clone, Debug, PartialEq, Eq)] #[non_exhaustive] pub struct FunctionDescriptor
 struct	metal2vulkan::pipeline::FunctionHandle	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] pub struct FunctionHandle(u32)
 struct	metal2vulkan::pipeline::GraphicsState	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Debug, PartialEq, Eq, Hash)] #[non_exhaustive] pub struct GraphicsState
+struct	metal2vulkan::pipeline::HeldColor	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)] #[non_exhaustive] pub struct HeldColor
 struct	metal2vulkan::pipeline::ImageHandleClass	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] #[non_exhaustive] pub struct ImageHandleClass
 struct	metal2vulkan::pipeline::IndirectDrawLayout	#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] pub struct IndirectDrawLayout
 struct	metal2vulkan::pipeline::LinkedFunction	#[derive(Clone, Debug, PartialEq, Eq)] #[non_exhaustive] pub struct LinkedFunction
@@ -10207,6 +10208,11 @@ variant	metal2vulkan::pipeline::ChannelWrite::HalfUnorm	HalfUnorm { bits: u8 }
 variant	metal2vulkan::pipeline::ChannelWrite::Snorm	Snorm { bits: u8, blended: bool }
 variant	metal2vulkan::pipeline::ChannelWrite::Srgb	Srgb
 variant	metal2vulkan::pipeline::ChannelWrite::Unorm	Unorm { bits: u8 }
+variant	metal2vulkan::pipeline::ColorForm::Own	Own
+variant	metal2vulkan::pipeline::ColorForm::Raw	Raw(ExtendedRangeColor)
+variant	metal2vulkan::pipeline::ColorForm::Rotated	Rotated { alpha_in_red: bool, inexact: bool }
+variant	metal2vulkan::pipeline::ColorForm::Unorm	Unorm(ExtendedUnormColor)
+variant	metal2vulkan::pipeline::ColorForm::Word	Word(metal::format::WordAttachment)
 variant	metal2vulkan::pipeline::ConvertedLayout::Ycbcr10420	Ycbcr10420
 variant	metal2vulkan::pipeline::ConvertedLayout::Ycbcr8420	Ycbcr8420
 variant	metal2vulkan::pipeline::ConvertedLayout::Ycbcr8444	Ycbcr8444

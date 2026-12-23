@@ -167,13 +167,7 @@ pub(crate) fn color_texel<'c>(
         let t = texel(cx, fb, color)?;
         // An input attachment or tile image is in Vulkan's component order.
         // The pushed sampled view already exchanges the two fields.
-        let xr = cx
-            .plan
-            .families
-            .stage_io
-            .interface
-            .extended_unorm_colors
-            .get(&color);
+        let xr = cx.plan.families.stage_io.interface.held(color).unorm();
         let t = if xr.is_some_and(|e| {
             crate::metal::format::ExtendedRange::of_codes(e.pixel_format).is_some()
         }) {

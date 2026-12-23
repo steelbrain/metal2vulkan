@@ -1,4 +1,4 @@
-//! [`color_writes`] of the 32-bit float attachments: a blend of factors other than one and zero
+//! [`HeldColor::rules`] of the 32-bit float attachments: a blend of factors other than one and zero
 //! is the device's arithmetic (`ChannelWrite::Device`, which a pipeline records as
 //! `PrecisionNote::DeviceColorConversion`) where the device does not store Metal's color writes,
 //! and nothing otherwise.
@@ -36,8 +36,7 @@ fn a_blended_32_bit_float_channel_is_the_devices() {
         ] {
             let map = |blend| {
                 let colors = [Some(attachment(pf, blend))];
-                color_writes(
-                    [0],
+                held_colors(
                     &colors,
                     (false, false, TextureWriteRoundingMode::TowardZero),
                     p,
@@ -48,14 +47,13 @@ fn a_blended_32_bit_float_channel_is_the_devices() {
             for channel in want.iter_mut().take(channels) {
                 *channel = Some(ChannelWrite::Device);
             }
-            assert_eq!(blended.get(&0), Some(&want), "{stem} {pf:?}");
+            assert_eq!(blended[&0].rules, want, "{stem} {pf:?}");
             device_blends += 1;
             assert!(map(None).is_empty(), "{stem} {pf:?} unblended");
             assert!(map(Some(false)).is_empty(), "{stem} {pf:?} one and zero");
         }
         let colors = [Some(attachment(PixelFormat::RGBA32Uint, None))];
-        let integer = color_writes(
-            [0],
+        let integer = held_colors(
             &colors,
             (false, false, TextureWriteRoundingMode::TowardZero),
             p,
@@ -84,7 +82,7 @@ fn a_blend_sweep_of_a_rule_the_device_converts_compiles_under_one_map() {
             [None, Some(false), Some(true)].map(|blend| {
                 let colors = [Some(attachment(pf, blend))];
                 (
-                    color_writes([0], &colors, rounding, p),
+                    held_colors(&colors, rounding, p),
                     takes_metal_rule(0, &colors, rounding, p),
                 )
             })
@@ -92,11 +90,7 @@ fn a_blend_sweep_of_a_rule_the_device_converts_compiles_under_one_map() {
         let [unblended, one_zero, over] = sweep(PixelFormat::RGBA8Unorm);
         assert_eq!(unblended.0, over.0, "{stem}: unblended and source-over");
         assert_eq!(one_zero.0, over.0, "{stem}: one and zero and source-over");
-        assert_eq!(
-            over.0.get(&0),
-            Some(&[Some(ChannelWrite::Device); 4]),
-            "{stem}"
-        );
+        assert_eq!(over.0[&0].rules, [Some(ChannelWrite::Device); 4], "{stem}");
         converted += 1;
         assert_eq!(
             [unblended.1, one_zero.1, over.1],
@@ -143,7 +137,7 @@ fn float_32_bit_attachments_use_shader_blend_without_native_blend_support() {
     let (no_ord, fb_loop) = (dev(false, &[]), dev(false, &[ro, fl]));
     let tz = TextureWriteRoundingMode::TowardZero;
     let cw = |c: ColorAttachmentDescriptor, (a2c, a2o): (bool, bool), d: &Device| {
-        color_writes([0], &[Some(c)], (a2c, a2o, tz), d.profile())[&0]
+        held_colors(&[Some(c)], (a2c, a2o, tz), d.profile())[&0].rules
     };
     let dw = Some(ChannelWrite::Device);
     let fb = |source, destination, operation, has_alpha| {
@@ -210,6 +204,6 @@ fn float_32_bit_attachments_use_shader_blend_without_native_blend_support() {
     chk(att(RG32, M::ALL, s1c, omsa, O::Add), ff, rg_d);
     let mut s4 = [None; 8];
     s4[4] = Some(rg);
-    let w4 = color_writes([4], &s4, (false, false, tz), mali.profile())[&4];
+    let w4 = held_colors(&s4, (false, false, tz), mali.profile())[&4].rules;
     assert_eq!(w4, rg_d);
 }

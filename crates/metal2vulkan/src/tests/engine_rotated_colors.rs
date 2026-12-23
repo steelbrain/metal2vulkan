@@ -4,11 +4,11 @@
 //! The owned fixture `engine/stage_io`'s render pipeline, its color 0 in `ARGB8Unorm`, goes
 //! through `Device::compile_render_pipeline` on every committed profile:
 //! - the fragment function writes its `float4` color rotated (an `OpVectorShuffle` of lanes 3, 0,
-//!   1, 2) and records the attachment (`StageIo::rotated_colors`);
+//!   1, 2) and records the attachment (`ColorForm::Rotated`);
 //! - link gives the attachment `R8G8B8A8_UNORM` and the descriptor's write mask rotated;
 //! - a blend the image answers in place keeps Vulkan's factors of it; one whose color factors
 //!   read Metal's source alpha (`One` or `SourceAlpha` over `OneMinusSourceAlpha`) reads a second
-//!   output of copies of it (`StageIo::rotated_factors`, an output of index 1 the function's
+//!   output of copies of it (`HeldColor::factors`, an output of index 1 the function's
 //!   last shuffle fills) through Vulkan's `SRC1` factors where the device blends dual-source and
 //!   the function writes no more attachments than its dual-source limit, else names the feature
 //!   or the limit; one no Vulkan factor gives is refused on every device

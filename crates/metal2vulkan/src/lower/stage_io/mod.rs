@@ -288,11 +288,11 @@ pub struct PlannedOutput {
     /// lanes [`StageIoPlan::rounded`] may round.
     pub color: Option<u32>,
     /// A fragment function's color output, of either dual-source index, to an attachment held
-    /// with its channels rotated (`LoweringInputs::rotated_colors`): its four lanes are stored
+    /// with its channels rotated (`ColorForm::Rotated`): its four lanes are stored
     /// rotated (`metal::format::to_rotated_image`), after their conversion.
     pub rotated: bool,
     /// A [`rotated`](Self::rotated) output to an attachment whose image holds Metal's alpha in
-    /// red (`LoweringInputs::alpha_in_red_colors`): the image's alpha lane holds Metal's alpha
+    /// red (`ColorForm::Rotated::alpha_in_red`): the image's alpha lane holds Metal's alpha
     /// too, not Metal's blue, so alpha to coverage reads Metal's alpha (the image keeps only its
     /// red).
     pub alpha_red: bool,
@@ -411,7 +411,7 @@ pub struct StageIoPlan {
     /// itself) whose bit `PushField::StencilBit` each return tests ([`stencil_bit`]).
     pub stencil_bits: Option<u32>,
     /// The second outputs a fragment function writes for attachments held with their channels
-    /// rotated (`LoweringInputs::rotated_factors`), each beside its first output there.
+    /// rotated (`HeldColor::factors`), each beside its first output there.
     pub rotated_seconds: Vec<RotatedSecond>,
     /// The alpha planes a fragment function writes for its `RGB10A8_2P_XR10` attachments
     /// (`ExtendedUnormColor::plane`), each beside its first output there.
@@ -429,7 +429,7 @@ pub struct StageIoPlan {
 }
 
 /// The second output (`[[color(n), index(1)]]`) a fragment function writes for an attachment held
-/// with its channels rotated (`LoweringInputs::rotated_factors`): beside its first output there,
+/// with its channels rotated (`HeldColor::factors`): beside its first output there,
 /// the returned value's field `field` (0 for a returned value itself), whose channels or
 /// constants `lanes` copies into the image's channels, in the object of `link` and its form.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -1973,7 +1973,7 @@ fn opaque(fb: &mut FunctionBuilder<'_>, form: Form, x: SValue) -> BResult<SValue
 }
 
 /// The second output `s` holds beside the first output `first`, as the function returns it
-/// (`LoweringInputs::rotated_factors`): each channel of the image a copy of one of `first`'s
+/// (`HeldColor::factors`): each channel of the image a copy of one of `first`'s
 /// channels, or `0` or `1`, so the blend's `SRC1` factors read the values Metal's factors read.
 fn rotated_second(
     fb: &mut FunctionBuilder<'_>,

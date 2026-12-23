@@ -1011,7 +1011,7 @@ pub enum PrecisionNote {
     /// mismatch for review, deferred until an exact path exists.
     BlendedWriteRounding,
     /// A fragment function writes an attachment held with its channels rotated (`ARGB8Unorm`)
-    /// whose blend is not exact by construction (`LoweringInputs::rotated_blends`): every blend but
+    /// whose blend is not exact by construction (`ColorForm::Rotated::inexact`): every blend but
     /// a minimum, a maximum, and one whose Vulkan factors are all `ZERO` or `ONE`. A blend may
     /// compute a factor pair apart in its color and alpha arithmetic, as Apple's does, and the
     /// rotation moves Metal's blue into the image's alpha and Metal's alpha into its red, so a
@@ -2160,7 +2160,7 @@ pub enum PrecisionNote {
     /// difference: a difference is noted, which the note explains.
     RoundedSampleDepthCopy,
     /// A fragment function blends an XR attachment by more than storing the source
-    /// (`LoweringInputs::extended_unorm_colors`). The shader blends linear values in
+    /// (`ColorForm::Unorm`). The shader blends linear values in
     /// `float` on `BGR10_XR_sRGB`, on either linear XR target when a second output would be
     /// needed without `dualSrcBlend`, and for equations on either linear target outside
     /// the blend of codes. It decodes the destination when needed (`ExtendedRangeFetch`). The alpha

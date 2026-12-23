@@ -2373,7 +2373,7 @@ fn colors_fetched(spec: &air::Entry) -> impl Iterator<Item = u32> + '_ {
 
 /// A fragment stage's lowering inputs under variant `v` on `p` that need no decoded entry: the
 /// key's, whether pass `d` rasterizes more than one sample (`LoweringInputs::multisampled`), and
-/// how its color attachments take float outputs (`LoweringInputs::color_writes`).
+/// how its color attachments hold what it writes (`LoweringInputs::held_colors`).
 pub(crate) fn fragment_inputs(
     d: FragmentPass<'_>,
     v: &VariantKey,
@@ -2402,20 +2402,7 @@ pub(crate) fn fragment_inputs(
         d.alpha_to_one,
         d.texture_write_rounding_mode,
     );
-    out.color_writes = crate::pipeline::color_writes::color_writes(
-        0..d.color_attachments.len() as u32,
-        d.color_attachments,
-        modes,
-        p,
-    );
-    out.extended_range_colors = crate::pipeline::color_writes::extended_range_colors(
-        d.color_attachments,
-        d.texture_write_rounding_mode,
-    );
-    out.extended_unorm_colors =
-        crate::pipeline::color_writes::extended_unorm_colors(d.color_attachments, p);
-    out.word_colors =
-        crate::pipeline::color_writes::word_colors(d.color_attachments, d.alpha_to_coverage, p);
+    out.held_colors = crate::pipeline::color_writes::held_colors(d.color_attachments, modes, p);
     if v.input_attachments || v.tile_image_attachments {
         out.input_attachments = crate::pipeline::color_writes::input_attachments(
             d.color_attachments,
@@ -2427,11 +2414,6 @@ pub(crate) fn fragment_inputs(
         }
         out.tile_image_attachments = v.tile_image_attachments;
     }
-    out.rotated_colors = crate::pipeline::color_writes::rotated_colors(d.color_attachments, p);
-    out.alpha_in_red_colors =
-        crate::pipeline::color_writes::alpha_in_red_colors(d.color_attachments, p);
-    out.rotated_factors = crate::pipeline::color_writes::rotated_factors(d.color_attachments, p);
-    out.rotated_blends = crate::pipeline::color_writes::rotated_blends(d.color_attachments, p);
     out.sample_mask = d.sample_mask;
     out.alpha_test = d.alpha_test;
     out.depth_compare_clamp_mask = d.depth_compare_clamp_mask;
@@ -3133,12 +3115,7 @@ fn lower_bounded<K>(
     if !plan.families.fragment.ordered_colors.is_empty()
         || !plan.families.fragment.tile_image_inputs
             && plan.families.fragment.in_place_colors.keys().any(|c| {
-                interface.io.float_colors.contains_key(c)
-                    && interface
-                        .io
-                        .color_writes
-                        .get(c)
-                        .is_some_and(|rs| rs.iter().flatten().any(|r| r.is_float_blend()))
+                interface.io.float_colors.contains_key(c) && interface.io.held(*c).blends_float()
             })
     {
         requirements

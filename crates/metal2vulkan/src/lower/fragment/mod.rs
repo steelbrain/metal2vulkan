@@ -193,7 +193,7 @@ pub struct FragmentPlan {
     /// The colors of `texture_fetches` the function reads in place through their input
     /// attachments where bit 31 of the pushed word is set (`LoweringInputs::input_attachments`,
     /// `color`), each with whether its image holds an `A8Unorm` attachment's alpha in red
-    /// (`LoweringInputs::alpha_in_red_colors`), which the read moves to alpha itself, as the
+    /// (`ColorForm::Rotated::alpha_in_red`), which the read moves to alpha itself, as the
     /// element's view's components do.
     pub in_place_colors: BTreeMap<u32, bool>,
     /// Every input attachment the function declares, by color, with its image's numeric class:

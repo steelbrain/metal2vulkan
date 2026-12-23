@@ -167,8 +167,9 @@ fn in_place(
                 // framebuffer fetch decodes the colour and joins it with its alpha.
                 .filter(|&(&color, &c)| {
                     c == class
-                        && !inputs.extended_unorm_colors.iter().any(|(&i, e)| {
-                            e.plane.is_some_and(|plane| color == i || color == plane)
+                        && !inputs.held_colors.iter().any(|(&i, held)| {
+                            let plane = held.unorm().and_then(|e| e.plane);
+                            plane.is_some_and(|plane| color == i || color == plane)
                         })
                 })
                 .map(|(&color, _)| color)

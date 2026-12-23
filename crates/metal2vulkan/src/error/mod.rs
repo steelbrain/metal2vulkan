@@ -1111,7 +1111,7 @@ pub enum StageIoCause {
     /// bytes above it, which the fetch's shared slot does not cover.
     PulledWindow,
     /// The second output a fragment function writes for a rotated attachment's blend
-    /// (`LoweringInputs::rotated_factors`) whose factor takes a lane of a channel the first output
+    /// (`HeldColor::factors`) whose factor takes a lane of a channel the first output
     /// does not have.
     RotatedFactorLane,
 }
@@ -1213,7 +1213,7 @@ pub enum RuntimeInput {
     /// A fragment function writes a color attachment whose format converts its float output (a
     /// normalized, sRGB or half-float format) and was compiled for other attachments, another
     /// blend state, or another device's conversion: its map of how each such output reaches the
-    /// attachment (`LoweringInputs::color_writes`: a half-float channel's rounding under
+    /// attachment (`HeldColor::rules`: a half-float channel's rounding under
     /// `TextureWriteRoundingMode::NearestEven`) is not the pipeline's. It is compiled for the
     /// pipeline again.
     ColorWrites,

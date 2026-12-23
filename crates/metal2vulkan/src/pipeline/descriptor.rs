@@ -430,7 +430,7 @@ pub struct RenderPipelineDescriptor {
     pub fragment_buffers: BTreeMap<u32, metal::Mutability>,
     /// `textureWriteRoundingMode` (Apple SPI): how the fragment function's `float` outputs to
     /// half-float color attachments round. A `Function` fragment stage compiles under it
-    /// (`LoweringInputs::color_writes`).
+    /// (`HeldColor::rules`).
     pub texture_write_rounding_mode: metal::TextureWriteRoundingMode,
     /// Metal's private fixed-function state of OpenGL on Metal ([`PrivateRenderState`]): Apple
     /// SPI of `MTLRenderPipelineDescriptor`, Metal's defaults until set.

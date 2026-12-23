@@ -1,9 +1,9 @@
 //! A fragment function's color outputs as the device converts them: which channels the function
-//! rounds itself, from `LoweringInputs::color_writes`, under the rounding Metal's
+//! rounds itself, from `HeldColor::rules`, under the rounding Metal's
 //! `textureWriteRoundingMode` asks for (`arith::color_write`).
 //!
 //! The function records the map it compiled under for each attachment it writes
-//! (`StageIo::color_writes`, which link checks against the pipeline's), and writes each lane as
+//! (`StageIo::held_colors`, which link checks against the pipeline's), and writes each lane as
 //! computed, the device's conversion storing it, but for a half-float channel under
 //! `TextureWriteRoundingMode::NearestEven` (`color_writes::HALF_NEAREST`), which no device's
 //! conversion of Metal's default does, and a two-plane YCbCr attachment's red, green and blue,
@@ -61,12 +61,12 @@ pub(crate) fn plan(
     if cx.stage != Stage::Fragment {
         return Ok(());
     }
-    let Some(rules) = cx.inputs.color_writes.get(&color).copied() else {
+    let held = cx.inputs.held(color);
+    let rules = held.rules;
+    if rules == [None; 4] {
         return Ok(());
-    };
-    if rules.iter().flatten().any(|r| r.is_float_blend())
-        && matches!(f.float_fmt(), Some(FloatFmt::F32 | FloatFmt::Half))
-    {
+    }
+    if held.blends_float() && matches!(f.float_fmt(), Some(FloatFmt::F32 | FloatFmt::Half)) {
         use crate::device::VkFeature as VF;
         use crate::error::{Attachment, Capability, Error, Feature, RuntimeInput, Unsupported};
         use crate::pipeline::sym::SampledType;
@@ -122,7 +122,7 @@ pub(crate) fn plan(
         }
     }
     let io = &mut cx.families.stage_io.interface;
-    io.color_writes.insert(color, rules);
+    io.hold(color).rules = rules;
     let half = match f.float_fmt() {
         Some(FloatFmt::F32) => false,
         Some(FloatFmt::Half) => true,
@@ -163,21 +163,9 @@ pub(crate) fn round(
     x: Value,
 ) -> BResult<Value> {
     if matches!(f.float_fmt(), Some(FloatFmt::F32 | FloatFmt::Half)) {
-        if let Some(rules) = cx
-            .plan
-            .families
-            .stage_io
-            .interface
-            .color_writes
-            .get(&color)
-            .copied()
-            .filter(|rs| {
-                rs.iter()
-                    .take(usize::from(f.lanes))
-                    .flatten()
-                    .any(|r| r.is_float_blend())
-            })
-        {
+        let rules = cx.plan.families.stage_io.interface.held(color).rules;
+        let mut lanes = rules.iter().take(usize::from(f.lanes)).flatten();
+        if lanes.any(|r| r.is_float_blend()) {
             return emit_float_blend(cx, fb, color, f, x, &rules);
         }
     }

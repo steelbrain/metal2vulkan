@@ -194,11 +194,7 @@ pub(super) fn plan(cx: &mut SelectCx<'_>) -> Result<(), Error> {
             attachment: crate::air::abi::AbiInt::Const(color),
             index: 0,
             ..
-        } => cx
-            .inputs
-            .color_writes
-            .get(&color)
-            .is_some_and(|rs| rs.iter().flatten().any(|r| r.is_float_blend())),
+        } => cx.inputs.held(color).blends_float(),
         _ => false,
     });
     let attachments = super::rog::declared(cx)

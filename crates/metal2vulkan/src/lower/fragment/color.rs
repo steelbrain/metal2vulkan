@@ -29,7 +29,7 @@
 //! compiled for another sample count.
 //!
 //! **A `BGR10_XR`, `BGR10_XR_sRGB`, `BGRA10_XR` or `RGB10A8_2P_XR10` attachment** is the UNORM image of its bits
-//! (`LoweringInputs::extended_unorm_colors`), whose element the read fetches as it does any other
+//! (`ColorForm::Unorm`), whose element the read fetches as it does any other
 //! and decodes: each lane's code, clamped as Metal's tile clamps it, its value rounded to `half`
 //! (`texture::extended_unorm::fetched`). Metal's tile holds the attachment as the `half` each draw
 //! or clear of the pass wrote and rounds it to a code only at the store, where the image holds the
@@ -59,7 +59,7 @@
 //! (`color_writes::pipeline_writes`).
 //!
 //! **An `A8Unorm` attachment whose image holds Metal's alpha in red** (`R8_UNORM` on a device
-//! without `A8_UNORM`, `LoweringInputs::alpha_in_red_colors`) is read through its element, whose
+//! without `A8_UNORM`, `ColorForm::Rotated::alpha_in_red`) is read through its element, whose
 //! view presents Metal's channels (its components `(0, 0, 0, R)`, which a fetch applies too,
 //! Vulkan's Component Swizzle): the read is Metal's `(0, 0, 0, a)` already, converted by nothing
 //! and recorded nowhere.
@@ -86,7 +86,7 @@ use crate::lower::stage_io;
 use crate::lower::texture::extended_unorm::{self, Fields};
 use crate::lower::texture::{ImageDecl, TexelClass};
 use crate::pipeline::artifact::PrecisionNote;
-use crate::pipeline::lower_inputs::{ExtendedUnormColor, StorageImageClass};
+use crate::pipeline::lower_inputs::{ColorForm, ExtendedUnormColor, StorageImageClass};
 use crate::pipeline::sym::{
     ImageAccess, ImageDim, ImageHandleClass, PushField, SampledType, Stage, StorageFormatClass,
 };
@@ -163,13 +163,14 @@ pub(super) fn select_param(cx: &mut SelectCx<'_>, b: &ParamBinding) -> Result<Co
         return Err(not_lowered());
     };
     let form = param_form(cx, b)?;
-    let extended = cx.inputs.extended_range_colors.get(&color).copied();
+    let held = cx.inputs.held(color);
+    let extended = held.raw();
     // A word attachment's element holds the word, which the read decodes none of.
-    if cx.inputs.word_colors.contains_key(&color) {
+    if held.word().is_some() {
         let refused = Unsupported::not_implemented(Feature::Format);
         return Err(refused.at_attachment(Attachment::Color(color)).into());
     }
-    let (codes, plane) = match cx.inputs.extended_unorm_colors.get(&color).copied() {
+    let (codes, plane) = match held.unorm() {
         Some(e) => {
             let (fields, plane) = extended_unorm_read(cx, b, (color, form), e)?;
             (Some(fields), plane)
@@ -209,8 +210,13 @@ pub(super) fn select_param(cx: &mut SelectCx<'_>, b: &ParamBinding) -> Result<Co
     // The element of an image holding Metal's channels rotated (`ARGB8Unorm` in
     // `R8G8B8A8_UNORM`) reads them in the image's order: a color input of one is not modelled.
     // One holding Metal's alpha in red is read as Metal's alpha through its view.
-    if cx.inputs.rotated_colors.contains(&color) && !cx.inputs.alpha_in_red_colors.contains(&color)
-    {
+    if matches!(
+        held.form,
+        ColorForm::Rotated {
+            alpha_in_red: false,
+            ..
+        }
+    ) {
         let refused = Unsupported::not_implemented(Feature::Format);
         return Err(refused.at_attachment(Attachment::Color(color)).into());
     }
@@ -251,7 +257,13 @@ pub(crate) fn plan_fetch(
     let class = cx.families.fragment.texture_fetches.get(&color).copied();
     if let (Some(class), Some(&input)) = (class, cx.inputs.input_attachments.get(&color)) {
         if !class.arrayed && plane != Some(AlphaPlane::Element) && class.sampled_type == input {
-            let alpha_in_red = cx.inputs.alpha_in_red_colors.contains(&color);
+            let alpha_in_red = matches!(
+                cx.inputs.held(color).form,
+                ColorForm::Rotated {
+                    alpha_in_red: true,
+                    ..
+                }
+            );
             cx.families
                 .fragment
                 .in_place_colors
@@ -356,7 +368,7 @@ fn extended_unorm_read(
     }
     cx.precision.insert(PrecisionNote::ExtendedRangeFetch);
     let io = &mut cx.families.stage_io.interface;
-    io.extended_unorm_colors.insert(color, e);
+    io.hold(color).form = ColorForm::Unorm(e);
     Ok((fields, plane))
 }
 

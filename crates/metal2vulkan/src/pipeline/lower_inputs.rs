@@ -254,27 +254,17 @@ pub struct LoweringInputs {
     /// function with buffer arguments behind one compiled under it. Needs `shaderDrawParameters`.
     #[cfg_attr(feature = "serde", serde(default))]
     pub indirect_records: bool,
-    /// How each color attachment the fragment function writes takes each channel of its float
-    /// output (red, green, blue, alpha; `None` for a channel the format lacks), where the
-    /// attachment's format converts it (a normalized, sRGB or small float format) or blends it in
-    /// the shader, as far as that changes the function's words: a half-float channel's rule under
-    /// `TextureWriteRoundingMode::NearestEven` ([`ChannelWrite::FloatNearestEven`]), which the
-    /// function rounds itself, a 32-bit float shader-blended channel
-    /// ([`ChannelWrite::FloatBlend`]), which reads the destination through its ordered input
-    /// attachment and computes the blend in the fragment shader, and [`ChannelWrite::Device`] for
-    /// every other channel, which the device's conversion stores as the function writes it. So
-    /// pipelines that differ only in those other rules compile one fragment function once: a sweep
-    /// of blend states over it, and formats whose writes lower to the same words (`BGRA8Unorm` and
-    /// `RGBA16Float` at Metal's default rounding). The notes of each pipeline's own conversions
-    /// (`PrecisionNote::DeviceColorConversion`, `PrecisionNote::BlendedWriteRounding`,
-    /// `PrecisionNote::DeviceNanEncoding`) are its linked fragment stage's, which link derives from
-    /// Metal's rules for its attachments, not the function's.
+    /// How each color attachment of the fragment function's render pipeline holds what the function
+    /// writes there, by color index ([`HeldColor`]): an attachment the function writes as its
+    /// output is, with no rule, has no entry. So pipelines that differ only in what changes no word
+    /// of the function compile it once: a sweep of blend states over it, and formats whose writes
+    /// lower to the same words (`BGRA8Unorm` and `RGBA16Float` at Metal's default rounding).
     /// `Device::compile_render_pipeline` sets it for a `Function` fragment stage from the
-    /// pipeline's color attachments, blend states and alpha-to-coverage, and a fragment compiled
-    /// on its own for such a pipeline compiles under the same map: link refuses one compiled under
-    /// another as `NeedsInput(ColorWrites)`. Empty for any other function.
+    /// pipeline's color attachments, blend states, rounding mode and alpha-to-coverage, and a
+    /// fragment compiled on its own for such a pipeline compiles under the same map: link refuses
+    /// one compiled under another as `NeedsInput(ColorWrites)`. Empty for any other function.
     #[cfg_attr(feature = "serde", serde(default))]
-    pub color_writes: BTreeMap<u32, [Option<ChannelWrite>; 4]>,
+    pub held_colors: BTreeMap<u32, HeldColor>,
     /// The varyings the fragment function's mesh render pipeline's mesh function writes per
     /// primitive: its primitive data (`IoRole::PrimitiveVarying`) and its raw render target slice
     /// and viewport indices (`IoRole::RenderTargetArrayIndex`, `IoRole::ViewportIndex`). A
@@ -338,45 +328,6 @@ pub struct LoweringInputs {
         serde(default, with = "crate::pipeline::serde_pairs")
     )]
     pub extended_range: BTreeMap<SlotRef, metal::format::ExtendedRange>,
-    /// The color attachments the fragment function's render pipeline gives one of Apple's
-    /// extended-range formats, by color index ([`ExtendedRangeColor`]): each such attachment
-    /// holds the format's raw texels (`metal::format::ExtendedRange::raw_format`), so the
-    /// function writes it through an output variable of the raw format's unsigned components and
-    /// stores the texel Metal stores for its `float` or `half` output (a `float` rounded to `half`
-    /// first, nearest even, then encoded as a kernel write encodes it). A dual-source second
-    /// output to such an attachment is `NotImplemented(Format)`. `Device::compile_render_pipeline`
-    /// sets it for a `Function` fragment stage from the pipeline's color attachments, and a
-    /// fragment compiled on its own for such a pipeline compiles under the same map: link refuses
-    /// one compiled under another as `NeedsInput(ColorWrites)`. Empty for any other function.
-    #[cfg_attr(feature = "serde", serde(default))]
-    pub extended_range_colors: BTreeMap<u32, ExtendedRangeColor>,
-    /// The color attachments the fragment function's pipeline gives either `BGR10_XR` format or
-    /// `BGRA10_XR`, by color index ([`ExtendedUnormColor`]): each such attachment's image holds
-    /// the UNORM codes of the format's bits (`metal::format::FormatEmulation::ExtendedRangeUnorm`),
-    /// so the function writes it through a `float` output variable of four components, each
-    /// channel the code Metal stores for its `float` or `half` output over the code's maximum
-    /// (red and blue exchanged, `BGR10_XR`'s alpha 1). The function corrects the source for
-    /// a Vulkan blend of linear codes or computes the blend on decoded values
-    /// (`lower::stage_io::extended_unorm_color`). `Device::compile_render_pipeline` sets it for a
-    /// `Function` fragment stage from the pipeline's color attachments, and link refuses a
-    /// fragment compiled under another map as `NeedsInput(ColorWrites)`. Empty for any other
-    /// function.
-    #[cfg_attr(feature = "serde", serde(default))]
-    pub extended_unorm_colors: BTreeMap<u32, ExtendedUnormColor>,
-    /// The color attachments the device renders through a word view
-    /// (`metal::format::WordAttachment`), by color index: an attachment the pipeline writes
-    /// unblended (or blended with factors one and zero, added), under a write mask of all of the
-    /// format's channels or none, and that is not attachment 0 under alpha-to-coverage, of a format
-    /// the device samples but does not render (one written under a mask of some of its channels
-    /// takes the format's own attachment). The function writes such an attachment
-    /// through an output variable of the word's unsigned integer, the word Metal stores for its
-    /// `float` or `half` output (`ChannelWrite::HalfUnorm`'s rule per channel); a dual-source
-    /// second output there is stored nowhere, as Metal's unblended write reads none, and a color
-    /// input of one is `NotImplemented(Format)`. `Device::compile_render_pipeline` sets it for a
-    /// `Function` fragment stage from the pipeline's color attachments, and link refuses a fragment
-    /// compiled under another map as `NeedsInput(ColorWrites)`. Empty for any other function.
-    #[cfg_attr(feature = "serde", serde(default))]
-    pub word_colors: BTreeMap<u32, metal::format::WordAttachment>,
     /// Colors the fragment function's render pipeline has no attachment for, by color index:
     /// plain Metal discards what the function writes there. The function keeps no output variable
     /// at each it writes, its writes stored nowhere, so the pipeline writes no location without a
@@ -418,56 +369,17 @@ pub struct LoweringInputs {
     /// `Function` fragment stage. Any other function compiles as with 0.
     #[cfg_attr(feature = "serde", serde(default))]
     pub depth_compare_clamp_mask: u32,
-    /// The color attachments the fragment function's render pipeline gives a format held with
-    /// its channels rotated (`metal::format::rotated_channels`, `ARGB8Unorm`), by color index:
-    /// each such attachment's image holds Metal's alpha, red, green and blue in its red, green,
-    /// blue and alpha, so the function writes each `float` or `half` output to it, of either
-    /// dual-source index, rotated (`metal::format::to_rotated_image`), after Metal's conversion
-    /// of its channels (`color_writes`). An attachment whose image holds Metal's alpha in red
-    /// (`metal::format::alpha_in_red`, `A8Unorm` in `R8_UNORM`) is listed too: the rotation's red
-    /// is Metal's alpha (and `alpha_in_red_colors` names it). An output of fewer than four lanes
-    /// there is
-    /// `NotImplemented(Format)`. `Device::compile_render_pipeline` sets it for a `Function`
-    /// fragment stage from the pipeline's color attachments, and a fragment compiled on its own for
-    /// such a pipeline compiles under the same set: link refuses one compiled under another as
-    /// `NeedsInput(ColorWrites)`. Empty for any other function.
-    #[cfg_attr(feature = "serde", serde(default))]
-    pub rotated_colors: BTreeSet<u32>,
-    /// The color attachments of `rotated_colors` whose image holds Metal's alpha in red
-    /// (`metal::format::alpha_in_red`: `A8Unorm` in `R8_UNORM`), by color index. An output to one
-    /// holds Metal's alpha in the image's alpha lane as well as its red (the image keeps only the
-    /// red), so alpha to coverage through attachment 0 reads Metal's alpha as Metal's does; a
-    /// color input (`[[color(n)]]`) of one reads the image's red as Metal's alpha, `(0, 0, 0, r)`,
-    /// as Metal reads an `A8Unorm` attachment (probe `a8`'s uses on an M3 Max under macOS
-    /// 27.0.1), through the input attachment.
-    /// `Device::compile_render_pipeline` sets it for a `Function` fragment stage from the
-    /// pipeline's color attachments, and link refuses a fragment compiled under another set as
-    /// `NeedsInput(ColorWrites)`. Empty for any other function.
-    #[cfg_attr(feature = "serde", serde(default))]
-    pub alpha_in_red_colors: BTreeSet<u32>,
     /// The fragment function's render pipeline sets `alphaToOneEnabled`, and Vulkan's
     /// `alphaToOneEnable`, which replaces the alpha lane of the function's output 0, would not give
     /// Metal's answer (`color_writes::opaque_color`): color 0 is an extended-range format, whose
-    /// codes the function stores, a word attachment with an alpha field (`word_colors`), or an
-    /// attachment that holds Metal's alpha in another lane (`rotated_colors`). The function takes
+    /// codes the function stores, a word attachment with an alpha field ([`ColorForm::Word`]), or an
+    /// attachment that holds Metal's alpha in another lane ([`ColorForm::Rotated`]). The function takes
     /// its first output's alpha to color 0 as one ahead of its own conversions, rotation and
     /// blend. Alpha to coverage and the private alpha test read the alpha it returned.
     /// `Device::compile_render_pipeline` sets it for a `Function` fragment stage, and link refuses
     /// a fragment compiled otherwise as `NeedsInput(ColorWrites)`. False for any other function.
     #[cfg_attr(feature = "serde", serde(default))]
     pub opaque_color: bool,
-    /// The second output (`[[color(n), index(1)]]`) the fragment function writes for an
-    /// attachment of `rotated_colors` whose blend reads a value no channel of the image holds where
-    /// Vulkan's factors read it (Metal's source alpha in a color factor), by color index: per
-    /// channel of the image, what the output holds there ([`FactorLane`]), which link's blend
-    /// reads through Vulkan's `SRC1` factors (`pipeline::rotated_blend`). The function writes it
-    /// beside its first output to the attachment, in place of any second output of its own there,
-    /// which Metal's blend then does not read; without a first output there it writes neither.
-    /// `Device::compile_render_pipeline` sets it for a `Function` fragment stage from the
-    /// pipeline's color attachments, and link refuses a fragment compiled under another map as
-    /// `NeedsInput(ColorWrites)`. Empty for any other function.
-    #[cfg_attr(feature = "serde", serde(default))]
-    pub rotated_factors: BTreeMap<u32, [FactorLane; 4]>,
     /// A tile function's pipeline sets `threadgroupSizeMatchesTileSize`
     /// (`MTLTileRenderPipelineDescriptor`). Metal then answers the pass's tile as the function's
     /// threadgroup, whatever threads per tile the dispatch runs: its threads per threadgroup,
@@ -482,17 +394,6 @@ pub struct LoweringInputs {
     /// `InvalidDescriptor(TileThreadgroupSize)`. Any other function compiles as without it.
     #[cfg_attr(feature = "serde", serde(default))]
     pub threadgroup_size_matches_tile_size: bool,
-    /// The attachments of `rotated_colors` whose blend is not exact by construction, by color
-    /// index (`pipeline::rotated_blend`): Vulkan's factors store Metal's channels rotated, which a
-    /// blend may round one code apart from Metal's (up to 1,767 of 65,536 tie-heavy texels on
-    /// Apple's in our probe's sweep), and the function records
-    /// `PrecisionNote::RotatedBlendRounding`. An attachment blended under a minimum or a maximum,
-    /// or by Vulkan factors that are all `ZERO` or `ONE`, or not blended, is not listed.
-    /// `Device::compile_render_pipeline` sets it for a `Function` fragment stage from the
-    /// pipeline's color attachments, and link refuses a fragment compiled under another set as
-    /// `NeedsInput(ColorWrites)`. Empty for any other function.
-    #[cfg_attr(feature = "serde", serde(default))]
-    pub rotated_blends: BTreeSet<u32>,
     /// The render pipeline's `textureWriteRoundingMode` (Apple SPI), for a fragment function's
     /// texture writes that Metal's mode 2 stores otherwise than its default (a `float` texel into a
     /// half-float, `RG11B10Float` or `RGB9E5Float` texture, a `half` texel into one of the latter
@@ -816,8 +717,126 @@ pub struct LoweringInputs {
     pub texture_rows: bool,
 }
 
+/// How a render pipeline's color attachment holds what its fragment function writes there
+/// (`LoweringInputs::held_colors`), as far as it changes the function's words.
+#[non_exhaustive]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct HeldColor {
+    /// How the attachment takes each channel of a float output (red, green, blue, alpha; `None`
+    /// for a channel the format lacks), where its format converts it (a normalized, sRGB or small
+    /// float format) or the function blends it: a half-float channel's rule under
+    /// `TextureWriteRoundingMode::NearestEven` ([`ChannelWrite::FloatNearestEven`]), which the
+    /// function rounds itself, a 32-bit float shader-blended channel
+    /// ([`ChannelWrite::FloatBlend`]), which reads the destination through its ordered input
+    /// attachment, and [`ChannelWrite::Device`] for every other channel, which the device's
+    /// conversion stores as the function writes it. The notes of a pipeline's own conversions
+    /// (`PrecisionNote::DeviceColorConversion`, `PrecisionNote::BlendedWriteRounding`,
+    /// `PrecisionNote::DeviceNanEncoding`) are its linked fragment stage's, which link derives from
+    /// Metal's rules for its attachments.
+    pub rules: [Option<ChannelWrite>; 4],
+    /// What the attachment's image holds of the output.
+    pub form: ColorForm,
+    /// The second output (`[[color(n), index(1)]]`) the function writes for a
+    /// [`ColorForm::Rotated`] or [`ColorForm::Unorm`] attachment whose blend reads a value no
+    /// channel of the image holds where Vulkan's factors read it (Metal's source alpha in a color
+    /// factor): per channel of the image, what the output holds there ([`FactorLane`]), which
+    /// link's blend reads through Vulkan's `SRC1` factors (`pipeline::rotated_blend`). The function
+    /// writes it beside its first output to the attachment, in place of any second output of its
+    /// own there, which Metal's blend then does not read; without a first output there it writes
+    /// neither.
+    pub factors: Option<[FactorLane; 4]>,
+}
+
+/// What the image of a color attachment holds of the fragment function's output
+/// ([`HeldColor::form`]).
+#[non_exhaustive]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub enum ColorForm {
+    /// The output's channels, each where Metal names it.
+    #[default]
+    Own,
+    /// The raw texels of one of Apple's extended-range formats
+    /// (`metal::format::ExtendedRange::raw_format`): the function writes it through an output
+    /// variable of the raw format's unsigned components and stores the texel Metal stores for its
+    /// `float` or `half` output (a `float` rounded to `half` first, nearest even, then encoded as a
+    /// kernel write encodes it). A dual-source second output there is stored nowhere, as Metal's
+    /// unblended write reads none.
+    Raw(ExtendedRangeColor),
+    /// The UNORM codes of the bits of a `BGR10_XR` format, `BGRA10_XR` or `RGB10A8_2P_XR10`
+    /// (`metal::format::FormatEmulation::ExtendedRangeUnorm`): the function writes it through a
+    /// `float` output variable of four components, each channel the code Metal stores for its
+    /// `float` or `half` output over the code's maximum (red and blue exchanged, `BGR10_XR`'s alpha
+    /// 1). It corrects the source for a Vulkan blend of linear codes or computes the blend on
+    /// decoded values (`lower::stage_io::extended_unorm_color`).
+    Unorm(ExtendedUnormColor),
+    /// A word the device renders in place of a format it samples but does not render
+    /// (`metal::format::WordAttachment`): the pipeline writes the attachment unblended (or blended
+    /// with factors one and zero, added), under a write mask of all of the format's channels or
+    /// none, and it is not attachment 0 under alpha-to-coverage; one written under a mask of some
+    /// of its channels takes the format's own attachment. The function writes it through an output
+    /// variable of the word's unsigned integer, the word Metal stores for its `float` or `half`
+    /// output (`ChannelWrite::HalfUnorm`'s rule per channel); a dual-source second output there is
+    /// stored nowhere, and a color input of one is `NotImplemented(Format)`.
+    Word(metal::format::WordAttachment),
+    /// Metal's alpha, red, green and blue in the image's red, green, blue and alpha
+    /// (`metal::format::rotated_channels`, `ARGB8Unorm`): the function writes each `float` or
+    /// `half` output there, of either dual-source index, rotated
+    /// (`metal::format::to_rotated_image`), after Metal's conversion of its channels. An output of
+    /// fewer than four lanes there is `NotImplemented(Format)`.
+    Rotated {
+        /// The image holds Metal's alpha in red alone (`metal::format::alpha_in_red`, `A8Unorm` in
+        /// `R8_UNORM`), which the rotation's red is. An output holds Metal's alpha in the image's
+        /// alpha lane as well as its red (the image keeps only the red), so alpha to coverage
+        /// through attachment 0 reads Metal's alpha as Metal's does; a color input (`[[color(n)]]`)
+        /// reads the image's red as Metal's alpha, `(0, 0, 0, r)`, as Metal reads an `A8Unorm`
+        /// attachment (probe `a8`'s uses on an M3 Max under macOS 27.0.1), through the input
+        /// attachment.
+        alpha_in_red: bool,
+        /// The attachment's blend is not exact by construction (`pipeline::rotated_blend`):
+        /// Vulkan's factors store Metal's channels rotated, which a blend may round one code apart
+        /// from Metal's (up to 1,767 of 65,536 tie-heavy texels on Apple's in our probe's sweep),
+        /// and the function records `PrecisionNote::RotatedBlendRounding`. False for an attachment
+        /// blended under a minimum or a maximum, or by Vulkan factors that are all `ZERO` or `ONE`,
+        /// or not blended.
+        inexact: bool,
+    },
+}
+
+impl HeldColor {
+    /// The extended-range write of a [`ColorForm::Raw`] attachment.
+    pub fn raw(&self) -> Option<ExtendedRangeColor> {
+        match self.form {
+            ColorForm::Raw(e) => Some(e),
+            _ => None,
+        }
+    }
+
+    /// The write of a [`ColorForm::Unorm`] attachment.
+    pub fn unorm(&self) -> Option<ExtendedUnormColor> {
+        match self.form {
+            ColorForm::Unorm(e) => Some(e),
+            _ => None,
+        }
+    }
+
+    /// The word of a [`ColorForm::Word`] attachment.
+    pub fn word(&self) -> Option<metal::format::WordAttachment> {
+        match self.form {
+            ColorForm::Word(word) => Some(word),
+            _ => None,
+        }
+    }
+
+    /// Whether the fragment function blends a channel itself ([`ChannelWrite::FloatBlend`]).
+    pub(crate) fn blends_float(&self) -> bool {
+        self.rules.iter().flatten().any(|r| r.is_float_blend())
+    }
+}
+
 /// How a fragment function writes a color attachment of either `BGR10_XR` format or `BGRA10_XR`
-/// (`LoweringInputs::extended_unorm_colors`), whose image holds the UNORM codes of the format's
+/// ([`ColorForm::Unorm`]), whose image holds the UNORM codes of the format's
 /// bits: unblended, each channel is the code Metal stores for the output (a `float` output
 /// rounded to `half` first, nearest even, then encoded as a kernel write encodes it) over the
 /// code's maximum, which the device's conversion stores as that code. Where the pipeline blends
@@ -934,7 +953,7 @@ impl ExtendedUnormBlend {
 }
 
 /// One channel of the second output a fragment function writes for an attachment held with its
-/// channels rotated (`LoweringInputs::rotated_factors`): a constant, or a channel of its first
+/// channels rotated ([`HeldColor::factors`]): a constant, or a channel of its first
 /// output to the attachment as the function returns it, so the blend reads the very value
 /// Metal's blend reads.
 #[non_exhaustive]
@@ -950,13 +969,13 @@ pub enum FactorLane {
 }
 
 /// How a fragment function writes a color attachment of one of Apple's extended-range formats
-/// (`LoweringInputs::extended_range_colors`), as Metal stores its output there (measured on an
+/// ([`ColorForm::Raw`]), as Metal stores its output there (measured on an
 /// Apple M3 Max and an M4): a `float` output is rounded to `half` (nearest
 /// even), a `half` one is taken as it is, and the value is stored as a kernel write stores it.
 /// Metal blends a padded form's output unclamped. Blending into an extended-range format
 /// held raw with an sRGB transfer is not implemented (`lower::fragment::fetch::codes_round_the_tile`).
 /// Both `BGR10_XR` formats, `BGRA10_XR` and `RGB10A8_2P_XR10` use
-/// `LoweringInputs::extended_unorm_colors`.
+/// [`ColorForm::Unorm`].
 #[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
@@ -1093,6 +1112,12 @@ impl ChannelWrite {
 }
 
 impl LoweringInputs {
+    /// How color attachment `color` holds what the fragment function writes there: the default
+    /// where [`held_colors`](Self::held_colors) has no entry.
+    pub(crate) fn held(&self, color: u32) -> HeldColor {
+        self.held_colors.get(&color).copied().unwrap_or_default()
+    }
+
     /// No inputs: fixed-function vertex fetch, no variants.
     pub fn new() -> LoweringInputs {
         LoweringInputs::default()

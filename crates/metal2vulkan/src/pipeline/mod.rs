@@ -130,9 +130,9 @@ pub use link::{
     IN_PLACE_COLOR_SHIFT, SECOND_PLANE_SET,
 };
 pub use lower_inputs::{
-    AliasView, ChannelWrite, ExtendedRangeColor, ExtendedUnormBlend, ExtendedUnormColor,
-    FactorLane, KernelVariant, LoweringInputs, StorageImageChoice, StorageImageClass, VertexFetch,
-    VertexFetchProjection, XrSrgbSamplers, XrSrgbState,
+    AliasView, ChannelWrite, ColorForm, ExtendedRangeColor, ExtendedUnormBlend, ExtendedUnormColor,
+    FactorLane, HeldColor, KernelVariant, LoweringInputs, StorageImageChoice, StorageImageClass,
+    VertexFetch, VertexFetchProjection, XrSrgbSamplers, XrSrgbState,
 };
 pub use own::{
     own_draw, own_kernel, own_ycbcr_draw, ConvertedLayout, ConvertedPlanes, ExecutionCounts,

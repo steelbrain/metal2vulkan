@@ -10,10 +10,8 @@
 //!
 //! `llvm-as` assembles each; a missing tool skips visibly. No GPU is used.
 
-use std::collections::{BTreeMap, BTreeSet};
-
 use crate::error::{Attachment, Cause, Error, StageIoCause};
-use crate::pipeline::lower_inputs::{FactorLane, LoweringInputs};
+use crate::pipeline::lower_inputs::{ColorForm, FactorLane, LoweringInputs};
 use crate::pipeline::testing::{
     compile, compile_with, engine_dir, llvm_assemble, llvm_assemble_text, profile, AssembleError,
 };
@@ -59,7 +57,7 @@ fn assert_cause<T>(what: &str, r: Result<T, Error>, cause: StageIoCause, color: 
     }
 }
 
-/// A rotated attachment's second output (`LoweringInputs::rotated_factors`) whose factor takes a
+/// A rotated attachment's second output (`HeldColor::factors`) whose factor takes a
 /// lane past the first output's four is `RotatedFactorLane`, at the attachment; its factors from
 /// the output's own lanes compile.
 #[test]
@@ -70,16 +68,17 @@ fn a_rotated_factor_past_the_output_is_rotated_factor_lane() {
     let p = profile("lavapipe").expect("profile");
     let inputs = |first: u8| {
         let mut inputs = LoweringInputs::new();
-        inputs.rotated_colors = BTreeSet::from([0]);
-        inputs.rotated_factors = BTreeMap::from([(
-            0,
-            [
-                FactorLane::Output(first),
-                FactorLane::Output(0),
-                FactorLane::Output(1),
-                FactorLane::Zero,
-            ],
-        )]);
+        let held = inputs.held_colors.entry(0).or_default();
+        held.form = ColorForm::Rotated {
+            alpha_in_red: false,
+            inexact: false,
+        };
+        held.factors = Some([
+            FactorLane::Output(first),
+            FactorLane::Output(0),
+            FactorLane::Output(1),
+            FactorLane::Zero,
+        ]);
         inputs
     };
     compile_with(&bc, "stage_io_fragment", &p, &inputs(3)).expect("factors of the output's lanes");

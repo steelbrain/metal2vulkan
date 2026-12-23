@@ -19,7 +19,7 @@
 //!   factors cannot reach there (Metal's source alpha in a color factor, as `SourceAlpha` over
 //!   `OneMinusSourceAlpha` reads it), the fragment function writes a second output whose channels
 //!   hold copies of its first output's channels, or constants
-//!   (`LoweringInputs::rotated_factors`), and Vulkan's `SRC1` factors read them: the blend reads
+//!   (`HeldColor::factors`), and Vulkan's `SRC1` factors read them: the blend reads
 //!   the very value Metal's blend reads, and computes one minus it itself, as Metal's does. This
 //!   needs `dualSrcBlend`. A blend of Metal's own second output (`Source1` factors) reads that
 //!   output, which the function stores rotated as the image's channels are.
@@ -38,7 +38,7 @@
 //! a)`, where the image's alpha blends a factor and one minus it as `fma(f, s - d, d)`, which
 //! rounds one code apart near half-code ties. A swept 440 blend states held 1 to 1,767 differing
 //! texels of 65,536 in 40 of them, and no query states how a device's blend rounds. So every blend
-//! the rotation gives is announced (`LoweringInputs::rotated_blends`,
+//! the rotation gives is announced (`ColorForm::Rotated::inexact`,
 //! `PrecisionNote::RotatedBlendRounding`) but one exact by construction ([`inexact`]): a minimum
 //! or a maximum, which takes no factor, and a blend whose Vulkan factors are all `ZERO` or `ONE`,
 //! whose result is the source, the destination, zero, or their sum or difference, a whole code
@@ -64,12 +64,12 @@ pub(crate) enum RotatedBlend {
     /// Factors that read the image, the constant, or Metal's own second output.
     Direct(BlendState),
     /// Factors that read the second output the function writes for the rotation, whose channels
-    /// the lanes give (`LoweringInputs::rotated_factors`).
+    /// the lanes give (`HeldColor::factors`).
     Synthesized(BlendState, [FactorLane; 4]),
 }
 
 /// Whether the blend of attachment `a`, held with its channels rotated, on `p` is not exact by
-/// construction (`LoweringInputs::rotated_blends`, the module docs): a blend [`rotated_blend`]
+/// construction (`ColorForm::Rotated::inexact`, the module docs): a blend [`rotated_blend`]
 /// admits but a minimum or a maximum, which takes no factor, and one whose Vulkan factors are all
 /// `ZERO` or `ONE`. A blend that is off, and one no Vulkan state gives (which link refuses), is not.
 pub(crate) fn inexact(a: &ColorAttachmentDescriptor, p: &DeviceProfile) -> bool {

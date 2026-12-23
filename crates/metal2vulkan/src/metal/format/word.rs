@@ -9,7 +9,7 @@
 //! format, and its attachment is a view of the same bits as the unsigned integer format of its word
 //! ([`WordAttachment::word_format`], of the format's compatibility class), which every Vulkan
 //! device renders (the runtime's image plan). The fragment function
-//! writes its output's word (`LoweringInputs::word_colors`): the word Metal stores, but an 8-bit
+//! writes its output's word (`ColorForm::Word`): the word Metal stores, but an 8-bit
 //! sRGB format's codes, which are the device's encode (below); and a clear writes the word of
 //! Metal's clear (the runtime's clear values). The texture's other views read the same bits.
 //!

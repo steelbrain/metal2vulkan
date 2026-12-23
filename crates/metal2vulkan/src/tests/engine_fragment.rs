@@ -458,15 +458,8 @@ fn read_colors(pf: PixelFormat, writes_read: bool) -> Vec<Option<ColorAttachment
 /// pipeline whose color attachments are `colors`, on `p`.
 fn fetch_inputs(colors: &[Option<ColorAttachmentDescriptor>], p: &DeviceProfile) -> LoweringInputs {
     let mut inputs = LoweringInputs::new();
-    inputs.color_writes = crate::pipeline::color_writes::color_writes(
-        0..colors.len() as u32,
-        colors,
-        (false, false, Default::default()),
-        p,
-    );
-    inputs.extended_range_colors =
-        crate::pipeline::color_writes::extended_range_colors(colors, Default::default());
-    inputs.extended_unorm_colors = crate::pipeline::color_writes::extended_unorm_colors(colors, p);
+    let modes = (false, false, Default::default());
+    inputs.held_colors = crate::pipeline::color_writes::held_colors(colors, modes, p);
     inputs
 }
 
@@ -525,9 +518,9 @@ fn a_fetched_extended_unorm_attachment_is_decoded() {
                 );
             }
             assert!(
-                a.interface.io.extended_unorm_colors.contains_key(&0),
+                a.interface.io.held(0).unorm().is_some(),
                 "{what}: {:?}",
-                a.interface.io.extended_unorm_colors
+                a.interface.io.held_colors
             );
             checked += 1;
         }

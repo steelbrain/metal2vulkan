@@ -1,5 +1,5 @@
 //! A fragment function's color outputs to attachments the device renders through a word view
-//! (`LoweringInputs::word_colors`, `metal::format::WordAttachment`).
+//! (`ColorForm::Word`, `metal::format::WordAttachment`).
 //!
 //! Such an attachment is a view of the texture's bits as the unsigned integer format of its word,
 //! so the function writes each `float` or `half` output to one as the word Metal stores for it,
@@ -41,6 +41,7 @@ use crate::lower::arith::{pack, FloatFmt, Form, Held};
 use crate::lower::select::SelectCx;
 use crate::metal::format::WordAttachment;
 use crate::pipeline::artifact::PrecisionNote;
+use crate::pipeline::lower_inputs::ColorForm;
 use crate::pipeline::stage_io::{IoNumeric, IoType};
 use crate::pipeline::sym::Stage;
 use crate::spirv::builder::FunctionBuilder;
@@ -49,9 +50,9 @@ use crate::spirv::ids::Value;
 use crate::spirv::ir::{BinOp, ConvOp, GlslOp, UnOp};
 
 /// Plan output `f` (dual-source `index`, returned field `field`) of a fragment function to color
-/// attachment `color`: where `LoweringInputs::word_colors` lists the attachment and the output is
+/// attachment `color`: where the attachment holds a word (`ColorForm::Word`) and the output is
 /// `float` or `half` of dual-source index 0, record the attachment on the interface
-/// (`StageIo::word_colors`) and the encode each return stores (`StageIoPlan::words_written`), and
+/// (`StageIo::held_colors`) and the encode each return stores (`StageIoPlan::words_written`), and
 /// give the word's type the output variable is declared with (`StageIo::declared_type`). `None`
 /// where the output is stored as it is: another attachment's, or an integer output (link refuses
 /// it). A `half` output to an `RGB9E5Float` word takes [`plan_half_shared_exponent`].
@@ -64,7 +65,7 @@ pub(super) fn plan(
     if cx.stage != Stage::Fragment || index != 0 {
         return Ok(None);
     }
-    let Some(word) = cx.inputs.word_colors.get(&color).copied() else {
+    let Some(word) = cx.inputs.held(color).word() else {
         return Ok(None);
     };
     if !matches!(f.float_fmt(), Some(FloatFmt::F32 | FloatFmt::Half)) {
@@ -73,11 +74,7 @@ pub(super) fn plan(
     if word == WordAttachment::Rgb9e5 && f.float_fmt() == Some(FloatFmt::Half) {
         plan_half_shared_exponent(cx, field);
     }
-    cx.families
-        .stage_io
-        .interface
-        .word_colors
-        .insert(color, word);
+    cx.families.stage_io.interface.hold(color).form = ColorForm::Word(word);
     cx.families.stage_io.words_written.insert(color, word);
     match word {
         // An 8-bit sRGB word encodes by the device's conversion.
@@ -111,7 +108,7 @@ fn plan_half_shared_exponent(cx: &mut SelectCx<'_>, field: u32) {
 
 /// Whether a `half` output to color `color` (dual-source `index`, returned field `field`) of a
 /// module that names its math mode stores Metal's word at every return: the attachment an
-/// `RGB9E5Float` word (`LoweringInputs::word_colors`), and every return's field a conversion
+/// `RGB9E5Float` word (`ColorForm::Word`), and every return's field a conversion
 /// [`half_words`] holds as its `float`. Metal's store rounds that `float` under fast math and
 /// without it alike (the conformance cases `shared-exponent-draw-converted` and `-safe`), so the
 /// output's precision note (`arith::output_precision`) has nothing to record.
@@ -120,7 +117,7 @@ pub(super) fn stores_metals_word(
     color: u32,
     (index, field): (u32, u32),
 ) -> bool {
-    let word = cx.inputs.word_colors.get(&color) == Some(&WordAttachment::Rgb9e5);
+    let word = cx.inputs.held(color).word() == Some(WordAttachment::Rgb9e5);
     if cx.stage != Stage::Fragment || index != 0 || !word || cx.entry.compile.fast_math.is_none() {
         return false;
     }

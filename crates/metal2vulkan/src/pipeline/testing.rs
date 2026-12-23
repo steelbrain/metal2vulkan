@@ -202,9 +202,8 @@ pub fn compile_given_storage_format(
 }
 
 /// The lowering inputs a fragment function compiles under for the color attachments of `r` on
-/// `p`: how they take its float outputs (`LoweringInputs::color_writes`) and which hold
-/// extended-range texels (`LoweringInputs::extended_range_colors`), as
-/// `Device::compile_render_pipeline` derives them.
+/// `p`: how they hold what it writes (`LoweringInputs::held_colors`), as
+/// `Device::compile_render_pipeline` derives it.
 pub fn fragment_inputs(
     r: &crate::pipeline::link::RenderLinkInputs,
     p: &DeviceProfile,
@@ -213,8 +212,7 @@ pub fn fragment_inputs(
     let opaque = r.opaque(p);
     inputs.opaque_color = opaque.is_some();
     let r = opaque.as_ref().unwrap_or(r);
-    inputs.color_writes = crate::pipeline::color_writes::color_writes(
-        0..r.color_attachments.len() as u32,
+    inputs.held_colors = crate::pipeline::color_writes::held_colors(
         &r.color_attachments,
         (
             r.alpha_to_coverage,
@@ -223,20 +221,6 @@ pub fn fragment_inputs(
         ),
         p,
     );
-    inputs.extended_range_colors = crate::pipeline::color_writes::extended_range_colors(
-        &r.color_attachments,
-        r.texture_write_rounding_mode,
-    );
-    inputs.extended_unorm_colors =
-        crate::pipeline::color_writes::extended_unorm_colors(&r.color_attachments, p);
-    inputs.word_colors =
-        crate::pipeline::color_writes::word_colors(&r.color_attachments, r.alpha_to_coverage, p);
-    inputs.rotated_colors = crate::pipeline::color_writes::rotated_colors(&r.color_attachments, p);
-    inputs.alpha_in_red_colors =
-        crate::pipeline::color_writes::alpha_in_red_colors(&r.color_attachments, p);
-    inputs.rotated_factors =
-        crate::pipeline::color_writes::rotated_factors(&r.color_attachments, p);
-    inputs.rotated_blends = crate::pipeline::color_writes::rotated_blends(&r.color_attachments, p);
     inputs.texture_write_rounding = r.texture_write_rounding_mode;
     inputs
 }

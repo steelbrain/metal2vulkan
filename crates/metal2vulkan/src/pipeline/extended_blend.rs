@@ -39,7 +39,7 @@
 //!   alpha and one minus it from the first output's alpha lane, where the function writes Metal's
 //!   clamped source alpha (`SRC_ALPHA`, [`lane_alpha`]); the source's color and one minus it, and
 //!   on `BGRA10_XR` the source's alpha and one minus it, from a second output the function writes,
-//!   Metal's color and alpha in the image's channels (`LoweringInputs::rotated_factors`'s lanes,
+//!   Metal's color and alpha in the image's channels (`HeldColor::factors`'s lanes,
 //!   Vulkan's `SRC1` factors, which need `dualSrcBlend` and an attachment below
 //!   `maxFragmentDualSrcAttachments`). On `BGR10_XR` the destination alpha is one and its
 //!   complement zero.
@@ -113,7 +113,7 @@ pub(crate) struct ExtendedBlend {
     /// multiply's (`SRC_ALPHA` and `ONE_MINUS_SRC_COLOR`, [`plane_multiply`]).
     pub(crate) state: BlendState,
     /// The second output the function writes for the blend, per channel of the image, where its
-    /// factors read one that is not Metal's own (`LoweringInputs::rotated_factors`).
+    /// factors read one that is not Metal's own (`HeldColor::factors`).
     pub(crate) lanes: Option<[FactorLane; 4]>,
 }
 

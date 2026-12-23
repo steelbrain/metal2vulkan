@@ -394,10 +394,12 @@ surface! {
         struct PushConstantRange N;
         struct AliasView N;
         enum ChannelWrite N;
+        enum ColorForm N;
         struct ExtendedRangeColor N;
         struct ExtendedUnormBlend N;
         struct ExtendedUnormColor N;
         enum FactorLane N;
+        struct HeldColor N;
         enum KernelVariant N;
         struct LoweringInputs N;
         struct StorageImageChoice N;
@@ -707,17 +709,17 @@ fn with_color_writes(
     mut inputs: LoweringInputs,
     writes: &[(u32, [Option<metal2vulkan::pipeline::ChannelWrite>; 4])],
 ) -> LoweringInputs {
-    inputs.color_writes = writes
-        .iter()
-        .copied()
-        .filter(|(_, rules)| rules.iter().any(Option::is_some))
-        .collect();
+    for &(color, rules) in writes {
+        if rules.iter().any(Option::is_some) {
+            inputs.held_colors.entry(color).or_default().rules = rules;
+        }
+    }
     inputs
 }
 
 /// Every channel of an `RGBA8Unorm` attachment: the device's (`ChannelWrite::Device`), since no
 /// device's lowering tells Metal's 8-bit unorm rule from the device's conversion of it
-/// (`LoweringInputs::color_writes`). An `RGBA16Float` attachment's at Metal's default rounding
+/// (`HeldColor::rules`). An `RGBA16Float` attachment's at Metal's default rounding
 /// too.
 const UNORM8: [Option<metal2vulkan::pipeline::ChannelWrite>; 4] =
     [Some(metal2vulkan::pipeline::ChannelWrite::Device); 4];

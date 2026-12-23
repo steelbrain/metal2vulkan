@@ -35,7 +35,7 @@ fn compiled_for(
 ) -> FunctionArtifact {
     let mut out = fragment.clone();
     if let (LinkInputs::Render(r), Stage::Fragment) = (inputs, fragment.interface.stage) {
-        out.interface.io.color_writes = crate::pipeline::color_writes::wanted(
+        out.interface.io.held_colors = crate::pipeline::color_writes::wanted(
             fragment,
             &r.color_attachments,
             (
@@ -244,7 +244,7 @@ fn color_writes_are_the_pipelines() {
             (&half_float, Some([device; 4]), true),
             (&float, None, false),
         ] {
-            assert_eq!(writes(inputs).get(&0).copied(), want, "{stem}");
+            assert_eq!(writes(inputs).get(&0).map(|c| c.rules), want, "{stem}");
             assert_eq!(takes(inputs), metal, "{stem}");
             link(&[&va, &fa], inputs, &p).unwrap_or_else(|e| panic!("{stem}: {e}"));
         }
@@ -262,7 +262,11 @@ fn color_writes_are_the_pipelines() {
             needs,
             "{stem}"
         );
-        assert_eq!(writes(&wide).get(&0).copied(), Some([device; 4]), "{stem}");
+        assert_eq!(
+            writes(&wide).get(&0).map(|c| c.rules),
+            Some([device; 4]),
+            "{stem}"
+        );
         let for_wide = compiled_for(&fa, &wide, &p);
         crate::pipeline::link::link(&[&va, &for_wide], &plain, &p)
             .unwrap_or_else(|e| panic!("{stem}: {e}"));
@@ -334,8 +338,8 @@ fn formats_of_the_same_words_share_a_fragment_and_keep_their_notes() {
             fa.interface.io.float_colors.insert(0, output);
             let shared = compiled_for(&fa, &unorm, &p);
             assert_eq!(
-                compiled_for(&fa, &half_float, &p).interface.io.color_writes,
-                shared.interface.io.color_writes,
+                compiled_for(&fa, &half_float, &p).interface.io.held_colors,
+                shared.interface.io.held_colors,
                 "{what}: one map"
             );
             let notes = |inputs: &LinkInputs| {
@@ -422,16 +426,16 @@ fn half_colors_round_to_nearest_even_under_mode_two() {
                 &p,
             )
             .get(&0)
-            .copied(),
+            .map(|held| held.rules),
             _ => unreachable!(),
         };
         // The default mode's own rule of the alpha the coverage reads: the output as written.
-        let unstored = crate::pipeline::color_writes::color_writes(
-            [0],
+        let unstored = crate::pipeline::color_writes::held_colors(
             &[Some(rgb)],
             (true, false, Mode::TowardZero),
             &p,
-        )[&0][3];
+        )[&0]
+            .rules[3];
         assert_ne!(unstored, nearest, "{stem}");
         // Whether the device's blend rounds what Metal's blend rounds to nearest even.
         for (c, coverage, want, blend_rounds) in [

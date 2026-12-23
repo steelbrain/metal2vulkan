@@ -156,34 +156,89 @@ mod serde_round_trips {
             render_target_array_index_varying: true,
             primitive_id_varying: true,
             indirect_range: true,
-            color_writes: BTreeMap::from([
+            held_colors: BTreeMap::from([
                 (
                     0,
-                    [
-                        Some(ChannelWrite::Srgb),
-                        Some(ChannelWrite::Srgb),
-                        Some(ChannelWrite::Srgb),
-                        Some(ChannelWrite::Device),
-                    ],
-                ),
-                (
-                    1,
-                    [Some(ChannelWrite::Snorm {
-                        bits: 16,
-                        blended: true,
-                    }); 4],
+                    HeldColor {
+                        rules: [
+                            Some(ChannelWrite::Srgb),
+                            Some(ChannelWrite::Srgb),
+                            Some(ChannelWrite::Srgb),
+                            Some(ChannelWrite::Device),
+                        ],
+                        ..HeldColor::default()
+                    },
                 ),
                 (
                     2,
-                    [
-                        Some(ChannelWrite::FloatTowardZero {
-                            mantissa: 10,
-                            signed: true,
-                        }),
-                        None,
-                        None,
-                        None,
-                    ],
+                    HeldColor {
+                        rules: [
+                            Some(ChannelWrite::FloatTowardZero {
+                                mantissa: 10,
+                                signed: true,
+                            }),
+                            None,
+                            None,
+                            None,
+                        ],
+                        ..HeldColor::default()
+                    },
+                ),
+                (
+                    3,
+                    HeldColor {
+                        form: ColorForm::Raw(ExtendedRangeColor::new(
+                            crate::metal::format::ExtendedRange::Bgra10 { srgb: true },
+                            true,
+                        )),
+                        ..HeldColor::default()
+                    },
+                ),
+                (
+                    4,
+                    HeldColor {
+                        rules: [Some(ChannelWrite::Snorm {
+                            bits: 16,
+                            blended: true,
+                        }); 4],
+                        form: ColorForm::Rotated {
+                            alpha_in_red: true,
+                            inexact: true,
+                        },
+                        factors: Some([
+                            crate::pipeline::FactorLane::One,
+                            crate::pipeline::FactorLane::Output(3),
+                            crate::pipeline::FactorLane::Output(3),
+                            crate::pipeline::FactorLane::Zero,
+                        ]),
+                    },
+                ),
+                (
+                    5,
+                    HeldColor {
+                        form: ColorForm::Word(
+                            crate::metal::format::WordAttachment::layout(
+                                metal::PixelFormat::ABGR4Unorm,
+                            )
+                            .expect("a word layout"),
+                        ),
+                        ..HeldColor::default()
+                    },
+                ),
+                (
+                    6,
+                    HeldColor {
+                        form: ColorForm::Unorm(
+                            ExtendedUnormColor::new(metal::PixelFormat::BGRA10XR).with_blend(
+                                ExtendedUnormBlend::of(
+                                    &crate::pipeline::ColorAttachmentDescriptor::new(
+                                        metal::PixelFormat::BGRA10XR,
+                                    ),
+                                ),
+                            ),
+                        ),
+                        ..HeldColor::default()
+                    },
                 ),
             ]),
             primitive_varyings: BTreeSet::from([
@@ -196,44 +251,12 @@ mod serde_round_trips {
                 slot(Stage::Fragment, SlotClass::Texture, 2),
                 crate::metal::format::ExtendedRange::Bgr10 { srgb: false },
             )]),
-            extended_range_colors: BTreeMap::from([(
-                4,
-                ExtendedRangeColor::new(
-                    crate::metal::format::ExtendedRange::Bgra10 { srgb: true },
-                    true,
-                ),
-            )]),
-            extended_unorm_colors: BTreeMap::from([(
-                6,
-                ExtendedUnormColor::new(metal::PixelFormat::BGRA10XR).with_blend(
-                    ExtendedUnormBlend::of(&crate::pipeline::ColorAttachmentDescriptor::new(
-                        metal::PixelFormat::BGRA10XR,
-                    )),
-                ),
-            )]),
-            word_colors: BTreeMap::from([(
-                5,
-                crate::metal::format::WordAttachment::layout(metal::PixelFormat::ABGR4Unorm)
-                    .expect("a word layout"),
-            )]),
             unattached_colors: BTreeSet::from([5, 7]),
             sample_mask: Some([0b1010, 0b0010, 0b1000, 0]),
             alpha_test: Some(metal::CompareFunction::GreaterEqual),
             depth_compare_clamp_mask: 0x8000_0005,
-            rotated_colors: BTreeSet::from([4]),
-            alpha_in_red_colors: BTreeSet::from([4]),
             opaque_color: true,
-            rotated_factors: BTreeMap::from([(
-                4,
-                [
-                    crate::pipeline::FactorLane::One,
-                    crate::pipeline::FactorLane::Output(3),
-                    crate::pipeline::FactorLane::Output(3),
-                    crate::pipeline::FactorLane::Zero,
-                ],
-            )]),
             threadgroup_size_matches_tile_size: true,
-            rotated_blends: BTreeSet::from([4, 6]),
             texture_write_rounding: metal::TextureWriteRoundingMode::NearestEven,
             uniform_varyings: BTreeSet::from([VaryingKey::user(b"user(tint)")]),
             widened_varyings: BTreeMap::from([(VaryingKey::user(b"user(tint)"), 4)]),

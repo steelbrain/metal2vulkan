@@ -1,5 +1,5 @@
 //! A fragment function's color outputs to Apple's extended-range attachments
-//! (`LoweringInputs::extended_range_colors`).
+//! (`ColorForm::Raw`).
 //!
 //! Such an attachment holds the format's raw texels
 //! (`metal::format::ExtendedRange::raw_format`), so the function writes each `float` or `half`
@@ -41,7 +41,7 @@ use crate::lower::arith::texel_round::{self, HalfRounding};
 use crate::lower::arith::{FloatFmt, Form, Held};
 use crate::lower::select::SelectCx;
 use crate::metal::format::ExtendedRange;
-use crate::pipeline::lower_inputs::ExtendedRangeColor;
+use crate::pipeline::lower_inputs::{ColorForm, ExtendedRangeColor};
 use crate::pipeline::stage_io::{IoNumeric, IoType};
 use crate::pipeline::sym::Stage;
 use crate::spirv::builder::FunctionBuilder;
@@ -50,11 +50,11 @@ use crate::spirv::ids::Value;
 use crate::spirv::ir::Type;
 
 /// Plan output `f` (dual-source `index`) of a fragment function to color attachment `color`: where
-/// `LoweringInputs::extended_range_colors` lists the attachment and the output is `float` or
-/// `half`, record the attachment on the interface (`StageIo::extended_range_colors`) and the
-/// encode each return stores (`StageIoPlan::extended`), and give the type of the raw texel the
-/// output variable is declared with (`StageIo::declared_type`). `None` where the output is stored
-/// as it is: another attachment's, or an integer output (see the module docs).
+/// the attachment holds raw texels (`ColorForm::Raw`) and the output is `float` or `half`, record
+/// the attachment on the interface (`StageIo::held_colors`) and the encode each return stores
+/// (`StageIoPlan::extended`), and give the type of the raw texel the output variable is declared
+/// with (`StageIo::declared_type`). `None` where the output is stored as it is: another
+/// attachment's, or an integer output (see the module docs).
 pub(super) fn plan(
     cx: &mut SelectCx<'_>,
     color: u32,
@@ -64,7 +64,7 @@ pub(super) fn plan(
     if cx.stage != Stage::Fragment {
         return Ok(None);
     }
-    let Some(e) = cx.inputs.extended_range_colors.get(&color).copied() else {
+    let Some(e) = cx.inputs.held(color).raw() else {
         return Ok(None);
     };
     let Some(fmt) = f.float_fmt() else {
@@ -97,11 +97,7 @@ pub(super) fn plan(
     if !matches!(fmt, FloatFmt::F32 | FloatFmt::Half) {
         return Err(Unsupported::not_implemented(Feature::Format).into());
     }
-    cx.families
-        .stage_io
-        .interface
-        .extended_range_colors
-        .insert(color, e);
+    cx.families.stage_io.interface.hold(color).form = ColorForm::Raw(e);
     cx.families.arith.converts(e.form);
     cx.families.stage_io.extended.insert(color, e);
     Ok(Some(IoType {

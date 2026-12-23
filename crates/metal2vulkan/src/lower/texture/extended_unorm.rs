@@ -59,7 +59,7 @@
 //!
 //! **A color attachment's read.** A fragment function's `[[color(n)]]` read of a color
 //! attachment held so (`lower::fragment::color`) knows the attachment's format when it is
-//! compiled (`LoweringInputs::extended_unorm_colors`), so [`fetched`] decodes its texel by
+//! compiled (`ColorForm::Unorm`), so [`fetched`] decodes its texel by
 //! [`Fields`] alone, with no word: each lane's code taken whole as a read takes it, clamped to the
 //! codes 0 and 1022 (alpha to the codes of `[0, 1]`), times the `f32` nearest `1 / 510` (one
 //! product, which rounds to `half` as the quotient does for each of the 1,024 codes, fused or not:

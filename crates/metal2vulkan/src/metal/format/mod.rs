@@ -101,7 +101,7 @@ pub enum FormatEmulation {
     /// [`FormatMapping::components`] `(Zero, Zero, Zero, R)` as [`FormatEmulation::SwizzledView`]
     /// is (exact, and at the border as that is); a storage image whose shader reads the byte as
     /// alpha and writes a texel's alpha into it (`StorageImageClass::AlphaInRed`); and a color
-    /// attachment the fragment function writes its alpha to (`LoweringInputs::rotated_colors`,
+    /// attachment the fragment function writes its alpha to (`ColorForm::Rotated`,
     /// whose rotation puts Metal's alpha in the image's red), whose write mask's alpha bit, clear
     /// color's alpha and blend (Metal's alpha factors and operation, each factor that reads an
     /// alpha reading the red it lands in, `pipeline::rotated_blend::alpha_in_red_blend`) the
@@ -111,7 +111,7 @@ pub enum FormatEmulation {
     /// each alpha factor reads alphas, and a 4-sample resolve is `R8Unorm`'s). An output to such
     /// an attachment holds Metal's alpha in the image's alpha lane too, which alpha to coverage
     /// reads, and a fetch of one reads its red as Metal's alpha, `(0, 0, 0, r)`
-    /// (`LoweringInputs::alpha_in_red_colors`; probe `a8`'s uses: Metal's coverage through an
+    /// (`ColorForm::Rotated::alpha_in_red`; probe `a8`'s uses: Metal's coverage through an
     /// `A8Unorm` attachment 0 is `RGBA8Unorm`'s of the same alpha, and its fetch `(0, 0, 0, a)`).
     /// A texture buffer's bytes take an `R8_UNORM` view wherever `A8_UNORM` does not serve its use
     /// (`texel_buffer_alpha_in_red`), and an argument buffer holds a storage texture of it as its
@@ -135,7 +135,7 @@ pub enum FormatEmulation {
     /// (`LoweringInputs::extended_range`), decoding and encoding Metal's values in the shader.
     /// Exact for a sampled image a function fetches from, for a storage image, and for a color
     /// attachment a fragment function writes encoded texels to
-    /// (`LoweringInputs::extended_range_colors`); admitted for those usages only (no filter, blend,
+    /// (`ColorForm::Raw`); admitted for those usages only (no filter, blend,
     /// or texel buffer).
     ExtendedRange,
     /// Both `BGR10_XR` formats in `A2B10G10R10_UNORM_PACK32` with alpha read as one, and
@@ -151,7 +151,7 @@ pub enum FormatEmulation {
     /// `LoweringInputs::xr_srgb_handles`).
     /// Copies and blits move the bytes unchanged. A fragment function writes an attachment as the
     /// codes Metal stores over their maximum, red and blue exchanged for single-plane XR
-    /// (`LoweringInputs::extended_unorm_colors`). A pass clears as codes and can resolve
+    /// (`ColorForm::Unorm`). A pass clears as codes and can resolve
     /// linear formats by averaging those codes.
     /// On the sRGB image the fragment function blends in linear light, decoding the
     /// destination when needed. Factors that require a constant or a second source are refused.
@@ -176,7 +176,7 @@ pub enum FormatEmulation {
     /// [`FormatEmulation::SwizzledView`] is (Metal's border texel is the border color in the
     /// image's channels, read through the rotation), for a storage image the shader rotates
     /// (`StorageImageClass::RotateArgb`), and for a color attachment a fragment function writes
-    /// rotated (`LoweringInputs::rotated_colors`), whose clear color and write mask the consumer
+    /// rotated (`ColorForm::Rotated`), whose clear color and write mask the consumer
     /// rotates too; Metal stores, clears, masks, resolves and blends the format as `RGBA8Unorm`
     /// with its channels rotated. Admitted for those usages, and for blending
     /// through the factors `pipeline::rotated_blend` finds Metal's blend in; a blend no such
@@ -2197,7 +2197,7 @@ pub(crate) enum WriteConversion {
     /// The format converts the value, by a rule not measured on Metal.
     Unmeasured,
     /// One of Apple's extended-range formats: the attachment holds raw texels, which the
-    /// fragment function encodes itself (`LoweringInputs::extended_range_colors`).
+    /// fragment function encodes itself (`ColorForm::Raw`).
     Encoded,
 }
 

@@ -410,7 +410,7 @@ fn a_signed_integer_attachment_takes_an_int_output() {
         let mut r = RenderLinkInputs::new();
         r.color_attachments[0] = Some(ColorAttachmentDescriptor::new(PixelFormat::RGBA32Sint));
         inputs.signed_color_attachments = [0].into();
-        inputs.color_writes = fragment_inputs(&r, &p).color_writes;
+        inputs.held_colors = fragment_inputs(&r, &p).held_colors;
         let whole = compile_with(&bc, "signed_color_f", &p, &inputs).expect("int4 return");
         assert_eq!(color_class(&whole, 0), Some(IoNumeric::Sint), "{stem}");
         let l = link(&[&v, &whole], &render(&r), &p).expect("int4 pipeline");
@@ -623,8 +623,8 @@ fn half_attachments_round_to_nearest_even_under_mode_two() {
             let f = compile_with(&bc, entry, &p, &fragment_inputs(r, &p))
                 .unwrap_or_else(|e| panic!("{what}: {e}"));
             assert_eq!(
-                f.interface.io.color_writes.get(&0),
-                Some(&[Some(HALF_NEAREST); 4]),
+                f.interface.io.held(0).rules,
+                [Some(HALF_NEAREST); 4],
                 "{what}"
             );
             let float = entry == "rt6_fill_rgba32float";
@@ -711,8 +711,8 @@ fn ycbcr_attachments_round_to_nearest_even_at_either_mode() {
                     .unwrap_or_else(|e| panic!("{what}: {e}"));
                 let nearest = Some(HALF_NEAREST);
                 assert_eq!(
-                    f.interface.io.color_writes.get(&0),
-                    Some(&[nearest, nearest, nearest, None]),
+                    f.interface.io.held(0).rules,
+                    [nearest, nearest, nearest, None],
                     "{what}"
                 );
                 let float = entry == "rt6_fill_rgba32float";

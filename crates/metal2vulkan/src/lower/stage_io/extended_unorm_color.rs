@@ -1,4 +1,4 @@
-//! Fragment output to XR attachments (`LoweringInputs::extended_unorm_colors`). Both
+//! Fragment output to XR attachments (`ColorForm::Unorm`). Both
 //! `BGR10_XR` formats use `A2B10G10R10_UNORM_PACK32`. `BGRA10_XR` uses `R16G16B16A16_UNORM`,
 //! each code in the top ten bits of its field. Both layouts put blue in Vulkan's red lane.
 //!
@@ -63,7 +63,7 @@ use crate::pipeline::artifact::PrecisionNote;
 use crate::pipeline::extended_blend::{
     covered, lane_alpha, notes, plane_multiply, takes_shader_blend, ShaderBlend,
 };
-use crate::pipeline::lower_inputs::ExtendedUnormColor;
+use crate::pipeline::lower_inputs::{ColorForm, ExtendedUnormColor};
 use crate::pipeline::stage_io::{IoNumeric, IoType};
 use crate::pipeline::sym::{SampledType, Stage};
 use crate::spirv::builder::FunctionBuilder;
@@ -75,11 +75,11 @@ use crate::spirv::ir::{BinOp, ConvOp, GlslOp, Type};
 const PLANE_CODES: ExtendedRange = ExtendedRange::Bgr10 { srgb: false };
 
 /// Plan output `f` (dual-source `index`) of a fragment function to color attachment `color`: where
-/// `LoweringInputs::extended_unorm_colors` lists the attachment and the output is a first output
-/// of `float` or `half`, record the attachment on the interface
-/// (`StageIo::extended_unorm_colors`) and the encode each return stores, and give the type the
-/// output variable is declared with, four `float`s. `None` where the output is stored as it is:
-/// another attachment's, a second output, or an integer output (link refuses its pipeline).
+/// the attachment holds UNORM codes (`ColorForm::Unorm`) and the output is a first output of
+/// `float` or `half`, record the attachment on the interface (`StageIo::held_colors`) and the
+/// encode each return stores, and give the type the output variable is declared with, four
+/// `float`s. `None` where the output is stored as it is: another attachment's, a second output, or
+/// an integer output (link refuses its pipeline).
 pub(super) fn plan(
     cx: &mut SelectCx<'_>,
     color: u32,
@@ -89,7 +89,7 @@ pub(super) fn plan(
     if cx.stage != Stage::Fragment || index != 0 {
         return Ok(None);
     }
-    let Some(e) = cx.inputs.extended_unorm_colors.get(&color).copied() else {
+    let Some(e) = cx.inputs.held(color).unorm() else {
         return Ok(None);
     };
     let Some(fmt) = f.float_fmt() else {
@@ -130,7 +130,7 @@ pub(super) fn plan(
         }
     }
     let sp = &mut cx.families.stage_io;
-    sp.interface.extended_unorm_colors.insert(color, e);
+    sp.interface.hold(color).form = ColorForm::Unorm(e);
     sp.extended_unorm.insert(color, e);
     Ok(Some(IoType {
         numeric: IoNumeric::Float,

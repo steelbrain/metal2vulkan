@@ -9,7 +9,7 @@
 //!   `ColorAttachmentBlend` when blending), the write mask, and the blend state; at most
 //!   `maxColorAttachments` of them. A blend of factors one and zero, added, for color and alpha,
 //!   of an attachment whose format converts the fragment function's output
-//!   (`StageIo::color_writes`), or that the function rounds (`StageIo::rounded_colors`), takes no
+//!   (`HeldColor::rules`), or that the function rounds (`StageIo::rounded_colors`), takes no
 //!   Vulkan blend: Metal's blend stores the output as written, as no blend does, which a device's
 //!   blend could still change (x86 lavapipe adds the clear's `+0` to a `-0` source of an
 //!   `R16Float` attachment, Metal keeps `-0`). An
@@ -135,7 +135,7 @@
 //!   validation ends the process (`ColorAttachment`, `MetalAnswer::EndsProcess`). Over an
 //!   `A8Unorm` attachment 0 whose image holds Metal's alpha in red (`R8_UNORM`, no `A8_UNORM`),
 //!   the output holds Metal's alpha in its alpha lane too
-//!   (`StageIo::alpha_in_red_colors`), so Vulkan's coverage, which reads the output's alpha
+//!   (`ColorForm::Rotated::alpha_in_red`), so Vulkan's coverage, which reads the output's alpha
 //!   whatever the format keeps (the specification's multisample coverage section: "All alpha
 //!   values in this section refer only to the alpha component of the fragment shader output that
 //!   has a `Location` and `Index` decoration of zero"), reads Metal's alpha;
@@ -410,7 +410,7 @@ pub fn graphics_state(
                     }
                     // An extended UNORM attachment uses the image itself. The
                     // function writes as the codes over their maximum
-                    // (`LoweringInputs::extended_unorm_colors`): Metal's mask on the image's
+                    // (`ColorForm::Unorm`): Metal's mask on the image's
                     // channels (single-plane XR exchanges red and blue; `BGR10_XR`'s two alpha bits
                     // written with its codes: ones, as Metal's store writes them, or zeros under a
                     // blend that reads the source's alpha from the first output,
@@ -489,12 +489,7 @@ pub fn graphics_state(
                         && fs.is_some_and(|f| {
                             use crate::device::requirements::VkFeature as VF;
                             let color = index as u32;
-                            if !f
-                                .io
-                                .color_writes
-                                .get(&color)
-                                .is_some_and(|rs| rs.iter().flatten().any(|r| r.is_float_blend()))
-                            {
+                            if !f.io.held(color).blends_float() {
                                 // Compiled without this attachment's shader blend: let
                                 // `color_writes::check` return `NeedsInput(ColorWrites)` after
                                 // descriptor checks instead of misreporting an unsupported format.
@@ -1033,7 +1028,7 @@ fn reads_alpha_to_coverage(
     });
     // An attachment 0 held with its channels rotated takes Metal's alpha in its red, where
     // Vulkan's coverage reads its alpha (Metal's blue). One holding Metal's alpha in red takes
-    // that alpha in its alpha lane too (`StageIo::alpha_in_red_colors`, which
+    // that alpha in its alpha lane too (`ColorForm::Rotated::alpha_in_red`, which
     // `color_writes::check` holds to the pipeline's), so the coverage reads Metal's alpha, as
     // Metal's does through an `A8Unorm` attachment 0 (probe `a8`'s uses: the masks of every alpha
     // in 1/32 steps at four samples are `RGBA8Unorm`'s).

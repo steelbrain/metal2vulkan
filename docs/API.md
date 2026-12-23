@@ -1138,7 +1138,7 @@ Where Metal's rules differ from Vulkan's, the pipeline gives Metal's answer:
   attachment is refused and the runtime makes no image of either format.
 - A packed 16-bit attachment (`A1BGR5Unorm`, `ABGR4Unorm`, `BGRA4Unorm`) of a format the device
   samples but does not render (the RTX 5080) renders through an `R16_UINT` view of its texture
-  (`metal::format::WordAttachment`, `LoweringInputs::word_colors`; the runtime's texture is an
+  (`metal::format::WordAttachment`, `ColorForm::Word`; the runtime's texture is an
   image of the word's format that lists its own): the fragment function writes the word Metal
   stores and `graphics` gives the attachment that format; a pass clears it to the word of Metal's
   clear. Exact, for a write unblended (or blended one and zero). Another blend and a mask of some
@@ -2832,14 +2832,14 @@ category, and says what makes an operation carry the note and what may differ. E
   measured.
 - `metal2vulkan-degrade-rotated-blend-rounding` (precision). `PrecisionNote::RotatedBlendRounding`:
   A fragment function writes an attachment held with its channels rotated (`ARGB8Unorm`) whose blend
-  is not exact by construction (`LoweringInputs::rotated_blends`): every blend but a minimum, a
+  is not exact by construction (`ColorForm::Rotated::inexact`): every blend but a minimum, a
   maximum, and one whose Vulkan factors are all `ZERO` or `ONE`. A blend may compute a factor pair
   apart in its color and alpha arithmetic, as Apple's does, and the rotation moves Metal's blue into
   the image's alpha and Metal's alpha into its red, so a channel may store one code apart from
   Metal's.
 - `metal2vulkan-degrade-extended-range-blend` (precision). `PrecisionNote::ExtendedRangeBlend`: A
   fragment function blends an XR color attachment by more than storing its source as it is
-  (`LoweringInputs::extended_unorm_colors`). The shader blends linear values in `float` for
+  (`ColorForm::Unorm`). The shader blends linear values in `float` for
   `BGR10_XR_sRGB`, for a linear XR blend that would need a second output on a device without
   `dualSrcBlend`, and for equations on either linear target outside Vulkan's blend of codes. It clamps
   the source and destination colors to `[-0.7529, 1.2510]` and alpha to `[0, 1]` and encodes

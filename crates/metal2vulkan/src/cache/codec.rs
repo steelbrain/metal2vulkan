@@ -52,8 +52,8 @@ use crate::pipeline::layout::{
     BindingSource, DescriptorBinding, DescriptorSetLayout, PipelineLayout, PushConstantRange,
 };
 use crate::pipeline::lower_inputs::{
-    ChannelWrite, ExtendedRangeColor, ExtendedUnormBlend, ExtendedUnormColor, FactorLane,
-    VertexFetch,
+    ChannelWrite, ColorForm, ExtendedRangeColor, ExtendedUnormBlend, ExtendedUnormColor,
+    FactorLane, HeldColor, VertexFetch,
 };
 use crate::pipeline::stage_io::{
     CoverageLoop, CoverageLoopRefusal, DepthCompares, DepthMode, FloatColor,
@@ -1057,18 +1057,17 @@ codec_struct! {
     PlacedField { field, loc, size }
     StageIo {
         inputs, outputs, builtins, pulled, stage_in, multisampled, varyings_at_pixel,
-        position_depth, coverage_loop, color_writes, rounded_colors, primitive_inputs,
-        early_fragment_tests, extended_range_colors, extended_unorm_colors, unattached_colors,
-        sample_mask,
-        rotated_colors, rotated_factors, rotated_blends, decoded_fetches,
+        position_depth, coverage_loop, held_colors, rounded_colors, primitive_inputs,
+        early_fragment_tests, unattached_colors, sample_mask, decoded_fetches,
         texture_write_rounding, uniform_outputs, uniform_inputs, instanced_attributes,
         half_blend_colors, half_fast_colors, float_blend_colors, zero_indices, fetches_layer,
-        word_colors, alpha_in_red_colors, opaque_color, alpha_test, depth_compares,
+        opaque_color, alpha_test, depth_compares,
         mismatched_component_counts, float_colors,
     }
     FloatColor { lanes, half, nan_free }
     DepthCompares { samplers, clamped }
     WordField { shift, bits }
+    HeldColor { rules, form, factors }
     ExtendedRangeColor { form, blended, nearest_even }
     ExtendedUnormColor { pixel_format, blend, plane }
     ExtendedUnormBlend {
@@ -1101,6 +1100,9 @@ codec_enum! {
     }
     IoInterpolation { Flat, Smooth { sampling, perspective } }
     IoSampling { Center, Centroid, Sample, Interpolant { center, centroid, sample } }
+    ColorForm {
+        Own, Raw(f0), Unorm(f0), Word(f0), Rotated { alpha_in_red, inexact },
+    }
     CoverageLoop { NotNeeded, Looped, Unlooped, Refused(f0) }
     ChannelWrite {
         Unorm { bits }, Snorm { bits, blended }, Srgb, FloatTowardZero { mantissa, signed }, Device,

@@ -1,7 +1,7 @@
 //! A float rounded to the code Metal stores in a color channel, where a translation writes the
 //! code itself rather than leaving the conversion to the device.
 //!
-//! A fragment function's color output is the device's to convert (`LoweringInputs::color_writes`),
+//! A fragment function's color output is the device's to convert (`HeldColor::rules`),
 //! a unorm channel's too, also where the shader computes a blend over its input attachment
 //! (`PrecisionNote::DeviceColorConversion`): these rules serve the writes whose value the
 //! translation computes, Metal's `textureWriteRoundingMode` 2 (a half-float channel rounded to

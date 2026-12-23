@@ -532,7 +532,9 @@ fn function_keys_cover_their_inputs() {
     use crate::pipeline::ChannelWrite;
     let writes = |entries: &[(u32, [Option<ChannelWrite>; 4])]| {
         let mut i = LoweringInputs::new();
-        i.color_writes = entries.iter().copied().collect();
+        for &(color, rules) in entries {
+            i.held_colors.entry(color).or_default().rules = rules;
+        }
         a.function_compile_key(&fd, &i)
     };
     let unorm = [Some(ChannelWrite::Unorm { bits: 8 }); 4];
@@ -549,13 +551,13 @@ fn function_keys_cover_their_inputs() {
     assert_ne!(writes(&[(0, unorm)]), writes(&[(0, device)]));
     assert_ne!(layer, writes(&[(0, device)]));
     // So is how it writes a `BGR10_XR` or `BGRA10_XR` attachment, by attachment and format.
-    use crate::pipeline::lower_inputs::ExtendedUnormColor;
+    use crate::pipeline::lower_inputs::{ColorForm, ExtendedUnormColor};
     let unorm_colors = |entries: &[(u32, metal::PixelFormat)]| {
         let mut i = LoweringInputs::new();
-        i.extended_unorm_colors = entries
-            .iter()
-            .map(|&(color, pf)| (color, ExtendedUnormColor::new(pf)))
-            .collect();
+        for &(color, pf) in entries {
+            i.held_colors.entry(color).or_default().form =
+                ColorForm::Unorm(ExtendedUnormColor::new(pf));
+        }
         a.function_compile_key(&fd, &i)
     };
     let bgr10 = unorm_colors(&[(0, metal::PixelFormat::BGR10XR)]);
@@ -2172,7 +2174,7 @@ fn a_multisampled_framebuffer_fetch_reads_each_samples_own_color() {
 /// (and enabled); on `runtime-floor` without the feature, every element is identical, an absent
 /// attachment 1's included, and a written attachment that blends differently is refused typed. A
 /// blend of one and zero, added, of an attachment whose channels convert by a rule other than the
-/// device's (`StageIo::color_writes`) takes no Vulkan blend, so it differs from no other element.
+/// device's (`HeldColor::rules`) takes no Vulkan blend, so it differs from no other element.
 #[test]
 fn a_render_pipeline_requires_the_blend_features_its_attachments_need() {
     use crate::device::requirements::VkFeature;

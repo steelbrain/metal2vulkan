@@ -24,7 +24,7 @@ use crate::lower::stage_io::{
 };
 use crate::pipeline::artifact::PrecisionNote;
 use crate::pipeline::facts::RuntimeFact;
-use crate::pipeline::lower_inputs::{FactorLane, VertexFetch};
+use crate::pipeline::lower_inputs::{ColorForm, FactorLane, VertexFetch};
 use crate::pipeline::stage_io::{
     DepthMode, Interpolation, IoNumeric, IoRole, IoType, IoVariable, Sampling, StageBuiltin,
 };
@@ -990,7 +990,7 @@ fn writes_layer(cx: &SelectCx<'_>) -> bool {
 
 /// The second output a fragment function writes beside its first output, the returned field
 /// `field` of form `form`, to the rotated attachment `attachment`
-/// (`LoweringInputs::rotated_factors`): an output variable of dual-source index 1 there, of the
+/// (`HeldColor::factors`): an output variable of dual-source index 1 there, of the
 /// first output's type, which needs `dualSrcBlend` and an attachment below
 /// `maxFragmentDualSrcAttachments`.
 fn rotated_second(
@@ -1000,7 +1000,7 @@ fn rotated_second(
     lanes: [FactorLane; 4],
 ) -> Result<RotatedSecond, Error> {
     second_output(cx, attachment)?;
-    // A lane of a channel the first output lacks is no input `rotated_factors` derives.
+    // A lane of a channel the first output lacks is no input a pipeline derives.
     if lanes
         .iter()
         .any(|l| matches!(l, FactorLane::Output(m) if *m >= form.lanes))
@@ -1026,7 +1026,7 @@ fn rotated_second(
             ty: io,
         },
     );
-    sp.interface.rotated_factors.insert(attachment, lanes);
+    sp.interface.hold(attachment).factors = Some(lanes);
     cx.descriptors.color_attachments = cx.descriptors.color_attachments.saturating_add(1);
     Ok(RotatedSecond {
         field,
@@ -1783,7 +1783,7 @@ pub fn entry(cx: &mut SelectCx<'_>) -> Result<(), Error> {
             }
         }
         // A second output of the function's own to an attachment whose blend reads the one the
-        // rotation needs (`LoweringInputs::rotated_factors`) is stored nowhere: Metal's blend
+        // rotation needs (`HeldColor::factors`) is stored nowhere: Metal's blend
         // there reads no second output.
         if let OutputRole::RenderTarget {
             attachment: AbiInt::Const(color),
@@ -1791,18 +1791,12 @@ pub fn entry(cx: &mut SelectCx<'_>) -> Result<(), Error> {
             ..
         } = o.role
         {
-            if cx.stage == Stage::Fragment && cx.inputs.rotated_factors.contains_key(&color) {
-                continue;
-            }
-            // A write of an extended-range attachment (the raw texel's through the interface)
-            // reads no second output, as Metal's unblended write there reads none: it is stored
-            // nowhere, where the interface's raw texel refused it `Format`.
-            if cx.stage == Stage::Fragment && cx.inputs.extended_range_colors.contains_key(&color) {
-                continue;
-            }
-            // A word attachment's write is unblended: a second output there is stored nowhere,
-            // as Metal's unblended write reads none.
-            if cx.stage == Stage::Fragment && cx.inputs.word_colors.contains_key(&color) {
+            // So is one to an attachment that holds raw texels or a word, whose write is unblended
+            // and reads none, as Metal's.
+            let held = cx.inputs.held(color);
+            let unread = held.factors.is_some()
+                || matches!(held.form, ColorForm::Raw(_) | ColorForm::Word(_));
+            if cx.stage == Stage::Fragment && unread {
                 continue;
             }
         }
@@ -1856,57 +1850,45 @@ pub fn entry(cx: &mut SelectCx<'_>) -> Result<(), Error> {
         // attachment holding Metal's alpha in red holds that alpha in the image's alpha lane too,
         // where alpha to coverage reads it.
         let mut alpha_red = false;
-        let rotated = match o.role {
-            OutputRole::RenderTarget {
-                attachment: AbiInt::Const(attachment),
-                index,
-                ..
-            } if cx.stage == Stage::Fragment
-                && cx.inputs.rotated_colors.contains(&attachment)
-                && link.form.float_fmt().is_some() =>
+        let mut rotated = false;
+        if let OutputRole::RenderTarget {
+            attachment: AbiInt::Const(attachment),
+            index,
+            ..
+        } = o.role
+        {
+            let held = cx.inputs.held(attachment);
+            let float = cx.stage == Stage::Fragment && link.form.float_fmt().is_some();
+            if let (
+                true,
+                ColorForm::Rotated {
+                    alpha_in_red,
+                    inexact,
+                },
+            ) = (float, held.form)
             {
                 if link.form.lanes != 4 {
                     let refused = Unsupported::not_implemented(Feature::Format);
                     return Err(refused.at_attachment(Attachment::Color(attachment)).into());
                 }
-                let sp = &mut cx.families.stage_io;
-                sp.interface.rotated_colors.insert(attachment);
-                if cx.inputs.alpha_in_red_colors.contains(&attachment) {
-                    sp.interface.alpha_in_red_colors.insert(attachment);
-                    alpha_red = true;
-                }
-                if let (0, Some(&lanes)) = (index, cx.inputs.rotated_factors.get(&attachment)) {
-                    seconds.push((attachment, o.field, link.form, lanes));
-                }
-                // A blend not exact by construction may round apart from Metal's
-                // (`LoweringInputs::rotated_blends`).
-                if index == 0 && cx.inputs.rotated_blends.contains(&attachment) {
+                (rotated, alpha_red) = (true, alpha_in_red);
+                // A blend not exact by construction may round apart from Metal's.
+                if index == 0 && inexact {
                     cx.precision.insert(PrecisionNote::RotatedBlendRounding);
-                    let sp = &mut cx.families.stage_io;
-                    sp.interface.rotated_blends.insert(attachment);
                 }
-                true
+                let recorded = &mut cx.families.stage_io.interface.hold(attachment).form;
+                let before = matches!(recorded, ColorForm::Rotated { inexact: true, .. });
+                *recorded = ColorForm::Rotated {
+                    alpha_in_red,
+                    inexact: before || (index == 0 && inexact),
+                };
             }
-            _ => false,
-        };
-        // A `BGR10_XR` or `BGRA10_XR` attachment whose blend reads a second output the codes need
-        // (`LoweringInputs::rotated_factors`) takes it beside the first output.
-        if let OutputRole::RenderTarget {
-            attachment: AbiInt::Const(attachment),
-            index: 0,
-            ..
-        } = o.role
-        {
-            if cx.stage == Stage::Fragment
-                && cx.inputs.extended_unorm_colors.contains_key(&attachment)
-                && link.form.float_fmt().is_some()
-            {
-                if let Some(&lanes) = cx.inputs.rotated_factors.get(&attachment) {
+            if float && index == 0 {
+                // A second output the rotation or the codes need stands beside the first.
+                if let Some(lanes) = held.factors {
                     seconds.push((attachment, o.field, link.form, lanes));
                 }
-                if let Some(&e) =
-                    (cx.inputs.extended_unorm_colors.get(&attachment)).filter(|e| e.plane.is_some())
-                {
+                if let Some(e) = held.unorm().filter(|e| e.plane.is_some()) {
                     planes.push((attachment, o.field, link.form, e));
                 }
             }
