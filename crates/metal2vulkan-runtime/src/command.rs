@@ -2344,6 +2344,7 @@ impl Building {
 
     /// Of the next command's uses `uses` of resources, the ones of heap placements with links
     /// (`crate::alias::uses`), each heap placement among them keeping the command's number.
+    #[inline(always)]
     pub(crate) fn heap_uses<'a>(
         &mut self,
         uses: impl Iterator<Item = (Option<&'a Arc<Placement>>, Access)>,

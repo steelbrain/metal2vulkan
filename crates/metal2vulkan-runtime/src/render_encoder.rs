@@ -7146,6 +7146,8 @@ impl RenderCommandEncoder {
     /// declarations it reads the buffers of `reads`, those its call names (its indices', its
     /// arguments' and a patch draw's indices'), its vertex descriptor's streams and a patch draw's
     /// factors, but an execution's (`commands`), whose commands name their own.
+    // Apart from the draw it is called in: inlined there, it costs the draws that do not call it.
+    #[inline(never)]
     fn draw_aliases(&mut self, reads: [Option<&Buffer>; 4], commands: bool) -> Result<(), Error> {
         let met = self.away.met();
         self.move_images(&met)?;
