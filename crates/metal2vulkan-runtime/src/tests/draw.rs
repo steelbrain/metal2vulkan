@@ -152,7 +152,7 @@ pub(crate) mod on_device {
         PrimitiveType, Refusal, RefusalBasis, Region, RenderCommandEncoder, RenderPassDescriptor,
         RenderPipelineDescriptor, RenderPipelineState, ScissorRect, StageSource, StencilOperation,
         StorageMode, Texture, TextureDescriptor, TextureType, TextureUsage, Viewport,
-        VisibilityResultMode,
+        VisibilityResultMode, Winding,
     };
     use ash::vk;
     use metal2vulkan::error::Feature;
@@ -2593,8 +2593,8 @@ pub(crate) mod on_device {
     /// Printed per draw where the kernel offers the counter (Linux), and held to no bound: what a
     /// draw and a setter cost is the device's and the validation layer's. What holds on every
     /// device: a state and bias set again unchanged after a draw leave the encoder nothing to
-    /// record at its next draw (no dynamic state marked since the draw), and set changed they
-    /// leave it the states that changed.
+    /// record at its next draw (no dynamic state marked since the draw), as each other dynamic
+    /// state's setter does, and set changed they leave it the states that changed.
     #[test]
     fn every_device_counts_a_depth_tested_draw_s_instructions() {
         const DRAWS: u32 = 512;
@@ -2650,6 +2650,35 @@ pub(crate) mod on_device {
                 encoder.unrecorded(),
                 0,
                 "{name}: a state and bias set again unchanged record nothing"
+            );
+            let side = f64::from(SIDE);
+            let viewport = Viewport {
+                origin_x: 0.0,
+                origin_y: 0.0,
+                width: side,
+                height: side,
+                znear: 0.0,
+                zfar: 1.0,
+            };
+            let whole = ScissorRect {
+                x: 0,
+                y: 0,
+                width: SIDE.into(),
+                height: SIDE.into(),
+            };
+            draw(encoder.set_viewport(viewport));
+            draw(encoder.set_viewports(&[viewport]));
+            encoder.set_scissor_rect(whole);
+            draw(encoder.set_scissor_rects(&[whole]));
+            encoder.set_cull_mode(CullMode::None);
+            encoder.set_front_facing_winding(Winding::Clockwise);
+            encoder.set_stencil_reference_value(0);
+            encoder.set_stencil_front_back_reference_value(0, 0);
+            encoder.set_blend_color(0.0, 0.0, 0.0, 0.0);
+            assert_eq!(
+                encoder.unrecorded(),
+                0,
+                "{name}: every other dynamic state set to what it is records nothing"
             );
             draw(encoder.set_depth_stencil_state(Some(&states[1])));
             encoder.set_depth_bias(1.0, 0.0, 0.0);

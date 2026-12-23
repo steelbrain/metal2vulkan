@@ -30,13 +30,13 @@ mod on_device {
     };
     use crate::tests::labels::Label;
     use crate::{
-        BlockId, Buffer, ColorAttachmentDescriptor, CommandBufferError, Device, DeviceOptions,
-        DispatchType, Error, FunctionDescriptor, HeapRange, HostBytes, IndexBuffer, IndexClass,
-        IndexType, Library, MemoryClass, PixelFormat, PrimitiveType, Refusal, Region,
+        BlockId, Buffer, ColorAttachmentDescriptor, CommandBufferError, CullMode, Device,
+        DeviceOptions, DispatchType, Error, FunctionDescriptor, HeapRange, HostBytes, IndexBuffer,
+        IndexClass, IndexType, Library, MemoryClass, PixelFormat, PrimitiveType, Refusal, Region,
         RenderCommandEncoder, RenderPipelineDescriptor, RenderPipelineState, Resource,
-        ResourceUsage, SamplerDescriptor, SamplerState, StageSource, StorageMode, Texture,
-        TextureDescriptor, TextureSwizzle, TextureSwizzleChannels, TextureType, TextureUsage,
-        YCbCrMatrix, YCbCrRange,
+        ResourceUsage, SamplerDescriptor, SamplerState, ScissorRect, StageSource, StorageMode,
+        Texture, TextureDescriptor, TextureSwizzle, TextureSwizzleChannels, TextureType,
+        TextureUsage, Viewport, YCbCrMatrix, YCbCrRange,
     };
     use metal2vulkan::metal::{SamplerMipFilter, VertexFormat};
     use metal2vulkan::pipeline::{
@@ -872,12 +872,16 @@ mod on_device {
         DeclaredWrite,
         /// Nothing but `set_vertex_buffer` of no buffer at a slot that holds none.
         Empty,
+        /// Nothing but the viewport, the scissor rectangle and the cull mode set to what they are.
+        Repeated,
+        /// The scissor rectangle, one of two in turn.
+        Scissor,
     }
 
     /// Each change, with the most instructions a draw after it may retire, its calls included: its
     /// buffers Shared, then Managed. Each is lavapipe's count in the lavapipe image (llvmpipe, LLVM
     /// 23.1.1, 128 bits, on an AMD Zen 4) plus a tenth, rounded up.
-    const CHANGES: [(Change, [u64; 2]); 11] = [
+    const CHANGES: [(Change, [u64; 2]); 13] = [
         (Change::Nothing, [1_556, 1_556]),
         (Change::Upload, [2_136, 2_137]),
         (Change::Aliased, [2_417, 2_418]),
@@ -889,6 +893,8 @@ mod on_device {
         (Change::Declared, [1_708, 1_708]),
         (Change::DeclaredWrite, [1_663, 1_641]),
         (Change::Empty, [1_499, 1_499]),
+        (Change::Repeated, [1_714, 1_714]),
+        (Change::Scissor, [2_097, 2_097]),
     ];
 
     /// The changes before an indexed draw whose own arguments are in a buffer, with their bars, as
@@ -940,7 +946,36 @@ mod on_device {
                     ResourceUsage::WRITE,
                 ),
                 Change::Empty => encoder.set_vertex_buffer(None, 0, PLACEMENT + 1),
+                Change::Repeated => {
+                    let side = f64::from(SIDE);
+                    let whole = Viewport {
+                        origin_x: 0.0,
+                        origin_y: 0.0,
+                        width: side,
+                        height: side,
+                        znear: 0.0,
+                        zfar: 1.0,
+                    };
+                    encoder.set_viewport(whole)?;
+                    encoder.set_scissor_rect(scissor(SIDE.into()));
+                    encoder.set_cull_mode(CullMode::None);
+                    Ok(())
+                }
+                Change::Scissor => {
+                    encoder.set_scissor_rect(scissor(u64::from(SIDE) - at % 2));
+                    Ok(())
+                }
             }
+        }
+    }
+
+    /// The scissor rectangle of `side` pixels a side at the target's origin.
+    fn scissor(side: u64) -> ScissorRect {
+        ScissorRect {
+            x: 0,
+            y: 0,
+            width: side,
+            height: side,
         }
     }
 

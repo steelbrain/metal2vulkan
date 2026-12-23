@@ -295,15 +295,13 @@ struct PatchReads<'a> {
 
 /// The dynamic state a draw records before it: the viewport and scissor, the cull mode, the
 /// front face, the depth test, the stencil references, the blend constants, the depth bias, the
-/// stencil test and the pass's sample locations, where it sets its own. Two setters mark their
-/// state only where the value they set differs from the one it replaces: `set_depth_stencil_state`,
-/// its depth and stencil tests each apart, and `set_depth_bias`. The others mark theirs at every
-/// call, and the next draw records it again; each counts a value equal to the one it replaces
-/// ([`Metrics::repeated_state_sets`](crate::Metrics::repeated_state_sets)): `set_viewport`,
-/// `set_viewports`, `set_scissor_rect`, `set_scissor_rects`, `set_cull_mode`,
-/// `set_front_facing_winding`, `set_stencil_reference_value`,
-/// `set_stencil_front_back_reference_value` and `set_blend_color`. A draw records of the states
-/// marked only what differs from what the command buffer holds (`crate::dynamic`).
+/// stencil test and the pass's sample locations, where it sets its own. A setter marks its state
+/// only where the value it sets differs from the one it replaces; `set_depth_stencil_state` marks
+/// its depth and stencil tests each apart. Every other but `set_depth_bias` counts a value equal to
+/// the one it replaces ([`Metrics::repeated_state_sets`](crate::Metrics::repeated_state_sets)). A
+/// viewport marked has its scissor found again too, which is cut to the pixels it covers; a scissor
+/// marked leaves the viewport as recorded. A draw records of the states marked only what differs
+/// from what the command buffer holds (`crate::dynamic`).
 const VIEWPORT: u32 = 1;
 const CULL: u32 = 2;
 const FRONT: u32 = 4;
@@ -313,7 +311,8 @@ const BLEND: u32 = 32;
 const BIAS: u32 = 64;
 const STENCIL: u32 = 128;
 const LOCATIONS: u32 = 256;
-const ALL: u32 = 511;
+const SCISSOR: u32 = 512;
+const ALL: u32 = 1023;
 
 /// An image the pass moved whole to the feedback layout, which its second barrier moves home.
 struct Moved {
@@ -3454,6 +3453,7 @@ impl RenderCommandEncoder {
         let (v, mapped) = self.checked(viewport)?;
         if self.viewport_count == 1 && self.viewports[0] == v {
             self.building().count(Metric::RepeatedStateSets);
+            return Ok(());
         }
         self.viewports[0] = v;
         self.viewports_set(1, u16::from(mapped));
@@ -3552,16 +3552,18 @@ impl RenderCommandEncoder {
         let cut = self.cut(rect);
         if self.scissor_count == 1 && self.scissors[0] == cut {
             self.building().count(Metric::RepeatedStateSets);
+            return;
         }
         self.scissors[0] = cut;
         self.scissor_count = 1;
-        self.dirty |= VIEWPORT;
+        self.dirty |= SCISSOR;
     }
 
     /// `setCullMode:`. Metal's default culls nothing.
     pub fn set_cull_mode(&mut self, mode: CullMode) {
         if mode == self.cull_mode {
             self.building().count(Metric::RepeatedStateSets);
+            return;
         }
         self.cull_mode = mode;
         self.dirty |= CULL;
@@ -3571,6 +3573,7 @@ impl RenderCommandEncoder {
     pub fn set_front_facing_winding(&mut self, winding: Winding) {
         if winding == self.winding {
             self.building().count(Metric::RepeatedStateSets);
+            return;
         }
         self.winding = winding;
         self.dirty |= FRONT;
@@ -3613,6 +3616,7 @@ impl RenderCommandEncoder {
         let reference = [front.min(255), back.min(255)];
         if reference == self.stencil_reference {
             self.building().count(Metric::RepeatedStateSets);
+            return;
         }
         self.stencil_reference = reference;
         self.dirty |= REFERENCE;
@@ -3621,8 +3625,10 @@ impl RenderCommandEncoder {
     /// `setBlendColorRed:green:blue:alpha:`. Metal's default is zero.
     pub fn set_blend_color(&mut self, red: f32, green: f32, blue: f32, alpha: f32) {
         let color = [red, green, blue, alpha];
-        if color == self.blend_color {
+        // By their bits: a NaN set again is the same colour, and a zero of the other sign is not.
+        if color.map(f32::to_bits) == self.blend_color.map(f32::to_bits) {
             self.building().count(Metric::RepeatedStateSets);
+            return;
         }
         self.blend_color = color;
         self.dirty |= BLEND;
@@ -3955,6 +3961,7 @@ impl RenderCommandEncoder {
         let set = usize::from(self.viewport_count);
         if set == count && checked[..count] == self.viewports[..count] {
             self.building().count(Metric::RepeatedStateSets);
+            return Ok(());
         }
         self.viewports = checked;
         // At most `MAX_VIEWPORTS`, 16.
@@ -3981,11 +3988,12 @@ impl RenderCommandEncoder {
         let set = usize::from(self.scissor_count);
         if set == count && cut[..count] == self.scissors[..count] {
             self.building().count(Metric::RepeatedStateSets);
+            return Ok(());
         }
         self.scissors = cut;
         // At most `MAX_VIEWPORTS`, 16.
         self.scissor_count = count as u8;
-        self.dirty |= VIEWPORT;
+        self.dirty |= SCISSOR;
         Ok(())
     }
 
@@ -7733,7 +7741,8 @@ impl RenderCommandEncoder {
         self.primitives = primitives;
         // As many scissors as viewports, as Vulkan's with-count states require.
         let count = usize::from(self.viewport_count);
-        let scissors = (dirty & VIEWPORT != 0 || hidden != self.hidden).then(|| {
+        let cut = dirty & (VIEWPORT | SCISSOR) != 0 || hidden != self.hidden;
+        let scissors = cut.then(|| {
             let mut scissors = [vk::Rect2D::default(); MAX_VIEWPORTS];
             if !hidden {
                 for (at, scissor) in scissors[..count].iter_mut().enumerate() {

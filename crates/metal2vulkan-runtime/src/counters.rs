@@ -5460,8 +5460,8 @@ pub struct Metrics {
     /// holds already: `set_viewport` and `set_viewports` (the same viewports, as many),
     /// `set_scissor_rect` and `set_scissor_rects` (the same rectangles once cut to the render
     /// area, as many), `set_cull_mode`, `set_front_facing_winding`, the stencil reference setters
-    /// (once saturated) and `set_blend_color`. Each marks its state to be recorded at the next
-    /// draw, as a call that changes it does. Metal counts none.
+    /// (once saturated) and `set_blend_color` (the same bits). Each changes nothing the next draw
+    /// records. Metal counts none.
     pub repeated_state_sets: u64,
     /// Of the copies into a texture over a buffer in an image of its own by the Shared rules
     /// ([`over_copies`](Self::over_copies)), those a render encoder's begin records into one
