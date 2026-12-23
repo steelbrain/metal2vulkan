@@ -202,6 +202,9 @@ pub(crate) const FUNC_UNSUPPORTED: &[u32] = &[
 /// does not keep, like `DEBUG_LOC`.
 pub(crate) const FUNC_DEBUG_RECORDS: &[u32] = &[61, 62, 63, 64, 65];
 
+/// `CAST_PTRTOADDR`: an LLVM cast the IR has no form for.
+pub(crate) const CAST_PTRTOADDR: u64 = 13;
+
 // ---- VALUE_SYMTAB ----
 pub(crate) const VST_ENTRY: u32 = 1;
 pub(crate) const VST_BBENTRY: u32 = 2;

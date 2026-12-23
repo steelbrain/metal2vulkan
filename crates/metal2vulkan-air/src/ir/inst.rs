@@ -699,6 +699,12 @@ impl InstKind {
     }
 }
 
+/// The block a `switch` over `cases`, else to `default`, goes to for value `x`.
+pub(crate) fn switch_dest(default: BlockId, cases: &[(u64, BlockId)], x: u64) -> BlockId {
+    let case = cases.iter().find(|&&(case, _)| case == x);
+    case.map_or(default, |&(_, dest)| dest)
+}
+
 /// A call instruction's payload.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct Call {

@@ -513,8 +513,9 @@ fn refused_marker(
     refused(parts, stubs, (name, ty), e, m)
 }
 
-/// The defined function `callee` calls through its constant address at its own type, if any.
-fn constant_target(
+/// The defined function a call through constant `callee` at type `fn_ty` calls, if any: for a stub or
+/// a dynamic library's import, what a call to it calls ([`Stubs::target`]).
+pub(super) fn constant_target(
     parts: &ModuleParts,
     stubs: &Stubs,
     callee: Value,

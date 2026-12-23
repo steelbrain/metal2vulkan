@@ -658,9 +658,8 @@ fn absent_memory(
     Ok(Some(uses))
 }
 
-/// Delete from the body of entry `func` each store into absent threadgroup memory in `dropped`
-/// ([`absent_memory`]): no defined read observes what it would write.
-fn drop_absent_stores(
+/// Delete `dropped` from the body of entry `func`.
+fn drop_insts(
     parts: &mut ModuleParts,
     func: FuncId,
     dropped: &[InstId],
@@ -809,7 +808,8 @@ pub(super) fn absent_arguments(
     absent_texture_writes(parts, func, absent, m)?;
     let (values, reads, handles, dropped) = absent_values(parts, func, ep, absent, m)?;
     rewrite_absent_reads(parts, func, &reads, m)?;
-    drop_absent_stores(parts, func, &dropped, m)?;
+    // Each store into absent threadgroup memory: no defined read observes what it would write.
+    drop_insts(parts, func, &dropped, m)?;
     if values.is_empty() {
         return Ok(handles);
     }
@@ -858,28 +858,16 @@ fn absent_texture_writes(
         .get(func)
         .and_then(|f| f.body.as_ref())
         .ok_or_else(|| invariant("the entry has no body"))?;
-    let rebuilt = scoped(m, |m, held| {
-        let mut edit = BodyEdit::keep_all(body, m, held)?;
-        let mut any = false;
-        for (id, inst) in body.insts.iter() {
-            m.tick(1)?;
-            if writes_absent_texture(&inst.kind, &textures) {
-                edit.delete(id);
-                any = true;
-            }
+    let mut dropped = Vec::new();
+    for (id, inst) in body.insts.iter() {
+        m.tick(1)?;
+        if writes_absent_texture(&inst.kind, &textures) {
+            m.grow(&mut dropped, 1)?;
+            dropped.push(id);
         }
-        if !any {
-            return Ok(None);
-        }
-        apply(body, &edit, &|c| c, m).map(Some)
-    })?;
-    if let Some(rebuilt) = rebuilt {
-        let f = parts
-            .funcs
-            .get_mut(func)
-            .ok_or_else(|| invariant("entry out of range"))?;
-        f.set_body(rebuilt, m);
     }
+    drop_insts(parts, func, &dropped, m)?;
+    m.release(crate::budget::vec_bytes(&dropped));
     Ok(())
 }
 

@@ -8,7 +8,7 @@
 //! suffix elsewhere.
 
 use super::sig::{Operand, Signature};
-use super::ty::{Elem, NumTy};
+use super::ty::{lanes, Elem, NumTy};
 
 /// How a conversion operand's bits are read: the kind letter before each type token.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -65,18 +65,7 @@ pub enum Fp8 {
 impl Fp8 {
     /// `[v<N>]f8<format>`: the lane count and format.
     fn parse(token: &str) -> Option<(u32, Fp8)> {
-        let (lanes, fmt) = match token.strip_prefix('v') {
-            Some(rest) => {
-                let n = rest.bytes().take_while(u8::is_ascii_digit).count();
-                let (count, fmt) = rest.split_at_checked(n)?;
-                if count.starts_with('0') {
-                    return None;
-                }
-                let lanes: u32 = count.parse().ok()?;
-                (lanes >= 2).then_some((lanes, fmt))?
-            }
-            None => (1, token),
-        };
+        let (lanes, fmt) = lanes(token)?;
         let fmt = match fmt {
             "f8e4m3" => Fp8::E4M3,
             "f8e4m3fn" => Fp8::E4M3Fn,

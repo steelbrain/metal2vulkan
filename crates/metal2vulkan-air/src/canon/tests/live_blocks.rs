@@ -378,8 +378,9 @@ fn solved(seed: u64, narrowed: bool) -> (Solved, Vec<Option<BTreeSet<u64>>>) {
     let (types, symbols) = (&parts.types, &parts.symbols);
     let inlined = inline::inline(&parts.funcs, (types, symbols), &mut parts.consts, k, m);
     let body = erased_entry(&parts, k, inlined.unwrap(), &emap, m).unwrap();
-    let out = solve(&body, &mut parts, &fcs, &name, m)
-        .map(|solved| (numbers(&solved.body, &parts.consts), solved.reads));
+    let mut reads = BTreeSet::new();
+    let out = solve(body, &mut parts, (&fcs, &name), &mut reads, m)
+        .map(|body| (numbers(&body, &parts.consts), reads));
     (out, functions)
 }
 

@@ -566,14 +566,7 @@ pub fn specialize_dynamic(
         };
         erase_functions(&mut parts, reached.as_deref(), &emap, m)
     })?;
-    let inlined = inline::inline(
-        &parts.funcs,
-        (&parts.types, &parts.symbols),
-        &mut parts.consts,
-        func,
-        m,
-    );
-    let body = inlined.and_then(|inlined| erased_entry(&parts, func, inlined, &emap, m));
+    let body = inlined_entry(&mut parts, func, &emap, m);
     // Devirtualization: calls through constant function addresses and visible-function tables
     // become direct calls, which inlining then takes, until none is made.
     let body = body.and_then(|body| {
@@ -626,12 +619,8 @@ pub fn specialize_dynamic(
     };
 
     // SCCP. The body it read is freed as soon as it has run.
-    let solved = solve(&body, &mut parts, &fcs, &name, m)?;
-    body.release(m);
-    let sccp::Rebuilt {
-        body,
-        reads: mut undefined_reads,
-    } = solved;
+    let mut undefined_reads = BTreeSet::new();
+    let body = solve(body, &mut parts, (&fcs, &name), &mut undefined_reads, m)?;
     // A pointer loaded from a field of a constant global is the field's constant: a `constexpr
     // sampler` that SCCP's folded select picked is its sampler state. SCCP runs again over a body
     // that changed, to fold what those constants decide.
@@ -640,10 +629,7 @@ pub fn specialize_dynamic(
     // over the table's elements: a `constexpr` sampler table read at a dynamic index.
     let (body, tabled) = const_tables::fold(body, &mut parts, func, m)?;
     let body = if folded || tabled {
-        let solved = solve(&body, &mut parts, &fcs, &name, m)?;
-        body.release(m);
-        undefined_reads.extend(solved.reads);
-        solved.body
+        solve(body, &mut parts, (&fcs, &name), &mut undefined_reads, m)?
     } else {
         body
     };
@@ -655,10 +641,13 @@ pub fn specialize_dynamic(
     let params = entry_params(&parts, func)?.to_vec();
     let (forwarded, changed) = forward::forward(body, &parts, &params, m)?;
     let mut body = if changed {
-        let solved = solve(&forwarded, &mut parts, &fcs, &name, m)?;
-        forwarded.release(m);
-        undefined_reads.extend(solved.reads);
-        solved.body
+        solve(
+            forwarded,
+            &mut parts,
+            (&fcs, &name),
+            &mut undefined_reads,
+            m,
+        )?
     } else {
         forwarded
     };
@@ -666,10 +655,7 @@ pub fn specialize_dynamic(
     // runs again over a body whose space queries that answered.
     let (resolved, queried) = generic::resolve(body, &mut parts, func, &name, m)?;
     body = if queried {
-        let solved = solve(&resolved, &mut parts, &fcs, &name, m)?;
-        resolved.release(m);
-        undefined_reads.extend(solved.reads);
-        solved.body
+        solve(resolved, &mut parts, (&fcs, &name), &mut undefined_reads, m)?
     } else {
         resolved
     };
@@ -682,11 +668,9 @@ pub fn specialize_dynamic(
         let Some(unrolled) = unroll::round(&body, &mut parts, offsets, m)? else {
             break;
         };
-        let solved = solve(&unrolled, &mut parts, &fcs, &name, m)?;
-        unrolled.release(m);
+        let folded = solve(unrolled, &mut parts, (&fcs, &name), &mut undefined_reads, m)?;
         body.release(m);
-        body = solved.body;
-        undefined_reads.extend(solved.reads);
+        body = folded;
     }
     // Loops whose trip count the constants decided, unrolled where their counters decide a branch
     // of their body; SCCP after each round folds what the copies decide. The unrolled body is
@@ -698,17 +682,12 @@ pub fn specialize_dynamic(
         let Some(unrolled) = unroll::round(current, &mut parts, branches, m)? else {
             break;
         };
-        let solved = solve(&unrolled, &mut parts, &fcs, &name, m)?;
-        unrolled.release(m);
-        let reads = match trial {
-            Some((old, mut reads)) => {
-                old.release(m);
-                reads.extend(solved.reads);
-                reads
-            }
-            None => solved.reads,
-        };
-        trial = Some((solved.body, reads));
+        let (old, mut reads) = trial.map_or_else(Default::default, |(b, reads)| (Some(b), reads));
+        let folded = solve(unrolled, &mut parts, (&fcs, &name), &mut reads, m)?;
+        if let Some(old) = old {
+            old.release(m);
+        }
+        trial = Some((folded, reads));
     }
     if let Some((unrolled, reads)) = trial {
         if unroll::live_size(&unrolled, m)? <= unroll::live_size(&body, m)? {
@@ -913,14 +892,15 @@ pub fn specialize_dynamic(
     })
 }
 
-/// SCCP over `body`, with the module's constants and the function constants `fcs`.
+/// SCCP over `body`, which it frees, with the module's constants and the function constants `fcs`:
+/// the body it builds, its reads of undefined values added to `reads`.
 fn solve(
-    body: &Body,
+    body: Body,
     parts: &mut ModuleParts,
-    fcs: &HashMap<GlobalId, sccp::FcState>,
-    name: &DiagName,
+    (fcs, name): (&HashMap<GlobalId, sccp::FcState>, &DiagName),
+    reads: &mut BTreeSet<u32>,
     m: &mut Meter,
-) -> Result<sccp::Rebuilt, Error> {
+) -> Result<Body, Error> {
     let mut cx = sccp::Context {
         folder: fold::Folder {
             types: &parts.types,
@@ -931,7 +911,10 @@ fn solve(
         fcs,
         name: name.clone(),
     };
-    sccp::run(body, &mut cx, m)
+    let solved = sccp::run(&body, &mut cx, m)?;
+    body.release(m);
+    reads.extend(solved.reads);
+    Ok(solved.body)
 }
 
 /// The entry's visible-function-table parameters.
@@ -1085,20 +1068,40 @@ fn reinline(
     r: &Round<'_>,
     m: &mut Meter,
 ) -> Result<(Body, Vec<u32>), Error> {
+    let body = inlined_again(body, parts, r, m)?;
+    inline_rounds(body, parts, stubs, r, m)
+}
+
+/// `body`, the entry's now, with its calls inlined.
+fn inlined_again(
+    body: Body,
+    parts: &mut ModuleParts,
+    r: &Round<'_>,
+    m: &mut Meter,
+) -> Result<Body, Error> {
     parts
         .funcs
         .get_mut(r.func)
         .ok_or_else(|| invariant("entry out of range"))?
         .set_body(body, m);
+    inlined_entry(parts, r.func, r.emap, m)
+}
+
+/// The body of entry `func` with its calls inlined, erased by `emap`.
+fn inlined_entry(
+    parts: &mut ModuleParts,
+    func: FuncId,
+    emap: &[crate::ir::ConstId],
+    m: &mut Meter,
+) -> Result<Body, Error> {
     let inlined = inline::inline(
         &parts.funcs,
         (&parts.types, &parts.symbols),
         &mut parts.consts,
-        r.func,
+        func,
         m,
     )?;
-    let body = erased_entry(parts, r.func, inlined, r.emap, m)?;
-    inline_rounds(body, parts, stubs, r, m)
+    erased_entry(parts, func, inlined, emap, m)
 }
 
 /// Devirtualize the inlined, erased entry `body`, inline the direct calls that makes, and repeat
@@ -1142,19 +1145,7 @@ fn inline_rounds(
         if rounds > defined {
             return Err(recursion(&body, parts, r.name));
         }
-        parts
-            .funcs
-            .get_mut(r.func)
-            .ok_or_else(|| invariant("entry out of range"))?
-            .set_body(body, m);
-        let inlined = inline::inline(
-            &parts.funcs,
-            (&parts.types, &parts.symbols),
-            &mut parts.consts,
-            r.func,
-            m,
-        )?;
-        body = erased_entry(parts, r.func, inlined, r.emap, m)?;
+        body = inlined_again(body, parts, r, m)?;
         body = members::read(body, parts, &params, r.tables, m)?;
     }
     // A table parameter keeps its role when anything but a word load or its address uses it.

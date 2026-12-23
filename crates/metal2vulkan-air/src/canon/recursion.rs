@@ -98,7 +98,7 @@ use crate::ir::{IntPredicate, ModuleParts, Sym, Type, TypeId, TypeLayouts, Value
 use super::CallStack;
 use crate::graph::{Graph, Sccs};
 
-use super::devirt::{declare, FunctionWords};
+use super::devirt::{constant_target, declare, FunctionWords};
 use super::inline;
 use super::link::{Candidate, Stubs};
 use super::live::Named;
@@ -251,26 +251,6 @@ fn signature(parts: &ModuleParts, ty: TypeId) -> Result<(TypeId, Vec<TypeId>), E
     }
 }
 
-/// The defined function a call through constant `callee` at type `ty` calls (for a stub's or a
-/// dynamic-library import's, what a call to it calls: [`Stubs::target`]), as devirtualization makes
-/// it direct.
-fn constant_callee(
-    parts: &ModuleParts,
-    stubs: &Stubs,
-    callee: Value,
-    ty: TypeId,
-) -> Option<FuncId> {
-    let Value::Const(c) = callee else {
-        return None;
-    };
-    let Some(Const::FuncAddr(f)) = parts.consts.get(c).map(|k| &k.value) else {
-        return None;
-    };
-    let target = stubs.target(*f);
-    let func = parts.funcs.get(target)?;
-    (func.body.is_some() && func.ty == ty).then_some(target)
-}
-
 /// The node of defined function `h` in `g`, made when it has none (`node` holds each function's).
 fn graph_node(
     g: &mut CallGraph,
@@ -396,7 +376,7 @@ fn prepare_in(
                     out.push(h);
                 }
                 Callee::Indirect { callee, fn_ty } => {
-                    match constant_callee(parts, stubs, callee, fn_ty) {
+                    match constant_target(parts, stubs, callee, fn_ty) {
                         Some(h) => out.push(h),
                         None => {
                             for &(_, h) in held_by.get(&fn_ty).into_iter().flatten() {
@@ -692,7 +672,7 @@ fn folds(
             let Callee::Indirect { callee, fn_ty } = call.callee else {
                 continue;
             };
-            let h = constant_callee(parts, reached.stubs, callee, fn_ty);
+            let h = constant_target(parts, reached.stubs, callee, fn_ty);
             if h.is_some_and(|h| helper_funcs.contains(&h)) {
                 return Ok(false);
             }
@@ -766,7 +746,7 @@ fn redirect(
             };
             let target = match call.callee {
                 Callee::Direct(h) => Some(h),
-                Callee::Indirect { callee, fn_ty } => constant_callee(parts, stubs, callee, fn_ty),
+                Callee::Indirect { callee, fn_ty } => constant_target(parts, stubs, callee, fn_ty),
                 _ => None,
             };
             if let Some(&marker) = target.and_then(|h| enter.get(&h)) {

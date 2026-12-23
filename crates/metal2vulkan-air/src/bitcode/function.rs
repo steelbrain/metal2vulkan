@@ -73,7 +73,7 @@ use std::collections::HashMap;
 
 use super::attrs::AttrList;
 use super::codes::*;
-use super::constants::{self, binop, int_flags, ConstCx};
+use super::constants::{self, binop, cast_op, int_flags, ConstCx};
 use super::enum_attrs::SiteEnums;
 use super::metadata::{self, MdCx, MdIds, MdKinds, MdValue, OperandType};
 use super::module::align;
@@ -891,22 +891,8 @@ impl FnDecoder {
                 let to_raw = r.next(s)?;
                 let to = bc_ty(s, cx, to_raw)?;
                 let op = match r.next(s)? {
-                    0 => CastOp::Trunc,
-                    1 => CastOp::ZExt,
-                    2 => CastOp::SExt,
-                    3 => CastOp::FPToUI,
-                    4 => CastOp::FPToSI,
-                    5 => CastOp::UIToFP,
-                    6 => CastOp::SIToFP,
-                    7 => CastOp::FPTrunc,
-                    8 => CastOp::FPExt,
-                    9 => CastOp::PtrToInt,
-                    10 => CastOp::IntToPtr,
-                    11 => CastOp::Bitcast,
-                    12 => CastOp::AddrSpaceCast,
-                    // CAST_PTRTOADDR: an LLVM cast the IR has no form for.
-                    13 => return Err(s.unsupported(Feature::Instruction { code })),
-                    _ => return Err(bad()),
+                    CAST_PTRTOADDR => return Err(s.unsupported(Feature::Instruction { code })),
+                    op => cast_op(op).ok_or_else(bad)?,
                 };
                 if let Some(raw) = r.opt() {
                     // nneg (zext, uitofp), nuw/nsw (trunc), or fast-math flags (FP casts): all

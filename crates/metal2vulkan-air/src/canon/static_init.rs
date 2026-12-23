@@ -70,6 +70,7 @@ use crate::error::{Error, Feature, Unsupported};
 use crate::intrinsics::{
     AirIntrinsic, Convert, FunctionConstant, LlvmIntrinsic, NumKind, Rounding,
 };
+use crate::ir::inst::switch_dest;
 use crate::ir::layout::Endian;
 use crate::ir::ConstId;
 use crate::ir::{AddrSpace, Arena, BinOp, BlockId, Body, Callee, CastOp, Const, ConstExpr};
@@ -561,10 +562,7 @@ impl<'a> Eval<'a> {
                 v, default, cases, ..
             } => {
                 let x = self.decide(val(*v)?, &at)?;
-                let dest = cases
-                    .iter()
-                    .find(|&&(k, _)| k == x)
-                    .map_or(*default, |&(_, d)| d);
+                let dest = switch_dest(*default, cases, x);
                 return self.jump(fr, dest, &at);
             }
             InstKind::Ret(v) => return Ok(Step::Return(v.map(raw).transpose()?)),

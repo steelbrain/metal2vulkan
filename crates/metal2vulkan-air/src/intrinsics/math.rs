@@ -57,7 +57,7 @@
 //! `Math`.
 
 use super::sig::{ImmKind, Immediates, Operand, Signature};
-use super::ty::{Elem, NumTy, Sign};
+use super::ty::{lanes, Elem, NumTy, Sign};
 use crate::error::IntrinsicError;
 use crate::ir::AddrSpace;
 
@@ -515,19 +515,6 @@ impl Math {
     /// `insert_bits_<T>_<T>` or `reverse_bits_<T>`, `T` an 8-, 16- or 32-bit `int<w>` or `uint<w>`
     /// or a vector of it. `None` is no routine this family models.
     pub(super) fn parse_routine(rest: &str) -> Option<Math> {
-        /// The lane count of a routine type token (`v<n>` of an element, else one) and the element.
-        fn lanes(token: &str) -> Option<(u32, &str)> {
-            let Some(rest) = token.strip_prefix('v') else {
-                return Some((1, token));
-            };
-            let digits = rest.bytes().take_while(u8::is_ascii_digit).count();
-            let (count, elem) = rest.split_at_checked(digits)?;
-            if count.starts_with('0') {
-                return None;
-            }
-            let lanes: u32 = count.parse().ok()?;
-            (lanes >= 2).then_some((lanes, elem))
-        }
         /// A routine's integer type token: its sign and shape.
         fn int(token: &str) -> Option<(Sign, NumTy)> {
             let (lanes, elem) = lanes(token)?;

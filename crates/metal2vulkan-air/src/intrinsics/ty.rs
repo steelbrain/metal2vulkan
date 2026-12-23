@@ -105,6 +105,21 @@ pub struct NumTy {
     pub lanes: u32,
 }
 
+/// The lane count of a type token (`n` of `v<n><element>`, at least 2 and without a leading zero;
+/// else one) and its element.
+pub(super) fn lanes(token: &str) -> Option<(u32, &str)> {
+    let Some(rest) = token.strip_prefix('v') else {
+        return Some((1, token));
+    };
+    let digits = rest.bytes().take_while(u8::is_ascii_digit).count();
+    let (count, elem) = rest.split_at_checked(digits)?;
+    if count.starts_with('0') {
+        return None;
+    }
+    let lanes: u32 = count.parse().ok()?;
+    (lanes >= 2).then_some((lanes, elem))
+}
+
 impl NumTy {
     /// The scalar of `elem`.
     pub const fn scalar(elem: Elem) -> NumTy {
@@ -127,16 +142,7 @@ impl NumTy {
     /// A name token: `f32`, `v4f16`, `i1`. A vector has at least two lanes; `v1` and leading
     /// zeros are not spellings AIR or LLVM produce.
     pub fn parse(token: &str) -> Option<NumTy> {
-        let Some(rest) = token.strip_prefix('v') else {
-            return Elem::parse(token).map(NumTy::scalar);
-        };
-        let digits = rest.bytes().take_while(u8::is_ascii_digit).count();
-        let (count, elem) = rest.split_at_checked(digits)?;
-        if count.starts_with('0') {
-            return None;
-        }
-        let lanes: u32 = count.parse().ok()?;
-        (lanes >= 2).then_some(())?;
+        let (lanes, elem) = lanes(token)?;
         Some(NumTy {
             elem: Elem::parse(elem)?,
             lanes,

@@ -65,6 +65,7 @@ use crate::error::{AbiError, CanonError, DiagName, Error, InputError, InputError
 use crate::error::{IntrinsicError, Location};
 use crate::intrinsics::MathFn;
 use crate::intrinsics::{AirIntrinsic, Bound, FunctionConstant, LlvmIntOp, LlvmIntrinsic, Math};
+use crate::ir::inst::switch_dest;
 use crate::ir::{Arena, BlockId, Body, Call, Callee, Const, ConstId, ConstTable, Constant, Global};
 use crate::ir::{
     ArgIdx, BinOp, FastMath, FuncId, Function, GlobalId, Idx, InstId, InstKind, Type, TypeId,
@@ -482,10 +483,7 @@ impl<'b> Demand<'b> {
         };
         Ok(match kind {
             InstKind::CondBr { t, f, .. } => Some(if x == 0 { *f } else { *t }),
-            InstKind::Switch { default, cases, .. } => {
-                let case = cases.iter().find(|&&(case, _)| case == x);
-                Some(case.map_or(*default, |&(_, d)| d))
-            }
+            InstKind::Switch { default, cases, .. } => Some(switch_dest(*default, cases, x)),
             _ => None,
         })
     }
@@ -1725,10 +1723,7 @@ impl<'b> Solver<'b> {
             } => {
                 match self.decide(*v, cx) {
                     Decision::Taken(x) => {
-                        let dest = cases
-                            .iter()
-                            .find(|&&(case, _)| case == x)
-                            .map_or(*default, |&(_, d)| d);
+                        let dest = switch_dest(*default, cases, x);
                         self.flow_to((b, dest), m, held)?;
                     }
                     Decision::All => {
@@ -1956,10 +1951,7 @@ impl<'b> Solver<'b> {
                         _,
                     ) => {
                         if let Decision::Taken(x) = self.decide(*v, cx) {
-                            let dest = cases
-                                .iter()
-                                .find(|&&(case, _)| case == x)
-                                .map_or(*default, |&(_, d)| d);
+                            let dest = switch_dest(*default, cases, x);
                             let all =
                                 std::iter::once(*default).chain(cases.iter().map(|&(_, d)| d));
                             if !self.only_edge(b, dest, all) {

@@ -350,15 +350,7 @@ pub(super) fn parse(bytes: &[u8]) -> Result<Metallib<'_>, Error> {
     let mut read = Vec::new();
     let mut at = entries_start;
     for _ in 0..count {
-        let size = offset(u64::from(read_u32(file, at)?))?;
-        let end = at
-            .checked_add(size)
-            .filter(|e| size as u64 >= MIN_ENTRY_LEN && *e <= entries_end)
-            .ok_or_else(|| container_error(ContainerError::BadTag, at as u64))?;
-        let (list, list_end) = tags::read_list(file, at + 4, end)?;
-        if list_end != end {
-            return Err(container_error(ContainerError::BadTag, at as u64));
-        }
+        let (list, end) = record(file, at, entries_end)?;
         read.push(function(&header, at as u64, &list)?);
         at = end;
     }
@@ -527,16 +519,7 @@ fn linkage<'a>(file: &'a [u8], extended: &[Tag<'a>]) -> Result<DynamicLinkage<'a
                 }
                 let mut next = at + 4;
                 for _ in 0..count {
-                    // The record's size counts its size word, as a function entry's does.
-                    let size = offset(u64::from(read_u32(file, next)?))?;
-                    let record_end = next
-                        .checked_add(size)
-                        .filter(|e| size as u64 >= MIN_ENTRY_LEN && *e <= end)
-                        .ok_or_else(|| container_error(ContainerError::BadTag, next as u64))?;
-                    let (list, list_end) = tags::read_list(file, next + 4, record_end)?;
-                    if list_end != record_end {
-                        return Err(container_error(ContainerError::BadTag, next as u64));
-                    }
+                    let (list, record_end) = record(file, next, end)?;
                     let mut name = None;
                     for t in &list {
                         if &t.raw.fourcc == b"NAME" {
@@ -842,6 +825,22 @@ fn public_metadata<'a>(list: &[Tag<'a>]) -> Result<FunctionPublicMetadata<'a>, E
         r.finish()?;
     }
     Ok(md)
+}
+
+/// The tags of the record at `at` of a list that ends at `end`, and the record's own end: its size,
+/// which counts its size word, then its tags, which fill it.
+fn record(file: &[u8], at: usize, end: usize) -> Result<(Vec<Tag<'_>>, usize), Error> {
+    let bad = || container_error(ContainerError::BadTag, at as u64);
+    let size = offset(u64::from(read_u32(file, at)?))?;
+    let record_end = at
+        .checked_add(size)
+        .filter(|e| size as u64 >= MIN_ENTRY_LEN && *e <= end)
+        .ok_or_else(bad)?;
+    let (list, list_end) = tags::read_list(file, at + 4, record_end)?;
+    if list_end != record_end {
+        return Err(bad());
+    }
+    Ok((list, record_end))
 }
 
 fn read_u32(file: &[u8], at: usize) -> Result<u32, Error> {
