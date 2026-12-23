@@ -1044,29 +1044,6 @@ impl Declarations {
     }
 }
 
-/// Which viewports set have a depth range past `[0, 1]` ([`RenderCommandEncoder::set_viewport`]),
-/// one bit each.
-#[derive(Clone, Copy, Default)]
-struct Depths(u8);
-
-impl Depths {
-    /// Of the `first` viewport, of `any`, and of ranges all the first one's (`uniform`).
-    fn new(first: bool, any: bool, uniform: bool) -> Depths {
-        Depths(u8::from(first) | u8::from(any) << 1 | u8::from(uniform) << 2)
-    }
-
-    /// Whether a viewport the draws reach has one: the first, or any where their vertex function
-    /// `selects` one.
-    fn reach(self, selects: bool) -> bool {
-        self.0 >> u8::from(selects) & 1 != 0
-    }
-
-    /// Whether every viewport set has the first one's range.
-    fn uniform(self) -> bool {
-        self.0 & 4 != 0
-    }
-}
-
 /// `MTLRenderCommandEncoder`: one dynamic rendering into its pass's attachments, begun at the
 /// encoder's first command that needs it, with each attachment's load action, and ended by
 /// [`end_encoding`](Self::end_encoding), with each one's store action; its draws record into it.
@@ -1153,9 +1130,9 @@ pub struct RenderCommandEncoder {
     patch_indices: [u64; 2],
     /// Whether the pipeline state renders into the pass's attachments' formats.
     renders_into: bool,
-    /// Which viewports set have a depth range past `[0, 1]` (`set_viewport`), found when they
-    /// are set.
-    depths: Depths,
+    /// The viewports set whose depth range reaches past `[0, 1]` (`set_viewport`), bit `i`
+    /// viewport `i`, found when they are set.
+    past: u16,
     /// What every draw is refused for while the pipeline state, the viewports and the depth clip
     /// mode are what they are ([`route`](Self::route)), found when any is set, so a draw reads
     /// one field: `AttachmentFormats` where the state does not render into the pass, else
@@ -1381,7 +1358,7 @@ impl CommandBuffer {
             factor_scale: 0.0,
             patch_indices: [0; 2],
             renders_into: false,
-            depths: Depths::default(),
+            past: 0,
             mapped: 0,
             refused: Some(DrawKind::AttachmentFormats),
             fold: Fold::default(),
@@ -2155,22 +2132,30 @@ impl RenderCommandEncoder {
             return (None, none);
         };
         let selects = compiled.draws.selects_viewport;
-        let depth = self.depths.reach(selects)
-            && (self.pass.depth.is_some() || compiled.reads_position_depth());
-        let maps = match selects {
-            true => self.mapped != 0,
-            false => self.mapped & 1 != 0,
+        // The first viewport, or any where the vertex function selects one.
+        let reached = |viewports: u16| match selects {
+            true => viewports != 0,
+            false => viewports & 1 != 0,
         };
+        let depth =
+            reached(self.past) && (self.pass.depth.is_some() || compiled.reads_position_depth());
+        let maps = reached(self.mapped);
         // What the buffers bound ask is found with the content (`bind_content`).
         let fold = Fold::new(depth, maps, false);
         if !fold.any() {
             return (None, none);
         }
+        let count = usize::from(self.viewport_count);
+        let one_range = || {
+            let range = |v: &Viewport| (v.znear, v.zfar);
+            let set = &self.viewports[..count];
+            set.iter().all(|v| range(v) == range(&set[0]))
+        };
         let one_map = || {
             let first = self.mapped(0).1;
-            (1..usize::from(self.viewport_count)).all(|at| self.mapped(at).1 == first)
+            (1..count).all(|at| self.mapped(at).1 == first)
         };
-        let differ = selects && ((depth && !self.depths.uniform()) || (maps && !one_map()));
+        let differ = selects && ((depth && !one_range()) || (maps && !one_map()));
         // A mesh state's twin would fold the viewport in its mesh function, which nothing builds.
         let mesh = compiled.mesh.is_some();
         match (depth && self.raster.clamp) || differ || mesh {
@@ -2184,7 +2169,7 @@ impl RenderCommandEncoder {
     /// its content again where the latter changed.
     fn route_draws(&mut self) {
         // Viewports within Vulkan's bounds and depths ask for nothing.
-        let plain = self.renders_into && self.mapped == 0 && !self.depths.reach(true);
+        let plain = self.renders_into && self.mapped | self.past == 0;
         let (refused, fold) = match plain {
             true => (None, Fold::default()),
             false => self.route(),
@@ -3219,13 +3204,8 @@ impl RenderCommandEncoder {
         }
         let unit = 0.0..=1.0;
         let past = |v: &Viewport| !unit.contains(&v.znear) || !unit.contains(&v.zfar);
-        let set = &self.viewports[..usize::from(count)];
-        let range = |v: &Viewport| (v.znear, v.zfar);
-        self.depths = Depths::new(
-            past(&set[0]),
-            set.iter().any(past),
-            set.iter().all(|v| range(v) == range(&set[0])),
-        );
+        let set = self.viewports[..usize::from(count)].iter().enumerate();
+        self.past = set.fold(0, |bits, (at, v)| bits | u16::from(past(v)) << at);
         self.mapped = mapped;
         self.route_draws();
         // A draw through a twin pushes what it folds of the first viewport.
