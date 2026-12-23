@@ -40,7 +40,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use super::abi_index::AbiIndex;
-use super::alloca;
+use super::alloca::{self, Strides};
 use super::provenance::{
     self, grow, imageblock_cell, twos, CellFacts, Class, ConstForm, Extent, HandleClass,
     OffsetRange, PrivForm, Provenance, Repr, Root, RootSetId, RootSets, RootUse, Shape,
@@ -341,10 +341,10 @@ pub struct MemoryPlan {
     /// The offset range of every pointer value and the base-2 logarithm of the alignment its
     /// offset is known to have (`PtrFact::align`), sorted by value.
     pub offsets: Vec<(ValueId, OffsetRange, u8)>,
-    /// The device and constant pointer values whose offset is a constant plus one dynamic
-    /// multiple of a stride (`Shape::Strided`: one dynamic element index), with that base and
-    /// stride, sorted by value.
-    pub strided: Vec<(ValueId, i64, u64)>,
+    /// The device and constant pointer values whose offset is a constant plus a dynamic multiple of
+    /// each of some strides (`Shape::Strided`: one dynamic index a nested array level), with that
+    /// base and those strides, sorted by value.
+    pub strided: Vec<(ValueId, i64, Strides)>,
     /// The offset shape of every pointer value into a typed object, sorted by value: what typed
     /// the object's accesses, and so what each access's chain is made of.
     pub shapes: Vec<(ValueId, alloca::Shape)>,
@@ -499,9 +499,9 @@ impl MemoryPlan {
         1 << base.min(self.offset_twos(v))
     }
 
-    /// `(base, stride)` when the offset of device or constant pointer value `v` is `base + k ·
-    /// stride` for one dynamic element index `k` (`Shape::Strided`); `None` for any other shape.
-    pub fn strided(&self, v: Value) -> Option<(i64, u64)> {
+    /// `(base, strides)` when the offset of device or constant pointer value `v` is `base` plus a
+    /// dynamic multiple of each stride (`Shape::Strided`); `None` for any other shape.
+    pub fn strided(&self, v: Value) -> Option<(i64, Strides)> {
         let id = self.values.id(v)?;
         let at = self
             .strided
@@ -509,7 +509,7 @@ impl MemoryPlan {
             .ok()?;
         self.strided
             .get(at)
-            .map(|(_, base, stride)| (*base, *stride))
+            .map(|(_, base, strides)| (*base, *strides))
     }
 
     /// The offset shape of pointer value `v` into a typed object; `None` for any other value.
@@ -569,7 +569,7 @@ impl MemoryPlan {
     pub fn retained_bytes(&self) -> usize {
         self.repr.capacity() * std::mem::size_of::<Option<Repr>>()
             + self.offsets.capacity() * std::mem::size_of::<(ValueId, OffsetRange, u8)>()
-            + self.strided.capacity() * std::mem::size_of::<(ValueId, i64, u64)>()
+            + self.strided.capacity() * std::mem::size_of::<(ValueId, i64, Strides)>()
             + self.shapes.capacity() * std::mem::size_of::<(ValueId, alloca::Shape)>()
             + self.root_sets.capacity() * std::mem::size_of::<(ValueId, RootSetId)>()
             + self.sets.retained_bytes()
@@ -747,7 +747,7 @@ fn analyze(e: &Entry, p: &DeviceProfile, m: &mut Meter) -> Result<MemoryPlan, Er
 struct Reprs {
     repr: Vec<Option<Repr>>,
     offsets: Vec<(ValueId, OffsetRange, u8)>,
-    strided: Vec<(ValueId, i64, u64)>,
+    strided: Vec<(ValueId, i64, Strides)>,
     shapes: Vec<(ValueId, alloca::Shape)>,
     root_sets: Vec<(ValueId, RootSetId)>,
 }
@@ -2460,11 +2460,8 @@ impl Planner<'_> {
                 *slot = Some(r);
             }
             if let (Repr::BufPtr { .. }, Shape::Strided { base, strides }) = (r, f.shape) {
-                let mut each = strides.iter();
-                if let (Some(stride), None) = (each.next(), each.next()) {
-                    grow(&mut strided, 1, m)?;
-                    strided.push((v, base, stride));
-                }
+                grow(&mut strided, 1, m)?;
+                strided.push((v, base, strides));
             }
             let typed = matches!(
                 r,

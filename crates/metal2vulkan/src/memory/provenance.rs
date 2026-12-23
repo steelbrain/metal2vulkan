@@ -1503,12 +1503,7 @@ impl<'a> Cx<'a> {
             _ => OffsetRange::Top,
         };
         // Each dynamic term adds its stride (one per nested array level).
-        let added = strides
-            .iter()
-            .try_fold(None::<Strides>, |acc, s| match acc {
-                None => Strides::one(*s).map(Some),
-                Some(acc) => acc.with(*s).map(Some),
-            });
+        let added = Strides::of(strides);
         let shape = match (base.shape, delta, added) {
             (Shape::Empty, _, _) => Shape::Empty,
             (_, None, _) | (_, _, None) => Shape::Top,

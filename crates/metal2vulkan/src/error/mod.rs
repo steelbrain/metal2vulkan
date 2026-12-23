@@ -1209,7 +1209,7 @@ pub enum ArgumentBufferCause {
     /// The argument buffer a handle is loaded from has no layout (no `air.struct_type_info`).
     NoLayout,
     /// A nested argument buffer's address the translator does not trace back to its member's
-    /// load: displaced by more than one dynamic index or by anything but `getelementptr`s and
+    /// load: displaced by dynamic indices of more than four strides or by anything but `getelementptr`s and
     /// casts, read through a merge of argument buffers' members or a run of members, or nested
     /// past the bound the translator follows.
     NestedAddress,

@@ -2120,22 +2120,14 @@ fn dynamic_argument_buffer_elements_are_heap_lookups() {
     }
 }
 
-/// An argument buffer of an array of them, read at a constant element index past the first
-/// (`engine/argument_buffer_elements.ll`), holds the members the first one does: its texture and
-/// sampler are heap handles, whether the array is a parameter's or one that another argument
-/// buffer points to, and beside an element the thread picks they join one class. A profile without
-/// the heap's features refuses them naming the features.
-#[test]
-fn an_argument_buffers_constant_element_past_the_first_is_a_heap_lookup() {
-    let Some(bc) = engine_fixture("argument_buffer_elements") else {
+/// Each of `entries` of engine fixture `fixture` compiles on every committed profile with the sampled
+/// heap to its number of texture lookups, a heap array for its textures and no texture slot; a
+/// profile without the heap's features refuses it naming the features.
+fn are_heap_lookups(fixture: &str, entries: &[(&str, u32)]) {
+    let Some(bc) = engine_fixture(fixture) else {
         return;
     };
-    // The entry and its handle loads.
-    for (entry, loads) in [
-        ("ab_second_element", 1),
-        ("ab_second_and_picked", 2),
-        ("ab_nested_second_element", 1),
-    ] {
+    for &(entry, loads) in entries {
         let mut compiled = 0;
         let mut wrong = Vec::new();
         for (stem, p) in committed_profiles().expect("profiles") {
@@ -2167,6 +2159,39 @@ fn an_argument_buffers_constant_element_past_the_first_is_a_heap_lookup() {
         );
         assert!(compiled > 0, "{entry}: no committed profile has its heap");
     }
+}
+
+/// An argument buffer of an array of them, read at a constant element index past the first
+/// (`engine/argument_buffer_elements.ll`), holds the members the first one does: its texture and
+/// sampler are heap handles, whether the array is a parameter's or one that another argument
+/// buffer points to, and beside an element the thread picks they join one class.
+#[test]
+fn an_argument_buffers_constant_element_past_the_first_is_a_heap_lookup() {
+    are_heap_lookups(
+        "argument_buffer_elements",
+        &[
+            ("ab_second_element", 1),
+            ("ab_second_and_picked", 2),
+            ("ab_nested_second_element", 1),
+        ],
+    );
+}
+
+/// A texture two run-time indices pick (`engine/argument_buffer_indices.ll`), one for the argument
+/// buffer and one for the element of a texture array it holds, is a heap handle as one that a
+/// single index picks is, whether the argument buffers are a parameter's or another one points to
+/// them; so is an array's element of a constant argument buffer past the first.
+#[test]
+fn a_texture_two_run_time_indices_pick_is_a_heap_lookup() {
+    are_heap_lookups(
+        "argument_buffer_indices",
+        &[
+            ("abi_two_indices", 1),
+            ("abi_nested_two_indices", 1),
+            ("abi_second_picked", 1),
+            ("abi_other_picked", 2),
+        ],
+    );
 }
 
 const OP_TYPE_IMAGE: u16 = 25;

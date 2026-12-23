@@ -65,6 +65,7 @@ use crate::error::{
 use crate::pipeline::sym::ImageAccess;
 
 use super::abi_index::AbiIndex;
+use super::alloca::Strides;
 use super::plan::MemoryPlan;
 use super::provenance::{
     map_entry_bytes, member_element_size, push_working, HandleClass, OffsetRange, Repr, Root,
@@ -518,8 +519,8 @@ enum MemberHandle {
 /// `align` (bytes): that of the argument-buffer member the load reads (`sample` and `read`
 /// members are sampled images, `write` and `read_write` members storage images, as for
 /// `[[texture(n)]]` parameters). The member is known when every offset the load may read lies in
-/// it, when the offset is one dynamic element index over an array the member lies in
-/// (`strided_member`: a member array, or the array of argument buffers the parameter points to), or
+/// it, when the offset is a dynamic index over each of some arrays the member lies in
+/// (`strided_member`: member arrays, or the array of argument buffers the parameter points to), or
 /// when the offsets span a run of adjacent single-handle members of one access that the load's
 /// alignment keeps it at the start of (`member_run`, a `select` of two members' addresses), in the
 /// argument buffer an entry parameter binds, in each of those a `select` or `phi` of their members'
@@ -805,14 +806,14 @@ struct Within {
 enum Offsets {
     /// Every offset in `lo..=hi`.
     Span { lo: i64, hi: i64 },
-    /// `base + k · stride` for one dynamic element index `k`.
-    Strided { base: i64, stride: u64 },
+    /// `base` plus a dynamic multiple of each stride: one dynamic index a nested array level.
+    Strided { base: i64, strides: Strides },
 }
 
 /// The member a load through `ptr` reads ([`Located`]) in each argument buffer it may read
 /// ([`within`]), `depth` argument buffers inside the parameter's. The member is known when every
 /// offset the load may read lies in it, in the one element they reach of an array of argument
-/// buffers, when the offset is one dynamic element index over an array the member lies in
+/// buffers, when the offset is a dynamic index over each of some arrays the member lies in
 /// (`strided_member`), or when the offsets span a run of adjacent single-handle members of one
 /// access that the load's alignment keeps it at the start of (`member_run`).
 fn located<'e>(
@@ -873,8 +874,8 @@ fn located_in<'e>(
             }
             first
         }
-        Offsets::Strided { base, stride } => {
-            strided_member((&mp.abi, &e.structs), layout, element, base, stride)
+        Offsets::Strided { base, strides } => {
+            strided_member((&mp.abi, &e.structs), layout, element, base, strides)
                 .ok_or_else(|| refused(Abc::MemberOffset))?
         }
     };
@@ -898,8 +899,8 @@ fn located_in<'e>(
 ///   inside the slot;
 /// - or into a **nested argument buffer**: `ptr` is the address loaded from an argument-buffer
 ///   member whose role is itself an argument buffer with a layout (`constant Sub *sub [[id(n)]]`,
-///   its struct's `air.struct_type_info`), displaced by `getelementptr`s (constant indices, and at
-///   most one dynamic index) and pointer casts. Its member is found in the nested layout as an
+///   its struct's `air.struct_type_info`), displaced by `getelementptr`s (constant indices and
+///   dynamic ones) and pointer casts. Its member is found in the nested layout as an
 ///   entry parameter's is in its own, and a member of a buffer nested in that one by the same step,
 ///   at most `LAYOUT_NESTING` deep. A pointer the load reaches any other way (a `phi` or `select`
 ///   of addresses, a pointer from memory that no such member holds) has no known member.
@@ -944,7 +945,7 @@ fn within(
         (roots, false) => {
             let offsets = match (mp.offset(ptr), mp.strided(ptr)) {
                 (Some(OffsetRange::Span { lo, hi }), _) => Offsets::Span { lo, hi },
-                (_, Some((base, stride))) => Offsets::Strided { base, stride },
+                (_, Some((base, strides))) => Offsets::Strided { base, strides },
                 _ => return Err(refused(Abc::MemberOffset)),
             };
             let mut candidates = Vec::with_capacity(roots.len());
@@ -996,9 +997,9 @@ const NESTED_ADDRESS_STEPS: usize = 64;
 
 /// The load that read pointer `ptr`'s base address from memory, as `(the load's address, its
 /// alignment in bytes, ptr's offsets from the base)`: `ptr` is that load's result displaced by
-/// `getelementptr`s whose indices are constant but for at most one dynamic index over one
-/// stride, and by pointer casts. `None` for any other definition, or past
-/// [`NESTED_ADDRESS_STEPS`] steps.
+/// `getelementptr`s, whose dynamic indices walk at most
+/// [`MAX_DYNAMIC`](super::alloca::MAX_DYNAMIC) strides, and by pointer casts. `None` for any
+/// other definition, or past [`NESTED_ADDRESS_STEPS`] steps.
 fn nested_address(
     e: &Entry,
     layouts: &crate::air::ir::TypeLayouts,
@@ -1034,16 +1035,15 @@ fn nested_address(
                 atomic: None,
                 ..
             } => {
-                let offsets = match strides.as_slice() {
-                    [] => Offsets::Span {
+                let offsets = match Strides::of(strides)? {
+                    None => Offsets::Span {
                         lo: konst,
                         hi: konst,
                     },
-                    [stride] => Offsets::Strided {
+                    Some(strides) => Offsets::Strided {
                         base: konst,
-                        stride: *stride,
+                        strides,
                     },
-                    _ => return None,
                 };
                 return Some((*from, align.map_or(1, |a| a.bytes()), offsets));
             }
@@ -1122,45 +1122,45 @@ pub fn sampler_member(
     }
 }
 
-/// The argument-buffer member a load at the offsets `base + k · stride` reads, for one dynamic
-/// element index `k`, in layout `layout` of argument buffers `element` bytes apart: the member at
-/// `base` (reduced into the first argument buffer when `stride` is `element`, an array of
-/// argument buffers), provided the index walks an array that holds it, whose element is `stride`
-/// bytes: the array of argument buffers, or a member array on the path to it (a nested struct
-/// array included). Every in-bounds element of that array holds the member at the same place, and
-/// an index outside the array is undefined in Metal (MSL's arrays follow C++'s), so the member is
-/// the one every defined load reads; an undefined one still reads a resource id through the
-/// argument buffer's own contained slot and finds a valid element or the neutral one. `None` when
-/// no such array exists or `base` names no member. The member comes with its place in `structs`
+/// The argument-buffer member a load at `base` plus a dynamic multiple of each of `strides` reads,
+/// in layout `layout` of argument buffers `element` bytes apart: the member at `base` (reduced into
+/// the first argument buffer of an array of them), provided each index walks an array that holds
+/// it, whose element is the index's stride: the array of argument buffers, or a member array on the
+/// path to it (a nested struct array included). Every in-bounds element of those arrays holds the
+/// member at the same place, and an index outside its array is undefined in Metal (MSL's arrays
+/// follow C++'s), so the member is the one every defined load reads; an undefined one still reads a
+/// resource id through the argument buffer's own contained slot and finds a valid element or the
+/// neutral one. `None` when an index walks no such array or `base` names no member, a negative one
+/// among them unless the array of argument buffers is all that is walked: the element before a
+/// member array's first is another member's place. The member comes with its place in `structs`
 /// (`member_place_at`).
 fn strided_member<'s>(
     (abi, structs): (&AbiIndex, &'s [crate::air::abi::StructInfo]),
     layout: crate::air::abi::StructRef,
     element: Option<u32>,
     base: i64,
-    stride: u64,
+    strides: Strides,
 ) -> Option<((usize, usize), &'s crate::air::abi::Member)> {
     use crate::air::abi::MemberKind;
-    if stride == 0 {
+    // The strides no array on the path walked yet.
+    let mut left: Vec<u64> = strides.iter().collect();
+    let element = element.filter(|size| *size > 0);
+    left.retain(|s| Some(*s) != element.map(u64::from));
+    if base < 0 && !left.is_empty() {
         return None;
     }
-    let mut walked = false;
-    let mut off = base;
-    if let Some(size) = element.filter(|s| u64::from(*s) == stride) {
-        walked = true;
-        off = base.rem_euclid(i64::from(size));
-    }
+    let off = element.map_or(base, |size| base.rem_euclid(i64::from(size)));
     let mut off = u64::try_from(off).ok()?;
     let mut s = layout;
     for _ in 0..crate::budget::LAYOUT_NESTING {
         let info = structs.get(s.0 as usize)?;
         let index = abi.member_index(s, off)?;
         let mem = info.members.get(index)?;
-        // A member array, or one `array<T, N>` member of `N` handles, whose element the index
-        // may walk.
+        // A member array, or one `array<T, N>` member of `N` handles, whose elements an index may
+        // walk.
         let element = u64::from(member_element_size(mem));
-        if (mem.array_len >= 1 || element != u64::from(mem.size)) && element == stride {
-            walked = true;
+        if mem.array_len >= 1 || element != u64::from(mem.size) {
+            left.retain(|s| *s != element);
         }
         let within = off - u64::from(mem.offset);
         let within = if mem.size > 0 {
@@ -1174,7 +1174,7 @@ fn strided_member<'s>(
                 off = within;
             }
             _ => {
-                return (element > 0 && within.is_multiple_of(element) && walked)
+                return (element > 0 && within.is_multiple_of(element) && left.is_empty())
                     .then_some(((s.0 as usize, index), mem))
             }
         }
@@ -1726,9 +1726,11 @@ mod tests {
         let root = StructRef(0);
         let abi =
             AbiIndex::layouts(&structs, &mut crate::pipeline::testing::meter()).expect("index");
-        let at = |element: Option<u32>, base: i64, stride: u64| {
-            strided_member((&abi, &structs), root, element, base, stride).map(|(_, m)| m.offset)
+        let walk = |element: Option<u32>, base: i64, strides: &[u64]| {
+            let strides = Strides::of(strides.iter().copied())??;
+            strided_member((&abi, &structs), root, element, base, strides).map(|(_, m)| m.offset)
         };
+        let at = |element, base, stride| walk(element, base, &[stride]);
         // An element of the member array `a`, from its first element or a later one.
         assert_eq!(at(None, 0, 8), Some(0));
         assert_eq!(at(None, 16, 8), Some(0));
@@ -1744,7 +1746,20 @@ mod tests {
         assert_eq!(at(None, 4, 8), None);
         assert_eq!(at(None, 64, 8), None);
         assert_eq!(at(Some(104), 8, 208), None);
-        assert_eq!(at(None, 0, 0), None);
+        // A constant argument buffer past the first, its own array walked.
+        assert_eq!(at(Some(104), 104 + 40, 8), Some(32));
+        // An index a level: the argument buffer and an element of a member array of it, or of a
+        // struct array's texture.
+        assert_eq!(walk(Some(104), 0, &[104, 8]), Some(0));
+        assert_eq!(walk(Some(104), 40, &[8, 104]), Some(32));
+        assert_eq!(walk(Some(104), 80, &[104, 16]), Some(8));
+        // One of the indices walks no array that holds the member.
+        assert_eq!(walk(Some(104), 80, &[104, 16, 8]), None);
+        assert_eq!(walk(None, 0, &[104, 8]), None);
+        // Before the first argument buffer: an element of the array of them, or a member array's
+        // element before its first.
+        assert_eq!(at(Some(104), -104 + 40, 104), Some(32));
+        assert_eq!(walk(Some(104), -8, &[104, 8]), None);
     }
 
     #[test]

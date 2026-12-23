@@ -626,6 +626,15 @@ impl Strides {
         Strides([0; MAX_DYNAMIC]).with(stride)
     }
 
+    /// The strides of `terms`, `Some(None)` where there is no term, or `None` for a zero stride or
+    /// more than [`MAX_DYNAMIC`].
+    pub fn of(terms: impl IntoIterator<Item = u64>) -> Option<Option<Strides>> {
+        (terms.into_iter()).try_fold(None, |acc: Option<Strides>, s| match acc {
+            None => Strides::one(s).map(Some),
+            Some(acc) => acc.with(s).map(Some),
+        })
+    }
+
     /// These strides and `stride`, or `None` for a zero stride or more than [`MAX_DYNAMIC`].
     pub fn with(self, stride: u64) -> Option<Strides> {
         if stride == 0 {
