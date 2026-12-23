@@ -3670,10 +3670,11 @@ pub struct Metrics {
     /// frame allocated.
     pub block_bytes_made: u64,
     /// `vkAllocateMemory` calls made on the consumer's threads, inside its calls: takes that no
-    /// free range fits, textures' allocations of their own and the staging regions; and the
-    /// runtime's other fixed-size internals (the zero source and the parameter ring's blocks)
-    /// only where the block-maker thread's make of one failed or had not begun. A driver may hold
-    /// the device's other calls for an allocation's whole length.
+    /// free range fits, textures' allocations of their own, imports, exported blocks, the staging
+    /// regions and the preprocess regions of indirect command buffers' executions; and the
+    /// runtime's other fixed-size internals (the zero source and the parameter ring's blocks) only
+    /// where the block-maker thread's make of one failed or had not begun. A driver may hold the
+    /// device's other calls for an allocation's whole length.
     pub consumer_allocations: u64,
     /// The nanoseconds of [`host_time`](crate::host_time) those calls took, in total.
     pub consumer_allocation_nanos: u64,
@@ -4631,7 +4632,7 @@ pub struct Metrics {
     /// ([`DriverBug::DrawlessResolve`](crate::floor::DriverBug::DrawlessResolve)).
     pub resolves: u64,
     /// No Metal counterpart: preprocess regions of indirect command buffers' executions made
-    /// within a second after the device freed an idle one past its bound of idle regions (128
+    /// within a second after the device freed an idle one past its bound of idle regions (64
     /// MiB): regions given back and made again, each at its own `vkAllocateMemory`.
     pub preprocess_regions_remade: u64,
     /// No Metal counterpart: cache data of kernels past the stage bound that

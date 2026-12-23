@@ -3880,7 +3880,7 @@ impl fmt::Display for Refusal {
             ),
             Refusal::NotExported { block } => write!(
                 f,
-                "an acquire or a release of block {}, which is not exported",
+                "another API's access of block {}, which is not exported",
                 block.get()
             ),
             Refusal::SurfacePlanes {

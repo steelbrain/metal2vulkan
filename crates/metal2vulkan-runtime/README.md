@@ -220,111 +220,15 @@ and a call that needs a runtime thread after `Device::quiesce` (`Error::Quiesced
 
 ### Counters
 
-`Device::counters` returns a handle that stays readable after the device is gone. `metrics()` are
-cumulative counts (submissions, passes, barriers, each counted in one cause: a pass's start, a
-pass's move home, a blit, a dispatch's hazard, a segment's end, an upload or another, and a
-dispatch's in one source: its own dependency on a write or on a read, an encoder's end, a render
-pass's end, an indirect dispatch whose arguments a dispatch may have written, an access outside
-every resource, a Private-arena
-piece, a heap's one id or another; bytes copied, pipelines created, blocks made,
-first-use waits, kernels lowered, kernels read from the cache directory, upload waits, pushes,
-and the draws and dispatches whose push bytes the command buffer already held), and times in
-nanoseconds, in total and longest: among them each `vkQueueSubmit2` call's time inside the
-driver (`submit_call_nanos`, with the calls over 100 ms counted) and the submit thread's wait
-for the queue's lock before a submission's calls (`queue_lock_wait_nanos`), which is also the
-wait behind the consumer's presents (`Device::with_present_queue`);
-a pipeline make's two sides, the time inside `vkCreateComputePipelines` and
-`vkCreateGraphicsPipelines` (`pipeline_creation_nanos`, with the longest call in
-`pipeline_creation_max_nanos`) and inside the translator's calls, its
-lowerings from AIR to SPIR-V and its links and plans (`translation_nanos`), of which the calls
-for render contents (`render_translation_nanos`), and of those the fragment functions lowered, by
-count and time (`fragment_lowerings`, `fragment_lowering_nanos`), and the time a state's creation
-spent looking in the cache directory (`cache_lookup_nanos`, the longest lookup in
-`cache_lookup_max_nanos`);
-the pipelines made whose creation feedback (`VkPipelineCreationFeedbackCreateInfo`, which each of
-those calls chains) the driver marked valid, by whether it found the pipeline in the pipeline
-cache the call named (`pipeline_cache_hits`, `pipeline_cache_misses`), a call whose feedback the
-driver left invalid counted in neither;
-the `vkQueueSubmit2` calls that met one of the block-maker thread's frees, made during it or
-inside the driver as it began (`submissions_during_frees`), and their time inside the driver
-(`submit_call_nanos_during_frees`), the time a driver may have held them behind the frees; the
-pool's allocations made within a second after a free of an idle allocation of their class and
-length, which would have served their takes (`shared_remade_after_frees`,
-`private_remade_after_frees`), memory given back and taken again;
-four histograms of each command buffer's stages, in 23 power-of-two buckets from under 2 us to
-2^22 us (about 4.19 s) or more, filled from the times the command buffer already reports: commit
-to scheduled (`commit_to_scheduled`, counted as it is scheduled), scheduled to GPU start, the GPU
-run, and GPU end to the host time its handlers begin (counted as it retires, for one with GPU
-times, one that ended with an error included, but not one with nothing for
-the GPU whose submission is a Managed buffer's copy-in, which is the runtime's own GPU run), each
-beside its spans' sum in nanoseconds
-(`commit_to_scheduled_nanos` and the three like it); of scheduled to GPU start, the part under the
-GPU spans of the program's other command buffers retired before it
-(`scheduled_to_gpu_start_behind_nanos`); GPU end to handlers split at the completion thread's six
-steps, for all and for those of 1,024 us or more (`gpu_end_to_handler_steps_nanos`,
-`gpu_end_to_handler_tail` and its steps); the clock
-calibrations and their calls' time (`calibrations`, `calibration_nanos`), or on a device without
-clock calibration the pairings taken at completions (`completion_pairings`); the segments the submit thread held for an event's value that neither
-the host had set nor a submitted signal promised, by the length of each hold (`event_holds`, in
-the same buckets); the groups a queue held without room that went once a completion left room
-(`held_starts`), and the GPU's time behind them, from the latest
-end of the command buffers submitted before each to the start of its first, on their timestamps
-(`held_start_gap_nanos`); the command buffers scheduled while their queue held them for room,
-not yet in a group (`held_for_room`); the command buffers of the runtime's own it submitted, the uploads and
-the Managed buffers' copy-ins, which write no timestamps (`runtime_command_buffers`);
-the copies of textures over a buffer that no linear image holds are split by cause
-(`over_by_cause`, in Textures below), and their runs between one pair of barriers
-(`over_copy_batches`);
-a tiled texture's copies of its buffer into its image, at its first use and at the first use after
-each announcement, and their bytes (`tiled_fills`, `tiled_fill_bytes`, Textures below);
-the exported blocks a public call handed
-out a device address of, each counted at the first (`exported_blocks_addressed`, the exported
-block's rule in Textures below), 0 where none went out; the pipeline cache's replacements past its
-bound and its blob writes skipped past it (`pipeline_caches_replaced`,
-`pipeline_cache_writes_skipped`, The cache directory below); the dispatches that ran a kernel's
-emulated-SIMD-group module (`emulated_simdgroup_dispatches`, Compute pipeline states below); the
-states' main pipelines their `finish_pipeline` calls made, with their time, and the calls whose
-make failed (`finished_pipelines`, `finished_pipeline_nanos`, `failed_finishes`, Compute pipeline
-states below); the compiled contents a state's make dropped because an equal one landed in the
-device's map first (`kernel_makes_dropped`); the copies of resolve images into the buffers their
-textures lie over (`resolve_copies` and `resolve_copy_bytes`, Render encoders below); the
-copies between a marked surface plane and its stand-in, into it as a pass begins and out of it as
-the pass ends (`plane_copies_in`, `plane_copy_in_bytes`, `plane_copies_out` and
-`plane_copy_out_bytes`, Known gaps of render encoders below); the dispatches by the form their kernel reaches its buffers in, through storage buffers of set 0
-(`bound_dispatches`) or at their device addresses (`address_dispatches`), with the sets written
-for the bound ones and those that kept the set written last (`buffer_sets_written`,
-`buffer_sets_held`, Bound kernel buffers below); the blit copies between a buffer and a
-multisample texture's samples, each the runtime's own draw or dispatch, and the pieces of a
-multisample texture's contents saved or restored (`sample_copies`, Blit encoders and A texture's
-contents, saved and restored below); the render pipeline states made whose fragment module interpolates an input at
-a sample (`sample_interpolating_states`), counted where a state's compiled content is made, once
-a content, from the translator's pipeline; the render contents' `VkPipeline`s linked from graphics
-pipeline libraries and the libraries made (`pipelines_linked`, `libraries_made`, with the live
-libraries in `gauges().libraries`, Render pipeline states below), and a render make's parts, each
-with its time in total and its longest: the render contents made, each everything before its
-first `VkPipeline` (`render_content_makes`, `render_content_make_nanos`,
-`render_content_make_max_nanos`), the fronts and the backs made (`front_libraries_made`,
-`front_library_nanos`, `front_library_max_nanos`, and `back_` likewise), the makes that found their
-front or back made (`front_libraries_found`, `back_libraries_found`), and the links
-(`pipeline_link_nanos`, `pipeline_link_max_nanos`); the executions of indirect command buffers' commands,
-each `execute_commands_in_buffer` or `execute_commands_in_buffer_with_range` call that answered
-`Ok` (`indirect_executions`), and the commands their ranges named, a range the CPU gives by its
-length and a range a buffer holds by the indirect command buffer's size, the most it runs
-(`indirect_execution_commands`), the same for a frame that executes the same ranges, and the runs of
-neighbouring commands of one pipeline state that executions of commands that set their own drew
-(`indirect_state_runs`), and the multi-draws over the commands' records they were recorded as on a
-device without generated commands (`indirect_record_draws`); the
-submissions whose `vkQueueSubmit2` answered out of memory and were retried (`submit_retries`), and
-the guest's command buffers that ended `OutOfMemory` when the retry answered so too
-(`command_buffers_out_of_memory`, Queues, command buffers and events below); the allocations whose
-first call failed for want of memory and that were made again after a free of the pool's idle
-allocations (`allocation_retries`), and those whose second call went (`allocation_retries_made`,
-Memory blocks and buffers below); and the submit thread's recordings of the runtime's own command
-buffers whose call answered out of memory and that it made again (`record_retries`, Queues,
-command buffers and events below);
-`gauges()` are live counts per kind of resource, every one zero after teardown, and
-`handles_out`, 1 while a handle of the device is out (Teardown). They are relaxed atomics, always
-on. What an encoder's commands count arrives when the encoder ends.
+`Device::counters` returns a handle that stays readable after the device is gone. Its `metrics()`
+are cumulative: counts, bytes and times in nanoseconds, each a total from the device's making on, so
+the difference of two reads is what happened between them. A field with `max` in its name is the
+most so far, and a difference of two of those says nothing. Its `gauges()` are what is live or held
+at the read, by kind of resource; every gauge is zero after teardown, and `handles_out` is 1 while a
+handle of the device is out (Teardown).
+
+The counters are relaxed atomics and are always on. An encoder counts its commands by itself and
+adds them when it ends. The Rustdoc of `Metrics` and `Gauges` says what each field counts.
 
 ## Memory blocks and buffers
 
