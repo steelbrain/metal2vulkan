@@ -8429,8 +8429,8 @@ impl Texture {
     ///
     /// Built: the texture's own pixel format or another its image lists, over every slice in the
     /// texture's own type, a slice subrange of a 1D or 2D array or of a cube array's cubes,
-    /// one slice of a 1D or 2D array as a 1D or 2D texture respectively, a 2D texture as a 2D
-    /// array of its one slice, a cube's or a cube array's faces as a 2D texture (one face) or a
+    /// one slice of a 1D, 2D or 2D multisample array as a 1D, 2D or 2D multisample texture
+    /// respectively, a 2D texture as a 2D array of its one slice, a cube's or a cube array's faces as a 2D texture (one face) or a
     /// 2D array (any faces), six of a cube array's faces as a cube, a cube as a cube array of
     /// one cube, and six slices of a square 2D array as a cube, or a multiple of six as a cube
     /// array, its image made cube-compatible where the device's format query takes the flag, each
@@ -8705,7 +8705,7 @@ impl Texture {
             !flagged && !formats::views_without_usage(p.pixel_format, pixel_format);
         let every_slice = slice_count == self::slices(p);
         let fits = match texture_type {
-            T::Type1D | T::Type2D => slice_count == 1,
+            T::Type1D | T::Type2D | T::Type2DMultisample => slice_count == 1,
             T::Cube => slice_count == 6,
             T::CubeArray => slice_count.is_multiple_of(6),
             _ => true,
@@ -8716,8 +8716,8 @@ impl Texture {
                 slice_count,
             }));
         }
-        // A 1D or 2D view of one array slice keeps the image dimension and selects the
-        // layer in the subresource range.
+        // A 1D, 2D or 2D multisample view of one array slice keeps the image dimension and selects
+        // the layer in the subresource range.
         // Vulkan views a cube's or a cube array's image, which is cube-compatible, as a
         // 2D texture, a 2D array of its layers, a cube of six of them or a cube array of a multiple
         // of six (`imageCubeArray`, in the floor), and any image as a 2D array of one layer, with
@@ -8730,6 +8730,7 @@ impl Texture {
                 }
             }
             (T::Type1DArray, T::Type1D) | (T::Type2DArray, T::Type2D) => {}
+            (T::Type2DMultisampleArray, T::Type2DMultisample) => {}
             (T::Type2D, T::Type2DArray) => {}
             (T::Cube | T::CubeArray, T::Type2D | T::Type2DArray | T::Cube | T::CubeArray) => {}
             (T::Type2DArray, T::Cube | T::CubeArray) if inner.imaged().cube => {}
