@@ -5777,9 +5777,9 @@ pub struct Gauges {
     /// Compiled kernels: each the translation of one compute pipeline content (its descriptor's
     /// kernel, constant values, linked functions and compile fields), or of a content with the
     /// texture slots a dispatch bound to a texture written through its storage alias, which it
-    /// declares as the alias and converts at, with its shader modules and their `VkPipeline`s, shared by every state of that
-    /// content. One lives while a state, the device's map of kernels, or a command buffer not yet
-    /// retired that dispatched it holds it.
+    /// declares as the alias and converts at, with its modules' words and their `VkPipeline`s,
+    /// shared by every state of that content. One lives while a state, the device's map of
+    /// kernels, or a command buffer not yet retired that dispatched it holds it.
     pub kernels: u64,
     /// `VkPipeline`s of compiled kernels' modules, each of one workgroup size, threadgroup memory
     /// lengths, imageblock size and tiles: the 8 each module made first, the 56 dispatched last

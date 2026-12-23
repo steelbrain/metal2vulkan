@@ -22,14 +22,13 @@
 //!
 //! What a state compiles is its content ([`KernelKey`]), never the state: the translator's key
 //! of its descriptor and its `requiredThreadsPerThreadgroup`. Every state of one content shares
-//! one [`Compiled`]: its translation, its shader modules and their `VkPipeline`s, its emulated
-//! variant and its notes. A module past the stage bound is kept as its words and no shader
-//! module: each make of its `VkPipeline`s makes one of its own and destroys it once the create
-//! returns (`crate::stage`). The device's map of kernels holds each content's (`kernel_map`), so a
-//! state of a content the map holds costs a lookup; past its cap the map forgets the least
-//! recently used, which a state that took it keeps. What stays a state's own is what the consumer
-//! gives it: the indices of its numbered samplers and the constexpr samplers' elements it holds
-//! at them.
+//! one [`Compiled`]: its translation, its modules' words and their `VkPipeline`s, its emulated
+//! variant and its notes. No shader module is kept: each make of a `VkPipeline` makes one of its
+//! own from the words and destroys it once the create returns. The device's map of kernels holds
+//! each content's (`kernel_map`), so a state of a content the map holds costs a lookup; past its
+//! cap the map forgets the least recently used, which a state that took it keeps. What stays a
+//! state's own is what the consumer gives it: the indices of its numbered samplers and the
+//! constexpr samplers' elements it holds at them.
 //!
 //! A kernel whose tier runs each SIMD group as one subgroup, or as a 32-lane cluster of one, runs
 //! only threadgroups of whole subgroups. A threadgroup that is not whole subgroups (32 threads
@@ -39,15 +38,14 @@
 //! with the state too.
 //!
 //! What a state's make is given is made at the make, as Metal compiles a state when it is made,
-//! up to the driver's create: every module ([`Lowered`] holds each variant's: a shader module, or
-//! a module past the stage bound's words), with every refusal. The make then answers, and the
-//! one `VkPipeline` whose key the descriptor holds, the content's main pipeline (a tiling
-//! kernel's tiles, an image-only kernel's square workgroups, and an observing kernel's at the
-//! descriptor's `requiredThreadsPerThreadgroup`, or, with none, at `[N, 1, 1]` for the bound `N`
-//! of threads its state declares), is made by the consumer's
-//! [`ComputePipelineState::finish_pipeline`] call on a thread of its own, so the driver's
-//! compile overlaps the program's work; a kernel past the stage bound makes it at the make, so
-//! that the stage bound's refusal is the make's. Nothing the runtime records depends on when a
+//! up to the driver's create: every module's words ([`Lowered`] holds each variant's), with every
+//! refusal. The make then answers, and the one `VkPipeline` whose key the descriptor holds, the
+//! content's main pipeline (a tiling kernel's tiles, an image-only kernel's square workgroups, and
+//! an observing kernel's at the descriptor's `requiredThreadsPerThreadgroup`, or, with none, at
+//! `[N, 1, 1]` for the bound `N` of threads its state declares), is made by the consumer's
+//! [`ComputePipelineState::finish_pipeline`] call on a thread of its own, so the driver's compile
+//! overlaps the program's work; a kernel past the stage bound makes it at the make, so that the
+//! stage bound's refusal is the make's. Nothing the runtime records depends on when a
 //! compile finishes: an encoding call whose `VkPipeline` is not made yet makes it, or waits for
 //! the make in flight, then records, so there is one recorded form. Each such wait is a
 //! first-use wait, counted with its time
@@ -1291,10 +1289,10 @@ impl crate::Device {
     ///
     /// A state's content is its descriptor's kernel with its constant values, linked functions
     /// and dynamic libraries, the descriptor's fields that change the compile, and its
-    /// `requiredThreadsPerThreadgroup`. Every state of one content shares its translation, its
-    /// shader modules and their `VkPipeline`s: a state of a content the device holds (the last
-    /// 2,048 contents used) costs a lookup, its samplers' numbering and nothing compiled. For a
-    /// content the device does not hold, the translator compiles the kernel on the calling
+    /// `requiredThreadsPerThreadgroup`. Every state of one content shares its translation and its
+    /// `VkPipeline`s: a state of a content the device holds (the last 2,048 contents used) costs a
+    /// lookup, its samplers' numbering and nothing compiled. For a content the device does not
+    /// hold, the translator compiles the kernel on the calling
     /// thread, which waits for it, within the translator's 20-second budget per lowering: a
     /// kernel that does not observe its threadgroup partition as its partial-threadgroups
     /// variant, whose main pipeline is its 256-wide tile's `VkPipeline`, or an image-only
@@ -1310,7 +1308,7 @@ impl crate::Device {
     /// the encoder. A kernel whose tier runs only whole SIMD groups has its
     /// emulated-SIMD-group variant lowered here too. The translator answers whether the kernel
     /// observes its partition without lowering, where the cache directory holds no lowering of
-    /// the variant to answer it. The call makes every shader module and answers before the
+    /// the variant to answer it. The call lowers every module and answers before the
     /// driver's create of the main pipeline, which the consumer's
     /// [`finish_pipeline`](ComputePipelineState::finish_pipeline) call makes after it, on a
     /// thread of its own, or else the first dispatch that runs it; a kernel past the stage bound
@@ -1355,11 +1353,11 @@ impl crate::Device {
     /// sampler's index; [`Limit::DeviceSamplers`](crate::Limit::DeviceSamplers);
     /// [`Error::StageUnfilled`], whose request the consumer's helper fills before it makes the
     /// state again ([`Device::fill_stage`](crate::Device::fill_stage)), or [`Gap::StageSize`], for
-    /// the main pipeline of a kernel past the stage bound; [`Error::Vulkan`] where a shader module
-    /// cannot be made. Every error is the call's answer as it returns on the calling thread: no
-    /// refusal waits for the consumer's helper, which the consumer runs between this call and the
-    /// next. Metal's `completionHandler:` forms are not built: a consumer makes them over this
-    /// call, and hands its handler this call's one answer.
+    /// the main pipeline of a kernel past the stage bound; [`Error::Vulkan`] where a constexpr
+    /// sampler or that pipeline cannot be made. Every error is the call's answer as it returns on
+    /// the calling thread: no refusal waits for the consumer's helper, which the consumer runs
+    /// between this call and the next. Metal's `completionHandler:` forms are not built: a consumer
+    /// makes them over this call, and hands its handler this call's one answer.
     pub fn new_compute_pipeline_state(
         &self,
         descriptor: &ComputePipelineDescriptor,
@@ -1556,27 +1554,17 @@ impl Compiled {
                     // module, which its whole grids, threadgroup dispatches and indirect
                     // dispatches run, and the variant beside it for the grids that need it.
                     variant => {
-                        let mut variant =
-                            link_variant(&core, descriptor, function, &inputs, variant)
-                                .map_or_else(
-                                    |lowered| lowered,
-                                    |(_, pipeline)| made_variant(&core, pipeline, required),
-                                );
-                        let plain = (|| {
-                            let plain = lower(&plain).map_err(Error::translation)?;
-                            let imageblock = declares_imageblock(descriptor, &plain, &budget);
-                            let plain = compiled(plain).map_err(Error::translation)?;
-                            let answers = Answers::of(&plain, imageblock);
-                            Ok::<_, Error>((made(&core, plain, required)?, answers))
-                        })();
-                        let ((whole, notes), answers) = match plain {
-                            Ok(plain) => plain,
-                            Err(error) => {
-                                variant.release(&core);
-                                return Err(error);
-                            }
-                        };
-                        let variant = beside(&core, variant, &whole.interface);
+                        let variant = link_variant(&core, descriptor, function, &inputs, variant)
+                            .map_or_else(
+                                |lowered| lowered,
+                                |(_, pipeline)| made_variant(&core, pipeline, required),
+                            );
+                        let plain = lower(&plain).map_err(Error::translation)?;
+                        let imageblock = declares_imageblock(descriptor, &plain, &budget);
+                        let plain = compiled(plain).map_err(Error::translation)?;
+                        let answers = Answers::of(&plain, imageblock);
+                        let (whole, notes) = made(&core, plain, required)?;
+                        let variant = beside(variant, &whole.interface);
                         let partial = Some(Partial::Beside(Box::new(variant)));
                         (whole, notes, partial, false, Some(source), answers)
                     }
@@ -1826,7 +1814,7 @@ fn lower_variant(
 ) -> Lowered {
     let required = descriptor.required_threads_per_threadgroup;
     match link_variant(core, descriptor, function, inputs, found) {
-        Ok((_, pipeline)) => beside(core, made_variant(core, pipeline, required), whole),
+        Ok((_, pipeline)) => beside(made_variant(core, pipeline, required), whole),
         Err(lowered) => lowered,
     }
 }
@@ -1896,10 +1884,9 @@ fn made_variant(core: &Core, pipeline: ComputePipeline, required: Option<[u32; 3
 
 /// The variant `lowered` beside the content's module `whole`: a module that samples a constexpr
 /// sampler in a use the state does not hold reads what the encoder does not supply.
-fn beside(core: &Core, lowered: Lowered, whole: &Interface) -> Lowered {
+fn beside(lowered: Lowered, whole: &Interface) -> Lowered {
     match lowered {
-        Lowered::Made(mut kernel, _) if !covers(whole, &kernel.interface) => {
-            kernel.release(core);
+        Lowered::Made(kernel, _) if !covers(whole, &kernel.interface) => {
             Lowered::Unsupplied(KernelInputKind::ConstexprSampler)
         }
         lowered => lowered,
@@ -2666,11 +2653,11 @@ impl ComputePipelineState {
     /// No Metal counterpart: makes the state's main `VkPipeline` on the calling thread, through
     /// the device's pipeline cache, once the state's creation has answered. Metal compiles a
     /// compute state whole when the state is made. Here the creation does everything up to the
-    /// driver's create (every lowering, every refusal and Metal's own errors, the shader modules
-    /// and the samplers' numbering) and answers, and this call runs the driver's create, so a
-    /// consumer can answer the program before the driver's compile ends and let that compile
-    /// overlap the program's own work. The runtime starts no thread for it: the consumer calls it
-    /// on a thread of its own after it has answered.
+    /// driver's create (every lowering, every refusal and Metal's own errors, and the samplers'
+    /// numbering) and answers, and this call runs the driver's create, so a consumer can answer the
+    /// program before the driver's compile ends and let that compile overlap the program's own
+    /// work. The runtime starts no thread for it: the consumer calls it on a thread of its own
+    /// after it has answered.
     ///
     /// The main pipeline is the one whose key the descriptor holds: a tiling kernel's tiles', an
     /// image-only kernel's square workgroups', or an observing kernel's two at the descriptor's
@@ -3284,9 +3271,9 @@ impl Compiled {
     /// The module of the content's `which` variant, lowered with the state.
     ///
     /// Err: `refused` of why where the content has no such variant (as the translator's other
-    /// refusals) or the translator refused it ([`Lowered::Refused`]); [`Error::Translation`] where its lowering or compile failed
-    /// otherwise; [`Gap::KernelInput`] where it reads what the encoder does not supply;
-    /// [`Error::Vulkan`] where its shader module failed.
+    /// refusals) or the translator refused it ([`Lowered::Refused`]); [`Error::Translation`] where
+    /// its lowering or compile failed otherwise; [`Gap::KernelInput`] where it reads what the
+    /// encoder does not supply.
     pub(crate) fn variant_kernel(
         &self,
         which: Which,

@@ -6040,14 +6040,13 @@ while the driver's exit handler waited on a lock, with every runtime thread alre
   constant values, linked functions and dynamic libraries, the descriptor's fields that change
   the compile (the translator's `Device::compute_pipeline_key`), and its
   `requiredThreadsPerThreadgroup`. Every state of one content shares one compiled kernel: its
-  translation, its shader modules (a module past the stage bound as its words, with no shader
-  module: Kernels past the stage bound) and their `VkPipeline`s, its emulated-SIMD-group variant
-  and its precision notes. The device's map holds the last 2,048 contents used, so a state of a
-  content it holds costs a lookup and its samplers' numbering, and compiles nothing. Past them the
-  map forgets the least recently used content, which every state that took it keeps; a compiled
-  kernel goes once its last state and the map have let it go. Each state numbers its own
-  samplers. `Gauges::kernels` counts the compiled kernels alive and `Gauges::kernel_entries` the
-  map's entries.
+  translation, its modules' words and their `VkPipeline`s (each made through a shader module of
+  its own, gone once the create returns), its emulated-SIMD-group variant and its precision notes.
+  The device's map holds the last 2,048 contents used, so a state of a content it holds costs a
+  lookup and its samplers' numbering, and compiles nothing. Past them the map forgets the least
+  recently used content, which every state that took it keeps; a compiled kernel goes once its last
+  state and the map have let it go. Each state numbers its own samplers. `Gauges::kernels` counts
+  the compiled kernels alive and `Gauges::kernel_entries` the map's entries.
 - A state of a kernel function keeps its descriptor, which its later variants are lowered from,
   and its content keeps the kernel's linked functions, which number its function handles. A
   function (the translator's `Function`) keeps its own module and its library's function table,
