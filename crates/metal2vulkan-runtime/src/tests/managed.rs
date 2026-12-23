@@ -44,7 +44,9 @@
 //! of the buffer and a write of the texture on one queue run in the order they are committed,
 //! whichever was encoded first, and a reader of another queue encoded before the write and
 //! committed once it completed reads what it wrote. A fill of the buffer encoded right after an
-//! event signal reaches a later reader of the texture, and a copy of the buffer that fails at its
+//! event signal reaches a later reader of the texture; the part of an abandoned command buffer that
+//! went in a group held writes the texture over what the buffer holds, and a loss that ends a group
+//! held leaves no write of the texture pending; and a copy of the buffer that fails at its
 //! command buffer's begin leaves the copy back a write of the texture owes to the same copy
 //! encoded again. An indirect dispatch whose arguments lie in the buffer runs by the counts a
 //! write of the texture before it left there, in the write's command buffer and in a later one.
@@ -189,12 +191,13 @@ pub(crate) mod on_device {
     use crate::texture::TextureObject;
     use crate::{
         BlitCommandEncoder, Block, BlockId, Buffer, BufferLayout, CommandBuffer,
-        CommandBufferStatus, ComputePipelineState, Device, DispatchType, Error, ExportHandle,
-        IndexBuffer, IndexClass, IndexType, MemoryClass, PixelFormat, PrimitiveType, Refusal,
-        Resource, ResourceUsage, Texture, TextureDescriptor, TexturePlace, TextureType,
-        TextureUsage, WHOLE_COPY_IN,
+        CommandBufferError, CommandBufferStatus, ComputePipelineState, Device, DeviceLoss,
+        DispatchType, Error, ExportHandle, IndexBuffer, IndexClass, IndexType, MemoryClass,
+        PixelFormat, PrimitiveType, Refusal, Resource, ResourceUsage, Texture, TextureDescriptor,
+        TexturePlace, TextureType, TextureUsage, WHOLE_COPY_IN,
     };
     use ash::vk;
+    use std::sync::Arc;
     use std::time::Instant;
 
     const LEN: u64 = 64 << 10;
@@ -2843,13 +2846,18 @@ pub(crate) mod on_device {
 
     /// Encodes a copy of `from`'s bytes, packed, into the texture's texels.
     fn write_over(command_buffer: &CommandBuffer, texture: &Texture, from: &Buffer) {
+        write_rows(command_buffer, texture, from, OVER_TEXELS[1]);
+    }
+
+    /// Encodes a copy of `from`'s bytes, packed, into the texture's first `rows` rows.
+    fn write_rows(command_buffer: &CommandBuffer, texture: &Texture, from: &Buffer, rows: u32) {
         let mut blit = command_buffer.blit_command_encoder().expect("an encoder");
         let layout = BufferLayout {
             offset: 0,
             bytes_per_row: OVER_ROW,
             bytes_per_image: 0,
         };
-        let size = [OVER_TEXELS[0], OVER_TEXELS[1], 1];
+        let size = [OVER_TEXELS[0], rows, 1];
         let at = TexturePlace {
             slice: 0,
             level: 0,
@@ -2857,6 +2865,131 @@ pub(crate) mod on_device {
         };
         (blit.copy_from_buffer(from, layout, size, texture, at)).expect("a copy");
         blit.end_encoding();
+    }
+
+    /// A texture over a Managed buffer in an image of its own ([`over_texture`]) owes its copy in,
+    /// a fill of the buffer on the GPU having run since it was read. Behind the busy gate
+    /// ([`behind_busy`]) a command buffer writes the texture's first row, waits at an event nothing
+    /// signals, and is abandoned with that first part in the group held: the part goes, and the
+    /// texture takes its copy in first, as the part writes one row of it alone. A reader of the
+    /// buffer then finds the fill in the other rows, not the texels the image held before it.
+    #[test]
+    fn every_device_copies_a_managed_texture_over_in_for_the_sent_part_of_an_abandoned_buffer() {
+        let label = Label::ManagedOverInAnAbandonedGroup;
+        each_device_in_both_forms(label, |name, _, device| {
+            let cpu = (device.take_block(MemoryClass::Shared, 1))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let (managed, _, texture, form) = over_texture(name, &device, cpu.id, true);
+            let mut arena = Arena::new(&device);
+            let (first, pattern) = (arena.buffer(), arena.buffer());
+            let block = (device.take_block(MemoryClass::Shared, OVER_LEN))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let into = (device.new_buffer(block.id, 0, OVER_LEN, None))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            write(&pattern, 0, &[0x3C; OVER_ROW as usize]);
+            let queue = device.new_command_queue(16).expect("a queue");
+            let never = device.new_shared_event().expect("a shared event");
+            let reads = queue.command_buffer().expect("a command buffer");
+            read_over(&reads, &texture, &first);
+            let mut blit = reads.blit_command_encoder().expect("an encoder");
+            (blit.fill_buffer(&managed, 0..OVER_LEN, 0x77)).expect("a fill");
+            blit.end_encoding();
+            reads.commit().expect("a commit");
+            finished(name, &reads);
+            let mut kept = None;
+            behind_busy(name, &device, &queue, |_, _, _| {
+                let writes = queue.command_buffer().expect("a command buffer");
+                write_rows(&writes, &texture, &pattern, 1);
+                (writes.encode_wait_for_event(never.as_event(), 1)).expect("a wait");
+                fill(&writes, &first, 1);
+                writes.commit().expect("a commit");
+                within("the first part in the group held", || {
+                    device.core().work.in_flight(writes.queue()).1
+                });
+                let before = device.counters().metrics().submissions;
+                queue.abandon();
+                within("the group sent", || {
+                    device.counters().metrics().submissions > before
+                });
+                kept = Some(writes);
+            });
+            let writes = kept.expect("the command buffer abandoned");
+            finished(name, &writes);
+            assert_eq!(writes.error(), Some(CommandBufferError::NotRun), "{name}");
+            let reader = queue.command_buffer().expect("a command buffer");
+            let mut blit = reader.blit_command_encoder().expect("an encoder");
+            (blit.copy_from_buffer_to_buffer(&managed, 0, &into, 0, OVER_LEN)).expect("a copy");
+            blit.end_encoding();
+            reader.commit().expect("a commit");
+            finished(name, &reader);
+            let bytes = read(&into, OVER_LEN as usize);
+            let rest = &bytes[OVER_PITCH as usize..];
+            println!(
+                "{label}: {name}: {form}; the first row {:?}, the rest the fill's {}",
+                &bytes[..8],
+                rest.iter().all(|&byte| byte == 0x77)
+            );
+            assert_eq!(
+                rest.iter().position(|&byte| byte != 0x77),
+                None,
+                "{name}: the fill past the row written (the first byte that differs)"
+            );
+            drop((reads, writes, reader, texture, managed, into, arena));
+            for block in [cpu, block] {
+                (device.release_block(block)).unwrap_or_else(|error| panic!("{name}: {error}"));
+            }
+        });
+    }
+
+    /// A command buffer that wrote a texture over a Managed buffer in an image of its own
+    /// ([`over_texture`]) is in the group held as the consumer reports a loss: it never runs, and
+    /// its write is pending no more, so the texture's drop finds none (`ManagedOvers::release`,
+    /// whose check a build with debug assertions makes).
+    #[test]
+    fn every_device_drops_a_managed_texture_over_a_loss_left_unwritten_in_a_group() {
+        let label = Label::ManagedOverInAGroupAtALoss;
+        each_device_in_both_forms(label, |name, _, device| {
+            let cpu = (device.take_block(MemoryClass::Shared, 1))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let (managed, _, texture, form) = over_texture(name, &device, cpu.id, true);
+            let mut arena = Arena::new(&device);
+            let pattern = arena.buffer();
+            let queue = device.new_command_queue(16).expect("a queue");
+            let mut kept = None;
+            behind_busy(name, &device, &queue, |_, _, _| {
+                let writes = queue.command_buffer().expect("a command buffer");
+                write_over(&writes, &texture, &pattern);
+                writes.commit().expect("a commit");
+                within("the write in the group held", || {
+                    device.core().work.in_flight(writes.queue()).1
+                });
+                device.report_loss(DeviceLoss {
+                    call: "vkQueuePresentKHR",
+                    result: vk::Result::ERROR_DEVICE_LOST,
+                    fault: None,
+                });
+                within("the submit thread's end", || {
+                    device.core().work.lock().submits_no_more()
+                });
+                kept = Some(writes);
+            });
+            let writes = kept.expect("the command buffer held");
+            finished(name, &writes);
+            assert!(
+                matches!(writes.error(), Some(CommandBufferError::DeviceLost { .. })),
+                "{name}: {:?}",
+                writes.error()
+            );
+            drop(writes);
+            // Here, on the test's own thread, its last handle goes.
+            within("the texture held by this handle alone", || {
+                Arc::strong_count(texture.object()) == 1
+            });
+            drop(texture);
+            println!("{label}: {name}: {form}; its texture dropped after the loss");
+            drop((managed, pattern, arena, queue));
+            (device.release_block(cpu)).unwrap_or_else(|error| panic!("{name}: {error}"));
+        });
     }
 
     /// A GPU write of a texture over a Managed buffer in an image of its own ([`over_texture`]),

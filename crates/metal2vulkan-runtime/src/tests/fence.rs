@@ -5,7 +5,8 @@
 //! queue's encoders update and wait on is taken; a wait on another queue goes after an update the
 //! submit thread holds in a group, a wait with nothing for the GPU completes after it, and so does
 //! a wait held at an event while an update committed after it is held so, a render encoder's
-//! wait among them; a wait does not wait for an update held at an event wait or behind an
+//! wait among them, and a wait on the update of a command buffer abandoned after that part of it
+//! joined a group; a wait does not wait for an update held at an event wait or behind an
 //! uncommitted enqueue, as on an M3 Max, nor on a fence never updated.
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
@@ -250,10 +251,13 @@ mod on_device {
             let (updater, waiter) = body(&a, &b);
             busy.open();
             finished(name, &waiter);
-            assert_eq!(
-                updater.status(),
-                CommandBufferStatus::Completed,
-                "{name}: the update completed before the wait"
+            assert!(
+                matches!(
+                    updater.status(),
+                    CommandBufferStatus::Completed | CommandBufferStatus::Error
+                ),
+                "{name}: the update ended before the wait: {:?}",
+                updater.status()
             );
             finished(name, &updater);
         });
@@ -436,6 +440,54 @@ mod on_device {
             behind_held_update(name, &device, |a, b| {
                 let updater = update(a, &written, &fence);
                 staged(name, &updater);
+                let waiter = b.command_buffer().expect("a command buffer");
+                let mut compute =
+                    (waiter.compute_command_encoder(DispatchType::Serial)).expect("an encoder");
+                compute.wait_for_fence(&fence).expect("a wait");
+                compute.end_encoding();
+                waiter.commit().expect("a commit");
+                thread::sleep(Duration::from_millis(50));
+                assert_ne!(
+                    waiter.status(),
+                    CommandBufferStatus::Completed,
+                    "{name}: the wait, before the update ran"
+                );
+                (updater, waiter)
+            });
+        });
+    }
+
+    /// An update on queue A in the first part of a command buffer that part of which joined the
+    /// group A holds and the rest of which waits at an event nothing signals, as A is abandoned:
+    /// the part goes, behind A's busy work. A wait on queue B with nothing for the GPU, committed
+    /// after, completes no sooner than the part.
+    #[test]
+    fn every_device_completes_an_empty_wait_after_the_update_an_abandoned_command_buffer_sent() {
+        each_device(Label::FenceEndedUpdate, |name, _, device| {
+            let (written, _) = written_and_copy(&device);
+            let (fence, never) = (
+                device.new_fence(),
+                device.new_shared_event().expect("event"),
+            );
+            let submissions = || device.counters().metrics().submissions;
+            behind_held_update(name, &device, |a, b| {
+                let updater = a.command_buffer().expect("a command buffer");
+                let mut blit = updater.blit_command_encoder().expect("an encoder");
+                blit.fill_buffer(&written, 0..64, 0x5a).expect("a fill");
+                blit.update_fence(&fence).expect("an update");
+                blit.end_encoding();
+                (updater.encode_wait_for_event(never.as_event(), 1)).expect("an event wait");
+                let mut blit = updater.blit_command_encoder().expect("an encoder");
+                blit.fill_buffer(&written, 0..64, 0x6b).expect("a fill");
+                blit.end_encoding();
+                updater.commit().expect("a commit");
+                let work = &device.core().work;
+                within("the first part in the group held", || {
+                    work.in_flight(updater.queue()) == (IN_FLIGHT, true)
+                });
+                let before = submissions();
+                a.abandon();
+                within("the group sent", || submissions() > before);
                 let waiter = b.command_buffer().expect("a command buffer");
                 let mut compute =
                     (waiter.compute_command_encoder(DispatchType::Serial)).expect("an encoder");

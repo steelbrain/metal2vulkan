@@ -3045,10 +3045,15 @@ impl WorkState {
         // One the command buffer first writes whole takes none, its own copy back to come, where
         // the batch holds the command buffer whole. Where another submission carries a segment of
         // it, it still takes it: the write may be in a later one, behind another queue's read, or
-        // was in an earlier one, and what another queue wrote into the buffer since is owed.
+        // was in an earlier one, and what another queue wrote into the buffer since is owed. So
+        // does one that ended after its first segments joined the group (`Work::abandon`): they go
+        // in it, and its later ones, a whole write among them, never do.
+        let ran = |pending: &Pending, error: &Option<CommandBufferError>| {
+            error.is_none() || pending.next > 0
+        };
         let readers = (batch.finished.iter())
-            .filter(|(_, _, error)| error.is_none())
-            .map(|(_, pending, _)| (pending, true))
+            .filter(|(_, pending, error)| ran(pending, error))
+            .map(|(_, pending, error)| (pending, error.is_none()))
             .chain(head.map(|pending| (pending, false)))
             .filter(|(pending, _)| {
                 !pending.gpu.managed_imaged.is_empty() && !pending.gpu.is_empty()
@@ -3151,7 +3156,7 @@ impl WorkState {
         }
         for ((_, pending, error), &part) in (batch.finished.iter_mut()).zip(&batch.parts_of) {
             pending.value = (first + part as u64).min(value);
-            if error.is_none() {
+            if ran(pending, error) {
                 pending.gpu.fences.submitted(pending.value);
             }
         }
@@ -3397,9 +3402,17 @@ fn end(fifo: Fifo, error: impl Fn(Option<&Pending>) -> CommandBufferError) -> Ve
         pending
     };
     let mut ended = Vec::new();
-    for (cb, pending, own) in fifo.group.into_iter().flat_map(|group| group.finished) {
-        let error = own.unwrap_or_else(|| error(Some(&pending)));
-        ended.push((cb, behind(pending), Some(error)));
+    if let Some(group) = fifo.group {
+        // Its writes of textures over a Managed buffer's device copy never run.
+        for (texture, ..) in &group.wrote {
+            if let Some(buffer) = texture.managed_over() {
+                buffer.over_entries().unpend(texture.id());
+            }
+        }
+        for (cb, pending, own) in group.finished {
+            let error = own.unwrap_or_else(|| error(Some(&pending)));
+            ended.push((cb, behind(pending), Some(error)));
+        }
     }
     for Entry {
         cb,
