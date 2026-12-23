@@ -17,12 +17,11 @@
 //! - With the device tests' stand-in for a device whose linear tiling of `R32_UINT` and `R32_SINT`
 //!   lacks `VK_FORMAT_FEATURE_2_STORAGE_IMAGE_ATOMIC_BIT` (`Stands::linear_atomics_dropped`), the
 //!   texture is the counted copy for `LinearFeatures`, which `Buffer::texture_copy_cause` answers
-//!   before the make, and the dispatches count their copies in
-//!   `Metrics::over_copies_linear_features`.
+//!   before the make, and the dispatches count their copies under it (`Metrics::over`).
 //! - Without it, the texture takes the form the device's own format features give it, which the
 //!   test does not judge: in place, or copied. It prints one line,
 //!   `M2V-OVER-VIEWS <deviceName> in_place|copy linear_features=<n>`, `n` being
-//!   `Metrics::over_copies_linear_features` after the two dispatches (the metric counts each copy
+//!   the copies counted under `LinearFeatures` after the two dispatches (each copy is counted
 //!   at its use, none at the make), and, where the texture is copied, ` missing=` and each listed
 //!   format whose linear tiling lacks a feature, with the features it lacks, then ` cause=` and the
 //!   copy's cause. A texture in place has no such format.
@@ -277,8 +276,13 @@ declare <4 x i32> @air.atomic_fetch_min_explicit_texture_2d.u.v4i32(ptr addrspac
         assert_eq!(command_buffer.error(), None, "{name}");
     }
 
+    /// The copies `device` has counted under `LinearFeatures`.
+    fn linear_features(device: &Device) -> u64 {
+        (device.counters().metrics().over(OverCause::LinearFeatures)).copies
+    }
+
     /// What a case found: the texture's form (its copy's cause, `None` in place), the device's
-    /// `over_copies_linear_features` after its dispatches, and each listed format whose linear
+    /// copies under `LinearFeatures` after its dispatches, and each listed format whose linear
     /// tiling lacks a feature, with what it lacks.
     struct Found {
         cause: Option<OverCause>,
@@ -349,7 +353,7 @@ declare <4 x i32> @air.atomic_fetch_min_explicit_texture_2d.u.v4i32(ptr addrspac
         }
         Found {
             cause,
-            linear_features: device.counters().metrics().over_copies_linear_features,
+            linear_features: linear_features(device),
             losses,
         }
     }
@@ -373,7 +377,7 @@ declare <4 x i32> @air.atomic_fetch_min_explicit_texture_2d.u.v4i32(ptr addrspac
         each_device(Label::LinearViewAtomics, |name, _, device| {
             let (slot, handle) = states(&device, &library);
             (device.core().stands.linear_atomics_dropped).store(true, Ordering::Relaxed);
-            let before = device.counters().metrics().over_copies_linear_features;
+            let before = linear_features(&device);
             let found = case(name, &device, (&slot, &handle));
             (device.core().stands.linear_atomics_dropped).store(false, Ordering::Relaxed);
             assert_eq!(

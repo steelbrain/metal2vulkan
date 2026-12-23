@@ -1064,91 +1064,159 @@ const SITES: usize = Site::PrivateArena as usize + 1;
 /// No Metal counterpart, as Metal makes no such copy: why a texture over a buffer
 /// ([`Buffer::new_texture`](crate::Buffer::new_texture)) lives in an image of its own that the
 /// device copies its bytes into and back, as the texture's making decides it, or, for one in place
-/// over host memory's import, its one restore pair: the [`Metrics`] pair its copies count in, and
-/// an [`OverCopyKind`]'s cause.
+/// over host memory's import, its one restore pair: what its copies count under
+/// ([`Metrics::over`]), and an [`OverCopyKind`]'s cause.
 #[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum OverCause {
-    /// The buffer's bytes are in host memory's import, and the device is discrete or virtual
+    /// The buffer's bytes are in host memory's import
+    /// ([`Device::import_host_memory`](crate::Device::import_host_memory)), and the device is
+    /// discrete or virtual
     /// ([`Device::has_unified_memory`](crate::Device::has_unified_memory) false) or its external
     /// image query offers no linear image of the texture's format and usage for its handle: the
-    /// copies at the texture's uses ([`Metrics::over_copies_host_memory`]).
+    /// copies in and back at the texture's uses.
     HostMemory,
     /// Not a copied texture: one in place over host memory's import, on an integrated or CPU
-    /// device, whose move home comes between a save of the bytes under it and their write-back,
-    /// one pair of copies in the texture's life, inside its make
-    /// ([`Metrics::over_copies_host_memory_restore`]).
+    /// device. An image made for that memory starts undefined, and its move from there may discard
+    /// the bytes, so its move home comes between a save of the bytes under it and their
+    /// write-back: one pair of copies in the texture's life, inside its make, which has them go in
+    /// the submit thread's next submission, the runtime's own or a group's, and returns once it
+    /// completed ([`Metrics::textures_in_place_over_imports`]).
     HostMemoryRestore,
-    /// A dma-buf's one import that takes no image here ([`Metrics::over_copies_dma_buf`]).
+    /// A dma-buf's one import (`Device::import_dma_buf`, on Unix) that takes no image here: the
+    /// device lacks `VK_EXT_queue_family_foreign`, or its external image query
+    /// (`VkPhysicalDeviceExternalImageFormatInfo`) takes no linear image of the texture's format,
+    /// usage and size for the handle, or only one dedicated to its memory.
     DmaBuf,
-    /// An import over several dma-bufs ([`Metrics::over_copies_dma_bufs`]).
+    /// An import over several dma-bufs (`Device::import_dma_bufs`, on Unix), whose buffer is
+    /// sparse.
     DmaBufs,
-    /// Memory dedicated to one object ([`Metrics::over_copies_dedicated`]).
+    /// Memory dedicated to one object, which no image of the runtime's is bound in
+    /// (`VUID-vkBindImageMemory-memory-10926`): an exported block's
+    /// ([`Device::new_exported_block`](crate::Device::new_exported_block)), dedicated to its
+    /// buffer; a surface's planes in its copy form lie in one.
     Dedicated,
-    /// An exported surface's buffer ([`Metrics::over_copies_surface`]).
+    /// An exported surface's buffer ([`Surface::buffer`](crate::Surface::buffer)).
     Surface,
-    /// A block whose memory spilled ([`Metrics::over_copies_spilled`]).
+    /// A Private block that spilled: its allocation went to another memory type than the Private
+    /// one, the device-local type being out of memory
+    /// ([`Gauges::spilled_bytes`](crate::Gauges::spilled_bytes)).
     Spilled,
-    /// No linear image of the format, usage and size ([`Metrics::over_copies_linear`]).
+    /// No linear image of the format, usage and size
+    /// (`vkGetPhysicalDeviceImageFormatProperties2` with linear tiling).
     Linear,
-    /// A format feature the linear tiling lacks ([`Metrics::over_copies_linear_features`]).
+    /// A feature the texture's usage uses that the format's optimal tiling has and its linear
+    /// tiling lacks (copies, sampling and its linear filter, a shader's reads, writes and atomics
+    /// without a format, rendering and blending).
     LinearFeatures,
     /// No linear image with the storage usage for the texture's views of another format, which
     /// Metal lets it write through (`PixelFormatView` with `ShaderWrite` usage), where the device
-    /// makes the plain linear image ([`Metrics::over_copies_view_storage`]).
+    /// makes the plain linear image: the texture's own format is one the device does not store,
+    /// and it lists a format for its views that the device does. The device's linear image query,
+    /// for the buffer's import handle where it has one, refuses the image with that usage
+    /// (`VK_IMAGE_CREATE_EXTENDED_USAGE_BIT`), or a listed format's linear tiling lacks the
+    /// storage features its optimal tiling has. The texture's own image is made with that usage,
+    /// so a write through such a view lands.
     ViewStorage,
-    /// The linear image's rows at another pitch ([`Metrics::over_copies_pitch`]).
+    /// The linear image's rows at another pitch than the texture's `bytes_per_row`, or its
+    /// subresource past its memory's start (`vkGetImageSubresourceLayout`).
     Pitch,
-    /// A render target's subresource or backing past its reach ([`Metrics::over_copies_render_reach`]).
+    /// A render target whose linear image's subresource or required backing ends past the
+    /// texture's own rows (its height times its pitch) or past the buffer's end.
     RenderReach,
-    /// A place off the image's alignment ([`Metrics::over_copies_alignment`]).
+    /// A place in the memory that is no multiple of the linear image's memory alignment
+    /// (`VkMemoryRequirements::alignment`).
     Alignment,
-    /// The linear image's other memory requirements ([`Metrics::over_copies_image_memory`]).
+    /// The linear image's other memory requirements: the device requires an allocation of its own
+    /// for it, its memory types exclude the memory's, or it ends past the memory's end.
     ImageMemory,
     /// A dma-buf's explicit `DRM_FORMAT_MOD_LINEAR` image whose one plane, at the texture's place
     /// in the dma-buf and at its `bytes_per_row`, ends past the dma-buf (its place plus its height
     /// of rows at that pitch), or the driver refuses
     /// (`VK_ERROR_INVALID_DRM_FORMAT_MODIFIER_PLANE_LAYOUT_EXT`), or the driver makes but lays at
     /// another offset or row pitch, or a driver-bug row says the driver reads at another pitch:
-    /// which of the four, its [`PlaneLayoutCause`] ([`Metrics::over_copies_plane_layout`], which
-    /// counts the four together).
+    /// which of the four, its [`PlaneLayoutCause`], which an [`OverCopyKind`] names; the four
+    /// count together.
     PlaneLayout(PlaneLayoutCause),
     /// A dma-buf's explicit `DRM_FORMAT_MOD_LINEAR` image whose own import of the dma-buf would
     /// pass half the device's `maxMemoryAllocationCount` in such imports
     /// ([`Gauges::over_imports`](crate::Gauges::over_imports)) or its `maxMemoryAllocationCount`
-    /// of live allocations, or finds no fd to spare for its duplicate of the dma-buf's fd (its
-    /// own, or the block's, which a block whose import found none holds none of)
-    /// ([`Metrics::over_copies_allocations`]).
+    /// of live allocations ([`Gauges::blocks`](crate::Gauges::blocks)), or finds no fd to spare
+    /// for its duplicate of the dma-buf's fd (its own, or the block's, which a block whose import
+    /// found none holds none of).
     Allocations,
 }
 
 impl OverCause {
-    /// Its place in the counters' arrays by cause ([`Metrics`]' pair and unkept kinds of each
-    /// cause): the four [`PlaneLayoutCause`]s share [`OverCause::PlaneLayout`]'s.
-    const fn index(self) -> usize {
+    /// Every cause, in the order of [`Metrics::over_by_cause`], the four [`PlaneLayoutCause`]s as
+    /// one: a reader of each cause's copies takes them by [`Metrics::over`].
+    pub const ALL: [OverCause; 16] = [
+        OverCause::HostMemory,
+        OverCause::HostMemoryRestore,
+        OverCause::DmaBuf,
+        OverCause::DmaBufs,
+        OverCause::Dedicated,
+        OverCause::Surface,
+        OverCause::Spilled,
+        OverCause::Linear,
+        OverCause::LinearFeatures,
+        OverCause::ViewStorage,
+        OverCause::Pitch,
+        OverCause::RenderReach,
+        OverCause::Alignment,
+        OverCause::ImageMemory,
+        OverCause::PlaneLayout(PlaneLayoutCause::PastDmaBuf),
+        OverCause::Allocations,
+    ];
+
+    /// The cause's place in [`Metrics::over_by_cause`] and its name ([`name`](Self::name)).
+    const fn place(self) -> (usize, &'static str) {
         match self {
-            OverCause::HostMemory => 0,
-            OverCause::HostMemoryRestore => 1,
-            OverCause::DmaBuf => 2,
-            OverCause::DmaBufs => 3,
-            OverCause::Dedicated => 4,
-            OverCause::Surface => 5,
-            OverCause::Spilled => 6,
-            OverCause::Linear => 7,
-            OverCause::LinearFeatures => 8,
-            OverCause::ViewStorage => 9,
-            OverCause::Pitch => 10,
-            OverCause::RenderReach => 11,
-            OverCause::Alignment => 12,
-            OverCause::ImageMemory => 13,
-            OverCause::PlaneLayout(_) => 14,
-            OverCause::Allocations => 15,
+            OverCause::HostMemory => (0, "host_memory"),
+            OverCause::HostMemoryRestore => (1, "host_memory_restore"),
+            OverCause::DmaBuf => (2, "dma_buf"),
+            OverCause::DmaBufs => (3, "dma_bufs"),
+            OverCause::Dedicated => (4, "dedicated"),
+            OverCause::Surface => (5, "surface"),
+            OverCause::Spilled => (6, "spilled"),
+            OverCause::Linear => (7, "linear"),
+            OverCause::LinearFeatures => (8, "linear_features"),
+            OverCause::ViewStorage => (9, "view_storage"),
+            OverCause::Pitch => (10, "pitch"),
+            OverCause::RenderReach => (11, "render_reach"),
+            OverCause::Alignment => (12, "alignment"),
+            OverCause::ImageMemory => (13, "image_memory"),
+            OverCause::PlaneLayout(_) => (14, "plane_layout"),
+            OverCause::Allocations => (15, "allocations"),
         }
+    }
+
+    /// The cause's place in [`Metrics::over_by_cause`] and in [`ALL`](Self::ALL): the four
+    /// [`PlaneLayoutCause`]s share one.
+    pub const fn index(self) -> usize {
+        self.place().0
+    }
+
+    /// The cause's name in lower case, its words joined by `_` (`pitch`, `dma_buf`), for a
+    /// report's keys: the four [`PlaneLayoutCause`]s share `plane_layout`.
+    pub const fn name(self) -> &'static str {
+        self.place().1
     }
 }
 
-/// The number of places in the counters' arrays by cause ([`OverCause::index`]).
-const OVER_CAUSES: usize = OverCause::Allocations.index() + 1;
+/// No Metal counterpart, as Metal makes no such copy: the copies of textures over buffers of one
+/// [`OverCause`] ([`Metrics::over`]).
+#[non_exhaustive]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct OverCopies {
+    /// Of [`Metrics::over_copies`], those of the cause.
+    pub copies: u64,
+    /// Their bytes, which count in [`Metrics::over_copy_bytes`] too.
+    pub bytes: u64,
+    /// Of [`copies`](Self::copies), those of a kind [`Counters::over_copy_kinds`] does not name
+    /// ([`Metrics::over_copies_unkept_kind`]).
+    pub unkept: u64,
+}
 
 /// No Metal counterpart, as Metal makes no such copy: which check found the one plane of a
 /// dma-buf's explicit `DRM_FORMAT_MOD_LINEAR` image, at the texture's place in the dma-buf and at
@@ -1403,14 +1471,12 @@ struct Atomics {
     over_copy_bytes_imported: AtomicU64,
     over_copy_bytes_private: AtomicU64,
     over_copy_bytes_shared: AtomicU64,
-    /// Each [`OverCause`]'s over-copies, at its index: their count and bytes. Their sums are
-    /// [`Metrics::over_copies`] and [`Metrics::over_copy_bytes`].
-    over_by_cause: [[AtomicU64; 2]; OVER_CAUSES],
+    /// Each [`OverCause`]'s [`OverCopies`], at its index, in that struct's order: the copies, their
+    /// bytes and those of a kind not kept. Their sums are [`Metrics::over_copies`],
+    /// [`Metrics::over_copy_bytes`] and [`Metrics::over_copies_unkept_kind`].
+    over_by_cause: [[AtomicU64; 3]; OverCause::ALL.len()],
     /// The first [`OVER_COPY_KINDS`] kinds copied, in that order ([`Counters::over_copy_kinds`]).
     over_kinds: Mutex<Vec<OverCopyKind>>,
-    /// Each [`OverCause`]'s copies of a kind not kept, at its index; their sum is
-    /// [`Metrics::over_copies_unkept_kind`].
-    over_unkept_by_cause: [AtomicU64; OVER_CAUSES],
     attachment_read_copies: AtomicU64,
     attachment_read_copy_bytes_own_pixel: AtomicU64,
     attachment_read_copy_bytes_whole_texture: AtomicU64,
@@ -2512,8 +2578,8 @@ impl Counters {
     /// imported block (`imported`), in [`Metrics::over_copies_imported`] and
     /// [`Metrics::over_copy_bytes_imported`]; by the class of the memory those bytes are in
     /// (`class`, `None` for a Managed buffer's device copy), in
-    /// [`Metrics::over_copy_bytes_private`] or [`Metrics::over_copy_bytes_shared`]; in the pair of
-    /// the texture's cause; and its `kind` kept where it is new and fewer than
+    /// [`Metrics::over_copy_bytes_private`] or [`Metrics::over_copy_bytes_shared`]; under the
+    /// texture's cause ([`Metrics::over`]); and its `kind` kept where it is new and fewer than
     /// [`OVER_COPY_KINDS`] are kept, else, new, in [`Metrics::over_copies_unkept_kind`] under its
     /// cause.
     pub(crate) fn over_copied(
@@ -2536,7 +2602,7 @@ impl Counters {
             };
             class_bytes.fetch_add(bytes, Relaxed);
         }
-        let [copies, copy_bytes] = &a.over_by_cause[kind.cause.index()];
+        let [copies, copy_bytes, unkept] = &a.over_by_cause[kind.cause.index()];
         copies.fetch_add(1, Relaxed);
         copy_bytes.fetch_add(bytes, Relaxed);
         let mut kinds = (a.over_kinds.lock()).unwrap_or_else(PoisonError::into_inner);
@@ -2546,7 +2612,7 @@ impl Counters {
         if kinds.len() < OVER_COPY_KINDS {
             kinds.push(kind);
         } else {
-            a.over_unkept_by_cause[kind.cause.index()].fetch_add(1, Relaxed);
+            unkept.fetch_add(1, Relaxed);
         }
     }
 
@@ -2565,7 +2631,7 @@ impl Counters {
     /// in the order first copied, from the `from`th on. A reader that passes the number it has
     /// read gets each kind once, as it is first copied. Once 256 are kept, a copy of a kind not
     /// among them counts in [`Metrics::over_copies_unkept_kind`] instead, and in its cause's
-    /// `over_copies_unkept_kind_` field.
+    /// [`OverCopies::unkept`].
     pub fn over_copy_kinds(&self, from: usize) -> Vec<OverCopyKind> {
         let kinds = (self.atomics.over_kinds.lock()).unwrap_or_else(PoisonError::into_inner);
         kinds.get(from..).unwrap_or_default().to_vec()
@@ -3012,15 +3078,15 @@ impl Counters {
                 over_20_ms: over_20.load(Relaxed),
             }
         };
-        // The plane layout's causes count in one place ([`OverCause::index`]).
-        const PLANE_LAYOUT: OverCause = OverCause::PlaneLayout(PlaneLayoutCause::PastDmaBuf);
-        let over =
-            |cause: OverCause| (a.over_by_cause[cause.index()].each_ref()).map(|n| n.load(Relaxed));
-        let over_sum = |at: usize| (a.over_by_cause.iter().map(|n| n[at].load(Relaxed))).sum();
-        let unkept = |cause: OverCause| a.over_unkept_by_cause[cause.index()].load(Relaxed);
-        let unkept_kinds = (a.over_unkept_by_cause.iter())
-            .map(|n| n.load(Relaxed))
-            .sum();
+        let over = (a.over_by_cause.each_ref()).map(|of| {
+            let [copies, bytes, unkept] = of.each_ref().map(|n| n.load(Relaxed));
+            OverCopies {
+                copies,
+                bytes,
+                unkept,
+            }
+        });
+        let over_sum = |of: fn(&OverCopies) -> u64| over.iter().map(of).sum();
         let stage = |stage: Stage| (a.stages[stage as usize].each_ref()).map(|n| n.load(Relaxed));
         let stage_nanos = |stage: Stage| a.stage_nanos[stage as usize].load(Relaxed);
         // A dispatch's barrier counts in one source, and each barrier in one cause; their sums
@@ -3245,61 +3311,14 @@ impl Counters {
             longest_unsubmitted_nanos: unsubmitted_nanos,
             longest_unsubmitted_at: unsubmitted_at,
             longest_unsubmitted_cause: unsubmitted_cause,
-            over_copies: over_sum(0),
-            over_copy_bytes: over_sum(1),
+            over_copies: over_sum(|of| of.copies),
+            over_copy_bytes: over_sum(|of| of.bytes),
             over_copies_imported: a.over_copies_imported.load(Relaxed),
             over_copy_bytes_imported: a.over_copy_bytes_imported.load(Relaxed),
             over_copy_bytes_private: a.over_copy_bytes_private.load(Relaxed),
             over_copy_bytes_shared: a.over_copy_bytes_shared.load(Relaxed),
-            over_copies_host_memory: over(OverCause::HostMemory)[0],
-            over_copy_bytes_host_memory: over(OverCause::HostMemory)[1],
-            over_copies_host_memory_restore: over(OverCause::HostMemoryRestore)[0],
-            over_copy_bytes_host_memory_restore: over(OverCause::HostMemoryRestore)[1],
-            over_copies_dma_buf: over(OverCause::DmaBuf)[0],
-            over_copy_bytes_dma_buf: over(OverCause::DmaBuf)[1],
-            over_copies_dma_bufs: over(OverCause::DmaBufs)[0],
-            over_copy_bytes_dma_bufs: over(OverCause::DmaBufs)[1],
-            over_copies_dedicated: over(OverCause::Dedicated)[0],
-            over_copy_bytes_dedicated: over(OverCause::Dedicated)[1],
-            over_copies_surface: over(OverCause::Surface)[0],
-            over_copy_bytes_surface: over(OverCause::Surface)[1],
-            over_copies_spilled: over(OverCause::Spilled)[0],
-            over_copy_bytes_spilled: over(OverCause::Spilled)[1],
-            over_copies_linear: over(OverCause::Linear)[0],
-            over_copy_bytes_linear: over(OverCause::Linear)[1],
-            over_copies_linear_features: over(OverCause::LinearFeatures)[0],
-            over_copy_bytes_linear_features: over(OverCause::LinearFeatures)[1],
-            over_copies_view_storage: over(OverCause::ViewStorage)[0],
-            over_copy_bytes_view_storage: over(OverCause::ViewStorage)[1],
-            over_copies_pitch: over(OverCause::Pitch)[0],
-            over_copy_bytes_pitch: over(OverCause::Pitch)[1],
-            over_copies_render_reach: over(OverCause::RenderReach)[0],
-            over_copy_bytes_render_reach: over(OverCause::RenderReach)[1],
-            over_copies_alignment: over(OverCause::Alignment)[0],
-            over_copy_bytes_alignment: over(OverCause::Alignment)[1],
-            over_copies_image_memory: over(OverCause::ImageMemory)[0],
-            over_copy_bytes_image_memory: over(OverCause::ImageMemory)[1],
-            over_copies_plane_layout: over(PLANE_LAYOUT)[0],
-            over_copy_bytes_plane_layout: over(PLANE_LAYOUT)[1],
-            over_copies_allocations: over(OverCause::Allocations)[0],
-            over_copy_bytes_allocations: over(OverCause::Allocations)[1],
-            over_copies_unkept_kind: unkept_kinds,
-            over_copies_unkept_kind_host_memory: unkept(OverCause::HostMemory),
-            over_copies_unkept_kind_host_memory_restore: unkept(OverCause::HostMemoryRestore),
-            over_copies_unkept_kind_dma_buf: unkept(OverCause::DmaBuf),
-            over_copies_unkept_kind_dma_bufs: unkept(OverCause::DmaBufs),
-            over_copies_unkept_kind_dedicated: unkept(OverCause::Dedicated),
-            over_copies_unkept_kind_surface: unkept(OverCause::Surface),
-            over_copies_unkept_kind_spilled: unkept(OverCause::Spilled),
-            over_copies_unkept_kind_linear: unkept(OverCause::Linear),
-            over_copies_unkept_kind_linear_features: unkept(OverCause::LinearFeatures),
-            over_copies_unkept_kind_view_storage: unkept(OverCause::ViewStorage),
-            over_copies_unkept_kind_pitch: unkept(OverCause::Pitch),
-            over_copies_unkept_kind_render_reach: unkept(OverCause::RenderReach),
-            over_copies_unkept_kind_alignment: unkept(OverCause::Alignment),
-            over_copies_unkept_kind_image_memory: unkept(OverCause::ImageMemory),
-            over_copies_unkept_kind_plane_layout: unkept(PLANE_LAYOUT),
-            over_copies_unkept_kind_allocations: unkept(OverCause::Allocations),
+            over_by_cause: over,
+            over_copies_unkept_kind: over_sum(|of| of.unkept),
             attachment_read_copies: a.attachment_read_copies.load(Relaxed),
             attachment_read_copy_bytes: own_pixel + whole_texture,
             attachment_read_copy_bytes_own_pixel: own_pixel,
@@ -4788,170 +4807,16 @@ pub struct Metrics {
     /// whose buffer still lived. That upload makes each, counted in
     /// [`over_copies`](Self::over_copies) too.
     pub managed_over_release_copies: u64,
-    /// Of [`over_copies`](Self::over_copies), those of a texture over a buffer in host memory's
-    /// import ([`Device::import_host_memory`](crate::Device::import_host_memory)) at its uses: on a
-    /// discrete or virtual device
-    /// ([`Device::has_unified_memory`](crate::Device::has_unified_memory) false), and where the
-    /// device's external image query offers no linear image of the texture's format and usage for
-    /// host memory's handle, the texture's copies in and back.
-    pub over_copies_host_memory: u64,
-    /// The bytes of those copies, which count in [`over_copy_bytes`](Self::over_copy_bytes) too.
-    pub over_copy_bytes_host_memory: u64,
-    /// Of [`over_copies`](Self::over_copies), those of a texture in place over a buffer in host
-    /// memory's import, on an integrated or CPU device: two in the texture's life, inside its
-    /// make, which has them go in the submit thread's next submission, the runtime's own or a
-    /// group's, and returns once it completed.
-    /// An image made for that memory starts undefined, and its move from there may discard the
-    /// bytes, so the move comes between a save of the bytes under it and their write-back
-    /// ([`textures_in_place_over_imports`](Self::textures_in_place_over_imports)).
-    pub over_copies_host_memory_restore: u64,
-    /// The bytes of those copies, which count in [`over_copy_bytes`](Self::over_copy_bytes) too.
-    pub over_copy_bytes_host_memory_restore: u64,
-    /// Of [`over_copies`](Self::over_copies), those of a texture over a buffer in a dma-buf's one import (`Device::import_dma_buf`, on
-    /// Unix) on a device without `VK_EXT_queue_family_foreign`, or whose external image query
-    /// (`VkPhysicalDeviceExternalImageFormatInfo`) takes no linear image of the texture's format,
-    /// usage and size for the handle, or only one dedicated to its memory.
-    pub over_copies_dma_buf: u64,
-    /// The bytes of those copies, which count in [`over_copy_bytes`](Self::over_copy_bytes) too.
-    pub over_copy_bytes_dma_buf: u64,
-    /// Of [`over_copies`](Self::over_copies), those of a texture over a buffer in an import over several dma-bufs
-    /// (`Device::import_dma_bufs`, on Unix), whose buffer is sparse.
-    pub over_copies_dma_bufs: u64,
-    /// The bytes of those copies, which count in [`over_copy_bytes`](Self::over_copy_bytes) too.
-    pub over_copy_bytes_dma_bufs: u64,
-    /// Of [`over_copies`](Self::over_copies), those of a texture over a buffer in memory dedicated to one object, which no image of the
-    /// runtime's is bound in (`VUID-vkBindImageMemory-memory-10926`): an exported block's
-    /// ([`Device::new_exported_block`](crate::Device::new_exported_block)), dedicated to its
-    /// buffer; a surface's planes in its copy form lie in one.
-    pub over_copies_dedicated: u64,
-    /// The bytes of those copies, which count in [`over_copy_bytes`](Self::over_copy_bytes) too.
-    pub over_copy_bytes_dedicated: u64,
-    /// Of [`over_copies`](Self::over_copies), those of a texture over an exported surface's buffer
-    /// ([`Surface::buffer`](crate::Surface::buffer)).
-    pub over_copies_surface: u64,
-    /// The bytes of those copies, which count in [`over_copy_bytes`](Self::over_copy_bytes) too.
-    pub over_copy_bytes_surface: u64,
-    /// Of [`over_copies`](Self::over_copies), those of a texture over a buffer in a Private block that spilled: its allocation went to
-    /// another memory type than the Private one, the device-local type being out of memory
-    /// ([`Gauges::spilled_bytes`](crate::Gauges::spilled_bytes)).
-    pub over_copies_spilled: u64,
-    /// The bytes of those copies, which count in [`over_copy_bytes`](Self::over_copy_bytes) too.
-    pub over_copy_bytes_spilled: u64,
-    /// Of [`over_copies`](Self::over_copies), those of a texture over a buffer the device makes no linear image of, for its format, usage and
-    /// size (`vkGetPhysicalDeviceImageFormatProperties2` with linear tiling).
-    pub over_copies_linear: u64,
-    /// The bytes of those copies, which count in [`over_copy_bytes`](Self::over_copy_bytes) too.
-    pub over_copy_bytes_linear: u64,
-    /// Of [`over_copies`](Self::over_copies), those of a texture over a buffer whose format's linear tiling lacks a feature its usage uses
-    /// that the format's optimal tiling has (copies, sampling and its linear filter, a shader's
-    /// reads, writes and atomics without a format, rendering and blending).
-    pub over_copies_linear_features: u64,
-    /// The bytes of those copies, which count in [`over_copy_bytes`](Self::over_copy_bytes) too.
-    pub over_copy_bytes_linear_features: u64,
-    /// Of [`over_copies`](Self::over_copies), those of a texture over a buffer of `PixelFormatView`
-    /// and `ShaderWrite` usage, whose own format the device does not store and which lists a format
-    /// for its views that the device does, where the device makes its linear image plain but not
-    /// with the storage usage for those views (`VK_IMAGE_CREATE_EXTENDED_USAGE_BIT`): its linear
-    /// image query, for the buffer's import handle where it has one, refuses that image, or a
-    /// listed format's linear tiling lacks the storage features its optimal tiling has. The
-    /// texture's own image is made with that usage, so a write through such a view lands.
-    pub over_copies_view_storage: u64,
-    /// The bytes of those copies, which count in [`over_copy_bytes`](Self::over_copy_bytes) too.
-    pub over_copy_bytes_view_storage: u64,
-    /// Of [`over_copies`](Self::over_copies), those of a texture over a buffer whose linear image the device lays at another row pitch than
-    /// the texture's `bytes_per_row`, or with its subresource past its memory's start
-    /// (`vkGetImageSubresourceLayout`).
-    pub over_copies_pitch: u64,
-    /// The bytes of those copies, which count in [`over_copy_bytes`](Self::over_copy_bytes) too.
-    pub over_copy_bytes_pitch: u64,
-    /// Of [`over_copies`](Self::over_copies), those of a render target over a buffer whose linear
-    /// image's subresource or required backing ends past the texture's own rows (its height
-    /// times its pitch) or past the buffer's end.
-    pub over_copies_render_reach: u64,
-    /// The bytes of those copies, which count in [`over_copy_bytes`](Self::over_copy_bytes) too.
-    pub over_copy_bytes_render_reach: u64,
-    /// Of [`over_copies`](Self::over_copies), those of a texture over a buffer whose place in its memory is not a multiple of its linear
-    /// image's memory alignment (`VkMemoryRequirements::alignment`).
-    pub over_copies_alignment: u64,
-    /// The bytes of those copies, which count in [`over_copy_bytes`](Self::over_copy_bytes) too.
-    pub over_copy_bytes_alignment: u64,
-    /// Of [`over_copies`](Self::over_copies), those of a texture over a buffer whose linear image's other memory requirements its memory does
-    /// not meet: the device requires an allocation of its own for it, its memory types exclude
-    /// the memory's, or it ends past the memory's end.
-    pub over_copies_image_memory: u64,
-    /// The bytes of those copies, which count in [`over_copy_bytes`](Self::over_copy_bytes) too.
-    pub over_copy_bytes_image_memory: u64,
-    /// Of [`over_copies`](Self::over_copies), those of a texture over a buffer in a dma-buf's one import
-    /// whose explicit `DRM_FORMAT_MOD_LINEAR` image's one plane, at the texture's place in the
-    /// dma-buf and its `bytes_per_row`, ends past the dma-buf, the driver refuses
-    /// (`VK_ERROR_INVALID_DRM_FORMAT_MODIFIER_PLANE_LAYOUT_EXT`), the driver lays elsewhere, or a
-    /// driver-bug row says the driver reads elsewhere ([`OverCause::PlaneLayout`]); each copied
-    /// kind's cause names which ([`PlaneLayoutCause`], [`OverCopyKind::cause`]).
-    pub over_copies_plane_layout: u64,
-    /// The bytes of those copies, which count in [`over_copy_bytes`](Self::over_copy_bytes) too.
-    pub over_copy_bytes_plane_layout: u64,
-    /// Of [`over_copies`](Self::over_copies), those of a texture over a buffer in a dma-buf's one
-    /// import whose explicit `DRM_FORMAT_MOD_LINEAR` image would take its own import of the
-    /// dma-buf past half the device's `maxMemoryAllocationCount` in such imports
-    /// ([`Gauges::over_imports`](crate::Gauges::over_imports)) or its `maxMemoryAllocationCount`
-    /// of live allocations ([`Gauges::blocks`](crate::Gauges::blocks)), or with no fd to spare
-    /// for its duplicate of the dma-buf's fd ([`OverCause::Allocations`]).
-    pub over_copies_allocations: u64,
-    /// The bytes of those copies, which count in [`over_copy_bytes`](Self::over_copy_bytes) too.
-    pub over_copy_bytes_allocations: u64,
+    /// The [`over_copies`](Self::over_copies) by why each texture is copied, the cause its making
+    /// found, each cause's at its [`OverCause::index`] ([`over`](Self::over) reads one): their
+    /// sums are [`over_copies`](Self::over_copies), [`over_copy_bytes`](Self::over_copy_bytes) and
+    /// [`over_copies_unkept_kind`](Self::over_copies_unkept_kind).
+    pub over_by_cause: [OverCopies; OverCause::ALL.len()],
     /// Of [`over_copies`](Self::over_copies), those of a kind
     /// [`Counters::over_copy_kinds`] does not name: first copied once it held its 256 kinds. Not
-    /// 0 says the kinds are full and the copies are not all named; the
-    /// `over_copies_unkept_kind_` fields say which causes those copies had, one field a cause.
+    /// 0 says the kinds are full and the copies are not all named; each cause's
+    /// [`OverCopies::unkept`] says how many of them it had.
     pub over_copies_unkept_kind: u64,
-    /// Of [`over_copies_unkept_kind`](Self::over_copies_unkept_kind), those of
-    /// [`OverCause::HostMemory`]: they count in [`over_copies_host_memory`](Self::over_copies_host_memory) too.
-    pub over_copies_unkept_kind_host_memory: u64,
-    /// Of [`over_copies_unkept_kind`](Self::over_copies_unkept_kind), those of
-    /// [`OverCause::HostMemoryRestore`]: they count in [`over_copies_host_memory_restore`](Self::over_copies_host_memory_restore) too.
-    pub over_copies_unkept_kind_host_memory_restore: u64,
-    /// Of [`over_copies_unkept_kind`](Self::over_copies_unkept_kind), those of
-    /// [`OverCause::DmaBuf`]: they count in [`over_copies_dma_buf`](Self::over_copies_dma_buf) too.
-    pub over_copies_unkept_kind_dma_buf: u64,
-    /// Of [`over_copies_unkept_kind`](Self::over_copies_unkept_kind), those of
-    /// [`OverCause::DmaBufs`]: they count in [`over_copies_dma_bufs`](Self::over_copies_dma_bufs) too.
-    pub over_copies_unkept_kind_dma_bufs: u64,
-    /// Of [`over_copies_unkept_kind`](Self::over_copies_unkept_kind), those of
-    /// [`OverCause::Dedicated`]: they count in [`over_copies_dedicated`](Self::over_copies_dedicated) too.
-    pub over_copies_unkept_kind_dedicated: u64,
-    /// Of [`over_copies_unkept_kind`](Self::over_copies_unkept_kind), those of
-    /// [`OverCause::Surface`]: they count in [`over_copies_surface`](Self::over_copies_surface) too.
-    pub over_copies_unkept_kind_surface: u64,
-    /// Of [`over_copies_unkept_kind`](Self::over_copies_unkept_kind), those of
-    /// [`OverCause::Spilled`]: they count in [`over_copies_spilled`](Self::over_copies_spilled) too.
-    pub over_copies_unkept_kind_spilled: u64,
-    /// Of [`over_copies_unkept_kind`](Self::over_copies_unkept_kind), those of
-    /// [`OverCause::Linear`]: they count in [`over_copies_linear`](Self::over_copies_linear) too.
-    pub over_copies_unkept_kind_linear: u64,
-    /// Of [`over_copies_unkept_kind`](Self::over_copies_unkept_kind), those of
-    /// [`OverCause::LinearFeatures`]: they count in [`over_copies_linear_features`](Self::over_copies_linear_features) too.
-    pub over_copies_unkept_kind_linear_features: u64,
-    /// Of [`over_copies_unkept_kind`](Self::over_copies_unkept_kind), those of
-    /// [`OverCause::ViewStorage`]: they count in [`over_copies_view_storage`](Self::over_copies_view_storage) too.
-    pub over_copies_unkept_kind_view_storage: u64,
-    /// Of [`over_copies_unkept_kind`](Self::over_copies_unkept_kind), those of
-    /// [`OverCause::Pitch`]: they count in [`over_copies_pitch`](Self::over_copies_pitch) too.
-    pub over_copies_unkept_kind_pitch: u64,
-    /// Of [`over_copies_unkept_kind`](Self::over_copies_unkept_kind), those of
-    /// [`OverCause::RenderReach`]: they count in [`over_copies_render_reach`](Self::over_copies_render_reach) too.
-    pub over_copies_unkept_kind_render_reach: u64,
-    /// Of [`over_copies_unkept_kind`](Self::over_copies_unkept_kind), those of
-    /// [`OverCause::Alignment`]: they count in [`over_copies_alignment`](Self::over_copies_alignment) too.
-    pub over_copies_unkept_kind_alignment: u64,
-    /// Of [`over_copies_unkept_kind`](Self::over_copies_unkept_kind), those of
-    /// [`OverCause::ImageMemory`]: they count in [`over_copies_image_memory`](Self::over_copies_image_memory) too.
-    pub over_copies_unkept_kind_image_memory: u64,
-    /// Of [`over_copies_unkept_kind`](Self::over_copies_unkept_kind), those of
-    /// [`OverCause::PlaneLayout`]: they count in [`over_copies_plane_layout`](Self::over_copies_plane_layout) too.
-    pub over_copies_unkept_kind_plane_layout: u64,
-    /// Of [`over_copies_unkept_kind`](Self::over_copies_unkept_kind), those of
-    /// [`OverCause::Allocations`]: they count in [`over_copies_allocations`](Self::over_copies_allocations) too.
-    pub over_copies_unkept_kind_allocations: u64,
     /// Idle allocations freed: by the block-maker thread one at a time, each once it had been idle,
     /// holding no live block, for 250 ms and for 1,024 of the device's events (its takes of blocks,
     /// its copies' spans of the staging regions and its command buffers committed), or once the
@@ -5125,7 +4990,7 @@ pub struct Metrics {
     /// ([`external_acquires`](Self::external_acquires)), and over host memory's import
     /// ([`Device::import_host_memory`](crate::Device::import_host_memory)) on an integrated or CPU
     /// device, whose move home is between a save of the bytes under it and their write-back, two
-    /// copies in [`over_copies_host_memory_restore`](Self::over_copies_host_memory_restore). No
+    /// copies in [`over`](Self::over) of [`OverCause::HostMemoryRestore`]. No
     /// Metal counterpart: Metal's texture over a no-copy buffer is its bytes, with no move.
     pub textures_in_place_over_imports: u64,
     /// Contents lowered for a 4:2:2 texture (`GBGR422`, `BGRG422`): a compute or render state's
@@ -5218,7 +5083,7 @@ pub struct Metrics {
     pub surface_wait_submissions: u64,
     /// Makes of a texture in place over host memory's import that restored the bytes under its
     /// image (the two copies in
-    /// [`over_copies_host_memory_restore`](Self::over_copies_host_memory_restore)) and waited for
+    /// [`over`](Self::over) of [`OverCause::HostMemoryRestore`]) and waited for
     /// that restore on the make's thread ([`Buffer::new_texture`](crate::Buffer::new_texture),
     /// [`Buffer::new_texture_in_place`](crate::Buffer::new_texture_in_place) and their fenced
     /// forms), each counted once its wait returned. No Metal counterpart: Metal's make touches no
@@ -5588,6 +5453,14 @@ pub struct Metrics {
     /// (`vkUpdateDescriptorSets`), with set 2's make where its first second plane makes it; no
     /// bytes.
     pub texture_elements: Timed,
+}
+
+impl Metrics {
+    /// The copies of textures over buffers of `cause`, of
+    /// [`over_by_cause`](Self::over_by_cause).
+    pub const fn over(&self, cause: OverCause) -> OverCopies {
+        self.over_by_cause[cause.index()]
+    }
 }
 
 /// No Metal counterpart: the calls of one part of the consumer's takes, buffer makes and texture

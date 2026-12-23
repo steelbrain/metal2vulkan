@@ -752,7 +752,7 @@ mod on_device {
     /// A pass whose fragment function reads a two-plane target's red, green and blue
     /// (`xrf_fetch_read_rgb`, which writes them into colour 1 with alpha 0.25) through the
     /// attachment feedback loop, on a device whose image format query refuses its alpha plane the
-    /// loop's usage (the device tests' stand-in, `Core`'s `plane_loop_refused`): the plane is at
+    /// loop's usage (the device tests' stand-in, `Stands::plane_loop_refused`): the plane is at
     /// home where shaders read it, and the pass moves it out and back
     /// ([`Metrics::home_moves`](crate::Metrics::home_moves) 2, and 0 under unified image layouts),
     /// though the colour plane, of the same texture, moved to the feedback layout. A kernel then

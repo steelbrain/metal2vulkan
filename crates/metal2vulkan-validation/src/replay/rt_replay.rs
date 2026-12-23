@@ -205,6 +205,7 @@ use metal2vulkan::metal::format::{texel_buffer_form, TexelBufferForm};
 use metal2vulkan::metal::resource_word::TextureWord;
 use metal2vulkan::metal::TextureUsage;
 use metal2vulkan_devtools::metallib::{metallib, wrap, MtlbFunction};
+use metal2vulkan_runtime::OverCause;
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeSet, HashSet};
 use std::fs::File;
@@ -5364,25 +5365,11 @@ fn a_bytes_form_no_copy_buffer_is_an_import_and_a_descriptor_form_one_a_pool_buf
     // declines it for, as over #4 (another row pitch than 256, a start off its alignment, a
     // format or usage its linear tiling lacks, memory it cannot bind, a plane layout its driver
     // refuses, an import past the device's allocation count).
-    const DECLINES: [&str; 14] = [
-        "over_copies_pitch",
-        "over_copies_alignment",
-        "over_copies_linear",
-        "over_copies_linear_features",
-        "over_copies_view_storage",
-        "over_copies_render_reach",
-        "over_copies_image_memory",
-        "over_copies_plane_layout",
-        "over_copies_allocations",
-        "over_copies_spilled",
-        "over_copies_dedicated",
-        "over_copies_surface",
-        "over_copies_dma_buf",
-        "over_copies_dma_bufs",
-    ];
     let host_memory = executed["over_copies_host_memory"];
-    let declined: Vec<(&str, u64)> = (DECLINES.iter())
-        .map(|&cause| (&cause["over_copies_".len()..], executed[cause]))
+    let copies = |cause: OverCause| executed[format!("over_copies_{}", cause.name()).as_str()];
+    let declined: Vec<(&str, u64)> = (OverCause::ALL.into_iter())
+        .filter(|cause| !matches!(cause, OverCause::HostMemory | OverCause::HostMemoryRestore))
+        .map(|cause| (cause.name(), copies(cause)))
         .filter(|&(_, copies)| copies > 0)
         .collect();
     let declines: u64 = declined.iter().map(|&(_, copies)| copies).sum();

@@ -106,7 +106,7 @@ use metal2vulkan_runtime as rt;
 use places::{class_index, granule, Place, Places};
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::ops::Range;
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock};
 pub use videos::VideoHandle;
 
 /// What the play skipped because the runtime does not build it yet, and beside it the pipeline
@@ -522,6 +522,13 @@ const STAGES: [&str; 4] = [
     "gpu_run",
     "gpu_end_to_handler",
 ];
+
+/// Each cause's executed counters, its copies and their bytes (`rt::Metrics::over`), in
+/// `rt::OverCause::ALL`'s order.
+static OVER_KEYS: LazyLock<[[String; 2]; rt::OverCause::ALL.len()]> = LazyLock::new(|| {
+    rt::OverCause::ALL
+        .map(|cause| ["over_copies", "over_copy_bytes"].map(|of| format!("{of}_{}", cause.name())))
+});
 
 /// The executed counters of the completion thread's steps from a command buffer's GPU end to its
 /// handlers (`rt::Metrics::gpu_end_to_handler_steps_nanos`), all and the tail's, in its order.
@@ -3533,74 +3540,6 @@ impl Backend for NewRuntime {
                 "over_copy_bytes_before_clears",
                 metrics.over_copy_bytes_before_clears,
             ),
-            ("over_copies_host_memory", metrics.over_copies_host_memory),
-            (
-                "over_copy_bytes_host_memory",
-                metrics.over_copy_bytes_host_memory,
-            ),
-            (
-                "over_copies_host_memory_restore",
-                metrics.over_copies_host_memory_restore,
-            ),
-            (
-                "over_copy_bytes_host_memory_restore",
-                metrics.over_copy_bytes_host_memory_restore,
-            ),
-            ("over_copies_dma_buf", metrics.over_copies_dma_buf),
-            ("over_copy_bytes_dma_buf", metrics.over_copy_bytes_dma_buf),
-            ("over_copies_dma_bufs", metrics.over_copies_dma_bufs),
-            ("over_copy_bytes_dma_bufs", metrics.over_copy_bytes_dma_bufs),
-            ("over_copies_dedicated", metrics.over_copies_dedicated),
-            (
-                "over_copy_bytes_dedicated",
-                metrics.over_copy_bytes_dedicated,
-            ),
-            ("over_copies_surface", metrics.over_copies_surface),
-            ("over_copy_bytes_surface", metrics.over_copy_bytes_surface),
-            ("over_copies_spilled", metrics.over_copies_spilled),
-            ("over_copy_bytes_spilled", metrics.over_copy_bytes_spilled),
-            ("over_copies_linear", metrics.over_copies_linear),
-            ("over_copy_bytes_linear", metrics.over_copy_bytes_linear),
-            (
-                "over_copies_linear_features",
-                metrics.over_copies_linear_features,
-            ),
-            (
-                "over_copy_bytes_linear_features",
-                metrics.over_copy_bytes_linear_features,
-            ),
-            ("over_copies_view_storage", metrics.over_copies_view_storage),
-            (
-                "over_copy_bytes_view_storage",
-                metrics.over_copy_bytes_view_storage,
-            ),
-            ("over_copies_pitch", metrics.over_copies_pitch),
-            ("over_copy_bytes_pitch", metrics.over_copy_bytes_pitch),
-            ("over_copies_render_reach", metrics.over_copies_render_reach),
-            (
-                "over_copy_bytes_render_reach",
-                metrics.over_copy_bytes_render_reach,
-            ),
-            ("over_copies_alignment", metrics.over_copies_alignment),
-            (
-                "over_copy_bytes_alignment",
-                metrics.over_copy_bytes_alignment,
-            ),
-            ("over_copies_image_memory", metrics.over_copies_image_memory),
-            (
-                "over_copy_bytes_image_memory",
-                metrics.over_copy_bytes_image_memory,
-            ),
-            ("over_copies_plane_layout", metrics.over_copies_plane_layout),
-            (
-                "over_copy_bytes_plane_layout",
-                metrics.over_copy_bytes_plane_layout,
-            ),
-            ("over_copies_allocations", metrics.over_copies_allocations),
-            (
-                "over_copy_bytes_allocations",
-                metrics.over_copy_bytes_allocations,
-            ),
             ("attachment_read_copies", metrics.attachment_read_copies),
             (
                 "attachment_read_copy_bytes",
@@ -3818,6 +3757,10 @@ impl Backend for NewRuntime {
             ("not_attempted", self.skips.not_attempted_count()),
             ("gap_pipeline_ids", self.unanswered_pipeline_ids),
         ]);
+        for (&cause, [copies, bytes]) in rt::OverCause::ALL.iter().zip(&*OVER_KEYS) {
+            let over = metrics.over(cause);
+            read.extend([(copies.as_str(), over.copies), (bytes.as_str(), over.bytes)]);
+        }
         let steps = [
             metrics.gpu_end_to_handler_steps_nanos,
             metrics.gpu_end_to_handler_tail_steps_nanos,

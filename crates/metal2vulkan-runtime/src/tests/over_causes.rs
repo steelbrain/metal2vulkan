@@ -1,5 +1,5 @@
-//! The over-copies by cause: each counted copy of a texture over a buffer counts in the `Metrics`
-//! pair of the cause the texture's making decided, and in no other, and the counters name each
+//! The over-copies by cause: each counted copy of a texture over a buffer counts under the
+//! cause the texture's making decided (`Metrics::over`), and under no other, and the counters name each
 //! kind of copied texture (cause, pixel format, size, usage, pitch) once, up to their 256 kinds.
 //! Device-free, each cause's copy moves its own pair alone, each memory class's its own bytes
 //! alone, a kind at another pitch is another kind, and the kinds fill past their bound. Under a device cfg, on every device of the cfg's
@@ -22,85 +22,12 @@
 use crate::counters::{Counters, OverCause, OverCopyKind, PlaneLayoutCause, OVER_COPY_KINDS};
 use crate::{MemoryClass, Metrics, PixelFormat, TextureUsage};
 
-/// Every cause.
-const CAUSES: [OverCause; 16] = [
-    OverCause::HostMemory,
-    OverCause::HostMemoryRestore,
-    OverCause::DmaBuf,
-    OverCause::DmaBufs,
-    OverCause::Dedicated,
-    OverCause::Surface,
-    OverCause::Spilled,
-    OverCause::Linear,
-    OverCause::LinearFeatures,
-    OverCause::ViewStorage,
-    OverCause::Pitch,
-    OverCause::RenderReach,
-    OverCause::Alignment,
-    OverCause::ImageMemory,
-    OverCause::PlaneLayout(PlaneLayoutCause::Moved),
-    OverCause::Allocations,
-];
-
-/// `cause`'s pair of `metrics`: its copies and their bytes.
-fn pair(metrics: &Metrics, cause: OverCause) -> (u64, u64) {
-    let m = metrics;
-    match cause {
-        OverCause::HostMemory => (m.over_copies_host_memory, m.over_copy_bytes_host_memory),
-        OverCause::HostMemoryRestore => (
-            m.over_copies_host_memory_restore,
-            m.over_copy_bytes_host_memory_restore,
-        ),
-        OverCause::DmaBuf => (m.over_copies_dma_buf, m.over_copy_bytes_dma_buf),
-        OverCause::DmaBufs => (m.over_copies_dma_bufs, m.over_copy_bytes_dma_bufs),
-        OverCause::Dedicated => (m.over_copies_dedicated, m.over_copy_bytes_dedicated),
-        OverCause::Surface => (m.over_copies_surface, m.over_copy_bytes_surface),
-        OverCause::Spilled => (m.over_copies_spilled, m.over_copy_bytes_spilled),
-        OverCause::Linear => (m.over_copies_linear, m.over_copy_bytes_linear),
-        OverCause::LinearFeatures => (
-            m.over_copies_linear_features,
-            m.over_copy_bytes_linear_features,
-        ),
-        OverCause::ViewStorage => (m.over_copies_view_storage, m.over_copy_bytes_view_storage),
-        OverCause::Pitch => (m.over_copies_pitch, m.over_copy_bytes_pitch),
-        OverCause::RenderReach => (m.over_copies_render_reach, m.over_copy_bytes_render_reach),
-        OverCause::Alignment => (m.over_copies_alignment, m.over_copy_bytes_alignment),
-        OverCause::ImageMemory => (m.over_copies_image_memory, m.over_copy_bytes_image_memory),
-        OverCause::PlaneLayout(_) => (m.over_copies_plane_layout, m.over_copy_bytes_plane_layout),
-        OverCause::Allocations => (m.over_copies_allocations, m.over_copy_bytes_allocations),
-    }
-}
-
-/// `cause`'s copies of a kind the counters did not keep, of `metrics`.
-fn unkept(metrics: &Metrics, cause: OverCause) -> u64 {
-    let m = metrics;
-    match cause {
-        OverCause::HostMemory => m.over_copies_unkept_kind_host_memory,
-        OverCause::HostMemoryRestore => m.over_copies_unkept_kind_host_memory_restore,
-        OverCause::DmaBuf => m.over_copies_unkept_kind_dma_buf,
-        OverCause::DmaBufs => m.over_copies_unkept_kind_dma_bufs,
-        OverCause::Dedicated => m.over_copies_unkept_kind_dedicated,
-        OverCause::Surface => m.over_copies_unkept_kind_surface,
-        OverCause::Spilled => m.over_copies_unkept_kind_spilled,
-        OverCause::Linear => m.over_copies_unkept_kind_linear,
-        OverCause::LinearFeatures => m.over_copies_unkept_kind_linear_features,
-        OverCause::ViewStorage => m.over_copies_unkept_kind_view_storage,
-        OverCause::Pitch => m.over_copies_unkept_kind_pitch,
-        OverCause::RenderReach => m.over_copies_unkept_kind_render_reach,
-        OverCause::Alignment => m.over_copies_unkept_kind_alignment,
-        OverCause::ImageMemory => m.over_copies_unkept_kind_image_memory,
-        OverCause::PlaneLayout(_) => m.over_copies_unkept_kind_plane_layout,
-        OverCause::Allocations => m.over_copies_unkept_kind_allocations,
-    }
-}
-
-/// Each cause's pair moved from `before` to `after`, in [`CAUSES`] order.
+/// Each cause's copies and their bytes from `before` to `after`, in [`OverCause::ALL`]'s order.
 fn moved(before: &Metrics, after: &Metrics) -> Vec<(OverCause, (u64, u64))> {
-    CAUSES
-        .iter()
+    (OverCause::ALL.iter())
         .map(|&cause| {
-            let (from, to) = (pair(before, cause), pair(after, cause));
-            (cause, (to.0 - from.0, to.1 - from.1))
+            let (from, to) = (before.over(cause), after.over(cause));
+            (cause, (to.copies - from.copies, to.bytes - from.bytes))
         })
         .collect()
 }
@@ -117,11 +44,21 @@ fn kind(cause: OverCause, width: u32) -> OverCopyKind {
     }
 }
 
+/// Each cause is at its own place of the counts by cause, and its name is its own.
+#[test]
+fn each_cause_has_a_place_and_a_name_of_its_own() {
+    for (at, cause) in OverCause::ALL.into_iter().enumerate() {
+        assert_eq!(cause.index(), at, "{cause:?}");
+        let named = OverCause::ALL.iter().filter(|c| c.name() == cause.name());
+        assert_eq!(named.count(), 1, "{}", cause.name());
+    }
+}
+
 /// One copy of each cause, of a cause's own byte count, moves that cause's pair alone, and the
 /// totals by all of them.
 #[test]
 fn each_cause_counts_in_its_own_pair_alone() {
-    for (at, &cause) in CAUSES.iter().enumerate() {
+    for (at, &cause) in OverCause::ALL.iter().enumerate() {
         let counters = Counters::new();
         let before = counters.metrics();
         let bytes = 64 * (at as u64 + 1);
@@ -224,7 +161,7 @@ fn a_kind_at_another_pitch_is_another_kind() {
 fn the_counters_name_each_copied_kind_once_up_to_their_bound() {
     let counters = Counters::new();
     let kinds: Vec<OverCopyKind> = (0..OVER_COPY_KINDS as u32 + 3)
-        .map(|at| kind(CAUSES[at as usize % CAUSES.len()], 1 + at))
+        .map(|at| kind(OverCause::ALL[at as usize % OverCause::ALL.len()], 1 + at))
         .collect();
     counters.over_copied(64, false, None, kinds[0]);
     counters.over_copied(64, true, None, kinds[1]);
@@ -244,8 +181,8 @@ fn the_counters_name_each_copied_kind_once_up_to_their_bound() {
     assert_eq!(m.over_copies_unkept_kind, 4);
     assert_eq!(m.over_copies, kinds.len() as u64 + 5);
     // The three unkept kinds' causes, the first of them copied twice.
-    let causes: Vec<(OverCause, u64)> = (CAUSES.iter())
-        .map(|&cause| (cause, unkept(&m, cause)))
+    let causes: Vec<(OverCause, u64)> = (OverCause::ALL.iter())
+        .map(|&cause| (cause, m.over(cause).unkept))
         .filter(|&(_, copies)| copies > 0)
         .collect();
     let cause = |at: usize| kinds[at].cause;
@@ -255,7 +192,10 @@ fn the_counters_name_each_copied_kind_once_up_to_their_bound() {
         (cause(OVER_COPY_KINDS + 2), 1),
     ];
     assert_eq!(causes, expected);
-    let sum: u64 = CAUSES.iter().map(|&cause| unkept(&m, cause)).sum();
+    let sum: u64 = OverCause::ALL
+        .iter()
+        .map(|&cause| m.over(cause).unkept)
+        .sum();
     assert_eq!(sum, m.over_copies_unkept_kind);
 }
 

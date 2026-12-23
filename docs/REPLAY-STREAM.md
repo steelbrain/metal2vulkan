@@ -724,7 +724,7 @@ contract (below) where the surface is made, and each check matches where the sta
   `over_copy_bytes_imported` those over an imported one alone; the rest are over the runtime's own
   blocks, where the device's linear image does not take the texture. `over_copies_host_memory`,
   `over_copies_pitch` and the eleven like them, each beside its `over_copy_bytes_` sum, split them by
-  the runtime's cause (`Metrics::over_copies_host_memory` and the rest), and its
+  the runtime's cause (`Metrics::over_by_cause`, each key ending in its `OverCause::name`), and its
   `over_copy_bytes_private` and `over_copy_bytes_shared` split their bytes by the memory class
   the buffer's bytes are in, the rest being over a Managed buffer's device copy. Each frame's
   `rendering_interrupts` counts the renderings a render encoder ended and began again inside itself

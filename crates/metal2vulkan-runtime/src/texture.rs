@@ -11245,8 +11245,8 @@ impl Buffer {
     /// runtime's own, or a group's, in a batch of their own ahead of its command buffers), after
     /// the GPU work already submitted, and returns once that batch completed: one pair of copies in
     /// the texture's life, counted in
-    /// [`Metrics::over_copies_host_memory_restore`](crate::Metrics::over_copies_host_memory_restore)
-    /// ([`OverCause::HostMemoryRestore`]), and none at its uses. A host write to those bytes from
+    /// [`Metrics::over`](crate::Metrics::over) of
+    /// [`OverCause::HostMemoryRestore`], and none at its uses. A host write to those bytes from
     /// another thread while the make runs may be lost, and a host read of them then may see them
     /// undefined; one before the make or after it returns holds. A caller that can have such a
     /// writer makes the texture with [`Buffer::new_texture_in_place_fenced`], and the runtime calls

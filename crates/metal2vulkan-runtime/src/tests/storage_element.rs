@@ -965,7 +965,8 @@ declare void @air.write_texture_2d.v4f32(ptr addrspace(1), <2 x i32>, <4 x float
 
     /// The view-storage pair of `m`: its copies and their bytes.
     fn view_storage(m: &Metrics) -> (u64, u64) {
-        (m.over_copies_view_storage, m.over_copy_bytes_view_storage)
+        let over = m.over(OverCause::ViewStorage);
+        (over.copies, over.bytes)
     }
 
     /// What a texture over a buffer took and did: the answer of `texture_copy_cause`, the form
@@ -1164,11 +1165,11 @@ declare void @air.write_texture_2d.v4f32(ptr addrspace(1), <2 x i32>, <4 x float
     /// by `rrp_sw_rwwrite_f`, on every device, over a Shared block of the runtime's and, where the
     /// device imports them, host memory's import and (on Linux, through `/dev/udmabuf`) a
     /// dma-buf's: first as the device's own queries make them, then with the linear image query
-    /// refusing the image extended for its views' storage (the device tests' stand-in, `Core`'s
-    /// `extended_linear_refused`, for a device whose linear tiling or external image query does).
+    /// refusing the image extended for its views' storage (the device tests' stand-in,
+    /// `Stands::extended_linear_refused`, for a device whose linear tiling or external image query does).
     /// Where the device's optimal image of the texture takes the storage usage for that view, the
     /// write lands in the buffer's bytes in both: in place where the linear image takes it too,
-    /// else through the counted copy, whose copies count in `Metrics::over_copies_view_storage`
+    /// else through the counted copy, whose copies count under `OverCause::ViewStorage`
     /// exactly where `Buffer::texture_copy_cause` and the form made name `OverCause::ViewStorage`.
     /// Under the stand-in that is the answer wherever the device's own was in place or
     /// `ViewStorage`, and the device's own answer elsewhere (`OverCause::HostMemory` over host

@@ -97,8 +97,8 @@ pub use buffer::{Buffer, ModifiedRange, MAX_BUFFER_LENGTH, WHOLE_COPY_IN};
 pub use command::{CommandBuffer, CommandBufferError, CommandBufferStatus, DeviceLoss};
 pub use command_records::{CommandRecord, CommandRecords, RecordedDraw};
 pub use counters::{
-    Counters, Gauges, IdleFrees, LenMakes, Metrics, OverCause, OverCopyKind, PlaneLayoutCause,
-    SiteAllocations, SlowPipeline, Timed, VariantMake, VariantStart,
+    Counters, Gauges, IdleFrees, LenMakes, Metrics, OverCause, OverCopies, OverCopyKind,
+    PlaneLayoutCause, SiteAllocations, SlowPipeline, Timed, VariantMake, VariantStart,
 };
 #[cfg(windows)]
 pub use d3d11::D3d11Plane;

@@ -16,8 +16,8 @@ use crate::tests::import::on_device::{free, host_memory, releasing, wait_until};
 use crate::tests::labels::Label;
 use crate::texture::TextureObject;
 use crate::{
-    CommandBuffer, CommandBufferStatus, CommandQueue, Device, IndexClass, PixelFormat,
-    TextureDescriptor, TextureType, TextureUsage,
+    CommandBuffer, CommandBufferStatus, CommandQueue, Device, IndexClass, Metrics, OverCause,
+    PixelFormat, TextureDescriptor, TextureType, TextureUsage,
 };
 use std::sync::atomic::Ordering::{Relaxed, SeqCst};
 use std::sync::{mpsc, Arc};
@@ -193,10 +193,11 @@ fn a_failed_restore_wait_is_made_again() {
         maker.join().expect("the making thread");
         let after = counters.metrics();
         assert!(texture.copied_over().is_none(), "{name}: in place");
+        let restores = |m: &Metrics| m.over(OverCause::HostMemoryRestore).copies;
         assert_eq!(
             (
                 after.restoring_makes - before.restoring_makes,
-                after.over_copies_host_memory_restore - before.over_copies_host_memory_restore,
+                restores(&after) - restores(&before),
             ),
             (1, 2),
             "{name}: one restoring make, its save and write-back counted"

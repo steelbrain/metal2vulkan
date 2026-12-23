@@ -8,7 +8,7 @@
 //! (`VUID-VkImageCreateInfo-pNext-01443`), and moved to the general layout once, inside its
 //! making, in a submission of the runtime's own that the make waits for, between a save of the
 //! bytes under it and their write-back: one pair of counted copies by the make's return, the
-//! restore pair (`Metrics::over_copies_host_memory_restore`), no other. Three command buffers, each
+//! restore pair (`OverCause::HostMemoryRestore`), no other. Three command buffers, each
 //! read exact:
 //!
 //! - the CPU wrote the pages before the texture's making and again after it, before the commit, and
@@ -89,22 +89,22 @@ mod on_device {
             .to_vec()
     }
 
+    /// `cause`'s copies and their bytes from `before` to `after`.
+    fn pair(before: &Metrics, after: &Metrics, cause: OverCause) -> (u64, u64) {
+        let (from, to) = (before.over(cause), after.over(cause));
+        (to.copies - from.copies, to.bytes - from.bytes)
+    }
+
     /// The host-memory pair's move from `before` to `after`, a copied texture's copies at its
     /// uses: its copies and their bytes.
     fn host_pair(before: &Metrics, after: &Metrics) -> (u64, u64) {
-        (
-            after.over_copies_host_memory - before.over_copies_host_memory,
-            after.over_copy_bytes_host_memory - before.over_copy_bytes_host_memory,
-        )
+        pair(before, after, OverCause::HostMemory)
     }
 
     /// The restore pair's move from `before` to `after`, an in-place texture's save and
     /// write-back inside its make: its copies and their bytes.
     fn restore_pair(before: &Metrics, after: &Metrics) -> (u64, u64) {
-        (
-            after.over_copies_host_memory_restore - before.over_copies_host_memory_restore,
-            after.over_copy_bytes_host_memory_restore - before.over_copy_bytes_host_memory_restore,
-        )
+        pair(before, after, OverCause::HostMemoryRestore)
     }
 
     #[test]

@@ -22,16 +22,28 @@ mod on_device {
     use crate::texture::{misread_pitch, TextureObject};
     use crate::{
         Block, BufferLayout, ColorAttachmentDescriptor, CommandQueue, Device, Error, ExportHandle,
-        FunctionDescriptor, IndexClass, Limit, LoadAction, MemoryClass, OverCause, PixelFormat,
-        PlaneLayoutCause, PlaneSpec, PrimitiveType, RenderCommandEncoder, RenderPassDescriptor,
-        RenderPipelineDescriptor, StageSource, StorageMode, StoreAction, SurfaceForm, SurfaceSpec,
-        Texture, TextureDescriptor, TexturePlace, TextureType, TextureUsage,
+        FunctionDescriptor, IndexClass, Limit, LoadAction, MemoryClass, Metrics, OverCause,
+        PixelFormat, PlaneLayoutCause, PlaneSpec, PrimitiveType, RenderCommandEncoder,
+        RenderPassDescriptor, RenderPipelineDescriptor, StageSource, StorageMode, StoreAction,
+        SurfaceForm, SurfaceSpec, Texture, TextureDescriptor, TexturePlace, TextureType,
+        TextureUsage,
     };
     use ash::vk;
     use std::fs::File;
     use std::os::unix::fs::FileExt;
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::Arc;
+
+    /// The copies `metrics` counts under `OverCause::PlaneLayout`, of whichever
+    /// `PlaneLayoutCause`.
+    fn plane_layout(metrics: &Metrics) -> u64 {
+        (metrics.over(OverCause::PlaneLayout(PlaneLayoutCause::Moved))).copies
+    }
+
+    /// The copies `metrics` counts under `OverCause::Allocations`.
+    fn allocations(metrics: &Metrics) -> u64 {
+        metrics.over(OverCause::Allocations).copies
+    }
 
     /// A texture the tests lay over a dma-buf: its pixel format, the image format the runtime
     /// holds it in, its texel's bytes, and its size.
@@ -801,8 +813,7 @@ mod on_device {
                         reads.push(("draw sample", by_sample == complement, rows));
                         let after = counters.metrics();
                         let copies = after.over_copies - before.over_copies;
-                        let plane =
-                            after.over_copies_plane_layout - before.over_copies_plane_layout;
+                        let plane = plane_layout(&after) - plane_layout(&before);
                         let answers = (reads.iter())
                             .map(|(read, right, rows)| match right {
                                 true => format!("{read} right ({rows})"),
@@ -957,7 +968,7 @@ mod on_device {
     /// whose plane ends past the dma-buf (its place plus its height of rows at its pitch) though
     /// its last row ends within it, is the counted copy under `OverCause::PlaneLayout` of the
     /// cause found first, in the order the making checks them (`PlaneLayoutCause::PastDmaBuf`,
-    /// `Refused`, `Moved`), its copies counted in `Metrics::over_copies_plane_layout`; one the
+    /// `Refused`, `Moved`), its copies counted under `OverCause::PlaneLayout`; one the
     /// driver takes and lays where asked
     /// within the dma-buf is in place. Asked: an `A8Unorm` 96x24 at its tight row of 96 bytes, at
     /// its row rounded up to the linear alignment answer 64 bytes into the dma-buf, at a pitch of
@@ -1075,7 +1086,7 @@ mod on_device {
                          texels"
                     );
                     let after = counters.metrics();
-                    let counted = after.over_copies_plane_layout - before.over_copies_plane_layout;
+                    let counted = plane_layout(&after) - plane_layout(&before);
                     match in_place {
                         true => assert_eq!(counted, 0, "{what}"),
                         false => {
@@ -1157,8 +1168,8 @@ mod on_device {
     /// device under the device tests' stand-in `Stands::linear_plane_pitch_row`), a texture whose
     /// plane the driver takes and lays where asked, its pitch in texels times its rows no multiple
     /// of the slice [`misread_pitch`] names, is the counted copy under
-    /// `OverCause::PlaneLayout(PlaneLayoutCause::Misread)`, its copies counted in
-    /// `Metrics::over_copies_plane_layout`; any other is in place; one the driver refuses or lays
+    /// `OverCause::PlaneLayout(PlaneLayoutCause::Misread)`, its copies counted under
+    /// `OverCause::PlaneLayout`; any other is in place; one the driver refuses or lays
     /// elsewhere keeps that cause (`Refused`, `Moved`), checked first.
     /// Without the row each plane the driver takes and lays where asked is in place. Every texture
     /// reads its texels exact by a blit ([`MISREAD`]'s shapes and pitches, at the dma-buf's first
@@ -1240,8 +1251,7 @@ mod on_device {
                         let got = read(name, &device, &queue, &texture, shape);
                         let right = got == texels(shape, 0, pitch, 0);
                         let after = counters.metrics();
-                        let counted =
-                            after.over_copies_plane_layout - before.over_copies_plane_layout;
+                        let counted = plane_layout(&after) - plane_layout(&before);
                         println!(
                             "{test}: {what}: the driver's answer: {said}; {taken}, {counted} \
                              copies under PlaneLayout; the blit read {}",
@@ -1282,8 +1292,8 @@ mod on_device {
     /// Where the device's queries give a texture over a dma-buf its explicit modifier image
     /// ([`Route::Explicit`]), in either arm ([`ARMS`]), a texture whose own import of the dma-buf
     /// finds no fd to spare is the counted copy under `OverCause::Allocations`, which
-    /// `Buffer::texture_copy_cause` answers before it is made, its copies counted in
-    /// `Metrics::over_copies_allocations`: over a block whose import found no fd to spare, which
+    /// `Buffer::texture_copy_cause` answers before it is made, its copies counted
+    /// under it: over a block whose import found no fd to spare, which
     /// holds no duplicate of the dma-buf's fd, and over a block that holds its duplicate while the
     /// texture's own duplicate finds none. With fds to spare again, the texture over the second
     /// block is in place, and the answer `None`. Where they give the linear image
@@ -1366,8 +1376,7 @@ mod on_device {
                         got == texels(shape, 0, pitch, 0),
                         "{what}: the blit read the CPU's texels"
                     );
-                    let counted =
-                        counters.metrics().over_copies_allocations - before.over_copies_allocations;
+                    let counted = allocations(&counters.metrics()) - allocations(&before);
                     match spends {
                         true => assert!(counted >= 1, "{what}: {counted} copies under Allocations"),
                         false => assert_eq!(counted, 0, "{what}"),
@@ -1472,8 +1481,7 @@ mod on_device {
                         "{name}: {arm}: the blit read the CPU's texels"
                     );
                 }
-                let counted =
-                    counters.metrics().over_copies_allocations - metrics.over_copies_allocations;
+                let counted = allocations(&counters.metrics()) - allocations(&metrics);
                 core.stands.allocation_cap.store(0, Ordering::Relaxed);
                 println!(
                     "{test}: {name}: {arm}: route {routed:?}, cap {cap}, bound {bound}: forms \

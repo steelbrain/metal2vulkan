@@ -272,7 +272,7 @@ end of the command buffers submitted before each to the start of its first, on t
 not yet in a group (`held_for_room`); the command buffers of the runtime's own it submitted, the uploads and
 the Managed buffers' copy-ins, which write no timestamps (`runtime_command_buffers`);
 the copies of textures over a buffer that no linear image holds are split by cause
-(`over_copies_pitch` and the rest, in Textures below), and their runs between one pair of barriers
+(`over_by_cause`, in Textures below), and their runs between one pair of barriers
 (`over_copy_batches`);
 a tiled texture's copies of its buffer into its image, at its first use and at the first use after
 each announcement, and their bytes (`tiled_fills`, `tiled_fill_bytes`, Textures below);
@@ -1351,7 +1351,7 @@ each such block holds one more open fd of the process, closed when its import is
 last texture. The image's one plane is the texture's place in the dma-buf, its rows
 `bytes_per_row` apart (`VkImageDrmFormatModifierExplicitCreateInfoEXT`). A plane that ends past the
 dma-buf (its place plus its height of rows at that pitch), though the texture's last row ends
-within it, is the counted copy (`over_copies_plane_layout`) before the image is made. The driver
+within it, is the counted copy (`OverCause::PlaneLayout`) before the image is made. The driver
 judges the layout when the image is made, and one it refuses
 (`VK_ERROR_INVALID_DRM_FORMAT_MODIFIER_PLANE_LAYOUT_EXT`) is the counted copy too. Once made, the
 image's plane is read as the driver laid it (`vkGetImageSubresourceLayout` of
@@ -1381,7 +1381,7 @@ blocks, and a texture past that bound is the counted copy under `OverCause::Allo
 that half is live in `Gauges::over_imports`, where the device's live allocations have reached its
 `maxMemoryAllocationCount`, or where the process has no fd to spare for the duplicate (the
 block's, where its import found none, or the texture's own), no such import is made, and the
-texture is the counted copy (`over_copies_allocations`). Where the import fails, the duplicate is
+texture is the counted copy (`OverCause::Allocations`). Where the import fails, the duplicate is
 closed only where its number still names the dma-buf, as `import_dma_buf` closes the fd it was
 given. The image is made undefined and moves home as the linear one does, by
 one acquire from the foreign queue family of the image and of the buffer's range of its rows,
@@ -1429,8 +1429,8 @@ in a scheduled handler, which runs on the submit thread (`Refusal::InScheduledHa
 for the batch returns only once the batch completed or the device is lost: a `vkWaitSemaphores` that
 fails for want of memory or with `VK_ERROR_UNKNOWN` leaves the batch pending, so the call is made
 again, and no write-back runs after the make returns, with an error or without. The two
-copies count in `Metrics::over_copies_host_memory_restore` (`OverCause::HostMemoryRestore`, a cause
-of their own, so that `over_copies_host_memory` counts a copied texture's copies at its uses alone),
+copies count under `OverCause::HostMemoryRestore` (a cause of their own, so that
+`OverCause::HostMemory` counts a copied texture's copies at its uses alone),
 each of the bytes bound under the image (and in `over_copies`, `over_copies_imported` and
 `bytes_copied`), the block goes back once the upload retires, and the texture counts in
 `Metrics::textures_in_place_over_imports` at its making. From then on the image stays in the general
@@ -2024,12 +2024,12 @@ exported block, an exported surface in either form, and a Direct3D 11 import.
   `BGRA8Unorm` one. Each such texture also holds one of the device's allocations while it lives
   (`Gauges::over_imports`); such textures take at most half the device's allocation count
   (`maxMemoryAllocationCount`, 4,294,967,295 on both 780Ms), and past it, or where the process has
-  no fd to spare, a texture is the counted copy (`over_copies_allocations`). Second, each
+  no fd to spare, a texture is the counted copy (`OverCause::Allocations`). Second, each
   block over a dma-buf holds one duplicate of its fd while it lives, on every device that enables
   the modifier and foreign queue family extensions, whether or not a texture over it takes the
   explicit image. Third, a texture whose place the driver does not take as the image's plane,
   that the driver lays at another offset or pitch, or whose plane ends past the dma-buf, stays the
-  counted copy (`over_copies_plane_layout`): on that
+  counted copy (`OverCause::PlaneLayout`): on that
   driver an `A8Unorm` 96x24 at its tight
   pitch of 96 bytes, and one at a pitch of 256 at an offset of 64, are refused, where a pitch of
   256 at an offset of 0 or 4,608 is taken. AMDVLK 2025.Q2.1 on the Phoenix 780M takes every such
@@ -2230,7 +2230,7 @@ exported block, an exported surface in either form, and a Direct3D 11 import.
 - A texture over a buffer in host memory's import (`Device::import_host_memory`) is in place on
   an integrated or CPU device alone (`Device::has_unified_memory`, Vulkan's device type, the query
   that keeps one copy of a Managed buffer), and on a discrete or virtual device the counted copy at
-  each use (`Metrics::over_copies_host_memory`), its bytes copied into an image of its own before
+  each use (`OverCause::HostMemory`), its bytes copied into an image of its own before
   the submissions that use it and back after a command writes it, where Metal copies nothing. Each
   such copy took 9.58 µs of GPU time for an `A8Unorm` 96x24 (2,304 bytes) and 633.5 µs for a
   `BGRA8Unorm` 1024x1024 (4 MiB) on the RX 7900 XTX (RADV, Mesa 26.3.2), and 25.6 µs and 2132.2 µs
@@ -3167,28 +3167,28 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
   imported block counts in `Metrics::over_copies_imported` and `Metrics::over_copy_bytes_imported`
   too, and its bytes count in `Metrics::over_copy_bytes_private` or
   `Metrics::over_copy_bytes_shared` by the memory class the buffer's bytes are in (neither over a
-  Managed buffer's device copy). Each copy also counts in the pair of the cause the texture's making found, the first that
-  holds: the buffer's memory (`over_copies_host_memory`, `_dma_buf`, `_dma_bufs`, `_dedicated`
-  for an exported block's, `_surface` for an exported surface's buffer), a spilled block
-  (`_spilled`), no linear image of the format, usage and size (`_linear`), a format feature the
-  linear tiling lacks (`_linear_features`), a linear image made plain alone where the texture's
-  image is extended for its views' storage (`_view_storage`), then the linear image as made: its
+  Managed buffer's device copy). Each copy also counts, with its bytes, under the cause the
+  texture's making found (`Metrics::over_by_cause`, an `OverCopies` a cause, which
+  `Metrics::over(cause)` reads and `OverCause::name` names in a report), the first that
+  holds: the buffer's memory (`HostMemory`, `DmaBuf`, `DmaBufs`, `Dedicated`
+  for an exported block's, `Surface` for an exported surface's buffer), a spilled block
+  (`Spilled`), no linear image of the format, usage and size (`Linear`), a format feature the
+  linear tiling lacks (`LinearFeatures`), a linear image made plain alone where the texture's
+  image is extended for its views' storage (`ViewStorage`), then the linear image as made: its
   row pitch or
-  start (`_pitch`), a render target's reach (`_render_reach`), the place off its memory
-  alignment (`_alignment`) and its other memory requirements (`_image_memory`), and of an explicit
+  start (`Pitch`), a render target's reach (`RenderReach`), the place off its memory
+  alignment (`Alignment`) and its other memory requirements (`ImageMemory`), and of an explicit
   `DRM_FORMAT_MOD_LINEAR` image over a dma-buf (Imported blocks) the plane that ends past the
   dma-buf, that its driver refuses, that its driver lays elsewhere or that a driver-bug row says
-  its driver misreads (`_plane_layout`, the four together; each kind's `OverCause::PlaneLayout`
+  its driver misreads (`PlaneLayout`, the four together; each kind's cause
   names its `PlaneLayoutCause`) and its own import
   past half the device's
-  allocation count, past that count, or with no fd to spare (`_allocations`), each
-  with its `over_copy_bytes_` field. A texture in place over host memory's import counts its one restore
-  pair in `over_copies_host_memory_restore` (Imported blocks), its kind under
-  `OverCause::HostMemoryRestore`. `Counters::over_copy_kinds(from)` names each kind of copied texture
+  allocation count, past that count, or with no fd to spare (`Allocations`). A texture in place
+  over host memory's import counts its one restore pair under `HostMemoryRestore` (Imported
+  blocks). `Counters::over_copy_kinds(from)` names each kind of copied texture
   once, at its first copy (an `OverCopyKind`: its `OverCause`, pixel format, width, height, usage
   and `bytes_per_row`, the pitch it was made at), the first 256 kinds in that order; once it holds 256, a copy of a kind not among them
-  counts in `Metrics::over_copies_unkept_kind`, and in its cause's field
-  (`over_copies_unkept_kind_pitch` and the others, one a cause). When is decided by the buffer's
+  counts in `Metrics::over_copies_unkept_kind`, and in its cause's `OverCopies::unkept`. When is decided by the buffer's
   storage:
   - Over a Shared buffer (or a Managed one without a device copy), once a submission: the upload
     that leads it copies the bytes into every such texture a segment of it uses before any command
@@ -3360,8 +3360,8 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
   the Iris Xe (ANV, Mesa 26.2.6), which lays those rows at 3648 and aligns their memory to the
   texel. The RTX 3090 (NVIDIA 620.70.06) and the RX 7900 XTX (RADV, Mesa 26.2.6) lay them at 3712
   and 3840, the row rounded up to 128 and 256 bytes, so they copy for the pitch
-  (`over_copies_pitch`); lavapipe (Mesa 26.2.6) lays them at 3648 but aligns their memory to 64
-  bytes, which 32 is not a multiple of, so it copies for the place (`over_copies_alignment`). Each
+  (`OverCause::Pitch`); lavapipe (Mesa 26.2.6) lays them at 3648 but aligns their memory to 64
+  bytes, which 32 is not a multiple of, so it copies for the place (`OverCause::Alignment`). Each
   device's alignment was the same for every width from 1 to 4096, height of 1, 2038 and 2048 and
   usage `minimum_linear_texture_alignment` asks (probes on the RTX 3090, the Iris Xe, lavapipe and
   the RX 7900 XTX, over a Shared buffer).
@@ -4390,8 +4390,7 @@ same colour with the larger mantissas.
   of its own where the device's linear image query makes the plain linear image but not the one
   extended for that view's storage (`VK_IMAGE_CREATE_EXTENDED_USAGE_BIT`, for the buffer's import
   handle where it has one), or the view format's linear tiling lacks the storage its optimal tiling
-  has: `OverCause::ViewStorage`, counted in `Metrics::over_copies_view_storage` and
-  `Metrics::over_copy_bytes_view_storage` (and in `Metrics::over_copies`). In place, plain, the
+  has: `OverCause::ViewStorage`. In place, plain, the
   write through the view would have no storage element and would not land; the copy's optimal
   image is extended, and the write lands. `Buffer::new_texture_in_place` refuses such a texture
   (`Refusal::TextureNotInPlace`, `ViewStorage`), and `Buffer::texture_copy_cause` and
@@ -4440,7 +4439,7 @@ same colour with the larger mantissas.
   every render target over a buffer starts at its buffer's first byte and its rows end at the
   buffer's end.
 - A program whose pitch the device's linear image does not take has its textures over a buffer
-  copied (`OverCause::Pitch`, `Metrics::over_copies_pitch`) at every use the rows (Textures) do
+  copied (`OverCause::Pitch`) at every use the rows (Textures) do
   not serve. RADV lays a linear image's rows on GFX9 to GFX11 GPUs at a multiple of 256 bytes
   (Mesa's `ac_surface.c`, the linear pitch's alignment of 256 bytes in elements, and
   `radv_image.c`'s explicit layouts), so `Device::minimum_linear_texture_alignment` answers 256

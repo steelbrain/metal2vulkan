@@ -54,6 +54,7 @@ assoc-const	metal2vulkan-runtime::IndirectCommandType::DRAW_INDEXED_PATCHES	pub 
 assoc-const	metal2vulkan-runtime::IndirectCommandType::DRAW_MESH_THREADGROUPS	pub const DRAW_MESH_THREADGROUPS: IndirectCommandType
 assoc-const	metal2vulkan-runtime::IndirectCommandType::DRAW_MESH_THREADS	pub const DRAW_MESH_THREADS: IndirectCommandType
 assoc-const	metal2vulkan-runtime::IndirectCommandType::DRAW_PATCHES	pub const DRAW_PATCHES: IndirectCommandType
+assoc-const	metal2vulkan-runtime::OverCause::ALL	pub const ALL: [OverCause; 16]
 assoc-const	metal2vulkan-runtime::PixelFormatInfo::INVALID	pub const INVALID: PixelFormatInfo
 assoc-const	metal2vulkan-runtime::RenderCommandEncoder::DEPTH_BIAS_NOTE	pub const DEPTH_BIAS_NOTE: PrecisionNote
 assoc-const	metal2vulkan-runtime::RenderCommandEncoder::DEPTH_RANGE_NOTE	pub const DEPTH_RANGE_NOTE: PrecisionNote
@@ -236,6 +237,7 @@ assoc-const-value	metal2vulkan-runtime::IndirectCommandType::DRAW_INDEXED_PATCHE
 assoc-const-value	metal2vulkan-runtime::IndirectCommandType::DRAW_MESH_THREADGROUPS	IndirectCommandType(1 <<7)
 assoc-const-value	metal2vulkan-runtime::IndirectCommandType::DRAW_MESH_THREADS	IndirectCommandType(1 <<8)
 assoc-const-value	metal2vulkan-runtime::IndirectCommandType::DRAW_PATCHES	IndirectCommandType(1 <<2)
+assoc-const-value	metal2vulkan-runtime::OverCause::ALL	[OverCause::HostMemory, OverCause::HostMemoryRestore, OverCause::DmaBuf, OverCause::DmaBufs, OverCause::Dedicated, OverCause::Surface, OverCause::Spilled, OverCause::Linear, OverCause::LinearFeatures, OverCause::ViewStorage, OverCause::Pitch, OverCause::RenderReach, OverCause::Alignment, OverCause::ImageMemory, OverCause::PlaneLayout(PlaneLayoutCause::PastDmaBuf), OverCause::Allocations]
 assoc-const-value	metal2vulkan-runtime::PixelFormatInfo::INVALID	PixelFormatInfo
 assoc-const-value	metal2vulkan-runtime::RenderCommandEncoder::DEPTH_BIAS_NOTE	PrecisionNote::DeviceDepthBias
 assoc-const-value	metal2vulkan-runtime::RenderCommandEncoder::DEPTH_RANGE_NOTE	PrecisionNote::DeviceArithmetic
@@ -1743,65 +1745,18 @@ field	metal2vulkan-runtime::Metrics.mesh_draws_launched	pub mesh_draws_launched:
 field	metal2vulkan-runtime::Metrics.mesh_object_grids_in_pieces	pub mesh_object_grids_in_pieces: u64
 field	metal2vulkan-runtime::Metrics.mesh_object_grids_whole	pub mesh_object_grids_whole: u64
 field	metal2vulkan-runtime::Metrics.other_barriers	pub other_barriers: u64
+field	metal2vulkan-runtime::Metrics.over_by_cause	pub over_by_cause: [OverCopies; OverCause::ALL.len()]
 field	metal2vulkan-runtime::Metrics.over_copies	pub over_copies: u64
-field	metal2vulkan-runtime::Metrics.over_copies_alignment	pub over_copies_alignment: u64
-field	metal2vulkan-runtime::Metrics.over_copies_allocations	pub over_copies_allocations: u64
 field	metal2vulkan-runtime::Metrics.over_copies_before_clears	pub over_copies_before_clears: u64
 field	metal2vulkan-runtime::Metrics.over_copies_captured	pub over_copies_captured: u64
-field	metal2vulkan-runtime::Metrics.over_copies_dedicated	pub over_copies_dedicated: u64
-field	metal2vulkan-runtime::Metrics.over_copies_dma_buf	pub over_copies_dma_buf: u64
-field	metal2vulkan-runtime::Metrics.over_copies_dma_bufs	pub over_copies_dma_bufs: u64
-field	metal2vulkan-runtime::Metrics.over_copies_host_memory	pub over_copies_host_memory: u64
-field	metal2vulkan-runtime::Metrics.over_copies_host_memory_restore	pub over_copies_host_memory_restore: u64
-field	metal2vulkan-runtime::Metrics.over_copies_image_memory	pub over_copies_image_memory: u64
 field	metal2vulkan-runtime::Metrics.over_copies_imported	pub over_copies_imported: u64
-field	metal2vulkan-runtime::Metrics.over_copies_linear	pub over_copies_linear: u64
-field	metal2vulkan-runtime::Metrics.over_copies_linear_features	pub over_copies_linear_features: u64
-field	metal2vulkan-runtime::Metrics.over_copies_pitch	pub over_copies_pitch: u64
-field	metal2vulkan-runtime::Metrics.over_copies_plane_layout	pub over_copies_plane_layout: u64
-field	metal2vulkan-runtime::Metrics.over_copies_render_reach	pub over_copies_render_reach: u64
-field	metal2vulkan-runtime::Metrics.over_copies_spilled	pub over_copies_spilled: u64
-field	metal2vulkan-runtime::Metrics.over_copies_surface	pub over_copies_surface: u64
 field	metal2vulkan-runtime::Metrics.over_copies_unkept_kind	pub over_copies_unkept_kind: u64
-field	metal2vulkan-runtime::Metrics.over_copies_unkept_kind_alignment	pub over_copies_unkept_kind_alignment: u64
-field	metal2vulkan-runtime::Metrics.over_copies_unkept_kind_allocations	pub over_copies_unkept_kind_allocations: u64
-field	metal2vulkan-runtime::Metrics.over_copies_unkept_kind_dedicated	pub over_copies_unkept_kind_dedicated: u64
-field	metal2vulkan-runtime::Metrics.over_copies_unkept_kind_dma_buf	pub over_copies_unkept_kind_dma_buf: u64
-field	metal2vulkan-runtime::Metrics.over_copies_unkept_kind_dma_bufs	pub over_copies_unkept_kind_dma_bufs: u64
-field	metal2vulkan-runtime::Metrics.over_copies_unkept_kind_host_memory	pub over_copies_unkept_kind_host_memory: u64
-field	metal2vulkan-runtime::Metrics.over_copies_unkept_kind_host_memory_restore	pub over_copies_unkept_kind_host_memory_restore: u64
-field	metal2vulkan-runtime::Metrics.over_copies_unkept_kind_image_memory	pub over_copies_unkept_kind_image_memory: u64
-field	metal2vulkan-runtime::Metrics.over_copies_unkept_kind_linear	pub over_copies_unkept_kind_linear: u64
-field	metal2vulkan-runtime::Metrics.over_copies_unkept_kind_linear_features	pub over_copies_unkept_kind_linear_features: u64
-field	metal2vulkan-runtime::Metrics.over_copies_unkept_kind_pitch	pub over_copies_unkept_kind_pitch: u64
-field	metal2vulkan-runtime::Metrics.over_copies_unkept_kind_plane_layout	pub over_copies_unkept_kind_plane_layout: u64
-field	metal2vulkan-runtime::Metrics.over_copies_unkept_kind_render_reach	pub over_copies_unkept_kind_render_reach: u64
-field	metal2vulkan-runtime::Metrics.over_copies_unkept_kind_spilled	pub over_copies_unkept_kind_spilled: u64
-field	metal2vulkan-runtime::Metrics.over_copies_unkept_kind_surface	pub over_copies_unkept_kind_surface: u64
-field	metal2vulkan-runtime::Metrics.over_copies_unkept_kind_view_storage	pub over_copies_unkept_kind_view_storage: u64
-field	metal2vulkan-runtime::Metrics.over_copies_view_storage	pub over_copies_view_storage: u64
 field	metal2vulkan-runtime::Metrics.over_copy_batches	pub over_copy_batches: u64
 field	metal2vulkan-runtime::Metrics.over_copy_bytes	pub over_copy_bytes: u64
-field	metal2vulkan-runtime::Metrics.over_copy_bytes_alignment	pub over_copy_bytes_alignment: u64
-field	metal2vulkan-runtime::Metrics.over_copy_bytes_allocations	pub over_copy_bytes_allocations: u64
 field	metal2vulkan-runtime::Metrics.over_copy_bytes_before_clears	pub over_copy_bytes_before_clears: u64
-field	metal2vulkan-runtime::Metrics.over_copy_bytes_dedicated	pub over_copy_bytes_dedicated: u64
-field	metal2vulkan-runtime::Metrics.over_copy_bytes_dma_buf	pub over_copy_bytes_dma_buf: u64
-field	metal2vulkan-runtime::Metrics.over_copy_bytes_dma_bufs	pub over_copy_bytes_dma_bufs: u64
-field	metal2vulkan-runtime::Metrics.over_copy_bytes_host_memory	pub over_copy_bytes_host_memory: u64
-field	metal2vulkan-runtime::Metrics.over_copy_bytes_host_memory_restore	pub over_copy_bytes_host_memory_restore: u64
-field	metal2vulkan-runtime::Metrics.over_copy_bytes_image_memory	pub over_copy_bytes_image_memory: u64
 field	metal2vulkan-runtime::Metrics.over_copy_bytes_imported	pub over_copy_bytes_imported: u64
-field	metal2vulkan-runtime::Metrics.over_copy_bytes_linear	pub over_copy_bytes_linear: u64
-field	metal2vulkan-runtime::Metrics.over_copy_bytes_linear_features	pub over_copy_bytes_linear_features: u64
-field	metal2vulkan-runtime::Metrics.over_copy_bytes_pitch	pub over_copy_bytes_pitch: u64
-field	metal2vulkan-runtime::Metrics.over_copy_bytes_plane_layout	pub over_copy_bytes_plane_layout: u64
 field	metal2vulkan-runtime::Metrics.over_copy_bytes_private	pub over_copy_bytes_private: u64
-field	metal2vulkan-runtime::Metrics.over_copy_bytes_render_reach	pub over_copy_bytes_render_reach: u64
 field	metal2vulkan-runtime::Metrics.over_copy_bytes_shared	pub over_copy_bytes_shared: u64
-field	metal2vulkan-runtime::Metrics.over_copy_bytes_spilled	pub over_copy_bytes_spilled: u64
-field	metal2vulkan-runtime::Metrics.over_copy_bytes_surface	pub over_copy_bytes_surface: u64
-field	metal2vulkan-runtime::Metrics.over_copy_bytes_view_storage	pub over_copy_bytes_view_storage: u64
 field	metal2vulkan-runtime::Metrics.partial_variant_ragged_grids	pub partial_variant_ragged_grids: u64
 field	metal2vulkan-runtime::Metrics.partial_variant_whole_grids	pub partial_variant_whole_grids: u64
 field	metal2vulkan-runtime::Metrics.pass_home_barriers	pub pass_home_barriers: u64
@@ -1960,6 +1915,9 @@ field	metal2vulkan-runtime::Metrics.ycbcr_store_draws	pub ycbcr_store_draws: u64
 field	metal2vulkan-runtime::Metrics.ycbcr_unstored_textures	pub ycbcr_unstored_textures: u64
 field	metal2vulkan-runtime::Metrics.zero_source_allocations	pub zero_source_allocations: SiteAllocations
 field	metal2vulkan-runtime::Metrics.zero_writes	pub zero_writes: Timed
+field	metal2vulkan-runtime::OverCopies.bytes	pub bytes: u64
+field	metal2vulkan-runtime::OverCopies.copies	pub copies: u64
+field	metal2vulkan-runtime::OverCopies.unkept	pub unkept: u64
 field	metal2vulkan-runtime::OverCopyKind.bytes_per_row	pub bytes_per_row: u64
 field	metal2vulkan-runtime::OverCopyKind.cause	pub cause: OverCause
 field	metal2vulkan-runtime::OverCopyKind.height	pub height: u32
@@ -6432,8 +6390,11 @@ method	metal2vulkan-runtime::LinkedFunction::with_specialized_name	pub fn with_s
 method	metal2vulkan-runtime::MemoryClass::block_len	pub const fn block_len(self) -> u64
 method	metal2vulkan-runtime::MeshPipelineDescriptor::new	pub fn new(mesh: StageSource) -> MeshPipelineDescriptor
 method	metal2vulkan-runtime::MeshPipelineDescriptor::reflection	pub fn reflection(&self, budget: &crate::Budget) -> Result<RenderPipelineReflection, Error>
+method	metal2vulkan-runtime::Metrics::over	pub const fn over(&self, cause: OverCause) -> OverCopies
 method	metal2vulkan-runtime::ModifiedRange::did_modify	pub fn did_modify(self) -> Result<(), Error>
 method	metal2vulkan-runtime::ModifiedRange::range	pub fn range(&self) -> (u64, u64)
+method	metal2vulkan-runtime::OverCause::index	pub const fn index(self) -> usize
+method	metal2vulkan-runtime::OverCause::name	pub const fn name(self) -> &'static str
 method	metal2vulkan-runtime::PhysicalDevice::check	pub fn check(&self) -> Result<floor::Capabilities, floor::BelowFloor>
 method	metal2vulkan-runtime::PhysicalDevice::raw	pub fn raw(&self) -> vk::PhysicalDevice
 method	metal2vulkan-runtime::PixelFormatInfo::describes_a_format	pub fn describes_a_format(&self) -> bool
@@ -7232,6 +7193,7 @@ struct	metal2vulkan-runtime::LossTiming	#[derive(Clone, Debug, PartialEq, Eq)] #
 struct	metal2vulkan-runtime::MeshPipelineDescriptor	#[derive(Clone, Debug, PartialEq, Eq)] #[non_exhaustive] pub struct MeshPipelineDescriptor
 struct	metal2vulkan-runtime::Metrics	#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)] #[non_exhaustive] pub struct Metrics
 struct	metal2vulkan-runtime::ModifiedRange	#[derive(Clone, Copy)] #[must_use = "a range is named by `did_modify`"] pub struct ModifiedRange<'a>
+struct	metal2vulkan-runtime::OverCopies	#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)] #[non_exhaustive] pub struct OverCopies
 struct	metal2vulkan-runtime::OverCopyKind	#[derive(Clone, Copy, Debug, PartialEq, Eq)] #[non_exhaustive] pub struct OverCopyKind
 struct	metal2vulkan-runtime::PassNotes	#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)] pub struct PassNotes
 struct	metal2vulkan-runtime::PassNotesIter	#[derive(Clone, Debug)] pub struct PassNotesIter

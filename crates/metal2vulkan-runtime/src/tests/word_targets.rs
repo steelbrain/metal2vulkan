@@ -38,9 +38,9 @@
 //! format's linear tiling's features (Vulkan's "Image View Format Features"), so it lies in place
 //! only where the linear tiling of its word's format holds the colour attachment that format's
 //! optimal tiling has; else it is the counted copy for `LinearFeatures`
-//! (`Metrics::over_copies_linear_features`), which `Buffer::texture_copy_cause` answers before
+//! (`OverCause::LinearFeatures`), which `Buffer::texture_copy_cause` answers before
 //! the make. It runs once in the device's own form and once under the device tests' stand-in for
-//! a device whose linear tiling renders no format (`Core`'s `linear_attachments_dropped`), where
+//! a device whose linear tiling renders no format (`Stands::linear_attachments_dropped`), where
 //! it is the copy. A pass clears both colours, and a second loads both and draws `rt6_samples`'
 //! `float4` fill into colour 0 alone (colour 1's write mask none): the buffer holds the word of
 //! Metal's clear, then each output's word, and colour 1 keeps its clear. Each device prints the
@@ -801,8 +801,8 @@ mod on_device {
 
     /// A word target is made, and a pass clears it to the word of Metal's clear, where the
     /// device's image format query refuses an image of extended usage with the colour attachment
-    /// usage its own format lacks (the device tests' stand-in, `Core`'s
-    /// `extended_attachment_refused`): its image is of the word's format, which holds that usage.
+    /// usage its own format lacks (the device tests' stand-in,
+    /// `Stands::extended_attachment_refused`): its image is of the word's format, which holds that usage.
     #[test]
     fn every_device_makes_a_word_target_where_the_extended_attachment_image_is_refused() {
         const CLEAR: [f64; 4] = [0.25, 0.5, 0.75, 1.0];
@@ -965,7 +965,7 @@ mod on_device {
                     }
                     let neighbour = (device.new_texture(&n, Some(2)))
                         .unwrap_or_else(|e| panic!("{what}: the optimal colour: {e}"));
-                    let before = counters.metrics().over_copies_linear_features;
+                    let before = counters.metrics().over(OverCause::LinearFeatures).copies;
                     // The clears.
                     let mut p = pass(&target, Some(CLEAR));
                     let c = &mut p.color_attachments[1];
@@ -1026,7 +1026,7 @@ mod on_device {
                         bytes.as_chunks::<4>().0.iter().all(|t| *t == MAGENTA),
                         "{what}: the optimal colour's clear"
                     );
-                    let copies = counters.metrics().over_copies_linear_features - before;
+                    let copies = counters.metrics().over(OverCause::LinearFeatures).copies - before;
                     let form = match cause {
                         None => "in place".to_string(),
                         Some(cause) => format!("copied for {cause:?}, {copies} copies counted"),
