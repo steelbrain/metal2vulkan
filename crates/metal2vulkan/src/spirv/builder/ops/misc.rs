@@ -4,13 +4,13 @@ use crate::spirv::builder::function::FunctionBuilder;
 use crate::spirv::builder::ops::err;
 use crate::spirv::error::{BResult, OperandRule};
 use crate::spirv::ids::{TypeId, Value};
-use crate::spirv::ir::{Inst, Shape, Type};
+use crate::spirv::ir::{Inst, Type};
 
 impl FunctionBuilder<'_> {
     /// `OpUndef` of a data type of fixed size (no opaque value or logical pointer).
     pub fn undef(&mut self, ty: TypeId) -> BResult<Value> {
         let f = *self.mb().types().facts(ty)?;
-        if !matches!(f.shape, Shape::Plain | Shape::Implicit | Shape::Explicit) || f.runtime_sized {
+        if !f.whole_data() {
             return Err(err(crate::spv::Op::Undef, OperandRule::ResultType));
         }
         let v = self.emit(Inst::Undef, ty)?;

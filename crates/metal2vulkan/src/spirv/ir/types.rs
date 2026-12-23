@@ -246,6 +246,13 @@ pub struct TypeFacts {
 }
 
 impl TypeFacts {
+    /// Whether the type is a whole data type of fixed size: no opaque value, no logical pointer, no
+    /// runtime array.
+    pub fn whole_data(&self) -> bool {
+        matches!(self.shape, Shape::Plain | Shape::Implicit | Shape::Explicit)
+            && !self.runtime_sized
+    }
+
     /// Alignment of the type under `rule`.
     pub fn align(&self, rule: LayoutRule) -> u32 {
         self.align.get(rule.slot()).copied().unwrap_or(1)

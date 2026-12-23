@@ -34,7 +34,7 @@ use crate::spirv::builder::function::{operand, FunctionBuilder};
 use crate::spirv::error::{BResult, BuildError, ControlRule, Dangling, OperandRule};
 use crate::spirv::ids::{BlockId, FuncId, TypeId, Value, VarId};
 use crate::spirv::ir::{
-    BinOp, Inst, LoopMeta, MemAccess, Merge, Phi, Shape, Terminator, Type, Unrolling, ValueOrigin,
+    BinOp, Inst, LoopMeta, MemAccess, Merge, Phi, Terminator, Type, Unrolling, ValueOrigin,
 };
 
 /// An arm of `if_`/`switch_`: runs with the arm's first block open and says how it ends.
@@ -522,9 +522,7 @@ impl FunctionBuilder<'_> {
         }
         for ty in &tys {
             let f = self.mb().types().facts(*ty)?;
-            if !matches!(f.shape, Shape::Plain | Shape::Implicit | Shape::Explicit)
-                || f.runtime_sized
-            {
+            if !f.whole_data() {
                 return Err(BuildError::Control(ControlRule::PhiType));
             }
         }

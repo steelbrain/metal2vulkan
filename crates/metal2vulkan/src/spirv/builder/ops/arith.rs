@@ -5,8 +5,7 @@ use crate::spirv::builder::ops::{err, Num};
 use crate::spirv::error::{BResult, OperandRule};
 use crate::spirv::ids::{TypeId, Value};
 use crate::spirv::ir::{
-    BinOp, ConstBits, ConstKind, Constant, Contraction, ConvOp, Inst, Shape, Type, UnOp,
-    ValueOrigin,
+    BinOp, ConstBits, ConstKind, Constant, Contraction, ConvOp, Inst, Type, UnOp, ValueOrigin,
 };
 
 /// Whose sign a signed remainder takes ([`FunctionBuilder::signed_remainder`]): the dividend's, as
@@ -52,9 +51,7 @@ impl FunctionBuilder<'_> {
             UnOp::CopyObject => {
                 let ty = self.value_ty(a)?;
                 let f = *self.mb().types().facts(ty)?;
-                if !matches!(f.shape, Shape::Plain | Shape::Implicit | Shape::Explicit)
-                    || f.runtime_sized
-                {
+                if !f.whole_data() {
                     return Err(err(o, OperandRule::Category(0)));
                 }
                 ty
@@ -581,11 +578,7 @@ impl FunctionBuilder<'_> {
         let c = self.want(OP, 0, cond, Num::is_bool)?;
         let ty = self.value_ty(t)?;
         let facts = *self.mb().types().facts(ty)?;
-        if !matches!(
-            facts.shape,
-            Shape::Plain | Shape::Implicit | Shape::Explicit
-        ) || facts.runtime_sized
-        {
+        if !facts.whole_data() {
             return Err(err(OP, OperandRule::Category(1)));
         }
         if self.value_ty(f)? != ty {

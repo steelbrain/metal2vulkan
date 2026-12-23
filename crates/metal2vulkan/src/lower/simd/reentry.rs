@@ -56,14 +56,7 @@ pub fn settle(simd: &SimdPlan, module: &mut TypedModule) -> BResult<bool> {
 /// Whether `inst` is tangled: a derivative, an implicit-LOD sample, an LOD query, a control
 /// barrier or a group operation.
 fn tangled(inst: &Inst) -> bool {
-    match inst {
-        Inst::ImageSample { form, .. } => form.implicit,
-        Inst::Derivative { .. }
-        | Inst::ImageQueryLod { .. }
-        | Inst::ControlBarrier { .. }
-        | Inst::Group { .. } => true,
-        _ => false,
-    }
+    inst.is_tangled() || matches!(inst, Inst::ControlBarrier { .. })
 }
 
 /// Whether `module` holds a tangled instruction ([`tangled`]), itself or through a call, in the

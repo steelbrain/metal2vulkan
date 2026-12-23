@@ -10,7 +10,7 @@
 use crate::spirv::error::{BResult, BuildError, Dangling, OperandRule};
 use crate::spirv::ids::{BlockId, ConstId, FuncId, TypeId, Value, VarId};
 use crate::spirv::ir::{
-    Decl, ExecMode, Inst, InstNode, Merge, Shape, TypedModule, UnOp, ValueDef, ValueOrigin,
+    Decl, ExecMode, Inst, InstNode, Merge, TypedModule, UnOp, ValueDef, ValueOrigin,
 };
 use crate::spirv::requirements::{interface, recorded, ModuleView};
 
@@ -62,11 +62,7 @@ impl TypedModule {
                 return Err(BuildError::Dangling(Dangling::Var(p.var)));
             }
             let facts = self.types.facts(var.pointee)?;
-            if !matches!(
-                facts.shape,
-                Shape::Plain | Shape::Implicit | Shape::Explicit
-            ) || facts.runtime_sized
-            {
+            if !facts.whole_data() {
                 return Err(operand(crate::spv::Op::CopyObject));
             }
             let value = match &self.inst_in(p.func, p.store)?.inst {
@@ -223,11 +219,7 @@ impl TypedModule {
             let facts = self.types.facts(ty)?;
             if !crate::spirv::dead::removable(&node.inst)
                 || self.value(*to)?.ty != ty
-                || !matches!(
-                    facts.shape,
-                    Shape::Plain | Shape::Implicit | Shape::Explicit
-                )
-                || facts.runtime_sized
+                || !facts.whole_data()
             {
                 return Err(operand(crate::spv::Op::CopyObject));
             }

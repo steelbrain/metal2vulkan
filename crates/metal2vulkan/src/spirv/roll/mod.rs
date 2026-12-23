@@ -1320,10 +1320,7 @@ impl Compare<'_> {
                 let (Some(tv), Some(tw)) = (self.ty(v), self.ty(w)) else {
                     return false;
                 };
-                let data = self.m.types.facts(tv).is_ok_and(|f| {
-                    matches!(f.shape, Shape::Plain | Shape::Implicit | Shape::Explicit)
-                        && !f.runtime_sized
-                });
+                let data = self.m.types.facts(tv).is_ok_and(|f| f.whole_data());
                 data_ok && tv == tw && data && self.data(j, site, v, w)
             }
         }
