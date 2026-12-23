@@ -7145,13 +7145,14 @@ cache is answered compile-required on both.
   the second rule (2 memory operations and 128 instructions for each product) were measured on that
   card alone, the Iris Xe; every other card whose compiler chooses the width is unaudited. There 307
   cases, each a kernel at a threadgroup size, ran in both forms in a build whose first bound was 3,
-  where one case the rule took was level; the 70 of them within a bound of 2 are 1.11 to 4.6 times
-  as fast emulated. That figure is computed from that run's rows: a build with the bound of 2 was
-  not timed. The rule leaves faster forms untaken, up to 4.8 times for a kernel of products with
-  three memory operations for each, 1.6 to 1.8 times for products in a branch some SIMD groups skip,
-  2.7 times for one product beside one SIMD shuffle. On a device with less than 48 KiB of shared
-  memory (the UHD Graphics 630 under Intel's Windows driver has 32) the second rule takes no kernel,
-  and small kernels of products run pinned; their emulated form was not measured there.
+  where one case the rule took was level; the 95 the rule takes at a bound of 2 are 1.11 to 4.6
+  times as fast emulated. That figure is computed from that run's rows: a build with the bound of 2
+  was run for its choices and its answers, and not timed. The rule leaves faster forms untaken, up
+  to 4.8 times for a kernel of products with three memory operations for each, 1.6 to 1.8 times for
+  products in a branch some SIMD groups skip, 2.7 times for one product beside one SIMD shuffle. On
+  a device with less than 48 KiB of shared memory (the UHD Graphics 630 under Intel's Windows driver
+  has 32) the second rule takes no kernel, and small kernels of products run pinned; their emulated
+  form was not measured there.
 - A draw or dispatch waits on the encoding thread for each translation made at encode, where
   Metal compiled the state whole at its creation: an observing kernel's partial-threadgroups
   variant on emulated SIMD groups that no `prepare_dispatch` call lowered first; a compute

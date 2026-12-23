@@ -103,8 +103,8 @@
 //! Its bounds were measured on the same card with 307 cases of kernels with `float` and `half`
 //! products, each at a threadgroup size of 32 to 1,024 threads, as above. The build timed took
 //! three memory operations for each product, and one case of the 210 it emulated was level (four
-//! products and nine loads of a `float4` in threadgroups of 512). The 70 cases within two are,
-//! computed from that run's rows, 1.11 to 4.6 times as fast emulated, 2.3 on the mean; the gain is
+//! products and nine loads of a `float4` in threadgroups of 512). The 95 cases it takes at two are,
+//! computed from that run's rows, 1.11 to 4.6 times as fast emulated, 2.2 on the mean; the gain is
 //! least in threadgroups of 1,024, whose barriers cost the most. Past the bounds other work
 //! outweighs the products:
 //!

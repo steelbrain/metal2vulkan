@@ -713,11 +713,12 @@ costs time linear in the body.
 
 The bounds of the kernels of products were measured on the same card alone, with 307 cases of
 kernels with `float` and `half` products, each at a threadgroup size of 32 to 1,024 threads. The
-build timed took three memory operations for each product, where one case was level; the 70 cases
-within two run 1.11 to 4.6 times as fast emulated as pinned, computed from that run's rows: one
-product 33.2 µs pinned and 12.4 emulated in threadgroups of 64, 33.4 and 25.1 in threadgroups of
-1,024, and 19 products 561.6 and 143.5 in threadgroups of 64. Past them other work outweighs the
-products: one product and 32 loads take 56.8 µs pinned and 65.6 emulated in threadgroups of 1,024.
+build timed took three memory operations for each product, where one case was level; the 95 cases
+the rule takes at two run 1.11 to 4.6 times as fast emulated as pinned, computed from that run's
+rows: one product 33.2 µs pinned and 12.4 emulated in threadgroups of 64, 33.4 and 25.1 in
+threadgroups of 1,024, and 19 products 561.6 and 143.5 in threadgroups of 64. Past them other work
+outweighs the products: one product and 32 loads take 56.8 µs pinned and 65.6 emulated in
+threadgroups of 1,024.
 
 The 32 lanes are needed only by operations that read outside a quad. A kernel whose every cross-lane
 operation is a quad operation (no simdgroup operation, multiply-add, or simdgroup barrier or fence,
