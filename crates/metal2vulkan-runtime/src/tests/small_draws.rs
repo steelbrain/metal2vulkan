@@ -13,13 +13,18 @@
 //!   - a commit that only declares a Managed buffer takes its copy-in, and draws of the next
 //!     commit read the bytes and take none;
 //!   - what a draw retires on the encoding thread, in user-space instructions, stays within a bar
-//!     for each way its arguments change ([`on_device::Change`]), its buffers Shared and Managed.
+//!     for each way its arguments change ([`on_device::Change`]), its buffers Shared and Managed,
+//!     its own arguments direct or in a buffer; and a draw that reads through an address looks at
+//!     none of its encoder's read declarations while no copy of theirs can be owed.
 //!
 //! `llvm-as` assembles the fixture; without it a device test skips visibly.
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
-    use crate::tests::command::on_device::{each_device_in_both_forms, open_each_device};
+    use crate::tests::command::on_device::{
+        each_device, each_device_in_both_forms, on_each_device, open_each_device,
+    };
+    use crate::tests::copy_over::on_device::copied;
     use crate::tests::draw::on_device::{
         floats, library, pass, read, readable, run, state, target, Buffers, SIDE,
     };
@@ -172,6 +177,8 @@ mod on_device {
         /// The fragment function's, of light `at`.
         lights: [Buffer; 2],
         indices: [Buffer; 2],
+        /// The arguments of an indirect draw as [`draw`](Self::draw)'s.
+        arguments: Buffer,
         /// Of white and of green, then of black.
         textures: [Texture; 3],
         samplers: [SamplerState; 2],
@@ -204,6 +211,8 @@ mod on_device {
             let lights = [(); 2].map(|()| memory.of(&spaced((0..=u8::MAX).map(light))));
             let indices: Vec<u8> = [0u16, 1, 2].iter().flat_map(|i| i.to_le_bytes()).collect();
             let indices = [(); 2].map(|()| memory.of(&indices));
+            let arguments = [3u32, 1, 0, 0, 0].map(u32::to_le_bytes).concat();
+            let arguments = memory.of(&arguments);
             let texel = [[255, 255, 255, 255], [0, 255, 0, 255], [0, 0, 0, 0]];
             let mut index = 4096..;
             let textures = texel.map(|texel: [u8; 4]| {
@@ -236,6 +245,7 @@ mod on_device {
                 uploads,
                 lights,
                 indices,
+                arguments,
                 textures,
                 samplers,
             }
@@ -284,6 +294,17 @@ mod on_device {
                 index_type: IndexType::UInt16,
             };
             encoder.draw_indexed_primitives(PrimitiveType::Triangle, 3, indices, 1, 0, 0)
+        }
+
+        /// The same draw, its arguments in a buffer.
+        fn draw_indirect(&self, encoder: &mut RenderCommandEncoder) -> Result<(), Error> {
+            let indices = IndexBuffer {
+                buffer: &self.indices[0],
+                offset: 0,
+                index_type: IndexType::UInt16,
+            };
+            let triangle = PrimitiveType::Triangle;
+            encoder.draw_indexed_primitives_indirect(triangle, indices, &self.arguments, 0)
         }
     }
 
@@ -402,6 +423,7 @@ mod on_device {
             }
             match random.below(8) {
                 0 => encoder.draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0)?,
+                1..=3 => resources.draw_indirect(encoder)?,
                 _ => resources.draw(encoder, random.below(2))?,
             }
             texels.extend(match texture {
@@ -627,6 +649,8 @@ mod on_device {
                 let command_buffer = queue.command_buffer().expect("a command buffer");
                 let mut encoder = (command_buffer.render_command_encoder(&pass(&color, None)))
                     .unwrap_or_else(|error| panic!("{name}: {error}"));
+                let (held, _) = encoder.tables_for_test();
+                assert_eq!(held, 0, "{name}: encoder {round} opens with nothing bound");
                 let (mut textures, mut samplers) = ([Some(0), None], [0, 0]);
                 bound(&mut encoder, textures);
                 let mut red = 255;
@@ -864,6 +888,15 @@ mod on_device {
         (Change::DeclaredWrite, [1_663, 1_641]),
     ];
 
+    /// The changes before an indexed draw whose own arguments are in a buffer, with their bars, as
+    /// [`CHANGES`]'.
+    const INDIRECT: [(Change, [u64; 2]); 4] = [
+        (Change::Nothing, [1_800, 1_800]),
+        (Change::Offsets, [2_500, 2_500]),
+        (Change::Bytes, [2_600, 2_600]),
+        (Change::Buffer, [2_500, 2_500]),
+    ];
+
     impl Change {
         /// The calls before draw `at`.
         fn record(
@@ -926,9 +959,19 @@ mod on_device {
         Ok(([first, second], block))
     }
 
+    /// Whether `device`'s type is a CPU's, whose counts the bars hold.
+    fn a_cpu(instance: &crate::Instance, device: &Device) -> bool {
+        let (_, vk_instance) = instance.raw();
+        // SAFETY: the device's physical device is one of the instance's.
+        let properties =
+            unsafe { vk_instance.get_physical_device_properties(device.core().physical) };
+        properties.device_type == ash::vk::PhysicalDeviceType::CPU
+    }
+
     /// The user-space instructions an indexed draw and the calls before it retire on the encoding
-    /// thread, for each [`Change`], in one encoder of 4,096 draws, its buffers Managed where
-    /// `managed` and else Shared, at most the bar of [`CHANGES`] where the device's type is a
+    /// thread, for each [`Change`], and for each of [`INDIRECT`] with the draw's arguments in a
+    /// buffer, in one encoder of 4,096 draws, its buffers Managed where
+    /// `managed` and else Shared, at most the change's bar where the device's type is a
     /// CPU's (lavapipe's). As many are recorded and run first, so the counted ones find their
     /// facts made and their command buffer's pools grown. Printed on every device, on one opened
     /// without the validation layer, in an optimised build where the kernel offers the counter
@@ -963,12 +1006,14 @@ mod on_device {
             let queue = device.new_command_queue(4).expect("a queue");
             let ok = |result: Result<(), Error>| result.unwrap_or_else(|e| panic!("{name}: {e}"));
             let mut over = Vec::new();
-            let (_, vk_instance) = instance.raw();
-            // SAFETY: the device's physical device is one of the instance's.
-            let properties =
-                unsafe { vk_instance.get_physical_device_properties(device.core().physical) };
-            let held = properties.device_type == ash::vk::PhysicalDeviceType::CPU;
-            for (change, bars) in CHANGES {
+            let held = a_cpu(&instance, &device);
+            let rows = (CHANGES.map(|row| (row, false)).into_iter())
+                .chain(INDIRECT.map(|row| (row, true)));
+            for ((change, bars), indirect) in rows {
+                let draw = |encoder: &mut RenderCommandEncoder| match indirect {
+                    true => resources.draw_indirect(encoder),
+                    false => resources.draw(encoder, 0),
+                };
                 let bar = bars[usize::from(managed)];
                 let _pair = matches!(change, Change::Aliased)
                     .then(|| aliased(&device).unwrap_or_else(|error| panic!("{name}: {error}")));
@@ -979,11 +1024,11 @@ mod on_device {
                         .unwrap_or_else(|error| panic!("{name}: {error}"));
                     ok(encoder.set_render_pipeline_state(&state));
                     ok(resources.bind(&mut encoder));
-                    ok(resources.draw(&mut encoder, 0));
+                    ok(draw(&mut encoder));
                     let ((), counted) = (counter.measure(|| {
                         for at in 1..=DRAWS {
                             ok(change.record(&mut encoder, &resources, at));
-                            ok(resources.draw(&mut encoder, 0));
+                            ok(draw(&mut encoder));
                         }
                     }))
                     .expect("a count");
@@ -992,13 +1037,15 @@ mod on_device {
                     run(name, &command_buffer);
                 }
                 println!(
-                    "{name}: user-space instructions a small draw, its buffers {}, {change:?} \
+                    "{name}: user-space instructions a small {}draw, its buffers {}, {change:?} \
                      changed before it: {count} (the bar {bar}){}",
+                    if indirect { "indirect " } else { "" },
                     if managed { "Managed" } else { "Shared" },
                     if held { "" } else { "; no bar on this device" }
                 );
                 if held && count > bar {
-                    over.push(format!("{change:?} {count} over {bar}"));
+                    let of = if indirect { "Indirect" } else { "" };
+                    over.push(format!("{of}{change:?} {count} over {bar}"));
                 }
             }
             crate::tests::budget::measured(test.name(), name);
@@ -1014,5 +1061,328 @@ mod on_device {
     #[test]
     fn every_device_draws_small_draws_of_managed_buffers_within_the_instruction_budget() {
         count_small_draws(Label::SmallDrawManagedInstructions, true);
+    }
+
+    /// An encoder opens with the room the push bytes and the vertex buffers of a whole one's draws
+    /// took before it, in its own command buffer and in one made after that one retired, so its
+    /// first draw allocates neither.
+    #[test]
+    fn every_device_opens_an_encoder_with_the_room_of_an_earlier_one_s_draws() {
+        let Some(library) = functions() else {
+            return;
+        };
+        let d = small_descriptor(&library, false);
+        each_device(Label::SmallDrawRoom, |name, _, device| {
+            let ok = |result: Result<(), Error>| result.unwrap_or_else(|e| panic!("{name}: {e}"));
+            let state = state(name, &device, &d);
+            let resources = Resources::new(name, &device, false, 1);
+            let color = target(
+                &device,
+                PixelFormat::RGBA8Unorm,
+                TextureUsage::RENDER_TARGET,
+            );
+            let queue = device.new_command_queue(1).expect("a queue");
+            let mut first = None;
+            for of in 0..3 {
+                let command_buffer = queue.command_buffer().expect("a command buffer");
+                for at in 0..3 {
+                    let mut encoder = (command_buffer.render_command_encoder(&pass(&color, None)))
+                        .unwrap_or_else(|error| panic!("{name}: {error}"));
+                    let opened = encoder.draw_room_for_test();
+                    ok(encoder.set_render_pipeline_state(&state));
+                    ok(resources.bind(&mut encoder));
+                    ok(resources.draw(&mut encoder, 0));
+                    let drawn = encoder.draw_room_for_test();
+                    assert!(
+                        drawn.iter().all(|&room| room > 0),
+                        "{name}: a draw with push bytes and vertex buffers: {drawn:?}"
+                    );
+                    let first = *first.get_or_insert(drawn);
+                    if (of, at) != (0, 0) {
+                        assert_eq!(
+                            opened, first,
+                            "{name}: command buffer {of}, encoder {at}: the room it opens with"
+                        );
+                    }
+                    encoder.end_encoding();
+                }
+                run(name, &command_buffer);
+            }
+            println!("{name}: eight encoders opened with the room of an earlier one's draws");
+        });
+    }
+
+    /// The most a draw may retire with 256 buffers declared read, in tenths of what it retires
+    /// with 16.
+    const DECLARED_TENTHS: u64 = 11;
+
+    /// A draw whose fragment function reads through an address, after one of the same state and
+    /// bindings, while a texture over a buffer in an image of its own lives that no draw binds and
+    /// none declares: it looks at none of the buffers its encoder declared read, as no copy of
+    /// such a texture can be owed. On every device, what the segment keeps of its commands'
+    /// writes over buffers is as the draw before left it (`crate::over::Overs::changes`);
+    /// and in an optimised build a draw retires no more past 256 declared buffers than past 16,
+    /// within a tenth (`crate::tests::budget`).
+    #[test]
+    fn every_device_draws_through_an_address_past_many_declarations_at_no_cost() {
+        const DRAWS: u64 = 1024;
+        let Some(library) = library(&fixtures_dir().join("examples/heap_draws.ll")) else {
+            return;
+        };
+        let function = |name| {
+            let function = library.function(name).expect("the function");
+            StageSource::Function(FunctionDescriptor::new(function))
+        };
+        let mut d = RenderPipelineDescriptor::new(function("cover_vertex"));
+        d.fragment = Some(function("read_argument_fragment"));
+        d.color_attachments[0] = Some(ColorAttachmentDescriptor::new(PixelFormat::RGBA8Unorm));
+        let test = Label::SmallDrawDeclarations;
+        let instance = crate::tests::validation::unlayered(test.name());
+        on_each_device(test, &instance, |name, _, device| {
+            let ok = |result: Result<(), Error>| result.unwrap_or_else(|e| panic!("{name}: {e}"));
+            let state = state(name, &device, &d);
+            let alive = copied(name, &device, TextureUsage::SHADER_READ);
+            let mut buffers = Buffers::new(&device);
+            let declared: Vec<Buffer> = (0..256).map(|_| buffers.of(&device, &[0; 16])).collect();
+            let color = target(
+                &device,
+                PixelFormat::RGBA8Unorm,
+                TextureUsage::RENDER_TARGET,
+            );
+            let queue = device.new_command_queue(4).expect("a queue");
+            let mut counter = crate::tests::budget::counter(name);
+            let mut counts = Vec::new();
+            for of in [16, 16, 256] {
+                let command_buffer = queue.command_buffer().expect("a command buffer");
+                let mut encoder = (command_buffer.render_command_encoder(&pass(&color, None)))
+                    .unwrap_or_else(|error| panic!("{name}: {error}"));
+                ok(encoder.set_render_pipeline_state(&state));
+                // A nil resource ID, which reads zero.
+                ok(encoder.set_fragment_bytes(&[0; 8], 0));
+                for buffer in &declared[..of] {
+                    ok(encoder.use_resource(Resource::Buffer(buffer), ResourceUsage::READ));
+                }
+                let draw = |encoder: &mut RenderCommandEncoder| {
+                    ok(encoder.draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0))
+                };
+                draw(&mut encoder);
+                let left = encoder.overs_left_for_test();
+                assert!(left.is_some(), "{name}: the first draw keeps its writes");
+                for _ in 0..8 {
+                    draw(&mut encoder);
+                }
+                assert_eq!(
+                    encoder.overs_left_for_test(),
+                    left,
+                    "{name}: a look at what the segment wrote over buffers past {of} buffers"
+                );
+                if let Some(counter) = &mut counter {
+                    let ((), counted) = (counter
+                        .measure(|| (0..DRAWS).for_each(|_| draw(&mut encoder))))
+                    .expect("a count");
+                    counts.push(counted / DRAWS);
+                }
+                encoder.end_encoding();
+                run(name, &command_buffer);
+            }
+            // The first encoder's draws grew what the command buffer records into.
+            if let [_, few, many] = counts[..] {
+                println!(
+                    "{name}: user-space instructions a draw that reads through an address, 16 \
+                     buffers declared: {few}, 256: {many}"
+                );
+                crate::tests::budget::measured(test.name(), name);
+                assert!(
+                    many * 10 <= few * DECLARED_TENTHS,
+                    "{name}: {many} instructions a draw past 256 declared buffers, {few} past 16"
+                );
+            }
+            let (block, buffer, texture) = alive;
+            drop((buffer, texture));
+            (device.release_block(block)).unwrap_or_else(|error| panic!("{name}: {error}"));
+        });
+    }
+
+    /// A module of `cover_vertex`, one triangle over the whole target, and `read_fragment`, the sum
+    /// of the texel under the fragment of each of its `count` textures.
+    fn reads(count: usize) -> String {
+        use std::fmt::Write as _;
+        let mut args = String::new();
+        let mut body = String::new();
+        let (mut list, mut nodes) = (String::from("!8"), String::new());
+        for at in 0..count {
+            write!(args, ", ptr addrspace(1) %t{at}").unwrap();
+            write!(
+                body,
+                "  %r{at} = call {{ <4 x float>, i8 }} @air.read_texture_2d.v4f32(ptr addrspace(1) %t{at}, ptr addrspace(2) %s, <2 x i32> %c, <2 x i32> zeroinitializer, i32 0, i32 1)\n  %v{at} = extractvalue {{ <4 x float>, i8 }} %r{at}, 0\n  %a{} = fadd <4 x float> %a{at}, %v{at}\n",
+                at + 1
+            )
+            .unwrap();
+            write!(list, ", !{}", 20 + at).unwrap();
+            writeln!(
+                nodes,
+                "!{} = !{{i32 {}, !\"air.texture\", !\"air.location_index\", i32 {at}, i32 1, !\"air.read\", !\"air.arg_type_name\", !\"texture2d<float, read>\", !\"air.arg_name\", !\"t{at}\"}}",
+                20 + at,
+                at + 1
+            )
+            .unwrap();
+        }
+        format!(
+            "; Owned synthetic vertex and fragment functions.
+source_filename = \"reads.metal\"
+target datalayout = \"e-p:64:64:64-i1:8:8-i8:8:8-i16:16:16-i32:32:32-i64:64:64-f32:32:32-f64:64:64-v16:16:16-v24:32:32-v32:32:32-v48:64:64-v64:64:64-v96:128:128-v128:128:128-v192:256:256-v256:256:256-v512:512:512-v1024:1024:1024-n8:16:32\"
+target triple = \"air64_v28-apple-macosx26.0.0\"
+
+define <{{ <4 x float> }}> @cover_vertex(i32 %id) {{
+  %1 = shl i32 %id, 1
+  %2 = and i32 %1, 2
+  %x = call float @air.convert.f.f32.u.i32(i32 %2)
+  %3 = and i32 %id, 2
+  %y = call float @air.convert.f.f32.u.i32(i32 %3)
+  %4 = fmul float %x, 2.0
+  %5 = fadd float %4, -1.0
+  %6 = fmul float %y, 2.0
+  %7 = fadd float %6, -1.0
+  %8 = insertelement <4 x float> <float 0.0, float 0.0, float 0.0, float 1.0>, float %5, i64 0
+  %9 = insertelement <4 x float> %8, float %7, i64 1
+  %10 = insertvalue <{{ <4 x float> }}> undef, <4 x float> %9, 0
+  ret <{{ <4 x float> }}> %10
+}}
+
+define <4 x float> @read_fragment(<4 x float> %position{args}) {{
+  %p = shufflevector <4 x float> %position, <4 x float> poison, <2 x i32> <i32 0, i32 1>
+  %c = call <2 x i32> @air.convert.u.v2i32.f.v2f32(<2 x float> %p)
+  %s = call ptr addrspace(2) @air.get_read_sampler()
+  %a0 = fadd <4 x float> zeroinitializer, zeroinitializer
+{body}  ret <4 x float> %a{count}
+}}
+
+declare float @air.convert.f.f32.u.i32(i32)
+declare <2 x i32> @air.convert.u.v2i32.f.v2f32(<2 x float>)
+declare ptr addrspace(2) @air.get_read_sampler()
+declare {{ <4 x float>, i8 }} @air.read_texture_2d.v4f32(ptr addrspace(1), ptr addrspace(2), <2 x i32>, <2 x i32>, i32, i32)
+
+!air.vertex = !{{!0}}
+!air.fragment = !{{!5}}
+!air.version = !{{!10}}
+!air.language_version = !{{!11}}
+!0 = !{{ptr @cover_vertex, !1, !3}}
+!1 = !{{!2}}
+!2 = !{{!\"air.position\", !\"air.arg_type_name\", !\"float4\", !\"air.arg_name\", !\"position\"}}
+!3 = !{{!4}}
+!4 = !{{i32 0, !\"air.vertex_id\", !\"air.arg_type_name\", !\"uint\", !\"air.arg_name\", !\"id\"}}
+!5 = !{{ptr @read_fragment, !6, !9}}
+!6 = !{{!7}}
+!7 = !{{!\"air.render_target\", i32 0, i32 0, !\"air.arg_type_name\", !\"float4\"}}
+!8 = !{{i32 0, !\"air.position\", !\"air.center\", !\"air.no_perspective\", !\"air.arg_type_name\", !\"float4\", !\"air.arg_name\", !\"position\"}}
+!9 = !{{{list}}}
+!10 = !{{i32 2, i32 8, i32 0}}
+!11 = !{{!\"Metal\", i32 4, i32 0, i32 0}}
+{nodes}"
+        )
+    }
+
+    /// The most user-space instructions a draw and the pipeline state set before it may retire, two
+    /// states in turn whose fragment function reads so many textures: lavapipe's count in the
+    /// lavapipe image, as [`CHANGES`]' bars.
+    const STATES: [(usize, u64); 2] = [(1, 2_500), (16, 4_700)];
+
+    /// The user-space instructions a draw and the pipeline state set before it retire on the
+    /// encoding thread, two states of one layout in turn, the textures bound once and ordinary:
+    /// each at most its bar of [`STATES`] where the device's type is a CPU's. Counted as
+    /// [`count_small_draws`] counts.
+    #[test]
+    fn every_device_draws_with_two_states_in_turn_within_the_instruction_budget() {
+        const DRAWS: u64 = 4096;
+        let libraries =
+            STATES.map(|(count, bar)| {
+                match metal2vulkan_devtools::llvm_assemble_text(&reads(count)) {
+                    Ok(bitcode) => (
+                        count,
+                        bar,
+                        Library::from_air(&bitcode).expect("the library"),
+                    ),
+                    Err(error) => panic!("reads: {error:?}"),
+                }
+            });
+        let test = Label::SmallDrawStates;
+        let instance = crate::tests::validation::unlayered(test.name());
+        open_each_device(
+            test,
+            &instance,
+            DeviceOptions::default,
+            |name, _, device| {
+                let Some(mut counter) = crate::tests::budget::counter(name) else {
+                    return;
+                };
+                let ok =
+                    |result: Result<(), Error>| result.unwrap_or_else(|e| panic!("{name}: {e}"));
+                (device.grant_indices(IndexClass::Texture, 4096, 16)).expect("a grant");
+                let textures: Vec<Texture> = (0..16)
+                    .map(|at| {
+                        let mut t = TextureDescriptor::new(
+                            TextureType::Type2D,
+                            PixelFormat::RGBA8Unorm,
+                            4,
+                            4,
+                        );
+                        t.usage = TextureUsage::SHADER_READ;
+                        device.new_texture(&t, Some(4096 + at)).expect("a texture")
+                    })
+                    .collect();
+                let color = target(
+                    &device,
+                    PixelFormat::RGBA8Unorm,
+                    TextureUsage::RENDER_TARGET,
+                );
+                let queue = device.new_command_queue(4).expect("a queue");
+                let mut over = Vec::new();
+                let held = a_cpu(&instance, &device);
+                for (count, bar, library) in &libraries {
+                    let states = [false, true].map(|blended| {
+                        let function = |name| {
+                            let function = library.function(name).expect("the function");
+                            StageSource::Function(FunctionDescriptor::new(function))
+                        };
+                        let mut d = RenderPipelineDescriptor::new(function("cover_vertex"));
+                        d.fragment = Some(function("read_fragment"));
+                        let mut c = ColorAttachmentDescriptor::new(PixelFormat::RGBA8Unorm);
+                        c.blending_enabled = blended;
+                        d.color_attachments[0] = Some(c);
+                        state(name, &device, &d)
+                    });
+                    let mut counted = 0;
+                    for _ in 0..2 {
+                        let command_buffer = queue.command_buffer().expect("a command buffer");
+                        let mut encoder = (command_buffer
+                            .render_command_encoder(&pass(&color, None)))
+                        .unwrap_or_else(|error| panic!("{name}: {error}"));
+                        for (slot, texture) in (0u32..).zip(&textures[..*count]) {
+                            ok(encoder.set_fragment_texture(Some(texture), slot));
+                        }
+                        let ((), all) = (counter.measure(|| {
+                            for at in 0..DRAWS as usize {
+                                ok(encoder.set_render_pipeline_state(&states[at % 2]));
+                                ok(encoder.draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0));
+                            }
+                        }))
+                        .expect("a count");
+                        counted = all / DRAWS;
+                        encoder.end_encoding();
+                        run(name, &command_buffer);
+                    }
+                    println!(
+                    "{name}: user-space instructions a draw, 2 states in turn, {count} textures: \
+                     {counted} (the bar {bar}){}",
+                    if held { "" } else { "; no bar on this device" }
+                );
+                    if held && counted > *bar {
+                        over.push(format!("{count} textures: {counted} over {bar}"));
+                    }
+                }
+                crate::tests::budget::measured(test.name(), name);
+                assert!(over.is_empty(), "{name}: {over:?}");
+            },
+        );
     }
 }

@@ -7911,6 +7911,21 @@ impl RenderCommandEncoder {
         recorded
     }
 
+    /// For the device tests: the room of the lists its draws fill, the vertex buffers' and the push
+    /// bytes'.
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    pub(crate) fn draw_room_for_test(&self) -> [usize; 2] {
+        [self.facts.vertex.capacity(), self.push.capacity()]
+    }
+
+    /// For the device tests: what its last command left of its writes over buffers
+    /// (`crate::command`'s `Again`), the segment and how often its commands looked at or changed
+    /// what it keeps of them.
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    pub(crate) fn overs_left_for_test(&mut self) -> Option<(usize, u64)> {
+        self.building().again.overs
+    }
+
     /// For the device tests: the slots of the encoder's argument tables that hold something, and
     /// where the tables lie.
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
