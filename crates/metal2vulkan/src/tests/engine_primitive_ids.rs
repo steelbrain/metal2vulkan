@@ -261,6 +261,7 @@ declare void @air.write_texture_2d.v4f32(ptr addrspace(1), <2 x i32>, <4 x float
         };
         let mut inputs = LoweringInputs::new();
         compile_with(&bc, "writes", p, &inputs).unwrap_or_else(|e| panic!("{what}: {e}"));
+        inputs.primitive_id_varying = true;
         inputs.primitive_id_indices = Some(crate::metal::IndexType::UInt16);
         match compile_with(&bc, "writes", p, &inputs) {
             Err(e) => assert_eq!(

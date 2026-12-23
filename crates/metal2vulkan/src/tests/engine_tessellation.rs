@@ -386,7 +386,7 @@ fn a_patch_input_of_a_narrow_integer_format_converts_into_a_float() {
     for (stem, _) in &with {
         let p = (device(stem).compile_render_pipeline(&d, &Budget::standard()))
             .unwrap_or_else(|e| panic!("{stem}: {e}"));
-        let pulled = &p.graphics.vertex_input.pulled;
+        let pulled = &p.vertex_input.pulled;
         for (attribute, format) in narrow {
             assert!(
                 pulled
