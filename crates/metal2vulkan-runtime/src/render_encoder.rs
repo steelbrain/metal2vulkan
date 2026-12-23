@@ -184,7 +184,7 @@ use crate::pass::{
 use crate::pipeline::{address_word, FieldValue, WordsRun, PUSH_STAGES};
 use crate::record::{memory_barrier, Reach};
 use crate::render::{
-    BindingStride, DrawBinding, DrawPlace, Draws, Fold, OffsetLayout, OffsetUse, Raster,
+    BindingStride, DrawBinding, DrawPlace, Draws, Fold, IdPlace, OffsetLayout, OffsetUse, Raster,
     RenderCompiled, RenderPipelineState, FRAGMENT, MESH, OBJECT, TABLES, VERTEX,
 };
 use crate::ring::Placed;
@@ -3058,9 +3058,9 @@ impl RenderCommandEncoder {
 
     /// Where the push bytes hold the ID of texture slot `slot` of `table`, where a draw takes
     /// nothing else of another texture that is not [`odd`](Tables::odd) in place of what the slot
-    /// holds: the facts held are of a content that only reads the slot ([`Draws::ids`]) and of no
-    /// attachment read, and what it holds is not odd either.
-    fn plain_place(&self, table: usize, slot: u32) -> Option<usize> {
+    /// holds: the facts held are of a content that only reads the slot, or does not name it
+    /// ([`Draws::ids`]), and of no attachment read, and what it holds is not odd either.
+    fn plain_place(&self, table: usize, slot: u32) -> Option<IdPlace> {
         if !self.facts.held || self.facts.attachments || self.tables[table].is_odd(slot) {
             return None;
         }
@@ -3068,13 +3068,16 @@ impl RenderCommandEncoder {
         draws.ids.as_ref()?.texture(table, slot)
     }
 
-    /// Puts the resource ID `id` at byte `at` of the push bytes, where they are filled: else the
-    /// next draw fills them from the tables.
-    fn push_id(&mut self, at: usize, id: u64) {
+    /// Puts the resource ID `id` at its `place` in the push bytes, where they are filled: else the
+    /// next draw fills them from the tables. A slot no function names has none.
+    fn push_id(&mut self, place: IdPlace, id: u64) {
         #[cfg(all(test, debug_assertions, any(m2v_gpu, m2v_cpu_icd)))]
         {
             self.patched = true;
         }
+        let IdPlace::Push(at) = place else {
+            return;
+        };
         if self.push_filled {
             self.push[at..at + 8].copy_from_slice(&id.to_le_bytes());
             self.building().last_draw.pushes(at, 8);

@@ -364,29 +364,42 @@ const ID_TABLES: usize = FRAGMENT + 1;
 
 /// Where the push range holds the resource ID of each texture and sampler slot from which a draw
 /// takes that ID and nothing else: another plain texture ([`crate::texture::TextureInner::plain`]),
-/// or another sampler state, at the slot moves those eight bytes alone.
+/// or another sampler state, at the slot moves those eight bytes alone. At a slot the functions do
+/// not name it moves nothing.
 pub(crate) struct IdLayout {
-    /// Each slot's word of the push range, by table; [`NOWHERE`](Self::NOWHERE) for a slot a
-    /// function does not use, stores to or reads as storage, one of which it takes another field
-    /// (a level count, the channels an integer write saturates to, a bicubic filter's treatment),
-    /// and one whose reads may go through an input attachment ([`Draws::in_place_textures`]).
+    /// Each slot's word of the push range, by table; [`UNNAMED`](Self::UNNAMED) for a slot its
+    /// function does not name, and [`NOWHERE`](Self::NOWHERE) for one it stores to or reads as
+    /// storage, one of which it takes another field (a level count, the channels an integer write
+    /// saturates to, a bicubic filter's treatment), and one whose reads may go through an input
+    /// attachment ([`Draws::in_place_textures`]).
     textures: [[u8; TEXTURE_SLOTS as usize]; ID_TABLES],
     samplers: [[u8; SAMPLER_SLOTS as usize]; ID_TABLES],
 }
 
+/// What a draw takes of another plain texture, or of another sampler state, at a slot.
+#[derive(Clone, Copy)]
+pub(crate) enum IdPlace {
+    /// Its resource ID, at this byte of the push range.
+    Push(usize),
+    /// Nothing: the functions do not name the slot.
+    Unnamed,
+}
+
 impl IdLayout {
     const NOWHERE: u8 = u8::MAX;
+    const UNNAMED: u8 = u8::MAX - 1;
 
-    /// The layout of a content of `fields`, all in its push range, whose texture slots ask the
-    /// `usages` of their textures and may be read `in_place` by its fragment function.
+    /// The layout of a content of `fields`, all in its push range, whose texture slots, each with
+    /// what it asks of its texture, are `usages`, and may be read `in_place` by its fragment
+    /// function.
     fn new(
         fields: &[(DrawPlace, usize, FieldValue)],
         usages: &[(usize, u32, TextureUsage)],
         in_place: &[u32],
     ) -> IdLayout {
         let mut layout = IdLayout {
-            textures: [[Self::NOWHERE; TEXTURE_SLOTS as usize]; ID_TABLES],
-            samplers: [[Self::NOWHERE; SAMPLER_SLOTS as usize]; ID_TABLES],
+            textures: [[Self::UNNAMED; TEXTURE_SLOTS as usize]; ID_TABLES],
+            samplers: [[Self::UNNAMED; SAMPLER_SLOTS as usize]; ID_TABLES],
         };
         // The slots a field named so far, by table: the textures', then the samplers'.
         let mut named = [[0u128; ID_TABLES]; 2];
@@ -399,11 +412,10 @@ impl IdLayout {
             *named |= 1 << slot;
         };
         for &(place, table, value) in fields {
-            let DrawPlace::Push(at) = place else {
-                continue;
-            };
-            let word = match u8::try_from(at / 4) {
-                Ok(word) if at.is_multiple_of(4) => word,
+            let word = match place {
+                DrawPlace::Push(at) if at.is_multiple_of(4) => (u8::try_from(at / 4).ok())
+                    .filter(|&word| word < Self::UNNAMED)
+                    .unwrap_or(Self::NOWHERE),
                 _ => Self::NOWHERE,
             };
             let (slot, word) = match value {
@@ -425,12 +437,15 @@ impl IdLayout {
                 once(held, &mut named[0][table], slot, word);
             }
         }
-        let stored = (usages.iter())
-            .filter(|&&(.., asked)| asked != TextureUsage::SHADER_READ)
-            .map(|&(table, slot, _)| (table, slot));
-        for (table, slot) in stored.chain(in_place.iter().map(|&slot| (FRAGMENT, slot))) {
+        let in_place = (in_place.iter()).map(|&slot| (FRAGMENT, slot, false));
+        let used = (usages.iter())
+            .map(|&(table, slot, asked)| (table, slot, asked == TextureUsage::SHADER_READ));
+        for (table, slot, sampled) in used.chain(in_place) {
             if let Some(held) = Self::slot_mut(&mut layout.textures, table, slot) {
-                *held = Self::NOWHERE;
+                // A slot the function uses through no field is not one it does not name.
+                if !sampled || *held == Self::UNNAMED {
+                    *held = Self::NOWHERE;
+                }
             }
         }
         layout
@@ -444,23 +459,26 @@ impl IdLayout {
         words.get_mut(table)?.get_mut(slot as usize)
     }
 
-    /// The byte offset in the push range of slot `slot`'s ID in `words`, where the layout has it.
+    /// Where slot `slot`'s ID is by `words`; `None` where a draw may take more of the slot.
     fn place<const N: usize>(
         words: &[[u8; N]; ID_TABLES],
         table: usize,
         slot: u32,
-    ) -> Option<usize> {
-        let word = *words.get(table)?.get(slot as usize)?;
-        (word != Self::NOWHERE).then_some(4 * usize::from(word))
+    ) -> Option<IdPlace> {
+        match *words.get(table)?.get(slot as usize)? {
+            Self::NOWHERE => None,
+            Self::UNNAMED => Some(IdPlace::Unnamed),
+            word => Some(IdPlace::Push(4 * usize::from(word))),
+        }
     }
 
-    /// The byte offset in the push range of the ID of texture slot `slot` of `table`.
-    pub(crate) fn texture(&self, table: usize, slot: u32) -> Option<usize> {
+    /// Where the ID of texture slot `slot` of `table` is.
+    pub(crate) fn texture(&self, table: usize, slot: u32) -> Option<IdPlace> {
         Self::place(&self.textures, table, slot)
     }
 
-    /// The byte offset in the push range of the ID of sampler slot `slot` of `table`.
-    pub(crate) fn sampler(&self, table: usize, slot: u32) -> Option<usize> {
+    /// Where the ID of sampler slot `slot` of `table` is.
+    pub(crate) fn sampler(&self, table: usize, slot: u32) -> Option<IdPlace> {
         Self::place(&self.samplers, table, slot)
     }
 }
