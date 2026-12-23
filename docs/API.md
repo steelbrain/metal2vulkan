@@ -3369,12 +3369,14 @@ category, and says what makes an operation carry the note and what may differ. E
   `R10Unorm_X6`, `RG10Unorm_X12`, their sRGB twins, `RGB10A2Unorm_sRGB`, `R16Bfloat`, `RG16Bfloat`,
   `RGBA16Bfloat`), which no Vulkan format holds: a read is `float(c - 384)` (a padded code `c`)
   times the `f32` nearest `1 / 510` (`1 / 1023`), a write `RoundEven` of the clamped value's `f32`
-  product plus 384, an sRGB twin's colour the MSL transfer by the device's `Pow` on the magnitude,
+  product plus 384, an sRGB twin's colour the MSL transfer by the device's `Pow` on the magnitude
+  (an extended-range write's with the power of Metal's table, 0.41666, for `1 / 2.4`),
   a `half` result the device's narrowing, a bfloat code's NaN as it is (a write's kept a NaN by
   its quiet bit). Metal divides correctly rounded, rounds the exact product, rounds a `half` with
   ties away from zero, converts the sRGB twins through its own tables, makes a bfloat NaN
   `0x7fc00000` or `0x7fc0`, and rounds a bfloat sample's `half` toward zero: a linear value within
-  one `f32` ulp, a code within one (`R10Unorm_X6_sRGB`'s and `RGB10A2Unorm_sRGB`'s colour within
+  one `f32` ulp, a code within one (an extended-range sRGB twin's is Metal's at every step of its
+  table where the `Pow` is exact; `R10Unorm_X6_sRGB`'s and `RGB10A2Unorm_sRGB`'s colour within
   two below `0.0031308`, where Metal rounds the value to `2^-13` before its table, a step there
   spanning 1.6 codes), an sRGB twin's decoded value within half a `2^-13` step of Metal's table
   (`R10Unorm_X6_sRGB`'s and `RGB10A2Unorm_sRGB`'s colour 1.64 steps) beyond the `Pow`'s bound, a
@@ -3390,10 +3392,11 @@ category, and says what makes an operation carry the note and what may differ. E
   through its word view, the alpha of the pipeline's private alpha test, and a depth reference
   `fragmentDepthCompareClampMask` clamps, whose comparison may then pass or fail. A texture buffer
   held as words converts its extended-range texels the same way, and encodes a write's 8-bit sRGB
-  colour by `unorm4x8_srgb`'s pack; a `BGR10_XR_sRGB` write there takes the transfer alone, which at
-  32 of the 16,385 steps of Metal's table (a magnitude of 0 to 2 in `1 / 8192`s) stores the code
-  beside Metal's, where a write to an attachment or a texture slot of the format rounds the
-  magnitude to such a step and corrects those 32; its `float` read and write record the note where
+  colour by `unorm4x8_srgb`'s pack; a `BGR10_XR_sRGB` write there takes the transfer alone, with
+  the device's `Pow`, where a write to an attachment or a texture slot of the format rounds the
+  magnitude to a step of Metal's table (0 to 2 in `1 / 8192`s) and holds Metal's code for the five
+  steps that lie nearest a tie between two codes, which the transfer alone can store as the code
+  beside Metal's; its `float` read and write record the note where
   the profile holds an extended-range format's texture buffers as words, and its write where it
   holds an 8-bit sRGB one's so, the routine converting every format the profile holds as words. Its
   other conversions are exact, but that in an entry without that mode a NaN channel of its

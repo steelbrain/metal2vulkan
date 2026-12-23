@@ -1654,8 +1654,9 @@ pub enum PrecisionNote {
     /// NaN by its quiet bit), where Metal divides correctly rounded, rounds the exact product,
     /// rounds a `half` with ties away from zero, converts the sRGB twins through its own tables,
     /// makes a bfloat NaN `0x7fc00000` or `0x7fc0` and rounds a bfloat sample's `half` toward zero:
-    /// a linear value within one `f32` ulp of Metal's, a code within one (`R10Unorm_X6_sRGB`'s and
-    /// `RGB10A2Unorm_sRGB`'s colour within two below `0.0031308`, where Metal rounds the value to
+    /// a linear value within one `f32` ulp of Metal's, a code within one (an extended-range sRGB
+    /// twin's is Metal's at every step of its table where the `Pow` is exact; `R10Unorm_X6_sRGB`'s
+    /// and `RGB10A2Unorm_sRGB`'s colour within two below `0.0031308`, where Metal rounds the value to
     /// `2^-13` before its table, a step there spanning 1.6 codes), an sRGB twin's decoded value
     /// within half a `2^-13` step of Metal's table (`R10Unorm_X6_sRGB`'s and
     /// `RGB10A2Unorm_sRGB`'s colour within 1.64 steps) beyond the `Pow`'s bound, a `half` result

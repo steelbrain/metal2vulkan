@@ -338,10 +338,20 @@ fn srgb_colour(
 /// `0.0031308`, `1.055 c^(1/2.4) - 0.055` elsewhere, by the device's `Pow`. A lane outside
 /// `[0, 1]` is the 8-bit instruction's clamp's.
 pub(crate) fn srgb_encode(fb: &mut FunctionBuilder<'_>, s: Form, c: Value) -> BResult<Value> {
+    srgb_encode_by(fb, s, c, 1.0 / 2.4)
+}
+
+/// [`srgb_encode`] with `exponent` for the transfer's power.
+pub(crate) fn srgb_encode_by(
+    fb: &mut FunctionBuilder<'_>,
+    s: Form,
+    c: Value,
+    exponent: f64,
+) -> BResult<Value> {
     let k = |fb: &mut FunctionBuilder<'_>, v: f64| fsplat(fb, s, v);
     let slope = k(fb, 12.92)?;
     let low = fb.binary(BinOp::FMul, c, slope)?;
-    let exponent = k(fb, 1.0 / 2.4)?;
+    let exponent = k(fb, exponent)?;
     let p = fb.glsl(GlslOp::Pow, &[c, exponent])?;
     let gain = k(fb, 1.055)?;
     let p = fb.binary(BinOp::FMul, p, gain)?;
