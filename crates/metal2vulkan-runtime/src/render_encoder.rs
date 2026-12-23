@@ -6486,6 +6486,13 @@ impl RenderCommandEncoder {
     ) -> Result<(), Error> {
         use metal2vulkan::pipeline::{ExecutionCounts, OwnKernel};
         let pipeline = (self.core.own).pipeline(&self.core, OwnKernel::ExecutionCounts)?;
+        // The commands fetch what the draws before them left of a colour, which the first of them
+        // would find by `drew`: what a shadow holds of it is out of date from here.
+        if self.drew {
+            for shadowed in &mut self.shadowed {
+                shadowed.barrier();
+            }
+        }
         (self.drew, self.owed) = (false, false);
         (self.read_alone, self.sampled_alone) = (0, 0);
         // The kernel records no barrier before it: before the rendering began, the pass's first
