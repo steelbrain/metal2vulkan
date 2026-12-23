@@ -169,6 +169,7 @@ fixture gsm_global_builtins: metal: Apple metal version 32023.921 (metalfe-32023
 fixture gsm_global_builtins_fragment: metal: Apple metal version 32023.921 (metalfe-32023.921.6); macosx-sdk: 27.0 (26A425)
 fixture gsm_global_builtins_fragment_quad: metal: Apple metal version 32023.921 (metalfe-32023.921.6); macosx-sdk: 27.0 (26A425)
 fixture gsm_global_builtins_ushort: metal: Apple metal version 32023.921 (metalfe-32023.921.6); macosx-sdk: 27.0 (26A425)
+fixture handle_array_choices: metal: Apple metal version 32023.928 (metalfe-32023.928.1); macosx-sdk: 27.3 (26C57)
 fixture hfb_filter_bank: metal: Apple metal version 32023.921 (metalfe-32023.921.6); macosx-sdk: 27.0 (26A425)
 fixture hlf_float_linear: metal: Apple metal version 32023.921 (metalfe-32023.921.6); macosx-sdk: 27.0 (26A425)
 fixture hlf_float_read: metal: Apple metal version 32023.921 (metalfe-32023.921.6); macosx-sdk: 27.0 (26A425)

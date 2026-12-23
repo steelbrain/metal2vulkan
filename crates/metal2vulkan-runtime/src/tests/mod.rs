@@ -27,6 +27,7 @@ mod buffer_accesses;
 mod cache;
 mod capture_replay;
 mod choice;
+mod chosen_handles;
 mod chroma_makes;
 mod chroma_pairs;
 mod chroma_time;

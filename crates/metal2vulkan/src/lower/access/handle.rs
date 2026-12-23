@@ -7,11 +7,13 @@
 //! families, [`texture_target`] and [`sampler_target`]).
 //!
 //! **Handle arrays** (`array<texture2d<T>, N> [[texture(n)]]`, `Repr::HandleArray`): the
-//! parameter and every GEP, cast, `freeze`, or `select` of it are `u32` byte offsets into the
-//! array (the buffer-table form); a load of an element yields the element's handle index, `1 + n +
-//! k`. As for a buffer table, the element `k = offset / size` of a dynamic offset is **clamped**
-//! into the elements the load may read (`memory::handles::array_elements`): Metal leaves an index
-//! outside the array undefined, and the clamp keeps it on a bound slot. The division is exact for
+//! parameter and every GEP, cast, `freeze`, `phi` or `select` of it are `u32` byte offsets, which
+//! count from slot 0 of its class (`memory::handles::array_offset`), so that a pointer into one of
+//! several arrays of a class tells which; a load of an element yields its slot's handle index, `1 +
+//! k` for slot `k = offset / size`. As for a buffer table, the slot of a dynamic offset is
+//! **clamped** into those the load may read (`memory::handles::array_elements`): Metal leaves an
+//! index outside the array undefined, and the clamp keeps it on a bound slot, or, between two
+//! arrays, on one of no candidate, which reads as null. The division is exact for
 //! an aligned load, and a load with a smaller alignment (which would read parts of two handles) is
 //! not implemented. The parameter's IR type (a thread pointer) makes it an array, not its location
 //! count: an `array_ref` of one handle is an array too.
@@ -97,7 +99,7 @@ use crate::lower::emit::EmitCx;
 use crate::lower::select::SelectCx;
 use crate::memory::handles::{self, Candidate, Domain, DomainKind, NULL_HANDLE};
 use crate::memory::leaf::{Leaf, Path};
-use crate::memory::provenance::{HandleClass, OffsetRange, Repr};
+use crate::memory::provenance::{HandleClass, OffsetRange, Repr, Root};
 use crate::pipeline::sym::{PushField, SlotClass, SlotRef};
 use crate::spirv::builder::{FunctionBuilder, ModuleBuilder};
 use crate::spirv::error::BResult;
@@ -218,13 +220,13 @@ pub fn word_repr(cx: &SelectCx<'_>, v: Value) -> DemoteTy {
 pub enum Element {
     /// A constant handle: one element's, or null for a read wholly outside the array.
     Handle(u32),
-    /// The clamped element of a dynamic offset.
+    /// The clamped slot of a dynamic offset.
     Dynamic {
         /// The array pointer.
         ptr: ValueId,
         /// A handle's size in bytes.
         size: u32,
-        /// The handle index of element `lo`, and the element range the load may read.
+        /// The handle index of slot `lo`, and the range of slots the load may read.
         handle_lo: u32,
         lo: u32,
         hi: u32,
@@ -502,20 +504,32 @@ fn element(
     class: HandleClass,
     align: Option<crate::air::ir::Align>,
 ) -> Result<Element, Error> {
-    let Some([crate::memory::provenance::Root::Param(p)]) = cx.memory.roots_of(ptr) else {
-        return Err(cx.invariant("a handle-array load with a root outside its array"));
-    };
-    // Every element of a removed table is the absent handle.
-    if let Some(c) = cx.memory.abi.absent(*p) {
-        if c != class {
-            return Err(Unsupported::not_implemented(Feature::HandleAsPointer).into());
+    let abi = &cx.memory.abi;
+    let mut arrays = Vec::new();
+    for root in cx.memory.roots_of(ptr).unwrap_or_default() {
+        let Root::Param(p) = root else {
+            return Err(cx.invariant("a handle-array load with a root outside its arrays"));
+        };
+        match abi.absent(*p) {
+            Some(c) if c != class => {
+                return Err(Unsupported::not_implemented(Feature::HandleAsPointer).into())
+            }
+            Some(_) => {}
+            None => {
+                let (pc, first, count) = handles::param_slots(cx.entry, abi, *p)
+                    .ok_or_else(|| refuse(AccessCause::HandleUse))?;
+                if pc != class {
+                    return Err(Unsupported::not_implemented(Feature::HandleAsPointer).into());
+                }
+                arrays.push((first, count));
+                continue;
+            }
         }
-        return Ok(Element::Handle(handles::ABSENT_HANDLE));
-    }
-    let (pc, first, count) = handles::param_slots(cx.entry, &cx.memory.abi, *p)
-        .ok_or_else(|| refuse(AccessCause::HandleUse))?;
-    if pc != class {
-        return Err(Unsupported::not_implemented(Feature::HandleAsPointer).into());
+        // Every element of a removed table is the absent handle, which no slot number is.
+        return match cx.memory.roots_of(ptr) {
+            Some([_]) => Ok(Element::Handle(handles::ABSENT_HANDLE)),
+            _ => Err(refuse(AccessCause::HandleUse)),
+        };
     }
     let size = cx
         .memory
@@ -524,14 +538,25 @@ fn element(
         .and_then(|s| u32::try_from(s).ok())
         .filter(|s| *s > 0)
         .ok_or_else(|| refuse(AccessCause::HandleUse))?;
-    let range = cx.memory.offset(ptr).unwrap_or(OffsetRange::Top);
-    let Some((lo, hi)) = handles::array_elements(range, u64::from(size), count) else {
+    // The slots the pointer may name: its offset from the start of the one array it points into,
+    // or any slot from the first of its arrays' to the last.
+    let range = match arrays.len() {
+        1 => cx.memory.offset(ptr).unwrap_or(OffsetRange::Top),
+        _ => OffsetRange::Top,
+    };
+    let mut slots: Option<(u32, u32)> = None;
+    for (first, count) in arrays {
+        let Some((lo, hi)) = handles::array_elements(range, u64::from(size), count) else {
+            continue;
+        };
+        let at = |k: u32| (first.checked_add(k)).ok_or_else(|| refuse(AccessCause::OffsetWidth));
+        let (lo, hi) = (at(lo)?, at(hi)?);
+        slots = Some(slots.map_or((lo, hi), |(l, h)| (l.min(lo), h.max(hi))));
+    }
+    let Some((lo, hi)) = slots else {
         return Ok(Element::Handle(NULL_HANDLE));
     };
-    let handle = |k: u32| -> Result<u32, Error> {
-        let n = first
-            .checked_add(k)
-            .ok_or_else(|| refuse(AccessCause::OffsetWidth))?;
+    let handle = |n: u32| -> Result<u32, Error> {
         let c = match class {
             HandleClass::Texture => Candidate::Texture(n),
             HandleClass::Sampler => Candidate::Sampler(n),
@@ -1550,7 +1575,7 @@ pub fn emit(
             let k = fb.select(below, lo, k)?;
             let above = fb.binary(BinOp::ULessThan, hi, k)?;
             let k = fb.select(above, hi, k)?;
-            // Element `k` is handle `handle_lo + (k - lo)`.
+            // Slot `k` is handle `handle_lo + (k - lo)`.
             let delta = fb.binary(BinOp::ISub, k, lo)?;
             let base = fb.u32_value(*handle_lo)?;
             fb.binary(BinOp::IAdd, base, delta)?

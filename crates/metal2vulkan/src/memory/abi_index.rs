@@ -21,7 +21,7 @@ use crate::air::Entry;
 use crate::budget::{tree_bytes, Meter, LAYOUT_NESTING};
 use crate::error::{invariant, Error};
 
-use super::provenance::{buffer_table_of, handle_array_of, BufferTable, HandleClass};
+use super::provenance::{buffer_table_of, handle_array_of, BufferTable, HandleClass, Root};
 
 /// No binding, or no member.
 const NONE: u32 = u32::MAX;
@@ -148,6 +148,17 @@ impl AbiIndex {
     /// ([`handle_array_of`]).
     pub fn handle_array(&self, p: u32) -> Option<HandleClass> {
         self.params.get(p as usize)?.handle_array
+    }
+
+    /// The class of the handle arrays `roots` are, when each root is a parameter that is one and
+    /// all are of one class: a pointer with such roots points into one of them.
+    pub fn handle_arrays(&self, roots: &[Root]) -> Option<HandleClass> {
+        let mut classes = roots.iter().map(|r| match r {
+            Root::Param(p) => self.handle_array(*p),
+            _ => None,
+        });
+        let class = classes.next()??;
+        classes.all(|c| c == Some(class)).then_some(class)
     }
 
     /// The buffer table parameter `p` is, if it is one ([`buffer_table_of`]).

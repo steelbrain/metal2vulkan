@@ -150,6 +150,13 @@ pub fn binding_slots(b: &ParamBinding) -> Option<(HandleClass, u32, u32)> {
     }
 }
 
+/// The byte offset a pointer to the first element of a handle array holds, when the array starts at
+/// slot `first`: its elements are as far apart as the pointers AIR states handles as, and the
+/// offsets count from slot 0, whichever array of its class the pointer is into.
+pub fn array_offset(first: u32) -> u32 {
+    first.saturating_mul(8)
+}
+
 /// The candidate of slot `n` of class `class`.
 fn slot_candidate(class: HandleClass, n: u32) -> Result<Candidate, Error> {
     match class {

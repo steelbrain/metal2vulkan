@@ -2245,6 +2245,44 @@ fn argument_buffer_handles_in_a_functions_own_memory_are_heap_lookups() {
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
+/// An element of one of two texture or sampler array arguments, the array picked at run time by a
+/// `select` or a `phi` (`engine/handle_array_choices.ll`), is one of the slots of both: the
+/// element's slot is read from the pointer's offset, which counts from slot 0 whichever array it
+/// is into, and the slots between the arrays are no candidate.
+#[test]
+fn an_element_of_one_of_two_handle_arrays_is_a_slot_of_either() {
+    let Some(bc) = engine_fixture("handle_array_choices") else {
+        return;
+    };
+    let cases: [(&str, &[u32], usize); 3] = [
+        ("hac_textures", &[0, 1, 2, 3, 5, 6, 7], 0),
+        ("hac_samplers", &[0], 8),
+        ("hac_carried", &[0, 1, 2, 3, 4, 5, 6, 7], 0),
+    ];
+    let mut wrong = Vec::new();
+    for (stem, p) in committed_profiles().expect("profiles") {
+        for (entry, textures, samplers) in cases {
+            let what = format!("{stem} {entry}");
+            let a = match compile(&bc, entry, &p) {
+                Ok(a) => a,
+                Err(e) => {
+                    wrong.push(format!("{what}: {e}"));
+                    continue;
+                }
+            };
+            if let Err(e) = link_and_validate(&a, &p) {
+                wrong.push(format!("{what}: L3: {e}"));
+                continue;
+            }
+            assert_eq!(texture_slots(&a), textures, "{what}");
+            let of = (a.interface.slots.keys()).filter(|s| s.class == SlotClass::Sampler);
+            assert_eq!(of.count(), samplers, "{what}");
+            assert_eq!(uses(&a, "access.handle.array_load.clamped"), 1, "{what}");
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
 const OP_TYPE_IMAGE: u16 = 25;
 
 /// The `(Dim, Depth, Sampled)` operands of every `OpTypeImage` of a module.

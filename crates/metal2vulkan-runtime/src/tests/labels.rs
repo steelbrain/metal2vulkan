@@ -219,6 +219,7 @@ labels! {
     Buffer2Gib = "buffer_2_gib",
     BufferAccesses = "buffer_accesses",
     BytePlanes = "byte_planes",
+    ChosenHandles = "chosen_handles",
     Chroma422ContentMakeTime = "chroma_422_content_make_time",
     Chroma422LinearSampleTime = "chroma_422_linear_sample_time",
     Chroma422ReadsOutside = "chroma_422_reads_outside",

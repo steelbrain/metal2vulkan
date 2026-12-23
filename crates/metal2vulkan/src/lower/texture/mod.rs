@@ -1197,7 +1197,8 @@ pub fn param_value(
         {
             Candidate::Texture(first).handle()
         }
-        Some(_) => 0,
+        // An array's offsets count from slot 0, so that one is told from another.
+        Some((_, first, _)) => crate::memory::handles::array_offset(first),
         None => return Err(cx.fail(format!("parameter {} is no texture slot", b.param))),
     };
     fb.u32_value(v)

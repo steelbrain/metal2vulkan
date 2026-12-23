@@ -621,14 +621,6 @@ fn too_large() -> Error {
     Unsupported::not_representable(Feature::ThreadgroupMemorySize).into()
 }
 
-/// The class of a handle-array parameter when `roots` is exactly that parameter.
-fn handle_array_root(abi: &AbiIndex, roots: &[Root]) -> Option<HandleClass> {
-    match roots {
-        [Root::Param(p)] => abi.handle_array(*p),
-        _ => None,
-    }
-}
-
 /// Each slot's root with its index ([`MemoryPlan::slot_roots`]), sorted by root: of equal roots
 /// the first slot is kept, which a scan of the slots would find. One work unit per slot.
 fn slot_roots(slots: &[SlotPlan], m: &mut Meter) -> Result<Vec<(Root, u32)>, Error> {
@@ -2354,7 +2346,7 @@ impl Planner<'_> {
                 return Err(invariant("a pointer fact on a non-pointer value"));
             };
             let roots = self.prov.sets.get(f.roots);
-            let array = handle_array_root(&self.prov.abi, roots);
+            let array = self.prov.abi.handle_arrays(roots);
             let table = buffer_table_root(&self.prov.abi, roots);
             let r = match (class, *space) {
                 (Class::Handle(class), _) => Repr::Handle {

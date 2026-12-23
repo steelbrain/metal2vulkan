@@ -1579,9 +1579,7 @@ impl<'a> Cx<'a> {
     fn web_handle(&self, source: WordSource, fact: PtrFact) -> bool {
         let roots = self.sets.get(fact.roots);
         match source {
-            WordSource::Element(_) => {
-                matches!(roots, [Root::Param(p)] if self.abi.handle_array(*p).is_some())
-            }
+            WordSource::Element(_) => self.abi.handle_arrays(roots).is_some(),
             WordSource::Bits { .. } => roots.iter().all(|r| match r {
                 Root::Null => true,
                 Root::Param(p) => {
@@ -1661,7 +1659,8 @@ impl<'a> Cx<'a> {
     /// The transfer function of pointer-typed instruction `id`.
     fn transfer(&mut self, id: InstId, inst: &Inst, m: &mut Meter) -> Result<PtrFact, Error> {
         // An element of a handle-array parameter is one of that parameter's handles: the
-        // candidate stays the parameter and the offset names the element.
+        // candidate stays the parameter and the offset names the element. One of several arrays
+        // of one class is a handle of any of them.
         if let InstKind::Load { ptr, .. } = &inst.kind {
             let f = self.get(*ptr, m)?;
             // The operand is not reached yet (layout order may put a use before its
@@ -1673,11 +1672,11 @@ impl<'a> Cx<'a> {
             if let Some(null) = self.loaded_through_null(*ptr, f, m)? {
                 return Ok(null);
             }
+            if self.abi.handle_arrays(self.sets.get(f.roots)).is_some() {
+                return Ok(f);
+            }
             if let [Root::Param(p)] = self.sets.get(f.roots) {
                 let p = *p;
-                if self.abi.handle_array(p).is_some() {
-                    return Ok(f);
-                }
                 if let Some(t) = self.abi.buffer_table(p) {
                     return self.table_load(p, t, f, inst.ty, m);
                 }
@@ -1708,10 +1707,8 @@ impl<'a> Cx<'a> {
                 if let Some(null) = self.loaded_through_null(ptr, f, m)? {
                     return Ok(null);
                 }
-                if let [Root::Param(p)] = self.sets.get(f.roots) {
-                    if self.abi.handle_array(*p).is_some() {
-                        return Ok(f);
-                    }
+                if self.abi.handle_arrays(self.sets.get(f.roots)).is_some() {
+                    return Ok(f);
                 }
                 // A pointer word read from a forwarding cell is one of the pointers stored at
                 // its slot, as a pointer load of it is.
@@ -3424,10 +3421,9 @@ impl Walk<'_, '_> {
                     match s {
                         WordSource::Element(p) => {
                             let fact = self.cx.get(p, m)?;
-                            if let [Root::Param(q)] = self.cx.sets.get(fact.roots) {
-                                if let Some(class) = self.cx.abi.handle_array(*q) {
-                                    self.seed(this, Class::Handle(class), m)?;
-                                }
+                            let roots = self.cx.sets.get(fact.roots);
+                            if let Some(class) = self.cx.abi.handle_arrays(roots) {
+                                self.seed(this, Class::Handle(class), m)?;
                             }
                         }
                         WordSource::Bits { ptr, .. } => self.merge(this, ptr, m)?,
@@ -3440,10 +3436,9 @@ impl Walk<'_, '_> {
                 ..
             } => {
                 let fact = self.cx.get(this, m)?;
-                if let [Root::Param(p)] = self.cx.sets.get(fact.roots) {
-                    if let Some(class) = self.cx.abi.handle_array(*p) {
-                        self.seed(this, Class::Handle(class), m)?;
-                    }
+                let roots = self.cx.sets.get(fact.roots);
+                if let Some(class) = self.cx.abi.handle_arrays(roots) {
+                    self.seed(this, Class::Handle(class), m)?;
                 }
             }
             InstKind::Cast {
@@ -3508,10 +3503,10 @@ impl Walk<'_, '_> {
         let fact = self.cx.get(ptr, m)?;
         let roots = self.cx.sets.get(fact.roots);
         let e = self.cx.e;
+        if let Some(class) = self.cx.abi.handle_arrays(roots) {
+            return self.seed(Value::Inst(id), Class::Handle(class), m);
+        }
         if let [Root::Param(p)] = roots {
-            if let Some(class) = self.cx.abi.handle_array(*p) {
-                return self.seed(Value::Inst(id), Class::Handle(class), m);
-            }
             // An element of a buffer table is a buffer.
             if self.cx.abi.buffer_table(*p).is_some() {
                 return self.seed(Value::Inst(id), Class::Byte, m);
