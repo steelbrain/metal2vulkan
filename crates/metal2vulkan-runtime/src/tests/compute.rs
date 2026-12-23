@@ -1859,7 +1859,8 @@ entry:
     /// `Metrics::dispatch_hazard_barriers`: a write of a buffer the dispatch before only read; an
     /// encoder's end before a dispatch of another buffer, and before one of the buffer the
     /// encoder before wrote, which counts as that dependency; a render pass's end that moved
-    /// nothing home; an indirect dispatch after a write of another buffer; a read outside every
+    /// nothing home; an indirect dispatch whose arguments a dispatch wrote, past a barrier that did
+    /// not reach their read, where one whose arguments nothing wrote has none; a read outside every
     /// resource after a write; and a memory barrier in a concurrent encoder before a dispatch of
     /// another buffer. A barrier with several causes counts once.
     #[test]
@@ -1935,16 +1936,33 @@ entry:
             assert_eq!(moved, 0, "{name}: the pass moves nothing home");
             assert_eq!(split.0, only(3, 1), "{name}: a render pass's end");
 
-            // An indirect dispatch over another buffer after a write.
+            // An indirect dispatch over another buffer after a write of neither it nor the
+            // arguments, and one whose arguments a dispatch before the last barrier wrote, which
+            // reached the direct dispatch that reads them alone.
+            let indirect = |encoder: &mut ComputeCommandEncoder, args: &Buffer| {
+                encoder.set_compute_pipeline_state(&step).expect("a state");
+                encoder.set_buffer(Some(&y), 0, 0).expect("a buffer");
+                (encoder.dispatch_threadgroups_with_indirect_buffer(args, 0, [16, 1, 1]))
+                    .expect("an indirect dispatch");
+            };
             let split = grown(&|command_buffer| {
                 let mut encoder = serial(command_buffer);
                 dispatch(&mut encoder, &step, &[&x]);
-                encoder.set_buffer(Some(&y), 0, 0).expect("a buffer");
-                (encoder.dispatch_threadgroups_with_indirect_buffer(&args, 0, [16, 1, 1]))
-                    .expect("an indirect dispatch");
+                indirect(&mut encoder, &args);
                 encoder.end_encoding();
             });
-            assert_eq!(split, (only(4, 1), 2), "{name}: an indirect dispatch");
+            assert_eq!(split, (only(9, 0), 1), "{name}: an indirect dispatch");
+            write_words(&c, |_| 0);
+            let split = grown(&|command_buffer| {
+                let mut encoder = serial(command_buffer);
+                dispatch(&mut encoder, &step, &[&c]);
+                dispatch(&mut encoder, &add, &[&c, &d, &o]);
+                indirect(&mut encoder, &c);
+                encoder.end_encoding();
+            });
+            let mut written = only(0, 1);
+            written[4] = 1;
+            assert_eq!(split, (written, 3), "{name}: indirect arguments written");
 
             // A read outside every resource after a write of another buffer.
             let split = grown(&|command_buffer| {
@@ -2635,6 +2653,141 @@ entry:
             };
             let expected: Vec<u32> = (0..WORDS as u32).map(sum).collect();
             assert_eq!(words(&o), expected, "{name}");
+        });
+    }
+
+    /// Indirect dispatches that write buffers of their own order none of each other: a dispatch
+    /// writes the arguments of four, a memory barrier follows in the concurrent encoder, and the
+    /// four, whose arguments nothing writes since, record the one barrier it asked for.
+    #[test]
+    fn every_device_orders_no_indirect_dispatch_after_one_that_wrote_no_arguments() {
+        each_device(Label::ComputeIndirectTogether, |name, _, device| {
+            let mut arena = Arena::new(&device);
+            let [a, b, arguments, o0, o1, o2, o3] = std::array::from_fn(|_| arena.buffer());
+            write_words(&a, |index| index);
+            // The sums are 4, 1 and 1 at each of the four's arguments, 12 bytes from word 16 on.
+            let at = |index: u32| index.wrapping_sub(16);
+            let argument = |index: u32| if at(index) % 3 == 0 { 4u32 } else { 1 };
+            write_words(&b, |index| match at(index) < 12 {
+                true => argument(index).wrapping_sub(index),
+                false => 1,
+            });
+            for buffer in [&arguments, &o0, &o1, &o2, &o3] {
+                write_words(buffer, |_| 0);
+            }
+            let state = add(&device);
+            let queue = device.new_command_queue(4).expect("a queue");
+            let before = device.counters().metrics();
+            let command_buffer = queue.command_buffer().expect("a command buffer");
+            let mut encoder = (command_buffer.compute_command_encoder(DispatchType::Concurrent))
+                .expect("an encoder");
+            dispatch(&mut encoder, &state, &[&a, &b, &arguments]);
+            encoder.memory_barrier();
+            for (set, o) in (0..).zip([&o0, &o1, &o2, &o3]) {
+                encoder.set_buffer(Some(o), 0, 2).expect("a buffer");
+                (encoder.dispatch_threadgroups_with_indirect_buffer(
+                    &arguments,
+                    64 + 12 * set,
+                    [16, 1, 1],
+                ))
+                .expect("an indirect dispatch");
+            }
+            encoder.end_encoding();
+            run(name, &command_buffer);
+            let after = device.counters().metrics();
+            let sum = |index: u32| match at(index) < 12 {
+                true => argument(index),
+                false => index + 1,
+            };
+            let expected: Vec<u32> = (0..WORDS as u32).map(sum).collect();
+            for buffer in [&arguments, &o0, &o1, &o2, &o3] {
+                assert_eq!(words(buffer), expected, "{name}");
+            }
+            // The first's, which reads the arguments written.
+            assert_eq!(sources(&after, &before), only(0, 1), "{name}: the barriers");
+        });
+    }
+
+    /// An indirect dispatch whose arguments no dispatch names as written waits for them all the
+    /// same, in a serial encoder whose barrier since the write reached a direct dispatch alone:
+    /// where a kernel wrote them through an address outside its slots, and where a kernel wrote
+    /// another buffer of their heap, which Metal tracks as one with them.
+    #[test]
+    fn every_device_orders_an_indirect_dispatch_after_a_write_that_names_no_arguments() {
+        each_device(Label::ComputeIndirectUnnamed, |name, _, device| {
+            let mut arena = Arena::new(&device);
+            let [a, b, c, o, unheaped] = std::array::from_fn(|_| arena.buffer());
+            let block = (device.take_block(MemoryClass::Shared, 1 << 16))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let heap = HeapRange {
+                block: block.id,
+                offset: 0,
+                len: 1 << 16,
+            };
+            let [heaped, beside] = [0, 1 << 15].map(|offset| {
+                (device.new_heap_buffer(heap, offset, 256))
+                    .unwrap_or_else(|error| panic!("{name}: at {offset}: {error}"))
+            });
+            // The sums' words 4 to 6 are the arguments (4, 1, 1).
+            write_words(&a, |index| if index == 4 { 3 } else { 0 });
+            write_words(&b, |index| u32::from((4..=6).contains(&index)));
+            let sum: Vec<u32> = (0..WORDS as u32)
+                .map(|index| match index {
+                    4 => 4,
+                    5 | 6 => 1,
+                    _ => 0,
+                })
+                .collect();
+            let state = add(&device);
+            // It reads two slots and writes at the address of a third it does not name.
+            let unnamed = add_with(&device, |interface| {
+                interface.buffers.pop();
+                interface.writes_unbound = true;
+            });
+            let queue = device.new_command_queue(4).expect("a queue");
+            // `writer` writes `into`, a direct dispatch reads `read`, and an indirect one follows
+            // whose arguments are `arguments`' words 4 to 6; `cause` counts the direct one's
+            // barrier.
+            let check = |what: &str,
+                         (writer, into): (&ComputePipelineState, &Buffer),
+                         read: &Buffer,
+                         arguments: &Buffer,
+                         cause: usize| {
+                for buffer in [&c, &o] {
+                    write_words(buffer, |_| 0);
+                }
+                let before = device.counters().metrics();
+                let command_buffer = queue.command_buffer().expect("a command buffer");
+                let mut encoder = (command_buffer.compute_command_encoder(DispatchType::Serial))
+                    .expect("an encoder");
+                dispatch(&mut encoder, writer, &[&a, &b, into]);
+                dispatch(&mut encoder, &state, &[read, &b, &c]);
+                encoder.set_buffer(Some(&a), 0, 0).expect("a buffer");
+                encoder.set_buffer(Some(&o), 0, 2).expect("a buffer");
+                (encoder.dispatch_threadgroups_with_indirect_buffer(arguments, 16, [16, 1, 1]))
+                    .expect("an indirect dispatch");
+                encoder.end_encoding();
+                run(name, &command_buffer);
+                let after = device.counters().metrics();
+                assert_eq!(words(&o), sum, "{name}: {what}");
+                let mut split = only(cause, 1);
+                split[4] = 1;
+                assert_eq!(sources(&after, &before), split, "{name}: {what}");
+            };
+            write_words(&unheaped, |_| 0);
+            check("an unnamed write", (&unnamed, &unheaped), &a, &unheaped, 5);
+            // The heap's arguments, as the host writes them, and a write of the buffer beside.
+            write_words(&heaped, |index| sum[index as usize]);
+            write_words(&beside, |_| 0);
+            check(
+                "a write of the heap",
+                (&state, &beside),
+                &beside,
+                &heaped,
+                0,
+            );
+            drop((heaped, beside));
+            (device.release_block(block)).unwrap_or_else(|error| panic!("{name}: {error}"));
         });
     }
 

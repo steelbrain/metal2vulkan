@@ -330,6 +330,8 @@ labels! {
     ComputeHostReach = "compute_host_reach",
     ComputeIndirect = "compute_indirect",
     ComputeIndirectAfterWrite = "compute_indirect_after_write",
+    ComputeIndirectTogether = "compute_indirect_together",
+    ComputeIndirectUnnamed = "compute_indirect_unnamed",
     ComputeIndirectOffset = "compute_indirect_offset",
     ComputeIndirectPlace = "compute_indirect_place",
     ComputeLayerInstructions = "compute_layer_instructions",
