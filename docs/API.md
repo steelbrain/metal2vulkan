@@ -2692,9 +2692,16 @@ category, and says what makes an operation carry the note and what may differ. E
   treats as linear for an sRGB format, encoding it by the device's own transfer, and lets a
   half-float or small-float channel round its own way; a target
   rendered through its 8-bit sRGB word stores the codes of the sRGB transfer in `f64`. Metal's
-  clear codes are unmeasured: its rule at a tie between two codes, on each of its clear routes (an
-  extended-range target's clear stores another code at a tie on one of them,
-  `metal::format::extended_unorm_clear`), and its sRGB clear's codes through its twelve-bit table.
+  own codes, on an Apple M3 Max under macOS 27.0.1 (`clear_codes.m`), come of the value as a
+  `float`: an 8-bit unorm stores the code nearest it; `RGB10A2Unorm`, `RGBA16Unorm` and
+  `RGBA8Snorm` send a half of the `float` product up where no draw shaded the texel's tile (0.5 /
+  1023 stores 1) and store the nearest code where one did (0); `Depth16Unorm` drops the fraction, so
+  0.25, three quarters past code 16383, stores 16383 where a device that rounds stores 16384 (the
+  conformance case `depth16-clear-codes`); a half and an `RG11B10Float` channel round a tie to
+  even, the second never past 65024; and an sRGB value halfway between two codes, from 99 to 116,
+  stores the lower one. An extended-range
+  target's clear stores another code at a tie on one of its routes
+  (`metal::format::extended_unorm_clear`).
   Also a render pass's store of an `RGB8_444_2P` or `RGB8_420_2P` attachment by an action other
   than `DontCare`, whatever its load (the runtime's `RenderPassDescriptor::precision_notes`): the
   pass holds the texture's values as `half`s (`FormatEmulation::YCbCrRendered`), as Metal's tile

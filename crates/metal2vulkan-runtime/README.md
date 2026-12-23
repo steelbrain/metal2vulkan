@@ -3874,8 +3874,9 @@ same colour with the larger mantissas.
   200 runs, one sequential pass: +0.05% at the median, inside the runs' spread; not measured on
   other cards. An
   `R8Unorm_sRGB` clear stores the 8-bit codes of the sRGB transfer of each channel in `f64`, where
-  Metal's clear encodes through its twelve-bit table: the two may store different
-  codes, unmeasured (`PrecisionNote::DeviceColorConversion`, which
+  Metal's clear encodes through its twelve-bit table: the two may store different codes near the
+  half between two of them, where an Apple M3 Max stored the lower one
+  (`PrecisionNote::DeviceColorConversion`, which
   `RenderPassDescriptor::precision_notes` announces for a pass that clears such a target). On such a device these stay refused, each by its typed cause:
   - a multisampled texture of such a format, and so its resolve: `Gap::TextureFormat` (the
     device's image of a format without the colour attachment feature takes one sample alone);
@@ -8113,9 +8114,9 @@ cache is answered compile-required on both.
   `set_depth_store_action` and `set_stencil_store_action` keep the texels even for a late
   `DontCare`. On a tile-based device this stores a target Metal could discard. A clear color is a `float` in a
   float, normalized or sRGB channel, which the device converts to the format by its own rules
-  (Vulkan clamps a normalized value and asks for rounding to nearest; Metal rounds to nearest
-  even); an integer channel's is truncated toward zero and saturated to the channel's width, NaN
-  0, as Metal's. A rotated format's clear color, and `A8Unorm`'s held in `R8_UNORM`, go through
+  (Vulkan clamps a normalized value and asks for rounding to nearest; the code Metal stores at a
+  tie is its own, Known gaps of render encoders); an integer channel's is truncated toward zero and
+  saturated to the channel's width, NaN 0, as Metal's. A rotated format's clear color, and `A8Unorm`'s held in `R8_UNORM`, go through
   the format's rotation. A clear stencil keeps its low 8 bits.
 - A store action that resolves (`MultisampleResolve`, `StoreAndMultisampleResolve`, and `Unknown`
   where the attachment names a resolve texture) uses Vulkan's own resolve. Except for the
@@ -9321,9 +9322,10 @@ cache is answered compile-required on both.
   (Mesa 26.3.1, on an Apple M3 Max) clears a `Depth16Unorm` texture to 0.25 as code 16383, where
   rounding to nearest gives 16384. An sRGB channel is encoded by the device's own transfer; and a
   half-float or small-float channel is narrowed by the device's own rounding. Metal stores its own
-  clear's code, which is unmeasured, at a tie between two codes and through its twelve-bit sRGB
-  table (`PrecisionNote::DeviceColorConversion`, which `RenderPassDescriptor::precision_notes`
-  announces for such a pass, decided by its descriptor).
+  clear's code at a tie between two codes, by the format and by whether a draw shaded the texel's
+  tile, and through its twelve-bit sRGB table (docs/API.md, section 9;
+  `PrecisionNote::DeviceColorConversion`, which `RenderPassDescriptor::precision_notes` announces
+  for such a pass, decided by its descriptor).
 - Outside the depth and stencil exception above (Render encoders), a `DontCare` store action
   stores (`VK_ATTACHMENT_STORE_OP_STORE`), as `Store` does. An `Unknown` one always stores.
   Vulkan fixes a rendering's store operation as the rendering begins, and

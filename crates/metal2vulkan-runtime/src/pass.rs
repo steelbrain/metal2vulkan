@@ -493,7 +493,7 @@ impl RenderPassDescriptor {
     /// sRGB channel its own encoding, and for a half-float or small-float channel its own
     /// rounding, where Metal stores its own clear's code (an sRGB channel's through its twelve-bit
     /// table); and a target rendered through its 8-bit sRGB word stores the codes of the sRGB
-    /// transfer in `f64`. Metal's codes for such a clear are unmeasured. Also where a color attachment's texture
+    /// transfer in `f64`. An Apple M3 Max's codes stand in docs/API.md (section 9). Also where a color attachment's texture
     /// is `RGB8_444_2P` or `RGB8_420_2P` and its store action is not `DontCare`, whatever its
     /// load: the pass holds the texture's values in its image of floats as `half`s, as Metal's
     /// tile holds them, each the nearest-even `half` of the `float` written there (the clear
