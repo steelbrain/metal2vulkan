@@ -554,7 +554,6 @@ enum	metal2vulkan-air::error::CanonError	#[derive(Clone, Debug, PartialEq, Eq)] 
 enum	metal2vulkan-air::error::ConstantRecord	#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] #[non_exhaustive] pub enum ConstantRecord
 enum	metal2vulkan-air::error::ContainerError	#[derive(Clone, Debug, PartialEq, Eq)] #[non_exhaustive] pub enum ContainerError
 enum	metal2vulkan-air::error::Error	#[derive(Clone, Debug, PartialEq, Eq)] pub enum Error
-enum	metal2vulkan-air::error::ErrorClass	#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] #[non_exhaustive] pub enum ErrorClass
 enum	metal2vulkan-air::error::Feature	#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] pub enum Feature
 enum	metal2vulkan-air::error::GenericPointer	#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] #[non_exhaustive] pub enum GenericPointer
 enum	metal2vulkan-air::error::InputErrorKind	#[derive(Clone, Debug, PartialEq, Eq)] #[non_exhaustive] pub enum InputErrorKind
@@ -772,7 +771,6 @@ enum	metal2vulkan::error::ContainerError	#[derive(Clone, Debug, PartialEq, Eq)] 
 enum	metal2vulkan::error::DescriptorError	#[derive(Clone, Debug, PartialEq, Eq)] #[non_exhaustive] pub enum DescriptorError
 enum	metal2vulkan::error::DynamicLibraryProblem	#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] #[non_exhaustive] pub enum DynamicLibraryProblem
 enum	metal2vulkan::error::Error	#[derive(Clone, Debug, PartialEq, Eq)] #[non_exhaustive] pub enum Error
-enum	metal2vulkan::error::ErrorClass	#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] #[non_exhaustive] pub enum ErrorClass
 enum	metal2vulkan::error::Feature	#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] #[non_exhaustive] pub enum Feature
 enum	metal2vulkan::error::FormatCause	#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] #[non_exhaustive] pub enum FormatCause
 enum	metal2vulkan::error::GenericPointer	#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] #[non_exhaustive] pub enum GenericPointer
@@ -5872,7 +5870,6 @@ method	metal2vulkan-air::canon::CommandWrites::union	pub const fn union(self, ot
 method	metal2vulkan-air::container::FunctionStage::from_type_tag	pub fn from_type_tag(value: u8) -> FunctionStage
 method	metal2vulkan-air::container::Metallib::library_type	pub fn library_type(&self) -> LibraryType
 method	metal2vulkan-air::error::DiagName::new	pub fn new(name: impl Into<Box<str>>) -> DiagName
-method	metal2vulkan-air::error::InputError::class	pub fn class(&self) -> ErrorClass
 method	metal2vulkan-air::error::InputError::new	pub fn new(kind: InputErrorKind, at: Location) -> InputError
 method	metal2vulkan-air::error::InternalError::new	pub fn new(kind: InternalKind, detail: impl Into<String>) -> InternalError
 method	metal2vulkan-air::error::Limit::fixed_cap	pub const fn fixed_cap(self) -> Option<u64>
@@ -6727,7 +6724,6 @@ method	metal2vulkan::device::VkExtension::requires	pub fn requires(self, api: Ap
 method	metal2vulkan::error::DiagName::new	pub fn new(name: impl Into<Box<str>>) -> DiagName
 method	metal2vulkan::error::Error::basis	pub fn basis(&self) -> Option<RefusalBasis>
 method	metal2vulkan::error::Error::retry	pub fn retry(&self) -> Retry
-method	metal2vulkan::error::InputError::class	pub fn class(&self) -> ErrorClass
 method	metal2vulkan::error::InputError::new	pub fn new(kind: InputErrorKind, at: Location) -> InputError
 method	metal2vulkan::error::InternalError::new	pub fn new(kind: InternalKind, detail: impl Into<String>) -> InternalError
 method	metal2vulkan::error::Limit::fixed_cap	pub const fn fixed_cap(self) -> Option<u64>
@@ -7873,7 +7869,6 @@ variant	metal2vulkan-air::error::BitstreamError::UnknownAbbrevId	UnknownAbbrevId
 variant	metal2vulkan-air::error::BitstreamError::ValueOutOfRange	ValueOutOfRange
 variant	metal2vulkan-air::error::BudgetExceeded::Time	Time
 variant	metal2vulkan-air::error::CanonError::CallTypeMismatch	CallTypeMismatch
-variant	metal2vulkan-air::error::CanonError::StaticInitNotEvaluable	StaticInitNotEvaluable
 variant	metal2vulkan-air::error::CanonError::UndefCondition	UndefCondition
 variant	metal2vulkan-air::error::ConstantRecord::BlockAddress	BlockAddress
 variant	metal2vulkan-air::error::ConstantRecord::Byte	Byte
@@ -7905,10 +7900,6 @@ variant	metal2vulkan-air::error::Error::InvalidRequest	InvalidRequest(RequestErr
 variant	metal2vulkan-air::error::Error::LimitExceeded	LimitExceeded(Limit)
 variant	metal2vulkan-air::error::Error::NeedsInput	NeedsInput(MissingInput)
 variant	metal2vulkan-air::error::Error::Unsupported	Unsupported(Unsupported)
-variant	metal2vulkan-air::error::ErrorClass::InvalidRequest	InvalidRequest
-variant	metal2vulkan-air::error::ErrorClass::LimitExceeded	LimitExceeded
-variant	metal2vulkan-air::error::ErrorClass::Malformed	Malformed
-variant	metal2vulkan-air::error::ErrorClass::Unsupported	Unsupported
 variant	metal2vulkan-air::error::Feature::AddressSpace	AddressSpace(u32)
 variant	metal2vulkan-air::error::Feature::Attribute	Attribute { kind: u32 }
 variant	metal2vulkan-air::error::Feature::BitcodeRecord	BitcodeRecord { block: u32, code: u32 }
@@ -7950,9 +7941,6 @@ variant	metal2vulkan-air::error::InputErrorKind::Bitstream	Bitstream(BitstreamEr
 variant	metal2vulkan-air::error::InputErrorKind::Canon	Canon(CanonError)
 variant	metal2vulkan-air::error::InputErrorKind::Container	Container(ContainerError)
 variant	metal2vulkan-air::error::InputErrorKind::Intrinsic	Intrinsic(IntrinsicError)
-variant	metal2vulkan-air::error::InputErrorKind::Limit	Limit(Limit)
-variant	metal2vulkan-air::error::InputErrorKind::Request	Request(RequestError)
-variant	metal2vulkan-air::error::InputErrorKind::Unsupported	Unsupported(Feature)
 variant	metal2vulkan-air::error::InputErrorKind::Verify	Verify(VerifyError)
 variant	metal2vulkan-air::error::InternalKind::AllocationFailed	AllocationFailed
 variant	metal2vulkan-air::error::InternalKind::Build	Build
@@ -7963,7 +7951,6 @@ variant	metal2vulkan-air::error::InternalKind::Verify	Verify
 variant	metal2vulkan-air::error::IntrinsicError::DeclaredSignatureMismatch	DeclaredSignatureMismatch { name: DiagName }
 variant	metal2vulkan-air::error::IntrinsicError::ImmediateNotConstant	ImmediateNotConstant
 variant	metal2vulkan-air::error::IntrinsicError::SignatureMismatch	SignatureMismatch
-variant	metal2vulkan-air::error::IntrinsicError::UnknownIntrinsic	UnknownIntrinsic { name: DiagName }
 variant	metal2vulkan-air::error::Limit::BitstreamNesting	BitstreamNesting
 variant	metal2vulkan-air::error::Limit::CallStackBytes	CallStackBytes
 variant	metal2vulkan-air::error::Limit::ConstructNesting	ConstructNesting
@@ -9856,7 +9843,6 @@ variant	metal2vulkan::error::BitstreamError::UnknownAbbrevId	UnknownAbbrevId { i
 variant	metal2vulkan::error::BitstreamError::ValueOutOfRange	ValueOutOfRange
 variant	metal2vulkan::error::BudgetExceeded::Time	Time
 variant	metal2vulkan::error::CanonError::CallTypeMismatch	CallTypeMismatch
-variant	metal2vulkan::error::CanonError::StaticInitNotEvaluable	StaticInitNotEvaluable
 variant	metal2vulkan::error::CanonError::UndefCondition	UndefCondition
 variant	metal2vulkan::error::Capability::ApiVersion	ApiVersion(ApiVersion)
 variant	metal2vulkan::error::Capability::Extension	Extension(VkExtension)
@@ -9945,10 +9931,6 @@ variant	metal2vulkan::error::Error::InvalidInput	InvalidInput(InputError)
 variant	metal2vulkan::error::Error::LimitExceeded	LimitExceeded(Limit)
 variant	metal2vulkan::error::Error::NeedsInput	NeedsInput(RuntimeInput)
 variant	metal2vulkan::error::Error::Unsupported	Unsupported(Unsupported)
-variant	metal2vulkan::error::ErrorClass::InvalidRequest	InvalidRequest
-variant	metal2vulkan::error::ErrorClass::LimitExceeded	LimitExceeded
-variant	metal2vulkan::error::ErrorClass::Malformed	Malformed
-variant	metal2vulkan::error::ErrorClass::Unsupported	Unsupported
 variant	metal2vulkan::error::Feature::AddressSpace	AddressSpace(u32)
 variant	metal2vulkan::error::Feature::AgxUnmodeled	AgxUnmodeled
 variant	metal2vulkan::error::Feature::AlphaToOne	AlphaToOne
@@ -10089,9 +10071,6 @@ variant	metal2vulkan::error::InputErrorKind::Bitstream	Bitstream(BitstreamError)
 variant	metal2vulkan::error::InputErrorKind::Canon	Canon(CanonError)
 variant	metal2vulkan::error::InputErrorKind::Container	Container(ContainerError)
 variant	metal2vulkan::error::InputErrorKind::Intrinsic	Intrinsic(IntrinsicError)
-variant	metal2vulkan::error::InputErrorKind::Limit	Limit(Limit)
-variant	metal2vulkan::error::InputErrorKind::Request	Request(RequestError)
-variant	metal2vulkan::error::InputErrorKind::Unsupported	Unsupported(Feature)
 variant	metal2vulkan::error::InputErrorKind::Verify	Verify(VerifyError)
 variant	metal2vulkan::error::InternalKind::AllocationFailed	AllocationFailed
 variant	metal2vulkan::error::InternalKind::Build	Build
@@ -10102,7 +10081,6 @@ variant	metal2vulkan::error::InternalKind::Verify	Verify
 variant	metal2vulkan::error::IntrinsicError::DeclaredSignatureMismatch	DeclaredSignatureMismatch { name: DiagName }
 variant	metal2vulkan::error::IntrinsicError::ImmediateNotConstant	ImmediateNotConstant
 variant	metal2vulkan::error::IntrinsicError::SignatureMismatch	SignatureMismatch
-variant	metal2vulkan::error::IntrinsicError::UnknownIntrinsic	UnknownIntrinsic { name: DiagName }
 variant	metal2vulkan::error::Limit::BitstreamNesting	BitstreamNesting
 variant	metal2vulkan::error::Limit::CallStackBytes	CallStackBytes
 variant	metal2vulkan::error::Limit::ConstructNesting	ConstructNesting

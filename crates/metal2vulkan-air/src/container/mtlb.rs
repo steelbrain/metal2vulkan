@@ -62,8 +62,8 @@
 
 use super::tags::{self, RawTag, Tag, TagReader};
 use super::{container_error, sha256, FunctionStage, Hash256};
-use crate::error::{ContainerError, InputError, InputErrorKind, Location};
-use crate::error::{Error, Feature};
+use crate::error::{ContainerError, Location};
+use crate::error::{Error, Feature, Unsupported};
 
 const HEADER_LEN: usize = 0x58;
 /// The smallest function entry: its size word and `ENDT`.
@@ -296,11 +296,11 @@ pub(super) fn parse(bytes: &[u8]) -> Result<Metallib<'_>, Error> {
         header.file_type,
         FILE_TYPE_EXECUTABLE | FILE_TYPE_CORE_IMAGE | FILE_TYPE_DYNAMIC
     ) {
-        return Err(InputError::new(
-            InputErrorKind::Unsupported(Feature::LibraryKind(header.file_type)),
-            Location::container(10),
-        )
-        .into());
+        return Err(
+            Unsupported::not_implemented(Feature::LibraryKind(header.file_type))
+                .at(Location::container(10))
+                .into(),
+        );
     }
     if header.file_size > have {
         return Err(container_error(

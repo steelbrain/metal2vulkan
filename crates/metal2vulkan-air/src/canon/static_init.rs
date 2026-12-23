@@ -29,7 +29,7 @@
 //! function-constant intrinsics (`air.normalize_function_constant_predicate` maps an undefined
 //! operand to 0). Anything else (a loop, a load of an externally initialized global, a store
 //! outside the constant address space, an overlapping access of another type, an alloca, other
-//! float arithmetic, a call to a declaration) is `StaticInitNotEvaluable`. A branch on an
+//! float arithmetic, a call to a declaration) is `Unsupported{StaticInitializer}`. A branch on an
 //! unsupplied constant takes its false way, a `select` on one is its false arm, and an `and` with
 //! zero, an `or` with all ones and a `mul` by zero are that constant whatever the other operand
 //! holds, as SCCP's are; a branch on `undef` is `UndefCondition`, and a call cycle is
@@ -147,7 +147,7 @@ enum Together {
 /// What evaluation does with a pure operation it does not evaluate.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Unevaluable {
-    /// Refuse the module (`StaticInitNotEvaluable`): specialization bakes every stored global.
+    /// Refuse the module (`Unsupported{StaticInitializer}`): specialization bakes every stored global.
     Refuse,
     /// Carry the result as an opaque value. A global it reaches is reported opaque, and globals
     /// computed without it still resolve. A branch on it, an address computed from it, or a
@@ -193,12 +193,11 @@ fn honored_in_opencl_mode(c: &Convert) -> bool {
     c.saturate || (c.dst_kind == NumKind::Float && directed)
 }
 
-fn not_evaluable(at: Location) -> Error {
-    InputError::new(
-        InputErrorKind::Canon(CanonError::StaticInitNotEvaluable),
-        at,
-    )
-    .into()
+/// A static initializer no evaluation gives constant bytes.
+pub(super) fn not_evaluable(at: Location) -> Error {
+    Unsupported::not_implemented(Feature::StaticInitializer)
+        .at(at)
+        .into()
 }
 
 /// Evaluate the static initializers of `parts` and fold their stores into initializers.

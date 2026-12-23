@@ -9,8 +9,7 @@
 //! converts each variant into its own one to one, so a translation reports the front end's
 //! outcome unchanged.
 //!
-//! Every input error is deterministic for the same bytes and request. [`Error`] wraps
-//! [`InputError`] and maps each [`InputErrorKind`] to one outcome class.
+//! Every input error is deterministic for the same bytes and request.
 //!
 //! [`DiagName`] and [`Location`] are opaque: they render for diagnostics and compare for tests,
 //! but expose no string or position a caller could branch on (no name-keyed behavior, AGENTS.md).
@@ -284,26 +283,6 @@ impl InputError {
             ..self
         }
     }
-
-    /// The coarse class of this error.
-    pub fn class(&self) -> ErrorClass {
-        match &self.kind {
-            InputErrorKind::Container(_)
-            | InputErrorKind::Bitstream(_)
-            | InputErrorKind::Bitcode(_)
-            | InputErrorKind::Verify(_)
-            | InputErrorKind::Abi(_)
-            | InputErrorKind::Canon(CanonError::UndefCondition | CanonError::CallTypeMismatch) => {
-                ErrorClass::Malformed
-            }
-            InputErrorKind::Intrinsic(IntrinsicError::UnknownIntrinsic { .. })
-            | InputErrorKind::Unsupported(_)
-            | InputErrorKind::Canon(_) => ErrorClass::Unsupported,
-            InputErrorKind::Intrinsic(_) => ErrorClass::Malformed,
-            InputErrorKind::Request(_) => ErrorClass::InvalidRequest,
-            InputErrorKind::Limit(_) => ErrorClass::LimitExceeded,
-        }
-    }
 }
 
 impl fmt::Display for InputError {
@@ -318,20 +297,6 @@ impl fmt::Display for InputError {
 
 impl std::error::Error for InputError {}
 
-/// The coarse class of an [`InputError`].
-#[non_exhaustive]
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum ErrorClass {
-    /// Malformed or ABI-inconsistent input.
-    Malformed,
-    /// Valid input the front end does not cover.
-    Unsupported,
-    /// A request inconsistent with the library.
-    InvalidRequest,
-    /// A deterministic cap was exceeded.
-    LimitExceeded,
-}
-
 /// What went wrong with the input.
 #[non_exhaustive]
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -344,18 +309,12 @@ pub enum InputErrorKind {
     Bitcode(BitcodeError),
     /// The decoded IR breaks a construction invariant.
     Verify(VerifyError),
-    /// Valid input that the typed model does not cover (maps to `Unsupported{NotImplemented}`).
-    Unsupported(Feature),
-    /// An intrinsic call is unknown or ill-formed.
+    /// An intrinsic call is ill-formed.
     Intrinsic(IntrinsicError),
     /// AIR metadata is inconsistent with the ABI.
     Abi(AbiError),
     /// Canonicalization cannot complete.
     Canon(CanonError),
-    /// The request (entry name, function-constant values) is invalid for this library.
-    Request(RequestError),
-    /// A structural cap was exceeded (checked before allocation).
-    Limit(Limit),
 }
 
 /// Container-layer errors.
@@ -517,11 +476,6 @@ pub enum VerifyError {
 #[non_exhaustive]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum IntrinsicError {
-    /// A declared intrinsic outside the closed set (maps to `Unsupported{NotImplemented}`).
-    UnknownIntrinsic {
-        /// The declared intrinsic's name, for diagnostics.
-        name: DiagName,
-    },
     /// The call's signature does not match the intrinsic's typed signature.
     SignatureMismatch,
     /// A declaration named `air.*` or `llvm.*` whose own type is not that intrinsic's signature,
@@ -574,14 +528,13 @@ pub enum AbiError {
     UnknownStageAttribute(DiagName),
 }
 
-/// Canonicalization errors. Recursion and dynamic calls are `Unsupported(Feature::Recursion |
-/// Feature::DynamicCall)`; an unsupplied function constant with a surviving value use is
+/// Canonicalization errors. Recursion, dynamic calls and a static initializer no evaluation gives
+/// constant bytes are `Unsupported(Feature::Recursion | Feature::DynamicCall |
+/// Feature::StaticInitializer)`; an unsupplied function constant with a surviving value use is
 /// `Error::NeedsInput`; the inline cap is `Limit::InlinedInstructions`.
 #[non_exhaustive]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum CanonError {
-    /// A static initializer cannot be evaluated to constant bytes.
-    StaticInitNotEvaluable,
     /// A reachable branch or switch tests a literal `undef` or `poison` (undefined behavior).
     UndefCondition,
     /// A reachable call to a function the module defines (or a linked function a stub resolves
@@ -643,35 +596,8 @@ impl fmt::Display for Error {
 impl std::error::Error for Error {}
 
 impl From<InputError> for Error {
-    /// The mapping of input error kinds to outcome classes.
     fn from(e: InputError) -> Error {
-        let InputError { kind, at, saw } = e;
-        match kind {
-            InputErrorKind::Unsupported(feature) => {
-                Error::Unsupported(Unsupported::not_implemented(feature).at(at))
-            }
-            InputErrorKind::Intrinsic(IntrinsicError::UnknownIntrinsic { name }) => {
-                Error::Unsupported(
-                    Unsupported::not_implemented(Feature::UnknownIntrinsic)
-                        .at(at)
-                        .naming(name),
-                )
-            }
-            InputErrorKind::Canon(CanonError::StaticInitNotEvaluable) => {
-                Error::Unsupported(Unsupported::not_implemented(Feature::StaticInitializer).at(at))
-            }
-            kind @ InputErrorKind::Canon(
-                CanonError::UndefCondition | CanonError::CallTypeMismatch,
-            ) => Error::InvalidInput(InputError { kind, at, saw }),
-            InputErrorKind::Request(r) => Error::InvalidRequest(r),
-            InputErrorKind::Limit(l) => Error::LimitExceeded(l),
-            kind @ (InputErrorKind::Container(_)
-            | InputErrorKind::Bitstream(_)
-            | InputErrorKind::Bitcode(_)
-            | InputErrorKind::Verify(_)
-            | InputErrorKind::Intrinsic(_)
-            | InputErrorKind::Abi(_)) => Error::InvalidInput(InputError { kind, at, saw }),
-        }
+        Error::InvalidInput(e)
     }
 }
 

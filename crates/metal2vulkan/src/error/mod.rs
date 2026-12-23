@@ -42,8 +42,7 @@ use std::fmt;
 pub use crate::air::error::{Attachment, DiagName, InputError, InputErrorKind, Location};
 // The detail vocabulary of `InputErrorKind`.
 pub use crate::air::error::{
-    AbiError, BitcodeError, BitstreamError, CanonError, ContainerError, ErrorClass, IntrinsicError,
-    VerifyError,
+    AbiError, BitcodeError, BitstreamError, CanonError, ContainerError, IntrinsicError, VerifyError,
 };
 // The vocabulary the front end and the translator share: the caps, the deadline, internal
 // invariants, and why a linked function cannot resolve a reference.
@@ -184,10 +183,8 @@ impl fmt::Display for Error {
 impl std::error::Error for Error {}
 
 impl From<InputError> for Error {
-    /// The mapping of input error kinds to outcome classes, which the front end's own `Error`
-    /// makes.
     fn from(e: InputError) -> Error {
-        Error::from(crate::air::error::Error::from(e))
+        Error::InvalidInput(e)
     }
 }
 

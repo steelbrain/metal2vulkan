@@ -1267,7 +1267,7 @@ pub fn static_values(
     Ok(globals
         .iter()
         .map(|&g| match evaluated.opaque.contains(&g) {
-            true => Err(interface::not_evaluable()),
+            true => Err(static_init::not_evaluable(Location::module())),
             false => values.static_value(g),
         })
         .collect())
@@ -1441,11 +1441,8 @@ fn post_check(
                         None => match stubs.import_refusal(Item::Func(f), symbol(f)) {
                             Some(e) => Err(e),
                             None if intrinsics::is_routine_family(symbol(f)) => {
-                                let kind =
-                                    InputErrorKind::Intrinsic(IntrinsicError::UnknownIntrinsic {
-                                        name: diag(symbol(f)),
-                                    });
-                                Err(InputError::new(kind, at.clone()).into())
+                                Ok(Unsupported::not_implemented(Feature::UnknownIntrinsic)
+                                    .naming(diag(symbol(f))))
                             }
                             None if crate::tensor_ops::in_family(symbol(f), section(f)) => {
                                 Ok(Unsupported::not_implemented(Feature::Tensors)
@@ -1524,18 +1521,9 @@ fn post_check(
                 },
                 Callee::UnknownIntrinsic(f) => {
                     let intrinsic = symbol(f);
-                    match intrinsics::undecoded_feature(intrinsic) {
-                        Some(feature) => {
-                            Unsupported::not_implemented(feature).naming(diag(intrinsic))
-                        }
-                        None => {
-                            let kind =
-                                InputErrorKind::Intrinsic(IntrinsicError::UnknownIntrinsic {
-                                    name: diag(intrinsic),
-                                });
-                            return Err(InputError::new(kind, at).into());
-                        }
-                    }
+                    let feature = intrinsics::undecoded_feature(intrinsic)
+                        .unwrap_or(Feature::UnknownIntrinsic);
+                    Unsupported::not_implemented(feature).naming(diag(intrinsic))
                 }
             };
             return Err(refusal.at(at).into());

@@ -3294,8 +3294,8 @@ fn a_branch_on_a_constant_expression_keeps_every_successor() {
 
 #[test]
 fn a_predicate_global_without_an_integer_value_is_an_unevaluated_static_initializer() {
-    // No `air.static_init`, and the predicate's global holds `undef`: the single error mapping
-    // classes `StaticInitNotEvaluable` as `Unsupported{StaticInitializer}`, not `InvalidInput`.
+    // No `air.static_init`, and the predicate's global holds `undef`: `Unsupported{
+    // StaticInitializer}`, not `InvalidInput`.
     let mut m = ModuleBuilder::new();
     let void = m.void();
     let i8t = m.int(8);

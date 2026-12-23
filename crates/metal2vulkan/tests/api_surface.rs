@@ -182,7 +182,6 @@ surface! {
         enum BitstreamError N;
         enum CanonError N;
         enum ContainerError N;
-        enum ErrorClass N;
         enum IntrinsicError N;
         enum VerifyError N;
         enum Error N;

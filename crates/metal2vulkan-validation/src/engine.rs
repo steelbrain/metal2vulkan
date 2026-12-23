@@ -14,8 +14,8 @@ use metal2vulkan::device::{
     ApiVersion, DeviceDescription, DeviceProfile, EnableSet, Requirements, VkExtension,
 };
 use metal2vulkan::error::{
-    CanonError, Capability, Error, ErrorClass, Feature, InputError, InputErrorKind, InternalKind,
-    Limit, Location, Needs, RuntimeInput,
+    CanonError, Capability, Error, Feature, InputError, InputErrorKind, InternalKind, Limit,
+    Location, Needs, RuntimeInput,
 };
 use metal2vulkan::library::{CompiledFunction, FunctionConstantValues};
 use metal2vulkan::pipeline::{CompileReport, EntryDescriptor, EntryRef, LoweringInputs};
@@ -349,25 +349,16 @@ impl Outcome {
         }
     }
 
-    /// The product's coarse class ([`InputError::class`]) of the input error a recorded
-    /// `invalid_input` pair names, as [`Outcome::key`] writes it from `Outcome::from(&Error)`:
-    /// the class of the typed kind whose rendering is the key. Only the canonicalizer's kinds
-    /// ([`CanonError`]) are read, since each renders whole (it carries no payload); every other
-    /// key, and every other label, is `None` (C1's list reads it to admit guessed old output on
-    /// malformed input, and refuses what it cannot class).
-    pub fn recorded_input_class(label: &str, key: &str) -> Option<ErrorClass> {
-        if label != "invalid_input" {
-            return None;
-        }
-        [
-            CanonError::StaticInitNotEvaluable,
-            CanonError::UndefCondition,
-            CanonError::CallTypeMismatch,
-        ]
-        .into_iter()
-        .map(|kind| InputError::new(InputErrorKind::Canon(kind), Location::module()))
-        .find(|error| Outcome::from(&Error::InvalidInput(error.clone())).key() == key)
-        .map(|error| error.class())
+    /// Whether a recorded `(label, key)` pair, as [`Outcome::key`] writes it, is a malformed input
+    /// the canonicalizer found ([`CanonError`]), whose rendering is the key whole (it carries no
+    /// payload). Every other label and key is not (C1's list reads it to admit guessed old output
+    /// on malformed input).
+    pub fn recorded_malformed(label: &str, key: &str) -> bool {
+        label == "invalid_input"
+            && [CanonError::UndefCondition, CanonError::CallTypeMismatch]
+                .into_iter()
+                .map(|kind| InputError::new(InputErrorKind::Canon(kind), Location::module()))
+                .any(|error| Outcome::from(&Error::InvalidInput(error)).key() == key)
     }
 
     /// The refusal a recorded `(label, key)` pair holds, as [`Outcome::key`] writes it: an
@@ -1270,28 +1261,22 @@ mod tests {
         }
     }
 
-    /// A recorded `invalid_input` key reads back the product's own class of the kind it renders,
-    /// and only for the canonicalizer's kinds.
+    /// A recorded `invalid_input` key of the canonicalizer's kinds reads back as malformed input,
+    /// and nothing else does.
     #[test]
-    fn a_recorded_input_error_reads_back_the_products_class() {
-        for (kind, class) in [
-            (CanonError::CallTypeMismatch, ErrorClass::Malformed),
-            (CanonError::UndefCondition, ErrorClass::Malformed),
-            (CanonError::StaticInitNotEvaluable, ErrorClass::Unsupported),
-        ] {
+    fn a_recorded_input_error_reads_back_as_malformed() {
+        for kind in [CanonError::CallTypeMismatch, CanonError::UndefCondition] {
             let error = InputError::new(InputErrorKind::Canon(kind), Location::module());
-            assert_eq!(error.class(), class);
             let outcome = Outcome::from(&Error::InvalidInput(error));
-            assert_eq!(
-                Outcome::recorded_input_class(outcome.label(), &outcome.key()),
-                Some(class),
+            assert!(
+                Outcome::recorded_malformed(outcome.label(), &outcome.key()),
                 "{outcome:?}"
             );
         }
-        assert_eq!(
-            Outcome::recorded_input_class("invalid_input", "Canon::CallTypeMismatch"),
-            Some(ErrorClass::Malformed)
-        );
+        assert!(Outcome::recorded_malformed(
+            "invalid_input",
+            "Canon::CallTypeMismatch"
+        ));
         for (label, key) in [
             ("invalid_descriptor", "Canon::CallTypeMismatch"),
             ("unsupported", "Canon::CallTypeMismatch"),
@@ -1299,11 +1284,7 @@ mod tests {
             ("invalid_input", "Canon"),
             ("invalid_input", ""),
         ] {
-            assert_eq!(
-                Outcome::recorded_input_class(label, key),
-                None,
-                "{label} {key}"
-            );
+            assert!(!Outcome::recorded_malformed(label, key), "{label} {key}");
         }
     }
 

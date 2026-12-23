@@ -56,7 +56,7 @@
 use crate::abi::{AbiInt, AirAbi, EntryPoint, OutputRole, ParamRole, PatchInput, Predicate};
 use crate::abi::{MemberKind, OutputBinding, ParamBinding, Slot, StructInfo};
 use crate::budget::Meter;
-use crate::error::{AbiError, CanonError, DiagName, InputError, InputErrorKind, Location};
+use crate::error::{AbiError, DiagName, InputError, InputErrorKind, Location};
 use crate::intrinsics::{AbsentAccess, AtomicSpace, NumTy, Texture};
 use crate::intrinsics::{AirIntrinsic, FunctionConstant, LlvmIntrinsic, Operand, TexOp, TexRole};
 use crate::ir::TypeTable;
@@ -70,6 +70,7 @@ use crate::error::{Error, Feature, RequestError, Unsupported};
 
 use super::rewrite::{apply, invariant, scoped, BodyEdit};
 use super::sccp::{is_pure, FcState};
+use super::static_init;
 
 mod private;
 
@@ -84,15 +85,9 @@ pub(super) struct Values<'a> {
     pub fcs: &'a HashMap<GlobalId, FcState>,
 }
 
-/// A global the ABI reads as an integer does not hold one. Mapped through the single
-/// `From<InputError>` conversion (`Unsupported{StaticInitializer, NotImplemented}`), never built by
-/// hand.
-pub(super) fn not_evaluable() -> Error {
-    InputError::new(
-        InputErrorKind::Canon(CanonError::StaticInitNotEvaluable),
-        Location::module(),
-    )
-    .into()
+/// A global the ABI reads as an integer does not hold one.
+fn not_evaluable() -> Error {
+    static_init::not_evaluable(Location::module())
 }
 
 impl Values<'_> {
@@ -260,7 +255,7 @@ impl Values<'_> {
             }
             params.push(p);
         }
-        overlapping(&ep.name, &params)?;
+        overlapping(&params)?;
         out.params = params;
         let mut outputs = Vec::with_capacity(out.outputs.len());
         for mut o in out.outputs {
@@ -274,7 +269,7 @@ impl Values<'_> {
             }
             outputs.push(o);
         }
-        duplicate_color(&ep.name, &outputs)?;
+        duplicate_color(&outputs)?;
         out.outputs = outputs;
         let mut structs = abi.structs.clone();
         for s in &mut structs {
@@ -294,7 +289,7 @@ impl Values<'_> {
 /// function ("duplicated indices pair"): the request is invalid
 /// (`RequestError::DuplicateColorOutput`). Writing both to one location would let one store
 /// win, a result Metal never produces.
-fn duplicate_color(name: &DiagName, outputs: &[OutputBinding]) -> Result<(), Error> {
+fn duplicate_color(outputs: &[OutputBinding]) -> Result<(), Error> {
     let mut seen = Vec::with_capacity(outputs.len());
     for o in outputs {
         let OutputRole::RenderTarget {
@@ -306,11 +301,10 @@ fn duplicate_color(name: &DiagName, outputs: &[OutputBinding]) -> Result<(), Err
             continue;
         };
         if seen.contains(&(color, index)) {
-            return Err(InputError::new(
-                InputErrorKind::Request(RequestError::DuplicateColorOutput { color, index }),
-                Location::metadata(Some(name.clone()), None, Some("air.render_target")),
-            )
-            .into());
+            return Err(Error::InvalidRequest(RequestError::DuplicateColorOutput {
+                color,
+                index,
+            }));
         }
         seen.push((color, index));
     }
@@ -380,7 +374,7 @@ fn past_table(r: &ParamRole) -> bool {
 /// arrays, samplers, and threadgroup memory): the request is invalid
 /// (`RequestError::OverlappingArgument`). Arguments of different tables never overlap, and a
 /// parameter gated off binds no slot. A count of 0 binds none either.
-fn overlapping(name: &DiagName, params: &[ParamBinding]) -> Result<(), Error> {
+fn overlapping(params: &[ParamBinding]) -> Result<(), Error> {
     for (i, p) in params.iter().enumerate() {
         let Some((_, index, count)) = slots(p) else {
             continue;
@@ -391,19 +385,11 @@ fn overlapping(name: &DiagName, params: &[ParamBinding]) -> Result<(), Error> {
             .iter()
             .any(|q| overlap(p, q))
         {
-            return Err(InputError::new(
-                InputErrorKind::Request(RequestError::OverlappingArgument {
-                    param: p.param,
-                    index,
-                    count,
-                }),
-                Location::metadata(
-                    Some(name.clone()),
-                    Some(p.param),
-                    Some("air.location_index"),
-                ),
-            )
-            .into());
+            return Err(Error::InvalidRequest(RequestError::OverlappingArgument {
+                param: p.param,
+                index,
+                count,
+            }));
         }
     }
     Ok(())

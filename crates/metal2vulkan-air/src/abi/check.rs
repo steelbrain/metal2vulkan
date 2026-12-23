@@ -11,8 +11,8 @@ use super::{
 use crate::bitcode::PointeeTable;
 use crate::budget::Meter;
 use crate::container::{FunctionStage, LibraryFunction};
-use crate::error::{AbiError, InputError, InputErrorKind, Location};
-use crate::error::{Error, Feature};
+use crate::error::{AbiError, Location};
+use crate::error::{Error, Feature, Unsupported};
 use crate::ir::{AddrSpace, Const, FuncId, Global, Module, Section, Type, TypeId, TypeLayouts};
 use crate::metal::DataType;
 
@@ -596,11 +596,9 @@ fn control_point_function(m: &Module, f: FuncId, fields: usize, site: &Site) -> 
 
 /// `Unsupported(Stage)` for a container `TYPE` tag outside the modeled stages.
 fn unsupported_stage(tag: u8) -> Error {
-    InputError::new(
-        InputErrorKind::Unsupported(Feature::Stage(tag)),
-        Location::module(),
-    )
-    .into()
+    Unsupported::not_implemented(Feature::Stage(tag))
+        .at(Location::module())
+        .into()
 }
 
 /// Cross-check against a metallib function's container metadata (see

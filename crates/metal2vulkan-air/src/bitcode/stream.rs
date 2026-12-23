@@ -7,7 +7,7 @@
 use crate::bitstream::{Entry, Reader};
 use crate::budget::Meter;
 use crate::error::{BitcodeError, InputError, InputErrorKind, Location};
-use crate::error::{Error, Feature};
+use crate::error::{Error, Feature, Unsupported};
 
 /// One entry, with a record's operands left in [`Stream::ops`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -86,7 +86,9 @@ impl<'a> Stream<'a> {
 
     /// A typed refusal of valid input at the entry just read.
     pub(crate) fn unsupported(&self, feature: Feature) -> Error {
-        InputError::new(InputErrorKind::Unsupported(feature), self.location()).into()
+        Unsupported::not_implemented(feature)
+            .at(self.location())
+            .into()
     }
 
     /// Operand `i` of the last record, or a malformed-record error.

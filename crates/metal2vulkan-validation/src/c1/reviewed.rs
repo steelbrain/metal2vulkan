@@ -18,7 +18,6 @@
 use crate::cutover::scope::OutOfScope;
 use crate::cutover::{List, Review};
 use crate::engine::{FailureKind, Outcome};
-use metal2vulkan::error::ErrorClass;
 use serde::{Deserialize, Serialize};
 use std::borrow::Cow;
 use std::collections::BTreeSet;
@@ -216,8 +215,7 @@ impl List for ReviewedList {
                 // that, as `old_output_wrong`, may list such a bucket.
                 GapClass::InvalidInput
                     if entry.class == ListClass::OldOutputWrong
-                        && Outcome::recorded_input_class(&entry.outcome, &entry.key)
-                            == Some(ErrorClass::Malformed) => {}
+                        && Outcome::recorded_malformed(&entry.outcome, &entry.key) => {}
                 GapClass::InvalidInput => {
                     return Err(at(
                         "an invalid-input refusal of a row the old engine translated is a reader gap to fix, never a list row; only guessed old output on input the product classes as malformed may be listed, as old_output_wrong"
@@ -467,13 +465,7 @@ mod tests {
                 "Canon::CallTypeMismatch",
                 ListClass::NearEquivalent,
             ),
-            // Guessed old output, but on input of another class: a reader gap to fix.
-            (
-                "invalid_input",
-                "Canon::StaticInitNotEvaluable",
-                ListClass::OldOutputWrong,
-            ),
-            // A key the product's class is not read from, and a request error.
+            // A malformed input the canonicalizer did not find, and a request error.
             ("invalid_input", "Abi::BadValue", ListClass::OldOutputWrong),
             (
                 "invalid_descriptor",

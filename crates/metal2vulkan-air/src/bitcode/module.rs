@@ -33,7 +33,7 @@ use crate::bitstream::Reader;
 use crate::budget::Meter;
 use crate::container::BITCODE_MAGIC;
 use crate::error::{BitcodeError, ContainerError, InputError, InputErrorKind, Location};
-use crate::error::{Error, Feature};
+use crate::error::{Error, Feature, Unsupported};
 use crate::intrinsics::{self, DeclClass};
 use crate::ir::{
     AddrSpace, Align, CallConv, Const, ConstId, Constant, DataLayout, FuncId, Function, Global,
@@ -971,13 +971,11 @@ impl<'a> ModuleDecoder<'a> {
             match words.checked_mul(32) {
                 Some(b) if b == bit => {}
                 Some(b) if blocks.binary_search(&b).is_ok() => {
-                    return Err(InputError::new(
-                        InputErrorKind::Unsupported(Feature::BitcodeRecord {
-                            block: VALUE_SYMTAB_BLOCK,
-                            code: VST_FNENTRY,
-                        }),
-                        Location::module(),
-                    )
+                    return Err(Unsupported::not_implemented(Feature::BitcodeRecord {
+                        block: VALUE_SYMTAB_BLOCK,
+                        code: VST_FNENTRY,
+                    })
+                    .at(Location::module())
                     .into())
                 }
                 _ => return Err(entry_malformed()),
