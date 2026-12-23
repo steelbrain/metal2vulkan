@@ -2,7 +2,8 @@
 //! of the cfg's kind. The harness's `block_scan` holds 256 words of static threadgroup memory,
 //! 1024 bytes as Metal reports them; `sample_down` holds none. Both answer a thread execution
 //! width of 32 and, declaring no imageblock, an imageblock memory length of 0. A compute state
-//! answers its descriptor's required threadgroup size, zeros where it set none, as Metal does. A
+//! answers its descriptor's required threadgroup size, zeros where it set none, as Metal does, and
+//! one of more than Metal's 1024 threads is refused by the translator's name, however many. A
 //! render state of `R8Unorm` and `R32Float` colors answers Metal's measured sample of 8 bytes (the
 //! float at its alignment), and 8 by 8 pixels of one sample 512 bytes. A state answers its
 //! descriptor's `supportIndirectCommandBuffers`; a compute state that sets it is the content of one
@@ -79,6 +80,40 @@ mod on_device {
             assert_eq!(pixels, 512, "{name}: 8 by 8 of one sample");
             assert!(!render.support_indirect_command_buffers(), "{name}");
             println!("{name}: a state's static threadgroup memory, width and imageblock answered");
+        });
+    }
+
+    /// A compute state of a required size past Metal's 1024 threads is refused, by its threads:
+    /// 2,048, and 2^32, which 32 bits count as none.
+    #[test]
+    fn every_device_refuses_a_required_size_past_metal_s_limit() {
+        use metal2vulkan::error::{ComputePipelineProblem, DescriptorError};
+        let workloads = library(&fixtures_dir().join("harness/workloads.ll"));
+        let function = workloads.function("block_scan").expect("the kernel");
+        let mut d = ComputePipelineDescriptor::new(StageSource::Function(FunctionDescriptor::new(
+            function,
+        )));
+        each_device(|name, _, device| {
+            for (size, count) in [([2048, 1, 1], 2048), ([1 << 16, 1 << 16, 1], 1 << 32)] {
+                d.required_threads_per_threadgroup = Some(size);
+                match device.new_compute_pipeline_state(&d, no_constexpr_samplers) {
+                    Err(crate::Error::Translation {
+                        error:
+                            metal2vulkan::error::Error::InvalidDescriptor(
+                                DescriptorError::ComputePipeline {
+                                    problem:
+                                        ComputePipelineProblem::RequiredOverLimit {
+                                            threads,
+                                            limit: 1024,
+                                        },
+                                },
+                            ),
+                        ..
+                    }) => assert_eq!(threads, count, "{name}: {size:?}"),
+                    Err(other) => panic!("{name}: {size:?}: another error: {other:?}"),
+                    Ok(_) => panic!("{name}: {size:?}: made"),
+                }
+            }
         });
     }
 

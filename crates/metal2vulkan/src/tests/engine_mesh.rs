@@ -591,6 +591,61 @@ fn a_mesh_pipeline_states_its_thread_maxima_by_metal_s_rule() {
     }
 }
 
+/// A mesh descriptor's required size of more than 1024 threads is refused for either stage, as
+/// Metal's descriptor validation ends the process at it (`mesh_pipeline_limits.m`), one of
+/// 2^64 + 4 threads, which 64 bits count as 4, among them; one of 1024 is made. On the first
+/// committed profile whose device lists the mesh stages.
+#[test]
+fn a_mesh_descriptor_s_required_size_past_metal_s_limit_is_refused() {
+    use crate::budget::Budget;
+    use crate::error::{DescriptorError, MeshPipelineProblem};
+    use crate::library::Library;
+    use crate::pipeline::descriptor::{FunctionDescriptor, MeshPipelineDescriptor, StageSource};
+    use crate::pipeline::sym::Stage;
+    let limits = engine_fixture("mesh_pipeline_limits");
+    let stem = (threadgroup_profiles()
+        .expect("committed profiles")
+        .into_iter())
+    .map(|(stem, _)| stem)
+    .find(|stem| lists_mesh_shader(stem))
+    .expect("a committed profile lists the extension");
+    let dev = device(&stem);
+    let library = Library::from_air(&limits).expect("library");
+    let function = |name: &str| {
+        StageSource::Function(FunctionDescriptor::new(
+            library.function(name).expect("function"),
+        ))
+    };
+    for stage in [Stage::Object, Stage::Mesh] {
+        for (size, threads) in [
+            ([32, 32, 1], None),
+            ([2048, 1, 1], Some(2048)),
+            ([769_546, 494_770, 48_448_661], Some(u64::MAX)),
+        ] {
+            let mut d = MeshPipelineDescriptor::new(function("mesh_pipeline_limits_mesh"));
+            d.object = Some(function("mesh_pipeline_limits_object"));
+            d.rasterization_enabled = false;
+            match stage {
+                Stage::Object => d.required_threads_per_object_threadgroup = Some(size),
+                _ => d.required_threads_per_mesh_threadgroup = Some(size),
+            }
+            let got = match dev.compile_mesh_pipeline(&d, &Budget::standard()) {
+                Ok(_) => None,
+                Err(Error::InvalidDescriptor(DescriptorError::MeshPipeline { problem })) => {
+                    Some(problem)
+                }
+                Err(other) => panic!("{stem} {stage:?} {size:?}: {other:?}"),
+            };
+            let want = threads.map(|threads| MeshPipelineProblem::RequiredOverLimit {
+                stage,
+                threads,
+                limit: 1024,
+            });
+            assert_eq!(got, want, "{stem} {stage:?} {size:?}");
+        }
+    }
+}
+
 /// The bytes a mesh function's outputs take are held to the device's (`mesh_memory`, whose outputs
 /// take exactly the 32,768 bytes every committed profile with the extension allows, where its small
 /// outputs share locations and it writes no primitive ID). It draws behind a fragment function that

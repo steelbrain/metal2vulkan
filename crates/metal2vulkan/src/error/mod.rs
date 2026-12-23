@@ -1484,17 +1484,19 @@ pub enum DescriptorError {
     /// A mesh render pipeline descriptor's thread, threadgroup or payload field that Metal
     /// refuses ([`MeshPipelineProblem`]).
     MeshPipeline { problem: MeshPipelineProblem },
-    /// A compute pipeline descriptor's `maxTotalThreadsPerThreadgroup` that Metal refuses
+    /// A compute pipeline descriptor's thread maximum or required threadgroup size that Metal refuses
     /// ([`ComputePipelineProblem`]).
     ComputePipeline { problem: ComputePipelineProblem },
 }
 
-/// A compute pipeline descriptor's `maxTotalThreadsPerThreadgroup` that Metal's creation fails
-/// over, an error of code 3, measured on an M3 Max under macOS 27.0.1
-/// (`compute_pipeline_limits.m`, plain and with `MTL_DEBUG_LAYER=1`, which agree). The limit is
-/// Metal's 1024, not a lower one of this device's (the compiled pipeline's
-/// [`ComputePipelineMetalInfo`](crate::pipeline::ComputePipelineMetalInfo) answers that one). A
-/// required threadgroup size beside the maximum is the runtime's check.
+/// A thread field of a compute pipeline descriptor that Metal refuses, measured on an M3 Max under
+/// macOS 27.0.1 (`compute_pipeline_limits.m`): a `maxTotalThreadsPerThreadgroup` its creation fails
+/// over, an error of code 3, plain and with `MTL_DEBUG_LAYER=1`, which agree, and a required size
+/// its descriptor validation ends the process at, plain. The limit is Metal's 1024, not a lower one
+/// of this device's (the compiled pipeline's
+/// [`ComputePipelineMetalInfo`](crate::pipeline::ComputePipelineMetalInfo) answers that one). Metal
+/// refuses more of a required size, which is not refused here yet: an axis of 0, though not every
+/// axis, and threads other than the descriptor's maximum or above the kernel's own.
 #[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum ComputePipelineProblem {
@@ -1508,6 +1510,9 @@ pub enum ComputePipelineProblem {
     /// (64) must match compute pipeline specified max total threads per threadgroup (32)". A
     /// descriptor of the kernel's own maximum is made.
     MaxThreadsDiffer { specified: u32, max: u32 },
+    /// The required threads per threadgroup, `threads` in all (`u64::MAX` where they pass 64
+    /// bits), above Metal's `limit`: the process ends, "must be <= 1024 (device limit)".
+    RequiredOverLimit { threads: u64, limit: u32 },
 }
 
 /// A field of a mesh render pipeline descriptor (`MTLMeshRenderPipelineDescriptor`) that Metal
@@ -1538,8 +1543,8 @@ pub enum MeshPipelineProblem {
     /// `stage`'s required threads per threadgroup with an axis of 0, though not every axis (all
     /// three 0 is no requirement): the process ends, "(4 * 0 * 1)(0) must not be 0.".
     RequiredEmptyAxis { stage: Stage, required: [u32; 3] },
-    /// `stage`'s required threads per threadgroup, `threads` in all, above Metal's `limit`: the
-    /// process ends, "must be <= 1024 (device limit)".
+    /// `stage`'s required threads per threadgroup, `threads` in all (`u64::MAX` where they pass 64
+    /// bits), above Metal's `limit`: the process ends, "must be <= 1024 (device limit)".
     RequiredOverLimit {
         stage: Stage,
         threads: u64,

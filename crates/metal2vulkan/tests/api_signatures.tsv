@@ -9788,6 +9788,7 @@ variant	metal2vulkan::error::Cause::Tessellation	Tessellation(TessellationCause)
 variant	metal2vulkan::error::Cause::UnmatchedVarying	UnmatchedVarying(VaryingCause)
 variant	metal2vulkan::error::ComputePipelineProblem::MaxThreadsDiffer	MaxThreadsDiffer { specified: u32, max: u32 }
 variant	metal2vulkan::error::ComputePipelineProblem::MaxThreadsOverLimit	MaxThreadsOverLimit { max: u32, limit: u32 }
+variant	metal2vulkan::error::ComputePipelineProblem::RequiredOverLimit	RequiredOverLimit { threads: u64, limit: u32 }
 variant	metal2vulkan::error::ConstantRecord::BlockAddress	BlockAddress
 variant	metal2vulkan::error::ConstantRecord::Byte	Byte
 variant	metal2vulkan::error::ConstantRecord::Compare	Compare

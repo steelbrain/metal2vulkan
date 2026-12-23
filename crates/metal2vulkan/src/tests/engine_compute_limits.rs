@@ -6,7 +6,9 @@
 //! (`compute_pipeline_limits.m`, plain and under API validation alike): one above 1024 is refused for
 //! the kernel without a maximum (`ComputePipelineProblem::MaxThreadsOverLimit`), one other than the
 //! kernel's own for the other (`MaxThreadsDiffer`, above 1024 too), and the rest are made, the
-//! pipeline answering the least of the maxima within the device. No GPU is used.
+//! pipeline answering the least of the maxima within the device. So is each required threadgroup
+//! size (`requiredThreadsPerThreadgroup`): one of more than 1024 threads is refused
+//! (`RequiredOverLimit`), counted without wrapping. No GPU is used.
 
 use super::engine_mesh::device;
 use crate::budget::Budget;
@@ -103,6 +105,49 @@ fn a_compute_descriptors_thread_maximum_is_refused_as_metal_refuses_it() {
                 }
                 (got, want) => panic!("{what}: {got:?}, Metal {want:?}", got = got.err()),
             }
+        }
+    }
+}
+
+/// A required threadgroup size of up to 1024 threads is made, and one of more is refused, as
+/// Metal's descriptor validation ends the process at it (`compute_pipeline_limits.m`,
+/// `required-2048`): 2^32 threads, which 32 bits count as none, and 2^64 + 4, which 64 bits count
+/// as 4, among them. On every committed profile.
+#[test]
+fn a_compute_descriptors_required_size_past_metal_s_limit_is_refused() {
+    let bc = engine_fixture("compute_thread_limit");
+    let lib = Library::from_air(&bc).expect("library");
+    let refused = |threads| {
+        Some(P::RequiredOverLimit {
+            threads,
+            limit: 1024,
+        })
+    };
+    let cases = [
+        ([8, 8, 1], None),
+        ([32, 32, 1], None),
+        ([1025, 1, 1], refused(1025)),
+        ([2048, 1, 1], refused(2048)),
+        ([1 << 16, 1 << 16, 1], refused(1 << 32)),
+        ([769_546, 494_770, 48_448_661], refused(u64::MAX)),
+    ];
+    for (stem, _) in committed_profiles().expect("committed profiles") {
+        let dev = device(&stem);
+        for (size, want) in cases {
+            let mut d =
+                ComputePipelineDescriptor::new(StageSource::Function(FunctionDescriptor::new(
+                    lib.function("compute_thread_limit_plain")
+                        .expect("function"),
+                )));
+            d.required_threads_per_threadgroup = Some(size);
+            let got = match dev.compile_compute_pipeline(&d, &Budget::standard()) {
+                Ok(_) => None,
+                Err(Error::InvalidDescriptor(DescriptorError::ComputePipeline { problem })) => {
+                    Some(problem)
+                }
+                Err(other) => panic!("{stem} {size:?}: {other:?}"),
+            };
+            assert_eq!(got, want, "{stem} {size:?}");
         }
     }
 }
