@@ -6012,7 +6012,8 @@ while the driver's exit handler waited on a lock, with every runtime thread alre
   draw, which weighs the four texels the linear filter does, reads them through the view and writes
   through an attachment view of the view's format, one barrier between each level and the next. So
   has a 2D texture or 2D array whose format the device renders but does not filter in a blit (Known
-  gaps of blit encoders names the rest).
+  gaps of blit encoders names the rest). An Apple M3 Max averages the values of such an sRGB view
+  too (the conformance recording `blit-generated-mipmaps-srgb-view`).
 - `synchronizeTexture:slice:level:` (no recorded stream calls it) and the other blit commands
   are not built yet.
 

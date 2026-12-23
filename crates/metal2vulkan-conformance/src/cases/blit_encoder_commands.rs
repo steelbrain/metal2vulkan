@@ -30,7 +30,7 @@
 //!   than a move's**, so it is its own case: an implementation whose box filter rounds otherwise,
 //!   or weights the corners otherwise, diverges here and in none of the others.
 //! - [`generated_srgb_view_mipmaps`]: the same call over the texture's `RGBA8Unorm_sRGB` view,
-//!   whose texels decode by a curve: whether Metal averages the view's values or the texture's.
+//!   whose texels decode by a curve: Metal averages the view's linear values, not the texture's.
 //! - [`generated_xr_mipmaps`] and [`generated_xra_mipmaps`]: the same filter over a 64 by 64
 //!   `Shared` extended-range texture of seven levels (`BGR10_XR`, `BGRA10_XR`), as a consumer
 //!   uploads one: level 0 written with `replaceRegion:` and read back with `getBytes:` before the
