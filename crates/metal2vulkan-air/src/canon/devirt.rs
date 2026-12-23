@@ -15,7 +15,7 @@
 //!   function pointer's value. A function pointer so made (through `phi`, `select`, `freeze`, and
 //!   no-op casts whose other operands are words too) is carried as that word: an equality
 //!   comparison of two words (or a word and null, 0) compares words, a `ptrtoint` is the word,
-//!   and a call through it that passes no word as an argument is a **switch at the call** over
+//!   and a call through it is a **switch at the call** over
 //!   the functions the pipeline can place in a table ([`Candidate`]s) whose type is the call's:
 //!   each case calls one directly, and the default (a null entry, or a word no candidate of this
 //!   type has; both undefined in Metal, see `pipeline::table`) calls nothing and yields zero. The
@@ -27,9 +27,16 @@
 //! declaration that the post-check refuses with that candidate's reason; a table call no
 //! candidate can answer is the empty switch, whose default answers, because a table entry holds a
 //! handle and a handle exists only for a linked function. A word used any other
-//! way (stored, passed as an argument, returned, compared with something that is not one, or
-//! merged with a pointer from memory) is an escape ([`Escapes`]): the use takes `poison` in its
-//! place, after a call the post-check refuses as `DynamicCall` if it survives.
+//! way (stored to a buffer, compared with something that is not one, or merged with a pointer from
+//! memory) is an escape ([`Escapes`]): the use takes `poison` in its place, after a call the
+//! post-check refuses as `DynamicCall` if it survives.
+//!
+//! **Arguments.** A word, or a table's resource id, that a direct call or a switch's calls take as
+//! an argument is passed as a pointer again, an `inttoptr` before the call ([`Passed`]): once the
+//! callee is inlined its uses there are of that `inttoptr`, which the next pass reads as the word
+//! or the id it was made of. A copy of a recursive function that takes it unchanged in every
+//! activation takes the root's (`super::recursion`); a parameter that varies between activations
+//! is no word, and an operation on it is refused.
 //!
 //! **Tables loaded from memory**. A table held in memory, an argument buffer's
 //! `visible_function_table` member, is the 8 bytes of its resource id (`gpuResourceID`, the
@@ -311,6 +318,8 @@ struct Analysis {
     words: BTreeSet<InstId>,
     /// The uses of a word in no position a word can take ([`Escapes`]).
     escapes: Escapes,
+    /// The words and tables each call takes as arguments, each once.
+    passed: BTreeMap<InstId, Vec<Passed>>,
     /// The declaration of [`FunctionTable::Word`], when a table operation reads a table by its
     /// resource id.
     word: Option<FuncId>,
@@ -321,8 +330,17 @@ struct Analysis {
     consts: BTreeMap<ConstId, ConstId>,
 }
 
-/// The uses of words that are no word operations (a word stored, passed as an argument, or
-/// compared with something that is not one). Each such instruction takes `poison` of the
+/// A word, or a table carried as its resource id, that a call takes as an argument: the call takes
+/// a pointer made of it again.
+#[derive(Clone, Copy, Debug)]
+struct Passed {
+    value: InstId,
+    /// Whether it is a table.
+    table: bool,
+}
+
+/// The uses of words that are no word operations (a word stored to a buffer, or compared with
+/// something that is not one). Each such instruction takes `poison` of the
 /// pointer's type in place of the word, and a call to a declaration refused as `DynamicCall`
 /// precedes it (or, for a `phi`, its block's first other instruction): the post-check refuses
 /// that call if SCCP keeps it, so the `poison` is never observed, and a use SCCP removes costs
@@ -803,6 +821,24 @@ fn holds_fn_ptrs(body: &Body, parts: &ModuleParts, cx: &Cx<'_>, ptr: Value) -> b
     )
 }
 
+/// The instruction `v` is where it is a function pointer made of a 32-bit integer: the word an
+/// earlier pass passed to a function since inlined ([`Passed`]).
+fn made_of_word((body, parts, cx): (&Body, &ModuleParts, &Cx<'_>), v: Value) -> Option<InstId> {
+    let Value::Inst(i) = v else {
+        return None;
+    };
+    let inst = body.insts.get(i).filter(|n| is_fn_ptr(parts, n.ty))?;
+    let InstKind::Cast {
+        op: CastOp::IntToPtr,
+        v: x,
+    } = inst.kind
+    else {
+        return None;
+    };
+    let ty = body.value_ty(&parts.consts, cx.params, x)?;
+    (parts.types.int_bits(ty) == Some(32)).then_some(i)
+}
+
 /// Push to `out` the operands `kind` carries when it is a carrier of a function pointer: a
 /// `phi`, a `select` (its condition aside), a `freeze`, or a no-op cast. Whether it is one.
 pub(super) fn carried(kind: &InstKind, out: &mut Vec<Value>) -> bool {
@@ -876,9 +912,10 @@ fn reach(
             continue;
         }
         r.any = true;
-        if matches!(plans.get(&i), Some(Plan::Lookup { .. })) {
-            r.table = true;
-        }
+        // A word an earlier pass passed to a function may be a table's entry: no other pointer is
+        // made of a 32-bit integer.
+        r.table |= matches!(plans.get(&i), Some(Plan::Lookup { .. }))
+            || made_of_word((body, parts, cx), v).is_some();
     }
     Ok(r)
 }
@@ -898,7 +935,8 @@ fn analyze(
     let mut seeds = Vec::new();
     let mut id_ops: Vec<IdOp> = Vec::new();
     // The values a use needs as words: a call's callee that is no constant, a carrier of a
-    // function's address, and what a function's address is compared with.
+    // function's address, what a function's address is compared with, and a pointer made of a word
+    // where it is compared, carried, or stored.
     let mut demand: Vec<InstId> = Vec::new();
     // The calls through a pointer that is no constant: each call, its callee, and its type.
     let mut indirect: Vec<(InstId, InstId, TypeId)> = Vec::new();
@@ -1004,6 +1042,28 @@ fn analyze(
                 }
             }
             _ => {}
+        }
+        // `operands` are a pointer's carried ones by now, none where it carries none.
+        let as_words: &[Value] = match &inst.kind {
+            InstKind::ICmp {
+                pred: IntPredicate::Eq | IntPredicate::Ne,
+                ..
+            }
+            | InstKind::Cast {
+                op: CastOp::PtrToInt,
+                ..
+            } => &operands,
+            InstKind::Store { val, ptr, .. } if holds_fn_ptrs(body, parts, cx, *ptr) => {
+                std::slice::from_ref(val)
+            }
+            _ if is_ptr(parts, inst.ty) => &operands,
+            _ => &[],
+        };
+        for &v in as_words {
+            if let Some(y) = made_of_word((body, parts, cx), v) {
+                hold(m, held, std::mem::size_of::<InstId>())?;
+                demand.push(y);
+            }
         }
         let InstKind::Call(call) = &inst.kind else {
             continue;
@@ -1173,6 +1233,8 @@ fn analyze(
     }
     let mut sites = Vec::new();
     let mut escapes = Escapes::default();
+    // The calls that take a word or a table as an argument.
+    let mut passing: BTreeSet<InstId> = BTreeSet::new();
     if !seeds.is_empty() || !demand.is_empty() {
         let users = users
             .as_ref()
@@ -1370,15 +1432,12 @@ fn analyze(
                     {
                         Some(Plan::WordStore)
                     }
-                    // A call through the word that does not also pass a word: a switch over the
-                    // functions it may hold. A word passed as an argument is an escape, whatever
-                    // the call.
-                    InstKind::Call(call)
-                        if !call
-                            .args
-                            .iter()
-                            .any(|x| matches!(x, Value::Inst(i) if web.contains(i))) =>
-                    {
+                    // A call through the word: a switch over the functions it may hold.
+                    InstKind::Call(call) => {
+                        if call.args.contains(&word) {
+                            hold(m, held, std::mem::size_of::<InstId>() * 2)?;
+                            passing.insert(u);
+                        }
                         match call.callee {
                             Callee::Indirect { callee, fn_ty } if callee == word => {
                                 if plans.contains_key(&u) {
@@ -1438,6 +1497,8 @@ fn analyze(
                             slot.insert(plan);
                         }
                     }
+                    // Decided once every call through a word has its plan.
+                    None if passing.contains(&u) => {}
                     None => {
                         let words = |i: InstId| web.contains(&i) || idweb.contains_key(&i);
                         escapes.record((body, &words), (parts, stubs), u, m, held)?
@@ -1453,8 +1514,21 @@ fn analyze(
             slot.insert(Plan::WordStore);
         }
     }
-    // Every use of every resource id: a table operation reading it, a member carrying it on,
-    // or a store of it (the id is the table's representation in memory), else an escape.
+    // Whether call `u` takes a word or a table it is given as an argument: a direct call, or one
+    // that becomes one.
+    let takes = |plans: &BTreeMap<InstId, Plan>, u: InstId, user: &Inst| match &user.kind {
+        InstKind::Call(call) => {
+            matches!(call.callee, Callee::Direct(_))
+                || matches!(
+                    plans.get(&u),
+                    Some(Plan::Direct(_) | Plan::Site(_) | Plan::Unfolded(_))
+                )
+        }
+        _ => false,
+    };
+    // Every use of every resource id: a table operation reading it, a member carrying it on, a
+    // store of it (the id is the table's representation in memory), or a call that takes it as an
+    // argument, else an escape.
     if let Some(users) = &users {
         let mut carried = Vec::new();
         for &v in idweb.keys() {
@@ -1500,6 +1574,11 @@ fn analyze(
                         let as_carried = carried.iter().filter(|&&x| x == Value::Inst(v)).count();
                         operands == as_carried
                     }
+                    _ if takes(&plans, u, user) => {
+                        hold(m, held, std::mem::size_of::<InstId>() * 2)?;
+                        passing.insert(u);
+                        true
+                    }
                     _ => false,
                 };
                 if !fine {
@@ -1508,6 +1587,39 @@ fn analyze(
                 }
             }
         }
+    }
+    let mut passed: BTreeMap<InstId, Vec<Passed>> = BTreeMap::new();
+    for &u in &passing {
+        m.tick(1)?;
+        let user = body
+            .insts
+            .get(u)
+            .ok_or_else(|| invariant("a user out of range"))?;
+        if !takes(&plans, u, user) {
+            let words = |i: InstId| web.contains(&i) || idweb.contains_key(&i);
+            escapes.record((body, &words), (parts, stubs), u, m, held)?;
+            continue;
+        }
+        let InstKind::Call(call) = &user.kind else {
+            return Err(invariant("an argument of no call"));
+        };
+        // A settled call keeps none of its arguments.
+        if matches!(plans.get(&u), Some(Plan::Unfolded(_))) {
+            continue;
+        }
+        let mut taken: Vec<Passed> = Vec::new();
+        for &x in &call.args {
+            let Value::Inst(value) = x else { continue };
+            let table = !web.contains(&value);
+            let known = taken.iter().any(|t| t.value == value);
+            if known || (table && !idweb.contains_key(&value)) {
+                continue;
+            }
+            hold(m, held, std::mem::size_of::<Passed>())?;
+            taken.push(Passed { value, table });
+        }
+        hold(m, held, std::mem::size_of::<(InstId, Vec<Passed>)>() * 2)?;
+        passed.insert(u, taken);
     }
     // A use of an unresolved stub's word (a word operand the rewrite replaces, or a `ptrtoint`
     // of its address) is refused where it survives ([`Escapes`]).
@@ -1555,6 +1667,7 @@ fn analyze(
         calls,
         words,
         escapes,
+        passed,
         word,
         addrs,
         consts,
@@ -1769,6 +1882,11 @@ fn layout(
                 let n = u32::try_from(decls.len()).map_err(|_| invariant("markers"))?;
                 ni = bump(ni, n)?;
             }
+            if let Some(passed) = a.passed.get(&i) {
+                // The pointers it takes, made before it.
+                let n = u32::try_from(passed.len()).map_err(|_| invariant("arguments"))?;
+                ni = bump(ni, n)?;
+            }
             let plan = a.plans.get(&i);
             let (insts, blocks) = size_of(plan, &a.sites, void)?;
             let at = match plan {
@@ -1843,6 +1961,9 @@ struct Emit<'a> {
     lay: &'a Layout,
     words: Words,
     out: Blocks,
+    /// The words and tables the instruction being emitted takes as arguments, each with the pointer
+    /// made of it ([`Passed`]).
+    given: Vec<(InstId, Value)>,
 }
 
 impl Emit<'_> {
@@ -1873,9 +1994,14 @@ impl Emit<'_> {
         Err(invariant("forwarded values form a cycle"))
     }
 
-    /// The output value of operand `v` of an instruction that takes no word: a word's operand
-    /// (only an escape has one) is `poison` of the word's pointer type ([`Escapes`]).
+    /// The output value of operand `v` of an instruction that takes no word: a call's argument is
+    /// the pointer made of the word, and any other word's operand (only an escape has one) is
+    /// `poison` of the word's pointer type ([`Escapes`]).
     fn plain(&self, v: Value) -> Result<Value, Error> {
+        let made = self.given.iter().find(|g| Value::Inst(g.0) == v);
+        if let Some(&(_, pointer)) = made {
+            return Ok(pointer);
+        }
         match v {
             Value::Inst(i) if self.a.words.contains(&i) => {
                 let ty = self
@@ -2013,6 +2139,7 @@ fn emit(
         lay: &lay,
         words,
         out: Blocks::default(),
+        given: Vec::new(),
     };
     let table_ty = |table: Value| -> Result<TypeId, Error> {
         match table {
@@ -2039,6 +2166,24 @@ fn emit(
             for &decl in a.escapes.markers.get(&i).into_iter().flatten() {
                 let marker = InstKind::call(Callee::Direct(decl), []);
                 e.out.push(void, marker, m)?;
+            }
+            e.given.clear();
+            for p in a.passed.get(&i).into_iter().flatten() {
+                let ty = body
+                    .insts
+                    .get(p.value)
+                    .map(|w| w.ty)
+                    .ok_or_else(|| invariant("a word out of range"))?;
+                let v = Value::Inst(p.value);
+                let cast = InstKind::Cast {
+                    op: CastOp::IntToPtr,
+                    v: match p.table {
+                        true => e.id(parts, v)?,
+                        false => e.word(parts, v)?,
+                    },
+                };
+                let pointer = e.out.push(ty, cast, m)?;
+                e.given.push((p.value, pointer));
             }
             match a.plans.get(&i).copied() {
                 None => {

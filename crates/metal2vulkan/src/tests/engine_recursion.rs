@@ -7,10 +7,11 @@
 //! calling the other), and one whose 64-word private array lives across its recursive call
 //! (`rec_big`), and one that recurses through a function pointer passed as a value (`prec` passes
 //! its own address to the helper `apply`, which calls through it), and one whose switch on its
-//! recursive call's answer sends two cases to one block (`pick`). Each kernel calls them with a
-//! depth read per thread, and so do a vertex function (`v_rec`), a fragment function (`f_rec`),
-//! and a tile function (`t_rec`) through `drec`. The pipeline links the visible functions from
-//! the same module.
+//! recursive call's answer sends two cases to one block (`pick`), and three that take the table
+//! itself, and one of its entries, as arguments (`tab_sum`, `tab_next`, `tab_via`). Each kernel
+//! calls them with a depth read per thread, and so do a vertex function (`v_rec`), a fragment
+//! function (`f_rec`), and a tile function (`t_rec`) through `drec`. The pipeline links the visible
+//! functions from the same module.
 //!
 //! - A kernel compiles under its pipeline's `maxCallStackDepth` `k`: direct recursion's stack
 //!   holds `k` activations, the kernel's call and `k - 1` recursive calls, as plain Metal's does;
@@ -72,6 +73,9 @@ const POINTER: &str = "k_pointer";
 /// `out[tid] = pick(depth[tid])`: `pick` switches on what its recursive call answers, two cases
 /// going to one block.
 const PICK: &str = "k_pick";
+/// `out[3 tid] = table[0](d, table)`, `out[3 tid + 1] = table[1](d, table)`, and `out[3 tid + 2] =
+/// table[2](d, table, table[0])`: the table itself is the argument, and one of its entries.
+const PASSED: &str = "tab_kernel";
 /// The functions [`TABLE`]'s pipeline links, in its table's order.
 const SUMS: [&str; 3] = ["rec_sum", "rec_even", "rec_odd"];
 /// The table's resource ID: the device address of its words.
@@ -274,6 +278,82 @@ define void @big_kernel(ptr addrspace(1) noundef align 8 dereferenceable(8) "air
   ret void
 }
 
+; struct RecTable; using tab_t = uint(uint, RecTable);
+; struct RecTable { visible_function_table<tab_t> table; };
+; [[visible]] uint tab_sum(uint n, RecTable t) { return n == 0 ? 0u : n + t.table[0](n - 1, t); }
+define i32 @tab_sum(i32 noundef %n, ptr addrspace(1) %t) local_unnamed_addr #0 {
+entry:
+  %zero = icmp eq i32 %n, 0
+  br i1 %zero, label %done, label %more
+more:
+  %f = tail call ptr @air.get_function_pointer_visible_function_table(ptr addrspace(1) readonly captures(none) %t, i32 0) #2
+  %m = add i32 %n, -1
+  %r = tail call i32 %f(i32 noundef %m, ptr addrspace(1) %t) #1
+  %s = add i32 %r, %n
+  br label %done
+done:
+  %v = phi i32 [ %s, %more ], [ 0, %entry ]
+  ret i32 %v
+}
+
+; [[visible]] uint tab_next(uint n, RecTable t) { return n == 0 ? 5u : t.table[0](n - 1, t); }
+define i32 @tab_next(i32 noundef %n, ptr addrspace(1) %t) local_unnamed_addr #0 {
+entry:
+  %zero = icmp eq i32 %n, 0
+  br i1 %zero, label %done, label %more
+more:
+  %f = tail call ptr @air.get_function_pointer_visible_function_table(ptr addrspace(1) readonly captures(none) %t, i32 0) #2
+  %m = add i32 %n, -1
+  %r = tail call i32 %f(i32 noundef %m, ptr addrspace(1) %t) #1
+  br label %done
+done:
+  %v = phi i32 [ %r, %more ], [ 5, %entry ]
+  ret i32 %v
+}
+
+; [[visible]] uint tab_via(uint n, RecTable t, tab_t *f) { return f == nullptr ? 9u : 1u + f(n, t); }
+define i32 @tab_via(i32 noundef %n, ptr addrspace(1) %t, ptr %f) local_unnamed_addr #0 {
+entry:
+  %null = icmp eq ptr %f, null
+  br i1 %null, label %done, label %some
+some:
+  %r = tail call i32 %f(i32 noundef %n, ptr addrspace(1) %t) #1
+  %s = add i32 %r, 1
+  br label %done
+done:
+  %v = phi i32 [ %s, %some ], [ 9, %entry ]
+  ret i32 %v
+}
+
+; kernel void tab_kernel(device const Args &args [[buffer(1)]], ...), the other parameters
+; rec_kernel's: `args.table` passed by value, and entry 2 called at its own type, as a second table
+; of that type over the same functions is:
+;   uint d = depth[tid];
+;   out[3 * tid] = t.table[0](d, t); out[3 * tid + 1] = t.table[1](d, t);
+;   out[3 * tid + 2] = via.table[2](d, t, t.table[0]);
+define void @tab_kernel(ptr addrspace(1) noundef align 8 dereferenceable(8) "air-buffer-no-alias" %args, ptr addrspace(1) noundef readonly "air-buffer-no-alias" %depth, ptr addrspace(1) noundef "air-buffer-no-alias" %out, i32 noundef %tid) local_unnamed_addr #0 {
+  %i = zext i32 %tid to i64
+  %dp = getelementptr inbounds i32, ptr addrspace(1) %depth, i64 %i
+  %d = load i32, ptr addrspace(1) %dp, align 4
+  %tp = getelementptr inbounds %struct.RecArgs, ptr addrspace(1) %args, i64 0, i32 0, i32 0
+  %t = load ptr addrspace(1), ptr addrspace(1) %tp, align 8
+  %f0 = tail call ptr @air.get_function_pointer_visible_function_table(ptr addrspace(1) readonly captures(none) %t, i32 0) #2
+  %r0 = tail call i32 %f0(i32 noundef %d, ptr addrspace(1) %t) #1
+  %w = mul i32 %tid, 3
+  %j = zext i32 %w to i64
+  %o0 = getelementptr inbounds i32, ptr addrspace(1) %out, i64 %j
+  store i32 %r0, ptr addrspace(1) %o0, align 4
+  %f1 = tail call ptr @air.get_function_pointer_visible_function_table(ptr addrspace(1) readonly captures(none) %t, i32 1) #2
+  %r1 = tail call i32 %f1(i32 noundef %d, ptr addrspace(1) %t) #1
+  %o1 = getelementptr inbounds i32, ptr addrspace(1) %o0, i64 1
+  store i32 %r1, ptr addrspace(1) %o1, align 4
+  %f2 = tail call ptr @air.get_function_pointer_visible_function_table(ptr addrspace(1) readonly captures(none) %t, i32 2) #2
+  %r2 = tail call i32 %f2(i32 noundef %d, ptr addrspace(1) %t, ptr %f0) #1
+  %o2 = getelementptr inbounds i32, ptr addrspace(1) %o0, i64 2
+  store i32 %r2, ptr addrspace(1) %o2, align 4
+  ret void
+}
+
 ; [[visible]] uint chain_a(uint n, device const RecArgs &a) { return 1000u + a.table[1](n + 1, a); }
 define i32 @chain_a(i32 noundef %n, ptr addrspace(1) noundef align 8 dereferenceable(8) %a) local_unnamed_addr #0 {
   %tp = getelementptr inbounds %struct.RecArgs, ptr addrspace(1) %a, i64 0, i32 0, i32 0
@@ -448,8 +528,8 @@ attributes #6 = { mustprogress nofree nounwind willreturn memory(read) }
 attributes #7 = { mustprogress nounwind willreturn memory(write) }
 
 !llvm.module.flags = !{!0, !1, !2, !3, !4, !5, !6, !7, !8}
-!air.visible = !{!9, !14, !15, !16, !17, !41, !42, !43, !44, !45, !62, !65}
-!air.kernel = !{!20, !25, !31, !57, !63, !66}
+!air.visible = !{!9, !14, !15, !16, !17, !41, !42, !43, !44, !45, !62, !65, !68, !69, !70}
+!air.kernel = !{!20, !25, !31, !57, !63, !66, !75}
 !air.vertex = !{!47}
 !air.fragment = !{!52}
 !air.compile_options = !{!35, !36, !37}
@@ -525,6 +605,14 @@ attributes #7 = { mustprogress nounwind willreturn memory(write) }
 !65 = !{ptr @pick, !10, !12}
 !66 = !{ptr @k_pick, !21, !22}
 !67 = !{!"air.visible_function_reference", ptr @pick.MTL_VISIBLE_FN_REF, !"pick"}
+!68 = !{ptr @tab_sum, !10, !71}
+!69 = !{ptr @tab_next, !10, !71}
+!70 = !{ptr @tab_via, !10, !73}
+!71 = !{!13, !72}
+!72 = !{i32 1, !"air.visible_input", !"air.arg_type_name", !"RecTable", !"air.arg_name", !"t"}
+!73 = !{!13, !72, !74}
+!74 = !{i32 2, !"air.visible_input", !"air.arg_type_name", !"tab_t", !"air.arg_name", !"f"}
+!75 = !{ptr @tab_kernel, !21, !27}
 "#;
 
 /// [`MODULE`] assembled.
@@ -566,6 +654,7 @@ fn linked_names(entry: &str) -> &'static [&'static str] {
         TABLE => &SUMS,
         POINTER => &["prec"],
         PICK => &["pick"],
+        PASSED => &["tab_sum", "tab_next", "tab_via"],
         _ => &["rec_big"],
     }
 }
@@ -760,6 +849,43 @@ fn recursion_through_an_argument_buffer_s_table_reads_the_words_at_its_id() {
         assert_eq!(dispatch(&m, &ds, 2, Some((T, &table))), want, "depth {k}");
         let null = dispatch(&m, &ds, 2, Some((0, &table)));
         assert_eq!(null, vec![0; 2 * ds.len()], "the null table at depth {k}");
+    }
+}
+
+/// A table loaded from an argument buffer and passed by value, on by each activation unchanged,
+/// answers as one read again in each activation does; a function pointer looked up in it and passed
+/// beside it is the function its entry holds in the function called. The null table's calls yield
+/// zero. The three functions' frames are 16 bytes each, so a depth holds three activations.
+#[test]
+fn a_table_and_its_entry_passed_as_arguments_are_what_the_caller_holds() {
+    let Some(bitcode) = module() else {
+        return;
+    };
+    for stem in ["moltenvk-m3", "runtime-floor", "lavapipe"] {
+        let p = profile(stem).expect("profile");
+        for k in [1, 2, 8] {
+            let what = format!("{stem} at depth {k}");
+            let names = linked_names(PASSED);
+            let a = compile_linked(&bitcode, PASSED, names, k, &p)
+                .unwrap_or_else(|e| panic!("{what}: {e}"));
+            link_and_validate(&a, &p).unwrap_or_else(|e| panic!("{what}: L3: {e}"));
+            let m = typed(&bitcode, PASSED, k, &p);
+            let mut table = FunctionTableWords::new(3);
+            for (i, handle) in (0..).zip(pipeline(&bitcode, PASSED, k).1) {
+                assert!(table.set(i, Some(handle)));
+            }
+            let ds: Vec<u32> = (0..3 * k).collect();
+            let want: Vec<u32> = (ds.iter())
+                .flat_map(|&d| {
+                    let s = sum(d, 3 * k);
+                    let next = if d == 0 { 5 } else { sum(d - 1, 3 * k) };
+                    [s, next, s + 1]
+                })
+                .collect();
+            assert_eq!(dispatch(&m, &ds, 3, Some((T, &table))), want, "{what}");
+            let null = dispatch(&m, &ds, 3, Some((0, &table)));
+            assert_eq!(null, vec![0; 3 * ds.len()], "the null table, {what}");
+        }
     }
 }
 

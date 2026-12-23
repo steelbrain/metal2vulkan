@@ -13,7 +13,7 @@ feature	UnknownIntrinsic	rare	AIR from a newer compiler (macOS 27 AIR 2.9), Meta
 feature	AgxUnmodeled	rare	Apple's own libraries' AGX intrinsics
 feature	StaticInitializer	rare	a program-scope constant computed from function constants by float vector arithmetic, a maths function, a conversion from a float, a division by zero, or a subnormal or overflowing value
 feature	Recursion	rare	recursion through visible functions
-feature	DynamicCall	rare	function pointers and function tables
+feature	DynamicCall	rare	a function pointer stored to a buffer or merged with a data pointer, a table or function pointer that changes between a recursion's activations
 feature	InlineAsm	none	inline assembly other than the empty asm("") decode drops, which MSL refuses to compile
 feature	Linking	rare	dynamic libraries and linked functions
 feature	SimdWidth	app	simdgroup functions on a device whose subgroups cannot run 32 wide for the use

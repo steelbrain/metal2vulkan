@@ -702,9 +702,13 @@ fn pointer_candidates() -> LinkedModule {
     let v = f.bin(BinOp::Add, arg(0), one);
     f.ret(Some(v));
     let inc = f.finish();
-    let module = m.finish().unwrap();
+    linked_pair(m.finish().unwrap(), [(is_set, "is_set"), (inc, "inc")])
+}
+
+/// `module`'s two visible `functions`, linked as words 2 and 3.
+fn linked_pair(module: Module, functions: [(FuncId, &'static str); 2]) -> LinkedModule {
     let mut abi = abi();
-    abi.visible_functions = [(is_set, "is_set"), (inc, "inc")]
+    abi.visible_functions = functions
         .into_iter()
         .map(|(func, name)| VisibleFunction {
             func,
@@ -715,10 +719,10 @@ fn pointer_candidates() -> LinkedModule {
         })
         .collect();
     LinkedModule {
-        functions: ["is_set", "inc"]
+        functions: functions
             .into_iter()
             .zip(2..)
-            .map(|(name, word)| LinkedName {
+            .map(|((_, name), word)| LinkedName {
                 name: name.as_bytes().into(),
                 function: name.as_bytes().into(),
                 specialized: false,
@@ -731,28 +735,30 @@ fn pointer_candidates() -> LinkedModule {
     }
 }
 
-/// A function pointer passed as an argument, even to a call through a table, is a dynamic call
-/// (refused at that call), whichever of the two lookups comes first.
+/// A function pointer passed as an argument to a call through a table is its word in the function
+/// called, whichever of the two lookups comes first: `is_set`'s comparison with null compares the
+/// word with 0, and no pointer is left.
 #[test]
-fn a_function_pointer_argument_is_a_dynamic_call_in_either_order() {
-    let refused = |swapped| {
+fn a_function_pointer_argument_is_its_word_in_either_order() {
+    for swapped in [false, true] {
         let (module, abi) = argument_kernel(swapped);
-        refusal(specialize_linked(
-            module,
-            &abi,
-            &request(),
-            &[pointer_candidates()],
-            &mut meter(),
-        ))
-    };
-    let (u, v) = (refused(false), refused(true));
-    for u in [&u, &v] {
-        assert_eq!(u.feature, Feature::DynamicCall);
+        let linked = [pointer_candidates()];
+        let e = specialize_linked(module, &abi, &request(), &linked, &mut meter())
+            .unwrap_or_else(|e| panic!("{swapped}: {e}"));
+        let text = print(&e.module);
+        let compared: Vec<&str> = text.lines().filter(|l| l.contains("icmp ")).collect();
+        assert!(
+            matches!(compared[..], [one] if one.contains("icmp eq %i") && one.ends_with(", i32 0")),
+            "{swapped}: {text}"
+        );
+        assert!(!text.contains("inttoptr"), "{swapped}: {text}");
+        let switch = (text.lines().find(|l| l.contains("switch ")))
+            .unwrap_or_else(|| panic!("no switch:\n{text}"));
+        assert!(
+            switch.contains(" 2: bb") && !switch.contains(" 3: bb"),
+            "{switch}"
+        );
     }
-    // At the refused call before the table call, after the two loads (four instructions for
-    // `b[tid]`, two for `a[0]` once SCCP folds its constant index).
-    let at = Some(Location::function(DiagName::new("k"), Some(0), Some(6)));
-    assert_eq!((u.location.clone(), v.location.clone()), (at.clone(), at));
 }
 
 /// `size()` and `is_null` alone read words 1 and 0: the table becomes a buffer, and no candidate
@@ -1391,6 +1397,8 @@ enum TableUse {
     Select { null: bool },
     /// `size(t)` of the member `t`, and `t` stored to `out`.
     Stored,
+    /// `t[tid](tid, t)` of the member `t`.
+    Passed,
     /// `size(t)` of the member `t`, and a store to the address `t` (`inttoptr` of its id is no
     /// address: the store's address is the table), behind `br false` when `dead`.
     Escaped { dead: bool },
@@ -1408,6 +1416,7 @@ fn argument_buffer_kernel(how: TableUse) -> (Module, AirAbi) {
     let i64t = m.int(64);
     let dev = m.ptr(AddrSpace::Device);
     let fty = m.fn_ty(i32t, &[i32t]);
+    let pty = m.fn_ty(i32t, &[i32t, dev]);
     let decl = lookup_decl(&mut m);
     let size_ty = m.fn_ty(i32t, &[dev]);
     let size = m.declare("air.get_size_visible_function_table", size_ty);
@@ -1431,7 +1440,7 @@ fn argument_buffer_kernel(how: TableUse) -> (Module, AirAbi) {
     }
     let t = load(&mut k, arg(1));
     let table = match how {
-        TableUse::Calls | TableUse::Stored | TableUse::Escaped { .. } => t,
+        TableUse::Calls | TableUse::Stored | TableUse::Passed | TableUse::Escaped { .. } => t,
         TableUse::Select { null: other_null } => {
             let other = match other_null {
                 true => null,
@@ -1468,6 +1477,15 @@ fn argument_buffer_kernel(how: TableUse) -> (Module, AirAbi) {
         TableUse::Stored => {
             size_of(&mut k, table);
             store(&mut k, table, arg(0));
+        }
+        TableUse::Passed => {
+            let fp = lookup(&mut k, decl, table, arg(2));
+            let callee = Callee::Indirect {
+                callee: fp,
+                fn_ty: pty,
+            };
+            let r = call(&mut k, i32t, callee, &[arg(2), table]);
+            store(&mut k, r, arg(0));
         }
         TableUse::Escaped { .. } => {
             size_of(&mut k, table);
@@ -1570,6 +1588,89 @@ fn a_table_loaded_from_memory_reads_its_words_by_its_id() {
         e.ep.params.get(1).map(|p| &p.role),
         Some(ParamRole::ArgumentBuffer(_))
     ));
+}
+
+/// A linked module defining the visible `through: i32 (i32, ptr addrspace(1))`, which returns
+/// `t[x](x)`, or with `recurse` `t[x](x, t)`, or with `varying` `t[x](x, x == 0 ? t : null)`, and
+/// `inc: i32 (i32)` (words 2 and 3).
+fn passing_candidates(recurse: bool, varying: bool) -> LinkedModule {
+    let mut m = ModuleBuilder::new();
+    let i1 = m.int(1);
+    let i32t = m.int(32);
+    let dev = m.ptr(AddrSpace::Device);
+    let tty = m.fn_ty(i32t, &[i32t, dev]);
+    let ity = m.fn_ty(i32t, &[i32t]);
+    let decl = lookup_decl(&mut m);
+    let null = Value::Const(m.constant(dev, Const::Null));
+    let (zero, one) = (m.const_int(i32t, 0), m.const_int(i32t, 1));
+    let mut f = m.define("through", tty);
+    let fp = lookup(&mut f, decl, arg(1), arg(0));
+    let v = if recurse {
+        let table = if varying {
+            let c = f.push(
+                i1,
+                InstKind::ICmp {
+                    pred: IntPredicate::Eq,
+                    a: arg(0),
+                    b: zero,
+                },
+            );
+            f.push(dev, InstKind::select(c, arg(1), null))
+        } else {
+            arg(1)
+        };
+        let callee = Callee::Indirect {
+            callee: fp,
+            fn_ty: tty,
+        };
+        call(&mut f, i32t, callee, &[arg(0), table])
+    } else {
+        let callee = Callee::Indirect {
+            callee: fp,
+            fn_ty: ity,
+        };
+        call(&mut f, i32t, callee, &[arg(0)])
+    };
+    f.ret(Some(v));
+    let through = f.finish();
+    let mut f = m.define("inc", ity);
+    let v = f.bin(BinOp::Add, arg(0), one);
+    f.ret(Some(v));
+    let inc = f.finish();
+    linked_pair(m.finish().unwrap(), [(through, "through"), (inc, "inc")])
+}
+
+/// A table loaded from an argument buffer and passed to a call through itself is its resource id
+/// in the function called: `through`'s lookup reads the table's words by the id the kernel loaded,
+/// and no pointer is left. A recursion that passes it on unchanged runs on a call stack, as with a
+/// table bound at a buffer index; one that passes another each time stays a dynamic call.
+#[test]
+fn a_loaded_table_passed_as_an_argument_is_its_id() {
+    let run = |recurse, varying| {
+        let (module, abi) = argument_buffer_kernel(TableUse::Passed);
+        let linked = [passing_candidates(recurse, varying)];
+        specialize_linked(module, &abi, &request(), &linked, &mut meter())
+    };
+    let e = run(false, false).unwrap_or_else(|e| panic!("{e}"));
+    let text = print(&e.module);
+    assert_eq!(text.matches("load i64").count(), 1, "{text}");
+    assert_eq!(word_reads(&text), 2, "{text}");
+    assert_eq!(text.matches("switch ").count(), 2, "{text}");
+    assert!(!text.contains("inttoptr"), "{text}");
+    let e = run(true, false).unwrap_or_else(|e| panic!("{e}"));
+    let text = print(&e.module);
+    assert_eq!(
+        e.module
+            .parts()
+            .funcs
+            .values()
+            .filter(|f| f.body.is_some())
+            .count(),
+        1
+    );
+    assert!(text.contains("= type [1 x "), "{text}");
+    assert!(!text.contains("inttoptr"), "{text}");
+    assert_eq!(refusal(run(true, true)).feature, Feature::DynamicCall);
 }
 
 /// A `select` of two loaded tables, or of a loaded table and the null table, is carried as a
