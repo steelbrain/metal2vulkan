@@ -3707,6 +3707,16 @@ same colour with the larger mantissas.
   did on an RTX 2080. The runtime keeps the driver's compression.
 
   The long tests of `repeated_frames` draw what meets these two faults, and can fail on such a card.
+- On KosmicKrisp (Mesa 26.3.1, an M3 Max) no colour texture is compressed, where Metal compresses a
+  render target of render-target and shader-read usage without loss. The driver turns compression
+  off for an image of the transfer destination usage, which every texture's image has, as Metal may
+  copy into any texture; for one that lists formats for its views, as a texture with an sRGB sibling
+  does; and for one of the feedback usage, as a colour render target has. A plain Vulkan program that
+  blends 20 full-screen layers of `BGRA8Unorm` at 3648 x 2038, a rendering for each, takes 2.04 ms of
+  GPU time a frame on images with none of the three, 5.41, 5.41 and 5.44 ms with one of them, and
+  5.40 ms with all three (the least and the most of 12 rounds: 1.98 to 2.11 ms with none, 5.19 to
+  5.51 ms with any). For the same `BGRA8Unorm` image RADV, and ANV on the Iris Xe's generation, keep
+  their colour compression with all three (read in the source of Mesa 26.3.1, not timed).
 - On ANV (Mesa 26.2.6, an Iris Xe) a depth array of 16 samples whose height is one or two past a
   multiple of four can lose the first two rows of a slice: where a pass cleared the slice before
   it, the driver's resolve of that one, at its first use as a copy's source after the pass, writes
