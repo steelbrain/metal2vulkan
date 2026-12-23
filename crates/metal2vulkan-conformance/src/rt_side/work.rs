@@ -664,13 +664,38 @@ impl Run<'_> {
                     .copy_from_texture(&source, at, size, &destination, into))
                 .map_err(of_rt)
             }
-            Step::CopyWholeTexture { .. } => {
-                Err(Failure::unavailable("copyFromTexture:toTexture:"))
+            Step::CopyWholeTexture { from, to } => {
+                let (source, destination) = (self.texture(*from)?, self.texture(*to)?);
+                (self
+                    .encoder()?
+                    .copy_from_texture_to_texture(&source, &destination))
+                .map_err(of_rt)
             }
-            Step::CopyTextureSlices { .. } => Err(Failure::unavailable(
-                "copyFromTexture:sourceSlice:sourceLevel:toTexture:destinationSlice:\
-                 destinationLevel:sliceCount:levelCount:",
-            )),
+            Step::CopyTextureSlices {
+                from,
+                from_slice,
+                from_level,
+                to,
+                to_slice,
+                to_level,
+                slice_count,
+                level_count,
+            } => {
+                let (source, destination) = (self.texture(*from)?, self.texture(*to)?);
+                let at = Self::place(*from_slice, *from_level, &[0; 3])?;
+                let into = Self::place(*to_slice, *to_level, &[0; 3])?;
+                let past =
+                    Self::place(from_slice + slice_count, from_level + level_count, &[0; 3])?;
+                (self.encoder()?.copy_from_texture_slices_and_levels(
+                    &source,
+                    at.slice..past.slice,
+                    at.level..past.level,
+                    &destination,
+                    into.slice,
+                    into.level,
+                ))
+                .map_err(of_rt)
+            }
             Step::GenerateMipmaps { texture } => {
                 let texture = self.texture(*texture)?;
                 (self.encoder()?.generate_mipmaps(&texture)).map_err(of_rt)

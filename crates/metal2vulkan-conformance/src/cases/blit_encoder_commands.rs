@@ -4,7 +4,7 @@
 //!
 //! `MTLBlitCommandEncoder` has twenty-two implemented items and the suite reached five of them: a
 //! region copy each way, a texture-to-texture region copy, a buffer fill and a buffer copy. The
-//! eleven cases here drive thirteen more. Each is read the same way the family's existing cases are
+//! twelve cases here drive thirteen more. Each is read the same way the family's existing cases are
 //! read: **every byte of the read-back, the bytes a copy must not touch included**. A destination
 //! buffer is made holding one guard byte, `0x7e`, and each copy is given a slot wider than its
 //! region, so a copy that ran long, landed at the wrong offset or wrote a row's padding shows up
@@ -18,6 +18,10 @@
 //!   `copyFromTexture:sourceSlice:sourceLevel:toTexture:destinationSlice:destinationLevel:
 //!   sliceCount:levelCount:`, two slices of two levels from level 1 — so level 0 of both slices
 //!   must still read what the case wrote into it and levels 1 and 2 must read the source's.
+//! - [`whole_cube_copies`]: a cube of three levels onto a cube under `copyFromTexture:toTexture:`,
+//!   and four of its faces at two of its levels into slices 1 to 4 of a five-slice array under the
+//!   counted call. A cube's `arrayLength` is 1 and it has six faces, so the first says **whether
+//!   the whole copy counts faces or array elements**, which Apple's header leaves open.
 //! - [`texture_counts_of_none`]: the same call with `sliceCount` 0 and with `levelCount` 0. Plain
 //!   Metal copies nothing for either, so the row's answer is a negative fact and the destination's
 //!   own bytes, and a side that moved a texel emits bytes where Metal emits the fact.
@@ -125,12 +129,13 @@ const ARRAY_SLICES: u64 = 2;
 /// Bytes one texel of the array textures takes.
 const ARRAY_TEXEL: u64 = 4;
 
-/// Each (slice, level) of the array textures, in the order the programs write and read them, with
+/// Each (slice, level) of an array of `slices` slices, or of a cube's six faces, of the array
+/// textures' extent and levels, in the order the programs write and read them, with
 /// the level's width and the bytes it holds.
-fn array_regions() -> Vec<(u64, u64, u64, u64)> {
+fn array_regions(slices: u64) -> Vec<(u64, u64, u64, u64)> {
     let widths = level_widths(ARRAY_WIDTH, ARRAY_LEVELS);
     let mut out = Vec::new();
-    for slice in 0..ARRAY_SLICES {
+    for slice in 0..slices {
         for (level, width) in widths.iter().enumerate() {
             out.push((slice, level as u64, *width, width * width * ARRAY_TEXEL));
         }
@@ -138,10 +143,13 @@ fn array_regions() -> Vec<(u64, u64, u64, u64)> {
     out
 }
 
-/// The bytes a buffer holds that writes every region of an array texture, packed in
+/// The bytes a buffer holds that writes every region of a texture of `slices` slices, packed in
 /// [`array_regions`]'s order with each level's rows tight.
-fn array_source(byte: Option<u8>) -> Vec<u8> {
-    let total: u64 = array_regions().iter().map(|(_, _, _, bytes)| bytes).sum();
+fn array_source(slices: u64, byte: Option<u8>) -> Vec<u8> {
+    let total: u64 = array_regions(slices)
+        .iter()
+        .map(|(_, _, _, bytes)| bytes)
+        .sum();
     match byte {
         Some(byte) => vec![byte; total as usize],
         None => counting(total as usize),
@@ -149,20 +157,21 @@ fn array_source(byte: Option<u8>) -> Vec<u8> {
 }
 
 /// Where the region at `index` of [`array_regions`] starts in an [`array_source`] buffer.
-fn array_offset(index: usize) -> u64 {
-    array_regions()
+fn array_offset(slices: u64, index: usize) -> u64 {
+    array_regions(slices)
         .iter()
         .take(index)
         .map(|(_, _, _, bytes)| bytes)
         .sum()
 }
 
-/// Write every region of `texture` from `buffer`, which holds them in [`array_regions`]'s order.
-fn write_array(work: &mut Work, buffer: usize, texture: usize) {
-    for (at, (slice, level, width, _)) in array_regions().into_iter().enumerate() {
+/// Write every region of `texture`, of `slices` slices, from `buffer`, which holds them in
+/// [`array_regions`]'s order.
+fn write_array(work: &mut Work, buffer: usize, texture: usize, slices: u64) {
+    for (at, (slice, level, width, _)) in array_regions(slices).into_iter().enumerate() {
         work.step(Step::CopyBufferToTexture {
             buffer,
-            offset: array_offset(at),
+            offset: array_offset(slices, at),
             bytes_per_row: width * ARRAY_TEXEL,
             bytes_per_image: 0,
             size: [width, width, 1],
@@ -175,9 +184,9 @@ fn write_array(work: &mut Work, buffer: usize, texture: usize) {
     }
 }
 
-/// Read every region of `texture` into its own slot of `into`.
-fn read_array(work: &mut Work, texture: usize, into: usize) {
-    for (at, (slice, level, width, _)) in array_regions().into_iter().enumerate() {
+/// Read every region of `texture`, of `slices` slices, into its own slot of `into`.
+fn read_array(work: &mut Work, texture: usize, into: usize, slices: u64) {
+    for (at, (slice, level, width, _)) in array_regions(slices).into_iter().enumerate() {
         work.step(Step::CopyTextureToBuffer {
             texture,
             slice,
@@ -315,27 +324,27 @@ static WHOLE_TEXTURE: Row = Row {
         let mut work = Work::new();
         let source = work.add(Resource::Texture { spec: array_spec() });
         let destination = work.add(Resource::Texture { spec: array_spec() });
-        let written = work.buffer(array_source(None));
-        let before = work.buffer(array_source(Some(BEFORE)));
-        let into = work.buffer(read_back(array_regions().len()));
-        let left = work.buffer(read_back(array_regions().len()));
+        let written = work.buffer(array_source(ARRAY_SLICES, None));
+        let before = work.buffer(array_source(ARRAY_SLICES, Some(BEFORE)));
+        let into = work.buffer(read_back(array_regions(ARRAY_SLICES).len()));
+        let left = work.buffer(read_back(array_regions(ARRAY_SLICES).len()));
         // The destination's starting bytes, so every byte the case compares is one it wrote, then
         // the source's, then the one copy, then both read back: all in one command buffer, so the
         // read-back is of what this copy left rather than of a second run's.
-        write_array(&mut work, before, destination);
-        write_array(&mut work, written, source);
+        write_array(&mut work, before, destination, ARRAY_SLICES);
+        write_array(&mut work, written, source, ARRAY_SLICES);
         work.step(Step::CopyWholeTexture {
             from: source,
             to: destination,
         });
-        read_array(&mut work, destination, into);
-        read_array(&mut work, source, left);
+        read_array(&mut work, destination, into, ARRAY_SLICES);
+        read_array(&mut work, source, left, ARRAY_SLICES);
         work.step(Step::Commit);
         for buffer in [into, left] {
             work.step(Step::ReadBuffer {
                 buffer,
                 offset: 0,
-                length: read_back(array_regions().len()).len(),
+                length: read_back(array_regions(ARRAY_SLICES).len()).len(),
             });
         }
         work
@@ -362,11 +371,11 @@ static SLICE_COUNTS: Row = Row {
         let mut work = Work::new();
         let source = work.add(Resource::Texture { spec: array_spec() });
         let destination = work.add(Resource::Texture { spec: array_spec() });
-        let written = work.buffer(array_source(None));
-        let before = work.buffer(array_source(Some(BEFORE)));
-        let into = work.buffer(read_back(array_regions().len()));
-        write_array(&mut work, before, destination);
-        write_array(&mut work, written, source);
+        let written = work.buffer(array_source(ARRAY_SLICES, None));
+        let before = work.buffer(array_source(ARRAY_SLICES, Some(BEFORE)));
+        let into = work.buffer(read_back(array_regions(ARRAY_SLICES).len()));
+        write_array(&mut work, before, destination, ARRAY_SLICES);
+        write_array(&mut work, written, source, ARRAY_SLICES);
         work.step(Step::CopyTextureSlices {
             from: source,
             from_slice: slice,
@@ -377,12 +386,12 @@ static SLICE_COUNTS: Row = Row {
             slice_count: slices,
             level_count: levels,
         });
-        read_array(&mut work, destination, into);
+        read_array(&mut work, destination, into, ARRAY_SLICES);
         work.step(Step::Commit);
         work.step(Step::ReadBuffer {
             buffer: into,
             offset: 0,
-            length: read_back(array_regions().len()).len(),
+            length: read_back(array_regions(ARRAY_SLICES).len()).len(),
         });
         work
     },
@@ -404,6 +413,78 @@ static SLICE_COUNTS: Row = Row {
     },
 };
 
+/// The faces and the levels [`whole_cube_copies`] copies by count, from face 2 at level 1, into the
+/// slices from 1 of an array of five.
+const FACE_COUNTS: (u64, u64, u64, u64) = (2, 1, 4, 2);
+const FACES: u64 = 6;
+const FACES_INTO: (u64, u64) = (5, 1);
+
+/// `copyFromTexture:toTexture:` between two cubes, and `copyFromTexture:...sliceCount:levelCount:`
+/// from four of the first's faces into an array.
+static WHOLE_CUBE: Row = Row {
+    case: "blit-whole-cube-copies",
+    program: || {
+        let (face, level, faces, levels) = FACE_COUNTS;
+        let (slices, to_slice) = FACES_INTO;
+        let mut work = Work::new();
+        let cube = array_spec().cube(ARRAY_WIDTH);
+        let source = work.add(Resource::Texture { spec: cube });
+        let whole = work.add(Resource::Texture { spec: cube });
+        let array = work.add(Resource::Texture {
+            spec: array_spec().array(slices),
+        });
+        let written = work.buffer(array_source(FACES, None));
+        let before = work.buffer(array_source(FACES, Some(BEFORE)));
+        let into_whole = work.buffer(read_back(array_regions(FACES).len()));
+        let into_array = work.buffer(read_back(array_regions(slices).len()));
+        write_array(&mut work, before, whole, FACES);
+        write_array(&mut work, before, array, slices);
+        write_array(&mut work, written, source, FACES);
+        work.step(Step::CopyWholeTexture {
+            from: source,
+            to: whole,
+        });
+        work.step(Step::CopyTextureSlices {
+            from: source,
+            from_slice: face,
+            from_level: level,
+            to: array,
+            to_slice,
+            to_level: level,
+            slice_count: faces,
+            level_count: levels,
+        });
+        read_array(&mut work, whole, into_whole, FACES);
+        read_array(&mut work, array, into_array, slices);
+        work.step(Step::Commit);
+        for (buffer, slices) in [(into_whole, FACES), (into_array, slices)] {
+            work.step(Step::ReadBuffer {
+                buffer,
+                offset: 0,
+                length: read_back(array_regions(slices).len()).len(),
+            });
+        }
+        work
+    },
+    sites: |done| {
+        let read = |at: usize| done.reads.get(at).cloned().unwrap_or_default();
+        vec![
+            bytes_site("cube", read(0)),
+            bytes_site("array", read(1)),
+            statuses_site(done.statuses.clone()),
+        ]
+    },
+    parameters: || {
+        let (face, level, faces, levels) = FACE_COUNTS;
+        let (slices, to_slice) = FACES_INTO;
+        let mut words = b"a cube onto a cube; faces of a cube into a 2D array".to_vec();
+        for word in [face, level, faces, levels, slices, to_slice] {
+            words.extend(word.to_le_bytes());
+        }
+        words
+    },
+};
+
 /// `copyFromTexture:...sliceCount:levelCount:` of no slices, and of no levels.
 static COUNTS_OF_NONE: Row = Row {
     case: "blit-texture-counts-of-none",
@@ -411,11 +492,11 @@ static COUNTS_OF_NONE: Row = Row {
         let mut work = Work::new();
         let source = work.add(Resource::Texture { spec: array_spec() });
         let destination = work.add(Resource::Texture { spec: array_spec() });
-        let written = work.buffer(array_source(None));
-        let before = work.buffer(array_source(Some(BEFORE)));
-        let into = work.buffer(read_back(array_regions().len()));
-        write_array(&mut work, before, destination);
-        write_array(&mut work, written, source);
+        let written = work.buffer(array_source(ARRAY_SLICES, None));
+        let before = work.buffer(array_source(ARRAY_SLICES, Some(BEFORE)));
+        let into = work.buffer(read_back(array_regions(ARRAY_SLICES).len()));
+        write_array(&mut work, before, destination, ARRAY_SLICES);
+        write_array(&mut work, written, source, ARRAY_SLICES);
         for (slices, levels) in [(0, ARRAY_LEVELS), (ARRAY_SLICES, 0)] {
             work.step(Step::CopyTextureSlices {
                 from: source,
@@ -428,12 +509,12 @@ static COUNTS_OF_NONE: Row = Row {
                 level_count: levels,
             });
         }
-        read_array(&mut work, destination, into);
+        read_array(&mut work, destination, into, ARRAY_SLICES);
         work.step(Step::Commit);
         work.step(Step::ReadBuffer {
             buffer: into,
             offset: 0,
-            length: read_back(array_regions().len()).len(),
+            length: read_back(array_regions(ARRAY_SLICES).len()).len(),
         });
         work
     },
@@ -462,11 +543,11 @@ static COUNTS_OF_NONE: Row = Row {
 
 /// Whether every region of an array read-back still holds [`BEFORE`], its guard untouched.
 fn untouched_array(bytes: &[u8]) -> bool {
-    if bytes.len() != read_back(array_regions().len()).len() {
+    if bytes.len() != read_back(array_regions(ARRAY_SLICES).len()).len() {
         return false;
     }
-    let mut want = read_back(array_regions().len());
-    for (at, (_, _, _, size)) in array_regions().into_iter().enumerate() {
+    let mut want = read_back(array_regions(ARRAY_SLICES).len());
+    for (at, (_, _, _, size)) in array_regions(ARRAY_SLICES).into_iter().enumerate() {
         let from = slot_at(at) as usize;
         want[from..from + size as usize].fill(BEFORE);
     }
@@ -679,9 +760,9 @@ static OPTIMIZED_CONTENTS: Row = Row {
     program: || {
         let mut work = Work::new();
         let source = work.add(Resource::Texture { spec: array_spec() });
-        let written = work.buffer(array_source(None));
-        let into = work.buffer(read_back(array_regions().len()));
-        write_array(&mut work, written, source);
+        let written = work.buffer(array_source(ARRAY_SLICES, None));
+        let into = work.buffer(read_back(array_regions(ARRAY_SLICES).len()));
+        write_array(&mut work, written, source, ARRAY_SLICES);
         for (gpu, at) in HINTS {
             work.step(if gpu {
                 Step::OptimizeForGpuAccess {
@@ -695,12 +776,12 @@ static OPTIMIZED_CONTENTS: Row = Row {
                 }
             });
         }
-        read_array(&mut work, source, into);
+        read_array(&mut work, source, into, ARRAY_SLICES);
         work.step(Step::Commit);
         work.step(Step::ReadBuffer {
             buffer: into,
             offset: 0,
-            length: read_back(array_regions().len()).len(),
+            length: read_back(array_regions(ARRAY_SLICES).len()).len(),
         });
         work
     },
@@ -987,6 +1068,11 @@ pub fn texture_slice_counts() -> BlitEncoderCommands {
     BlitEncoderCommands { row: &SLICE_COUNTS }
 }
 
+/// The case of the two copies out of a cube.
+pub fn whole_cube_copies() -> BlitEncoderCommands {
+    BlitEncoderCommands { row: &WHOLE_CUBE }
+}
+
 /// The case of a copy of no slices and of no levels.
 pub fn texture_counts_of_none() -> BlitEncoderCommands {
     BlitEncoderCommands {
@@ -1054,6 +1140,7 @@ pub fn all() -> Vec<Box<dyn Case>> {
     vec![
         Box::new(whole_texture_copy()),
         Box::new(texture_slice_counts()),
+        Box::new(whole_cube_copies()),
         Box::new(texture_counts_of_none()),
         Box::new(generated_mipmaps()),
         Box::new(generated_xr_mipmaps()),
@@ -1072,9 +1159,10 @@ mod tests {
     use std::collections::BTreeSet;
 
     /// Every row of the family, for the guards that read each one.
-    const EVERY_ROW: [&Row; 11] = [
+    const EVERY_ROW: [&Row; 12] = [
         &WHOLE_TEXTURE,
         &SLICE_COUNTS,
+        &WHOLE_CUBE,
         &COUNTS_OF_NONE,
         &GENERATED_MIPMAPS,
         &GENERATED_BGR10_XR_MIPMAPS,
@@ -1333,7 +1421,7 @@ mod tests {
     /// compares the same bytes twice and says nothing about a copy that ran long.
     #[test]
     fn every_slot_is_wider_than_the_region_it_holds() {
-        let widest = array_regions()
+        let widest = array_regions(ARRAY_SLICES)
             .into_iter()
             .map(|(_, _, _, bytes)| bytes)
             .chain(mip_regions().into_iter().map(|(_, bytes)| bytes))
@@ -1357,13 +1445,13 @@ mod tests {
     /// fails if a level's size or the region order ever moves.
     #[test]
     fn the_array_source_tiles_its_buffer() {
-        let regions = array_regions();
+        let regions = array_regions(ARRAY_SLICES);
         let mut at = 0u64;
         for (index, (_, _, _, bytes)) in regions.iter().enumerate() {
-            assert_eq!(array_offset(index), at, "region {index}");
+            assert_eq!(array_offset(ARRAY_SLICES, index), at, "region {index}");
             at += bytes;
         }
-        assert_eq!(at as usize, array_source(None).len());
+        assert_eq!(at as usize, array_source(ARRAY_SLICES, None).len());
         assert_eq!(
             regions.len() as u64,
             ARRAY_SLICES * ARRAY_LEVELS,
@@ -1397,8 +1485,8 @@ mod tests {
     /// A read-back of the array textures in which region `at` holds `bytes[at]`, guard elsewhere:
     /// what a case's own statement of the copy says Metal must have produced.
     fn expected_array(per_region: impl Fn(usize) -> Vec<u8>) -> Vec<u8> {
-        let mut want = read_back(array_regions().len());
-        for (at, (_, _, _, size)) in array_regions().into_iter().enumerate() {
+        let mut want = read_back(array_regions(ARRAY_SLICES).len());
+        for (at, (_, _, _, size)) in array_regions(ARRAY_SLICES).into_iter().enumerate() {
             let from = slot_at(at) as usize;
             let bytes = per_region(at);
             assert_eq!(bytes.len(), size as usize, "region {at}");
@@ -1409,9 +1497,9 @@ mod tests {
 
     /// The region `at` of an [`array_source`] buffer.
     fn source_region(at: usize) -> Vec<u8> {
-        let (_, _, _, size) = array_regions()[at];
-        let from = array_offset(at) as usize;
-        array_source(None)[from..from + size as usize].to_vec()
+        let (_, _, _, size) = array_regions(ARRAY_SLICES)[at];
+        let from = array_offset(ARRAY_SLICES, at) as usize;
+        array_source(ARRAY_SLICES, None)[from..from + size as usize].to_vec()
     }
 
     /// **Metal pairs every level and every slice** for `copyFromTexture:toTexture:` between two
@@ -1436,7 +1524,7 @@ mod tests {
     fn metals_slice_counts_moved_the_levels_the_counts_name() {
         let (_, from_level, _, levels) = COUNTS;
         let moved = |at: usize| {
-            let (_, level, _, size) = array_regions()[at];
+            let (_, level, _, size) = array_regions(ARRAY_SLICES)[at];
             if level >= from_level && level < from_level + levels {
                 source_region(at)
             } else {
@@ -1450,7 +1538,7 @@ mod tests {
         // And the case really does leave a level out, or the assertion above would be the
         // whole-texture copy's under another name.
         assert!(
-            array_regions()
+            array_regions(ARRAY_SLICES)
                 .iter()
                 .any(|(_, level, _, _)| *level < from_level || *level >= from_level + levels),
             "the counts cover every level, so the row says nothing the whole-texture copy does not"
@@ -1549,8 +1637,8 @@ mod tests {
     /// that could be `true`.
     #[test]
     fn the_untouched_fact_fails_on_a_byte_that_moved() {
-        let mut bytes = read_back(array_regions().len());
-        for (at, (_, _, _, size)) in array_regions().into_iter().enumerate() {
+        let mut bytes = read_back(array_regions(ARRAY_SLICES).len());
+        for (at, (_, _, _, size)) in array_regions(ARRAY_SLICES).into_iter().enumerate() {
             let from = slot_at(at) as usize;
             bytes[from..from + size as usize].fill(BEFORE);
         }
