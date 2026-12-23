@@ -35,17 +35,22 @@
 //! **A breach is final for its driver.** An entry that holds a breach refuses the pipeline
 //! ([`Gap::StageSize`]) with no helper asked again, and so does one whose cache data the driver
 //! answered compile-required for: that answer is kept as a breach. The key holds the driver's
-//! header, so a new driver version asks again. A [`StageBreach::Time`] entry holds the count of
-//! the device lives that met it, 1 or 2, and the last of them ([`life`]): kept in one life, it
-//! refuses in that life alone, and a later life's make is a miss that keeps it, so the consumer's
-//! helper is asked once more; kept in a second life too, it refuses in every life. A fill takes
-//! its place, and so clears the count. A time entry of another format, as one kept before the
-//! count (its byte alone), is a miss and removed. A [`StageBreach::Memory`] entry also holds the
+//! header, so a new driver version asks again. A [`StageBreach::Time`] or [`StageBreach::Ended`]
+//! entry holds the count of the device lives that met either, 1 or 2, and the last of them
+//! ([`life`]), as the host's state can cause both: kept in one life, it refuses in that life alone, and
+//! a later life's make is a miss that keeps it, so the consumer's helper is asked once more; kept
+//! in a second life too, it refuses in every life. A fill takes its place, and so clears the
+//! count. One of another format, as one kept before the count, is a miss and removed. A
+//! [`StageBreach::Memory`] entry also holds the
 //! memory ceiling of the consumer's helper it was kept under
 //! ([`DeviceOptions::stage_memory_ceiling`]), 0 where it holds the breach's byte alone: on a
 //! device given a higher ceiling it is a miss, and removed. A [`StageBreach::Ended`] entry, a
-//! helper that ended before its reply with no end of the consumer's, holds the [`HELPER_VERSION`]
-//! it was kept under: under a later version it is a miss, and removed.
+//! helper that ended before its reply with no end of the consumer's, also holds the
+//! [`HELPER_VERSION`] it was kept under: under a later version it is a miss, and removed.
+//!
+//! **What the host caused is no breach.** A compile that ends out of host memory, out of device
+//! memory or with the device lost ([`of_the_host`]) says nothing of the kernel: nothing is kept of
+//! it, and the next make asks for a fill again.
 //!
 //! **The wire.** [`Device::fill_stage`] writes one request frame to the helper and reads one reply
 //! frame back: each the magic `m2vstage`, the wire version, the payload's length and its checksum,
@@ -107,14 +112,14 @@ const ENABLES: u32 = 3;
 /// none, as the stage key holds the driver's header.
 pub(crate) const HELPER_VERSION: u32 = 5;
 
-/// The format of a [`StageBreach::Time`] entry's record after its byte: this version, the count of
-/// the device lives that met it and the last of them ([`Timed`]). A time entry of another format,
-/// as one kept before the count (its byte alone, which refused in every life), is a miss and
-/// removed.
-const TIME_FORMAT: u8 = 2;
+/// The format of the record of a breach's device lives ([`Met`]), which ends a
+/// [`StageBreach::Time`] or [`StageBreach::Ended`] entry: this version, the count of the lives and
+/// the last of them. An entry of either without a record of this format, as one kept before the
+/// count, which refused in every life, is a miss and removed.
+const MET_FORMAT: u8 = 2;
 
-/// A new device life's id, kept with a time breach ([`Timed`]): the hash of the process's id and
-/// the host's time under a hasher of fresh random keys, so two lives' ids differ.
+/// A new device life's id, kept with a breach that counts its lives ([`Met`]): the hash of the
+/// process's id and the host's time under a hasher of fresh random keys, so two lives' ids differ.
 pub(crate) fn life() -> u64 {
     use std::hash::{BuildHasher, Hasher};
     let mut h = std::collections::hash_map::RandomState::new().build_hasher();
@@ -134,20 +139,23 @@ pub enum StageBreach {
     /// or a lower one: one given a higher ceiling asks the helper again.
     Memory,
     /// The helper passed the time the consumer gave it. Kept with the count of the device lives
-    /// that met it: the first refuses only in its own device's life, and a later device (a
-    /// [`Device`] made after that one) asks the helper once more; a second, in another life,
-    /// refuses in every life. A fill after the first takes its place, and clears the count.
+    /// that met it or a [`StageBreach::Ended`]: the first refuses only in its own device's life,
+    /// and a later device (a [`Device`] made after that one) asks the helper once more; a second,
+    /// in another life, refuses in every life. A fill after the first takes its place, and clears the count.
     Time,
-    /// The driver failed the helper's compile (`vkCreateComputePipelines` answered an error).
+    /// The driver failed the helper's compile (`vkCreateComputePipelines` answered an error other
+    /// than out of host memory, out of device memory or device lost, of which nothing is kept).
     Compile,
     /// The driver answered compile-required for the helper's cache data
     /// (`VK_PIPELINE_COMPILE_REQUIRED`): it would compile again in this process.
     CompileRequired,
     /// No Metal counterpart, as Metal compiles in its own compiler service: the helper ended
     /// before its whole reply ([`StageFill::Ended`]) and the consumer did not end it (no cap, no
-    /// time limit, no cancel), as a helper whose driver faults in the compile does. Kept with the
-    /// version of the runtime's helper code it ended under: a later runtime whose helper code
-    /// changed asks the helper again.
+    /// time limit, no cancel), as a helper whose driver faults in the compile does, or
+    /// faults on an allocation the host refused it. Kept with the count of the device lives that met it or a
+    /// [`StageBreach::Time`], as that one is: a first refuses in its own device's life alone, a
+    /// second in every life. Kept too with the version of the runtime's helper code it ended
+    /// under: a later runtime whose helper code changed asks the helper again.
     Ended,
 }
 
@@ -160,15 +168,39 @@ impl StageBreach {
         StageBreach::Ended,
     ];
 
+    /// Its byte in an entry. 2 was [`StageBreach::Compile`]'s while every result was kept, those
+    /// the host caused too, so an entry of it is one of no breach: a miss, and removed.
     fn byte(self) -> u8 {
         match self {
             StageBreach::Memory => 0,
             StageBreach::Time => 1,
-            StageBreach::Compile => 2,
             StageBreach::CompileRequired => 3,
             StageBreach::Ended => 4,
+            StageBreach::Compile => 5,
         }
     }
+
+    /// The breach of the byte `byte`, where it is one's.
+    fn of_byte(byte: u8) -> Option<StageBreach> {
+        (StageBreach::ALL.into_iter()).find(|breach| breach.byte() == byte)
+    }
+
+    /// Whether its entry counts the device lives that met it ([`Met`]).
+    fn counts_lives(self) -> bool {
+        matches!(self, StageBreach::Time | StageBreach::Ended)
+    }
+}
+
+/// Whether `result`, of a helper's failed compile, is the host's or the device's state and not the
+/// driver's answer to the kernel: of such a one no breach is kept, so a later make asks for a fill
+/// again.
+pub(crate) fn of_the_host(result: vk::Result) -> bool {
+    matches!(
+        result,
+        vk::Result::ERROR_OUT_OF_HOST_MEMORY
+            | vk::Result::ERROR_OUT_OF_DEVICE_MEMORY
+            | vk::Result::ERROR_DEVICE_LOST
+    )
 }
 
 /// No Metal counterpart: the helper's own times in one fill ([`Device::fill_stage`]), from its
@@ -184,7 +216,7 @@ pub struct StageSpans {
 }
 
 /// No Metal counterpart: why [`Device::fill_stage`] kept no cache data. Only
-/// [`StageFill::Compile`] is kept, as a breach.
+/// [`StageFill::Compile`] is kept, as a breach, and not for a result the host caused.
 #[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum StageFill {
@@ -203,7 +235,10 @@ pub enum StageFill {
     /// with other [`DeviceOptions`].
     Enables,
     /// The driver failed the helper's compile with this result; kept as
-    /// [`StageBreach::Compile`].
+    /// [`StageBreach::Compile`], but for `ERROR_OUT_OF_HOST_MEMORY`,
+    /// `ERROR_OUT_OF_DEVICE_MEMORY` and `ERROR_DEVICE_LOST`: they say nothing of the kernel, so
+    /// nothing is kept, and the pipeline's next make asks for a fill again
+    /// ([`Error::StageUnfilled`]). A consumer that asks at most once in its run bounds the asks.
     Compile(vk::Result),
     /// The cache directory took no entry: it is read-only, or the write failed.
     Unkept,
@@ -456,8 +491,9 @@ pub(crate) fn made(
                 planes: create.planes,
             }))));
         }
-        Some(Entry::Breach(breach, _)) => return Err(gap(weight, StageGap::Breach(breach))),
-        Some(Entry::Timed(_)) => return Err(gap(weight, StageGap::Breach(StageBreach::Time))),
+        Some(Entry::Breach(breach, _) | Entry::Met(breach, _)) => {
+            return Err(gap(weight, StageGap::Breach(breach)))
+        }
         Some(Entry::Data(data)) => data,
     };
     let info = vk::PipelineCacheCreateInfo::default().initial_data(&data);
@@ -520,7 +556,7 @@ impl Device {
     /// Ok: the helper's device creation and compile times ([`StageSpans`]).
     ///
     /// Err: [`StageFill`] for each reply that keeps no cache data; a failed compile is kept as
-    /// [`StageBreach::Compile`].
+    /// [`StageBreach::Compile`], but for a result the host caused ([`StageFill::Compile`]).
     pub fn fill_stage(
         &self,
         request: &StageRequest,
@@ -569,8 +605,11 @@ impl Device {
             }
             COMPILE => {
                 let raw = reply.u32().ok_or(StageFill::Ended)?;
-                keep(&Entry::Breach(StageBreach::Compile, 0));
-                Err(StageFill::Compile(vk::Result::from_raw(raw as i32)))
+                let result = vk::Result::from_raw(raw as i32);
+                if !of_the_host(result) {
+                    keep(&Entry::Breach(StageBreach::Compile, 0));
+                }
+                Err(StageFill::Compile(result))
             }
             NO_DEVICE => Err(StageFill::NoDevice),
             ENABLES => Err(StageFill::Enables),
@@ -581,14 +620,13 @@ impl Device {
     /// No Metal counterpart: keeps `breach` as the entry of `request`'s pipeline, so its makes are
     /// refused ([`Gap::StageSize`]) with no helper asked again, until the driver's version changes:
     /// what the consumer ended its helper for ([`StageBreach::Memory`], [`StageBreach::Time`]),
-    /// or the helper's own end before its reply ([`StageBreach::Ended`]), the first such end being
-    /// the answer. A memory breach is kept with the device's
+    /// or the helper's own end before its reply ([`StageBreach::Ended`]). A memory breach is kept with the device's
     /// [`DeviceOptions::stage_memory_ceiling`], and a device given a higher ceiling asks the
     /// helper again; an ended one is kept with the version of this runtime's helper code, and a
-    /// runtime whose helper code changed asks again. A time breach is kept with the count of the
-    /// device lives that met it: the first refuses in this device's life alone, and a later
-    /// device asks the helper once more; one kept in another life after it refuses in every life
-    /// ([`StageBreach::Time`]). A directory that takes no entry keeps nothing.
+    /// runtime whose helper code changed asks again. A time breach and an ended one are kept with
+    /// the count of the device lives that met either: the first refuses in this device's life
+    /// alone, and a later device asks the helper once more; one kept in another life after it
+    /// refuses in every life. A directory that takes no entry keeps nothing.
     pub fn record_stage_breach(&self, request: &StageRequest, breach: StageBreach) {
         let core = self.core();
         if let Some(dir) = core.caches.dir() {
@@ -596,8 +634,7 @@ impl Device {
             let key = &request.0.key;
             let entry = match breach {
                 StageBreach::Memory => Entry::Breach(breach, core.stage_memory_ceiling),
-                StageBreach::Ended => Entry::Breach(breach, u64::from(HELPER_VERSION)),
-                StageBreach::Time => Entry::Timed(timed(&dir, key, core.stage_life)),
+                _ if breach.counts_lives() => Entry::Met(breach, met(&dir, key, core.stage_life)),
                 _ => Entry::Breach(breach, 0),
             };
             keep_entry(&dir, key, &entry, STAGE_BOUNDS);
@@ -753,67 +790,76 @@ pub(crate) enum Entry {
     Data(Vec<u8>),
     /// A breach, with what it was kept under: for a [`StageBreach::Memory`], the memory ceiling
     /// ([`DeviceOptions::stage_memory_ceiling`]), 8 bytes after the breach's byte, read as 0 where
-    /// none follow it; for a [`StageBreach::Ended`], the [`HELPER_VERSION`], 4 bytes after it; 0
-    /// and nothing after the byte for the others. A time breach is [`Entry::Timed`].
+    /// none follow it; 0 and nothing after the byte for the others.
     Breach(StageBreach, u64),
-    /// A [`StageBreach::Time`], with the device lives that met it ([`TIME_FORMAT`]).
-    Timed(Timed),
+    /// A breach that counts its device lives, [`StageBreach::Time`] or [`StageBreach::Ended`]: its
+    /// byte, for an ended one the [`HELPER_VERSION`] in 4 bytes, then the lives ([`MET_FORMAT`]).
+    Met(StageBreach, Met),
 }
 
-/// What a time breach holds: the count of the device lives that met it, 1 or 2, and the id of the
-/// last of them ([`life`]).
+/// The device lives that met a pipeline's time or ended breaches: their count, 1 or 2, and the id
+/// of the last of them ([`life`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct Timed {
+pub(crate) struct Met {
     pub(crate) lives: u8,
     pub(crate) life: u64,
 }
 
-impl Timed {
+impl Met {
     /// Whether it refuses a make in the device life `life`: kept in a second life, or in this one.
     fn refuses(self, life: u64) -> bool {
         self.lives >= 2 || self.life == life
     }
 
-    /// Its record after the breach's byte.
+    /// Its record.
     fn bytes(self) -> [u8; 10] {
         let mut bytes = [0; 10];
-        bytes[0] = TIME_FORMAT;
+        bytes[0] = MET_FORMAT;
         bytes[1] = self.lives;
         bytes[2..].copy_from_slice(&self.life.to_le_bytes());
         bytes
     }
 
-    /// The time breach of a record after the breach's byte: of [`TIME_FORMAT`], of 1 or 2 lives.
-    fn of(kept: &[u8]) -> Option<Timed> {
-        let [TIME_FORMAT, lives @ (1 | 2), life @ ..] = kept else {
+    /// The lives an entry of `breach` holds in `kept`, what follows its byte: a record of
+    /// [`MET_FORMAT`], of 1 or 2 lives, after an ended breach's helper version, which is this
+    /// runtime's or a later one's.
+    fn of(breach: StageBreach, kept: &[u8]) -> Option<Met> {
+        let kept = match breach {
+            StageBreach::Time => kept,
+            StageBreach::Ended => {
+                let (version, kept) = kept.split_first_chunk::<4>()?;
+                (u32::from_le_bytes(*version) >= HELPER_VERSION).then_some(kept)?
+            }
+            _ => return None,
+        };
+        let [MET_FORMAT, lives @ (1 | 2), life @ ..] = kept else {
             return None;
         };
         let life = u64::from_le_bytes(life.try_into().ok()?);
-        Some(Timed {
+        Some(Met {
             lives: *lives,
             life,
         })
     }
 }
 
-/// The time breach the device life `life` keeps as key `key`'s in `dir`: the first, of 1 life,
-/// where `dir` holds no time breach of `key` (a fill took its place, or none was kept); where it
-/// holds one of another life, of 2, as `life`'s; where it holds one of `life`, that one.
-pub(crate) fn timed(dir: &Path, key: &[u8; 32], life: u64) -> Timed {
+/// The lives of a time or ended breach the device life `life` keeps as key `key`'s in `dir`: the
+/// first, of 1 life, where `dir` holds neither of `key` (a fill took its place, or none was kept);
+/// where it holds one of another life, whichever of the two it is, of 2, as `life`'s; where it
+/// holds one of `life`, that one's.
+pub(crate) fn met(dir: &Path, key: &[u8; 32], life: u64) -> Met {
     let held = (read_whole(&dir.join(hex(key)), None).ok().flatten())
         .and_then(|file| Some(unframe(&file)?.to_vec()))
         .and_then(|body| match body.split_first_chunk::<32>()? {
-            (held, [BREACH, byte, kept @ ..])
-                if held == key && *byte == StageBreach::Time.byte() =>
-            {
-                Timed::of(kept)
+            (held, [BREACH, byte, kept @ ..]) if held == key => {
+                Met::of(StageBreach::of_byte(*byte)?, kept)
             }
             _ => None,
         });
     match held {
         Some(held) if held.life == life => held,
-        Some(_) => Timed { lives: 2, life },
-        None => Timed { lives: 1, life },
+        Some(_) => Met { lives: 2, life },
+        None => Met { lives: 1, life },
     }
 }
 
@@ -821,7 +867,7 @@ pub(crate) fn timed(dir: &Path, key: &[u8; 32], life: u64) -> Timed {
 enum Found {
     /// An entry that answers the make.
     Hit(Entry),
-    /// A time breach of one device life, not the reader's: the make asks the helper once more,
+    /// A time or ended breach of one device life, not the reader's: the make asks the helper once more,
     /// and the entry stays, so a second breach counts it.
     Ask,
     /// No entry the make takes: the file is removed.
@@ -831,8 +877,8 @@ enum Found {
 /// The entry of key `key` in `dir`, where it checks for a device of `header` given the memory
 /// ceiling `ceiling`, in the device life `life`, touched as used; a file that does not check, a
 /// memory breach kept under a ceiling below `ceiling`, an ended one kept under a helper version
-/// below [`HELPER_VERSION`], or a time breach of another format than [`TIME_FORMAT`], is a miss
-/// and removed; a time breach of one other life is a miss, and stays (the module docs).
+/// below [`HELPER_VERSION`], or a time or ended breach without lives of [`MET_FORMAT`], is a miss
+/// and removed; a time or ended breach of one other life is a miss, and stays (the module docs).
 pub(crate) fn read_entry(
     dir: &Path,
     key: &[u8; 32],
@@ -870,34 +916,21 @@ pub(crate) fn read_entry(
 /// What a breach entry of byte `byte` holding `kept` after it answers a make on a device given
 /// the memory ceiling `ceiling`, in the device life `life` ([`read_entry`]).
 fn breach_read(byte: u8, kept: &[u8], ceiling: u64, life: u64) -> Found {
-    let Some(breach) = (StageBreach::ALL.into_iter()).find(|breach| breach.byte() == byte) else {
+    let Some(breach) = StageBreach::of_byte(byte) else {
         return Found::Miss;
     };
-    let holds = |entry: Entry, holds: bool| match holds {
-        true => Found::Hit(entry),
+    let memory = |kept: u64| match kept >= ceiling {
+        true => Found::Hit(Entry::Breach(breach, kept)),
         false => Found::Miss,
     };
     match (breach, kept) {
-        (StageBreach::Memory, []) => holds(Entry::Breach(breach, 0), ceiling == 0),
+        (StageBreach::Memory, []) => memory(0),
         (StageBreach::Memory, kept) => match <[u8; 8]>::try_from(kept) {
-            Ok(kept) => {
-                let kept = u64::from_le_bytes(kept);
-                holds(Entry::Breach(breach, kept), kept >= ceiling)
-            }
+            Ok(kept) => memory(u64::from_le_bytes(kept)),
             Err(_) => Found::Miss,
         },
-        (StageBreach::Ended, kept) => match <[u8; 4]>::try_from(kept) {
-            Ok(kept) => {
-                let kept = u32::from_le_bytes(kept);
-                holds(
-                    Entry::Breach(breach, u64::from(kept)),
-                    kept >= HELPER_VERSION,
-                )
-            }
-            Err(_) => Found::Miss,
-        },
-        (StageBreach::Time, kept) => match Timed::of(kept) {
-            Some(timed) if timed.refuses(life) => Found::Hit(Entry::Timed(timed)),
+        (breach, kept) if breach.counts_lives() => match Met::of(breach, kept) {
+            Some(met) if met.refuses(life) => Found::Hit(Entry::Met(breach, met)),
             Some(_) => Found::Ask,
             None => Found::Miss,
         },
@@ -917,15 +950,16 @@ pub(crate) fn keep_entry(dir: &Path, key: &[u8; 32], entry: &Entry, bounds: Stag
         }
         Entry::Breach(breach, kept) => {
             body.extend([BREACH, breach.byte()]);
-            match breach {
-                StageBreach::Memory => body.extend(kept.to_le_bytes()),
-                StageBreach::Ended => body.extend(u32::try_from(*kept).unwrap_or(0).to_le_bytes()),
-                _ => {}
+            if *breach == StageBreach::Memory {
+                body.extend(kept.to_le_bytes());
             }
         }
-        Entry::Timed(timed) => {
-            body.extend([BREACH, StageBreach::Time.byte()]);
-            body.extend(timed.bytes());
+        Entry::Met(breach, met) => {
+            body.extend([BREACH, breach.byte()]);
+            if *breach == StageBreach::Ended {
+                body.extend(HELPER_VERSION.to_le_bytes());
+            }
+            body.extend(met.bytes());
         }
     }
     let _ = fs::create_dir_all(dir);

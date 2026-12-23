@@ -6,15 +6,17 @@
 //! its helper fills its entry, then made from that entry alone, leaving the device's own pipeline
 //! cache as it was and its content holding no shader module, and a breach refuses it with no helper
 //! asked again, a memory breach on a device given its ceiling or a lower one, and a helper that
-//! ended before its reply once kept; a time breach counts the device lives that met it, refusing in
+//! ended before its reply in its own device's life; a time breach counts the device lives that met it, refusing in
 //! its own life alone at 1 and in every life at 2, a fill clearing it and a time breach of the old
-//! format dropped; a helper killed mid-reply ends its fill at once, and the memory or time breach
+//! format dropped; an ended breach counts the same lives, a time breach before it among them; a
+//! compile that ended out of memory or with the device lost keeps nothing, and a compile breach
+//! kept while every result was is dropped; a helper killed mid-reply ends its fill at once, and the memory or time breach
 //! kept for the kill refuses every make at once, on threads at once, a time breach in a later life
 //! only once kept there too; and a device that enables the presenting extensions takes the
 //! entries a device without them kept.
 
 use crate::stage::{
-    keep_entry, read_entry, read_frame, timed, write_frame, Entry, Framing, StageBounds, Timed,
+    keep_entry, met, read_entry, read_frame, write_frame, Entry, Framing, Met, StageBounds,
 };
 use crate::StageBreach;
 use std::fs::{self, File};
@@ -186,7 +188,7 @@ fn a_cut_or_foreign_entry_is_a_miss_and_is_removed() {
     assert!(keep_entry(dir, &key(4), &Entry::Data(data(64)), bounds));
     assert_eq!(read_entry(dir, &key(4), &[8; 32], 0, LIFE), None);
     assert!(!path(4).exists(), "another driver's data is removed");
-    // Each breach but a time one (`Entry::Timed`) reads back as itself, and an unknown one is a
+    // Each breach but a time one or an ended one (`Entry::Met`) reads back as itself, and an unknown one is a
     // miss.
     let breaches = [
         StageBreach::Memory,
@@ -267,7 +269,7 @@ fn a_memory_breach_holds_to_its_ceiling_and_is_a_miss_above_it() {
             );
         }
     }
-    let time = Entry::Timed(timed(dir, &key(15), LIFE));
+    let time = Entry::Met(StageBreach::Time, met(dir, &key(15), LIFE));
     assert!(keep_entry(dir, &key(15), &time, bounds));
     for ceiling in [0, a, u64::MAX] {
         let read = read_entry(dir, &key(15), &HEADER, ceiling, LIFE);
@@ -293,9 +295,14 @@ fn a_time_breach_refuses_in_its_own_life_alone_and_a_later_device_asks_again() {
     let dir = &scratch.0;
     let bounds = crate::stage::STAGE_BOUNDS;
     let path = dir.join(crate::cache::hex(&key(1)));
-    let first = timed(dir, &key(1), A);
-    assert_eq!(first, Timed { lives: 1, life: A });
-    assert!(keep_entry(dir, &key(1), &Entry::Timed(first), bounds));
+    let first = met(dir, &key(1), A);
+    assert_eq!(first, Met { lives: 1, life: A });
+    assert!(keep_entry(
+        dir,
+        &key(1),
+        &Entry::Met(StageBreach::Time, first),
+        bounds
+    ));
     let len = fs::metadata(&path).expect("the entry").len();
     assert_eq!(
         len, 68,
@@ -305,7 +312,7 @@ fn a_time_breach_refuses_in_its_own_life_alone_and_a_later_device_asks_again() {
         let read = read_entry(dir, &key(1), &HEADER, ceiling, A);
         assert_eq!(
             read,
-            Some(Entry::Timed(first)),
+            Some(Entry::Met(StageBreach::Time, first)),
             "in its own life at {ceiling}"
         );
     }
@@ -320,7 +327,7 @@ fn a_time_breach_refuses_in_its_own_life_alone_and_a_later_device_asks_again() {
     );
     assert_eq!(
         read_entry(dir, &key(1), &HEADER, 0, A),
-        Some(Entry::Timed(first))
+        Some(Entry::Met(StageBreach::Time, first))
     );
     assert_ne!(crate::stage::life(), crate::stage::life(), "two lives' ids");
 }
@@ -336,25 +343,34 @@ fn a_second_time_breach_in_another_life_refuses_in_every_life() {
     assert!(keep_entry(
         dir,
         &key(1),
-        &Entry::Timed(timed(dir, &key(1), A)),
+        &Entry::Met(StageBreach::Time, met(dir, &key(1), A)),
         bounds
     ));
-    let again = timed(dir, &key(1), A);
+    let again = met(dir, &key(1), A);
     assert_eq!(
         again,
-        Timed { lives: 1, life: A },
+        Met { lives: 1, life: A },
         "kept again in its own life"
     );
-    let second = timed(dir, &key(1), B);
-    assert_eq!(second, Timed { lives: 2, life: B });
-    assert!(keep_entry(dir, &key(1), &Entry::Timed(second), bounds));
+    let second = met(dir, &key(1), B);
+    assert_eq!(second, Met { lives: 2, life: B });
+    assert!(keep_entry(
+        dir,
+        &key(1),
+        &Entry::Met(StageBreach::Time, second),
+        bounds
+    ));
     for life in [A, B, C] {
         let read = read_entry(dir, &key(1), &HEADER, 0, life);
-        assert_eq!(read, Some(Entry::Timed(second)), "in life {life}");
+        assert_eq!(
+            read,
+            Some(Entry::Met(StageBreach::Time, second)),
+            "in life {life}"
+        );
     }
     assert_eq!(
-        timed(dir, &key(1), C),
-        Timed { lives: 2, life: C },
+        met(dir, &key(1), C),
+        Met { lives: 2, life: C },
         "a third breach counts no third life"
     );
 }
@@ -370,7 +386,7 @@ fn a_fill_after_a_first_time_breach_clears_its_count() {
     assert!(keep_entry(
         dir,
         &key(1),
-        &Entry::Timed(timed(dir, &key(1), A)),
+        &Entry::Met(StageBreach::Time, met(dir, &key(1), A)),
         bounds
     ));
     assert!(keep_entry(dir, &key(1), &Entry::Data(data(64)), bounds));
@@ -378,9 +394,14 @@ fn a_fill_after_a_first_time_breach_clears_its_count() {
         let read = read_entry(dir, &key(1), &HEADER, 0, life);
         assert_eq!(read, Some(Entry::Data(data(64))), "in life {life}");
     }
-    let after = timed(dir, &key(1), B);
-    assert_eq!(after, Timed { lives: 1, life: B }, "a first breach again");
-    assert!(keep_entry(dir, &key(1), &Entry::Timed(after), bounds));
+    let after = met(dir, &key(1), B);
+    assert_eq!(after, Met { lives: 1, life: B }, "a first breach again");
+    assert!(keep_entry(
+        dir,
+        &key(1),
+        &Entry::Met(StageBreach::Time, after),
+        bounds
+    ));
     assert_eq!(
         read_entry(dir, &key(1), &HEADER, 0, C),
         None,
@@ -412,11 +433,57 @@ fn a_time_breach_of_an_old_format_is_dropped() {
         }
         write_raw(dir, 1, record);
         assert_eq!(
-            timed(dir, &key(1), B),
-            Timed { lives: 1, life: B },
+            met(dir, &key(1), B),
+            Met { lives: 1, life: B },
             "{record:?} counts as no breach"
         );
     }
+}
+
+/// A helper's own end, which a host short of memory can cause, refuses in the device life that kept
+/// it alone: a later life asks once more, and a second end there refuses in every life. A time
+/// breach and an ended one count each other's lives, so a kernel that meets the two by turns is
+/// asked for twice and no more.
+#[test]
+fn an_ended_breach_counts_the_lives_that_met_it_or_a_time_breach() {
+    let scratch = Scratch::new("stage-ended-lives");
+    let dir = &scratch.0;
+    let bounds = crate::stage::STAGE_BOUNDS;
+    let pairs = [
+        (StageBreach::Ended, StageBreach::Ended),
+        (StageBreach::Time, StageBreach::Ended),
+        (StageBreach::Ended, StageBreach::Time),
+    ];
+    for (at, (first, second)) in (1..).zip(pairs) {
+        let what = format!("{first:?}, then {second:?}");
+        let kept = Entry::Met(first, met(dir, &key(at), A));
+        assert!(keep_entry(dir, &key(at), &kept, bounds), "{what}");
+        let read = |life| read_entry(dir, &key(at), &HEADER, 0, life);
+        assert_eq!(read(A), Some(kept), "{what}: in its own life");
+        assert_eq!(read(B), None, "{what}: a later life asks again");
+        let kept = Entry::Met(second, met(dir, &key(at), B));
+        assert_eq!(
+            kept,
+            Entry::Met(second, Met { lives: 2, life: B }),
+            "{what}"
+        );
+        assert!(keep_entry(dir, &key(at), &kept, bounds), "{what}");
+        for life in [A, B, C] {
+            assert_eq!(read(life).as_ref(), Some(&kept), "{what}: in life {life}");
+        }
+    }
+}
+
+/// A compile breach kept while every result of a failed compile was, those a host out of memory or
+/// a lost device gives too, names no result, so it is a miss and removed: its kernel is asked for
+/// again.
+#[test]
+fn a_compile_breach_kept_with_any_result_is_dropped() {
+    let scratch = Scratch::new("stage-compile-old");
+    let dir = &scratch.0;
+    write_raw(dir, 1, &[1, 2]);
+    assert_eq!(read_entry(dir, &key(1), &HEADER, 0, LIFE), None);
+    assert!(!dir.join(crate::cache::hex(&key(1))).exists(), "removed");
 }
 
 /// The helper version this file last saw the helper's code at, with that code's digest
@@ -455,8 +522,9 @@ fn helper_code() -> String {
 }
 
 /// A helper's own end kept as a breach holds the helper version it was kept under, 4 bytes after
-/// its byte, under every memory ceiling; one kept under a lower version, or with no version or
-/// another length after its byte, is a miss and removed. The helper's code is the code the
+/// its byte, then the device lives that met it, under every memory ceiling; one kept under a lower
+/// version, with no lives after its version (as every one kept before the count, which refused in
+/// every life), or of another length, is a miss and removed. The helper's code is the code the
 /// version was last bumped for, so a fix of it that misses the bump fails here.
 #[test]
 fn an_ended_breach_holds_to_its_helper_version_and_is_a_miss_below_it() {
@@ -465,26 +533,32 @@ fn an_ended_breach_holds_to_its_helper_version_and_is_a_miss_below_it() {
     let bounds = crate::stage::STAGE_BOUNDS;
     let path = |at: u8| dir.join(crate::cache::hex(&key(at)));
     let version = crate::stage::HELPER_VERSION;
-    let ended = Entry::Breach(StageBreach::Ended, u64::from(version));
+    let ended = Entry::Met(StageBreach::Ended, met(dir, &key(1), A));
     assert!(keep_entry(dir, &key(1), &ended, bounds));
     let len = fs::metadata(path(1)).expect("the entry").len();
     assert_eq!(
-        len, 62,
-        "the frame, the key, the breach and its helper version"
+        len, 72,
+        "the frame, the key, the breach, its helper version, the format, the count, the life"
     );
     for ceiling in [0, 8 << 30, u64::MAX] {
-        let read = read_entry(dir, &key(1), &HEADER, ceiling, LIFE);
+        let read = read_entry(dir, &key(1), &HEADER, ceiling, A);
         assert_eq!(read.as_ref(), Some(&ended), "at {ceiling}");
     }
-    let lower = (version - 1).to_le_bytes();
+    let (now, lower) = (version.to_le_bytes(), (version - 1).to_le_bytes());
+    let lives = [&[2, 2][..], &A.to_le_bytes()].concat();
     for kept in [
-        &[1, 4, lower[0], lower[1], lower[2], lower[3]][..],
-        &[1, 4],
-        &[1, 4, 1],
+        [&[1, 4][..], &lower, &lives].concat(),
+        [&[1, 4][..], &now].concat(),
+        [&[1, 4][..], &now, &lives[..9]].concat(),
+        vec![1, 4],
+        vec![1, 4, 1],
     ] {
-        write_raw(dir, 2, kept);
-        assert_eq!(read_entry(dir, &key(2), &HEADER, 0, LIFE), None, "{kept:?}");
+        write_raw(dir, 2, &kept);
+        assert_eq!(read_entry(dir, &key(2), &HEADER, 0, A), None, "{kept:?}");
         assert!(!path(2).exists(), "{kept:?} is removed");
+        write_raw(dir, 2, &kept);
+        let after = met(dir, &key(2), B);
+        assert_eq!(after, Met { lives: 1, life: B }, "{kept:?} counts as none");
     }
     let code = helper_code();
     assert_eq!(
@@ -1033,8 +1107,10 @@ mod on_device {
 
     /// A helper that ends before its reply, as one whose driver faults in the compile does, gives
     /// the fill [`crate::StageFill::Ended`]; the consumer keeps that end as
-    /// [`StageBreach::Ended`], and the next make, and a later device's on the same directory, is
-    /// refused ([`Gap::StageSize`]) with no helper asked again and no fill counted.
+    /// [`StageBreach::Ended`], and the next make is refused ([`Gap::StageSize`]) with no helper
+    /// asked again. A later device on the same directory asks for the same fill once more, as a
+    /// host short of memory can have ended the helper; a second end kept there refuses there and on
+    /// every device after it, with no fill counted.
     #[test]
     fn a_helper_that_ends_before_its_reply_is_kept_as_an_ended_breach() {
         let Some(descriptor) = tiled() else {
@@ -1085,9 +1161,91 @@ mod on_device {
             refused_as_ended(name, &device);
             drop(device);
             let device = on(name, physical, Some(&scratch.0), 0);
+            match make(&device) {
+                Err(Error::StageUnfilled(again)) => assert_eq!(again, request, "{name}"),
+                other => panic!("{name}: a later device, one end: {:?}", other.err()),
+            }
+            device.record_stage_breach(&request, StageBreach::Ended);
+            refused_as_ended(name, &device);
+            drop(device);
+            let device = on(name, physical, Some(&scratch.0), 0);
             refused_as_ended(name, &device);
             assert_eq!(device.counters().metrics().stage_fills, 0, "{name}");
-            println!("{name}: a helper's own end before its reply kept, the make refused twice");
+            println!(
+                "{name}: a helper's own end before its reply refused its own life, was asked past \
+                 once by the next, and kept there refused in every life"
+            );
+        }
+    }
+
+    /// A helper whose compile ended out of host memory, out of device memory or with the device lost
+    /// gives the fill that result, and nothing is kept of it: the next make, and a later device's on
+    /// the same directory, asks for the same fill again. Any other result is the driver's answer to
+    /// the kernel, kept as [`StageBreach::Compile`]: the next make and a later device's are refused
+    /// ([`Gap::StageSize`]) with no helper asked again.
+    #[test]
+    fn a_compile_the_host_failed_is_asked_again_and_one_the_driver_failed_is_kept() {
+        use ash::vk;
+        let Some(descriptor) = tiled() else {
+            return;
+        };
+        crate::stage::TEST_BOUND.store(1, Relaxed);
+        let instance = crate::tests::validation::instance(&[]);
+        let devices = devices_of_the_cfgs_kind(&instance);
+        assert!(!devices.is_empty(), "no device of this cfg's kind");
+        let make = |device: &Device| {
+            device.new_compute_pipeline_state(&descriptor, crate::tests::no_constexpr_samplers)
+        };
+        let results = [
+            (vk::Result::ERROR_OUT_OF_HOST_MEMORY, false),
+            (vk::Result::ERROR_OUT_OF_DEVICE_MEMORY, false),
+            (vk::Result::ERROR_DEVICE_LOST, false),
+            (vk::Result::ERROR_UNKNOWN, true),
+        ];
+        for (name, physical) in &devices {
+            for (result, kept) in results {
+                let scratch = Scratch::new("stage-compile-result");
+                let device = on(name, physical, Some(&scratch.0), 0);
+                if !crate::tests::keeps_a_blob(name, &device) {
+                    break;
+                }
+                let request = match make(&device) {
+                    Err(Error::StageUnfilled(request)) => request,
+                    other => panic!("{name}: {:?}", other.err()),
+                };
+                // The helper reads the request whole and replies as its compile ended: the
+                // request's key, the status of a failed compile, 1, and the result.
+                let (mut helper_in, to_helper) = std::io::pipe().expect("a pipe");
+                let (from_helper, mut helper_out) = std::io::pipe().expect("a pipe");
+                let filled = std::thread::scope(|scope| {
+                    scope.spawn(move || {
+                        let Ok(request) = crate::stage::read_frame(&mut helper_in) else {
+                            panic!("the request does not read");
+                        };
+                        let raw = result.as_raw().to_le_bytes();
+                        let reply = [&request[..32], &1u32.to_le_bytes(), &raw].concat();
+                        crate::stage::write_frame(&mut helper_out, &reply).expect("the reply");
+                    });
+                    device.fill_stage(&request, to_helper, from_helper)
+                });
+                let compile = crate::StageFill::Compile(result);
+                assert_eq!(filled.err(), Some(compile), "{name}");
+                let answered = |what: &str, device: &Device| match make(device) {
+                    Err(Error::StageUnfilled(again)) if !kept => {
+                        assert_eq!(again, request, "{name}: {result:?}: {what}");
+                    }
+                    Err(Error::Unsupported(Gap::StageSize {
+                        cause: StageGap::Breach(StageBreach::Compile),
+                        ..
+                    })) if kept => {}
+                    other => panic!("{name}: {result:?}: {what}: {:?}", other.err()),
+                };
+                answered("the next make", &device);
+                drop(device);
+                let device = on(name, physical, Some(&scratch.0), 0);
+                answered("a later device's make", &device);
+                println!("{name}: a compile's {result:?}: kept {kept}");
+            }
         }
     }
 

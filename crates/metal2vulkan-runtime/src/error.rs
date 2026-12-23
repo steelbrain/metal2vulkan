@@ -2219,8 +2219,8 @@ pub enum StageGap {
     /// driver's version changes; a memory breach, until a device is given a higher
     /// [`DeviceOptions::stage_memory_ceiling`](crate::DeviceOptions::stage_memory_ceiling); a
     /// helper's own end before its reply ([`StageBreach::Ended`](crate::StageBreach::Ended)),
-    /// until the runtime's helper code changes; a time breach
-    /// ([`StageBreach::Time`](crate::StageBreach::Time)) kept in one device life alone, in that
+    /// until the runtime's helper code changes; that one and a time breach
+    /// ([`StageBreach::Time`](crate::StageBreach::Time)), kept in one device life alone, in that
     /// life alone, as a later device asks the helper once more.
     Breach(crate::StageBreach),
     /// The device has no cache directory

@@ -6692,21 +6692,26 @@ heaviest such stage's weight.
   helper for its memory cap or its time limit keeps that with `Device::record_stage_breach`
   (`StageBreach::Memory`, `StageBreach::Time`), and one whose helper ended before its reply
   (`StageFill::Ended`) with no end of the consumer's, as a helper whose driver faults in the
-  compile does, keeps that as `StageBreach::Ended`: the first such end is the answer. A compile
-  the driver failed is kept as `StageBreach::Compile` by `fill_stage`. A breach is an entry of the same directory, and refuses the pipeline's makes
-  (`Gap::StageSize`, `StageGap::Breach`) with no helper asked again (a time breach of one device
-  life, in that life alone: below). So does cache data the driver
+  compile does, keeps that as `StageBreach::Ended`. A compile the driver failed is kept as
+  `StageBreach::Compile` by `fill_stage`; one that ended with `VK_ERROR_OUT_OF_HOST_MEMORY`,
+  `VK_ERROR_OUT_OF_DEVICE_MEMORY` or `VK_ERROR_DEVICE_LOST` is the host's state and not the
+  kernel's, so nothing is kept of it and the pipeline's next make asks for a fill again. A driver
+  that answers one of the three for a kernel it cannot compile (Mesa 26.2.6's ANV answers the first
+  where its compiler gives no message) is therefore asked again by each make, which the consumer
+  bounds by asking once in its run. A breach is an entry of the same directory, and refuses the pipeline's makes (`Gap::StageSize`,
+  `StageGap::Breach`) with no helper asked again (a time or an ended breach of one device life, in
+  that life alone: below). So does cache data the driver
   answers compile-required for (`StageBreach::CompileRequired`): it is not filled a second time.
   The stage key holds the driver's pipeline cache header, so a new driver version asks again.
-- A time breach holds the count of the device lives that met it, 1 or 2, and the id of the last
-  of them (a `Device` is one life; each made gets an id of its own). Kept once, it refuses the
+- A time breach and an ended one hold the count of the device lives that met either, 1 or 2, and
+  the id of the last of them (a `Device` is one life; each made gets an id of its own), as a busy
+  host can cause the one, and a driver that faults on an allocation that failed the other. Kept once, it refuses the
   pipeline's makes in that device's life alone: a later device's make is refused with
   `Error::StageUnfilled` again, and the entry stays, so the consumer's helper is asked once more
   and a breach it keeps there counts a second life, which refuses in every life, as the other
   breaches do, until the driver's version changes. A fill takes the breach's place, so a fill
-  after the first clears the count. The time record's format holds its version after the
-  breach's byte; a time breach of the byte alone, as kept before the count, is a miss and is
-  removed.
+  after the first clears the count. The count's record holds a version of its format; a time or
+  an ended breach kept before the count is a miss and is removed.
 - A memory breach also holds the memory ceiling the consumer gives its helper,
   `DeviceOptions::stage_memory_ceiling` (bytes, 0 by default), as the device that kept it was
   given. That ceiling is a fact about the consumer's helper: rt only stores it with a memory breach
@@ -6717,7 +6722,7 @@ heaviest such stage's weight.
   below, it refuses as before. A memory breach entry that holds the breach's byte alone, with no
   ceiling after it, counts as kept under 0. Time, compile and compile-required breaches hold no
   ceiling.
-- An ended breach holds the version of rt's helper code it was kept under (4 bytes), which rises
+- An ended breach also holds the version of rt's helper code it was kept under (4 bytes), which rises
   with each change to what `serve_stage` does. Under a later version its entry is a miss and is
   removed, and the make is refused with `Error::StageUnfilled` again, so a fix of rt's helper asks
   the helper again; a driver's fix asks again through the driver's header in the key.
