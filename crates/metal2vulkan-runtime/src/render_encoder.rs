@@ -1989,7 +1989,7 @@ fn begin(
     }
     let earlier = [memory_barrier(Reach::Commands)];
     let mut away = InlineBarriers::new();
-    away.extend((pass.moved_targets()).filter(|t| t.moves()).map(|t| {
+    away.extend((pass.targets()).filter(|t| t.moves()).map(|t| {
         let old = match away_discards_old(t, pass) {
             true => vk::ImageLayout::UNDEFINED,
             false => t.attachment.home,
@@ -7575,7 +7575,7 @@ impl RenderCommandEncoder {
         }
         self.away_deferred = false;
         let mut away = InlineBarriers::new();
-        away.extend((self.pass.moved_targets()).filter(|t| t.at_home).map(|t| {
+        away.extend((self.pass.targets()).filter(|t| t.at_home).map(|t| {
             let old = match away_discards_old(t, &self.pass) {
                 true => vk::ImageLayout::UNDEFINED,
                 false => t.attachment.home,
@@ -7925,7 +7925,7 @@ impl RenderCommandEncoder {
         let stored = |t: &Target| begun && t.ycbcr.as_deref().is_some_and(|y| y.store);
         let mut back = InlineBarriers::new();
         back.extend(
-            (self.pass.moved_targets())
+            (self.pass.targets())
                 .filter(|t| !t.at_home && (t.moves() || stored(t)))
                 // By image: a two-plane attachment's alpha plane shares its hazard id.
                 .filter(|t| !moved.iter().any(|m| m.image == t.attachment.image))

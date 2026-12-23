@@ -911,6 +911,9 @@ pub(crate) struct Target {
     pub(crate) stand_in: Option<StandIn>,
     /// Present for two-plane RGB color attachments rendered through a backing `RGBA16Float` image.
     pub(crate) ycbcr: Option<Box<YCbCrTarget>>,
+    /// A depth plane of a level of a 3D texture another plane of which is an earlier attachment: a
+    /// barrier names every plane of the level ([`range`]), so the earlier one's moves it.
+    pub(crate) follows: bool,
     /// The pass moves it and has not yet: it is in its home layout until the pass's first
     /// barrier, or for an attachment a copy or a move ahead of the rendering.
     pub(crate) at_home: bool,
@@ -938,9 +941,10 @@ impl Target {
         }
     }
 
-    /// Whether the pass moves its image out of home and back.
+    /// Whether the pass moves its image out of home and back, by a barrier of its own
+    /// ([`follows`](Self::follows)).
     pub(crate) fn moves(&self) -> bool {
-        self.layout != self.attachment.home
+        self.layout != self.attachment.home && !self.follows
     }
 
     /// Whether its load writes its whole level before anything reads it: `Clear` or `DontCare`
@@ -1205,19 +1209,6 @@ impl Pass {
             .chain(&self.planes)
             .chain(&self.depth)
             .chain(stencil)
-    }
-
-    /// The attachments whose barriers move the pass's images, each image's level and layers once:
-    /// [`targets`](Self::targets), but of the depth planes of one level of a 3D texture, whose
-    /// barrier names every plane of the level ([`range`]), the first alone.
-    pub(crate) fn moved_targets(&self) -> impl Iterator<Item = &Target> {
-        let same = |a: &Attachment, b: &Attachment| a.image == b.image && a.level == b.level;
-        (self.targets().enumerate())
-            .filter(move |&(at, t)| {
-                let a = &t.attachment;
-                !a.volume || !(self.targets().take(at)).any(|earlier| same(&earlier.attachment, a))
-            })
-            .map(|(_, t)| t)
     }
 
     /// Every attachment, the stencil attachment where the depth attachment shares its image too.
@@ -1716,6 +1707,11 @@ impl Pass {
                 resolve,
             )?;
             t.ycbcr = ycbcr;
+            let a = &t.attachment;
+            t.follows = a.volume
+                && (self.colors.iter().flatten())
+                    .map(|earlier| &earlier.attachment)
+                    .any(|earlier| earlier.image == a.image && earlier.level == a.level);
             self.colors.push(Some(t));
         }
         let z = &d.depth_attachment;
@@ -2280,6 +2276,7 @@ fn target(
         resolve,
         stand_in: None,
         ycbcr: None,
+        follows: false,
         at_home: false,
     })
 }
