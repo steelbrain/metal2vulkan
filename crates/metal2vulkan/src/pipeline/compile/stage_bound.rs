@@ -44,7 +44,7 @@
 //!
 //! [`ModuleStats::entry_weight`]: crate::pipeline::ModuleStats::entry_weight
 
-use super::{analyze_one, Analyzed, Planned, Request};
+use super::{Analyzed, Planned};
 use crate::budget::Meter;
 use crate::device::DeviceProfile;
 use crate::error::Error;
@@ -78,7 +78,7 @@ impl StageBounds {
     };
 }
 
-/// `r`'s function planned and emitted with its repeated regions rolled, with its bound weight and,
+/// The function `analyzed` reads, planned and emitted with its repeated regions rolled, with its bound weight and,
 /// for a fragment function, the texture slots it reads only at the fragment's own pixel
 /// (`spirv::requirements::own_pixel_textures`; `None` for any other stage): where only the widest
 /// mode's pin's emulation passed `bounds`, planned again keeping the pin and the lighter of the two
@@ -86,12 +86,11 @@ impl StageBounds {
 /// attachments (`LoweringInputs::input_attachments`) and its module reads such slots of a class an
 /// input has, emitted again reading them in place ([`in_place`]).
 pub(super) fn emit(
-    r: &Request<'_>,
+    analyzed: Analyzed,
     p: &DeviceProfile,
     bounds: StageBounds,
     m: &mut Meter,
 ) -> Result<(Planned, Emitted, u64, Option<Vec<u32>>), Error> {
-    let analyzed = analyze_one(r, p, m)?;
     let before = m.ledger();
     let weighed = made(&analyzed, p, (WidestPin::Weighed, bounds), m)?;
     if weighed.plan.stage == Stage::Fragment {

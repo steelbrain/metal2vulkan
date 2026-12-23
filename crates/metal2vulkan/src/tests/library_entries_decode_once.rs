@@ -32,6 +32,9 @@
 //! - **A linked function's module too.** Kernels that link the same functions read each of their
 //!   modules once
 //!   ([`a_linked_function_s_module_is_decoded_once_for_the_kernels_that_link_it`]).
+//! - **Equal entries lower once.** Values of a function constant that leave a function the same
+//!   code share one specialized entry and one lowering of it, each compile stated under its own
+//!   key ([`function_constants_that_leave_one_entry_share_its_lowering`]).
 //! - **The same module, word for word.** Every entry compiled from a shared decode is the module
 //!   its own unshared compile makes, word for word, and its artifact is byte for byte the same.
 //! - **The same charge, unit for unit.** Every entry compiled from a shared decode is charged the
@@ -555,6 +558,62 @@ fn a_metallib_whose_stated_hash_is_not_its_bitcodes_is_refused() {
         refused.is_err(),
         "a metallib whose HASH is not its bitcode's must be refused, not parsed"
     );
+}
+
+/// `fcfold` stores one value where its constant is not 0, one of two on its sign, and one of four on
+/// 1, 2 and 3: every value past 3 leaves the same entry. Compiled through one object, they make one
+/// lowering between them, held once, and each is its own unshared compile byte for byte, its key
+/// included, at the same work units. The value 2, whose entry differs, and 0, whose entry is
+/// shorter, share nothing. A stage compiled a second time under the same inputs lowers nothing.
+#[test]
+fn function_constants_that_leave_one_entry_share_its_lowering() {
+    use crate::library::{FunctionConstantValue, FunctionConstantValues};
+    use crate::metal::DataType;
+    use crate::pipeline::compile::KEPT_ENTRIES;
+    let bitcode = fixture("kernel_function_constant_gate_fold");
+    let device = device("moltenvk-m3");
+    let library = Library::from_air(&bitcode).expect("library");
+    let of = |mode: i32| {
+        let mut fd = stages(&library).swap_remove(0);
+        fd.constants = FunctionConstantValues::defaults().with_index(
+            0,
+            FunctionConstantValue::new(DataType::Int, mode.to_le_bytes()),
+        );
+        fd.specialized = true;
+        fd
+    };
+    let entries = StageEntries::new();
+    // The compile of `mode` through the object, and what the object has made and holds after it.
+    let ask = |mode: i32| {
+        let fd = of(mode);
+        let expected = alone(&fd, &device);
+        let work = from_entries(&fd, &device, &entries, &expected);
+        assert_eq!(work, expected.2, "the work units of {mode}");
+        (entries.lowerings(), entries.held().0)
+    };
+    assert_eq!(ask(4), (1, 1));
+    assert_eq!(ask(5), (1, 1), "the entry of 5 is that of 4");
+    assert_ne!(
+        alone(&of(4), &device).1,
+        alone(&of(5), &device).1,
+        "two keys"
+    );
+    assert_eq!(ask(2), (2, 2), "the entry of 2 differs");
+    assert_eq!(ask(0), (3, 3), "and that of 0");
+    assert_eq!(ask(4), (3, 3), "made before");
+    assert_eq!(entries.counts(), (4, 1));
+
+    // More values of one entry than the object keeps of one: the entry stays one, and the value gone
+    // is specialized again, and lowered not.
+    let last = 5 + i32::try_from(KEPT_ENTRIES).expect("the bound");
+    for mode in 6..=last {
+        assert_eq!(ask(mode), (3, 3), "the entry of {mode} is that of 4");
+    }
+    let (made, found) = entries.counts();
+    assert_eq!(ask(5), (3, 3));
+    assert_eq!(entries.counts(), (made + 1, found), "5 went");
+    assert_eq!(ask(last), (3, 3));
+    assert_eq!(entries.counts(), (made + 1, found + 1), "the last is held");
 }
 
 /// Filled past its bounds, the object keeps the most recently used and no more: one entry of

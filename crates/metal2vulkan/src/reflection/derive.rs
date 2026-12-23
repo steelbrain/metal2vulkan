@@ -108,7 +108,7 @@ pub(crate) fn specialization_decides_reads(abi: &AirAbi) -> bool {
 /// the specialized code with: the parameters its body's instructions name, and its control-point
 /// inputs, which specialization drops where the constants leave them unread. Empty where its module
 /// declares no function constant.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub(crate) struct UnspecializedReads {
     read: BTreeSet<u32>,
     control_points: Vec<ParamBinding>,

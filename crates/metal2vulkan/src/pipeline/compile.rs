@@ -788,6 +788,11 @@ pub(crate) fn stage_reflection(
 /// at the same time for the same inputs: the whole module is decoded, with every entry's argument
 /// metadata, by the first ask that needs it.
 ///
+/// **Equal entries are one.** A function constant whose value folds away leaves the entry another
+/// value left. Stages that differ in their constants alone and specialize to the same entry share
+/// it, and with it all that is kept beside it: the entry ordered, what a lowering reads of it, and
+/// the last lowering made of it, which a compile under the same inputs takes under its own key.
+///
 /// **Charged as made.** An ask that finds what an earlier ask made is charged what making it
 /// charged (`Spent`: its work units, its ledger peak and the ledger bytes it holds), though
 /// nothing is made again. So the object spares time and never budget: a compile's answer under
@@ -795,9 +800,10 @@ pub(crate) fn stage_reflection(
 /// or found, and the same as a compile's that shares nothing
 /// (`Device::compile_function`).
 ///
-/// **Bounded.** It keeps at most 32 specialized entries and at most 64 MiB of them (each entry
-/// counted as the ledger bytes specializing it held), at most 64 module decodes and 32 MiB of
-/// them (each counted as the ledger bytes decoding it held), and at most 128 vertex push-end placements and 128 vertex uniform-varying sets; past any of those,
+/// **Bounded.** It keeps at most 32 specialized entries, each under at most 32 stages, and at most
+/// 64 MiB of them (each entry counted as the ledger bytes specializing it held, with those of what
+/// is kept beside it), at most 64 module decodes and 32 MiB of them (each counted as the ledger
+/// bytes decoding it held), and at most 128 vertex push-end placements and 128 vertex uniform-varying sets; past any of those,
 /// the least recently used go, so an object that outlives one creation never grows without bound.
 /// A refusal is not kept: the next ask makes it again.
 pub struct StageEntries {
@@ -817,17 +823,25 @@ pub struct StageEntries {
     /// The entries ordered ([`StageEntries::ordered`]), and the asks for one.
     #[cfg(test)]
     orders: [std::sync::atomic::AtomicU64; 2],
+    /// The lowerings made ([`StageEntries::artifact`]).
+    #[cfg(test)]
+    lowerings: std::sync::atomic::AtomicU64,
 }
 
 impl Default for StageEntries {
     fn default() -> StageEntries {
         StageEntries {
-            entries: KeptList::new(KEPT_ENTRIES, KEPT_ENTRY_BYTES),
+            entries: KeptList {
+                same: StageEntry::same,
+                ..KeptList::new(KEPT_ENTRIES, KEPT_ENTRY_BYTES)
+            },
             decodes: KeptList::new(KEPT_DECODES, KEPT_DECODE_BYTES),
             push_ends: KeptList::new(KEPT_PUSH_ENDS, u64::MAX),
             uniform_varyings: KeptList::new(KEPT_UNIFORM_VARYINGS, u64::MAX),
             #[cfg(test)]
             orders: Default::default(),
+            #[cfg(test)]
+            lowerings: Default::default(),
         }
     }
 }
@@ -866,8 +880,12 @@ pub(crate) const KEPT_UNIFORM_VARYINGS: usize = 128;
 
 /// One list of a [`StageEntries`]: what was made for each key, within a count and a byte bound.
 struct KeptList<K, V> {
+    /// The most rows, and the most keys of one.
     most: usize,
     most_bytes: u64,
+    /// Whether two values, each made for its key, are one: the list then keeps the first alone,
+    /// under both keys.
+    same: fn((&K, &V), (&K, &V)) -> bool,
     kept: std::sync::Mutex<Kept<K, V>>,
 }
 
@@ -882,10 +900,10 @@ struct Kept<K, V> {
 
 /// One value of a [`KeptList`].
 struct KeptRow<K, V> {
-    key: K,
+    /// The keys it was made for, the least recently used first, each with what making the value for
+    /// it charged, which every ask that finds it by the key is charged.
+    keys: Vec<(K, Spent)>,
     value: V,
-    /// What making it charged, which every ask that finds it is charged.
-    spent: Spent,
     /// What the byte bound counts of it: the ledger bytes making it held, and those of what is
     /// kept beside it ([`StageEntries::beside`]).
     bytes: u64,
@@ -896,6 +914,7 @@ impl<K, V: Clone> KeptList<K, V> {
         KeptList {
             most,
             most_bytes,
+            same: |_, _| false,
             kept: std::sync::Mutex::new(Kept {
                 rows: Vec::new(),
                 bytes: 0,
@@ -938,11 +957,25 @@ impl<K, V: Clone> KeptList<K, V> {
             return Ok(theirs);
         }
         kept.made += 1;
+        let key = key();
+        // One made for another key may be the same value: the two keys share that one.
+        let one = |row: &KeptRow<K, V>| {
+            (row.keys.last()).is_some_and(|(k, _)| (self.same)((k, &row.value), (&key, &value)))
+        };
+        if let Some(at) = kept.rows.iter().position(one) {
+            let mut row = kept.rows.remove(at);
+            if row.keys.len() >= self.most {
+                row.keys.remove(0);
+            }
+            row.keys.push((key, spent));
+            let value = row.value.clone();
+            kept.rows.push(row);
+            return Ok(value);
+        }
         kept.bytes = kept.bytes.saturating_add(spent.held());
         kept.rows.push(KeptRow {
-            key: key(),
+            keys: vec![(key, spent)],
             value: value.clone(),
-            spent,
             bytes: spent.held(),
         });
         self.evict(&mut kept);
@@ -960,10 +993,15 @@ impl<K, V: Clone> KeptList<K, V> {
 }
 
 impl<K, V: Clone> Kept<K, V> {
-    /// The row whose key `is` names, made the most recently used: `None` where none is held.
+    /// The row of the key `is` names, it and the key made the most recently used: `None` where none
+    /// is held.
     fn used(&mut self, is: impl Fn(&K) -> bool) -> Option<&mut KeptRow<K, V>> {
-        let at = self.rows.iter().position(|row| is(&row.key))?;
-        let row = self.rows.remove(at);
+        let of = |row: &KeptRow<K, V>| row.keys.iter().position(|(key, _)| is(key));
+        let (at, key) =
+            (self.rows.iter().enumerate()).find_map(|(at, row)| Some((at, of(row)?)))?;
+        let mut row = self.rows.remove(at);
+        let key = row.keys.remove(key);
+        row.keys.push(key);
         self.rows.push(row);
         self.rows.last_mut()
     }
@@ -971,7 +1009,8 @@ impl<K, V: Clone> Kept<K, V> {
     /// The value whose key `is` names, counted found, with what making it charged.
     fn take(&mut self, is: impl Fn(&K) -> bool) -> Option<(V, Spent)> {
         let row = self.used(is)?;
-        let found = (row.value.clone(), row.spent);
+        let (_, spent) = row.keys.last()?;
+        let found = (row.value.clone(), *spent);
         self.found += 1;
         Some(found)
     }
@@ -1049,6 +1088,35 @@ struct StageEntry {
     /// What a lowering reads of the ordered entry whatever inputs it lowers under, for the last
     /// profile that asked, by the profile's fingerprint.
     analysis: Option<((Hash256, Arc<EntryAnalysis>), Spent)>,
+    /// The last lowering of it.
+    lowered: Option<(Lowered, Spent)>,
+}
+
+/// A lowering of a stage's entry, with the inputs (canonical) and the profile (its fingerprint) it
+/// was lowered under.
+#[derive(Clone)]
+struct Lowered {
+    under: Arc<(LowerInputs, Hash256)>,
+    artifact: Arc<FunctionArtifact>,
+}
+
+impl StageEntry {
+    /// Whether the entries of two stages are one entry: the stages differ in their constants alone,
+    /// and those left the same code ([`Specialized::same`]).
+    fn same((a, x): (&StageKey, &StageEntry), (b, y): (&StageKey, &StageEntry)) -> bool {
+        let StageKey {
+            function,
+            constants: _,
+            links,
+            depth,
+            open_cl_mode,
+        } = a;
+        *function == b.function
+            && *links == b.links
+            && *depth == b.depth
+            && *open_cl_mode == b.open_cl_mode
+            && x.specialized.same(&y.specialized)
+    }
 }
 
 impl std::fmt::Debug for StageEntries {
@@ -1144,6 +1212,7 @@ impl StageEntries {
                 specialized: Arc::new(specialized),
                 ordered: None,
                 analysis: None,
+                lowered: None,
             })
         };
         let entry = (self.entries).get_or_make(|key| ask.is(key), || ask.key(), m, make)?;
@@ -1235,6 +1304,51 @@ impl StageEntries {
             |m| Ok((profile, Arc::new(EntryAnalysis::of(spec, p, m)?))),
         )?;
         Ok(analysis)
+    }
+
+    /// The lowering of the stage `ask` names that `analyzed` reads for profile `p`: the last one of
+    /// its entry where it was made under the same inputs, for this stage or one that shares the
+    /// entry, charged to `m` what making it charged and stated under this stage's key, else one
+    /// `make` makes now under `m`, kept beside the entry in place of the last. A refusal is not kept.
+    ///
+    /// A lowering reads nothing of its stage but the entry, what [`StageEntry::same`] compares beside
+    /// it, the inputs and the profile; its key alone reads the constants.
+    fn artifact(
+        &self,
+        ask: StageAsk<'_>,
+        analyzed: Analyzed,
+        p: &DeviceProfile,
+        m: &mut Meter,
+        make: impl FnOnce(Analyzed, &mut Meter) -> Result<Arc<FunctionArtifact>, Error>,
+    ) -> Result<Arc<FunctionArtifact>, Error> {
+        let key = analyzed.key;
+        let under = (key::canonical_inputs(&analyzed.inputs), p.fingerprint());
+        let Lowered { artifact, .. } = self.beside(
+            ask,
+            m,
+            |entry| &mut entry.lowered,
+            |lowered| *lowered.under == under,
+            |m| {
+                let artifact = make(analyzed, m)?;
+                #[cfg(test)]
+                (self.lowerings).fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                let under = Arc::new(under.clone());
+                Ok(Lowered { under, artifact })
+            },
+        )?;
+        if artifact.key == key {
+            return Ok(artifact);
+        }
+        Ok(Arc::new(FunctionArtifact {
+            key,
+            ..FunctionArtifact::clone(&artifact)
+        }))
+    }
+
+    /// How many lowerings it has made, over its whole life.
+    #[cfg(test)]
+    pub(crate) fn lowerings(&self) -> u64 {
+        self.lowerings.load(std::sync::atomic::Ordering::Relaxed)
     }
 
     /// How many entries it has ordered, and how many asks found one ordered before, over its
@@ -2552,6 +2666,68 @@ pub(crate) struct Specialized {
     before: reflection::UnspecializedReads,
 }
 
+impl Specialized {
+    /// Whether the two are the same in everything a compile reads, their sizes compared first.
+    fn same(&self, other: &Specialized) -> bool {
+        let Specialized {
+            air_hash,
+            entry,
+            spec,
+            before,
+        } = self;
+        // Every field is named, so one added to an entry is compared or left out here by a choice.
+        let air::Entry {
+            module,
+            func,
+            ep,
+            absent_handles,
+            structs,
+            language,
+            compile,
+            layout,
+            // The graph of the body and its dominators: `module` decides both.
+            cfg: _,
+            dom: _,
+            static_samplers,
+            linked_sampler_groups,
+            unnumbered_linked_samplers,
+            intersection_candidates,
+            function_constants,
+            undefined_reads,
+            function_tables,
+            call_stack,
+            unmeasured_speculation,
+        } = spec;
+        let sizes = |e: &air::Entry| {
+            let body = e.module.func(e.func).and_then(|f| f.body.as_ref());
+            let code = body.map(|b| (b.insts.len(), b.blocks.len()));
+            (code, e.module.consts().len())
+        };
+        let o = &other.spec;
+        sizes(spec) == sizes(o)
+            && *air_hash == other.air_hash
+            && *entry == other.entry
+            && *before == other.before
+            && *func == o.func
+            && *ep == o.ep
+            && *absent_handles == o.absent_handles
+            && *structs == o.structs
+            && *language == o.language
+            && *compile == o.compile
+            && *layout == o.layout
+            && *static_samplers == o.static_samplers
+            && *linked_sampler_groups == o.linked_sampler_groups
+            && *unnumbered_linked_samplers == o.unnumbered_linked_samplers
+            && *intersection_candidates == o.intersection_candidates
+            && *function_constants == o.function_constants
+            && *undefined_reads == o.undefined_reads
+            && *function_tables == o.function_tables
+            && *call_stack == o.call_stack
+            && *unmeasured_speculation == o.unmeasured_speculation
+            && *module == o.module
+    }
+}
+
 /// Decode, cross-check a metallib function's container tags, and specialize: the AIR hash, the
 /// entry name, the specialized entry, and what its code read before. Its work weighs
 /// [`weights::SPECIALIZE`] whoever asks.
@@ -2814,17 +2990,31 @@ fn analyze_one(r: &Request<'_>, p: &DeviceProfile, m: &mut Meter) -> Result<Anal
     })
 }
 
+/// The artifact of `r` for profile `p`. A request that shares the creation's entries takes the
+/// lowering kept beside its entry where that is this one ([`StageEntries::artifact`]). The work of
+/// no stage with a weight of its own weighs [`weights::REST`].
 fn compile_one(
     r: &Request<'_>,
     p: &DeviceProfile,
     m: &mut Meter,
     word_cap: u64,
 ) -> Result<Arc<FunctionArtifact>, Error> {
-    compile_kept(r, p, m, word_cap, |_| ()).map(|(artifact, _, ())| artifact)
+    let lower = |analyzed, m: &mut Meter| {
+        let bounds = (word_cap, StageBounds::MEASURED);
+        lower_bounded(r, analyzed, p, m, bounds, |_| ()).map(|(artifact, _, ())| artifact)
+    };
+    m.weighted(weights::REST, |m| {
+        let analyzed = analyze_one(r, p, m)?;
+        match r.shared {
+            Shared::Entry(entries, ask) => entries.artifact(ask, analyzed, p, m, lower),
+            _ => lower(analyzed, m),
+        }
+    })
 }
 
 /// [`compile_one`], also returning the plan and what `keep` takes of the finished typed module
 /// before it is serialized (`compile_bitcode_kept` keeps a copy).
+#[cfg(test)]
 fn compile_kept<K>(
     r: &Request<'_>,
     p: &DeviceProfile,
@@ -2836,8 +3026,8 @@ fn compile_kept<K>(
 }
 
 /// [`compile_kept`] under the stage bounds `bounds` where the profile has their defects or bounds
-/// every stage (`stage_bound`; [`StageBounds::MEASURED`] in production). The work of no stage
-/// with a weight of its own weighs [`weights::REST`].
+/// every stage (`stage_bound`; [`StageBounds::MEASURED`] in production).
+#[cfg(test)]
 fn compile_bounded<K>(
     r: &Request<'_>,
     p: &DeviceProfile,
@@ -2845,12 +3035,17 @@ fn compile_bounded<K>(
     bounds: (u64, StageBounds),
     keep: impl FnOnce(&TypedModule) -> K,
 ) -> Result<(Arc<FunctionArtifact>, Plan, K), Error> {
-    m.weighted(weights::REST, |m| lower_bounded(r, p, m, bounds, keep))
+    m.weighted(weights::REST, |m| {
+        let analyzed = analyze_one(r, p, m)?;
+        lower_bounded(r, analyzed, p, m, bounds, keep)
+    })
 }
 
-/// [`compile_bounded`]'s lowering.
+/// The lowering of what [`analyze_one`] made of `r`, under the word cap and the stage bounds
+/// `bounds`, with its plan and what `keep` takes of the typed module.
 fn lower_bounded<K>(
     r: &Request<'_>,
+    analyzed: Analyzed,
     p: &DeviceProfile,
     m: &mut Meter,
     (word_cap, bounds): (u64, StageBounds),
@@ -2872,7 +3067,7 @@ fn lower_bounded<K>(
         },
         entry_weight,
         own_pixel,
-    ) = stage_bound::emit(r, p, bounds, m)?;
+    ) = stage_bound::emit(analyzed, p, bounds, m)?;
     let spec = &ordered.spec;
     let function_tables = spec.function_tables.clone();
     let reaches_command_buffers = spec.may_encode_indirect_commands();
