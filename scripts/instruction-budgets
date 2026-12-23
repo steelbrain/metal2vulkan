@@ -23,6 +23,15 @@
 # measured or a not-offered line (nextest indents a test's output, so the lines are read past leading
 # blanks). Its last line is `INSTRUCTIONS-GATE PASS: ...` or `INSTRUCTIONS-GATE FAIL: ...`, with the counts,
 # and it exits 0 only on PASS. A new budget test joins the list below in the commit that adds it.
+#
+# The counts are the test program's: the library compiled with its tests in one program, where the
+# compiler inlines and places code by what the whole program holds. So a count may move at a
+# commit that changes no function on its path: a command buffer's first dispatch once counted 115
+# more after a change that left every function of a dispatch as it was in the library. Before a
+# moved count is laid to a commit, compare the library's own code at the commit and before it, a
+# few minutes each: with CARGO_PROFILE_RELEASE_CODEGEN_UNITS=1,
+# `cargo rustc --release -p metal2vulkan-runtime --lib --all-features -- --emit=asm=FILE`, and
+# each function's instructions and calls in the two files.
 set -uo pipefail
 
 tests=(
