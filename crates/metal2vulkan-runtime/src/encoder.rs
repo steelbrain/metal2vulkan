@@ -29,7 +29,7 @@ use crate::pipeline::{
 use crate::record::Reach;
 use crate::ring::{Placed, CHUNK};
 use crate::sampler::SamplerState;
-use crate::texture::{live_padded_plane, Region, StorageGap, Texture, TextureInner, TextureObject};
+use crate::texture::{live_padded_plane, Region, Texture, TextureInner, TextureObject};
 use ash::vk;
 use metal2vulkan::device::DeviceProfile;
 use metal2vulkan::metal::format::{integer_channels_word, BICUBIC_TEXELS_UNBOUND};
@@ -156,6 +156,27 @@ pub(crate) fn check_usage(
             stage,
             index,
             usage: texture.metal_usage(),
+        })),
+    }
+}
+
+/// [`Gap::SwizzledReadWrite`] where `texture`, bound at texture slot `slot`, which a function reads
+/// as storage, is swizzled.
+pub(crate) fn check_read_write(slot: u32, texture: &Arc<TextureInner>) -> Result<(), Error> {
+    match texture.swizzled() {
+        false => Ok(()),
+        true => Err(Error::Unsupported(Gap::SwizzledReadWrite { slot })),
+    }
+}
+
+/// [`Gap::BicubicTexels`] where `texture`, bound at texture slot `slot`, which a function samples
+/// bicubically, is of a format the filter's treatment is not known for.
+pub(crate) fn check_bicubic(slot: u32, texture: &Arc<TextureInner>) -> Result<(), Error> {
+    match texture.bicubic_texels() {
+        Some(_) => Ok(()),
+        None => Err(Error::Unsupported(Gap::BicubicTexels {
+            slot,
+            pixel_format: texture.descriptor().pixel_format,
         })),
     }
 }
@@ -1418,8 +1439,8 @@ impl ComputeCommandEncoder {
                 check_alignments(&self.core, &self.slots, &inner.whole.interface, true)?;
             self.facts.nil = nil;
             for &slot in &inner.whole.interface.storage_reads {
-                if matches!(self.textures.get(slot as usize), Some(Some(t)) if t.swizzled()) {
-                    return Err(Error::Unsupported(Gap::SwizzledReadWrite { slot }));
+                if let Some(Some(texture)) = self.textures.get(slot as usize) {
+                    check_read_write(slot, texture)?;
                 }
             }
             // Each texture the kernel's slots reach, of the usage its access there asks.
@@ -1448,12 +1469,7 @@ impl ComputeCommandEncoder {
             for field in &interface.fields {
                 if let FieldValue::BicubicTexels(slot) = field.value {
                     if let Some(Some(texture)) = self.textures.get(slot as usize) {
-                        if texture.bicubic_texels().is_none() {
-                            return Err(Error::Unsupported(Gap::BicubicTexels {
-                                slot,
-                                pixel_format: texture.descriptor().pixel_format,
-                            }));
-                        }
+                        check_bicubic(slot, texture)?;
                     }
                 }
             }
@@ -1462,14 +1478,6 @@ impl ComputeCommandEncoder {
             // converts at; with the first's gap, where the state has no variant.
             let mut aliases = Vec::new();
             let mut first = None;
-            let element = |slot, gap: StorageGap| {
-                Error::Unsupported(Gap::StorageElement {
-                    slot: Some(slot),
-                    pixel_format: gap.pixel_format,
-                    case: gap.case,
-                    backing: gap.backing,
-                })
-            };
             for &(slot, access) in &interface.textures {
                 let read = interface.storage_reads.contains(&slot);
                 let stored = access != Access::Read || read;
@@ -1480,9 +1488,8 @@ impl ComputeCommandEncoder {
                         Some(alias) => {
                             aliases.push((slot, alias.form));
                             first = first.or_else(|| {
-                                texture
-                                    .storage_gap(true, false)
-                                    .map(|gap| element(slot, gap))
+                                (texture.storage_gap(true, false))
+                                    .map(|gap| gap.refused(Some(slot)))
                             });
                             None
                         }
@@ -1500,7 +1507,7 @@ impl ComputeCommandEncoder {
                     _ => None,
                 };
                 if let Some(gap) = unstored {
-                    return Err(element(slot, gap));
+                    return Err(gap.refused(Some(slot)));
                 }
             }
             // The texture slots bound to a 4:2:2 texture, to one held in two planes or to one of
@@ -1601,12 +1608,7 @@ impl ComputeCommandEncoder {
             // A texture declared written with no storage element, which the kernel may reach
             // through its storage image beyond its slots.
             if let (true, Some(gap)) = (interface.unbound_storage, self.declared.unstored_write) {
-                return Err(Error::Unsupported(Gap::StorageElement {
-                    slot: None,
-                    pixel_format: gap.pixel_format,
-                    case: gap.case,
-                    backing: gap.backing,
-                }));
+                return Err(gap.refused(None));
             }
             // The run of level elements of each texture the kernel writes or reads at a level
             // other than the constant 0, or through its storage alias, which the push of the

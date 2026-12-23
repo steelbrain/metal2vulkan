@@ -158,8 +158,8 @@ use crate::depth_stencil::{BitDraws, DepthStencilState, Face, Tests, EVERY_FRAGM
 use crate::device::Core;
 use crate::dynamic::{needed, MAX_VIEWPORTS};
 use crate::encoder::{
-    check_alignment, check_argument_place, check_arguments, check_usage, recording, Resource,
-    ResourceUsage, BUFFER_SLOTS, SAMPLER_SLOTS, TEXTURE_SLOTS,
+    check_alignment, check_argument_place, check_arguments, check_bicubic, check_read_write,
+    check_usage, recording, Resource, ResourceUsage, BUFFER_SLOTS, SAMPLER_SLOTS, TEXTURE_SLOTS,
 };
 use crate::error::{
     AttachmentReadCause, ChromaPairsGap, DrawKind, Error, Gap, IndirectCommandsKind, Limit,
@@ -491,8 +491,8 @@ impl Facts {
             self.vertex.push((binding, buffer, offset, stride));
         }
         for &(table, slot) in &draws.storage_reads {
-            if tables[table].texture(slot).is_some_and(|t| t.swizzled()) {
-                return Err(Error::Unsupported(Gap::SwizzledReadWrite { slot }));
+            if let Some(texture) = tables[table].texture(slot) {
+                check_read_write(slot, texture)?;
             }
         }
         // Each texture the functions' slots reach, of the usage their access there asks.
@@ -517,12 +517,7 @@ impl Facts {
         // with no bicubic slot has none to look at.
         for &(table, slot) in &draws.bicubic {
             if let Some(texture) = tables[table].texture(slot) {
-                if texture.bicubic_texels().is_none() {
-                    return Err(Error::Unsupported(Gap::BicubicTexels {
-                        slot,
-                        pixel_format: texture.descriptor().pixel_format,
-                    }));
-                }
+                check_bicubic(slot, texture)?;
             }
         }
         for &(table, slot, access) in &draws.stored {
@@ -541,23 +536,13 @@ impl Facts {
                 _ => None,
             };
             if let Some(gap) = unstored {
-                return Err(Error::Unsupported(Gap::StorageElement {
-                    slot: Some(slot),
-                    pixel_format: gap.pixel_format,
-                    case: gap.case,
-                    backing: gap.backing,
-                }));
+                return Err(gap.refused(Some(slot)));
             }
         }
         // A texture declared written with no storage element, which a function may reach through
         // its storage image beyond its slots.
         if let (true, Some(gap)) = (draws.unbound_storage, declared.all.unstored_write) {
-            return Err(Error::Unsupported(Gap::StorageElement {
-                slot: None,
-                pixel_format: gap.pixel_format,
-                case: gap.case,
-                backing: gap.backing,
-            }));
+            return Err(gap.refused(None));
         }
         // The run of level elements of each texture a function writes or reads at a level other
         // than the constant 0, which its push names.

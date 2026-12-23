@@ -9479,6 +9479,19 @@ pub(crate) struct StorageGap {
     pub(crate) backing: TextureBacking,
 }
 
+impl StorageGap {
+    /// [`Gap::StorageElement`] at texture slot `slot`, `None` for a texture reached beyond the
+    /// slots.
+    pub(crate) fn refused(self, slot: Option<u32>) -> Error {
+        Error::Unsupported(Gap::StorageElement {
+            slot,
+            pixel_format: self.pixel_format,
+            case: self.case,
+            backing: self.backing,
+        })
+    }
+}
+
 /// What the runtime reads of a texture, through the consumer's handle ([`Texture`]) or through
 /// the texture as a command buffer, a view of it or the submit thread keeps it
 /// ([`TextureInner`]), which holds no handle of the device.
