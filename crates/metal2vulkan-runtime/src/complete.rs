@@ -1155,10 +1155,10 @@ pub(crate) fn run_host(core: Arc<Core>) {
     }
 }
 
-/// A round: retires what the GPU completed, ends what a loss ends, and runs the handlers and
-/// listeners due, with no lock held but `rounds`. Answers None where it did any of that, as more
-/// may have come since, else the state it read, still locked, so no change comes between it and a
-/// wait of its caller's.
+/// A round: retires what the GPU completed, ends what a loss ends, runs the handlers and listeners
+/// due and drops the events it is done with, with no lock held but `rounds`. Answers None where it
+/// did any of that, as more may have come since, else the state it read, still locked, so no change
+/// comes between it and a wait of its caller's.
 fn round<'a>(core: &'a Arc<Core>, rounds: &mut Rounds) -> Option<MutexGuard<'a, DoneState>> {
     let done = &core.done;
     let Rounds {
@@ -1176,15 +1176,20 @@ fn round<'a>(core: &'a Arc<Core>, rounds: &mut Rounds) -> Option<MutexGuard<'a, 
     let last_reached = state.last_reached;
     let fired = std::mem::take(&mut state.fire);
     let mut fire: Vec<(Listener, u64)> = Vec::new();
+    // The events the round is done with, dropped with the state's lock let go: this may be an
+    // event's last holder, whose listeners' closures go with it, and what they own may take any
+    // lock as it goes, that one among them.
+    let mut gone: Vec<Arc<EventInner>> = Vec::new();
     let mut newly_lost = None;
     // The host time the thread saw this round's completions, which no GPU time of theirs
     // passes (`Calibration::place`).
     let mut seen_at = None;
     if state.lost {
         // The signals pending never come: the host waits for them end first.
-        for event in state.watched.drain(..) {
+        for event in &state.watched {
             event.lose(&mut fire);
         }
+        gone.append(&mut state.watched);
         if let Some(last) = state.flight.back().map(|retiree| retiree.value) {
             // Nothing is pending once the device is idle, which a lost device reaches at once:
             // what was in flight before the idle wait no longer uses what it held, a lost
@@ -1269,11 +1274,12 @@ fn round<'a>(core: &'a Arc<Core>, rounds: &mut Rounds) -> Option<MutexGuard<'a, 
             }
         }
         let DoneState { watched, seen, .. } = &mut *state;
-        watched.retain(|event| event.observe(*seen, &mut fire));
+        gone.extend(watched.extract_if(.., |event| !event.observe(*seen, &mut fire)));
     }
     for event in &fired {
         event.observe(state.seen, &mut fire);
     }
+    gone.extend(fired);
     if newly_lost.is_some() || !retire.is_empty() || !fire.is_empty() {
         drop(state);
         // A round that fired events or found the device lost wakes held work whatever it
@@ -1424,8 +1430,8 @@ fn round<'a>(core: &'a Arc<Core>, rounds: &mut Rounds) -> Option<MutexGuard<'a, 
             listener(value);
         }
         #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-        done.enter("dropping the round's fired events".to_owned());
-        drop(fired);
+        done.enter("dropping the events the round is done with".to_owned());
+        drop(gone);
         // The round's recorders go back once its handlers and listeners returned, so none of them
         // waited for it: their command pools reset.
         #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
@@ -1435,7 +1441,11 @@ fn round<'a>(core: &'a Arc<Core>, rounds: &mut Rounds) -> Option<MutexGuard<'a, 
         }
         return None;
     }
-    drop(fired);
+    if !gone.is_empty() {
+        drop(state);
+        drop(gone);
+        return None;
+    }
     Some(state)
 }
 

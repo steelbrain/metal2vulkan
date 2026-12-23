@@ -544,6 +544,7 @@ labels! {
     EventHostWaits = "event_host_waits",
     EventHostWaitsBesideAHandler = "event_host_waits_beside_a_handler",
     EventLargestValue = "event_largest_value",
+    EventListenerDropped = "event_listener_dropped",
     EventListenerOrder = "event_listener_order",
     EventListeners = "event_listeners",
     EventLowerSignal = "event_lower_signal",

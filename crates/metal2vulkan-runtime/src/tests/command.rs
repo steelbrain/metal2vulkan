@@ -5737,6 +5737,56 @@ pub(crate) mod on_device {
         }
     }
 
+    /// An event's last holder may be the completion thread, whose drop of it drops the closures of
+    /// the listeners its value never reached, and what they own: a value here that sets another
+    /// shared event as it drops, which takes the completion side's lock. The thread holds no lock
+    /// then: the other event's listener runs. The event is given to the thread with no value
+    /// reached, as a host value's call gives it where another round ran the listener it was
+    /// given for.
+    #[test]
+    fn every_device_drops_an_unreached_listener_with_no_lock_held() {
+        struct Sets(SharedEvent, u64);
+        impl Drop for Sets {
+            fn drop(&mut self) {
+                self.0.set_signaled_value(self.1);
+            }
+        }
+        each_device(Label::EventListenerDropped, |name, _, device| {
+            let (event, other) = (shared_event(&device), shared_event(&device));
+            let (hears, heard) = mpsc::channel();
+            other
+                .notify_listener(5, move |value| {
+                    let _ = hears.send(value);
+                })
+                .expect("a listener");
+            let sets = Sets(other.clone(), 5);
+            (event.notify_listener(1, move |_| drop(sets))).expect("a listener");
+            // The thread is held in a listener of a third event while the test drops its handle.
+            let holds = shared_event(&device);
+            let (release, gate) = mpsc::channel::<()>();
+            let (entered, inside) = mpsc::channel::<()>();
+            holds
+                .notify_listener(1, move |_| {
+                    let _ = entered.send(());
+                    let _ = gate.recv();
+                })
+                .expect("a listener");
+            holds.set_signaled_value(1);
+            (inside.recv_timeout(PATIENCE)).expect("the listener holds the completion thread");
+            (device.core().done).fire(Arc::clone(event.as_event().inner()));
+            drop(event);
+            assert!(heard.try_recv().is_err(), "{name}: nothing set it yet");
+            drop(release);
+            let Ok(value) = heard.recv_timeout(PATIENCE) else {
+                // The thread waits for itself: a teardown would wait for it.
+                std::mem::forget((other, holds, device));
+                panic!("{name}: the other event's listener never ran");
+            };
+            assert_eq!(value, 5, "{name}");
+            drop((other, holds, device));
+        });
+    }
+
     /// The last handle dropped in a listener: in the listener, the instance's wait for its
     /// devices answers false at once; while the listener holds the handle, it answers false once
     /// its timeout passes, and `Gauges::handles_out` reads 1; once the listener drops the handle,
