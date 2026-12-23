@@ -3005,6 +3005,10 @@ pub(crate) type Declared = (
     Option<Arc<Placement>>,
 );
 
+/// An indirect dispatch's buffer, which it reads its counts from: its own id and its id in the
+/// hazard sets, its memory, and its placement where it lies in a heap.
+type Arguments<'a> = ([u32; 2], Span, Option<&'a Arc<Placement>>);
+
 /// What a dispatch touches besides its pipeline's own facts.
 pub(crate) struct Accesses<'a> {
     slots: &'a [Slot],
@@ -3013,9 +3017,8 @@ pub(crate) struct Accesses<'a> {
     /// The texture slots that take their textures' rows (`DispatchFacts::rows`): each reaches its
     /// texture's bytes in the buffer, as a buffer slot does, and not its image.
     rows: u128,
-    /// An indirect dispatch's buffer: its ids in the hazard sets, its memory, and its placement
-    /// where it lies in a heap.
-    indirect: Option<([u32; 2], Span, Option<&'a Arc<Placement>>)>,
+    /// An indirect dispatch's buffer.
+    indirect: Option<Arguments<'a>>,
 }
 
 impl Accesses<'_> {
