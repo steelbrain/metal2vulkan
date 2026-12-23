@@ -4,7 +4,7 @@
 //! handle index (`DemoteTy::HandleIndex`): a handle parameter is its slot's constant index, the
 //! null handle 0, and `select`, `phi`, `freeze`, and casts of handles are integer operations.
 //! Operations that use a handle resolve it where they are selected (the texture and sampler
-//! families, [`texture_target`] and [`sampler_target`]).
+//! families, [`static_target`]).
 //!
 //! **Handle arrays** (`array<texture2d<T>, N> [[texture(n)]]`, `Repr::HandleArray`): the
 //! parameter and every GEP, cast, `freeze`, `phi` or `select` of it are `u32` byte offsets, which
@@ -55,7 +55,7 @@
 //! ([`heap_target`], the texture family).
 //!
 //! **Heap samplers** (the sampler half). A sampler handle loaded from an argument buffer is its
-//! resource ID itself, a `uvec2` read the same way ([`HandleStrategy::SamplerLookup`],
+//! resource ID itself, a `uvec2` read the same way ([`HandleStrategy::Lookup`],
 //! `access.handle.sampler_lookup`): its index replaced by 0, the default sampler, where it is not
 //! below the set-1 sampler arrays' length (`pipeline::link::IDENTITY_SAMPLERS`), and its word, the
 //! sampler's state (`metal::sampler::SamplerWord`), as the program wrote it
@@ -91,14 +91,12 @@
 use std::borrow::Cow;
 use std::collections::BTreeMap;
 
-use crate::air::ir::{AddrSpace, CastOp, Inst, InstId, InstKind, Type, Value, ValueId};
+use crate::air::ir::{AddrSpace, CastOp, Inst, InstId, InstKind, Value, ValueId};
 use crate::budget::{tree_bytes, Meter};
 use crate::error::{AccessCause, ArgumentBufferCause, Error, Feature, LowerFamily, Unsupported};
-use crate::lower::arith::{Form, Held};
 use crate::lower::emit::EmitCx;
 use crate::lower::select::SelectCx;
 use crate::memory::handles::{self, Candidate, Domain, DomainKind, NULL_HANDLE};
-use crate::memory::leaf::{Leaf, Path};
 use crate::memory::provenance::{HandleClass, OffsetRange, Repr, Root};
 use crate::pipeline::sym::{PushField, SlotClass, SlotRef};
 use crate::spirv::builder::{FunctionBuilder, ModuleBuilder};
@@ -251,12 +249,9 @@ pub enum HandleStrategy {
     },
     /// A load of an element of a handle array.
     Load(Element),
-    /// A texture handle loaded from an argument buffer: the 8-byte resource id (two words) the
-    /// access reads, searched in the handle table.
-    Lookup(Box<IdLoad>),
-    /// A sampler handle loaded from an argument buffer: the 8-byte resource id the access reads,
-    /// searched in the sampler table.
-    SamplerLookup(Box<IdLoad>),
+    /// A texture or sampler handle loaded from an argument buffer, by its class: the 8-byte
+    /// resource id (two words) the access reads.
+    Lookup(HandleClass, Box<IdLoad>),
     /// A texture or sampler handle loaded through a buffer pointer that can only be null (a
     /// gated-off argument buffer, or a pointer loaded through one), or the `inttoptr` of an
     /// integer so loaded: the null handle, as the zero a load there reads; no memory is read.
@@ -335,10 +330,10 @@ impl HandleStrategy {
             HandleStrategy::Load(Element::Dynamic { .. }) => {
                 "access.handle.array_load.clamped".into()
             }
-            HandleStrategy::Lookup(a) => a.reach(slots).qualify("access.handle.lookup"),
-            HandleStrategy::SamplerLookup(a) => {
-                a.reach(slots).qualify("access.handle.sampler_lookup")
-            }
+            HandleStrategy::Lookup(class, a) => a.reach(slots).qualify(match class {
+                HandleClass::Sampler => "access.handle.sampler_lookup",
+                _ => "access.handle.lookup",
+            }),
             HandleStrategy::NullLoad => "access.handle.null_load".into(),
         }
     }
@@ -360,9 +355,7 @@ impl HandleStrategy {
             HandleStrategy::Load(Element::Handle(_)) => 4,
             HandleStrategy::Load(Element::Dynamic { .. }) => 40,
             // The id's load, its two words, and their handle's arithmetic.
-            HandleStrategy::Lookup(a) | HandleStrategy::SamplerLookup(a) => {
-                LOOKUP_CALL_WORDS.saturating_add(a.words())
-            }
+            HandleStrategy::Lookup(_, a) => LOOKUP_CALL_WORDS.saturating_add(a.words()),
             HandleStrategy::NullLoad => 2,
         }
     }
@@ -1253,6 +1246,20 @@ fn member_word(plan: &super::AccessPlan, v: Value) -> Option<HandleClass> {
     }
 }
 
+/// The class of the heap handle the load `v` reads: a handle word's ([`member_word`]), or its
+/// result's class `result` where that is a heap handle.
+fn loaded_class(
+    cx: &SelectCx<'_>,
+    v: Value,
+    result: Option<HandleClass>,
+) -> Result<Option<HandleClass>, Error> {
+    Ok(match (member_word(&cx.families.access, v), result) {
+        (Some(class), _) => Some(class),
+        (None, Some(class)) if handle_domain(cx, v, class)? == DomainKind::Heap => Some(class),
+        _ => None,
+    })
+}
+
 /// Select the handle strategy of `inst`, or `None` when it involves no handle or handle array.
 pub fn select(
     cx: &mut SelectCx<'_>,
@@ -1363,29 +1370,6 @@ pub fn select(
             }
             HandleStrategy::Load(element(cx, *ptr, inst.ty, class, *align)?)
         }
-        // An argument-buffer member's resource id loaded as an integer whose every use is an
-        // `inttoptr` to its heap handle: the member's lookup.
-        InstKind::Load {
-            ptr,
-            align,
-            volatile: false,
-            atomic: None,
-            ..
-        } if member_word(&cx.families.access, here).is_some() => {
-            match member_word(&cx.families.access, here) {
-                Some(HandleClass::Texture) => {
-                    HandleStrategy::Lookup(Box::new(lookup(cx, *ptr, *align, Table::Handles, m)?))
-                }
-                Some(HandleClass::Sampler) => HandleStrategy::SamplerLookup(Box::new(lookup(
-                    cx,
-                    *ptr,
-                    *align,
-                    Table::Samplers,
-                    m,
-                )?)),
-                _ => return Err(refuse(AccessCause::HandleUse)),
-            }
-        }
         // The `inttoptr` of a handle word is its handle.
         InstKind::Cast {
             op: CastOp::IntToPtr,
@@ -1393,27 +1377,18 @@ pub fn select(
         } if result.is_some() && is_word(&cx.families.access, *v) => HandleStrategy::Copy {
             of: HandleOperand::Value(operand(cx, *v)?),
         },
+        // A heap handle, or an argument-buffer member's resource id loaded as an integer whose every
+        // use is an `inttoptr` to it.
         InstKind::Load {
             ptr,
             align,
             volatile: false,
             atomic: None,
             ..
-        } if result == Some(HandleClass::Texture)
-            && handle_domain(cx, here, HandleClass::Texture)? == DomainKind::Heap =>
-        {
-            HandleStrategy::Lookup(Box::new(lookup(cx, *ptr, *align, Table::Handles, m)?))
-        }
-        InstKind::Load {
-            ptr,
-            align,
-            volatile: false,
-            atomic: None,
-            ..
-        } if result == Some(HandleClass::Sampler)
-            && handle_domain(cx, here, HandleClass::Sampler)? == DomainKind::Heap =>
-        {
-            HandleStrategy::SamplerLookup(Box::new(lookup(cx, *ptr, *align, Table::Samplers, m)?))
+        } if loaded_class(cx, here, result)?.is_some() => {
+            let class =
+                loaded_class(cx, here, result)?.ok_or_else(|| refuse(AccessCause::HandleUse))?;
+            HandleStrategy::Lookup(class, Box::new(lookup(cx, *ptr, *align, class, m)?))
         }
         // A handle loaded through a buffer pointer that can only be null, or the integer round
         // trip of such a load: provenance makes it the null handle alone.
@@ -1433,11 +1408,7 @@ pub fn select(
             // reaches this arm.
             let space = cx
                 .value_ty(*ptr)
-                .and_then(|t| cx.entry.module.types().get(t))
-                .and_then(|t| match t {
-                    Type::Ptr { space } => Some(*space),
-                    _ => None,
-                });
+                .and_then(|t| cx.entry.module.types().ptr_space(t));
             return Err(match space {
                 Some(AddrSpace::Device | AddrSpace::Constant) => {
                     Unsupported::argument_buffer(ArgumentBufferCause::MemoryLoadForm).into()
@@ -1459,47 +1430,20 @@ pub fn select(
     }))
 }
 
-/// Which table a heap handle's resource id is searched in.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Table {
-    /// The handle table: a texture's.
-    Handles,
-    /// The sampler table: a sampler's.
-    Samplers,
-}
-
-/// The resource-id load of a heap texture or sampler handle through buffer pointer `ptr` (the
-/// argument buffer's member, a texture's or a sampler's by `table`) or thread pointer `ptr`: two
-/// words, contained like any leaf access there. A texture's or a sampler's resource ID is its handle: its index is the
-/// element of the set-1 arrays (`identity_handle`, `identity_sampler_id`), and no table is
-/// searched.
+/// The resource-id load of a heap handle of class `class` through buffer pointer `ptr` (the
+/// argument buffer's member) or thread pointer `ptr`: two words, contained like any leaf access
+/// there. The ID is the handle: its index is the element of the set-1 arrays (`identity_handle`,
+/// `identity_sampler_id`).
 fn lookup(
     cx: &mut SelectCx<'_>,
     ptr: Value,
     align: Option<crate::air::ir::Align>,
-    table: Table,
+    class: HandleClass,
     m: &mut Meter,
 ) -> Result<IdLoad, Error> {
     let bytes = align.map_or(1, |a| a.bytes());
-    match table {
-        Table::Handles => handles::member_access(cx.entry, cx.memory, cx.body, ptr, bytes, m)?,
-        Table::Samplers => handles::sampler_member(cx.entry, cx.memory, cx.body, ptr, bytes, m)?,
-    }
-    let leaf = Leaf {
-        form: Form {
-            held: Held::Int {
-                bits: 32,
-                container: 32,
-            },
-            lanes: 2,
-        },
-        bytes: 8,
-        path: if align.map_or(1, |a| a.bytes()) >= 4 {
-            Path::Aligned
-        } else {
-            Path::Bytes
-        },
-    };
+    handles::member_access(cx.entry, cx.memory, cx.body, ptr, bytes, class, m)?;
+    let leaf = super::cell::leaf(super::cell::Encoding::Pair, align);
     let access = match cx.memory.repr(ptr) {
         // A nested argument buffer's member: its address was loaded from memory.
         Some(Repr::BufPtr { wide: true, .. }) => IdLoad::Wide(WideAccess::of(cx, ptr, leaf)?),
@@ -1554,7 +1498,7 @@ pub fn emit(
             let off = cx.operand(fb, *ptr)?;
             super::emit::table_entry(fb, off, *size, (*handle_lo, [*lo, *hi]))?
         }
-        HandleStrategy::Lookup(a) | HandleStrategy::SamplerLookup(a) => {
+        HandleStrategy::Lookup(class, a) => {
             let id = match a.as_ref() {
                 IdLoad::Static(a) => {
                     let p = cx.operand(fb, a.ptr)?;
@@ -1567,8 +1511,8 @@ pub fn emit(
             let Some(id) = id else {
                 return Err(cx.fail("a resource-id load without a value"));
             };
-            match s {
-                HandleStrategy::SamplerLookup(_) => identity_sampler_id(fb, id)?,
+            match class {
+                HandleClass::Sampler => identity_sampler_id(fb, id)?,
                 _ => identity_handle(cx, fb, id)?,
             }
         }
@@ -1722,7 +1666,7 @@ impl HandleTarget {
     }
 }
 
-/// How a use reaches handle `v` of class `class`. The candidates are walked for the use, metered
+/// How a use reaches handle `v` of class `class` ([`static_target`]). The candidates are walked for the use, metered
 /// (`handles::candidates`), and a switch's are charged to the ledger for the rest of the
 /// attempt, as the plan holds its strategies until emission ends.
 fn target(
@@ -1757,53 +1701,40 @@ fn target(
     }
 }
 
-/// The handle value of texture operand `v` when it is a heap handle: a set-1 heap element, which
-/// the texture family indexes its group's heap array with. `None` for a handle with static
-/// candidates ([`texture_target`]).
-pub fn heap_target(cx: &SelectCx<'_>, v: Value) -> Result<Option<ValueId>, Error> {
+/// The handle value of operand `v` of class `class` when it is a heap handle: an argument buffer's
+/// texture, the set-1 heap element the texture family indexes its group's heap array with, or its
+/// sampler, the element in the set-1 sampler arrays with its pixel-coordinate flag. `None` for a
+/// handle with static candidates ([`static_target`]).
+pub fn heap_target(
+    cx: &SelectCx<'_>,
+    v: Value,
+    class: HandleClass,
+) -> Result<Option<ValueId>, Error> {
     if !matches!(v, Value::Inst(_)) {
         return Ok(None);
     }
-    match domain_kind(cx, v, HandleClass::Texture) {
+    match domain_kind(cx, v, class) {
         Ok(DomainKind::Heap) => Ok(Some(operand(cx, v)?)),
-        // A static handle, or a refusal `texture_target` reports with the texture family's
-        // feature.
+        // A static handle, or a refusal `static_target` reports with the family's feature.
         Ok(DomainKind::Static(_)) | Err(_) => Ok(None),
     }
 }
 
-/// The handle value of sampler operand `v` when it is a heap handle: an argument buffer's sampler,
-/// its element in the set-1 sampler arrays with its pixel-coordinate flag. `None` for a sampler
-/// with static candidates ([`sampler_target`]).
-pub fn heap_sampler_target(cx: &SelectCx<'_>, v: Value) -> Result<Option<ValueId>, Error> {
-    if !matches!(v, Value::Inst(_)) {
-        return Ok(None);
-    }
-    match domain_kind(cx, v, HandleClass::Sampler) {
-        Ok(DomainKind::Heap) => Ok(Some(operand(cx, v)?)),
-        // A static handle, or a refusal `sampler_target` reports with the sampler family's
-        // feature.
-        Ok(DomainKind::Static(_)) | Err(_) => Ok(None),
-    }
-}
-
-/// How a texture operation reaches texture operand `v` (its candidates walked for the use,
-/// metered).
-pub fn texture_target(cx: &SelectCx<'_>, v: Value, m: &mut Meter) -> Result<HandleTarget, Error> {
-    target(cx, v, HandleClass::Texture, m).map_err(|e| match e {
+/// How an operation reaches its texture or sampler operand `v`, by `class` (its candidates walked
+/// for the use, metered). A refusal is the class's family's.
+pub fn static_target(
+    cx: &SelectCx<'_>,
+    v: Value,
+    class: HandleClass,
+    m: &mut Meter,
+) -> Result<HandleTarget, Error> {
+    let family = match class {
+        HandleClass::Sampler => LowerFamily::Sampler,
+        _ => LowerFamily::Texture,
+    };
+    target(cx, v, class, m).map_err(|e| match e {
         Error::Unsupported(u) if u.feature == Feature::Lowering(LowerFamily::Access) => {
-            Unsupported::not_implemented(Feature::Lowering(LowerFamily::Texture)).into()
-        }
-        e => e,
-    })
-}
-
-/// How a sampling operation reaches sampler operand `v` (its candidates walked for the use,
-/// metered).
-pub fn sampler_target(cx: &SelectCx<'_>, v: Value, m: &mut Meter) -> Result<HandleTarget, Error> {
-    target(cx, v, HandleClass::Sampler, m).map_err(|e| match e {
-        Error::Unsupported(u) if u.feature == Feature::Lowering(LowerFamily::Access) => {
-            Unsupported::not_implemented(Feature::Lowering(LowerFamily::Sampler)).into()
+            Unsupported::not_implemented(Feature::Lowering(family)).into()
         }
         e => e,
     })

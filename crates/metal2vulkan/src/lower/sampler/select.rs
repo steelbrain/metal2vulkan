@@ -7,13 +7,14 @@ use crate::air::ir::{BinOp, Const, Inst, InstId, InstKind, Value, ValueId};
 use crate::budget::Meter;
 use crate::device::requirements::{VkFeature, VkLimit};
 use crate::error::{Capability, Error, Feature, FormatCause, LowerFamily, Unsupported};
-use crate::lower::access::handle::HandleTarget;
+use crate::lower::access::handle::{heap_target, static_target, HandleTarget};
 use crate::lower::select::SelectCx;
 use crate::lower::texture::{
     texel_conv, AbsentArgument, ImageRef, NullArm, Prelude, Switch, TexelClass, TexelConv,
     TexelForm, TextureStrategy,
 };
 use crate::memory::handles::Candidate;
+use crate::memory::provenance::HandleClass;
 use crate::pipeline::artifact::PrecisionNote;
 use crate::pipeline::sym::{ImageAccess, SamplerRef, SlotClass, SlotRef, Stage};
 
@@ -323,10 +324,10 @@ pub fn select_sampling(
     if texture == HandleTarget::One(Candidate::Absent) {
         return AbsentArgument::select(cx, at, inst);
     }
-    if let Some(handle) = crate::lower::access::handle::heap_sampler_target(cx, smp)? {
+    if let Some(handle) = heap_target(cx, smp, HandleClass::Sampler)? {
         return select_slot_sampler(cx, call, texture, handle);
     }
-    let sampler = crate::lower::access::handle::sampler_target(cx, smp, m)?;
+    let sampler = static_target(cx, smp, HandleClass::Sampler, m)?;
     // A sampling through the absent sampler is the absent read too.
     if sampler == HandleTarget::One(Candidate::Absent) {
         return AbsentArgument::select(cx, at, inst);
@@ -562,20 +563,22 @@ pub fn select_heap_sampling(
     let smp = ops
         .get(TexRole::Sampler)
         .ok_or_else(|| cx.invariant("a sampling call without a sampler"))?;
-    let s = match crate::lower::access::handle::heap_sampler_target(cx, smp)? {
+    let s = match heap_target(cx, smp, HandleClass::Sampler)? {
         Some(h) => SamplerArg::Heap(h),
-        None => match crate::lower::access::handle::sampler_target(cx, smp, m)? {
-            // A heap texture sampled through the absent sampler: the absent read.
-            HandleTarget::One(Candidate::Absent) => {
-                return AbsentArgument::select(cx, at, inst);
+        None => {
+            match static_target(cx, smp, HandleClass::Sampler, m)? {
+                // A heap texture sampled through the absent sampler: the absent read.
+                HandleTarget::One(Candidate::Absent) => {
+                    return AbsentArgument::select(cx, at, inst);
+                }
+                HandleTarget::One(c) => sampler_of(cx, c)?,
+                HandleTarget::Null => return Err(refuse()),
+                HandleTarget::Switch {
+                    handle: smp_handle,
+                    cands,
+                } => return select_heap_switch(cx, call, (group, handle), smp_handle, &cands),
             }
-            HandleTarget::One(c) => sampler_of(cx, c)?,
-            HandleTarget::Null => return Err(refuse()),
-            HandleTarget::Switch {
-                handle: smp_handle,
-                cands,
-            } => return select_heap_switch(cx, call, (group, handle), smp_handle, &cands),
-        },
+        }
     };
     select_heap_arm(cx, call, (group, handle), s, None)
 }

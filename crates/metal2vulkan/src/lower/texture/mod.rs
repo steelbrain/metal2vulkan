@@ -242,9 +242,10 @@ pub use status::StatusUse;
 pub(crate) use words::written_words;
 pub(crate) use words::{gate as words_gate, rg11b10f_word, HANDLE_WORD, HANDLE_WORD_SHIFT};
 
-use crate::lower::access::handle::HandleTarget;
+use crate::lower::access::handle::{heap_target, static_target, HandleTarget};
 use crate::memory::handles::{Candidate, HeapGroups};
 use crate::memory::leaf::Coherence;
+use crate::memory::provenance::HandleClass;
 use crate::pipeline::lower_inputs::{LoweringInputs, StorageImageClass};
 use crate::pipeline::sym::{ImageAccess, ImageHandleClass};
 #[cfg(test)]
@@ -1389,7 +1390,7 @@ pub fn select(
         return Err(refuse());
     }
     let slice = t.op == TexOp::WriteImageblockSlice;
-    if let Some(handle) = crate::lower::access::handle::heap_target(cx, tex)? {
+    if let Some(handle) = heap_target(cx, tex, HandleClass::Texture)? {
         let group = heap_group(cx, tex, m)?;
         if slice {
             // A slice write to a heap element writes it as a heap write does.
@@ -1403,7 +1404,7 @@ pub fn select(
         }
         return select_image(cx, (at, inst), t, &ops, ImageRef::Heap { group, handle }, m);
     }
-    let target = crate::lower::access::handle::texture_target(cx, tex, m)?;
+    let target = static_target(cx, tex, HandleClass::Texture, m)?;
     // A slot bound in an extended-range format is read, written, and sampled (the sampler
     // family's selection); its imageblock slices are not built yet.
     if slice {
@@ -2210,9 +2211,9 @@ fn read_through(
         None => None,
         Some(s) if read_sampler(cx, s) => None,
         Some(s) => {
-            let sampler = match crate::lower::access::handle::heap_sampler_target(cx, s)? {
+            let sampler = match heap_target(cx, s, HandleClass::Sampler)? {
                 Some(h) => ReadSampler::Heap(h),
-                None => match crate::lower::access::handle::sampler_target(cx, s, m)? {
+                None => match static_target(cx, s, HandleClass::Sampler, m)? {
                     HandleTarget::One(Candidate::Constexpr { global, .. }) => {
                         let Some((_, state)) =
                             cx.entry.static_samplers.iter().find(|(g, _)| *g == global)

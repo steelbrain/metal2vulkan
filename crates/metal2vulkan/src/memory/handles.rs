@@ -510,15 +510,6 @@ pub fn heap_handle(mp: &MemoryPlan, v: Value) -> Option<HandleClass> {
     }
 }
 
-/// Whether `v` is a heap texture handle (the value of an instruction).
-fn is_heap(mp: &MemoryPlan, v: Value) -> bool {
-    matches!(
-        (v, mp.repr(v)),
-        (Value::Inst(_), Some(Repr::Handle { class: HandleClass::Texture, cands }))
-            if heap_roots(mp.roots(cands))
-    )
-}
-
 /// Whether `v` is a null handle: a null, `undef`, or `poison` pointer constant, or a handle whose
 /// only root is null (`get_null_texture`).
 fn is_null_handle(e: &Entry, mp: &MemoryPlan, v: Value) -> bool {
@@ -576,17 +567,17 @@ enum MemberHandle {
     Sampler,
 }
 
-/// The heap array access of a texture handle loaded through buffer pointer `ptr` with alignment
-/// `align` (bytes): that of the argument-buffer member the load reads (`sample` and `read`
-/// members are sampled images, `write` and `read_write` members storage images, as for
-/// `[[texture(n)]]` parameters). The member is known when every offset the load may read lies in
-/// it, when the offset is a dynamic index over each of some arrays the member lies in
-/// (`strided_member`: member arrays, or the array of argument buffers the parameter points to), or
-/// when the offsets span a run of adjacent single-handle members of one access that the load's
-/// alignment keeps it at the start of (`member_run`, a `select` of two members' addresses), in the
-/// argument buffer an entry parameter binds, in each of those a `select` or `phi` of their members'
-/// addresses merges (every member of one handle kind), or in one nested in an argument buffer
-/// (`within`). A handle loaded from a plain buffer (a buffer argument that binds no argument
+/// That a handle of class `class` loaded through buffer pointer `ptr` with alignment `align`
+/// (bytes) reads an argument-buffer member that holds one; a texture's heap array access is its
+/// member's (`sample` and `read` members are sampled images, `write` and `read_write` members
+/// storage images, as for `[[texture(n)]]` parameters). The member is known when every offset the
+/// load may read lies in it, when the offset is a dynamic index over each of some arrays the member
+/// lies in (`strided_member`: member arrays, or the array of argument buffers the parameter points
+/// to), or when the offsets span a run of adjacent single-handle members of one access that the
+/// load's alignment keeps it at the start of (`member_run`, a `select` of two members' addresses),
+/// in the argument buffer an entry parameter binds, in each of those a `select` or `phi` of their
+/// members' addresses merges (every member of one handle kind), or in one nested in an argument
+/// buffer (`within`). A handle loaded from a plain buffer (a buffer argument that binds no argument
 /// buffer) at constant offsets is the bytes there ([`plain_keys`]), whose access the operations on
 /// it state (`HeapGroups`). A handle loaded from thread or threadgroup memory (a handle cell) is
 /// `Lowering(Access)`; one from a buffer whose member is not known (a pointer loaded from memory
@@ -599,11 +590,17 @@ pub fn member_access(
     body: &Body,
     ptr: Value,
     align: u64,
+    class: HandleClass,
     m: &mut Meter,
 ) -> Result<(), Error> {
-    match loaded_member(e, mp, body, ptr, align, m)?.access {
-        Some(MemberHandle::Texture(_)) | None => Ok(()),
-        Some(MemberHandle::Sampler) => Err(refused(Abc::MemberKind)),
+    let held = match loaded_member(e, mp, body, ptr, align, m)?.access {
+        Some(MemberHandle::Texture(_)) => HandleClass::Texture,
+        Some(MemberHandle::Sampler) => HandleClass::Sampler,
+        None => class,
+    };
+    match held == class {
+        true => Ok(()),
+        false => Err(refused(Abc::MemberKind)),
     }
 }
 
@@ -648,11 +645,7 @@ fn loaded_member(
     let space = e
         .module
         .value_ty(e.func, ptr)
-        .and_then(|t| e.module.types().get(t))
-        .and_then(|t| match t {
-            Type::Ptr { space } => Some(*space),
-            _ => None,
-        });
+        .and_then(|t| e.module.types().ptr_space(t));
     match space {
         Some(AddrSpace::Device | AddrSpace::Constant) => {}
         // A handle kept in thread memory: no metadata describes its bytes.
@@ -1178,23 +1171,6 @@ fn member_run(
     (hi - lo == u64::from(last.1.offset) - u64::from(first.1.offset)).then_some(j)
 }
 
-/// That a sampler handle loaded through buffer pointer `ptr` with alignment `align` reads an
-/// argument buffer's sampler member, or a plain buffer's bytes, known as for [`member_access`]; any
-/// other load is refused as there.
-pub fn sampler_member(
-    e: &Entry,
-    mp: &MemoryPlan,
-    body: &Body,
-    ptr: Value,
-    align: u64,
-    m: &mut Meter,
-) -> Result<(), Error> {
-    match loaded_member(e, mp, body, ptr, align, m)?.access {
-        Some(MemberHandle::Sampler) | None => Ok(()),
-        Some(MemberHandle::Texture(_)) => Err(refused(Abc::MemberKind)),
-    }
-}
-
 /// The argument-buffer member a load at `base` plus a dynamic multiple of each of `strides` reads,
 /// in layout `layout` of argument buffers `element` bytes apart: the member at `base` (reduced into
 /// the first argument buffer of an array of them), provided each index walks an array that holds
@@ -1397,7 +1373,7 @@ impl Working {
     ) -> Result<HeapGroups, Error> {
         for (id, _) in body.insts.iter() {
             m.tick(1)?;
-            if is_heap(mp, Value::Inst(id)) {
+            if heap_handle(mp, Value::Inst(id)) == Some(HandleClass::Texture) {
                 self.charge(map_entry_bytes::<InstId, u32>(), m)?;
                 let i = self.uf.push(m)?;
                 push_working(&mut self.seed, Seed::default(), &mut self.charged, m)?;

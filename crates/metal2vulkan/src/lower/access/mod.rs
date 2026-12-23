@@ -2150,9 +2150,9 @@ fn note_ordered(cx: &mut SelectCx<'_>, s: &AccessStrategy) {
     let ordered = |a: &Access| a.volatile || a.coherence.is_some();
     let accesses: Vec<&Access> = match s {
         AccessStrategy::Load(a) | AccessStrategy::Store(a) => vec![a],
-        AccessStrategy::Handle(
-            handle::HandleStrategy::Lookup(a) | handle::HandleStrategy::SamplerLookup(a),
-        ) => a.static_access().into_iter().collect(),
+        AccessStrategy::Handle(handle::HandleStrategy::Lookup(_, a)) => {
+            a.static_access().into_iter().collect()
+        }
         AccessStrategy::Memory(m) => {
             let mut v = Vec::new();
             if let copy::Endpoint::Buffer(a) = &m.dst {
@@ -2221,11 +2221,8 @@ fn volatile_form(s: AccessStrategy) -> Result<AccessStrategy, Error> {
         AccessStrategy::Cell(c) => AccessStrategy::Cell(c.volatile()),
         AccessStrategy::Value(p) => AccessStrategy::Value(p.volatile()?),
         AccessStrategy::Blob(b @ blob::BlobStrategy::Load(_)) => AccessStrategy::Blob(b),
-        AccessStrategy::Handle(handle::HandleStrategy::Lookup(a)) => {
-            AccessStrategy::Handle(handle::HandleStrategy::Lookup(Box::new(a.volatile())))
-        }
-        AccessStrategy::Handle(handle::HandleStrategy::SamplerLookup(a)) => AccessStrategy::Handle(
-            handle::HandleStrategy::SamplerLookup(Box::new(a.volatile())),
+        AccessStrategy::Handle(handle::HandleStrategy::Lookup(class, a)) => AccessStrategy::Handle(
+            handle::HandleStrategy::Lookup(class, Box::new(a.volatile())),
         ),
         _ => return Err(refuse(AccessCause::Volatile)),
     })

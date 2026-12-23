@@ -241,7 +241,7 @@ fn encoding(cx: &SelectCx<'_>, v: Value) -> Result<Option<Encoding>, Error> {
 }
 
 /// The leaf of an encoding at a slot aligned to `align` bytes.
-fn leaf(enc: Encoding, align: Option<Align>) -> Leaf {
+pub(super) fn leaf(enc: Encoding, align: Option<Align>) -> Leaf {
     let lanes = match enc {
         Encoding::Word | Encoding::Heap(HandleClass::Texture) => 1,
         Encoding::Pair | Encoding::Heap(_) => 2,
