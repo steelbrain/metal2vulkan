@@ -6193,10 +6193,9 @@ define internal void @_GLOBAL__sub_I_() section "air.static_init" {
     /// values and keeps it through its rounds, a different one in some processes, at a fixed
     /// environment padding with address randomization off as well, so what holds the bar is the
     /// least over processes. The tenth is wider than what an allocation made and freed at each
-    /// render encoder costs a segment, so the bar does not tell one apart; the formats held inline
-    /// are held by `tests::pass`'s
-    /// `every_device_holds_a_pass_s_colour_formats_inline_up_to_eight_attachments`, and the
-    /// argument tables one encoder hands the next by `tests::render_tables`, which count nothing.
+    /// render encoder costs a segment, so the bar does not tell one apart; the argument tables one
+    /// encoder hands the next are held by `tests::render_tables`, which counts nothing, and a
+    /// pass's formats lie in the pass (`crate::pass::Formats`).
     /// No card measured it, so it holds where the device's type is a CPU's (lavapipe's) alone.
     const SEGMENT_INSTRUCTIONS: u64 = 13_360;
 

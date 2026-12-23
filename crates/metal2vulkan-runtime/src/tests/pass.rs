@@ -7,9 +7,8 @@
 //!   format and for `A8Unorm` held in `R8_UNORM`; an integer channel's is truncated toward zero
 //!   and saturated to its width, NaN 0; a format only a shader clears (extended range, bfloat)
 //!   has none.
-//! - A pass holds its colour formats in order, inline up to Metal's eight colour attachments, in
-//!   an allocation of their own past them; under a device cfg, a pass of one to eight colour
-//!   attachments, checked and readied as a render encoder begins it, holds them inline.
+//! - A pass holds its colour formats in order, up to Metal's eight colour attachments; under a
+//!   device cfg, so does one checked and readied as a render encoder begins it.
 //! - A pass over images that render as linear colour attachments alone (surface planes,
 //!   `crate::tests::linear_planes`) renders them in place where every colour attachment is one and
 //!   nothing else is set; a resolve into one, one beside a depth or stencil attachment, and one
@@ -38,19 +37,16 @@ use crate::{ClearColor, LoadAction, PixelFormat, StoreAction};
 use ash::vk;
 use metal2vulkan::metal::format::FormatEmulation;
 
-/// A pass holds its colour formats in order, inline up to Metal's eight colour attachments and,
-/// past them (which only second planes reach), in an allocation of their own.
+/// A pass holds its colour formats in order, up to Metal's eight colour attachments.
 #[test]
-fn a_pass_holds_its_colour_formats_inline_up_to_eight() {
+fn a_pass_holds_its_colour_formats_in_order() {
     // ash's vk::Format has no Debug here, so the formats are compared as their raw values.
     let formats = |n: usize| (0..n).map(|k| vk::Format::from_raw(37 + k as i32));
-    for n in [0, 1, MAX_COLOR_ATTACHMENTS, MAX_COLOR_ATTACHMENTS + 1, 16] {
+    for n in [0, 1, MAX_COLOR_ATTACHMENTS] {
         let held = Formats::held(formats(n));
         let raw: Vec<i32> = held.as_slice().iter().map(|f| f.as_raw()).collect();
         let expected: Vec<i32> = formats(n).map(|f| f.as_raw()).collect();
         assert_eq!(raw, expected, "{n} formats");
-        let inline = matches!(held, Formats::Inline { .. });
-        assert_eq!(inline, n <= MAX_COLOR_ATTACHMENTS, "{n} formats");
     }
 }
 
@@ -293,14 +289,10 @@ mod on_device {
     }
 
     /// A pass of one to eight colour attachments, checked and readied as a render encoder begins
-    /// it (`Pass::check`, then `Pass::floats`), holds its colour formats inline, each attachment's
-    /// in order, so beginning a segment's render pass allocates nothing for them. This holds the
-    /// allocation a pass once made and freed at each render encoder for its formats out of every
-    /// build; the segment-encode instruction budget, whose processes' counts spread as far as that
-    /// allocation costs, no longer tells the two apart.
+    /// it (`Pass::check`, then `Pass::floats`), holds each attachment's colour format in order.
     #[test]
-    fn every_device_holds_a_pass_s_colour_formats_inline_up_to_eight_attachments() {
-        use crate::pass::{Formats, Pass};
+    fn every_device_holds_a_pass_s_colour_formats_in_order() {
+        use crate::pass::Pass;
         use crate::tests::draw::on_device::target;
         let formats = [
             PixelFormat::RGBA8Unorm,
@@ -333,19 +325,8 @@ mod on_device {
                     .map(|t| t.as_ref().map_or(0, |t| t.attachment.format.as_raw()))
                     .collect();
                 assert_eq!(held, each, "{name}: {count} attachments' formats, in order");
-                let inline = matches!(pass.formats, Formats::Inline { .. });
-                assert!(
-                    inline && held.len() == count,
-                    "{name}: a pass of {count} colour attachments holds {} formats, {}",
-                    held.len(),
-                    if inline {
-                        "inline"
-                    } else {
-                        "in an allocation of their own"
-                    }
-                );
             }
-            println!("{name}: passes of 1 to 8 colour attachments hold their formats inline");
+            println!("{name}: passes of 1 to 8 colour attachments hold their formats in order");
         });
     }
 

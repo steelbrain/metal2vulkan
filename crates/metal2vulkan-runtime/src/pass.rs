@@ -1080,8 +1080,8 @@ pub(crate) struct Pass {
     /// the colour formats a render pipeline state's content renders into the pass with
     /// (`RenderCompiled::renders_into`, at each set of a state), one slice made at
     /// [`check`](Self::check) and again where [`floats`](Self::floats) puts a target's image of
-    /// floats in its place. Up to eight are held in the pass ([`Formats`]), as each render encoder
-    /// makes its pass.
+    /// floats in its place. They are held in the pass ([`Formats`]), as each render encoder makes
+    /// its pass.
     pub(crate) formats: Formats,
     /// The depth attachment and the stencil attachment: one view of one image where both are set
     /// (`Pass::check`), each with its own load, store and clear.
@@ -1391,34 +1391,15 @@ impl Pass {
             unsafe { objects.begin(device, command, self, resumed) };
             return;
         }
-        let color_count = self.colors.len() + self.planes.len();
-        let mut stack = [vk::RenderingAttachmentInfo::default(); MAX_COLOR_ATTACHMENTS];
-        let mut spilled;
-        let colors: &[vk::RenderingAttachmentInfo] = if color_count <= MAX_COLOR_ATTACHMENTS {
-            let mut n = 0;
-            for c in &self.colors {
-                stack[n] = c
-                    .as_ref()
-                    .map_or_else(Default::default, |t| t.info(resumed));
-                n += 1;
+        // `check` refuses a pass of more.
+        let mut colors = [vk::RenderingAttachmentInfo::default(); MAX_COLOR_ATTACHMENTS];
+        let count = self.colors.len() + self.planes.len();
+        let targets = (self.colors.iter().map(Option::as_ref)).chain(self.planes.iter().map(Some));
+        for (info, target) in colors.iter_mut().zip(targets) {
+            if let Some(target) = target {
+                *info = target.info(resumed);
             }
-            for t in &self.planes {
-                stack[n] = t.info(resumed);
-                n += 1;
-            }
-            &stack[..n]
-        } else {
-            spilled = Vec::with_capacity(color_count);
-            spilled.extend(
-                (self.colors.iter())
-                    .map(|c| {
-                        c.as_ref()
-                            .map_or_else(Default::default, |t| t.info(resumed))
-                    })
-                    .chain(self.planes.iter().map(|t| t.info(resumed))),
-            );
-            &spilled
-        };
+        }
         let depth = self.depth.as_ref().map(|t| t.info(resumed));
         let stencil = self.stencil.as_ref().map(|t| t.info(resumed));
         let [width, height] = self.reach;
@@ -1428,7 +1409,7 @@ impl Pass {
                 extent: vk::Extent2D { width, height },
             })
             .layer_count(self.layers)
-            .color_attachments(colors);
+            .color_attachments(&colors[..count]);
         if let Some(depth) = &depth {
             info = info.depth_attachment(depth);
         }
@@ -2141,24 +2122,18 @@ fn resolve(
 }
 
 /// The colour formats of a pass ([`Pass::formats`]): each colour attachment's by index,
-/// `UNDEFINED` for an absent one, then each second plane's. Up to [`MAX_COLOR_ATTACHMENTS`] are
-/// held in the pass, so a pass of Metal's colour attachments alone allocates nothing for them;
-/// more, which only second planes reach, are held in an allocation of their own. Eight inline
-/// keep the render encoder, which holds its pass, within its size bound (`tests::command`).
-pub(crate) enum Formats {
-    /// The first `len` of `formats`.
-    Inline {
-        len: u8,
-        formats: [vk::Format; MAX_COLOR_ATTACHMENTS],
-    },
-    /// More than [`MAX_COLOR_ATTACHMENTS`].
-    Spilled(Box<[vk::Format]>),
+/// `UNDEFINED` for an absent one, then each second plane's, at most [`MAX_COLOR_ATTACHMENTS`] in
+/// all ([`Pass::check`]). They are held in the pass, so beginning one allocates nothing for them.
+pub(crate) struct Formats {
+    /// How many of `formats` the pass has, its first.
+    len: u8,
+    formats: [vk::Format; MAX_COLOR_ATTACHMENTS],
 }
 
 impl Formats {
     /// No format.
     const fn none() -> Formats {
-        Formats::Inline {
+        Formats {
             len: 0,
             formats: [vk::Format::UNDEFINED; MAX_COLOR_ATTACHMENTS],
         }
@@ -2173,29 +2148,19 @@ impl Formats {
         Formats::held(colors.chain(planes.iter().map(format)))
     }
 
-    /// `formats`, in order: inline where they are at most [`MAX_COLOR_ATTACHMENTS`].
-    pub(crate) fn held(formats: impl Iterator<Item = vk::Format> + Clone) -> Formats {
-        let mut held = [vk::Format::UNDEFINED; MAX_COLOR_ATTACHMENTS];
-        let mut len = 0;
-        for format in formats.clone() {
-            if len == MAX_COLOR_ATTACHMENTS {
-                return Formats::Spilled(formats.collect());
-            }
-            held[len] = format;
-            len += 1;
+    /// `formats`, in order, at most [`MAX_COLOR_ATTACHMENTS`].
+    pub(crate) fn held(formats: impl Iterator<Item = vk::Format>) -> Formats {
+        let mut held = Formats::none();
+        for format in formats {
+            held.formats[usize::from(held.len)] = format;
+            held.len += 1;
         }
-        Formats::Inline {
-            len: len as u8,
-            formats: held,
-        }
+        held
     }
 
     /// The formats, in order.
     pub(crate) fn as_slice(&self) -> &[vk::Format] {
-        match self {
-            Formats::Inline { len, formats } => &formats[..usize::from(*len)],
-            Formats::Spilled(formats) => formats,
-        }
+        &self.formats[..usize::from(self.len)]
     }
 }
 
