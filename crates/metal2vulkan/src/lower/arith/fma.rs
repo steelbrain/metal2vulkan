@@ -6,13 +6,11 @@
 //! ([`Route::Native`]) on every profile, within Vulkan's precision rather than rounded once
 //! (`PrecisionNote::NativeFma`).
 //!
-//! A `half` one takes [`Route::F16Native`] where the profile computes `half` under the 16-bit
-//! float controls
-//! ([`narrow::half_controls`]): the device's `Fma` on 16-bit floats between the same exact
+//! A `half` one takes [`Route::F16Native`] where the profile has `shaderFloat16`
+//! ([`narrow::half_in_16_bits`]): the device's `Fma` on 16-bit floats between the same exact
 //! conversions, which the module's 16-bit holding then removes (`spirv::half_hold`), so the
 //! operands and the result stay 16-bit floats. Its precision is Vulkan's for `Fma`, inherited from
-//! an `OpFMul` followed by an `OpFAdd`, each correctly rounded to `half` under the controls'
-//! `RoundingModeRTE`, where Metal's rounds once: noted `PrecisionNote::NativeFma`, as
+//! an `OpFMul` followed by an `OpFAdd`, each correctly rounded to `half`, where Metal's rounds once: noted `PrecisionNote::NativeFma`, as
 //! [`Route::Native`] is. Every other `half` one takes [`Route::Native`]: the device's `float`
 //! `Fma` of the operands held in `float`, whose product is exact there, rounded to `half`.
 
@@ -27,8 +25,7 @@ use crate::spirv::ir::{ConvOp, GlslOp, Type};
 /// How a fused multiply-add computes its result.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Route {
-    /// A `half` fused multiply-add by the device's `Fma` on 16-bit floats under the 16-bit float
-    /// controls: within Vulkan's precision rather than rounded once (`PrecisionNote::NativeFma`)
+    /// A `half` fused multiply-add by the device's `Fma` on 16-bit floats: within Vulkan's precision rather than rounded once (`PrecisionNote::NativeFma`)
     /// ([`half_route`]).
     F16Native,
     /// The device's `GLSL.std.450 Fma` on the `float` lanes (a `half`'s held in `float`, its
@@ -50,8 +47,8 @@ pub const F16_NATIVE: &str = "arith.fma.f16.native";
 /// See [`F16_NATIVE`].
 pub const NATIVE: &str = "arith.fma.native";
 
-/// The `half` route profile `p` offers: [`Route::F16Native`] where the profile computes under the
-/// 16-bit float controls (`narrow::half_controls`), else the device's `float` `Fma` rounded to
+/// The `half` route profile `p` offers: [`Route::F16Native`] where the profile has
+/// `shaderFloat16` (`narrow::half_in_16_bits`), else the device's `float` `Fma` rounded to
 /// `half` ([`Route::Native`]).
 pub fn half_route(p: &DeviceProfile) -> Route {
     match narrow::half_in_16_bits(p) {

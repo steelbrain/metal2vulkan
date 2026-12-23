@@ -1301,7 +1301,7 @@ impl FloatFn {
 /// where the module defines it. A `half` function is its `float` function rounded, its zeros' signs
 /// and NaNs' signs that function's: a `half` `fmod`'s zero remainder the dividend's sign, as the
 /// `float` remainder keeps it ([`FloatFn::half_zero_of_float`]). A `half` `sqrt` is the device's
-/// 16-bit `Sqrt` where the module computes under the 16-bit float controls
+/// 16-bit `Sqrt` where the module computes `half` in 16 bits
 /// (`ModuleBuilder::sixteen_bit_half`, [`sqrt_16`]).
 pub fn float_fn(
     fb: &mut FunctionBuilder<'_>,
@@ -1402,8 +1402,10 @@ pub(super) fn pow_const_int(
 /// widened, exactly. Vulkan bounds the 16-bit `Sqrt` as it does the `float` one, inherited from
 /// `1 / InverseSqrt` (2 ulp, then the division's 2.5), here in `half` ulp, where Metal's precise
 /// `sqrt` is correctly rounded (`PrecisionNote::NativeTranscendentals`). The module computes in 16 bits
-/// ([`narrow::computes_in_16_bits`]), so its entry declares the 16-bit float controls, under which
-/// a denormal operand and result are kept and a zero's sign, an infinity and a NaN are IEEE 754's.
+/// ([`narrow::computes_in_16_bits`]), so its entry declares the 16-bit float controls the device
+/// offers and Vulkan allows ([`narrow::controlled_modes`]): under `DenormPreserve` a denormal operand
+/// and result are kept, and under `SignedZeroInfNanPreserve` a zero's sign, an infinity and a NaN are
+/// IEEE 754's.
 fn sqrt_16(fb: &mut FunctionBuilder<'_>, f: Form, a: Value) -> BResult<Value> {
     let (h, w) = (float_ty(fb, f.lanes, 16)?, float_ty(fb, f.lanes, 32)?);
     let x = fb.convert(ConvOp::FConvert, a, h)?;

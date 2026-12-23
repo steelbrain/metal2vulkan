@@ -159,7 +159,7 @@ pub struct ModuleBuilder {
     /// Whether a `half`'s NaN bits are the device's conversion's under the float controls
     /// ([`ModuleBuilder::native_half_nans`]).
     native_half_nans: bool,
-    /// Whether the module computes `half` under the 16-bit float controls
+    /// Whether the module computes `half` on the device's 16-bit instructions
     /// ([`ModuleBuilder::sixteen_bit_half`]).
     sixteen_bit_half: bool,
 }
@@ -269,15 +269,15 @@ impl ModuleBuilder {
         self.native_half_nans
     }
 
-    /// Set whether the module computes `half` under the 16-bit float controls
-    /// (`lower::arith::narrow::half_controls`): a `half` `/` and `sqrt` are then the device's
+    /// Set whether the module computes `half` on the device's 16-bit instructions
+    /// (`lower::arith::narrow::half_in_16_bits`): a `half` `/` and `sqrt` are then the device's
     /// 16-bit instructions. Emission sets it from the profile; a builder that never sets it
     /// computes them in `f32`.
-    pub fn set_sixteen_bit_half(&mut self, controls: bool) {
-        self.sixteen_bit_half = controls;
+    pub fn set_sixteen_bit_half(&mut self, sixteen_bits: bool) {
+        self.sixteen_bit_half = sixteen_bits;
     }
 
-    /// Whether the module computes `half` under the 16-bit float controls
+    /// Whether the module computes `half` on the device's 16-bit instructions
     /// ([`ModuleBuilder::set_sixteen_bit_half`]), whatever its [`QuantizeForm`]: a driver may fold
     /// the conversion's round trip yet keep its 16-bit instructions' rounding.
     pub fn sixteen_bit_half(&self) -> bool {

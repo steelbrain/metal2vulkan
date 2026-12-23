@@ -89,8 +89,8 @@ pub(super) fn shuffle_tree(g: &GroupPlan) -> bool {
 }
 
 /// Whether the module computes a `half` operation of form `f` on the device's 16-bit instructions,
-/// as it computes `half` `+` and `*` (`lower::arith`): it computes `half` under the 16-bit float
-/// controls (`narrow::half_controls`) and `f` is a `half` of one to four lanes, the forms
+/// as it computes `half` `+` and `*` (`lower::arith`): the profile has `shaderFloat16`
+/// (`narrow::half_in_16_bits`) and `f` is a `half` of one to four lanes, the forms
 /// `ops::f16_binary` takes. The 16-bit instruction keeps its rounding on a driver that folds a
 /// conversion's round trip, where an `f32` operation rounded by the conversion pair would not.
 pub(super) fn sixteen_bit_half(fb: &mut FunctionBuilder<'_>, f: Form) -> bool {

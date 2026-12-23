@@ -21,24 +21,26 @@
 //! ([`quantizes`]); a texel's `half` takes [`round`] and keeps the NaN the device decoded
 //! ([`round_texel`]) unless the profile leaves NaN bits to the device under native half rounding
 //! or the float controls; `bfloat` rounds through an
-//! exact integer round-to-nearest-even of the `f32` bits. Where the device's 16-bit `+ - *`, kept
-//! apart, is Metal's `half` arithmetic and the profile has `shaderFloat16`, a `half` `+ - *` is
-//! that instruction between exact conversions instead, with no rounding here (`ops::f16_binary`):
-//! under those float controls ([`half_controls`]), which make it so by the Vulkan spec and which the entry then
-//! declares ([`computes_in_16_bits`]), on a driver that folds the conversion's round trip too
-//! (NVIDIA's: the fold is the pair's, a 16-bit instruction keeps its rounding). A driver's compiler
+//! exact integer round-to-nearest-even of the `f32` bits. Where the profile has `shaderFloat16`
+//! ([`half_in_16_bits`]) a `half` `+ - *` is the device's 16-bit instruction between exact
+//! conversions instead, kept apart, with no rounding here (`ops::f16_binary`): Metal's `half`
+//! arithmetic by the Vulkan spec under those float controls ([`half_controls`]), the device's
+//! direction of rounding without 16-bit `RoundingModeRTE`, and on a driver that folds the
+//! conversion's round trip too (NVIDIA's: the fold is the pair's, a 16-bit instruction keeps its
+//! rounding). The entry declares each of those controls the device offers and Vulkan allows
+//! ([`controlled_modes`]). A driver's compiler
 //! may compute that 16-bit arithmetic in `float` and leave it unrounded all the same (Intel's
 //! Windows driver on a UHD Graphics 630 does), so a module holding a 16-bit `+ - * /` or fused
 //! multiply-add records `PrecisionNote::NativeHalfConversion` on every device
 //! ([`computes_half_arithmetic`]), a static note of the rounding. There the emitted
 //! module holds every exact `half` at 16 bits, its moves, minimums, maximums and clamps, its
 //! demotion variables and thread arrays, and its `dot` and `mix`, 16-bit instructions
-//! (`spirv::half_hold`); a `half` `/` and `sqrt` under those controls are the device's 16-bit
+//! (`spirv::half_hold`); a `half` `/` and `sqrt` there are the device's 16-bit
 //! `OpFDiv` and `Sqrt` between exact conversions too, within Vulkan's bounds for them
 //! (`super::divide`, `super::math`). For
 //! `+ - * /` and square root the double rounding (the exact result to `f32`, then to the narrow format) is innocuous, because `f32`
 //! carries at least `2p + 2` significand bits for both formats; a `half` fused multiply-add's is
-//! not, so it is the device's 16-bit one where that is Metal's, and else the device's `f32` one
+//! not, so it is the device's 16-bit one with `shaderFloat16`, and else the device's `f32` one
 //! rounded to `half`, noted (`super::fma`), and a `bfloat` one is corrected ([`bf16_fma`]).
 //!
 //! A `half` read from its bits is the device's widening of them on every profile ([`from_bits`]):
@@ -1599,9 +1601,8 @@ fn has_bit(bits: &[u64], v: Value) -> bool {
 /// Whether module `m` computes in 16-bit floats: an `OpFAdd`, `OpFSub`, `OpFMul` or `OpFDiv`, or a
 /// `GLSL.std.450 Fma` or `Sqrt` whose result is a 16-bit float or a vector of
 /// them, the device's own `half` arithmetic (`super::ops::f16_binary`, `super::fma`,
-/// `super::divide`, `super::math`'s `sqrt`). Under the 16-bit float controls
-/// ([`QuantizeForm::Controlled`]) the entry then declares [`controlled_modes`], which make that
-/// arithmetic Metal's. One pass over the instructions.
+/// `super::divide`, `super::math`'s `sqrt`). The entry then declares
+/// [`controlled_modes`], all three of which make that arithmetic Metal's. One pass over the instructions.
 pub fn computes_in_16_bits(m: &TypedModule) -> bool {
     sixteen_bit_arithmetic(m, true)
 }

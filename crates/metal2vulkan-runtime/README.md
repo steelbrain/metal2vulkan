@@ -6666,8 +6666,8 @@ cache is answered compile-required on both.
   reads the lane across the block: in rounds one and two by a quad swap where the stage takes quad
   instructions (a shuffle-xor elsewhere), in the others by a shuffle-xor. Where part of the SIMD
   group may take part it reads that block's first lane found by a ballot, by an indexed shuffle. A
-  `half` sum or product is Metal's tree of rounded `half` operations: held at 16 bits where the
-  module computes `half` under the 16-bit float controls (the 16-bit floats query), and in `float`
+  `half` sum or product is Metal's tree of rounded `half` operations: held at 16 bits with
+  `shaderFloat16` (the 16-bit floats query), and in `float`
   rounded to `half` each round elsewhere; the emulated tier keeps its workgroup tree. Where the
   device's reduction was faster the tree costs GPU time, most where part of the SIMD group takes
   part: the device's reduction fills the lanes that do not with the identity, and a shader cannot
@@ -7205,9 +7205,8 @@ cache is answered compile-required on both.
   128-iteration loop of one 16-byte device read fully. On an RX 7900 XTX, with neighbouring
   threads 976 bytes apart in a 64 KiB table, that loop took 207 to 209 µs unrolled against 105 to
   113 µs rolled; over 16 KiB and 256 KiB tables the unrolled loop was 7 to 17% faster.
-- A `half` `fma` on a device that computes `half` in 16 bits under the 16-bit float controls
-  (`shaderFloat16`, with 16-bit `RoundingModeRTE` and `SignedZeroInfNanPreserve`, and
-  `DenormPreserve` where offered) is the device's 16-bit `Fma` (`PrecisionNote::NativeFma`). Vulkan
+- A `half` `fma` on a device with `shaderFloat16` is the device's 16-bit `Fma`
+  (`PrecisionNote::NativeFma`), whichever 16-bit float controls the device offers. Vulkan
   gives `Fma` the precision of a multiply followed by an add, each rounded, where Metal's rounds
   once. RADV (Mesa 26.2.6) on an RX 7900 XTX does not round it once: over a chain of 1,024
   dependent `half` `fma`s, 1,622,016 lanes ended up to 9 `half` ulp from Metal's. NVIDIA's driver
@@ -10109,7 +10108,7 @@ The others, but unified image layouts, are one feature each:
 
 | Optional feature | Structure | Used for |
 |---|---|---|
-| `shaderFloat16` | `VkPhysicalDeviceVulkan12Features` | `half` arithmetic in 16 bits, under the 16-bit float controls `shaderRoundingModeRTEFloat16` and `shaderSignedZeroInfNanPreserveFloat16` (`VkPhysicalDeviceVulkan12Properties`) with `shaderDenormPreserveFloat16` where offered; without it a half denormal may flush to zero (`PrecisionNote::DeviceHalfDenormals`) |
+| `shaderFloat16` | `VkPhysicalDeviceVulkan12Features` | `half` arithmetic on the device's 16-bit instructions. The entry declares each of 16-bit `RoundingModeRTE`, `DenormPreserve` and `SignedZeroInfNanPreserve` the device offers (`VkPhysicalDeviceVulkan12Properties`) and its independence properties allow; without the first the rounding's direction is the device's (`PrecisionNote::NativeHalfConversion`), without the second a half denormal may flush to zero (`PrecisionNote::DeviceHalfDenormals`), without the third a zero's sign, an infinity and a NaN are the device's (`PrecisionNote::DeviceSignedZeroInfNan`) |
 | `shaderStorageImageReadWithoutFormat` | `VkPhysicalDeviceFeatures` | reads of read-write textures of any format; where it is false, each format's `VK_FORMAT_FEATURE_2_STORAGE_READ_WITHOUT_FORMAT_BIT` answers |
 | `shaderBufferInt64Atomics` | `VkPhysicalDeviceVulkan12Features` | 64-bit atomics on buffers |
 | `shaderSharedInt64Atomics` | `VkPhysicalDeviceVulkan12Features` | 64-bit atomics on threadgroup memory |

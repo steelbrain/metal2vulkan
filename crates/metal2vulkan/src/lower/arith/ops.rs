@@ -281,8 +281,9 @@ pub fn f16_binary_words(f: Form) -> u32 {
 /// ([`narrow::round`]), so no conversion barrier and no conversion pair, which a device's compiler
 /// spends most on (ANV's register allocation grows with the values the pairs add).
 ///
-/// The instruction is Metal's, by the Vulkan spec, in an entry declaring the 16-bit float controls the module's roundings take
-/// ([`narrow::controlled_modes`]): the precision table "for IEEE754 half- (16 bit) and single- (32
+/// The instruction is Metal's, by the Vulkan spec, in an entry declaring the three 16-bit float
+/// controls ([`narrow::controlled_modes`]), and within the notes the module records for one the
+/// entry cannot declare: the precision table "for IEEE754 half- (16 bit) and single- (32
 /// bit) precision instructions" lists `OpFAdd`, `OpFSub` and `OpFMul` as "Correctly rounded",
 /// "according to IEEE 754 roundTiesToEven" under `RoundingModeRTE`, `DenormPreserve` keeps
 /// denormal operands and results, and `SignedZeroInfNanPreserve` the zero signs IEEE 754 gives. That

@@ -1,11 +1,10 @@
-//! `half` values held as 16-bit floats, in a module that computes `half` in 16 bits under the
-//! 16-bit float controls.
+//! `half` values held as 16-bit floats, in a module that computes `half` in 16 bits.
 //!
 //! The lowering holds a `half` widened in an `f32` (`lower::arith::narrow`): a 16-bit `+ - * /`
 //! or `sqrt` narrows its operands, computes and widens its result, and every other operation on `half`
 //! values (a minimum, a select, a dot product, a store to a demotion variable or a thread array)
-//! reads the widened `f32`. Where the module computes in 16 bits under the float controls
-//! (`narrow::half_controls`, `narrow::computes_in_16_bits`), the device's native form of `half`
+//! reads the widened `f32`. Where the module computes in 16 bits
+//! (`narrow::half_in_16_bits`, `narrow::computes_in_16_bits`), the device's native form of `half`
 //! arithmetic is its 16-bit instruction, so [`hold`] holds those values at 16 bits, from the
 //! module's structure alone:
 //!
@@ -27,7 +26,8 @@
 //! - **Rounded operations.** A sum, difference, product, product by a scalar, dot product or `mix`
 //!   of exact halves whose every use narrows it to 16 bits (a `half` computed in `float` and
 //!   rounded) is the device's 16-bit instruction. A sum, difference and product are correctly
-//!   rounded under the float controls, the same `half` as the `float` one rounded once (`f32`
+//!   rounded, to nearest even under 16-bit `RoundingModeRTE` and in the direction the device
+//!   chooses without it, the same `half` as the `float` one rounded once so (`f32`
 //!   carries at least `2p + 2` bits); a dot product and a `mix` are the device's 16-bit `OpDot`
 //!   and `FMix`, within the bounds `PrecisionNote::NativeDot` and `PrecisionNote::NativeMix`
 //!   record for them, which every `half` one records.
@@ -1025,7 +1025,7 @@ fn rebuild(
 }
 
 /// Hold `m`'s `half` values at 16 bits (the module docs), where it computes `half` in 16 bits;
-/// the caller asks only under the 16-bit float controls (`narrow::half_controls`): on a driver
+/// the caller asks only with `shaderFloat16` (`narrow::half_in_16_bits`): on a driver
 /// that folds the conversion's round trip (NVIDIA's) a narrowing a held value reads at 16 bits is
 /// no round trip. What no
 /// instruction reads afterwards leaves the module, and its interface and requirements are derived

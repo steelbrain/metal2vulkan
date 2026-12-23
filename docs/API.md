@@ -3073,8 +3073,8 @@ category, and says what makes an operation carry the note and what may differ. E
   Native device maths: the module computes a `float` or `half` math-library function by the device's
   own `GLSL.std.450` instruction (`exp`, `log`, `pow`, `sinh`, `cosh` and `tanh` among them; a
   composition of the device's `Exp2` and `Log2` only for `exp10` and `log10`, which no instruction
-  is); `fast::sqrt` the device's `Sqrt`, and a `half` `sqrt` its 16-bit `Sqrt` where the module
-  computes `half` in 16 bits under the 16-bit float controls; the fast `sin`, `cos`, `tan`, `sinh`,
+  is); `fast::sqrt` the device's `Sqrt`, and a `half` `sqrt` its 16-bit `Sqrt` on a device with
+  `shaderFloat16`; the fast `sin`, `cos`, `tan`, `sinh`,
   `cosh`, `tanh` and `atanh` the device's instructions, not MSL's fast-math formulas (`fast::sin` of
   `1e7` is the device's sine, where Metal answers `+0`; `fast::tanh(45)` is `1`, where Metal answers
   NaN); `fabs`, `sign` and `fract` the device's `FAbs`, `FSign` and `Fract`, their special operands
@@ -3100,15 +3100,13 @@ category, and says what makes an operation carry the note and what may differ. E
   maths: a precise `float` or `half` division, or Metal's fast division or reciprocal, is the
   device's `OpFDiv`, on every device: within Vulkan's 2.5 ulp, where
   Metal's precise division is correctly rounded. A `half` one is the `float` quotient rounded to
-  `half`, or, where the module computes `half` in 16 bits under the 16-bit float controls, the
-  device's 16-bit `OpFDiv`: within 2.5 `half` ulp, its divisor scaled by a power of two into
+  `half`, or, on a device with `shaderFloat16`, the device's 16-bit `OpFDiv`: within 2.5 `half` ulp, its divisor scaled by a power of two into
   `[2^-14, 2^14]`.
 - `metal2vulkan-degrade-native-fma` (precision). `PrecisionNote::NativeFma`: Native device maths: a
-  `float` fused multiply-add, or a `half` one outside the 16-bit float controls, is the device's
+  `float` fused multiply-add, or a `half` one on a device without `shaderFloat16`, is the device's
   `GLSL.std.450 Fma` (on the
   `half` operands held in `float`, its result rounded to `half`), where Metal's rounds once. On a
-  device that computes `half` in 16 bits under the 16-bit float controls, a `half` one is the
-  device's 16-bit `Fma` on the `half` operands. Recorded bound: a `half` result
+  device with `shaderFloat16` a `half` one is the device's 16-bit `Fma` on the `half` operands. Recorded bound: a `half` result
   held in `float` within one `half` ulp of Metal's; a `float` one, and a 16-bit one, within half an
   ulp of the product plus half an ulp of the result, in its own format, but where the unfused
   product overflows: an unfused `half` product can overflow where Metal's fused result is finite,
@@ -3171,11 +3169,13 @@ category, and says what makes an operation carry the note and what may differ. E
   `float` addition, subtraction, multiply or fused multiply-add computing the value into the
   narrowing and round its exact result once (RADV's does, one `half` ulp from Metal's where the
   `float` result lies on a `half` midpoint), so a pipeline that rounds through the pair records the
-  note there too, a static note of the rounding. Under those controls a `half` `+`, `-`, `*`, `/`
-  and `sqrt` are the device's 16-bit instructions between exact conversions, Metal's by the Vulkan
-  spec, but a driver's compiler may compute them in `float` and leave them unrounded, so a pipeline
+  note there too, a static note of the rounding. With `shaderFloat16` a `half` `+`, `-`, `*`, `/`
+  and `sqrt` are the device's 16-bit instructions between exact conversions. Under those controls
+  they are Metal's by the Vulkan spec; without `RoundingModeRTE` the spec has the 16-bit `+`, `-`
+  and `*` correctly rounded in a direction the device chooses, as it has the conversion. A driver's
+  compiler may also compute them in `float` and leave them unrounded, so a pipeline
   holding a 16-bit `+`, `-`, `*`, `/` or fused multiply-add records the note too, on every device, a
-  static note of the rounding (a `sqrt` alone does not). Intel's Windows driver 101.2145 on a UHD
+  static note of the rounding (a `sqrt` alone only without those controls). Intel's Windows driver 101.2145 on a UHD
   Graphics 630 does so: a tree of three 16-bit `OpFAdd`s, or `Fma`s of a product, each decorated
   `NoContraction` under all three 16-bit controls, on 4,096 invocations, matched neither the `half`
   tree nor the `float` tree rounded once on 2,284 sums and 4,080 products, each printed one a
@@ -3188,21 +3188,28 @@ category, and says what makes an operation carry the note and what may differ. E
   conversion without them, and `GLSL.std.450 UnpackHalf2x16` and `PackHalf2x16` on every device
   without `shaderFloat16`. A half denormal may read or encode as the zero of its sign.
 - `metal2vulkan-degrade-device-half-denormals` (precision). `PrecisionNote::DeviceHalfDenormals`:
-  half denormals may flush to zero where Metal preserves them. The module computes `half` under
-  the 16-bit float controls on a device that offers `shaderFloat16` with 16-bit `RoundingModeRTE`
-  and `SignedZeroInfNanPreserve` but not 16-bit `DenormPreserve`, so its entry declares
-  those two and no denormal mode: a `half` `+`, `-`, `*`, `/`, `sqrt` and fused multiply-add are
-  the device's 16-bit instructions, its `half` values are held at 16 bits, a `float` rounds to
-  `half` through the conversion and its widening, and a `half` widens from and narrows to its bits
-  by the device's conversion, each Metal's but for a half denormal (a magnitude below `2^-14`),
-  operand or result, which the device may read or answer as the zero of its sign (and but for the
-  rounding `metal2vulkan-degrade-native-half-conversion` records for the 16-bit arithmetic and
-  the conversion pair). Recorded by
-  every module that declares those controls on such a device, and by no other: a device with
-  16-bit `DenormPreserve` declares it too and records nothing, and a device lacking another
-  control computes `half` in `float` (`metal2vulkan-degrade-native-half-conversion`,
-  `metal2vulkan-degrade-native-half-quantize`). Run on lavapipe (Mesa 26.2.4 in the pinned
-  lavapipe image), whose controls have this shape. Turnip on an Adreno GPU before the 8xx series
+  half denormals may flush to zero where Metal preserves them. The module holds a `half` at 16 bits
+  on a device with `shaderFloat16` whose entries declare no 16-bit `DenormPreserve`, so the Vulkan
+  spec leaves a 16-bit denormal to the device: a `half` `+`, `-`, `*`, `/`, `sqrt` and fused
+  multiply-add on the device's 16-bit instructions, a `half` value held at 16 bits, a `float`
+  rounded to `half` through the conversion and its widening, and a `half` widened from its bits or
+  narrowed to them may read or answer a half denormal (a magnitude below `2^-14`), operand or
+  result, as the zero of its sign. An entry that does any of these declares each 16-bit float
+  control the device offers and Vulkan's independence rules allow, refuses nothing for a missing
+  one, and records a note for it:
+  - `RoundingModeRTE` missing (not offered, or tied by `roundingModeIndependence` to a width it is
+    not offered for: MoltenVK and KosmicKrisp on the M3): the direction of each rounding to `half`
+    is the device's, `metal2vulkan-degrade-native-half-conversion`, which a pipeline of 16-bit
+    arithmetic records on every device;
+  - `DenormPreserve` missing (not offered; tied by `denormBehaviorIndependence` to a 64-bit one not
+    offered; or tied to `float`'s, whose denormals the translation leaves to the device): this note;
+  - `SignedZeroInfNanPreserve` missing: a zero's sign, an infinity and a NaN are the device's,
+    `metal2vulkan-degrade-device-signed-zero-inf-nan`.
+
+  Recorded by every such module, and by no other: a device with 16-bit `DenormPreserve` declares it
+  and records nothing, and a device without `shaderFloat16` computes `half` in `float`
+  (`metal2vulkan-degrade-native-half-quantize`). Run on lavapipe (Mesa 26.2.4 in the pinned
+  lavapipe image). Turnip on an Adreno GPU before the 8xx series
   reports the same controls (Mesa 26.3.1's `tu_device.cc`): not measured on a tile-based phone
   GPU; no such device in the lab.
 - `metal2vulkan-degrade-native-half-quantize` (precision). `PrecisionNote::NativeHalfQuantize`:
@@ -3274,11 +3281,11 @@ category, and says what makes an operation carry the note and what may differ. E
 - `metal2vulkan-degrade-native-dot` (precision). `PrecisionNote::NativeDot`: Native device maths:
   Metal's `dot` on `float` and `half` is the device's `OpDot` (a `half` one summed in `float` and
   rounded once to `half`, or the device's 16-bit `OpDot` where the module computes `half` in 16
-  bits under the 16-bit float controls), not Metal's fused chain of its products, on every device.
+  bits), not Metal's fused chain of its products, on every device.
 - `metal2vulkan-degrade-native-mix` (precision). `PrecisionNote::NativeMix`: Native device maths:
   Metal's `mix(x, y, t)` on `float` and `half` is the device's `FMix` (a `half` one computed in
   `float` and rounded once to `half`, or the device's 16-bit `FMix` where the module computes
-  `half` in 16 bits under the 16-bit float controls), not Metal's `fma(t, y, fma(-t, x, x))`, on
+  `half` in 16 bits), not Metal's `fma(t, y, fma(-t, x, x))`, on
   every device.
 - `metal2vulkan-degrade-native-logic-operation` (precision).
   `PrecisionNote::NativeLogicOperation`: A render pipeline's private logic operation (other than

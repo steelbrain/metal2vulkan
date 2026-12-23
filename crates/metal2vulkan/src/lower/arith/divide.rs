@@ -48,7 +48,7 @@ pub fn native_words(f: Form) -> u32 {
 /// divisor past `2^126` first scaled by `2^-2` into that range (exactly, but where the dividend
 /// becomes a denormal, whose quotient by such a divisor Metal flushes to zero anyway).
 ///
-/// On `half`, in a module that computes under the 16-bit float controls
+/// On `half`, in a module that computes `half` in 16 bits
 /// (`ModuleBuilder::sixteen_bit_half`), the device's 16-bit `OpFDiv` ([`native_16`]); otherwise the
 /// `float` quotient of the widened operands, as on `float`, rounded to `half`.
 pub fn native(fb: &mut FunctionBuilder<'_>, f: Form, x: Value, y: Value) -> BResult<Value> {
@@ -84,8 +84,10 @@ fn scaled(fb: &mut FunctionBuilder<'_>, f: Form, x: Value, y: Value) -> BResult<
 /// scaled down becomes an inexact denormal (`|x| < 2^-12`), whose quotient by such a divisor is
 /// below `2^-26` and rounds to the zero of its sign, or the dividend scaled up overflows
 /// (`|x| >= 64`), whose quotient by such a divisor overflows too. The module computes in 16 bits
-/// ([`narrow::computes_in_16_bits`]), so its entry declares the 16-bit float controls, under which
-/// denormal operands and results are kept and zeros' signs, infinities and NaNs are IEEE 754's.
+/// ([`narrow::computes_in_16_bits`]), so its entry declares the 16-bit float controls the device
+/// offers and Vulkan allows ([`narrow::controlled_modes`]): under `DenormPreserve` denormal operands
+/// and results are kept, and under `SignedZeroInfNanPreserve` zeros' signs, infinities and NaNs are
+/// IEEE 754's.
 fn native_16(fb: &mut FunctionBuilder<'_>, f: Form, x: Value, y: Value) -> BResult<Value> {
     let (h, w) = (float_ty(fb, f.lanes, 16)?, float_ty(fb, f.lanes, 32)?);
     let x = fb.convert(ConvOp::FConvert, x, h)?;

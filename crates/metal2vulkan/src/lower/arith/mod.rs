@@ -731,8 +731,8 @@ pub struct ArithPlan {
     /// texel takes the rounding's NaN (`narrow::round_texel`). Decided by [`finish`], on every
     /// profile that rounds so.
     pub native_half_nans: bool,
-    /// Whether the module computes `half` under the 16-bit float controls
-    /// ([`narrow::half_controls`]), decided by [`finish`] from the profile: its `half` `/` and
+    /// Whether the module computes `half` on the device's 16-bit instructions
+    /// ([`narrow::half_in_16_bits`]), decided by [`finish`] from the profile: its `half` `/` and
     /// `sqrt` are the device's 16-bit instructions and it holds its `half` values at 16 bits
     /// (`spirv::half_hold`), whatever [`ArithPlan::quantize`] is.
     pub sixteen_bit_half: bool,
@@ -1996,13 +1996,12 @@ fn native_min_max(op: FloatFn, f: Form) -> bool {
 
 /// Whether the float binary operator `op` on lanes of form `f` takes the device's 16-bit
 /// arithmetic ([`ArithStrategy::F16`]): a `half` `fadd`, `fsub` or `fmul`, on one to four lanes
-/// (a chunk's own form), where profile `p` has `shaderFloat16` and computes under the 16-bit
-/// float controls ([`narrow::half_controls`]), which its entry then declares
-/// ([`narrow::computes_in_16_bits`]), its `half` roundings taking them too
-/// ([`QuantizeForm::Controlled`]); a driver that folds the conversion's round trip (NVIDIA's)
-/// leaves a 16-bit instruction's rounding as it is. Under those controls the instruction is
+/// (a chunk's own form), where profile `p` has `shaderFloat16` ([`narrow::half_in_16_bits`]),
+/// whose entry then declares the 16-bit float controls the device offers and Vulkan allows
+/// ([`narrow::controlled_modes`]); a driver that folds the conversion's round trip (NVIDIA's)
+/// leaves a 16-bit instruction's rounding as it is. Under all of them the instruction is
 /// Metal's by the Vulkan spec ([`ops::f16_binary`]). A `half` `fdiv` is Metal's precise division
-/// ([`divide::native`]): under those controls the device's 16-bit `OpFDiv`, its native form, and
+/// ([`divide::native`]): with `shaderFloat16` the device's 16-bit `OpFDiv`, its native form, and
 /// elsewhere the device's `float` quotient of the widened operands rounded to `half`, as Metal's
 /// fast and relaxed compiles answer the device's 16-bit quotient of widened operands as a `float`
 /// one and it has no form that keeps it apart. A `half` `frem` is not measured.

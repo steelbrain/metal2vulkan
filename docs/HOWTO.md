@@ -52,10 +52,11 @@ multiply-add into the conversion of its result and rounds the exact result once.
 `Device::from_queries` made (`metal2vulkan-runtime`), which reads no driver identity, every device with
 the float controls takes the pair, NVIDIA's included, and every pipeline that rounds through it
 records `NativeHalfConversion`, as a driver's compiler may fold the pair or fuse the operation so.
-A device with `shaderFloat16` and the 16-bit `RoundingModeRTE` and `SignedZeroInfNanPreserve`
-controls but not the 16-bit `DenormPreserve` (lavapipe) computes `half` the same way under those
-two, and every pipeline that declares them there records `DeviceHalfDenormals`: a half denormal
-may flush to zero. A `half` read from memory or from its bits is the device's widening on every device (an
+Every device with `shaderFloat16` computes `half` on those 16-bit instructions, its entry declaring
+each 16-bit float control the device offers and Vulkan's independence rules allow. Without
+`DenormPreserve` (lavapipe) the pipeline records `DeviceHalfDenormals`: a half denormal may flush
+to zero. Without `RoundingModeRTE` (MoltenVK and KosmicKrisp, whose rounding modes are not
+independent) the direction of a rounding is the device's, within `NativeHalfConversion`. A `half` read from memory or from its bits is the device's widening on every device (an
 `OpFConvert` of the bits read as a 16-bit float with `shaderFloat16`, `GLSL.std.450
 UnpackHalf2x16` without it), and a `half` stored or reinterpreted as bits, unless they are the
 bits it was loaded from, the device's narrowing (an `OpFConvert` to 16 bits, `GLSL.std.450
