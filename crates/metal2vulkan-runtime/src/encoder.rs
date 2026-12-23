@@ -3029,7 +3029,7 @@ impl Accesses<'_> {
 
     /// Gives `to` each access of a resource that takes a shared id, of those [`each`](Self::each)
     /// gives, by that id, with the resource's bytes in the memory the id's resources share: a heap
-    /// placement's, `None` for an exported surface's buffer and planes. True at once where `to`
+    /// placement's, `None` for an exported surface's planes. True at once where `to`
     /// answers true. A walk of its own, so [`each`](Self::each) stays inlined where every dispatch
     /// runs it.
     fn shared(

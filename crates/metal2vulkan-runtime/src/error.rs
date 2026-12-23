@@ -53,10 +53,6 @@ pub enum Error {
     NoSuchBlock(BlockId),
     /// The runtime could not start one of its threads. Metal has no counterpart.
     Thread(io::Error),
-    /// [`Surface::buffer`](crate::Surface::buffer) of a dma-buf surface: the host gave no
-    /// duplicate of the runtime's own fd of the surface's dma-buf, which the buffer's import
-    /// takes, as where the process holds as many open fds as it may. Metal has no counterpart.
-    Fd(io::Error),
     /// [`Device::new_compute_pipeline_state`](crate::Device::new_compute_pipeline_state) and
     /// [`Device::new_render_pipeline_state`](crate::Device::new_render_pipeline_state): the
     /// translator made no pipeline of the descriptor's functions: a typed refusal of what it does
@@ -2009,24 +2005,6 @@ pub enum Gap {
         /// The `VkImageUsageFlags` bits the tiling lacks.
         missing: u32,
     },
-    /// The buffer of a surface of Direct3D 11 textures ([`Surface::buffer`](crate::Surface::buffer)
-    /// of `Device::import_d3d11_surface`'s, a Windows host's). Metal's counterpart is a buffer
-    /// backed by the IOSurface whose planes the textures are over.
-    ///
-    /// Basis: ours (each plane is a Direct3D 11 texture of its own, imported into memory of its
-    /// own as an optimal image, so no one memory holds the picture's bytes for a buffer).
-    D3d11SurfaceBuffer,
-    /// The buffer ([`Surface::buffer`](crate::Surface::buffer)) of a dma-buf surface whose plane is
-    /// an image of a DRM format modifier other than `DRM_FORMAT_MOD_LINEAR`
-    /// ([`SurfaceSpec::modifiers`](crate::SurfaceSpec::modifiers)). Metal's counterpart is a
-    /// buffer backed by the IOSurface.
-    ///
-    /// Basis: ours (the modifier lays the plane's bytes as the driver tiles them, not in rows, so
-    /// no buffer over them holds the plane's rows at a pitch).
-    TiledSurfaceBuffer {
-        /// The plane's modifier.
-        modifier: u64,
-    },
     /// [`BlitCommandEncoder::copy_from_buffer`](crate::BlitCommandEncoder::copy_from_buffer) or
     /// [`BlitCommandEncoder::copy_from_texture_to_buffer`](crate::BlitCommandEncoder::copy_from_texture_to_buffer)
     /// whose bytes no copy command in the floor addresses, though Metal takes them: an image's
@@ -3453,9 +3431,8 @@ pub enum Limit {
     },
     /// An import of a handle the device does not take
     /// (`Device::import_dma_buf` and `Device::import_dma_bufs` on Unix,
-    /// [`Device::import_host_memory`](crate::Device::import_host_memory), a dma-buf surface's
-    /// buffer, [`Surface::buffer`](crate::Surface::buffer), and `Device::import_d3d11_surface`
-    /// on Windows): it does not list the handle's extensions (`VK_KHR_external_memory_fd` and
+    /// [`Device::import_host_memory`](crate::Device::import_host_memory), and
+    /// `Device::import_d3d11_surface` on Windows): it does not list the handle's extensions (`VK_KHR_external_memory_fd` and
     /// `VK_EXT_external_memory_dma_buf` for a dma-buf, `VK_EXT_external_memory_host` for host
     /// memory, `VK_KHR_external_memory_win32` for a Direct3D 11 texture), or its buffers do not
     /// import the handle (`vkGetPhysicalDeviceExternalBufferProperties`); for a Direct3D 11
@@ -3565,18 +3542,14 @@ pub enum Limit {
     /// without `VK_EXT_queue_family_foreign`, whose ownership transfers with another driver have
     /// no queue family to name (`VUID-VkBufferMemoryBarrier2-srcQueueFamilyIndex-09099`), or a
     /// buffer exporting the handle whose memory requirements do not list the device's Private
-    /// memory type, the one type an export is made in. Also an exported surface's buffer in place
-    /// ([`Surface::buffer`](crate::Surface::buffer)) whose memory requirements (and, for a
-    /// dma-buf, the fd's memory type query) do not list the type the surface's memory is in, ask
-    /// more than its length, or require an allocation of its own. Metal has no counterpart.
+    /// memory type, the one type an export is made in. Metal has no counterpart.
     ///
     /// Basis: device (its extensions and the buffer's memory requirements).
     ExportType {
         /// The handle asked for.
         handle: ExportHandle,
-        /// The types the buffer's memory requirements list (for a surface's dma-buf, those the
-        /// fd's query offers too), one bit each; `None` for a dma-buf on a device without the
-        /// foreign queue family, refused before a buffer is made.
+        /// The types the buffer's memory requirements list, one bit each; `None` for a dma-buf on
+        /// a device without the foreign queue family, refused before a buffer is made.
         listed: Option<u32>,
     },
     /// A multisample texture of a sample count the device does not make for its format, type and
@@ -3667,7 +3640,7 @@ pub enum Unreplayable {
     /// It is a dma-buf's import that found the device's sparse address space
     /// (`sparseAddressSpaceSize`) full of the live imports' buffers.
     AddressSpace,
-    /// Its memory is shared with another API: an exported block, or an exported surface's buffer.
+    /// Its memory is shared with another API: an exported block's.
     Exported,
     /// The capture holds no opaque address of the block's memory, or, of an import, of its buffer.
     NoAddress,
@@ -3707,7 +3680,7 @@ impl Error {
     ///   the device lacks what the floor needs, or the loader the extension that loads drivers.
     /// - [`Error::Translation`]: the translator error's own
     ///   ([`metal2vulkan::error::Error::basis`]), a refusal's from what it needs of the device.
-    /// - [`Error::Loader`], [`Error::Vulkan`], [`Error::Thread`] and [`Error::Fd`]: `None`, as
+    /// - [`Error::Loader`], [`Error::Vulkan`] and [`Error::Thread`]: `None`, as
     ///   the platform or a Vulkan call failed, which refuses no Metal input.
     /// - [`Error::NoSuchBlock`], [`Error::StageUnfilled`] and [`Error::Quiesced`]: `None`, as the
     ///   consumer's own block, stage or quiesce stops the call, which refuses no Metal input.
@@ -3718,7 +3691,7 @@ impl Error {
             Error::Unsupported(gap) => Some(gap.basis()),
             Error::BelowFloor(_) | Error::NoDirectDriverLoading => Some(RefusalBasis::Device),
             Error::Translation { error, .. } => error.basis(),
-            Error::Loader(_) | Error::Vulkan { .. } | Error::Thread(_) | Error::Fd(_) => None,
+            Error::Loader(_) | Error::Vulkan { .. } | Error::Thread(_) => None,
             Error::NoSuchBlock(_) | Error::StageUnfilled(_) | Error::Quiesced => None,
         }
     }
@@ -3789,7 +3762,6 @@ impl fmt::Display for Error {
                 write!(f, "block {} is not one the consumer holds", block.get())
             }
             Error::Thread(error) => write!(f, "a runtime thread did not start: {error}"),
-            Error::Fd(error) => write!(f, "an fd's duplicate or merge failed: {error}"),
             Error::Quiesced => f.write_str("the device is quiesced"),
             Error::Translation { error, functions } if functions.is_empty() => {
                 write!(f, "the translator made no pipeline: {error}")
@@ -4560,15 +4532,6 @@ impl fmt::Display for Gap {
                 "a surface plane of {pixel_format:?} in place lacks image usage {missing:#x} on \
                  this device"
             ),
-            Gap::D3d11SurfaceBuffer => f.write_str(
-                "a surface of Direct3D 11 textures has no buffer: its planes lie in memories of \
-                 their own",
-            ),
-            Gap::TiledSurfaceBuffer { modifier } => write!(
-                f,
-                "a dma-buf surface whose plane is an image of DRM format modifier {modifier:#x} \
-                 has no buffer: its bytes are not rows"
-            ),
             Gap::BufferCopyAlignment {
                 pixel_format,
                 offset,
@@ -4812,7 +4775,7 @@ impl std::error::Error for Error {
             Error::Loader(error) => Some(error),
             Error::BelowFloor(below) => Some(below),
             Error::Vulkan { result, .. } => Some(result),
-            Error::Thread(error) | Error::Fd(error) => Some(error),
+            Error::Thread(error) => Some(error),
             Error::Translation { error, .. } => Some(error),
             Error::NoDirectDriverLoading
             | Error::Refused(_)

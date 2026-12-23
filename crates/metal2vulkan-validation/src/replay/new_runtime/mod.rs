@@ -3841,7 +3841,6 @@ impl Backend for NewRuntime {
             ("render_passes", gauges.render_passes),
             ("framebuffers", gauges.framebuffers),
             ("input_set_pools", gauges.input_set_pools),
-            ("surface_buffers", gauges.surface_buffers),
             ("indirect_command_buffers", gauges.indirect_command_buffers),
             ("releases_waiting", gauges.releases_waiting),
             ("handles_out", gauges.handles_out),

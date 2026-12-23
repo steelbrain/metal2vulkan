@@ -240,7 +240,6 @@ mod on_device {
             d3d11: true,
             family: vk::QUEUE_FAMILY_EXTERNAL,
             linear_attachment: false,
-            laid: None,
         };
         (device.surface_texture(&d, None, made, HeapId::unit(core), None))
             .unwrap_or_else(|error| panic!("{name}: the plane's texture: {error}"))

@@ -29,8 +29,8 @@ use std::path::Path;
 /// `lod_clamp_variants`, `level_elements`, `stage_entries`, `command_buffers`,
 /// `recorder_command_buffers`, `idle_recorder_command_buffers`, `timestamp_pools`,
 /// `occlusion_pools`, `buffer_set_pools`, `second_plane_sets`, `shadows`, `resolve_images`,
-/// `plane_stand_ins`, `render_passes`, `framebuffers`, `input_set_pools`, `textures_copied_over`, `imports`, `exports`, `surface_imports`, `surface_buffers`,
-/// `indirect_command_buffers`): a play holds none flat, and the harness's loops hold those its
+/// `plane_stand_ins`, `render_passes`, `framebuffers`, `input_set_pools`, `textures_copied_over`,
+/// `imports`, `exports`, `surface_imports`, `indirect_command_buffers`): a play holds none flat, and the harness's loops hold those its
 /// workloads reach. Nor are the byte and age gauges here, which follow the program's bytes and the
 /// pool's idle clock. The matrix holds every kind at zero at the device's drop.
 pub const HELD: [(&str, &str); 4] = [

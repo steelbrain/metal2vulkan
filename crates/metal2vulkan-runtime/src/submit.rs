@@ -83,7 +83,7 @@ use crate::error::Error;
 use crate::event::EventInner;
 use crate::fault::{self, Timed};
 use crate::fill;
-use crate::handed::{self, Hand, Handed, HandedList, Owed};
+use crate::handed::{self, Hand, Handed, Owed};
 use crate::memory::{Block, BlockId, Due, Pass, Wake, QUIET_NANOS};
 use crate::over::{self, Leans, PrivateOvers};
 use crate::queue::QueueInner;
@@ -976,7 +976,7 @@ struct Batch {
     /// What its segments use of memory another API shares (`Segment::handed`), by the part each
     /// segment is in where it goes member by member: the leads before it, 0 for the part ahead of
     /// the first lead's ([`parts`]). Empty where none uses any.
-    handed: Vec<HandedList>,
+    handed: Vec<Vec<Handed>>,
     /// What it flushes before it is submitted, where the Shared type is not host-coherent and
     /// a command buffer with a segment in it or a copy-in it carries reaches Shared memory
     /// (`crate::coherence`); `None` where none does.
@@ -3088,7 +3088,7 @@ impl WorkState {
         if !segment.handed.is_empty() {
             let part = group.starts.len();
             if group.handed.len() <= part {
-                group.handed.resize_with(part + 1, HandedList::default);
+                group.handed.resize_with(part + 1, Vec::new);
             }
             for item in &segment.handed {
                 item.keep(&mut group.handed[part]);
@@ -4124,7 +4124,7 @@ fn submit(
     // unless the host waits for them (below), and where the group goes as one part, every
     // segment's go with it.
     if !apart && handed.len() > 1 {
-        let mut one = HandedList::default();
+        let mut one = Vec::new();
         for item in handed.iter().flatten() {
             item.keep(&mut one);
         }
@@ -4132,7 +4132,7 @@ fn submit(
     }
     // What the uploads use of memory another API shares: the blocks another API shares that
     // their copies into textures over a buffer in one read, and what they write or hold.
-    let mut used = HandedList::default();
+    let mut used = Vec::new();
     for item in handed.iter().flatten() {
         let read = match item {
             Handed::Block(block) => (overs.iter()).any(|copy| copy.memory.block == block.memory.id),
@@ -4168,15 +4168,15 @@ fn submit(
     if own {
         let next = handed.first().cloned().unwrap_or_default();
         let mut releases = handed.clone();
-        releases.insert(0, used.without(&next));
+        releases.insert(0, handed::without(&used, &next));
         if let Some(next) = handed.first_mut() {
-            *next = next.without(&used);
+            *next = handed::without(next, &used);
         }
         handed.insert(0, used);
         released = Some(releases);
     } else if !used.is_empty() {
         if handed.is_empty() {
-            handed.push(HandedList::default());
+            handed.push(Vec::new());
         }
         for item in &used {
             item.keep(&mut handed[0]);

@@ -14,30 +14,19 @@
 //! requirements, and whether its format's features in its tiling (`LINEAR`, or the
 //! `DRM_FORMAT_MOD_LINEAR` modifier's for a dma-buf) sample and filter linearly.
 //!
-//! Three pictures are written into the surface and read:
+//! Two pictures are written into the surface and read:
 //!
 //! - the other API's: a second device of the same physical device writes it through its import of
 //!   the handle and hands it over (`Surface::external_writes_done`), as another API's write is
 //!   handed over; luma texel `(x, y)` a hash of `x`, `y` and the picture, chroma texel `(x, y)` the
 //!   16-bit codes `(x, y)`, so that every chroma texel differs;
-//! - rt's own, blitted into the surface's buffer: the chroma codes `(x + 2048, y + 2048)`, and the
-//!   luma another hash, so that no texel matches the picture before;
+//! - rt's own, blitted into the planes: the chroma codes `(x + 2048, y + 2048)`, and the luma
+//!   another hash, so that no texel matches the picture before;
 //!
 //! each read in full by a kernel: the luma by `read()`, and the chroma by `read()`, by a nearest
 //! sample and by a linear sample at each texel's centre, which on every device is the texel
 //! itself; and both planes by a blit into a Shared buffer. The kernels write each lane's value
 //! times 65535, plus a half, converted to an integer: the 16-bit code, compared exactly.
-//!
-//! - a 10-bit picture, the other API's (each code the high 10 bits of its word, luma codes 256 to
-//!   767 and chroma codes 448 to 575, so no texel's conversion clamps), read through a
-//!   `YCBCR10_420_2P` texture over the surface's buffer at the planes' places, video range and
-//!   BT.709 (`Buffer::new_ycbcr_texture`). Its planes are not the surface's images: a texture over
-//!   a surface's buffer is the runtime's own image, copied from the buffer
-//!   (`OverCause::Surface`), the private image of the same bytes. A `read()` and a nearest sample
-//!   at each texel's centre answer Metal's texel (`bind::ycbcr_convert`: the `9 / 3 / 3 / 1`
-//!   chroma filter and the conversion in integers, each channel a step of `1 / 2048`), which the
-//!   kernels write times 2048 and the test computes; compared exactly. A device whose limits hold
-//!   no second-plane array refuses the texture, and the line says so.
 //!
 //! One line per device, handle, plane, access and writer:
 //! `M2V-SURFCHROMA <device> <handle> <plane> <access> writer=<other|rt> form=<in_place|copy:cause>
@@ -46,8 +35,7 @@
 //! without it the test skips visibly.
 //!
 //! What it does not cover: every picture's writer is a second Vulkan device importing the
-//! surface's handle (`writer=other`) or the runtime's own blit into the surface's buffer
-//! (`writer=rt`). No hardware video decoder writes the surface, so a decoder's own writes into
+//! surface's handle (`writer=other`) or the runtime's own blit into the planes (`writer=rt`). No hardware video decoder writes the surface, so a decoder's own writes into
 //! the memory are not exercised.
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
@@ -65,7 +53,6 @@ mod on_device {
         TextureUsage,
     };
     use ash::vk;
-    use metal2vulkan::metal::format::{YCbCrMatrix, YCbCrRange};
     use metal2vulkan_devtools::{llvm_assemble_text, AssembleError};
 
     /// A plane of the picture: its name, format, Vulkan format, size and texel bytes.
@@ -109,10 +96,8 @@ mod on_device {
     enum Picture {
         /// The other API's.
         Theirs,
-        /// rt's own, through the surface's buffer.
+        /// rt's own, through the planes.
         Ours,
-        /// The other API's 10-bit picture.
-        TenBit,
     }
 
     /// A hash of `x`, `y` and `seed`.
@@ -131,11 +116,6 @@ mod on_device {
         fn words(self, p: usize, x: u32, y: u32) -> [u16; 2] {
             let h = hash(x, y, 2 * self as u32 + p as u32);
             match (self, p) {
-                (Picture::TenBit, 0) => [((256 + (h & 511)) << 6) as u16, 0],
-                (Picture::TenBit, _) => [
-                    ((448 + (h & 127)) << 6) as u16,
-                    ((448 + ((h >> 7) & 127)) << 6) as u16,
-                ],
                 (_, 0) => [h as u16, 0],
                 (Picture::Theirs, _) => [x as u16, y as u16],
                 (Picture::Ours, _) => [(x + 2048) as u16, (y + 2048) as u16],
@@ -168,48 +148,13 @@ mod on_device {
         }
     }
 
-    /// Video range BT.709's `(kb, kr)` of red, green and blue
-    /// (`bind::ycbcr_convert::coefficients(Video, Bt709)`).
-    const VIDEO_709: [(i32, i32); 3] = [(-1, 14743), (-1753, -4383), (17373, 1)];
-
-    /// Metal's texel `(x, y)` of a `YCBCR10_420_2P` texture over the 10-bit picture, video range
-    /// and BT.709 (`bind::ycbcr_convert`): luma code `Y`; `Cb` and `Cr` the `9 / 3 / 3 / 1`
-    /// filter of the four nearest chroma texels, `(S + 8) >> 4`; each channel `v` of
-    /// `clamp((L + kb (Cb - 512) + kr (Cr - 512) + 2048) >> 12, 0, 2048) / 2048` with
-    /// `L = 9576 (Y - 64)`; alpha 1. Each lane as its step of `1 / 2048`.
-    fn ycbcr_texel(x: u32, y: u32) -> [u16; 4] {
-        let code =
-            |p: usize, x: u32, y: u32, k: usize| u32::from(Picture::TenBit.words(p, x, y)[k] >> 6);
-        let axis = |t: u32, n: u32| {
-            let c = t / 2;
-            let other = match t % 2 {
-                1 => (c + 1).min(n - 1),
-                _ => c.saturating_sub(1),
-            };
-            (c, other)
-        };
-        let ((x0, x1), (y0, y1)) = (axis(x, PLANES[1].width), axis(y, PLANES[1].height));
-        let chroma = |k| {
-            let s = 9 * code(1, x0, y0, k)
-                + 3 * code(1, x1, y0, k)
-                + 3 * code(1, x0, y1, k)
-                + code(1, x1, y1, k);
-            ((s + 8) >> 4) as i32 - 512
-        };
-        let l = 9576 * (code(0, x, y, 0) as i32 - 64);
-        let (cb, cr) = (chroma(0), chroma(1));
-        let [r, g, b] =
-            VIDEO_709.map(|(kb, kr)| ((l + kb * cb + kr * cr + 2048) >> 12).clamp(0, 2048) as u16);
-        [r, g, b, 2048]
-    }
-
-    /// The kernel `codes_<access>_<suffix>` (`access` `read` or `sample`) and its metadata, nodes
+    /// The kernel `codes_<access>` (`access` `read` or `sample`) and its metadata, nodes
     /// numbered from `base`: at each thread `gid` of the grid, the texture's texel by `read()`, or
-    /// its sample through the sampler at the texel's centre, each lane times `scale` plus a half,
+    /// its sample through the sampler at the texel's centre, each lane times 65535 plus a half,
     /// converted to an integer, red and green into one word of `o[gid.y * grid.x + gid.x]`, blue
     /// and alpha into the other, each in its low and high 16 bits.
-    fn kernel(access: &str, (suffix, scale): (&str, &str), base: u32) -> (String, String) {
-        let name = format!("codes_{access}_{suffix}");
+    fn kernel(access: &str, base: u32) -> (String, String) {
+        let name = format!("codes_{access}");
         let [k, args, t, s, o, gid, grid] = std::array::from_fn(|n| base + n as u32);
         let (params, fetch, sampler, first) = match access {
             "read" => (
@@ -245,7 +190,7 @@ mod on_device {
         let define = format!(
             "define void @{name}({params}) {{\n{fetch}  \
              %v = extractvalue {{ <4 x float>, i8 }} %r, 0\n  \
-             %m = fmul <4 x float> %v, <float {scale}, float {scale}, float {scale}, float {scale}>\n  \
+             %m = fmul <4 x float> %v, <float 65535.0, float 65535.0, float 65535.0, float 65535.0>\n  \
              %h = fadd <4 x float> %m, <float 0.5, float 0.5, float 0.5, float 0.5>\n{lanes}  \
              %g = shl i32 %k1, 16\n  %lo = or i32 %k0, %g\n  \
              %a = shl i32 %k3, 16\n  %hi = or i32 %k2, %a\n  \
@@ -287,20 +232,9 @@ mod on_device {
         (define, meta)
     }
 
-    /// The scales of the kernels: a 16-bit unorm code's 65535, and the 2048 of a converted YCbCr
-    /// texel's step.
-    const SCALES: [(&str, &str); 2] = [("unorm", "65535.0"), ("ycbcr", "2048.0")];
-
-    /// The kernels' library text: `codes_read_*` and `codes_sample_*` of each scale.
+    /// The kernels' library text: `codes_read` and `codes_sample`.
     fn module() -> String {
-        let mut base = 10;
-        let mut kernels = Vec::new();
-        for scale in SCALES {
-            for access in ["read", "sample"] {
-                kernels.push((base, kernel(access, scale, base)));
-                base += 10;
-            }
-        }
+        let kernels = [("read", 10), ("sample", 20)].map(|(access, k)| (k, kernel(access, k)));
         let list: Vec<String> = kernels.iter().map(|(k, _)| format!("!{k}")).collect();
         let (defines, metas): (String, String) = kernels.into_iter().map(|(_, km)| km).unzip();
         format!(
@@ -471,8 +405,8 @@ mod on_device {
         label: String,
         queue: &'a CommandQueue,
         out: &'a crate::Buffer,
-        read: [&'a ComputePipelineState; 2],
-        sample: [&'a ComputePipelineState; 2],
+        read: &'a ComputePipelineState,
+        sample: &'a ComputePipelineState,
         nearest: &'a SamplerState,
         linear: &'a SamplerState,
     }
@@ -567,10 +501,10 @@ mod on_device {
                 let size = (plane.width, plane.height);
                 let total = u64::from(plane.width) * u64::from(plane.height);
                 let want = |x, y| picture.codes(p, x, y);
-                let mut accesses = vec![("read", self.read[0], None)];
+                let mut accesses = vec![("read", self.read, None)];
                 if p == 1 {
-                    accesses.push(("sample_nearest", self.sample[0], Some(self.nearest)));
-                    accesses.push(("sample_linear", self.sample[0], Some(self.linear)));
+                    accesses.push(("sample_nearest", self.sample, Some(self.nearest)));
+                    accesses.push(("sample_linear", self.sample, Some(self.linear)));
                 }
                 for (access, state, sampler) in accesses {
                     let bytes = self.dispatch(state, &views[p], sampler, size);
@@ -592,9 +526,8 @@ mod on_device {
         }
     }
 
-    /// For each handle the device exports, the 4K 16-bit surface's planes read through a shader,
-    /// through blits and through a `YCBCR10_420_2P` texture over its buffer, every texel compared
-    /// exactly (the module docs). Its writers are a second Vulkan device importing the surface
+    /// For each handle the device exports, the 4K 16-bit surface's planes read through a shader and
+    /// through blits, every texel compared exactly (the module docs). Its writers are a second Vulkan device importing the surface
     /// (`writer=other`) and the runtime's own blit (`writer=rt`), not a hardware video decoder.
     #[test]
     fn every_device_reads_an_exported_4k_16_bit_surface_s_planes_through_a_shader_exactly() {
@@ -622,10 +555,9 @@ mod on_device {
                     .new_compute_pipeline_state(&descriptor, crate::tests::no_constexpr_samplers))
                 .unwrap_or_else(|error| panic!("{name}: {kernel}: {error}"))
             };
-            let read = SCALES.map(|(suffix, _)| state(&format!("codes_read_{suffix}")));
-            let sample = SCALES.map(|(suffix, _)| state(&format!("codes_sample_{suffix}")));
+            let (read, sample) = (state("codes_read"), state("codes_sample"));
             let first = IndexClass::Texture.range().start;
-            let _textures = (device.grant_indices(IndexClass::Texture, first, 3))
+            let _textures = (device.grant_indices(IndexClass::Texture, first, 2))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             let _samplers = (device.grant_indices(IndexClass::Sampler, 1, 2))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
@@ -703,8 +635,8 @@ mod on_device {
                     label: label.clone(),
                     queue: &queue,
                     out: &out,
-                    read: [&read[0], &read[1]],
-                    sample: [&sample[0], &sample[1]],
+                    read: &read,
+                    sample: &sample,
                     nearest: &nearest,
                     linear: &linear,
                 };
@@ -719,67 +651,28 @@ mod on_device {
                 let read_by = (Picture::Theirs, "other", form.as_str());
                 reader.picture(read_by, (&views, planes), &mut misses);
 
-                // rt's picture, blitted into the surface's buffer.
-                let buffer = (surface.buffer())
-                    .unwrap_or_else(|error| panic!("{label}: the buffer: {error}"));
-                let (_mine_block, mine) = shared(&device, buffer.length());
+                // rt's picture, blitted into the planes from bytes laid as the surface's are.
+                let (_mine_block, mine) = shared(&device, total);
                 fill(&mine, |bytes| Picture::Ours.lay(&layout, bytes));
                 let command_buffer = queue.command_buffer().expect("a command buffer");
                 let mut encoder = command_buffer.blit_command_encoder().expect("an encoder");
-                (encoder.copy_from_buffer_to_buffer(&mine, 0, &buffer, 0, buffer.length()))
-                    .unwrap_or_else(|error| panic!("{label}: the buffer's write: {error}"));
+                for ((texture, plane), laid) in planes.iter().zip(&PLANES).zip(&layout) {
+                    let from = BufferLayout {
+                        offset: laid.offset,
+                        bytes_per_row: laid.row_pitch,
+                        bytes_per_image: 0,
+                    };
+                    let (size, at) = ([plane.width, plane.height, 1], TexturePlace::default());
+                    (encoder.copy_from_buffer(&mine, from, size, texture, at))
+                        .unwrap_or_else(|error| panic!("{label}: the planes' write: {error}"));
+                }
                 encoder.end_encoding();
                 command_buffer.commit().expect("a commit");
                 finished(&label, &command_buffer);
                 assert_eq!(command_buffer.error(), None, "{label}");
                 let read_by = (Picture::Ours, "rt", form.as_str());
                 reader.picture(read_by, (&views, planes), &mut misses);
-
-                // The other API's 10-bit picture through a `YCBCR10_420_2P` texture over the
-                // surface's buffer.
-                if !device.core().translator.profile().second_planes() {
-                    println!(
-                        "M2V-SURFCHROMA {name} {handle:?} ycbcr refused: no second-plane array"
-                    );
-                } else {
-                    fill(&theirs, |bytes| Picture::TenBit.lay(&layout, bytes));
-                    other.write(&label, &theirs);
-                    (surface.external_writes_done())
-                        .unwrap_or_else(|error| panic!("{label}: the mark: {error}"));
-                    let mut d = TextureDescriptor::new(
-                        TextureType::Type2D,
-                        PixelFormat::YCBCR104202P,
-                        luma.width,
-                        luma.height,
-                    );
-                    d.usage = TextureUsage::SHADER_READ;
-                    let places = [0, 1].map(|p| (layout[p].offset, layout[p].row_pitch));
-                    let conversion = (YCbCrRange::Video, YCbCrMatrix::Bt709);
-                    let texture =
-                        (buffer.new_ycbcr_texture(&d, Some(first + 2), places, conversion))
-                            .unwrap_or_else(|error| panic!("{label}: the YCbCr texture: {error}"));
-                    let chroma = (texture.object().plane_texture()).expect("its chroma plane");
-                    let [luma_form, chroma_form] = [texture.object(), chroma].map(|plane| {
-                        match plane.copied_over().map(|(_, copy)| copy.kind.cause) {
-                            None => "in_place".to_string(),
-                            Some(cause) => format!("copy:{cause:?}"),
-                        }
-                    });
-                    let form = format!("{chroma_form} luma_form={luma_form}");
-                    let size = (luma.width, luma.height);
-                    let total = u64::from(luma.width) * u64::from(luma.height);
-                    for (access, state, sampler) in [
-                        ("read", &read[1], None),
-                        ("sample_nearest", &sample[1], Some(&nearest)),
-                    ] {
-                        let bytes = reader.dispatch(state, &texture, sampler, size);
-                        let tally = tally(size, |i| kernel_lanes(bytes, i), ycbcr_texel);
-                        let what = ("ycbcr", access, "other", form.as_str());
-                        reader.line(what, (total, tally), &mut misses);
-                    }
-                    drop(texture);
-                }
-                drop((views, buffer, other, surface));
+                drop((views, other, surface));
             }
         });
         assert!(misses.is_empty(), "wrong texels: {misses:#?}");

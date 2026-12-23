@@ -1608,9 +1608,9 @@ writes reach with no copy. What a consumer passes to get it, by handle:
   bound at its first byte, sized to the larger of its requirement and its stated offset plus its
   subresource; the allocation the dma-buf came from is freed once the imports and the consumer's
   handle exist, so a surface is two allocations, counted in `Gauges::surface_imports`. That
-  allocation and every import of it take device addresses, which the surface's buffer needs: one
-  payload's allocations in one device take one set of flags (ANV, of Mesa 26.2, refused a buffer's
-  import with device addresses beside plane imports without them).
+  allocation and every import of it take device addresses, as an import a buffer lies on needs them:
+  one payload's allocations in one device take one set of flags (ANV, of Mesa 26.2, refused a
+  buffer's import with device addresses beside plane imports without them).
 - `ExportHandle::OpaqueFd` and `ExportHandle::OpaqueWin32`: each plane's format's `LINEAR` tiling
   offers sampling, rendering and both copies, exportable and importable as the handle, not only
   in an allocation of its own. Rendering there is the colour attachment feature, or, where device
@@ -1678,11 +1678,8 @@ as one more than its DCC pitch (ac_surface.c:4881-4899). Where no modifier is a 
 memory type holds the image, the surface takes the form it takes with no modifiers, and its
 `modifier` is `DRM_FORMAT_MOD_LINEAR`, as every dma-buf surface made without modifiers answers,
 in place or copied: a modifier outside the consumer's list says none was taken. An opaque handle
-answers no modifier. A plane of a modifier other than `DRM_FORMAT_MOD_LINEAR` has no buffer:
-`Surface::buffer` is `Gap::TiledSurfaceBuffer`, as its bytes are not rows; `Texture::get_bytes`
-and `Texture::replace_region` reach it through their staging copies, as they reach an optimal
-image. A plane of `DRM_FORMAT_MOD_LINEAR` from the consumer's list lies in an allocation dedicated
-to its image too, and its buffer is an import of the surface's dma-buf, as with no modifiers.
+answers no modifier. `Texture::get_bytes` and `Texture::replace_region` reach such a plane through
+their staging copies, as they reach an optimal image.
 The Radeon 780M (Phoenix and Hawk Point) and the RX 7900 XTX (RADV, Mesa 26.3.2) list, for
 `B8G8R8A8`, `R8G8B8A8`, `A2R10G10B10` and `A2B10G10R10`, DCC modifiers of two and three memory
 planes beside single-plane ones; the RTX 3090, the RTX 2080 (NVIDIA 620.85.02) and the RTX 5080
@@ -1710,8 +1707,7 @@ encoders): the pass moves the plane's image from the general layout to the feedb
 back. Where the query refuses the feedback usage, or the images with it do not hold the layout
 and the images without it do, the plane takes none, and a draw reads it through its shadow, the
 counted copy a device without the loop takes (Known gaps of render encoders). The image stays a
-linear image on the surface's own memory, at the pitch and starts the export states. A Direct3D
-11 plane asks its import's query the same.
+linear image on the surface's own memory, at the pitch and starts the export states.
 
 **The making and the ready point.** The surface is the runtime's until its making: in place, each
 plane's image moves out of the undefined layout into the general one within the runtime's queue
@@ -1748,18 +1744,16 @@ driver cannot take falls to the copy form with no error: the answer's `form` is 
 One contract for both forms, the exported block's, after the ready point (The hand-over
 contract). Each `vkQueueSubmit2` whose command buffers or uploads use the surface acquires it from
 the other API's queue family at its head and releases it at its end, as an exported block's
-submission does (above): in place, each plane's image, the general layout kept, and the surface's
-buffer where `Surface::buffer` has made it, all of them whichever of them the submission uses, as
-they alias one memory and Vulkan leaves "the contents of any other resource aliasing the
-transferred memory" undefined after a release or an acquire (section 7.7.6), in one barrier each
-way; in the copy form, the block,
-the planes' images copied back into it at each segment's end, before the release. Once the other
-API's work that wrote the surface has completed, the consumer calls
-`Surface::external_writes_done()` before it commits the command buffers that read what it wrote:
-in the copy form it is the block's call, and in place it records nothing and changes nothing.
-There is no release call. The surface's memory is freed once the surface, its planes' handles and
-every command buffer that used it are gone; the making's upload holds none of it, so a surface let
-go of before its making's submission is freed with no submission.
+submission does (above): in place, each plane's image, the general layout kept, all of them
+whichever of them the submission uses, as they alias one memory and Vulkan leaves "the contents of
+any other resource aliasing the transferred memory" undefined after a release or an acquire (section
+7.7.6), in one barrier each way; in the copy form, the block, the planes' images copied back into it
+at each segment's end, before the release. Once the other API's work that wrote the surface has
+completed, the consumer calls `Surface::external_writes_done()` before it commits the command
+buffers that read what it wrote: in the copy form it is the block's call, and in place it records
+nothing and changes nothing. There is no release call. The surface's memory is freed once the
+surface, its planes' handles and every command buffer that used it are gone; the making's upload
+holds none of it, so a surface let go of before its making's submission is freed with no submission.
 
 **Completion is the other API's point.** A command buffer that used the surface completes only
 after the release at the end of each part of its submission: the release takes the part's last
@@ -1770,37 +1764,8 @@ with no fence of the runtime's to wait for. A presenter that shows the surface f
 handler needs nothing more. The runtime's tests start the other API's read of a modifier plane from
 the completed handler of the command buffer that wrote it, and read the write exactly.
 
-**The surface's buffer.** `Surface::buffer()` answers a buffer over the surface's own memory, the
-counterpart of an IOSurface-backed buffer: from the memory's first byte, its bytes at the layout
-the `SurfaceExport` states (plane `i`'s row `y` at `planes[i].offset + y * planes[i].row_pitch`).
-In place it spans the export's size; in the copy form, its block's length, which holds every
-plane and which the export's size passes where the driver's allocation is larger.
-Every call answers the same buffer. It is Private, its `contents` `None`: the host reads it
-through a copy into a Shared buffer. In place it is made at the first call, never at the
-surface's make. Of an opaque handle it is a buffer bound at the first byte of the one allocation
-the planes are bound in, which is made with device addresses for it. Of a dma-buf it is a buffer
-on one more import of the dma-buf, into the memory type the planes' imports took. The surface
-keeps its own fd of the dma-buf for that import. The call imports only where the device's buffers
-import a dma-buf (`vkGetPhysicalDeviceExternalBufferProperties`) and the fd's query and the
-buffer's requirements list that type. Either form counts in `Gauges::surface_buffers`, and a
-dma-buf's also in `Gauges::surface_imports`. The call records nothing: from then on each
-submission that uses the buffer acquires and releases it with the planes, and the copies of the
-textures the consumer made over it go back into it at each segment's end, before the release. In
-the copy form the buffer is the block's, which the planes are textures over.
-
-Vulkan's memory aliasing makes the buffer and the planes in place aliases that read each other's
-writes: a buffer and linear images in the general layout are host-accessible, and two
-host-accessible aliases interpret the memory alike. A dma-buf's buffer and planes are distinct
-imports of one payload, which an fd's import allows. The section names aliases through export and
-import across instances and APIs, and rt takes imports in one instance as those aliases. The
-planes already do so, each on an import of its own. The surface, its planes and their views, and
-its buffer are one resource in rt's ordering of reads and writes, as a heap's resources are. A
-texture the consumer made over the buffer in an image of its own takes its copies in and back
-around a plane's uses as around the buffer's. A
-kernel's write through the buffer is ordered before the next kernel's read through a plane, by
-the global memory barrier rt records between them. A blit copy between the buffer and a plane
-takes the plane's rows at their place in the buffer, and copies as from the source before the
-copy where they meet the region's (Blit encoders). `Surface::buffer`'s doc comment quotes the sections.
+The surface, its planes and their views are one resource in rt's ordering of reads and writes, as a
+heap's resources are.
 
 On Windows, `Device::import_d3d11_surface(&[D3d11Plane])` takes a picture's planes the other API
 made as Direct3D 11 textures, each by its NT handle (`IDXGIResource1::CreateSharedHandle`), its
@@ -1866,11 +1831,11 @@ buffers that use a plane have completed before Direct3D 11 accesses it again. No
 `D3D11_RESOURCE_MISC_SHARED | D3D11_RESOURCE_MISC_SHARED_NTHANDLE`, not
 `D3D11_RESOURCE_MISC_SHARED_KEYEDMUTEX`, whose mutex the device that makes the texture and each
 device that opens it must acquire before rendering to it; the consumer orders the two APIs' work
-by its waits. A plane nothing wrote has undefined contents, as a Metal texture nothing wrote does. The surface has no buffer: `Surface::buffer()` is
-`Gap::D3d11SurfaceBuffer`, as its planes lie in memories of their own, and `Surface::handle()` is
-`None`. Direct3D 11 made the planes' memory, so the import has no making and
-`Surface::wait_until_ready()` returns at once. The planes' imports are freed as an exported surface's memory is (above); rt keeps
-no handle of its own, and each import holds the Direct3D 11 texture's payload until it is freed.
+by its waits. A plane nothing wrote has undefined contents, as a Metal texture nothing wrote does.
+`Surface::handle()` is `None`. Direct3D 11 made the planes' memory, so the import has no making and
+`Surface::wait_until_ready()` returns at once. The planes' imports are freed as an exported
+surface's memory is (above); rt keeps no handle of its own, and each import holds the Direct3D 11
+texture's payload until it is freed.
 
 ### The hand-over contract
 
@@ -3182,7 +3147,7 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
   texture's making found (`Metrics::over_by_cause`, an `OverCopies` a cause, which
   `Metrics::over(cause)` reads and `OverCause::name` names in a report), the first that
   holds: the buffer's memory (`HostMemory`, `DmaBuf`, `DmaBufs`, `Dedicated`
-  for an exported block's, `Surface` for an exported surface's buffer), a spilled block
+  for an exported block's), a spilled block
   (`Spilled`), no linear image of the format, usage and size (`Linear`), a format feature the
   linear tiling lacks (`LinearFeatures`), a linear image made plain alone where the texture's
   image is extended for its views' storage (`ViewStorage`), then the linear image as made: its
@@ -3244,8 +3209,8 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
     submission: `Buffer::gpu_address` of a buffer whose bytes shaders reach in the block, and a
     texture buffer's storage element at an index over the block's bytes; an exported block's own
     `BlockInfo` states no address. An exported surface's block in the copy form is the surface's
-    own, so only `Surface::buffer`'s `gpu_address` hands it out; the planes' resource IDs reach
-    their own images. Each such exported block counts once in
+    own, and no call hands its address out; the planes' resource IDs reach their own images. Each
+    such exported block counts once in
     `Metrics::exported_blocks_addressed`. A command recorded while no texture over a buffer in an
     image of its own lived is untracked, and changes every such texture's bytes. The upload that
     leads the next submission that uses the texture makes the copy; a submission that only reads
@@ -6025,11 +5990,10 @@ while the driver's exit handler waited on a lock, with every runtime thread alre
   the texture's at the row pitch the device reports, as from the source before the copy, a
   barrier between two slabs. The region on the texture's own texels copies nothing.
   Where the rows meet in no order a cut along one axis keeps, they go one at a time, as between
-  two textures over one buffer. An exported surface's buffer (`Surface::buffer`) and its own
-  plane in place are a buffer and a texture in place over it so: an Apple M3 Max gives the
-  source's bytes from before the copy between an IOSurface's no-copy buffer and its own plane's
-  texture, a row on each way and 8 texels along, into the plane and out of it, its validation
-  layer passing each (probe `overlapping_alias_copies.m`). Where rows of two pitches cross, the copy
+  two textures over one buffer. An Apple M3 Max gives the source's bytes from before the copy
+  between an IOSurface's no-copy buffer and its own plane's texture, a row on each way and 8
+  texels along, into the plane and out of it, its validation layer passing each (probe
+  `overlapping_alias_copies.m`). Where rows of two pitches cross, the copy
   is `Gap::OverlappingCopy` (below). Where the region's bytes meet the memory of a texture placed in
   a heap, the two are aliases in a placement heap, and the copy is refused
   (`Refusal::AliasingCopy`), as Metal's validation stops it, in the words quoted for two textures
@@ -10124,7 +10088,7 @@ An encoder call executes no locked instruction on its success path: no atomic re
 no mutex and no reference count change. There is one exception, a fence: the first time a
 command buffer's encoders update or wait on a fence, the command buffer keeps it, which is one
 reference count change. A texture or buffer in memory another API shares (an exported surface's
-plane or buffer, an exported block, a Direct3D 11 plane) is noted for its segment's hand-over as
+plane, an exported block, a Direct3D 11 plane) is noted for its segment's hand-over as
 one pointer that takes no count, in a list that keeps its room from one recording to the next;
 the commit lists what each segment hands over, taking each exported surface's living resources
 under a lock once for the commit, whatever the segments that use it, and a command buffer that

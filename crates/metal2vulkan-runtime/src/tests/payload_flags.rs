@@ -6,8 +6,7 @@
 //! payload do not give a valid memory object "when used as allowed according to its allocation
 //! parameters". So a payload allocated and imported again, or imported more than once, by one
 //! device asks the same parameters each time: a block's import of a dma-buf and a texture's own
-//! import of it, a surface's allocation and its planes' and its buffer's imports, take their flags
-//! from one place.
+//! import of it, a surface's allocation and its planes' imports, take their flags from one place.
 //!
 //! The check reads every product source file of this crate with line comments removed. A chain is
 //! the statement that starts at `vk::MemoryAllocateInfo::default()`, with the later pushes onto

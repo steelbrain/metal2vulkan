@@ -694,10 +694,7 @@ impl BlitCommandEncoder {
     /// those bytes ([`Buffer::new_texture`]) whose rows meet the region's, which Metal leaves
     /// undefined, copies as [`copy_from_texture`](Self::copy_from_texture) copies two textures over
     /// one buffer whose bytes meet: in slabs, or rows one at a time, as from the source before the
-    /// copy; the region on its own texels copies nothing. An exported surface's plane in place
-    /// ([`Device::new_exported_surface`](crate::Device::new_exported_surface)) lies in its
-    /// surface's buffer's bytes ([`Surface::buffer`](crate::Surface::buffer)) so. Into a 32-bit
-    /// float depth it carries
+    /// copy; the region on its own texels copies nothing. Into a 32-bit float depth it carries
     /// [`Texture::FLOAT_DEPTH_UPLOAD_NOTE`]. A texture buffer's texels are its buffer's bytes
     /// ([`Buffer::new_texture`]): a copy into one, checked as any texture's copy is, is the
     /// region's bytes copied into that buffer as
@@ -956,10 +953,7 @@ impl BlitCommandEncoder {
             len: buffer.length(),
             layout,
         };
-        let mut side = Side::of(texture).with_option(option)?;
-        // An exported surface's plane in place lies in the surface's buffer's bytes
-        // (`Surface::buffer`).
-        side.rows = side.rows.or_else(|| texture.rows_in(buffer));
+        let side = Side::of(texture).with_option(option)?;
         let Some(copy) = buffer_copy(&side, at, size, lies, into_image)? else {
             return Ok(());
         };

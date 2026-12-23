@@ -16,7 +16,7 @@ use crate::error::{Error, Refusal};
 use crate::event::{Event, EventInner};
 use crate::fault::{Binds, DeviceFault};
 use crate::fence::Fences;
-use crate::handed::{HandedList, Noted, Taken};
+use crate::handed::{Handed, Noted};
 use crate::hazard::{Access, Hazards, Marked};
 use crate::indirect::IndirectCommandBuffer;
 use crate::kept::{empty, ByKind, Handle, Lent, Uncounted, KEPT_BOUND};
@@ -799,7 +799,7 @@ pub(crate) struct Segment {
     /// `vkQueueSubmit2` part that carries it acquires each from the other API's queue family at
     /// its start and releases it to that family at its end, before its signals
     /// (`crate::submit::parts`).
-    pub(crate) handed: HandedList,
+    pub(crate) handed: Vec<Handed>,
     /// It goes on with the encoder of the segment before it, which a check of a heap placement
     /// ended ([`Building::aliases`]): the encoder's bindings, noted for that one, are its too.
     continues: bool,
@@ -1917,7 +1917,7 @@ impl CommandBuffer {
         let building = (state.building.as_deref_mut()).expect("a command buffer not yet committed");
         building.list_handed();
         (building.gpu.segments.iter())
-            .map(|segment| (&segment.handed).into_iter().count())
+            .map(|segment| segment.handed.len())
             .collect()
     }
 
@@ -2207,16 +2207,13 @@ impl Building {
     /// its commands end at its commit, off the work lock. In order: a segment after one that
     /// signals takes that one's list first, as a resource kept after the signal is kept for the
     /// command that split, and so does one that goes on with the encoder of the one before it
-    /// ([`Segment::continues`]); then each resource noted in it, with each living resource that
-    /// aliases its memory (`crate::handed::HandedList`), each surface's set taken once for the
-    /// commit (`crate::handed::Taken`), whatever its segments, and dropped here. The notes go; none
-    /// is read past here. A command buffer that noted none pays one length test.
+    /// ([`Segment::continues`]); then each resource noted in it, a surface's plane with each living
+    /// plane of the surface (`crate::handed::Noted::keep`). The notes go; none is read past here. A command buffer that noted none pays one length test.
     fn list_handed(&mut self) {
         let Gpu { segments, kept, .. } = &mut *self.gpu;
         if kept.handed.is_empty() {
             return;
         }
-        let mut taken = Taken::new();
         let mut next = 0;
         for at in 0..segments.len() {
             let (before, from) = segments.split_at_mut(at);
@@ -2227,7 +2224,7 @@ impl Building {
                 segment.handed.clone_from(&last.handed);
             }
             while let Some((noted, _)) = kept.handed.get(next).filter(|(_, of)| *of == at) {
-                segment.handed.keep_noted(noted, &mut taken);
+                noted.keep(&mut segment.handed);
                 next += 1;
             }
         }

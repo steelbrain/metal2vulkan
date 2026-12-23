@@ -1348,10 +1348,7 @@ pub(crate) mod on_device {
     /// rounds, are printed beside it, with the encoding's per added segment beyond the control's,
     /// and the instructions of a segment's first bind alone, the plane's and the control's (the
     /// plane's first keep in each segment); the commit's per added segment that binds the plane
-    /// is held to `COMMIT_BOUND`: the commit takes the surface's set once, whatever its segments,
-    /// and lists each segment's hand-over from that. On every device, the takes of the set under
-    /// its lock from a plane-bound command buffer's first encoder call to its completion, the
-    /// least of the rounds, are the same at 200 segments and at 400. Where the command buffer
+    /// is held to `COMMIT_BOUND`: the commit lists each segment's hand-over, under no lock. Where the command buffer
     /// bound nothing in memory another API shares, its hand-overs cost the commit one length
     /// test. A device that exports no surface in place says so and measures nothing.
     #[test]
@@ -1406,17 +1403,6 @@ pub(crate) mod on_device {
             let counter = std::cell::RefCell::new(crate::tests::budget::open(name));
             let mut encodings = [[(u64::MAX, 0); 2]; 2];
             let mut commits = [[(u64::MAX, 0); 2]; 2];
-            // The set's takes under its lock (`crate::handed::Aliases`), and the least of them
-            // from a plane-bound command buffer's first encoder call to its completion, at 200
-            // segments then 400.
-            let takes = || {
-                let image = surface.planes()[0].held_image();
-                let set = image
-                    .aliases()
-                    .expect("a plane in place in a set of aliases");
-                set.takes.load(std::sync::atomic::Ordering::Relaxed)
-            };
-            let mut taken = [u64::MAX; 2];
             let least = |of: &mut [[(u64, u64); 2]; 2], control: bool, count: u32, retired: u64| {
                 let (least, most) =
                     &mut of[usize::from(control)][usize::from(count == 2 * SEGMENTS)];
@@ -1424,7 +1410,6 @@ pub(crate) mod on_device {
             };
             let encode = |control: bool, count: u32| {
                 let texture = if control { &ordinary } else { &plane };
-                let before = takes();
                 let record = || {
                     let command_buffer = queue.command_buffer().expect("a command buffer");
                     for _ in 0..count {
@@ -1450,28 +1435,22 @@ pub(crate) mod on_device {
                     }
                     None => record(),
                 };
-                (command_buffer, count, before)
+                (command_buffer, count)
             };
-            let finish =
-                |control: bool, (command_buffer, count, before): (CommandBuffer, u32, u64)| {
-                    let committed = match counter.borrow_mut().as_mut() {
-                        Some(counter) => {
-                            let (committed, retired) = (counter
-                                .measure(|| command_buffer.commit()))
+            let finish = |control: bool, (command_buffer, count): (CommandBuffer, u32)| {
+                let committed = match counter.borrow_mut().as_mut() {
+                    Some(counter) => {
+                        let (committed, retired) = (counter.measure(|| command_buffer.commit()))
                             .unwrap_or_else(|error| panic!("{name}: the counter: {error}"));
-                            least(&mut commits, control, count, retired);
-                            committed
-                        }
-                        None => command_buffer.commit(),
-                    };
-                    committed.unwrap_or_else(|error| panic!("{name}: the commit: {error}"));
-                    finished(name, &command_buffer);
-                    assert_eq!(command_buffer.error(), None, "{name}");
-                    if !control {
-                        let least = &mut taken[usize::from(count == 2 * SEGMENTS)];
-                        *least = (*least).min(takes() - before);
+                        least(&mut commits, control, count, retired);
+                        committed
                     }
+                    None => command_buffer.commit(),
                 };
+                committed.unwrap_or_else(|error| panic!("{name}: the commit: {error}"));
+                finished(name, &command_buffer);
+                assert_eq!(command_buffer.error(), None, "{name}");
+            };
             let what = ("plane bound segment", "plane_segment_bind");
             let over = locks.per_added_over(name, what, SEGMENTS, encode, finish);
             // A segment's first bind of a texture alone, on the encoding thread: the least and the
@@ -1537,17 +1516,7 @@ pub(crate) mod on_device {
                     least as i64 - control as i64
                 );
             }
-            println!(
-                "PLANE-SEGMENT-TAKES {name}: the set's takes under its lock from the first \
-                 encoder call of a command buffer of 200 and of 400 plane-bound segments to its \
-                 completion, the least of the rounds: {taken:?}"
-            );
             locks.within(name, what.0, &over);
-            assert_eq!(
-                taken[0], taken[1],
-                "{name}: the set's takes from a command buffer's first encoder call to its \
-                 completion grow with its segments"
-            );
             assert!(
                 !measured || commit <= COMMIT_BOUND,
                 "{name}: {commit:.1} instructions per added plane-bound segment at the commit, \

@@ -604,15 +604,6 @@ pub(crate) enum Own {
         handle: crate::ExportHandle,
         bytes: u64,
     },
-    /// An exported surface's buffer ([`crate::Surface::buffer`]): on one more import of its
-    /// dma-buf, an allocation of its own (`import`), or on the opaque handle's one allocation,
-    /// which the block under it holds and frees ([`surface_view`]).
-    Surface {
-        /// Its memory is an import of its own, freed with it.
-        import: bool,
-        /// The other API's queue family, which its hand-overs name (`crate::handed`).
-        family: u32,
-    },
     /// An import over several dma-bufs ([`crate::Device::import_dma_bufs`]), of `bytes` together:
     /// its sparse buffer, which its chunks' imports are bound into. Its memory is its chunks', each
     /// a block of its own given back after it ([`sparse_block`]).
@@ -761,19 +752,17 @@ impl Memory {
     /// `Buffer::contents` is for a buffer in it, and [`crate::RawDevice`] holds no memory), or an
     /// exported block, Private and never mapped, whose other API's writes the consumer marks
     /// (`crate::Block::external_writes_done`). Not an import, whose memory the consumer brought
-    /// and writes, nor a surface's buffer in place, whose other API's writes no call marks.
+    /// and writes.
     pub(crate) fn host_unwritten(&self) -> bool {
         self.class == MemoryClass::Private && (self.own.is_none() || self.exported())
     }
 
     /// The other API's queue family, where another API shares the memory and each submission
-    /// part that uses it hands it over (`crate::handed`): an exported block's, an exported
-    /// surface's buffer's (a dma-buf's on its own import of the surface's dma-buf). `None` for
-    /// every other block, an import of another API's memory among them.
+    /// part that uses it hands it over (`crate::handed`): an exported block's. `None` for every
+    /// other block, an import of another API's memory among them.
     pub(crate) fn handed_family(&self) -> Option<u32> {
         match self.own {
             Some(Own::Export { handle, .. }) => Some(handle.family()),
-            Some(Own::Surface { family, .. }) => Some(family),
             _ => None,
         }
     }
@@ -840,9 +829,6 @@ pub(crate) struct Block {
     /// Of host memory's import, the number of its making, by which its pages wait to go back
     /// ([`crate::settle::Settle`]); 0 for any other block, which waits for nothing.
     made: u64,
-    /// The block whose allocation this block's buffer is bound in ([`surface_view`]): given back
-    /// after this one, so the block-maker thread destroys the buffer before it frees the memory.
-    _under: Option<Arc<Block>>,
     /// An import over several dma-bufs' chunks, in order (`sparse_block`, on Unix): given back
     /// after this one, so the block-maker thread destroys the sparse buffer before it frees any
     /// of their memory, the last of them holding the release.
@@ -859,10 +845,6 @@ pub(crate) struct Block {
     /// over its buffers in images of their own take the Shared rules from then on
     /// (`crate::over::PrivateOvers`).
     pub(crate) unseen_writers: AtomicBool,
-    /// Of an exported surface's buffer in place ([`crate::Surface::buffer`]): the surface's
-    /// memory, which its planes alias and which a part hands over whole
-    /// (`crate::handed::Aliases`). `None` for every other block.
-    pub(crate) aliases: Option<Arc<crate::handed::Aliases>>,
     /// Of a dma-buf's one import (`crate::Device::import_dma_buf`) on a device that may lay a
     /// texture over it as an explicit `DRM_FORMAT_MOD_LINEAR` image (the foreign queue family and
     /// the modifier extension): a duplicate of the dma-buf's fd, the block's own, from which each
@@ -883,9 +865,7 @@ impl Block {
             core,
             release: Mutex::new(None),
             made: 0,
-            _under: None,
             _chunks: Vec::new(),
-            aliases: None,
             #[cfg(unix)]
             dma_buf: None,
         }
@@ -923,17 +903,9 @@ impl Block {
         self.dma_buf = fd;
         self
     }
-
-    /// A surface's buffer on the allocation `under` holds ([`surface_view`]).
-    fn over(memory: Memory, core: Arc<Core>, under: Arc<Block>) -> Block {
-        let mut block = Block::new(memory, core);
-        block._under = Some(under);
-        block
-    }
 }
 
-/// Notes an imported or exported block's allocation of its own, or an exported surface's buffer,
-/// among the device's ranges a shader reaches by device address (`crate::fault::Spans`), until
+/// Notes an imported or exported block's allocation of its own among the device's ranges a shader reaches by device address (`crate::fault::Spans`), until
 /// [`free_own`] frees it. A block of the pool, whose allocation is noted, and a chunk under an
 /// import over several dma-bufs, which has no buffer, are not.
 fn note(core: &Core, memory: &Memory) {
@@ -941,7 +913,6 @@ fn note(core: &Core, memory: &Memory) {
         None => return,
         Some(Own::Import { .. }) => RangeKind::Import,
         Some(Own::Export { .. }) => RangeKind::Export(memory.id),
-        Some(Own::Surface { .. }) => RangeKind::Surface,
         #[cfg(unix)]
         Some(Own::Sparse { .. }) => RangeKind::Sparse,
         #[cfg(unix)]
@@ -4558,9 +4529,8 @@ impl ImportFailed {
 /// for (counted against the device's allocations, [`allocate`]), bound to the buffer at its first
 /// byte, the buffer's address, and its numbers: the block's, and its allocation's, which no hook
 /// is told of. `mapping` is the host address of its bytes, where the consumer imported them by
-/// address. `own` is [`Own::Import`] for the consumer's import, Shared as Metal's no-copy buffers
-/// are, counted in the imports gauge; or [`Own::Surface`] for a dma-buf surface's buffer
-/// ([`crate::Surface::buffer`]), Private as an export is, counted in the surface gauges.
+/// address. `own` is the import's [`Own::Import`]: Shared, as Metal's no-copy buffers are, and
+/// counted in the imports gauge.
 ///
 /// # Safety
 ///
@@ -4600,25 +4570,14 @@ pub(crate) unsafe fn import(
     let numbers = core.pool.own_numbers();
     // SAFETY: the buffer has device-address usage and is bound.
     let address = unsafe { address_of(core, buffer) };
-    let class = match own {
-        Own::Import { .. } => {
-            core.counters.imported(len);
-            MemoryClass::Shared
-        }
-        _ => {
-            core.counters.rise(Gauge::SurfaceBuffers);
-            #[cfg(unix)]
-            core.counters.surface_imported(len);
-            MemoryClass::Private
-        }
-    };
+    core.counters.imported(len);
     let index = info.memory_type_index;
     Ok(Memory {
         memory,
         buffer,
         address,
         mapping,
-        ..Memory::own(core, class, block_len, numbers, index, own)
+        ..Memory::own(core, MemoryClass::Shared, block_len, numbers, index, own)
     })
 }
 
@@ -4938,8 +4897,7 @@ pub(crate) unsafe fn export(
 /// which the surface's plane images are bound in, or, where `dedicated` names an image, a
 /// dma-buf's of the consumer's modifiers, dedicated to that one image
 /// (`VkMemoryDedicatedAllocateInfo`). It holds no buffer: its block's buffer is null and its
-/// address 0. An opaque surface's buffer, where the consumer asks for one, is bound in it later
-/// ([`surface_view`]). Counted as an export.
+/// address 0. Counted as an export.
 ///
 /// Err: [`Limit::BlockLen`] past the device's longest allocation; [`Limit::MemoryAllocations`];
 /// [`Error::Vulkan`] where the allocation fails.
@@ -4959,8 +4917,6 @@ pub(crate) unsafe fn export_surface(
     let len = round(len, GRANULE, core.max_block_len)?;
     let mut export = vk::ExportMemoryAllocateInfo::default().handle_types(handle.vk());
     let mut image = vk::MemoryDedicatedAllocateInfo::default();
-    // A buffer bound in it later takes a device address
-    // (`VUID-vkBindBufferMemory-bufferDeviceAddress-03339`).
     let mut flags = payload_flags();
     let mut info = vk::MemoryAllocateInfo::default()
         .allocation_size(len)
@@ -4982,86 +4938,8 @@ pub(crate) unsafe fn export_surface(
     })
 }
 
-/// Makes an opaque surface's buffer ([`crate::Surface::buffer`]) on its allocation, which `under`
-/// holds: a buffer of the allocation's length that names `handle`, bound at its first byte, its
-/// address, and its numbers, which no hook is told of. Private and never mapped, as the
-/// allocation is; it frees no memory, and holds `under` until it is given back, which then goes
-/// back after it. Counted in the surface buffers gauge.
-///
-/// Err: [`Limit::ExportType`] where the buffer's memory requirements do not list the
-/// allocation's type `index`, ask more than its length or require an allocation of its own;
-/// [`Error::Vulkan`] where the buffer or its binding fails.
-///
-/// # Safety
-///
-/// `under` is an opaque surface's allocation ([`export_surface`]) of type `index`, exportable as
-/// `handle`.
-pub(crate) unsafe fn surface_view(
-    core: &Arc<Core>,
-    under: &Arc<Block>,
-    handle: crate::ExportHandle,
-    index: u32,
-) -> Result<Block, Error> {
-    let device = &core.device;
-    let len = under.memory.len;
-    let mut external = vk::ExternalMemoryBufferCreateInfo::default().handle_types(handle.vk());
-    let info = external_buffer(len, &mut external);
-    // SAFETY: `len` is the allocation's, at most `maxBufferSize` (`export_surface` rounds it), and
-    // the device's buffers export `handle` (`crate::Device::new_exported_surface` checked it).
-    let buffer =
-        unsafe { device.create_buffer(&info, None) }.map_err(Error::vulkan("vkCreateBuffer"))?;
-    let destroy = || {
-        // SAFETY: nothing uses the buffer.
-        unsafe { device.destroy_buffer(buffer, None) }
-    };
-    let mut dedicated = vk::MemoryDedicatedRequirements::default();
-    let mut needs = vk::MemoryRequirements2::default().push_next(&mut dedicated);
-    let of = vk::BufferMemoryRequirementsInfo2::default().buffer(buffer);
-    // SAFETY: the buffer is live.
-    unsafe { device.get_buffer_memory_requirements2(&of, &mut needs) };
-    let needs = needs.memory_requirements;
-    // A buffer that requires an allocation of its own is bound in no other
-    // (`VUID-vkBindBufferMemory-buffer-01444`).
-    if needs.memory_type_bits & (1 << index) == 0
-        || needs.size > len
-        || dedicated.requires_dedicated_allocation != vk::FALSE
-    {
-        destroy();
-        return Err(Error::Limit(Limit::ExportType {
-            handle,
-            listed: Some(needs.memory_type_bits),
-        }));
-    }
-    // SAFETY: the allocation is of a type the buffer lists, at least its size, dedicated to
-    // nothing, made with device addresses and exportable as a handle the buffer names
-    // (`VUID-vkBindBufferMemory-memory-02726`); an offset of 0 meets every alignment.
-    if let Err(result) = unsafe { device.bind_buffer_memory(buffer, under.memory.memory, 0) } {
-        destroy();
-        return Err(Error::Vulkan {
-            call: "vkBindBufferMemory",
-            result,
-        });
-    }
-    let numbers = core.pool.own_numbers();
-    // SAFETY: the buffer has device-address usage and is bound.
-    let address = unsafe { address_of(core, buffer) };
-    core.counters.rise(Gauge::SurfaceBuffers);
-    let own = Own::Surface {
-        import: false,
-        family: handle.family(),
-    };
-    let memory = Memory {
-        memory: under.memory.memory,
-        buffer,
-        address,
-        ..Memory::own(core, MemoryClass::Private, len, numbers, index, own)
-    };
-    Ok(Block::over(memory, Arc::clone(core), Arc::clone(under)))
-}
-
 /// Frees an imported or exported block given back: its buffer, then its memory, then runs an
-/// import's release, as the bytes are the consumer's alone again; of a surface's buffer on the
-/// opaque handle's allocation, the buffer alone; of an import over several dma-bufs, the sparse
+/// import's release, as the bytes are the consumer's alone again; of an import over several dma-bufs, the sparse
 /// buffer alone, its bind complete ([`bound`]), as a dma-buf's one import's sparse buffer's is, and
 /// of each of its chunks, the memory alone, the last one's release after it. The submissions made
 /// during the `vkFreeMemory` are counted. `freeing`, this free in flight ([`Freeing`]), ends once
@@ -5090,12 +4968,6 @@ fn free_own(core: &Core, given: Given, freeing: Option<Freeing>) {
     if matches!(memory.own, Some(Own::Sparse { .. })) {
         return;
     }
-    // A surface's buffer on the opaque handle's allocation frees no memory: the block under it,
-    // given back after it, does.
-    if matches!(memory.own, Some(Own::Surface { import: false, .. })) {
-        core.counters.fall(Gauge::SurfaceBuffers);
-        return;
-    }
     // SAFETY: as above; nothing else is bound to the memory.
     unsafe { free(&core.device, memory.memory) };
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
@@ -5106,11 +4978,6 @@ fn free_own(core: &Core, given: Given, freeing: Option<Freeing>) {
     }
     match memory.own {
         Some(Own::Export { bytes, .. }) => core.counters.export_freed(bytes),
-        Some(Own::Surface { .. }) => {
-            core.counters.fall(Gauge::SurfaceBuffers);
-            #[cfg(unix)]
-            core.counters.surface_import_freed(memory.len);
-        }
         _ => core.counters.import_freed(memory.bytes()),
     }
     if let Some(freeing) = freeing {

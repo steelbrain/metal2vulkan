@@ -803,7 +803,6 @@ pub(crate) mod on_device {
                 RangeKind::RingBlock => rings += 1,
                 RangeKind::Import
                 | RangeKind::Export(_)
-                | RangeKind::Surface
                 | RangeKind::Sparse
                 | RangeKind::Preprocess => {
                     panic!("{name}: memory a replay could meet and not give up: {span:?}")

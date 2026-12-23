@@ -610,7 +610,7 @@ impl Device {
     }
 
     /// A new buffer's handle, counted in [`Gauges::buffers`](crate::Gauges::buffers), placed in
-    /// `heap` where it has one: a heap's, or an exported surface's ([`crate::Surface::buffer`]).
+    /// `heap` where it has one.
     /// `managed` is `Some` for a Managed buffer, holding its device copy where it has one.
     pub(crate) fn buffer(
         &self,
@@ -1099,19 +1099,6 @@ pub(crate) trait BufferObject {
         }
     }
 
-    /// Where byte `offset` of an exported surface's memory, whose resources are `aliases`, lies
-    /// in the `VkBuffer` shaders reach this buffer through, and its offset there, where this
-    /// buffer is on that memory ([`crate::Surface::buffer`]); `None` for any other buffer.
-    fn surface_range(
-        &self,
-        aliases: &Arc<crate::handed::Aliases>,
-        offset: u64,
-    ) -> Option<(vk::Buffer, u64)> {
-        let inner = self.object();
-        let on = (inner.block.aliases.as_ref()).is_some_and(|own| Arc::ptr_eq(own, aliases));
-        (on && inner.copy.is_none()).then(|| inner.block.memory.range(offset))
-    }
-
     /// Its own resource id, whatever heap it is in.
     fn id(&self) -> u32 {
         self.object().id
@@ -1129,8 +1116,7 @@ pub(crate) trait BufferObject {
     }
 
     /// Its id in the compute encoders' hazard sets: its heap's where the consumer placed it in a
-    /// heap ([`Device::new_heap_buffer`]), its surface's for an exported surface's buffer in place
-    /// ([`crate::Surface::buffer`]), its own elsewhere.
+    /// heap ([`Device::new_heap_buffer`]), its own elsewhere.
     fn tracked_id(&self) -> u32 {
         let inner = self.object();
         (inner.heap.as_ref()).map_or(inner.id, |heap| heap.get())

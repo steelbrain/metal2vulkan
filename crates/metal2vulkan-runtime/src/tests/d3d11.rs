@@ -468,13 +468,6 @@ mod on_device {
                     "{name}: each plane's import counted"
                 );
                 assert_eq!(surface.handle(), None, "{name}: no export handle");
-                assert!(
-                    matches!(
-                        surface.buffer(),
-                        Err(Error::Unsupported(Gap::D3d11SurfaceBuffer))
-                    ),
-                    "{name}: no buffer"
-                );
                 let formats: Vec<_> = (surface.planes().iter())
                     .map(|texture| texture.descriptor().pixel_format)
                     .collect();

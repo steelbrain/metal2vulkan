@@ -160,9 +160,6 @@ impl Device {
     /// use a plane have completed before Direct3D 11 accesses it again. A plane nothing wrote has
     /// undefined contents, as a Metal texture nothing wrote does.
     ///
-    /// The surface has no buffer: [`Surface::buffer`] is [`Gap::D3d11SurfaceBuffer`], as its
-    /// planes lie in memories of their own.
-    ///
     /// Err: [`Refusal::SurfacePlanes`] for no plane or more than four; what
     /// [`Buffer::new_texture`](crate::Buffer::new_texture) refuses of a plane's descriptor, and of
     /// it with the image's format; [`Refusal::TextureViewFormat`] where the image's format and
@@ -410,7 +407,6 @@ impl Device {
             d3d11: true,
             family: vk::QUEUE_FAMILY_EXTERNAL,
             linear_attachment: false,
-            laid: None,
         };
         // SAFETY: the memory is the image's dedicated import, of a type its requirements list.
         unsafe { device.bind_image_memory(image, memory, 0) }

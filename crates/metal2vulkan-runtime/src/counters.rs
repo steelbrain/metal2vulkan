@@ -876,8 +876,6 @@ kinds! {
         Exports,
         /// [`Gauges::surface_imports`].
         SurfaceImports,
-        /// [`Gauges::surface_buffers`].
-        SurfaceBuffers,
         /// [`Gauges::over_imports`].
         OverImports,
         /// [`Gauges::texture_block_bytes`].
@@ -1011,8 +1009,6 @@ pub enum OverCause {
     /// ([`Device::new_exported_block`](crate::Device::new_exported_block)), dedicated to its
     /// buffer; a surface's planes in its copy form lie in one.
     Dedicated,
-    /// An exported surface's buffer ([`Surface::buffer`](crate::Surface::buffer)).
-    Surface,
     /// A Private block that spilled: its allocation went to another memory type than the Private
     /// one, the device-local type being out of memory
     /// ([`Gauges::spilled_bytes`](crate::Gauges::spilled_bytes)).
@@ -1065,13 +1061,12 @@ pub enum OverCause {
 impl OverCause {
     /// Every cause, in the order of [`Metrics::over_by_cause`], the four [`PlaneLayoutCause`]s as
     /// one: a reader of each cause's copies takes them by [`Metrics::over`].
-    pub const ALL: [OverCause; 16] = [
+    pub const ALL: [OverCause; 15] = [
         OverCause::HostMemory,
         OverCause::HostMemoryRestore,
         OverCause::DmaBuf,
         OverCause::DmaBufs,
         OverCause::Dedicated,
-        OverCause::Surface,
         OverCause::Spilled,
         OverCause::Linear,
         OverCause::LinearFeatures,
@@ -1092,17 +1087,16 @@ impl OverCause {
             OverCause::DmaBuf => (2, "dma_buf"),
             OverCause::DmaBufs => (3, "dma_bufs"),
             OverCause::Dedicated => (4, "dedicated"),
-            OverCause::Surface => (5, "surface"),
-            OverCause::Spilled => (6, "spilled"),
-            OverCause::Linear => (7, "linear"),
-            OverCause::LinearFeatures => (8, "linear_features"),
-            OverCause::ViewStorage => (9, "view_storage"),
-            OverCause::Pitch => (10, "pitch"),
-            OverCause::RenderReach => (11, "render_reach"),
-            OverCause::Alignment => (12, "alignment"),
-            OverCause::ImageMemory => (13, "image_memory"),
-            OverCause::PlaneLayout(_) => (14, "plane_layout"),
-            OverCause::Allocations => (15, "allocations"),
+            OverCause::Spilled => (5, "spilled"),
+            OverCause::Linear => (6, "linear"),
+            OverCause::LinearFeatures => (7, "linear_features"),
+            OverCause::ViewStorage => (8, "view_storage"),
+            OverCause::Pitch => (9, "pitch"),
+            OverCause::RenderReach => (10, "render_reach"),
+            OverCause::Alignment => (11, "alignment"),
+            OverCause::ImageMemory => (12, "image_memory"),
+            OverCause::PlaneLayout(_) => (13, "plane_layout"),
+            OverCause::Allocations => (14, "allocations"),
         }
     }
 
@@ -3031,7 +3025,6 @@ impl Counters {
             imports: live(Gauge::Imports),
             exports: live(Gauge::Exports),
             surface_imports: live(Gauge::SurfaceImports),
-            surface_buffers: live(Gauge::SurfaceBuffers),
             over_imports: live(Gauge::OverImports),
             texture_block_bytes: live(Gauge::TextureBlockBytes),
             texture_block_held_bytes: live(Gauge::TextureBlockHeldBytes),
@@ -3352,7 +3345,7 @@ pub struct Metrics {
     /// Of those, the ones at a conflict on a heap's resource: with an access of the same one, of
     /// another of the heap whose bytes meet its, or of any of the heap once more than 32 accesses
     /// of heap resources went since the last barrier, past which the hazard sets no longer tell
-    /// their bytes apart; or on an exported surface's buffer or planes.
+    /// their bytes apart; or between an exported surface's planes.
     pub dispatch_heap_barriers: u64,
     /// Of those, the rest: owed by a memory barrier call, a release to another API, or a
     /// concurrent encoder after commands that touched resources, and paid by a dispatch with
@@ -5400,15 +5393,9 @@ pub struct Gauges {
     /// Surface plane imports whose memory is not yet freed, each also one of
     /// [`blocks`](Self::blocks): a dma-buf surface's in place
     /// ([`Device::new_exported_surface`](crate::Device::new_exported_surface)), each its own
-    /// dedicated import of the surface's dma-buf, a dma-buf surface's buffer among them, on Unix;
-    /// and a Direct3D 11 texture's (`Device::import_d3d11_surface`), each its own dedicated
+    /// dedicated import of the surface's dma-buf, on Unix; and a Direct3D 11 texture's (`Device::import_d3d11_surface`), each its own dedicated
     /// import of the plane's handle, on Windows.
     pub surface_imports: u64,
-    /// Surfaces' buffers in place ([`Surface::buffer`](crate::Surface::buffer)) not yet freed:
-    /// an opaque handle's, a buffer on the surface's one allocation, and a dma-buf's, on one more
-    /// import of the dma-buf, which is also one of [`surface_imports`](Self::surface_imports) and
-    /// of [`blocks`](Self::blocks). A copy form's buffer is its block's, and not counted here.
-    pub surface_buffers: u64,
     /// Textures' own imports of the dma-buf their buffer lies in, not yet freed: each texture over
     /// a buffer in a dma-buf's one import (`Device::import_dma_buf`, on Unix) in place as an
     /// explicit `DRM_FORMAT_MOD_LINEAR` image, on its own dedicated import of the dma-buf. Each is

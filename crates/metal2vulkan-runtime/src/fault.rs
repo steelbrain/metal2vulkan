@@ -462,7 +462,7 @@ pub(crate) fn recent(core: &Core) -> Vec<RecentCommandBuffer> {
 
 /// Where one of the driver's addresses lies among the runtime's own ranges a shader reaches by
 /// device address: the pool's allocations, the parameter ring's blocks, imports, exports,
-/// surfaces' buffers, imports over several dma-bufs and indirect command buffers' preprocess
+/// imports over several dma-bufs and indirect command buffers' preprocess
 /// regions, live, or among the last 1,024 freed. Its `Display` is one line. Images, which Vulkan
 /// gives no device address, and the zero source and staging memory, which only copies reach, are
 /// not among them.
@@ -535,8 +535,6 @@ pub enum RangeKind {
     /// An exported block's allocation of its own, by the block's number
     /// ([`BlockInfo::id`](crate::BlockInfo::id)).
     Export(BlockId),
-    /// An exported surface's buffer.
-    Surface,
     /// An import over several dma-bufs: its sparse buffer, on Unix.
     Sparse,
     /// A block of the parameter ring.
@@ -551,7 +549,6 @@ impl fmt::Display for RangeKind {
             RangeKind::Allocation(id, class) => write!(f, "{class:?} pool allocation {}", id.get()),
             RangeKind::Import => f.write_str("import"),
             RangeKind::Export(block) => write!(f, "export block {}", block.get()),
-            RangeKind::Surface => f.write_str("surface buffer"),
             RangeKind::Sparse => f.write_str("import over dma-bufs"),
             RangeKind::RingBlock => f.write_str("parameter ring block"),
             RangeKind::Preprocess => f.write_str("preprocess region"),

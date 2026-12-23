@@ -114,7 +114,7 @@ and the (name id, value) answer pairs.
 ## 4. Objects
 
 - **Ids** are nonzero u64s, unique across the whole stream and never reused, so an object that
-  several processes use (a surface's buffer, a shared event) has one id.
+  several processes use (a surface's plane, a shared event) has one id.
 - An object is made by the call whose result names it and dies at `release` (receiver: the id;
   its last reference). Releasing a device releases everything it made; a later `release` of one
   of those objects releases nothing more (Metal's objects keep their device, so a program may
@@ -1207,7 +1207,7 @@ union of the GPU intervals of the command buffers the frame waited for, where th
 them, which runs beside the rest, then `gpu_longest` and `gpu_longest_cb`, the longest of those
 intervals, one command buffer's, and that command buffer's stream id (the first of equal ones; 0
 and 0 where the runtime gives none); and the backend's gauges then, as they stand, never as growth:
-the runtime's live blocks, imports, exports, surface imports, surface buffers, buffers, textures and
+the runtime's live blocks, imports, exports, surface imports, buffers, textures and
 those copied over, samplers, LOD clamp variants, level elements, pipelines, kernels, kernel
 variants and entries, render contents and their pipeline libraries, attachment views, command
 buffers, descriptor slots,

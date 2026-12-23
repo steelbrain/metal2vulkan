@@ -65,7 +65,6 @@ use crate::submit::Held;
 use crate::surface::{OwnedImage, OwnedMemory};
 use crate::tiled::Fill;
 use crate::ImportHandle;
-use crate::PlaneLayout;
 use ash::vk;
 use metal2vulkan::device::FormatUsage;
 use metal2vulkan::metal::format::{
@@ -1527,18 +1526,13 @@ enum Under {
     /// handle's allocation it is bound in, or none for a dma-buf's plane on its own import; or
     /// a Direct3D 11 texture's plane (`d3d11`, `Device::import_d3d11_surface`, on Windows). Its
     /// hand-overs name the other API's queue family `family` (`crate::handed`); an exported
-    /// surface's plane's hand over each resource that aliases the surface's memory with it
-    /// (`aliases`, `crate::handed::Aliases`).
+    /// surface's plane's hand over each other plane of the surface with it (`aliases`,
+    /// `crate::handed::Aliases`).
     Surface {
         _block: Option<Arc<Block>>,
         d3d11: bool,
         family: u32,
         aliases: Option<Arc<Aliases>>,
-        /// An exported surface's plane's place in the surface's memory, which the surface's
-        /// buffer spans from its first byte ([`crate::Surface::buffer`]); `None` for a Direct3D
-        /// 11 plane and for an image of a modifier other than `DRM_FORMAT_MOD_LINEAR`, which has
-        /// no buffer.
-        laid: Option<PlaneLayout>,
     },
 }
 
@@ -4498,7 +4492,6 @@ fn own_laid(core: &Core, own: Own) -> Result<Laid, OverCause> {
         // Its memory is dedicated to its buffer, and no image is bound in it
         // (VUID-vkBindImageMemory-memory-10926).
         Own::Export { .. } => Err(OverCause::Dedicated),
-        Own::Surface { .. } => Err(OverCause::Surface),
     }
 }
 
@@ -10599,20 +10592,17 @@ pub(crate) trait TextureObject {
         }
     }
 
-    /// Of a texture in place over a buffer, or of an exported surface's plane in place, the memory
-    /// a command reaches through it, as the copies over buffers track it (`crate::over`): its
-    /// buffer's, whole, as for [`hazard_id`](Self::hazard_id), or the surface's
-    /// ([`crate::Surface::buffer`]); `None` for any other texture.
+    /// Of a texture in place over a buffer, the memory a command reaches through it, as the copies
+    /// over buffers track it (`crate::over`): its buffer's, whole, as for
+    /// [`hazard_id`](Self::hazard_id); `None` for any other texture.
     fn in_place_span(&self) -> Option<Span> {
-        match &self.object().named {
-            Some(named) => (named.form == Form::InPlace).then(|| named.buffer.span()),
-            None => self.object().image_of()?.aliases()?.memory,
-        }
+        let named = self.object().named.as_ref()?;
+        (named.form == Form::InPlace).then(|| named.buffer.span())
     }
 
     /// Its id in the compute encoders' hazard sets: its heap's where the consumer placed it in a
     /// heap ([`Device::new_heap_texture`]), its surface's for an exported surface's plane in place
-    /// and its views ([`crate::Surface::buffer`]), its buffer's there for one in place over a
+    /// and its views, its buffer's there for one in place over a
     /// buffer, and [`hazard_id`](Self::hazard_id) elsewhere.
     fn tracked_id(&self) -> u32 {
         match (&self.object().heap, &self.object().named) {
@@ -10953,27 +10943,6 @@ pub(crate) trait TextureObject {
             buffer,
             offset: at + place.offset,
             pitch: place.bytes_per_row,
-        })
-    }
-
-    /// Of an exported surface's plane in place (and its views), where its texels lie in
-    /// `buffer`'s bytes, where `buffer` is on the surface's memory, which the plane's image
-    /// aliases ([`crate::Surface::buffer`]); `None` for any other texture or buffer.
-    fn rows_in(&self, buffer: &impl BufferObject) -> Option<Rows> {
-        let image = self.object().image_of()?;
-        let Some(Under::Surface {
-            aliases: Some(aliases),
-            laid: Some(laid),
-            ..
-        }) = &image._under
-        else {
-            return None;
-        };
-        let (buffer, offset) = buffer.surface_range(aliases, laid.offset)?;
-        Some(Rows {
-            buffer,
-            offset,
-            pitch: laid.row_pitch,
         })
     }
 
@@ -11402,7 +11371,7 @@ impl Buffer {
     /// linear alignment, Metal's validation answers "Linear textures do not support compressed
     /// pixel formats", our probe on an Apple M3 Max under macOS 27.0.1), and makes one over an
     /// IOSurface: the runtime takes it here because a consumer makes a surface's texture
-    /// (`newTextureWithDescriptor:iosurface:plane:`) as a texture over the surface's buffer.
+    /// (`newTextureWithDescriptor:iosurface:plane:`) as a texture over a buffer of its bytes.
     ///
     /// A texture buffer (`MTLTextureTypeTextureBuffer`) is one Vulkan buffer view of the bytes
     /// shaders reach, from `offset`, its width's texels long: nothing is copied or allocated, and
@@ -11945,7 +11914,7 @@ impl Buffer {
     /// What each cause depends on, so that a caller may keep an answer; the descriptor is its pixel
     /// format, usage, width, height and swizzle:
     /// - [`OverCause::HostMemory`], [`OverCause::DmaBuf`], [`OverCause::DmaBufs`],
-    ///   [`OverCause::Dedicated`], [`OverCause::Surface`], [`OverCause::Linear`],
+    ///   [`OverCause::Dedicated`], [`OverCause::Linear`],
     ///   [`OverCause::LinearFeatures`] and [`OverCause::ViewStorage`]: the descriptor and the kind
     ///   of memory the buffer's bytes lie in (an import's or export's kind, or a block of the
     ///   runtime's own), never the buffer or its place. Such a texture over any buffer of that kind
@@ -12612,10 +12581,6 @@ pub(crate) struct SurfaceImage<'a> {
     /// `VK_FORMAT_FEATURE_2_LINEAR_COLOR_ATTACHMENT_BIT_NV` (`crate::surface::Query::plane`):
     /// the image is marked ([`Image`]'s `stand_ins`).
     pub(crate) linear_attachment: bool,
-    /// An exported surface's plane's place in the surface's memory; `None` for a Direct3D 11
-    /// plane and for an image of a modifier other than `DRM_FORMAT_MOD_LINEAR`, whose bytes are
-    /// not rows (`crate::SurfaceSpec::modifiers`).
-    pub(crate) laid: Option<PlaneLayout>,
 }
 
 impl Device {
@@ -12752,7 +12717,6 @@ impl Device {
                 d3d11: general,
                 family: made.family,
                 aliases,
-                laid: made.laid,
             }),
         });
         let shadow = ShadowView::of(&image, &plan, index, shape.view_type, whole);

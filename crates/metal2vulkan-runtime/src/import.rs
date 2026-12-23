@@ -1312,63 +1312,6 @@ impl Device {
     }
 }
 
-/// Makes a dma-buf surface's buffer ([`crate::Surface::buffer`]): one more import of the
-/// surface's dma-buf, of its `len` bytes, through a duplicate of `fd`, the runtime's own fd of it,
-/// into memory type `index`, the one the planes' imports took, with device addresses, bound to a
-/// buffer at its first byte. Private, never mapped; counted in the surface gauges. Vulkan lets one
-/// payload be imported many times ("multiple times into a given Vulkan instance. In all cases,
-/// each import operation must create a distinct `VkDeviceMemory` object"). The import attempts no
-/// other type, as the dma-buf rule attempts nothing it is not sure of: where the fd's query or
-/// the buffer's memory requirements do not take `index`, or the requirements ask more than `len`,
-/// it refuses before any allocation. `fd` stays the runtime's whatever the answer.
-///
-/// Err: [`Limit::NoImport`] where the device's buffers import no dma-buf; [`Limit::ExportType`]
-/// where the type or the length is refused; [`Error::Fd`]; [`Limit::MemoryAllocations`];
-/// [`Error::Vulkan`] where the query or the import fails.
-#[cfg(unix)]
-pub(crate) fn surface_import(
-    core: &Arc<Core>,
-    fd: &std::os::fd::OwnedFd,
-    len: u64,
-    index: u32,
-) -> Result<memory::Block, Error> {
-    let handle = ImportHandle::DmaBuf;
-    let Some(fds) = &core.imports.dma_buf else {
-        return Err(Error::Limit(Limit::NoImport { handle }));
-    };
-    let offered = fd_types(fds, fd)?;
-    let needs = memory::import_requirements(core, len, handle.vk());
-    let takes = offered & needs.memory_type_bits;
-    if takes & (1 << index) == 0 || needs.size > len {
-        return Err(Error::Limit(Limit::ExportType {
-            handle: crate::ExportHandle::DmaBuf,
-            listed: Some(takes),
-        }));
-    }
-    let lent = Lent::new(fd.try_clone().map_err(Error::Fd)?);
-    let mut import = lent.info();
-    let mut flags = memory::payload_flags();
-    let info = vk::MemoryAllocateInfo::default()
-        .allocation_size(len)
-        .memory_type_index(index)
-        .push_next(&mut import)
-        .push_next(&mut flags);
-    let own = Own::Surface {
-        import: true,
-        family: vk::QUEUE_FAMILY_FOREIGN_EXT,
-    };
-    // SAFETY: an import of the dma-buf into a type its query offered, its buffers list and its
-    // planes' imports took, of at least the buffer's size.
-    match unsafe { memory::import(core, &info, len, handle.vk(), None, own) } {
-        Ok(memory) => Ok(memory::Block::new(memory, Arc::clone(core))),
-        Err(ImportFailed::Before(error)) => {
-            lent.back();
-            Err(error)
-        }
-        Err(ImportFailed::After(error)) => Err(error),
-    }
-}
-
 /// The entry points of host memory's import and its alignment, for an import of `len` bytes.
 ///
 /// Err: [`Device::import_host_memory`]'s of the device and the length alone.
@@ -1621,12 +1564,11 @@ fn refused(core: &Core, fd: std::os::fd::RawFd) -> Result<(), Error> {
     use std::sync::atomic::Ordering::Relaxed;
     let reused = core.stands.over_import_fd_reused.load(Relaxed);
     if reused {
-        let null = std::fs::File::open("/dev/null").map_err(Error::Fd)?;
+        let null = std::fs::File::open("/dev/null").expect("/dev/null opens");
         // SAFETY: `fd` is open, the import's; the stand-in's driver closes it, and `/dev/null`
         // takes its number, as `dup2` does both at once.
-        if unsafe { libc::dup2(null.as_raw_fd(), fd) } != fd {
-            return Err(Error::Fd(std::io::Error::last_os_error()));
-        }
+        let taken = unsafe { libc::dup2(null.as_raw_fd(), fd) };
+        assert_eq!(taken, fd, "dup2: {}", std::io::Error::last_os_error());
     }
     match reused || core.stands.over_import_refused.load(Relaxed) {
         true => {

@@ -195,8 +195,6 @@ impl Gap {
             Gap::TextureOverBuffer { .. } => RefusalBasis::Ours,
             Gap::HeapTexture { .. } => RefusalBasis::Ours,
             Gap::SurfaceUsage { .. } => RefusalBasis::Device,
-            Gap::D3d11SurfaceBuffer => RefusalBasis::Ours,
-            Gap::TiledSurfaceBuffer { .. } => RefusalBasis::Ours,
             Gap::BufferCopyAlignment { .. } => RefusalBasis::Ours,
             Gap::RenderPipeline { .. } => RefusalBasis::Ours,
             Gap::SwizzledReadWrite { .. } => RefusalBasis::Ours,

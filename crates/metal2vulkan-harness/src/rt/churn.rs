@@ -131,14 +131,13 @@ pub(super) fn recorded(gauges: rt::Gauges) -> Vec<(&'static str, u64)> {
 /// holds back for later: memory given back and not yet freed, command buffers committed and not
 /// yet scheduled, the releases behind such a one, and released textures over a Managed buffer
 /// whose images wait for their copy back.
-fn kinds(g: rt::Gauges) -> [(&'static str, u64); 18] {
+fn kinds(g: rt::Gauges) -> [(&'static str, u64); 17] {
     [
         ("allocations_in_use", g.allocations_in_use),
         ("ring_blocks", g.ring_blocks),
         ("imports", g.imports),
         ("exports", g.exports),
         ("surface_imports", g.surface_imports),
-        ("surface_buffers", g.surface_buffers),
         ("plane_stand_ins", g.plane_stand_ins),
         ("shadows", g.shadows),
         ("stage_entries", g.stage_entries),
@@ -164,11 +163,10 @@ fn shown(gauges: rt::Gauges) -> Vec<(&'static str, u64)> {
 }
 
 /// The kinds of [`OwnRow::ChurnAllDay`](crate::authored::OwnRow::ChurnAllDay)'s group.
-const ALL_DAY: [&str; 8] = [
+const ALL_DAY: [&str; 7] = [
     "imports",
     "exports",
     "surface_imports",
-    "surface_buffers",
     "plane_stand_ins",
     "attachment_views",
     "render_contents",
@@ -752,32 +750,6 @@ const VIDEO_FORMATS: [rt::PixelFormat; 2] = [rt::PixelFormat::R8Unorm, rt::Pixel
 const VIDEO_USAGE: rt::TextureUsage =
     rt::TextureUsage::SHADER_READ.union(rt::TextureUsage::SHADER_WRITE);
 
-/// A route the device exports, with whether its buffer in place is made.
-struct Video {
-    route: Route,
-    buffer: bool,
-}
-
-impl Video {
-    /// The route's surface made once, or `None` with the reason in `out`.
-    fn probe(device: &rt::Device, route: Route, out: &mut Vec<String>) -> Result<Option<Video>> {
-        let made = route.surface(device, VIDEO_USAGE);
-        let what = format!("{}'s video surfaces", route.name);
-        let Some((surface, _export)) = or_out(made, not_exported, out, &what)? else {
-            return Ok(None);
-        };
-        let what = format!("{}'s surface buffers", route.name);
-        let not_taken = |why: &rt::Error| {
-            matches!(
-                why,
-                rt::Error::Limit(rt::Limit::NoImport { .. } | rt::Limit::ExportType { .. })
-            )
-        };
-        let buffer = or_out(surface.buffer(), not_taken, out, &what)?.is_some();
-        Ok(Some(Video { route, buffer }))
-    }
-}
-
 /// What [`all_day`] makes its iterations of.
 struct AllDay<'a> {
     device: &'a rt::Device,
@@ -791,7 +763,7 @@ struct AllDay<'a> {
     pitch: u64,
     host: Option<Layout>,
     export: Option<rt::ExportHandle>,
-    videos: Vec<Video>,
+    videos: Vec<Route>,
     /// Whether the opaque handle's surface of two `RGBA8Unorm` planes is made.
     planes: bool,
     /// Whether the device draws a pass's attachment read through a texture.
@@ -821,7 +793,9 @@ impl<'a> AllDay<'a> {
         }
         let mut videos = Vec::new();
         for route in ROUTES {
-            videos.extend(Video::probe(device, route, &mut out)?);
+            let made = route.surface(device, VIDEO_USAGE);
+            let what = format!("{}'s video surfaces", route.name);
+            videos.extend(or_out(made, not_exported, &mut out, &what)?.map(|_| route));
         }
         let planes = or_out(
             stand_in_surface(device),
@@ -889,14 +863,10 @@ impl<'a> AllDay<'a> {
         let over = over.map_err(error)?;
         // The videos: each surface ready, a picture landed, a view of each plane at an index.
         let mut videos = Vec::new();
-        for video in &self.videos {
-            let (surface, export) = (video.route.surface(device, VIDEO_USAGE)).map_err(error)?;
+        for route in &self.videos {
+            let (surface, export) = (route.surface(device, VIDEO_USAGE)).map_err(error)?;
             surface.wait_until_ready().map_err(error)?;
             surface.external_writes_done().map_err(error)?;
-            let buffer = match video.buffer {
-                true => Some(surface.buffer().map_err(error)?),
-                false => None,
-            };
             let mut views = Vec::new();
             for (plane, format) in surface.planes().iter().zip(VIDEO_FORMATS) {
                 let index = Some(self.indices.next()?);
@@ -906,7 +876,7 @@ impl<'a> AllDay<'a> {
                 );
             }
             let kept = surface.planes()[0].clone();
-            videos.push((surface, export, buffer, views, kept));
+            videos.push((surface, export, views, kept));
         }
         let planes = match self.planes {
             true => Some(stand_in_surface(device).map_err(error)?),
@@ -926,7 +896,7 @@ impl<'a> AllDay<'a> {
         }
         // Each plane's extent and texel bytes.
         let planes_of = [(LUMA, 1), (LUMA.map(|side| side.div_ceil(2)), 2)];
-        for (_, _, _, views, _) in &videos {
+        for (_, _, views, _) in &videos {
             for (view, ([width, height], texel)) in views.iter().zip(planes_of) {
                 let row = u64::from(width * texel);
                 let from = rt::TexturePlace {
@@ -961,8 +931,8 @@ impl<'a> AllDay<'a> {
         drop(command_buffer);
         let before = shown(device.counters().gauges());
         // Each surface goes before the plane kept past it and the views of its planes.
-        for (surface, export, buffer, views, kept) in videos {
-            drop((buffer, surface, export));
+        for (surface, export, views, kept) in videos {
+            drop((surface, export));
             drop((kept, views));
         }
         drop((planes, other, target, over, under, under_block));
