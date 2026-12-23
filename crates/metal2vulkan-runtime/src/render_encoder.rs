@@ -7130,10 +7130,12 @@ impl RenderCommandEncoder {
     /// Whether the pass wrote a heap placement with links other than by its draws' functions, once
     /// a draw copied into the shadow of the attachment of hazard id `shadowed`, a heap texture:
     /// another attachment, which its draws render, or the visibility result buffer, which its end
-    /// writes. Either may lie over the shadowed attachment's bytes, as may an attachment over a
-    /// buffer, which has no placement of its own. The next pass's uses do not always show it: they
-    /// owe the shadowed attachment a move only where the other was marked written after it
-    /// (`crate::alias`), and one pass marks its attachments in their order, whichever is over which.
+    /// writes. Either may lie over the shadowed attachment's bytes. Every other attachment over a
+    /// buffer counts, its placement not asked: in place it has its buffer's, but in an image of its
+    /// own it has none, and its copy back writes the bytes all the same. The next pass's uses do not
+    /// always show it: they owe the shadowed attachment a move only where the other was marked
+    /// written after it (`crate::alias`), and one pass marks its attachments in their order,
+    /// whichever is over which.
     fn wrote_over(&self, shadowed: u32) -> bool {
         let linked = |place: Option<&Arc<alias::Placement>>| place.is_some_and(|p| p.linked());
         let results = (self.visibility.as_ref()).filter(|_| !self.results.is_empty());
