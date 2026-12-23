@@ -10177,7 +10177,6 @@ variant	metal2vulkan::error::StageIoCause::BuiltinType	BuiltinType
 variant	metal2vulkan::error::StageIoCause::DuplicateKey	DuplicateKey
 variant	metal2vulkan::error::StageIoCause::ForeignBuiltin	ForeignBuiltin
 variant	metal2vulkan::error::StageIoCause::InterfaceType	InterfaceType
-variant	metal2vulkan::error::StageIoCause::NarrowSignedColor	NarrowSignedColor
 variant	metal2vulkan::error::StageIoCause::PulledWindow	PulledWindow
 variant	metal2vulkan::error::StageIoCause::RotatedFactorLane	RotatedFactorLane
 variant	metal2vulkan::error::TessellationCause::AttributeStep	AttributeStep

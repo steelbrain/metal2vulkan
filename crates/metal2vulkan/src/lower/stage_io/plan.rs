@@ -252,20 +252,16 @@ pub(super) fn io_type(f: Form) -> IoType {
 
 /// The contract type of a color output of form `f` to `attachment`: [`io_type`], except that an
 /// integer output to a signed-integer attachment (`LoweringInputs::signed_color_attachments`) is
-/// declared `int` and stored by `OpBitcast`, the same 32 bits. A narrower integer output to one is
-/// not lowered: which extension Metal applies to fill the attachment's lanes is not established.
-fn color_type(cx: &SelectCx<'_>, attachment: u32, f: Form) -> Result<IoType, Error> {
+/// declared `int`: a 32-bit one's bits, and a narrower one sign-extended.
+fn color_type(cx: &SelectCx<'_>, attachment: u32, f: Form) -> IoType {
     let ty = io_type(f);
     if f.is_float() || !cx.inputs.signed_color_attachments.contains(&attachment) {
-        return Ok(ty);
+        return ty;
     }
-    if ty.source_bits != 32 {
-        return Err(refuse(StageIoCause::NarrowSignedColor));
-    }
-    Ok(IoType {
+    IoType {
         numeric: IoNumeric::Sint,
         ..ty
-    })
+    }
 }
 
 fn user(
@@ -1070,7 +1066,7 @@ fn rotated_second(
     {
         return Err(refuse(StageIoCause::RotatedFactorLane));
     }
-    let io = color_type(cx, attachment, form)?;
+    let io = color_type(cx, attachment, form);
     let key = VaryingKey::color(attachment, 1);
     let deco = IoDecor {
         index: Some(1),
@@ -2404,7 +2400,7 @@ fn output(cx: &mut SelectCx<'_>, o: &OutputBinding, ty: AirTypeId) -> Result<Lin
                 ));
             }
             let f = io_form(cx, ty)?;
-            let io = color_type(cx, attachment, f)?;
+            let io = color_type(cx, attachment, f);
             // An extended-range attachment's raw texel, through a variable of its raw components,
             // and a word attachment's word; the interface keeps the Metal output's type.
             let declared = match super::word_color::plan(cx, attachment, (index, o.field), f)? {

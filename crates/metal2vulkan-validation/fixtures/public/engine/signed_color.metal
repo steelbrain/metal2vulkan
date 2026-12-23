@@ -36,7 +36,7 @@ fragment SignedTargets signed_targets_f(float4 pos [[position]],
     return t;
 }
 
-// A narrow signed output: which extension fills a wider attachment's lanes is not established.
+// A narrow signed output, which a wider attachment's lanes hold sign-extended.
 fragment short4 narrow_signed_color_f(float4 pos [[position]]) {
     return short4(-1, 2, -3, short(pos.x));
 }

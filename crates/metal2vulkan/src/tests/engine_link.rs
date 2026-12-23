@@ -16,9 +16,7 @@ use std::sync::Arc;
 use crate::budget::SPIRV_WORDS;
 use crate::device::requirements::FormatUsage;
 use crate::device::DeviceProfile;
-use crate::error::{
-    DescriptorError, Error, Feature, LowerFamily, MetalAnswer, Needs, RuntimeInput,
-};
+use crate::error::{DescriptorError, Error, Feature, MetalAnswer, RuntimeInput};
 use crate::library::{FunctionArtifact, FunctionConstantValues};
 use crate::metal::{BlendFactor, PixelFormat, VertexFormat};
 use crate::pipeline::compile::{compile_bitcode, EntryRef};
@@ -417,21 +415,17 @@ fn a_signed_integer_attachment_takes_an_int_output() {
         assert_eq!(color_class(&whole, 0), Some(IoNumeric::Sint), "{stem}");
         let l = link(&[&v, &whole], &render(&r), &p).expect("int4 pipeline");
         validate_all(&l, &[&v, &whole], &p);
-        // A narrow signed output under the input is not lowered; without it, it compiles.
-        match compile_with(&bc, "narrow_signed_color_f", &p, &inputs) {
-            Err(Error::Unsupported(u)) => assert_eq!(
-                (u.feature, u.needs, u.cause),
-                (
-                    Feature::Lowering(LowerFamily::StageIo),
-                    Needs::NotImplemented,
-                    Some(crate::error::Cause::StageIo(
-                        crate::error::StageIoCause::NarrowSignedColor
-                    ))
-                ),
-                "{stem}"
-            ),
-            got => panic!("{stem}: a narrow signed output: {:?}", got.map(|_| ())),
-        }
+        // A narrow signed output's lanes are sign-extended into the `int4`; without the input it is
+        // a `uint` output, as the whole return is.
+        let narrow = compile_with(&bc, "narrow_signed_color_f", &p, &inputs).expect("short4");
+        assert_eq!(color_class(&narrow, 0), Some(IoNumeric::Sint), "{stem}");
+        let l = link(&[&v, &narrow], &render(&r), &p).expect("short4 pipeline");
+        let words = validate_all(&l, &[&v, &narrow], &p);
+        let text = spirv_dis(&words[1]);
+        assert!(
+            text.contains("OpShiftRightArithmetic %v4int"),
+            "{stem}: the sign extension\n{text}"
+        );
         compile(&bc, "narrow_signed_color_f", &p).expect("narrow output for an unsigned target");
         // Another pipeline's stage: compiled without the attachment, or linked to a `uint` one.
         let plain = compile(&bc, "signed_targets_f", &p).expect("fragment without the input");

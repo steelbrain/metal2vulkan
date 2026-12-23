@@ -13,9 +13,9 @@
 //!   `Location` keyed by a [`VaryingKey`] whose role the artifact states
 //!   ([`crate::pipeline::stage_io::StageIo`]); link numbers them. Every one is 32-bit: integers are
 //!   declared `uint` (held zero-extended), narrow floats `float` (held widened), a `half` color
-//!   output among them. A 32-bit integer color output to a signed-integer attachment
-//!   (`LoweringInputs::signed_color_attachments`) is declared `int` and stored by `OpBitcast`; a
-//!   narrower one to such an attachment is `NotImplemented`.
+//!   output among them. An integer color output to a signed-integer attachment
+//!   (`LoweringInputs::signed_color_attachments`) is declared `int` and stored by `OpBitcast`, a
+//!   narrow one sign-extended.
 //! - Builtins map one to one (`vertex_id` → `VertexIndex`, `[[position]]` → `Position` /
 //!   `FragCoord`, ...), each checked against the profile feature its capability needs. A fragment
 //!   `PrimitiveId`, `Layer`, or `ViewportIndex` input is declared through the first of its
@@ -2322,8 +2322,8 @@ fn io_elem(mb: &mut ModuleBuilder, numeric: IoNumeric) -> BResult<TypeId> {
 }
 
 /// Store output part `x` (in its lowered representation, which is the interface type, except a
-/// `bool`, carried as `uint` 1 or 0, and a 32-bit integer declared `int`, whose bits are stored by
-/// `OpBitcast`) through `link`.
+/// `bool`, carried as `uint` 1 or 0, and an integer declared `int`, whose bits are stored by
+/// `OpBitcast`, a narrow one's sign-extended) through `link`.
 fn store(cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>, link: &Link, x: SValue) -> BResult<()> {
     let x = if bool_as_uint(cx, link) {
         let one = ops::splat(fb, uint_lanes(link.form), 1)?;
@@ -2345,7 +2345,16 @@ fn store(cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>, link: &Link, x: SVal
                 len: components,
             })?
         };
-        fb.convert(ConvOp::Bitcast, x, ty)?
+        let narrow = u64::from(32u8.saturating_sub(link.form.bits()));
+        if narrow == 0 {
+            fb.convert(ConvOp::Bitcast, x, ty)?
+        } else {
+            // Held zero-extended: its sign bit to the top, and back down.
+            let by = ops::splat(fb, uint_lanes(link.form), narrow)?;
+            let up = fb.binary(BinOp::ShiftLeftLogical, x, by)?;
+            let up = fb.convert(ConvOp::Bitcast, up, ty)?;
+            fb.binary(BinOp::ShiftRightArithmetic, up, by)?
+        }
     } else {
         x
     };

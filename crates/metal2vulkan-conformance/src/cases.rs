@@ -129,6 +129,7 @@ pub mod indirect_commands;
 pub mod indirect_private_types;
 pub mod indirect_ranges;
 pub mod int_attributes;
+pub mod integer_color_outputs;
 pub mod layered_attachment_reads;
 pub mod layered_targets;
 pub mod level_sizes;
@@ -470,6 +471,9 @@ pub fn all() -> Vec<Box<dyn Case>> {
     }
     cases.push(Box::new(denormal_word_fetches::all().remove(0)));
     for case in half_storage_writes::all() {
+        cases.push(Box::new(case));
+    }
+    for case in integer_color_outputs::all() {
         cases.push(Box::new(case));
     }
     for case in half_output_blends::all() {

@@ -1628,10 +1628,6 @@ pub enum StageIoCause {
     /// integers of at most 32 bits or of 16- or 32-bit floats; or a clip distance array whose
     /// length passes 32 bits.
     InterfaceType,
-    /// An integer colour output narrower than 32 bits to a signed-integer attachment
-    /// (`LoweringInputs::signed_color_attachments`): which extension Metal applies to fill the
-    /// attachment's lanes is not established.
-    NarrowSignedColor,
     /// A vertex or kernel stage-input attribute fetched in the shader from a buffer the function
     /// also reaches through a window that starts below the bind offset or ends more than 2^32
     /// bytes above it, which the fetch's shared slot does not cover.
