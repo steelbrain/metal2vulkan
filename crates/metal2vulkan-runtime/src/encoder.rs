@@ -2737,6 +2737,17 @@ impl ComputeCommandEncoder {
         &self.parameters.block
     }
 
+    /// The slots of the encoder's argument tables that hold something, and where the tables lie
+    /// (`tests::compute_tables`).
+    pub(crate) fn tables_for_test(&self) -> (usize, usize) {
+        let bound = (self.slots.iter())
+            .filter(|slot| !matches!(slot, Slot::Empty))
+            .count()
+            + self.textures.iter().flatten().count()
+            + self.samplers.iter().flatten().count();
+        (bound, self.slots.as_ptr() as usize)
+    }
+
     /// Whether the encoder holds the facts its last dispatch found for its next one: it does where
     /// each setter since set the value it replaced, which `tests::push_window` reads.
     pub(crate) fn facts_held(&self) -> bool {

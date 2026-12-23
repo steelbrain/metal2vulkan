@@ -16,7 +16,7 @@
 //! once. All answer the fold of their inputs, and each counts the same with every slot set again
 //! before each dispatch to the buffer and offset it holds. A setter that leaves an encoder as it is
 //! (an offset, a declaration, a threadgroup memory length it holds) leaves it what its last
-//! dispatch found, and one that changes it does not.
+//! dispatch found, and one that moves a bound buffer's offset what it found of the resources.
 //!
 //! On a device whose translator binds a kernel's buffers (`DeviceProfile::binds_kernel_buffers`)
 //! the same kernels push no address and no check: each buffer is a view of set 0 whose bind
@@ -36,7 +36,7 @@ mod on_device {
     use crate::tests::labels::Label;
     use crate::{
         ComputeCommandEncoder, ComputePipelineDescriptor, DeviceOptions, DispatchType, Error,
-        FunctionDescriptor, Library, MemoryClass, Resource, ResourceUsage, StageSource,
+        FunctionDescriptor, Library, MemoryClass, Refusal, Resource, ResourceUsage, StageSource,
     };
     use metal2vulkan_devtools::{llvm_assemble_text, AssembleError};
 
@@ -169,9 +169,12 @@ define void @wide({}) {{\nentry:\n{body}  %out = getelementptr inbounds i32, ptr
     /// again before each dispatch: the bound resources' facts, the filled parameters and the
     /// pipeline. A `setBufferOffset:atIndex:` of the offset the slot has, a `useResource:usage:` of
     /// a resource and an access the encoder holds, and a `setThreadgroupMemoryLength:atIndex:` of
-    /// the index's own length leave all three; a stride of its own drops the parameters alone; an
-    /// offset, a declaration or an access new to the encoder drops the facts and the parameters,
-    /// and a length of its own the pipeline. A dispatch follows each setter.
+    /// the index's own length leave all three; an offset or a stride of its own, whether
+    /// `setBufferOffset:atIndex:` or a `setBuffer:offset:atIndex:` of the slot's buffer sets it,
+    /// drops the parameters alone; another buffer, a declaration or an access new to the encoder
+    /// drops the facts and the parameters, and a length of its own the pipeline. A dispatch follows
+    /// each setter. An offset off the argument's alignment is refused at its dispatch, as one
+    /// bound so with the buffer is, and the offset moved back runs.
     #[test]
     fn every_device_keeps_its_last_dispatch_s_work_past_a_setter_of_what_it_holds() {
         let bitcode = match llvm_assemble_text(&kernel(3)) {
@@ -199,7 +202,7 @@ define void @wide({}) {{\nentry:\n{body}  %out = getelementptr inbounds i32, ptr
             });
             let read = Resource::Buffer(&buffers[0]);
             type Set<'a> = &'a dyn Fn(Encoder<'_>) -> Result<(), Error>;
-            let steps: [(&str, Set<'_>, [bool; 3]); 11] = [
+            let steps: [(&str, Set<'_>, [bool; 3]); 14] = [
                 ("the offset held", &|e| e.set_buffer_offset(0, 0), [true; 3]),
                 (
                     "a stride",
@@ -214,6 +217,21 @@ define void @wide({}) {{\nentry:\n{body}  %out = getelementptr inbounds i32, ptr
                 (
                     "an offset",
                     &|e| e.set_buffer_offset(4, 0),
+                    [true, false, true],
+                ),
+                (
+                    "the slot's buffer at an offset",
+                    &|e| e.set_buffer(Some(&buffers[0]), 8, 0),
+                    [true, false, true],
+                ),
+                (
+                    "another buffer",
+                    &|e| e.set_buffer(Some(&buffers[1]), 8, 0),
+                    [false, false, true],
+                ),
+                (
+                    "the slot's buffer back",
+                    &|e| e.set_buffer(Some(&buffers[0]), 0, 0),
                     [false, false, true],
                 ),
                 (
@@ -275,6 +293,23 @@ define void @wide({}) {{\nentry:\n{body}  %out = getelementptr inbounds i32, ptr
                     wrong.push((what, kept, want));
                 }
                 encoder.dispatch_threads(grid, grid).expect("a dispatch");
+            }
+            for (offset, runs) in [(2, false), (4, true), (6, false), (0, true)] {
+                encoder.set_buffer_offset(offset, 0).expect("an offset");
+                let ran = encoder.dispatch_threads(grid, grid);
+                match runs {
+                    true => ran.unwrap_or_else(|error| panic!("{name}: at {offset}: {error}")),
+                    false => assert!(
+                        matches!(
+                            ran,
+                            Err(Error::Refused(Refusal::BufferOffsetAlignment {
+                                index: 0,
+                                ..
+                            }))
+                        ),
+                        "{name}: at {offset}: {ran:?}"
+                    ),
+                }
             }
             encoder.end_encoding();
             command_buffer.commit().expect("a commit");

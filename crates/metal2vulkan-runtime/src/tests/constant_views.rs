@@ -17,6 +17,9 @@
 //! - a second dispatch that moves only the table's bind offset, from 0 to 1024 bytes, writes a
 //!   descriptor set of its own (`Metrics::buffer_sets_written` rises by two over the two
 //!   dispatches) and writes the folds at its offset, with no variant made;
+//! - moved in one encoder between offsets a uniform view starts at and offsets it does not, in the
+//!   device's own form and on the device described with a raised storage range (below), each
+//!   dispatch reads the table at its own offset;
 //! - bound at half the device's uniform base alignment (`DeviceProfile::uniform_base_alignment`),
 //!   a multiple of 16 that no uniform descriptor starts at, the dispatch runs the storage variant,
 //!   made there, and writes the folds at that offset. A device whose uniform base alignment is 16
@@ -356,6 +359,57 @@ mod on_device {
                 "{name}: a variant made at a dispatch"
             );
             println!("{name}: a moved constant table read through a set of its own");
+        });
+    }
+
+    /// The folds of a table whose bind offset alone moves, dispatch after dispatch of one encoder,
+    /// between offsets its argument's alignment and a uniform view take and offsets they do not:
+    /// each of the dispatches reads the table at its own offset, whichever variant the one before
+    /// it ran.
+    fn moved_back(name: &str, device: &Device, library: &Library) {
+        let base = device
+            .translator()
+            .profile()
+            .uniform_base_alignment()
+            .max(64);
+        let offsets = [0, 1024, 4, 0, base / 2, 2048, 1028, base, 0];
+        let table = table(name, device, 2048 + TABLE);
+        let state = lowered(name, device, library);
+        for last in 0..offsets.len() {
+            let read = folds(name, device, &state, (&table, &offsets[..=last]));
+            assert!(
+                read == want(offsets[last]),
+                "{name}: the folds at the last of {:?}",
+                &offsets[..=last]
+            );
+        }
+        println!(
+            "{name}: uniform views {}: a constant table read at each of {offsets:?} it moved to",
+            device.core().constant_views
+        );
+    }
+
+    /// [`moved_back`] in the device's own form.
+    #[test]
+    fn every_device_reads_a_constant_table_at_each_offset_it_moves_to() {
+        let Some(fixture) = fixture() else {
+            return;
+        };
+        each_device(Label::ConstantViewsMovedBack, |name, _, device| {
+            moved_back(name, &device, &fixture);
+        });
+    }
+
+    /// [`moved_back`] on the device described as [`storage_range_raised`] says, which binds the
+    /// table as a uniform buffer where its other answers allow.
+    #[test]
+    fn every_device_reads_a_table_at_each_offset_it_moves_to_through_uniform_views() {
+        let Some(fixture) = fixture() else {
+            return;
+        };
+        let test = Label::ConstantViewsMovedBackUniform;
+        each_device_with(test, storage_range_raised, |name, _, device| {
+            moved_back(name, &device, &fixture);
         });
     }
 
