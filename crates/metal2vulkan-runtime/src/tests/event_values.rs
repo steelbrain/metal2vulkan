@@ -47,17 +47,18 @@ fn signal(
     command_buffer
 }
 
-/// The values of `event`'s signals submitted and not yet seen, lowest first.
-fn pending(event: &Event) -> Vec<u64> {
+/// `event`'s signals submitted and not yet seen, lowest first: each one's count of the semaphore and
+/// its value, all as of one moment, as the submit thread may add one at any time.
+fn pending_signals(event: &Event) -> Vec<(u64, u64)> {
     (lock(&event.inner().state).pending.iter())
-        .map(|&(_, value)| value)
+        .copied()
         .collect()
 }
 
-/// The semaphore's counts of `event`'s signals submitted and not yet seen, lowest first.
-fn pending_counts(event: &Event) -> Vec<u64> {
-    (lock(&event.inner().state).pending.iter())
-        .map(|&(count, _)| count)
+/// The values of [`pending_signals`].
+fn pending(event: &Event) -> Vec<u64> {
+    (pending_signals(event).into_iter())
+        .map(|(_, value)| value)
         .collect()
 }
 
@@ -223,20 +224,14 @@ fn many_pending_signals_each_take_the_next_count() {
         }
         submitted(name, &device, &command_buffer);
         std::thread::sleep(Duration::from_millis(200));
-        let held = pending(event.as_event());
+        let held = pending_signals(event.as_event());
         println!(
             "{name}: {} of 256 signals pending behind the gate after 200 ms",
             held.len()
         );
-        assert!(
-            !held.is_empty() && held[..] == values[..held.len()],
-            "{name}: the first signals, in order: {held:?}"
-        );
-        assert_eq!(
-            pending_counts(event.as_event()),
-            (1..=held.len() as u64).collect::<Vec<_>>(),
-            "{name}: the counts 1 on"
-        );
+        let first: Vec<(u64, u64)> = (1..).zip(values).take(held.len()).collect();
+        assert!(!held.is_empty(), "{name}: the first signals");
+        assert_eq!(held, first, "{name}: in order, with the counts 1 on");
         assert_eq!(on_semaphore(&device, event.as_event()), 0, "{name}");
         busy.open();
         finished(name, &command_buffer);
@@ -425,8 +420,7 @@ fn a_value_the_host_sees_is_one_a_host_wait_confirmed() {
         // The event's second signal, which the GPU wait names as its semaphore's count, 2.
         let later = 1 << 40;
         let second = signal(name, &device, &queue, event.as_event(), later);
-        assert_eq!(pending(event.as_event()), [later], "{name}");
-        assert_eq!(pending_counts(event.as_event()), [2], "{name}");
+        assert_eq!(pending_signals(event.as_event()), [(2, later)], "{name}");
         within(name, || {
             (device.core().done.gpu_wait()).is_some_and(|values| values.contains(&2))
         });
