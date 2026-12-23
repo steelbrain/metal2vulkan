@@ -1090,8 +1090,8 @@ pub struct RenderCommandEncoder {
     /// Whether the last draw recorded an empty scissor, for points it does not rasterize
     /// ([`RenderCommandEncoder::draw_primitives`]).
     hidden: bool,
-    /// The topology and primitive restart of the last draw, none where it was a mesh state's.
-    primitives: Option<(vk::PrimitiveTopology, bool)>,
+    /// The topology of the last draw, and its primitive restart, none where it was a mesh state's.
+    primitives: (vk::PrimitiveTopology, Option<bool>),
     /// The dynamic state to record before the next draw.
     dirty: u32,
     /// The pass's visibility result buffer, borrowed from what the command buffer keeps
@@ -1302,7 +1302,7 @@ impl CommandBuffer {
             raster,
             depth_bias: [0.0; 3],
             hidden: false,
-            primitives: None,
+            primitives: (vk::PrimitiveTopology::TRIANGLE_LIST, None),
             dirty: ALL,
             visibility,
             results,
@@ -3272,12 +3272,12 @@ impl RenderCommandEncoder {
 
     /// `setDepthBias:slopeScale:clamp:`: the constant bias, the slope scale and the clamp, as
     /// given. A draw of triangles is biased where the bias or the slope scale is not zero, and a
-    /// draw of lines never, as Metal biases triangles alone. Metal's default is no bias. A positive
-    /// clamp bounds the bias from above and a negative one from below, and a clamp of 0 bounds
-    /// nothing, as Metal's and Vulkan's `depthBiasClamp` alike. The slope measure, and a
-    /// fixed-point attachment's unit, are the device's; Apple states neither
-    /// ([`DEPTH_BIAS_NOTE`](Self::DEPTH_BIAS_NOTE)). A biased depth past the viewport's depth
-    /// range is undefined in Vulkan.
+    /// draw of lines or points never, a mesh function's alike, as Metal biases triangles alone.
+    /// Metal's default is no bias. A positive clamp bounds the bias from above and a negative one
+    /// from below, and a clamp of 0 bounds nothing, as Metal's and Vulkan's `depthBiasClamp` alike.
+    /// The slope measure, and a fixed-point attachment's unit, are the device's; Apple states
+    /// neither ([`DEPTH_BIAS_NOTE`](Self::DEPTH_BIAS_NOTE)). A biased depth past the viewport's
+    /// depth range is undefined in Vulkan.
     ///
     /// A bias equal to the one set already records nothing.
     pub fn set_depth_bias(&mut self, depth_bias: f32, slope_scale: f32, clamp: f32) {
@@ -5841,7 +5841,14 @@ impl RenderCommandEncoder {
                 }
             }
             // Nothing set since the last draw, and that one's primitives: every state is held.
-            let primitives = (!mesh).then_some((topology, restart));
+            // A mesh draw's topology is what its mesh function emits.
+            let primitives = match &self.pipeline {
+                Some(state) if mesh => {
+                    let threads = state.inner.compiled.mesh;
+                    (threads.map_or(topology, |mesh| mesh.drawn()), None)
+                }
+                _ => (topology, Some(restart)),
+            };
             if self.dirty != 0 || hidden != self.hidden || primitives != self.primitives {
                 self.record_state(primitives, hidden);
             }
@@ -7207,17 +7214,17 @@ impl RenderCommandEncoder {
 
     /// Records the dynamic state that changed since the last draw, and the draw's topology and
     /// primitive restart (`primitives`) where they changed; the scissor empty where the draw is
-    /// `hidden`, and the encoder's again at the next draw that is not. A mesh draw has no
-    /// primitives (`None`): its pipeline holds no input assembly, which leaves the encoder's
-    /// recorded topology as it was (the specification's dynamic state rules), and it biases as
-    /// triangles do, Vulkan's depth bias biasing its polygons alone.
+    /// `hidden`, and the encoder's again at the next draw that is not. A mesh draw's topology is
+    /// what its mesh function emits, with no restart (`None`): its pipeline holds no input
+    /// assembly, which leaves the encoder's recorded topology as it was (the specification's
+    /// dynamic state rules).
     ///
     /// # Safety
     ///
     /// The encoder's command buffer is inside its pass's rendering.
     unsafe fn record_state(
         &mut self,
-        primitives: Option<(vk::PrimitiveTopology, bool)>,
+        primitives: (vk::PrimitiveTopology, Option<bool>),
         hidden: bool,
     ) {
         let command = self.command;
@@ -7297,16 +7304,17 @@ impl RenderCommandEncoder {
             if dirty & BLEND != 0 && needed(&mut held.blend, self.blend_color.map(f32::to_bits)) {
                 device.cmd_set_blend_constants(command, &self.blend_color);
             }
-            // Metal biases triangles alone, where the bias or the slope scale is not zero.
+            // Metal biases triangles alone, where the bias or the slope scale is not zero, and
+            // Vulkan may bias lines and points too ("Depth bias may also be applied to line and
+            // point topology primitives received by the rasterizer").
             let [constant, slope, clamp] = self.depth_bias;
-            let triangles = primitives.is_none_or(|(topology, _)| {
-                !matches!(
-                    topology,
-                    vk::PrimitiveTopology::LINE_LIST
-                        | vk::PrimitiveTopology::LINE_STRIP
-                        | vk::PrimitiveTopology::POINT_LIST
-                )
-            });
+            let (topology, restart) = primitives;
+            let triangles = !matches!(
+                topology,
+                vk::PrimitiveTopology::LINE_LIST
+                    | vk::PrimitiveTopology::LINE_STRIP
+                    | vk::PrimitiveTopology::POINT_LIST
+            );
             let biased = triangles && (constant != 0.0 || slope != 0.0);
             if dirty & BIAS != 0 && needed(&mut held.bias, self.depth_bias.map(f32::to_bits)) {
                 device.cmd_set_depth_bias(command, constant, clamp, slope);
@@ -7314,8 +7322,8 @@ impl RenderCommandEncoder {
             if needed(&mut held.biased, biased) {
                 device.cmd_set_depth_bias_enable(command, biased);
             }
-            if let Some((topology, restart)) =
-                primitives.filter(|&primitives| needed(&mut held.topology, primitives))
+            if let Some(restart) =
+                restart.filter(|&restart| needed(&mut held.topology, (topology, restart)))
             {
                 device.cmd_set_primitive_topology(command, topology);
                 device.cmd_set_primitive_restart_enable(command, restart);
