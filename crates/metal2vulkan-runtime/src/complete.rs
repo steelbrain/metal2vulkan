@@ -493,8 +493,8 @@ impl Done {
     }
 
     /// Wakes the completion thread where it waits. With `flight_only` (the change is only more
-    /// work in flight), a thread that already waits for the progress semaphore is left to wait,
-    /// unless a wake is owed.
+    /// work in flight, or what is seen complete no earlier than the work it waits for), a thread
+    /// that already waits for the progress semaphore is left to wait, unless a wake is owed.
     ///
     /// `vkSignalSemaphore` fails only for want of memory or with `VK_ERROR_UNKNOWN`, never with a
     /// loss. A wake whose signal fails leaves the thread in its wait and is owed: the thread stays
@@ -543,7 +543,9 @@ impl Done {
     /// buffers retire in order, each once its own progress value is reached (the submission's,
     /// or where it goes member by member its part's), each ended one with its error; its uploads
     /// and the copy-ins it took once the submission completes. One with none of these, a command
-    /// buffer's part, is still seen complete ([`Item::Part`]).
+    /// buffer's part, is still seen complete ([`Item::Part`]). An event of `watch` signals with the
+    /// submission's own progress value, so a thread that waits for an earlier one is left to wait
+    /// ([`wake`](Self::wake)) and reads the event as it wakes for that.
     pub(crate) fn submitted(
         &self,
         core: &Core,
@@ -557,7 +559,6 @@ impl Done {
         let (held, last) = (held.then_some(value), value);
         let part = uploads.is_empty() && copy_ins.is_empty() && finished.is_empty();
         let mut state = self.lock();
-        let flight_only = watch.is_empty();
         state.cbs_in_flight += finished.len() as u64;
         if part {
             state.flight.push_back(Retiree {
@@ -615,17 +616,20 @@ impl Done {
             );
         }
         state.watched.extend(watch);
-        self.wake(&mut state, core, flight_only);
+        self.wake(&mut state, core, true);
     }
 
     /// Command buffers that retire with no submission of their own, each with its error where
     /// it ended: each retires once what it had in flight completes, at once where it had nothing
-    /// in flight.
+    /// in flight. One that retires no earlier than the oldest work in flight, which the thread
+    /// already waits for, leaves it to wait ([`wake`](Self::wake)).
     pub(crate) fn end_all(&self, core: &Core, ended: Vec<Ended>) {
         if ended.is_empty() {
             return;
         }
         let mut state = self.lock();
+        let front = state.flight.front().map(|retiree| retiree.value);
+        let mut flight_only = true;
         for (cb, pending, error) in ended {
             let written = pending.stamps_written();
             // Its segments never submitted owe nothing for their writes.
@@ -649,6 +653,7 @@ impl Done {
                     written,
                 },
             };
+            flight_only &= value > 0 && front.is_some_and(|front| front <= value);
             if value == 0 {
                 state.ended.push(retiree);
             } else {
@@ -657,7 +662,7 @@ impl Done {
                 state.flight.insert(at, retiree);
             }
         }
-        self.wake(&mut state, core, false);
+        self.wake(&mut state, core, flight_only);
     }
 
     /// A host value of `event` may reach some of its listeners.
