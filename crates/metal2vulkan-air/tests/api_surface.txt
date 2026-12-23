@@ -353,6 +353,7 @@ intrinsics bind fn
 intrinsics classify fn
 intrinsics dropped_family use(llvm::dropped_family)
 intrinsics is_intrinsic_name fn
+intrinsics is_undecoded fn
 intrinsics undecoded_feature fn
 ir AddrSpace use(types::AddrSpace)
 ir Align use(inst::Align)
