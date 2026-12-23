@@ -735,27 +735,14 @@ impl ComputeCommandEncoder {
         index: u32,
     ) -> Result<(), Error> {
         let slot = self.slot(index)?;
-        let mut moved = false;
         let bound = match buffer {
             Some(buffer) => {
-                // The same buffer at the same offset changes no dispatch's facts, whatever its
-                // stride.
-                if let Slot::Buffer {
-                    buffer: held,
-                    offset: at,
-                    stride: kept,
-                } = &mut self.slots[slot]
+                if matches!(&self.slots[slot], Slot::Buffer { buffer: held, .. }
+                    if held.address() == buffer.address())
                 {
-                    if held.address() == buffer.address() && *at == offset {
-                        if *kept != stride {
-                            *kept = stride;
-                            self.facts.filled = false;
-                        }
-                        return Ok(());
-                    }
+                    self.move_buffer(slot, offset, stride);
+                    return Ok(());
                 }
-                moved = matches!(&self.slots[slot], Slot::Buffer { buffer: held, .. }
-                    if held.address() == buffer.address());
                 let building = self.building();
                 if !buffer.is_of(building.device.core()) {
                     return Err(Error::Refused(Refusal::OtherDevice));
@@ -776,11 +763,31 @@ impl ComputeCommandEncoder {
             None => Slot::Empty,
         };
         self.slots[slot] = bound;
-        match moved {
-            true => self.facts.move_slot(slot),
-            false => self.changed(),
-        }
+        self.changed();
         Ok(())
+    }
+
+    /// Moves the buffer bound at slot `slot` to `offset`, with `stride`. Returns whether one is
+    /// bound there.
+    fn move_buffer(&mut self, slot: usize, offset: u64, stride: u32) -> bool {
+        let Slot::Buffer {
+            offset: bound,
+            stride: kept,
+            ..
+        } = &mut self.slots[slot]
+        else {
+            return false;
+        };
+        // The slot's stride is a word of the push window alone; its offset is its alignment too.
+        if *kept != stride {
+            *kept = stride;
+            self.facts.filled = false;
+        }
+        if *bound != offset {
+            *bound = offset;
+            self.facts.move_slot(slot);
+        }
+        true
     }
 
     /// `setVisibleFunctionTable:atBufferIndex:` (`setVisibleFunctionTables:withBufferRange:` is a
@@ -1027,26 +1034,9 @@ impl ComputeCommandEncoder {
     /// ([`set_buffer_offset_with_attribute_stride`](Self::set_buffer_offset_with_attribute_stride)).
     fn offset_buffer(&mut self, offset: u64, stride: u32, index: u32) -> Result<(), Error> {
         let slot = self.slot(index)?;
-        match &mut self.slots[slot] {
-            Slot::Buffer {
-                offset: bound,
-                stride: kept,
-                ..
-            } => {
-                // The slot's stride is a word of the push window alone; its offset is its
-                // alignment too.
-                let moved = *bound != offset;
-                if *kept != stride {
-                    *kept = stride;
-                    self.facts.filled = false;
-                }
-                *bound = offset;
-                if moved {
-                    self.facts.move_slot(slot);
-                }
-                Ok(())
-            }
-            _ => Err(Error::Refused(Refusal::NoBufferAtIndex { index })),
+        match self.move_buffer(slot, offset, stride) {
+            true => Ok(()),
+            false => Err(Error::Refused(Refusal::NoBufferAtIndex { index })),
         }
     }
 

@@ -2759,21 +2759,11 @@ impl RenderCommandEncoder {
         let slot = slot(index)?;
         let bound = match buffer {
             Some(buffer) => {
-                if let Bound::Buffer {
-                    buffer: held,
-                    offset: at,
-                    stride: kept,
-                } = &mut self.tables[table].buffers[slot]
+                if matches!(&self.tables[table].buffers[slot], Bound::Buffer { buffer: held, .. }
+                    if held.address() == buffer.address())
                 {
-                    if held.address() == buffer.address() {
-                        update_offset(at, offset, &mut self.dirty_offsets[table], slot);
-                        // Another stride changes what a draw binds and pushes for the slot.
-                        if *kept != stride {
-                            *kept = stride;
-                            self.changed();
-                        }
-                        return Ok(());
-                    }
+                    self.move_buffer(table, slot, offset, stride);
+                    return Ok(());
                 }
                 let building = self.building();
                 if !buffer.is_of(building.device.core()) {
@@ -2791,6 +2781,26 @@ impl RenderCommandEncoder {
         };
         self.rebind(table, slot, bound);
         Ok(())
+    }
+
+    /// Moves the buffer bound at slot `slot` of `table` to `offset`, with `stride`. Returns
+    /// whether one is bound there.
+    fn move_buffer(&mut self, table: usize, slot: usize, offset: u64, stride: u64) -> bool {
+        let Bound::Buffer {
+            offset: bound,
+            stride: kept,
+            ..
+        } = &mut self.tables[table].buffers[slot]
+        else {
+            return false;
+        };
+        update_offset(bound, offset, &mut self.dirty_offsets[table], slot);
+        // Another stride changes what a draw binds and pushes for the slot.
+        if *kept != stride {
+            *kept = stride;
+            self.changed();
+        }
+        true
     }
 
     /// Binds `bound` at buffer slot `slot` of `table`. In place of another buffer or copy of bytes
@@ -2898,21 +2908,9 @@ impl RenderCommandEncoder {
         index: u32,
     ) -> Result<(), Error> {
         let slot = slot(index)?;
-        match &mut self.tables[table].buffers[slot] {
-            Bound::Buffer {
-                offset: bound,
-                stride: kept,
-                ..
-            } => {
-                update_offset(bound, offset, &mut self.dirty_offsets[table], slot);
-                // Another stride changes what a draw binds and pushes for the slot.
-                if *kept != stride {
-                    *kept = stride;
-                    self.changed();
-                }
-                Ok(())
-            }
-            _ => Err(Error::Refused(Refusal::NoBufferAtIndex { index })),
+        match self.move_buffer(table, slot, offset, stride) {
+            true => Ok(()),
+            false => Err(Error::Refused(Refusal::NoBufferAtIndex { index })),
         }
     }
 
