@@ -3459,7 +3459,6 @@ impl Device {
                 None => None,
             },
         };
-        inner.count_padded();
         inner.note_extended();
         // Over a buffer of no device copy, the commands track what they write while it lives
         // (`crate::over`).
@@ -8035,12 +8034,16 @@ impl TextureInner {
         })
     }
 
-    /// Notes at its making that shaders may read it as an extended-range texture: counts it live
-    /// while it lives, its drop ending the count, where it is of `BGR10_XR_sRGB`
-    /// ([`Gauge::XrSrgbTextures`]) and where its codes need the map
+    /// Notes at its making, whichever call makes it, that shaders may read it as an extended-range
+    /// texture: counts it live while it lives, its drop ending the count, where a handle may name
+    /// it as a padded 10-bit plane ([`padded_gauge`](Self::padded_gauge)), where it is of
+    /// `BGR10_XR_sRGB` ([`Gauge::XrSrgbTextures`]) and where its codes need the map
     /// ([`Gauge::CodedTextures`]), and there has the device make its states' contents with that map
     /// from here on (`Core::extended`).
     fn note_extended(&self) {
+        if let Some(gauge) = self.padded_gauge() {
+            self.core.counters.rise(gauge);
+        }
         for gauge in self.counted_kinds() {
             // Its making counted its second plane.
             if gauge != Gauge::TwoPlaneTextures {
@@ -8079,14 +8082,6 @@ impl TextureInner {
         (PADDED_PLANES.iter())
             .find(|(format, _)| *format == self.descriptor.pixel_format)
             .map(|&(_, gauge)| gauge)
-    }
-
-    /// Counts it live, once at its making, while it lives where a handle may name it as a padded
-    /// 10-bit plane; its drop ends the count.
-    fn count_padded(&self) {
-        if let Some(gauge) = self.padded_gauge() {
-            self.core.counters.rise(gauge);
-        }
     }
 
     /// The block of the heap its image lies in, where it is a heap's texture: the block a
@@ -8884,7 +8879,6 @@ impl Texture {
             transient_fetch: None,
             stencil: Mutex::new(None),
         };
-        view.count_padded();
         view.note_extended();
         Ok(Texture {
             inner: Arc::new(view),
