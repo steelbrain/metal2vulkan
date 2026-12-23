@@ -1141,9 +1141,10 @@ impl FloatFn {
         )
     }
 
-    /// Whether the call takes the device's instruction for one of Metal's functions that no
-    /// `libm::Fun` names, which answers its special operands as the device does: `fabs` (`FAbs`), `sign` (`FSign`), `fract` and
-    /// `fast::fract` (`Fract`), and `fast::sqrt` (`Sqrt`, where Metal's is `x · rsqrt(x)`).
+    /// Whether the call takes the device's instruction for one of Metal's functions that
+    /// [`libm::operands`] does not count, which answers its special operands as the device does:
+    /// `fabs` (`FAbs`), `sign` (`FSign`), `fract` and `fast::fract` (`Fract`), and `fast::sqrt`
+    /// (`Sqrt`, where Metal's is `x · rsqrt(x)`).
     pub fn native_instruction(self) -> bool {
         matches!(
             self,
@@ -1284,9 +1285,9 @@ impl FloatFn {
         // Each function the call takes: the device's instruction, or precise `fmod`'s routine's
         // calls, one per lane (the routine itself is the module's).
         let base = base
-            + libm::uses(self, f)
+            + libm::operands(self, f)
                 .iter()
-                .map(|r| libm::use_words(f.lanes, r.arity()))
+                .map(|&arity| libm::use_words(f.lanes, arity))
                 .sum::<u32>();
         let roundings = match self {
             _ if self.closed_on_narrow() => 0,
@@ -1538,7 +1539,7 @@ fn float_fn_core(
         F::Fmod => {
             let y = arg(args, 1)?;
             match lib.fmod(fb, f, a, y)? {
-                Some(r) if libm::uses(op, f).contains(&libm::Fun::Fmod) => Ok(r),
+                Some(r) if libm::takes_fmod(op, f) => Ok(r),
                 _ => bin(fb, BinOp::FRem, a, y),
             }
         }

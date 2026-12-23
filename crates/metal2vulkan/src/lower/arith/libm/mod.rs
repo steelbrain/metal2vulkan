@@ -34,226 +34,79 @@ use crate::spirv::ir::{BinOp, Contraction, ConvOp, Type};
 /// The quiet NaN Metal answers at precise `fmod`'s domain errors ([`E::metal_nan`]).
 pub(crate) const METAL_NAN: u32 = 0x7FC0_0000;
 
-/// A function of Metal's math library on `float` operands, as a call of a float function takes it
-/// ([`uses`]): one whose answer the device's instruction may give otherwise than Metal, beyond
-/// Vulkan's precision table, or a part of one.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub enum Fun {
-    /// Metal's `atan`, precise or fast: within 5 ulp in both (Tables 8.1 and 8.2).
-    Atan,
-    /// Metal's `asin`, precise or fast: within 4 ulp precise, 5 fast.
-    Asin,
-    /// Metal's `acos`, precise or fast: within 4 ulp precise, 5 fast.
-    Acos,
-    /// The generic part of Metal's precise `atan2(y, x)` (within 6 ulp): finite nonzero normal
-    /// operands, whose special values `math::atan2_special` answers around it.
-    Atan2,
-    /// Metal's precise `sin` (within 4 ulp).
-    Sin,
-    /// Metal's precise `cos` (within 4 ulp).
-    Cos,
-    /// Metal's precise `tan` (within 6 ulp).
-    Tan,
-    /// Metal's fast `sin`, which is its precise `sin` inside `[-π, π]` (Apple's `2^-13` bound, MSL
-    /// Table 8.2) and `+0` past its flush point and for an infinity or NaN.
-    FastSin,
-    /// Metal's fast `cos`; as [`Fun::FastSin`].
-    FastCos,
-    /// Metal's fast `tan`, MSL Table 8.2's `sin(x) · (1 / cos(x))` of its fast `sin` and `cos`.
-    FastTan,
-    /// Metal's fast `sinh`, MSL Table 8.2's `(exp(x) - exp(-x)) · 0.5`.
-    FastSinh,
-    /// Metal's fast `cosh`, MSL Table 8.2's `(exp(x) + exp(-x)) · 0.5`.
-    FastCosh,
-    /// Metal's fast `tanh`, MSL Table 8.2's `(t - 1) / (t + 1)` of `t = exp(2x)`.
-    FastTanh,
-    /// Metal's fast `atanh`, MSL Table 8.2's `0.5 · log((1 + x) / (1 - x))`.
-    FastAtanh,
-    /// Metal's `sinpi`, for a precise call (`air.sinpi`) or a fast one (`air.fast_sinpi`): Metal's
-    /// fast function is its precise one.
-    SinPi,
-    /// Metal's `cospi`, as [`Fun::SinPi`].
-    CosPi,
-    /// Metal's `tanpi`, as [`Fun::SinPi`].
-    TanPi,
-    /// Metal's precise `sqrt`: correctly rounded (MSL Tables 8.1 and 8.3).
-    Sqrt,
-    /// Metal's precise `rsqrt`: correctly rounded (Tables 8.1 and 8.3).
-    Rsqrt,
-    /// Metal's precise `fmod`: exact (0 ulp, Tables 8.1 and 8.3), the routine of [`fmod`].
-    Fmod,
-    /// Metal's `exp2` (within 4 ulp, Table 8.1), which is also its fast `exp2`.
-    Exp2,
-    /// Metal's precise `exp`: within 4 ulp.
-    Exp,
-    /// Metal's precise `exp10`: within 4 ulp. No `GLSL.std.450` instruction is it.
-    Exp10,
-    /// Metal's `log2` (within 4 ulp), also its fast `log2`, as [`Fun::Exp2`]: the function of
-    /// `air.log2`, `air.fast_log2`, and the fast functions' formulas.
-    Log2,
-    /// Metal's precise `log`: within 4 ulp.
-    Log,
-    /// Metal's precise `log10`: within 4 ulp. No `GLSL.std.450` instruction is it.
-    Log10,
-    /// The magnitude of Metal's precise `powr(x, y)` and `pow(x, y)` (within 16 ulp): `|x|^y`,
-    /// whose NaN and zero-exponent cases `math::powr_nan` and `math::pow_special` answer around
-    /// it.
-    Powr,
-    /// Metal's precise `sinh`: within 4 ulp.
-    Sinh,
-    /// Metal's precise `cosh`: within 4 ulp.
-    Cosh,
-    /// Metal's precise `tanh`: within 5 ulp.
-    Tanh,
-    /// Metal's precise `asinh`: within 4 ulp.
-    Asinh,
-    /// Metal's precise `acosh`: within 4 ulp.
-    Acosh,
-    /// Metal's precise `atanh`: within 5 ulp.
-    Atanh,
-    /// Metal's fast `asinh`, MSL Table 8.2's `log(x + sqrt(x x + 1))`.
-    FastAsinh,
-    /// Metal's fast `acosh`, `log(x + sqrt(x x - 1))`.
-    FastAcosh,
-    /// Metal's reciprocal `1 / y`: its fast division's.
-    Recip,
-    /// Metal's `half` `atan` (both modes) before its rounding, of a `half` held as `float`: its own
-    /// form, not its `float` function's.
-    HalfAtan,
-    /// The generic part of Metal's `half` `atan2(y, x)` before its rounding (finite nonzero
-    /// operands; `math::atan2_special` answers the rest).
-    HalfAtan2,
-    /// Metal's `half` `tan` before its rounding, its own form.
-    HalfTan,
-    /// Metal's `half` `sin` before its rounding, its own form.
-    HalfSin,
-    /// Metal's `half` `cos` before its rounding, as [`Fun::HalfSin`].
-    HalfCos,
-    /// Metal's `half` `asinh` before its rounding, its own form.
-    HalfAsinh,
-    /// Metal's `half` `exp`, `log`, `powr` (and `pow`'s magnitude), `sinh`, `cosh` and `tanh`
-    /// before their rounding, which the device's `float` instruction on the widened operand
-    /// answers at its own precision: Metal's are its fast `float` functions rounded (`tanh` its own
-    /// formula), which no instruction SPIRV-Cross emits is in every module.
-    HalfExp,
-    /// See [`Fun::HalfExp`].
-    HalfLog,
-    /// See [`Fun::HalfExp`].
-    HalfPowr,
-    /// See [`Fun::HalfExp`].
-    HalfSinh,
-    /// See [`Fun::HalfExp`].
-    HalfCosh,
-    /// See [`Fun::HalfExp`].
-    HalfTanh,
-}
-
-impl Fun {
-    /// Whether the call takes the device's instruction for the function: every function but
-    /// precise `fmod`, whose routine computes Metal's exact remainder ([`fmod`]). Its
-    /// precision is Vulkan's (`PrecisionNote::NativeTranscendentals`).
-    pub fn native(self) -> bool {
-        self != Fun::Fmod
-    }
-
-    /// Whether Metal's answer to the function is the one right value at every operand, so that
-    /// the routine's answer is Metal's on every device in either math mode: precise `fmod`, which Metal documents exact
-    /// (MSL Table 8.1 for `float`, Table 8.3 for `half`), and which its routine computes.
-    pub fn correctly_rounded(self) -> bool {
-        self == Fun::Fmod
-    }
-
-    /// The function's operands.
-    pub fn arity(self) -> usize {
-        match self {
-            Fun::Atan2 | Fun::Fmod | Fun::Powr | Fun::HalfAtan2 | Fun::HalfPowr => 2,
-            _ => 1,
-        }
-    }
-}
-
-/// The functions a call of float function `op` on form `f` takes: its own and those of the
-/// functions it composes. `float` lanes take them, and so do `half` lanes, which are held as
-/// `float` and computed by a `float` function before their rounding: Metal's `half` functions are
-/// the same in both math modes (the half probe, cases dc0fee8f and 3ef7c1c5; every `half` of our
-/// probe), so `refine_float` refines only `float` calls, and the `float` function of a `half` one
-/// is `math::half_form`'s (`exp10` and `log10` their fast formulas, which Metal's `half` ones
-/// are); its `atan`, `atan2`, `tan`, `sin`, `cos`, `asinh`, `exp`, `log`, `pow`, `powr`, `sinh`,
-/// `cosh` and `tanh` are Metal's own `half` forms, which the device's `float` instruction answers
-/// at its precision ([`Fun::HalfAtan`], [`Fun::HalfAtan2`], [`Fun::HalfTan`], [`Fun::HalfSin`],
-/// [`Fun::HalfCos`], [`Fun::HalfAsinh`], [`Fun::HalfExp`]). Another format takes none.
-pub fn uses(op: FloatFn, f: Form) -> &'static [Fun] {
+/// The operand count of each function of Metal's math library a call of float function `op` on form
+/// `f` takes, its own and those of the functions it composes, where the device's instruction may
+/// answer it otherwise than Metal, beyond Vulkan's precision table; precise `fmod` among them,
+/// whose routine computes Metal's exact remainder ([`takes_fmod`]). Every other's precision is
+/// Vulkan's (`PrecisionNote::NativeTranscendentals`). `float` lanes take them, and so do `half`
+/// lanes, which are held as `float` and computed by a `float` function before their rounding:
+/// Metal's `half` functions are the same in both math modes (the half probe, cases dc0fee8f and
+/// 3ef7c1c5; every `half` of our probe), so `refine_float` refines only `float` calls, and Metal's
+/// own `half` forms of `atan`, `atan2`, `tan`, `sin`, `cos`, `asinh`, `exp`, `log`, `pow`, `powr`,
+/// `sinh`, `cosh` and `tanh` are answered by the device's `float` instruction at its precision.
+/// Another format takes none.
+pub fn operands(op: FloatFn, f: Form) -> &'static [usize] {
+    use FloatFn as F;
     if !matches!(f.float_fmt(), Some(FloatFmt::F32 | FloatFmt::Half)) {
         return &[];
     }
-    if f.float_fmt() == Some(FloatFmt::Half) {
-        match op {
-            FloatFn::Exp => return &[Fun::HalfExp],
-            FloatFn::Log => return &[Fun::HalfLog],
-            FloatFn::Pow | FloatFn::Powr => return &[Fun::HalfPowr],
-            FloatFn::Sinh => return &[Fun::HalfSinh],
-            FloatFn::Cosh => return &[Fun::HalfCosh],
-            FloatFn::Tanh => return &[Fun::HalfTanh],
-            FloatFn::Atan => return &[Fun::HalfAtan],
-            FloatFn::Atan2 => return &[Fun::HalfAtan2],
-            FloatFn::Tan => return &[Fun::HalfTan],
-            FloatFn::Sin => return &[Fun::HalfSin],
-            FloatFn::Cos => return &[Fun::HalfCos],
-            FloatFn::Asinh => return &[Fun::HalfAsinh],
-            _ => {}
-        }
-    }
-    match crate::lower::arith::math::half_form(op, f) {
-        FloatFn::Atan => &[Fun::Atan],
-        FloatFn::FastAtan => &[Fun::Atan],
-        FloatFn::Asin => &[Fun::Asin],
-        FloatFn::FastAsin => &[Fun::Asin],
-        FloatFn::Acos => &[Fun::Acos],
-        FloatFn::FastAcos => &[Fun::Acos],
-        FloatFn::Atan2 => &[Fun::Atan2],
-        // `atan(y · rcp(x))`, Metal's fast `atan` of its fast quotient.
-        FloatFn::FastAtan2 { .. } => &[Fun::Atan, Fun::Recip],
-        FloatFn::Sin => &[Fun::Sin],
-        FloatFn::Cos => &[Fun::Cos],
-        FloatFn::Tan => &[Fun::Tan],
-        FloatFn::FastSin => &[Fun::FastSin],
-        FloatFn::FastCos => &[Fun::FastCos],
-        FloatFn::FastTan => &[Fun::FastTan],
-        FloatFn::SinPi => &[Fun::SinPi],
-        FloatFn::CosPi => &[Fun::CosPi],
-        FloatFn::TanPi => &[Fun::TanPi],
-        FloatFn::FastSinPi => &[Fun::SinPi],
-        FloatFn::FastCosPi => &[Fun::CosPi],
-        FloatFn::FastTanPi => &[Fun::TanPi],
-        FloatFn::Sqrt => &[Fun::Sqrt],
-        FloatFn::Rsqrt => &[Fun::Rsqrt],
-        FloatFn::Fmod => &[Fun::Fmod],
-        // The precise functions, the fast ones the device's instructions, and the fast ones'
-        // compositions of Metal's `exp2` and `log2` (MSL Table 8.2).
-        FloatFn::Exp2 => &[Fun::Exp2],
-        FloatFn::Exp => &[Fun::Exp],
-        FloatFn::Exp10 => &[Fun::Exp10],
-        FloatFn::Log2 | FloatFn::FastLog2 => &[Fun::Log2],
-        FloatFn::Log => &[Fun::Log],
-        FloatFn::Log10 => &[Fun::Log10],
-        FloatFn::Pow | FloatFn::Powr => &[Fun::Powr],
-        FloatFn::Sinh => &[Fun::Sinh],
-        FloatFn::Cosh => &[Fun::Cosh],
-        FloatFn::Tanh => &[Fun::Tanh],
-        FloatFn::Asinh => &[Fun::Asinh],
-        FloatFn::Acosh => &[Fun::Acosh],
-        FloatFn::Atanh => &[Fun::Atanh],
-        FloatFn::FastSinh => &[Fun::FastSinh],
-        FloatFn::FastCosh => &[Fun::FastCosh],
-        FloatFn::FastTanh => &[Fun::FastTanh],
-        FloatFn::FastAtanh => &[Fun::FastAtanh],
-        FloatFn::FastExp | FloatFn::FastExp10 => &[Fun::Exp2],
-        FloatFn::FastLog | FloatFn::FastLog10 => &[Fun::Log2],
-        FloatFn::FastAsinh => &[Fun::FastAsinh],
-        FloatFn::FastAcosh => &[Fun::FastAcosh],
-        FloatFn::FastPow | FloatFn::FastPowr => &[Fun::Exp2, Fun::Log2],
+    match op {
+        F::Atan2 | F::Fmod | F::Pow | F::Powr => &[2],
+        // `atan(y · rcp(x))`, Metal's fast `atan` of its fast quotient, and MSL Table 8.2's
+        // `exp2(y · log2(x))`.
+        F::FastAtan2 { .. } | F::FastPow | F::FastPowr => &[1, 1],
+        F::Atan
+        | F::FastAtan
+        | F::Asin
+        | F::FastAsin
+        | F::Acos
+        | F::FastAcos
+        | F::Sin
+        | F::Cos
+        | F::Tan
+        | F::FastSin
+        | F::FastCos
+        | F::FastTan
+        | F::SinPi
+        | F::CosPi
+        | F::TanPi
+        | F::FastSinPi
+        | F::FastCosPi
+        | F::FastTanPi
+        | F::Sqrt
+        | F::Rsqrt
+        | F::Exp2
+        | F::Exp
+        | F::Exp10
+        | F::Log2
+        | F::FastLog2
+        | F::Log
+        | F::Log10
+        | F::Sinh
+        | F::Cosh
+        | F::Tanh
+        | F::Asinh
+        | F::Acosh
+        | F::Atanh
+        | F::FastSinh
+        | F::FastCosh
+        | F::FastTanh
+        | F::FastAtanh
+        | F::FastExp
+        | F::FastExp10
+        | F::FastLog
+        | F::FastLog10
+        | F::FastAsinh
+        | F::FastAcosh => &[1],
         _ => &[],
     }
+}
+
+/// Whether a call of float function `op` on form `f` takes precise `fmod`'s routine: Metal
+/// documents the function exact (MSL Table 8.1 for `float`, Table 8.3 for `half`), so the routine's
+/// answer is Metal's on every device in either math mode.
+pub fn takes_fmod(op: FloatFn, f: Form) -> bool {
+    op == FloatFn::Fmod && !operands(op, f).is_empty()
 }
 
 /// The census name of precise `fmod`'s routine: the float functions at the device's precision

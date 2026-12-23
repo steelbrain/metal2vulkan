@@ -442,7 +442,7 @@ fn a_float_division_is_the_devices_arithmetic_unless_it_is_metals_precise_one() 
 }
 
 /// Metal's precise `fmod`, on `float` and `half`, answers the one right value
-/// (`libm::Fun::correctly_rounded`: exact by MSL Tables 8.1 and 8.3), which its routine computes
+/// (`libm::takes_fmod`: exact by MSL Tables 8.1 and 8.3), which its routine computes
 /// on every device: it records no precision note of the function's value on any profile class, in
 /// either mode, with or without flags; a `half` one records `NativeTranscendentals` for its zero
 /// remainder's sign, its `float` remainder's, where Metal's `half` answers `+0`

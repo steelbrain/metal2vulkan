@@ -708,7 +708,7 @@ pub struct ArithPlan {
     /// (`stage_io::word_color`). Selected as a copy of the `float`.
     pub float_held_conversions: BTreeSet<InstId>,
     /// Whether the module defines precise `fmod`'s routine ([`declare`]): a call takes Metal's
-    /// precise `fmod` on `float` or `half` lanes ([`libm::uses`]), recorded at selection.
+    /// precise `fmod` on `float` or `half` lanes ([`libm::takes_fmod`]), recorded at selection.
     pub fmod: bool,
     /// Whether a selected fused multiply-add takes the device's `Fma` ([`fma::Route::Native`], or
     /// [`fma::Route::F16Native`] on 16-bit floats), whose note [`finish`] records.
@@ -1923,7 +1923,7 @@ fn select_float_fn(
     cx.precision.extend(lowered.notes);
     fp_env(cx, fmf, f);
     if let FloatLowering::Fn(op) = lowered.how {
-        let fmod = libm::uses(op, f).contains(&libm::Fun::Fmod);
+        let fmod = libm::takes_fmod(op, f);
         let arith = &mut cx.families.arith;
         arith.fmod |= fmod;
     }
@@ -2061,7 +2061,7 @@ impl FloatFacts {
 /// [`device_float_notes`]).
 ///
 /// A call of precise `fmod` by its routine, whose answer is the one right value, Metal's on every
-/// device ([`libm::Fun::correctly_rounded`]), records no precision note, but on `half`, whose zero
+/// device ([`libm::takes_fmod`]), records no precision note, but on `half`, whose zero
 /// remainder of a nonzero dividend is the `float` remainder's sign, where Metal answers `+0`, on
 /// every device ([`FloatFn::half_zero_of_float`], `NativeTranscendentals`).
 fn function_notes(
@@ -2069,15 +2069,14 @@ fn function_notes(
     f: Form,
     (denormals, nans): (bool, bool),
 ) -> BTreeSet<PrecisionNote> {
-    let uses = libm::uses(op, f);
+    let fmod = libm::takes_fmod(op, f);
     // The device's instruction for one of Metal's functions, and the device's `fast::sqrt`: its
     // precision is Vulkan's, and its `f32` denormals the device's.
-    let native_uses = uses.iter().any(|r| r.native()) || op.native_instruction();
-    let exact = !native_uses && !uses.is_empty() && uses.iter().all(|r| r.correctly_rounded());
+    let native_uses = !(fmod || libm::operands(op, f).is_empty()) || op.native_instruction();
     let mut notes = BTreeSet::new();
     if native_uses {
         notes.insert(PrecisionNote::NativeTranscendentals);
-    } else if !exact {
+    } else if !fmod {
         notes.extend(precision_note(op.precision()));
     }
     // A `half` `fmod`'s zero, the `float` remainder's sign.
