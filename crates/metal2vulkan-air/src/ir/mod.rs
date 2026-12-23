@@ -10,6 +10,7 @@ pub mod attrs;
 pub mod build;
 pub mod cfg;
 pub mod constant;
+pub mod gep;
 pub mod id;
 pub mod inst;
 pub(crate) mod intern;

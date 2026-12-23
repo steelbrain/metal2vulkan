@@ -452,6 +452,59 @@ impl Fixture {
     }
 }
 
+/// Each index of a type path steps over what the index before it reached; a path that names nothing
+/// ends in `None`.
+#[test]
+fn a_gep_steps_down_its_type_path() {
+    use super::gep::{steps, Over, Step};
+    let mut fx = Fixture::new();
+    let f = fx.ty(Type::Float);
+    let i64t = fx.ty(Type::Int(64));
+    let v = fx.ty(Type::Vector { elem: f, len: 4 });
+    let a = fx.ty(Type::Array { elem: v, len: 3 });
+    let s = fx.ty(Type::Struct {
+        fields: Box::new([f, a]),
+        packed: false,
+        name: None,
+    });
+    let layouts = fx.layouts(&DataLayout::parse(AIR_LAYOUT).unwrap());
+    let mut consts = ConstTable::new();
+    let mut int = |x: i64| {
+        let value = Const::Int(x as u64);
+        let c = Constant { ty: i64t, value };
+        Value::Const(consts.intern(c, &mut fx.m).unwrap())
+    };
+    let (minus, one, two) = (int(-1), int(1), int(2));
+    let run_time = Value::Arg(ArgIdx::new(0));
+    let of = |indices: &[Value]| -> Vec<Option<Step>> {
+        steps((&fx.types, &consts), &layouts, s, indices).collect()
+    };
+    let elements = |index, konst, elem, over| {
+        Some(Step::Elements {
+            index,
+            konst,
+            elem,
+            over,
+        })
+    };
+    assert_eq!(
+        of(&[minus, one, run_time, two]),
+        [
+            elements(minus, Some(-1), s, Over::Pointer),
+            Some(Step::Field(16)),
+            elements(run_time, None, v, Over::Array(3)),
+            elements(two, Some(2), f, Over::Vector(4)),
+        ]
+    );
+    let base = elements(run_time, None, s, Over::Pointer);
+    // A field chosen at run time, a field past the last, and an index into a scalar.
+    assert_eq!(of(&[run_time, run_time, one]), [base, None]);
+    assert_eq!(of(&[run_time, two]), [base, None]);
+    let scalar = of(&[run_time, one, one, one, one]);
+    assert_eq!(scalar.last(), Some(&None));
+    assert_eq!(scalar.len(), 5);
+}
+
 #[test]
 fn air_layout_sizes_vec3_as_16_bytes() {
     let dl = DataLayout::parse(AIR_LAYOUT).unwrap();

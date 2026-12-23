@@ -7,6 +7,7 @@
 
 use crate::budget::Meter;
 use crate::error::Error;
+use crate::ir::gep::{self, Step};
 use crate::ir::{AddrSpace, Align, Block, Body, CastOp, Const, ConstId, Constant, FuncId};
 use crate::ir::{Idx, Inst, InstId, InstKind, ModuleParts, Type, TypeId, TypeLayouts, Value};
 
@@ -329,21 +330,16 @@ pub(super) fn gep_offset(
     src_ty: TypeId,
     indices: &[Value],
 ) -> Option<u64> {
-    let (first, rest) = indices.split_first()?;
-    let mut at = int(parts, *first)?.checked_mul(layouts.alloc_size(src_ty)?)?;
-    let mut ty = src_ty;
-    for &x in rest {
-        let x = int(parts, x)?;
-        let k = usize::try_from(x).ok()?;
-        let (step, inner) = match parts.types.get(ty)? {
-            Type::Struct { fields, .. } => (*layouts.field_offsets(ty)?.get(k)?, *fields.get(k)?),
-            Type::Array { elem, .. } | Type::Vector { elem, .. } => {
-                (x.checked_mul(layouts.alloc_size(*elem)?)?, *elem)
+    let mut at = 0u64;
+    for step in gep::steps((&parts.types, &parts.consts), layouts, src_ty, indices) {
+        let by = match step? {
+            Step::Field(offset) => offset,
+            Step::Elements { konst, elem, .. } => {
+                let k = u64::try_from(konst?).ok()?;
+                k.checked_mul(layouts.alloc_size(elem)?)?
             }
-            _ => return None,
         };
-        at = at.checked_add(step)?;
-        ty = inner;
+        at = at.checked_add(by)?;
     }
     Some(at)
 }

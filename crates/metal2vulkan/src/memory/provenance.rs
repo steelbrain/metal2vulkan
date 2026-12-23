@@ -39,6 +39,7 @@ use std::collections::{BTreeMap, HashMap};
 
 use crate::air::abi::{AbiHandle, AbiInt, Member, MemberKind, ParamBinding, ParamRole};
 use crate::air::intrinsics::{AirIntrinsic, HandleKind, Operand, ResultField, Signature};
+use crate::air::ir::gep::{Over, Step};
 use crate::air::ir::{
     AddrSpace, BlockId, Body, Callee, CastOp, Const, ConstExpr, ConstId, GlobalId, Inst, InstId,
     InstKind, Type, TypeId, TypeLayouts, Value, ValueIndex,
@@ -800,38 +801,17 @@ pub(crate) fn gep_displacement(
     // which makes the offset unknown (`Top`) like any displacement outside `i64`.
     let mut konst: Option<i128> = Some(0);
     let mut strides: Vec<u64> = Vec::new();
-    let mut cur = src_ty;
-    for (n, &i) in idx.iter().enumerate() {
-        let scale = if n == 0 {
-            layouts.alloc_size(src_ty)
-        } else {
-            match e.module.types().get(cur) {
-                Some(Type::Struct { fields, .. }) => {
-                    let k = e
-                        .module
-                        .signed_int(i)
-                        .ok_or_else(|| not_lowered(AccessCause::AddressComputation))?;
-                    let k = usize::try_from(k)
-                        .map_err(|_| not_lowered(AccessCause::AddressComputation))?;
-                    let off = layouts
-                        .field_offsets(cur)
-                        .and_then(|o| o.get(k).copied())
-                        .ok_or_else(|| not_lowered(AccessCause::AddressComputation))?;
-                    konst = konst.and_then(|c| c.checked_add(i128::from(off)));
-                    cur = *fields
-                        .get(k)
-                        .ok_or_else(|| not_lowered(AccessCause::AddressComputation))?;
-                    continue;
-                }
-                Some(Type::Array { elem, .. } | Type::Vector { elem, .. }) => {
-                    cur = *elem;
-                    layouts.alloc_size(*elem)
-                }
-                _ => None,
+    let unread = || not_lowered(AccessCause::AddressComputation);
+    for step in e.module.gep_steps(layouts, src_ty, idx) {
+        let (konstant, elem) = match step.ok_or_else(unread)? {
+            Step::Field(offset) => {
+                konst = konst.and_then(|c| c.checked_add(i128::from(offset)));
+                continue;
             }
-        }
-        .ok_or_else(|| not_lowered(AccessCause::AddressComputation))?;
-        match e.module.signed_int(i) {
+            Step::Elements { konst, elem, .. } => (konst, elem),
+        };
+        let scale = layouts.alloc_size(elem).ok_or_else(unread)?;
+        match konstant {
             Some(k) => {
                 konst = konst.and_then(|c| {
                     i128::from(k)
@@ -852,31 +832,24 @@ pub(crate) fn gep_displacement(
 /// other GEP: one with no run-time index, a run-time pointer index (a flattened or byte offset),
 /// a run-time index over a vector's lanes, or a sum outside `i64`.
 fn array_extent(e: &Entry, layouts: &TypeLayouts, src_ty: TypeId, idx: &[Value]) -> Option<i64> {
-    let mut cur = src_ty;
     let mut extent: Option<i64> = None;
-    for (n, &i) in idx.iter().enumerate() {
-        let k = e.module.signed_int(i);
-        if n == 0 {
-            k?;
+    for step in e.module.gep_steps(layouts, src_ty, idx) {
+        let Step::Elements {
+            konst: None,
+            elem,
+            over,
+            ..
+        } = step?
+        else {
             continue;
-        }
-        match e.module.types().get(cur)? {
-            Type::Struct { fields, .. } => cur = *fields.get(usize::try_from(k?).ok()?)?,
-            Type::Array { elem, len } => {
-                cur = *elem;
-                if k.is_none() {
-                    let past = i64::try_from(len.checked_sub(1)?).ok()?;
-                    let stride = i64::try_from(layouts.alloc_size(*elem)?).ok()?;
-                    let add = past.checked_mul(stride)?;
-                    extent = Some(extent.unwrap_or(0).checked_add(add)?);
-                }
-            }
-            Type::Vector { elem, .. } => {
-                k?;
-                cur = *elem;
-            }
-            _ => return None,
-        }
+        };
+        let Over::Array(len) = over else {
+            return None;
+        };
+        let past = i64::try_from(len.checked_sub(1)?).ok()?;
+        let stride = i64::try_from(layouts.alloc_size(elem)?).ok()?;
+        let add = past.checked_mul(stride)?;
+        extent = Some(extent.unwrap_or(0).checked_add(add)?);
     }
     extent
 }
@@ -958,37 +931,23 @@ fn array_geps(
 /// term it cannot read here counts as unaligned.
 fn gep_twos(e: &Entry, layouts: &TypeLayouts, src_ty: TypeId, idx: &[Value]) -> u8 {
     let mut least = ALIGN_LOG_CAP;
-    let mut cur = src_ty;
-    for (n, &i) in idx.iter().enumerate() {
-        let scale = if n == 0 {
-            layouts.alloc_size(src_ty)
-        } else {
-            match e.module.types().get(cur) {
-                Some(Type::Struct { fields, .. }) => {
-                    let field = e.module.signed_int(i).and_then(|k| usize::try_from(k).ok());
-                    let off = field.and_then(|k| layouts.field_offsets(cur)?.get(k).copied());
-                    match (field.and_then(|k| fields.get(k)), off) {
-                        (Some(f), Some(off)) => {
-                            least = least.min(twos(i128::from(off)));
-                            cur = *f;
-                            continue;
-                        }
-                        _ => return 0,
-                    }
+    for step in e.module.gep_steps(layouts, src_ty, idx) {
+        let term = match step {
+            None => return 0,
+            Some(Step::Field(offset)) => twos(i128::from(offset)),
+            Some(Step::Elements {
+                index, konst, elem, ..
+            }) => {
+                let Some(scale) = layouts.alloc_size(elem) else {
+                    return 0;
+                };
+                match konst {
+                    Some(k) => twos(i128::from(k) * i128::from(scale)),
+                    None => twos(i128::from(scale))
+                        .saturating_add(known_twos(e, index, KNOWN_TWOS_DEPTH))
+                        .min(ALIGN_LOG_CAP),
                 }
-                Some(Type::Array { elem, .. } | Type::Vector { elem, .. }) => {
-                    cur = *elem;
-                    layouts.alloc_size(*elem)
-                }
-                _ => None,
             }
-        };
-        let Some(scale) = scale else { return 0 };
-        let term = match e.module.signed_int(i) {
-            Some(k) => twos(i128::from(k) * i128::from(scale)),
-            None => twos(i128::from(scale))
-                .saturating_add(known_twos(e, i, KNOWN_TWOS_DEPTH))
-                .min(ALIGN_LOG_CAP),
         };
         least = least.min(term);
     }

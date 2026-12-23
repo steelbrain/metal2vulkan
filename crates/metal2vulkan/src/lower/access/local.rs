@@ -113,6 +113,7 @@
 use std::collections::BTreeMap;
 
 use crate::air::abi::{ParamBinding, ParamRole};
+use crate::air::ir::gep::Over;
 use crate::air::ir::{
     AddrSpace, CastOp, Const, ConstExpr, ConstId, GlobalId as AirGlobalId, Inst, InstId, InstKind,
     IntPredicate, Type, TypeId, Value, ValueId,
@@ -140,7 +141,7 @@ use crate::spirv::ir::{
 };
 
 use super::emit::index_u32;
-use super::{is_ptr_ty, not_lowered, operand, refuse, GepTerms, IndexForm, Indexed};
+use super::{is_ptr_ty, not_lowered, operand, refuse, GepTerms, IndexForm};
 
 /// Where a pointer points: an arena, or a typed object (by its index in the memory plan's
 /// `typed_allocas`, `const_globals` or `typed_shared`).
@@ -1372,7 +1373,7 @@ fn array_limits(
     terms
         .iter()
         .map(|t| match t.over {
-            Indexed::Array(len) => Ok(u32::try_from(len.saturating_sub(1)).unwrap_or(u32::MAX)),
+            Over::Array(len) => Ok(u32::try_from(len.saturating_sub(1)).unwrap_or(u32::MAX)),
             _ => Err(cx.invariant("a GEP into an array field steps over no array")),
         })
         .collect()
@@ -1439,14 +1440,14 @@ fn lined_up(
     let mut out = Vec::with_capacity(terms.len());
     for (j, (t, d)) in terms.iter().zip(&levels).enumerate() {
         let steps_over = match t.over {
-            Indexed::Array(len) => len == u64::from(d.len),
-            Indexed::Pointer => {
+            Over::Array(len) => len == u64::from(d.len),
+            Over::Pointer => {
                 j == 0
                     && start == 0
                     && d.start == 0
                     && whole == Some(u64::from(d.stride) * u64::from(d.len))
             }
-            Indexed::Vector => false,
+            Over::Vector(_) => false,
         };
         if t.stride != u64::from(d.stride) || !steps_over {
             return Ok(None);
@@ -1506,7 +1507,7 @@ fn flat_lined_up(
     }
     let mut out = Vec::with_capacity(terms.len());
     for t in &terms {
-        let whole = matches!(t.over, Indexed::Array(_) | Indexed::Pointer) && t.stride % leaf == 0;
+        let whole = matches!(t.over, Over::Array(_) | Over::Pointer) && t.stride % leaf == 0;
         let Some(per) = u32::try_from(t.stride / leaf)
             .ok()
             .filter(|p| whole && *p > 0)

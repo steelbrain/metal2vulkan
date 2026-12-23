@@ -85,6 +85,7 @@ use crate::air::intrinsics::{
     AccelerationStructure, AirIntrinsic, FunctionTable, Instancing, Intersect, IntersectRole,
     IntersectTags, ResultField,
 };
+use crate::air::ir::gep::Step;
 use crate::air::ir::{
     AddrSpace, ArgIdx, Body, Callee, CastOp, FuncId, Inst, InstId, InstKind, Type, TypeId, Value,
 };
@@ -984,24 +985,6 @@ fn join(a: Option<Range>, b: Option<Range>) -> Option<Range> {
     }
 }
 
-/// Index an array or vector of `len` elements of `size` bytes from offsets `[lo, hi]`: the
-/// constant index `k`'s element, or any element for a dynamic one.
-fn element_index(lo: &mut i64, hi: &mut i64, size: u64, len: u64, k: Option<i64>) -> Option<()> {
-    let size = i64::try_from(size).ok()?;
-    match k {
-        Some(k) => {
-            let d = k.checked_mul(size)?;
-            *lo = lo.checked_add(d)?;
-            *hi = hi.checked_add(d)?;
-        }
-        None => {
-            let last = i64::try_from(len.checked_sub(1)?).ok()?;
-            *hi = hi.checked_add(last.checked_mul(size)?)?;
-        }
-    }
-    Some(())
-}
-
 /// The offsets of `getelementptr src_ty, base, indices` from a base in `[lo, hi]`: a constant
 /// index adds its displacement, a dynamic array or vector index adds `[0, (len - 1) * size]`,
 /// and a dynamic first index (pointer arithmetic past the object) bounds nothing.
@@ -1012,43 +995,25 @@ fn gep_range(
     indices: &[Value],
 ) -> Option<(i64, i64)> {
     let layouts = &cx.memory.layouts;
-    let types = cx.entry.module.types();
-    let konst = |v: Value| cx.entry.module.signed_int(v);
-    let add = |lo: &mut i64, hi: &mut i64, d: i64| -> Option<()> {
-        *lo = lo.checked_add(d)?;
-        *hi = hi.checked_add(d)?;
-        Some(())
-    };
-    let mut cur = src_ty;
-    for (n, &i) in indices.iter().enumerate() {
-        if n == 0 {
-            let size = i64::try_from(layouts.alloc_size(src_ty)?).ok()?;
-            add(&mut lo, &mut hi, konst(i)?.checked_mul(size)?)?;
-            continue;
-        }
-        match types.get(cur)? {
-            Type::Struct { fields, .. } => {
-                let k = usize::try_from(konst(i)?).ok()?;
-                let off = i64::try_from(*layouts.field_offsets(cur)?.get(k)?).ok()?;
-                add(&mut lo, &mut hi, off)?;
-                cur = *fields.get(k)?;
+    for step in cx.entry.module.gep_steps(layouts, src_ty, indices) {
+        let by = match step? {
+            Step::Field(offset) => i64::try_from(offset).ok()?,
+            Step::Elements {
+                konst, elem, over, ..
+            } => {
+                let size = i64::try_from(layouts.alloc_size(elem)?).ok()?;
+                match konst {
+                    Some(k) => k.checked_mul(size)?,
+                    None => {
+                        let last = i64::try_from(over.count()?.checked_sub(1)?).ok()?;
+                        hi = hi.checked_add(last.checked_mul(size)?)?;
+                        continue;
+                    }
+                }
             }
-            Type::Array { elem, len } => {
-                element_index(&mut lo, &mut hi, layouts.alloc_size(*elem)?, *len, konst(i))?;
-                cur = *elem;
-            }
-            Type::Vector { elem, len } => {
-                element_index(
-                    &mut lo,
-                    &mut hi,
-                    layouts.alloc_size(*elem)?,
-                    u64::from(*len),
-                    konst(i),
-                )?;
-                cur = *elem;
-            }
-            _ => return None,
-        }
+        };
+        lo = lo.checked_add(by)?;
+        hi = hi.checked_add(by)?;
     }
     Some((lo, hi))
 }

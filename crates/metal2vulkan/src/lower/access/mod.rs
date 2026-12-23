@@ -124,6 +124,7 @@ use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::air::abi::{AbiInt, ParamBinding, ParamRole};
+use crate::air::ir::gep::{Over, Step};
 use crate::air::ir::{AddrSpace, CastOp, Inst, InstId, InstKind, Type, Value, ValueId};
 use crate::budget::Meter;
 use crate::device::DeviceProfile;
@@ -1697,15 +1698,6 @@ fn gep_offset_wide(
     ))
 }
 
-/// What a GEP's dynamic index steps over: the elements of its pointer (its first index), the
-/// `len` elements of an array, or a vector's lanes.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Indexed {
-    Pointer,
-    Array(u64),
-    Vector,
-}
-
 /// A dynamic term of a GEP offset ([`gep_offset_indexed`]): the GEP's index operand, that index
 /// read through the index-extension rule, its byte stride mod 2^64, and what it steps over.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1714,7 +1706,7 @@ struct IndexedTerm {
     index: ValueId,
     form: IndexForm,
     stride: u64,
-    over: Indexed,
+    over: Over,
 }
 
 /// [`gep_offset_wide`]'s constant part and dynamic terms, each with what its index steps over, in
@@ -1725,50 +1717,26 @@ fn gep_offset_indexed(
     indices: &[Value],
 ) -> Result<(u64, Vec<IndexedTerm>), Error> {
     let layouts = &cx.memory.layouts;
-    let types = cx.entry.module.types();
     let mut dynamic = Vec::new();
     let mut konst: u64 = 0;
     let mut terms = Vec::new();
-    let mut cur = src_ty;
-    for (n, &i) in indices.iter().enumerate() {
-        let (scale, over) = if n == 0 {
-            (layouts.alloc_size(src_ty), Indexed::Pointer)
-        } else {
-            match types.get(cur) {
-                Some(Type::Struct { fields, .. }) => {
-                    let k = cx
-                        .entry
-                        .module
-                        .signed_int(i)
-                        .ok_or_else(|| refuse(AccessCause::AddressComputation))?;
-                    let k =
-                        usize::try_from(k).map_err(|_| refuse(AccessCause::AddressComputation))?;
-                    let off = layouts
-                        .field_offsets(cur)
-                        .and_then(|o| o.get(k).copied())
-                        .ok_or_else(|| refuse(AccessCause::AddressComputation))?;
-                    konst = konst.wrapping_add(off);
-                    cur = *fields
-                        .get(k)
-                        .ok_or_else(|| refuse(AccessCause::AddressComputation))?;
-                    continue;
+    let unread = || refuse(AccessCause::AddressComputation);
+    for step in cx.entry.module.gep_steps(layouts, src_ty, indices) {
+        match step.ok_or_else(unread)? {
+            Step::Field(offset) => konst = konst.wrapping_add(offset),
+            Step::Elements {
+                index,
+                konst: k,
+                elem,
+                over,
+            } => {
+                let scale = layouts.alloc_size(elem).ok_or_else(unread)?;
+                match k {
+                    Some(k) => konst = konst.wrapping_add((k as u64).wrapping_mul(scale)),
+                    None if scale == 0 => {}
+                    None => dynamic.push((index, scale, over)),
                 }
-                Some(Type::Array { elem, len }) => {
-                    cur = *elem;
-                    (layouts.alloc_size(*elem), Indexed::Array(*len))
-                }
-                Some(Type::Vector { elem, .. }) => {
-                    cur = *elem;
-                    (layouts.alloc_size(*elem), Indexed::Vector)
-                }
-                _ => (None, Indexed::Vector),
             }
-        };
-        let scale = scale.ok_or_else(|| refuse(AccessCause::AddressComputation))?;
-        match cx.entry.module.signed_int(i) {
-            Some(k) => konst = konst.wrapping_add((k as u64).wrapping_mul(scale)),
-            None if scale == 0 => {}
-            None => dynamic.push((i, scale, over)),
         }
     }
     for (i, stride, over) in dynamic {

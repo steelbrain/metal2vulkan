@@ -59,6 +59,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use crate::air::ir::gep::Step;
 use crate::air::ir::{
     AddrSpace, BinOp, Block, BlockId, Body, CastOp, Idx, Inst, InstId, InstKind, Module, Type,
     TypeId, TypeLayouts, Value,
@@ -343,32 +344,18 @@ impl Shapes<'_> {
 
     /// The byte offset a GEP over `src_ty` adds with `indices`.
     fn gep(&self, src_ty: TypeId, indices: &[Value]) -> Option<Linear> {
-        let types = self.e.module.types();
         let mut out = Linear::default();
-        let mut cur = src_ty;
-        for (n, &i) in indices.iter().enumerate() {
-            let scale = if n == 0 {
-                self.layouts.alloc_size(src_ty)?
-            } else {
-                match types.get(cur)? {
-                    Type::Struct { fields, .. } => {
-                        let k = usize::try_from(self.int(i)?).ok()?;
-                        let off = *self.layouts.field_offsets(cur)?.get(k)?;
-                        out = out.plus(&Linear::konst(off as u32), 1);
-                        cur = *fields.get(k)?;
-                        continue;
+        for step in self.e.module.gep_steps(self.layouts, src_ty, indices) {
+            match step? {
+                Step::Field(offset) => out = out.plus(&Linear::konst(offset as u32), 1),
+                Step::Elements { index, elem, .. } => {
+                    let scale = self.layouts.alloc_size(elem)?;
+                    if !self.word_or_wide(index) {
+                        return None;
                     }
-                    Type::Array { elem, .. } | Type::Vector { elem, .. } => {
-                        cur = *elem;
-                        self.layouts.alloc_size(*elem)?
-                    }
-                    _ => return None,
+                    out = out.plus(&self.linear(index, DEPTH), scale as u32);
                 }
-            };
-            if !self.word_or_wide(i) {
-                return None;
             }
-            out = out.plus(&self.linear(i, DEPTH), scale as u32);
         }
         Some(out)
     }

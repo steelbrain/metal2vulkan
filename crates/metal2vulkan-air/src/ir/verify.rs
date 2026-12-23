@@ -26,6 +26,7 @@
 
 use super::attrs::ParamAttrs;
 use super::constant::{Const, ConstExpr, Constant};
+use super::gep::{self, Step};
 use super::id::{BlockId, ConstId, FuncId, GlobalId, Idx, InstId, Sym, TypeId};
 use super::inst::{BinOp, Callee, CastOp, FastMath, IntFlags, Ordering, Value};
 use super::inst::{Inst, InstKind};
@@ -33,7 +34,7 @@ use super::metadata::{Md, NamedMd};
 use super::module::{Body, Function, Global, Linkage, ModuleParts, Section};
 use super::symbols::Symbols;
 use super::types::{AddrSpace, Type, TypeTable};
-use super::{Arena, ConstTable, DataLayout};
+use super::{Arena, ConstTable, DataLayout, TypeLayouts};
 use crate::budget::Meter;
 use crate::error::Error;
 use crate::error::{DiagName, InputError, InputErrorKind, Location, VerifyError};
@@ -137,6 +138,18 @@ impl Module {
     /// [`Module::int`], sign-extended from the constant's width.
     pub fn signed_int(&self, v: Value) -> Option<i64> {
         self.parts.consts.signed_int(&self.parts.types, v)
+    }
+
+    /// What each index of `getelementptr src_ty, _, indices..` steps over, in order: `None`, and
+    /// the last, where the type path names nothing ([`gep`]).
+    pub fn gep_steps<'a>(
+        &'a self,
+        layouts: &'a TypeLayouts,
+        src_ty: TypeId,
+        indices: &'a [Value],
+    ) -> impl Iterator<Item = Option<Step>> + 'a {
+        let tables = (&self.parts.types, &self.parts.consts);
+        gep::steps(tables, layouts, src_ty, indices)
     }
 
     /// The target data layout.

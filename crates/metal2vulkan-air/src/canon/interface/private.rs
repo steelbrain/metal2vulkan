@@ -46,9 +46,10 @@
 use crate::budget::Meter;
 use crate::error::Error;
 use crate::intrinsics::LlvmIntrinsic;
+use crate::ir::gep::{self, Over, Step};
 use crate::ir::{
-    Body, Call, Callee, CastOp, Const, ConstTable, Idx, Inst, InstId, InstKind, Type, TypeId,
-    TypeLayouts, TypeTable, Value,
+    Body, Call, Callee, CastOp, ConstTable, Idx, Inst, InstId, InstKind, Type, TypeId, TypeLayouts,
+    TypeTable, Value,
 };
 
 /// Where a pointer value points.
@@ -421,66 +422,29 @@ impl<'a> Private<'a> {
 
     /// A memory intrinsic's constant length operand.
     fn len(&self, v: Option<&Value>) -> Option<u64> {
-        let Some(Value::Const(c)) = v else {
-            return None;
-        };
-        match &self.consts.get(*c)?.value {
-            Const::Int(x) => Some(*x),
-            Const::Null => Some(0),
-            _ => None,
-        }
-    }
-
-    /// A constant integer index, sign-extended from its width.
-    fn index(&self, v: Value) -> Option<i64> {
-        let Value::Const(c) = v else { return None };
-        let k = self.consts.get(c)?;
-        match (&k.value, self.types.get(k.ty)?) {
-            (Const::Int(u), Type::Int(w)) => {
-                let shift = 64 - u32::from(*w).clamp(1, 64);
-                Some(((*u << shift) as i64) >> shift)
-            }
-            (Const::Null, Type::Int(_)) => Some(0),
-            _ => None,
-        }
+        self.consts.int(self.types, *v?)
     }
 
     /// The constant byte displacement of `getelementptr src_ty, _, idx..` (`None`: not constant,
     /// or not laid out).
     fn displacement(&self, src_ty: TypeId, idx: &[Value]) -> Option<i64> {
-        let size = |t: TypeId| i64::try_from(self.layouts.alloc_size(t)?).ok();
         let mut off = 0i64;
-        let mut cur = src_ty;
-        for (n, &i) in idx.iter().enumerate() {
-            let k = self.index(i)?;
-            let step = if n == 0 {
-                k.checked_mul(size(src_ty)?)?
-            } else {
-                match self.types.get(cur)? {
-                    Type::Struct { fields, .. } => {
-                        let f = usize::try_from(k).ok()?;
-                        let o = *self.layouts.field_offsets(cur)?.get(f)?;
-                        cur = *fields.get(f)?;
-                        i64::try_from(o).ok()?
-                    }
-                    Type::Array { elem, .. } => {
-                        cur = *elem;
-                        k.checked_mul(size(cur)?)?
-                    }
+        for step in gep::steps((self.types, self.consts), self.layouts, src_ty, idx) {
+            let by = match step? {
+                Step::Field(offset) => i64::try_from(offset).ok()?,
+                Step::Elements {
+                    konst, elem, over, ..
+                } => {
+                    let l = self.layouts.get(elem)?;
                     // LLVM steps a vector by its element's allocation size, which is where the
                     // element is stored only for byte-sized elements.
-                    Type::Vector { elem, .. } => {
-                        let l = self.layouts.get(*elem)?;
-                        if l.alloc_size != l.store_size {
-                            return None;
-                        }
-                        cur = *elem;
-                        k.checked_mul(i64::try_from(l.alloc_size).ok()?)?
+                    if matches!(over, Over::Vector(_)) && l.alloc_size != l.store_size {
+                        return None;
                     }
-                    _ => return None,
+                    konst?.checked_mul(i64::try_from(l.alloc_size).ok()?)?
                 }
             };
-            off = off.checked_add(step)?;
+            off = off.checked_add(by)?;
         }
         Some(off)
     }
