@@ -5206,7 +5206,10 @@ same colour with the larger mantissas.
   fails for want of memory made again, never the loss alone, since a loss the runtime only learned
   of leaves the driver running what it was given. A host wait for the runtime's own work, such as
   a read's copy, ends the same way once the submit thread has ended its work: as the loss where
-  that work was dropped or its submission failed, so no call answers bytes no copy wrote.
+  that work was dropped or its submission failed, so no call answers bytes no copy wrote. Once an
+  upload is dropped that a call recorded into, or that only a texture's making waits for, every
+  such wait begun after it fails, that of a call whose own upload ran before the loss among them:
+  as the loss, or on a device that stopped and is not lost as `Error::Quiesced`.
   `Device::wait_idle` and `Device::quiesce` end then too, once the completion thread has ended what
   was in flight, whatever time they were given. `CommandBufferError::DeviceLost { in_flight }`
   tells the command buffers that had passed `vkQueueSubmit2` from the rest. `Device::loss()` names
