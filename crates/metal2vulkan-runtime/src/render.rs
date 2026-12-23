@@ -2599,10 +2599,10 @@ fn reads_records(core: &Core, descriptor: &RenderPipelineDescriptor) -> bool {
 }
 
 /// `descriptor` with each `Function` stage lowered ([`lower_stages`]) under the translator's inputs
-/// for it (`Device::render_stage_inputs`), and under what the content is made for beside it ([`RenderCompiled::content`]): the
-/// colours of `arrays` fetched through 2D array views, the buffer slots of `words` held to what
-/// their accesses need and the texture slots of `aliases` declared as their storage aliases
-/// ([`render_pipeline_state`]), and the vertex function
+/// for it (`Device::render_stage_inputs`), and under what the content is made for beside it
+/// ([`RenderCompiled::content`]): the colours of `arrays` fetched through 2D array views, the
+/// buffer slots of `words` held to what their accesses need and the texture slots of `aliases`
+/// declared as their storage aliases ([`render_pipeline_state`]), and the vertex function
 /// folding what `fold` names of the viewport into its position (`VariantKey::depth_range_fold`,
 /// `VariantKey::viewport_fold`, [`RenderPipelineState::folded`]), the functions of a state made for
 /// indirect command buffers reading their command's record where the device runs an execution as
