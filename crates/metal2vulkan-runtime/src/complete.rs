@@ -799,10 +799,10 @@ impl DoneState {
     }
 }
 
-/// What an upload's or a copy-in's retirement gives back once its round's handlers and listeners
-/// returned ([`run`](Self::run)), so no handler waits for it: its recorder, whose command pool is
-/// reset (`vkResetCommandPool`). A command buffer gives back what it used once its own handlers
-/// returned, before its wait returns (`command::retire`).
+/// What a command buffer's, an upload's or a copy-in's retirement gives back once its round's
+/// handlers and listeners returned ([`run`](Self::run)), so no handler and no wait stands behind
+/// it: its recorder, whose command pool is reset (`vkResetCommandPool`). What else a command buffer
+/// used goes back once its own handlers returned, before its wait returns (`command::retire`).
 #[derive(Default)]
 pub(crate) struct Recycle {
     pub(crate) recorder: Option<Recorder>,
@@ -841,8 +841,8 @@ impl Retiree {
                 written,
                 reaches: _,
             } => {
-                command::retire(core, cb, gpu, handlers, error, written, completion);
-                Recycle::default()
+                let recorder = command::retire(core, cb, gpu, handlers, error, written, completion);
+                Recycle { recorder }
             }
             Item::Upload(upload) => upload.answer(),
             Item::CopyIn(copy_in) => copy_in.answer(),
@@ -1426,8 +1426,8 @@ fn round<'a>(core: &'a Arc<Core>, rounds: &mut Rounds) -> Option<MutexGuard<'a, 
         #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
         done.enter("dropping the round's fired events".to_owned());
         drop(fired);
-        // What the round's uploads and copy-ins used goes back once its handlers and listeners
-        // returned, so none of them waited for it: their command pools reset.
+        // The round's recorders go back once its handlers and listeners returned, so none of them
+        // waited for it: their command pools reset.
         #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
         done.enter(format!("recycling {} retirees", recycles.len()));
         for recycle in recycles {

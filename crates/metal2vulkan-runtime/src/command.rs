@@ -4012,10 +4012,10 @@ pub(crate) fn run_submit_handlers(
 
 /// On the completion thread: retires a command buffer that completed (`error` None), with its GPU
 /// times where they were read (`completion`), or ended, giving up its blocks and its place in the
-/// queue, then runs its handlers, then gives back its recorder, its pair of timestamp queries with
-/// the `written` of them reset, its ring chunks, its occlusion queries' pools and its sets; a wait
-/// for its completion returns after that ([`finish`]), before any later command buffer's
-/// handlers.
+/// queue, then runs its handlers, then gives back its pair of timestamp queries with the `written`
+/// of them reset, its ring chunks, its occlusion queries' pools and its sets; a wait for its
+/// completion returns after that ([`finish`]), before any later command buffer's handlers. Answers
+/// its recorder, which goes back at the round's end (`complete::Recycle`).
 pub(crate) fn retire(
     core: &Core,
     inner: Arc<CbInner>,
@@ -4024,7 +4024,7 @@ pub(crate) fn retire(
     error: Option<CommandBufferError>,
     written: u32,
     completion: Completion<'_>,
-) {
+) -> Option<Recorder> {
     let Completion {
         gpu_times,
         gpu_run,
@@ -4098,7 +4098,7 @@ pub(crate) fn retire(
         }
         (state.stamps.take(), stages)
     };
-    let used = gpu.clear();
+    let mut used = gpu.clear();
     inner.queue.release(gpu);
     // Its stages from its scheduling on, by the times it already holds and the host time its
     // handlers begin (`Metrics::scheduled_to_gpu_start` and the two after it): the part of the
@@ -4131,7 +4131,11 @@ pub(crate) fn retire(
         handler(&handle);
     }
     // What it used goes back once its own handlers returned, so they waited for none of it, and
-    // before a wait for its completion returns, so the waiter's next commit takes it again.
+    // before a wait for its completion returns, so the waiter's next commit takes it again. But its
+    // recorder goes back at the round's end (`complete::Recycle`): the reset of a long one's command
+    // pool frees what the driver held of it, which its wait and the next command buffer's handlers
+    // would stand behind.
+    let recorder = used.recorder.take();
     used.give_back(core);
     if let Some(pair) = stamps {
         times::recycle(core, pair, written);
@@ -4144,6 +4148,7 @@ pub(crate) fn retire(
     core.done
         .enter("retiring a command buffer: marking it finished".to_owned());
     finish(&handle.inner);
+    recorder
 }
 
 /// On the completion thread, once the command buffer's handlers returned and what it used went

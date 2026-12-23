@@ -5024,15 +5024,18 @@ same colour with the larger mantissas.
   its own, where those calls run. The submit thread wakes no other thread for a scheduled handler.
 - The completion thread retires command buffers as the progress semaphore reaches them, a
   submission's in commit order: each one's status, the blocks it kept and its place in the queue,
-  then its completed handlers, then what it used goes back: its command pool and timestamp
-  queries are reset, and its parameter ring chunks, occlusion query pools and descriptor sets go
-  back. A wait for its completion (`wait_until_completed`) returns after that, before the later
-  ones' handlers begin. The runtime's own uploads and copy-ins of the round reset their command
-  pools once the round's last handler and listener returned. Completed
-  handlers and listeners run on it, in
-  turn, so a slow completed handler delays the later command buffers' retirement, status and
-  handlers, in that order, and the held work their completions would send (above). With work in
-  flight the thread waits for the progress semaphore to reach the oldest of it, one semaphore in one
+  then its completed handlers, then what it used goes back: its timestamp queries are reset, and its
+  parameter ring chunks, occlusion query pools and descriptor sets go back. A wait for its
+  completion (`wait_until_completed`) returns after that, before the later ones' handlers begin. The
+  round's command pools, those of the runtime's own uploads and copy-ins too, are reset once its
+  last handler and listener returned: the reset of a long command buffer's takes as long as its
+  commands are many (with 2 MiB of them 0.15 to 0.18 ms on a Radeon 780M and 0.06 to 0.09 ms on an
+  RX 7900 XTX, RADV, Mesa 26.3.2), and no wait and no handler of the round stands behind it. The
+  next round begins after it. So a program that commits one command buffer at a time and waits for
+  each takes two recorders in turn, where a later commit finds the earlier one's pool not yet reset.
+  Completed handlers and listeners run on it, in turn, so a slow completed handler delays the later
+  command buffers' retirement, status and handlers, in that order, and the held work their
+  completions would send (above). With work in flight the thread waits for the progress semaphore to reach the oldest of it, one semaphore in one
   `vkWaitSemaphores`, a tenth of a second at a time: a wait for any of several, which could end for
   the host too, spins in a driver that has no such wait of its own. What the host makes due
   meanwhile (a listener a host value reaches, a command buffer with nothing for the GPU and nothing
