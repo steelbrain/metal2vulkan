@@ -150,7 +150,7 @@ pub(crate) enum Reached<'a> {
     /// planes so.
     Whole(&'a Arc<TextureInner>),
     /// A buffer, by the bytes of memory it lies in
-    /// ([`BufferObject::span`](crate::buffer::BufferObject::span)).
+    /// ([`BufferObject::span`]).
     Buffer(Span),
 }
 
