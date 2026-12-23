@@ -10,9 +10,9 @@
 //!   in-bounds access is exact (a `half` NaN loaded a NaN where the module reads a `half` by the
 //!   device's widening, `PrecisionNote::NativeNanEncoding`), and an out-of-bounds load is 0 (the
 //!   zero range) and an out-of-bounds store changes nothing.
-//! - Slot forms: a `constant` allocation shorter than the window is contained in shader; bound
-//!   slots' views are decorated `Aliased`, and a pointer selected between two slots is dispatched
-//!   by root. A device-address window longer than 2³² is refused.
+//! - Slot forms: a `constant` allocation shorter than the window is contained in shader; the
+//!   views of a bound slot are decorated `Aliased` where it has two or its argument is not declared
+//!   unaliased, and a pointer selected between two slots is dispatched by root. A device-address window longer than 2³² is refused.
 //! - Constant GEP indices whose products exceed 128 bits wrap to the offset's low word.
 //! - A 16-byte leaf is one element of its slot's `uvec4` view only at an offset proven a multiple
 //!   of 16, and an 8-byte leaf one element of its `uvec2` view only at an offset proven a multiple
@@ -657,8 +657,9 @@ fn every_leaf_path_is_exact_in_bounds_and_contained_out_of_bounds() {
 }
 
 /// A kernel that stores a word through a pointer selected between two slots: the root dispatch
-/// (switch-at-use) writes the chosen slot only. Where the device binds a kernel's buffers each
-/// slot's views are decorated `Aliased`; at device addresses the slots have no view.
+/// (switch-at-use) writes the chosen slot only. Where the device binds a kernel's buffers and moves
+/// bytes through a view of their own, each slot's two views are decorated `Aliased`; a slot's only
+/// view is not, and at device addresses the slots have no view.
 const SELECT_TWO: &str = r#"
 define void @select_two(ptr addrspace(1) noundef "air-buffer-no-alias" %0, ptr addrspace(1) noundef "air-buffer-no-alias" %1, ptr addrspace(1) noundef "air-buffer-no-alias" %2) {
 entry:
@@ -695,16 +696,14 @@ fn a_pointer_selected_between_two_slots_dispatches_by_root() {
             a.strategies.entries.keys().collect::<Vec<_>>()
         );
         let (_, words) = link_and_validate(&a, &p).unwrap_or_else(|e| panic!("{what}: {e}"));
-        // Three storage slots, each view `OpDecorate %v Aliased` (opcode 71, decoration 20) where
-        // they are bound: the word views, and where the profile has 8-bit storage access and
-        // `shaderInt8`, each slot's `u8[]` view (each slot moves a byte).
+        // Three storage slots, each of two views `OpDecorate %v Aliased` (opcode 71, decoration
+        // 20) where they are bound and the profile has 8-bit storage access and `shaderInt8`: the
+        // word view and the `u8[]` view (each slot moves a byte). The word view alone is not.
         let leaf = &p.fields().leaf;
-        let views = if !p.binds_kernel_buffers() {
-            0
-        } else if leaf.storage_buffer_8bit && leaf.int8 {
+        let views = if p.binds_kernel_buffers() && leaf.storage_buffer_8bit && leaf.int8 {
             6
         } else {
-            3
+            0
         };
         let mut aliased = 0;
         let mut i = 5;
@@ -1210,10 +1209,13 @@ fn narrow_views_are_declared_where_the_profile_accesses_the_unit() {
 }
 
 /// The buffer-slot variables of serialized module words `words` (relocations `relocs`): each
-/// variable's id with its binding symbol, and the ids decorated `NonWritable`.
-fn buffer_views(words: &[u32], relocs: &[(Symbol, u32)]) -> (Vec<(u32, ResourceSlot)>, Vec<u32>) {
+/// variable's id with its binding symbol, and the ids decorated `decoration`.
+fn buffer_views(
+    words: &[u32],
+    relocs: &[(Symbol, u32)],
+    decoration: u32,
+) -> (Vec<(u32, ResourceSlot)>, Vec<u32>) {
     const DECORATE: u32 = 71;
-    const NON_WRITABLE: u32 = 24;
     let views = relocs
         .iter()
         .filter_map(|(s, at)| match s {
@@ -1223,29 +1225,30 @@ fn buffer_views(words: &[u32], relocs: &[(Symbol, u32)]) -> (Vec<(u32, ResourceS
             _ => None,
         })
         .collect();
-    let mut non_writable = Vec::new();
+    let mut decorated = Vec::new();
     let mut i = 5;
     while let Some(w) = words.get(i) {
         let len = ((w >> 16) as usize).max(1);
         let inst = &words[i..(i + len).min(words.len())];
-        if w & 0xFFFF == DECORATE && inst.get(2) == Some(&NON_WRITABLE) {
-            non_writable.push(inst[1]);
+        if w & 0xFFFF == DECORATE && inst.get(2) == Some(&decoration) {
+            decorated.push(inst[1]);
         }
         i += len;
     }
-    (views, non_writable)
+    (views, decorated)
 }
 
-/// The buffer slots of compiled module `a` whose views are decorated `NonWritable`; every view of
+/// `NonWritable` and `Aliased`, as `OpDecorate` spells them.
+const NON_WRITABLE: u32 = 24;
+const ALIASED: u32 = 20;
+
+/// The buffer slots of compiled module `a` whose views are decorated `decoration`; every view of
 /// a slot is decorated alike.
-fn non_writable_slots(a: &crate::library::FunctionArtifact, what: &str) -> Vec<u32> {
-    let (views, non_writable) = buffer_views(&a.module.words, &a.module.relocs);
+fn slots_decorated(a: &crate::library::FunctionArtifact, decoration: u32, what: &str) -> Vec<u32> {
+    let (views, ids) = buffer_views(&a.module.words, &a.module.relocs, decoration);
     let mut slots: BTreeMap<u32, Vec<bool>> = BTreeMap::new();
     for (id, slot) in views {
-        slots
-            .entry(slot.index)
-            .or_default()
-            .push(non_writable.contains(&id));
+        slots.entry(slot.index).or_default().push(ids.contains(&id));
     }
     slots
         .into_iter()
@@ -1306,7 +1309,55 @@ fn an_unaliased_unwritten_buffer_is_non_writable() {
             link_and_validate(&a, &p).unwrap_or_else(|e| panic!("{what}: L3: {e}"));
             // A slot reached at its device address has no view to decorate.
             let want: &[u32] = if p.binds_kernel_buffers() { want } else { &[] };
-            assert_eq!(non_writable_slots(&a, &what), want, "{what}");
+            assert_eq!(slots_decorated(&a, NON_WRITABLE, &what), want, "{what}");
+        }
+    }
+}
+
+/// A kernel's buffer argument the AIR declares unaliased is not decorated `Aliased` where its
+/// memory has one view, a buffer the kernel writes included: a store to one argument leaves what
+/// another reads as it was, so the device may keep the value it loaded. The views of one buffer in
+/// two element widths are one memory and stay `Aliased`, as every view of an argument without the
+/// attribute does.
+#[test]
+fn an_unaliased_buffer_with_one_view_is_not_aliased() {
+    // `out` (slot 1) is written between two loads of `data` (slot 0), and `data` is written too.
+    let base = summing_kernel("apart", 2).replace(
+        "  store i32 %s2, ptr addrspace(1) %1, align 4\n",
+        "  store i32 %s2, ptr addrspace(1) %1, align 4\n  %again = load i32, ptr addrspace(1) %0, align 4\n  store i32 %again, ptr addrspace(1) %0, align 4\n",
+    );
+    let bytes = base.replace(
+        "  store i32 %again, ptr addrspace(1) %0, align 4\n",
+        "  %low = trunc i32 %again to i8\n  store i8 %low, ptr addrspace(1) %0, align 1\n",
+    );
+    assert_ne!(base, bytes, "the byte store replaces the word store");
+    let declared = base.replace(" \"air-buffer-no-alias\"", "");
+    for (case, text) in [
+        ("words", &base),
+        ("bytes", &bytes),
+        ("undeclared", &declared),
+    ] {
+        let Some(bc) = assemble_text(case, text) else {
+            return;
+        };
+        let bound: Vec<_> = (super::engine_word_phases::bound_identity_profiles().into_iter())
+            .filter(|(_, p)| p.binds_kernel_buffers())
+            .collect();
+        assert!(
+            !bound.is_empty(),
+            "a committed profile binds a kernel's buffers"
+        );
+        for (what, p) in bound {
+            let what = format!("{what} {case}");
+            let a = compile(&bc, "apart", &p).unwrap_or_else(|e| panic!("{what}: {e}"));
+            link_and_validate(&a, &p).unwrap_or_else(|e| panic!("{what}: L3: {e}"));
+            let leaf = &p.fields().leaf;
+            let want: &[u32] = match case {
+                "undeclared" => &[0, 1, 2],
+                "bytes" if leaf.storage_buffer_8bit && leaf.int8 => &[0],
+                _ => &[],
+            };
+            assert_eq!(slots_decorated(&a, ALIASED, &what), want, "{what}");
         }
     }
 }
