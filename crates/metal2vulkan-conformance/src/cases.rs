@@ -145,6 +145,7 @@ pub mod line_multisample_coverage;
 pub mod managed_naming;
 pub mod math_routines;
 pub mod mesh_barriers;
+pub mod mesh_clip_distances;
 pub mod mesh_commands;
 pub mod mesh_depth_bias;
 pub mod mesh_draws;
@@ -565,6 +566,7 @@ pub fn all() -> Vec<Box<dyn Case>> {
     cases.push(Box::new(mesh_lines::MeshLines));
     cases.push(Box::new(mesh_depth_bias::MeshDepthBias));
     cases.push(Box::new(mesh_resources::MeshResources));
+    cases.push(Box::new(mesh_clip_distances::MeshClipDistances));
     for case in mesh_barriers::all() {
         cases.push(Box::new(case));
     }
