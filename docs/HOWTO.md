@@ -57,8 +57,7 @@ the 16-bit float controls the device offers and Vulkan's independence rules allo
 `DenormPreserve` (lavapipe) the pipeline records `DeviceHalfDenormals`: a half denormal may flush
 to zero. Without `RoundingModeRTE` (MoltenVK and KosmicKrisp, whose rounding modes are not
 independent) the direction of a rounding is the device's, within `NativeHalfConversion`, and
-`SignedZeroInfNanPreserve` is declared only for an operation that is not fast
-(`DeviceSignedZeroInfNan` where it is not). A `half` read from memory or from its bits is the device's widening on every device (an
+`SignedZeroInfNanPreserve` is declared only for an operation that is not fast. A `half` read from memory or from its bits is the device's widening on every device (an
 `OpFConvert` of the bits read as a 16-bit float with `shaderFloat16`, `GLSL.std.450
 UnpackHalf2x16` without it), and a `half` stored or reinterpreted as bits, unless they are the
 bits it was loaded from, the device's narrowing (an `OpFConvert` to 16 bits, `GLSL.std.450

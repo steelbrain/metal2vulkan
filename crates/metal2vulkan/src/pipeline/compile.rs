@@ -3377,8 +3377,8 @@ fn lower_bounded<K>(
     // then the device's, the static note recorded below.
     let computes = crate::lower::arith::narrow::computes_in_16_bits(&module);
     let half_values = sixteen && (widens || computes || converts);
+    let strict = plan.families.arith.preserve.contains(&32);
     let modes = if half_values {
-        let strict = plan.families.arith.preserve.contains(&32);
         crate::lower::arith::narrow::controlled_modes(p, strict)
     } else {
         Vec::new()
@@ -3389,10 +3389,11 @@ fn lower_bounded<K>(
     // Each control such an entry does not declare leaves its part to the device, recorded by every
     // module that holds one of those operations there and by no other: without `DenormPreserve` a
     // half denormal may flush, without `SignedZeroInfNanPreserve` a zero's sign, an infinity or a
-    // NaN is the device's, and without `RoundingModeRTE` the rounding's direction is, which the
-    // native note below holds.
+    // NaN is the device's (recorded, as a `float`'s is, where an operation must keep them), and
+    // without `RoundingModeRTE` the rounding's direction is, which the native note below holds.
     let half_denormals = half_values && crate::lower::arith::narrow::flushes_half_denormals(p);
     let half_specials = half_values
+        && strict
         && !modes.contains(&crate::spirv::ir::ExecMode::SignedZeroInfNanPreserve { width: 16 });
     // An entry whose tangled instructions all stand where their invocations reach them together
     // takes its reconvergence mode only where the module holds one in a loop a back edge re-enters

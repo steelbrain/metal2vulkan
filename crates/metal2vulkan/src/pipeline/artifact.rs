@@ -467,10 +467,8 @@ pub enum PrecisionNote {
     /// Float operations LLVM requires to keep signed zeros, infinities, and NaNs, or a fragment
     /// function's own blend into a 32-bit float attachment, run without
     /// `SignedZeroInfNanPreserve`, which the device does not support at their width; or the module
-    /// holds a `half` at 16 bits in an entry that does not declare it there (the device does not
-    /// support it; or no 16-bit `RoundingModeRTE` may be declared beside it and every operation is
-    /// fast, whose zeros' signs, infinities and NaNs Metal leaves open too). Without the
-    /// mode the device may answer such a zero with either sign, and Vulkan lets it assume that no
+    /// holds a `half` at 16 bits with such an operation on a device that does not support it there.
+    /// Without the mode the device may answer such a zero with either sign, and Vulkan lets it assume that no
     /// operand or result is a NaN or an infinity: a NaN test and a NaN or infinite result are the
     /// device's own there, among them the NaN vote of a float `simd_min` or `simd_max`
     /// ([`PrecisionNote::NativeMinMax`]).
@@ -2149,9 +2147,9 @@ pub enum PrecisionNote {
     /// denormal to the device in an entry declaring no denormal mode for 16 bits. The entry
     /// declares the other 16-bit controls the device offers and Vulkan's independence rules allow
     /// (`SignedZeroInfNanPreserve` without `RoundingModeRTE` only for an operation that is not
-    /// fast); one it does not declare is recorded as [`PrecisionNote::NativeHalfConversion`]
-    /// (`RoundingModeRTE`) or [`PrecisionNote::DeviceSignedZeroInfNan`]
-    /// (`SignedZeroInfNanPreserve`). Recorded by every such module; a device with `DenormPreserve`
+    /// fast); one the device lacks is recorded as [`PrecisionNote::NativeHalfConversion`]
+    /// (`RoundingModeRTE`) or, for an operation that is not fast,
+    /// [`PrecisionNote::DeviceSignedZeroInfNan`] (`SignedZeroInfNanPreserve`). Recorded by every such module; a device with `DenormPreserve`
     /// for 16 bits declares it and records nothing, and a device without `shaderFloat16` computes
     /// `half` in `float` ([`PrecisionNote::NativeHalfQuantize`]). Run on
     /// lavapipe (Mesa 26.2.4 in the pinned lavapipe image). Turnip

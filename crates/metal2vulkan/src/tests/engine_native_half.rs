@@ -1007,8 +1007,8 @@ fn nvidia_computes_half_on_16_bit_floats_under_the_float_controls() {
 /// `RoundingModeRTE`, which only a module with an operation that must keep zeros' signs, infinities
 /// and NaNs declares (`half_narrow` has none); it passes L3, and the module records a note for each
 /// control missing: `NativeHalfConversion` (as every module of 16-bit arithmetic does),
-/// `DeviceHalfDenormals` without `DenormPreserve`, `DeviceSignedZeroInfNan` without
-/// `SignedZeroInfNanPreserve`. On the interpreter each operation rounds to `half`.
+/// `DeviceHalfDenormals` without `DenormPreserve`, and `DeviceSignedZeroInfNan` where such an
+/// operation runs without `SignedZeroInfNanPreserve`. On the interpreter each operation rounds to `half`.
 #[test]
 fn half_computes_in_16_bits_whichever_float_controls_the_device_declares() {
     use crate::device::{Device, DeviceDescription};
@@ -1106,7 +1106,7 @@ fn half_computes_in_16_bits_whichever_float_controls_the_device_declares() {
                 ),
                 (
                     PrecisionNote::DeviceSignedZeroInfNan,
-                    !want.contains(&(szinp, 16)),
+                    *name != "half_narrow" && !want.contains(&(szinp, 16)),
                 ),
             ] {
                 assert_eq!(
@@ -1450,8 +1450,8 @@ fn f16_arithmetic(words: &[u32]) -> Vec<(crate::spv::Op, bool)> {
 /// product `Fma(a, b, -0.0)`. A lone operation has no neighbour to be rewritten with, so the module
 /// notes nothing, as for `float`. The entry declares `SignedZeroInfNanPreserve` for 16 bits beside
 /// `RoundingModeRTE`, and where it declares no `RoundingModeRTE` (moltenvk-m3) only for an
-/// operation that is not fast: a fast one lets the device drop zeros' signs, infinities and NaNs,
-/// and records `DeviceSignedZeroInfNan`. On the interpreter each answers the rounded result either way.
+/// operation that is not fast: a fast one lets the device drop zeros' signs, infinities and NaNs, as
+/// it lets Metal, and no module here records `DeviceSignedZeroInfNan`. On the interpreter each answers the rounded result either way.
 #[test]
 fn half_arithmetic_on_the_device_takes_the_airs_contraction() {
     use crate::spv::{ExecutionMode as M, Op};
@@ -1487,9 +1487,8 @@ fn half_arithmetic_on_the_device_takes_the_airs_contraction() {
                 declares(M::RoundingModeRTE) || !allowed,
                 "{what}: SignedZeroInfNanPreserve"
             );
-            assert_eq!(
-                (a.precision).contains(&PrecisionNote::DeviceSignedZeroInfNan),
-                !specials,
+            assert!(
+                !a.precision.contains(&PrecisionNote::DeviceSignedZeroInfNan),
                 "{what}: {:?}",
                 a.precision
             );

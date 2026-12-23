@@ -229,7 +229,8 @@ fn controlled(fb: &mut FunctionBuilder<'_>, wide: Form, x: Value) -> BResult<Val
 /// instruction as in the conversion that would round a `float` one. The entry declares the controls
 /// the device offers ([`controlled_modes`]), and the module records a note for each it does not: the
 /// rounding's own (`PrecisionNote::NativeHalfConversion`), `PrecisionNote::DeviceHalfDenormals`
-/// ([`flushes_half_denormals`]) and `PrecisionNote::DeviceSignedZeroInfNan`.
+/// ([`flushes_half_denormals`]) and, for an operation that must keep them,
+/// `PrecisionNote::DeviceSignedZeroInfNan`.
 pub fn half_in_16_bits(p: &DeviceProfile) -> bool {
     p.fields().leaf.float16
 }
