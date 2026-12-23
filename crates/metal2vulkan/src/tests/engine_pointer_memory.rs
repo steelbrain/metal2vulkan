@@ -14,6 +14,8 @@
 //!   stored and loaded volatile, their words are volatile accesses.
 //! - A `memmove` between slots of one allocation, into the bytes before a slot's address too, runs
 //!   in the direction their Metal addresses give.
+//! - A pointer loaded from or stored into a buffer of bytes bound at a multiple of 2 that is none
+//!   of 4, beside a single-byte access of it, is read or written at its own bytes.
 //! - A private struct zero-filled by `memset` before its pointers are stored stays a forwarding
 //!   cell, and a pointer slot the fill covers reads null, directly and through a copy; a fill over
 //!   part of a slot opens the cell.
@@ -37,7 +39,7 @@ use crate::pipeline::compile::{compile_bitcode, EntryRef};
 use crate::pipeline::interface::{BufferForm, PushLoc, Window};
 use crate::pipeline::sym::{PushField, ResourceKind, ResourceSlot, SlotRef, Stage};
 use crate::pipeline::testing::{
-    compile, fixtures_dir, link_and_validate, llvm_assemble, meter, typed_module_with,
+    compile, engine_dir, fixtures_dir, link_and_validate, llvm_assemble, meter, typed_module_with,
     AssembleError,
 };
 use crate::spirv::interp::{run, Buffer, Config, Order, Resources};
@@ -1476,6 +1478,85 @@ fn a_slot_bound_inside_an_allocation_stores_its_metal_address() {
             assert_eq!(out[at.slot(0)], vec![0; 16], "{what}: b0's own buffer");
         }
     }
+}
+
+/// A buffer of bytes (an argument of alignment 1) bound at 2 past a multiple of 8, whose bytes 6 to
+/// 13 hold a pointer, which lies at a multiple of 8 there: the pointer is read, and written, at
+/// those bytes, though the same kernel reaches the buffer by a single byte too, and the word it
+/// leads to is the one read. `engine/byte_buffer_pointers.ll`'s kernels, on the profiles that reach
+/// a kernel's buffers at their device addresses.
+#[test]
+fn a_pointer_in_a_byte_buffer_bound_off_a_word_lies_at_its_own_bytes() {
+    let bc = match llvm_assemble(&engine_dir().join("byte_buffer_pointers.ll")) {
+        Ok(b) => b,
+        Err(AssembleError::Missing(why)) => {
+            eprintln!("SKIPPED: {why}");
+            return;
+        }
+        Err(e) => panic!("byte_buffer_pointers: {e:?}"),
+    };
+    let binds = [Bind {
+        slot: 0,
+        alloc: 0,
+        offset: 2,
+    }];
+    let mut ran = 0;
+    let mut wrong = Vec::new();
+    for (what, p) in profiles() {
+        if p.binds_kernel_buffers() {
+            continue;
+        }
+        // The pointer the buffer holds, and the words it leads to.
+        let (plan, m) = checked(
+            &bc,
+            "byte_buffer_pointer_load",
+            &p,
+            &LowerInputs::new(),
+            &what,
+        );
+        let mut blob = vec![0x11u8; 32];
+        blob[8..16].copy_from_slice(&alloc_guest(1).to_le_bytes());
+        let mem = Memory {
+            slots: vec![vec![0; 16], vec![0; 8]],
+            allocs: vec![blob, le_words(&[0x1000, 0x2000])],
+        };
+        let (res, at) = resources_bound(&plan, &mem, 2, &binds);
+        match run(&m, &Config::default(), res) {
+            Ok(out) if words(&out.buffers[at.slot(1)]) == [0x1011, 0x2011] => {}
+            Ok(out) => wrong.push(format!(
+                "{what}: read {:x?}",
+                words(&out.buffers[at.slot(1)])
+            )),
+            Err(e) => wrong.push(format!("{what}: the load: {e}")),
+        }
+        // A pointer stored there.
+        let (plan, m) = checked(
+            &bc,
+            "byte_buffer_pointer_store",
+            &p,
+            &LowerInputs::new(),
+            &what,
+        );
+        let mem = Memory {
+            slots: vec![vec![0; 16], alloc_guest(1).to_le_bytes().to_vec()],
+            allocs: vec![vec![0x11; 32], vec![0; 8]],
+        };
+        let mut want = vec![0x11u8; 32];
+        want[2] = 0x5A;
+        want[8..16].copy_from_slice(&alloc_guest(1).to_le_bytes());
+        let (res, at) = resources_bound(&plan, &mem, 1, &binds);
+        match run(&m, &Config::default(), res) {
+            Ok(out) if out.buffers[at.alloc(0)] == want => {}
+            Ok(out) => wrong.push(format!("{what}: stored {:x?}", out.buffers[at.alloc(0)])),
+            Err(e) => wrong.push(format!("{what}: the store: {e}")),
+        }
+        ran += 1;
+    }
+    assert!(
+        ran > 0,
+        "no profile reaches a kernel's buffers at their device addresses"
+    );
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
 /// `ptrtoint` to a narrower integer is the guest address truncated to that width, held as the value

@@ -14,7 +14,8 @@
 //!   argument's address, keeps its storage view and its pushed bind offset: `cv_taps`' weights,
 //!   read at the loop's index beside its tap count, which is a uniform view; `cv_mixed`'s table,
 //!   read at a constant index and at one made from the thread's; `cv_before`'s, read at the
-//!   entry before its address; `cv_select`'s, read at one of two constant indices the thread's
+//!   entry before its address, and `cv_before_pointer`'s, whose entry there holds the pointer it
+//!   reads; `cv_select`'s, read at one of two constant indices the thread's
 //!   index selects; and `cv_copy`'s struct, copied whole into threadgroup memory by a copy longer
 //!   than the translator unrolls, so it loops.
 //!
@@ -204,8 +205,15 @@ fn a_constant_argument_read_at_another_offset_keeps_its_storage_view() {
         );
         assert!(!pushes_bind_offset(&a, 3), "{what}: the tap count's");
         // One argument read at a constant index and at one made from the thread's, one read
-        // before its address, one at a selected constant index, and one copied by a loop.
-        for name in ["cv_mixed", "cv_before", "cv_select", "cv_copy"] {
+        // before its address, one whose pointer is, one at a selected constant index, and one
+        // copied by a loop.
+        for name in [
+            "cv_mixed",
+            "cv_before",
+            "cv_before_pointer",
+            "cv_select",
+            "cv_copy",
+        ] {
             let what = format!("{name} on {stem}");
             let (a, _) = compiled(&bc, name, stem, p);
             assert_eq!(

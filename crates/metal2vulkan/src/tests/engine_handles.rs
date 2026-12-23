@@ -66,13 +66,17 @@ const OK: [&str; 7] = [
 ];
 
 fn fixture() -> Option<Vec<u8>> {
-    match llvm_assemble(&engine_dir().join("handles.ll")) {
+    engine_fixture("handles")
+}
+
+fn engine_fixture(name: &str) -> Option<Vec<u8>> {
+    match llvm_assemble(&engine_dir().join(format!("{name}.ll"))) {
         Ok(b) => Some(b),
         Err(AssembleError::Missing(why)) => {
             eprintln!("SKIPPED: {why}");
             None
         }
-        Err(AssembleError::Rejected(why)) => panic!("llvm-as rejected handles: {why}"),
+        Err(AssembleError::Rejected(why)) => panic!("llvm-as rejected {name}: {why}"),
     }
 }
 
@@ -2112,6 +2116,55 @@ fn dynamic_argument_buffer_elements_are_heap_lookups() {
                 }
             }
         }
+        assert!(compiled > 0, "{entry}: no committed profile has its heap");
+    }
+}
+
+/// An argument buffer of an array of them, read at a constant element index past the first
+/// (`engine/argument_buffer_elements.ll`), holds the members the first one does: its texture and
+/// sampler are heap handles, whether the array is a parameter's or one that another argument
+/// buffer points to, and beside an element the thread picks they join one class. A profile without
+/// the heap's features refuses them naming the features.
+#[test]
+fn an_argument_buffers_constant_element_past_the_first_is_a_heap_lookup() {
+    let Some(bc) = engine_fixture("argument_buffer_elements") else {
+        return;
+    };
+    // The entry and its handle loads.
+    for (entry, loads) in [
+        ("ab_second_element", 1),
+        ("ab_second_and_picked", 2),
+        ("ab_nested_second_element", 1),
+    ] {
+        let mut compiled = 0;
+        let mut wrong = Vec::new();
+        for (stem, p) in committed_profiles().expect("profiles") {
+            match compile(&bc, entry, &p) {
+                Ok(a) => {
+                    assert!(has_sampled_heap(&p), "{stem} {entry}");
+                    let (t, _) = link_and_validate(&a, &p)
+                        .unwrap_or_else(|e| panic!("{stem} {entry}: L3: {e}"));
+                    assert_eq!(lookups(&a, "access.handle.lookup"), loads, "{stem} {entry}");
+                    assert!(texture_slots(&a).is_empty(), "{stem} {entry}");
+                    assert_eq!(bindings_of(&t, is_heap), one_heap(&a), "{stem} {entry}");
+                    compiled += 1;
+                }
+                Err(e) => {
+                    let u = unsupported(e);
+                    if has_sampled_heap(&p) {
+                        wrong.push(format!("{stem}: {u:?}"));
+                        continue;
+                    }
+                    assert_eq!(u.feature, Feature::ArgumentBufferTextures, "{stem} {entry}");
+                    assert!(matches!(u.needs, Needs::AnyOf(_)), "{stem}: {:?}", u.needs);
+                }
+            }
+        }
+        assert!(
+            wrong.is_empty(),
+            "{entry} is refused:\n{}",
+            wrong.join("\n")
+        );
         assert!(compiled > 0, "{entry}: no committed profile has its heap");
     }
 }

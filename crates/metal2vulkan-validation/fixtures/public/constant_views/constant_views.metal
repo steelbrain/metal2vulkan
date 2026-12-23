@@ -14,6 +14,8 @@
 //   and `taps` at a constant offset.
 // - `cv_mixed`: one argument read at a constant index and at an index made from the thread's.
 // - `cv_before`: one argument read at the entry before its address and at its first.
+// - `cv_before_pointer`: a pointer read in the entry before the argument's address, and a word of
+//   its first entry.
 // - `cv_guarded`: a `constant` reference read only behind the bounds branch (`if (index >= count)
 //   return;`), at constant offsets: the load the translator makes in the entry block, speculative.
 // - `cv_select`: one entry of `table` chosen by the thread's index between two constant indices
@@ -68,6 +70,18 @@ kernel void cv_before(constant uint4 *table [[buffer(0)]],
     uint4 before = table[-1];
     uint4 first = table[0];
     destination[index] = fold(index ^ before.x, first);
+}
+
+struct Node {
+    device const uint *words;
+    uint count;
+    uint pad;
+};
+
+kernel void cv_before_pointer(constant Node *nodes [[buffer(0)]],
+                              device uint *destination [[buffer(1)]],
+                              uint index [[thread_position_in_grid]]) {
+    destination[index] = nodes[-1].words[index] + nodes[0].count;
 }
 
 struct Scale {
