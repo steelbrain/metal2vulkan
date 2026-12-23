@@ -15,7 +15,8 @@
 //! full-range luma row's sum can reach `(2^b - 1) 2^26`, so the kernel works it as its luma
 //! weights' sum `S` and splits the product by `2^b - 1` ([`Luma::Full`]).
 
-use super::samples::{block_address, f32_value, types, word};
+use super::samples::{block_address, f32_value, types};
+use super::word;
 use crate::bind::ycbcr_store::{mean_bits, store_rows, StoreRow};
 use crate::metal::format::{ycbcr_format, ChromaSubsampling, YCbCrMatrix, YCbCrRange, YCbCrReads};
 use crate::metal::PixelFormat;
@@ -370,11 +371,11 @@ pub(super) fn ycbcr_store(planes: ConvertedPlanes) -> BResult<TypedModule> {
     let mut fb = mb.function(void)?;
     let push = fb.module().global_value(push)?;
     let block = block_address(&mut fb, push, field.index)?;
-    let floats_at = word(&mut fb, &t, block, YCbCrStoreBlock::FLOATS_AT)?;
-    let planes_at = word(&mut fb, &t, block, YCbCrStoreBlock::PLANES_AT)?;
+    let floats_at = word(&mut fb, block, YCbCrStoreBlock::FLOATS_AT)?;
+    let planes_at = word(&mut fb, block, YCbCrStoreBlock::PLANES_AT)?;
     let mut corners = [block; 4];
     for (k, corner) in corners.iter_mut().enumerate() {
-        *corner = word(&mut fb, &t, block, YCbCrStoreBlock::BOX_AT + 4 * k as u32)?;
+        *corner = word(&mut fb, block, YCbCrStoreBlock::BOX_AT + 4 * k as u32)?;
     }
     let [x0, y0, x1, y1] = corners;
     let one = fb.u32_value(1)?;

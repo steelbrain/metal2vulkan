@@ -144,8 +144,8 @@ mod shared;
 pub(crate) mod xr_srgb;
 
 pub use constexpr::{constexpr_desc, state_of, state_words};
-pub(crate) use emit::sampler_word;
 pub use emit::{hoisted_gradients, sampling_value};
+pub(crate) use emit::{sampler_array, sampler_word};
 pub(crate) use select::argument_form;
 pub use select::{select_heap_sampling, select_sampling};
 pub(crate) use shared::{shared_value, Candidates};

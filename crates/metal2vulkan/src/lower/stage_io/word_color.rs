@@ -31,6 +31,7 @@
 //! An integer output to such an attachment is Metal's pipeline error: it is not encoded, and link
 //! refuses it (`ColorAttachment`).
 
+use super::fetch::u32_scalar;
 use crate::air::intrinsics::{AirIntrinsic, NumKind, PackFormat};
 use crate::air::ir::{Callee, CastOp, InstId, InstKind, Type as AirType, Value as AirValue};
 use crate::error::Error;
@@ -144,16 +145,7 @@ struct HalfWords {
 
 /// The entry's returns' [`HalfWords`] for returned field `field`.
 fn half_words(cx: &SelectCx<'_>, field: u32) -> HalfWords {
-    let module = &cx.entry.module;
-    let returns_struct =
-        module
-            .func(cx.entry.func)
-            .is_some_and(|func| match module.types().get(func.ty) {
-                Some(AirType::Function { ret, .. }) => {
-                    matches!(module.types().get(*ret), Some(AirType::Struct { .. }))
-                }
-                _ => false,
-            });
+    let returns_struct = super::returns_struct(cx.entry);
     let body = cx.body;
     let mut uses = vec![0u32; body.insts.len()];
     for inst in body.insts.values() {
@@ -302,6 +294,27 @@ fn reaches_conversion(cx: &SelectCx<'_>, v: AirValue) -> bool {
     false
 }
 
+/// A `float`.
+const F32: Form = Form {
+    held: Held::Float(FloatFmt::F32),
+    lanes: 1,
+};
+
+/// Lane `lane` of output `x` (form `f`, floats held in 32-bit containers), or `fill` where the
+/// output lacks it.
+pub(super) fn lane_or(
+    fb: &mut FunctionBuilder<'_>,
+    (f, x): (Form, Value),
+    lane: u32,
+    fill: f64,
+) -> BResult<Value> {
+    match lane < u32::from(f.lanes) {
+        true if f.lanes == 1 => Ok(x),
+        true => fb.composite_extract(x, &[lane]),
+        false => fsplat(fb, F32, fill),
+    }
+}
+
 /// The word Metal stores for output `x` (form `f`, `float` or `half` lanes held in 32-bit
 /// containers) to a word attachment `word` (the module docs), as a `u32`. A channel the output
 /// lacks is 0, a missing alpha 1. An 8-bit sRGB word encodes by the device's conversion
@@ -314,18 +327,10 @@ pub(crate) fn encode(
     word: WordAttachment,
     (f, x): (Form, Value),
 ) -> BResult<Value> {
-    let s = Form {
-        held: Held::Float(FloatFmt::F32),
-        lanes: 1,
-    };
     if let WordAttachment::Rgb9e5 = word {
         let mut lanes = Vec::with_capacity(3);
-        for lane in 0..3u8 {
-            lanes.push(match lane < f.lanes {
-                true if f.lanes == 1 => x,
-                true => fb.composite_extract(x, &[u32::from(lane)])?,
-                false => fsplat(fb, s, 0.0)?,
-            });
+        for lane in 0..3 {
+            lanes.push(lane_or(fb, (f, x), lane, 0.0)?);
         }
         let f3 = Form {
             held: Held::Float(FloatFmt::F32),
@@ -340,12 +345,8 @@ pub(crate) fn encode(
         // The output's four lanes (a lane it lacks 0), packed by the device's sRGB encode: red's byte
         // first, then green's; the word keeps the format's.
         let mut lanes = Vec::with_capacity(4);
-        for lane in 0..4u8 {
-            lanes.push(match lane < f.lanes {
-                true if f.lanes == 1 => x,
-                true => fb.composite_extract(x, &[u32::from(lane)])?,
-                false => fsplat(fb, s, 0.0)?,
-            });
+        for lane in 0..4 {
+            lanes.push(lane_or(fb, (f, x), lane, 0.0)?);
         }
         let f4 = Form {
             held: Held::Float(FloatFmt::F32),
@@ -354,46 +355,29 @@ pub(crate) fn encode(
         let t = ty(fb, f4)?;
         let x4 = fb.composite_construct(t, &lanes)?;
         let packed = pack::pack(fb, PackFormat::Unorm4x8Srgb, f4, x4)?;
-        let u = Form {
-            held: Held::Int {
-                bits: 32,
-                container: 32,
-            },
-            lanes: 1,
-        };
         let mask = match word.word_format() {
             crate::vk::Format::R8_UINT => 0xff,
             _ => 0xffff,
         };
-        let mask = splat(fb, u, mask)?;
+        let mask = splat(fb, u32_scalar(), mask)?;
         return fb.binary(BinOp::BitwiseAnd, packed, mask);
     }
-    let u = Form {
-        held: Held::Int {
-            bits: 32,
-            container: 32,
-        },
-        lanes: 1,
-    };
+    let u = u32_scalar();
     let ut = ty(fb, u)?;
     let mut out = splat(fb, u, 0)?;
-    for (lane, field) in word.fields().iter().enumerate() {
+    for (lane, field) in (0u32..).zip(word.fields()) {
         let Some(field) = field else {
             continue;
         };
-        let v = match u8::try_from(lane).is_ok_and(|l| l < f.lanes) {
-            true if f.lanes == 1 => x,
-            true => fb.composite_extract(x, &[lane as u32])?,
-            false => fsplat(fb, s, if lane == 3 { 1.0 } else { 0.0 })?,
-        };
+        let v = lane_or(fb, (f, x), lane, if lane == 3 { 1.0 } else { 0.0 })?;
         // The `half` nearest the value (a `half` output is one already), a NaN 0, in `[0, 1]`.
-        let h = half_rounded(fb, s, v)?;
+        let h = half_rounded(fb, F32, v)?;
         let is_nan = fb.unary(UnOp::IsNan, h)?;
-        let zero = fsplat(fb, s, 0.0)?;
+        let zero = fsplat(fb, F32, 0.0)?;
         let h = fb.select(is_nan, zero, h)?;
-        let one = fsplat(fb, s, 1.0)?;
+        let one = fsplat(fb, F32, 1.0)?;
         let h = fb.glsl(GlslOp::NClamp, &[h, zero, one])?;
-        let m = fsplat(fb, s, f64::from((1u32 << field.bits) - 1))?;
+        let m = fsplat(fb, F32, f64::from((1u32 << field.bits) - 1))?;
         let p = fb.binary_no_contraction(BinOp::FMul, h, m)?;
         let c = fb.glsl(GlslOp::RoundEven, &[p])?;
         let c = fb.convert(ConvOp::ConvertFToU, c, ut)?;

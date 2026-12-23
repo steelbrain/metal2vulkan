@@ -384,6 +384,14 @@ fn image_as(
     identity_image(cx, fb, index, level)
 }
 
+/// Under the identity domains, texture slot `index`'s resource ID as pushed, a `uvec2`.
+fn pushed_id(cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>, index: u32) -> BResult<SValue> {
+    let Some(slot) = cx.plan.families.texture.slots.get(&index).map(|s| s.slot) else {
+        return Err(cx.fail(format!("texture slot {index} is not planned")));
+    };
+    cx.push_field(fb, crate::pipeline::sym::PushField::SlotGuestBase(slot))
+}
+
 /// Under the identity domains, texture slot `index`'s resource ID, from its push field: the index
 /// of its element in the set-1 arrays (the low word) and its word (the high word,
 /// `metal::resource_word::TextureWord`).
@@ -392,10 +400,7 @@ pub(crate) fn identity_id(
     fb: &mut FunctionBuilder<'_>,
     index: u32,
 ) -> BResult<(SValue, SValue)> {
-    let Some(slot) = cx.plan.families.texture.slots.get(&index).map(|s| s.slot) else {
-        return Err(cx.fail(format!("texture slot {index} is not planned")));
-    };
-    let id = cx.push_field(fb, crate::pipeline::sym::PushField::SlotGuestBase(slot))?;
+    let id = pushed_id(cx, fb, index)?;
     let low = fb.composite_extract(id, &[0])?;
     // An in-place slot's low word holds its element's index in its low bits
     // (`fragment::input::INDEX_MASK`), beside the in-place bit and color its texel read tests.
@@ -413,10 +418,7 @@ pub(crate) fn identity_id(
 /// (`TexturePlan::in_place`): its element's index, and where bit 31 is set the color whose input
 /// attachment its texel read reads (`fragment::input`).
 fn in_place_word(cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>, index: u32) -> BResult<SValue> {
-    let Some(slot) = cx.plan.families.texture.slots.get(&index).map(|s| s.slot) else {
-        return Err(cx.fail(format!("texture slot {index} is not planned")));
-    };
-    let id = cx.push_field(fb, crate::pipeline::sym::PushField::SlotGuestBase(slot))?;
+    let id = pushed_id(cx, fb, index)?;
     fb.composite_extract(id, &[0])
 }
 
@@ -426,10 +428,7 @@ pub(crate) fn identity_word(
     fb: &mut FunctionBuilder<'_>,
     index: u32,
 ) -> BResult<SValue> {
-    let Some(slot) = cx.plan.families.texture.slots.get(&index).map(|s| s.slot) else {
-        return Err(cx.fail(format!("texture slot {index} is not planned")));
-    };
-    let id = cx.push_field(fb, crate::pipeline::sym::PushField::SlotGuestBase(slot))?;
+    let id = pushed_id(cx, fb, index)?;
     fb.composite_extract(id, &[1])
 }
 
@@ -1564,10 +1563,7 @@ fn cube_face_texel(
         None => direction,
     };
     // Element 0 of the use's sampler array, the default sampler.
-    let use_ = super::slot::face_sampler_use(decl);
-    let Some(samplers) = cx.decl.families.sampler.identity.get(&use_).copied() else {
-        return Err(cx.fail(format!("the sampler array of {use_:?} is not declared")));
-    };
+    let samplers = crate::lower::sampler::sampler_array(cx, super::slot::face_sampler_use(decl))?;
     let base = fb.module().global_value(samplers)?;
     let p = fb.access_chain(base, &[zero])?;
     let sampler = fb.load(p, MemAccess::default())?;

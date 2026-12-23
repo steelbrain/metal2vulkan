@@ -1,7 +1,7 @@
 //! Emission of the sampling strategies.
 
 use crate::lower::emit::EmitCx;
-use crate::lower::texture::{held_texel, sampled_heap_element, with_word};
+use crate::lower::texture::{held_texel, sampled_heap_element, with_word, HeapElement};
 use crate::spirv::builder::constructs::{ArmEnd, ArmFn, Merged};
 use crate::spirv::builder::ops::image::ArmedOffset;
 use crate::spirv::builder::FunctionBuilder;
@@ -577,6 +577,20 @@ pub(super) struct Parts {
     pub(super) sampler: SValue,
 }
 
+/// The parts of a sampling of heap element `element` through `sampler`, and its image facts.
+fn of_element(element: &HeapElement, sampler: SValue) -> (Parts, CombinedImage) {
+    let parts = Parts {
+        img: element.img,
+        sampler,
+    };
+    let image = CombinedImage {
+        plane: super::plane_of(element.decl.dim),
+        arrayed: element.decl.arrayed,
+        texel: element.decl.texel,
+    };
+    (parts, image)
+}
+
 /// [`sampled_image`]'s image and sampler, before `OpSampledImage` joins them, and its image facts.
 /// Where `padded`, a handle that names a padded plane
 /// reads the null element (`texture::sampled_heap_element`).
@@ -598,9 +612,7 @@ pub(super) fn sampled_parts(
             let Some(i) = identity.get(&key).copied() else {
                 return Err(cx.fail(format!("slot sampler {key:?} has no identity sampling")));
             };
-            let Some(g) = cx.decl.families.sampler.identity.get(&i.use_).copied() else {
-                return Err(cx.fail(format!("the sampler array of {:?} is not declared", i.use_)));
-            };
+            let g = sampler_array(cx, i.use_)?;
             let img = slot_image(cx, fb, key.texture, i.class)?;
             let sampler = heap_sampler(cx, fb, sampler, g)?;
             Ok((Parts { img, sampler }, i.combined()))
@@ -613,16 +625,7 @@ pub(super) fn sampled_parts(
             };
             let element = sampled_heap_element(cx, fb, (key.group, handle), padded)?;
             let sampler = identity_sampler(cx, fb, key.sampler, use_)?;
-            let image = CombinedImage {
-                plane: super::plane_of(element.decl.dim),
-                arrayed: element.decl.arrayed,
-                texel: element.decl.texel,
-            };
-            let parts = Parts {
-                img: element.img,
-                sampler,
-            };
-            Ok((parts, image))
+            Ok(of_element(&element, sampler))
         }
         Source::HeapSampler {
             handle,
@@ -634,16 +637,7 @@ pub(super) fn sampled_parts(
             };
             let element = sampled_heap_element(cx, fb, (key.group, handle), padded)?;
             let sampler = heap_sampler(cx, fb, sampler, g)?;
-            let image = CombinedImage {
-                plane: super::plane_of(element.decl.dim),
-                arrayed: element.decl.arrayed,
-                texel: element.decl.texel,
-            };
-            let parts = Parts {
-                img: element.img,
-                sampler,
-            };
-            Ok((parts, image))
+            Ok(of_element(&element, sampler))
         }
         // The heap element through the set-1 sampler array's element at the pushed index of the
         // candidate the handle names.
@@ -661,24 +655,13 @@ pub(super) fn sampled_parts(
                     "constexpr sampler array {key:?} has no identity use"
                 )));
             };
-            let Some(g) = cx.decl.families.sampler.identity.get(&use_).copied() else {
-                return Err(cx.fail(format!("the sampler array of {use_:?} is not declared")));
-            };
+            let g = sampler_array(cx, use_)?;
             let element = sampled_heap_element(cx, fb, (key.group, handle), padded)?;
             let index = identity_element(cx, fb, sampler, key, use_)?;
             let base = fb.module().global_value(g)?;
             let p = fb.access_chain_non_uniform(base, index)?;
             let sampler = fb.load(p, MemAccess::default())?;
-            let image = CombinedImage {
-                plane: super::plane_of(element.decl.dim),
-                arrayed: element.decl.arrayed,
-                texel: element.decl.texel,
-            };
-            let parts = Parts {
-                img: element.img,
-                sampler,
-            };
-            Ok((parts, image))
+            Ok(of_element(&element, sampler))
         }
     }
 }
@@ -1237,6 +1220,14 @@ fn heap_sampler(
     fb.load(p, MemAccess::default())
 }
 
+/// The set-1 sampler array of use `use_`.
+pub(crate) fn sampler_array(cx: &mut EmitCx<'_>, use_: SamplerUse) -> BResult<GlobalId> {
+    match cx.decl.families.sampler.identity.get(&use_) {
+        Some(&samplers) => Ok(samplers),
+        None => Err(cx.fail(format!("the sampler array of {use_:?} is not declared"))),
+    }
+}
+
 /// Under the identity domains, sampler `sampler` in use `use_`: the element of the set-1 sampler
 /// array of the use at the index a runtime sampler slot's pushed resource ID holds, or at a
 /// constexpr sampler's pushed index (`PushField::ConstexprSampler`), uniform over the call. A
@@ -1247,9 +1238,7 @@ fn identity_sampler(
     sampler: SamplerRef,
     use_: SamplerUse,
 ) -> BResult<SValue> {
-    let Some(samplers) = cx.decl.families.sampler.identity.get(&use_).copied() else {
-        return Err(cx.fail(format!("the sampler array of {use_:?} is not declared")));
-    };
+    let samplers = sampler_array(cx, use_)?;
     let element = identity_sampler_element(cx, fb, sampler, use_)?;
     let base = fb.module().global_value(samplers)?;
     let p = fb.access_chain(base, &[element])?;

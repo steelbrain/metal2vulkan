@@ -107,9 +107,22 @@ pub fn own_kernel(kernel: OwnKernel, profile: &DeviceProfile) -> Result<Vec<u32>
     samples::verified(module, profile)
 }
 
-/// The `u32` at `offset` bytes past device address `address`, which nothing writes while the
-/// kernel runs.
-fn word(fb: &mut FunctionBuilder<'_>, u32_: TypeId, address: Value, offset: u32) -> BResult<Value> {
+/// An access of memory aligned to `bytes`.
+fn aligned(bytes: u32) -> MemAccess {
+    MemAccess {
+        aligned: Some(bytes),
+        ..MemAccess::default()
+    }
+}
+
+/// The `ty` at `offset` bytes past device address `address`, aligned to `bytes`, which nothing
+/// writes while the kernel runs.
+fn field(
+    fb: &mut FunctionBuilder<'_>,
+    (ty, bytes): (TypeId, u32),
+    address: Value,
+    offset: u32,
+) -> BResult<Value> {
     let at = match offset {
         0 => address,
         offset => {
@@ -117,12 +130,21 @@ fn word(fb: &mut FunctionBuilder<'_>, u32_: TypeId, address: Value, offset: u32)
             fb.binary(BinOp::IAdd, address, offset)?
         }
     };
-    let place = fb.device_place_read_only(at, u32_)?;
-    let access = MemAccess {
-        aligned: Some(4),
-        ..MemAccess::default()
-    };
-    fb.load(place, access)
+    let place = fb.device_place_read_only(at, ty)?;
+    fb.load(place, aligned(bytes))
+}
+
+/// The `u32` at `offset` bytes past device address `address`, as [`field`].
+fn word(fb: &mut FunctionBuilder<'_>, address: Value, offset: u32) -> BResult<Value> {
+    let u32_ = fb.uint_ty(32)?;
+    field(fb, (u32_, 4), address, offset)
+}
+
+/// `address + offset`, `offset` a `u32` widened.
+fn advance(fb: &mut FunctionBuilder<'_>, address: Value, offset: Value) -> BResult<Value> {
+    let u64_ = fb.uint_ty(64)?;
+    let offset = fb.convert(ConvOp::UConvert, offset, u64_)?;
+    fb.binary(BinOp::IAdd, address, offset)
 }
 
 /// What a kernel of the crate's own starts with.
@@ -179,16 +201,12 @@ fn execution_counts() -> BResult<TypedModule> {
     let (mut fb, open) = open(&mut mb)?;
     let (u32_, u64_, block) = (open.u32_, open.u64_, open.block);
     let range_at = fb.device_place_read_only(block, u64_)?;
-    let eight = MemAccess {
-        aligned: Some(8),
-        ..MemAccess::default()
-    };
-    let range = fb.load(range_at, eight)?;
-    let capacity = word(&mut fb, u32_, block, ExecutionCounts::CAPACITY_AT)?;
-    let part = word(&mut fb, u32_, block, ExecutionCounts::PART_AT)?;
-    let run = word(&mut fb, u32_, block, ExecutionCounts::FIRST_AT)?;
-    let location = word(&mut fb, u32_, range, 0)?;
-    let length = word(&mut fb, u32_, range, 4)?;
+    let range = fb.load(range_at, aligned(8))?;
+    let capacity = word(&mut fb, block, ExecutionCounts::CAPACITY_AT)?;
+    let part = word(&mut fb, block, ExecutionCounts::PART_AT)?;
+    let run = word(&mut fb, block, ExecutionCounts::FIRST_AT)?;
+    let location = word(&mut fb, range, 0)?;
+    let length = word(&mut fb, range, 4)?;
     let p = open.part(&mut fb)?;
     // The range, clamped to the run's end: `[first, end)`.
     let first = umin(&mut fb, location, capacity)?;
@@ -211,14 +229,9 @@ fn execution_counts() -> BResult<TypedModule> {
     let offset = fb.binary(BinOp::IMul, p, four)?;
     let counts = fb.u32_value(ExecutionCounts::COUNTS_AT)?;
     let offset = fb.binary(BinOp::IAdd, offset, counts)?;
-    let offset = fb.convert(ConvOp::UConvert, offset, u64_)?;
-    let to = fb.binary(BinOp::IAdd, block, offset)?;
+    let to = advance(&mut fb, block, offset)?;
     let to = fb.device_place(to, u32_)?;
-    let access = MemAccess {
-        aligned: Some(4),
-        ..MemAccess::default()
-    };
-    fb.store(to, count, access)?;
+    fb.store(to, count, aligned(4))?;
     fb.ret(None)?;
     let f = fb.finish()?;
     mb.entry(

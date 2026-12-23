@@ -216,6 +216,24 @@ pub struct SlotPlan {
     pub rows: bool,
 }
 
+/// Record an operation of shape `shape` with texel class `texel` in what a slot or heap group holds
+/// of both: every operation must agree, since either has one declaration.
+fn agree(
+    (held, class): (&mut Option<ImageShape>, &mut Option<TexelClass>),
+    (shape, texel): (ImageShape, Option<TexelClass>),
+) -> Result<(), Error> {
+    match *held {
+        Some(s) if s != shape => return Err(refuse()),
+        _ => *held = Some(shape),
+    }
+    match (*class, texel) {
+        (Some(a), Some(b)) if a != b => return Err(refuse()),
+        (None, Some(b)) => *class = Some(b),
+        _ => {}
+    }
+    Ok(())
+}
+
 impl SlotPlan {
     /// A slot the function has not used yet.
     pub fn new(slot: SlotRef, access: AbiAccess) -> SlotPlan {
@@ -243,19 +261,9 @@ impl SlotPlan {
         matches!(self.access, AbiAccess::Write | AbiAccess::ReadWrite)
     }
 
-    /// Record an operation of shape `shape` with texel class `texel`: every operation on a slot
-    /// must agree, since the slot has one declaration.
+    /// Record an operation of shape `shape` with texel class `texel` ([`agree`]).
     pub fn observe(&mut self, shape: ImageShape, texel: Option<TexelClass>) -> Result<(), Error> {
-        match self.shape {
-            Some(s) if s != shape => return Err(refuse()),
-            _ => self.shape = Some(shape),
-        }
-        match (self.texel, texel) {
-            (Some(a), Some(b)) if a != b => return Err(refuse()),
-            (None, Some(b)) => self.texel = Some(b),
-            _ => {}
-        }
-        Ok(())
+        agree((&mut self.shape, &mut self.texel), (shape, texel))
     }
 
     /// The slot's interface entry, once an operation used it.
@@ -342,18 +350,9 @@ impl HeapPlan {
         }
     }
 
-    /// Record an operation of shape `shape` with texel class `texel` ([`SlotPlan::observe`]).
+    /// Record an operation of shape `shape` with texel class `texel` ([`agree`]).
     pub fn observe(&mut self, shape: ImageShape, texel: Option<TexelClass>) -> Result<(), Error> {
-        match self.shape {
-            Some(s) if s != shape => return Err(refuse()),
-            _ => self.shape = Some(shape),
-        }
-        match (self.texel, texel) {
-            (Some(a), Some(b)) if a != b => return Err(refuse()),
-            (None, Some(b)) => self.texel = Some(b),
-            _ => {}
-        }
-        Ok(())
+        agree((&mut self.shape, &mut self.texel), (shape, texel))
     }
 }
 

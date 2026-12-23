@@ -78,16 +78,9 @@ pub fn round(
     fb.composite_construct(t, &written)
 }
 
-/// The `k` of a unorm channel's maximum code `2^k - 1`.
-fn unorm_bits(bits: u8) -> BResult<u32> {
-    match bits {
-        1..=16 => Ok(u32::from(bits)),
-        _ => Err(malformed()),
-    }
-}
-
-/// `a` (`f32` lanes of form `s`, each in `[0, 1]`) times `2^k - 1` (`k` in `1..=16`), rounded to
-/// the nearest integer from the exact product, ties to even, as `f32` lanes holding the integer.
+/// `a` (`f32` lanes of form `s`, each in `[0, 1]`) times `2^k - 1` (`k` in `1..=16`, lanes `scale`
+/// of `2^k`, which the shader may compute), rounded to the nearest integer from the exact product,
+/// ties to even, as `f32` lanes holding the integer.
 /// The product's exact split is `p - w`: `p = fl(2^k a - a)` with `2^k a` exact, and `w = a + (p -
 /// 2^k a)` (Fast2Sum: both steps are exact). `p` rounds to nearest even as `r`, `d = p - r` is
 /// exact in `[-1/2, 1/2]`, and `r` moves by one where the product's distance `d - w` from `r` is
@@ -101,23 +94,6 @@ fn unorm_bits(bits: u8) -> BResult<u32> {
 /// `k` matched the exact product rounded to nearest even under rounding to nearest and toward zero,
 /// with and without denormals flushed. About fourteen instructions, where an exact product formed
 /// in integers takes about forty and a conversion back.
-fn round_mersenne_product(
-    fb: &mut FunctionBuilder<'_>,
-    s: Form,
-    a: Value,
-    k: u32,
-) -> BResult<Value> {
-    if !(1..=16).contains(&k) {
-        return Err(malformed());
-    }
-    let scale = fsplat(fb, s, f64::from(1u32 << k))?;
-    round_scaled_product(fb, s, a, scale)
-}
-
-/// [`round_mersenne_product`] by a scale `scale` (`f32` lanes of form `s`, each `2^k` for a `k`
-/// in `1..=16`, a value the shader may compute): `a` times `scale - 1`, rounded to nearest from
-/// the exact product, ties to even, by the same instructions, so each lane is exact as the
-/// constant scale's is (the split's steps do not depend on `k`'s being constant).
 pub(crate) fn round_scaled_product(
     fb: &mut FunctionBuilder<'_>,
     s: Form,
@@ -145,11 +121,12 @@ pub(crate) fn round_scaled_product(
 
 /// The 8-bit unorm code of `v` (`f32` lanes of form `s`) as Metal converts it to an 8-bit unorm
 /// channel, as `f32` lanes holding the integer: NaN is 0, the value is clamped to `[0, 1]`, and
-/// the code is the exact product with 255 rounded to nearest ([`round_mersenne_product`]). The
+/// the code is the exact product with 255 rounded to nearest ([`round_scaled_product`]). The
 /// private alpha test compares its alpha so (`stage_io::alpha_test`).
 pub(crate) fn unorm8_code(fb: &mut FunctionBuilder<'_>, s: Form, v: Value) -> BResult<Value> {
     let c = clamped(fb, s, v)?;
-    round_mersenne_product(fb, s, c, unorm_bits(8)?)
+    let scale = fsplat(fb, s, 256.0)?;
+    round_scaled_product(fb, s, c, scale)
 }
 
 /// `v` clamped to `[0, 1]` with NaN taken as 0.

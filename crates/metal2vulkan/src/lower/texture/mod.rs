@@ -233,7 +233,7 @@ pub(crate) const PADDED_GREEN: u32 = 1 << (HANDLE_WORD_SHIFT + 5);
 pub use atomic::TexAtomic;
 pub(crate) use emit::{
     dispatch, identity_id, identity_word, padded_image, padded_mark, rgb9e5_word,
-    sampled_heap_element, slot_image, with_word, NullLeaf, SRGB_DECODE_WORDS,
+    sampled_heap_element, slot_image, with_word, HeapElement, NullLeaf, SRGB_DECODE_WORDS,
 };
 pub use emit::{emit, held_texel};
 pub(crate) use slot::depth_comparison;

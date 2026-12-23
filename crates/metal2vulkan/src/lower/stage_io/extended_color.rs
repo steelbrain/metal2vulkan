@@ -34,6 +34,7 @@
 //! (`fetch::computed_write_refused`). A dual-source second output to such an attachment is stored
 //! nowhere, as an unblended write reads none.
 
+use super::word_color::lane_or;
 use crate::error::{DescriptorError, Error, Feature, MetalAnswer, Unsupported};
 use crate::lower::arith::extended_range;
 use crate::lower::arith::texel_round::{self, HalfRounding};
@@ -214,23 +215,14 @@ pub(crate) fn held(
 /// Output `x` (form `f`) as a `vec4` of `f32` lanes: a color lane the output lacks 0, a missing
 /// alpha 1.
 fn four_lanes(fb: &mut FunctionBuilder<'_>, f: Form, x: Value) -> BResult<Value> {
-    Ok(match f.lanes {
-        4 => x,
-        lanes => {
-            let f32_ = fb.f32_ty()?;
-            let v4 = fb.module().ty(Type::Vector { elem: f32_, len: 4 })?;
-            let mut parts = Vec::with_capacity(4);
-            for lane in 0..4u8 {
-                parts.push(match lane < lanes {
-                    true if lanes == 1 => x,
-                    true => fb.composite_extract(x, &[u32::from(lane)])?,
-                    false => {
-                        let fill: f32 = if lane == 3 { 1.0 } else { 0.0 };
-                        fb.scalar_value(f32_, u64::from(fill.to_bits()))?
-                    }
-                });
-            }
-            fb.composite_construct(v4, &parts)?
-        }
-    })
+    if f.lanes == 4 {
+        return Ok(x);
+    }
+    let f32_ = fb.f32_ty()?;
+    let v4 = fb.module().ty(Type::Vector { elem: f32_, len: 4 })?;
+    let mut parts = Vec::with_capacity(4);
+    for (lane, fill) in (0u32..).zip([0.0, 0.0, 0.0, 1.0]) {
+        parts.push(lane_or(fb, (f, x), lane, fill)?);
+    }
+    fb.composite_construct(v4, &parts)
 }

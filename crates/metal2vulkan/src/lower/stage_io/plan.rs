@@ -338,6 +338,49 @@ fn int_scalar(f: Form) -> Result<(), Error> {
     }
 }
 
+/// The form of a scalar integer of at most 32 bits, of AIR type `ty`, that a builtin's value is
+/// read into where the module declares no builtin of its own for it.
+fn index_form(cx: &SelectCx<'_>, ty: AirTypeId) -> Result<Form, Error> {
+    refuse_int64_interface(cx.entry, ty)?;
+    let f = form_on(cx.entry, cx.profile, ty)?;
+    int_scalar(f)?;
+    Ok(f)
+}
+
+/// Plan parameter `b`'s value as read from `source`.
+fn read_from(cx: &mut SelectCx<'_>, b: &ParamBinding, source: Source) {
+    cx.families.stage_io.params.push(PlannedParam {
+        param: b.param,
+        source,
+    });
+}
+
+/// `item` in the ascending list `list`, once.
+fn insert_sorted<T: Ord>(list: &mut Vec<T>, item: T) {
+    if let Err(at) = list.binary_search(&item) {
+        list.insert(at, item);
+    }
+}
+
+/// Check that the profile can declare an output of dual-source index 1 to `attachment`:
+/// `dualSrcBlend`, and an attachment below `maxFragmentDualSrcAttachments`.
+fn second_output(cx: &SelectCx<'_>, attachment: u32) -> Result<(), Error> {
+    let fields = cx.profile.fields();
+    if !fields.fragment.dual_src_blend {
+        return Err(needs(Feature::DualSourceBlending, VkFeature::DualSrcBlend));
+    }
+    let most = fields.limits.max_fragment_dual_src_attachments;
+    if attachment >= most {
+        return Err(limit(
+            Feature::DualSourceBlending,
+            VkLimit::MaxFragmentDualSrcAttachments,
+            u64::from(attachment) + 1,
+            most,
+        ));
+    }
+    Ok(())
+}
+
 /// A `float`-lane builtin read into or written from a float of `lanes` lanes.
 fn float_lanes(f: Form, lanes: u8) -> Result<(), Error> {
     match f.held {
@@ -449,10 +492,7 @@ fn interpolant(cx: &mut SelectCx<'_>, b: &ParamBinding, v: &Varying) -> Result<(
     let key = VaryingKey::user(&v.key.0);
     if cx.inputs.absent_varyings.contains(&key) {
         let f = form_on(cx.entry, cx.profile, ty)?;
-        cx.families.stage_io.params.push(PlannedParam {
-            param: b.param,
-            source: Source::Absent(f),
-        });
+        read_from(cx, b, Source::Absent(f));
         return Ok(());
     }
     if read_per_primitive(cx, &key) {
@@ -631,10 +671,7 @@ pub fn param(cx: &mut SelectCx<'_>, b: &ParamBinding) -> Result<(), Error> {
             if let Some(fetch) = pulled {
                 // Fetched in the shader from its source buffer, no interface variable.
                 let read = fetch::select(cx, index, fetch, f)?;
-                cx.families.stage_io.params.push(PlannedParam {
-                    param: b.param,
-                    source: Source::Pulled(read),
-                });
+                read_from(cx, b, Source::Pulled(read));
                 return Ok(());
             }
             // Fixed-function input: the format is link-time state, and so is what the device's
@@ -675,10 +712,7 @@ pub fn param(cx: &mut SelectCx<'_>, b: &ParamBinding) -> Result<(), Error> {
             // interface variable, which Vulkan would require the vertex stage to write.
             if cx.inputs.absent_varyings.contains(&key) {
                 let f = form_on(cx.entry, cx.profile, ty)?;
-                cx.families.stage_io.params.push(PlannedParam {
-                    param: b.param,
-                    source: Source::Absent(f),
-                });
+                read_from(cx, b, Source::Absent(f));
                 return Ok(());
             }
             let f = varying_form(cx, ty)?;
@@ -757,13 +791,8 @@ pub fn param(cx: &mut SelectCx<'_>, b: &ParamBinding) -> Result<(), Error> {
         // vertex function a second `[[render_target_array_index]]` output that Metal refuses beside
         // the function's own.
         (ParamRole::Builtin(Builtin::AmplificationId), Stage::Vertex) if writes_layer(cx) => {
-            refuse_int64_interface(cx.entry, ty)?;
-            let f = form_on(cx.entry, cx.profile, ty)?;
-            int_scalar(f)?;
-            cx.families.stage_io.params.push(PlannedParam {
-                param: b.param,
-                source: Source::Unamplified(f),
-            });
+            let f = index_form(cx, ty)?;
+            read_from(cx, b, Source::Unamplified(f));
             return Ok(());
         }
         // The sample of the loop's pass over the covered samples: no `SampleId`, which would turn
@@ -771,22 +800,14 @@ pub fn param(cx: &mut SelectCx<'_>, b: &ParamBinding) -> Result<(), Error> {
         (ParamRole::Builtin(Builtin::SampleId), Stage::Fragment)
             if crate::lower::fragment::loops_samples(cx) =>
         {
-            refuse_int64_interface(cx.entry, ty)?;
-            let f = form_on(cx.entry, cx.profile, ty)?;
-            int_scalar(f)?;
-            cx.families.stage_io.params.push(PlannedParam {
-                param: b.param,
-                source: Source::LoopSample(f),
-            });
+            let f = index_form(cx, ty)?;
+            read_from(cx, b, Source::LoopSample(f));
             return Ok(());
         }
         // Vulkan has no builtin for the count: the binder specializes it.
         (ParamRole::Builtin(Builtin::AmplificationCount), _) => {
             let f = amplification_count_form(cx, ty)?;
-            cx.families.stage_io.params.push(PlannedParam {
-                param: b.param,
-                source: Source::AmplificationCount(f),
-            });
+            read_from(cx, b, Source::AmplificationCount(f));
             return Ok(());
         }
         // Compiled for a vertex function that writes the index, a fragment function reads it as
@@ -796,9 +817,7 @@ pub fn param(cx: &mut SelectCx<'_>, b: &ParamBinding) -> Result<(), Error> {
         (ParamRole::Builtin(Builtin::ViewportArrayIndex), Stage::Fragment)
             if cx.inputs.viewport_index_varying =>
         {
-            refuse_int64_interface(cx.entry, ty)?;
-            let f = form_on(cx.entry, cx.profile, ty)?;
-            int_scalar(f)?;
+            let f = index_form(cx, ty)?;
             read_per_primitive(cx, &VaryingKey::viewport_index());
             let object = raw_index(&mut cx.families.stage_io, RawIndex::Viewport, IoDir::Input)?;
             Link {
@@ -814,9 +833,7 @@ pub fn param(cx: &mut SelectCx<'_>, b: &ParamBinding) -> Result<(), Error> {
         (ParamRole::Builtin(Builtin::RenderTargetArrayIndex), Stage::Fragment)
             if cx.inputs.render_target_array_index_varying =>
         {
-            refuse_int64_interface(cx.entry, ty)?;
-            let f = form_on(cx.entry, cx.profile, ty)?;
-            int_scalar(f)?;
+            let f = index_form(cx, ty)?;
             read_per_primitive(cx, &VaryingKey::render_target_array_index());
             let object = raw_index(&mut cx.families.stage_io, RawIndex::Layer, IoDir::Input)?;
             Link {
@@ -832,9 +849,7 @@ pub fn param(cx: &mut SelectCx<'_>, b: &ParamBinding) -> Result<(), Error> {
         (ParamRole::Builtin(Builtin::PrimitiveId), Stage::Fragment)
             if !declarable(cx, B::PrimitiveId) || cx.inputs.primitive_id_varying =>
         {
-            refuse_int64_interface(cx.entry, ty)?;
-            let f = form_on(cx.entry, cx.profile, ty)?;
-            int_scalar(f)?;
+            let f = index_form(cx, ty)?;
             let object = primitive_id(&mut cx.families.stage_io, IoDir::Input)?;
             Link {
                 object,
@@ -848,13 +863,8 @@ pub fn param(cx: &mut SelectCx<'_>, b: &ParamBinding) -> Result<(), Error> {
         (ParamRole::Builtin(Builtin::ViewportArrayIndex), Stage::Fragment)
             if cx.inputs.region_viewports =>
         {
-            refuse_int64_interface(cx.entry, ty)?;
-            let f = form_on(cx.entry, cx.profile, ty)?;
-            int_scalar(f)?;
-            cx.families.stage_io.params.push(PlannedParam {
-                param: b.param,
-                source: Source::Absent(f),
-            });
+            let f = index_form(cx, ty)?;
+            read_from(cx, b, Source::Absent(f));
             return Ok(());
         }
         // Beside a vertex function that writes no such index, on a device that cannot declare the
@@ -1031,19 +1041,7 @@ fn rotated_second(
     (field, form): (u32, Form),
     lanes: [FactorLane; 4],
 ) -> Result<RotatedSecond, Error> {
-    let frag = cx.profile.fields().fragment;
-    let limits = cx.profile.fields().limits;
-    if !frag.dual_src_blend {
-        return Err(needs(Feature::DualSourceBlending, VkFeature::DualSrcBlend));
-    }
-    if attachment >= limits.max_fragment_dual_src_attachments {
-        return Err(limit(
-            Feature::DualSourceBlending,
-            VkLimit::MaxFragmentDualSrcAttachments,
-            u64::from(attachment) + 1,
-            limits.max_fragment_dual_src_attachments,
-        ));
-    }
+    second_output(cx, attachment)?;
     // A lane of a channel the first output lacks is no input `rotated_factors` derives.
     if lanes
         .iter()
@@ -1158,9 +1156,7 @@ fn read_per_primitive(cx: &mut SelectCx<'_>, key: &VaryingKey) -> bool {
         return false;
     }
     let keys = &mut cx.families.stage_io.interface.primitive_inputs;
-    if let Err(at) = keys.binary_search(key) {
-        keys.insert(at, key.clone());
-    }
+    insert_sorted(keys, key.clone());
     true
 }
 
@@ -1172,9 +1168,7 @@ fn read_uniform(cx: &mut SelectCx<'_>, key: &VaryingKey) -> bool {
         return false;
     }
     let keys = &mut cx.families.stage_io.interface.uniform_inputs;
-    if let Err(at) = keys.binary_search(key) {
-        keys.insert(at, key.clone());
-    }
+    insert_sorted(keys, key.clone());
     true
 }
 
@@ -1251,17 +1245,9 @@ fn zero_index(
     ty: AirTypeId,
     builtin: StageBuiltin,
 ) -> Result<(), Error> {
-    refuse_int64_interface(cx.entry, ty)?;
-    let f = form_on(cx.entry, cx.profile, ty)?;
-    int_scalar(f)?;
-    let zeros = &mut cx.families.stage_io.interface.zero_indices;
-    if let Err(at) = zeros.binary_search(&builtin) {
-        zeros.insert(at, builtin);
-    }
-    cx.families.stage_io.params.push(PlannedParam {
-        param: b.param,
-        source: Source::Absent(f),
-    });
+    let f = index_form(cx, ty)?;
+    insert_sorted(&mut cx.families.stage_io.interface.zero_indices, builtin);
+    read_from(cx, b, Source::Absent(f));
     Ok(())
 }
 
@@ -1452,9 +1438,7 @@ pub(crate) fn amplification_count_form(
     cx: &mut SelectCx<'_>,
     ty: AirTypeId,
 ) -> Result<Form, Error> {
-    refuse_int64_interface(cx.entry, ty)?;
-    let f = form_on(cx.entry, cx.profile, ty)?;
-    int_scalar(f)?;
+    let f = index_form(cx, ty)?;
     cx.facts.insert(RuntimeFact::AmplificationCount);
     Ok(f)
 }
@@ -1789,9 +1773,7 @@ pub fn entry(cx: &mut SelectCx<'_>) -> Result<(), Error> {
                     && !unattached.contains(&color)
                 {
                     let colors = &mut cx.families.stage_io.interface.float_blend_colors;
-                    if let Err(at) = colors.binary_search(&color) {
-                        colors.insert(at, color);
-                    }
+                    insert_sorted(colors, color);
                 }
             }
         }
@@ -1857,9 +1839,7 @@ pub fn entry(cx: &mut SelectCx<'_>) -> Result<(), Error> {
                 };
                 if unattached.contains(color) {
                     let listed = &mut cx.families.stage_io.interface.unattached_colors;
-                    if let Err(at) = listed.binary_search(color) {
-                        listed.insert(at, *color);
-                    }
+                    insert_sorted(listed, *color);
                     continue;
                 }
             }
@@ -2364,17 +2344,7 @@ fn output(cx: &mut SelectCx<'_>, o: &OutputBinding, ty: AirTypeId) -> Result<Lin
                 return Err(cx.invariant("a dual-source index above 1"));
             }
             if index == 1 {
-                if !frag.dual_src_blend {
-                    return Err(needs(Feature::DualSourceBlending, VkFeature::DualSrcBlend));
-                }
-                if attachment >= limits.max_fragment_dual_src_attachments {
-                    return Err(limit(
-                        Feature::DualSourceBlending,
-                        VkLimit::MaxFragmentDualSrcAttachments,
-                        u64::from(attachment) + 1,
-                        limits.max_fragment_dual_src_attachments,
-                    ));
-                }
+                second_output(cx, attachment)?;
             }
             if attachment >= limits.max_fragment_output_attachments {
                 return Err(limit(

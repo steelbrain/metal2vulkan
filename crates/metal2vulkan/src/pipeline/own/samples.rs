@@ -26,7 +26,7 @@
 //!   outside the region, a helper of a quad the region's edge cuts, reads the region's first unit
 //!   instead, so no invocation reads outside the region's bytes.
 
-use super::{umin, ConvertedPlanes};
+use super::{advance, aligned, umin, word, ConvertedPlanes};
 use crate::budget::{Budget, Meter};
 use crate::device::DeviceProfile;
 use crate::error::Error;
@@ -368,7 +368,7 @@ pub(super) fn ycbcr_fragment(draw: YCbCrDraw) -> BResult<TypedModule> {
     };
     let zero_f = f32_value(&mut fb, t.f32_, 0.0)?;
     let one_f = f32_value(&mut fb, t.f32_, 1.0)?;
-    let idx = word(&mut fb, &t, block, 0)?;
+    let idx = word(&mut fb, block, 0)?;
     let heap = fb.module().global_value(heap)?;
     let elem0 = fb.access_chain(heap, &[idx])?;
     let img0 = fb.load(elem0, MemAccess::default())?;
@@ -464,8 +464,8 @@ pub(super) fn ycbcr_fragment(draw: YCbCrDraw) -> BResult<TypedModule> {
         YCbCrDraw::LoadRgb84202p => {
             let luma = fetch(&mut fb, img0, x, y)?;
             let luma = fb.composite_extract(luma, &[0])?;
-            let chroma_w = word(&mut fb, &t, block, 4)?;
-            let chroma_h = word(&mut fb, &t, block, 8)?;
+            let chroma_w = word(&mut fb, block, 4)?;
+            let chroma_h = word(&mut fb, block, 8)?;
             let planes_heap = fb
                 .module()
                 .global_value(planes_heap.expect("the load has the second plane heap"))?;
@@ -537,8 +537,8 @@ pub(super) fn ycbcr_fragment(draw: YCbCrDraw) -> BResult<TypedModule> {
                     (code(&mut fb, chroma, 0)?, code(&mut fb, chroma, 1)?)
                 }
                 true => {
-                    let chroma_w = word(&mut fb, &t, block, 4)?;
-                    let chroma_h = word(&mut fb, &t, block, 8)?;
+                    let chroma_w = word(&mut fb, block, 4)?;
+                    let chroma_h = word(&mut fb, block, 8)?;
                     let [cx0, cx1] = nearer_and_farther(&mut fb, x, chroma_w)?;
                     let [cy0, cy1] = nearer_and_farther(&mut fb, y, chroma_h)?;
                     let (mut cb, mut cr) = (zero_u, zero_u);
@@ -746,43 +746,13 @@ pub(super) fn types(mb: &mut ModuleBuilder) -> BResult<Types> {
     })
 }
 
-/// The block's `u32` at `offset`.
-pub(super) fn word(
-    fb: &mut FunctionBuilder<'_>,
-    t: &Types,
-    block: Value,
-    offset: u32,
-) -> BResult<Value> {
-    let at = match offset {
-        0 => block,
-        offset => {
-            let offset = fb.u64_value(u64::from(offset))?;
-            fb.binary(BinOp::IAdd, block, offset)?
-        }
-    };
-    let place = fb.device_place_read_only(at, t.u32_)?;
-    fb.load(place, aligned(4))
-}
-
-fn aligned(bytes: u32) -> MemAccess {
-    MemAccess {
-        aligned: Some(bytes),
-        ..MemAccess::default()
-    }
-}
-
 /// The `u32` lane `lane` of the unit at device address `address`.
-fn lane_address(
-    fb: &mut FunctionBuilder<'_>,
-    t: &Types,
-    address: Value,
-    lane: u32,
-) -> BResult<Value> {
+fn lane_address(fb: &mut FunctionBuilder<'_>, address: Value, lane: u32) -> BResult<Value> {
     match lane {
         0 => Ok(address),
         lane => {
             let offset = fb.u32_value(4 * lane)?;
-            advance(fb, t, address, offset)
+            advance(fb, address, offset)
         }
     }
 }
@@ -843,17 +813,6 @@ pub(super) fn block_address(
     fb.load(at, MemAccess::default())
 }
 
-/// `address + offset`, `offset` a `u32` widened.
-fn advance(
-    fb: &mut FunctionBuilder<'_>,
-    t: &Types,
-    address: Value,
-    offset: Value,
-) -> BResult<Value> {
-    let offset = fb.convert(ConvOp::UConvert, offset, t.u64_)?;
-    fb.binary(BinOp::IAdd, address, offset)
-}
-
 /// [`OwnKernel::SamplesToBytes`](super::OwnKernel::SamplesToBytes) of `aspect`, of an arrayed
 /// element where `arrayed`.
 pub(super) fn samples_to_bytes(aspect: SampleAspect, arrayed: bool) -> BResult<TypedModule> {
@@ -902,15 +861,15 @@ pub(super) fn samples_to_bytes(aspect: SampleAspect, arrayed: bool) -> BResult<T
     let block = block_address(&mut fb, push, field.index)?;
     let address_at = fb.device_place_read_only(block, t.u64_)?;
     let address = fb.load(address_at, aligned(8))?;
-    let row = word(&mut fb, &t, block, SampleBytes::ROW_AT)?;
-    let x0 = word(&mut fb, &t, block, SampleBytes::ORIGIN_AT)?;
-    let y0 = word(&mut fb, &t, block, SampleBytes::ORIGIN_AT + 4)?;
-    let width = word(&mut fb, &t, block, SampleBytes::WIDTH_AT)?;
-    let samples = word(&mut fb, &t, block, SampleBytes::SAMPLES_AT)?;
-    let index = word(&mut fb, &t, block, SampleBytes::TEXTURE_AT)?;
+    let row = word(&mut fb, block, SampleBytes::ROW_AT)?;
+    let x0 = word(&mut fb, block, SampleBytes::ORIGIN_AT)?;
+    let y0 = word(&mut fb, block, SampleBytes::ORIGIN_AT + 4)?;
+    let width = word(&mut fb, block, SampleBytes::WIDTH_AT)?;
+    let samples = word(&mut fb, block, SampleBytes::SAMPLES_AT)?;
+    let index = word(&mut fb, block, SampleBytes::TEXTURE_AT)?;
     let layer = match arrayed {
         true => {
-            let layer = word(&mut fb, &t, block, SampleBytes::LAYER_AT)?;
+            let layer = word(&mut fb, block, SampleBytes::LAYER_AT)?;
             Some(fb.convert(ConvOp::Bitcast, layer, t.i32_)?)
         }
         false => None,
@@ -946,7 +905,7 @@ pub(super) fn samples_to_bytes(aspect: SampleAspect, arrayed: bool) -> BResult<T
         let line = fb.binary(BinOp::IMul, y, row)?;
         let along = fb.binary(BinOp::IMul, i, unit)?;
         let offset = fb.binary(BinOp::IAdd, line, along)?;
-        let to = advance(fb, &t, address, offset)?;
+        let to = advance(fb, address, offset)?;
         match aspect {
             SampleAspect::Stencil => store_low(fb, &t, to, first, 1)?,
             SampleAspect::Depth16 => {
@@ -966,7 +925,7 @@ pub(super) fn samples_to_bytes(aspect: SampleAspect, arrayed: bool) -> BResult<T
                 store_low(fb, &t, to, first, bytes.min(4))?;
                 for lane in 1..bytes / 4 {
                     let value = fb.composite_extract(texel, &[lane])?;
-                    let to = lane_address(fb, &t, to, lane)?;
+                    let to = lane_address(fb, to, lane)?;
                     store_low(fb, &t, to, value, 4)?;
                 }
             }
@@ -1072,12 +1031,12 @@ fn sample_writes(write: SampleWrite) -> BResult<TypedModule> {
     let block = block_address(&mut fb, push, field.index)?;
     let address_at = fb.device_place_read_only(block, t.u64_)?;
     let address = fb.load(address_at, aligned(8))?;
-    let row = word(&mut fb, &t, block, SampleBytes::ROW_AT)?;
-    let x0 = word(&mut fb, &t, block, SampleBytes::ORIGIN_AT)?;
-    let y0 = word(&mut fb, &t, block, SampleBytes::ORIGIN_AT + 4)?;
-    let samples = word(&mut fb, &t, block, SampleBytes::SAMPLES_AT)?;
-    let width = word(&mut fb, &t, block, SampleBytes::WIDTH_AT)?;
-    let height = word(&mut fb, &t, block, SampleBytes::HEIGHT_AT)?;
+    let row = word(&mut fb, block, SampleBytes::ROW_AT)?;
+    let x0 = word(&mut fb, block, SampleBytes::ORIGIN_AT)?;
+    let y0 = word(&mut fb, block, SampleBytes::ORIGIN_AT + 4)?;
+    let samples = word(&mut fb, block, SampleBytes::SAMPLES_AT)?;
+    let width = word(&mut fb, block, SampleBytes::WIDTH_AT)?;
+    let height = word(&mut fb, block, SampleBytes::HEIGHT_AT)?;
     let coord = fb.module().global_value(frag_coord)?;
     let coord = fb.load(coord, MemAccess::default())?;
     // A sample's `FragCoord` lies in its pixel: its integer part is the pixel's.
@@ -1104,7 +1063,7 @@ fn sample_writes(write: SampleWrite) -> BResult<TypedModule> {
     let inside = fb.binary(BinOp::LogicalAnd, across, down)?;
     let zero = fb.u32_value(0)?;
     let offset = fb.select(inside, offset, zero)?;
-    let from = advance(&mut fb, &t, address, offset)?;
+    let from = advance(&mut fb, address, offset)?;
     let unit = load_low(&mut fb, &t, from, write.aspect().unit().min(4))?;
     let mut modes = Vec::new();
     match output {
@@ -1149,7 +1108,7 @@ fn sample_writes(write: SampleWrite) -> BResult<TypedModule> {
             let mut values = [unit, zero, zero, zero];
             let words = write.aspect().unit() / 4;
             for lane in 1..words {
-                let from = lane_address(&mut fb, &t, from, lane)?;
+                let from = lane_address(&mut fb, from, lane)?;
                 values[lane as usize] = load_low(&mut fb, &t, from, 4)?;
             }
             let value = fb.composite_construct(lanes, &values)?;
@@ -1157,7 +1116,7 @@ fn sample_writes(write: SampleWrite) -> BResult<TypedModule> {
             fb.store(color, value, MemAccess::default())?;
         }
         Output::Bit => {
-            let bit = word(&mut fb, &t, block, SampleBytes::BIT_AT)?;
+            let bit = word(&mut fb, block, SampleBytes::BIT_AT)?;
             let eight = fb.u32_value(8)?;
             let named = fb.binary(BinOp::ULessThan, bit, eight)?;
             let shifted = fb.binary(BinOp::ShiftRightLogical, unit, bit)?;

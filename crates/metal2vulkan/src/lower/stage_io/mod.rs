@@ -264,6 +264,16 @@ pub enum Returned {
     Struct,
 }
 
+impl Returned {
+    /// Field `field` of the returned value `x`: the value itself where the entry returns no struct.
+    fn field(self, fb: &mut FunctionBuilder<'_>, x: SValue, field: u32) -> BResult<SValue> {
+        match self {
+            Returned::Struct => fb.composite_extract(x, &[field]),
+            Returned::Value | Returned::Void => Ok(x),
+        }
+    }
+}
+
 /// One output the entry stores: the returned value's field that holds it and its interface
 /// object. A gated-off output's field has none.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -578,6 +588,19 @@ enum Member {
     Undefined,
 }
 
+/// Whether entry `e`'s function returns a struct.
+fn returns_struct(e: &crate::air::Entry) -> bool {
+    use crate::air::ir::Type;
+    let types = e.module.types();
+    e.module
+        .func(e.func)
+        .and_then(|f| match types.get(f.ty) {
+            Some(Type::Function { ret, .. }) => types.get(*ret),
+            _ => None,
+        })
+        .is_some_and(|t| matches!(t, Type::Struct { .. }))
+}
+
 /// Whether entry `e` returns at least one value and every value it returns holds output field
 /// `field` as `holds` accepts ([`returned_member`]; `None` where its insertions or its constant
 /// do not state it).
@@ -586,19 +609,14 @@ fn returns_every(
     field: u32,
     holds: impl Fn(Option<Member>) -> bool,
 ) -> bool {
-    use crate::air::ir::{InstKind, Type};
+    use crate::air::ir::InstKind;
     let Some(func) = e.module.func(e.func) else {
         return false;
     };
     let Some(body) = func.body.as_ref() else {
         return false;
     };
-    let returns_struct = match e.module.types().get(func.ty) {
-        Some(Type::Function { ret, .. }) => {
-            matches!(e.module.types().get(*ret), Some(Type::Struct { .. }))
-        }
-        _ => false,
-    };
+    let returns_struct = returns_struct(e);
     let mut returns = 0;
     for inst in body.insts.values() {
         let InstKind::Ret(returned) = &inst.kind else {
@@ -725,7 +743,7 @@ pub(crate) fn uniform_varyings(
     m: &mut crate::budget::Meter,
 ) -> Result<BTreeSet<VaryingKey>, Error> {
     use crate::air::abi::{OutputRole, Stage as AirStage};
-    use crate::air::ir::{InstKind, Type};
+    use crate::air::ir::InstKind;
     use crate::lower::simd::uniform::Uniformity;
 
     let mut out = BTreeSet::new();
@@ -750,12 +768,7 @@ pub(crate) fn uniform_varyings(
     // The attributes the vertices of one instance read alike: pulled at a per-instance or
     // constant step, or fetched in fixed function from a layout stepped per instance.
     let stepped = uniform_varyings_stepped(e, inputs);
-    let returns_struct = func
-        .and_then(|f| match e.module.types().get(f.ty) {
-            Some(Type::Function { ret, .. }) => e.module.types().get(*ret),
-            _ => None,
-        })
-        .is_some_and(|t| matches!(t, Type::Struct { .. }));
+    let returns_struct = returns_struct(e);
     let mut returns = Vec::new();
     for (b, block) in body.blocks.iter() {
         for id in block.inst_ids() {
@@ -1387,12 +1400,7 @@ pub fn interpolate(
         }
         InterpolantAt::Sample(index) => {
             let i = cx.operand(fb, index)?;
-            let u32_ = fb.uint_ty(32)?;
-            let count = fb.module().spec(SpecKey::SampleCount, u32_, ConstBits(1))?;
-            let count = fb.module().const_value(count)?;
-            let one = fb.u32_value(1)?;
-            let mask = fb.binary(BinOp::ISub, count, one)?;
-            let s = fb.binary(BinOp::BitwiseAnd, i, mask)?;
+            let s = sample_below_count(fb, i)?;
             let p = pointer(cx, fb, &link)?;
             fb.glsl(GlslOp::InterpolateAtSample, &[p, s])?
         }
@@ -1457,6 +1465,15 @@ fn sample_count(fb: &mut FunctionBuilder<'_>) -> BResult<SValue> {
     let u32_ = fb.uint_ty(32)?;
     let count = fb.module().spec(SpecKey::SampleCount, u32_, ConstBits(1))?;
     fb.module().const_value(count)
+}
+
+/// Sample index `index` (a `u32`) held below the pipeline's sample count `n`, a power of two:
+/// `index & (n - 1)`.
+fn sample_below_count(fb: &mut FunctionBuilder<'_>, index: SValue) -> BResult<SValue> {
+    let count = sample_count(fb)?;
+    let one = fb.u32_value(1)?;
+    let mask = fb.binary(BinOp::ISub, count, one)?;
+    fb.binary(BinOp::BitwiseAnd, index, mask)
 }
 
 /// Read input `var` at each sample `k` from 0 to `n` less one into element `k` of `array`, each
@@ -1606,12 +1623,7 @@ pub fn interpolate_at_every_sample(
         )));
     };
     let i = cx.operand(fb, index)?;
-    let u32_ = fb.uint_ty(32)?;
-    let count = fb.module().spec(SpecKey::SampleCount, u32_, ConstBits(1))?;
-    let count = fb.module().const_value(count)?;
-    let one = fb.u32_value(1)?;
-    let mask = fb.binary(BinOp::ISub, count, one)?;
-    let s = fb.binary(BinOp::BitwiseAnd, i, mask)?;
+    let s = sample_below_count(fb, i)?;
     let array = fb.module().global_value(array)?;
     let element = fb.access_chain(array, &[s])?;
     let x = fb.load(element, MemAccess::default())?;
@@ -1767,10 +1779,7 @@ pub fn emit_return(
                 store(cx, fb, &o.link, part)?;
             }
             for s in &seconds {
-                let first = match returned {
-                    Returned::Struct => fb.composite_extract(x, &[s.field])?,
-                    Returned::Value | Returned::Void => x,
-                };
+                let first = returned.field(fb, x, s.field)?;
                 let first = match s.opaque {
                     true => opaque(fb, s.link.form, first)?,
                     false => first,
@@ -1779,10 +1788,7 @@ pub fn emit_return(
                 store(cx, fb, &s.link, second)?;
             }
             for plane in &planes {
-                let first = match returned {
-                    Returned::Struct => fb.composite_extract(x, &[plane.field])?,
-                    Returned::Value | Returned::Void => x,
-                };
+                let first = returned.field(fb, x, plane.field)?;
                 let first = match plane.opaque {
                     true => opaque(fb, plane.form, first)?,
                     false => first,
@@ -1796,13 +1802,7 @@ pub fn emit_return(
         let link = Link {
             object: m.object,
             place: Place::Element0,
-            form: Form {
-                held: Held::Int {
-                    bits: 32,
-                    container: 32,
-                },
-                lanes: 1,
-            },
+            form: fetch::u32_scalar(),
         };
         let mask = private_mask_value(cx, fb, m)?;
         store(cx, fb, &link, mask)?;
@@ -1818,13 +1818,7 @@ pub fn emit_return(
         let link = Link {
             object: r.viewport,
             place: Place::Whole,
-            form: Form {
-                held: Held::Int {
-                    bits: 32,
-                    container: 32,
-                },
-                lanes: 1,
-            },
+            form: fetch::u32_scalar(),
         };
         store(cx, fb, &link, index)?;
     }
@@ -1887,13 +1881,7 @@ fn store_primitive_id(
     let link = Link {
         object,
         place: Place::Whole,
-        form: Form {
-            held: Held::Int {
-                bits: 32,
-                container: 32,
-            },
-            lanes: 1,
-        },
+        form: fetch::u32_scalar(),
     };
     let id = crate::lower::tessellation::patch_position(cx, fb)?;
     store(cx, fb, &link, id)
@@ -1922,8 +1910,7 @@ fn output_part(
             let field = fb.composite_extract(x, &[o.field])?;
             fb.member_source(field).unwrap_or(field)
         }
-        Returned::Struct => fb.composite_extract(x, &[o.field])?,
-        Returned::Value | Returned::Void => x,
+        returned => returned.field(fb, x, o.field)?,
     };
     let part = match o.below {
         Some(count) => below_count(cx, fb, part, count)?,
@@ -2047,10 +2034,7 @@ fn alpha_test(
             fb.scalar_value(bool_, 1)?
         }
         function => {
-            let color = match returned {
-                Returned::Struct => fb.composite_extract(x, &[test.field])?,
-                Returned::Value | Returned::Void => x,
-            };
+            let color = returned.field(fb, x, test.field)?;
             let alpha = fb.composite_extract(color, &[3])?;
             let scalar = Form {
                 held: Held::Float(FloatFmt::F32),
@@ -2100,10 +2084,7 @@ fn stencil_bit(
             cx.fail("a stencil output drawn by bits in a function whose returns cannot kill")
         );
     };
-    let value = match returned {
-        Returned::Struct => fb.composite_extract(x, &[field])?,
-        Returned::Value | Returned::Void => x,
-    };
+    let value = returned.field(fb, x, field)?;
     let bit = cx.push_field(fb, PushField::StencilBit)?;
     let low = fb.u32_value(7)?;
     let shift = fb.binary(BinOp::BitwiseAnd, bit, low)?;

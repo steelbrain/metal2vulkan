@@ -569,12 +569,7 @@ fn define(
             let sampler = match shape.form {
                 Form::Common { use_, .. } => {
                     let sampler = next(cx)?;
-                    let samplers = cx.decl.families.sampler.identity.get(&use_).copied();
-                    let Some(samplers) = samplers else {
-                        return Err(
-                            cx.fail(format!("the sampler array of {use_:?} is not declared"))
-                        );
-                    };
+                    let samplers = super::sampler_array(cx, use_)?;
                     let base = fb_.module().global_value(samplers)?;
                     let at = fb_.access_chain(base, &[sampler])?;
                     Some(fb_.load(at, MemAccess::default())?)
