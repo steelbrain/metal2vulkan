@@ -1009,8 +1009,11 @@ fn a_quiet_device_s_block_maker_thread_sleeps() {
 
 /// (o) A program that commits a command buffer and waits for it, 100 times, while the block-maker
 /// thread has nothing to do: every end leaves nothing in flight, and the thread begins at most 5
-/// passes in all. On the idle clock, held through them, the device is then not quiet a
-/// millisecond short of the quiet time from the last end, and quiet at it.
+/// passes in all, and two more in each quiet time the rounds take ([`QUIET_NANOS`]). The thread
+/// sleeps at most that long in real time, the idle clock held or not: a pass at that wake that
+/// finds a command buffer in flight sleeps to its end, whose wake begins the second. On the idle
+/// clock, held through them, the device is then not quiet a millisecond short of the quiet time
+/// from the last end, and quiet at it.
 #[test]
 fn a_block_maker_thread_with_nothing_to_do_sleeps_through_the_ends_of_command_buffers() {
     each_device(Label::MakerSleepsThroughEnds, |name, _, device| {
@@ -1033,15 +1036,17 @@ fn a_block_maker_thread_with_nothing_to_do_sleeps_through_the_ends_of_command_bu
         for word in 0..100 {
             round(word);
         }
+        let took = began.elapsed();
         let passes = pool.passes_begun() - before;
         println!(
-            "maker wakes: {name}: 100 command buffers committed and waited for in {:?}: {passes} \
-             passes begun",
-            began.elapsed()
+            "maker wakes: {name}: 100 command buffers committed and waited for in {took:?}: \
+             {passes} passes begun"
         );
+        let most = 5 + 2 * (took.as_nanos() / u128::from(QUIET_NANOS)) as u64;
         assert!(
-            passes <= 5,
-            "{name}: the block-maker thread began {passes} passes with nothing to do"
+            passes <= most,
+            "{name}: the block-maker thread began {passes} passes with nothing to do in {took:?}, \
+             at most {most} wanted"
         );
         held.clock.advance(QUIET_NANOS - 1_000_000);
         assert!(!pool.is_quiet(), "{name}: quiet a millisecond short");
