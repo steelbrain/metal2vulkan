@@ -956,6 +956,9 @@ impl<'m> Cx<'m, '_> {
             Key::DispatchSimdgroupsPerThreadgroup => {
                 builtin(self.meter, Builtin::DispatchSimdgroupsPerThreadgroup)?
             }
+            Key::DispatchQuadgroupsPerThreadgroup => {
+                builtin(self.meter, Builtin::DispatchQuadgroupsPerThreadgroup)?
+            }
             Key::StageInGridSize => builtin(self.meter, Builtin::StageInGridSize)?,
             Key::StageInGridOrigin => builtin(self.meter, Builtin::StageInGridOrigin)?,
             Key::VertexId => builtin(self.meter, Builtin::VertexId)?,
@@ -1286,6 +1289,7 @@ fn input_in_stage(role: &ParamRole, stage: &Stage) -> bool {
             | Builtin::QuadgroupsPerThreadgroup => GRIDS,
             Builtin::DispatchThreadsPerThreadgroup
             | Builtin::DispatchSimdgroupsPerThreadgroup
+            | Builtin::DispatchQuadgroupsPerThreadgroup
             | Builtin::StageInGridSize
             | Builtin::StageInGridOrigin => KERNEL,
             Builtin::ThreadIndexInSimdgroup

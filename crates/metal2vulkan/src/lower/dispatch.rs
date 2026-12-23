@@ -254,6 +254,7 @@ pub enum KernelBuiltin {
     QuadgroupsPerThreadgroup,
     DispatchThreadsPerThreadgroup,
     DispatchSimdgroupsPerThreadgroup,
+    DispatchQuadgroupsPerThreadgroup,
     /// A tile function's `[[render_target_array_index]]`: 0, the pass being one that is not layered
     /// (the binder refuses a layered pass of a tile function).
     RenderTargetArrayIndex,
@@ -261,7 +262,7 @@ pub enum KernelBuiltin {
 
 impl KernelBuiltin {
     /// Every builtin of a compute kernel (a tile function also reads `RenderTargetArrayIndex`).
-    pub const ALL: [KernelBuiltin; 16] = [
+    pub const ALL: [KernelBuiltin; 17] = [
         KernelBuiltin::ThreadPositionInGrid,
         KernelBuiltin::ThreadPositionInThreadgroup,
         KernelBuiltin::ThreadgroupPositionInGrid,
@@ -278,6 +279,7 @@ impl KernelBuiltin {
         KernelBuiltin::QuadgroupsPerThreadgroup,
         KernelBuiltin::DispatchThreadsPerThreadgroup,
         KernelBuiltin::DispatchSimdgroupsPerThreadgroup,
+        KernelBuiltin::DispatchQuadgroupsPerThreadgroup,
     ];
 
     /// The kernel builtin of ABI builtin `b`. The stage-in region's `[[grid_origin]]` and
@@ -303,6 +305,7 @@ impl KernelBuiltin {
             Builtin::QuadgroupsPerThreadgroup => K::QuadgroupsPerThreadgroup,
             Builtin::DispatchThreadsPerThreadgroup => K::DispatchThreadsPerThreadgroup,
             Builtin::DispatchSimdgroupsPerThreadgroup => K::DispatchSimdgroupsPerThreadgroup,
+            Builtin::DispatchQuadgroupsPerThreadgroup => K::DispatchQuadgroupsPerThreadgroup,
             // A kernel reads the layer it works on only as a tile function.
             Builtin::RenderTargetArrayIndex => K::RenderTargetArrayIndex,
             _ => return Err(not_lowered()),
@@ -339,6 +342,7 @@ impl KernelBuiltin {
                 | K::ThreadgroupsPerGrid
                 | K::DispatchThreadsPerThreadgroup
                 | K::DispatchSimdgroupsPerThreadgroup
+                | K::DispatchQuadgroupsPerThreadgroup
         )
     }
 
@@ -364,6 +368,7 @@ impl KernelBuiltin {
                 self,
                 K::DispatchThreadsPerThreadgroup
                     | K::DispatchSimdgroupsPerThreadgroup
+                    | K::DispatchQuadgroupsPerThreadgroup
                     | K::ThreadPositionInGrid
                     | K::ThreadsPerGrid
                     | K::ThreadIndexInThreadgroup
@@ -2370,10 +2375,15 @@ impl KernelDecl {
                 fb.binary(BinOp::IAdd, first, pos)
             }
             K::DispatchThreadsPerThreadgroup => Ok(self.region(fb, region)?.1),
-            K::DispatchSimdgroupsPerThreadgroup => {
+            K::DispatchSimdgroupsPerThreadgroup | K::DispatchQuadgroupsPerThreadgroup => {
                 let (_, l) = self.region(fb, region)?;
                 let n = Self::volume(fb, l)?;
-                let w = Self::k(fb, 32)?;
+                let w = if b == K::DispatchSimdgroupsPerThreadgroup {
+                    32
+                } else {
+                    4
+                };
+                let w = Self::k(fb, w)?;
                 self.ceil_div(fb, n, w)
             }
             K::ThreadsPerGrid => {

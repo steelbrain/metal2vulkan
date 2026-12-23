@@ -129,7 +129,8 @@ fn partition_builtin(b: Builtin) -> Partition {
         | Builtin::SimdgroupsPerThreadgroup
         | Builtin::QuadgroupsPerThreadgroup
         | Builtin::DispatchThreadsPerThreadgroup
-        | Builtin::DispatchSimdgroupsPerThreadgroup => Partition::Observed,
+        | Builtin::DispatchSimdgroupsPerThreadgroup
+        | Builtin::DispatchQuadgroupsPerThreadgroup => Partition::Observed,
         Builtin::ThreadPositionInGrid
         | Builtin::ThreadsPerGrid
         | Builtin::StageInGridSize
@@ -446,6 +447,7 @@ entry:
             ("quadgroups_per_threadgroup", Observed),
             ("dispatch_threads_per_threadgroup", Observed),
             ("dispatch_simdgroups_per_threadgroup", Observed),
+            ("dispatch_quadgroups_per_threadgroup", Observed),
         ] {
             let Some(partition) = partition(builtin, &Kernel { builtin, ..PLAIN }) else {
                 return;

@@ -964,6 +964,9 @@ pub enum Builtin {
     /// `[[dispatch_simdgroups_per_threadgroup]]`: the number of SIMD-groups in a threadgroup of
     /// the size the dispatch states.
     DispatchSimdgroupsPerThreadgroup,
+    /// `[[dispatch_quadgroups_per_threadgroup]]`: the number of quad-groups in a threadgroup of
+    /// the size specified at dispatch.
+    DispatchQuadgroupsPerThreadgroup,
     /// `[[grid_size]]` (`air.stage_in_grid_size`): the stage-in region's size.
     StageInGridSize,
     /// `[[grid_origin]]` (`air.stage_in_grid_origin`): the stage-in region's origin.

@@ -392,18 +392,24 @@ pub enum GlobalVar {
     SimdgroupsPerThreadgroup,
     /// `[[dispatch_simdgroups_per_threadgroup]]`: `air.get_dispatch_simdgroups_per_threadgroup`.
     DispatchSimdgroupsPerThreadgroup,
+    /// `[[dispatch_quadgroups_per_threadgroup]]`: `air.get_dispatch_quadgroups_per_threadgroup`.
+    DispatchQuadgroupsPerThreadgroup,
     /// `[[thread_index_in_quadgroup]]`: `air.get_thread_index_in_quadgroup`.
     ThreadIndexInQuadgroup,
     /// `[[quadgroup_index_in_threadgroup]]`: `air.get_quadgroup_index_in_threadgroup`.
     QuadgroupIndexInThreadgroup,
     /// `[[quadgroups_per_threadgroup]]`: `air.get_quadgroups_per_threadgroup`.
     QuadgroupsPerThreadgroup,
+    /// `[[grid_origin]]`: `air.get_stage_in_grid_origin`.
+    StageInGridOrigin,
+    /// `[[grid_size]]`: `air.get_stage_in_grid_size`.
+    StageInGridSize,
 }
 
 impl GlobalVar {
     /// Every global built-in with its AIR name (after `air.`, before the type) and whether it is
     /// a vector (`uint3`) read one lane at a time.
-    pub const ALL: [(GlobalVar, &'static str, bool); 15] = [
+    pub const ALL: [(GlobalVar, &'static str, bool); 18] = [
         (GlobalVar::ThreadPositionInGrid, "get_global_id", true),
         (GlobalVar::ThreadPositionInThreadgroup, "get_local_id", true),
         (GlobalVar::ThreadgroupPositionInGrid, "get_group_id", true),
@@ -441,6 +447,11 @@ impl GlobalVar {
             false,
         ),
         (
+            GlobalVar::DispatchQuadgroupsPerThreadgroup,
+            "get_dispatch_quadgroups_per_threadgroup",
+            false,
+        ),
+        (
             GlobalVar::ThreadIndexInQuadgroup,
             "get_thread_index_in_quadgroup",
             false,
@@ -455,6 +466,12 @@ impl GlobalVar {
             "get_quadgroups_per_threadgroup",
             false,
         ),
+        (
+            GlobalVar::StageInGridOrigin,
+            "get_stage_in_grid_origin",
+            true,
+        ),
+        (GlobalVar::StageInGridSize, "get_stage_in_grid_size", true),
     ];
 
     /// The entry-parameter built-in the variable reads.
@@ -474,9 +491,14 @@ impl GlobalVar {
             GlobalVar::DispatchSimdgroupsPerThreadgroup => {
                 Builtin::DispatchSimdgroupsPerThreadgroup
             }
+            GlobalVar::DispatchQuadgroupsPerThreadgroup => {
+                Builtin::DispatchQuadgroupsPerThreadgroup
+            }
             GlobalVar::ThreadIndexInQuadgroup => Builtin::ThreadIndexInQuadgroup,
             GlobalVar::QuadgroupIndexInThreadgroup => Builtin::QuadgroupIndexInThreadgroup,
             GlobalVar::QuadgroupsPerThreadgroup => Builtin::QuadgroupsPerThreadgroup,
+            GlobalVar::StageInGridOrigin => Builtin::StageInGridOrigin,
+            GlobalVar::StageInGridSize => Builtin::StageInGridSize,
         }
     }
 

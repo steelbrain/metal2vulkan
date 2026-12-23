@@ -297,6 +297,7 @@ fn metal(p: [u32; 3], threads: [u32; 3], l: [u32; 3]) -> Vec<u32> {
             K::QuadgroupsPerThreadgroup => out.push(n.div_ceil(4)),
             K::DispatchThreadsPerThreadgroup => out.extend(l),
             K::DispatchSimdgroupsPerThreadgroup => out.push(nominal.div_ceil(32)),
+            K::DispatchQuadgroupsPerThreadgroup => out.push(nominal.div_ceil(4)),
             // Not a compute kernel's builtin (`ALL` leaves it out).
             K::RenderTargetArrayIndex => {}
         }
@@ -791,6 +792,7 @@ fn builtin_facts_and_projections() {
             K::QuadgroupsPerThreadgroup => Builtin::QuadgroupsPerThreadgroup,
             K::DispatchThreadsPerThreadgroup => Builtin::DispatchThreadsPerThreadgroup,
             K::DispatchSimdgroupsPerThreadgroup => Builtin::DispatchSimdgroupsPerThreadgroup,
+            K::DispatchQuadgroupsPerThreadgroup => Builtin::DispatchQuadgroupsPerThreadgroup,
             K::RenderTargetArrayIndex => Builtin::RenderTargetArrayIndex,
         };
         assert_eq!(KernelBuiltin::of(&from_abi), Ok(b));

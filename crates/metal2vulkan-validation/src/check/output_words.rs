@@ -378,6 +378,7 @@ fn params_facts(
                         | Builtin::SimdgroupsPerThreadgroup
                         | Builtin::QuadgroupsPerThreadgroup
                         | Builtin::DispatchSimdgroupsPerThreadgroup
+                        | Builtin::DispatchQuadgroupsPerThreadgroup
                 ))
             );
             let resource = matches!(

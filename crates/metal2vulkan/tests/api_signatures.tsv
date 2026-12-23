@@ -34,7 +34,7 @@ assoc-const	metal2vulkan-air::canon::CommandWrites::RENDER_STATE	pub const RENDE
 assoc-const	metal2vulkan-air::canon::CommandWrites::RESET	pub const RESET: u32
 assoc-const	metal2vulkan-air::canon::CommandWrites::STAGE_IN_REGION	pub const STAGE_IN_REGION: u32
 assoc-const	metal2vulkan-air::canon::CommandWrites::THREADGROUP_MEMORY	pub const THREADGROUP_MEMORY: u32
-assoc-const	metal2vulkan-air::intrinsics::GlobalVar::ALL	pub const ALL: [(GlobalVar, &'static str, bool); 15]
+assoc-const	metal2vulkan-air::intrinsics::GlobalVar::ALL	pub const ALL: [(GlobalVar, &'static str, bool); 18]
 assoc-const	metal2vulkan-air::intrinsics::IntersectTags::NONE	pub const NONE: IntersectTags
 assoc-const	metal2vulkan-air::intrinsics::Sign::ALL	pub const ALL: [Sign; 2]
 assoc-const	metal2vulkan-air::ir::Align::MAX_LOG2	pub const MAX_LOG2: u8
@@ -224,7 +224,7 @@ assoc-const-value	metal2vulkan-air::canon::CommandWrites::RENDER_STATE	1 <<9
 assoc-const-value	metal2vulkan-air::canon::CommandWrites::RESET	1 <<13
 assoc-const-value	metal2vulkan-air::canon::CommandWrites::STAGE_IN_REGION	1 <<11
 assoc-const-value	metal2vulkan-air::canon::CommandWrites::THREADGROUP_MEMORY	1 <<10
-assoc-const-value	metal2vulkan-air::intrinsics::GlobalVar::ALL	[(GlobalVar::ThreadPositionInGrid, "get_global_id", true), (GlobalVar::ThreadPositionInThreadgroup, "get_local_id", true), (GlobalVar::ThreadgroupPositionInGrid, "get_group_id", true), (GlobalVar::ThreadsPerThreadgroup, "get_local_size", true), (GlobalVar::ThreadsPerGrid, "get_global_size", true), (GlobalVar::ThreadgroupsPerGrid, "get_num_groups", true), (GlobalVar::DispatchThreadsPerThreadgroup, "get_dispatch_threads_per_threadgroup", true), (GlobalVar::ThreadIndexInThreadgroup, "get_local_linear_id", false), (GlobalVar::ThreadIndexInSimdgroup, "get_thread_index_in_simdgroup", false), (GlobalVar::SimdgroupIndexInThreadgroup, "get_simdgroup_index_in_threadgroup", false), (GlobalVar::SimdgroupsPerThreadgroup, "get_simdgroups_per_threadgroup", false), (GlobalVar::DispatchSimdgroupsPerThreadgroup, "get_dispatch_simdgroups_per_threadgroup", false), (GlobalVar::ThreadIndexInQuadgroup, "get_thread_index_in_quadgroup", false), (GlobalVar::QuadgroupIndexInThreadgroup, "get_quadgroup_index_in_threadgroup", false), (GlobalVar::QuadgroupsPerThreadgroup, "get_quadgroups_per_threadgroup", false)]
+assoc-const-value	metal2vulkan-air::intrinsics::GlobalVar::ALL	[(GlobalVar::ThreadPositionInGrid, "get_global_id", true), (GlobalVar::ThreadPositionInThreadgroup, "get_local_id", true), (GlobalVar::ThreadgroupPositionInGrid, "get_group_id", true), (GlobalVar::ThreadsPerThreadgroup, "get_local_size", true), (GlobalVar::ThreadsPerGrid, "get_global_size", true), (GlobalVar::ThreadgroupsPerGrid, "get_num_groups", true), (GlobalVar::DispatchThreadsPerThreadgroup, "get_dispatch_threads_per_threadgroup", true), (GlobalVar::ThreadIndexInThreadgroup, "get_local_linear_id", false), (GlobalVar::ThreadIndexInSimdgroup, "get_thread_index_in_simdgroup", false), (GlobalVar::SimdgroupIndexInThreadgroup, "get_simdgroup_index_in_threadgroup", false), (GlobalVar::SimdgroupsPerThreadgroup, "get_simdgroups_per_threadgroup", false), (GlobalVar::DispatchSimdgroupsPerThreadgroup, "get_dispatch_simdgroups_per_threadgroup", false), (GlobalVar::DispatchQuadgroupsPerThreadgroup, "get_dispatch_quadgroups_per_threadgroup", false), (GlobalVar::ThreadIndexInQuadgroup, "get_thread_index_in_quadgroup", false), (GlobalVar::QuadgroupIndexInThreadgroup, "get_quadgroup_index_in_threadgroup", false), (GlobalVar::QuadgroupsPerThreadgroup, "get_quadgroups_per_threadgroup", false), (GlobalVar::StageInGridOrigin, "get_stage_in_grid_origin", true), (GlobalVar::StageInGridSize, "get_stage_in_grid_size", true)]
 assoc-const-value	metal2vulkan-air::intrinsics::IntersectTags::NONE	IntersectTags
 assoc-const-value	metal2vulkan-air::intrinsics::Sign::ALL	[Sign::Signed, Sign::Unsigned]
 assoc-const-value	metal2vulkan-air::ir::Align::MAX_LOG2	32
@@ -7907,6 +7907,7 @@ variant	metal2vulkan-air::abi::Builtin::AmplificationId	AmplificationId
 variant	metal2vulkan-air::abi::Builtin::BarycentricCoord	BarycentricCoord(Interpolation)
 variant	metal2vulkan-air::abi::Builtin::BaseInstance	BaseInstance
 variant	metal2vulkan-air::abi::Builtin::BaseVertex	BaseVertex
+variant	metal2vulkan-air::abi::Builtin::DispatchQuadgroupsPerThreadgroup	DispatchQuadgroupsPerThreadgroup
 variant	metal2vulkan-air::abi::Builtin::DispatchSimdgroupsPerThreadgroup	DispatchSimdgroupsPerThreadgroup
 variant	metal2vulkan-air::abi::Builtin::DispatchThreadsPerThreadgroup	DispatchThreadsPerThreadgroup
 variant	metal2vulkan-air::abi::Builtin::FrontFacing	FrontFacing
@@ -8347,12 +8348,15 @@ variant	metal2vulkan-air::intrinsics::FunctionTable::NullVisible	NullVisible
 variant	metal2vulkan-air::intrinsics::FunctionTable::SetIntersectionBuffer	SetIntersectionBuffer
 variant	metal2vulkan-air::intrinsics::FunctionTable::Size	Size
 variant	metal2vulkan-air::intrinsics::FunctionTable::Word	Word
+variant	metal2vulkan-air::intrinsics::GlobalVar::DispatchQuadgroupsPerThreadgroup	DispatchQuadgroupsPerThreadgroup
 variant	metal2vulkan-air::intrinsics::GlobalVar::DispatchSimdgroupsPerThreadgroup	DispatchSimdgroupsPerThreadgroup
 variant	metal2vulkan-air::intrinsics::GlobalVar::DispatchThreadsPerThreadgroup	DispatchThreadsPerThreadgroup
 variant	metal2vulkan-air::intrinsics::GlobalVar::QuadgroupIndexInThreadgroup	QuadgroupIndexInThreadgroup
 variant	metal2vulkan-air::intrinsics::GlobalVar::QuadgroupsPerThreadgroup	QuadgroupsPerThreadgroup
 variant	metal2vulkan-air::intrinsics::GlobalVar::SimdgroupIndexInThreadgroup	SimdgroupIndexInThreadgroup
 variant	metal2vulkan-air::intrinsics::GlobalVar::SimdgroupsPerThreadgroup	SimdgroupsPerThreadgroup
+variant	metal2vulkan-air::intrinsics::GlobalVar::StageInGridOrigin	StageInGridOrigin
+variant	metal2vulkan-air::intrinsics::GlobalVar::StageInGridSize	StageInGridSize
 variant	metal2vulkan-air::intrinsics::GlobalVar::ThreadIndexInQuadgroup	ThreadIndexInQuadgroup
 variant	metal2vulkan-air::intrinsics::GlobalVar::ThreadIndexInSimdgroup	ThreadIndexInSimdgroup
 variant	metal2vulkan-air::intrinsics::GlobalVar::ThreadIndexInThreadgroup	ThreadIndexInThreadgroup

@@ -48,9 +48,12 @@ impl Read {
             GlobalVar::SimdgroupIndexInThreadgroup => "simdgroup_index_in_threadgroup",
             GlobalVar::SimdgroupsPerThreadgroup => "simdgroups_per_threadgroup",
             GlobalVar::DispatchSimdgroupsPerThreadgroup => "dispatch_simdgroups_per_threadgroup",
+            GlobalVar::DispatchQuadgroupsPerThreadgroup => "dispatch_quadgroups_per_threadgroup",
             GlobalVar::ThreadIndexInQuadgroup => "thread_index_in_quadgroup",
             GlobalVar::QuadgroupIndexInThreadgroup => "quadgroup_index_in_threadgroup",
             GlobalVar::QuadgroupsPerThreadgroup => "quadgroups_per_threadgroup",
+            GlobalVar::StageInGridOrigin => "stage_in_grid_origin",
+            GlobalVar::StageInGridSize => "stage_in_grid_size",
         };
         format!("air.{metal}")
     }

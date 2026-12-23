@@ -193,6 +193,7 @@ fn per_invocation(b: &Builtin, among: Among) -> bool {
             | Builtin::QuadgroupsPerThreadgroup
             | Builtin::DispatchThreadsPerThreadgroup
             | Builtin::DispatchSimdgroupsPerThreadgroup
+            | Builtin::DispatchQuadgroupsPerThreadgroup
     )
 }
 
