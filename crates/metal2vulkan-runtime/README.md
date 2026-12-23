@@ -9092,10 +9092,11 @@ cache is answered compile-required on both.
   attachments in the 26 streams.
 - Visibility results (`set_visibility_result_mode`, Metal's `setVisibilityResultMode:offset:`):
   each `Boolean` or `Counting` mode set counts the samples its later draws pass, up to the next
-  mode set or the encoder's end, in precise occlusion queries (`occlusionQueryPrecise`, the
-  floor's), each begun in the pass's rendering before a draw and ended in that rendering, as
-  Vulkan's query must be; a mode with no draw counts none. Its first query begins before its
-  first draw. A command that ends the rendering while a query counts ends that query first, and
+  mode set or the encoder's end, in occlusion queries, a `Counting` mode's precise
+  (`occlusionQueryPrecise`, the floor's) and a `Boolean` mode's not, each begun in the pass's
+  rendering before a draw and ended in that rendering, as Vulkan's query must be; a mode with no
+  draw counts none. Its first query begins before its first draw. A command that ends the rendering
+  while a query counts ends that query first, and
   the mode's next draw begins another in the rendering begun again, counted in
   `Metrics::visibility_queries_split`: a memory barrier after a draw that wrote memory; an
   execution of an indirect command buffer over a range a buffer holds, whose count kernel runs
@@ -9134,8 +9135,8 @@ cache is answered compile-required on both.
   Max, macOS 27.0.1; the conformance cases `visibility-disabled-reset` and
   `visibility-disabled-accumulate`). `Disabled` takes any offset, with
   or without a buffer. A
-  `Boolean` mode writes the count too, which is nonzero exactly where a sample passed (Metal
-  documents a nonzero word; an Apple M3 Max writes 1), and the count is the device's own
+  `Boolean` mode writes a nonzero word of the device's choice where a sample passed, else 0 (Metal
+  documents a nonzero word; an Apple M3 Max writes 1). Which samples a device counts is its own
   (`RenderCommandEncoder::VISIBILITY_NOTE`, `PrecisionNote::DeviceOcclusionCount`). Metal's own
   refusals, each where the mode is set, the encoder's mode unchanged: a mode with no visibility
   result buffer (`Refusal::NoVisibilityResultBuffer`), at an offset that is not a multiple of 8
@@ -10164,7 +10165,7 @@ Presenting runs on the runtime's own device; nothing is exported or imported.
 | `largePoints` | `VkPhysicalDeviceFeatures` | a draw of points at the `[[point_size]]` its vertex function writes, up to the device's `pointSizeRange`; without it a device draws only points of size 1.0; Vulkan 1.4 and Roadmap 2022 require it |
 | `sampleRateShading` | `VkPhysicalDeviceFeatures` | a fragment function that reads its `[[sample_id]]`, or an interpolant at a sample, run once per covered sample as Metal runs it; Vulkan 1.4 requires it |
 | `vertexPipelineStoresAndAtomics` | `VkPhysicalDeviceFeatures` | a vertex or post-tessellation vertex function's writes and atomics on device memory |
-| `occlusionQueryPrecise` | `VkPhysicalDeviceFeatures` | a `Boolean` or `Counting` visibility result (`set_visibility_result_mode`), a precise occlusion query's count; Roadmap 2022 requires it, and every venue's device profile reports it |
+| `occlusionQueryPrecise` | `VkPhysicalDeviceFeatures` | a `Counting` visibility result (`set_visibility_result_mode`), a precise occlusion query's count; Roadmap 2022 requires it, and every venue's device profile reports it |
 | `multiview` | `VkPhysicalDeviceVulkan11Features` | Vulkan 1.1 requires it; the translator's multiview forms |
 | `shaderDrawParameters` | `VkPhysicalDeviceVulkan11Features` | a vertex function's `[[base_vertex]]` and `[[base_instance]]` as the draw's own `BaseVertex` and `BaseInstance`, and a post-tessellation vertex function's `[[base_instance]]` as the synthesized vertex stage's `BaseInstance`, which the control stage hands on, so no draw pushes its bases; Vulkan 1.1 requires it where the device lists `VK_KHR_shader_draw_parameters`, Roadmap 2024 of every device |
 | `shaderSubgroupExtendedTypes` | `VkPhysicalDeviceVulkan12Features` | SIMD-group operations on 8-, 16- and 64-bit values; Vulkan 1.2 requires it |

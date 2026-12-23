@@ -14,7 +14,7 @@
 //!
 //! Every word compares exactly but a `Boolean` result's, which compares as zero or nonzero alone:
 //! the M3 Max writes 1 where a sample passed, Metal documents a nonzero word, and the runtime
-//! writes the count (`docs/API.md`'s accepted difference `BOOLEAN_COUNT`).
+//! writes one of the device's choice (`docs/API.md`'s accepted difference `BOOLEAN_WORD`).
 //!
 //! The shapes, each its own case so a device that lacks precise occlusion queries loses only the
 //! counted rows:
@@ -175,9 +175,9 @@ const OFF: VisibilityResultMode = VisibilityResultMode::Disabled;
 const RESET: VisibilityResultType = VisibilityResultType::Reset;
 const ACCUMULATE: VisibilityResultType = VisibilityResultType::Accumulate;
 
-/// The slug of `docs/API.md`'s accepted difference that a `Boolean` result is the count of samples
-/// that passed.
-const BOOLEAN_COUNT: &str = "a-boolean-visibility-result-is-the-count-of-samples-that-passed";
+/// The slug of `docs/API.md`'s accepted difference that a `Boolean` result is any nonzero word where
+/// a sample passed.
+const BOOLEAN_WORD: &str = "a-boolean-visibility-result-is-any-nonzero-word";
 
 /// A word whose low half a count of 16 takes past 32 bits.
 const CARRY: u64 = 0xffff_fff8;
@@ -878,7 +878,7 @@ impl Case for Visibility {
     }
 
     /// Each word whose last mode, as a command buffer's words are read, is `Boolean` compares as
-    /// zero or nonzero alone (`BOOLEAN_COUNT`).
+    /// zero or nonzero alone (`BOOLEAN_WORD`).
     fn allowances(&self) -> Vec<Allowance> {
         let mut boolean = std::collections::BTreeMap::new();
         let mut allowances = Vec::new();
@@ -899,7 +899,7 @@ impl Case for Visibility {
                 allowances.push(Allowance::new(
                     format!("case/pass-{last}/words/{offset}"),
                     Loosening::Nonzero,
-                    Justification::AcceptedDifference(BOOLEAN_COUNT.to_owned()),
+                    Justification::AcceptedDifference(BOOLEAN_WORD.to_owned()),
                 ));
             }
         }
@@ -1400,8 +1400,8 @@ mod tests {
     /// `Boolean` word, to nonzero.
     ///
     /// A visibility result is a number Metal wrote; a number that differs is a bug, never a
-    /// near-equivalent, but for the one accepted difference `BOOLEAN_COUNT`: a `Boolean` word is
-    /// the count of samples that passed, right where it is nonzero exactly where Metal's is. A
+    /// near-equivalent, but for the one accepted difference `BOOLEAN_WORD`: a `Boolean` word is
+    /// any nonzero one where a sample passed, right where it is nonzero exactly where Metal's is. A
     /// case that loosened a `Counting` word, or a word another way, would fail here.
     #[test]
     fn every_case_is_tabled_and_loosens_only_a_boolean_word() {
@@ -1418,7 +1418,7 @@ mod tests {
                     (allowance.loosening, allowance.justified_by),
                     (
                         Loosening::Nonzero,
-                        Justification::AcceptedDifference(BOOLEAN_COUNT.to_owned())
+                        Justification::AcceptedDifference(BOOLEAN_WORD.to_owned())
                     ),
                     "{}",
                     case.name()

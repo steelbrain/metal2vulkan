@@ -55,7 +55,7 @@
 //!   defined either way.
 //! - `boolean`, `Boolean`, over a `Stencil8` attachment alone: the front triangle through the
 //!   output. The word compares as zero or nonzero (`docs/API.md`'s accepted difference that a
-//!   `Boolean` result is the count).
+//!   `Boolean` result is any nonzero word).
 //!
 //! The two `Stencil8` shapes read their stencil back too, which is the output. The overlap shape's
 //! stencil is not read: a combined texture's stencil reaches a buffer only through
@@ -500,9 +500,9 @@ const UNWRITTEN: u8 = 0xaa;
 /// The bytes of one visibility word.
 const WORD: usize = 8;
 
-/// The slug of `docs/API.md`'s accepted difference that a `Boolean` result is the count of samples
-/// that passed.
-const BOOLEAN_COUNT: &str = "a-boolean-visibility-result-is-the-count-of-samples-that-passed";
+/// The slug of `docs/API.md`'s accepted difference that a `Boolean` result is any nonzero word where
+/// a sample passed.
+const BOOLEAN_WORD: &str = "a-boolean-visibility-result-is-any-nonzero-word";
 
 /// The six vertices buffer 0 holds: Metal's fullscreen triangle, (-1, -1), (3, -1), (-1, 3), at
 /// [`FRONT_Z`], then the same triangle at [`BACK_Z`].
@@ -902,7 +902,7 @@ impl Case for StencilOutputCounted {
         MetalSource::Run
     }
 
-    /// The `Boolean` shape's word compares as zero or nonzero alone (`BOOLEAN_COUNT`). The case
+    /// The `Boolean` shape's word compares as zero or nonzero alone (`BOOLEAN_WORD`). The case
     /// declares `stencil-output-overlap` ([`Degradation::StencilOutputOverlap`]): a device without
     /// `VK_EXT_shader_stencil_export` draws a `[[stencil]]` draw once per stencil bit and announces
     /// that note for the pipeline, as the RTX 2080, 3090 and 5080 do, their values Metal's. A
@@ -916,7 +916,7 @@ impl Case for StencilOutputCounted {
                 Allowance::new(
                     format!("case/{}/words/0", shape.name),
                     Loosening::Nonzero,
-                    Justification::AcceptedDifference(BOOLEAN_COUNT.to_owned()),
+                    Justification::AcceptedDifference(BOOLEAN_WORD.to_owned()),
                 )
             })
             .collect();

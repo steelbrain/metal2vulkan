@@ -1024,7 +1024,7 @@ pub(crate) const REQUIRED: &[Feature] = &[
     // as Metal's may. A device without it is below the floor.
     feature!(core.vertex_pipeline_stores_and_atomics => VertexPipelineStoresAndAtomics),
     // A `Counting` visibility result is the count of samples that passed: a precise occlusion
-    // query's, which `Boolean` takes too. Roadmap 2022 requires it of every device, and every
+    // query's. Roadmap 2022 requires it of every device, and every
     // venue's driver reports it.
     feature!(core.occlusion_query_precise => OcclusionQueryPrecise),
     // What Vulkan 1.1 to 1.3 require of every device and the translator's shaders use where they

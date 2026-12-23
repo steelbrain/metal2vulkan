@@ -119,9 +119,10 @@
 //! nothing itself. A shadow's copies are of layers, so a draw that reads this way a 3D texture
 //! whose depth plane its pass renders is refused ([`AttachmentReadCause::DepthPlaneShadow`]).
 //!
-//! A `Boolean` or `Counting` visibility result mode counts the draws after it in precise
-//! occlusion queries, the first begun before its first draw and the last ended in the rendering as
-//! the next mode set or the encoder's end ends it. Vulkan's query begins and ends inside one
+//! A `Boolean` or `Counting` visibility result mode counts the draws after it in occlusion
+//! queries, a `Counting` mode's precise, the first begun before its first draw and the last ended
+//! in the rendering as the next mode set or the encoder's end ends it. Vulkan's query begins and
+//! ends inside one
 //! rendering, so a command that ends the rendering while a query counts ends the query first, and
 //! the mode's next draw begins the next. A draw whose fragment function's `[[stencil]]` output is
 //! drawn by bits is counted by one of its draws alone (`BitDraws::counted`), the draw that writes
@@ -248,7 +249,7 @@ pub enum VisibilityResultMode {
     #[default]
     Disabled,
     /// `MTLVisibilityResultModeBoolean`: the draws write whether a sample passed the depth and
-    /// stencil tests, as the count of such samples, nonzero exactly where one did; Metal documents
+    /// stencil tests: a nonzero word of the device's choice where one did, else 0; Metal documents
     /// a nonzero result, and an Apple M3 Max writes 1 (docs/API.md, accepted differences).
     Boolean,
     /// `MTLVisibilityResultModeCounting`: the draws write the count of samples that passed the
@@ -3765,9 +3766,10 @@ impl RenderCommandEncoder {
     /// samples that pass the depth and stencil tests into the 8 bytes at `offset` of the pass's
     /// visibility result buffer, until the next mode set or the encoder's end; `Disabled`, Metal's
     /// default, counts none, at any offset, with or without a buffer. Each `Boolean` or `Counting`
-    /// mode set counts its draws in precise occlusion queries (`crate::visibility`): one begun in
-    /// the rendering before its first draw and ended there as the next mode set or the encoder's
-    /// end ends it, and where a command ends the rendering while it counts (a memory barrier after
+    /// mode set counts its draws in occlusion queries, a `Counting` mode's precise
+    /// (`crate::visibility`): one begun in the rendering before its first draw and ended there as
+    /// the next mode set or the encoder's end ends it, and where a command ends the rendering while
+    /// it counts (a memory barrier after
     /// draws that wrote memory, a draw that moves an attachment to the feedback layout or copies
     /// first), that query ended before it and the next begun at the mode's next draw
     /// ([`Metrics::visibility_queries_split`](crate::Metrics::visibility_queries_split)), as
@@ -3780,8 +3782,8 @@ impl RenderCommandEncoder {
     /// a compare other than `Always` and `Never`, else the first, the queries ended and begun
     /// around it inside the rendering and counted in `visibility_queries_split` too. Its
     /// result, 64 bits, is the sum of its queries' counts, written at the offset after the
-    /// rendering ends; a mode with no draw counts 0. `Boolean` writes the count too, nonzero
-    /// exactly where a sample passed ([`VisibilityResultMode::Boolean`]). Which samples a device
+    /// rendering ends; a mode with no draw counts 0. A `Boolean` mode's is nonzero exactly where a
+    /// sample passed, and is no count ([`VisibilityResultMode::Boolean`]). Which samples a device
     /// counts is its own ([`VISIBILITY_NOTE`](Self::VISIBILITY_NOTE)). In a pass whose
     /// `visibilityResultType` is `Reset` the result replaces the word; in an `Accumulate` pass a
     /// `Counting` result is added to the word's low 32 bits, which wrap, its high 32 bits kept, and

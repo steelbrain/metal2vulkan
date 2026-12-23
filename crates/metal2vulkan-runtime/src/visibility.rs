@@ -3,7 +3,7 @@
 //! and the pools the queries come from.
 //!
 //! Each `Boolean` or `Counting` mode set starts a segment, which the next mode set or the
-//! encoder's end ends. A segment counts its draws in precise occlusion queries
+//! encoder's end ends. A segment counts its draws in occlusion queries, a `Counting` one's precise
 //! (`VK_QUERY_CONTROL_PRECISE_BIT`, the floor's `occlusionQueryPrecise`), each begun in the pass's
 //! rendering before a draw and ended in the same rendering: Vulkan's query begins and ends inside
 //! one render pass instance. Its first query begins at its first draw; where the rendering ends
@@ -15,7 +15,9 @@
 //! and the reading draw begins the next, so no query spans a barrier inside the rendering. The last query ends as the segment ends; a segment with
 //! no draw begins and ends its query as it ends, which counts no sample.
 //!
-//! The segment's result is the sum of its queries' counts, which Metal's one count is. After the
+//! The segment's result is the sum of its queries' counts, which Metal's one count is; a
+//! `Boolean` segment's queries, which are not precise, each give 0 where no sample passed and else
+//! a nonzero word of the device's choice, and so does their sum. After the
 //! pass's rendering ends, once each query is available (`VK_QUERY_RESULT_WAIT_BIT`):
 //!
 //! - **In place**, a segment of one query in a pass whose `visibilityResultType` is `Reset`:
@@ -437,12 +439,13 @@ impl Results {
     pub(crate) unsafe fn draw(&mut self, device: &ash::Device, command: vk::CommandBuffer) {
         if let Some(Segment {
             query: Some((query, begun @ false)),
+            counted,
             ..
         }) = &mut self.segment
         {
             // SAFETY: by the caller; the query was reset on the host before any submission of it,
             // and no other query is active.
-            unsafe { begin(device, command, *query) };
+            unsafe { begin(device, command, *query, *counted) };
             *begun = true;
         }
     }
@@ -464,7 +467,7 @@ impl Results {
         // SAFETY: by the caller; a query no draw began is reset, and no other is active.
         unsafe {
             if !begun {
-                begin(device, command, query);
+                begin(device, command, query, segment.counted);
             }
             device.cmd_end_query(command, query.pool, query.index);
         }
@@ -704,22 +707,21 @@ impl Sums {
     }
 }
 
-/// Begins `query`, precise.
+/// Begins `query`, precise for a mode that is `Counting` (`counted`): a `Boolean` mode asks
+/// whether a sample passed, which a query that is not precise answers, at the least cost the
+/// device has for it.
 ///
 /// # Safety
 ///
 /// `command` is inside a rendering, and keeps the query's pool until it retires; the query is
 /// reset, and no other occlusion query is active.
-unsafe fn begin(device: &ash::Device, command: vk::CommandBuffer, query: Query) {
-    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-    BEGINS.with(|begins| begins.borrow_mut().push(vk::QueryControlFlags::PRECISE));
-    // SAFETY: by the caller; the floor enables `occlusionQueryPrecise`.
-    unsafe {
-        device.cmd_begin_query(
-            command,
-            query.pool,
-            query.index,
-            vk::QueryControlFlags::PRECISE,
-        )
+unsafe fn begin(device: &ash::Device, command: vk::CommandBuffer, query: Query, counted: bool) {
+    let control = match counted {
+        true => vk::QueryControlFlags::PRECISE,
+        false => vk::QueryControlFlags::empty(),
     };
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    BEGINS.with(|begins| begins.borrow_mut().push(control));
+    // SAFETY: by the caller; the floor enables `occlusionQueryPrecise`.
+    unsafe { device.cmd_begin_query(command, query.pool, query.index, control) };
 }

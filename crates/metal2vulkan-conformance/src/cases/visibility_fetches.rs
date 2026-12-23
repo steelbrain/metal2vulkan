@@ -13,8 +13,8 @@
 //! One pass, one command buffer: `Counting` at 0 over three draws, `Boolean` at 8 over two,
 //! `Counting` at 16 set with no draw, and `Counting` at 24 over one. The words are read after the
 //! command buffer. A `Boolean` word compares as zero or nonzero alone: the M3 Max writes 1 where a
-//! sample passed, Metal documents a nonzero word, and the runtime writes the count (`docs/API.md`'s
-//! accepted difference that a `Boolean` result is the count).
+//! sample passed, Metal documents a nonzero word, and the runtime writes one of the device's choice
+//! (`docs/API.md`'s accepted difference `BOOLEAN_WORD`).
 //!
 //! Nothing here can fault a GPU: one render pass of six triangles over an 8 by 8 target, and no
 //! loop in either fixture.
@@ -59,9 +59,9 @@ const UNWRITTEN: u8 = 0xaa;
 /// The words the visibility buffer holds.
 const WORDS: usize = 4;
 
-/// The slug of `docs/API.md`'s accepted difference that a `Boolean` result is the count of samples
-/// that passed.
-const BOOLEAN_COUNT: &str = "a-boolean-visibility-result-is-the-count-of-samples-that-passed";
+/// The slug of `docs/API.md`'s accepted difference that a `Boolean` result is any nonzero word where
+/// a sample passed.
+const BOOLEAN_WORD: &str = "a-boolean-visibility-result-is-any-nonzero-word";
 
 /// What the pass encodes after its pipeline and vertex buffer: each mode and its draws.
 const MODES: [(VisibilityResultMode, u64, usize); 4] = [
@@ -138,7 +138,7 @@ impl Case for VisibilityFetches {
         MetalSource::Run
     }
 
-    /// The `Boolean` word compares as nonzero alone (`BOOLEAN_COUNT`). A venue without the pixel
+    /// The `Boolean` word compares as nonzero alone (`BOOLEAN_WORD`). A venue without the pixel
     /// interlock reads the attachment ordered between draws alone and announces
     /// `unordered-fetch-within-draw`; each draw is one fullscreen triangle, which overlaps itself
     /// nowhere, and the words do not depend on what a draw read.
@@ -151,7 +151,7 @@ impl Case for VisibilityFetches {
                 allowances.push(Allowance::new(
                     format!("case/pass-0/words/{offset}"),
                     Loosening::Nonzero,
-                    Justification::AcceptedDifference(BOOLEAN_COUNT.to_owned()),
+                    Justification::AcceptedDifference(BOOLEAN_WORD.to_owned()),
                 ));
             }
         }

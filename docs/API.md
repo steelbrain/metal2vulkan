@@ -3422,10 +3422,10 @@ category, and says what makes an operation carry the note and what may differ. E
   (vkspec 35.5).
 - `metal2vulkan-degrade-device-occlusion-count` (precision). `PrecisionNote::DeviceOcclusionCount`:
   A `Boolean` or `Counting` visibility result (`set_visibility_result_mode`), the static note
-  `RenderCommandEncoder::VISIBILITY_NOTE` on every device. The count is the device's precise
-  occlusion query's, where Metal documents "the number of samples that passed depth and stencil
-  tests". Vulkan does not hold devices to one count ("Occlusion Queries"): a device may kill
-  fragments before rasterization, which then count nothing, and may count the samples that pass
+  `RenderCommandEncoder::VISIBILITY_NOTE` on every device. The count is the device's occlusion
+  query's, precise for `Counting`, where Metal documents "the number of samples that passed depth
+  and stencil tests". Vulkan does not hold devices to one count ("Occlusion Queries"): a device may
+  kill fragments before rasterization, which then count nothing, and may count the samples that pass
   once for each colour output; and where `earlyFragmentMultisampleCoverageAfterSampleCounting` is
   false, a fragment function with early fragment tests may shade and drop coverage before the
   samples are counted. No bound against Metal's count is measured. Cost: a count can differ from
@@ -3491,10 +3491,11 @@ named states the rule in full.
   `PrecisionNote::DeviceFragmentRuns` (section 9). The conformance case `a2c-off-4-alpha-50` records
   four runs of a fully covered pixel at four samples on an Apple M3 Max, and compares the runs word
   as nonzero alone.
-- **A `Boolean` visibility result is the count of samples that passed.** Metal documents a
+- **A `Boolean` visibility result is any nonzero word.** Metal documents a
   nonzero result where a sample passed the depth and stencil tests and 0 where none did
-  (`MTLVisibilityResultModeBoolean`); an Apple M3 Max writes 1. Here a `Boolean` mode writes the
-  same precise count as `Counting`, nonzero exactly where a sample passed
+  (`MTLVisibilityResultModeBoolean`); an Apple M3 Max writes 1. Here a `Boolean` mode writes what
+  the device's occlusion query gives without `VK_QUERY_CONTROL_PRECISE_BIT`, nonzero exactly where
+  a sample passed: often the count of samples, which no program can rely on
   (`RenderCommandEncoder::VISIBILITY_NOTE`, section 9). The conformance cases `visibility-boolean-*`
   compare its word as nonzero alone.
 - **A pass whose `visibilityResultType` is `Accumulate` adds its results into their words, as
