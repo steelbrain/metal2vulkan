@@ -31,7 +31,7 @@ use crate::device::requirements::{Requirements, VkExtension, VkFeature, VkLimit}
 use crate::device::{Device, DeviceProfile};
 use crate::error::{
     Attachment, ComputePipelineProblem, DescriptorError, Error, Feature, InternalError,
-    InternalKind, MeshPipelineProblem, MetalAnswer, RuntimeInput, Unsupported,
+    InternalKind, MeshPipelineProblem, RuntimeInput, Unsupported,
 };
 use crate::library::{CompiledFunction, FunctionArtifact, FunctionCompileKey, FunctionStage};
 use crate::lower::select::LowerInputs;
@@ -369,14 +369,12 @@ impl Device {
     /// Compile the tile render pipeline `d` under budget `b`: its tile function, compiled under the
     /// descriptor's color attachment formats (`LoweringInputs::tile_attachments`, the color index
     /// of each attachment whose format is set), as a compute pipeline that runs one threadgroup per
-    /// tile of the render area and stages the attachments it reaches (`lower::access::tile`). The
-    /// consumer dispatches it in place of `dispatchThreadsPerTile:` over the pass's tile size and
-    /// render area, binding each attachment it reaches (`WriteSource::TileAttachment`). A
-    /// `Compiled` tile function must have been compiled under the same formats: one compiled
-    /// without tile inputs is `InvalidDescriptor(StageMismatch)`, and one that stages an attachment
-    /// the descriptor gives another format, or none (`RuntimeFact::TileAttachmentFormat`), is
-    /// `InvalidDescriptor(ColorAttachment)`. A multisampled pass (`raster_sample_count` above 1) is
-    /// `Unsupported{TileShading, NotImplemented}`: what its imageblock's samples are is not read.
+    /// tile of the render area. The consumer dispatches it in place of `dispatchThreadsPerTile:`
+    /// over the pass's tile size and render area. A tile function that reaches its tile's memory (a
+    /// color attachment, an imageblock's cell or a `[[threadgroup(n)]]` argument) and a
+    /// multisampled pass (`raster_sample_count` above 1) are
+    /// `Unsupported{TileShading, NotImplemented}` (`lower::access::tile`). A `Compiled` tile
+    /// function compiled without tile inputs is `InvalidDescriptor(StageMismatch)`.
     /// The tile function's recursion is sized for `d`'s `maxCallStackDepth` as a compute kernel's
     /// is.
     pub fn compile_tile_pipeline(
@@ -912,7 +910,6 @@ impl Device {
                 found: a.interface.stage,
             }));
         }
-        check_tile_formats(a, d)?;
         check_tile_threadgroup(a, d)?;
         check_call_stack(a, d.max_call_stack_depth)?;
         let linked = link(&[a], &LinkInputs::compute(), p)?;
@@ -1415,35 +1412,6 @@ fn check_tile_threadgroup(
                 ));
             }
         }
-    }
-    Ok(())
-}
-
-/// Each attachment the tile function of artifact `a` stages has the format it was compiled for in
-/// `d`: a `Compiled` tile function compiled under other formats is
-/// `InvalidDescriptor(ColorAttachment)` (a `Function` one is compiled under `d`'s). It answers
-/// Metal's nil and `NSError` where `d` gives the attachment no format, as Metal answers a tile
-/// function reaching one; under another format it answers `EndsProcess`, the answer of a case
-/// with no Metal counterpart.
-fn check_tile_formats(a: &FunctionArtifact, d: &TileRenderPipelineDescriptor) -> Result<(), Error> {
-    for fact in &a.facts {
-        let RuntimeFact::TileAttachmentFormat { color, format } = *fact else {
-            continue;
-        };
-        let given = usize::try_from(color)
-            .ok()
-            .and_then(|i| d.color_attachment_formats.get(i).copied().flatten());
-        // Without a format, Metal's answer; under another, compiled for another pipeline, which
-        // has no Metal counterpart.
-        let metal = match given {
-            Some(given) if given == format => continue,
-            Some(_) => MetalAnswer::EndsProcess,
-            None => MetalAnswer::NilWithError,
-        };
-        return Err(Error::InvalidDescriptor(DescriptorError::ColorAttachment {
-            index: color,
-            metal,
-        }));
     }
     Ok(())
 }

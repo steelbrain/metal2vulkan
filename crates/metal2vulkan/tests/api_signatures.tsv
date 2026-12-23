@@ -862,7 +862,6 @@ enum	metal2vulkan::pipeline::StageSource	#[derive(Clone, Debug, PartialEq, Eq)] 
 enum	metal2vulkan::pipeline::StorageFormatClass	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] #[non_exhaustive] pub enum StorageFormatClass
 enum	metal2vulkan::pipeline::StorageImageClass	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] #[non_exhaustive] pub enum StorageImageClass
 enum	metal2vulkan::pipeline::Symbol	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] #[non_exhaustive] pub enum Symbol
-enum	metal2vulkan::pipeline::SyntheticBinding	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] #[non_exhaustive] pub enum SyntheticBinding
 enum	metal2vulkan::pipeline::TexelBytes	#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] pub enum TexelBytes
 enum	metal2vulkan::pipeline::VertexFetch	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] #[non_exhaustive] pub enum VertexFetch
 enum	metal2vulkan::pipeline::VertexStride	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] pub enum VertexStride
@@ -10558,8 +10557,6 @@ variant	metal2vulkan::pipeline::BindingSource::AccelerationStructure	Acceleratio
 variant	metal2vulkan::pipeline::BindingSource::Buffer	Buffer(SlotRef)
 variant	metal2vulkan::pipeline::BindingSource::IdentityArray	IdentityArray
 variant	metal2vulkan::pipeline::BindingSource::InputAttachment	InputAttachment(u32)
-variant	metal2vulkan::pipeline::BindingSource::Synthetic	Synthetic { stage: Stage, binding: SyntheticBinding }
-variant	metal2vulkan::pipeline::BindingSource::TileAttachment	TileAttachment(u32)
 variant	metal2vulkan::pipeline::BufferForm::Descriptor	Descriptor
 variant	metal2vulkan::pipeline::BufferForm::Psb	Psb
 variant	metal2vulkan::pipeline::BufferKind::Buffer	Buffer
@@ -10756,11 +10753,8 @@ variant	metal2vulkan::pipeline::ResourceKind::AccelerationStructure	Acceleration
 variant	metal2vulkan::pipeline::ResourceKind::Buffer	Buffer
 variant	metal2vulkan::pipeline::ResourceKind::Heap	Heap(HandleClass)
 variant	metal2vulkan::pipeline::ResourceKind::InputAttachment	InputAttachment(u32)
-variant	metal2vulkan::pipeline::ResourceKind::Synthetic	Synthetic(SyntheticBinding)
-variant	metal2vulkan::pipeline::ResourceKind::TileAttachment	TileAttachment(u32)
 variant	metal2vulkan::pipeline::RuntimeFact::AccelerationStructureInstanceCount	AccelerationStructureInstanceCount { slot: SlotRef }
 variant	metal2vulkan::pipeline::RuntimeFact::AddressAlignment	AddressAlignment { slot: SlotRef, align: u32 }
-variant	metal2vulkan::pipeline::RuntimeFact::AliasedImageblock	AliasedImageblock { data_size: u32 }
 variant	metal2vulkan::pipeline::RuntimeFact::AmplificationCount	AmplificationCount
 variant	metal2vulkan::pipeline::RuntimeFact::AmplificationDraws	AmplificationDraws { layered: bool, viewports: bool }
 variant	metal2vulkan::pipeline::RuntimeFact::BaseVertexInstance	BaseVertexInstance
@@ -10801,11 +10795,8 @@ variant	metal2vulkan::pipeline::RuntimeFact::StencilBitDraws	StencilBitDraws
 variant	metal2vulkan::pipeline::RuntimeFact::StorageTextureNumericType	StorageTextureNumericType { slot: SlotRef }
 variant	metal2vulkan::pipeline::RuntimeFact::ThreadgroupMemoryLength	ThreadgroupMemoryLength { index: u32 }
 variant	metal2vulkan::pipeline::RuntimeFact::ThreadsPerThreadgroup	ThreadsPerThreadgroup
-variant	metal2vulkan::pipeline::RuntimeFact::TileAttachmentFormat	TileAttachmentFormat { color: u32, format: crate::metal::PixelFormat }
 variant	metal2vulkan::pipeline::RuntimeFact::TileFunction	TileFunction
-variant	metal2vulkan::pipeline::RuntimeFact::TileImageblock	TileImageblock { data_size: u32, alignment: u32 }
 variant	metal2vulkan::pipeline::RuntimeFact::TileThreadgroup	TileThreadgroup { tile_sized: bool }
-variant	metal2vulkan::pipeline::RuntimeFact::TileThreadgroupMemory	TileThreadgroupMemory { index: u32 }
 variant	metal2vulkan::pipeline::RuntimeFact::VertexBufferStride	VertexBufferStride { layout: u32 }
 variant	metal2vulkan::pipeline::RuntimeFact::VertexFetch	VertexFetch { attr: u32 }
 variant	metal2vulkan::pipeline::RuntimeFact::ViewportCount	ViewportCount
@@ -10844,15 +10835,10 @@ variant	metal2vulkan::pipeline::SpecKey::MultiRegion	MultiRegion
 variant	metal2vulkan::pipeline::SpecKey::ObjectFlatLocalSize	ObjectFlatLocalSize
 variant	metal2vulkan::pipeline::SpecKey::ObjectLocalSize	ObjectLocalSize(Axis)
 variant	metal2vulkan::pipeline::SpecKey::ObjectMultiRegion	ObjectMultiRegion
-variant	metal2vulkan::pipeline::SpecKey::RenderAreaHeight	RenderAreaHeight
-variant	metal2vulkan::pipeline::SpecKey::RenderAreaWidth	RenderAreaWidth
 variant	metal2vulkan::pipeline::SpecKey::SampleCount	SampleCount
 variant	metal2vulkan::pipeline::SpecKey::TexelBufferWords	TexelBufferWords { stage: Stage, handles: bool }
 variant	metal2vulkan::pipeline::SpecKey::TextureRows	TextureRows { stage: Stage }
 variant	metal2vulkan::pipeline::SpecKey::TgLength	TgLength(u32)
-variant	metal2vulkan::pipeline::SpecKey::TgOffset	TgOffset(u32)
-variant	metal2vulkan::pipeline::SpecKey::TileGridWidth	TileGridWidth
-variant	metal2vulkan::pipeline::SpecKey::TileThreadgroupLength	TileThreadgroupLength
 variant	metal2vulkan::pipeline::SpecKey::WorkgroupSize	WorkgroupSize(Axis)
 variant	metal2vulkan::pipeline::Stage::Fragment	Fragment
 variant	metal2vulkan::pipeline::Stage::Kernel	Kernel
@@ -10876,8 +10862,6 @@ variant	metal2vulkan::pipeline::Symbol::Component	Component(VaryingKey)
 variant	metal2vulkan::pipeline::Symbol::DescriptorSet	DescriptorSet(ResourceSlot)
 variant	metal2vulkan::pipeline::Symbol::Location	Location(VaryingKey)
 variant	metal2vulkan::pipeline::Symbol::SpecId	SpecId(SpecKey)
-variant	metal2vulkan::pipeline::SyntheticBinding::Imageblock	Imageblock
-variant	metal2vulkan::pipeline::SyntheticBinding::TileMemory	TileMemory
 variant	metal2vulkan::pipeline::TexelBytes::Eight	Eight
 variant	metal2vulkan::pipeline::TexelBytes::Four	Four
 variant	metal2vulkan::pipeline::TexelBytes::One	One

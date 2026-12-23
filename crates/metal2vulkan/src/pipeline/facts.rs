@@ -81,20 +81,9 @@ pub enum RuntimeFact {
     /// whatever the bind's, and records nothing.
     StageInStride { layout: u32 },
     /// The kernel is a tile function (`Device::compile_tile_pipeline`): a dispatch covers the
-    /// render pass's render area (`renderTargetWidth` and `renderTargetHeight`,
-    /// `SpecKey::RenderAreaWidth` and `SpecKey::RenderAreaHeight`) in tiles of the pass's tile
-    /// size, one threadgroup per tile, and stages the color attachments it reaches through the
-    /// threadgroup's imageblock. A layered pass is not modeled.
+    /// render pass's render area (`renderTargetWidth` and `renderTargetHeight`) in tiles of the
+    /// pass's tile size, one threadgroup per tile. A layered pass is not modeled.
     TileFunction,
-    /// The tile function stages color attachment `color` as a storage image of pixel format
-    /// `format` (`LoweringInputs::tile_attachments`): its texel conversions and declared image
-    /// format are that format's. The binder views the attachment in that format's staging format
-    /// (`WriteSource::TileAttachment`), and a tile pipeline whose descriptor gives the attachment
-    /// another format is `InvalidDescriptor(ColorAttachment)`.
-    TileAttachmentFormat {
-        color: u32,
-        format: crate::metal::PixelFormat,
-    },
     /// The function's texels at the storage texture bound to the slot take the numeric type
     /// (signed or unsigned) of its pixel format, which nothing in the function states: an integer
     /// imageblock slice element spells no signedness, and no other operation on the slot names
@@ -124,12 +113,6 @@ pub enum RuntimeFact {
     /// as 0 there, reading the count from `PushField::ViewportCount`, which the consumer writes per
     /// draw.
     ViewportCount,
-    /// The tile function aliases an explicit imageblock onto its implicit one
-    /// (`air.alias_implicit_imageblock`), of `data_size` bytes (`air.imageblock_data_size`): a
-    /// tile pipeline state's `imageblockSampleLength`, which Metal answers with that size
-    /// whatever the attachments pack to (measured on an M3 Max and an M4). Nothing on the device
-    /// depends on it.
-    AliasedImageblock { data_size: u32 },
     /// The stage recurses through visible functions on a call stack sized for its pipeline's
     /// `maxCallStackDepth` for it, `depth` (`LoweringInputs::max_call_stack_depth`, at least 1):
     /// a compute or tile pipeline's, or a render pipeline's vertex or fragment depth. A
@@ -144,23 +127,6 @@ pub enum RuntimeFact {
     /// otherwise); a `Function` kernel is compiled under its pipeline's. Nothing on the device
     /// reads it.
     OpenClMode,
-    /// The tile function reads its threadgroup argument `index` (`[[threadgroup(index)]]`):
-    /// memory of its tile that the render pass keeps across its tile dispatches, at the offset
-    /// and in the tile memory the encoder sets (`setThreadgroupMemoryLength:offset:atIndex:` and
-    /// the pass's `threadgroupMemoryLength`). The consumer
-    /// specializes `SpecKey::TgOffset(index)`, `SpecKey::TileThreadgroupLength` and
-    /// `SpecKey::TileGridWidth`, binds the pass's `SyntheticBinding::TileMemory`, and refuses an
-    /// index the encoder did not set.
-    TileThreadgroupMemory { index: u32 },
-    /// The tile function declares an explicit imageblock that stands alone (no implicit one
-    /// beside it, and not aliased onto one), of `data_size` bytes (`air.imageblock_data_size`)
-    /// whose layout aligns to `alignment` (`air.arg_type_align_size`). Its cells are the render
-    /// pass's imageblock storage (`SyntheticBinding::Imageblock`), which the consumer keeps for
-    /// the pass: a dispatch whose plan writes `WriteSource::Imageblock` binds it, and the pass's
-    /// dispatches share it by its bytes. With the color attachments it gives the tile pipeline state's
-    /// `imageblockSampleLength` as a fragment function's explicit imageblock does (measured on an
-    /// M4).
-    TileImageblock { data_size: u32, alignment: u32 },
     /// The vertex function was compiled under `VariantKey::amplification_draws`
     /// (`LoweringInputs::amplification_draws` of these fields): its pipeline draws each vertex
     /// amplification as a draw of its own, amplification-major as Metal renders them (a Metal probe
@@ -350,18 +316,14 @@ impl RuntimeFact {
             RuntimeFact::StageInRegion => "StageInRegion",
             RuntimeFact::StageInStride { .. } => "StageInStride",
             RuntimeFact::TileFunction => "TileFunction",
-            RuntimeFact::TileAttachmentFormat { .. } => "TileAttachmentFormat",
             RuntimeFact::StorageTextureNumericType { .. } => "StorageTextureNumericType",
             RuntimeFact::AccelerationStructureInstanceCount { .. } => {
                 "AccelerationStructureInstanceCount"
             }
             RuntimeFact::PredicationVote => "PredicationVote",
             RuntimeFact::ViewportCount => "ViewportCount",
-            RuntimeFact::AliasedImageblock { .. } => "AliasedImageblock",
             RuntimeFact::CallStackDepth { .. } => "CallStackDepth",
             RuntimeFact::OpenClMode => "OpenClMode",
-            RuntimeFact::TileThreadgroupMemory { .. } => "TileThreadgroupMemory",
-            RuntimeFact::TileImageblock { .. } => "TileImageblock",
             RuntimeFact::AmplificationDraws { .. } => "AmplificationDraws",
             RuntimeFact::FoldedGroups => "FoldedGroups",
             RuntimeFact::ZeroedColor { .. } => "ZeroedColor",

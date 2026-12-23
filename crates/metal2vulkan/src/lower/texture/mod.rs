@@ -235,7 +235,7 @@ pub(crate) use emit::{
     dispatch, identity_id, identity_word, padded_image, padded_mark, rgb9e5_word,
     sampled_heap_element, slot_image, with_word, NullLeaf, SRGB_DECODE_WORDS,
 };
-pub use emit::{emit, held_texel, to_image};
+pub use emit::{emit, held_texel};
 pub(crate) use slot::depth_comparison;
 pub use status::StatusUse;
 #[cfg(test)]

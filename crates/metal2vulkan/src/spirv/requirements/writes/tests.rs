@@ -1,7 +1,7 @@
 //! [`writes_memory`] on hand-built fragment modules.
 
 use super::writes_memory;
-use crate::pipeline::sym::{PushField, ResourceKind, ResourceSlot, Stage};
+use crate::pipeline::sym::{PushField, ResourceSlot, Stage};
 use crate::spirv::builder::{FunctionBuilder, ModuleBuilder};
 use crate::spirv::ids::{FuncId, GlobalId, TypeId, Value};
 use crate::spirv::ir::{
@@ -44,8 +44,8 @@ fn fragment(mut b: ModuleBuilder, main: FuncId) -> TypedModule {
     b.finalize().expect("finalize")
 }
 
-/// A fragment whose only write is an image write of a `uint` 2D storage image bound as `kind`.
-fn image_write(kind: ResourceKind) -> TypedModule {
+/// A fragment whose only write is an image write of a `uint` 2D storage image.
+fn image_write() -> TypedModule {
     let mut b = ModuleBuilder::new();
     let u32_ = int(&mut b, 32);
     let ty = b
@@ -61,7 +61,7 @@ fn image_write(kind: ResourceKind) -> TypedModule {
         .expect("image");
     let slot = ResourceSlot {
         stage: Stage::Fragment,
-        kind,
+        kind: crate::spirv::testing::heap_image(),
         index: 0,
     };
     let g = b
@@ -91,15 +91,10 @@ fn image_write(kind: ResourceKind) -> TypedModule {
     fragment(b, main)
 }
 
-/// A tile function's color attachment is the product's, carrying Metal's color attachment write,
-/// so its writes are not the function's; a texture's write is.
+/// A write of a texture is the function's.
 #[test]
-fn a_tile_attachments_writes_are_not_the_functions() {
-    let color = ResourceKind::TileAttachment(2);
-    assert!(!writes_memory(&image_write(color), &[]).expect("color"));
-    assert!(
-        writes_memory(&image_write(crate::spirv::testing::heap_image()), &[]).expect("a texture")
-    );
+fn a_textures_write_is_the_functions() {
+    assert!(writes_memory(&image_write(), &[]).expect("a texture"));
 }
 
 /// A module that stores a record at a slot the draw computes: a `vec4` at `address + slot * 32`

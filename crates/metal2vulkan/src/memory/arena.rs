@@ -52,14 +52,6 @@
 //! `SpecKey::ImageblockHeight` (`RuntimeFact::ImageblockSize`, declared through
 //! `lower::access::imageblock`), its length rounded up to 16 like a `[[threadgroup(n)]]` region's.
 //!
-//! **A tile function's arena** (`TgShape::tile`) starts with its tile's threadgroup memory,
-//! `SpecKey::TileThreadgroupLength` bytes (the render pass's, rounded up to 16), which
-//! `lower::access::tile` stages from and back to the pass's `SyntheticBinding::TileMemory`.
-//! Region `n` starts where the encoder placed it in that memory, at `SpecKey::TgOffset(n)`, so
-//! two regions placed at overlapping offsets alias as Metal's do; a region's length takes no part
-//! in the layout. A tile function has no static threadgroup objects (Metal refuses its pipeline).
-//! The imageblock follows the tile's memory.
-//!
 //! **`maxComputeSharedMemorySize`** ([`TgShape::check`]): the static part (the objects, and the
 //! aligned start of the regions when there are any) is checked here against the profile; the
 //! specialized total, [`TgShape::static_bytes`] plus each region's length rounded up to 16, is
@@ -72,7 +64,7 @@ use crate::device::requirements::VkLimit;
 use crate::error::{Capability, Error, Feature, Unsupported};
 use crate::memory::leaf::{Coherence, WordMem, WordOps};
 use crate::memory::plan::ArenaLayout;
-use crate::pipeline::sym::{SpecKey, Stage};
+use crate::pipeline::sym::Stage;
 use crate::spirv::builder::{FunctionBuilder, ModuleBuilder};
 use crate::spirv::error::{BResult, BuildError, Dangling};
 use crate::spirv::ids::{ConstId, GlobalId, TypeId, Value};
@@ -140,9 +132,6 @@ pub struct TgShape {
     /// The cell bytes of the kernel's explicit imageblock, after the regions, once an imageblock
     /// intrinsic uses it (`lower::access::imageblock`).
     pub imageblock: Option<u32>,
-    /// A tile function's arena: the regions lie in the tile's threadgroup memory at the offsets
-    /// the encoder sets (the module docs).
-    pub tile: bool,
     /// Whether the arena's words are `float`s (the module docs).
     pub words: TgWords,
     /// The bytes of workgroup memory the arena's array may take: the entry's limit less the
@@ -162,7 +151,6 @@ impl TgShape {
             static_size: layout.static_size,
             regions: layout.dynamic.iter().map(|r| (r.param, r.index)).collect(),
             imageblock: None,
-            tile: false,
             words: TgWords::Unseen,
             room: u64::from(u32::MAX),
             scratch: None,
@@ -520,7 +508,7 @@ pub fn clamp_bound(
 /// its array follow from it ([`sink_at`]), all `OpSpecConstantOp`s where a region is. The array is
 /// of `u32`s, or of `float`s for an arena of `float` words ([`TgWords::Floats`]), with a sink of
 /// [`SINK_BYTES`] or [`FLOAT_SINK_BYTES`]. A `zeroed` arena's array has a null initializer: the
-/// program's threadgroup memory, its tile's memory and its imageblock among it, reads zero until
+/// program's threadgroup memory, its imageblock among it, reads zero until
 /// it is written.
 pub fn declare_threadgroup(
     mb: &mut ModuleBuilder,
@@ -540,21 +528,12 @@ pub fn declare_threadgroup(
         let mut off = konst(mb, base)?;
         let fifteen = konst(mb, REGION_ALIGN - 1)?;
         let mask = konst(mb, u64::from(!(REGION_ALIGN as u32 - 1)))?;
-        if shape.tile {
-            // The tile's threadgroup memory, each region where the encoder placed it.
-            for &(param, index) in &shape.regions {
-                regions.push((param, tile_offset(mb, index)?));
-            }
-            let tile = tile_length(mb)?;
-            off = mb.spec_op(SpecOp::IAdd, u32_, &[off, tile])?;
-        } else {
-            for &(param, index) in &shape.regions {
-                regions.push((param, off));
-                let len = crate::lower::dispatch::threadgroup_length(mb, index, 0)?;
-                let end = mb.spec_op(SpecOp::IAdd, u32_, &[off, len])?;
-                let end = mb.spec_op(SpecOp::IAdd, u32_, &[end, fifteen])?;
-                off = mb.spec_op(SpecOp::BitwiseAnd, u32_, &[end, mask])?;
-            }
+        for &(param, index) in &shape.regions {
+            regions.push((param, off));
+            let len = crate::lower::dispatch::threadgroup_length(mb, index, 0)?;
+            let end = mb.spec_op(SpecOp::IAdd, u32_, &[off, len])?;
+            let end = mb.spec_op(SpecOp::IAdd, u32_, &[end, fifteen])?;
+            off = mb.spec_op(SpecOp::BitwiseAnd, u32_, &[end, mask])?;
         }
         if let Some(cell_bytes) = shape.imageblock {
             imageblock = Some(off);
@@ -599,20 +578,6 @@ pub fn declare_threadgroup(
         regions,
         imageblock,
     })
-}
-
-/// The specialization constant `SpecKey::TgOffset(index)`: where a tile function's threadgroup
-/// argument `index` lies in its tile's threadgroup memory (default 0).
-fn tile_offset(mb: &mut ModuleBuilder, index: u32) -> BResult<ConstId> {
-    let u32_ = u32_ty(mb)?;
-    mb.spec(SpecKey::TgOffset(index), u32_, ConstBits(0))
-}
-
-/// The specialization constant `SpecKey::TileThreadgroupLength`: the bytes of each tile's
-/// threadgroup memory, a multiple of 16 (default 0).
-pub fn tile_length(mb: &mut ModuleBuilder) -> BResult<ConstId> {
-    let u32_ = u32_ty(mb)?;
-    mb.spec(SpecKey::TileThreadgroupLength, u32_, ConstBits(0))
 }
 
 /// The bytes of the payload arena of a payload of `size` bytes: whole words, at least
@@ -779,7 +744,6 @@ mod tests {
             static_size,
             regions: regions.to_vec(),
             imageblock: None,
-            tile: false,
             words: TgWords::Unseen,
             room: 32768,
             scratch: None,

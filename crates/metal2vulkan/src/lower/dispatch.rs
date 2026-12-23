@@ -622,12 +622,6 @@ pub fn plan_kernel(cx: &mut SelectCx<'_>, tier: Tier) -> Result<DispatchPlan, Er
     if !cx.families.texture.cooperative.is_empty() {
         builtins.insert(KernelBuiltin::ThreadIndexInThreadgroup);
     }
-    // A tile function's staging reads the tile and its threads.
-    if crate::lower::access::tile::stages_any(&cx.families.access) {
-        for b in crate::lower::access::tile::BUILTINS {
-            builtins.insert(b);
-        }
-    }
     // An object or mesh function's wrapper reads its thread and its threadgroup's threads.
     if crate::lower::mesh::wraps(&cx.families.mesh) {
         for b in crate::lower::mesh::BUILTINS {

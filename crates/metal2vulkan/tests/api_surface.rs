@@ -447,7 +447,6 @@ surface! {
         enum Stage N;
         enum StorageFormatClass N;
         enum Symbol N;
-        enum SyntheticBinding N;
         struct VaryingKey E;
         struct PulledAttribute N;
         struct VertexAttribute N;

@@ -54,10 +54,9 @@
 //! **Tile pipelines.** `Device::compile_tile_pipeline` compiles a [`TileRenderPipelineDescriptor`]
 //! into a [`ComputePipeline`]: its tile function compiled under the descriptor's color attachment
 //! formats (`LoweringInputs::tile_attachments`), which the consumer dispatches over the render
-//! area's tiles in place of `dispatchThreadsPerTile:`, with the pass's tile size and render area,
-//! and the pass's attachments bound as storage images in the interface's formats
-//! (`WriteSource::TileAttachment`: a
-//! float attachment through the unsigned-integer format of its channels, so its bits move).
+//! area's tiles in place of `dispatchThreadsPerTile:`, with the pass's tile size and render area.
+//! A tile function that reaches its tile's memory (a color attachment, an imageblock's cell or a
+//! `[[threadgroup(n)]]` argument) is `Unsupported{TileShading, NotImplemented}`.
 //!
 //! **Mesh pipelines.** `Device::compile_mesh_pipeline` compiles a [`MeshPipelineDescriptor`]
 //! into a [`RenderPipeline`] whose stages are its object (`TASK_EXT`), mesh (`MESH_EXT`) and
@@ -171,8 +170,7 @@ pub use crate::lower::simd::workgroup::arena_bytes;
 pub use sym::{
     AccelerationStructureLevel, AirUserKey, Axis, CombinedSampler, HandleClass, ImageAccess,
     ImageDim, ImageHandleClass, PushField, ResourceKind, ResourceSlot, SampledType, SamplerRef,
-    SlotClass, SlotRef, SpecKey, Stage, StorageFormatClass, Symbol, SyntheticBinding, VaryingKey,
-    SEQ_CST_FENCE_WORD,
+    SlotClass, SlotRef, SpecKey, Stage, StorageFormatClass, Symbol, VaryingKey, SEQ_CST_FENCE_WORD,
 };
 pub use vertex::{PulledAttribute, VertexAttribute, VertexBinding, VertexInputState, VertexStride};
 

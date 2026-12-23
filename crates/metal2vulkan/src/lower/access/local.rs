@@ -89,8 +89,8 @@
 //! static part is checked against `maxComputeSharedMemorySize` there (`TgShape::check`), and the
 //! function depends on `ThreadgroupMemoryLength` of every region (the arena's layout does).
 //! A fragment function's threadgroup memory is its tile's, which persists across the render pass:
-//! it is not implemented (`Unsupported{TileShading, NotImplemented}`). A tile function's arguments
-//! make its arena depend on `TileThreadgroupMemory` of each. No other stage has threadgroup memory.
+//! it is not implemented (`Unsupported{TileShading, NotImplemented}`), nor are a tile function's
+//! arguments, the same memory. No other stage has threadgroup memory.
 //!
 //! Atomics on the threadgroup arena and memory intrinsics on either arena are `access::atomic`'s
 //! and `access::copy`'s, which reach the arenas through this module.
@@ -815,11 +815,11 @@ pub(super) fn use_arena(cx: &mut SelectCx<'_>, arena: Arena) -> Result<(), Error
                 return Err(super::tile::threadgroup_variable());
             }
             let mut shape = TgShape::of(&cx.memory.tg_arena);
+            if (fragment || super::tile::is_tile(cx)) && !shape.regions.is_empty() {
+                return Err(super::tile::not_implemented());
+            }
             if fragment {
-                return Err(match shape.regions.is_empty() {
-                    true => refuse(AccessCause::StageMemory),
-                    false => super::tile::not_implemented(),
-                });
+                return Err(refuse(AccessCause::StageMemory));
             }
             zero_threadgroup(cx)?;
             shape.check(crate::lower::mesh::workgroup_limit(cx))?;
@@ -832,21 +832,13 @@ pub(super) fn use_arena(cx: &mut SelectCx<'_>, arena: Arena) -> Result<(), Error
                     payload: crate::lower::mesh::payload_extent(cx).map(word),
                 });
             }
-            // A tile function's arguments are its tile's threadgroup memory, which the render
-            // pass keeps across its tile dispatches (`tile::wrap_entry`).
-            shape.tile = super::tile::is_tile(cx) && !shape.regions.is_empty();
             // Only a kernel's own workgroup arena may be of `float` words.
             let floats = cx.stage == Stage::Kernel && !super::tile::is_tile(cx);
             if !floats {
                 shape.words = TgWords::Composed;
             }
             for &(_, index) in &shape.regions {
-                if shape.tile {
-                    cx.facts
-                        .insert(RuntimeFact::TileThreadgroupMemory { index });
-                } else {
-                    crate::lower::dispatch::note_threadgroup_length(cx, index);
-                }
+                crate::lower::dispatch::note_threadgroup_length(cx, index);
             }
             cx.families.access.local.tg = Some(shape);
         }

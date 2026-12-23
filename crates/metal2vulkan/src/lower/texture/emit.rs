@@ -1179,7 +1179,7 @@ fn int_lanes(fb: &mut FunctionBuilder<'_>, elem: TypeId, lanes: &[u32]) -> BResu
 /// The image texel (a `vec4` of the image's sampled type) of held AIR texel `v`; an 8-bit sRGB
 /// format's codes encoded by the device's conversion (`SrgbEncode`, [`srgb_codes`]); an
 /// `RGB9E5Float` word's mantissas rounded half up where `half_up` ([`rgb9e5_word`]).
-pub fn to_image(
+pub(crate) fn to_image(
     fb: &mut FunctionBuilder<'_>,
     decl: &ImageDecl,
     (form, half_up): (TexelForm, bool),

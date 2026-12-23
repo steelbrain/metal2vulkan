@@ -53,7 +53,7 @@ mod serde_round_trips {
 
     use crate::cache::{ArtifactError, SpecializationKey};
     use crate::pipeline::facts::RuntimeFact;
-    use crate::pipeline::sym::{SampledType, SlotClass, SlotRef, SpecKey, Stage, SyntheticBinding};
+    use crate::pipeline::sym::{SampledType, SlotClass, SlotRef, SpecKey, Stage};
 
     fn slot(stage: Stage, class: SlotClass, index: u32) -> SlotRef {
         SlotRef {
@@ -313,10 +313,7 @@ mod serde_round_trips {
                         ty: vk::DescriptorType::STORAGE_BUFFER,
                         count: 1,
                         stages: vk::ShaderStageFlags::FRAGMENT,
-                        source: BindingSource::Synthetic {
-                            stage: Stage::Fragment,
-                            binding: SyntheticBinding::TileMemory,
-                        },
+                        source: BindingSource::Buffer(buffer(1)),
                         flags: vk::DescriptorBindingFlags::empty(),
                         variables: 1,
                     },

@@ -696,15 +696,10 @@ fn binding_source(slot: ResourceSlot) -> BindingSource {
     match slot.kind {
         ResourceKind::Buffer => BindingSource::Buffer(metal(SlotClass::Buffer)),
         ResourceKind::Heap(_) => BindingSource::IdentityArray,
-        ResourceKind::Synthetic(binding) => BindingSource::Synthetic {
-            stage: slot.stage,
-            binding,
-        },
         ResourceKind::AccelerationStructure(level) => BindingSource::AccelerationStructure {
             slot: metal(SlotClass::Buffer),
             level,
         },
-        ResourceKind::TileAttachment(color) => BindingSource::TileAttachment(color),
         ResourceKind::InputAttachment(color) => BindingSource::InputAttachment(color),
     }
 }

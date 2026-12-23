@@ -351,8 +351,7 @@ pub struct StageInterface {
     /// The function writes memory another invocation or a later command can read: it stores to
     /// a buffer or a texture, or updates one atomically (`spirv::requirements::writes_memory`).
     /// Metal runs a multisampled fragment function with such a side effect once per covered
-    /// sample. A tile function's color attachment's writes are not the function's: they carry
-    /// Metal's color attachment write.
+    /// sample.
     #[cfg_attr(feature = "serde", serde(default))]
     pub writes_memory: bool,
     /// An object or mesh function's payload arena's bytes (`memory::arena::payload_bytes` of its

@@ -426,27 +426,6 @@ fn the_version_219_members_round_trip() {
     assert_eq!(decode::<PrecisionNote>(&encode(&note)), Ok(note));
 }
 
-/// The member format version 216 appends encodes and decodes as itself:
-/// `RuntimeFact::TileImageblock`.
-#[test]
-fn the_version_216_members_round_trip() {
-    use crate::pipeline::facts::RuntimeFact;
-    let fact = RuntimeFact::TileImageblock {
-        data_size: 8,
-        alignment: 4,
-    };
-    assert_eq!(decode::<RuntimeFact>(&encode(&fact)), Ok(fact));
-}
-
-/// The member format version 190 appends encodes and decodes as itself:
-/// `RuntimeFact::AliasedImageblock`.
-#[test]
-fn the_version_190_members_round_trip() {
-    use crate::pipeline::facts::RuntimeFact;
-    let fact = RuntimeFact::AliasedImageblock { data_size: 24 };
-    assert_eq!(decode::<RuntimeFact>(&encode(&fact)), Ok(fact));
-}
-
 /// The members format version 187 appends encode and decode, and each decodes as itself:
 /// `PushField::ViewportCount`, `RuntimeFact::ViewportCount`, and `IoRole::ViewportIndex`.
 #[test]

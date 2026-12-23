@@ -1547,8 +1547,8 @@ a grid of up to 2^29 threadgroups on every device, the most Metal's GPU ran with
 `Device::compile_tile_pipeline` compiles a `TileRenderPipelineDescriptor` (the tile function and the
 render pass's color attachment formats) into a `ComputePipeline` that stands in for
 `dispatchThreadsPerTile:`. Dispatch it as threadgroups over the render area, one threadgroup per
-tile, and bind each attachment it reaches as a storage image at its `ResourceKind::TileAttachment`
-binding.
+tile. A tile function that reaches its tile's memory is refused (`Unsupported{TileShading}`, not
+implemented): a color attachment, an imageblock's cell or a `[[threadgroup(n)]]` argument.
 Its threads are numbered as Metal's tile dispatch numbers them, for every threadgroup of even sides
 up to 32x32 and the single thread; a threadgroup with an odd side, whose quads Metal leaves partly
 empty, is refused. A tile function runs on a single-sample pass: a multisample

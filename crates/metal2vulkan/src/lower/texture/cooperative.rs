@@ -76,10 +76,7 @@ pub(super) fn guard(
 ) -> Result<Option<InstId>, Error> {
     let e = cx.entry;
     let body = cx.body;
-    if !matches!(e.ep.stage, Stage::Kernel { .. })
-        || crate::lower::access::tile::is_tile(cx)
-        || !explicit_imageblock(cx)
-    {
+    if !matches!(e.ep.stage, Stage::Kernel { .. }) || !explicit_imageblock(cx) {
         return Ok(None);
     }
     let Some(a) = block_of(body, call) else {

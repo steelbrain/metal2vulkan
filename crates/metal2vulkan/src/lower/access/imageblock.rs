@@ -19,10 +19,10 @@
 //! extent queries read the specialization constants, which the binder fixes below 2¹⁶ (Metal's
 //! `get_width` is a `ushort`).
 //!
-//! A tile function's implicit imageblock, and an explicit one aliased onto it
-//! (`air.alias_implicit_imageblock`), are the same region holding the tile's attachment texels
-//! (`access::tile`); a kernel compiled without tile inputs that reaches one is
-//! `NeedsInput(TileAttachments)`.
+//! A tile function's imageblock is its tile's memory, whose cells are not implemented
+//! (`access::tile`); its extent is lowered as a kernel's. A kernel compiled without tile inputs
+//! that reaches an implicit imageblock, or an explicit one aliased onto it
+//! (`air.alias_implicit_imageblock`), is `NeedsInput(TileAttachments)`.
 //!
 //! Refused (`Unsupported{Imageblocks, NotImplemented}`, each naming its `ImageblockCause`): an
 //! imageblock outside a kernel (`Stage`), a kernel with two explicit imageblocks
@@ -54,19 +54,6 @@ pub enum ImageblockStrategy {
     Cell { coord: ValueId, cell_bytes: u32 },
     /// `air.get_imageblock_width` (`height: false`) or `_height`: the specialized extent.
     Extent { height: bool },
-    /// A tile function's `air.load.implicit_imageblock` (`value: None`) or
-    /// `air.store.implicit_imageblock` of `value` (`access::tile`): the attachment texel `leaf` at
-    /// `offset` in cell `coord`, contained when `contained`; a normalized attachment's bits,
-    /// converted by `norm`.
-    Texel {
-        coord: ValueId,
-        cell_bytes: u32,
-        offset: u32,
-        leaf: Leaf,
-        value: Option<ValueId>,
-        contained: bool,
-        norm: Option<super::tile::NormAccess>,
-    },
 }
 
 impl ImageblockStrategy {
@@ -74,8 +61,6 @@ impl ImageblockStrategy {
         match self {
             ImageblockStrategy::Cell { .. } => "access.imageblock.cell",
             ImageblockStrategy::Extent { .. } => "access.imageblock.extent",
-            ImageblockStrategy::Texel { value: None, .. } => "access.imageblock.texel.load",
-            ImageblockStrategy::Texel { value: Some(_), .. } => "access.imageblock.texel.store",
         }
     }
 
@@ -84,13 +69,6 @@ impl ImageblockStrategy {
             // Two extracts, a multiply-add, the scale, and the region's offset.
             ImageblockStrategy::Cell { .. } => 40,
             ImageblockStrategy::Extent { .. } => 4,
-            // The cell's offset, the leaf, and its containment; and a normalized texel's
-            // conversion.
-            ImageblockStrategy::Texel {
-                leaf, value, norm, ..
-            } => 120u32
-                .saturating_add(leaf.cost())
-                .saturating_add(norm.map_or(0, |n| n.words(leaf.form.lanes, value.is_some()))),
         }
     }
 }
@@ -99,36 +77,27 @@ fn imageblocks(cause: ImageblockCause) -> Error {
     Unsupported::imageblocks(cause).into()
 }
 
-/// What a use of the imageblock reaches: a tile function stages the attachments whose cells it
-/// reads, and stores those it may write.
+/// What a use of the imageblock reaches.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum CellUse {
     /// The extent only.
     Extent,
-    /// Every cell, read only (a slice write).
-    Read,
-    /// Every cell, through a cell pointer that may be written.
-    ReadWrite,
+    /// The cells: a cell pointer, or a slice write.
+    Cells,
 }
 
-/// Use the kernel's explicit imageblock, or a tile function's cells (`access::tile`), as `cells`:
-/// the arena's last region, whose cell bytes this returns. The first use places it in the
-/// threadgroup arena ([`place_region`]).
+/// Use the kernel's explicit imageblock as `cells`: the arena's last region, whose cell bytes this
+/// returns. The first use places it in the threadgroup arena ([`place_region`]). A tile function's
+/// cells, and any use of its implicit imageblock, are not implemented (`access::tile`).
 pub(crate) fn use_imageblock(cx: &mut SelectCx<'_>, cells: CellUse) -> Result<u32, Error> {
-    if super::tile::is_tile(cx) {
-        let cell_bytes = match cells {
-            CellUse::Extent => super::tile::cell_bytes(cx)?,
-            CellUse::Read => super::tile::use_cells(cx, false)?,
-            CellUse::ReadWrite => super::tile::use_cells(cx, true)?,
-        };
-        place_region(cx, cell_bytes)?;
-        return Ok(cell_bytes);
-    }
     let params = &cx.entry.ep.params;
     let implicit = params.iter().any(|b| match &b.role {
         ParamRole::Imageblock(arg) => arg.kind == ImageblockKind::Implicit || arg.alias_implicit,
         _ => false,
     });
+    if super::tile::is_tile(cx) && (implicit || cells == CellUse::Cells) {
+        return Err(super::tile::not_implemented());
+    }
     if implicit && cx.stage == Stage::Kernel {
         return Err(super::tile::needs_tile());
     }
@@ -147,7 +116,7 @@ pub(crate) fn use_imageblock(cx: &mut SelectCx<'_>, cells: CellUse) -> Result<u3
 
 /// Place the imageblock region of `cell_bytes`-byte cells in the threadgroup arena on its first
 /// use: check the arena's static part again, and record [`RuntimeFact::ImageblockSize`].
-pub(crate) fn place_region(cx: &mut SelectCx<'_>, cell_bytes: u32) -> Result<(), Error> {
+fn place_region(cx: &mut SelectCx<'_>, cell_bytes: u32) -> Result<(), Error> {
     local::use_arena(cx, Arena::Threadgroup)?;
     local::composed(cx, Arena::Threadgroup);
     let limit = crate::lower::mesh::workgroup_limit(cx);
@@ -203,7 +172,7 @@ pub fn select(cx: &mut SelectCx<'_>, inst: &Inst) -> Result<Option<ImageblockStr
             if !is_zero(cx, index) || !is_zero(cx, tail) {
                 return Err(imageblocks(ImageblockCause::DataOperands));
             }
-            let cell_bytes = use_imageblock(cx, CellUse::ReadWrite)?;
+            let cell_bytes = use_imageblock(cx, CellUse::Cells)?;
             ImageblockStrategy::Cell {
                 coord: operand(cx, coord)?,
                 cell_bytes,
@@ -217,7 +186,10 @@ pub fn select(cx: &mut SelectCx<'_>, inst: &Inst) -> Result<Option<ImageblockStr
         }
         // The implicit imageblock's accesses read and write a tile function's cells.
         Imageblock::Load(_) | Imageblock::Store(_) => {
-            super::tile::select_texel(cx, call, inst.ty, op)?
+            return Err(match super::tile::is_tile(cx) {
+                true => super::tile::not_implemented(),
+                false => super::tile::needs_tile(),
+            })
         }
     }))
 }
@@ -340,10 +312,6 @@ pub fn emit(
                 w
             }
         }
-        ImageblockStrategy::Texel { .. } => match super::tile::emit_texel(cx, fb, s)? {
-            Some(v) => v,
-            None => return Ok(()),
-        },
     };
     cx.define(vid, r);
     Ok(())

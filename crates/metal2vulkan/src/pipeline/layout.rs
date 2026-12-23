@@ -4,7 +4,7 @@
 //! stage, so no hole sits under a used binding and no Metal argument table collides with another.
 //! Set 0 holds every per-slot and synthetic binding; set 1 exists only for the handle heap.
 
-use crate::pipeline::sym::{AccelerationStructureLevel, SlotRef, Stage, SyntheticBinding};
+use crate::pipeline::sym::{AccelerationStructureLevel, SlotRef};
 use crate::vk;
 
 /// A pipeline layout as plain data.
@@ -64,12 +64,6 @@ pub struct DescriptorBinding {
 pub enum BindingSource {
     /// A Metal `[[buffer(n)]]` slot.
     Buffer(SlotRef),
-    /// A binding the translator adds for one stage (the pass's imageblock storage or its
-    /// tile memory).
-    Synthetic {
-        stage: Stage,
-        binding: SyntheticBinding,
-    },
     /// An array of the identity domains' set 1: binding 0 the sampled images, binding 1 the
     /// storage images, element `i` the texture whose resource ID holds index `i`
     /// (`docs/RESOURCE-ID.md`). The consumer writes an element as it makes a texture, for every
@@ -82,8 +76,6 @@ pub enum BindingSource {
         slot: SlotRef,
         level: AccelerationStructureLevel,
     },
-    /// A tile function's color attachment of this color index, bound as a storage image.
-    TileAttachment(u32),
     /// The input attachment of this colour index: the render pass object's input attachment `c`,
     /// colour attachment `c` of the pass, through the view the pass renders
     /// (`VariantKey::input_attachments`).

@@ -7045,8 +7045,9 @@ cache is answered compile-required on both.
   device on Intel's Windows driver 101.2145 (UHD 630) at a desktop's first pipelines, so it is not
   used. Test: `tests::narrow`'s `every_device_zero_extends_a_narrow_clamped_sum`.
 - A fragment function over its tile's threadgroup memory (a `[[threadgroup(n)]]` argument of a
-  fragment function) is `Error::Translation` of `Unsupported{TileShading}`, not implemented: the
-  golden table holds the refusal (`engine/cfit_fragment_tile_memory`). No guest of the consumer's
+  fragment function) is `Error::Translation` of `Unsupported{TileShading}`, not implemented, as the
+  translator's tile pipelines are for a tile function that reaches its tile's memory: the golden
+  table holds both refusals (`engine/cfit_fragment_tile_memory`, `engine/k10ts_*`). No guest of the consumer's
   can ask for one: Metal's feature set tables give tile shaders and imageblocks from the Apple4
   family, and both its guests, x86-64 and arm64, answer no Apple family.
 - Some forms are not lowered by the translator's identity domains, which every state is translated

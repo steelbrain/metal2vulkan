@@ -204,7 +204,7 @@ pub(super) fn select(
         return Err(imageblocks());
     };
     let level = storage_level(cx, ops, image)?;
-    let cell_bytes = imageblock::use_imageblock(cx, imageblock::CellUse::Read)?;
+    let cell_bytes = imageblock::use_imageblock(cx, imageblock::CellUse::Cells)?;
     let roots_ok = cx
         .memory
         .roots_of(ptr)

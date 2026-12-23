@@ -63,7 +63,7 @@ use crate::pipeline::stage_io::{
 use crate::pipeline::sym::{
     AccelerationStructureLevel, AirUserKey, Axis, CombinedSampler, HandleClass, ImageAccess,
     ImageDim, ImageHandleClass, PushField, ResourceKind, ResourceSlot, SampledType, SamplerRef,
-    SlotClass, SlotRef, SpecKey, Stage, StorageFormatClass, Symbol, SyntheticBinding, VaryingKey,
+    SlotClass, SlotRef, SpecKey, Stage, StorageFormatClass, Symbol, VaryingKey,
 };
 use crate::pipeline::vertex::{
     PulledAttribute, VertexAttribute, VertexBinding, VertexInputState, VertexStride,
@@ -840,20 +840,14 @@ codec_enum! {
     ImageAccess { Sampled, Storage }
     StorageFormatClass { NotStorage, Unknown, Format(f0) }
     HandleClass { Image(f0), SecondPlane(f0), Sampler { compare, integer }, FunctionTable }
-    SyntheticBinding {
-        Imageblock, TileMemory,
-    }
     ResourceKind {
-        Buffer, Heap(f0), Synthetic(f0), AccelerationStructure(f0), TileAttachment(f0),
-        InputAttachment(f0),
+        Buffer, Heap(f0), AccelerationStructure(f0), InputAttachment(f0),
     }
     AccelerationStructureLevel { Primitive, Instance }
     SamplerRef { Slot(f0), Constexpr(f0) }
     SpecKey {
         LocalSize(f0), FlatLocalSize, MultiRegion, TgLength(f0), SampleCount,
         AmplificationCount, ImageblockWidth, ImageblockHeight,
-        RenderAreaWidth, RenderAreaHeight, TgOffset(f0),
-        TileThreadgroupLength, TileGridWidth,
         ObjectLocalSize(f0), ObjectFlatLocalSize, ObjectMultiRegion,
         DeepThreadgroup,
         WorkgroupSize(f0), TexelBufferWords { stage, handles },
@@ -1219,15 +1213,12 @@ codec_enum! {
         ImageblockSize { cell_bytes },
         RenderTargetArrayLength { layer_dropped }, StageInRegion,
         StageInStride { layout },
-        TileFunction, TileAttachmentFormat { color, format },
+        TileFunction,
         StorageTextureNumericType { slot },
         AccelerationStructureInstanceCount { slot },
         PredicationVote, ViewportCount,
-        AliasedImageblock { data_size },
         CallStackDepth { depth },
         OpenClMode,
-        TileThreadgroupMemory { index },
-        TileImageblock { data_size, alignment },
         AmplificationDraws { layered, viewports },
         FoldedGroups,
         ZeroedColor { color, format },
@@ -1431,8 +1422,7 @@ codec_enum! {
         ExtendedRangeDocumentedPadding,
     }
     BindingSource {
-        Buffer(f0), Synthetic { stage, binding }, IdentityArray,
-        AccelerationStructure { slot, level }, TileAttachment(f0), InputAttachment(f0),
+        Buffer(f0), IdentityArray, AccelerationStructure { slot, level }, InputAttachment(f0),
     }
     VertexStride { Static(f0), PerBind }
 }

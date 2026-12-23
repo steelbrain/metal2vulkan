@@ -169,22 +169,6 @@ impl HandleClass {
     }
 }
 
-/// A binding the translator adds that has no Metal slot.
-#[non_exhaustive]
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
-pub enum SyntheticBinding {
-    /// The render pass's imageblock storage: a coherent `R32Uint` 2D-array storage image whose
-    /// layer `w` holds word `w` of every pixel's imageblock cell, which a tile dispatch whose
-    /// function's explicit imageblock stands alone stages its tile's cells from and back.
-    Imageblock,
-    /// The render pass's tile threadgroup memory: a storage buffer of words holding each tile's
-    /// `SpecKey::TileThreadgroupLength` bytes, tile `(x, y)` at tile index
-    /// `x + y · SpecKey::TileGridWidth`, which the pass keeps across its draws and tile
-    /// dispatches and starts at zero (`RuntimeFact::TileThreadgroupMemory`).
-    TileMemory,
-}
-
 /// What kind of resource a [`ResourceSlot`] names.
 #[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -192,13 +176,9 @@ pub enum SyntheticBinding {
 pub enum ResourceKind {
     Buffer,
     Heap(HandleClass),
-    Synthetic(SyntheticBinding),
     /// The acceleration structure bound at the stage's `[[buffer(n)]]` slot
     /// `ResourceSlot::index`, which holds structures of this level.
     AccelerationStructure(AccelerationStructureLevel),
-    /// A tile function's color attachment of this color index, as a storage image the
-    /// function's tile staging loads and stores.
-    TileAttachment(u32),
     /// A fragment function's input attachment of this colour index, the colour attachment its
     /// render pass object takes as the input attachment of the same index
     /// (`LoweringInputs::input_attachments`): binding `c` of `pipeline::INPUT_ATTACHMENT_SET`.
@@ -338,19 +318,6 @@ pub enum SpecKey {
     ImageblockWidth,
     /// The compute encoder's imageblock height (`setImageblockWidth:height:`, default 0).
     ImageblockHeight,
-    /// The width of the render area a tile dispatch covers (`renderTargetWidth`, default 0).
-    RenderAreaWidth,
-    /// The height of the render area a tile dispatch covers (`renderTargetHeight`, default 0).
-    RenderAreaHeight,
-    /// The byte offset of a tile function's threadgroup argument `i` in its tile's
-    /// threadgroup memory (`setThreadgroupMemoryLength:offset:atIndex:`, default 0).
-    TgOffset(u32),
-    /// The bytes of each tile's threadgroup memory: the render pass's `threadgroupMemoryLength`
-    /// rounded up to 16 (default 0).
-    TileThreadgroupLength,
-    /// The tiles across the render pass's render area, `ceil(width / tile width)` (default 0):
-    /// the stride of a tile row in `SyntheticBinding::TileMemory`.
-    TileGridWidth,
     /// An object function's threads per threadgroup on one axis (`threadsPerObjectThreadgroup`):
     /// its `LocalSize`, a key of its own so that a mesh render pipeline's object and mesh
     /// threadgroups take separate sizes.

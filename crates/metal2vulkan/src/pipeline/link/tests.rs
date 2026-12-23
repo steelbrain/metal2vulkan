@@ -18,9 +18,7 @@ use crate::pipeline::interface::{StageDescriptor, StageSpec};
 use crate::pipeline::stage_io::{
     Interpolation, IoNumeric, IoRole, IoType, IoVariable, Sampling, StageBuiltin, StageIo,
 };
-use crate::pipeline::sym::{
-    AirUserKey, HandleClass, ImageAccess, ImageDim, PushField, SyntheticBinding,
-};
+use crate::pipeline::sym::{AirUserKey, HandleClass, ImageAccess, ImageDim, PushField};
 use crate::spirv::builder::ModuleBuilder;
 use crate::spirv::ids::{GlobalId, TypeId};
 use crate::spirv::ir::{
@@ -284,23 +282,6 @@ pub(super) fn image(b: &mut ModuleBuilder, dim: Dim, usage: ImageUsage) -> TypeI
     .expect("image")
 }
 
-/// Declare an opaque resource of type `ty` (or a descriptor array of `count` of them).
-pub(super) fn opaque(b: &mut ModuleBuilder, slot: ResourceSlot, ty: TypeId, count: u64) {
-    let ty = if count > 1 {
-        let len = u32_const(b, count);
-        b.ty(Type::Array {
-            elem: ty,
-            len,
-            stride: None,
-        })
-        .expect("descriptor array")
-    } else {
-        ty
-    };
-    b.resource(slot, StorageClass::UniformConstant, ty)
-        .expect("opaque resource");
-}
-
 /// Finish `b` with an empty entry of `model` (a compute entry takes its local size from the
 /// `LocalSize` spec composite).
 pub(super) fn finish(mut b: ModuleBuilder, model: ExecModel) -> TypedModule {
@@ -350,15 +331,7 @@ fn the_contract_reads_descriptor_types_counts_and_spec_constants() {
     let k = Stage::Kernel;
     let mut b = ModuleBuilder::new();
     ssbo(&mut b, res(k, ResourceKind::Buffer, 3));
-    let synthetic = ResourceKind::Synthetic(SyntheticBinding::TileMemory);
-    ubo(&mut b, res(k, synthetic, 0), 2);
-    let storage = image(&mut b, Dim::D2, ImageUsage::Storage);
-    opaque(
-        &mut b,
-        res(k, ResourceKind::TileAttachment(1), 0),
-        storage,
-        1,
-    );
+    ubo(&mut b, res(k, ResourceKind::Buffer, 4), 2);
     let sampled = image(&mut b, Dim::D2, ImageUsage::Sampled);
     heap_array(
         &mut b,
@@ -399,12 +372,7 @@ fn the_contract_reads_descriptor_types_counts_and_spec_constants() {
         .collect();
     let mut want = vec![
         (res(k, ResourceKind::Buffer, 3), T::STORAGE_BUFFER, 1),
-        (res(k, synthetic, 0), T::UNIFORM_BUFFER, 1),
-        (
-            res(k, ResourceKind::TileAttachment(1), 0),
-            T::STORAGE_IMAGE,
-            1,
-        ),
+        (res(k, ResourceKind::Buffer, 4), T::UNIFORM_BUFFER, 1),
         (
             res(k, heap(ImageDim::D2, ImageAccess::Sampled), 0),
             T::SAMPLED_IMAGE,
@@ -548,11 +516,7 @@ fn bindings_and_spec_ids_are_dense_and_exact() {
         vec![
             StageDescriptor::new(res(fr, ResourceKind::Buffer, 0), T::UNIFORM_BUFFER, 1),
             StageDescriptor::new(res(fr, ResourceKind::Buffer, 2), T::STORAGE_BUFFER, 1),
-            StageDescriptor::new(
-                res(fr, ResourceKind::Synthetic(SyntheticBinding::TileMemory), 0),
-                T::UNIFORM_BUFFER,
-                1,
-            ),
+            StageDescriptor::new(res(fr, ResourceKind::Buffer, 3), T::UNIFORM_BUFFER, 1),
         ],
         vec![
             StageSpec::new(SpecKey::SampleCount, 4, 1),
@@ -585,10 +549,11 @@ fn bindings_and_spec_ids_are_dense_and_exact() {
     }
     assert_eq!(
         set.bindings[4].source,
-        BindingSource::Synthetic {
+        BindingSource::Buffer(SlotRef {
             stage: fr,
-            binding: SyntheticBinding::TileMemory
-        }
+            class: SlotClass::Buffer,
+            index: 3
+        })
     );
     assert_eq!(
         l.table.spec,

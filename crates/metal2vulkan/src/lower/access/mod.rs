@@ -843,8 +843,6 @@ pub struct AccessPlan {
     /// and `uvec4` units. The slot gets a view of each that its final view kind holds
     /// (`views::UnitViews::declare`).
     pub units: BTreeMap<usize, Units>,
-    /// A tile function's attachments and the ones it stages ([`tile`]).
-    pub tile: Option<tile::TilePlan>,
     /// The handle loads of indirect-command objects whose every use is an encoder operand
     /// ([`object::plan_objects`]): each is its field's word, a `u64`.
     pub objects: BTreeSet<InstId>,
@@ -942,8 +940,6 @@ pub struct Declared {
     pub blob: Option<crate::memory::blob::ModuleWords>,
     /// The unit views of each accessed slot, by memory-plan slot index.
     pub units: Vec<views::UnitViews>,
-    /// A tile function's attachment images and render area ([`tile`]).
-    pub tile: tile::TileDecl,
 }
 
 /// Plan a used resource parameter (buffer, argument buffer, threadgroup, indirect constant).
@@ -1464,7 +1460,6 @@ fn plan_regions(cx: &mut SelectCx<'_>, sources: &[SlotRef]) -> Result<(), Error>
     if !sources.is_empty()
         || cx.inputs.stage_input.is_some()
         || cx.inputs.tile_attachments.is_some()
-        || cx.families.access.tile.is_some()
     {
         return Err(Unsupported::not_implemented(Feature::GpuEncodedIndirectCommands).into());
     }
@@ -1590,7 +1585,6 @@ pub fn declare(
             Some(b) => Some(crate::memory::blob::declare(mb, b)?),
             None => None,
         },
-        tile: tile::declare(mb, &plan.families.access)?,
         ..Declared::default()
     };
     for (i, s) in plan.slots.iter().enumerate() {

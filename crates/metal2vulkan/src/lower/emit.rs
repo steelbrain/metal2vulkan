@@ -1750,16 +1750,7 @@ pub fn emit_module(e: &Entry, plan: &Plan, m: &mut Meter) -> Result<Emitted, Err
             (r, None) => r?,
         };
         grown?;
-        // The tile staging's entry-wrapper hook: a tile function that stages an attachment runs
-        // `body` between the loads and the stores of its tile's cells.
         let mut wrapper = em.cx.for_new_function();
-        let func = match (
-            access::tile::wrap_entry(&mut wrapper, &mut mb, func),
-            &wrapper.fault,
-        ) {
-            (_, Some(fault)) => return Err(fault.clone()),
-            (r, None) => r?,
-        };
         // An object or mesh function's wrapper: its grid's launch, or its outputs'
         // initialization and the culling of the slots past its count.
         let func = match (
