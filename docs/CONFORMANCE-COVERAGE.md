@@ -43,7 +43,7 @@ Its limits, measured rather than asserted:
 | committed recordings | 1694 |
 | distinct SDK items the Metal leg reaches, of any status | 818 |
 | of those, reached only where this cannot name the family | 3 |
-| ledger rows (a case whose gap is recorded) | 9802 |
+| ledger rows (a case whose gap is recorded) | 9803 |
 | declared crossings of the option space (pairs put to Metal at once) | 26 |
 | declared crossings that are no pair of it (a boolean or numeric field, or one type in two slots) | 31 |
 
@@ -3373,6 +3373,7 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `format-copies-rgba8-to-d32f` | An accepted difference: Metal documents the copy as invalid, and rt refuses it typed. Apple's copy(from:sourceSlice:sourceLevel:sourceOrigin:sourceSize:to:desti… |
 | `format-copies-s8-to-r8i` | An accepted difference: Metal documents the copy as invalid, and rt refuses it typed. Apple's copy(from:sourceSlice:sourceLevel:sourceOrigin:sourceSize:to:desti… |
 | `format-copies-s8-to-r8u` | An accepted difference: Metal documents the copy as invalid, and rt refuses it typed. Apple's copy(from:sourceSlice:sourceLevel:sourceOrigin:sourceSize:to:desti… |
+| `half-derivatives` | The device's own answer (rule 1), within `PrecisionNote::NativeHalfConversion` (docs/API.md: NVIDIA's compiler folds the conversion pair even under the float co… |
 | `half-read-nans-r16f` | The device's own answer (rule 1): a `float` nearest sample of a 16-bit float texel's NaN. Metal answers the canonical 0x7fc00000; lavapipe's decode keeps the Na… |
 | `half-read-nans-r16f` | The device's own answer (rule 1): a `float` read of a 16-bit float texel's NaN. Metal answers the canonical 0x7fc00000; lavapipe's decode keeps the NaN's payloa… |
 | `half-read-nans-rg16f` | The device's own answer (rule 1): a `float` nearest sample of a 16-bit float texel's NaN. Metal answers the canonical 0x7fc00000; lavapipe's decode keeps the Na… |
