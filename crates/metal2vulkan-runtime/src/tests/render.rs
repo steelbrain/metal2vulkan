@@ -9,6 +9,8 @@
 //! - Filled past a cap of 2, the map holds 2 render contents and forgets the least recently used,
 //!   which lives while a state holds it and goes once that state does; a forgotten content
 //!   compiles again, and one the map holds does not.
+//! - A content whose render pass object the driver fails to make is no content alive: the gauge
+//!   stays as it was, and the next state of that descriptor makes it.
 //! - More than one sample is refused by kind, making no `VkPipeline`.
 //! - A fragment function that reads its `[[sample_id]]` makes its state, on the floor's
 //!   `sampleRateShading`.
@@ -33,7 +35,7 @@
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
     use crate::cache::{hex, read_record};
-    use crate::tests::command::on_device::{each_device, within};
+    use crate::tests::command::on_device::{each_device, each_device_with, within};
     use crate::tests::draw::on_device::{forms, ABSENT_READ};
     use crate::tests::labels::Label;
     use crate::tests::{devices_of_the_cfgs_kind, keeps_a_blob, keeps_creations};
@@ -319,6 +321,40 @@ mod on_device {
             println!(
                 "{name}: the map held 2 of 3 render contents, and freed a forgotten one with its state"
             );
+        });
+    }
+
+    /// A state whose content fails to be made, as the driver has no memory for one of its render
+    /// pass objects, leaves the gauge of contents alive as it was; the state made again counts
+    /// one, which goes with the device. Each device runs through the view without the attachment
+    /// feedback loop, whose contents alone take render pass objects.
+    #[test]
+    fn every_device_without_the_loop_counts_no_content_whose_make_failed() {
+        let Some(library) = library() else {
+            return;
+        };
+        let d = descriptor(&library, "colored_fragment", PixelFormat::BGRA8Unorm);
+        let view = || DeviceOptions {
+            without: crate::floor::ATTACHMENT_READ_EXTENSIONS,
+            ..DeviceOptions::default()
+        };
+        each_device_with(Label::RenderContentUnmade, view, |name, _, device| {
+            let counters = device.counters();
+            let contents = || counters.gauges().render_contents;
+            let failing = &device.core().fail_render_passes;
+            failing.store(1, std::sync::atomic::Ordering::Relaxed);
+            match device.new_render_pipeline_state(&d, crate::tests::no_constexpr_samplers) {
+                Err(Error::Vulkan { call, .. }) => {
+                    assert_eq!(call, "vkCreateRenderPass2", "{name}: the call that failed")
+                }
+                Err(error) => panic!("{name}: {error}"),
+                Ok(_) => panic!("{name}: made"),
+            }
+            assert_eq!(contents(), 0, "{name}: no content was made");
+            let made_state = state(name, &device, &d);
+            assert_eq!(contents(), 1, "{name}: the content made again");
+            drop(made_state);
+            println!("{name}: a content whose render pass object failed is not counted");
         });
     }
 

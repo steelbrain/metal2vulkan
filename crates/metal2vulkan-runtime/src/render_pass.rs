@@ -287,10 +287,18 @@ impl Shape {
             .collect()
     }
 
-    /// Makes the render pass object on `core`'s device.
+    /// Makes the render pass object on `core`'s device. For the device tests, the make fails out of
+    /// device memory in place of the driver's call while `Core::fail_render_passes` takes one.
     ///
     /// Err: [`Error::Vulkan`] where it cannot be made.
     fn make(&self, core: &Arc<Core>) -> Result<Arc<Object>, Error> {
+        #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+        if crate::record::fails(&core.fail_render_passes) {
+            return Err(Error::Vulkan {
+                call: "vkCreateRenderPass2",
+                result: vk::Result::ERROR_OUT_OF_DEVICE_MEMORY,
+            });
+        }
         let reference = |at: Option<u32>, layout, aspect| {
             vk::AttachmentReference2::default()
                 .attachment(at.unwrap_or(vk::ATTACHMENT_UNUSED))
