@@ -3037,7 +3037,11 @@ category, and says what makes an operation carry the note and what may differ. E
   on lavapipe, the RX 7900 XTX, RX 550 and 780M, the Iris Xe, the RTX 3090, 2080 and 5080 and
   KosmicKrisp on the M3; over the gradient up to 0.0248 on each. No other range and matrix is
   recorded (video range with BT.601 or BT.709, full range with BT.709 or BT.2020): the cause is the
-  same, and the size is not known. The conformance ledger holds each venue's differences.
+  same, and the size is not known. `RGB10_420_2P`'s bound over 12 x 6 texels of 10-bit noise codes
+  under edge, border and mirror addressing (an `x420` surface, `ycbcr-plane-samples-x420-codes-*`)
+  is up to 0.1424 on the RTX 2080 and 5080, 0.1418 on the RX 550 and 780M, the Iris Xe and
+  KosmicKrisp on the M3, and 0.1408 on lavapipe; its nearest samples, gathers and reads are Metal's
+  on each of them. The conformance ledger holds each venue's differences.
 - `metal2vulkan-degrade-linked-sampler-numbering` (precision).
   `PrecisionNote::LinkedSamplerNumbering`: The sampler resource IDs a pipeline state takes for the
   constexpr samplers of the visible functions its stage links may be other than Metal's: two or more
