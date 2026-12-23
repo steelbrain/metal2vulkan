@@ -11613,8 +11613,9 @@ impl Buffer {
     /// [`Gap::TextureView`] of [`TextureViewKind::SecondPlane`].
     ///
     /// Err: [`Gap::TextureFormat`] for a format not held as its planes;
-    /// [`Refusal::YCbCrTargetExtent`] for an `RGB8_420_2P` texture of `RenderTarget` usage, or of
-    /// Metal's unknown usage, of an odd width or height, which Metal does not make;
+    /// [`Refusal::YCbCrTargetExtent`] for an `RGB8_420_2P` or `RGB10_420_2P` texture of
+    /// `RenderTarget` usage, or of Metal's unknown usage, of an odd width or height, which Metal
+    /// does not make;
     /// [`Gap::YCbCrPlanes`] on a device whose limits hold no second-plane array
     /// (`DeviceProfile::second_planes`) and for a swizzle other than each channel's own. Also
     /// [`Gap::TextureOverBuffer`] for a texture
@@ -11645,16 +11646,12 @@ impl Buffer {
             .subsampling
             .halved();
         // Metal makes no render target whose halved chroma would cover half a texel, Metal's
-        // unknown usage included: an `RGB8_420_2P` one of an odd width or height
+        // unknown usage included: an `RGB8_420_2P` or `RGB10_420_2P` one of an odd width or height
         // (`Refusal::YCbCrTargetExtent`). A converted 4:2:0 texture of an odd size is made, and
         // its planes take no store: a pass into it is refused (`YCbCrPlanesGap::RenderTarget`).
         let odd = (halved[0] && d.width % 2 == 1) || (halved[1] && d.height % 2 == 1);
         let layout = ConvertedLayout::of(pf);
-        if renders_planes(pf)
-            && layout.is_none()
-            && odd
-            && usage_taken(&d).contains(TextureUsage::RENDER_TARGET)
-        {
+        if layout.is_none() && odd && usage_taken(&d).contains(TextureUsage::RENDER_TARGET) {
             return Err(Error::Refused(Refusal::YCbCrTargetExtent {
                 pixel_format: pf,
                 width: d.width,

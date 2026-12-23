@@ -1093,14 +1093,16 @@ pub enum Refusal {
         /// The rule it breaks.
         rule: ChromaPairsRule,
     },
-    /// A texture of `RGB8_420_2P` held as its planes
+    /// A texture of `RGB8_420_2P` or `RGB10_420_2P` held as its planes
     /// ([`Buffer::new_ycbcr_texture`](crate::Buffer::new_ycbcr_texture)) of `RenderTarget` usage,
     /// or of Metal's unknown usage, whose width or height is odd: its chroma is halved on both
     /// axes.
     ///
-    /// Basis: metal-measured (the conformance case `ycbcr-plane-targets-odd-makes`, recorded on an
+    /// Basis: metal-measured (the conformance cases `ycbcr-plane-targets-odd-makes` and
+    /// `ycbcr-plane-targets-odd-makes-codes10`, recorded on an
     /// Apple M3 Max, macOS 27.0.1: `newTextureWithDescriptor:iosurface:plane:` of `RGB8_420_2P`
-    /// over a `420f` surface of 7 x 5, 7 x 4 and 8 x 5 returns nil with
+    /// over a `420f` surface, and of `RGB10_420_2P` over an `x420` one, of 7 x 5, 7 x 4 and 8 x 5
+    /// returns nil with
     /// `MTLTextureUsageRenderTarget` beside `MTLTextureUsageShaderRead` and with
     /// `MTLTextureUsageUnknown`, and makes each with `MTLTextureUsageShaderRead` alone; an
     /// `RGB8_444_2P` texture of 7 x 5 is made with render-target usage).
@@ -3064,8 +3066,8 @@ pub enum YCbCrPlanesGap {
     /// the pass's start: one whose usage has no `RenderTarget` (Metal's unknown usage has it),
     /// which Metal's validation refuses too, and a converted 4:2:0 one (`YCBCR8_420_2P`,
     /// `YCBCR10_420_2P`) of an odd width or height, which Metal makes and whose pass's answer is
-    /// not recorded. Also `RGB10_420_2P`, whose 10-bit codes the runtime reads but has no
-    /// pass to store. A converted one whose planes take no store is [`Self::LinearStorage`].
+    /// not recorded. Also any `RGB10_420_2P` one, whose store is not built; Metal makes it of an
+    /// even size. A converted one whose planes take no store is [`Self::LinearStorage`].
     RenderTarget,
     /// A swizzle other than each channel from itself, which would apply to the converted texel.
     Swizzle,

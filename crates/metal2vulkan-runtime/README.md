@@ -4629,13 +4629,17 @@ same colour with the larger mantissas.
   write through a slot is `Gap::StorageElement` at its dispatch. Metal's API validation stops that
   dispatch ("Non-writeable texture format"), but plain Metal runs it, completes the command buffer
   and leaves the texels as they were, where the runtime returns the error at the dispatch. An
-  `RGB8_420_2P` texture of an odd width or height is refused at its making where
+  `RGB8_420_2P` or `RGB10_420_2P` texture of an odd width or height is refused at its making where
   its usage has render target or is Metal's unknown usage (`Refusal::YCbCrTargetExtent`), as Metal
-  makes neither and makes it for shader read alone (the conformance case
-  `ycbcr-plane-targets-odd-makes`, an Apple M3 Max, macOS 27.0.1).
-- `RGB10_420_2P` over `x420` or `xf20` reads Cr, Y and Cb in red, green and blue, each code
-  divided by 1023, and alpha one. Neither the range nor the matrix affects the texel. A pass
-  into this format is refused at the pass's start (`YCbCrPlanesGap::RenderTarget`).
+  makes neither and makes it for shader read alone (the conformance cases
+  `ycbcr-plane-targets-odd-makes` and `ycbcr-plane-targets-odd-makes-codes10`, an Apple M3 Max,
+  macOS 27.0.1).
+- A render pass into an `RGB10_420_2P` texture is refused at its start
+  (`YCbCrPlanesGap::RenderTarget`), its store not built. Metal makes such a texture of an even size
+  with render-target usage, and what a pass stores into one is not recorded. Its reads, samples and gathers are built: red, green and blue are Cr, Y and Cb, each the high ten
+  bits of its 16-bit word over 1023, alpha 1, whatever the surface's range and matrix (the
+  conformance cases `ycbcr-ten-bit-codes-*`, every luma code, the words' low six bits noise, an
+  Apple M3 Max, macOS 27.0.1).
 - A texture of `RGB8_444_2P` or `RGB8_420_2P` held as its planes, of render-target usage or
   Metal's unknown usage, renders through an image of floats of the runtime's: an
   `R16G16B16A16_SFLOAT` image of its size, 8 bytes a texel, whose `half`s hold the pass's values
