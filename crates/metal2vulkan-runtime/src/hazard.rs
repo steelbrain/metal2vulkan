@@ -79,6 +79,8 @@ pub(crate) struct Hazards {
     /// a dispatch used later ([`Ids::first_use`]), by the id that resource has in `marks`: its own
     /// uses depend on them, and two such buffers that share no byte stay apart.
     over: Vec<[u32; 2]>,
+    /// The generation `over` was last marked in: of an older one, it holds nothing.
+    overlaid: u32,
     /// The bytes of the marks of resources that take a shared id in `marks` (a heap's,
     /// [`HeapId`]), of the generation `spanned`, at most [`SPANS`], a mark within an earlier one
     /// left out; of an older generation, none. A conflict through a shared id stands where the
@@ -150,6 +152,7 @@ impl Default for Hazards {
         Hazards {
             marks: Vec::new(),
             over: Vec::new(),
+            overlaid: 0,
             spans: Vec::new(),
             overflowed: false,
             spanned: 0,
@@ -202,7 +205,13 @@ impl Hazards {
     /// buffer's own [`mark`](Self::mark).
     pub(crate) fn mark_over(&mut self, id: u32, access: Access) {
         self.changes += 1;
+        self.overlaid = self.generation;
         set(&mut self.over, self.generation, id, access);
+    }
+
+    /// Whether [`over_dependency`](Self::over_dependency) can find anything.
+    pub(crate) fn overlaid(&self) -> bool {
+        self.overlaid == self.generation
     }
 
     /// Adds the bytes `[start, end)` of an access of a resource that takes the shared id `id`, in
@@ -345,6 +354,7 @@ impl Hazards {
         if self.generation == u32::MAX {
             self.marks.fill([0, 0]);
             self.over.fill([0, 0]);
+            self.overlaid = 0;
             self.spanned = 0;
             self.generation = 0;
             self.arguments_from = 1;

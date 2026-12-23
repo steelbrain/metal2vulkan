@@ -2914,8 +2914,9 @@ impl Accesses<'_> {
     /// Each resource the dispatch of a kernel of `interface` touches, with its access, by its id
     /// in the hazard sets ([`Buffer::tracked_id`], [`Texture::tracked_id`]: a heap's resources
     /// take the heap's) and its own as bytes ([`Buffer::id`], [`Texture::hazard_id`]), the two
-    /// equal but for a resource that takes a shared id; and, with each buffer over an older one's
-    /// bytes, the older one's id and [`OVER`].
+    /// equal but for a resource that takes a shared id. A declaration of a buffer over an older
+    /// one's bytes names the older one too, by its id and [`OVER`]; the slots' are
+    /// [`older`](Self::older)'s.
     pub(crate) fn each<'b>(
         &'b self,
         interface: &'b Interface,
@@ -2942,11 +2943,11 @@ impl Accesses<'_> {
                     .map(move |&([own, tracked], access, ..)| ([tracked, own], access)),
             )
             .chain((self.indirect).map(|([own, tracked], ..)| ([tracked, own], Access::Read)))
-            .chain((self.over.then(|| self.older(interface)).into_iter()).flatten())
     }
 
-    /// The older buffers the slots' buffers and an indirect dispatch's arguments lie over, for
-    /// [`each`](Self::each): the declarations name theirs themselves.
+    /// The older buffers the slots' buffers and an indirect dispatch's arguments lie over, by id
+    /// and [`OVER`], with the dispatch's access of each: none where not [`over`](Self::over), which
+    /// a dispatch asks once.
     fn older<'b>(
         &'b self,
         interface: &'b Interface,
@@ -2965,6 +2966,24 @@ impl Accesses<'_> {
             .chain(textures)
             .chain(indirect)
             .flat_map(|(older, access)| older.iter().map(move |&id| ([id, OVER], access)))
+    }
+
+    /// Adds what the dispatch depends on through the [`older`](Self::older) buffers.
+    #[cold]
+    #[inline(never)]
+    fn depend_on_older(&self, interface: &Interface, hazards: &Hazards, depends: &mut Depends) {
+        for ([id, _], access) in self.older(interface) {
+            depends.on(hazards.dependency(id, access));
+        }
+    }
+
+    /// Marks the [`older`](Self::older) buffers as reached through one over them.
+    #[cold]
+    #[inline(never)]
+    fn mark_older(&self, interface: &Interface, hazards: &mut Hazards) {
+        for ([id, _], access) in self.older(interface) {
+            hazards.mark_over(id, access);
+        }
     }
 
     /// Each resource the dispatch of a kernel of `interface` reaches, as the copies over buffers
@@ -3194,7 +3213,14 @@ impl Building {
         if let Some(again) = again.filter(|again| !ordered || known(again)) {
             #[cfg(debug_assertions)]
             assert!(
-                hazards.hold(accesses.each(interface), again.alone()),
+                hazards.hold(
+                    (accesses.each(interface)).chain(
+                        (accesses.over.then(|| accesses.older(interface)))
+                            .into_iter()
+                            .flatten()
+                    ),
+                    again.alone()
+                ),
                 "a dispatch's accesses, marked by the one before it"
             );
             if ordered {
@@ -3218,19 +3244,23 @@ impl Building {
         let mut writes = false;
         // Sets nothing was marked in since their last barrier hold nothing to depend on.
         if ordered && hazards.touched() {
+            let overlaid = hazards.overlaid();
             for ([tracked, own], access) in accesses.each(interface) {
                 writes |= access.writes();
                 let found = hazards.dependency(tracked, access);
-                if own != tracked && own != OVER {
-                    depends.shared |= found.is_some();
-                } else {
+                if own == tracked || own == OVER {
                     depends.on(found);
+                } else {
+                    depends.shared |= found.is_some();
                 }
                 // What was done to its bytes through a buffer over them that a dispatch used
                 // later, which names it too.
-                if own != OVER {
+                if overlaid && own != OVER {
                     depends.on(hazards.over_dependency(tracked, access));
                 }
+            }
+            if accesses.over {
+                accesses.depend_on_older(interface, hazards, &mut depends);
             }
         }
         // Resources of one heap that lie apart in it share an id and no byte. Beside another
@@ -3259,18 +3289,20 @@ impl Building {
         let alone = !hazards.touched() && accesses.indirect.is_none();
         let (mut writes, mut shares, mut shared) = (false, false, false);
         for ([tracked, own], access) in accesses.each(interface) {
-            // The buffer that names it is among the accesses itself.
-            if own == OVER {
-                hazards.mark_over(tracked, access);
-                continue;
-            }
-            hazards.mark(tracked, access);
             if own == tracked {
                 writes |= access.writes();
+            } else if own == OVER {
+                // The buffer that names it is among the accesses itself.
+                hazards.mark_over(tracked, access);
+                continue;
             } else {
                 shared = true;
                 shares |= access.writes();
             }
+            hazards.mark(tracked, access);
+        }
+        if accesses.over {
+            accesses.mark_older(interface, hazards);
         }
         if shared {
             accesses.mark_bytes(interface, hazards);
