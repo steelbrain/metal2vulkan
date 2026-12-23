@@ -78,12 +78,13 @@ class ParseTests(unittest.TestCase):
 
     def test_keep_passes_a_passing_test_s_card_lines(self):
         # A device test's line naming the form its device took (the exchange's QXCARD, the NaN
-        # test's NANCARD, NANEMU and NANQUAD) is that path's evidence on a card: kept where the test
-        # passes, and only a line that opens with the word.
+        # test's NANCARD, NANEMU and NANQUAD, the fetch tail's TAILCARD) is that path's evidence on
+        # a card: kept where the test passes, and only a line that opens with the word.
         lines = ("    QXCARD RTX binds true exchanges true ballots 1 shuffles 2 wide 2 words 8\n"
                  "    NANCARD RTX tier Direct f32 ok f16 ok\n"
                  "    NANEMU RTX f32 ok f16 skipped\n"
-                 "    NANQUAD RTX f32 ok f16 ok\n")
+                 "    NANQUAD RTX f32 ok f16 ok\n"
+                 "    TAILCARD RTX set 1 fetch tail 70000\n")
         raw = NEXTEST.replace("  stdout ───\n    M2V-MATRIX metric compute/submissions 3\n",
                               "  stdout ───\n    running 1 test\n" + lines
                               + "    not a QXCARD line\n    M2V-MATRIX metric compute/submissions 3\n")

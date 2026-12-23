@@ -261,9 +261,10 @@ HARNESS_ROW = re.compile(r"^(\S+)\s+new\s+\d+\s+~?\d+\s+(\d+\.\d+)\s+(\d+\.\d+)\
 #: a passing test's as well, printed after the run's summary line, where KEEP reads it.
 NEXTEST_OUT = "--success-output final --failure-output final"
 #: The words that open a device test's card line: the line naming the form its device took (the
-#: row_tail exchange's QXCARD; the simd NaN test's NANCARD, NANEMU and NANQUAD), that path's
+#: row_tail exchange's QXCARD; the simd NaN test's NANCARD, NANEMU and NANQUAD; the set-layout
+#: test's TAILCARD, the elements of set 1's fetch tail, 0 without one), that path's
 #: evidence that it ran on the card.
-CARD_LINES = ("QXCARD", "NANCARD", "NANEMU", "NANQUAD")
+CARD_LINES = ("QXCARD", "NANCARD", "NANEMU", "NANQUAD", "TAILCARD")
 #: The awk program a NEXTEST_OUT run's output goes through before a leg keeps it: every line through
 #: the summary line, then the output of a test that did not pass whole, and of a passing test's
 #: output its records, its card lines and, behind the test's name (SKIPPED), its lines that say it

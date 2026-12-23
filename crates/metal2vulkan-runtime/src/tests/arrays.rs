@@ -406,7 +406,8 @@ mod on_device {
 
     /// The floor's last item, asked of the created device: every device of the cfg's kind
     /// supports both of the runtime's set layouts (`vkGetDescriptorSetLayoutSupport`), the empty
-    /// set 0 and set 1 of the arrays, which `Device::new` asks before it makes them.
+    /// set 0 and set 1 of the arrays, which `Device::new` asks before it makes them. Each device
+    /// prints `TAILCARD <device> set 1 fetch tail <elements>`, 0 without the tail.
     #[test]
     fn every_device_supports_the_runtimes_set_layouts() {
         let instance = crate::tests::validation::instance(&[]);
@@ -430,9 +431,7 @@ mod on_device {
                 unsafe { supported(raw, info, 1) }
             })
             .unwrap_or_else(|error| panic!("{name}: {error}"));
-            println!(
-                "floor: {name}: set layouts 0 and 1 supported, set 1 with a fetch tail of {tail}"
-            );
+            println!("TAILCARD {name} set 1 fetch tail {tail}");
             if device.core().translator.profile().second_planes() {
                 with_planes_layout(|info| {
                     // SAFETY: the device is live, with the floor's features.
