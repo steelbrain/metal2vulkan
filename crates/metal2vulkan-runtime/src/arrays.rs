@@ -596,12 +596,7 @@ impl Arrays {
             let storage = storage.or(displaced.then(vk::ImageView::null));
             let second = match looped {
                 Some(view) => Some((view, vk::ImageLayout::ATTACHMENT_FEEDBACK_LOOP_OPTIMAL_EXT)),
-                None => displaced.then(|| {
-                    (
-                        vk::ImageView::null(),
-                        vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL,
-                    )
-                }),
+                None => displaced.then_some(NULL_SAMPLED),
             };
             let mut elements = Elements::texture(sampled, storage, second);
             elements.plane = match (plane, planes) {
@@ -1372,9 +1367,7 @@ impl Made {
         // SAFETY: the device is live, with the update-after-bind features of each binding's type
         // (the floor's). Fall back to no fetch tail if layout support refuses the extra slots.
         let make_layout = |fetch| {
-            let mut counts = layout_counts();
-            counts[SAMPLED_BINDING as usize] += fetch;
-            with_arrays_layout(counts, |info| unsafe {
+            with_arrays_layout(layout_counts(fetch), |info| unsafe {
                 supported(device, info, 1)?;
                 device
                     .create_descriptor_set_layout(info, None)
@@ -1434,28 +1427,12 @@ impl Made {
                 }
             }
         }
-        let sizes = [
-            vk::DescriptorPoolSize {
-                ty: vk::DescriptorType::SAMPLED_IMAGE,
-                descriptor_count: SAMPLED_ELEMENTS + fetch_elements,
-            },
-            vk::DescriptorPoolSize {
-                ty: vk::DescriptorType::STORAGE_IMAGE,
-                descriptor_count: TEXTURES + LEVEL_ELEMENTS,
-            },
-            vk::DescriptorPoolSize {
-                ty: vk::DescriptorType::SAMPLER,
-                descriptor_count: SAMPLER_ARRAYS * SAMPLER_ELEMENTS,
-            },
-            vk::DescriptorPoolSize {
-                ty: vk::DescriptorType::UNIFORM_TEXEL_BUFFER,
-                descriptor_count: TEXTURES,
-            },
-            vk::DescriptorPoolSize {
-                ty: vk::DescriptorType::STORAGE_TEXEL_BUFFER,
-                descriptor_count: TEXTURES,
-            },
-        ];
+        // Each binding's elements: Vulkan adds up the sizes of one type.
+        let counts = layout_counts(fetch_elements);
+        let sizes: [_; 7] = std::array::from_fn(|index| vk::DescriptorPoolSize {
+            ty: BINDINGS[index].1,
+            descriptor_count: counts[index],
+        });
         let info = vk::DescriptorPoolCreateInfo::default()
             .flags(vk::DescriptorPoolCreateFlags::UPDATE_AFTER_BIND)
             .max_sets(1)
@@ -1579,7 +1556,7 @@ pub(crate) fn with_arrays_layout<R>(
     counts: [u32; 7],
     f: impl FnOnce(&vk::DescriptorSetLayoutCreateInfo) -> R,
 ) -> R {
-    let bindings = std::array::from_fn::<_, 7, _>(|index| {
+    let bindings: [_; 7] = std::array::from_fn(|index| {
         let (binding, ty, _) = BINDINGS[index];
         vk::DescriptorSetLayoutBinding::default()
             .binding(binding)
@@ -1587,13 +1564,30 @@ pub(crate) fn with_arrays_layout<R>(
             .descriptor_count(counts[index])
             .stage_flags(vk::ShaderStageFlags::ALL)
     });
-    let flags = [vk::DescriptorBindingFlags::PARTIALLY_BOUND
-        | vk::DescriptorBindingFlags::UPDATE_AFTER_BIND
-        | vk::DescriptorBindingFlags::UPDATE_UNUSED_WHILE_PENDING; 7];
+    with_partial_layout(bindings, true, f)
+}
+
+/// Runs `f` with the layout of `bindings`, each partially bound, and, where `late`, updated after
+/// bind, also while work that uses the set is pending.
+fn with_partial_layout<const N: usize, R>(
+    bindings: [vk::DescriptorSetLayoutBinding; N],
+    late: bool,
+    f: impl FnOnce(&vk::DescriptorSetLayoutCreateInfo) -> R,
+) -> R {
+    use vk::DescriptorBindingFlags as B;
+    use vk::DescriptorSetLayoutCreateFlags as L;
+    let (updates, flags) = match late {
+        true => (
+            B::UPDATE_AFTER_BIND | B::UPDATE_UNUSED_WHILE_PENDING,
+            L::UPDATE_AFTER_BIND_POOL,
+        ),
+        false => (B::empty(), L::empty()),
+    };
+    let each = [B::PARTIALLY_BOUND | updates; N];
     let mut binding_flags =
-        vk::DescriptorSetLayoutBindingFlagsCreateInfo::default().binding_flags(&flags);
+        vk::DescriptorSetLayoutBindingFlagsCreateInfo::default().binding_flags(&each);
     let info = vk::DescriptorSetLayoutCreateInfo::default()
-        .flags(vk::DescriptorSetLayoutCreateFlags::UPDATE_AFTER_BIND_POOL)
+        .flags(flags)
         .bindings(&bindings)
         .push_next(&mut binding_flags);
     f(&info)
@@ -1631,16 +1625,7 @@ pub(crate) fn with_planes_layout<R>(f: impl FnOnce(&vk::DescriptorSetLayoutCreat
         .descriptor_type(vk::DescriptorType::SAMPLED_IMAGE)
         .descriptor_count(PLANE_ELEMENTS)
         .stage_flags(vk::ShaderStageFlags::ALL)];
-    let flags = [vk::DescriptorBindingFlags::PARTIALLY_BOUND
-        | vk::DescriptorBindingFlags::UPDATE_AFTER_BIND
-        | vk::DescriptorBindingFlags::UPDATE_UNUSED_WHILE_PENDING];
-    let mut binding_flags =
-        vk::DescriptorSetLayoutBindingFlagsCreateInfo::default().binding_flags(&flags);
-    let info = vk::DescriptorSetLayoutCreateInfo::default()
-        .flags(vk::DescriptorSetLayoutCreateFlags::UPDATE_AFTER_BIND_POOL)
-        .bindings(&bindings)
-        .push_next(&mut binding_flags);
-    f(&info)
+    with_partial_layout(bindings, true, f)
 }
 
 /// Runs `f` with set 3's layout, the input attachments' ([`INPUT_ATTACHMENT_SET`]): binding `c`
@@ -1657,13 +1642,7 @@ pub(crate) fn with_inputs_layout<R>(f: impl FnOnce(&vk::DescriptorSetLayoutCreat
             .descriptor_count(1)
             .stage_flags(vk::ShaderStageFlags::FRAGMENT)
     });
-    let flags = [vk::DescriptorBindingFlags::PARTIALLY_BOUND; IN_PLACE_COLORS as usize];
-    let mut binding_flags =
-        vk::DescriptorSetLayoutBindingFlagsCreateInfo::default().binding_flags(&flags);
-    let info = vk::DescriptorSetLayoutCreateInfo::default()
-        .bindings(&bindings)
-        .push_next(&mut binding_flags);
-    f(&info)
+    with_partial_layout(bindings, false, f)
 }
 
 /// Set 2's pool and its one set, of `layout` ([`with_planes_layout`]), every element written a
@@ -1726,12 +1705,12 @@ const NULL_SAMPLED: Sampled = (
 );
 
 /// The elements of each binding of set 1's layout, by [`BINDINGS`]: theirs, the sampled-texture
-/// array's [`SAMPLED_ELEMENTS`], the storage-texture array's level elements past its textures,
+/// array's [`SAMPLED_ELEMENTS`] and its `fetch` elements past them, the storage-texture array's level elements past its textures,
 /// each sampler array's [`SAMPLER_ELEMENTS`], its variant elements past the [`SAMPLERS`] a
 /// pipeline's layout names.
-pub(crate) fn layout_counts() -> [u32; 7] {
+pub(crate) fn layout_counts(fetch: u32) -> [u32; 7] {
     let mut counts = BINDINGS.map(|(_, _, count)| count);
-    counts[SAMPLED_BINDING as usize] = SAMPLED_ELEMENTS;
+    counts[SAMPLED_BINDING as usize] = SAMPLED_ELEMENTS + fetch;
     counts[STORAGE_BINDING as usize] = TEXTURES + LEVEL_ELEMENTS;
     for array in 0..SAMPLER_ARRAYS {
         counts[(FIRST_SAMPLER_BINDING + array) as usize] = SAMPLER_ELEMENTS;

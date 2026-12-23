@@ -423,9 +423,8 @@ mod on_device {
             let empty = vk::DescriptorSetLayoutCreateInfo::default();
             // SAFETY: the device is live, with the floor's features.
             unsafe { supported(raw, &empty, 0) }.unwrap_or_else(|error| panic!("{name}: {error}"));
-            let mut counts = layout_counts();
             let tail = device.core().arrays.fetch_elements;
-            counts[crate::arrays::SAMPLED_BINDING as usize] += tail;
+            let counts = layout_counts(tail);
             with_arrays_layout(counts, |info| {
                 // SAFETY: the device is live, with the floor's features.
                 unsafe { supported(raw, info, 1) }
