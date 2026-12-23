@@ -5,6 +5,7 @@
 
 use crate::pipeline::DispatchVariant;
 use crate::shadow::Copied;
+use crate::unsubmitted::UnsubmittedCause;
 use crate::{MemoryClass, PixelFormat, TextureUsage};
 use ash::vk;
 use metal2vulkan::cache::Hash256;
@@ -1418,8 +1419,8 @@ struct Atomics {
     commit_lock_wait_max_nanos: AtomicU64,
     longest_unsubmitted_nanos: AtomicU64,
     /// The longest wait from a commit to its scheduling ([`Counters::unsubmitted_for`]): its
-    /// nanoseconds, and the host time of its commit.
-    longest_unsubmitted: Mutex<(u64, u64)>,
+    /// nanoseconds, the host time of its commit, and its cause.
+    longest_unsubmitted: Mutex<(u64, u64, UnsubmittedCause)>,
     over_copies: AtomicU64,
     over_copy_bytes: AtomicU64,
     over_copies_imported: AtomicU64,
@@ -2065,8 +2066,14 @@ impl Counters {
     }
 
     /// A command buffer committed at the host time `committed` and not yet scheduled at `now`, or
-    /// scheduled then ([`Metrics::longest_unsubmitted_nanos`]).
-    pub(crate) fn unsubmitted_for(&self, committed: u64, now: u64) {
+    /// scheduled then ([`Metrics::longest_unsubmitted_nanos`]), for what `cause` answers, asked
+    /// only where the wait is the longest so far.
+    pub(crate) fn unsubmitted_for(
+        &self,
+        committed: u64,
+        now: u64,
+        cause: impl FnOnce() -> UnsubmittedCause,
+    ) {
         let nanos = now.saturating_sub(committed);
         let a = &self.atomics;
         // As a part's longest call ([`Counters::timed`]): only a wait past the longest so far
@@ -2074,7 +2081,7 @@ impl Counters {
         if nanos > a.longest_unsubmitted_nanos.fetch_max(nanos, Relaxed) {
             let mut record = (a.longest_unsubmitted.lock()).unwrap_or_else(PoisonError::into_inner);
             if nanos > record.0 {
-                *record = (nanos, committed);
+                *record = (nanos, committed, cause());
             }
         }
     }
@@ -3107,7 +3114,7 @@ impl Counters {
         ]
         .map(first_use);
         let made_ahead = (a.made_ahead.each_ref()).map(|n| n.load(Relaxed));
-        // The longest wait and its commit's time, one record's, so the two are of one wait.
+        // The longest wait, its commit's time and its cause, one record's, so all are of one wait.
         let unsubmitted = *(a.longest_unsubmitted.lock()).unwrap_or_else(PoisonError::into_inner);
         let word_pipelines = (a.word_pipelines_made.each_ref()).map(|n| n.load(Relaxed));
         let finished = (a.finished.each_ref()).map(|n| n.load(Relaxed));
@@ -3362,6 +3369,7 @@ impl Counters {
             commit_lock_wait_max_nanos: a.commit_lock_wait_max_nanos.load(Relaxed),
             longest_unsubmitted_nanos: unsubmitted.0,
             longest_unsubmitted_at: unsubmitted.1,
+            longest_unsubmitted_cause: unsubmitted.2,
             over_copies: a.over_copies.load(Relaxed),
             over_copy_bytes: a.over_copy_bytes.load(Relaxed),
             over_copies_imported: a.over_copies_imported.load(Relaxed),
@@ -4732,6 +4740,10 @@ pub struct Metrics {
     /// there and lasted those nanoseconds. Read with it, a pair of the same wait; 0 where no wait
     /// was recorded. Metal has no counterpart.
     pub longest_unsubmitted_at: u64,
+    /// What took the most of the wait
+    /// [`longest_unsubmitted_nanos`](Self::longest_unsubmitted_nanos) is, read with it;
+    /// [`UnsubmittedCause::None`] where no wait was recorded. Metal has no counterpart.
+    pub longest_unsubmitted_cause: UnsubmittedCause,
     /// Copies a draw that reads an attachment of its own pass through a texture makes into the
     /// image's shadow first, which Metal does not make: on a device without the attachment feedback
     /// loop, and on every device for a surface plane or a texture in place over a buffer whose

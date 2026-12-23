@@ -87,6 +87,7 @@ mod texture;
 mod tiled;
 mod times;
 mod unordered;
+mod unsubmitted;
 mod visibility;
 
 pub use arrays::{IndexClass, IndexGrant, ResourceId};
@@ -204,3 +205,4 @@ pub use texture::{
     Texture, TextureContentsInfo, TextureDescriptor,
 };
 pub use times::{host_time, HOST_DOMAIN};
+pub use unsubmitted::UnsubmittedCause;

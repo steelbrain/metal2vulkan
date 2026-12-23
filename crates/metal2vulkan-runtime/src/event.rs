@@ -62,6 +62,9 @@ pub(crate) struct EventInner {
 pub(crate) struct EventState {
     /// The highest value of a signal handed to `vkQueueSubmit2`.
     pub(crate) submitted: u64,
+    /// The host time of the commit of the command buffer whose signal that is, for the cause of a
+    /// wait it ends (`crate::unsubmitted`).
+    pub(crate) signaller: u64,
     /// The highest value the host set.
     pub(crate) floor: u64,
     /// The value of the last signal a round of the completion side has seen complete.
@@ -95,6 +98,7 @@ impl Device {
                 core: Arc::clone(core),
                 state: Mutex::new(EventState {
                     submitted: 0,
+                    signaller: 0,
                     floor: 0,
                     observed: 0,
                     pending: VecDeque::new(),
@@ -423,9 +427,10 @@ impl EventState {
     }
 
     /// From the submit thread: a signal of `value`, above every one before it, staged in a group
-    /// not yet submitted.
-    pub(crate) fn staged(&mut self, value: u64) {
+    /// not yet submitted, of a command buffer committed at the host time `committed`.
+    pub(crate) fn staged(&mut self, value: u64, committed: u64) {
         self.submitted = value;
+        self.signaller = committed;
         self.pending.push_back((UNSUBMITTED, value));
     }
 

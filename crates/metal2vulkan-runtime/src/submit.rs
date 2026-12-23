@@ -92,6 +92,7 @@ use crate::staging::{At, Oldest, Region, Stage, BAND_LEN, REGIONS, REGION_LEN};
 use crate::texture::{Homing, Image, OverCopy, Restoring, TextureInner, TextureObject, Zeroing};
 use crate::tiled;
 use crate::times;
+use crate::unsubmitted::{self, By, Spent, UnsubmittedCause};
 use ash::vk;
 use std::cell::Cell;
 use std::collections::{HashMap, VecDeque};
@@ -326,6 +327,11 @@ pub(crate) struct WorkState {
     dropped: bool,
     /// The command buffers scheduled while held for room so far ([`WorkState::hold`]).
     holds: u64,
+    /// How long the submit thread was busy with submissions and scheduled handlers, for the cause
+    /// of a command buffer's wait, and what it has been busy with since a host time not counted
+    /// yet ([`WorkState::busy_until`]).
+    spent: Spent,
+    busy: Option<(u64, By)>,
     /// The textures over a buffer no host write reaches in an image of their own, and what each
     /// owes its copy in.
     private_overs: PrivateOvers,
@@ -400,9 +406,21 @@ struct Fifo {
     /// the next retires no earlier.
     behind: u64,
     /// Its head's segment the submit thread holds for an event's value neither set nor promised
-    /// by a submitted signal, as the command buffer's number and the segment's index, and the
-    /// host time the thread, with nothing left to stage, found it so ([`WorkState::mark_holds`]).
-    held_since: Option<(u64, usize, u64)>,
+    /// by a submitted signal, found so with nothing left to stage ([`WorkState::mark_holds`]).
+    held_since: Option<Hold>,
+    /// How long its heads were held at events' waits, for the cause of a command buffer's wait.
+    spent: Spent,
+}
+
+/// A queue's head held at an event's wait.
+#[derive(Clone, Copy)]
+struct Hold {
+    /// The command buffer's number and the segment's index.
+    at: (u64, usize),
+    /// The first of the segment's waits then unmet.
+    wait: usize,
+    /// The host time the thread found it so.
+    since: u64,
 }
 
 struct Entry {
@@ -904,6 +922,11 @@ struct Batch {
     /// It was held as a pass ended, its queue without room ([`room`]); once closed, that it goes
     /// because a completion left room (`Metrics::held_starts`).
     held: bool,
+    /// What its queue and the submit thread had spent as it went, and the host time from which
+    /// the thread is busy with it, scheduled handlers first where it says [`By::Handler`]: what
+    /// a command buffer of it scheduled once submitted waited for (`crate::unsubmitted`).
+    spent: Spent,
+    began: Option<(u64, By)>,
     /// Events it signals that the completion thread is not yet watching.
     watch: Vec<Arc<EventInner>>,
     /// What its segments wrote of buffers under textures over a buffer in an image of their own
@@ -1052,9 +1075,19 @@ enum Joined {
 
 impl Joined {
     /// `cb` scheduled at `now`: its scheduled handlers, taken of `pending`, where it has any.
-    fn scheduled(cb: &Arc<CbInner>, pending: &mut Pending, now: u64) -> Option<Joined> {
+    /// `spent` is what its queue and the submit thread have spent.
+    fn scheduled(
+        cb: &Arc<CbInner>,
+        pending: &mut Pending,
+        now: u64,
+        spent: (&Spent, &Spent),
+    ) -> Option<Joined> {
         let handlers = std::mem::take(&mut pending.handlers.scheduled);
-        cb.scheduled(now, !handlers.is_empty());
+        let (committed, since) = (pending.committed, pending.since);
+        cb.scheduled(now, !handlers.is_empty(), || {
+            let spent = spent.0.with(spent.1);
+            unsubmitted::cause(now.saturating_sub(committed), &since, &spent)
+        });
         (!handlers.is_empty()).then(|| Joined::Scheduled(Arc::clone(cb), handlers))
     }
 }
@@ -1093,6 +1126,8 @@ impl Work {
                 ended: false,
                 dropped: false,
                 holds: 0,
+                spent: Spent::default(),
+                busy: None,
                 private_overs: PrivateOvers::default(),
                 #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
                 lost_at: 0,
@@ -1991,8 +2026,7 @@ impl Work {
         (state.fifos.iter())
             .filter(|fifo| {
                 (fifo.head()).is_some_and(|pending| {
-                    (fifo.held_since)
-                        .is_some_and(|(seq, next, _)| (seq, next) == (pending.seq, pending.next))
+                    (fifo.held_since).is_some_and(|hold| hold.at == (pending.seq, pending.next))
                 })
             })
             .count()
@@ -2534,6 +2568,7 @@ impl WorkState {
                     send_through: 0,
                     behind: 0,
                     held_since: None,
+                    spent: Spent::default(),
                 });
                 self.fifos.len() - 1
             }
@@ -2567,14 +2602,23 @@ impl WorkState {
     pub(crate) fn commit(
         &mut self,
         cb: &Arc<CbInner>,
-        pending: Pending,
+        mut pending: Pending,
         error: Option<CommandBufferError>,
     ) {
         self.dirty = true;
-        let enqueued = (self.fifo(&cb.queue).entries.iter_mut())
-            .find(|entry| Arc::ptr_eq(&entry.cb, cb) && entry.pending.is_none());
+        let thread = self.spent;
+        let fifo = self.fifo(&cb.queue);
+        pending.since.spent = fifo.spent.with(&thread);
+        let mut entries = fifo.entries.iter_mut();
+        let enqueued = entries.find(|entry| Arc::ptr_eq(&entry.cb, cb) && entry.pending.is_none());
         let entry = match enqueued {
-            Some(entry) => entry,
+            Some(entry) => {
+                // Those committed behind it have waited for this commit.
+                for behind in entries.filter_map(|entry| entry.pending.as_mut()) {
+                    behind.since.behind = pending.committed.saturating_sub(behind.committed);
+                }
+                entry
+            }
             None => self.push(cb),
         };
         entry.pending = Some(pending);
@@ -2583,18 +2627,62 @@ impl WorkState {
 
     /// Notes the command buffers committed and not yet scheduled, each in its queue's list
     /// ([`Gauges::unsubmitted_command_buffers`](crate::Gauges::unsubmitted_command_buffers)), and
-    /// the oldest one's time since its commit
+    /// the oldest one's time since its commit, with its cause
     /// ([`Metrics::longest_unsubmitted_nanos`](crate::Metrics::longest_unsubmitted_nanos)).
     fn count_unsubmitted(&self, counters: &Counters) {
-        let committed = (self.fifos.iter().flat_map(|fifo| &fifo.entries))
-            .filter_map(|entry| entry.pending.as_ref())
-            .map(|pending| pending.committed);
-        let (count, oldest) = committed.fold((0, u64::MAX), |(count, oldest), at| {
-            (count + 1, oldest.min(at))
+        let committed = (self.fifos.iter())
+            .flat_map(|fifo| fifo.entries.iter().map(move |entry| (fifo, entry)))
+            .filter_map(|(fifo, entry)| entry.pending.as_ref().map(|pending| (fifo, pending)));
+        let (count, oldest) = committed.fold((0, None), |(count, oldest), (fifo, pending)| {
+            let oldest = (oldest)
+                .filter(|(_, first): &(&Fifo, &Pending)| first.committed <= pending.committed)
+                .unwrap_or((fifo, pending));
+            (count + 1, Some(oldest))
         });
         counters.set(Gauge::UnsubmittedCommandBuffers, count);
-        if count > 0 {
-            counters.unsubmitted_for(oldest, crate::host_time());
+        if let Some((fifo, pending)) = oldest {
+            let now = crate::host_time();
+            counters.unsubmitted_for(pending.committed, now, || self.waits(fifo, pending, now));
+        }
+    }
+
+    /// What `pending`, committed in `fifo` and not scheduled at `now`, has waited for: what the
+    /// totals hold, and what its queue still waits for.
+    fn waits(&self, fifo: &Fifo, pending: &Pending, now: u64) -> UnsubmittedCause {
+        let wait = now.saturating_sub(pending.committed);
+        let mut since = pending.since;
+        // An entry not committed ahead of it is met before it is.
+        let first = (fifo.entries.iter())
+            .find(|entry| (entry.pending.as_ref()).is_none_or(|own| own.seq == pending.seq));
+        if first.is_some_and(|entry| entry.pending.is_none()) {
+            since.behind = wait;
+        }
+        let mut spent = fifo.spent.with(&self.spent);
+        let held = (fifo.held_since)
+            .zip(fifo.head())
+            .filter(|(hold, head)| hold.at == (head.seq, head.next));
+        if let Some((hold, head)) = held {
+            let (event, value) = &head.gpu.segments[head.next].waits[hold.wait];
+            let signals = |pending: &&Pending| {
+                (pending.gpu.segments[pending.next..].iter())
+                    .flat_map(|segment| &segment.signals)
+                    .any(|(signalled, at)| Arc::ptr_eq(signalled, event) && at >= value)
+            };
+            let signaller = (self.fifos.iter().flat_map(|fifo| &fifo.entries))
+                .filter_map(|entry| entry.pending.as_ref())
+                .filter(signals)
+                .map(|pending| pending.committed)
+                .min();
+            spent.hold(hold.since, now, signaller);
+        }
+        unsubmitted::cause(wait, &since, &spent)
+    }
+
+    /// The submit thread reads the host time `now`: what it has been busy with since a time it
+    /// read before is counted.
+    fn busy_until(&mut self, now: u64) {
+        if let Some((from, by)) = self.busy.take() {
+            self.spent.add(by, now.saturating_sub(from));
         }
     }
 
@@ -2612,9 +2700,15 @@ impl WorkState {
                 continue;
             };
             let at = (pending.seq, pending.next);
-            let marked = (fifo.held_since).is_some_and(|(seq, next, _)| (seq, next) == at);
-            if !marked && !ready(&pending.gpu.segments[pending.next]) {
-                fifo.held_since = Some((at.0, at.1, now));
+            if (fifo.held_since).is_some_and(|hold| hold.at == at) {
+                continue;
+            }
+            if let Some(wait) = unmet(&pending.gpu.segments[pending.next]) {
+                fifo.held_since = Some(Hold {
+                    at,
+                    wait,
+                    since: now,
+                });
             }
         }
     }
@@ -2714,7 +2808,8 @@ impl WorkState {
             fifo.send_through = fifo.send_through.max(entry.place);
             return;
         }
-        joined.extend(Joined::scheduled(&entry.cb, pending, now));
+        let spent = (&fifo.spent, &self.spent);
+        joined.extend(Joined::scheduled(&entry.cb, pending, now, spent));
         self.holds += 1;
         entry.held = Some(self.holds);
         counters.held_for_room();
@@ -2819,7 +2914,8 @@ impl WorkState {
                 ..
             }) = fifo.entries.pop_front()
             {
-                joined.extend(Joined::scheduled(&cb, &mut pending, now));
+                let spent = (&fifo.spent, &self.spent);
+                joined.extend(Joined::scheduled(&cb, &mut pending, now, spent));
                 if !pending.handlers.submitted.is_empty() {
                     let submitted = std::mem::take(&mut pending.handlers.submitted);
                     joined.push(Joined::Empty(Arc::clone(&cb), submitted));
@@ -2934,16 +3030,21 @@ impl WorkState {
         // Each call recorded with two pipelines is left the one to run, as late as this for a
         // texture made while the segment waited (`crate::either`).
         either::settle(counters, &segment.either);
-        let mut staged = stage(segment, seq, &mut group.watch);
+        let mut staged = stage(segment, (seq, pending.committed), &mut group.watch);
         if !segment.binary_waits.is_empty() {
             let waits = segment.binary_waits.iter().map(|&(wait, _)| wait).collect();
             staged.binary_waits = Some((Arc::clone(&entry.cb), waits));
         }
         let at = (pending.seq, pending.next);
-        if let Some((.., since)) =
-            (fifo.held_since).take_if(|&mut (seq, next, _)| (seq, next) == at)
-        {
-            counters.event_hold(now.saturating_sub(since));
+        if let Some(hold) = (fifo.held_since).take_if(|hold| hold.at == at) {
+            counters.event_hold(now.saturating_sub(hold.since));
+            // A signal staged met the wait, or the host's value did, set by no command buffer.
+            let (event, value) = &segment.waits[hold.wait];
+            let signaller = {
+                let state = lock(&event.state);
+                (state.submitted >= *value).then_some(state.signaller)
+            };
+            fifo.spent.hold(hold.since, now, signaller);
         }
         // An event's signal goes at once, staged only with room: nothing waits on it behind a held
         // group, as a waiter takes a signal staged as submitted. So does a
@@ -2970,7 +3071,8 @@ impl WorkState {
             return Step::Staged;
         };
         if held.is_none() && !pending.gpu.presents() {
-            joined.extend(Joined::scheduled(&cb, &mut pending, now));
+            let spent = (&fifo.spent, &self.spent);
+            joined.extend(Joined::scheduled(&cb, &mut pending, now, spent));
         }
         group.finished.push((cb, pending, None));
         group.parts_of.push(group.starts.len());
@@ -3337,9 +3439,14 @@ impl Fifo {
 
 /// Whether every wait of `segment` is met by the host's value or by a submitted signal.
 fn ready(segment: &Segment) -> bool {
-    segment.waits.iter().all(|(event, value)| {
+    unmet(segment).is_none()
+}
+
+/// The first wait of `segment` met by neither the host's value nor a submitted signal.
+fn unmet(segment: &Segment) -> Option<usize> {
+    segment.waits.iter().position(|(event, value)| {
         let state = lock(&event.state);
-        state.floor >= *value || state.submitted >= *value
+        state.floor < *value && state.submitted < *value
     })
 }
 
@@ -3352,10 +3459,15 @@ fn ready(segment: &Segment) -> bool {
 /// signal not above the highest value submitted or set is left out; each other is the submission's
 /// that carries it, whose progress value tells it (`crate::event`), and names no semaphore.
 /// The consumer's binary semaphores of a presenting command buffer's last segment are signalled
-/// with it. It names its command buffer, numbered `seq`, each event whose signal it counted with
+/// with it. It names its command buffer, numbered `seq` and committed at the host time
+/// `committed`, each event whose signal it counted with
 /// the value that event had submitted before, and its moves in place (`crate::alias`), for a
 /// withdrawal ([`withdraw`]).
-pub(crate) fn stage(segment: &Segment, seq: u64, watch: &mut Vec<Arc<EventInner>>) -> Staged {
+pub(crate) fn stage(
+    segment: &Segment,
+    (seq, committed): (u64, u64),
+    watch: &mut Vec<Arc<EventInner>>,
+) -> Staged {
     let mut staged = Staged {
         command: segment
             .command
@@ -3379,7 +3491,7 @@ pub(crate) fn stage(segment: &Segment, seq: u64, watch: &mut Vec<Arc<EventInner>
             continue;
         }
         staged.counted.push((Arc::clone(event), state.submitted));
-        state.staged(*value);
+        state.staged(*value, committed);
         if !state.watched {
             state.watched = true;
             watch.push(Arc::clone(event));
@@ -3491,6 +3603,10 @@ pub(crate) fn run(core: Arc<Core>) {
             core.done.stop();
             return;
         }
+        // Asleep, the thread is busy with nothing.
+        if !state.dirty {
+            state.busy = None;
+        }
         while !state.dirty {
             state = work
                 .changed
@@ -3525,14 +3641,15 @@ fn pass<'a>(core: &'a Core, mut state: MutexGuard<'a, WorkState>) -> MutexGuard<
     // (`WorkState::goes_before`), before anything more is staged: nothing staged after it
     // passes it, so no waiter goes ahead of a signal it staged.
     let mut then: Option<usize> = None;
-    loop {
+    let last = loop {
         // At a loss, a submission of this pass's or one any other thread met, the pass ends: each
         // is set under this lock (`Work::lose`), as each commit is taken under it, so what is
         // committed after a loss is given to no submission, and `run` ends it as never in flight.
         if state.lost() {
-            break;
+            break times::host_time();
         }
         let now = times::host_time();
+        state.busy_until(now);
         let step = match then.take() {
             Some(index) => Step::Goes(index),
             None => state.step(now, core, &mut joined, &mut ended),
@@ -3546,7 +3663,7 @@ fn pass<'a>(core: &'a Core, mut state: MutexGuard<'a, WorkState>) -> MutexGuard<
                     for group in (state.fifos.iter_mut()).filter_map(|fifo| fifo.group.as_mut()) {
                         group.held = true;
                     }
-                    break;
+                    break now;
                 }
             },
             Step::Staged => continue,
@@ -3560,26 +3677,37 @@ fn pass<'a>(core: &'a Core, mut state: MutexGuard<'a, WorkState>) -> MutexGuard<
             None => index,
         };
         let earlier = state.progress;
-        let Some((value, alone, uploads, batch)) = state.close(index, core, &work.released) else {
+        let spent = state.fifos[index].spent.with(&state.spent);
+        let Some((value, alone, uploads, mut batch)) = state.close(index, core, &work.released)
+        else {
             continue;
         };
+        let first = match joined.is_empty() {
+            true => By::Submission,
+            false => By::Handler,
+        };
+        (batch.spent, batch.began) = (spent, Some((now, first)));
         drop(state);
         // Scheduled handlers run here, with no lock held, before the submission they are in.
         scheduled(&mut joined);
         core.done.end_all(std::mem::take(&mut ended));
-        let (withdrawn, leans) = submit(core, (earlier, value), alone, uploads, batch);
+        let gone = submit(core, (earlier, value), alone, uploads, batch);
         sent = true;
         state = work.lock();
-        state.withdrawn(core, &withdrawn, &leans);
-    }
+        state.busy = Some((now, first));
+        state.busy_until(gone.called);
+        state.busy = Some((gone.called, gone.met));
+        state.withdrawn(core, &gone.withdrawn, &gone.leans);
+    };
     if state.flush > 0 && !sent && !state.lost() {
         let (earlier, value) = (state.progress, state.progress + 1);
         let uploads = state.take_uploads(core, &work.released, value, 0);
         if !uploads.is_empty() {
             state.progress = value;
             drop(state);
-            submit(core, (earlier, value), None, uploads, Batch::default());
+            let gone = submit(core, (earlier, value), None, uploads, Batch::default());
             state = work.lock();
+            state.busy = Some((last, gone.met));
         }
     }
     let holds = |fifo: &Fifo| {
@@ -3598,10 +3726,14 @@ fn pass<'a>(core: &'a Core, mut state: MutexGuard<'a, WorkState>) -> MutexGuard<
     work.wake_at.store(wake_at, Ordering::SeqCst);
     state.count_unsubmitted(&core.counters);
     if !joined.is_empty() || !ended.is_empty() {
+        let handlers = !joined.is_empty();
         drop(state);
         scheduled(&mut joined);
         core.done.end_all(ended);
         state = work.lock();
+        if handlers {
+            state.busy = Some((last, By::Handler));
+        }
     }
     state
 }
@@ -3800,16 +3932,19 @@ fn scheduled(joined: &mut Vec<Joined>) {
 /// call fails for want of memory is made again once, from a new begin ([`record::retried`]): an
 /// upload begun for the copies, a hand-over, the moves of a withdrawn command buffer; an upload's
 /// end is not, as earlier calls recorded its commands. Returns the commit numbers of the command
-/// buffers withdrawn, and what the group wrote ([`WorkState::withdrawn`]).
+/// buffers withdrawn, and what the group wrote ([`WorkState::withdrawn`]), with what the thread
+/// was busy with ([`Gone`]).
 fn submit(
     core: &Core,
     (earlier, value): (u64, u64),
     alone: Option<u64>,
     mut uploads: Vec<Upload>,
     batch: Batch,
-) -> (Vec<u64>, Leans) {
+) -> Gone {
     let Batch {
         leans,
+        mut spent,
+        began,
         mut segments,
         mut finished,
         watch,
@@ -4144,9 +4279,11 @@ fn submit(
             None => core.recorders.give_back(core, recorder),
         }
     }
-    // The host time just before the submission's calls, 0 where a failure left none to make: the
-    // kernel end of a command buffer that presents, below.
-    let mut called = 0;
+    // The host time just before the submission's calls, where a failure left none to make the one
+    // it began at: the kernel end of a command buffer that presents, below.
+    let mut called = began.map_or(0, |(from, _)| from);
+    // What the thread is busy with from there: memory, where a call met it.
+    let mut met = By::Submission;
     if ok.is_ok() {
         // The host's writes to the Shared memory its command buffers and copy-ins reach are the
         // GPU's before it runs, where the Shared type is not host-coherent (`crate::coherence`).
@@ -4196,10 +4333,12 @@ fn submit(
             DeviceLoss::of("vkQueueSubmit2")(result)
         };
         match calls(core, &queue, &parts, 0) {
-            Ok(()) => {}
+            Ok(false) => {}
+            Ok(true) => met = By::Memory,
             Err((_, result, timing)) if !short_of_memory(result) => ok = Err(lost(result, timing)),
             Err((from, _, _)) => {
                 core.counters.count(Metric::SubmitRetries);
+                met = By::Memory;
                 drop(queue);
                 // The work before the part: the highest progress value the parts before it
                 // signal, else the submission's before this one. A wait that fails, at a loss,
@@ -4216,7 +4355,7 @@ fn submit(
                 (core.pool).free_idle_now(std::time::Instant::now() + complete::LOSS_POLL);
                 queue = lock(&core.queue);
                 match calls(core, &queue, &parts, from) {
-                    Ok(()) => {}
+                    Ok(_) => {}
                     Err((_, result, timing)) if !short_of_memory(result) => {
                         ok = Err(lost(result, timing))
                     }
@@ -4257,6 +4396,9 @@ fn submit(
             // calls, not after them, as the GPU may have run it by their return: no command
             // buffer an Apple M3 Max ran ended on the GPU before its kernel end (probe
             // `command_buffer_time_order.m` in the conformance crate).
+            if let Some((from, by)) = began {
+                spent.add(by, called.saturating_sub(from));
+            }
             for (cb, pending, error) in &mut finished {
                 if error.is_none() && withdrawn.contains(&pending.seq) {
                     *error = Some(CommandBufferError::OutOfMemory);
@@ -4264,7 +4406,10 @@ fn submit(
                 }
                 if error.is_none() && pending.gpu.presents() {
                     let scheduled = std::mem::take(&mut pending.handlers.scheduled);
-                    cb.scheduled(called, !scheduled.is_empty());
+                    cb.scheduled(called, !scheduled.is_empty(), || {
+                        let wait = called.saturating_sub(pending.committed);
+                        unsubmitted::cause(wait, &pending.since, &spent)
+                    });
                     if !scheduled.is_empty() {
                         command::run_scheduled(Arc::clone(cb), scheduled);
                     }
@@ -4326,21 +4471,38 @@ fn submit(
     );
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     crate::encoded::at(&core.work.handed_over);
-    (withdrawn, leans)
+    Gone {
+        withdrawn,
+        leans,
+        called,
+        met,
+    }
+}
+
+/// What a submission that went leaves its pass ([`submit`]).
+struct Gone {
+    /// The commit numbers of the command buffers withdrawn from it.
+    withdrawn: Vec<u64>,
+    /// What its group wrote.
+    leans: Leans,
+    /// The host time just before its calls, and what the thread was busy with from there.
+    called: u64,
+    met: By,
 }
 
 /// The calls of `parts` from the one at `from`, in order ([`call`]), until one fails: that one's
-/// index, result and timing.
+/// index, result and timing. Whether one met a memory call of the runtime's.
 fn calls(
     core: &Core,
     queue: &vk::Queue,
     parts: &[(u64, Vec<Staged>)],
     from: usize,
-) -> Result<(), (usize, vk::Result, Timed)> {
+) -> Result<bool, (usize, vk::Result, Timed)> {
+    let mut met_free = false;
     for (at, (_, part)) in parts.iter().enumerate().skip(from) {
-        call(core, queue, part).map_err(|(result, timed)| (at, result, timed))?;
+        met_free |= call(core, queue, part).map_err(|(result, timed)| (at, result, timed))?;
     }
-    Ok(())
+    Ok(met_free)
 }
 
 /// Whether a failed Vulkan call answered out of host or device memory: a `vkQueueSubmit2` that so
@@ -4360,8 +4522,8 @@ pub(crate) fn short_of_memory(result: vk::Result) -> bool {
 /// (`crate::submit_calls`); one made during a free is counted before the call too, one a free
 /// began beside as it returns. A failed call answers its result with its own time in the driver
 /// and whether it met a free, for a loss's timing (`LossTiming::call_nanos`), from the reads
-/// already made for the counts.
-fn call(core: &Core, queue: &vk::Queue, part: &[Staged]) -> Result<(), (vk::Result, Timed)> {
+/// already made for the counts. One that went answers whether it met a free.
+fn call(core: &Core, queue: &vk::Queue, part: &[Staged]) -> Result<bool, (vk::Result, Timed)> {
     let merged = infos(part);
     let infos: Vec<vk::SubmitInfo2<'_>> = merged
         .iter()
@@ -4408,7 +4570,6 @@ fn call(core: &Core, queue: &vk::Queue, part: &[Staged]) -> Result<(), (vk::Resu
         }
         core.counters.submit_call_during_free(nanos);
     }
-    let met_free = Some(met_free);
     result
         .map(|()| {
             (core.settle).submitted(core, makings, || last_work(core, &merged));
@@ -4418,8 +4579,12 @@ fn call(core: &Core, queue: &vk::Queue, part: &[Staged]) -> Result<(), (vk::Resu
             {
                 cb.record_submitted_binary_waits(waits);
             }
+            met_free
         })
-        .map_err(|result| (result, Timed { nanos, met_free }))
+        .map_err(|result| {
+            let met_free = Some(met_free);
+            (result, Timed { nanos, met_free })
+        })
 }
 
 /// `vkQueueSubmit2` with no fence. For the device tests, the call fails as out of device memory,

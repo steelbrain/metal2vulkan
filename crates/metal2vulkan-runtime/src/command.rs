@@ -30,6 +30,7 @@ use crate::sampler::SamplerState;
 use crate::texture::{Attachment, Image, OverCopy, Texture, TextureInner, TextureObject};
 use crate::times::{self, Pair, Times};
 use crate::unordered::Unordered;
+use crate::unsubmitted::{Since, UnsubmittedCause};
 use crate::visibility::{Queries, Query};
 use ash::vk;
 use std::ops::Range;
@@ -854,6 +855,9 @@ pub(crate) struct Pending {
     pub(crate) withdrawn: bool,
     /// The host time at its commit ([`host_time`](crate::host_time)).
     pub(crate) committed: u64,
+    /// What names the cause of its wait to be scheduled, set as it is committed
+    /// ([`WorkState::commit`](crate::submit::WorkState::commit)).
+    pub(crate) since: Since,
 }
 
 impl Pending {
@@ -1508,6 +1512,7 @@ impl CommandBuffer {
             timed: stamps.is_some(),
             withdrawn: false,
             committed: state.times.kernel_start,
+            since: Since::default(),
         };
         state.status = CommandBufferStatus::Committed;
         let ended = state.ended;
@@ -3737,15 +3742,21 @@ impl CbInner {
     /// The last segment joined a submission at `now`: passed to `vkQueueSubmit2` at once, or held
     /// in its queue's group; or for one that presents a drawable, went in the calls begun at `now`,
     /// which returned. With `handlers`, its scheduled handlers are still to run
-    /// ([`run_scheduled`]), and a wait for its scheduling waits for them.
-    pub(crate) fn scheduled(&self, now: u64, handlers: bool) {
+    /// ([`run_scheduled`]), and a wait for its scheduling waits for them. `cause` answers what it
+    /// waited for since its commit, asked only where no command buffer has waited longer.
+    pub(crate) fn scheduled(
+        &self,
+        now: u64,
+        handlers: bool,
+        cause: impl FnOnce() -> UnsubmittedCause,
+    ) {
         let mut state = lock(&self.state);
         state.status = CommandBufferStatus::Scheduled;
         state.scheduled_ran = !handlers;
         // Its kernel start is still the host time at its commit.
         let committed = state.times.kernel_start;
         (self.queue.counters).stage(Stage::CommitToScheduled, now.saturating_sub(committed));
-        (self.queue.counters).unsubmitted_for(committed, now);
+        (self.queue.counters).unsubmitted_for(committed, now, cause);
         let before = self.queue.last_scheduled.fetch_max(now, Relaxed);
         state.times.kernel_start = state.times.kernel_start.max(before);
         state.times.kernel_end = now;

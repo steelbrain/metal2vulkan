@@ -684,7 +684,11 @@ in its memory.
   room), `releases_behind_unsubmitted` the
   releases waiting behind such a one that may reach past what it keeps, and
   `Metrics::longest_unsubmitted_nanos` the longest such wait from a commit, with
-  `Metrics::longest_unsubmitted_at` the host time of that commit. The texture blocks
+  `Metrics::longest_unsubmitted_at` the host time of that commit and
+  `Metrics::longest_unsubmitted_cause` what took the most of it: an event no committed command
+  buffer was to signal, an event whose signaller was committed and waited itself, a command buffer
+  enqueued ahead and not committed, scheduled handlers, an earlier submission, or memory. The
+  texture blocks
   and the allocations holding the consumer's Private blocks are counted apart, as nothing moves
   a live texture or block and a block or allocation goes back only once it holds nothing:
   `texture_block_held_bytes` counts the texture blocks whole and

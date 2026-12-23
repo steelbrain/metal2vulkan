@@ -728,6 +728,7 @@ enum	metal2vulkan-runtime::TextureFormatCause	#[derive(Clone, Copy, Debug, Parti
 enum	metal2vulkan-runtime::TextureViewKind	#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] #[non_exhaustive] pub enum TextureViewKind
 enum	metal2vulkan-runtime::TwoPlaneGap	#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] #[non_exhaustive] pub enum TwoPlaneGap
 enum	metal2vulkan-runtime::Unreplayable	#[derive(Clone, Copy, Debug, PartialEq, Eq)] pub enum Unreplayable
+enum	metal2vulkan-runtime::UnsubmittedCause	#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)] #[non_exhaustive] pub enum UnsubmittedCause
 enum	metal2vulkan-runtime::VariantStart	#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] pub enum VariantStart
 enum	metal2vulkan-runtime::VisibilityResultMode	#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)] #[non_exhaustive] pub enum VisibilityResultMode
 enum	metal2vulkan-runtime::VisibilityResultType	#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)] #[non_exhaustive] pub enum VisibilityResultType
@@ -1742,6 +1743,7 @@ field	metal2vulkan-runtime::Metrics.level_field_commands	pub level_field_command
 field	metal2vulkan-runtime::Metrics.libraries_made	pub libraries_made: u64
 field	metal2vulkan-runtime::Metrics.long_take_zero_writes	pub long_take_zero_writes: Timed
 field	metal2vulkan-runtime::Metrics.longest_unsubmitted_at	pub longest_unsubmitted_at: u64
+field	metal2vulkan-runtime::Metrics.longest_unsubmitted_cause	pub longest_unsubmitted_cause: UnsubmittedCause
 field	metal2vulkan-runtime::Metrics.longest_unsubmitted_nanos	pub longest_unsubmitted_nanos: u64
 field	metal2vulkan-runtime::Metrics.made_ahead_variant_nanos	pub made_ahead_variant_nanos: u64
 field	metal2vulkan-runtime::Metrics.made_ahead_variants	pub made_ahead_variants: u64
@@ -9463,6 +9465,14 @@ variant	metal2vulkan-runtime::Unreplayable::Exported	Exported
 variant	metal2vulkan-runtime::Unreplayable::ImportLength	ImportLength
 variant	metal2vulkan-runtime::Unreplayable::Imported	Imported
 variant	metal2vulkan-runtime::Unreplayable::NoAddress	NoAddress
+variant	metal2vulkan-runtime::UnsubmittedCause::EventHeld	EventHeld
+variant	metal2vulkan-runtime::UnsubmittedCause::EventUncommitted	EventUncommitted
+variant	metal2vulkan-runtime::UnsubmittedCause::Handler	Handler
+variant	metal2vulkan-runtime::UnsubmittedCause::Memory	Memory
+variant	metal2vulkan-runtime::UnsubmittedCause::None	None
+variant	metal2vulkan-runtime::UnsubmittedCause::Other	Other
+variant	metal2vulkan-runtime::UnsubmittedCause::Submission	Submission
+variant	metal2vulkan-runtime::UnsubmittedCause::Uncommitted	Uncommitted
 variant	metal2vulkan-runtime::VariantStart::Ahead	Ahead
 variant	metal2vulkan-runtime::VariantStart::Finish	Finish
 variant	metal2vulkan-runtime::VariantStart::FirstUse	FirstUse
