@@ -688,8 +688,9 @@ mod on_device {
     use super::Scratch;
     use crate::tests::{devices_of_the_cfgs_kind, keeps_creations};
     use crate::{
-        serve_stage, ComputePipelineDescriptor, Device, DeviceOptions, Dispatch, Error,
-        FunctionDescriptor, Gap, Library, StageBreach, StageGap, StageRequest, StageSource,
+        serve_stage, ComputePipelineDescriptor, Device, DeviceOptions, Dispatch, DispatchType,
+        Error, FunctionDescriptor, Gap, Library, Limit, StageBreach, StageGap, StageRequest,
+        StageSource, StageSpans,
     };
     use metal2vulkan_devtools::{engine_dir, llvm_assemble, AssembleError};
     use std::path::Path;
@@ -802,21 +803,7 @@ mod on_device {
             let core = device.core();
             // SAFETY: the device is the caches'.
             let shared = unsafe { core.caches.data(&core.device) }.map(|data| data.len());
-            let helpers: &crate::Instance = &instance;
-            // A helper served over two pipes on a thread of the test fills `request`'s entry.
-            let fill = |request: &StageRequest| {
-                let (helper_in, to_helper) = std::io::pipe().expect("a pipe");
-                let (from_helper, helper_out) = std::io::pipe().expect("a pipe");
-                let served = std::thread::scope(|scope| {
-                    let helper = scope.spawn(move || {
-                        serve_stage(helpers, DeviceOptions::default(), helper_in, helper_out)
-                    });
-                    let filled = device.fill_stage(request, to_helper, from_helper);
-                    (filled, helper.join().expect("the helper's thread"))
-                });
-                served.1.expect("the helper's pipes");
-                (served.0).unwrap_or_else(|fill| panic!("{name}: the fill: {fill}"))
-            };
+            let fill = |request: &StageRequest| fill(name, &instance, &device, request);
             let spans = fill(&request);
             // The helper's own times: its device's creation and its compile, each a span.
             assert!(spans.device_nanos > 0, "{name}: {spans:?}");
@@ -897,6 +884,139 @@ mod on_device {
                 spans.compile_nanos / 1_000_000
             );
         }
+    }
+
+    /// A variant lowered at its first need is held to the stage bound as the plain module is: with
+    /// the bound below every kernel's weight, an observing kernel that takes a threadgroup memory
+    /// length has no main pipeline, so its state is made; the `prepare_dispatch` of a ragged grid
+    /// lowers the partial-threadgroups variant and is refused, [`Error::StageUnfilled`] where the
+    /// device keeps stage entries, else [`Gap::StageSize`], and so is a second one, which lowers
+    /// nothing, and the dispatch, each of the same request. So is one whose length nears the
+    /// device's threadgroup memory limit, where the bytes the variant adds, known once it is
+    /// lowered, may round the length otherwise than the key read before did, or pass the limit,
+    /// which the dispatch refuses and the calls make nothing for. Where the driver keeps its
+    /// compiles in its cache, one fill of that request makes the dispatch's pipeline.
+    #[test]
+    fn a_variant_past_the_stage_bound_is_refused_at_its_first_need() {
+        let name = "icb_replay_grid_template";
+        let bitcode = match llvm_assemble(&engine_dir().join(format!("{name}.ll"))) {
+            Ok(bitcode) => bitcode,
+            Err(AssembleError::Missing(why)) => {
+                eprintln!("SKIPPED: {why}");
+                return;
+            }
+            Err(error) => panic!("{name}: {error:?}"),
+        };
+        let library = Library::from_air(&bitcode).expect("the library");
+        let descriptor = ComputePipelineDescriptor::new(StageSource::Function(
+            FunctionDescriptor::new(library.function(name).expect("the kernel")),
+        ));
+        // Another content, whose variant is not lowered when the first one's is.
+        let mut bounded = descriptor.clone();
+        bounded.max_total_threads_per_threadgroup = Some(512);
+        let instance = crate::tests::validation::instance(&[]);
+        let devices = devices_of_the_cfgs_kind(&instance);
+        assert!(!devices.is_empty(), "no device of this cfg's kind");
+        // Asked while the kernel is within the bound and compiles in this process.
+        let (grid, size) = ([131, 1, 1], [64, 1, 1]);
+        let ragged = Dispatch::Threads(grid);
+        let make = |name: &str, device: &Device, descriptor: &ComputePipelineDescriptor| {
+            (device.new_compute_pipeline_state(descriptor, crate::tests::no_constexpr_samplers))
+                .unwrap_or_else(|error| panic!("{name}: the state: {error}"))
+        };
+        let keeps = (devices.iter())
+            .map(|(name, physical)| {
+                keeps_creations(name, physical, |device| {
+                    (make(name, device, &descriptor))
+                        .prepare_dispatch(ragged, size, &[(0, 256)], [1, 1])
+                        .unwrap_or_else(|error| panic!("{name}: prepared: {error}"));
+                })
+            })
+            .collect::<Vec<_>>();
+        crate::stage::TEST_BOUND.store(1, Relaxed);
+        for ((name, physical), keeps) in devices.iter().zip(keeps) {
+            let scratch = Scratch::new("stage-variant");
+            let device = on(name, physical, Some(&scratch.0), 0);
+            let kept = crate::tests::keeps_a_blob(name, &device);
+            let limit = device.core().limits.max_shared_memory;
+            let queue = device.new_command_queue(1).expect("a queue");
+            for (descriptor, length) in [(&descriptor, 256), (&bounded, limit - 256)] {
+                let state = make(name, &device, descriptor);
+                // The directory may hold the other content's lowering of the variant.
+                let lowered = || {
+                    let metrics = device.counters().metrics();
+                    metrics.translations + metrics.translations_loaded
+                };
+                let created = lowered();
+                let prepare = || state.prepare_dispatch(ragged, size, &[(0, length)], [1, 1]);
+                let key = || state.dispatch_variant(ragged, size, &[(0, length)], [1, 1]);
+                let dispatch = || {
+                    let command_buffer = queue.command_buffer().expect("a command buffer");
+                    let mut encoder = (command_buffer
+                        .compute_command_encoder(DispatchType::Serial))
+                    .expect("an encoder");
+                    encoder.set_compute_pipeline_state(&state).expect("a state");
+                    (encoder.set_threadgroup_memory_length(length, 0)).expect("a length");
+                    let dispatched = encoder.dispatch_threads(grid, size);
+                    encoder.end_encoding();
+                    dispatched
+                };
+                let before = key();
+                let first = prepare();
+                let at_need = lowered();
+                assert!(at_need > created, "{name}: the variant lowered by the call");
+                let moved = key().map(|(key, _)| key) != before.map(|(key, _)| key);
+                assert!(!(moved && length == 256), "{name}: the key moved");
+                let answers = [first.map(|_| ()), prepare().map(|_| ()), dispatch()];
+                assert_eq!(lowered(), at_need, "{name}: the variant lowered once");
+                let what = format!("{name}: {length} bytes, stage entries kept {kept}");
+                let mut request = None;
+                match &answers {
+                    [Err(Error::StageUnfilled(a)), Err(Error::StageUnfilled(b)), Err(Error::StageUnfilled(c))]
+                        if kept =>
+                    {
+                        assert!(a == b && a == c, "{what}: one request");
+                        request = Some(a);
+                    }
+                    [Err(Error::Unsupported(Gap::StageSize { .. })), Err(Error::Unsupported(Gap::StageSize { .. })), Err(Error::Unsupported(Gap::StageSize { .. }))]
+                        if !kept => {}
+                    // The variant's own bytes pass the limit: no pipeline is looked for.
+                    [Ok(()), Ok(()), Err(Error::Limit(Limit::ThreadgroupMemory { .. }))]
+                        if length != 256 => {}
+                    other => panic!("{what}: {other:?}"),
+                }
+                println!(
+                    "{what}: refused alike, the key moved {moved}: {:?}",
+                    answers[2]
+                );
+                if let Some(request) = request.filter(|_| keeps) {
+                    fill(name, &instance, &device, request);
+                    (dispatch()).unwrap_or_else(|error| panic!("{what}: filled once: {error}"));
+                    let made = device.counters().metrics().pipelines_from_stage_fills;
+                    assert_eq!(made, 1 + u64::from(length != 256), "{what}");
+                }
+            }
+        }
+    }
+
+    /// A helper served over two pipes on a thread of the test fills `request`'s entry on `device`.
+    fn fill(
+        name: &str,
+        instance: &crate::Instance,
+        device: &Device,
+        request: &StageRequest,
+    ) -> StageSpans {
+        let (helper_in, to_helper) = std::io::pipe().expect("a pipe");
+        let (from_helper, helper_out) = std::io::pipe().expect("a pipe");
+        let served = std::thread::scope(|scope| {
+            let helper = scope.spawn(move || {
+                serve_stage(instance, DeviceOptions::default(), helper_in, helper_out)
+            });
+            let filled = device.fill_stage(request, to_helper, from_helper);
+            (filled, helper.join().expect("the helper's thread"))
+        });
+        served.1.expect("the helper's pipes");
+        (served.0).unwrap_or_else(|fill| panic!("{name}: the fill: {fill}"))
     }
 
     /// The digest of `device`'s enables as it is without the presenting extensions' exception:

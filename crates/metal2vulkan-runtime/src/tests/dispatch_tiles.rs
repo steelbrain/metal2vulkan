@@ -77,7 +77,7 @@ mod on_device {
         match state.inner.compiled.form {
             Form::Square => "square",
             Form::Tiled => "tiled",
-            Form::Sized { .. } => "sized",
+            Form::Sized => "sized",
         }
     }
 

@@ -401,6 +401,8 @@ labels! {
     ComputeUnitAxes = "compute_unit_axes",
     ComputeVariantAnswers = "compute_variant_answers",
     ComputeVariantMade = "compute_variant_made",
+    ComputeVariantsAtNeed = "compute_variants_at_need",
+    ComputeVariantsBesideEncodes = "compute_variants_beside_encodes",
     ComputeVectorWords = "compute_vector_words",
     ComputeVoteWordAtTheLimit = "compute_vote_word_at_the_limit",
     ComputeWithoutEffects = "compute_without_effects",

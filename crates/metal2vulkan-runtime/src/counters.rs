@@ -3748,9 +3748,9 @@ pub struct Metrics {
     /// Translations made at encode, on the encoding thread, which the draw or dispatch that needs
     /// one waits for: each the make of a module or content the state's creation did not make,
     /// whether the translator lowers it or the cache directory holds its lowering, and whether it
-    /// is made or refused. Six makes count: an observing kernel's partial-threadgroups variant on
-    /// emulated SIMD groups (`KernelVariant::EmulatedPartialThreadgroups`) that a dispatch lowers
-    /// because no
+    /// is made or refused. Six makes count: a kernel's variant for a ragged grid, for a threadgroup
+    /// that is not whole SIMD groups, or for both (`KernelVariant`), that a dispatch lowers because
+    /// neither the state's creation nor a
     /// [`ComputePipelineState::prepare_dispatch`](crate::ComputePipelineState::prepare_dispatch) of
     /// its shape lowered it first; a compute state's content for a dispatch's buffers bound at a
     /// multiple of 4 below their alignment or its textures written through their storage alias; a
@@ -3765,9 +3765,9 @@ pub struct Metrics {
     /// depth ([`depth_range_twins`](Self::depth_range_twins)), through a viewport Vulkan takes no
     /// form of ([`viewport_twins`](Self::viewport_twins)), or at a stride Vulkan's vertex input
     /// does not fetch at ([`pulled_twins`](Self::pulled_twins)). Each is made once and kept in the
-    /// device's map of contents, so a reuse counts nothing; a content the map
-    /// forgot counts again when it is made again. A consumer whose pre-pass prepares every
-    /// dispatch reads none of the first kind; the other five have no pre-pass.
+    /// device's map of contents, so a reuse counts nothing; a content the map forgot counts again
+    /// when it is made again. A consumer whose pre-pass prepares every dispatch reads none of the
+    /// first kind; the other five have no pre-pass.
     /// No Metal counterpart: Metal compiles a state whole when it is made.
     pub translations_at_encode: u64,
     /// The nanoseconds of [`host_time`](crate::host_time) the

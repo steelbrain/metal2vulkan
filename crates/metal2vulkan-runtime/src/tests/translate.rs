@@ -18,8 +18,8 @@
 //! and its ragged grids on its partial-threadgroups variant, whose vote word may take its
 //! threadgroup memory past the device's limit. Threadgroup memory, a declared array's and a threadgroup argument's, reads zero until
 //! the program writes it, in a dispatch's later threadgroups, in a second dispatch and on the
-//! emulated-SIMD-group module alike. Every module is lowered with the state, the variants
-//! included, so no dispatch makes a translation; an observing kernel's state made at its
+//! emulated-SIMD-group module alike. A state lowers its plain module, and each variant at its
+//! first need, by a `prepare_dispatch` or a dispatch; an observing kernel's state made at its
 //! descriptor's `requiredThreadsPerThreadgroup` makes the pipelines its grids run at that size. A
 //! dispatch that `prepare_dispatch` prepared with its own arguments finds its pipeline made by the
 //! call, and what the runtime records and submits is the same with the calls and without.
@@ -146,26 +146,32 @@ mod on_device {
             })
     }
 
-    /// Whether `state`'s make made its emulated-SIMD-group module.
+    /// Whether `state`'s emulated-SIMD-group module is made.
     fn emulated_made(state: &ComputePipelineState) -> bool {
+        use crate::encoder::Module;
         use crate::pipeline::Lowered;
 
-        (state.inner.compiled.emulated.as_ref())
-            .is_some_and(|lowered| matches!(lowered, Lowered::Made(..)))
+        matches!(
+            state.inner.compiled.variant(Module::Emulated),
+            Some(Lowered::Made(..))
+        )
     }
 
-    /// How many modules `state`'s make made: its whole one, and each variant it lowered beside
-    /// it.
-    fn modules_made(state: &ComputePipelineState) -> usize {
-        use crate::pipeline::{Form, Lowered};
+    /// `state`'s variant whose module is `module`, lowered now, as `prepare_dispatch` lowers it,
+    /// where it is not yet. Err: as a dispatch's, `refused`'s of the translator's refusal.
+    fn variant(
+        state: &ComputePipelineState,
+        module: crate::encoder::Module,
+        refused: impl FnOnce(crate::pipeline::VariantRefusal) -> Error,
+    ) -> Result<&crate::pipeline::Kernel, Error> {
+        let need = crate::pipeline::Need::Prepare(state.inner.descriptor());
+        let kernel = (state.inner.compiled).variant_kernel(module, need, refused)?;
+        Ok(kernel.expect("a variant's need but a key's lowers it"))
+    }
 
-        let partial = match &state.inner.compiled.form {
-            Form::Sized {
-                partial: Some(lowered),
-            } => matches!(**lowered, Lowered::Made(..)),
-            _ => false,
-        };
-        1 + usize::from(partial) + usize::from(emulated_made(state))
+    /// How many modules `state` made: its whole one, and each variant lowered beside it.
+    fn modules_made(state: &ComputePipelineState) -> usize {
+        1 + state.inner.compiled.variants_made().count()
     }
 
     /// Zeroed Shared buffers in one block, each at a 256-byte boundary.
@@ -403,16 +409,15 @@ mod on_device {
     }
 
     /// `icb_replay_grid_template`, which observes its threadgroup partition (threadgroup memory,
-    /// a barrier, and every builtin of the partition), translated at creation, plainly and as its
-    /// partial-threadgroups variant: a whole `dispatchThreads` grid, threadgroup counts and an
+    /// a barrier, and every builtin of the partition), translated plainly at creation, and as each
+    /// variant the runs need at the first dispatch that does: a whole `dispatchThreads` grid, threadgroup counts and an
     /// indirect dispatch run its plain module at the call's size, none of them counted in
     /// `Metrics::partial_variant_whole_grids`, and a ragged grid the variant, each counted in
-    /// `Metrics::partial_variant_ragged_grids`, with no translation at any dispatch, and a
-    /// threadgroup count past the device's limit on an axis
+    /// `Metrics::partial_variant_ragged_grids`, and a threadgroup count past the device's limit on an axis
     /// runs split, each piece reading Metal's whole grid. Threadgroups deeper than 64, 1 by 1 by
     /// 320 and 2 by 3 by 100, run as one row of their threads on every device, whole, ragged and
     /// indirect. Each answer is Metal's, and each new size or module's pipeline a first-use wait.
-    /// Prints the creation's time and one lowering's.
+    /// Prints the creation's time, one lowering's and the longest a dispatch waited for.
     #[test]
     fn every_device_runs_an_observing_kernel_at_its_own_threadgroup_size() {
         let Some(descriptor) = descriptor("icb_replay_grid_template") else {
@@ -493,8 +498,8 @@ mod on_device {
             );
             assert_eq!(
                 created.translations - made.translations,
-                2,
-                "{name}: the plain module and the partial-threadgroups variant at creation"
+                1,
+                "{name}: the plain module alone at creation"
             );
             let queue = device.new_command_queue(4).expect("a queue");
             let command_buffer = queue.command_buffer().expect("a command buffer");
@@ -533,9 +538,22 @@ mod on_device {
                 );
             }
             let after = device.counters().metrics();
+            assert!(
+                state
+                    .inner
+                    .compiled
+                    .variant(crate::encoder::Module::Partial)
+                    .is_some(),
+                "{name}: the ragged grids' variant"
+            );
+            let variants = modules_made(&state) as u64 - 1;
             assert_eq!(
-                after.translations, created.translations,
-                "{name}: no translation at a dispatch, the first ragged grid's included"
+                (
+                    after.translations - created.translations,
+                    after.translations_at_encode - created.translations_at_encode,
+                ),
+                (variants, variants),
+                "{name}: each variant the runs need lowered once, at its first dispatch"
             );
             // One pipeline for each module and size the runs take: a ragged grid the variant; a
             // threadgroup of whole SIMD groups of the device's tier the plain module, direct or
@@ -577,12 +595,13 @@ mod on_device {
                 "{name}: ragged grids on the partial-threadgroups variant"
             );
             println!(
-                "{name}: observing kernel checked over {} runs{}; creation {creation} ns, one lowering {lowering} ns; precision notes {}",
+                "{name}: observing kernel checked over {} runs{}; creation {creation} ns, one lowering {lowering} ns, {variants} variants lowered at a dispatch, the longest {} ns; precision notes {}",
                 runs.len(),
                 match past {
                     Some(count) => format!(", {count} threadgroups split"),
                     None => String::from(", no split (the device's count is past a test's grid)"),
                 },
+                after.translation_at_encode_max_nanos,
                 state.precision_notes().len()
             );
         });
@@ -660,7 +679,9 @@ mod on_device {
     /// `dispatchThreads` grid of exactly `u32::MAX` threads on a size that does not divide it,
     /// prepared alone, make what a small grid of the same call and size then runs with no wait:
     /// the plain module and the partial-threadgroups variant. A second call with the same
-    /// arguments makes nothing. A call for what the dispatch records nothing for (a grid with no
+    /// arguments makes nothing. A call answers whether it lowered a variant, the ragged grid's or
+    /// that of a threadgroup that is not whole SIMD groups, at its first need; the dispatch lowers
+    /// none. A call for what the dispatch records nothing for (a grid with no
     /// threads) or refuses (a threadgroup past Metal's, threadgroup memory past the device's)
     /// makes nothing, and the dispatch answers as it does unprepared. Each answer is Metal's.
     #[test]
@@ -721,7 +742,7 @@ mod on_device {
             for (prepared, size, (grid, how), made) in cases {
                 let lengths = [(0, length(size))];
                 let before = counters.metrics();
-                state
+                let lowered = state
                     .prepare_dispatch(prepared, size, &lengths, [1, 1])
                     .expect("made ahead");
                 let ahead = counters.metrics();
@@ -729,18 +750,29 @@ mod on_device {
                     (
                         ahead.made_ahead_variants - before.made_ahead_variants,
                         ahead.pipelines_created - before.pipelines_created,
-                        ahead.translations - before.translations,
+                        ahead.translations > before.translations,
+                        ahead.translations_at_encode - before.translations_at_encode,
                     ),
-                    (made, made, 0),
+                    (made, made, lowered, 0),
                     "{name}: {prepared:?} by {size:?}: what the call made"
                 );
-                state
+                let lowered = state
                     .prepare_dispatch(prepared, size, &lengths, [1, 1])
                     .expect("made ahead");
                 let again = counters.metrics();
                 assert_eq!(
-                    (again.made_ahead_variants, again.pipelines_created),
-                    (ahead.made_ahead_variants, ahead.pipelines_created),
+                    (
+                        again.made_ahead_variants,
+                        again.pipelines_created,
+                        again.translations,
+                        lowered,
+                    ),
+                    (
+                        ahead.made_ahead_variants,
+                        ahead.pipelines_created,
+                        ahead.translations,
+                        false,
+                    ),
                     "{name}: {prepared:?} by {size:?}: a second call makes nothing"
                 );
                 grid_template_run(name, &device, &state, (grid, size, how), length(size))
@@ -1530,9 +1562,9 @@ mod on_device {
     }
 
     /// `simd_float_products`, a kernel that runs only whole SIMD groups, has its emulated-SIMD-group
-    /// variant lowered with its state; `prepare_dispatch` in threadgroups of 80, which are not
-    /// whole SIMD groups, makes that variant's pipeline and lowers nothing: the dispatch then adds
-    /// no first-use wait and makes nothing. On a device whose module runs any threadgroup, the
+    /// variant lowered at its first need; `prepare_dispatch` in threadgroups of 80, which are not
+    /// whole SIMD groups, lowers that variant, answers so, and makes its pipeline: the dispatch then
+    /// adds no first-use wait and makes nothing. On a device whose module runs any threadgroup, the
     /// state has no such variant and the call makes the size's pipeline. A device that cannot pin
     /// SIMD groups at 32 has no state of the kernel, and the test says so.
     #[test]
@@ -1556,15 +1588,20 @@ mod on_device {
                 Err(error) => panic!("{name}: {error}"),
             };
             let emulates = !state.inner.compiled.whole.interface.multiples.is_empty();
-            assert_eq!(
-                emulated_made(&state),
-                emulates,
+            assert!(
+                !emulated_made(&state),
                 "{name}: the emulated module, made with the state"
             );
             let counters = device.counters();
             let (groups, size) = ([3, 1, 1], [80, 1, 1]);
+            let key = || {
+                (state.dispatch_variant(Dispatch::Threadgroups(groups), size, &[], [1, 1]))
+                    .expect("a key")
+            };
+            let (keyed, held) = key();
+            assert!(!held, "{name}: made before it is lowered");
             let before = counters.metrics();
-            state
+            let lowered = state
                 .prepare_dispatch(Dispatch::Threadgroups(groups), size, &[], [1, 1])
                 .expect("made ahead");
             let ahead = counters.metrics();
@@ -1572,10 +1609,13 @@ mod on_device {
                 (
                     ahead.made_ahead_variants - before.made_ahead_variants,
                     ahead.translations - before.translations,
+                    lowered,
+                    emulated_made(&state),
                 ),
-                (1, 0),
+                (1, u64::from(emulates), emulates, emulates),
                 "{name}: what the call made"
             );
+            assert_eq!(key(), (keyed, true), "{name}: the same key, made");
             let threads = groups[0] * size[0];
             let mut buffers = Buffers::new(&device, 1 << 16);
             let a = buffers.buffer(u64::from(threads) * 4);
@@ -1600,11 +1640,203 @@ mod on_device {
                 (
                     after.first_use_waits - ahead.first_use_waits,
                     after.pipelines_created - ahead.pipelines_created,
+                    after.translations - ahead.translations,
                 ),
-                (0, 0),
+                (0, 0, 0),
                 "{name}: the dispatch found it made"
             );
             println!("{name}: threadgroups of 80 prepared, emulated {emulates}");
+        });
+    }
+
+    /// `icb_replay_grid_template`, an observing kernel, is lowered as its plain module alone at its
+    /// state's creation, and as what a ragged grid runs at the `prepare_dispatch` of the first one:
+    /// in threadgroups of 64 or more, whole SIMD groups of every module, its partial-threadgroups
+    /// variant, and by a second content's in threadgroups of 8, that variant and, where it runs
+    /// only whole SIMD groups, it on emulated SIMD groups. `dispatch_variant` answers the ragged
+    /// grid's key before and after, the same one, as not made though the plain module's pipeline of
+    /// that size is, then as made; a third content's, whose variant is lowered with no pipeline of it
+    /// made, as not made. The call answers that it lowered, and a second one that it did
+    /// not; the state's `precision_notes` hold after it the notes of every module it lowered, and
+    /// before it theirs of the plain one. The dispatch then lowers nothing, waits for nothing and
+    /// answers Metal's words.
+    #[test]
+    fn every_device_lowers_an_observer_s_variant_at_its_first_ragged_grid() {
+        use crate::encoder::{short, Module};
+        use crate::Dispatch;
+
+        let Some(descriptor) = descriptor("icb_replay_grid_template") else {
+            return;
+        };
+        // Other contents: the kernel takes a threadgroup memory length, so the state declares no
+        // size its creation could lower a variant for.
+        let bounded = |threads| {
+            let mut bounded = descriptor.clone();
+            bounded.max_total_threads_per_threadgroup = Some(threads);
+            bounded
+        };
+        each_device(Label::ComputeVariantsAtNeed, |name, _, device| {
+            let counters = device.counters();
+            // Whether the threadgroup is wide, and whether the variant is lowered before the call.
+            for (descriptor, wide, early) in [
+                (descriptor.clone(), true, false),
+                (bounded(512), false, false),
+                (bounded(256), true, true),
+            ] {
+                let before = counters.metrics();
+                let state = state(name, &device, &descriptor);
+                let created = counters.metrics();
+                assert_eq!(
+                    created.translations - before.translations,
+                    1,
+                    "{name}: the plain module alone at creation"
+                );
+                let compiled = &state.inner.compiled;
+                let widest = compiled.whole.interface.multiples.iter().copied().max();
+                let size = match wide {
+                    true => [widest.unwrap_or(64).max(64), 1, 1],
+                    false => [4, 2, 1],
+                };
+                let lengths = [(0, (4 * size.iter().product::<u32>()).next_multiple_of(16))];
+                let grid = [2 * size[0] + 3, 2 * size[1], 1];
+                let ragged = Dispatch::Threads(grid);
+                let prepare = |dispatch| {
+                    (state.prepare_dispatch(dispatch, size, &lengths, [1, 1]))
+                        .unwrap_or_else(|error| panic!("{name}: {dispatch:?}: {error}"))
+                };
+                let key = || {
+                    (state.dispatch_variant(ragged, size, &lengths, [1, 1])).expect("a ragged key")
+                };
+                // The plain module's pipeline of the size, where it runs it.
+                let whole = short(&compiled.whole.interface, size).is_none();
+                assert_eq!(whole, wide || widest.is_none(), "{name}: {size:?}");
+                assert_eq!(prepare(Dispatch::Threadgroups([1; 3])), !whole, "{name}");
+                let plain = state.precision_notes();
+                let made = counters.metrics();
+                let (before, held) = key();
+                assert!(!held, "{name}: {size:?}: made before it is lowered");
+                assert!(compiled.variant(Module::Partial).is_none(), "{name}");
+                if early {
+                    variant(&state, Module::Partial, |why| {
+                        panic!("{name}: the partial-threadgroups variant is refused: {why:?}")
+                    })
+                    .unwrap_or_else(|error| panic!("{name}: {error}"));
+                    assert_eq!(
+                        key(),
+                        (before, false),
+                        "{name}: {size:?}: lowered, not made"
+                    );
+                }
+                assert_eq!(
+                    prepare(ragged),
+                    !early,
+                    "{name}: {size:?}: the call lowered"
+                );
+                assert_eq!(
+                    key(),
+                    (before, true),
+                    "{name}: {size:?}: the same key, made"
+                );
+                let ahead = counters.metrics();
+                let partial = (variant(&state, Module::Partial, |why| {
+                    panic!("{name}: the partial-threadgroups variant is refused: {why:?}")
+                }))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+                let both = short(&partial.interface, size).is_some();
+                assert!(!(wide && both), "{name}: {size:?}: whole SIMD groups");
+                assert_eq!(
+                    (
+                        ahead.translations - made.translations,
+                        ahead.made_ahead_variants - made.made_ahead_variants,
+                        ahead.translations_at_encode - made.translations_at_encode,
+                    ),
+                    (1 + u64::from(both), 1, 0),
+                    "{name}: {size:?}: what the ragged grid's call made"
+                );
+                let notes = state.precision_notes();
+                let mut want = plain.clone();
+                want.extend(compiled.variants_made().flat_map(|(_, notes)| notes));
+                want.sort_unstable();
+                want.dedup();
+                assert_eq!(notes, want, "{name}: {size:?}: the notes of every module");
+                assert!(!prepare(ragged), "{name}: {size:?}: lowered again");
+                grid_template_run(
+                    name,
+                    &device,
+                    &state,
+                    (grid, size, How::Threads),
+                    lengths[0].1,
+                )
+                .unwrap_or_else(|error| panic!("{name}: {size:?}: {error}"));
+                let after = counters.metrics();
+                assert_eq!(
+                    (
+                        after.translations - ahead.translations,
+                        after.first_use_waits - ahead.first_use_waits,
+                        after.partial_variant_ragged_grids - ahead.partial_variant_ragged_grids,
+                    ),
+                    (0, 0, 1),
+                    "{name}: {size:?}: the dispatch found it made"
+                );
+                println!(
+                    "{name}: {size:?}: the ragged grid's variant lowered at its preparation, on \
+                     emulated SIMD groups {both}; notes {plain:?}, then {notes:?}"
+                );
+            }
+        });
+    }
+
+    /// While one thread's `prepare_dispatch` lowers a ragged grid's variant of
+    /// `icb_replay_grid_template`, held 2 s at each call into the translator, this thread encodes
+    /// and completes a whole grid of the same state and reads the ragged grid's key, which answers
+    /// not made, all before that call returns: the lowering holds no lock an encode or a key's
+    /// reader takes, but for a need of the same variant.
+    #[test]
+    fn every_device_encodes_while_another_thread_lowers_a_variant() {
+        use crate::pipeline::{Host, HOST};
+        use crate::Dispatch;
+        use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
+        use std::sync::Barrier;
+
+        let Some(descriptor) = descriptor("icb_replay_grid_template") else {
+            return;
+        };
+        each_device(Label::ComputeVariantsBesideEncodes, |name, _, device| {
+            let state = state(name, &device, &descriptor);
+            let widest = state.inner.compiled.whole.interface.multiples.iter().max();
+            let size = [widest.map_or(64, |&widest| widest.max(64)), 1, 1];
+            let lengths = [(0, 4 * size[0])];
+            let ragged = Dispatch::Threads([size[0] + 1, 1, 1]);
+            let whole = [2 * size[0], 2, 1];
+            (state.prepare_dispatch(Dispatch::Threads(whole), size, &lengths, [1, 1]))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let (start, ended) = (Barrier::new(2), AtomicBool::new(false));
+            std::thread::scope(|scope| {
+                let lowering = scope.spawn(|| {
+                    let held = Duration::from_secs(2);
+                    HOST.set(Host::Slow(Duration::from_secs(20), held));
+                    start.wait();
+                    let answer = state.prepare_dispatch(ragged, size, &lengths, [1, 1]);
+                    ended.store(true, SeqCst);
+                    HOST.set(Host::Idle);
+                    answer
+                });
+                start.wait();
+                // The other thread is in its first held call by then.
+                std::thread::sleep(Duration::from_millis(200));
+                let lowered = || device.counters().metrics().translations_at_encode;
+                let before = lowered();
+                let run = (whole, size, How::Threads);
+                grid_template_run(name, &device, &state, run, lengths[0].1)
+                    .unwrap_or_else(|error| panic!("{name}: {error}"));
+                let key = state.dispatch_variant(ragged, size, &lengths, [1, 1]);
+                assert_eq!(key.map(|(_, made)| made), Some(false), "{name}: not made");
+                assert_eq!(lowered(), before, "{name}: nothing lowered here");
+                assert!(!ended.load(SeqCst), "{name}: waited for the lowering");
+                let answer = lowering.join().expect("the lowering thread");
+                assert!(matches!(answer, Ok(true)), "{name}: {answer:?}");
+            });
+            println!("{name}: a whole grid encoded beside a variant's lowering");
         });
     }
 
@@ -1836,12 +2068,11 @@ mod on_device {
     /// flattened to whole SIMD groups, which runs the 64 and the 32. A device of 64-lane
     /// subgroups that cannot pin runs each SIMD group as half of one, and only whole subgroups:
     /// the 64. Whatever the module runs only whole groups of, a threadgroup of another size runs
-    /// the emulated-SIMD-group module the state's make lowered, so no dispatch makes a translation.
+    /// the emulated-SIMD-group module, which the first such dispatch lowers and no other does.
     /// Every answer is Metal's: the products over each SIMD group's threads, exact in any order
     /// for these inputs. A device that cannot pin 32 may take a tier that is refused.
     #[test]
     fn every_device_runs_simd_groups_at_metals_width() {
-        use crate::pipeline::Lowered;
         use crate::{Error, Gap};
         use ash::vk;
 
@@ -1933,27 +2164,26 @@ mod on_device {
                     "{name}: the products in threadgroups of {size}"
                 );
             }
+            let emulated = emulated_made(&state);
             assert_eq!(
-                device.counters().metrics().translations,
-                made,
-                "{name}: no translation at a dispatch"
+                emulated,
+                !interface.multiples.is_empty(),
+                "{name}: the sizes that are not whole groups of {:?} ran the emulated module",
+                interface.multiples
             );
-            let emulated = state.inner.compiled.emulated.as_ref();
-            if !interface.multiples.is_empty() {
-                assert!(
-                    matches!(emulated, Some(Lowered::Made(..))),
-                    "{name}: the sizes that are not whole groups of {:?} ran the emulated module",
-                    interface.multiples
-                );
-            }
+            assert_eq!(
+                device.counters().metrics().translations - made,
+                u64::from(emulated),
+                "{name}: the emulated module lowered once, at the first dispatch that ran it"
+            );
             println!(
                 "{name}: SIMD-group products checked in threadgroups of 64, 32, 80 and 1; pinned \
                  at {:?}, whole groups of {:?}, the others {}",
                 interface.required_subgroup_size,
                 interface.multiples,
                 match emulated {
-                    Some(Lowered::Made(..)) => "emulated",
-                    _ => "on the same module",
+                    true => "emulated",
+                    false => "on the same module",
                 }
             );
         });
@@ -2041,9 +2271,9 @@ mod on_device {
                 );
             }
             assert_eq!(
-                device.counters().metrics().translations,
-                made,
-                "{name}: no translation at a dispatch"
+                device.counters().metrics().translations - made,
+                u64::from(emulated > 0),
+                "{name}: the emulated module lowered once, at the first dispatch that ran it"
             );
             println!(
                 "{name}: quad-only kernel, subgroups {min}..{max}: {} ({:?} pinned, whole groups of \
@@ -2181,7 +2411,7 @@ attributes #1 = { convergent nounwind willreturn }
         let want = wps_uint(K, 32, &input);
         each_device(Label::ComputeWpsRagged, |name, _, device| {
             let state = state(name, &device, &descriptor);
-            let partial = (state.inner.compiled.variant_kernel(Module::Partial, |_| {
+            let partial = (variant(&state, Module::Partial, |_| {
                 panic!("{name}: the partial-threadgroups variant is refused")
             }))
             .unwrap_or_else(|error| panic!("{name}: {error}"));
@@ -2269,13 +2499,12 @@ attributes #1 = { convergent nounwind willreturn }
     /// threadgroup one whole SIMD group of 32 and a partial one. Where the kernel's
     /// partial-threadgroups variant runs only whole SIMD groups (a subgroup tier), the ragged grid
     /// runs that variant on emulated SIMD groups (`Metrics::emulated_simdgroup_dispatches`),
-    /// which the state's make does not lower: `k24_s32`'s first dispatch lowers it, counted in
+    /// lowered at its first need as every variant is: `k24_s32`'s first dispatch lowers it, counted in
     /// `Metrics::translations_at_encode`, and its second lowers nothing more;
     /// `k8_s48`'s `prepare_dispatch` of the dispatches' shape, as a consumer's pre-pass calls it,
     /// lowers it, so its dispatches count none, though the lowering of a first call of it passed
-    /// the translator's deadline: the variant holds nothing of that error. A state whose make of
-    /// the partial-threadgroups variant passed the deadline answers that error for the variant, and
-    /// the next state of the content has it, as the device's map keeps no such content. Elsewhere the variant
+    /// the translator's deadline: the variant holds nothing of that error. So is
+    /// the partial-threadgroups variant itself, whose first lowering passed the deadline. Elsewhere the variant
     /// emulates its SIMD groups already and runs the grid itself, and nothing is lowered at a
     /// dispatch. Every thread of a whole SIMD group has the CPU's words (a partial SIMD group's
     /// shuffles read lanes past it, which Metal does not promise, MSL 4.1 section 6.10.2), and
@@ -2314,20 +2543,14 @@ attributes #1 = { convergent nounwind willreturn }
                 let refused = |_: crate::pipeline::VariantRefusal| -> Error {
                     panic!("{name}: the partial-threadgroups variant is refused")
                 };
-                // Past what the kernel reads and whether it observes its partition, the variant's
-                // lowering is the late one.
-                HOST.set(Host::Late(2));
-                let late = state(name, &device, &descriptor);
-                match late.inner.compiled.variant_kernel(Module::Partial, refused) {
+                let state = state(name, &device, &descriptor);
+                HOST.set(Host::Late(0));
+                match variant(&state, Module::Partial, refused) {
                     Err(Error::Translation { error, .. }) if crate::pipeline::passes(&error) => {}
                     other => panic!("{name}: past the deadline: {:?}", other.err()),
                 }
-                let state = state(name, &device, &descriptor);
-                let partial = (state
-                    .inner
-                    .compiled
-                    .variant_kernel(Module::Partial, refused))
-                .unwrap_or_else(|error| panic!("{name}: {error}"));
+                let partial = (variant(&state, Module::Partial, refused))
+                    .unwrap_or_else(|error| panic!("{name}: {error}"));
                 let whole_only = !partial.interface.multiples.is_empty();
                 let count = SPAN as usize * k;
                 let mut buffers = Buffers::new(&device, 8 * count as u64 + (1 << 16));
@@ -2423,7 +2646,7 @@ attributes #1 = { convergent nounwind willreturn }
             Label::ComputeWpsPartialSimdgroupsRacing,
             |name, _, device| {
                 let state = state(name, &device, &descriptor);
-                let partial = (state.inner.compiled.variant_kernel(Module::Partial, |_| {
+                let partial = (variant(&state, Module::Partial, |_| {
                     panic!("{name}: the partial-threadgroups variant is refused")
                 }))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
@@ -2471,7 +2694,7 @@ attributes #1 = { convergent nounwind willreturn }
 
     /// Each call into the translator has a budget of its own (README, "within its 20-second budget
     /// per lowering"): under budgets of 1.5 s of which 0.4 s is gone as each call begins, a kernel
-    /// that observes its partition, whose make is six calls, and a render pipeline, whose make is
+    /// that observes its partition, whose make is four calls, and a render pipeline, whose make is
     /// four, are made, though their calls together take longer than one budget holds.
     #[test]
     fn every_device_gives_each_call_into_the_translator_a_budget_of_its_own() {
@@ -2599,8 +2822,7 @@ attributes #1 = { convergent nounwind willreturn }
         each_device(Label::ComputeQuadEdge, |name, _, device| {
             let (min, max, quad_free) = quad_sizes(&device);
             let state = state(name, &device, &descriptor);
-            let compiled = &state.inner.compiled;
-            let partial = (compiled.variant_kernel(Module::Partial, |_| {
+            let partial = (variant(&state, Module::Partial, |_| {
                 panic!("{name}: the partial-threadgroups variant is refused")
             }))
             .unwrap_or_else(|error| panic!("{name}: {error}"));
@@ -2710,8 +2932,6 @@ attributes #1 = { convergent nounwind willreturn }
     /// whole groups of what the whole one runs.
     #[test]
     fn every_device_lays_out_simdgroups_as_metal_does() {
-        use crate::pipeline::Lowered;
-
         let Some(descriptor) = descriptor_of("pad_simd_shape", "simd_shape") else {
             return;
         };
@@ -2748,8 +2968,7 @@ attributes #1 = { convergent nounwind willreturn }
                     want,
                     "{name}: the simdgroups of a threadgroup of {size}"
                 );
-                let emulated = (state.inner.compiled.emulated.as_ref())
-                    .is_some_and(|lowered| matches!(lowered, Lowered::Made(..)))
+                let emulated = emulated_made(&state)
                     && state
                         .inner
                         .compiled
@@ -2901,8 +3120,8 @@ attributes #1 = { convergent nounwind willreturn }
                 ];
                 let metrics = counters.metrics();
                 let counted = (metrics.translations, metrics.translations_loaded);
-                // The tiling kernel's lowering, the observing kernel's plain one and its variant.
-                let want = [(3, 0), (0, 3)][round];
+                // The tiling kernel's lowering and the observing kernel's plain one.
+                let want = [(2, 0), (0, 2)][round];
                 assert_eq!(counted, want, "{name}: device {round} on the directory");
                 if round == 1 {
                     let decoded = device.core().entries.held();
@@ -3375,7 +3594,7 @@ attributes #1 = { convergent nounwind willreturn }
         });
     }
 
-    /// Each module a kernel's state lowers is the translator's public lowering of its variant on
+    /// Each module a kernel's state lowers, every variant of it needed here, is the translator's public lowering of its variant on
     /// the device's translator (`Device::translator`), under `LoweringInputs::kernel_variant` of
     /// the inputs `kernel_inputs_read` gives: for the observing kernel, whose plain module checks
     /// its one store at a computed index against its buffer (`PushField::SlotBounds` of buffer 1)
@@ -3407,7 +3626,15 @@ attributes #1 = { convergent nounwind willreturn }
                 state(name, &first, &observing),
                 state(name, &first, &products),
             ];
+            for state in &states {
+                use crate::encoder::Module;
+                for module in [Module::Partial, Module::Emulated, Module::EmulatedPartial] {
+                    // A refused one is no module, which the count below leaves out.
+                    let _ = variant(state, module, |_| Error::Quiesced);
+                }
+            }
             let made: usize = states.iter().map(modules_made).sum();
+            assert!(made > states.len(), "{name}: no variant made");
             drop(states);
             drop(first);
             // The teardown ends once the reaper wrote what it was given.
@@ -5746,13 +5973,13 @@ define void @nil_read_kernel(ptr addrspace(1) %in, ptr addrspace(1) %out, i32 %t
     /// The harness fixture's `row_barrier` holds no threadgroup memory and observes its
     /// threadgroup partition through `threadgroup_barrier(mem_flags::mem_device)`: each thread
     /// stores `((y << 16) | x) + 1` to its cell, then, past the barrier, copies the word of its
-    /// column in row `y ^ 1` where that row is in the grid. The state lowers both modules and makes
-    /// no pipeline, and its grids run at their own size: 512 x 4 in 32 x 2 on the plain module,
+    /// column in row `y ^ 1` where that row is in the grid. The state lowers its plain module and
+    /// makes no pipeline, and its grids run at their own size: 512 x 4 in 32 x 2 on the plain module,
     /// 512 x 3 in 32 x 2 and 96 x 5 in 32 x 4 on the partial-threadgroups variant, each its own
-    /// pipeline made by a first-use wait, with no translation; no grid counts in
+    /// pipeline made by a first-use wait, and the first of the variant's lowers it; no grid counts in
     /// `Metrics::partial_variant_whole_grids`. A state of the descriptor with
-    /// `requiredThreadsPerThreadgroup` 32 x 2 makes, with the state, the pipelines a whole and a
-    /// ragged grid run at that size, so its 512 x 4 and 512 x 3 grids make nothing and wait for
+    /// `requiredThreadsPerThreadgroup` 32 x 2 lowers both modules and makes, with the state, the
+    /// pipelines a whole and a ragged grid run at that size, so its 512 x 4 and 512 x 3 grids make nothing and wait for
     /// nothing. Every read sees the other row's word, Metal's answer: the probe
     /// `metal2vulkan-conformance/probes/row_barrier_reads.m` ran the same source over the same
     /// grids on an Apple M3 Max under macOS 27.0.1, and no word of `seen` differed from it. A
@@ -5775,8 +6002,8 @@ define void @nil_read_kernel(ptr addrspace(1) %in, ptr addrspace(1) %out, i32 %t
                     created.pipelines_created - made.pipelines_created,
                     created.translations - made.translations,
                 ),
-                (0, 2),
-                "{name}: no pipeline made with the state, and both modules lowered"
+                (0, 1),
+                "{name}: no pipeline made with the state, and its plain module lowered"
             );
             let queue = device.new_command_queue(4).expect("a queue");
             let run = |state: &ComputePipelineState, grid: [u32; 3], size: [u32; 3]| {
@@ -5814,12 +6041,12 @@ define void @nil_read_kernel(ptr addrspace(1) %in, ptr addrspace(1) %out, i32 %t
                 );
             };
             // Each grid at a size its state has not run: one pipeline, made by a first-use wait,
-            // and no translation.
+            // and the variant lowered at its first grid.
             let mut before = created;
-            for (grid, size, what) in [
-                ([512, 4, 1], [32, 2, 1], "the plain module at 32 x 2"),
-                ([512, 3, 1], [32, 2, 1], "the partial variant at 32 x 2"),
-                ([96, 5, 1], [32, 4, 1], "the partial variant at 32 x 4"),
+            for (grid, size, lowered, what) in [
+                ([512, 4, 1], [32, 2, 1], 0, "the plain module at 32 x 2"),
+                ([512, 3, 1], [32, 2, 1], 1, "the partial variant at 32 x 2"),
+                ([96, 5, 1], [32, 4, 1], 0, "the partial variant at 32 x 4"),
             ] {
                 run(&state, grid, size);
                 let after = device.counters().metrics();
@@ -5830,7 +6057,7 @@ define void @nil_read_kernel(ptr addrspace(1) %in, ptr addrspace(1) %out, i32 %t
                         after.translations - before.translations,
                         after.partial_variant_whole_grids - before.partial_variant_whole_grids,
                     ),
-                    (1, 1, 0, 0),
+                    (1, 1, lowered, 0),
                     "{name}: pipelines, first-use waits, translations and whole grids of {what}"
                 );
                 before = after;
@@ -7215,7 +7442,7 @@ $REGION_META!4 = !{i32 $OUT, !"air.buffer", !"air.location_index", i32 0, i32 1,
                 let state = state(name, &device, &descriptor);
                 let made = device.counters().metrics();
                 let compiled = &state.inner.compiled;
-                let partial = (compiled.variant_kernel(Module::Partial, |_| {
+                let partial = (variant(&state, Module::Partial, |_| {
                     panic!("{name}: {kernel}: the partial-threadgroups variant is refused")
                 }))
                 .unwrap_or_else(|error| panic!("{name}: {kernel}: {error}"));
@@ -7480,10 +7707,9 @@ $REGION_META!3 = !{i32 $OUT, !"air.buffer", !"air.location_index", i32 0, i32 1,
                         FunctionDescriptor::new(function),
                     ));
                     let state = state(name, &device, &descriptor);
-                    let compiled = &state.inner.compiled;
                     // The variant's vote word, or why the translator refused the variant.
                     let mut refused = None;
-                    let vote = (compiled.variant_kernel(Module::Partial, |why| {
+                    let vote = (variant(&state, Module::Partial, |why| {
                         refused = Some(why);
                         Error::Quiesced
                     }))
@@ -7636,8 +7862,7 @@ declare void @air.wg.barrier(i32, i32)
             let told = device.core().translator.metal_properties();
             assert_eq!(told.max_threadgroup_memory_length, answer, "{name}");
             let state = state(name, &device, &descriptor);
-            let compiled = &state.inner.compiled;
-            let partial = (compiled.variant_kernel(Module::Partial, |why| {
+            let partial = (variant(&state, Module::Partial, |why| {
                 panic!("{name}: the partial-threadgroups variant is refused: {why:?}")
             }))
             .unwrap_or_else(|error| panic!("{name}: {error}"));

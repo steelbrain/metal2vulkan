@@ -6234,7 +6234,7 @@ method	metal2vulkan-runtime::ComputePipelineState::max_total_threads_per_threadg
 method	metal2vulkan-runtime::ComputePipelineState::new_visible_function_table	pub fn new_visible_function_table(&self, descriptor: &VisibleFunctionTableDescriptor) -> Result<VisibleFunctionTable, Error>
 method	metal2vulkan-runtime::ComputePipelineState::new_visible_function_table_in	pub fn new_visible_function_table_in(&self, descriptor: &VisibleFunctionTableDescriptor, block: BlockId, offset: u64) -> Result<VisibleFunctionTable, Error>
 method	metal2vulkan-runtime::ComputePipelineState::precision_notes	pub fn precision_notes(&self) -> Vec<PrecisionNote>
-method	metal2vulkan-runtime::ComputePipelineState::prepare_dispatch	pub fn prepare_dispatch(&self, dispatch: Dispatch, threads_per_threadgroup: [u32; 3], threadgroup_memory_lengths: &[(u32, u32)], imageblock_size: [u32; 2]) -> Result<(), Error>
+method	metal2vulkan-runtime::ComputePipelineState::prepare_dispatch	pub fn prepare_dispatch(&self, dispatch: Dispatch, threads_per_threadgroup: [u32; 3], threadgroup_memory_lengths: &[(u32, u32)], imageblock_size: [u32; 2]) -> Result<bool, Error>
 method	metal2vulkan-runtime::ComputePipelineState::required_threads_per_threadgroup	pub fn required_threads_per_threadgroup(&self) -> [u32; 3]
 method	metal2vulkan-runtime::ComputePipelineState::set_tag	pub fn set_tag(&self, tag: u64)
 method	metal2vulkan-runtime::ComputePipelineState::static_threadgroup_memory_length	pub fn static_threadgroup_memory_length(&self) -> u32

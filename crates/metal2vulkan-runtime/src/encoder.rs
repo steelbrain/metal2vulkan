@@ -545,7 +545,7 @@ pub(crate) fn choose(form: &Form, direct: Option<Direct>, size: [u32; 3]) -> Cho
                 direct: over(tile),
             }
         }
-        Form::Sized { .. } => Choice {
+        Form::Sized => Choice {
             module: match ragged {
                 false => Module::Whole,
                 true => Module::Partial,
@@ -1693,6 +1693,11 @@ impl ComputeCommandEncoder {
             &Grid::Direct(direct) => Some(direct),
             Grid::Indirect(..) => None,
         };
+        // No thread runs: nothing is recorded, so a zero grid stays the kernel's mark of an
+        // indirect dispatch.
+        if direct.is_some_and(|direct| direct.groups.contains(&0)) {
+            return Ok(());
+        }
         let set = Sizes {
             lengths: &self.threadgroup_lengths,
             imageblock: self.imageblock,
@@ -1716,11 +1721,6 @@ impl ComputeCommandEncoder {
             ..
         } = choice;
         let ragged = direct.is_some_and(|(_, _, ragged)| ragged);
-        // No thread runs: nothing is recorded, so a zero grid stays the kernel's mark of an
-        // indirect dispatch.
-        if direct.is_some_and(|(_, groups, _)| groups.contains(&0)) {
-            return Ok(());
-        }
         // The module's words twin where a texture buffer held as words is bound where it reaches
         // one, and both where only a heap may come to hold one and the grid is stated.
         let textures = &self.textures;
@@ -2102,15 +2102,24 @@ pub(crate) fn size_checked(interface: &Interface, size: [u32; 3]) -> Result<(), 
     Ok(())
 }
 
+/// The first SIMD-group multiple of `interface`'s module that a workgroup of `local` is not whole
+/// groups of.
+pub(crate) fn short(interface: &Interface, local: [u32; 3]) -> Option<u32> {
+    let threads = local.iter().map(|&axis| u64::from(axis)).product::<u64>();
+    (interface.multiples.iter())
+        .find(|&&multiple| !threads.is_multiple_of(u64::from(multiple.max(1))))
+        .copied()
+}
+
 /// What a dispatch at threadgroup size `size`, direct over `direct` or indirect, of the content
 /// `compiled` runs, on a device of `max` bytes of threadgroup memory, decided once for the
 /// dispatch and for [`ComputePipelineState::prepare_dispatch`] (`need`): [`choose`]'s choice,
-/// then its module, an observer's partial-threadgroups variant for a ragged grid, and the emulated
-/// variant for a threadgroup that is not whole groups of a module that runs only whole ones, each
-/// lowered with the state; for a ragged grid at a threadgroup that is not whole groups of the
-/// partial-threadgroups variant, that variant on emulated SIMD groups, lowered at the first such
-/// need ([`Compiled::emulated_partial_kernel`]). An observer's whole grids, threadgroup
-/// dispatches and indirect dispatches run its plain module.
+/// then its module: an observer's partial-threadgroups variant for a ragged grid, the emulated
+/// variant for a threadgroup that is not whole groups of a module that runs only whole ones, and
+/// for a ragged grid at a threadgroup that is not whole groups of the partial-threadgroups
+/// variant, that variant on emulated SIMD groups, each lowered at the first such need
+/// ([`Compiled::variant_kernel`]). An observer's whole grids, threadgroup dispatches and indirect
+/// dispatches run its plain module.
 pub(crate) fn decide<'a>(
     compiled: &'a Compiled,
     direct: Option<Direct>,
@@ -2136,31 +2145,26 @@ pub(crate) fn decide<'a>(
             VariantRefusal::Translator => PartialThreadgroupsSite::Translator,
         })
     };
-    let threads = choice
-        .local
-        .iter()
-        .map(|&axis| u64::from(axis))
-        .product::<u64>();
-    // The first SIMD-group multiple of `kernel` the threadgroup is not whole groups of.
-    let short = |kernel: &Kernel| {
-        (kernel.interface.multiples.iter())
-            .find(|&&multiple| !threads.is_multiple_of(u64::from(multiple.max(1))))
-            .copied()
-    };
+    let whole = &compiled.whole;
     let kernel = match choice.module {
-        Module::Partial => compiled.variant_kernel(Module::Partial, refused)?,
-        _ => &compiled.whole,
+        Module::Partial => match compiled.variant_kernel(Module::Partial, need, refused)? {
+            Some(partial) => partial,
+            // Only the variant's lowering says which sizes it runs. A key's reader has the key of
+            // both (`Compiled::dispatch_key`), and the whole module, which declares the
+            // threadgroup arguments the key reads as they do and is never made under that key.
+            None => return Ok((choice, Module::Partial, whole)),
+        },
+        _ => whole,
     };
-    match short(kernel) {
+    match short(&kernel.interface, choice.local) {
         None => Ok((choice, choice.module, kernel)),
         Some(width) if choice.module == Module::Partial => {
             let simd_groups = |_: VariantRefusal| {
                 partial_threadgroups(PartialThreadgroupsSite::SimdGroups { width })
             };
-            // A key's reader of a variant not made yet decides with the partial-threadgroups
-            // variant, which declares the threadgroup arguments the key reads as this one does:
-            // nothing is lowered for a key.
-            let emulated = compiled.emulated_partial_kernel(need, simd_groups)?;
+            // For a key's reader of a variant not lowered yet, here and below, the module before
+            // it stands in, as the whole one does above.
+            let emulated = compiled.variant_kernel(Module::EmulatedPartial, need, simd_groups)?;
             Ok((choice, Module::EmulatedPartial, emulated.unwrap_or(kernel)))
         }
         Some(width) => {
@@ -2170,8 +2174,8 @@ pub(crate) fn decide<'a>(
                     width,
                 })
             };
-            let emulated = compiled.variant_kernel(Module::Emulated, partial_simdgroups)?;
-            Ok((choice, Module::Emulated, emulated))
+            let emulated = compiled.variant_kernel(Module::Emulated, need, partial_simdgroups)?;
+            Ok((choice, Module::Emulated, emulated.unwrap_or(kernel)))
         }
     }
 }
