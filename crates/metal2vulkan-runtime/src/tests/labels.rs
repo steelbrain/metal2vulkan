@@ -1310,6 +1310,7 @@ labels! {
     SmallDrawArguments = "small_draw_arguments",
     SmallDrawStates = "small_draw_states",
     SmallDrawDeclarations = "small_draw_declarations",
+    SmallDrawDeclaring = "small_draw_declaring",
     SmallDrawDeclared = "small_draw_declared",
     SmallDrawInstructions = "small_draw_instructions",
     SmallDrawManagedInstructions = "small_draw_managed_instructions",

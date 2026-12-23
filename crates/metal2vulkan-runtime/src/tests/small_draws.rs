@@ -1177,7 +1177,8 @@ mod on_device {
     /// and in an optimised build a draw retires no more past 256 declared buffers than past 16,
     /// within a tenth (`crate::tests::budget`). So it does while two heap textures no draw reaches
     /// lie over the same bytes (`crate::alias`), and where the buffers declared lie in a heap too,
-    /// apart: it looks at none of them again.
+    /// apart: it looks at none of them again. And so does a draw behind a change to another state
+    /// and back, as the declarations, all reads, can add nothing to what the draw's facts say.
     #[test]
     fn every_device_draws_through_an_address_past_many_declarations_at_no_cost() {
         const DRAWS: u64 = 1024;
@@ -1195,7 +1196,7 @@ mod on_device {
         let instance = crate::tests::validation::unlayered(test.name());
         on_each_device(test, &instance, |name, _, device| {
             let ok = |result: Result<(), Error>| result.unwrap_or_else(|e| panic!("{name}: {e}"));
-            let state = state(name, &device, &d);
+            let states = [(); 2].map(|()| state(name, &device, &d));
             let alive = copied(name, &device, TextureUsage::SHADER_READ);
             let mut buffers = Buffers::new(&device);
             let declared: Vec<Buffer> = (0..256).map(|_| buffers.of(&device, &[0; 16])).collect();
@@ -1210,10 +1211,21 @@ mod on_device {
                 .unwrap_or_else(|error| panic!("{name}: buffers in a heap: {error}"));
             let mut pair = None;
             let mut slow = Vec::new();
-            for (what, declared, aliasing) in [
-                ("", &declared, false),
-                (" beside heap textures over the same bytes", &declared, true),
-                (", each in a heap, beside such textures", &placed, true),
+            for (what, declared, aliasing, switched) in [
+                ("", &declared, false, false),
+                (", its state another each time", &declared, false, true),
+                (
+                    " beside heap textures over the same bytes",
+                    &declared,
+                    true,
+                    false,
+                ),
+                (
+                    ", each in a heap, beside such textures",
+                    &placed,
+                    true,
+                    false,
+                ),
             ] {
                 if aliasing && pair.is_none() {
                     pair = Some(aliased(&device).unwrap_or_else(|e| panic!("{name}: {e}")));
@@ -1223,13 +1235,18 @@ mod on_device {
                     let command_buffer = queue.command_buffer().expect("a command buffer");
                     let mut encoder = (command_buffer.render_command_encoder(&pass(&color, None)))
                         .unwrap_or_else(|error| panic!("{name}: {error}"));
-                    ok(encoder.set_render_pipeline_state(&state));
+                    ok(encoder.set_render_pipeline_state(&states[0]));
                     // A nil resource ID, which reads zero.
                     ok(encoder.set_fragment_bytes(&[0; 8], 0));
                     for buffer in &declared[..of] {
                         ok(encoder.use_resource(Resource::Buffer(buffer), ResourceUsage::READ));
                     }
-                    let draw = |encoder: &mut RenderCommandEncoder| {
+                    let mut turn = 0;
+                    let mut draw = |encoder: &mut RenderCommandEncoder| {
+                        if switched {
+                            turn = 1 - turn;
+                            ok(encoder.set_render_pipeline_state(&states[turn]));
+                        }
                         ok(encoder.draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0))
                     };
                     draw(&mut encoder);
@@ -1238,9 +1255,9 @@ mod on_device {
                     for _ in 0..8 {
                         draw(&mut encoder);
                     }
+                    let looked = encoder.overs_left_for_test() != left;
                     assert_eq!(
-                        encoder.overs_left_for_test(),
-                        left,
+                        looked, switched,
                         "{name}: a look at what the segment wrote over buffers past {of} buffers"
                     );
                     if let Some(counter) = &mut counter {
@@ -1275,6 +1292,77 @@ mod on_device {
             for block in [block, room] {
                 (device.release_block(block)).unwrap_or_else(|error| panic!("{name}: {error}"));
             }
+        });
+    }
+
+    /// The user-space instructions a `useResource:` retires on the encoding thread where the
+    /// encoder declares 256 heap buffers, each twice in a row of all, and where it declares 2,048:
+    /// no more for the many than for the few, within a half, which holds what the lists' growth
+    /// moves. The second row's last declaration writes its buffer: it joins the one there, so
+    /// each buffer is declared once and one written, on every device. Printed, and
+    /// held, in an optimised build where the kernel offers the counter (Linux;
+    /// `crate::tests::budget`).
+    #[test]
+    fn every_device_declares_many_resources_at_the_cost_of_few() {
+        const MANY: usize = 2048;
+        let test = Label::SmallDrawDeclaring;
+        let instance = crate::tests::validation::unlayered(test.name());
+        on_each_device(test, &instance, |name, _, device| {
+            let ok = |result: Result<(), Error>| result.unwrap_or_else(|e| panic!("{name}: {e}"));
+            let (buffers, room) = placed(&device, MANY as u64)
+                .unwrap_or_else(|error| panic!("{name}: buffers in a heap: {error}"));
+            let color = target(
+                &device,
+                PixelFormat::RGBA8Unorm,
+                TextureUsage::RENDER_TARGET,
+            );
+            let queue = device.new_command_queue(4).expect("a queue");
+            let mut counter = crate::tests::budget::counter(name);
+            let mut counts = Vec::new();
+            for of in [MANY, 256, MANY] {
+                let command_buffer = queue.command_buffer().expect("a command buffer");
+                let mut encoder = (command_buffer.render_command_encoder(&pass(&color, None)))
+                    .unwrap_or_else(|error| panic!("{name}: {error}"));
+                let mut declare = || {
+                    for turn in 0..2 {
+                        for (at, buffer) in buffers[..of].iter().enumerate() {
+                            let usage = match turn == 1 && at == of - 1 {
+                                true => ResourceUsage::WRITE,
+                                false => ResourceUsage::READ,
+                            };
+                            ok(encoder.use_resource(Resource::Buffer(buffer), usage));
+                        }
+                    }
+                };
+                match &mut counter {
+                    Some(counter) => {
+                        let ((), counted) = counter.measure(declare).expect("a count");
+                        counts.push(counted / (2 * of as u64));
+                    }
+                    None => declare(),
+                }
+                assert_eq!(
+                    encoder.declared_for_test(),
+                    (of, 1),
+                    "{name}: resources declared, and those written"
+                );
+                encoder.end_encoding();
+                run(name, &command_buffer);
+            }
+            // The first encoder's declarations grew what the command buffer keeps them in.
+            if let [_, few, many] = counts[..] {
+                println!(
+                    "{name}: user-space instructions a declaration: {few} of 256 buffers, {many} \
+                     of {MANY}"
+                );
+                crate::tests::budget::measured(test.name(), name);
+                assert!(
+                    many * 2 <= few * 3,
+                    "{name}: {many} instructions a declaration of {MANY} buffers, {few} of 256"
+                );
+            }
+            drop(buffers);
+            (device.release_block(room)).unwrap_or_else(|error| panic!("{name}: {error}"));
         });
     }
 

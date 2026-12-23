@@ -8001,6 +8001,14 @@ impl RenderCommandEncoder {
         self.building().again.overs
     }
 
+    /// For the device tests: how many resources it declared, and how many of them written.
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    pub(crate) fn declared_for_test(&self) -> (usize, usize) {
+        let each = &self.declared.all.each;
+        let written = each.iter().filter(|(_, access, ..)| access.writes());
+        (each.len(), written.count())
+    }
+
     /// For the device tests: the slots of the encoder's argument tables that hold something, and
     /// where the tables lie.
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
