@@ -339,12 +339,13 @@ pub(crate) mod on_device {
     use crate::tests::labels::Label;
     use crate::{
         Buffer, ColorAttachmentDescriptor, ComputePipelineDescriptor, ComputePipelineState,
-        CullMode, Device, DeviceOptions, DispatchType, Error, FunctionDescriptor, Gap, HostBytes,
-        IndexBuffer, IndexClass, IndexType, IndirectCommandBuffer, IndirectCommandBufferDescriptor,
-        IndirectCommandType, IndirectCommandsKind, Instance, Library, MemoryClass,
-        PatchIndexBuffers, PixelFormat, PrimitiveType, Refusal, Region, RenderCommandEncoder,
-        RenderPipelineDescriptor, RenderPipelineState, Resource, ResourceUsage, StageSource,
-        TextureDescriptor, TextureType, TextureUsage, VisibilityResultMode,
+        CullMode, Device, DeviceOptions, DispatchType, DrawKind, Error, FunctionDescriptor, Gap,
+        HostBytes, IndexBuffer, IndexClass, IndexType, IndirectCommandBuffer,
+        IndirectCommandBufferDescriptor, IndirectCommandType, IndirectCommandsKind, Instance,
+        Library, MemoryClass, PatchIndexBuffers, PixelFormat, PrimitiveType, Refusal, Region,
+        RenderCommandEncoder, RenderPipelineDescriptor, RenderPipelineState, Resource,
+        ResourceUsage, StageSource, TextureDescriptor, TextureType, TextureUsage, TriangleFillMode,
+        VisibilityResultMode,
     };
     use ash::vk;
     use metal2vulkan::metal::{
@@ -804,8 +805,18 @@ pub(crate) mod on_device {
                     Err(Error::Refused(Refusal::CommandRange)) => {}
                     other => panic!("{name}: a range buffer offset of 6: {other:?}"),
                 }
+                // The triangles' edges are lines, which draw at width 1 alone.
+                if e.set_triangle_fill_mode(TriangleFillMode::Lines).is_ok() {
+                    e.set_line_width(2.0);
+                    match e.execute_commands_in_buffer(&commands, 0..N) {
+                        Err(Error::Unsupported(Gap::Draw {
+                            kind: DrawKind::LineWidth,
+                        })) => {}
+                        other => panic!("{name}: triangles' edges at width 2: {other:?}"),
+                    }
+                }
             });
-            counted(before, (0, 0), "two refused executions");
+            counted(before, (0, 0), "the refused executions");
             println!(
                 "{name}: four encoded commands, commands 1 and 2, the range 2 and 3 a buffer \
                  holds, and executions around a direct draw each draw as their draws direct"

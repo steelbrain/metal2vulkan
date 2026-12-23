@@ -615,6 +615,43 @@ fn a_mesh_pipeline_states_its_thread_maxima_by_metal_s_rule() {
     }
 }
 
+/// A mesh render pipeline's state names the list of what its mesh function emits
+/// (`GraphicsState::topology`): lines of `engine/mesh_lines`, triangles and points of
+/// `engine/mesh_outputs`, rasterization disabled, on the first committed profile whose device lists
+/// the mesh stages.
+#[test]
+fn a_mesh_pipeline_states_what_its_mesh_function_emits() {
+    use crate::budget::Budget;
+    use crate::library::Library;
+    use crate::pipeline::descriptor::{FunctionDescriptor, MeshPipelineDescriptor, StageSource};
+    use crate::vk::PrimitiveTopology as T;
+    let (Some(lines), Some(outputs)) = (fixture("mesh_lines"), fixture("mesh_outputs")) else {
+        return;
+    };
+    let stem = (threadgroup_profiles()
+        .expect("committed profiles")
+        .into_iter())
+    .map(|(stem, _)| stem)
+    .find(|stem| lists_mesh_shader(stem))
+    .expect("a committed profile lists the extension");
+    let dev = device(&stem);
+    let lines = Library::from_air(&lines).expect("library");
+    let outputs = Library::from_air(&outputs).expect("library");
+    for (library, mesh, want) in [
+        (&lines, "mesh_lines_mesh", T::LINE_LIST),
+        (&outputs, "mesh_outputs_triangles", T::TRIANGLE_LIST),
+        (&outputs, "mesh_outputs_points", T::POINT_LIST),
+    ] {
+        let function = library.function(mesh).expect("function");
+        let mut d =
+            MeshPipelineDescriptor::new(StageSource::Function(FunctionDescriptor::new(function)));
+        d.rasterization_enabled = false;
+        let p = (dev.compile_mesh_pipeline(&d, &Budget::standard()))
+            .unwrap_or_else(|e| panic!("{stem} {mesh}: {e}"));
+        assert_eq!(p.graphics.topology, want, "{stem} {mesh}");
+    }
+}
+
 /// The opcodes of module `words`, after its header.
 fn opcodes(words: &[u32]) -> Vec<u32> {
     let mut ops = Vec::new();

@@ -29,7 +29,8 @@
 //!     its row; a state whose descriptor names the line class makes it at its
 //!     finish_pipeline, and its first draw of lines makes nothing and waits for nothing.
 //!   - lines draw at width 1 alone: at width 2 a draw of lines or a line strip is
-//!     `DrawKind::LineWidth` and a triangle draws; at 1 again, and in a later encoder, lines draw.
+//!     `DrawKind::LineWidth`, and so is one of a triangle in fill mode `Lines`, where a filled
+//!     triangle draws; at 1 again, and in a later encoder, lines draw.
 //!   - points (the owned fixture `engine/rt6_render_state.ll`'s `rt6_point`, of
 //!     `[[point_size]]` 4) cover the pixels whose centres their square holds, the content's
 //!     point `VkPipeline` made at its first draw of points, a first-use wait; a state whose
@@ -151,8 +152,8 @@ pub(crate) mod on_device {
         IndexBuffer, IndexClass, IndexType, Library, MemoryClass, NumberedSampler, PixelFormat,
         PrimitiveType, Refusal, RefusalBasis, Region, RenderCommandEncoder, RenderPassDescriptor,
         RenderPipelineDescriptor, RenderPipelineState, ScissorRect, StageSource, StencilOperation,
-        StorageMode, Texture, TextureDescriptor, TextureType, TextureUsage, Viewport,
-        VisibilityResultMode, Winding,
+        StorageMode, Texture, TextureDescriptor, TextureType, TextureUsage, TriangleFillMode,
+        Viewport, VisibilityResultMode, Winding,
     };
     use ash::vk;
     use metal2vulkan::error::Feature;
@@ -1901,9 +1902,10 @@ pub(crate) mod on_device {
     }
 
     /// Lines draw at width 1 alone (`set_line_width`, Apple's `setLineWidth:`): at width 2 a draw
-    /// of lines or of a line strip is `DrawKind::LineWidth` and records nothing, a draw of no
-    /// vertices records nothing as at any width, and a triangle draws; at 1 again lines draw, and
-    /// a later encoder starts at 1 whatever the earlier one set.
+    /// of lines or of a line strip is `DrawKind::LineWidth` and records nothing, and so is one of a
+    /// triangle in fill mode `Lines`, whose edges are lines; a draw of no vertices records nothing
+    /// as at any width, and a filled triangle and a point draw; at 1 again lines draw, and a later
+    /// encoder starts at 1 whatever the earlier one set.
     #[test]
     fn every_device_draws_lines_at_width_1_alone() {
         let Some(library) = examples() else {
@@ -1956,6 +1958,18 @@ pub(crate) mod on_device {
                 "a line strip at width 2",
             );
             draw(encoder.draw_primitives(PrimitiveType::Line, 0, 0, 1, 0));
+            // A device without `fillModeNonSolid` refuses the mode itself (`DrawKind::FillMode`).
+            let edges = (encoder.set_triangle_fill_mode(TriangleFillMode::Lines)).is_ok();
+            if edges {
+                for (kind, what) in [
+                    (PrimitiveType::Triangle, "a triangle's edges at width 2"),
+                    (PrimitiveType::TriangleStrip, "a strip's edges at width 2"),
+                ] {
+                    refused(encoder.draw_primitives(kind, 4, 3, 1, 0), what);
+                }
+                draw(encoder.set_triangle_fill_mode(TriangleFillMode::Fill));
+            }
+            println!("line-width: {name}: triangles' edges refused at width 2: {edges}");
             draw(encoder.draw_primitives(PrimitiveType::Triangle, 4, 3, 1, 0));
             encoder.set_line_width(1.0);
             draw(encoder.draw_primitives(PrimitiveType::Line, 0, 2, 1, 0));

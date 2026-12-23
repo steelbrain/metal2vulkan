@@ -26,13 +26,14 @@
 mod on_device {
     use crate::tests::command::on_device::each_device;
     use crate::tests::draw::on_device::{
-        descriptor, examples, library, pass, read, run, state, target, Buffers, SIDE,
+        descriptor, examples, floats, library, pass, read, run, state, target, Buffers, SIDE,
     };
     use crate::tests::labels::Label;
     use crate::{
         ClearColor, ColorAttachmentDescriptor, Device, DrawKind, Error, FunctionDescriptor, Gap,
         LoadAction, MeshPipelineDescriptor, PixelFormat, PrimitiveType, Refusal,
-        RenderPassDescriptor, RenderPipelineState, StageSource, Texture, TextureUsage, Viewport,
+        RenderCommandEncoder, RenderPassDescriptor, RenderPipelineDescriptor, RenderPipelineState,
+        StageSource, Texture, TextureUsage, Viewport,
     };
     use metal2vulkan::error::Feature;
     use metal2vulkan::library::Library;
@@ -663,6 +664,111 @@ mod on_device {
                 "{name}: the draw under [0, 1] alone is recorded"
             );
             println!("mesh_depth_range: {name}: refused under [0, 2], drawn under [0, 1]");
+        });
+    }
+
+    /// A mesh function's lines draw the pixels a vertex function's do, by Bresenham's rule: the
+    /// four lines of `engine/mesh_lines`, whose ends lie off the pixels' centres, where a device's
+    /// default rule (a rectangle of the line's width) covers other end pixels. The first line,
+    /// from (1.75, 1.5) to (5.75, 1.5), exits the diamonds of columns 1 to 4 and no other. At
+    /// line width 2 the mesh draw is `DrawKind::LineWidth`, as a draw of lines is.
+    #[test]
+    fn a_mesh_function_s_lines_draw_the_pixels_a_vertex_function_s_do() {
+        let Some(lines) = library(&engine_dir().join("mesh_lines.ll")) else {
+            return;
+        };
+        let pixels = [
+            [1.75, 1.5],
+            [5.75, 1.5],
+            [0.25, 3.0],
+            [6.25, 3.0],
+            [7.5, 1.75],
+            [7.5, 5.75],
+            [0.25, 4.25],
+            [5.75, 7.5],
+        ];
+        let half = SIDE as f32 / 2.0;
+        let ends = floats(
+            &pixels
+                .map(|[x, y]| [x / half - 1.0, 1.0 - y / half])
+                .concat(),
+        );
+        let color = ColorAttachmentDescriptor::new(PixelFormat::RGBA32Uint);
+        each_device(Label::MeshLines, |name, _, device| {
+            let listed = (device.extensions().iter())
+                .any(|enabled| enabled.as_c_str() == ash::ext::mesh_shader::NAME);
+            let mut d = MeshPipelineDescriptor::new(function(&lines, "mesh_lines_mesh"));
+            d.fragment = Some(function(&lines, "mesh_lines_fragment"));
+            d.color_attachments[0] = Some(color);
+            let Some(mesh_state) = made(name, &device, &d, listed) else {
+                println!("SKIPPED: mesh_lines: {name}: no mesh set");
+                return;
+            };
+            let mut d = RenderPipelineDescriptor::new(function(&lines, "mesh_lines_vertex"));
+            d.fragment = Some(function(&lines, "mesh_lines_fragment"));
+            d.color_attachments[0] = Some(color);
+            let vertex_state = state(name, &device, &d);
+            let mut buffers = Buffers::new(&device);
+            let ends = buffers.of(&device, &ends);
+            let queue = device.new_command_queue(4).expect("a queue");
+            let ok = |result: Result<(), Error>| result.unwrap_or_else(|e| panic!("{name}: {e}"));
+            // Each texel's line, a row of digits a row, 0 where none drew.
+            let drawn = |draw: &dyn Fn(&mut RenderCommandEncoder)| {
+                let color = target(
+                    &device,
+                    PixelFormat::RGBA32Uint,
+                    TextureUsage::RENDER_TARGET,
+                );
+                let command_buffer = queue.command_buffer().expect("a command buffer");
+                let mut encoder = (command_buffer.render_command_encoder(&pass(&color, None)))
+                    .unwrap_or_else(|error| panic!("{name}: {error}"));
+                draw(&mut encoder);
+                encoder.end_encoding();
+                run(name, &command_buffer);
+                let digits = |row: &[u8]| -> String {
+                    (row.chunks(16)).map(|texel| texel[0].to_string()).collect()
+                };
+                (read(&color, 16).chunks(16 * SIDE as usize))
+                    .map(digits)
+                    .collect::<Vec<_>>()
+            };
+            let by_vertex = drawn(&|encoder| {
+                ok(encoder.set_render_pipeline_state(&vertex_state));
+                ok(encoder.set_vertex_buffer(Some(&ends), 0, 0));
+                ok(encoder.draw_primitives(PrimitiveType::Line, 0, 8, 1, 0));
+            });
+            let by_mesh = drawn(&|encoder| {
+                ok(encoder.set_render_pipeline_state(&mesh_state));
+                ok(encoder.set_mesh_buffer(Some(&ends), 0, 0));
+                ok(encoder.draw_mesh_threadgroups([1; 3], [1; 3], [8, 1, 1]));
+            });
+            println!("mesh_lines: {name}: vertex {by_vertex:?}; mesh {by_mesh:?}");
+            assert_eq!(by_vertex[1][..7], *"0111100", "{name}: the first line");
+            assert_eq!(by_mesh, by_vertex, "{name}: the mesh function's lines");
+            // At another width its lines are refused, as a vertex function's are.
+            let color = target(
+                &device,
+                PixelFormat::RGBA32Uint,
+                TextureUsage::RENDER_TARGET,
+            );
+            let command_buffer = queue.command_buffer().expect("a command buffer");
+            let mut encoder = (command_buffer.render_command_encoder(&pass(&color, None)))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            ok(encoder.set_render_pipeline_state(&mesh_state));
+            ok(encoder.set_mesh_buffer(Some(&ends), 0, 0));
+            encoder.set_line_width(2.0);
+            let wide = encoder.draw_mesh_threadgroups([1; 3], [1; 3], [8, 1, 1]);
+            assert!(
+                matches!(
+                    wide,
+                    Err(Error::Unsupported(Gap::Draw {
+                        kind: DrawKind::LineWidth
+                    }))
+                ),
+                "{name}: a mesh function's lines at width 2: {wide:?}"
+            );
+            encoder.end_encoding();
+            run(name, &command_buffer);
         });
     }
 

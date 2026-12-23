@@ -59,9 +59,9 @@ pub(crate) mod on_device {
     };
     use crate::tests::labels::Label;
     use crate::{
-        Buffer, ColorAttachmentDescriptor, Device, DeviceOptions, Error, FunctionDescriptor, Gap,
-        Library, PatchIndexBuffers, PixelFormat, PrimitiveType, Refusal, RenderPipelineDescriptor,
-        RenderPipelineKind, StageSource, TextureUsage,
+        Buffer, ColorAttachmentDescriptor, Device, DeviceOptions, DrawKind, Error,
+        FunctionDescriptor, Gap, Library, PatchIndexBuffers, PixelFormat, PrimitiveType, Refusal,
+        RenderPipelineDescriptor, RenderPipelineKind, StageSource, TextureUsage, TriangleFillMode,
     };
     use metal2vulkan::metal::{
         TessellationControlPointIndexType, TessellationFactorStepFunction,
@@ -428,7 +428,8 @@ BUFFER_META"#;
 
     /// Two patches draw where their control points put them, from factors at an offset; the
     /// second, whose edge factor is 0, is culled. One submission, one barrier, one pass, no
-    /// pipeline made and no byte copied.
+    /// pipeline made and no byte copied. Under fill mode `Lines` at another line width the same
+    /// draw is `DrawKind::LineWidth` and records nothing.
     #[test]
     fn every_device_draws_patches_from_their_factors() {
         let Some(libraries) = libraries() else {
@@ -460,6 +461,23 @@ BUFFER_META"#;
             draw(encoder.set_vertex_buffer(Some(&points), 0, 0));
             draw(encoder.set_vertex_buffer(Some(&tints), 0, 1));
             draw(encoder.set_tessellation_factor_buffer(Some(&factors), 8, 0));
+            if encoder
+                .set_triangle_fill_mode(TriangleFillMode::Lines)
+                .is_ok()
+            {
+                encoder.set_line_width(2.0);
+                assert!(
+                    matches!(
+                        encoder.draw_patches(3, 0, 2, None, 1, 0),
+                        Err(Error::Unsupported(Gap::Draw {
+                            kind: DrawKind::LineWidth
+                        }))
+                    ),
+                    "{name}: patches' edges at width 2"
+                );
+                encoder.set_line_width(1.0);
+                draw(encoder.set_triangle_fill_mode(TriangleFillMode::Fill));
+            }
             draw(encoder.draw_patches(3, 0, 2, None, 1, 0));
             encoder.end_encoding();
             run(name, &command_buffer);

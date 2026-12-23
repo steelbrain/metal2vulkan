@@ -937,6 +937,7 @@ labels! {
     MeshDepthRange = "mesh_depth_range",
     MeshDraw = "mesh_draw",
     MeshDrawUnaligned = "mesh_draw_unaligned",
+    MeshLines = "mesh_lines",
     MeshPieces = "mesh_pieces",
     MeshState = "mesh_state",
     MeshStateDrawn = "mesh_state_drawn",
