@@ -69,6 +69,7 @@ impl Refusal {
             Refusal::TextureZeroExtent => RefusalBasis::MetalMeasured,
             Refusal::TextureExtentForType => RefusalBasis::MetalMeasured,
             Refusal::TextureCubeNotSquare => RefusalBasis::MetalMeasured,
+            Refusal::DepthStencilTextureType { .. } => RefusalBasis::MetalMeasured,
             Refusal::TextureArrayLength { .. } => RefusalBasis::MetalMeasured,
             Refusal::TextureLevelCount { .. } => RefusalBasis::MetalMeasured,
             Refusal::TextureSampleCount { .. } => RefusalBasis::MetalMeasured,

@@ -31,7 +31,7 @@ Columns:
 | Rate maps the compile layer does not compile | 5 | 5 | 0 | 0 | 4 | 1 | 0 |
 | The translation deadline | 1 | 1 | 0 | 0 | 0 | 1 | 0 |
 | Devices below the runtime's floor | 7 | 7 | 0 | 0 | 0 | 0 | 0 |
-| The runtime's `Refusal` | 120 | 120 | 0 | 0 | 0 | 0 | 0 |
+| The runtime's `Refusal` | 121 | 121 | 0 | 0 | 0 | 0 | 0 |
 | The runtime's `Limit` | 26 | 26 | 0 | 0 | 0 | 0 | 0 |
 | The runtime's `Gap` | 32 | 32 | 0 | 0 | 0 | 0 | 0 |
 
@@ -44,7 +44,7 @@ Columns:
 | Rate maps the compile layer does not compile | 0 | 0 | 0 | 0 | 5 | 0 | 0 | 0 |
 | The translation deadline | 0 | 0 | 0 | 0 | 1 | 0 | 0 | 0 |
 | Devices below the runtime's floor | 0 | 0 | 0 | 7 | 0 | 0 | 0 | 0 |
-| The runtime's `Refusal` | 39 | 29 | 0 | 0 | 52 | 0 | 0 | 0 |
+| The runtime's `Refusal` | 40 | 29 | 0 | 0 | 52 | 0 | 0 | 0 |
 | The runtime's `Limit` | 0 | 0 | 0 | 20 | 6 | 0 | 0 | 0 |
 | The runtime's `Gap` | 0 | 0 | 0 | 2 | 30 | 0 | 0 | 0 |
 
@@ -276,6 +276,7 @@ Columns:
 | `TextureZeroExtent` | A texture with a width, height or depth of 0 | every device (a public call's own check of its arguments) | `metal-measured`: an Apple M3 Max, macOS 27.0.1: plain Metal asserts "MTLTextureDescriptor has width of zero", and the same for a height of zero | 2: `crates/metal2vulkan-runtime/src/texture.rs (shape)`, `crates/metal2vulkan-runtime/src/texture.rs (texel_shape)` | `-` |
 | `TextureExtentForType` | A texture with a height other than 1 of a 1D type, or a depth other than 1 of a type that is not 3D | every device (a public call's own check of its arguments) | `metal-measured`: an Apple M3 Max, macOS 27.0.1: plain Metal asserts "the texture type MTLTextureType1D requires that height is 1", and the same for a 2D texture of depth 2 | 2: `crates/metal2vulkan-runtime/src/texture.rs (shape)`, `crates/metal2vulkan-runtime/src/texture.rs (texel_shape)` | `-` |
 | `TextureCubeNotSquare` | A cube texture whose width and height differ | every device (a public call's own check of its arguments) | `metal-measured`: an Apple M3 Max, macOS 27.0.1: plain Metal asserts "MTLTextureDescriptor width must equal height for cube textures" | 1: `crates/metal2vulkan-runtime/src/texture.rs (shape)` | `-` |
+| `DepthStencilTextureType` | A texture of a depth or stencil format of a 1D, 1D array or 3D type, or a texture buffer of one | every device (a public call's own check of its arguments) | `metal-measured`: an Apple M3 Max, macOS 27.0.1: plain Metal asserts "depth/stencil pixel formats require texture type of MTLTextureType2D[Array] or MTLTextureTypeCube[Array]" for `Depth16Unorm`, `Depth32Float`, `Stencil8` and `Depth32Float_Stencil8`, of a device, of a heap and in the heap's size query alike; probe `depth_stencil_texture_types.m` | 1: `crates/metal2vulkan-runtime/src/texture.rs (depth_stencil_type)` | `-` |
 | `TextureArrayLength` | A texture with an array length of 0, or other than 1 of a type that is not an array | every device (a public call's own check of its arguments) | `metal-measured`: an Apple M3 Max, macOS 27.0.1: plain Metal asserts "MTLTextureDescriptor has arrayLength of zero", where an array length of 2 is made | 3: `crates/metal2vulkan-runtime/src/texture.rs (shape, 2 sites)`, `crates/metal2vulkan-runtime/src/texture.rs (texel_shape)` | `-` |
 | `TextureLevelCount` | A texture with a mipmap level count of 0, more than its full chain's, or more than 1 of a multisample or 1D type | every device (a public call's own check of its arguments) | `metal-measured`: an Apple M3 Max, macOS 27.0.1: plain Metal asserts "requests 5 mipmap levels, but the dimensions (8, 8, 1) can only support a maxiumum of 4 levels", and the same for 0 | 2: `crates/metal2vulkan-runtime/src/texture.rs (shape)`, `crates/metal2vulkan-runtime/src/texture.rs (texel_shape)` | `-` |
 | `TextureSampleCount` | A texture with a sample count of 0, or other than 1 of a type that is not multisample | every device (a public call's own check of its arguments) | `metal-measured`: an Apple M3 Max, macOS 27.0.1: plain Metal asserts "has sampleCount set but is using a type that does not allow sampleCount" for 0 and for 2 of a 2D texture | 2: `crates/metal2vulkan-runtime/src/texture.rs (shape)`, `crates/metal2vulkan-runtime/src/texture.rs (texel_shape)` | `-` |
@@ -607,6 +608,7 @@ Each refusal's sites, with the function that builds it.
 - `rt:Refusal::TextureZeroExtent`: `crates/metal2vulkan-runtime/src/texture.rs (shape)`; `crates/metal2vulkan-runtime/src/texture.rs (texel_shape)`
 - `rt:Refusal::TextureExtentForType`: `crates/metal2vulkan-runtime/src/texture.rs (shape)`; `crates/metal2vulkan-runtime/src/texture.rs (texel_shape)`
 - `rt:Refusal::TextureCubeNotSquare`: `crates/metal2vulkan-runtime/src/texture.rs (shape)`
+- `rt:Refusal::DepthStencilTextureType`: `crates/metal2vulkan-runtime/src/texture.rs (depth_stencil_type)`
 - `rt:Refusal::TextureArrayLength`: `crates/metal2vulkan-runtime/src/texture.rs (shape, 2 sites)`; `crates/metal2vulkan-runtime/src/texture.rs (texel_shape)`
 - `rt:Refusal::TextureLevelCount`: `crates/metal2vulkan-runtime/src/texture.rs (shape)`; `crates/metal2vulkan-runtime/src/texture.rs (texel_shape)`
 - `rt:Refusal::TextureSampleCount`: `crates/metal2vulkan-runtime/src/texture.rs (shape)`; `crates/metal2vulkan-runtime/src/texture.rs (texel_shape)`

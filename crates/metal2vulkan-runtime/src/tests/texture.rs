@@ -3,7 +3,9 @@
 //!
 //! - A descriptor Metal stops is refused, each rule by its own refusal: a zero extent, a height
 //!   or depth the type does not take, a cube that is not square, an array length or sample count
-//!   the type does not take, and levels past the full chain (one for 1D and multisample types).
+//!   the type does not take, levels past the full chain (one for 1D and multisample types), and a
+//!   depth or stencil format of a 1D or 3D type. Under a device cfg, that last one is refused of
+//!   the device, of a heap and by the heap's size query, and of a texture buffer in a heap.
 //! - An index has one owner, the object placed there last, in each class: a placement where
 //!   another object holds the index displaces it, and only the owner's vacating frees the index;
 //!   placing at one not granted is `Refusal::IndicesNotGranted`; the owner owns the index until
@@ -41,6 +43,7 @@ use crate::error::{Error, Limit, Refusal};
 use crate::texture::{combined, components, linear_rounding, plane_within, shape};
 use crate::{IndexClass, PixelFormat, TextureDescriptor, TextureType};
 use ash::vk;
+use metal2vulkan::metal::format as formats;
 use metal2vulkan::metal::{TextureSwizzle, TextureSwizzleChannels};
 
 /// The refusal of `result`.
@@ -189,6 +192,48 @@ fn each_shape_metal_stops_is_refused() {
     d.depth = 16;
     d.mipmap_level_count = 5;
     assert!(shape(&d).is_ok());
+}
+
+/// A depth or stencil format takes the 2D and cube types alone, as Metal has it, whatever the
+/// extent; a colour one takes every type.
+#[test]
+fn a_depth_or_stencil_texture_of_a_1d_or_3d_type_is_refused() {
+    use TextureType as T;
+    let depths = (PixelFormat::ALL.iter()).filter(|&&pf| formats::is_depth_stencil(pf));
+    assert_eq!(
+        depths.clone().count(),
+        7,
+        "Metal's depth and stencil formats"
+    );
+    for &pixel_format in depths.chain([&PixelFormat::R32Float]) {
+        let depth_or_stencil = pixel_format != PixelFormat::R32Float;
+        for (texture_type, taken) in [
+            (T::Type1D, false),
+            (T::Type1DArray, false),
+            (T::Type2D, true),
+            (T::Type2DArray, true),
+            (T::Type2DMultisample, true),
+            (T::Type2DMultisampleArray, true),
+            (T::Cube, true),
+            (T::CubeArray, true),
+            (T::Type3D, false),
+        ] {
+            let one_d = matches!(texture_type, T::Type1D | T::Type1DArray);
+            let height = if one_d { 1 } else { 16 };
+            let d = TextureDescriptor::new(texture_type, pixel_format, 16, height);
+            let answer = shape(&d);
+            match depth_or_stencil && !taken {
+                true => assert_eq!(
+                    refused(answer),
+                    Refusal::DepthStencilTextureType {
+                        pixel_format,
+                        texture_type
+                    }
+                ),
+                false => assert!(answer.is_ok(), "{pixel_format:?} {texture_type:?}"),
+            }
+        }
+    }
 }
 
 #[test]
@@ -629,6 +674,73 @@ mod on_device {
                 "{name}"
             );
         }
+    }
+
+    /// A depth or stencil format of a 1D, 1D array or 3D type, and a texture buffer of one, is
+    /// refused by name of the device, of a heap and by the heap's size query, as Metal has it.
+    #[test]
+    fn every_device_refuses_a_depth_or_stencil_texture_of_a_1d_or_3d_type() {
+        use crate::tests::command::on_device::each_device;
+        use crate::tests::labels::Label;
+        use crate::HeapRange;
+        use TextureType as T;
+        const LEN: u64 = 1 << 20;
+        each_device(Label::TextureDepthStencilTypes, |name, _, device| {
+            let block = (device.take_block(MemoryClass::Private, LEN)).expect("a block");
+            let heap = HeapRange {
+                block: block.id,
+                offset: 0,
+                len: LEN,
+            };
+            let mut refusals = 0;
+            for pixel_format in [
+                PixelFormat::Depth16Unorm,
+                PixelFormat::Depth32Float,
+                PixelFormat::Stencil8,
+                PixelFormat::Depth24UnormStencil8,
+                PixelFormat::Depth32FloatStencil8,
+            ] {
+                for (texture_type, size) in [
+                    (T::Type1D, [16, 1, 1]),
+                    (T::Type1DArray, [16, 1, 1]),
+                    (T::Type3D, [16, 16, 4]),
+                    (T::Type3D, [16, 16, 1]),
+                    (T::TextureBuffer, [16, 1, 1]),
+                ] {
+                    let mut d =
+                        TextureDescriptor::new(texture_type, pixel_format, size[0], size[1]);
+                    (d.depth, d.storage_mode) = (size[2], StorageMode::Private);
+                    let mut answers = vec![
+                        ("size", device.heap_texture_size_and_align(&d).map(drop)),
+                        (
+                            "heap",
+                            device.new_heap_texture_for_views(&d, heap, 0).map(drop),
+                        ),
+                    ];
+                    // The device makes no texture buffer of any format: it lies over a buffer.
+                    if texture_type != T::TextureBuffer {
+                        answers.push(("device", device.new_texture_for_views(&d).map(drop)));
+                    }
+                    for (call, answer) in answers {
+                        let what = format!("{name}: {call}: {pixel_format:?} {texture_type:?}");
+                        match answer {
+                            Err(Error::Refused(refusal)) => assert_eq!(
+                                refusal,
+                                Refusal::DepthStencilTextureType {
+                                    pixel_format,
+                                    texture_type
+                                },
+                                "{what}"
+                            ),
+                            other => panic!("{what}: {other:?}"),
+                        }
+                        refusals += 1;
+                    }
+                }
+            }
+            println!("texture types: {name}: {refusals} depth and stencil asks refused");
+            (device.release_block(block)).unwrap_or_else(|error| panic!("{name}: {error}"));
+        });
     }
 
     /// `replace_region` reads bytes given by a pointer and a length, which the test writes and

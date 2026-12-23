@@ -13,6 +13,7 @@ use crate::{
     StoreAction, Texture, TextureContentsCause, TextureContentsDiffers, TextureContentsInfo,
     TextureDescriptor, TexturePlace, TextureType, TextureUsage,
 };
+use metal2vulkan::metal::format::is_depth_stencil;
 use std::collections::BTreeMap;
 use std::sync::atomic::Ordering::Relaxed;
 use std::time::Duration;
@@ -211,7 +212,7 @@ fn cut(bytes: &[u8], lens: &[usize]) -> Vec<Vec<u8>> {
 }
 
 /// A Private texture's descriptor of each type `format` takes, with levels and slices where the
-/// type has them, small.
+/// type has them, small: a depth or stencil format takes no 1D or 3D type.
 fn shapes(format: PixelFormat) -> Vec<TextureDescriptor> {
     let of = |ty, width, height| {
         let mut d = TextureDescriptor::new(ty, format, width, height);
@@ -229,15 +230,11 @@ fn shapes(format: PixelFormat) -> Vec<TextureDescriptor> {
     (volume.depth, volume.mipmap_level_count) = (5, 3);
     let mut lines = of(TextureType::Type1DArray, 37, 1);
     lines.array_length = 4;
-    vec![
-        of(TextureType::Type2D, 22, 12),
-        array,
-        cube,
-        cubes,
-        volume,
-        of(TextureType::Type1D, 41, 1),
-        lines,
-    ]
+    let mut shapes = vec![of(TextureType::Type2D, 22, 12), array, cube, cubes];
+    if !is_depth_stencil(format) {
+        shapes.extend([volume, of(TextureType::Type1D, 41, 1), lines]);
+    }
+    shapes
 }
 
 /// The usages a texture of each is asked in: what decides its home layout, its formats and its

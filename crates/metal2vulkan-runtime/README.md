@@ -2887,7 +2887,8 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
   `Limit::TextureSize` or `Limit::TextureSamples`.
 - Refused as Metal refuses each descriptor (`Refusal::TextureZeroExtent`,
   `TextureExtentForType`, `TextureCubeNotSquare`, `TextureArrayLength`, `TextureLevelCount`,
-  `TextureSampleCount`, `TextureSwizzleWithWrites`). A standalone texture of `Memoryless` storage
+  `TextureSampleCount`, `TextureSwizzleWithWrites`, and `DepthStencilTextureType` for a depth or
+  stencil format of a 1D, 1D array or 3D type). A standalone texture of `Memoryless` storage
   (`Device::new_texture`, `Device::new_texture_for_views`) whose usage is `RenderTarget` alone,
   with the default swizzle and a single-plane format held without views of another format or a
   storage alias, is backed as a transient attachment (`VK_IMAGE_USAGE_TRANSIENT_ATTACHMENT_BIT`)

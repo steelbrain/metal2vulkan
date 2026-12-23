@@ -2184,8 +2184,9 @@ impl Device {
     /// for its other usages.
     ///
     /// Err: what Metal refuses ([`Refusal::TextureZeroExtent`], [`Refusal::TextureExtentForType`],
-    /// [`Refusal::TextureCubeNotSquare`], [`Refusal::TextureArrayLength`],
-    /// [`Refusal::TextureLevelCount`], [`Refusal::TextureSampleCount`],
+    /// [`Refusal::TextureCubeNotSquare`], [`Refusal::DepthStencilTextureType`],
+    /// [`Refusal::TextureArrayLength`], [`Refusal::TextureLevelCount`],
+    /// [`Refusal::TextureSampleCount`],
     /// [`Refusal::TextureSwizzleWithWrites`]); [`Refusal::TextureIndex`];
     /// [`Refusal::IndicesNotGranted`] for an index not granted; [`Limit::TextureSize`] and [`Limit::TextureSamples`] past the device's;
     /// [`Refusal::TextureBufferNotOverBuffer`] for a texture buffer's descriptor;
@@ -4847,6 +4848,28 @@ pub(crate) fn combined(
     }
 }
 
+/// Metal's rule for the type of a texture of a depth or stencil format: a 2D or a cube one, of
+/// samples and slices too.
+///
+/// A view and a texture over a buffer never reach the refusal: a view keeps its texture's
+/// dimension, and [`over_format`] refuses the format before its type is read.
+///
+/// Err: [`Refusal::DepthStencilTextureType`] for a 1D, 1D array or 3D one and a texture buffer.
+fn depth_stencil_type(d: &TextureDescriptor) -> Result<(), Error> {
+    use TextureType as T;
+    let other = matches!(
+        d.texture_type,
+        T::Type1D | T::Type1DArray | T::Type3D | T::TextureBuffer
+    );
+    match other && formats::is_depth_stencil(d.pixel_format) {
+        true => Err(Error::Refused(Refusal::DepthStencilTextureType {
+            pixel_format: d.pixel_format,
+            texture_type: d.texture_type,
+        })),
+        false => Ok(()),
+    }
+}
+
 /// Checks a descriptor's shape as Metal does.
 pub(crate) fn shape(d: &TextureDescriptor) -> Result<Shape, Error> {
     use TextureType as T;
@@ -4854,6 +4877,7 @@ pub(crate) fn shape(d: &TextureDescriptor) -> Result<Shape, Error> {
     let not_over = || Error::Refused(Refusal::TextureBufferNotOverBuffer);
     let (image_type, flags) = formats::image_type(d.texture_type).ok_or_else(not_over)?;
     let view_type = formats::image_view_type(d.texture_type).ok_or_else(not_over)?;
+    depth_stencil_type(d)?;
     let refused = |refusal| Err(Error::Refused(refusal));
     if d.width == 0 || d.height == 0 || d.depth == 0 {
         return refused(Refusal::TextureZeroExtent);
@@ -12001,9 +12025,11 @@ fn texel_form(core: &Core, pf: PixelFormat, usage: TextureUsage) -> Result<Texel
 /// Err: [`Refusal::TextureZeroExtent`], [`Refusal::TextureExtentForType`],
 /// [`Refusal::TextureArrayLength`], [`Refusal::TextureSampleCount`],
 /// [`Refusal::TextureLevelCount`] and [`Refusal::TextureSwizzleWithWrites`] for any other,
-/// [`Refusal::ChromaPairs`] for a 4:2:2 format;
+/// [`Refusal::ChromaPairs`] for a 4:2:2 format, [`Refusal::DepthStencilTextureType`] for a depth or
+/// stencil one;
 /// [`Gap::TextureBufferSwizzle`] for a swizzle that changes its format's read ([`texel_swizzle`]).
 fn texel_shape(d: &TextureDescriptor) -> Result<TextureUsage, Error> {
+    depth_stencil_type(d)?;
     let refused = |refusal| Err(Error::Refused(refusal));
     // Metal makes a 4:2:2 texture of the 2D type alone.
     if matches!(d.pixel_format, PixelFormat::GBGR422 | PixelFormat::BGRG422) {

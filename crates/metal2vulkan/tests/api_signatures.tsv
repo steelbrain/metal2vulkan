@@ -9300,6 +9300,7 @@ variant	metal2vulkan-runtime::Refusal::Committed	Committed
 variant	metal2vulkan-runtime::Refusal::ContentsInFlight	ContentsInFlight { command_buffers: u64 }
 variant	metal2vulkan-runtime::Refusal::ControlPointIndexBufferOffset	ControlPointIndexBufferOffset { offset: u64, index_size: u64 }
 variant	metal2vulkan-runtime::Refusal::DefaultSamplePositions	DefaultSamplePositions { count: u32 }
+variant	metal2vulkan-runtime::Refusal::DepthStencilTextureType	DepthStencilTextureType { pixel_format: PixelFormat, texture_type: TextureType }
 variant	metal2vulkan-runtime::Refusal::DrawableAcquired	DrawableAcquired
 variant	metal2vulkan-runtime::Refusal::DrawableDescriptor	DrawableDescriptor
 variant	metal2vulkan-runtime::Refusal::DrawableFormat	DrawableFormat { pixel_format: PixelFormat, held: i32, swapchain: i32 }

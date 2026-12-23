@@ -837,6 +837,20 @@ pub enum Refusal {
     /// Basis: metal-measured (an Apple M3 Max, macOS 27.0.1: plain Metal asserts
     /// "MTLTextureDescriptor width must equal height for cube textures").
     TextureCubeNotSquare,
+    /// A texture of a depth or stencil format of a 1D, 1D array or 3D type, or a texture buffer of
+    /// one: Metal takes those formats in the 2D and cube types alone, the multisample ones among
+    /// them.
+    ///
+    /// Basis: metal-measured (an Apple M3 Max, macOS 27.0.1: plain Metal asserts "depth/stencil
+    /// pixel formats require texture type of MTLTextureType2D[Array] or MTLTextureTypeCube[Array]"
+    /// for `Depth16Unorm`, `Depth32Float`, `Stencil8` and `Depth32Float_Stencil8`, of a device, of a
+    /// heap and in the heap's size query alike; probe `depth_stencil_texture_types.m`).
+    DepthStencilTextureType {
+        /// The texture's pixel format.
+        pixel_format: PixelFormat,
+        /// The type asked for.
+        texture_type: TextureType,
+    },
     /// A texture with an array length of 0, or other than 1 of a type that is not an array.
     ///
     /// Basis: metal-measured (an Apple M3 Max, macOS 27.0.1: plain Metal asserts
@@ -4054,6 +4068,14 @@ impl fmt::Display for Refusal {
                 f.write_str("the texture's height or depth is not 1 where its type needs 1")
             }
             Refusal::TextureCubeNotSquare => f.write_str("a cube texture's width and height differ"),
+            Refusal::DepthStencilTextureType {
+                pixel_format,
+                texture_type,
+            } => write!(
+                f,
+                "a texture of the depth or stencil format {pixel_format:?} is of the type \
+                 {texture_type:?}, where it takes a 2D or cube type"
+            ),
             Refusal::TextureArrayLength { array_length } => write!(
                 f,
                 "an array length of {array_length} does not suit the texture's type"
