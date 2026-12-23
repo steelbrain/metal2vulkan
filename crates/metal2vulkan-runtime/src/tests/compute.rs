@@ -67,7 +67,6 @@ pub(crate) mod on_device {
             formatless: Vec::new(),
             rows: 0,
             storage: 0,
-            rows_table: false,
             numbered: Vec::new(),
             constexprs: Vec::new(),
             reads_unbound: false,

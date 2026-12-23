@@ -1735,7 +1735,6 @@ fn identity_pushes(field: PushField, loc: PushLoc, views: bool) -> bool {
         | PushField::TextureLevelBase(_)
         | PushField::BicubicTexels(_)
         | PushField::TextureRows(_)
-        | PushField::RowsTable
         | PushField::ConstexprSampler(_)
         | PushField::StageInRegion
         | PushField::StageInStride(_)

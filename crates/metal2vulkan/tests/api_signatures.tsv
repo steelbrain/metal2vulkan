@@ -1727,7 +1727,6 @@ field	metal2vulkan-runtime::Metrics.ring_writes	pub ring_writes: u64
 field	metal2vulkan-runtime::Metrics.rows_content_max_nanos	pub rows_content_max_nanos: u64
 field	metal2vulkan-runtime::Metrics.rows_content_nanos	pub rows_content_nanos: u64
 field	metal2vulkan-runtime::Metrics.rows_contents	pub rows_contents: u64
-field	metal2vulkan-runtime::Metrics.rows_contents_unrun	pub rows_contents_unrun: u64
 field	metal2vulkan-runtime::Metrics.rows_dispatches	pub rows_dispatches: u64
 field	metal2vulkan-runtime::Metrics.runtime_command_buffers	pub runtime_command_buffers: u64
 field	metal2vulkan-runtime::Metrics.sample_copies	pub sample_copies: u64
@@ -2694,7 +2693,6 @@ field	metal2vulkan::pipeline::OwnDrawModules.fragment	pub fragment: Vec<u32>
 field	metal2vulkan::pipeline::OwnDrawModules.vertex	pub vertex: Vec<u32>
 field	metal2vulkan::pipeline::PipelineInterface.handle_float_images	pub handle_float_images: bool
 field	metal2vulkan::pipeline::PipelineInterface.handle_float_writes	pub handle_float_writes: bool
-field	metal2vulkan::pipeline::PipelineInterface.handle_image_writes	pub handle_image_writes: bool
 field	metal2vulkan::pipeline::PipelineInterface.numbered_samplers	pub numbered_samplers: Vec<(Stage, Vec<NumberedSampler>)>
 field	metal2vulkan::pipeline::PipelineInterface.push	pub push: Vec<PushPlacement>
 field	metal2vulkan::pipeline::PipelineInterface.reaches_command_buffers	pub reaches_command_buffers: bool
@@ -10351,7 +10349,6 @@ variant	metal2vulkan::pipeline::PushField::InstanceCount	InstanceCount(SlotRef)
 variant	metal2vulkan::pipeline::PushField::PatchIndexAddress	PatchIndexAddress
 variant	metal2vulkan::pipeline::PushField::PrivateArenaAddress	PrivateArenaAddress
 variant	metal2vulkan::pipeline::PushField::RenderTargetArrayLength	RenderTargetArrayLength
-variant	metal2vulkan::pipeline::PushField::RowsTable	RowsTable
 variant	metal2vulkan::pipeline::PushField::SamplePositions	SamplePositions
 variant	metal2vulkan::pipeline::PushField::SlotBindOffset	SlotBindOffset(SlotRef)
 variant	metal2vulkan::pipeline::PushField::SlotBounds	SlotBounds(SlotRef)

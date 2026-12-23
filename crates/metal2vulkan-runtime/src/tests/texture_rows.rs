@@ -19,7 +19,9 @@
 //! (`rows_read_write`), store a texture's size (`rows_size`), sample and read one
 //! (`rows_never_sample`), read at coordinates in and out of bounds (`rows_oob_read`) and write at
 //! them (`rows_oob_write`); `rows_copy` runs once more with its source declared through
-//! `use_resource`. Each answer is checked against the CPU's: the texels written land at the
+//! `use_resource`. `rows_beside_handle` reads one texture at a slot, which takes the rows, and
+//! another through a handle, which keeps its copy; and, under `use_heap` alone, a heap's texture
+//! both ways, which no declaration names, so neither use of it takes the rows. Each answer is checked against the CPU's: the texels written land at the
 //! texture's pitch and no byte between rows or past them changes, a read past the width or the
 //! height is zero and a write there is dropped. Each command buffer's copies
 //! (`Metrics::over_copies`) are counted with its read-back: none for a use that takes the rows
@@ -41,10 +43,10 @@ mod on_device {
     use crate::tests::texture_buffers::on_device::{described, no_formatless_texel_buffers};
     use crate::texture::TextureObject;
     use crate::{
-        Block, Buffer, CommandQueue, ComputePipelineDescriptor, ComputePipelineState, Device,
-        DeviceOptions, DispatchType, FunctionDescriptor, IndexClass, Library, MemoryClass,
-        PixelFormat, Resource, ResourceUsage, SamplerDescriptor, SamplerState, StageSource,
-        Texture, TextureDescriptor, TextureType, TextureUsage,
+        Block, BlockId, Buffer, CommandQueue, ComputePipelineDescriptor, ComputePipelineState,
+        Device, DeviceOptions, DispatchType, FunctionDescriptor, HeapRange, IndexClass, Library,
+        MemoryClass, PixelFormat, Resource, ResourceUsage, SamplerDescriptor, SamplerState,
+        StageSource, Texture, TextureDescriptor, TextureType, TextureUsage,
     };
     use metal2vulkan::device::FormatUsage;
     use metal2vulkan::metal::format::{texel_buffer_form, TexelBufferForm};
@@ -113,6 +115,7 @@ mod on_device {
         sample: ComputePipelineState,
         oob_read: ComputePipelineState,
         oob_write: ComputePipelineState,
+        beside: ComputePipelineState,
     }
 
     impl States {
@@ -132,6 +135,7 @@ mod on_device {
                 sample: state("rows_never_sample"),
                 oob_read: state("rows_oob_read"),
                 oob_write: state("rows_oob_write"),
+                beside: state("rows_beside_handle"),
             }
         }
     }
@@ -172,10 +176,23 @@ mod on_device {
 
         /// A new buffer of the run's class holding `bytes`.
         fn buffer(&self, bytes: &[u8]) -> Buffer {
+            self.placed(bytes, false)
+        }
+
+        /// A new buffer of the run's class holding `bytes`, a heap's of its own where `heap`
+        /// (which a Managed buffer is not).
+        fn placed(&self, bytes: &[u8], heap: bool) -> Buffer {
             let region = self.next.get();
             self.next.set(region + 1);
+            let in_heap = |block: BlockId| {
+                let (offset, len) = (region * REGION, REGION);
+                let heap = HeapRange { block, offset, len };
+                (self.device.new_heap_buffer(heap, 0, REGION))
+                    .unwrap_or_else(|error| panic!("{}: a heap's buffer: {error}", self.name))
+            };
             let name = &self.name;
             let buffer = match self.class {
+                Class::Shared if heap => in_heap(self.shared.id),
                 Class::Shared => self.shared_at(region),
                 Class::Managed => {
                     let at = region * REGION;
@@ -184,6 +201,11 @@ mod on_device {
                 }
                 Class::Private => {
                     let block = self.private.as_ref().expect("the Private block");
+                    if heap {
+                        let buffer = in_heap(block.id);
+                        self.blit(&self.staged(bytes), &buffer);
+                        return buffer;
+                    }
                     (self
                         .device
                         .new_buffer(block.id, region * REGION, REGION, None))
@@ -198,12 +220,17 @@ mod on_device {
                         .unwrap_or_else(|error| panic!("{name}: {error}"));
                 }
                 Class::Private => {
-                    let staging = self.shared_at(2);
-                    write(&staging, bytes);
-                    self.blit(&staging, &buffer);
+                    self.blit(&self.staged(bytes), &buffer);
                 }
             }
             buffer
+        }
+
+        /// The staging region holding `bytes`.
+        fn staged(&self, bytes: &[u8]) -> Buffer {
+            let staging = self.shared_at(2);
+            write(&staging, bytes);
+            staging
         }
 
         /// Copies `source`'s bytes into `target` by a blit, in a command buffer of its own.
@@ -310,6 +337,9 @@ mod on_device {
             if let Some(sampler) = dispatch.sampler {
                 (compute.set_sampler_state(Some(sampler), 0)).expect("a sampler");
             }
+            if let Some(heap) = dispatch.heap {
+                compute.use_heap(heap).expect("a heap's declaration");
+            }
             if let Some(texture) = dispatch.declared {
                 (compute.use_resource(Resource::Texture(texture), ResourceUsage::READ))
                     .expect("a declaration");
@@ -332,7 +362,8 @@ mod on_device {
     }
 
     /// One dispatch of a kernel: its state, the textures, buffers and sampler bound at their
-    /// slots from 0, a texture declared read through `use_resource` first, its grid and
+    /// slots from 0, a texture declared read through `use_resource` and a
+    /// heap through `use_heap` first, its grid and
     /// threadgroup in threads, and the copies it makes.
     struct Dispatch<'a> {
         what: &'a str,
@@ -341,6 +372,7 @@ mod on_device {
         buffers: &'a [&'a Buffer],
         sampler: Option<&'a SamplerState>,
         declared: Option<&'a Texture>,
+        heap: Option<BlockId>,
         grid: ([u32; 3], [u32; 3]),
         copies: u64,
     }
@@ -418,6 +450,7 @@ mod on_device {
                 buffers: &[&results],
                 sampler: None,
                 declared: declared.then_some(&a),
+                heap: None,
                 grid: groups,
                 copies,
             };
@@ -450,6 +483,7 @@ mod on_device {
             buffers: &[],
             sampler: None,
             declared: None,
+            heap: None,
             grid: groups,
             copies: run.copies(&d, (true, true), true),
         };
@@ -469,6 +503,7 @@ mod on_device {
             buffers: &[&results],
             sampler: None,
             declared: None,
+            heap: None,
             grid: ([1, 1, 1], [1, 1, 1]),
             copies: run.copies(&e, (true, false), true),
         };
@@ -487,6 +522,7 @@ mod on_device {
             buffers: &[&results],
             sampler: Some(sampler),
             declared: None,
+            heap: None,
             grid: groups,
             copies: run.copies(&c, (true, false), false),
         };
@@ -520,6 +556,7 @@ mod on_device {
             buffers: &[&points, &results],
             sampler: None,
             declared: None,
+            heap: None,
             grid: line,
             copies: run.copies(&f, (true, false), true),
         };
@@ -545,6 +582,7 @@ mod on_device {
             buffers: &[&points],
             sampler: None,
             declared: None,
+            heap: None,
             grid: line,
             copies: run.copies(&g, (false, true), true),
         };
@@ -555,6 +593,65 @@ mod on_device {
             });
             assert!(run.bytes(&bytes) == expected, "{name}: {what}: the bytes");
         });
+        beside(run, &states.beside, &results);
+    }
+
+    /// `rows_beside_handle` over a texture at a slot and another through a handle, declared through
+    /// `use_resource`: the slot's takes the rows, the handle's its copy. Then over one texture of a
+    /// heap both ways, with the heap alone declared: it takes its copy.
+    fn beside(run: &Run<'_>, state: &ComputePipelineState, results: &Buffer) {
+        let name = &run.name;
+        let other = |x: u32, y: u32| texel(WIDTH - 1 - x, HEIGHT - 1 - y);
+        let usage = TextureUsage::SHADER_READ;
+        let held = run.shared_at(3);
+        let mut cases = vec![false];
+        if run.class != Class::Managed {
+            cases.push(true);
+        }
+        for heap in cases {
+            let what = match heap {
+                false => "rows_beside_handle",
+                true => "rows_beside_handle, one texture of a heap",
+            };
+            write(results, &[0; 4096]);
+            let bytes = run.placed(&laid(run.pitch, texel), heap);
+            let slot = run.over(&bytes, PixelFormat::RGBA8Unorm, usage);
+            let beside = (!heap).then(|| {
+                let bytes = run.buffer(&laid(run.pitch, other));
+                run.over(&bytes, PixelFormat::RGBA8Unorm, usage)
+            });
+            let handle = beside.as_ref().unwrap_or(&slot);
+            write(&held, &handle.gpu_resource_id().to_bits().to_le_bytes());
+            let copies = run.copies(&slot, (true, false), !heap)
+                + beside
+                    .as_ref()
+                    .map_or(0, |t| run.copies(t, (true, false), false));
+            let dispatch = Dispatch {
+                what,
+                state,
+                textures: &[&slot],
+                buffers: &[&held, results],
+                sampler: None,
+                declared: beside.as_ref(),
+                heap: heap.then(|| bytes.block()),
+                grid: ([WIDTH, HEIGHT, 1], [4, 4, 1]),
+                copies,
+            };
+            run.dispatch(dispatch, || {});
+            let got = floats(&read(results, 64 * 16 * HEIGHT as usize));
+            for y in 0..HEIGHT {
+                for x in 0..WIDTH {
+                    let (s, h) = match heap {
+                        true => (texel(x, y), texel(x, y)),
+                        false => (texel(x, y), other(x, y)),
+                    };
+                    let expected: Vec<f32> = (0..4).map(|c| unorm(s[c]) + unorm(h[c])).collect();
+                    let at = (y * 64 + x) as usize * 4;
+                    let texel = format!("{what} at ({x}, {y})");
+                    assert_close(name, &texel, &got[at..at + 4], &expected);
+                }
+            }
+        }
     }
 
     /// Runs `uses` on every device of the cfg's kind and through the two-copy view, once for each

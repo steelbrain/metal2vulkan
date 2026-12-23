@@ -3300,7 +3300,8 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
   buffer's device copy, one that writes keeps the copy (Known gaps of textures). One form a
   command a texture: where the dispatch reaches the texture at another slot that does not take
   the rows, or a view of it at any slot, or `use_resource` declares it, every slot of it keeps the
-  copy. The content that runs is the state's function lowered under
+  copy; so does a texture over a heap's buffer where the encoder declared a heap with `use_heap` and
+  the kernel reaches textures through handles, as a handle may name it. The content that runs is the state's function lowered under
   `LoweringInputs::texture_rows`, made at the first dispatch that takes rows and kept among the
   state's last two variants and the device's map of contents, as the state's other variants are;
   each of its rows-capable slots pushes the texture's pitch in texels, width and height, or 0
@@ -3311,8 +3312,7 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
   is a reader of the device copy, which takes the texture's copy back first where a write of its
   image owes one. `Metrics::rows_dispatches` counts the dispatches that took rows,
   `Metrics::rows_contents` the contents made (counted in `Metrics::translations_at_encode` too),
-  with `Metrics::rows_content_nanos` and `Metrics::rows_content_max_nanos`, and
-  `Metrics::rows_contents_unrun` those that read the rows table and do not run.
+  with `Metrics::rows_content_nanos` and `Metrics::rows_content_max_nanos`.
 - `Device::minimum_linear_texture_alignment(pixel_format)` answers
   `minimumLinearTextureAlignmentForPixelFormat:` with the device's linear row rounding: the smallest
   power of two from the format's texel bytes to 4,096 at which the device lays the rows of a 3-row
@@ -4470,10 +4470,7 @@ same colour with the larger mantissas.
     cannot tell whether a later command buffer uses the image. A capture that leaves the copy in to the first command buffer
     after it that uses the image is not built;
   - a texture a function reaches through a handle (an argument buffer, declared through
-    `use_resource`): its rows would be read through a table of each handle's rows, which the
-    runtime does not make. A content lowered for texture rows whose function reads that table
-    (`PushField::RowsTable`) does not run, counted in `Metrics::rows_contents_unrun`, and its
-    dispatches keep the copies. The table is the open step.
+    `use_resource`): a handle reads its image, with its copies, whatever the kernel's slots take.
 - Such a texture over a Managed buffer's device copy takes its copy in only from the upload
   that leads a submission. A command that writes the buffer, or another texture over a range
   that meets its, reaches it from the next submission: a later command of the same command

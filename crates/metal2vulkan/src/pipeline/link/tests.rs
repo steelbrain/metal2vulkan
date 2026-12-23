@@ -161,7 +161,6 @@ pub(super) fn iface(
         private_bytes: 0,
         handle_float_images: false,
         handle_float_writes: false,
-        handle_image_writes: false,
     }
 }
 

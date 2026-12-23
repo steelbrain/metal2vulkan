@@ -557,8 +557,6 @@ kinds! {
         TwoPlaneLaunches,
         /// [`Metrics::rows_contents`].
         RowsContents,
-        /// [`Metrics::rows_contents_unrun`].
-        RowsContentsUnrun,
         /// [`Metrics::rows_dispatches`].
         RowsDispatches,
         /// [`Metrics::exported_blocks_addressed`].
@@ -2855,7 +2853,6 @@ impl Counters {
             extended_contents: a.extended_contents.load(Relaxed),
             extended_content_nanos: a.extended_content_nanos.load(Relaxed),
             rows_contents: count(Metric::RowsContents),
-            rows_contents_unrun: count(Metric::RowsContentsUnrun),
             rows_dispatches: count(Metric::RowsDispatches),
             rows_content_nanos: a.rows_content_nanos.load(Relaxed),
             rows_content_max_nanos: a.rows_content_max_nanos.load(Relaxed),
@@ -4509,10 +4506,6 @@ pub struct Metrics {
     /// counted also in [`translations_at_encode`](Self::translations_at_encode). No Metal
     /// counterpart: Metal compiles a state whole when it is made.
     pub rows_contents: u64,
-    /// Of the [`rows_contents`](Self::rows_contents), those no dispatch runs: their module reads
-    /// the rows table of the textures a function reaches through a handle, which the runtime does
-    /// not make, so their dispatches keep the copies. No Metal counterpart.
-    pub rows_contents_unrun: u64,
     /// The nanoseconds of [`host_time`](crate::host_time) the
     /// [`rows_contents`](Self::rows_contents) took, in total, each on the encoding thread that
     /// made it. No Metal counterpart.

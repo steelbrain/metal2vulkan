@@ -84,14 +84,6 @@ pub struct PipelineInterface {
     /// pipeline.
     #[cfg_attr(feature = "serde", serde(default))]
     pub handle_float_writes: bool,
-    /// Some stage's function may write a texture through a handle in a way only the texture's
-    /// image serves (`StageInterface::handle_image_writes`); `false` is proven of every function
-    /// of the pipeline. An interface that does not state it may.
-    #[cfg_attr(
-        feature = "serde",
-        serde(default = "crate::pipeline::interface::unproven")
-    )]
-    pub handle_image_writes: bool,
 }
 
 /// The value of a reach fact an interface does not state: unproven, so it reaches.
@@ -473,21 +465,6 @@ pub struct StageInterface {
     /// [`LoweringInputs::padded_handles`](crate::pipeline::LoweringInputs::padded_handles).
     #[cfg_attr(feature = "serde", serde(default))]
     pub handle_float_writes: bool,
-    /// The function may write a texture through a handle (an argument buffer's texture, a
-    /// resource ID) in a way only the texture's image serves, never its rows
-    /// (`TextureSlot::rows`): a texture atomic, an imageblock slice write, or a write of a texture
-    /// that is not a plain 2D one (an array, multisampled, 3D, cube or texture buffer texture); an
-    /// intersection and a call the entry cannot see into count too. `false` is proven. Under
-    /// [`LoweringInputs::texture_rows`](crate::pipeline::LoweringInputs::texture_rows) a function
-    /// without it reads and writes each 2D texture it reaches through a handle as rows of its
-    /// buffer where the rows table's entry says so (`SpecKey::TextureRows`), and a function with
-    /// it reaches every texture through a handle through its image alone. An interface that does
-    /// not state it may.
-    #[cfg_attr(
-        feature = "serde",
-        serde(default = "crate::pipeline::interface::unproven")
-    )]
-    pub handle_image_writes: bool,
 }
 
 /// What a tessellation evaluation module (a post-tessellation vertex function) needs of the

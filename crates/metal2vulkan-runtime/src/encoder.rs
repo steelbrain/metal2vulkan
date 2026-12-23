@@ -1510,11 +1510,9 @@ impl ComputeCommandEncoder {
             let off_place = words | constants != 0;
             let words = u64::from(words) | u64::from(constants) << 32;
             // The texture slots that take their textures' rows, which the content lowered for
-            // texture rows reads, writes and sizes; but where that content reads the rows table of
-            // the textures it reaches through handles, which the runtime does not make, the one
-            // without rows runs, and its slots keep the copies.
-            let mut rows = self.rows_slots(interface);
-            let mut made_for = MadeFor {
+            // texture rows reads, writes and sizes.
+            let rows = self.rows_slots(interface);
+            let made_for = MadeFor {
                 words,
                 aliases: Aliases {
                     slots: [first.as_ref().map_or(Vec::new(), |_| aliases), Vec::new()],
@@ -1523,21 +1521,9 @@ impl ComputeCommandEncoder {
                 ..MadeFor::of(chroma)
             };
             let other = chroma.any() || extended != state.extended();
-            let needed = |rows: u128| first.is_some() || words != 0 || other || rows != 0;
-            let mut found = match needed(rows) {
-                true => state.variant(&made_for),
+            self.facts.variant = match first.is_some() || words != 0 || other || rows != 0 {
                 false => None,
-            };
-            if matches!(&found, Some(Ok(made)) if rows != 0 && made.whole.interface.rows_table) {
-                (rows, made_for.rows) = (0, false);
-                found = match needed(rows) {
-                    true => state.variant(&made_for),
-                    false => None,
-                };
-            }
-            self.facts.variant = match needed(rows) {
-                false => None,
-                true => match found {
+                true => match state.variant(&made_for) {
                     Some(variant) => {
                         let variant = variant?;
                         check_alignments(&self.core, table, &variant.whole.interface, false)?;
@@ -2024,18 +2010,22 @@ impl ComputeCommandEncoder {
     /// (`crate::texture::TexelRows`): each rows-capable slot (`TextureSlot::rows`) bound to a texture
     /// with rows whose use there they take (`TexelRows::takes`), but for a texture another slot the
     /// kernel reaches or a `use_resource` declaration names, a view of it included: one form per
-    /// command per texture, as the copies over buffers track a texture by its image.
+    /// command per texture, as the copies over buffers track a texture by its image. A kernel that
+    /// reaches textures through handles may reach, under `use_heap` alone, any texture of a heap,
+    /// so none over a heap's buffer takes them there.
     fn rows_slots(&self, interface: &Interface) -> u128 {
         if interface.rows == 0 {
             return 0;
         }
         let texture = |slot: u32| self.table().texture(slot);
+        let unnamed = self.heaps && interface.reaches_unbound;
         let mut taken = 0u128;
         for &(slot, access) in &interface.textures {
             let storage = interface.storage >> slot & 1 == 1;
             let takes = interface.rows >> slot & 1 == 1
-                && (texture(slot).and_then(|t| t.texel_rows()))
-                    .is_some_and(|(r, _)| r.takes(access, storage));
+                && (texture(slot).and_then(|t| t.texel_rows())).is_some_and(|(rows, buffer)| {
+                    rows.takes(access, storage) && !(unnamed && buffer.heap().is_some())
+                });
             taken |= u128::from(takes) << slot;
         }
         if taken == 0 {

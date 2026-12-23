@@ -937,11 +937,6 @@ pub(crate) struct Interface {
     /// takes the rows reads and writes the storage texel-buffer element there, and any other the
     /// uniform one.
     pub(crate) storage: u128,
-    /// Whether the kernel reads the rows table of the textures it reaches through a handle
-    /// (`PushField::RowsTable`), which the runtime does not make: a content lowered under
-    /// `LoweringInputs::texture_rows` that reads it does not run, and its dispatches keep the
-    /// copies (the runtime README, Known gaps of textures).
-    pub(crate) rows_table: bool,
     /// The samplers a state of the kernel numbers, in Metal's order
     /// (`PipelineInterface::numbered_samplers`).
     pub(crate) numbered: Vec<NumberedSampler>,
@@ -2132,7 +2127,6 @@ pub(crate) fn interface(
     let mut push_len = 0;
     let mut block_len = 0;
     let mut block_address = None;
-    let mut rows_table = false;
     for placement in &translated.push {
         if placement.stage != Stage::Kernel {
             return Err(KernelInputKind::PushField);
@@ -2247,11 +2241,6 @@ pub(crate) fn interface(
                     }),
                     _,
                 ) => FieldValue::TextureRows(index),
-                // The runtime makes no rows table: a content that reads it does not run.
-                (PushField::RowsTable, _) => {
-                    rows_table = true;
-                    continue;
-                }
                 _ => return Err(KernelInputKind::PushField),
             };
             fields.push(Field { place, value });
@@ -2361,7 +2350,6 @@ pub(crate) fn interface(
         formatless,
         rows,
         storage,
-        rows_table,
         numbered,
         constexprs,
         reads_unbound: translated.reads_unbound_resources,
@@ -2985,8 +2973,7 @@ impl PipelineInner {
     /// [`Metrics::translations_at_encode`](crate::Metrics), and one for 4:2:2 textures in
     /// [`Metrics::chroma_contents`](crate::Metrics) too, for textures held in two planes in
     /// [`Metrics::two_plane_contents`](crate::Metrics), and for texture rows in
-    /// [`Metrics::rows_contents`](crate::Metrics) with its time, and, where its module reads the
-    /// rows table, in [`Metrics::rows_contents_unrun`](crate::Metrics).
+    /// [`Metrics::rows_contents`](crate::Metrics) with its time.
     ///
     /// Err: the translator's errors of its lowering, as the state's creation reports them;
     /// [`Gap::KernelInput`] of a constexpr sampler where it samples one the state's module does
@@ -3072,12 +3059,6 @@ impl PipelineInner {
         }
         if made_for.rows {
             core.counters.rows_content(took);
-            if made
-                .as_ref()
-                .is_ok_and(|made| made.whole.interface.rows_table)
-            {
-                core.counters.count(Metric::RowsContentsUnrun);
-            }
         }
         made.map(Some)
     }

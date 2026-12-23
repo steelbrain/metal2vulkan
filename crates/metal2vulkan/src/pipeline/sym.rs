@@ -346,16 +346,13 @@ pub enum SpecKey {
     TexelBufferWords { stage: Stage, handles: bool },
     /// Boolean: the stage reads and writes the 2D textures that are rows of their buffers (default
     /// false). Declared only by a stage compiled under `LoweringInputs::texture_rows` that reads,
-    /// writes or queries the size of a rows-capable slot (`TextureSlot::rows`), or reads or writes
-    /// a 2D texture through a handle where its function writes no texture through a handle in a
-    /// way only the texture's image serves (`StageInterface::handle_image_writes`). Where it is
+    /// writes or queries the size of a rows-capable slot (`TextureSlot::rows`). Where it is
     /// false every such access is the texture's image's, as without the input, and every rows arm
     /// (`lower::texture::rows`) is dead code at pipeline creation; where it is true each such
-    /// access of a slot tests the slot's [`PushField::TextureRows`] and of a handle its entry in
-    /// the rows table ([`PushField::RowsTable`]), and reaches the texture as rows of its buffer
-    /// where the pitch there is not 0: the element of set 1's uniform texel-buffer array (a read
-    /// of a `sample` or `read` slot) or storage one (a `write` or `read_write` slot, or a storage
-    /// handle) at the texture's index, at texel `y * pitch + x`.
+    /// access tests the slot's [`PushField::TextureRows`] and reaches the texture as rows of its
+    /// buffer where the pitch there is not 0: the element of set 1's uniform texel-buffer array (a
+    /// read of a `sample` or `read` slot) or storage one (a `write` or `read_write` slot) at the
+    /// texture's index, at texel `y * pitch + x`.
     TextureRows { stage: Stage },
 }
 
@@ -558,12 +555,6 @@ pub enum PushField {
     /// access with `x` or `y` past the width or height is out of bounds (a read Metal's
     /// out-of-bounds texel, a write dropped).
     TextureRows(SlotRef),
-    /// Under `SpecKey::TextureRows`, the device address (`u64`, a multiple of 8) of the rows table:
-    /// one `uvec2` for each index of the texture class (`docs/RESOURCE-ID.md`), 65,536 of them,
-    /// in [`PushField::TextureRows`]' layout, the pitch 0 where the texture at the index is not
-    /// rows of its buffer. A read or write of a 2D texture through a handle reads its handle's
-    /// element's entry.
-    RowsTable,
     /// The render encoder's alpha test reference (`setAlphaTestReferenceValue:`) for a fragment
     /// function compiled under `LoweringInputs::alpha_test`: one `u32`, the reference's 8-bit
     /// unorm code as Metal's alpha test compares it (`bind::alpha_test_code` of the reference),

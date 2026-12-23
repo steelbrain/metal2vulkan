@@ -882,7 +882,6 @@ codec_enum! {
         GroupCountsAddress,
         FetchedPlane { color },
         TextureRows(f0),
-        RowsTable,
         ViewportFold,
         SamplePositions,
         IndirectRecords,
@@ -1037,7 +1036,7 @@ codec_struct! {
         reads_unbound_resources, writes_unbound_resources, unbound_storage_textures,
         reaches_unbound_handles, numbered_samplers, own_pixel_textures,
         private_bytes, handle_float_images, handle_float_writes, in_place_colors,
-        in_place_textures, handle_image_writes, mesh_outputs,
+        in_place_textures, mesh_outputs,
     }
     MeshOutputShape { vertices, primitives, vertex_builtins, primitive_builtins }
     TessellationStage { domain, control_points }
@@ -1219,7 +1218,7 @@ codec_struct! {
         reads_unbound_resources, unbound_reading_stages, writes_unbound_resources,
         unbound_storage_textures,
         reaches_unbound_handles, writes_memory, numbered_samplers, stage_in, handle_float_images,
-        handle_float_writes, handle_image_writes,
+        handle_float_writes,
     }
     PipelineLayout { sets, push_constants }
     DescriptorSetLayout { set, bindings, flags }

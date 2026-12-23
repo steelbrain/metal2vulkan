@@ -3615,7 +3615,6 @@ impl Backend for NewRuntime {
             ("extended_contents", metrics.extended_contents),
             ("extended_content_nanos", metrics.extended_content_nanos),
             ("rows_contents", metrics.rows_contents),
-            ("rows_contents_unrun", metrics.rows_contents_unrun),
             ("rows_content_nanos", metrics.rows_content_nanos),
             ("rows_content_max_nanos", metrics.rows_content_max_nanos),
             ("rows_dispatches", metrics.rows_dispatches),

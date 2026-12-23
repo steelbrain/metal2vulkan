@@ -1915,7 +1915,7 @@ fn select_image(
     let s = select_image_op(cx, (at, inst), t, ops, (image, texel), m)?;
     let s = device_coherent(cx, t, s)?;
     let s = words::wrap(cx, (image, shape.dim), texel.map(|(_, c)| c), s)?;
-    rows::wrap(cx, (image, shape), texel.map(|(_, c)| c), s)
+    Ok(rows::wrap(cx, (image, shape), s))
 }
 
 /// `s`, the strategy of `t`, with the coherence of a read or write of a texture of MSL's

@@ -431,7 +431,6 @@ mod serde_round_trips {
             }],
             handle_float_images: true,
             handle_float_writes: true,
-            handle_image_writes: true,
         });
         round_trip(&RuntimeDependency {
             fact: RuntimeFact::StorageTextureNumericType {

@@ -1719,28 +1719,21 @@ for dependency in &pipeline.dependencies {
   two-plane, extended-range, RGBX or in-place form and no `ulong` texel, on a profile that holds
   the set-1 texel-buffer arrays its rows reach (of run-time length, partially bound and updated
   after bind; for a storage slot, read and written without a format).
-  `interface.handle_image_writes` says, provably where false, whether the functions write a
-  texture through a handle in a way only its image serves: a write of another shape than plain
-  2D, an atomic, an imageblock slice written to a texture, or a call the function cannot see
-  into; an interface deserialized without it says true. Compiled under
-  `LoweringInputs::texture_rows`, each such slot's reads, writes and queries, and where
-  `handle_image_writes` is false each read and write of a plain 2D texture through a handle, also
+  Compiled under `LoweringInputs::texture_rows`, each such slot's reads, writes and queries also
   lower as the texture's rows: the element at the texture's index of set 1's uniform (a read of a
-  `sample` or `read` texture) or storage (a `write` or `read_write` one, declared without a
-  format) texel-buffer array of its texel class, a view of its buffer from its first texel, whose
-  element `y * pitch + x` is texel `(x, y)`. A slot's numbers are its `PushField::TextureRows`, a
-  `uvec2`: its pitch in texels, 0 where the bound texture is not rows, then its width in bits
-  0-15 and its height in bits 16-31, which hold Metal's largest 2D texture (16,384 by 16,384). A
-  handle's are the same `uvec2`, the entry at its element's index of a table of 65,536 at the
-  device address `PushField::RowsTable`, read only where the gate holds. The stage's
-  `SpecKey::TextureRows`, default false, gates them: false, each access is its image's and the
-  table is not read; true, an access whose pitch is not 0 is the rows'. Without the input a
-  module has none of these. The rows decide out of bounds in the shader on every profile: past
-  the width or the height, or for a sampled read at a level other than 0, a read answers Metal's
-  out-of-bounds texel (zero, alpha 1 for a format without alpha, by the resource ID's word or the
-  handle's flag), which the image's read answers too, and a write is dropped; a width or height
-  query at level `l` answers `max(1, e >> l)`, as the image's does. In the push order the two
-  fields follow every texture field and `SlotGuestBase`, and come before `AlphaTestReference`,
+  `sample` or `read` texture) or storage (a `write` or `read_write` one, declared without a format)
+  texel-buffer array of its texel class, a view of its buffer from its first texel, whose element
+  `y * pitch + x` is texel `(x, y)`; a texture reached through a handle stays its image. A slot's
+  numbers are its `PushField::TextureRows`, a `uvec2`: its pitch in texels, 0 where the bound
+  texture is not rows, then its width in bits 0-15 and its height in bits 16-31, which hold Metal's
+  largest 2D texture (16,384 by 16,384). The stage's `SpecKey::TextureRows`, default false, gates
+  them: false, each access is its image's; true, an access whose pitch is not 0 is the rows'.
+  Without the input a module has none of these. The rows decide out of bounds in the shader on
+  every profile: past the width or the height, or for a sampled read at a level other than 0, a
+  read answers Metal's out-of-bounds texel (zero, alpha 1 for a format without alpha, by the
+  resource ID's word), which the image's read answers too, and a write is dropped; a width or
+  height query at level `l` answers `max(1, e >> l)`, as the image's does. In the push order the
+  field follows every texture field and `SlotGuestBase`, and comes before `AlphaTestReference`,
   `ConstexprSampler`, the tessellation and arena addresses and the checked fields: where a
   function's fields pass its window (256 bytes, or a device's smaller one) they are among the
   fields placed in the parameter block, read at `PushField::ArgumentTableAddress`.

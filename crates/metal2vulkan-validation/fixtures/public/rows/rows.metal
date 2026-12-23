@@ -6,10 +6,9 @@
 //  * rows_read_write: a `read_write` texture of `uint`, each texel incremented in place;
 //  * rows_sampled_read: a `sample` texture of `half` read at a level the buffer names, stored;
 //  * rows_size: a `sample` texture whose width and height alone are stored.
-// Through an argument buffer (its heap):
-//  * rows_heap_copy: a 2D texture read and written through its handles;
-//  * rows_heap_array_write: the same read beside a write of a 2D array texture through its
-//    handle, which only the image serves.
+// Beside a texture of an argument buffer, which keeps its image:
+//  * rows_beside_handle: a `read` texture and the argument buffer's read at thread g, the sum
+//    stored.
 // Image only, each slot sampled, gathered, compared, updated by an atomic, or written at a level:
 //  * rows_never_sample, rows_never_gather, rows_never_compare, rows_never_atomic,
 //    rows_never_level, rows_never_dynamic_level;
@@ -49,24 +48,15 @@ kernel void rows_size(texture2d<float> t [[texture(0)]], device uint2 *out [[buf
     out[0] = uint2(t.get_width(), t.get_height());
 }
 
-struct Pair {
-    texture2d<float> source;
-    texture2d<float, access::write> target;
+struct Held {
+    texture2d<float> texture;
 };
 
-kernel void rows_heap_copy(constant Pair &res [[buffer(0)]],
-                           uint2 gid [[thread_position_in_grid]]) {
-    res.target.write(res.source.read(gid), gid);
-}
-
-struct Layers {
-    texture2d<float> source;
-    texture2d_array<float, access::write> target;
-};
-
-kernel void rows_heap_array_write(constant Layers &res [[buffer(0)]],
-                                  uint2 gid [[thread_position_in_grid]]) {
-    res.target.write(res.source.read(gid), gid, 1);
+kernel void rows_beside_handle(texture2d<float, access::read> t [[texture(0)]],
+                               constant Held &held [[buffer(0)]],
+                               device float4 *out [[buffer(1)]],
+                               uint2 gid [[thread_position_in_grid]]) {
+    out[gid.y * 64 + gid.x] = t.read(gid) + held.texture.read(gid);
 }
 
 kernel void rows_never_sample(texture2d<float> t [[texture(0)]],

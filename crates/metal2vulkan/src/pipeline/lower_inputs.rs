@@ -809,9 +809,7 @@ pub struct LoweringInputs {
     #[cfg_attr(feature = "serde", serde(default))]
     pub tile_image_attachments: bool,
     /// Lower each rows-capable texture slot's reads, writes and size queries
-    /// (`TextureSlot::rows`), and each read and write of a 2D texture through a handle where the
-    /// function writes no texture through a handle in a way only the texture's image serves
-    /// (`StageInterface::handle_image_writes`), with a second form beside the image's: the
+    /// (`TextureSlot::rows`) with a second form beside the image's: the
     /// texture as rows of its buffer, under the stage's `SpecKey::TextureRows`
     /// (`lower::texture::rows`). Where that constant is false, as it is by default, the rows arms
     /// are dead code at pipeline creation and the module answers as the one compiled without this

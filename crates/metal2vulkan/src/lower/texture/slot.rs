@@ -1478,7 +1478,7 @@ fn rows_capable(cx: &SelectCx<'_>, index: u32, s: &SlotPlan) -> bool {
     // A merge with an argument buffer's texture reaches the slot's image.
     let merged = s.merged != Uses::default();
     let texel = !matches!(s.texel, Some(TexelClass::Uint64));
-    let arrays = super::rows::arrays_held(cx.profile, (s.storage(), false), (u.read, u.write));
+    let arrays = super::rows::arrays_held(cx.profile, s.storage(), (u.read, u.write));
     plain && accessed && !image_only && !merged && own_form && texel && arrays
 }
 
