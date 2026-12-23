@@ -164,6 +164,13 @@ pub(crate) mod on_device {
         unsafe { std::slice::from_raw_parts(contents.as_ptr().cast::<f32>(), len) }.to_vec()
     }
 
+    /// The bytes `buffer` holds, which no command writes while the test reads them.
+    fn bytes(buffer: &Buffer) -> &[u8] {
+        let contents = buffer.contents().expect("Shared");
+        // SAFETY: the buffer's bytes, which live with it.
+        unsafe { std::slice::from_raw_parts(contents.as_ptr(), buffer.length() as usize) }
+    }
+
     /// A heap texture: its number, format and extent, the texture and its view.
     pub(crate) struct Placed {
         t: u32,
@@ -742,9 +749,15 @@ pub(crate) mod on_device {
                 )
             };
             let mut buffers = Buffers::apart(name, device, 4, BIG);
-            let floats = [input(&a_place()), input(&b_place())];
-            let inputs = [0, 1].map(|at| buffers.of(name, device, &floats[at]));
-            let outs = [0, 1].map(|at| buffers.of(name, device, &vec![f32::NAN; floats[at].len()]));
+            let made = |p: Placed| {
+                let floats = input(&p);
+                let want = reads(&p, &floats);
+                (floats, want)
+            };
+            let ((a_in, a_want), (b_in, b_want)) = (made(a_place()), made(b_place()));
+            let inputs = [&a_in, &b_in].map(|floats| buffers.of(name, device, floats));
+            let wants = [a_want, b_want];
+            let outs = [0, 1].map(|at| buffers.of(name, device, &vec![f32::NAN; wants[at].len()]));
             let (a, mut b) = match how {
                 HandOver::OtherQueue => (None, None),
                 _ => (Some(a_place()), Some(b_place())),
@@ -763,8 +776,19 @@ pub(crate) mod on_device {
                 finished(name, cb);
                 assert_eq!(cb.error(), None, "{name}: {what}");
             };
-            let check = |what: &str, p: &Placed, at: usize| {
-                wrong(what, p, &outs[at], &reads(p, &floats[at]))
+            // The bytes of each texture's last read found right: a run that reads them again is
+            // right too, and only another's are compared value by value.
+            let mut right = [Vec::new(), Vec::new()];
+            let mut check = |what: &str, p: &Placed, at: usize| {
+                let got = bytes(&outs[at]);
+                if got == right[at] {
+                    return None;
+                }
+                let line = wrong(what, p, &outs[at], &wants[at]);
+                if line.is_none() {
+                    right[at] = got.to_vec();
+                }
+                line
             };
             let mut runs_wrong = 0;
             for run in 0..RUNS {

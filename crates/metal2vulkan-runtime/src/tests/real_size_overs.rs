@@ -811,60 +811,61 @@ declare <2 x i32> @air.convert.u.v2i32.f.v2f32(<2 x float>)
             let queue = device.new_command_queue(4).expect("a queue");
             let on = (&device, &queue);
             let mut cells = Cells::new(name);
-            let pairs = shapes.iter().flat_map(|shape| memories.map(|m| (shape, m)));
-            for (index, (shape, memory)) in (first..).zip(pairs) {
+            let mut indices = first..;
+            for shape in shapes {
                 let len = shape.offset + shape.row * u64::from(shape.size[1]);
-                let Some((buffer, under)) = under(name, &device, memory, len) else {
-                    continue;
-                };
-                let what = format!("{} {}", shape.what, memory.what());
-                let t = shape.texels;
-                let mut d = TextureDescriptor::new(
-                    TextureType::Type2D,
-                    t.format(),
-                    shape.size[0],
-                    shape.size[1],
-                );
-                d.usage = shape.usage;
-                let texture = (buffer.new_texture(&d, Some(index), shape.offset, shape.row))
-                    .unwrap_or_else(|error| panic!("{name}: {what}: {error}"));
-                let form = held_as(&device, &texture);
-                let copies = || device.counters().metrics().over_copies;
-                let before = copies();
-                let at = (&texture, shape.size, t);
-                let (word, width) = (t.word() as usize, shape.size[0]);
-                let texel = t.texel() as usize;
-                under.write(&shape.memory(true));
-                let stale = shape.words(true);
-                let got = reading.read(name, on, true, at, &stale);
-                let cell = |how: &str| format!("{what}: {how}");
-                cells.check(&cell("the complement, sampled"), got, &stale, (word, width));
-                let memory_bytes = shape.memory(false);
-                under.write(&memory_bytes);
-                let words = shape.words(false);
+                let (stale_memory, stale) = (shape.memory(true), shape.words(true));
+                let (memory_bytes, words) = (shape.memory(false), shape.words(false));
                 let image = shape.image(false);
-                let got = reading.read(name, on, true, at, &words);
-                cells.check(&cell("sampled first"), got, &words, (word, width));
-                let got = reading.read(name, on, false, at, &words);
-                cells.check(&cell("read()"), got, &words, (word, width));
-                let got = copy_out(name, on, (&texture, shape.size), t.texel(), &image);
-                cells.check(&cell("copied out"), got, &image, (texel, width));
-                let got = reading.read(name, on, true, at, &words);
-                cells.check(&cell("sampled last"), got, &words, (word, width));
-                let kept = under.read(memory_bytes.len());
-                let pitch = (shape.row / texel as u64) as u32;
-                cells.check(
-                    &cell("the buffer's bytes after"),
-                    Ok(kept),
-                    &memory_bytes,
-                    (texel, pitch),
-                );
-                println!(
-                    "real-size: {name}: {what}: {form}, {} over-copies counted",
-                    copies() - before
-                );
-                drop((texture, buffer));
-                under.release(&device);
+                for (memory, index) in memories.into_iter().zip(indices.by_ref()) {
+                    let Some((buffer, under)) = under(name, &device, memory, len) else {
+                        continue;
+                    };
+                    let what = format!("{} {}", shape.what, memory.what());
+                    let t = shape.texels;
+                    let mut d = TextureDescriptor::new(
+                        TextureType::Type2D,
+                        t.format(),
+                        shape.size[0],
+                        shape.size[1],
+                    );
+                    d.usage = shape.usage;
+                    let texture = (buffer.new_texture(&d, Some(index), shape.offset, shape.row))
+                        .unwrap_or_else(|error| panic!("{name}: {what}: {error}"));
+                    let form = held_as(&device, &texture);
+                    let copies = || device.counters().metrics().over_copies;
+                    let before = copies();
+                    let at = (&texture, shape.size, t);
+                    let (word, width) = (t.word() as usize, shape.size[0]);
+                    let texel = t.texel() as usize;
+                    under.write(&stale_memory);
+                    let got = reading.read(name, on, true, at, &stale);
+                    let cell = |how: &str| format!("{what}: {how}");
+                    cells.check(&cell("the complement, sampled"), got, &stale, (word, width));
+                    under.write(&memory_bytes);
+                    let got = reading.read(name, on, true, at, &words);
+                    cells.check(&cell("sampled first"), got, &words, (word, width));
+                    let got = reading.read(name, on, false, at, &words);
+                    cells.check(&cell("read()"), got, &words, (word, width));
+                    let got = copy_out(name, on, (&texture, shape.size), t.texel(), &image);
+                    cells.check(&cell("copied out"), got, &image, (texel, width));
+                    let got = reading.read(name, on, true, at, &words);
+                    cells.check(&cell("sampled last"), got, &words, (word, width));
+                    let kept = under.read(memory_bytes.len());
+                    let pitch = (shape.row / texel as u64) as u32;
+                    cells.check(
+                        &cell("the buffer's bytes after"),
+                        Ok(kept),
+                        &memory_bytes,
+                        (texel, pitch),
+                    );
+                    println!(
+                        "real-size: {name}: {what}: {form}, {} over-copies counted",
+                        copies() - before
+                    );
+                    drop((texture, buffer));
+                    under.release(&device);
+                }
             }
             cells.all_exact();
         });
