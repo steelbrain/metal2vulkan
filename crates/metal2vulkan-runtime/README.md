@@ -7092,9 +7092,8 @@ cache is answered compile-required on both.
     written or read by face is lowered: the translator test
     `a_storage_cube_written_by_face_is_the_2d_array_element_of_its_faces`;
   - a texture argument sampled through a sampler the identity sampling does not take ("a texture
-    argument sampled through a sampler the identity sampling does not take"), and a sampler
-    argument whose minimum level the function specializes ("a sampler argument whose minimum level
-    the function specializes"): no test yet. A clamped LOD
+    argument sampled through a sampler the identity sampling does not take"): no test yet. A
+    clamped LOD
     query outside a fragment function through a sampler argument is lowered, its level read from
     the word of the sampler's resource ID (docs/API.md, Accepted differences): the translator test
     `under_the_identity_domains_a_runtime_samplers_query_reads_its_pushed_word`;
@@ -7155,8 +7154,12 @@ cache is answered compile-required on both.
   atomics is exact.
 - A kernel that calls `mpp::tensor_ops::matmul2d` and was compiled for a deployment target of macOS
   27.3 is refused (`Tensors`, not implemented): that target's header calls the `_v3` forms of
-  the functions, which the translator does not read. The forms of 27.0 and before are read, within
-  what the translator models of them.
+  the functions, which the translator does not read. Of the forms of 27.0 and before it takes a
+  product into a cooperative tensor, of `tensor_inline` or cooperative inputs, with a constant `k`,
+  of `float`, `half`, `bfloat`, `metal_fp8_e4m3_format` or `metal_fp8_e5m2_format` elements into
+  `float` or of `int8_t` ones into `int`, at the shapes and simdgroup counts Metal's layout was
+  measured at (32 x 32 x 32 on one simdgroup for the 8-bit floats); any other product, and a
+  kernel's `tensor` argument, is refused.
 - A derivative in a kernel (`dfdx`, `dfdy`, `fwidth` and their `fast_` spellings) is refused on
   every device: a state over a function that calls one is `Error::Translation` of
   `Unsupported{ComputeDerivatives}`, needing `computeDerivativeGroupLinear`. The translator lowers

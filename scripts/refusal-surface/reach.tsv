@@ -78,7 +78,7 @@ feature	RasterizationRateMap	rare	rasterization rate maps
 feature	GpuEncodedIndirectCommands	rare	indirect command buffers encoded by a kernel
 feature	VulkanVersion	none	a device below Vulkan 1.2
 feature	PushWindow	none	a description whose maxPushConstantsSize is below 128 bytes, less than Vulkan lets a device report
-feature	IdentityDomains	none	the identity domains, which the runtime alone takes and which lower only kernels over buffer slots, textures in slots or argument buffers, and runtime samplers, so far
+feature	IdentityDomains	rare	a function that holds a form the runtime README's known gaps name, such as a program-scope constant table past 64 KiB or an argument buffer's cube read as an array
 feature	Constant	none	LLVM constant forms AIR does not emit
 feature	Attribute	none	LLVM ABI attributes AIR does not use
 feature	BitcodeRecord	none	bitcode records AIR does not emit

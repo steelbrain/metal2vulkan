@@ -1248,8 +1248,7 @@ pub enum IdentityCause {
     /// decoded, a texture read through another numeric type than its own, or a handle that reads
     /// its table entry beyond its element.
     HeapResource,
-    /// A sample through a sampler the identity sampling does not take: a sampler argument whose
-    /// minimum level the function specializes.
+    /// A sample of a texture argument through a sampler the identity sampling does not take.
     SamplerState,
     /// A storage texture access the device takes only with a declared format, whose bound format
     /// no input names under the identity domains.
