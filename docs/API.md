@@ -1982,7 +1982,8 @@ the translated module, the pixel format, the descriptor or the state, on every d
   translator's notes of the state's modules, with `SwizzledOpaqueBlackBorder` where a function
   samples through a constexpr sampler whose address mode reads an opaque-black border;
 - `Texture::precision_note`: `CompressedTexelDecode` where the texture's own pixel format is
-  block-compressed;
+  block-compressed, `BicubicFilterArithmetic` for `GBGR422`, `BGRG422`, `R10Unorm_X6` and
+  `RG10Unorm_X12`, and `PlaneSampleConversion` for a two-plane YCbCr format held as its planes;
 - `Texture::FLOAT_DEPTH_UPLOAD_NOTE` (`RestrictedDepthUpload`, of an upload into a 32-bit float
   depth by `replace_region` or a blit's `copy_from_buffer`);
 - `SamplerState::precision_note`: `SwizzledOpaqueBlackBorder` where an address mode reads an

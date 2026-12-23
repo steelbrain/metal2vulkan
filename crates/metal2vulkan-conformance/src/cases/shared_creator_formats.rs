@@ -119,6 +119,7 @@
 //!   is a shape nobody has measured from this creator and is left out. `samples_are_measured`
 //!   holds that, with no device.
 
+use crate::allowance::Allowance;
 use crate::case::{Abort, Answer, Case, Failure, Handle, Input, MetalSource, Side};
 use crate::heap_query::QueriedResource;
 use crate::texture_query::{HeapTextureQuery, Storage};
@@ -248,6 +249,12 @@ impl Case for SharedCreatorCase {
 
     fn metal_source(&self) -> MetalSource {
         MetalSource::Run
+    }
+
+    fn allowances(&self) -> Vec<Allowance> {
+        // A linear padded plane's texture states its filter's note.
+        let mut formats = self.cells.iter().map(|cell| cell.format);
+        Vec::from_iter(formats.find_map(crate::replay::padded_plane_notice))
     }
 
     fn inputs(&self) -> Result<Vec<Input>, String> {

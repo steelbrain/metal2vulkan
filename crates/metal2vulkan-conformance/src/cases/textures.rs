@@ -38,6 +38,7 @@
 //!
 //! Nothing here reaches the GPU: a texture is created and the host copies bytes into and out of it.
 
+use crate::allowance::Allowance;
 use crate::case::{Abort, Case, Input, MetalSource, Side, TextureRole, TextureSpec};
 use crate::transcript::{Aspect, ByteLayout, Element, Gaps, Node, Observed, Region, Sites, Value};
 use metal2vulkan::metal::PixelFormat;
@@ -283,6 +284,12 @@ impl Case for TextureRoundTrip {
 
     fn metal_source(&self) -> MetalSource {
         MetalSource::Run
+    }
+
+    fn allowances(&self) -> Vec<Allowance> {
+        crate::replay::padded_plane_notice(self.format)
+            .into_iter()
+            .collect()
     }
 
     fn inputs(&self) -> Result<Vec<Input>, String> {

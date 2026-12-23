@@ -9203,7 +9203,9 @@ impl Texture {
     /// `GBGR422` or `BGRG422` ([`PrecisionNote::BicubicFilterArithmetic`]: a linear or bicubic
     /// sample filters the texels the function lowered for the texture decodes from its bytes, in
     /// the shader's arithmetic, where Metal's sampler filters them; reads, nearest samples and
-    /// gathers are Metal's decode exactly), or is a two-plane YCbCr format held as its planes
+    /// gathers are Metal's decode exactly), or is `R10Unorm_X6` or `RG10Unorm_X12` (the same note:
+    /// a linear sample filters the texels the function decodes from the image's words, in the
+    /// shader's arithmetic), or is a two-plane YCbCr format held as its planes
     /// ([`Buffer::new_ycbcr_texture`], [`PrecisionNote::PlaneSampleConversion`]: a linear sample
     /// is the device's sample of each plane, converted; reads and nearest samples are Metal's
     /// texels exactly); `None` for any
@@ -9213,7 +9215,9 @@ impl Texture {
     /// ([`RenderPassDescriptor::precision_notes`](crate::RenderPassDescriptor::precision_notes)).
     pub fn precision_note(&self) -> Option<PrecisionNote> {
         let pixel_format = self.inner.descriptor.pixel_format;
-        if matches!(pixel_format, PixelFormat::GBGR422 | PixelFormat::BGRG422) {
+        if matches!(pixel_format, PixelFormat::GBGR422 | PixelFormat::BGRG422)
+            || padded_plane(pixel_format).is_some()
+        {
             return Some(PrecisionNote::BicubicFilterArithmetic);
         }
         if metal2vulkan::metal::format::plane_formats(pixel_format).is_some() {

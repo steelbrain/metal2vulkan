@@ -350,6 +350,17 @@ pub fn notice_allowance(code: &str) -> crate::allowance::Allowance {
     )
 }
 
+/// The declaration a case that makes a texture of `format` needs on the runtime for `R10Unorm_X6`
+/// and `RG10Unorm_X12`, whose texture states the static note of its filtered samples; `None` for
+/// any other format.
+pub fn padded_plane_notice(
+    format: metal2vulkan::metal::PixelFormat,
+) -> Option<crate::allowance::Allowance> {
+    use metal2vulkan::metal::PixelFormat::{R10UnormX6, RG10UnormX12};
+    matches!(format, R10UnormX6 | RG10UnormX12)
+        .then(|| notice_allowance(crate::degradation::Degradation::BicubicFilterArithmetic.code()))
+}
+
 /// The declaration a case that samples through a runtime sampler slot needs on the runtime:
 /// `pixel-sampler-scaling` ([`crate::degradation::Degradation::PixelSamplerScaling`]), the
 /// static note of a sample whose sampler may state pixel coordinates, which the translator then

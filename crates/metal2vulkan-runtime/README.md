@@ -2807,7 +2807,8 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
   writes and attachment clears leave the low six bits zero. A runtime sampler reads level zero
   for every mip filter, through the minification or the magnification filter Metal takes there.
   Reads and filtered samples use device arithmetic
-  (`DevicePackConversion` and `BicubicFilterArithmetic`, docs/API.md), without anisotropy.
+  (`DevicePackConversion` and `BicubicFilterArithmetic`, docs/API.md), without anisotropy; the
+  texture states the filter's as its static note (`Texture::precision_note`).
   Functions of every stage also read, sample, gather and write these planes through argument
   buffers. Write each plane's full [resource ID](../../docs/RESOURCE-ID.md#the-texture-word): the
   function finds the format in its word, and an ID that holds the index alone is read as a `float`

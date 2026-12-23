@@ -287,8 +287,9 @@ impl Case for PaddedBlend {
 
     fn allowances(&self) -> Vec<Allowance> {
         // Every stored word compares exactly. `rt6_samples` is a fast-math module, so a pipeline
-        // that blends its `half4` fill announces `half-output-fast-math-blend`.
-        let mut named = Vec::new();
+        // that blends its `half4` fill announces `half-output-fast-math-blend`; a linear padded
+        // plane's texture states its filter's note.
+        let mut named = Vec::from_iter(crate::replay::padded_plane_notice(self.format.format));
         if self.draw == Draw::PremulHalf {
             named.push(crate::replay::notice_allowance(
                 Degradation::HalfOutputFastMathBlend.code(),

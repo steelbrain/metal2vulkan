@@ -411,16 +411,16 @@ impl Case for ExtendedRangeFetch {
         // itself nowhere), and decodes the code the image holds where Metal's tile holds the
         // `half` a clear or a draw left (`extended-range-fetch`). The values a clear or a draw
         // leaves differ, which the ledger records per venue; a loaded code reads exactly.
-        if !self.decoded() {
-            return Vec::new();
+        // A linear padded plane's texture states its filter's note.
+        let mut named = Vec::from_iter(crate::replay::padded_plane_notice(self.format.format));
+        if self.decoded() {
+            let kinds = [
+                Degradation::UnorderedFetchWithinDraw,
+                Degradation::ExtendedRangeFetch,
+            ];
+            named.extend(kinds.map(|kind| crate::replay::notice_allowance(kind.code())));
         }
-        [
-            Degradation::UnorderedFetchWithinDraw,
-            Degradation::ExtendedRangeFetch,
-        ]
-        .into_iter()
-        .map(|kind| crate::replay::notice_allowance(kind.code()))
-        .collect()
+        named
     }
 
     fn shaders(&self) -> Result<Vec<ShaderRef>, String> {
