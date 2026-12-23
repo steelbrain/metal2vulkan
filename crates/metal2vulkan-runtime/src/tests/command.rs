@@ -2695,7 +2695,7 @@ pub(crate) mod on_device {
         /// cannot join that one's group. A submit thread that wakes late (a loaded host) otherwise
         /// takes two commits into one group; the queue then has a submission fewer in flight than
         /// the test counts, and holds nothing behind them.
-        fn commit(&mut self, name: &str, queue: &CommandQueue) -> CommandBuffer {
+        pub(crate) fn commit(&mut self, name: &str, queue: &CommandQueue) -> CommandBuffer {
             let device = &self.device;
             let before = device.counters().metrics().submissions;
             let command_buffer = queue.command_buffer().expect("a command buffer");

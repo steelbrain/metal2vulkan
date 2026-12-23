@@ -1,7 +1,7 @@
 //! A `vkQueueSubmit2` of the submit thread's that answers out of memory, under a device cfg on
 //! every device of the cfg's kind, through the tests' stand-in for that answer
 //! (`Core::fail_submits`, `Core::pass_submits`): Vulkan leaves everything the call names as it
-//! was, and the device lives.
+//! was, and the device lives but in the last test.
 //!
 //! - One failed call: the submit thread waits for the work before it, has the block-maker thread
 //!   free its idle allocations, and makes the call once more, which goes: the command buffer
@@ -21,20 +21,28 @@
 //! - A texture over a Private buffer, or over a Managed buffer's device copy, in an image of its
 //!   own, which the failed command buffer was to clear whole, still owes its copy in: its next
 //!   read finds the buffer's bytes.
+//! - Three failed calls lose the device: command buffers committed right then, while the submit
+//!   thread is still in the pass that met the loss, go in no submission and end as never in
+//!   flight, in order, their handlers run. So do another queue's held group and what waits for an
+//!   event where the loss comes in the pass of a stop.
 
+use crate::device::lock;
+use crate::submit::IN_FLIGHT;
 use crate::tests::command::on_device::{
     behind_busy, each_device, each_device_in_both_forms, fill, finished, shared_event, within,
-    word, Arena,
+    word, Arena, Busy, BODY_RUN, PATIENCE,
 };
 use crate::tests::labels::Label;
 use crate::texture::TextureObject;
 use crate::{
     Buffer, BufferLayout, ClearColor, CommandBuffer, CommandBufferError, CommandBufferStatus,
     CommandQueue, Device, HeapRange, HostBytes, IndexClass, LoadAction, MemoryClass, Metrics,
-    PixelFormat, Region, RenderPassDescriptor, StorageMode, StoreAction, TextureDescriptor,
-    TexturePlace, TextureType, TextureUsage,
+    PixelFormat, Region, RenderPassDescriptor, SharedEvent, StorageMode, StoreAction,
+    TextureDescriptor, TexturePlace, TextureType, TextureUsage,
 };
-use std::sync::atomic::Ordering::Relaxed;
+use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
+use std::sync::Arc;
+use std::time::Instant;
 
 fn queue(device: &Device) -> CommandQueue {
     device.new_command_queue(64).expect("a queue")
@@ -504,5 +512,183 @@ fn a_texture_over_a_managed_buffer_a_withdrawn_clear_was_to_write_reads_its_byte
         let buffer = (device.new_managed_buffer((shared.id, 0), copy, OVER_LEN, 0))
             .unwrap_or_else(|e| panic!("{name}: {e}"));
         a_withdrawn_clear_leaves_the_copy_in_owed(name, &device, &buffer);
+    });
+}
+
+/// What [`handled`]'s handlers tell: the command buffer's number, and whether its completed handler
+/// ran, or its scheduled one.
+type Ran = (usize, bool);
+
+/// A command buffer of `queue` that fills `target`, once `event` reaches 1 where it waits for one,
+/// not committed, whose scheduled and completed handlers tell `ran` its `number`.
+fn handled(
+    queue: &CommandQueue,
+    event: Option<&SharedEvent>,
+    target: &Buffer,
+    number: usize,
+    ran: &std::sync::mpsc::Sender<Ran>,
+) -> CommandBuffer {
+    let command_buffer = queue.command_buffer().expect("a command buffer");
+    if let Some(event) = event {
+        (command_buffer.encode_wait_for_event(event.as_event(), 1)).expect("a wait");
+    }
+    fill(&command_buffer, target, 7);
+    let (scheduled, completed) = (ran.clone(), ran.clone());
+    (command_buffer.add_scheduled_handler(move |_| {
+        let _ = scheduled.send((number, false));
+    }))
+    .expect("a scheduled handler");
+    (command_buffer.add_completed_handler(move |_| {
+        let _ = completed.send((number, true));
+    }))
+    .expect("a completed handler");
+    command_buffer
+}
+
+/// Three failed calls lose the device. Command buffers committed as that submission is handed over,
+/// before the submit thread's pass looks for more, two of its queue and one of another, go in no
+/// submission: each ends `DeviceLost`, not in flight, and the calls counted are the lost
+/// submission's three. Each runs its scheduled handler, then its completed one, and those of one
+/// queue complete in their order, behind the one that met the loss.
+#[test]
+fn what_is_committed_as_a_pass_loses_the_device_is_not_submitted() {
+    each_device(Label::FailedSubmitLoses, |name, _, device| {
+        let mut arena = Arena::new(&device);
+        let target = arena.buffer();
+        let queues = [queue(&device), queue(&device)];
+        let core = device.core();
+        let (send, receive) = std::sync::mpsc::channel();
+        let made =
+            |queue: &CommandQueue, number: usize| handled(queue, None, &target, number, &send);
+        let failed = made(&queues[0], 0);
+        let after = Arc::new([1, 2, 3].map(|number| made(&queues[number / 3], number)));
+        let before = device.counters().metrics().submissions;
+        let (commits, once) = (Arc::clone(&after), AtomicBool::new(true));
+        *lock(&core.work.handed_over) = Some(Arc::new(move || {
+            if once.swap(false, Relaxed) {
+                for command_buffer in &*commits {
+                    (command_buffer.commit()).expect("a commit after the loss");
+                }
+            }
+        }));
+        core.fail_submits.store(3, Relaxed);
+        failed.commit().expect("a commit");
+        finished(name, &failed);
+        within(name, || {
+            (after.iter()).all(|one| one.status() == CommandBufferStatus::Error)
+        });
+        *lock(&core.work.handed_over) = None;
+        assert!(device.loss().is_some(), "{name}: the device is lost");
+        for (one, number) in after.iter().zip(1..) {
+            finished(name, one);
+            assert_eq!(
+                one.error(),
+                Some(CommandBufferError::DeviceLost { in_flight: false }),
+                "{name}: command buffer {number}, committed after the loss"
+            );
+        }
+        let calls = device.counters().metrics().submissions - before;
+        assert_eq!(calls, 3, "{name}: vkQueueSubmit2 calls");
+        let ran: Vec<(usize, bool)> = receive.try_iter().collect();
+        let of = |numbers: &[usize]| -> Vec<(usize, bool)> {
+            (ran.iter().copied())
+                .filter(|(number, _)| numbers.contains(number))
+                .collect()
+        };
+        for number in 0..4 {
+            let both = [(number, false), (number, true)];
+            assert_eq!(of(&[number]), both, "{name}: its handlers, of {ran:?}");
+        }
+        let completed: Vec<usize> = (of(&[0, 1, 2]).into_iter())
+            .filter_map(|(number, completed)| completed.then_some(number))
+            .collect();
+        assert_eq!(completed, [0, 1, 2], "{name}: one queue's, of {ran:?}");
+        println!("failed submit: {name}: lost after {calls} calls, none for what came after");
+        drop((failed, after, queues, target, arena, device));
+    });
+}
+
+/// Two queues each hold a group of two command buffers for room, behind busy work, and one behind
+/// it that waits for an event nothing signals. The device stops, and the first group's submission,
+/// in the stop's own pass, loses it: every command buffer ends `DeviceLost`, those of the other
+/// group and the two waiting ones as never in flight, and every handler runs, each scheduled one
+/// before its completed one, before the stop is over.
+#[test]
+fn a_stop_whose_pass_loses_the_device_ends_every_queue_s_held_group() {
+    each_device(Label::FailedSubmitStop, |name, _, device| {
+        let mut arena = Arena::new(&device);
+        let target = arena.buffer();
+        let queues = [queue(&device), queue(&device)];
+        let core = device.core();
+        let never = shared_event(&device);
+        for queue in &queues {
+            let probe = queue.command_buffer().expect("a command buffer");
+            fill(&probe, &target, 1);
+            probe.commit().expect("a commit");
+            finished(name, &probe);
+            probe.queue().set_run_for_test(BODY_RUN);
+        }
+        let mut busy = Busy::new(&device);
+        for queue in &queues {
+            for _ in 0..IN_FLIGHT {
+                busy.commit(name, queue);
+            }
+        }
+        let (send, receive) = std::sync::mpsc::channel();
+        // Three of each queue's: 0 to 2 the first's, 3 to 5 the second's.
+        let held: Vec<CommandBuffer> = (0..6)
+            .map(|number| {
+                let waits = (number % 3 == 2).then_some(&never);
+                handled(&queues[number / 3], waits, &target, number, &send)
+            })
+            .collect();
+        for command_buffer in &held {
+            command_buffer.commit().expect("a commit");
+        }
+        within(name, || {
+            (held.iter().zip(0..)).all(|(one, number)| {
+                let waits = number % 3 == 2;
+                waits || one.status() == CommandBufferStatus::Scheduled
+            })
+        });
+        for of in [&held[0], &held[3]] {
+            assert!(core.work.in_flight(of.queue()).1, "{name}: a group held");
+        }
+        core.work.pause();
+        core.fail_submits.store(3, Relaxed);
+        busy.open();
+        let began = Instant::now();
+        device.quiesce(PATIENCE);
+        assert!(began.elapsed() < PATIENCE, "{name}: the threads ended");
+        assert!(device.loss().is_some(), "{name}: the device is lost");
+        for (one, number) in held.iter().zip(0..) {
+            finished(name, one);
+            let error = one.error();
+            match number {
+                0..3 => assert!(
+                    matches!(error, Some(CommandBufferError::DeviceLost { .. })),
+                    "{name}: command buffer {number}: {error:?}"
+                ),
+                _ => assert_eq!(
+                    error,
+                    Some(CommandBufferError::DeviceLost { in_flight: false }),
+                    "{name}: command buffer {number}"
+                ),
+            }
+        }
+        let ran: Vec<Ran> = receive.try_iter().collect();
+        for number in 0..6 {
+            let own = ran.iter().copied().filter(|&(one, _)| one == number);
+            assert_eq!(
+                own.collect::<Vec<_>>(),
+                [(number, false), (number, true)],
+                "{name}: its handlers, of {ran:?}"
+            );
+        }
+        println!(
+            "failed submit: {name}: lost in the stop's pass, {} ended",
+            held.len()
+        );
+        drop((held, busy, never, queues, target, arena, device));
     });
 }

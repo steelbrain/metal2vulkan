@@ -3444,11 +3444,18 @@ pub(crate) fn run(core: Arc<Core>) {
             for fifo in state.fifos.drain(..) {
                 // A group held never reached the GPU: its command buffers end as in flight only
                 // where an earlier segment of theirs did.
+                let first = ended.len();
                 for (cb, pending, own) in fifo.group.into_iter().flat_map(|group| group.finished) {
                     let error = own.unwrap_or_else(|| error(Some(&pending)));
                     ended.push((cb, pending, Some(error)));
                 }
                 ended.extend(end(fifo.entries, error));
+                // They retire behind the queue's submissions in flight, as a queue's command
+                // buffers complete in their order.
+                let last = (fifo.in_flight.back()).map_or(0, |&(value, _)| value);
+                for (_, pending, _) in &mut ended[first..] {
+                    pending.value = pending.value.max(last).max(fifo.behind);
+                }
             }
             state.count_unsubmitted(&core.counters);
             // Nothing more runs: the textures awaiting their home layout need none.
@@ -3462,6 +3469,12 @@ pub(crate) fn run(core: Arc<Core>) {
             state = work.lock();
         } else {
             state = pass(&core, state);
+            // A pass that met the loss left the groups its queues hold: the next round, begun with
+            // the device lost, ends them with the rest, before a stop's end below, which looks
+            // for none.
+            if state.lost() {
+                continue;
+            }
         }
         if stop && state.flush == 0 {
             let ended: Vec<Ended> = (state.fifos.drain(..))
@@ -3520,6 +3533,12 @@ fn pass<'a>(core: &'a Core, mut state: MutexGuard<'a, WorkState>) -> MutexGuard<
     // passes it, so no waiter goes ahead of a signal it staged.
     let mut then: Option<usize> = None;
     loop {
+        // At a loss, a submission of this pass's or one any other thread met, the pass ends: each
+        // is set under this lock (`Work::lose`), as each commit is taken under it, so what is
+        // committed after a loss is given to no submission, and `run` ends it as never in flight.
+        if state.lost() {
+            break;
+        }
         let now = times::host_time();
         let step = match then.take() {
             Some(index) => Step::Goes(index),
@@ -3560,7 +3579,7 @@ fn pass<'a>(core: &'a Core, mut state: MutexGuard<'a, WorkState>) -> MutexGuard<
         state = work.lock();
         state.withdrawn(core, &withdrawn, &leans);
     }
-    if state.flush > 0 && !sent {
+    if state.flush > 0 && !sent && !state.lost() {
         let (earlier, value) = (state.progress, state.progress + 1);
         let uploads = state.take_uploads(core, &work.released, value, 0);
         if !uploads.is_empty() {

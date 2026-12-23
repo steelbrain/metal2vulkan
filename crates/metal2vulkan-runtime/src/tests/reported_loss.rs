@@ -185,8 +185,9 @@ fn hand_overs(device: &Device) -> [u64; 2] {
 /// around it, then the consumer's report of a loss, the last handle of the block dropped, and the
 /// completion thread in its idle wait: while the gate holds them, the fill does not end, no
 /// recorder of theirs goes back to have its command pool reset under the command buffers pending in
-/// it, and the export lives. A second fill of the block, held at an event's value that never comes,
-/// is handed over by nothing: the submit thread ends it, and it retires before the idle wait, its
+/// it, and the export lives. A second fill of the block, on a queue of its own (one's command
+/// buffers end in their order), held at an event's value that never comes, is handed over by
+/// nothing: the submit thread ends it, and it retires before the idle wait, its
 /// own recorder with it, where the completion thread takes it before it learns of the loss, or
 /// after that wait. Once the gate opens, the fill ends DeviceLost in flight and the held one not in
 /// flight, every recorder comes back, the hand-overs' one among them, and the export goes.
@@ -210,17 +211,17 @@ fn pending_hand_overs_at_a_loss(label: Label, held_first: bool) {
             return;
         };
         let core = device.core();
-        let queue = device.new_command_queue(4).expect("a queue");
+        let queues = [(); 2].map(|()| device.new_command_queue(4).expect("a queue"));
         let event = shared_event(&device);
         let busy = Busy::new(&device);
         let before = hand_overs(&device);
         let submissions = device.counters().metrics().submissions;
-        let in_flight = filled(name, &queue, &buffer);
+        let in_flight = filled(name, &queues[0], &buffer);
         in_flight.commit().expect("a commit");
         within("the fill's submission", || {
             device.counters().metrics().submissions > submissions
         });
-        let held = queue.command_buffer().expect("a command buffer");
+        let held = queues[1].command_buffer().expect("a command buffer");
         (held.encode_wait_for_event(event.as_event(), 1)).expect("a wait");
         let mut encoder = held.blit_command_encoder().expect("an encoder");
         (encoder.fill_buffer(&buffer, 0..buffer.length(), 0x5a))
@@ -283,7 +284,7 @@ fn pending_hand_overs_at_a_loss(label: Label, held_first: bool) {
             "reported loss: {name}: two hand-overs pending kept their block and recorder, the held \
              fill ended ahead of the idle wait: {held_ended}"
         );
-        drop((busy, event, queue, device));
+        drop((busy, event, queues, device));
     });
 }
 
