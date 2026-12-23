@@ -1639,8 +1639,7 @@ for dependency in &pipeline.dependencies {
   frames. Making two recorded sessions' render pipelines cold takes 3.5% and 3.8% more driver time
   on two RTX 3090s with the check than without it.
 - The layout numbers set 0 densely, in `ResourceSlot` order. Set 1 holds the heap arrays (the
-  resources reached through argument buffers and resource IDs); `pipeline::heap_sampler_capacity`
-  is the most elements a set-1 sampler array has on a profile. A texture buffer reached so is an
+  resources reached through argument buffers and resource IDs). A texture buffer reached so is an
   element of a texel-buffer class: a uniform texel buffer array where the function only reads it,
   a storage texel buffer array declared without a format where it writes it, each needing the
   texel buffer kind's non-uniform indexing and update-after-bind features (a storage one also
