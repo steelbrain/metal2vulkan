@@ -2921,8 +2921,9 @@ fn narrow_float_module_growth_is_bounded() {
 /// `shaderFloat16` (moltenvk-m3, amd-780m-radv) holds the chain at 16 bits (`spirv::half_hold`):
 /// the `float` sum it narrows is the 16-bit sum, each operation reads the previous one's 16-bit
 /// result, and the last is widened once, in an entry declaring the 16-bit float controls the device
-/// offers and Vulkan allows (`narrow::controlled_modes`): `SignedZeroInfNanPreserve` on both,
-/// `RoundingModeRTE` and the widths its independence ties to it on amd-780m-radv alone. No other
+/// offers and Vulkan allows (`narrow::controlled_modes`): `RoundingModeRTE` and the widths its
+/// independence ties to it on amd-780m-radv alone, and `SignedZeroInfNanPreserve` there and, on
+/// moltenvk-m3, for the strict chain. No other
 /// module declares a 16-bit float mode or `RoundingModeRTE` for it. A quantize records
 /// `NativeHalfQuantize` on every profile.
 ///
@@ -3006,7 +3007,7 @@ fn half_rounding_follows_the_operation() {
             );
             // `RoundingModeRTE` at 16 bits and the widths tied to it, where the device offers them
             // all.
-            let rte: Vec<u32> = crate::lower::arith::narrow::controlled_modes(&p)
+            let rte: Vec<u32> = crate::lower::arith::narrow::controlled_modes(&p, false)
                 .iter()
                 .filter_map(|m| match *m {
                     crate::spirv::ir::ExecMode::RoundingModeRte { width } => Some(width.into()),
@@ -3018,7 +3019,10 @@ fn half_rounding_follows_the_operation() {
                     declares_signed_zero_inf_nan(&words, 16),
                     rounds_even_at(&words)
                 ),
-                (sixteen, rte.clone()),
+                (
+                    controlled || (sixteen && kk.name == "strict_chain"),
+                    rte.clone()
+                ),
                 "{what}: a 16-bit float mode and RoundingModeRTE"
             );
             assert_eq!(controlled, !rte.is_empty(), "{what}");

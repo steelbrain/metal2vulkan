@@ -741,7 +741,7 @@ fn a_controlled_conversion_rounds_half_where_the_float_controls_allow() {
         }
         controlled.push(stem.clone());
         let fc = p.fields().float_controls;
-        let want: std::collections::BTreeSet<(u32, u32)> = controlled_modes(p)
+        let want: std::collections::BTreeSet<(u32, u32)> = controlled_modes(p, false)
             .iter()
             .map(|m| match *m {
                 crate::spirv::ir::ExecMode::RoundingModeRte { width } => {
@@ -1003,7 +1003,9 @@ fn nvidia_computes_half_on_16_bit_floats_under_the_float_controls() {
 /// without `DenormPreserve` at 16 and 64 bits. Each operation is one 16-bit instruction and the
 /// module holds no conversion between two of them: of the `half` chain's two operations only the
 /// two loaded `float`s narrow and only the stored result widens. The entry declares exactly the
-/// modes the device offers and Vulkan allows, passes L3, and the module records a note for each
+/// modes the device offers and Vulkan allows, but for `SignedZeroInfNanPreserve` without
+/// `RoundingModeRTE`, which only a module with an operation that must keep zeros' signs, infinities
+/// and NaNs declares (`half_narrow` has none); it passes L3, and the module records a note for each
 /// control missing: `NativeHalfConversion` (as every module of 16-bit arithmetic does),
 /// `DeviceHalfDenormals` without `DenormPreserve`, `DeviceSignedZeroInfNan` without
 /// `SignedZeroInfNanPreserve`. On the interpreter each operation rounds to `half`.
@@ -1090,6 +1092,9 @@ fn half_computes_in_16_bits_whichever_float_controls_the_device_declares() {
                 .filter(|&(m, w)| [rte, preserve, szinp].contains(&m) && w != 32)
                 .collect();
             let mut want = modes.clone();
+            if *name == "half_narrow" && !modes.contains(&(rte, 16)) {
+                want.retain(|&mode| mode != (szinp, 16));
+            }
             declared.sort_unstable();
             want.sort_unstable();
             assert_eq!(declared, want, "{what}");
@@ -1097,11 +1102,11 @@ fn half_computes_in_16_bits_whichever_float_controls_the_device_declares() {
                 (PrecisionNote::NativeHalfConversion, true),
                 (
                     PrecisionNote::DeviceHalfDenormals,
-                    !modes.contains(&(preserve, 16)),
+                    !want.contains(&(preserve, 16)),
                 ),
                 (
                     PrecisionNote::DeviceSignedZeroInfNan,
-                    !modes.contains(&(szinp, 16)),
+                    !want.contains(&(szinp, 16)),
                 ),
             ] {
                 assert_eq!(
@@ -1443,15 +1448,17 @@ fn f16_arithmetic(words: &[u32]) -> Vec<(crate::spv::Op, bool)> {
 /// contraction, as a `float` one does, on every profile with `shaderFloat16`: under fast math its one 16-bit instruction is undecorated, a product a plain
 /// `OpFMul`; under `contract` alone or no flag it is kept apart, decorated `NoContraction`, a
 /// product `Fma(a, b, -0.0)`. A lone operation has no neighbour to be rewritten with, so the module
-/// notes nothing, as for `float`. On the
-/// interpreter each answers the rounded result either way.
+/// notes nothing, as for `float`. The entry declares `SignedZeroInfNanPreserve` for 16 bits beside
+/// `RoundingModeRTE`, and where it declares no `RoundingModeRTE` (moltenvk-m3) only for an
+/// operation that is not fast: a fast one lets the device drop zeros' signs, infinities and NaNs,
+/// and records `DeviceSignedZeroInfNan`. On the interpreter each answers the rounded result either way.
 #[test]
 fn half_arithmetic_on_the_device_takes_the_airs_contraction() {
-    use crate::spv::Op;
+    use crate::spv::{ExecutionMode as M, Op};
     let Some(bc) = assemble("half-contraction", &module_of(&CONTRACTION)) else {
         return;
     };
-    let mut seen = 0;
+    let (mut seen, mut fast_without) = (0, 0);
     for (stem, p) in &committed_profiles().expect("profiles") {
         if !half_in_16_bits(p) {
             continue;
@@ -1473,6 +1480,20 @@ fn half_arithmetic_on_the_device_takes_the_airs_contraction() {
                 vec![(want, !allowed)],
                 "{what}"
             );
+            let declares = |mode: M| (rounding(&a.module.words).modes).contains(&(mode as u32, 16));
+            let specials = declares(M::SignedZeroInfNanPreserve);
+            assert_eq!(
+                specials,
+                declares(M::RoundingModeRTE) || !allowed,
+                "{what}: SignedZeroInfNanPreserve"
+            );
+            assert_eq!(
+                (a.precision).contains(&PrecisionNote::DeviceSignedZeroInfNan),
+                !specials,
+                "{what}: {:?}",
+                a.precision
+            );
+            fast_without += usize::from(!specials);
             assert!(
                 !a.precision.contains(&PrecisionNote::FastMathRewrites),
                 "{what}: {:?}",
@@ -1496,4 +1517,8 @@ fn half_arithmetic_on_the_device_takes_the_airs_contraction() {
         }
     }
     assert!(seen >= 3, "every profile with 16-bit floats computes it");
+    assert!(
+        fast_without > 0,
+        "no fast operation without RoundingModeRTE"
+    );
 }

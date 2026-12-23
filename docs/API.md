@@ -2299,7 +2299,9 @@ category, and says what makes an operation carry the note and what may differ. E
 - `metal2vulkan-degrade-device-signed-zero-inf-nan` (precision).
   `PrecisionNote::DeviceSignedZeroInfNan`: Float operations LLVM requires to keep signed zeros,
   infinities, and NaNs, or a fragment function's own blend into a 32-bit float attachment, run
-  without `SignedZeroInfNanPreserve`, which the device does not support at their width. Without the
+  without `SignedZeroInfNanPreserve`, which the device does not support at their width; or the
+  module holds a `half` at 16 bits in an entry that does not declare it there
+  (`metal2vulkan-degrade-device-half-denormals` says when). Without the
   mode the device may answer such a zero with either sign, and Vulkan lets it assume that no operand
   or result is a NaN or an infinity: a NaN test and a NaN or infinite result are the device's own
   there. A float `simd_min` or `simd_max` whose active lanes all hold a NaN votes on that test, so on
@@ -3194,8 +3196,8 @@ category, and says what makes an operation carry the note and what may differ. E
   multiply-add on the device's 16-bit instructions, a `half` value held at 16 bits, a `float`
   rounded to `half` through the conversion and its widening, and a `half` widened from its bits or
   narrowed to them may read or answer a half denormal (a magnitude below `2^-14`), operand or
-  result, as the zero of its sign. An entry that does any of these declares each 16-bit float
-  control the device offers and Vulkan's independence rules allow, refuses nothing for a missing
+  result, as the zero of its sign. An entry that does any of these declares the 16-bit float
+  controls the device offers and Vulkan's independence rules allow, refuses nothing for a missing
   one, and records a note for it:
   - `RoundingModeRTE` missing (not offered, or tied by `roundingModeIndependence` to a width it is
     not offered for: MoltenVK and KosmicKrisp on the M3): the direction of each rounding to `half`
@@ -3203,7 +3205,9 @@ category, and says what makes an operation carry the note and what may differ. E
     arithmetic records on every device;
   - `DenormPreserve` missing (not offered; tied by `denormBehaviorIndependence` to a 64-bit one not
     offered; or tied to `float`'s, whose denormals the translation leaves to the device): this note;
-  - `SignedZeroInfNanPreserve` missing: a zero's sign, an infinity and a NaN are the device's,
+  - `SignedZeroInfNanPreserve` missing (not offered; or not declared, where `RoundingModeRTE` is
+    missing and every operation of the entry is fast, which lets Metal's compiler drop them too): a
+    zero's sign, an infinity and a NaN are the device's,
     `metal2vulkan-degrade-device-signed-zero-inf-nan`.
 
   Recorded by every such module, and by no other: a device with 16-bit `DenormPreserve` declares it

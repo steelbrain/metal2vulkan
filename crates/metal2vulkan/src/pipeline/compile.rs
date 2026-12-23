@@ -3369,7 +3369,7 @@ fn lower_bounded<K>(
     let sixteen = quantize != crate::spirv::builder::QuantizeForm::Device;
     let converts = sixteen && crate::lower::arith::narrow::rounds_by_conversion(&module, m)?;
     // A `half` so rounded, computed by the device's 16-bit arithmetic, or read from its bits or
-    // encoded to them by the device's conversion: the entry declares each 16-bit float control the
+    // encoded to them by the device's conversion: the entry declares the 16-bit float controls the
     // device offers and the Vulkan spec lets it declare (`narrow::controlled_modes`), and so
     // requires the device's float-controls properties for them, and no fact. A driver may fold
     // the round trip whatever the entry declares (NVIDIA's does), or compute the 16-bit arithmetic
@@ -3378,7 +3378,8 @@ fn lower_bounded<K>(
     let computes = crate::lower::arith::narrow::computes_in_16_bits(&module);
     let half_values = sixteen && (widens || computes || converts);
     let modes = if half_values {
-        crate::lower::arith::narrow::controlled_modes(p)
+        let strict = plan.families.arith.preserve.contains(&32);
+        crate::lower::arith::narrow::controlled_modes(p, strict)
     } else {
         Vec::new()
     };
