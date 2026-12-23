@@ -4,8 +4,8 @@
 //! The owned fixture `kernel_converter_module_flags` carries `agx.allow_mismatched_component_counts`
 //! and `irc.version_major`, `_minor` and `_patch` in `llvm.module.flags`, the flags seen in modules
 //! Apple's Metal shader converter wrote. This test compiles, links and validates it on
-//! `nvidia-rtx50-linux` alone; its row in `tests/public_fixture_expectations_engine.tsv` holds it to
-//! `ok` on every committed profile (`public_fixtures_engine`). The render pipelines are written
+//! `nvidia-rtx50-linux` alone; `public_fixtures_engine` validates it, and its row in
+//! `tests/golden_hashes.tsv` holds its module, on every committed profile. The render pipelines are written
 //! here as text: a vertex function writing `user(locn1)` and then `user(locn0)` at some component
 //! count of a class, with or without the agx flag, and a fragment function reading `user(locn0)`
 //! at some count under an interpolation. `llvm-as` assembles each; a missing tool skips visibly.

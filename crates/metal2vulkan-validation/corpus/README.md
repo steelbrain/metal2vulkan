@@ -166,9 +166,9 @@ exact usable Metal observation and compare only against that observation's selec
 
 `crates/metal2vulkan-validation/fixtures/public/` holds owned synthetic fixtures, not corpus data. Its top-level
 `.ll` files (except `<name>.air.ll`, the typed-pointer Metal half of a fixture) are indexed as
-public source rows. The product's fixture inventory
-(`crates/metal2vulkan/tests/public_fixture_expectations_engine.tsv`) compiles every `.ll` file here and in
-`engine/`.
+public source rows. The product's golden table
+(`crates/metal2vulkan/tests/golden_hashes.tsv`) holds what every `.ll` file here and in
+`engine/` compiles to.
 A module's `air_sha256` is the SHA-256 of the whole `.ll` text, comments included, so an edited
 fixture is a new AIR: its cases are reinstalled under the new hash and their observations
 re-recorded. A module that declares one entry point is one row with that identity;

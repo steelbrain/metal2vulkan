@@ -791,9 +791,9 @@ cargo run -p metal2vulkan-validation --bin corpus-status
 `crates/metal2vulkan/src/tests/golden_hashes.rs` pins a hash of the final SPIR-V (or the refusal
 class) of every public fixture entry point on every committed profile. A behavior-preserving
 change keeps every cell; a change that moves one bumps `SEMANTICS_VERSION` and re-blesses
-([CONTRIBUTING.md](../CONTRIBUTING.md#golden-output-hashes-and-semantics_version)). The fixture
-inventory (`crates/metal2vulkan/tests/public_fixture_expectations_engine.tsv`) pins which
-fixtures compile or refuse on which profile. Over the private corpus, the translation audit records
+([CONTRIBUTING.md](../CONTRIBUTING.md#golden-output-hashes-and-semantics_version)). A cell that
+goes from a hash to a refusal, or back, is named first. The modules' validity is
+`crates/metal2vulkan/src/tests/public_fixtures_engine.rs`'s. Over the private corpus, the translation audit records
 outcomes, not bytes.
 
 ## Contract 2: semantic correctness

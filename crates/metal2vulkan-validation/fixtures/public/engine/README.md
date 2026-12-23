@@ -12,7 +12,7 @@ the 45 fixtures `bcx_*`, `dsm_*`, `fca_*`, `fmx_*`, `icb_render_replay_*`, `icb_
 fixtures its toolchain compiled and lists the others as not checked; re-keying them is a
 separate, deliberate regeneration that has not been done.
 
-The fixture inventory, `crates/metal2vulkan/tests/public_fixture_expectations_engine.tsv`, covers this directory
+The golden table, `crates/metal2vulkan/tests/golden_hashes.tsv`, covers this directory
 and the top-level `.ll` files of `crates/metal2vulkan-validation/fixtures/public/`. The corpus index enumerates this
 directory's `.ll` files (not `.air.ll`, and not subdirectories) as public source rows labelled
 `public/engine/<name>.ll`, whose `.air.ll` the Metal oracle loads. A row is one entry point of

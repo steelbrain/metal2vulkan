@@ -12,8 +12,7 @@
 //! - Families: [`arith`], [`access`], [`texture`], [`sampler`], [`simd`], [`sync`] (`memory_model`,
 //!   `barrier`), [`fragment`], [`stage_io`], [`dispatch`], [`raytracing`], [`mesh`]. A family
 //!   refuses what it does not lower as `Unsupported{Lowering(family), NotImplemented}`; the
-//!   engine fixture inventory (`tests/public_fixture_expectations_engine.tsv`) records what
-//!   lowers on each profile.
+//!   golden table (`tests/golden_hashes.tsv`) records what lowers on each profile.
 //!
 //! Every family-owned decision is a hook in the family's own module (parameter values, returns,
 //! family plans and `finish`, module-scope `declare`, slot forms, descriptor counts, simd class,

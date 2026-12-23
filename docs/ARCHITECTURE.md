@@ -175,8 +175,8 @@ Match the evidence to the claim; [VALIDATION.md](VALIDATION.md) has the full lad
 | unit and integration tests | construction and lowering regressions |
 | the always-on verifier, and `spirv-val` in tests and the command line | invalid modules |
 | interpreter tests (`spirv::interp`) | wrong compute lowering, out-of-bounds access, non-termination |
-| the fixture inventory (`tests/public_fixture_expectations_engine.tsv`) | a fixture that stops compiling or starts refusing on a committed profile |
-| golden output hashes (`src/tests/golden_hashes.rs`) | unintended output changes |
+| the fixture sweep (`src/tests/public_fixtures_engine.rs`) | an invalid module, or an internal error, of a public fixture on a committed profile |
+| golden output hashes (`src/tests/golden_hashes.rs`) | unintended output changes, and a fixture that stops compiling or starts to on a committed profile |
 | authored cases run on Metal and Vulkan | answers that differ from Metal's |
 | bounded release-mode corpus translation | time, memory and coverage over real AIR |
 

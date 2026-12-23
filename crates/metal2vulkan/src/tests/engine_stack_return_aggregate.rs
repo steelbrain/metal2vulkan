@@ -3,8 +3,8 @@
 //! The owned fixture `vertex_stack_return_aggregate` stores a zeroinitializer struct to an
 //! alloca, writes its members, and loads the whole struct back, the shape seen in modules Apple's
 //! Metal shader converter wrote. This test compiles, links and validates it on
-//! `nvidia-rtx50-linux` alone; its row in `tests/public_fixture_expectations_engine.tsv` holds it to
-//! `ok` on every committed profile (`public_fixtures_engine`). `llvm-as` assembles the fixture; a
+//! `nvidia-rtx50-linux` alone; `public_fixtures_engine` validates it, and its row in
+//! `tests/golden_hashes.tsv` holds its module, on every committed profile. `llvm-as` assembles the fixture; a
 //! missing tool skips visibly.
 
 use crate::pipeline::testing::{

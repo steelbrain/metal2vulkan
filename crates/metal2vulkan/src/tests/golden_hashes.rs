@@ -49,13 +49,11 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use sha2::{Digest, Sha256};
 
 use crate::device::{Device, DeviceDescription};
-use crate::error::{Error, Needs};
+use crate::error::Error;
 use crate::library::{CompiledFunction, FunctionStage, Library};
 use crate::metal::format::storage_image_choice;
 use crate::metal::{PixelFormat, VertexFormat};
-use crate::pipeline::testing::{
-    engine_dir, fixtures_dir, link_standalone, llvm_assemble, metal_assemble, AssembleError,
-};
+use crate::pipeline::testing::{link_standalone, AssembleError};
 use crate::pipeline::{
     ColorAttachmentDescriptor, ComputePipelineDescriptor, FunctionDescriptor, LoweringInputs,
     RenderPipelineDescriptor, SlotClass, SlotRef, Stage, StageSource, StorageImageClass,
@@ -63,6 +61,8 @@ use crate::pipeline::{
     VertexDescriptor,
 };
 use crate::Budget;
+
+use super::public_fixtures_engine::{assemble, fixtures, refusal};
 
 /// One golden table: where it is committed and the fixtures it takes. Its devices compile under
 /// the default policy, the runtime's.
@@ -358,31 +358,13 @@ fn devices() -> Vec<(String, Device)> {
     out
 }
 
-/// `.ll` files directly in `dir`, sorted by name.
-fn ll_files(dir: &Path) -> Vec<PathBuf> {
-    let mut paths = std::fs::read_dir(dir)
-        .unwrap_or_else(|e| panic!("read {}: {e}", dir.display()))
-        .map(|entry| entry.expect("read fixture directory entry").path())
-        .filter(|p| p.extension().is_some_and(|x| x == "ll"))
-        .collect::<Vec<_>>();
-    paths.sort();
-    paths
-}
-
-/// Every fixture `golden` takes as (table name, path), named as the engine inventory names them.
+/// Every fixture `golden` takes as (table name, path).
 fn fixture_paths(golden: Golden) -> Vec<(String, PathBuf)> {
-    let mut out = Vec::new();
-    for (prefix, dir) in [("", fixtures_dir()), ("engine/", engine_dir())] {
-        for p in ll_files(&dir) {
-            let text =
-                std::fs::read_to_string(&p).unwrap_or_else(|e| panic!("{}: {e}", p.display()));
-            if !(golden.takes)(&text) {
-                continue;
-            }
-            let name = p.file_name().unwrap().to_string_lossy().into_owned();
-            out.push((format!("{prefix}{name}"), p));
-        }
-    }
+    let mut out = fixtures();
+    out.retain(|(_, p)| {
+        let text = std::fs::read_to_string(p).unwrap_or_else(|e| panic!("{}: {e}", p.display()));
+        (golden.takes)(&text)
+    });
     out
 }
 
@@ -400,12 +382,7 @@ struct Fixture {
 fn load(name: String, path: &Path) -> Fixture {
     let text = std::fs::read(path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
     let source = hex16(&Sha256::digest(&text));
-    let assembled = if name.ends_with(".air.ll") {
-        metal_assemble(path)
-    } else {
-        llvm_assemble(path)
-    };
-    let bitcode = match assembled {
+    let bitcode = match assemble(path) {
         Ok(b) => b,
         Err(AssembleError::Missing(why)) => {
             eprintln!("SKIPPED {name}: {why}; its rows are not compared");
@@ -485,25 +462,6 @@ fn digest(modules: &[Vec<u32>]) -> String {
         }
     }
     hex16(&Sha256::digest(&bytes))
-}
-
-/// The cell of a refusal, as the engine inventory writes it; `None` for an outcome that is a
-/// translator bug.
-fn refusal(e: &Error) -> Option<String> {
-    Some(match e {
-        Error::Unsupported(u) => {
-            let needs = match &u.needs {
-                Needs::AnyOf(alts) => format!("AnyOf{alts:?}"),
-                Needs::NotImplemented => "NotImplemented".to_owned(),
-                Needs::NotRepresentable => "NotRepresentable".to_owned(),
-            };
-            format!("Unsupported{{{:?}; {needs}}}", u.feature)
-        }
-        Error::NeedsInput(i) => format!("NeedsInput{{{i:?}}}"),
-        Error::InvalidInput(i) => format!("InvalidInput{{{:?}}}", i.kind),
-        Error::LimitExceeded(l) => format!("LimitExceeded{{{l:?}}}"),
-        _ => return None,
-    })
 }
 
 /// The final stage modules of `subject` on `dev`. No deadline: a cell must not depend on host
@@ -618,8 +576,7 @@ fn cell(fixture: &Fixture, subject: &Subject, stem: &str, dev: &Device, what: &s
     }
 }
 
-/// Run `f` over `0..n` on every available CPU, results in index order. The engine inventory's
-/// bless (`public_fixtures_engine`) observes the same fixtures the same way.
+/// Run `f` over `0..n` on every available CPU, results in index order.
 pub(super) fn parallel<T: Send>(n: usize, f: impl Fn(usize) -> T + Sync) -> Vec<T> {
     let threads = std::thread::available_parallelism().map_or(4, |t| t.get());
     let next = AtomicUsize::new(0);
@@ -830,6 +787,8 @@ struct Diff {
     changed: Vec<String>,
     /// Cells that are new, gone, or re-keyed (their fixture source or profile changed).
     stale: Vec<String>,
+    /// The lines of both whose cell went from a module to a refusal, or back.
+    crossed: Vec<String>,
 }
 
 fn diff(committed: &Table, observed: &Observed) -> Diff {
@@ -844,6 +803,9 @@ fn diff(committed: &Table, observed: &Observed) -> Diff {
         match old.get(&(fixture, subject, stem)) {
             None => d.stale.push(format!("new: {at}: {cell}")),
             Some(&(s, f, c)) => {
+                if crosses(c, cell) {
+                    d.crossed.push(format!("{at}: {c} -> {cell}"));
+                }
                 if s == source && f == fp {
                     if c != cell {
                         d.changed.push(format!("{at}: {c} -> {cell}"));
@@ -898,12 +860,28 @@ fn stale_counts(stale: &[String]) -> String {
     )
 }
 
-fn shown(lines: &[String]) -> String {
+/// Whether one of two cells is a module's hash and the other is not.
+fn crosses(was: &str, now: &str) -> bool {
+    let hash = |c: &str| c.len() == 16 && c.bytes().all(|b| b.is_ascii_hexdigit());
+    hash(was) != hash(now)
+}
+
+/// The lines a failure prints: every one of `crossed`, under its count, then at most [`SHOWN`] of
+/// `lines`, with a count of the rest.
+fn shown(lines: &[String], crossed: &[String]) -> String {
     let mut s = String::new();
+    if !crossed.is_empty() {
+        let n = crossed.len();
+        s.push_str(&format!(
+            "  {n} went from a module to a refusal, or back:\n"
+        ));
+        for l in crossed {
+            s.push_str(&format!("    {l}\n"));
+        }
+        s.push_str("  all of this kind:\n");
+    }
     for l in lines.iter().take(SHOWN) {
-        s.push_str("  ");
-        s.push_str(l);
-        s.push('\n');
+        s.push_str(&format!("  {l}\n"));
     }
     if lines.len() > SHOWN {
         s.push_str(&format!("  ... and {} more\n", lines.len() - SHOWN));
@@ -1007,7 +985,7 @@ fn matches_the_table(golden: Golden, devices: &[(String, Device)], observed: &Ob
                  bless, so a cached artifact under the same key is stale. Bump it, and bless:\n  \
                  {BLESS}\n{}",
                 d.changed.len(),
-                shown(&d.changed)
+                shown(&d.changed, &d.crossed)
             ),
             false => panic!(
                 "{table}: bless due: output changed under an unchanged key: {} cell(s) changed \
@@ -1015,7 +993,7 @@ fn matches_the_table(golden: Golden, devices: &[(String, Device)], observed: &Ob
                  cache::SEMANTICS_VERSION {now}, above the table's {was}. Bless it with\n  \
                  {BLESS}\n{}",
                 d.changed.len(),
-                shown(&d.changed)
+                shown(&d.changed, &d.crossed)
             ),
         }
     }
@@ -1026,7 +1004,7 @@ fn matches_the_table(golden: Golden, devices: &[(String, Device)], observed: &Ob
              with\n  {BLESS}\n{}",
             d.stale.len(),
             stale_counts(&d.stale),
-            shown(&d.stale)
+            shown(&d.stale, &d.crossed)
         );
     }
     eprintln!(
@@ -1061,7 +1039,7 @@ fn bless_golden_hashes() {
                  first\n{}",
                 d.changed.len(),
                 committed.semantics,
-                shown(&d.changed)
+                shown(&d.changed, &d.crossed)
             );
         }
         std::fs::write(table_path(golden), observed.table.render(golden)).expect("write the table");
@@ -1124,6 +1102,46 @@ fn a_stale_cell_names_the_key_that_moved_and_not_an_unmoved_cell() {
     let d = diff(&table("fp", "src", "was"), &observed("fp", "now"));
     assert!(d.stale.is_empty(), "{:?}", d.stale);
     assert_eq!(d.changed, ["f.ll | main | a-gpu: was -> now"]);
+}
+
+/// A failure names every cell that went from a module to a refusal, or back, whatever the number
+/// of the others: a refusal where a module was is what a review reads first.
+#[test]
+fn a_failure_names_every_cell_that_became_a_refusal_first() {
+    let cells = 2 * SHOWN;
+    let table = |cell: &dyn Fn(usize) -> String| Table {
+        semantics: 1,
+        profiles: vec![("p".to_owned(), "f".to_owned())],
+        rows: (0..cells)
+            .map(|i| {
+                let row = Row {
+                    source: "s".to_owned(),
+                    cells: vec![cell(i)],
+                };
+                ((format!("{i:03}.ll"), "k".to_owned()), row)
+            })
+            .collect(),
+    };
+    let last = cells - 1;
+    let observed = Observed {
+        table: table(&|i| match i == last {
+            true => "Unsupported{Format; NotImplemented}".to_owned(),
+            false => "22".repeat(8),
+        }),
+        skipped: BTreeSet::new(),
+    };
+    let d = diff(&table(&|_| "11".repeat(8)), &observed);
+    assert_eq!((d.changed.len(), d.crossed.len()), (cells, 1));
+    let text = shown(&d.changed, &d.crossed);
+    let named = text.lines().nth(1).unwrap_or_default();
+    assert!(
+        named.contains(&format!("{last:03}.ll")) && named.contains("Unsupported{Format"),
+        "{text}"
+    );
+    assert!(
+        text.contains(&format!("... and {} more", cells - SHOWN)),
+        "{text}"
+    );
 }
 
 #[test]
