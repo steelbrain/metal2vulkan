@@ -3774,7 +3774,9 @@ impl RenderCommandEncoder {
     /// first), that query ended before it and the next begun at the mode's next draw
     /// ([`Metrics::visibility_queries_split`](crate::Metrics::visibility_queries_split)), as
     /// before a by-region barrier inside the rendering that a read at the fragments' own pixels
-    /// takes, so no query spans a barrier inside the rendering. On a
+    /// takes, so no query spans a barrier inside the rendering. Where no memory is left for such a
+    /// split, the call that needed it answers the error once its own work is recorded, and the
+    /// mode ends there: its result holds the draws before it. On a
     /// device without `VK_EXT_shader_stencil_export`, a draw whose fragment function writes
     /// `[[stencil]]` takes several draws
     /// ([`Metrics::stencil_bit_draws`](crate::Metrics::stencil_bit_draws)), and the mode counts one
@@ -3891,14 +3893,14 @@ impl RenderCommandEncoder {
         self.shadows_written();
         let took = !copies.back.is_empty() || !backs.is_empty();
         let loaded = self.copies_load(&copies, &backs);
-        self.interrupt(loaded, |building, _, pass| {
+        let done = self.interrupt(loaded, |building, _, pass| {
             let owned = copies.back.iter_mut().chain(&mut copies.into);
             pass.hold(owned.chain(backs.iter_mut().map(|(_, copy, _)| copy)));
             building.record_overs(copies)?;
             building.managed_backs(backs)
-        })?;
+        });
         self.took_back |= took;
-        Ok(())
+        done
     }
 
     /// How the pass's visibility results reach its buffer: written, and in an `Accumulate` pass
@@ -4377,6 +4379,10 @@ impl RenderCommandEncoder {
     /// Ends the rendering, records one global memory barrier and begins the rendering again: the
     /// encoder's draws so far are ordered before its later ones.
     fn ordered(&mut self) -> Result<(), Error> {
+        // Before the marks below: a make that fails leaves the barrier owed.
+        if let (true, Some(objects)) = (self.begun, &self.pass.objects) {
+            objects.resume(&self.core)?;
+        }
         (self.drew, self.owed, self.pixel_owed) = (false, false, false);
         (self.read_alone, self.sampled_alone) = (0, 0);
         let early = self.early;
@@ -8063,7 +8069,9 @@ impl RenderCommandEncoder {
     /// Err: [`Error::Vulkan`] where the ring takes no page for the query's count, where `record`
     /// fails, or, on a device without the loop, where the render pass object the begin again
     /// names cannot be made; [`Error::Translation`] or [`Error::Vulkan`] where the visibility
-    /// results' sum kernel cannot be made.
+    /// results' sum kernel cannot be made. But for that object, all is recorded and the pass goes
+    /// on: a caller marks what `record` does as done before it calls this. A mode whose count
+    /// cannot be split ends here: its word holds the draws so far, and it counts no later one.
     fn interrupt(
         &mut self,
         loaded: bool,
@@ -8086,11 +8094,17 @@ impl RenderCommandEncoder {
         let core = &*self.core;
         // A visibility result's query that counts the draws ends with the rendering: its result
         // is summed, and the mode's next draw begins the next query (`crate::visibility`).
+        let mut split = Ok(());
         if self.results.counting() {
-            self.results.split(building, core)?;
+            split = self.results.split(building, core);
             // SAFETY: the command buffer is inside the pass's rendering, and keeps the query's
             // pool until it retires.
-            unsafe { self.results.pause(building, &core.device, self.command) };
+            unsafe {
+                match split {
+                    Ok(()) => (self.results).pause(building, &core.device, self.command),
+                    Err(_) => self.results.end(&core.device, self.command),
+                }
+            };
         }
         // SAFETY: the command buffer is inside the pass's rendering, which nothing else records
         // into while the encoder holds it.
@@ -8116,7 +8130,7 @@ impl RenderCommandEncoder {
         unsafe { self.pass.begin(&core.device, self.command, true) };
         self.unflagged = 0;
         self.wrote = false;
-        recorded
+        split.and(recorded)
     }
 
     /// For the device tests: the room of the lists its draws fill, the vertex buffers' and the push
