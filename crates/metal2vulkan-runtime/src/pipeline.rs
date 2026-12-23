@@ -87,12 +87,12 @@ use metal2vulkan::error::{
 use metal2vulkan::library::{CompiledFunction, FunctionCompileKey};
 use metal2vulkan::metal::{BindingAccess, BindingType, TextureType, TextureUsage};
 use metal2vulkan::pipeline::{
-    arena_bytes, threadgroup_constants, AccessSet, BindingSource, BufferKind, CombinedSampler,
-    ComputePipeline, ComputePipelineDescriptor, DescriptorSetLayout, FunctionDescriptor,
-    KernelVariant, LinkedFunctions, LoweringInputs, NumberedSampler, PrecisionNote, PushField,
-    PushLoc, RuntimeFact, SampledType, SamplerRef, SlotClass, SlotInterface, SlotRef, SpecKey,
-    Stage, StageEntries, StageSource, TextureAccess, TextureSlot, GRID_TILE_THREADS,
-    INPUT_ATTACHMENT_SET, IN_PLACE_COLORS, SECOND_PLANE_SET,
+    arena_bytes, threadgroup_constants, total_count, AccessSet, BindingSource, BufferKind,
+    CombinedSampler, ComputePipeline, ComputePipelineDescriptor, DescriptorSetLayout,
+    FunctionDescriptor, KernelVariant, LinkedFunctions, LoweringInputs, NumberedSampler,
+    PrecisionNote, PushField, PushLoc, RuntimeFact, SampledType, SamplerRef, SlotClass,
+    SlotInterface, SlotRef, SpecKey, Stage, StageEntries, StageSource, TextureAccess, TextureSlot,
+    GRID_TILE_THREADS, INPUT_ATTACHMENT_SET, IN_PLACE_COLORS, SECOND_PLANE_SET,
 };
 use metal2vulkan::Budget;
 use std::ffi::CStr;
@@ -2259,14 +2259,11 @@ pub(crate) fn interface(
     if !flat && !deep {
         return Err(KernelInputKind::Workgroup);
     }
-    let max_total_threads = match required_size {
-        Some(size) => size.iter().product(),
-        None => pipeline.metal_info.max_total_threads_per_threadgroup,
-    };
-    let metal_max_total_threads = match required_size {
-        Some(size) => size.iter().product(),
-        None => pipeline.metal_info.metal_max_total_threads_per_threadgroup,
-    };
+    // A required size's threads, which the translator holds to Metal's 1024.
+    let required = required_size.map(|size| total_count(size) as u32);
+    let info = &pipeline.metal_info;
+    let max_total_threads = required.unwrap_or(info.max_total_threads_per_threadgroup);
+    let metal_max_total_threads = required.unwrap_or(info.metal_max_total_threads_per_threadgroup);
     Ok(Interface {
         constant_data: stage.constant_data.clone().map(Constants::new),
         buffers,

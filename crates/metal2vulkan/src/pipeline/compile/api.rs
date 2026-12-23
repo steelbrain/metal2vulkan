@@ -34,6 +34,7 @@ use crate::error::{
     MeshPipelineProblem, RuntimeInput, Unsupported,
 };
 use crate::library::{CompiledFunction, FunctionArtifact, FunctionCompileKey, FunctionStage};
+use crate::lower::dispatch::total_count;
 use crate::lower::insert_sorted;
 use crate::lower::select::LowerInputs;
 use crate::lower::simd::workgroup::arena_bytes;
@@ -825,6 +826,7 @@ impl Device {
         inputs: &LoweringInputs,
         m: &mut Meter,
     ) -> Result<ComputePipeline, Error> {
+        check_required_threads(d)?;
         let p = self.profile();
         // Any attribute whose buffer has no layout, read or not, stops Metal.
         if let Some(stage_input) = &d.stage_input {
@@ -1357,6 +1359,23 @@ fn check_compute_maxima(d: &ComputePipelineDescriptor, a: &FunctionArtifact) -> 
     }
 }
 
+/// Metal's refusal of compute descriptor `d`'s required size before any compile, where its
+/// descriptor validation ends the process: more than 1024 threads
+/// ([`ComputePipelineProblem::RequiredOverLimit`]).
+fn check_required_threads(d: &ComputePipelineDescriptor) -> Result<(), Error> {
+    let threads = d.required_threads_per_threadgroup.map_or(0, total_count);
+    if threads > u64::from(METAL_MAX_THREADS) {
+        let problem = ComputePipelineProblem::RequiredOverLimit {
+            threads,
+            limit: METAL_MAX_THREADS,
+        };
+        return Err(Error::InvalidDescriptor(DescriptorError::ComputePipeline {
+            problem,
+        }));
+    }
+    Ok(())
+}
+
 /// `required`, with Metal's all-zero size as none.
 fn required_size(required: Option<[u32; 3]>) -> Option<[u32; 3]> {
     required.filter(|axes| *axes != [0; 3])
@@ -1394,7 +1413,7 @@ fn check_mesh_fields(d: &MeshPipelineDescriptor) -> Result<(), Error> {
                 required,
             }));
         }
-        let threads: u64 = required.iter().map(|&axis| u64::from(axis)).product();
+        let threads = total_count(required);
         if threads > u64::from(METAL_MAX_THREADS) {
             return Err(mesh_refusal(MeshPipelineProblem::RequiredOverLimit {
                 stage,
