@@ -31,6 +31,10 @@
 //!   events let another queue's command buffer read the buffer, which sees the write, or fill it,
 //!   whose bytes stand. A command buffer that clears such a texture and then lets another queue's
 //!   fill the buffer reads the filled bytes in it.
+//! - Beside such a texture B over a Managed buffer's device copy, a texture A in place over the same
+//!   bytes, at the device's own pitch, is a writer and a reader of the device copy: B takes one copy
+//!   in after a blit, a kernel or a pass wrote A, and its copy back goes ahead of a blit, a draw or a
+//!   pass that reads A.
 //! - A blit into a Managed buffer whose heap check ends the segment before it, that segment in a
 //!   submission of its own: the texture over the device copy owes its copy in for the blit, and the
 //!   next command buffer reads the blit's bytes in it.
@@ -83,8 +87,8 @@ pub(crate) mod on_device {
         CommandQueue, ComputePipelineDescriptor, Device, DispatchType, Error, Event,
         FunctionDescriptor, HeapRange, IndexClass, Library, LoadAction, MemoryClass, PixelFormat,
         PrimitiveType, Region, RenderPassDescriptor, RenderPipelineDescriptor, Resource,
-        ResourceUsage, StageSource, StorageMode, Texture, TextureDescriptor, TexturePlace,
-        TextureType, TextureUsage,
+        ResourceUsage, StageSource, StorageMode, StoreAction, Texture, TextureDescriptor,
+        TexturePlace, TextureType, TextureUsage,
     };
     use metal2vulkan_devtools::{engine_dir, fixtures_dir, llvm_assemble_text, AssembleError};
     use std::cell::Cell;
@@ -803,6 +807,173 @@ pub(crate) mod on_device {
 
             drop((texture, second, scratch, written, target, synced, first));
             drop((buffer, kept, zero, out, arena, state, sum, queue));
+            (device.release_block(cpu)).unwrap_or_else(|e| panic!("{name}: {e}"));
+        });
+    }
+
+    /// Two textures over the same bytes of a Managed buffer's device copy: A in place, at the
+    /// device's own pitch, and B in an image of its own, one alignment past it. After a command
+    /// buffer that writes A (a blit, a kernel, a pass that clears it), a blit out of B takes one
+    /// copy in and reads the written bytes; after a blit wrote B, a command buffer that reads A (a
+    /// blit out of it, a draw that samples it, a pass that loads it) takes one copy back first and
+    /// reads B's. Where no linear image holds A at its pitch, the device says so and is left out.
+    #[test]
+    fn every_device_copies_a_texture_over_a_managed_buffer_beside_one_in_place() {
+        let bitcode = match llvm_assemble_text(FILL) {
+            Ok(bitcode) => bitcode,
+            Err(AssembleError::Missing(why)) => {
+                eprintln!("SKIPPED: {why}");
+                return;
+            }
+            Err(error) => panic!("fill: {error:?}"),
+        };
+        let Some(examples) = draw::examples() else {
+            return;
+        };
+        let sampling = draw::descriptor(&examples, "first_texel_fragment", PixelFormat::RGBA8Unorm);
+        let library = Library::from_air(&bitcode).expect("the library");
+        let function = library.function("fill").expect("the kernel");
+        let kernel = ComputePipelineDescriptor::new(StageSource::Function(
+            FunctionDescriptor::new(function),
+        ));
+        each_device_in_both_forms(Label::OverManagedInPlace, |name, _, device| {
+            if device.core().unified_memory() {
+                println!("over managed in place: {name}: no device copy, the Shared rule");
+                return;
+            }
+            let ok = |result: Result<(), Error>| result.unwrap_or_else(|e| panic!("{name}: {e}"));
+            let align = (device.minimum_linear_texture_alignment(PixelFormat::RGBA8Unorm))
+                .expect("an alignment");
+            let (own, past) = (ROW.next_multiple_of(align), pitch(&device));
+            let cpu = (device.take_block(MemoryClass::Shared, 1))
+                .unwrap_or_else(|e| panic!("{name}: {e}"));
+            let buffer =
+                (crate::tests::managed::on_device::new_managed(&device, cpu.id, 0, LEN, 0))
+                    .unwrap_or_else(|e| panic!("{name}: {e}"));
+            // What the device copy holds.
+            let mut side: Vec<u8> = (0..LEN).map(|i| (i % 241) as u8).collect();
+            write(&buffer, &side);
+            ok(buffer.did_modify_range(0, LEN));
+            (device.grant_indices(IndexClass::Texture, 4096, 2)).expect("a grant");
+            let mut d = descriptor();
+            d.usage |= TextureUsage::SHADER_READ | TextureUsage::SHADER_WRITE;
+            let [a, b] = [(4096, own), (4097, past)].map(|(index, pitch)| {
+                (buffer.new_texture(&d, Some(index), 0, pitch))
+                    .unwrap_or_else(|e| panic!("{name}: {e}"))
+            });
+            assert!(
+                b.managed_over().is_some(),
+                "{name}: B in an image of its own"
+            );
+            if a.managed_in_place().is_none() {
+                println!("over managed in place: {name}: no linear image at the device's pitch");
+                return;
+            }
+            let fill = (device
+                .new_compute_pipeline_state(&kernel, crate::tests::no_constexpr_samplers))
+            .unwrap_or_else(|e| panic!("{name}: {e}"));
+            let sampling = draw::state(name, &device, &sampling);
+            let mut buffers = draw::Buffers::new(&device);
+            let (positions, colors) = draw::vertices(&device, &mut buffers);
+            let color = draw::target(
+                &device,
+                PixelFormat::RGBA8Unorm,
+                TextureUsage::RENDER_TARGET,
+            );
+            let queue = device.new_command_queue(4).expect("a queue");
+            let scratch = plain(name, &device, &texels(0));
+            // The first copy in, owed from the making, taken.
+            run(name, &queue, |cb| blit(cb, &b, &scratch));
+            let source = plain(name, &device, &texels(0x35));
+            let over_a = |cb: &CommandBuffer, load: LoadAction| {
+                let mut pass = RenderPassDescriptor::default();
+                let attachment = &mut pass.color_attachments[0];
+                attachment.texture = Some(a.clone());
+                attachment.load_action = load;
+                attachment.store_action = StoreAction::Store;
+                attachment.clear_color = ClearColor {
+                    red: 1.0,
+                    green: 0.0,
+                    blue: 1.0,
+                    alpha: 1.0,
+                };
+                (cb.render_command_encoder(&pass))
+                    .unwrap_or_else(|e| panic!("{name}: {e}"))
+                    .end_encoding();
+            };
+            // Each step: what it was, its copies, and whether the texels read are the last written.
+            let mut steps = Vec::new();
+            for writer in ["a blit into A", "a kernel's write of A", "a clear of A"] {
+                run(name, &queue, |cb| match writer {
+                    "a blit into A" => blit(cb, &source, &a),
+                    "a clear of A" => over_a(cb, LoadAction::Clear),
+                    _ => {
+                        let mut encoder =
+                            (cb.compute_command_encoder(DispatchType::Serial)).expect("an encoder");
+                        ok(encoder.set_compute_pipeline_state(&fill));
+                        ok(encoder.set_texture(Some(&a), 0));
+                        ok(encoder.dispatch_threads([WIDTH, HEIGHT, 1], [WIDTH, HEIGHT, 1]));
+                        encoder.end_encoding();
+                    }
+                });
+                let written = match writer {
+                    "a blit into A" => texels(0x35),
+                    "a clear of A" => [255, 0, 255, 255].repeat(TEXELS / 4),
+                    _ => [51, 102, 153, 204].repeat(TEXELS / 4),
+                };
+                lay(&mut side, &written, 0, own);
+                let before = copies(&device);
+                run(name, &queue, |cb| blit(cb, &b, &scratch));
+                let took = copies(&device) - before;
+                steps.push((writer, took, image(name, &scratch) == rows(&side, 0, past)));
+            }
+            for (reader, value) in [("a blit", 0x5A_u8), ("a draw", 0x6B), ("a pass", 0x7C)] {
+                let texels = vec![value; TEXELS];
+                let source = plain(name, &device, &texels);
+                run(name, &queue, |cb| blit(cb, &source, &b));
+                lay(&mut side, &texels, 0, past);
+                let before = copies(&device);
+                run(name, &queue, |cb| match reader {
+                    "a blit" => blit(cb, &a, &scratch),
+                    "a pass" => over_a(cb, LoadAction::Load),
+                    _ => {
+                        let mut encoder = (cb.render_command_encoder(&draw::pass(&color, None)))
+                            .unwrap_or_else(|e| panic!("{name}: {e}"));
+                        ok(encoder.set_render_pipeline_state(&sampling));
+                        ok(encoder.set_vertex_buffer(Some(&positions), 0, 0));
+                        ok(encoder.set_vertex_buffer(Some(&colors), 0, 1));
+                        ok(encoder.set_fragment_texture(Some(&a), 0));
+                        ok(encoder.draw_primitives(PrimitiveType::Triangle, 3, 3, 1, 0));
+                        encoder.end_encoding();
+                    }
+                });
+                let took = copies(&device) - before;
+                let read = match reader {
+                    // The first texel plus the draw's blue.
+                    "a draw" => {
+                        (draw::read(&color, 4).chunks(4)).all(|p| p == [value, value, 255, 255])
+                    }
+                    _ => {
+                        if reader == "a pass" {
+                            run(name, &queue, |cb| blit(cb, &a, &scratch));
+                        }
+                        image(name, &scratch) == rows(&side, 0, own)
+                    }
+                };
+                steps.push((reader, took, read));
+            }
+            println!("over managed in place: {name}: {steps:?}");
+            let wrong: Vec<_> = (steps.iter())
+                .filter(|&&(_, copies, read)| (copies, read) != (1, true))
+                .collect();
+            assert!(
+                wrong.is_empty(),
+                "{name}: (step, copies, texels): {wrong:?}"
+            );
+            drop((
+                a, b, scratch, source, buffer, color, positions, colors, buffers,
+            ));
+            drop((fill, sampling, queue));
             (device.release_block(cpu)).unwrap_or_else(|e| panic!("{name}: {e}"));
         });
     }

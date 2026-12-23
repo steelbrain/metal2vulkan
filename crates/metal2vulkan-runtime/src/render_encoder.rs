@@ -408,7 +408,8 @@ struct Facts {
     /// A texture the draw reads is of an image the pass renders, or the fragment function reads
     /// a colour attachment (`Draws::fetched`).
     attachments: bool,
-    /// A buffer the draw reaches has a device copy, or a texture it writes is over one.
+    /// A buffer the draw reaches has a device copy, a texture it writes is over one, or a texture
+    /// it reads is in place over one.
     managed: bool,
     /// A write the host may read once the command buffer completes: to a Shared buffer or a
     /// texture over one, or through an address outside the draw's resources.
@@ -1999,6 +2000,25 @@ fn begin(
         })
     };
     building.overs_before_pass(overs_before(), whole)?;
+    // An attachment in place over a Managed buffer's device copy reaches it as a buffer slot does:
+    // the copies back of the textures over it go first, and it owes them their copies in
+    // (`crate::over::ManagedOvers`). While no such texture lives, none is looked at.
+    if core.counters.live(Gauge::ManagedOvers) > 0 {
+        let mut backs = Vec::new();
+        let targets = pass.targets().map(|t| &t.texture);
+        for texture in targets.chain(resolves().map(|r| &r.texture)) {
+            let texture = TextureObject::object(texture);
+            for texture in [Some(texture), texture.plane_texture()]
+                .into_iter()
+                .flatten()
+            {
+                if let Some(buffer) = texture.managed_in_place() {
+                    building.managed_reach(buffer, Access::ReadWrite, &mut backs);
+                }
+            }
+        }
+        building.managed_backs(backs)?;
+    }
     let command = building.paying_command()?;
     // The pass's first barrier, recorded below or before its first draw, reaches every command
     // where they may have written any memory.

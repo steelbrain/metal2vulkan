@@ -154,8 +154,8 @@ pub(crate) enum Reached<'a> {
     Buffer(Span),
 }
 
-/// What a command reaches memory through, a bound slot or a side of a copy, as the rules of a Managed
-/// buffer's device copy ([`ManagedOvers`]) and of what the host reads take it.
+/// What a command reaches memory through, a bound slot or a side of a copy, as the rules of a
+/// Managed buffer's device copy ([`ManagedOvers`]) and of what the host reads take it.
 #[derive(Clone, Copy)]
 pub(crate) enum Through<'a> {
     Buffer(&'a Arc<BufferInner>),
@@ -171,7 +171,9 @@ impl<'a> Through<'a> {
     pub(crate) fn device_copy(self) -> Option<&'a Arc<BufferInner>> {
         match self {
             Through::Buffer(buffer) => buffer.held().1.map(|_| buffer),
-            Through::Texture(_) => None,
+            // Both planes of a texture over a surface's two lie over one buffer.
+            Through::Texture(texture) => (texture.managed_in_place())
+                .or_else(|| texture.plane_texture().and_then(|p| p.managed_in_place())),
             Through::Rows(texture) => texture.managed_over(),
         }
     }
@@ -835,7 +837,8 @@ impl Entry {
 /// - **In** after a didModifyRange over its range: the capture of the range at the first commit
 ///   that names the buffer (`crate::capture`) makes it, after its copies into the device copy, in
 ///   the same command buffer. And at its making, or where device work wrote the buffer (a binding
-///   whose compiled interface writes it, a blit or fill into it) or another texture over a range
+///   whose compiled interface writes it, a blit or fill into it, a write of a texture in place over
+///   it) or another texture over a range
 ///   that meets its, from the submission after that work's: the upload that leads the first
 ///   submission that uses the texture makes it, taken as that submission goes, as the device's one
 ///   `VkQueue` runs submissions in the order they go, so a command buffer of another queue that
@@ -845,13 +848,14 @@ impl Entry {
 ///   never from the consumer's bytes a second time. Apple GPUs may alias Managed memory; the
 ///   documented contract, not one GPU's answer, is the rule here.
 /// - **Back** where device work wrote the texture since the last copy back: before the next
-///   reader of the device copy (a binding whose interface reads the buffer, a blit from it, a copy
-///   into another texture over a range that meets its, a synchronize, a capture of a range over
-///   it), not after each write. A reader in the write's own command buffer, recorded after it,
-///   takes it in its own commands. Any other reader runs after the write only where the write was
-///   submitted first, Metal running a queue's command buffers in the order they are committed,
-///   whichever was encoded first: the upload that leads the reader's submission takes it once the
-///   write's segment was submitted, as the upload runs before the submission's commands, and a
+///   reader of the device copy (a binding whose interface reads the buffer, a blit from it, a use
+///   of a texture in place over it, a copy into another texture over a range that meets its, a
+///   synchronize, a capture of a range over it), not after each write. A reader in the write's own
+///   command buffer, recorded after it, takes it in its own commands. Any other reader
+///   runs after the write only where the write was submitted first, Metal running a queue's
+///   command buffers in the order they are committed, whichever was encoded first: the upload that
+///   leads the reader's submission takes it once the write's segment was submitted, as the upload
+///   runs before the submission's commands, and a
 ///   reader whose group held holds the write ahead of it leads its own group, the write submitted
 ///   first (`crate::submit`). A capture's is taken by the upload that leads
 ///   the submission that takes its copy-in, a write in the same group held going first in a

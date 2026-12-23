@@ -1755,8 +1755,9 @@ impl Building {
                 }
             }
         }
-        // The textures over a buffer's device copy go back to it first; a copy into the buffer
-        // owes them their copies in, and one into a texture over it its copy back (`crate::over::ManagedOvers`).
+        // The textures over a buffer's device copy go back to it first; a copy into the buffer, or
+        // into a texture in place over it, owes them their copies in, and one into such a texture
+        // in an image of its own its copy back (`crate::over::ManagedOvers`).
         let through = (touched.iter()).map(|&(resource, access)| (resource.through(), access));
         let backs = self.managed_before(through.clone());
         self.managed_backs(backs)?;

@@ -1036,6 +1036,7 @@ labels! {
     OverManagedEvents = "over_managed_events",
     OverManagedCleared = "over_managed_cleared",
     OverManagedHeld = "over_managed_held",
+    OverManagedInPlace = "over_managed_in_place",
     OverManagedReleased = "over_managed_released",
     OverManagedSplit = "over_managed_split",
     OverManagedUncommitted = "over_managed_uncommitted",

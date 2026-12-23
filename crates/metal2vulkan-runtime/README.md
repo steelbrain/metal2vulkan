@@ -3251,11 +3251,13 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
     events, which track a write by the bytes of the buffer it names (a heap texture's texels lie as
     the device lays them, and a write of a Managed buffer names the block of its own bytes). An
     exported block takes neither (`Gap::HeapTexture`, `Refusal::ManagedCopyExported`).
-  - Over a Managed buffer's device copy, only at Metal's own Managed events, each texture, and
-    each plane of a texture over a surface's two, keeping one flag of each kind: in, after a `did_modify_range` over its range, by the commit that
-    captures the range, after its copies into the device copy; and at its making, or where device
-    work wrote the buffer (a binding whose compiled interface writes it, a blit or fill into it),
-    by the upload that leads the next submission using it, in the order submissions go to the
+  - Over a Managed buffer's device copy, only at Metal's own Managed events, each texture, and each
+    plane of a texture over a surface's two, keeping one flag of each kind: in, after a
+    `did_modify_range` over its range, by the commit that captures the range, after its copies into
+    the device copy; and at its making, or where device work wrote the buffer (a binding whose
+    compiled interface writes it, a blit or fill into it, a write of a texture in place over it by
+    a slot, a blit or a pass), by the upload that leads the next submission using it, in the order
+    submissions go to the
     device's one `VkQueue`: a command buffer of another queue that passes a group held takes the
     copy ahead of that group. That upload makes none for a command buffer whose first use of the
     texture is a render pass or a blit that writes it whole, as above, but where another submission
@@ -3263,10 +3265,10 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
     command buffers committed at or after the capture; one committed before it takes its own. Both
     copy from the device copy. Back, where device work
     wrote the texture, before the next reader of the device copy (a binding that reaches the
-    buffer, an indirect dispatch whose arguments lie in it, a blit from or into it, a copy into
-    another texture over a range that meets its, a `synchronize_resource`, a capture of a range
-    over it, ahead of its copies): a reader in the
-    write's own command buffer, recorded after the write with no event signalled between them, makes
+    buffer, an indirect dispatch whose arguments lie in it, a blit from or into it, a slot, a blit
+    or a pass that reaches a texture in place over it, a copy into another texture over a range
+    that meets its, a `synchronize_resource`, a capture of a range over it, ahead of its copies):
+    a reader in the write's own command buffer, recorded after the write with no event signalled between them, makes
     it in its own commands; any other reader, whichever was encoded first, takes it in the upload
     that leads its submission, which
     runs before the submission's commands, only once the write's segment was submitted, so a

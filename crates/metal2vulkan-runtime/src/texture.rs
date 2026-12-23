@@ -10972,6 +10972,13 @@ pub(crate) trait TextureObject {
         named.buffer.held().1.map(|_| &named.buffer)
     }
 
+    /// Of a texture in place over a Managed buffer's device copy: the buffer, whose copy a command
+    /// that uses the texture reaches as one that binds the buffer does (`crate::over::ManagedOvers`).
+    fn managed_in_place(&self) -> Option<&Arc<BufferInner>> {
+        let named = (self.object().named.as_ref()).filter(|named| named.form == Form::InPlace)?;
+        named.buffer.held().1.map(|_| &named.buffer)
+    }
+
     /// Of a texture over a buffer in an image of its own (`crate::over`): the buffer, and the
     /// copy between the bytes shaders reach of it and the image.
     fn copied_over(&self) -> Option<(&Arc<BufferInner>, OverCopy)> {

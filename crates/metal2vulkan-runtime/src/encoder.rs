@@ -357,7 +357,8 @@ struct DispatchFacts {
     aligned: bool,
     /// The module whose kernel the facts below are of, while they hold.
     module: Option<Module>,
-    /// A buffer the kernel reaches has a device copy, or a texture it writes is over one.
+    /// A buffer the kernel reaches has a device copy, a texture it writes is over one, or a
+    /// texture it reads is in place over one.
     managed: bool,
     /// A write the host may read once the command buffer completes: to a Shared buffer or a
     /// texture over one, bound or declared, or through an address outside the dispatch's
@@ -1875,8 +1876,9 @@ impl ComputeCommandEncoder {
                 }
             }
             if self.facts.managed {
-                // A slot that reaches a Managed buffer's device copy, by the buffer or by a
-                // texture's rows, takes the copies back of the textures over it first, and one that writes it owes them their copies in; one that writes such a
+                // A slot that reaches a Managed buffer's device copy, by the buffer, by a texture in
+                // place over it or by a texture's rows, takes the copies back of the textures over it
+                // first, and one that writes it owes them their copies in; one that writes such a
                 // texture's image owes its copy back (`crate::over::ManagedOvers`).
                 let through = through(&self.slots, &self.textures, self.facts.rows, interface);
                 let backs = building.managed_before(through);
