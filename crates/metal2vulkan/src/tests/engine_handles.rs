@@ -857,7 +857,7 @@ fn a_heap_class_read_and_written_through_two_members_is_volatile() {
         );
         let heap = &plan.families.texture.heap;
         assert_eq!(heap.len(), 2, "two members, two groups");
-        let classes: Vec<_> = heap.values().map(|h| h.class).collect();
+        let classes: Vec<_> = heap.values().map(|h| h.class()).collect();
         assert!(classes.iter().all(|c| c.is_some() && *c == classes[0]));
         assert!(heap.values().all(|h| h.volatile == volatile), "{volatile}");
         let a = ok(&bc, "heap_rw", &p);

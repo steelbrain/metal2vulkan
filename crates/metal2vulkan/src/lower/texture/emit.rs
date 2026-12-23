@@ -619,7 +619,7 @@ fn heap_declared(
     group: u32,
 ) -> BResult<(crate::pipeline::sym::ImageHandleClass, ImageDecl)> {
     let h = cx.plan.families.texture.heap.get(&group);
-    match h.and_then(|h| h.class.zip(h.decl)) {
+    match h.and_then(|h| h.class().zip(h.decl)) {
         Some(declared) => Ok(declared),
         None => Err(cx.fail(format!("heap group {group} is not declared"))),
     }

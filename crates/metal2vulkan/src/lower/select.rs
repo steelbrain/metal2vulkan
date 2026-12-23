@@ -1813,38 +1813,8 @@ fn identity_refusal(plan: &Plan) -> Option<(IdentityCause, String)> {
             "a buffer argument not reached through its device address".to_owned(),
         ));
     }
-    let t = &plan.families.texture;
-    // An argument buffer's texture is the element its resource ID's index names in its class's
-    // array (`access::handle::identity_handle`), with no other class to read it through and
-    // nothing of its word but the out-of-bounds alpha.
-    for h in t.heap.values() {
-        if h.decl.as_ref().and_then(texture::identity_class) != h.class {
-            return Some((
-                IdentityCause::HeapResource,
-                "an argument buffer's texture of a type the identity arrays hold no element of"
-                    .to_owned(),
-            ));
-        }
-    }
-    if let Some(s) = t.slots.values().find(|s| !s.identity_lowered()) {
+    if let Some(s) = (plan.families.texture.slots.values()).find(|s| !s.identity_lowered()) {
         return Some(texture_state(s.slot));
-    }
-    // Samples only of a texture slot or an argument buffer's texture through a runtime sampler
-    // slot, a constexpr sampler (`sampler::IdentitySampling`, `SamplerPlan::heap_identity`) or an
-    // argument buffer's sampler (its resource ID the handle,
-    // `access::handle::identity_sampler_id`), a runtime sampler's word read from its
-    // resource ID, and a 1D or 2D texture slot's bicubic sample, the bound format's treatment read
-    // from its push field (`PushField::BicubicTexels`): no specialization of a slot's state.
-    // Constexpr samplers a lane chooses among beside an argument buffer's texture read the set-1
-    // sampler array at the chosen candidate's pushed index (`SamplerPlan::heap_array_identity`) or
-    // are a switch over them.
-    let sampled = &plan.families.sampler;
-    if !(sampled.combined.iter()).all(|k| sampled.identity.contains_key(k)) {
-        return Some((
-            IdentityCause::SamplerState,
-            "a texture argument sampled through a sampler the identity sampling does not take"
-                .to_owned(),
-        ));
     }
     if let Some(f) = plan.facts.iter().find(|f| identity_unsourced(f)) {
         return Some((

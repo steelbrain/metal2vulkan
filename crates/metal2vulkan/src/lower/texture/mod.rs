@@ -1062,7 +1062,7 @@ pub fn declare(
         }
     }
     for h in plan.families.texture.heap.values() {
-        let (Some(class), Some(decl)) = (h.class, h.decl) else {
+        let (Some(class), Some(decl)) = (h.class(), h.decl) else {
             continue;
         };
         // And the `R32` class a group's texture atomic goes through.

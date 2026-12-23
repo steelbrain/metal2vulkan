@@ -312,9 +312,8 @@ pub struct HeapPlan {
     /// `Float`).
     pub texel: Option<TexelClass>,
     pub uses: Uses,
-    /// The heap class and its declaration, set by [`finish`] for a group that is read, written,
+    /// The declaration of its heap class, set by [`finish`] for a group that is read, written,
     /// queried, sampled, or updated by a texture atomic.
-    pub class: Option<ImageHandleClass>,
     pub decl: Option<ImageDecl>,
     /// The `R32ui` / `R32i` class and declaration a texture atomic on the group goes through, set
     /// by [`finish`]: [`HeapPlan::class`] itself where that is the group's `R32` class.
@@ -341,13 +340,17 @@ impl HeapPlan {
             shape: None,
             texel: None,
             uses: Uses::default(),
-            class: None,
             decl: None,
             atomic: None,
             padded: None,
             levels: None,
             volatile: false,
         }
+    }
+
+    /// The heap class of its declaration.
+    pub fn class(&self) -> Option<ImageHandleClass> {
+        self.decl.as_ref().and_then(identity_class)
     }
 
     /// Record an operation of shape `shape` with texel class `texel` ([`agree`]).
@@ -393,13 +396,13 @@ fn declare_heap_as(
     r32: bool,
 ) -> Result<(ImageHandleClass, ImageDecl), Error> {
     let storage = h.access == ImageAccess::Storage;
-    let (dim, sym) = match shape.dim {
-        ImageDim::D1 => (Dim::D1, SymDim::D1),
-        ImageDim::D2 => (Dim::D2, SymDim::D2),
-        ImageDim::D3 => (Dim::D3, SymDim::D3),
+    let dim = match shape.dim {
+        ImageDim::D1 => Dim::D1,
+        ImageDim::D2 => Dim::D2,
+        ImageDim::D3 => Dim::D3,
         // A texture buffer group is a texel-buffer class: a uniform texel buffer array where its
         // members are read only, a formatless storage texel buffer array where they are written.
-        ImageDim::Buffer => (Dim::Buffer, SymDim::Buffer),
+        ImageDim::Buffer => Dim::Buffer,
         // A cube group that is only sampled and queried is the sampled cube class, its members
         // held through their cube views: a size, array-size, or level-count query is the cube
         // view's own, as a slot cube's is (an arrayed cube's size counts cubes). A cube read or
@@ -412,7 +415,7 @@ fn declare_heap_as(
                 )
                 .into());
             }
-            (Dim::Cube, SymDim::Cube)
+            Dim::Cube
         }
         ImageDim::Cube => {
             return Err(Unsupported::argument_buffer(ArgumentBufferCause::HeapCube).into())
@@ -538,19 +541,26 @@ fn declare_heap_as(
             .into());
         }
     }
-    let class = ImageHandleClass {
-        dim: sym,
+    let decl = ImageDecl {
+        dim,
         arrayed: shape.array,
         multisampled: shape.ms,
-        sampled_type: texel.sampled_type(),
-        depth_compare: compare,
-        access: h.access,
-        format: match (storage, atomic) {
-            (false, _) => StorageFormatClass::NotStorage,
-            (true, None) => StorageFormatClass::Unknown,
-            (true, Some((_, vk_format))) => StorageFormatClass::Format(vk_format),
+        depth: compare,
+        usage: if storage {
+            ImageUsage::Storage
+        } else {
+            ImageUsage::Sampled
         },
+        format: atomic.map_or(crate::spv::ImageFormat::Unknown, |(f, _)| f),
+        texel,
+        cube_as_array: false,
+        class: StorageImageClass::Identity,
+        level_views: None,
+        extended: None,
+        x_channel: false,
     };
+    let class = identity_class(&decl)
+        .ok_or_else(|| cx.invariant("a heap group of a class no set-1 array holds"))?;
     // Where the formats' own bits grant the read, the class's neutral, which a null handle and
     // a flagged member read, must have its format's read bit too, and so must the view of every
     // read-write tier format the class holds, whose read Metal defines. The `R32` class reads
@@ -582,24 +592,6 @@ fn declare_heap_as(
     if texel == TexelClass::Uint64 {
         return Err(refuse());
     }
-    let decl = ImageDecl {
-        dim,
-        arrayed: shape.array,
-        multisampled: shape.ms,
-        depth: compare,
-        usage: if storage {
-            ImageUsage::Storage
-        } else {
-            ImageUsage::Sampled
-        },
-        format: atomic.map_or(crate::spv::ImageFormat::Unknown, |(f, _)| f),
-        texel,
-        cube_as_array: false,
-        class: StorageImageClass::Identity,
-        level_views: None,
-        extended: None,
-        x_channel: false,
-    };
     Ok((class, decl))
 }
 
@@ -609,7 +601,9 @@ fn declare_heap_as(
 pub fn heap_layout_features(plan: &crate::lower::select::Plan) -> Vec<VkFeature> {
     let mut out = Vec::new();
     for h in plan.families.texture.heap.values() {
-        let Some(class) = h.class else { continue };
+        let Some(class) = h.class() else {
+            continue;
+        };
         out.push(VkFeature::DescriptorBindingPartiallyBound);
         out.push(match (class.access, class.dim == SymDim::Buffer) {
             (ImageAccess::Storage, false) => {
@@ -1386,7 +1380,6 @@ pub fn finish(cx: &mut SelectCx<'_>) -> Result<(), Error> {
     let in_volatile_array = |class: ImageHandleClass| volatile_arrays.contains(&array_of(class));
     for (group, (class, decl), atomic, levels, padded) in heap {
         if let Some(h) = cx.families.texture.heap.get_mut(&group) {
-            h.class = Some(class);
             h.decl = Some(decl);
             h.atomic = atomic;
             h.padded = padded;

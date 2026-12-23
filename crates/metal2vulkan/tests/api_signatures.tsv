@@ -10099,7 +10099,6 @@ variant	metal2vulkan::error::GenericPointer::TwoSpaces	TwoSpaces
 variant	metal2vulkan::error::IdentityCause::Descriptor	Descriptor
 variant	metal2vulkan::error::IdentityCause::EncoderValue	EncoderValue
 variant	metal2vulkan::error::IdentityCause::HeapResource	HeapResource
-variant	metal2vulkan::error::IdentityCause::SamplerState	SamplerState
 variant	metal2vulkan::error::IdentityCause::StorageTextureFormat	StorageTextureFormat
 variant	metal2vulkan::error::IdentityCause::TextureState	TextureState
 variant	metal2vulkan::error::ImageblockCause::CellPointer	CellPointer
