@@ -23,10 +23,10 @@
 use crate::budget::Meter;
 use crate::error::Error;
 use crate::ir::Value;
-use crate::ir::{AddrSpace, Align, Block, Body, Const, ConstId, Constant, FuncId, Idx, Inst};
+use crate::ir::{AddrSpace, Align, Body, Const, ConstId, Constant, FuncId, Idx, Inst};
 use crate::ir::{InstId, InstKind, Layout, ModuleParts, Type, TypeId, TypeLayouts, TypeTable};
 
-use super::rewrite::{entry_params, invariant};
+use super::rewrite::{self, entry_params, invariant, Becomes};
 
 /// The most members an access is split into.
 pub(super) const MAX_MEMBERS: usize = 256;
@@ -503,71 +503,19 @@ fn rebuild_with(
             .and_then(|k| splits.get(k))
             .map(|(_, s)| s)
     };
-    // Each old instruction's id in the output: a split access's is its expansion's last.
-    let mut result = Vec::new();
-    m.reserve(&mut result, body.insts.len())?;
-    let mut next = 0u64;
-    for (i, _) in body.insts.iter() {
-        m.tick(1)?;
-        let n = split(i).map_or(1, |s| s.emitted(members));
-        if n == 0 {
-            return Err(invariant("a split without members"));
-        }
-        next = next
-            .checked_add(n)
-            .ok_or_else(|| invariant("instruction ids"))?;
-        let last = u32::try_from(next - 1).map_err(|_| invariant("instruction ids"))?;
-        result.push(InstId::new(last));
-    }
-    let map = |val: Value| -> Result<Value, Error> {
-        match val {
-            Value::Inst(i) => result
-                .get(i.index())
-                .map(|&n| Value::Inst(n))
-                .ok_or_else(|| invariant("an operand out of range")),
-            other => Ok(other),
-        }
-    };
-    let mut out = Body::default();
-    for (_, block) in body.blocks.iter() {
-        m.tick(1)?;
-        let start = InstId::new(u32::try_from(out.insts.len()).map_err(|_| invariant("ids"))?);
-        for i in block.inst_ids() {
-            let inst = body
-                .insts
-                .get(i)
-                .ok_or_else(|| invariant("instruction out of range"))?;
-            if let Some(s) = split(i) {
-                let operands = (map(s.ptr)?, s.val.map(map).transpose()?);
-                emit(&mut out, s, members, operands, v, m)?;
-            } else {
-                let mut kind = inst.kind.clone();
-                let mut failed = None;
-                kind.for_each_value_mut(|val| match map(*val) {
-                    Ok(n) => *val = n,
-                    Err(e) => {
-                        failed.get_or_insert(e);
-                    }
-                });
-                if let Some(e) = failed {
-                    return Err(e);
-                }
-                out.push_inst(Inst { ty: inst.ty, kind }, m)?;
-            }
-            if result.get(i.index()).map(|r| r.index() + 1) != Some(out.insts.len()) {
-                return Err(invariant("a split's length differs from its measure"));
-            }
-        }
-        let end = InstId::new(u32::try_from(out.insts.len()).map_err(|_| invariant("ids"))?);
-        out.blocks.push(
-            Block {
-                start,
-                end,
-                name: block.name,
-            },
-            m,
-        )?;
-    }
-    m.release(result.len().saturating_mul(std::mem::size_of::<InstId>()));
-    Ok(out)
+    let becomes = |i| split(i).map_or(Becomes::Itself, |s| Becomes::Insts(s.emitted(members)));
+    rewrite::expand(
+        body,
+        &mut (),
+        |_, i, _, _| Ok(becomes(i)),
+        |_, out, (i, _), renamed, m| {
+            let Some(s) = split(i) else {
+                return Ok(false);
+            };
+            let stored = s.val.map(|v| renamed.value(v)).transpose()?;
+            emit(out, s, members, (renamed.value(s.ptr)?, stored), v, m)?;
+            Ok(true)
+        },
+        m,
+    )
 }
