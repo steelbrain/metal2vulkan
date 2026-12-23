@@ -1042,6 +1042,7 @@ labels! {
     EarlyStagesMemory = "early_stages_memory",
     EarlyStagesReads = "early_stages_reads",
     EarlyStagesResolve = "early_stages_resolve",
+    EarlyStagesStates = "early_stages_states",
     EarlyStagesWrites = "early_stages_writes",
     PassBarrierCopies = "pass_barrier_copies",
     PassBarrierHeap = "pass_barrier_heap",

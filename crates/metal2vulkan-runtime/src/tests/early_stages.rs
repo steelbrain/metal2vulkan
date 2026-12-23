@@ -17,6 +17,7 @@
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
+    use crate::counters::Gauge;
     use crate::tests::command::on_device::{each_device, each_device_with};
     use crate::tests::draw::on_device::{
         examples, floats, library, run, state, Buffers, BLUE, GREEN,
@@ -25,12 +26,13 @@ mod on_device {
     use crate::tests::layouts::{fragment_barriers, Recording};
     use crate::{
         Buffer, BufferLayout, ColorAttachmentDescriptor, CommandBuffer, CullMode, Device,
-        DeviceOptions, Error, FunctionDescriptor, IndexClass, Library, LoadAction, PixelFormat,
-        PrimitiveType, RenderPassDescriptor, RenderPipelineDescriptor, RenderPipelineState,
-        ScissorRect, StageSource, StorageMode, StoreAction, Texture, TextureDescriptor,
-        TexturePlace, TextureType, TextureUsage,
+        DeviceOptions, Error, FunctionDescriptor, IndexClass, Library, LoadAction,
+        MeshPipelineDescriptor, PixelFormat, PrimitiveType, RenderPassDescriptor,
+        RenderPipelineDescriptor, RenderPipelineState, ScissorRect, StageSource, StorageMode,
+        StoreAction, Texture, TextureDescriptor, TexturePlace, TextureType, TextureUsage,
     };
     use metal2vulkan::metal::ColorWriteMask;
+    use metal2vulkan::pipeline::TessellationDescriptor;
     use metal2vulkan_devtools::{engine_dir, fixtures_dir};
 
     const FORMAT: PixelFormat = PixelFormat::RGBA8Unorm;
@@ -170,6 +172,11 @@ mod on_device {
         }
     }
 
+    /// The states alive a stage before the fragments of which waits.
+    fn early(device: &Device) -> u64 {
+        device.core().counters.live(Gauge::EarlyStates)
+    }
+
     /// The draw whose vertex function reads the long pass's last texel through a texture and whose
     /// fragments write it to the pass's second colour.
     fn read_last(
@@ -204,7 +211,9 @@ mod on_device {
             let handle = device.core().device.handle();
             done(name, device.grant_indices(IndexClass::Texture, 4096, 1));
             let solid = state(name, &device, &solid);
+            assert_eq!(early(&device), 0, "{name}: before the state");
             let reading = state(name, &device, &reading);
+            assert!(early(&device) > 0, "{name}: the state alive");
             let fresh = target(&device, LONG, Some(4096));
             let seen = [0; 2].map(|_: i32| target(&device, 8, None));
             let queue = device.new_command_queue(4).expect("a queue");
@@ -224,6 +233,7 @@ mod on_device {
             );
             assert_eq!(ahead, 0, "{name}: barriers of the fragment stages alone");
             drop(reading);
+            assert_eq!(early(&device), 0, "{name}: the state gone");
         });
     }
 
@@ -264,6 +274,7 @@ mod on_device {
                 let interrupts = || device.counters().metrics().rendering_interrupts;
                 let cb = queue.command_buffer().expect("a command buffer");
                 long(name, &cb, &fresh, &long_state, None);
+                assert_eq!(early(&device), 0, "{name}: as the pass begins");
                 let mut encoder = done(name, cb.render_command_encoder(&d));
                 done(name, encoder.set_render_pipeline_state(&solid));
                 done(name, encoder.set_vertex_bytes(&floats(&WHOLE), 0));
@@ -305,6 +316,7 @@ mod on_device {
                     "{name}: {samples} samples: renderings ended for the two draws"
                 );
                 drop(reading);
+                assert_eq!(early(&device), 0, "{name}: the state gone");
             }
         });
     }
@@ -427,6 +439,7 @@ mod on_device {
         each_device(Label::EarlyStagesWrites, |name, _, device| {
             let solid = state(name, &device, &solid);
             let writing = state(name, &device, &writing);
+            assert!(early(&device) > 0, "{name}: the writing state alive");
             let (drawn, other) = (target(&device, LONG, None), target(&device, 8, None));
             let mut buffers = Buffers::new(&device);
             let color = buffers.of(&device, &floats(&[GREEN; 32].concat()));
@@ -475,6 +488,7 @@ mod on_device {
         each_device(Label::EarlyStagesCopies, |name, _, device| {
             let handle = device.core().device.handle();
             let solid = state(name, &device, &solid);
+            assert_eq!(early(&device), 0, "{name}: no state reads early");
             let colors = [0; 3].map(|_: i32| target(&device, LONG, None));
             let mut buffers = Buffers::new(&device);
             let into = [0; 3].map(|_: i32| buffers.of(&device, &[7; 256]));
@@ -484,9 +498,15 @@ mod on_device {
             for color in &colors {
                 long(name, &cb, color, &solid, None);
             }
+            assert_eq!(
+                cb.waits(),
+                device.core().unified_layouts,
+                "{name}: the images the vertex stages did not wait for"
+            );
             for (color, into) in colors.iter().zip(&into) {
                 copy(name, &cb, color, LONG - 1, into);
             }
+            assert!(!cb.waits(), "{name}: behind a copy's barrier");
             run(name, &cb);
             let ahead = fragment_barriers(handle) - before;
             println!("early stages: {name}: {ahead} barriers of the fragment stages alone");
@@ -504,6 +524,7 @@ mod on_device {
             run(name, &next);
             let next = queue.command_buffer().expect("a command buffer");
             copy(name, &next, &colors[1], LONG - 1, &into[0]);
+            assert!(!next.waits(), "{name}: past a command buffer's end");
             run(name, &next);
             assert_eq!(
                 first(&into[0]),
@@ -530,6 +551,7 @@ mod on_device {
         each_device_with(Label::EarlyStagesResolve, direct, |name, _, device| {
             let handle = device.core().device.handle();
             let solid = state(name, &device, &solid);
+            assert_eq!(early(&device), 0, "{name}: no state reads early");
             let mut d = TextureDescriptor::new(TextureType::Type2DMultisample, FORMAT, LONG, LONG);
             d.sample_count = 4;
             d.usage = TextureUsage::RENDER_TARGET;
@@ -557,6 +579,79 @@ mod on_device {
             assert_eq!(skipped() - begun, 1, "{name}: a resolve with no rendering");
             let ahead = fragment_barriers(handle) - before;
             assert_eq!(ahead, 0, "{name}: barriers of the fragment stages alone");
+        });
+    }
+
+    /// The states that have every stage wait, by what their stages before the fragments do: one
+    /// whose vertex function reads its slots of bytes alone does not, nor one of patches or of a
+    /// mesh function that only draws; one that reads a texture there does, one that writes a
+    /// buffer there, after tessellation and in a mesh function too, and one that indirect commands
+    /// may draw. Each no more once it is gone.
+    #[test]
+    fn every_device_counts_the_states_that_have_every_stage_wait() {
+        let files = ["var_reads", "rvc_draw_bases", "tess_primitive_ids"];
+        let more = ["tess_draw_bases", "mesh_barrier"];
+        let open = |file| library(&engine_dir().join(format!("{file}.ll")));
+        let ([Some(reads), Some(bases), Some(ids)], [Some(patches), Some(meshes)]) =
+            (files.map(open), more.map(open))
+        else {
+            return;
+        };
+        let plain = || pipeline(&reads, ["var_rect", "var_solid"], (1, 1), true);
+        let mut commands = plain();
+        commands.support_indirect_command_buffers = true;
+        let alone = |library, name| {
+            let mut d = RenderPipelineDescriptor::new(function(library, name));
+            d.color_attachments[0] = Some(ColorAttachmentDescriptor::new(FORMAT));
+            d.rasterization_enabled = false;
+            d
+        };
+        let mut writes_after = alone(&patches, "draw_bases_after_tessellation");
+        writes_after.tessellation = Some(TessellationDescriptor::default());
+        let wide = PixelFormat::RGBA32Uint;
+        let mut drawn_patches = RenderPipelineDescriptor::new(function(&ids, "tess_primitive_ids"));
+        drawn_patches.fragment = Some(function(&ids, "tess_primitive_ids_fragment"));
+        drawn_patches.color_attachments[0] = Some(ColorAttachmentDescriptor::new(wide));
+        drawn_patches.tessellation = Some(TessellationDescriptor::default());
+        let rows = [
+            ("a vertex function of bytes", plain(), 0),
+            ("patches", drawn_patches, 0),
+            (
+                "a vertex function that reads a texture",
+                pipeline(&reads, ["var_probe_read", "var_seen"], (2, 1), true),
+                1,
+            ),
+            (
+                "a vertex function that writes",
+                alone(&bases, "draw_bases_in_a_vertex_function"),
+                1,
+            ),
+            ("a function after tessellation that writes", writes_after, 1),
+            ("indirect commands", commands, 1),
+        ];
+        each_device(Label::EarlyStagesStates, |name, _, device| {
+            for (what, d, waits) in &rows {
+                let made = state(name, &device, d);
+                assert_eq!(early(&device), *waits, "{name}: {what}");
+                drop(made);
+                assert_eq!(early(&device), 0, "{name}: {what}, gone");
+            }
+            let listed = (device.extensions().iter())
+                .any(|enabled| enabled.as_c_str() == ash::ext::mesh_shader::NAME);
+            for (mesh, waits) in [("mesh_barrier_cover", 0), ("mesh_barrier_writer", 1)] {
+                let mut d = MeshPipelineDescriptor::new(function(&meshes, mesh));
+                d.fragment = Some(function(&meshes, "mesh_barrier_fragment"));
+                d.color_attachments[0] = Some(ColorAttachmentDescriptor::new(wide));
+                if !listed {
+                    println!("early stages: {name}: no mesh set, {mesh} not made");
+                    continue;
+                }
+                let samplers = crate::tests::no_constexpr_samplers;
+                let made = done(name, device.new_mesh_render_pipeline_state(&d, samplers));
+                assert_eq!(early(&device), waits, "{name}: {mesh}");
+                drop(made);
+                assert_eq!(early(&device), 0, "{name}: {mesh}, gone");
+            }
         });
     }
 

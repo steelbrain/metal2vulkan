@@ -611,6 +611,11 @@ pub(crate) struct Draws {
     pub(crate) strides: bool,
     /// Whether a function reads through an address that is not one of its slots.
     pub(crate) reads_unbound: bool,
+    /// Whether a stage before the fragments may touch what an earlier pass rendered, or write what
+    /// an earlier command reads: it uses a texture slot or writes memory, or a function reads
+    /// through something other than its slots. A pass that draws it waits for the passes before
+    /// it with every stage (`crate::unordered`).
+    pub(crate) early: bool,
     /// Whether a function copies render commands (`RuntimeFact::CommandCopies`), which each draw
     /// looks at (`Indirect::no_command_copies`).
     pub(crate) copies_commands: bool,
@@ -1684,7 +1689,7 @@ impl crate::Device {
             constexpr_unstated,
         )?;
         Ok(RenderPipelineState {
-            inner: Arc::new(RenderInner {
+            inner: RenderInner::counted(RenderInner {
                 compiled,
                 tag: AtomicU64::new(0),
                 numbered,
@@ -1831,7 +1836,7 @@ fn render_pipeline_state(
         constexpr_unstated,
     )?;
     Ok(RenderPipelineState {
-        inner: Arc::new(RenderInner {
+        inner: RenderInner::counted(RenderInner {
             compiled,
             tag: AtomicU64::new(0),
             numbered,
@@ -2305,6 +2310,10 @@ fn draws(
     let pushed = blocks == [None; TABLES];
     let offsets = pushed.then(|| Box::new(OffsetLayout::new(&fields, &bindings, &buffers)));
     let ids = pushed.then(|| Box::new(IdLayout::new(&fields, &usages, &in_place_textures)));
+    let early = textures.iter().any(|(at, ..)| *at != FRAGMENT)
+        || translated.reads_unbound_resources
+        || pipeline.graphics.vertex_writes_memory
+        || mesh && translated.writes_memory;
     let draws = Draws {
         buffers,
         textures,
@@ -2327,6 +2336,7 @@ fn draws(
         bindings,
         strides,
         reads_unbound: translated.reads_unbound_resources,
+        early,
         copies_commands: (pipeline.dependencies.iter())
             .any(|dependency| dependency.fact == RuntimeFact::CommandCopies),
         handle_float_images: translated.handle_float_images,
@@ -4297,7 +4307,7 @@ impl RenderPipelineState {
             constexpr_unstated,
         )?;
         let state = RenderPipelineState {
-            inner: Arc::new(RenderInner {
+            inner: RenderInner::counted(RenderInner {
                 compiled: twin,
                 tag: AtomicU64::new(0),
                 numbered,
@@ -4773,6 +4783,17 @@ fn linked(stage: Option<&StageSource>) -> LinkedFunctions {
 }
 
 impl RenderInner {
+    /// `inner`, alive from here on: counted, before any thread can draw with it, among the states
+    /// that have every pass wait for the passes before it with every stage. A pass that starts
+    /// once its thread has the state sees the count (the state reached it after), and one that
+    /// started before looks at the state itself as it draws with it.
+    fn counted(inner: RenderInner) -> Arc<RenderInner> {
+        if inner.compiled.early() {
+            inner.core().counters.rise(Gauge::EarlyStates);
+        }
+        Arc::new(inner)
+    }
+
     /// The device core the state was made on.
     pub(crate) fn core(&self) -> &Arc<Core> {
         &self.compiled.core
@@ -4800,7 +4821,20 @@ impl RenderInner {
 
 impl Drop for RenderInner {
     fn drop(&mut self) {
+        if self.compiled.early() {
+            self.core().counters.fall(Gauge::EarlyStates);
+        }
         self.numbered.release(&self.compiled.core);
+    }
+}
+
+impl RenderCompiled {
+    /// Whether a draw with it, or an execution of commands it draws, waits for the passes before
+    /// its own with every stage (`Draws::early`; an execution's stages are not looked at).
+    /// Counter samples between a pass's stages, which the runtime does not take, would ask it of
+    /// their pass too: the vertex stage's time would else hold no wait for the passes before.
+    pub(crate) fn early(&self) -> bool {
+        self.draws.early || self.indirect
     }
 }
 

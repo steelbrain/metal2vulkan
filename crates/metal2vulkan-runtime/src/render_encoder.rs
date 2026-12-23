@@ -1561,6 +1561,10 @@ pub struct RenderCommandEncoder {
     begun: bool,
     /// The pass's first barrier is still to come ([`flush_away`](Self::flush_away)).
     away_deferred: bool,
+    /// The pass's barriers from here on are of every stage: a state alive as it began needs them
+    /// (`RenderCompiled::early`), or one a draw set since; or it has a visibility result buffer,
+    /// whose results are copied after it.
+    early: bool,
     /// A copy back the encoder's work took left the pass's attachments and resolve textures
     /// behind their next write, which marks them written again
     /// ([`written_again`](Self::written_again)).
@@ -1694,6 +1698,7 @@ impl CommandBuffer {
             positions: pass.positions.is_some(),
             ..Raster::default()
         };
+        let early = visibility.is_some() || core.counters.live(Gauge::EarlyStates) > 0;
         let tables = Loan::new(building.gpu_kept().render_tables.take().unwrap_or_default());
         let DrawLists { vertex, push } = building.gpu_kept().draw_lists.take().unwrap_or_default();
         Ok(RenderCommandEncoder {
@@ -1751,6 +1756,7 @@ impl CommandBuffer {
             pass_drew: false,
             begun: false,
             away_deferred,
+            early,
             took_back: false,
             owed: false,
             moved: Vec::new(),
@@ -1848,6 +1854,14 @@ impl InlineBarriers {
 
     pub(crate) fn as_slice(&self) -> &[vk::ImageMemoryBarrier2<'static>] {
         self.spilled.as_deref().unwrap_or(self.inline())
+    }
+
+    pub(crate) fn as_mut_slice(&mut self) -> &mut [vk::ImageMemoryBarrier2<'static>] {
+        match &mut self.spilled {
+            Some(spilled) => spilled,
+            // SAFETY: `push` made the first `len`, in order.
+            None => unsafe { self.stack[..self.len].assume_init_mut() },
+        }
     }
 }
 
@@ -4373,13 +4387,26 @@ impl RenderCommandEncoder {
     fn ordered(&mut self) -> Result<(), Error> {
         (self.drew, self.owed, self.pixel_owed) = (false, false, false);
         (self.read_alone, self.sampled_alone) = (0, 0);
+        let early = self.early;
         self.interrupt(false, |building, _, _| {
             let command = building.paying_command()?;
-            if building.order(command, &[], Metric::OtherBarriers) {
+            if building.order_rendering(command, &[], Metric::OtherBarriers, early) {
                 building.reached();
             }
             Ok(())
         })
+    }
+
+    /// Before a draw of a pass whose every stage waits (`early`): where the pass's barriers so far
+    /// had the fragment stages alone wait for an earlier pass, as its draw is of a state made since
+    /// it began, the rendering ends and one barrier of every stage goes before the draw. Where the
+    /// pass's first barrier is still to come, it is that one.
+    fn early_ordered(&mut self) -> Result<(), Error> {
+        let to_come = !self.begun && self.away_deferred;
+        match to_come || !self.building().unordered().waits() {
+            true => Ok(()),
+            false => self.ordered(),
+        }
     }
 
     /// Moves each image of `moves` whole to the feedback layout: the rendering ends, one barrier
@@ -4422,12 +4449,13 @@ impl RenderCommandEncoder {
         self.push_filled = false;
         (self.drew, self.owed, self.pixel_owed) = (false, false, false);
         (self.read_alone, self.sampled_alone) = (0, 0);
+        let early = self.early;
         self.interrupt(false, |building, _, _| {
             let command = building.paying_command()?;
             // Each range is in the layout it moves from: the attachment's in the layout the pass
             // rendered it in, or at home where the pass's first barrier is still owed; the rest of
             // the image at home.
-            building.order(command, &images, Metric::OtherBarriers);
+            building.order_rendering(command, &images, Metric::OtherBarriers, early);
             Ok(())
         })
     }
@@ -4506,6 +4534,7 @@ impl RenderCommandEncoder {
         }
         (self.drew, self.owed, self.pixel_owed) = (false, false, false);
         (self.read_alone, self.sampled_alone) = (0, 0);
+        let early = self.early;
         self.interrupt(false, |building, _, pass| {
             let command = building.paying_command()?;
             changed(pass);
@@ -4515,7 +4544,7 @@ impl RenderCommandEncoder {
                 false => &moves[..],
             };
             // The attachment's level and layers are in the layout the pass rendered them in.
-            building.order(command, moves, Metric::OtherBarriers);
+            building.order_rendering(command, moves, Metric::OtherBarriers, early);
             Ok(())
         })
     }
@@ -5980,6 +6009,10 @@ impl RenderCommandEncoder {
             true => u8::MAX,
             false => compiled.written_colors(),
         };
+        self.early |= commands || draws.early;
+        if self.early {
+            self.early_ordered()?;
+        }
         if deferred && own_inputs {
             self.use_inputs()?;
         }
@@ -7921,11 +7954,11 @@ impl RenderCommandEncoder {
                 r.at_home = false;
             }
         }
-        let command = self.command;
+        let (command, early) = (self.command, self.early);
         let building = self.building();
         // Each attachment and resolve texture marked `at_home` until now is in its home layout,
         // which no copy or move ahead of the rendering left.
-        building.order(command, away.as_slice(), Metric::PassStartBarriers);
+        building.order_rendering(command, away.as_slice(), Metric::PassStartBarriers, early);
         building.count_by(Metric::HomeMoves, home_moves(away.as_slice()));
     }
 
@@ -8181,6 +8214,8 @@ impl RenderCommandEncoder {
             t.at_home = t.moves();
         }
         self.away_deferred = true;
+        // The resolves are transfers, which a barrier of the fragment stages alone leaves out.
+        self.early = true;
         self.flush_away();
         let [width, height] = self.pass.reach;
         let layers = |a: &crate::texture::Attachment| vk::ImageSubresourceLayers {

@@ -25,6 +25,7 @@ use crate::pipeline::{Compiled, ComputePipelineState, Listed, PUSH_STAGES};
 use crate::queue::QueueInner;
 use crate::record::{self, Reach, Recorder};
 use crate::render::{Raster, RenderPipelineState};
+use crate::render_encoder::InlineBarriers;
 use crate::ring::{Placed, Reserved, Writes};
 use crate::sampler::SamplerState;
 use crate::texture::{Attachment, Image, OverCopy, Texture, TextureInner, TextureObject};
@@ -1788,6 +1789,14 @@ impl CommandBuffer {
             .expect("a command buffer that records")
     }
 
+    /// For the device tests: whether a stage before the fragments, a kernel or a copy still has to
+    /// wait for a rendering the fragment stages wait for already (`crate::unordered`).
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    pub(crate) fn waits(&self) -> bool {
+        self.building(|building| Ok(building.unordered.waits()))
+            .expect("a command buffer that records")
+    }
+
     /// For the device tests: records commands into the current segment with `f`, and keeps each
     /// buffer's block until the command buffer retires. The command buffer is to dispatch nothing
     /// after them: a barrier between dispatches orders only the dispatches before it.
@@ -2376,10 +2385,41 @@ impl Building {
         moves: &[vk::ImageMemoryBarrier2<'static>],
         cause: Metric,
     ) -> bool {
-        let images = self.unordered.barriers(moves);
+        let mut images = InlineBarriers::new();
+        let named = self.unordered.barriers(moves, &mut images);
         self.unordered.clear();
+        self.record_order(command, moves, named.then_some(&images), cause)
+    }
+
+    /// [`order`](Self::order), before a rendering and nothing else: where no draw of it so far
+    /// reads what an earlier pass wrote before its fragments (`early`), the fragment stages alone
+    /// wait (`Unordered::fragment_barriers`), and a later draw that does calls for `order` first
+    /// (`Unordered::waits`).
+    pub(crate) fn order_rendering(
+        &mut self,
+        command: vk::CommandBuffer,
+        moves: &[vk::ImageMemoryBarrier2<'static>],
+        cause: Metric,
+        early: bool,
+    ) -> bool {
+        let mut images = InlineBarriers::new();
+        match !early && self.unordered.fragment_barriers(moves, &mut images) {
+            true => self.record_order(command, moves, Some(&images), cause),
+            false => self.order(command, moves, cause),
+        }
+    }
+
+    /// Records the barrier of [`order`](Self::order): `images`, or, where `None`, every write of
+    /// memory and `moves`.
+    fn record_order(
+        &mut self,
+        command: vk::CommandBuffer,
+        moves: &[vk::ImageMemoryBarrier2<'static>],
+        images: Option<&InlineBarriers>,
+        cause: Metric,
+    ) -> bool {
         let memory = [record::memory_barrier(Reach::Commands)];
-        let dependency = match &images {
+        let dependency = match images {
             Some(images) if images.is_empty() => return false,
             Some(images) => vk::DependencyInfo::default().image_memory_barriers(images.as_slice()),
             None => vk::DependencyInfo::default()

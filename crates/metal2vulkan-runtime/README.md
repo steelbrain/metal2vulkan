@@ -8254,6 +8254,22 @@ cache is answered compile-required on both.
   (RADV, Mesa 26.3.2), with layer 1.4.363's synchronization checks asked for, a build that left out
   the barrier before every pass drew no message either. The runtime's own tests hold them: which
   images and writes each barrier names, and the values read after it.
+- Before a pass, a barrier of images alone has only the pass's fragment and attachment stages wait,
+  where nothing its earlier stages do could tell: its vertex work then runs beside the fragments
+  of the passes before it. A copy, a dispatch or a pass that needs more waits for those images with
+  every stage, in the first barrier before it. The pass waits with every stage where a render
+  pipeline state is alive that uses a texture, or writes memory, in a stage before the fragments,
+  that reads through something other than its slots, or that indirect commands may draw (its
+  `support_indirect_command_buffers`), and where the pass writes visibility results. A state made
+  after the pass began is found as a draw uses it: the rendering ends once, for a barrier of every
+  stage. One such state so holds back the vertex work of every pass on the device while it lives.
+  Without unified image layouts it gains nothing: there the end of each pass moves its images home
+  by a barrier that has every stage wait.
+  Measured against every stage waiting, in GPU time a frame. On an RX 7900 XTX (RADV, Mesa 26.3.2;
+  job 112615) 0.955 and 0.964 ms against 1.076 and 1.077 ms, 10.8% less. On a Radeon 780M (the
+  same driver; job 112462) 4.503 ms against 4.637 ms, 2.9% less, each side's 4 runs within 0.2%.
+  On an RTX 2080 (620.85.02; job 112404) and an Iris Xe (Mesa 26.2.6; job 112594) no change past
+  the runs' spread.
 - Refused, as Metal's validation stops them: an attachment's texture made without `RenderTarget`
   usage, but a colour texture of one sample whose image has the attachment usage
   (`Refusal::AttachmentUsage`, Textures), a level or slice past its texture's

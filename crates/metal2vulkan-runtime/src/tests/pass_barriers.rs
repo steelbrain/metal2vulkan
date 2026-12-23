@@ -21,6 +21,7 @@
 //!
 //! `llvm-as` assembles the shaders; without it the tests that draw skip visibly.
 
+use crate::render_encoder::{InlineBarriers, INLINE_BARRIERS};
 use crate::unordered::Unordered;
 use ash::vk;
 use ash::vk::Handle;
@@ -41,6 +42,12 @@ fn seen(image: vk::Image, to: vk::ImageLayout, writes: vk::AccessFlags2) -> (u64
     (image.as_raw(), to.as_raw(), writes.as_raw())
 }
 
+/// What `fill` pushes onto a new list, where it answers that the list is enough.
+fn list(fill: impl FnOnce(&mut InlineBarriers) -> bool) -> Option<InlineBarriers> {
+    let mut list = InlineBarriers::new();
+    fill(&mut list).then_some(list)
+}
+
 /// What the next barrier names, by what was written and what moves.
 #[test]
 fn a_barrier_names_the_images_written_or_every_write() {
@@ -50,7 +57,7 @@ fn a_barrier_names_the_images_written_or_every_write() {
     let color = vk::AccessFlags2::COLOR_ATTACHMENT_WRITE;
     let move_of = |image, range, to| crate::pass::layout_barrier(image, range, general, to);
     let named = |unordered: &Unordered, moves: &[_]| {
-        (unordered.barriers(moves)).map(|barriers| {
+        list(|list| unordered.barriers(moves, list)).map(|barriers| {
             (barriers.as_slice().iter())
                 .map(|m| seen(m.image, m.new_layout, m.src_access_mask))
                 .collect::<Vec<_>>()
@@ -84,11 +91,89 @@ fn a_barrier_names_the_images_written_or_every_write() {
     assert_eq!(named(&unordered, &[]), None, "memory written");
     unordered.clear();
     assert_eq!(named(&unordered, &[]), Some(vec![]), "all ordered");
-    for image in 0..=crate::render_encoder::INLINE_BARRIERS as u64 {
+    for image in 0..=INLINE_BARRIERS as u64 {
         assert!(!unordered.is_memory(), "{image} images held");
         unordered.image(vk::Image::from_raw(image + 1), range(0, 0, 1));
     }
     assert!(unordered.is_memory(), "more images than it holds");
+}
+
+/// Before a rendering the fragment stages alone wait: what that barrier names waits from there for
+/// a barrier of every stage, which names it once more, and the next one before a rendering does
+/// not.
+#[test]
+fn a_barrier_before_a_rendering_leaves_its_images_waiting() {
+    type S = vk::PipelineStageFlags2;
+    let (a, b) = (vk::Image::from_raw(1), vk::Image::from_raw(2));
+    let general = vk::ImageLayout::GENERAL;
+    let sampled = vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL;
+    let named = |barriers: Option<InlineBarriers>| {
+        barriers.map(|barriers| {
+            (barriers.as_slice().iter())
+                .map(|m| {
+                    let fragments = !(m.dst_stage_mask).intersects(
+                        S::ALL_COMMANDS | S::VERTEX_SHADER | S::COMPUTE_SHADER | S::TRANSFER,
+                    );
+                    (m.image.as_raw(), m.new_layout.as_raw(), fragments)
+                })
+                .collect::<Vec<_>>()
+        })
+    };
+    let (at_home, away) = (general.as_raw(), sampled.as_raw());
+    let mut unordered = Unordered::default();
+    assert_eq!(
+        named(list(|list| unordered.fragment_barriers(&[], list))),
+        Some(vec![])
+    );
+    assert!(!unordered.waits(), "nothing written");
+    unordered.image(a, range(0, 0, 1));
+    assert_eq!(
+        named(list(|list| unordered.fragment_barriers(&[], list))),
+        Some(vec![(1, at_home, true)])
+    );
+    assert!(unordered.waits(), "one image");
+    assert_eq!(
+        named(list(|list| unordered.fragment_barriers(&[], list))),
+        Some(vec![])
+    );
+    let moved = [crate::pass::layout_barrier(
+        b,
+        range(0, 0, 1),
+        general,
+        sampled,
+    )];
+    assert_eq!(
+        named(list(|list| unordered.fragment_barriers(&moved, list))),
+        Some(vec![(2, away, true)]),
+        "a move"
+    );
+    unordered.image(a, range(0, 0, 1));
+    assert_eq!(
+        named(list(|list| unordered.barriers(&[], list))),
+        Some(vec![(1, at_home, false), (2, at_home, false)]),
+        "every stage: each image once"
+    );
+    unordered.clear();
+    assert!(!unordered.waits(), "all ordered");
+    for image in 1..=INLINE_BARRIERS as u64 {
+        unordered.image(vk::Image::from_raw(image), range(0, 0, 1));
+        assert!(
+            list(|list| unordered.fragment_barriers(&[], list)).is_some(),
+            "{image} wait"
+        );
+    }
+    unordered.image(vk::Image::from_raw(99), range(0, 0, 1));
+    assert!(
+        list(|list| unordered.fragment_barriers(&[], list)).is_none(),
+        "no more wait"
+    );
+    let all = named(list(|list| unordered.barriers(&[], list))).expect("images alone");
+    assert_eq!(all.len(), INLINE_BARRIERS + 1);
+    unordered.memory();
+    assert!(
+        list(|list| unordered.fragment_barriers(&[], list)).is_none(),
+        "memory written"
+    );
 }
 
 /// How a write recorded outside the pass's rendering is ordered before what comes after it.

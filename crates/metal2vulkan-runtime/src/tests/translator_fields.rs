@@ -53,10 +53,7 @@ const GRAPHICS_STATE: &[(&str, Verdict)] = &[
         Fact("it matters only to multiview, which refuse() refuses"),
     ),
     ("tessellation", Applied),
-    (
-        "vertex_writes_memory",
-        Fact("the runtime records each draw once, in no rate-mapped pass"),
-    ),
+    ("vertex_writes_memory", Applied),
     (
         "writes_viewport_index",
         Fact(

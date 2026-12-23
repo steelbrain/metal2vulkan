@@ -893,6 +893,10 @@ pub(crate) enum Gauge {
     /// with a copy back owed (`crate::over::ManagedOvers`'s entries), read inside the crate alone:
     /// while there are none, a draw that reaches a Managed buffer looks at no buffer for one.
     ManagedOvers,
+    /// The render pipeline states alive a draw or an execution of which waits for the passes
+    /// before it with every stage (`crate::render::RenderCompiled::early`), read inside the crate
+    /// alone: while one lives, each pass's barriers are of every stage.
+    EarlyStates,
     /// The `R10UnormX6` textures and views that shaders may reach through an index of their own,
     /// read inside the crate alone (`crate::texture::live_padded_plane`): while any lives, a draw
     /// or dispatch of a stage that reads or writes a plain 2D `float` texture through a handle
@@ -1584,6 +1588,7 @@ struct Atomics {
     xr_srgb_textures: AtomicU64,
     coded_textures: AtomicU64,
     managed_overs: AtomicU64,
+    early_states: AtomicU64,
     r10_x6_textures: AtomicU64,
     rg10_x12_textures: AtomicU64,
     kernel_entries: AtomicU64,
@@ -3011,6 +3016,7 @@ impl Counters {
             Gauge::XrSrgbTextures => &a.xr_srgb_textures,
             Gauge::CodedTextures => &a.coded_textures,
             Gauge::ManagedOvers => &a.managed_overs,
+            Gauge::EarlyStates => &a.early_states,
             Gauge::R10X6Textures => &a.r10_x6_textures,
             Gauge::Rg10X12Textures => &a.rg10_x12_textures,
             Gauge::KernelEntries => &a.kernel_entries,
