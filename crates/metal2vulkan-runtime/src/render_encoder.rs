@@ -2530,7 +2530,9 @@ impl RenderCommandEncoder {
                 self.tables[table].buffers.get(slot as usize)
             {
                 let at = buffer.gpu_address().wrapping_add(*offset);
-                if mask > 3 && at & mask != 0 && at & 3 == 0 {
+                // A table whose function is not lowered again, a mesh state's object and mesh
+                // tables among them, holds no slot to 4: the draw's own check refuses the bind.
+                if lowered[table] && mask > 3 && at & mask != 0 && at & 3 == 0 {
                     words |= 1 << (32 * table as u32 + slot);
                 }
             }
