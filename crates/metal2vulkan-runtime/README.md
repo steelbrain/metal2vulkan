@@ -9657,6 +9657,7 @@ Presenting runs on the runtime's own device; nothing is exported or imported.
 | `VK_EXT_external_memory_host` | device, where listed | importing host memory by its address (`Device::import_host_memory`) |
 | `VK_KHR_external_memory_fd` | device, where listed | importing a dma-buf by its fd, with the extension below, and exporting a block as an opaque fd or, with it, a dma-buf (`Device::new_exported_block`) |
 | `VK_EXT_external_memory_dma_buf` | device, where listed | importing a dma-buf (`Device::import_dma_buf`) or several behind one buffer (`Device::import_dma_bufs`), and exporting a block as one |
+| `VK_ANDROID_external_memory_android_hardware_buffer` | device, where listed | importing an Android `AHardwareBuffer` (`Device::import_android_hardware_buffer`, on Android) |
 | `VK_KHR_external_memory_win32` | device, where listed | exporting a block as an NT handle (`Device::new_exported_block`) |
 | `VK_EXT_queue_family_foreign` | device, where listed | the foreign queue family that a dma-buf export's ownership transfers name |
 | `VK_KHR_external_semaphore_fd` | device, where listed | a surface's release point, a Linux sync file imported into a binary semaphore that a part's acquire waits for (`Surface::wait_for_release`, on Linux), where the device's binary semaphores import `VK_EXTERNAL_SEMAPHORE_HANDLE_TYPE_SYNC_FD_BIT` |
