@@ -421,7 +421,8 @@ fn load(name: String, path: &Path) -> Fixture {
 
 // ---- Cells ----
 
-fn hex16(digest: &[u8]) -> String {
+/// The first 64 bits of a digest.
+pub(super) fn hex16(digest: &[u8]) -> String {
     digest[..8].iter().map(|b| format!("{b:02x}")).collect()
 }
 

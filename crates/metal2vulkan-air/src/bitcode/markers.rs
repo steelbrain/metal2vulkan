@@ -21,9 +21,8 @@
 //! between LLVM versions when a marker declaration's type mentions a type first used later. A
 //! fixture may be unable to drop the marker, because the alloca it brackets is the shape the
 //! fixture pins (an AIR 1.x `atomic_compare_exchange_weak`'s expected-value pointer, `air.frexp`'s
-//! `thread I*` exponent), so the golden-printout test compares such a module with its type and
-//! constant ids renumbered off the pinned major and to the byte under it
-//! (`metal2vulkan/src/tests/air_input.rs`). A decode runs it only when asked
+//! `thread I*` exponent), so the test of the recorded printouts numbers type and constant ids by first
+//! appearance (`metal2vulkan/src/tests/air_input.rs`). A decode runs it only when asked
 //! (`DecodeOptions::drop_unused_markers`): it costs a pass over every instruction and a rebuilt
 //! module, and translation does not need it, because entry pruning keeps only what the entry
 //! reaches.

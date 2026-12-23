@@ -142,8 +142,10 @@ a path too (`scripts/seed-target new WORKTREE/target SEED WORKTREE`).
   item gets its row there.
 - Fixtures are synthetic and ours, under `crates/metal2vulkan-validation/fixtures/public/`. A new
   fixture's modules are validated on every committed profile (`src/tests/public_fixtures_engine.rs`),
-  and its rows in the golden table are blessed (below). Its golden printout under `tests/air_input/` is blessed with
-  `cargo test -p metal2vulkan --all-features --lib tests::air_input -- --ignored`.
+  and its rows in the golden table are blessed (below). The commit that adds it, or changes what the
+  front end decodes, also records its printout's hash in `crates/metal2vulkan/tests/air_printouts.txt`:
+  `every_public_fixture_decodes_as_recorded` prints the new printout and the line to record. For the
+  earlier printout, take the fixture's line out at the earlier commit and run the test there.
 - The manifests set `autobins = false`: a new binary needs its own `[[bin]]` table.
 
 ## Golden output hashes and `SEMANTICS_VERSION`
