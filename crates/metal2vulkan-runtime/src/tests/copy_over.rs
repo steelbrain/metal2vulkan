@@ -27,8 +27,10 @@
 //!   kernel wrote such a texture, a didModifyRange over its whole range, committed alone in its
 //!   submission, copies it in alone (no copy back, whose bytes the capture overwrites); one over
 //!   part of its range copies it back first, its texels standing around that part.
-//!   A command buffer that clears such a texture and then lets another queue's fill the buffer
-//!   reads the filled bytes in it.
+//!   Between a command buffer's write of such a texture and its own later reader of the buffer,
+//!   events let another queue's command buffer read the buffer, which sees the write, or fill it,
+//!   whose bytes stand. A command buffer that clears such a texture and then lets another queue's
+//!   fill the buffer reads the filled bytes in it.
 //! - The images a Managed buffer keeps for its released textures stay bounded: 200 textures over
 //!   ranges no two of which meet, each written and released with no reader of the device copy,
 //!   every second one released while its write waits unsubmitted behind an event wait, leave the
@@ -475,6 +477,7 @@ pub(crate) mod on_device {
         device: Device,
         buffer: Buffer,
         texture: Texture,
+        pitch: u64,
         queues: [CommandQueue; 2],
         event: Event,
         value: Cell<u64>,
@@ -502,6 +505,7 @@ pub(crate) mod on_device {
             Some(Between {
                 buffer,
                 texture,
+                pitch,
                 queues: [(); 2].map(|()| device.new_command_queue(4).expect("a queue")),
                 event: device.new_event().expect("an event"),
                 value: Cell::new(0),
@@ -533,11 +537,73 @@ pub(crate) mod on_device {
             copies(&self.device) - copied
         }
 
+        /// Copies the texture's rows of the buffer into `to`.
+        fn rows_into(&self, cb: &CommandBuffer, to: &Texture) {
+            let mut encoder = cb.blit_command_encoder().expect("an encoder");
+            let layout = BufferLayout {
+                offset: 0,
+                bytes_per_row: self.pitch,
+                bytes_per_image: 0,
+            };
+            let at = TexturePlace::default();
+            (encoder.copy_from_buffer(&self.buffer, layout, [WIDTH, HEIGHT, 1], to, at))
+                .expect("a copy");
+            encoder.end_encoding();
+        }
+
         fn fill(&self, cb: &CommandBuffer, value: u8) {
             let mut encoder = cb.blit_command_encoder().expect("an encoder");
             (encoder.fill_buffer(&self.buffer, 0..LEN, value)).expect("a fill");
             encoder.end_encoding();
         }
+    }
+
+    /// A command buffer writes a texture over a Managed buffer, signals an event, waits for
+    /// another queue's command buffer and then reads the buffer: the other queue's read between the
+    /// two sees the written texels, and its fill stands, the copy back made ahead of it and not
+    /// at the first command buffer's read, which sees the filled bytes. One copy back each, and
+    /// with the fill the filled bytes' copy in, which the first command buffer's second half takes.
+    #[test]
+    fn every_device_copies_a_managed_texture_back_ahead_of_another_queue_s_command_buffer() {
+        each_device_in_both_forms(Label::OverManagedEvents, |name, _, device| {
+            let block = (device.take_block(MemoryClass::Shared, 1))
+                .unwrap_or_else(|e| panic!("{name}: {e}"));
+            let Some(at) = Between::new(name, device, &block) else {
+                return;
+            };
+            let [seen, later, last] = [(); 3].map(|()| plain(name, &at.device, &texels(0)));
+            // The first copy in, owed from the texture's making, taken.
+            run(name, &at.queues[0], |cb| blit(cb, &at.texture, &seen));
+            let written = plain(name, &at.device, &texels(0x21));
+            let read = at.run(
+                name,
+                [
+                    &|cb| blit(cb, &written, &at.texture),
+                    &|cb| at.rows_into(cb, &seen),
+                    &|cb| at.rows_into(cb, &later),
+                ],
+            );
+            let sees = [&seen, &later].map(|t| image(name, t) == texels(0x21));
+            println!("over managed between queues: {name}: a read: {sees:?}, {read:?}");
+            let written = plain(name, &at.device, &texels(0x47));
+            let filled = at.run(
+                name,
+                [
+                    &|cb| blit(cb, &written, &at.texture),
+                    &|cb| at.fill(cb, 0xA6),
+                    &|cb| at.rows_into(cb, &later),
+                ],
+            );
+            // And the buffer keeps them.
+            run(name, &at.queues[0], |cb| at.rows_into(cb, &last));
+            let stands = [&later, &last].map(|t| image(name, t) == vec![0xA6; TEXELS]);
+            println!("over managed between queues: {name}: a fill: {stands:?}, {filled:?}");
+            assert_eq!((sees, read), ([true; 2], 1), "{name}: a read between");
+            assert_eq!((stands, filled), ([true; 2], 2), "{name}: a fill between");
+            let device = at.device.clone();
+            drop((at, seen, later, last, written));
+            (device.release_block(block)).unwrap_or_else(|e| panic!("{name}: {e}"));
+        });
     }
 
     /// A command buffer's first use of a texture over a Managed buffer is a pass that clears it;

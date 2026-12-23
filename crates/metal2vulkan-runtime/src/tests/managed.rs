@@ -3337,10 +3337,10 @@ pub(crate) mod on_device {
         });
     }
 
-    /// A blit copy whose command buffer cannot begin fails before it takes anything owed: W
-    /// copies a pattern into the texture over a Managed buffer in an image of its own
-    /// ([`over_texture`]) and signals an event; the copy of the whole buffer that follows, in the
-    /// segment the signal begins, fails once at the begin of its command buffer
+    /// A blit copy whose command buffer cannot begin fails before it takes anything owed: W copies
+    /// a pattern into the texture over a Managed buffer in an image of its own ([`over_texture`])
+    /// and waits for an event's value the host set before; the copy of the whole buffer that
+    /// follows, in the segment the wait begins, fails once at the begin of its command buffer
     /// (`Core::fail_begins`) with [`Error::Vulkan`], and the same copy encoded again reads W's
     /// pattern in the texture's rows: the copy back W's write owes is still owed to it. The form
     /// and what the copy read are printed.
@@ -3356,11 +3356,12 @@ pub(crate) mod on_device {
             write(&pattern, 0, &vec![0x3C; over_rows(&bytes).len()]);
             let copied = (device.new_buffer(cpu.id, OVER_LEN, OVER_LEN, Some(0)))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
-            let event = (device.new_event()).unwrap_or_else(|error| panic!("{name}: {error}"));
+            let event = device.new_shared_event().expect("a shared event");
+            event.set_signaled_value(1);
             let queue = device.new_command_queue(16).expect("a queue");
             let writer = queue.command_buffer().expect("a command buffer");
             write_over(&writer, &texture, &pattern);
-            (writer.encode_signal_event(&event, 1)).expect("a signal");
+            (writer.encode_wait_for_event(event.as_event(), 1)).expect("a wait");
             let mut blit = writer.blit_command_encoder().expect("an encoder");
             let core = device.core();
             core.fail_begins

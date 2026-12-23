@@ -814,7 +814,8 @@ pub(crate) struct Segment {
     pub(crate) managed_written: Vec<Arc<BufferInner>>,
     /// The textures over a Managed buffer's device copy in an image of their own that its
     /// commands wrote, each with whether its copy back is owed, no later command of the command
-    /// buffer having taken it: its submission settles them (`crate::over::ManagedOvers`).
+    /// buffer, before it next signals an event, having taken it: its submission settles them
+    /// (`crate::over::ManagedOvers`).
     pub(crate) managed_wrote: Vec<(Arc<TextureInner>, bool)>,
     /// The Managed buffers with textures over their device copies that its commands reach: the
     /// upload that leads its submission takes the copies back owed to them by writes submitted
@@ -3596,9 +3597,11 @@ impl Building {
 
     /// A command reaches `buffer`'s device copy: where it is a Managed buffer with textures over
     /// it in images of their own, the copies back owed by this command buffer's writes of them
-    /// before the command, taken, into `backs`, for the command's own commands to make first; the
-    /// upload that leads the segment's submission takes those owed by other command buffers'
-    /// writes submitted before it (`crate::over::ManagedOvers`).
+    /// since it last signalled an event, taken, into `backs`, for the command's own commands to
+    /// make first; the upload that leads the segment's submission takes those owed by other
+    /// writes submitted before it (`crate::over::ManagedOvers`). A write from before a signal is
+    /// one of those: another queue's reader or writer the signal let go comes between, and takes
+    /// the copy back where it goes first.
     pub(crate) fn managed_reach(
         &mut self,
         buffer: &impl BufferObject,
@@ -3608,7 +3611,9 @@ impl Building {
             return;
         };
         let mut own = Vec::new();
-        for segment in &mut self.gpu.segments {
+        let since =
+            (self.gpu.segments.iter_mut().rev()).take_while(|segment| segment.signals.is_empty());
+        for segment in since {
             for (texture, owes) in &mut segment.managed_wrote {
                 let over = texture
                     .managed_over()
@@ -3628,8 +3633,8 @@ impl Building {
 
     /// A command writes `texture`: where it is over a Managed buffer's device copy in an image of
     /// its own, it owes its copy back to the later commands of the command buffer that reach the
-    /// buffer, and from the segment's submission, where none of them took it, to the readers
-    /// submitted after (`crate::over::ManagedOvers`).
+    /// buffer before it signals an event, and from the segment's submission, where none of them
+    /// took it, to the readers submitted after (`crate::over::ManagedOvers`).
     pub(crate) fn wrote_texture_managed(&mut self, texture: &impl TextureObject) {
         let Some(buffer) = texture.managed_over() else {
             return;

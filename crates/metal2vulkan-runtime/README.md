@@ -3271,8 +3271,9 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
     buffer, an indirect dispatch whose arguments lie in it, a blit from or into it, a copy into
     another texture over a range that meets its, a `synchronize_resource`, a capture of a range
     over it, ahead of its copies): a reader in the
-    write's own command buffer, recorded after the write, makes it in its own commands; any other
-    reader, whichever was encoded first, takes it in the upload that leads its submission, which
+    write's own command buffer, recorded after the write with no event signalled between them, makes
+    it in its own commands; any other reader, whichever was encoded first, takes it in the upload
+    that leads its submission, which
     runs before the submission's commands, only once the write's segment was submitted, so a
     reader committed before the write on its queue runs ahead of it and leaves it owed, and a
     reader whose group held holds the write ahead of it leads its own group, the write submitted
