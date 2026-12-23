@@ -422,9 +422,7 @@ fn filtered(
     let Some(key) = lowered(cx, s) else {
         return Err(cx.fail("a decoded filter of no slot"));
     };
-    let Some(identity) = cx.plan.families.sampler.identity.get(&key).copied() else {
-        return Err(cx.fail(format!("combined binding {key:?} has no identity sampling")));
-    };
+    let identity = super::emit::slot_sampling(cx, key.texture, key.compare)?;
     let (element, bits) = crate::lower::texture::identity_id(cx, fb, key.texture)?;
     let word = match super::chroma::sampler_word(cx, fb, s)? {
         Word::Known(w) => fb.u32_value(w)?,

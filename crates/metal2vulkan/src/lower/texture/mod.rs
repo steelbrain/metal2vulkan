@@ -1031,10 +1031,7 @@ pub fn declare(
     // (`fragment::color`'s `PushField::FetchedPlane`).
     let slots = &plan.families.texture.slots;
     let samplers = &plan.families.sampler;
-    let sampled = |index: u32| {
-        (samplers.identity.keys()).any(|k| k.texture == index)
-            || (samplers.slot_sampler_identity.keys()).any(|k| k.texture == index)
-    };
+    let sampled = |index: u32| samplers.sampled_slots().any(|(slot, _)| slot == index);
     if plan.families.access.heap_two_plane
         || (slots.iter()).any(|(&i, s)| s.two_plane && (s.decl.is_some() || sampled(i)))
         || !plan.families.fragment.plane_fetches.is_empty()
@@ -1042,7 +1039,7 @@ pub fn declare(
         d.planes = Some(planes::declare(mb, plan.stage)?);
     }
     // And each sampled slot's class (`sampler::IdentitySampling`), which no read declares.
-    for i in (samplers.identity.values()).chain(samplers.slot_sampler_identity.values()) {
+    for (_, i) in samplers.sampled_slots() {
         if let std::collections::btree_map::Entry::Vacant(e) = d.heap.entry(i.class) {
             e.insert(heap_array(mb, plan.stage, i.class, i.image)?);
         }

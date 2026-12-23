@@ -608,10 +608,7 @@ pub(super) fn sampled_parts(
         }
         // The slot's image, through the element of the sampler handle's table entry.
         Source::SlotSampler { key, sampler } => {
-            let identity = &cx.plan.families.sampler.slot_sampler_identity;
-            let Some(i) = identity.get(&key).copied() else {
-                return Err(cx.fail(format!("slot sampler {key:?} has no identity sampling")));
-            };
+            let i = slot_sampling(cx, key.texture, key.compare)?;
             let g = sampler_array(cx, i.use_)?;
             let img = slot_image(cx, fb, key.texture, i.class)?;
             let sampler = heap_sampler(cx, fb, sampler, g)?;
@@ -620,9 +617,7 @@ pub(super) fn sampled_parts(
         // The heap element through the slot's or constexpr sampler's element of the set-1 sampler
         // array of the use, as a texture slot's sampling reads it.
         Source::Heap { handle, key } => {
-            let Some(use_) = cx.plan.families.sampler.heap_identity.get(&key).copied() else {
-                return Err(cx.fail(format!("heap sampler {key:?} has no identity use")));
-            };
+            let use_ = heap_use(cx, key.group, key.compare)?;
             let element = sampled_heap_element(cx, fb, (key.group, handle), padded)?;
             let sampler = identity_sampler(cx, fb, key.sampler, use_)?;
             Ok(of_element(&element, sampler))
@@ -632,9 +627,8 @@ pub(super) fn sampled_parts(
             sampler,
             key,
         } => {
-            let Some(g) = cx.decl.families.sampler.heap_samplers.get(&key).copied() else {
-                return Err(cx.fail(format!("argument sampler array {key:?} is not declared")));
-            };
+            let use_ = heap_use(cx, key.group, key.compare)?;
+            let g = sampler_array(cx, use_)?;
             let element = sampled_heap_element(cx, fb, (key.group, handle), padded)?;
             let sampler = heap_sampler(cx, fb, sampler, g)?;
             Ok(of_element(&element, sampler))
@@ -647,14 +641,7 @@ pub(super) fn sampled_parts(
             key,
             ..
         } => {
-            let Some(use_) = (cx.plan.families.sampler.heap_array_identity)
-                .get(&key)
-                .copied()
-            else {
-                return Err(cx.fail(format!(
-                    "constexpr sampler array {key:?} has no identity use"
-                )));
-            };
+            let use_ = heap_use(cx, key.group, key.compare)?;
             let g = sampler_array(cx, use_)?;
             let element = sampled_heap_element(cx, fb, (key.group, handle), padded)?;
             let index = identity_element(cx, fb, sampler, key, use_)?;
@@ -1171,6 +1158,24 @@ fn sampler_id(cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>, n: u32) -> BRes
     cx.push_field(fb, crate::pipeline::sym::PushField::SlotGuestBase(slot))
 }
 
+/// What a sampling of texture slot `texture`, with comparison or without, reads.
+pub(super) fn slot_sampling(
+    cx: &mut EmitCx<'_>,
+    texture: u32,
+    compare: bool,
+) -> BResult<super::IdentitySampling> {
+    let samplings = &cx.plan.families.sampler.slot_samplings;
+    (samplings.get(&(texture, compare)).copied())
+        .ok_or_else(|| cx.fail(format!("texture slot {texture} has no planned sampling")))
+}
+
+/// The sampler array's use a sampling of heap group `group`, with comparison or without, reads.
+fn heap_use(cx: &mut EmitCx<'_>, group: u32, compare: bool) -> BResult<SamplerUse> {
+    let uses = &cx.plan.families.sampler.heap_uses;
+    (uses.get(&(group, compare)).copied())
+        .ok_or_else(|| cx.fail(format!("heap group {group} has no planned sampling")))
+}
+
 /// Under the identity domains, the image of combined binding `key`, loaded in the open block: the
 /// texture slot's element of its class's set-1 array at the index its pushed resource ID holds,
 /// with the binding's identity sampling ([`super::IdentitySampling`]).
@@ -1179,9 +1184,7 @@ pub(super) fn identity_image(
     fb: &mut FunctionBuilder<'_>,
     key: super::BindingKey,
 ) -> BResult<(SValue, super::IdentitySampling)> {
-    let Some(i) = cx.plan.families.sampler.identity.get(&key).copied() else {
-        return Err(cx.fail(format!("combined binding {key:?} has no identity sampling")));
-    };
+    let i = slot_sampling(cx, key.texture, key.compare)?;
     Ok((slot_image(cx, fb, key.texture, i.class)?, i))
 }
 
@@ -1222,7 +1225,7 @@ fn heap_sampler(
 
 /// The set-1 sampler array of use `use_`.
 pub(crate) fn sampler_array(cx: &mut EmitCx<'_>, use_: SamplerUse) -> BResult<GlobalId> {
-    match cx.decl.families.sampler.identity.get(&use_) {
+    match cx.decl.families.sampler.arrays.get(&use_) {
         Some(&samplers) => Ok(samplers),
         None => Err(cx.fail(format!("the sampler array of {use_:?} is not declared"))),
     }

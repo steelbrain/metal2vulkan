@@ -47,8 +47,8 @@ pub(crate) fn texture_slot(plan: &Plan, index: u32) -> ResourceSlot {
     let class = match plan.families.texture.slots[&index].decl {
         Some(decl) => crate::lower::texture::identity_class(&decl)
             .unwrap_or_else(|| panic!("texture slot {index} has no identity class: {decl:?}")),
-        None => (plan.families.sampler.identity.iter())
-            .find(|(key, _)| key.texture == index)
+        None => (plan.families.sampler.sampled_slots())
+            .find(|(slot, _)| *slot == index)
             .map(|(_, i)| i.class)
             .unwrap_or_else(|| panic!("texture slot {index} is neither declared nor sampled")),
     };

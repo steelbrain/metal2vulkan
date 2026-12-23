@@ -79,8 +79,7 @@ fn key(cx: &mut EmitCx<'_>, a: &Sampling) -> BResult<BindingKey> {
 /// The image facts of the binding sampling `a` reads: its identity sampling's.
 fn image_facts(cx: &mut EmitCx<'_>, a: &Sampling) -> BResult<CombinedImage> {
     let key = key(cx, a)?;
-    let image = (cx.plan.families.sampler.identity.get(&key)).map(|i| i.combined());
-    image.ok_or_else(|| cx.fail(format!("combined binding {key:?} is not declared")))
+    Ok(super::emit::slot_sampling(cx, key.texture, key.compare)?.combined())
 }
 
 /// The bicubic sample every arm of a shared switch takes ([`Sampling::shared_shape`]).
