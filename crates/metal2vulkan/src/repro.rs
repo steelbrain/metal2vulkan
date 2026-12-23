@@ -5,9 +5,8 @@
 //! A bundle holds the input (`input.metallib`, `input.air`, `input.ll` or `input.bin`), the device
 //! file (`profile.json`, which `--profile` reads, or `device.json`, which `--device` reads: a
 //! [`ReproDevice`]), the descriptor files the command names (`stage-input.json`,
-//! `vertex-descriptor.json`), the command (`repro-command.txt`, and `repro.sh`, which runs it from
-//! the bundle's directory) and `failure.txt`: why it failed, and each part of the request the
-//! command does not replay ([`ReproBundle::unreplayed`]).
+//! `vertex-descriptor.json`, `tessellation.json`), the command (`repro-command.txt`, and
+//! `repro.sh`, which runs it from the bundle's directory) and `failure.txt`: why it failed.
 //!
 //! A bundle's directory is named by its content ([`ReproBundle::key`]):
 //! `metal2vulkan-repro-<16 hex digits>`. It is written under a temporary name and renamed, so a
@@ -60,24 +59,18 @@ pub struct ReproBundle<'a> {
     input_hash: Hash256,
     files: Vec<(String, Vec<u8>)>,
     options: Vec<String>,
-    unreplayed: Vec<String>,
     failure: String,
 }
 
 impl<'a> ReproBundle<'a> {
     /// A bundle of `input`, its file named `input_name`, and nothing else yet.
     pub fn new(input_name: impl Into<String>, input: &'a [u8]) -> ReproBundle<'a> {
-        ReproBundle::hashed(input_name.into(), input, Sha256::digest(input).into())
-    }
-
-    fn hashed(input_name: String, input: &'a [u8], input_hash: Hash256) -> ReproBundle<'a> {
         ReproBundle {
-            input_name,
+            input_name: input_name.into(),
             input,
-            input_hash,
+            input_hash: Sha256::digest(input).into(),
             files: Vec::new(),
             options: Vec::new(),
-            unreplayed: Vec::new(),
             failure: String::new(),
         }
     }
@@ -97,8 +90,7 @@ impl<'a> ReproBundle<'a> {
         self
     }
 
-    /// This bundle with `text` its `failure.txt`, before the list of what the command does not
-    /// replay.
+    /// This bundle with `text` its `failure.txt`.
     pub fn failure(mut self, text: impl Into<String>) -> ReproBundle<'a> {
         self.failure = text.into();
         self
@@ -113,18 +105,6 @@ impl<'a> ReproBundle<'a> {
         ];
         words.extend(self.options.iter().cloned());
         shell_join(&words)
-    }
-
-    /// What the command does not replay of the request: each a field and its value, or a note.
-    pub fn unreplayed(&self) -> &[String] {
-        &self.unreplayed
-    }
-
-    /// The bytes the bundle writes.
-    pub fn size(&self) -> u64 {
-        let files: usize = self.files.iter().map(|(_, bytes)| bytes.len()).sum();
-        (self.input.len() + files + self.failure_text().len() + 2 * self.command().len() + 64)
-            as u64
     }
 
     /// The SHA-256 of what the bundle holds: its input's (by the input's own hash), each file's,
@@ -154,19 +134,11 @@ impl<'a> ReproBundle<'a> {
         format!("metal2vulkan-repro-{digits}")
     }
 
-    /// `failure.txt`: the failure text, then what the command does not replay.
+    /// `failure.txt`: the failure text, its last line ended.
     fn failure_text(&self) -> String {
         let mut text = self.failure.clone();
         if !text.is_empty() && !text.ends_with('\n') {
             text.push('\n');
-        }
-        if !self.unreplayed.is_empty() {
-            text.push_str("\nnot replayed by the command:\n");
-            for line in &self.unreplayed {
-                text.push_str("  ");
-                text.push_str(line);
-                text.push('\n');
-            }
         }
         text
     }

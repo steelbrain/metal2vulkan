@@ -338,7 +338,7 @@ fn compile(args: &Args, device: &Device, library: &Library) -> Result<Compiled, 
             if render_options {
                 return Err(Failure::new(
                     "a kernel takes no render pipeline option (--fragment, --vertex-descriptor, \
-                     --depth-format, --stencil-format, --raster-samples, \
+                     --tessellation, --depth-format, --stencil-format, --raster-samples, \
                      --vertex-amplification-count)",
                 ));
             }
