@@ -5114,7 +5114,8 @@ running until the same deadline, and no write begins past it, whether a creation
 earlier waits took the time: it is skipped (`Metrics::pipeline_cache_writes_skipped`). A write
 begun before the deadline runs to its end, and where it ends past it quiesce answers false. It frees nothing: every block's memory and mapping stays valid until
 the process ends. After it, no runtime thread touches a block; later calls that need a thread
-return `Error::Quiesced`. It answers true once the GPU went idle and every thread ended in time,
+return `Error::Quiesced`, and so does a thread waiting in `CommandQueue::command_buffer` for a
+place in its queue. It answers true once the GPU went idle and every thread ended in time,
 and false at once in a handler or a listener, whose thread cannot wait for itself. A second call
 returns at once, with the first call's answer, or false while the first still runs. After a true
 answer, the last handle dropped on the consumer's thread tears the device down in that drop:

@@ -111,8 +111,9 @@ impl Device {
 
 impl CommandQueue {
     /// `commandBuffer`: waits, as Metal does, while the queue's maximum count of its command
-    /// buffers are made and not yet completed. `commandBufferWithUnretainedReferences` is the same
-    /// call: what a command buffer keeps is one reference per object it uses.
+    /// buffers are made and not yet completed, or until [`Device::quiesce`], which ends the wait.
+    /// `commandBufferWithUnretainedReferences` is the same call: what a command buffer keeps is one
+    /// reference per object it uses.
     ///
     /// Err: [`Error::Quiesced`]; [`Refusal::WaitOnOwnThread`] in a handler or a listener of its
     /// device where the queue's maximum count are made and not yet completed.
@@ -241,6 +242,14 @@ impl QueueInner {
     /// The device, while it lives.
     pub(crate) fn core(&self) -> Option<Arc<Core>> {
         self.core.upgrade()
+    }
+
+    /// The device closed: every thread waiting in [`CommandQueue::command_buffer`] for a place
+    /// looks again, and finds it so. The lock is taken once, so one that read the device open is
+    /// asleep by the wake.
+    pub(crate) fn wake_waiters(&self) {
+        drop(lock(&self.live));
+        self.room.notify_all();
     }
 
     /// A command buffer of the queue retired, or was dropped uncommitted: its place goes back,

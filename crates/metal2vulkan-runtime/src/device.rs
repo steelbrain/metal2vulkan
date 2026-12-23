@@ -1992,7 +1992,9 @@ impl Device {
     /// It frees nothing: every allocation's memory and mapping stays valid until the process ends,
     /// or until the device's last handle drops, which then frees it without the hook. Later calls
     /// that need a runtime thread return [`Error::Quiesced`]: taking a block, a command buffer,
-    /// an enqueue or commit, a zeroed Private buffer, and a listener.
+    /// an enqueue or commit, a zeroed Private buffer, and a listener. So does a call already
+    /// waiting in [`CommandQueue::command_buffer`](crate::CommandQueue::command_buffer) for a
+    /// place in its queue.
     ///
     /// The consumer then ends the process with `_exit`, whatever it answered: `exit()` with a live
     /// device is supported on no device (a driver's own exit teardown can fault after work ran;
@@ -2188,6 +2190,11 @@ fn halt(
         Err(halt) => return (halt == HALTED_IDLE, threads),
     }
     core.closed.store(true, Ordering::Release);
+    // A thread waiting for a queue's place finds the device closed.
+    let queues: Vec<_> = core.work.lock().queues().collect();
+    for queue in queues {
+        queue.wake_waiters();
+    }
     let Threads {
         blocks,
         submit,
