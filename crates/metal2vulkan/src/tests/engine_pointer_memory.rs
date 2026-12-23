@@ -1259,10 +1259,8 @@ fn check_round_trip(bc: &[u8], form: &str, want_volatile: &(ByClass, ByClass)) {
         let want_volatile = (buffer(&want_volatile.0), buffer(&want_volatile.1));
         assert_eq!(volatiles(&m), want_volatile, "{what}");
         assert_eq!(uses(&plan, "access.pointer.ptrtoint"), 1, "{what}");
-        // `p` is stored in its static form; the null constant, on a device with device addresses
-        // (every device the one form compiles for), is the dynamic family's.
-        assert_eq!(uses(&plan, "access.pointer.store_pointer"), 1, "{what}");
-        assert_eq!(uses(&plan, "access.dynamic.store_pointer"), 1, "{what}");
+        // `p` and the null constant.
+        assert_eq!(uses(&plan, "access.pointer.store_pointer"), 2, "{what}");
         assert_eq!(
             uses(&plan, "access.pointer.store_pointer.arena"),
             1,

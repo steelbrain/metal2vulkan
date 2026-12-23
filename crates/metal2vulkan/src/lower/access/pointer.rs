@@ -40,11 +40,13 @@
 //!
 //! **Stored and converted pointers** ([`PointerValue::ToInt`], [`PointerValue::StorePointer`]).
 //! An escaping slot root stays static (`memory::plan`), so `ptrtoint` of a static fat pointer is
-//! its Metal address as above, truncated to the integer's width (a `bool` its low bit), and a
-//! stored one is that address as an 8-byte leaf (stored pointers are guest addresses) through its
-//! destination, as `dynamic` stores a wide pointer's: a static-root pointer, a wide pointer (a
-//! pointer loaded from memory or made from an integer, at the address it holds), or a pointer cell
-//! in an arena (an open cell, whose bytes are read at an offset only the run knows).
+//! its Metal address as above, a wide pointer's the address it holds and null's 0, truncated to the
+//! integer's width (a `bool` its low bit), and a stored one is that address as an 8-byte leaf
+//! (stored pointers are guest addresses) through its destination (`dynamic::source`): a static-root
+//! pointer, a wide pointer (a pointer loaded from memory or made from an integer, at the address it
+//! holds), or a pointer cell in an arena (an open cell, whose bytes are read at an offset only the
+//! run knows). A pointer into the constant blob or a typed constant has no Metal address and is
+//! refused.
 //!
 //! **Handles of the other families.** A command buffer, pipeline state, acceleration structure, or
 //! function table loaded from an argument buffer, or any access-family instruction on one, is
@@ -137,10 +139,10 @@ pub enum PointerValue {
         a: Addr,
         b: Addr,
     },
-    /// `ptrtoint` of a static fat pointer to `i<bits>`.
+    /// `ptrtoint` of a buffer pointer to `i<bits>` (at most 64): its address, truncated.
     ToInt { of: Addr, bits: u8 },
-    /// A static fat pointer stored as its 8-byte Metal address through a static-root pointer, a
-    /// wide pointer, or an arena's pointer cell.
+    /// A buffer pointer stored as its 8-byte Metal address through a static-root pointer, a wide
+    /// pointer, or an arena's pointer cell.
     StorePointer { to: Box<Source>, value: Addr },
 }
 
@@ -578,9 +580,8 @@ fn address(cx: &mut SelectCx<'_>, v: Value, k: &Kind, m: &mut Meter) -> Result<A
     }
 }
 
-/// Select `icmp pred a, b` of device or constant pointers, or `None` for a compare another
-/// module selects: of thread or threadgroup pointers (the arena family's), and of wide pointers
-/// with each other or with null (`dynamic`).
+/// Select `icmp pred a, b` of device or constant pointers, or `None` for one of thread or
+/// threadgroup pointers, which the arena family selects.
 fn compare(
     cx: &mut SelectCx<'_>,
     pred: IntPredicate,
@@ -593,7 +594,6 @@ fn compare(
     }
     let (ka, kb) = (kind(cx, a)?, kind(cx, b)?);
     Ok(Some(match (&ka, &kb) {
-        (Kind::Wide, Kind::Wide | Kind::Null) | (Kind::Null, Kind::Wide) => return Ok(None),
         (Kind::Blob, Kind::Blob) if unsigned_or_equality(pred) => PointerValue::CompareOffsets {
             pred,
             a: Offset::Local(blob::blob_ptr(cx, a)?),
@@ -639,52 +639,21 @@ fn compare(
     }))
 }
 
-/// Whether stored or converted pointer `v` takes the static form here: a static fat pointer, whose
-/// root stays static where it escapes (`memory::plan`). Every other pointer is `dynamic`'s (or
-/// refused there).
-fn static_escape(cx: &SelectCx<'_>, v: Value) -> Result<Option<Kind>, Error> {
-    if !buffer_space(cx, v) {
-        return Ok(None);
-    }
-    Ok(match kind(cx, v) {
-        Ok(Kind::Fat) => Some(Kind::Fat),
-        _ => None,
-    })
-}
-
-/// A store of pointer `val` (taking the static form) through `ptr`: a leaf store of its
-/// address through a static-root destination, at the address a wide one holds, or into an arena's
-/// pointer cell (`dynamic::store_destination`). A destination in the blob, a typed object or a
-/// constant global is refused.
+/// A store of buffer pointer `val` through `ptr`: a leaf store of its address where
+/// `dynamic::source` finds the destination.
 fn store_pointer(
     cx: &mut SelectCx<'_>,
     val: Value,
-    k: Kind,
     ptr: Value,
     align: Option<Align>,
     m: &mut Meter,
 ) -> Result<PointerValue, Error> {
+    let k = kind(cx, val)?;
     let ty = cx
         .value_ty(val)
         .ok_or_else(|| cx.invariant("a stored pointer without a type"))?;
     let leaf = dynamic::pointer_leaf(cx, ty, align)?;
-    let to = match cx.memory.repr(ptr) {
-        Some(Repr::BufPtr { wide: false, .. }) => {
-            let (targets, null, in_blob) = buffer_roots(cx, ptr, m)?;
-            if in_blob {
-                return Err(refuse(AccessCause::ConstantAddress));
-            }
-            let roots = (targets, null, false);
-            Source::Static(super::access_with_leaf(
-                cx,
-                ptr,
-                leaf,
-                roots,
-                (true, false),
-            )?)
-        }
-        _ => dynamic::store_destination(cx, ptr, leaf)?,
-    };
+    let to = dynamic::source(cx, ptr, leaf, (true, false), m)?;
     Ok(PointerValue::StorePointer {
         to: Box::new(to),
         value: address(cx, val, &k, m)?,
@@ -713,10 +682,8 @@ pub fn select(
         InstKind::Cast {
             op: CastOp::PtrToInt,
             v,
-        } => {
-            let Some(k) = static_escape(cx, *v)? else {
-                return Ok(None);
-            };
+        } if buffer_space(cx, *v) => {
+            let k = kind(cx, *v)?;
             let bits = match cx.entry.module.types().get(inst.ty) {
                 Some(Type::Int(b @ 1..=64)) => *b,
                 _ => return Err(refuse(AccessCause::PointerInteger)),
@@ -732,10 +699,7 @@ pub fn select(
             align,
             volatile: false,
             atomic: None,
-        } => match static_escape(cx, *val)? {
-            Some(k) => store_pointer(cx, *val, k, *ptr, *align, m).map(Some),
-            None => Ok(None),
-        },
+        } if buffer_space(cx, *val) => store_pointer(cx, *val, *ptr, *align, m).map(Some),
         _ => Ok(None),
     }
 }
@@ -1072,14 +1036,7 @@ pub fn emit(
         }
         PointerValue::StorePointer { to, value } => {
             let v = emit_address(cx, fb, value)?;
-            match &**to {
-                Source::Static(to) => {
-                    let p = cx.operand(fb, to.ptr)?;
-                    let m = fat_part(fb, p, 1)?;
-                    super::emit::access_at(cx, fb, to, p, m, Some(v))?;
-                }
-                to => dynamic::emit_store_word(cx, fb, to, v)?,
-            }
+            dynamic::emit_source(cx, fb, to, Some(v))?;
             return Ok(());
         }
     };

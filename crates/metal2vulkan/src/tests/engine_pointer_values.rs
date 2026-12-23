@@ -1059,10 +1059,8 @@ fn check_convert(bc: &[u8], form: &str, want_volatile: &(ByClass, ByClass)) {
         // The pointers are stored through `b0`, a storage view where the device binds a kernel's
         // buffers and reached at its address elsewhere; the stores' names carry its reach.
         assert_eq!(uses(&plan, "access.pointer.ptrtoint"), 3, "{what}");
-        // `b1 + 12` is stored in its static form; the null constant, on a device with device
-        // addresses (every device the one form compiles for), is the dynamic family's.
-        assert_eq!(uses(&plan, "access.pointer.store_pointer"), 1, "{what}");
-        assert_eq!(uses(&plan, "access.dynamic.store_pointer"), 1, "{what}");
+        // `b1 + 12` and the null constant.
+        assert_eq!(uses(&plan, "access.pointer.store_pointer"), 2, "{what}");
         // Each stored address is two words through `b0`'s storage view, and one `u64` at its
         // device address.
         let b0 = (plan.slots.iter().flatten())
