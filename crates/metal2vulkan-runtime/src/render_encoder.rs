@@ -5832,9 +5832,9 @@ impl RenderCommandEncoder {
         let commands = execution.is_some();
         // What a draw reaches that each draw looks at again: an attachment of its pass through a
         // texture, a Managed buffer's device copy or a texture over one, or, while a texture over
-        // a buffer in an image of its own lives (`crate::over`), such a texture bound, memory
-        // reached through an address outside its resources, or buffers read while such a texture
-        // the segment used has its image ahead of its buffer.
+        // a buffer in an image of its own lives (`crate::over`), such a texture bound or declared,
+        // or buffers read, or memory reached through an address outside its resources, while such a
+        // texture the segment used has its image ahead of its buffer.
         // An indirect draw's arguments, an execution's range buffer and a patch draw's factor
         // buffer are its reads as an index buffer is an indexed draw's.
         let arguments = match call {
@@ -5845,12 +5845,23 @@ impl RenderCommandEncoder {
         };
         let factors = (self.factors.as_ref()).filter(|_| patches && !commands);
         let overs = building.copies_over()
-            && (draws.reads_unbound
-                || commands
-                || draws.writes_unbound
-                || self.tables.iter().any(|tables| tables.copied > 0)
+            && (self.tables.iter().any(|tables| tables.copied > 0)
                 || self.declared.copied > 0
                 || building.overs_ahead());
+        // What a draw that reaches memory through an address would look at, it need not: no slot
+        // and no declaration names such a texture.
+        #[cfg(debug_assertions)]
+        assert!(
+            overs
+                || !building.copies_over()
+                || (slots(draws, &self.tables, &self.declared.each, true, false)).all(
+                    |(reached, _)| match reached {
+                        Reached::Texture(texture) => over::copied(Some(texture)) == 0,
+                        _ => true,
+                    }
+                ),
+            "a texture over a buffer the draw's encoder did not count"
+        );
         // While no texture over a Managed buffer's device copy in an image of its own lives, no
         // Managed buffer a draw reaches has one to look at.
         let each = reads.is_some()
