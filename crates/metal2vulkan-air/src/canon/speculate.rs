@@ -837,6 +837,11 @@ pub(super) fn expand(
     (param_tys, params): (&[TypeId], &[Param]),
     m: &mut Meter,
 ) -> Result<(Body, bool), Error> {
+    // Only an arm's group operation makes either answer.
+    let groups = |i: &InstKind| matches!(i.air_call(), Some((_, AirIntrinsic::Group(g), _)) if speculated(g.scope, g.op));
+    if !body.insts.iter().any(|(_, i)| groups(&i.kind)) {
+        return Ok((body, false));
+    }
     let found = analysed(&body, (types, consts), (param_tys, params), m)?;
     let unmeasured = found
         .values()

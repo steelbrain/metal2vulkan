@@ -4,6 +4,8 @@
 use super::speculate::{decisions, expand, Decision};
 use super::tests::air_call;
 use crate::budget::tests::meter;
+use crate::budget::{Budget, Meter};
+use crate::error::{Error, Limit};
 use crate::graph::{Cfg, DomTree};
 use crate::ir::build::{FunctionBuilder, ModuleBuilder};
 use crate::ir::{
@@ -58,15 +60,17 @@ impl Built {
     /// The expanded body and whether `expand` reports a branch of a group operation no
     /// measurement decides.
     fn expanded_noting(self) -> (Body, bool) {
-        let mut m = meter();
+        self.expanded_under(&mut meter()).unwrap()
+    }
+
+    fn expanded_under(self, m: &mut Meter) -> Result<(Body, bool), Error> {
         let params = self.params();
         expand(
             self.body,
             (&self.types, &self.consts),
             (&self.param_tys, &params),
-            &mut m,
+            m,
         )
-        .unwrap()
     }
 }
 
@@ -623,6 +627,21 @@ fn an_arm_without_such_an_operation_is_left() {
     let b = triangle(|f, t| chain(f, t, 3));
     assert_eq!(b.decisions(), [Decision::Speculated]);
     assert_eq!(conditional_branches(&b.expanded()), 1);
+}
+
+/// A body with no such operation costs `expand` no work unit: it folds no branch of it.
+#[test]
+fn a_body_without_such_an_operation_is_not_analysed() {
+    let under = |b: Built| {
+        let mut m = Meter::with_caps(&Budget::default(), 0, u64::MAX);
+        b.expanded_under(&mut m).map(|(_, unmeasured)| unmeasured)
+    };
+    assert_eq!(under(triangle(|f, t| chain(f, t, 3))), Ok(false));
+    let grouped = under(triangle(|f, t| {
+        let x = chain(f, t, 3);
+        first(f, t, x)
+    }));
+    assert_eq!(grouped, Err(Error::LimitExceeded(Limit::WorkUnits)));
 }
 
 /// An address computation in the arm: no measurement covers its count, so the arm is left.
