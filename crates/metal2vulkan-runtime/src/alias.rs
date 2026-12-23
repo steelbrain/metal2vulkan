@@ -52,8 +52,11 @@
 //! that used one of the placement's links before the use ends first, so the move never goes ahead
 //! of that use; inside a rendering nothing ends, and the check goes at the head of the segment
 //! the pass is in. Each heap placement keeps the number of the last commands that used it
-//! ([`Placement::used_by`]), linked or not, so a use made before the link is found too. Then the
-//! segment's writes apply, in their order.
+//! ([`Placement::used_by`]), linked or not, so a use made before the link is found too. Commands
+//! keep them only while a placement of the device takes part (`crate::hazard::HeapIds::look`), so a
+//! program none of whose heap resources meet pays one test a command. A segment with a command from
+//! before that, or from between two such times, has uses nothing kept: any link may have been used
+//! in it, and a check ends it. Then the segment's writes apply, in their order.
 //!
 //! A buffer's write over a texture's moves nothing, but the barrier before it must reach every
 //! write of memory and not a shader's alone: [`takes_over`] finds such a write by the numbers the
@@ -287,7 +290,9 @@ impl Placement {
                 shared: Arc::clone(&place.shared),
             };
             theirs.push(link, texture);
-            other.linked.store(true, Relaxed);
+            if !other.linked.swap(true, Relaxed) {
+                heap.linked(true);
+            }
             let link = Link {
                 place: Arc::downgrade(other),
                 shared: Arc::clone(&other.shared),
@@ -297,7 +302,7 @@ impl Placement {
         if !met.is_empty() {
             place.shared.stale.store(texture, Relaxed);
             place.linked.store(true, Relaxed);
-            heap.met();
+            heap.linked(true);
             *lock(&place.links) = links;
             if texture {
                 place.unmoved.store(true, Relaxed);
@@ -374,8 +379,9 @@ impl Placement {
     pub(crate) fn overwritten(&self) {
         let _links = lock(&self.links);
         self.shared.stale.store(true, Relaxed);
-        self.linked.store(true, Relaxed);
-        self.heap.met();
+        if !self.linked.swap(true, Relaxed) {
+            self.heap.linked(true);
+        }
     }
 
     /// Its write, in the order the device's one queue runs it, after its move where it owed one:
@@ -389,8 +395,8 @@ impl Placement {
             link.shared.stale.store(true, Relaxed);
             link.shared.over.store(true, Relaxed);
         }
-        if !links.take_part() {
-            self.linked.store(false, Relaxed);
+        if !links.take_part() && self.linked.swap(false, Relaxed) {
+            self.heap.linked(false);
         }
     }
 }
@@ -413,6 +419,9 @@ impl Drop for Placement {
                 .filter_map(|link| link.place.upgrade())
                 .collect()
         };
+        if *self.linked.get_mut() {
+            self.heap.linked(false);
+        }
         if unmoved {
             self.heap.unmoved(false);
         }
@@ -420,7 +429,9 @@ impl Drop for Placement {
             let mut links = lock(&other.links);
             links.drop_to(me, texture);
             let linked = links.take_part() || other.owes_move();
-            other.linked.store(linked, Relaxed);
+            if other.linked.swap(linked, Relaxed) && !linked {
+                self.heap.linked(false);
+            }
         }
     }
 }
@@ -539,8 +550,8 @@ impl Marks {
 
     /// For a command whose uses of linked placements are `uses`: whether a check it adds must go
     /// at the head of a segment of its own, a link of the placement checked having been used in
-    /// this one, whose number is `segment`. `None` for a segment begun before the device's first
-    /// links, whose commands kept no number: any link may have been used in it.
+    /// this one, whose number is `segment`. `None` for a segment with commands that kept no number,
+    /// no placement of the device having taken part then: any link may have been used in it.
     pub(crate) fn splits(&self, uses: &[(&Arc<Placement>, Use)], segment: Option<u64>) -> bool {
         let used_here =
             |link: &Link| segment.is_none_or(|segment| link.shared.used.load(Relaxed) >= segment);

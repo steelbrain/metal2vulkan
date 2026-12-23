@@ -29,6 +29,8 @@
 //!   with 100; a new heap texture at the heap's live placements at most.
 //! - A buffer read before a texture is placed over its bytes, in one command buffer: the segment
 //!   ends before the texture's check all the same.
+//! - So where the last placements that met were released before the read; and a pair placed in a
+//!   command buffer under way ends at most one segment of it.
 //! - A `useHeap:` of a heap whose texture lies over a buffer written since: no texture moves.
 //! - T written, then a buffer over its bytes: the buffer's write asks for one barrier that reaches
 //!   every write of memory, however the two are encoded, and the buffer holds what was written.
@@ -71,6 +73,7 @@ mod on_device {
     };
     use metal2vulkan_devtools::{engine_dir, fixtures_dir, llvm_assemble};
     use std::sync::Arc;
+    use std::time::{Duration, Instant};
 
     /// The first texture index the tests grant.
     const FIRST: u32 = 4600;
@@ -335,6 +338,124 @@ mod on_device {
             println!("heap checks: {name}: a read before the placement ends its segment");
             drop((b, b_in, out, buffers, queue));
             (device.release_block(block)).unwrap_or_else(|error| panic!("{name}: {error}"));
+        });
+    }
+
+    /// The device's commands look at the heap placements they use while two meet, and no longer
+    /// once the last such pair is released. In a command buffer that a pair's look began in, and
+    /// that uses a buffer after that look ended, a texture placed over the buffer's bytes begins
+    /// another: the segment ends before the texture's check, as no command kept the buffer's use.
+    /// So for a texture written between two looks and a buffer placed over it: the buffer's write
+    /// asks for the barrier that reaches every write of memory, as no command kept the texture's.
+    /// Then what a program pays that places a pair for each command buffer and releases it: one
+    /// more segment where a command is behind the placement, and none where none is.
+    #[test]
+    fn every_device_ends_a_segment_before_a_heap_check_behind_a_read_between_two_looks() {
+        let Some(libraries) = libraries() else {
+            return;
+        };
+        each_device(Label::AliasBetweenLooks, |name, _, device| {
+            let kernels = kernels(name, &device, &libraries);
+            let _grant = (device.grant_indices(IndexClass::Texture, FIRST, 6))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let (block, heap_a) = heap(name, &device);
+            let (apart, elsewhere) = heap(name, &device);
+            let looks = || device.core().heap_ids.any_linked();
+            let b = (device.new_heap_buffer(heap_a, 0, TEXELS))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let mut buffers = Buffers::new(name, &device, 2);
+            let held: Vec<f32> = (0..TEXELS as u32 / 4).map(|i| i as f32).collect();
+            let b_in = buffers.of(name, &device, &held);
+            let out = buffers.of(name, &device, &vec![0.0; held.len()]);
+            let queue = device.new_command_queue(4).expect("a queue");
+            let copy = |cb: &CommandBuffer, from: &Buffer, to: &Buffer| {
+                let mut blit = cb.blit_command_encoder().expect("a blit encoder");
+                done(
+                    name,
+                    blit.copy_from_buffer_to_buffer(from, 0, to, 0, TEXELS),
+                );
+                blit.end_encoding();
+            };
+            let pair = |first| {
+                [first, first + 1].map(|id| place(name, &device, elsewhere, (0, F32, 64, 64), id))
+            };
+            // A retired command buffer lets go of its resources just after its wait returns.
+            let settled = || {
+                let deadline = Instant::now() + Duration::from_secs(10);
+                while looks() {
+                    assert!(
+                        Instant::now() < deadline,
+                        "{name}: a look that nothing holds"
+                    );
+                    std::thread::yield_now();
+                }
+            };
+            for turn in 0..2 {
+                settled();
+                let held_pair = pair(FIRST + 2);
+                assert!(looks(), "{name}: turn {turn}: a pair's look");
+                let cb = queue.command_buffer().expect("a command buffer");
+                copy(&cb, &b_in, &b);
+                run(name, &cb);
+                let cb = queue.command_buffer().expect("a command buffer");
+                copy(&cb, &b_in, &out);
+                drop(held_pair);
+                assert!(!looks(), "{name}: turn {turn}: the look ends with the pair");
+                copy(&cb, &b, &out);
+                let t = place(name, &device, heap_a, (0, F32, 64, 64), FIRST);
+                assert!(looks(), "{name}: turn {turn}: another look");
+                let before = moves(&device);
+                write(name, &cb, &kernels, &t, &b_in);
+                assert_eq!(cb.alias_checks_for_test(), [0, 1], "{name}: turn {turn}");
+                run(name, &cb);
+                assert_eq!(moves(&device) - before, 1, "{name}: turn {turn}: T's move");
+                assert_eq!(floats(&out), held, "{name}: turn {turn}: B before T");
+                drop((t, cb));
+                settled();
+                let held_pair = pair(FIRST + 2);
+                let cb = queue.command_buffer().expect("a command buffer");
+                copy(&cb, &b_in, &out);
+                drop(held_pair);
+                let t = place(name, &device, elsewhere, (0, F32, 64, 64), FIRST + 4);
+                assert!(!looks(), "{name}: turn {turn}: T alone");
+                write(name, &cb, &kernels, &t, &b_in);
+                let over = (device.new_heap_buffer(elsewhere, 0, TEXELS))
+                    .unwrap_or_else(|error| panic!("{name}: {error}"));
+                let before = device.counters().takeovers();
+                copy(&cb, &b_in, &over);
+                let took = device.counters().takeovers() - before;
+                assert_eq!(took, 1, "{name}: turn {turn}: the barrier over T's bytes");
+                copy(&cb, &over, &out);
+                run(name, &cb);
+                assert_eq!(floats(&out), held, "{name}: turn {turn}: the buffer over T");
+            }
+            let mut ended = [0; 2];
+            for (behind, ended) in ended.iter_mut().enumerate() {
+                for _ in 0..8 {
+                    settled();
+                    let cb = queue.command_buffer().expect("a command buffer");
+                    if behind == 1 {
+                        copy(&cb, &b_in, &out);
+                    }
+                    let [p, q] = pair(FIRST + 2);
+                    for texture in [&p, &q, &p, &q] {
+                        write(name, &cb, &kernels, texture, &b_in);
+                    }
+                    *ended += cb.alias_checks_for_test().len() - 1;
+                    run(name, &cb);
+                    drop((p, q));
+                }
+            }
+            println!(
+                "heap checks: {name}: a pair for each of 8 command buffers ends {} more segments, \
+                 behind a command {}",
+                ended[0], ended[1]
+            );
+            assert_eq!(ended, [0, 8], "{name}: segments ended");
+            drop((b, b_in, out, buffers, queue));
+            for block in [block, apart] {
+                (device.release_block(block)).unwrap_or_else(|error| panic!("{name}: {error}"));
+            }
         });
     }
 
@@ -1004,8 +1125,8 @@ mod on_device {
 
     /// Two buffers at offset 0 of one heap take no part: a buffer whose bytes meet only buffers'
     /// is never moved and stales no texture, so its uses look at nothing. A texture placed over
-    /// their bytes makes both take part; once it is released they take none again. The
-    /// device's commands look at the placements they use from the first meeting on.
+    /// their bytes makes both take part; once it is released they take none again, and the
+    /// device's commands look at no placement they use, as before.
     #[test]
     fn every_device_takes_no_part_for_heap_buffers_that_meet_only_buffers() {
         each_device(Label::AliasBuffers, |name, _, device| {
@@ -1051,7 +1172,7 @@ mod on_device {
                 !part(&a) && !part(&b),
                 "{name}: the texture released, none again"
             );
-            assert!(taking(), "{name}: the device's commands still look");
+            assert_eq!(taking(), was, "{name}: the device's commands look no more");
             drop((a, b));
             (device.release_block(block)).unwrap_or_else(|error| panic!("{name}: {error}"));
             println!("heap checks: {name}: buffers meeting only buffers take no part");

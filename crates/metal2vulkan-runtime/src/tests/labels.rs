@@ -122,6 +122,7 @@ labels! {
     AliasIndirect = "alias_indirect",
     AliasOrder = "alias_order",
     AliasPlacedLater = "alias_placed_later",
+    AliasBetweenLooks = "alias_between_looks",
     AliasReleased = "alias_released",
     AliasSplit = "alias_split",
     AliasTakeover = "alias_takeover",

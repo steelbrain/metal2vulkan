@@ -424,9 +424,13 @@ pub(crate) struct Building {
     /// A command of that number, or of one before it since the last such barrier, writes a heap
     /// texture.
     texture_written: bool,
-    /// The current segment's command buffer began once heap placements of the device had met, so
-    /// each heap placement its commands used kept its number.
-    segment_kept: bool,
+    /// A look (`crate::hazard::HeapIds::look`) the device's commands were in at the current
+    /// segment's first command, or before it: while they are in it still, each heap placement the
+    /// segment's commands used kept their number ([`opens_look`](Self::opens_look)).
+    segment_look: Option<u32>,
+    /// So of the commands since the last barrier known to reach every command
+    /// ([`reached`](Self::reached)).
+    number_look: Option<u32>,
     /// From its first execution or copy of commands that set their own pipeline states until its
     /// commit ends the recording (`crate::command_states`).
     uncommitted: Option<Arc<Uncommitted>>,
@@ -866,6 +870,7 @@ impl CommandBuffer {
     /// A new command buffer of `queue`, which counted it live, recorded into `gpu`, empty, the
     /// record of a retired one where the queue had one.
     pub(crate) fn new(queue: Arc<QueueInner>, device: Device, mut gpu: Box<Gpu>) -> CommandBuffer {
+        let look = device.core().heap_ids.look();
         gpu.segments.push(Segment::default());
         gpu.coherence = (device.core().coherence.as_ref()).map(coherence::Coherence::recording);
         CommandBuffer {
@@ -921,7 +926,8 @@ impl CommandBuffer {
                         segment: 0,
                         number: 0,
                         texture_written: false,
-                        segment_kept: false,
+                        segment_look: look,
+                        number_look: look,
                         uncommitted: None,
                     })),
                     ended: None,
@@ -1964,7 +1970,6 @@ impl Building {
             }
         }
         self.last().command = Some(command);
-        self.segment_kept = self.aliased();
         self.forget_bindings();
         #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
         self.loop_log.push(LoopEvent::Begin);
@@ -2088,7 +2093,7 @@ impl Building {
         self.shadow_levels = None;
         (self.segment, self.number) = (0, 0);
         self.texture_written = false;
-        self.segment_kept = self.aliased();
+        self.segment_look = self.number_look;
         self.gpu.segments.push(Segment::default());
         Ok(())
     }
@@ -2236,8 +2241,22 @@ impl Building {
     /// [`wrote_managed`]: Self::wrote_managed
     /// [`wrote_texture_managed`]: Self::wrote_texture_managed
     pub(crate) fn open_segment(&mut self) -> Result<(), Error> {
-        self.current()?;
+        if self.opens_command_buffer() {
+            self.opens_look();
+            self.current()?;
+        }
         Ok(())
+    }
+
+    /// Before a command asks whether it looks at the heap placements it uses
+    /// ([`aliased`](Self::aliased)), and once it looks and ended a segment for it: where it opens a
+    /// command buffer, the look the device's commands are in is its segment's. Read later, it may
+    /// be one that began on another thread behind the command's own question.
+    pub(crate) fn opens_look(&mut self) {
+        if self.opens_command_buffer() {
+            self.segment_look = self.device.core().heap_ids.look();
+            self.number_look = self.segment_look;
+        }
     }
 
     /// The current segment's command buffer, begun where it has none. Commands after a signal go
@@ -2283,16 +2302,18 @@ impl Building {
         rendering: bool,
     ) -> Result<Vec<vk::ImageMemoryBarrier2<'static>>, Error> {
         if !rendering && !self.last().signals.is_empty() {
+            self.opens_look();
             self.split()?;
         }
         self.number();
-        let kept = self.segment_kept.then_some(self.segment);
+        let kept = self.looked(self.segment_look).then_some(self.segment);
         let marks = self.marks.get_or_insert_with(Box::default);
         if !rendering
             && (self.gpu.segments.last()).is_some_and(|segment| segment.command.is_some())
             && marks.splits(uses, kept)
         {
             self.split()?;
+            self.opens_look();
         }
         Ok(self.alias_marks(uses))
     }
@@ -2332,6 +2353,12 @@ impl Building {
         self.number
     }
 
+    /// Whether each command from the time the device's commands were in the look `since` until now
+    /// looked at the heap placements it used, as they are in it still.
+    fn looked(&self, since: Option<u32>) -> bool {
+        since.is_some() && since == self.device.core().heap_ids.look()
+    }
+
     /// The commands from the next on are behind a barrier that reaches every command
     /// ([`Reach::Commands`]), recorded already or before the next command: they take a number
     /// above those before it.
@@ -2340,6 +2367,13 @@ impl Building {
             self.number = self.device.core().heap_ids.number();
             self.texture_written = false;
         }
+    }
+
+    /// [`reached`](Self::reached), by a command that looks at the heap placements it uses: from it
+    /// on, each has.
+    fn reached_looking(&mut self) {
+        self.reached();
+        self.number_look = self.device.core().heap_ids.look();
     }
 
     /// Of the next command's uses `uses` of resources, the ones of heap placements with links
@@ -2372,20 +2406,20 @@ impl Building {
     /// the caller records or owes one, and the command's uses take the number past it.
     pub(crate) fn takes_over(&mut self, uses: &[(&Arc<Placement>, Use)]) -> bool {
         let number = self.number();
-        let since = (self.segment_kept || number > self.segment).then_some(number);
+        let since = self.looked(self.number_look).then_some(number);
         if since.is_some() && !self.texture_written {
             return false;
         }
         let over = crate::alias::takes_over(uses, since);
         if over {
-            self.reached();
+            self.reached_looking();
             #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
             self.device.core().counters.took_over();
         }
         over
     }
 
-    /// Whether a heap placement of the device has or had links (`crate::alias`): until one has, a
+    /// Whether a heap placement of the device takes part (`crate::alias`): while none does, a
     /// command's uses look at no placement.
     pub(crate) fn aliased(&self) -> bool {
         self.device.core().heap_ids.any_linked()
@@ -2399,7 +2433,7 @@ impl Building {
         I: Iterator<Item = (Option<&'a Arc<Placement>>, Access)>,
     {
         if self.owed_all {
-            self.reached();
+            self.reached_looking();
         }
         let number = self.number();
         let linked = self.heap_uses(uses());

@@ -10,7 +10,7 @@ use crate::device::Core;
 use crate::memory::BlockId;
 use metal2vulkan::metal::BindingAccess;
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering::Relaxed};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering::Relaxed};
 use std::sync::{Arc, Mutex, Weak};
 
 /// How a dispatch uses a resource.
@@ -332,13 +332,25 @@ impl HeapId {
         &self.places
     }
 
-    /// Placements of the heap met (`crate::alias`): from here on the device's commands look at the
-    /// placements they use. Read before it is written, as a program that aliases calls it at each
-    /// placement.
-    pub(crate) fn met(&self) {
-        let linked = &self.core.heap_ids.linked;
-        if !linked.load(Relaxed) {
-            linked.store(true, Relaxed);
+    /// A placement of the heap began to take part (`gained`) or ceased to (`crate::alias`). The
+    /// device's first to, while none does, begins a new look of its commands at the placements they
+    /// use ([`HeapIds::look`]).
+    pub(crate) fn linked(&self, gained: bool) {
+        let looks = &self.core.heap_ids.looks;
+        if !gained {
+            looks.fetch_sub(1, Relaxed);
+            return;
+        }
+        let mut old = looks.load(Relaxed);
+        loop {
+            let look = match old as u32 {
+                0 => old.wrapping_add(1 << 32),
+                _ => old,
+            };
+            match looks.compare_exchange_weak(old, look + 1, Relaxed, Relaxed) {
+                Ok(_) => return,
+                Err(now) => old = now,
+            }
         }
     }
 
@@ -366,9 +378,11 @@ impl Drop for HeapId {
 #[derive(Default)]
 pub(crate) struct HeapIds {
     state: Mutex<HeapIdState>,
-    /// A heap placement of the device met another (`crate::alias`), now or before: until one does,
-    /// a command's uses look at no placement.
-    linked: AtomicBool,
+    /// The device's heap placements that take part (`crate::alias`), in the low half: while none
+    /// does, a command's uses look at no placement. In the high half, how often the first began to
+    /// while none did, which tells one look from another ([`look`](Self::look)). One word, so a
+    /// thread that read a look finds that one or a later state.
+    looks: AtomicU64,
     /// The last number taken ([`number`](Self::number)).
     numbers: AtomicU64,
     /// The device's unmoved heap textures (`crate::alias`): while none is, a `useHeap:` looks at no
@@ -386,9 +400,17 @@ struct HeapIdState {
 const HEAP_IDS_PRUNE: usize = 64;
 
 impl HeapIds {
-    /// Whether a heap placement of the device has or had links.
+    /// Whether a heap placement of the device takes part.
     pub(crate) fn any_linked(&self) -> bool {
-        self.linked.load(Relaxed)
+        self.looks.load(Relaxed) as u32 != 0
+    }
+
+    /// The look the device's commands are in, which lasts while a heap placement takes part; `None`
+    /// while none does. Where it is the same at two times, every command between the two looked at
+    /// the placements it used.
+    pub(crate) fn look(&self) -> Option<u32> {
+        let looks = self.looks.load(Relaxed);
+        (looks as u32 != 0).then_some((looks >> 32) as u32)
     }
 
     /// A number for commands that use heap placements, above every earlier one

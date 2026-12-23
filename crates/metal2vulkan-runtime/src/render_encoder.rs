@@ -1897,6 +1897,7 @@ fn begin(
     }
     // Heap textures it renders into that an alias's write left stale move from undefined first
     // (`crate::alias`).
+    building.opens_look();
     if building.aliased() {
         building.places(|| {
             (pass.targets().map(|t| &t.texture))
