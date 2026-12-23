@@ -915,7 +915,7 @@ mod on_device {
         (Change::Buffer, [2_207, 2_208]),
         (Change::Streams, [3_248, 3_276]),
         (Change::Texture, [2_104, 2_104]),
-        (Change::Unnamed, [1_900, 1_900]),
+        (Change::Unnamed, [1_844, 1_815]),
         (Change::Declared, [1_708, 1_708]),
         (Change::DeclaredWrite, [1_663, 1_641]),
         (Change::Empty, [1_499, 1_499]),
