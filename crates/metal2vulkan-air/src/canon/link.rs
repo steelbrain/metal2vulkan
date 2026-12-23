@@ -66,15 +66,15 @@ use crate::bitcode::Decoded;
 use crate::budget::{vec_bytes, Meter};
 use crate::error::{DiagName, Limit, Location};
 use crate::error::{Error, Feature, LinkProblem, MissingInput, RequestError, Unsupported};
-use crate::ir::{Arena, Callee, Const, ConstId, DataLayout, FuncId, Function, Global};
-use crate::ir::{GlobalId, Idx, InstKind, Linkage, Module, ModuleParts, Section, Sym};
+use crate::ir::{Arena, Call, Callee, Const, ConstId, DataLayout, FuncId, Function, Global};
+use crate::ir::{GlobalId, Idx, Linkage, Module, ModuleParts, Section, Sym};
 use crate::ir::{Type, TypeId, TypeTable, Visibility};
 
 use super::adapt;
 use super::fc;
 use super::fold::Folder;
 use super::renumber::{bodies, inst_refs, isomorphism, Bodies, Renumber, Syms};
-use super::rewrite::{copied, filled, hold, invariant, scoped};
+use super::rewrite::{copied, filled, hold, invariant, retarget, scoped};
 use super::sccp::{self, FcState, Undefined};
 use super::static_init::{self, Unevaluable};
 use super::ConstValue;
@@ -604,7 +604,7 @@ fn link_in(
     let Brought {
         samplers, stubs, ..
     } = brought;
-    redirect(&mut parts.funcs, &stubs, m)?;
+    redirect(&mut parts, &stubs, m)?;
     let (unimported, unknown) = unimported_samplers(
         linked,
         |at| imported.contains_key(&at),
@@ -1869,41 +1869,18 @@ fn refuse_import(stubs: &mut Stubs, item: Item, e: Error, m: &mut Meter) -> Resu
 }
 
 /// Redirect every direct call to a resolved stub or function import to its definition.
-fn redirect(
-    funcs: &mut Arena<FuncId, Function>,
-    stubs: &Stubs,
-    m: &mut Meter,
-) -> Result<(), Error> {
+fn redirect(parts: &mut ModuleParts, stubs: &Stubs, m: &mut Meter) -> Result<(), Error> {
     let resolves = |s: &Stub| matches!(s, Stub::Resolved { .. });
     if !stubs.of.values().any(resolves) && stubs.dynamic.is_empty() {
         return Ok(());
     }
-    for func in funcs.values_mut() {
-        let Some(body) = func.body.as_mut() else {
-            continue;
+    for f in 0..parts.funcs.len() {
+        let f = FuncId::from_index(f).ok_or_else(|| invariant("ids"))?;
+        let definition = |_: &ModuleParts, call: &Call| match call.callee {
+            Callee::Direct(s) => Some(stubs.target(s)).filter(|&target| target != s),
+            _ => None,
         };
-        let mut calls = Vec::new();
-        for (id, inst) in body.insts.iter() {
-            m.tick(1)?;
-            let InstKind::Call(call) = &inst.kind else {
-                continue;
-            };
-            if let Callee::Direct(s) = call.callee {
-                let target = stubs.target(s);
-                if target != s {
-                    calls.push((id, target));
-                }
-            }
-        }
-        if calls.is_empty() {
-            continue;
-        }
-        let body = Arc::make_mut(body);
-        for (id, target) in calls {
-            if let Some(InstKind::Call(call)) = body.insts.get_mut(id).map(|i| &mut i.kind) {
-                call.callee = Callee::Direct(target);
-            }
-        }
+        retarget(parts, f, definition, m)?;
     }
     Ok(())
 }

@@ -11,11 +11,14 @@
 //! [`Module::new`]: crate::ir::Module::new
 
 use std::collections::{BTreeMap, HashMap};
+use std::sync::Arc;
 
 use crate::budget::Meter;
 pub(super) use crate::error::invariant;
 use crate::error::Error;
-use crate::ir::{Arena, Block, BlockId, Body, ConstId, FuncId, Idx, Inst, InstId, InstKind};
+use crate::ir::{
+    Arena, Block, BlockId, Body, Call, Callee, ConstId, FuncId, Idx, Inst, InstId, InstKind,
+};
 use crate::ir::{ModuleParts, Param, Type, TypeId, Value};
 
 use super::sccp::is_pure;
@@ -391,6 +394,39 @@ pub(super) enum Becomes {
 /// The bit that marks an old id in the new body: what it names was not built yet when the
 /// instruction that names it was. No body is long enough for an id of its own to have it.
 pub(super) const UNBUILT: u32 = 1 << 31;
+
+/// Point each direct or indirect call in the body of function `f` for which `to` names a function
+/// at that function.
+pub(super) fn retarget(
+    parts: &mut ModuleParts,
+    f: FuncId,
+    to: impl Fn(&ModuleParts, &Call) -> Option<FuncId>,
+    m: &mut Meter,
+) -> Result<(), Error> {
+    let Some(body) = parts.funcs.get(f).and_then(|f| f.body.as_ref()) else {
+        return Ok(());
+    };
+    let mut calls = Vec::new();
+    for (i, inst) in body.insts.iter() {
+        m.tick(1)?;
+        if let InstKind::Call(call) = &inst.kind {
+            calls.extend(to(parts, call).map(|target| (i, target)));
+        }
+    }
+    if calls.is_empty() {
+        return Ok(());
+    }
+    let body = (parts.funcs.get_mut(f))
+        .and_then(|f| f.body.as_mut())
+        .map(Arc::make_mut)
+        .ok_or_else(|| invariant("a function without its body"))?;
+    for (i, target) in calls {
+        if let Some(InstKind::Call(call)) = body.insts.get_mut(i).map(|i| &mut i.kind) {
+            call.callee = Callee::Direct(target);
+        }
+    }
+    Ok(())
+}
 
 /// The value each instruction of the old body has in the new one, `None` of one that is not built
 /// yet or became nothing.

@@ -87,11 +87,10 @@
 //! error.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::sync::Arc;
 
 use crate::budget::{Meter, CALL_STACK_BYTES};
 use crate::error::{Error, Feature, Limit, Unsupported};
-use crate::ir::{AddrSpace, BinOp, BlockId, Body, Callee, CastOp, Const, ConstId};
+use crate::ir::{AddrSpace, BinOp, BlockId, Body, Call, Callee, CastOp, Const, ConstId};
 use crate::ir::{Constant, FastMath, FuncId, Idx, Inst, InstId, InstKind};
 use crate::ir::{IntPredicate, ModuleParts, Sym, Type, TypeId, TypeLayouts, Value};
 
@@ -102,7 +101,7 @@ use super::devirt::{constant_target, declare, FunctionWords};
 use super::inline;
 use super::link::{Candidate, Stubs};
 use super::live::Named;
-use super::rewrite::{filled, hold, invariant, scoped};
+use super::rewrite::{filled, hold, invariant, retarget, scoped};
 
 /// The frames of a stack at `maxCallStackDepth` `k`, the activations it holds: Metal's stack, `k`
 /// times the pipeline's linked frames `linked`, holds that many of the component's `smallest`
@@ -720,38 +719,15 @@ fn redirect(
     m: &mut Meter,
 ) -> Result<(), Error> {
     for &f in funcs {
-        let Some(body) = parts.funcs.get(f).and_then(|f| f.body.as_ref()) else {
-            continue;
-        };
-        let mut redirect = Vec::new();
-        for (i, inst) in body.insts.iter() {
-            m.tick(1)?;
-            let InstKind::Call(call) = &inst.kind else {
-                continue;
-            };
+        let marker = |parts: &ModuleParts, call: &Call| {
             let target = match call.callee {
                 Callee::Direct(h) => Some(h),
                 Callee::Indirect { callee, fn_ty } => constant_target(parts, stubs, callee, fn_ty),
                 _ => None,
             };
-            if let Some(&marker) = target.and_then(|h| enter.get(&h)) {
-                redirect.push((i, marker));
-            }
-        }
-        if redirect.is_empty() {
-            continue;
-        }
-        let body = parts
-            .funcs
-            .get_mut(f)
-            .and_then(|f| f.body.as_mut())
-            .map(Arc::make_mut)
-            .ok_or_else(|| invariant("a reached function without a body"))?;
-        for (i, marker) in redirect {
-            if let Some(InstKind::Call(call)) = body.insts.get_mut(i).map(|i| &mut i.kind) {
-                call.callee = Callee::Direct(marker);
-            }
-        }
+            target.and_then(|h| enter.get(&h).copied())
+        };
+        retarget(parts, f, marker, m)?;
     }
     Ok(())
 }
