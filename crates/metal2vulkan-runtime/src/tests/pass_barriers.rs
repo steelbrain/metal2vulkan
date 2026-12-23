@@ -100,7 +100,8 @@ fn a_barrier_names_the_images_written_or_every_write() {
 
 /// Before a rendering the fragment stages alone wait: what that barrier names waits from there for
 /// a barrier of every stage, which names it once more, and the next one before a rendering does
-/// not.
+/// not. An image that barrier moves behind commands all ordered already gives a stage before the
+/// fragments nothing to wait for.
 #[test]
 fn a_barrier_before_a_rendering_leaves_its_images_waiting() {
     type S = vk::PipelineStageFlags2;
@@ -126,6 +127,18 @@ fn a_barrier_before_a_rendering_leaves_its_images_waiting() {
         Some(vec![])
     );
     assert!(!unordered.waits(), "nothing written");
+    let own = [crate::pass::layout_barrier(
+        a,
+        range(0, 0, 1),
+        sampled,
+        general,
+    )];
+    assert_eq!(
+        named(list(|list| unordered.fragment_barriers(&own, list))),
+        Some(vec![(1, at_home, true)]),
+        "the rendering's own move"
+    );
+    assert!(!unordered.waits(), "a move behind nothing written");
     unordered.image(a, range(0, 0, 1));
     assert_eq!(
         named(list(|list| unordered.fragment_barriers(&[], list))),

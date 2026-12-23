@@ -149,7 +149,9 @@ fn band_positions() -> Vec<f32> {
 
 /// After a pass of the same command buffer that binds the same pipeline in the primary, which the
 /// secondary does not inherit, and as its first pass, where only the secondary bound it before the
-/// first interruption.
+/// first interruption. Behind that other pass the first time, the vertex function that writes has
+/// the rendering end once more: the pass began with only its fragments waiting for the pass before
+/// it (`crate::unordered`). The state it began with remembers that, so the second time it does not.
 #[test]
 fn a_transient_resolve_keeps_its_samples_and_state_across_two_interruptions() {
     let Some(examples) = examples() else { return };
@@ -207,12 +209,13 @@ fn a_transient_resolve_keeps_its_samples_and_state_across_two_interruptions() {
         };
         let queue = device.new_command_queue(4).unwrap();
         let interrupts = || device.counters().metrics().rendering_interrupts;
-        for after_another in [true, false] {
+        for (after_another, more) in [(true, 1), (true, 0), (false, 0)] {
             let interrupted = interrupts();
             let cmd = queue.command_buffer().unwrap();
             let into = output(&device, format);
             log_begins();
             let mut want = vec![KEPT, RESUMED, RESUMED];
+            want.resize(3 + more, RESUMED);
             if after_another {
                 let mut encoder = cmd.render_command_encoder(&pass(&before, None)).unwrap();
                 set(&mut encoder);
@@ -241,8 +244,10 @@ fn a_transient_resolve_keeps_its_samples_and_state_across_two_interruptions() {
             encoder.end_encoding();
             let begins = device.core().render_passes.begins();
             run(name, &cmd);
-            assert_eq!(begins, want, "{name}: after another pass: {after_another}");
-            assert_eq!(interrupts() - interrupted, 2, "{name}: interruptions");
+            let what = format!("{name}: after another pass: {after_another}, {more} more");
+            assert_eq!(begins, want, "{what}");
+            let interrupted = interrupts() - interrupted;
+            assert_eq!(interrupted, 2 + more as u64, "{what}: interruptions");
             let covered = |x, y| x < SIDE - 1 && (1..6).contains(&y);
             let want = texels(|x, y| if covered(x, y) { GREEN } else { BLUE });
             assert_eq!(read(&into, 4), want, "{name}: the resolve");
