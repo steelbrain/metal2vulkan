@@ -55,7 +55,9 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 /// queries comes from the device's timestamp pools at its first record and goes back as they are
 /// read, or as it drops. A command buffer with no commands, or whose last segment has none,
 /// records a `VkCommandBuffer` for them.
-/// Where every pair is taken and the device makes no new pool, it runs untimed, its GPU times 0
+/// Where every pair is taken and the device makes no new pool, or where it was made so
+/// ([`CommandQueue::untimed_command_buffer`](crate::CommandQueue::untimed_command_buffer)), it runs
+/// untimed, its GPU times 0
 /// ([`Metrics::untimed_command_buffers`](crate::Metrics::untimed_command_buffers)).
 ///
 /// A cheap handle: clones share one command buffer. It holds the device until it is committed and
@@ -368,6 +370,9 @@ pub(crate) struct Building {
     /// Whether the first command buffer began: the pair was taken, and where one was, the start
     /// timestamp recorded.
     started: bool,
+    /// Whether it asks for a pair as it begins: not one made untimed
+    /// ([`CommandQueue::untimed_command_buffer`](crate::CommandQueue::untimed_command_buffer)).
+    timed: bool,
     /// Its pair of timestamp queries, from its first record; None before it and where it runs
     /// untimed.
     stamps: Option<Pair>,
@@ -873,7 +878,12 @@ impl Pending {
 impl CommandBuffer {
     /// A new command buffer of `queue`, which counted it live, recorded into `gpu`, empty, the
     /// record of a retired one where the queue had one.
-    pub(crate) fn new(queue: Arc<QueueInner>, device: Device, mut gpu: Box<Gpu>) -> CommandBuffer {
+    pub(crate) fn new(
+        queue: Arc<QueueInner>,
+        device: Device,
+        mut gpu: Box<Gpu>,
+        timed: bool,
+    ) -> CommandBuffer {
         let look = device.core().heap_ids.look();
         gpu.segments.push(Segment::default());
         gpu.coherence = (device.core().coherence.as_ref()).map(coherence::Coherence::recording);
@@ -903,6 +913,7 @@ impl CommandBuffer {
                         gpu,
                         secondary_error: None,
                         started: false,
+                        timed,
                         stamps: None,
                         owed: None,
                         unordered: Unordered::default(),
@@ -1477,10 +1488,14 @@ impl CommandBuffer {
         let Building {
             device,
             gpu,
+            started,
             stamps,
             presents,
             ..
         } = *building;
+        if started && stamps.is_none() {
+            self.inner.queue.unmeasured();
+        }
         let handlers = (state.handlers.take()).expect("a command buffer not yet committed");
         state.times.kernel_start = times::host_time();
         state.stamps = stamps;
@@ -1986,7 +2001,7 @@ impl Building {
 
     /// Begins the last segment's command buffer. The command buffer's first takes its pair of
     /// timestamp queries from the device's pools and begins with the start timestamp, or, where
-    /// it gets none, counts it untimed.
+    /// it gets none or asks for none, counts it untimed.
     fn begin(&mut self) -> Result<vk::CommandBuffer, Error> {
         let core = self.device.core();
         #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
@@ -2013,7 +2028,9 @@ impl Building {
         let command = recorder.next(core)?;
         if !self.started {
             self.started = true;
-            self.stamps = core.stamps.take(&core.device, &core.counters);
+            self.stamps = (self.timed)
+                .then(|| core.stamps.take(&core.device, &core.counters))
+                .flatten();
             match self.stamps {
                 Some(pair) => times::write_start(&core.device, command, pair.pool, pair.first),
                 None => self.tally.count(Metric::UntimedCommandBuffers),

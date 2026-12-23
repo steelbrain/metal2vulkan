@@ -6198,6 +6198,7 @@ method	metal2vulkan-runtime::CommandQueue::abandon	pub fn abandon(&self)
 method	metal2vulkan-runtime::CommandQueue::command_buffer	pub fn command_buffer(&self) -> Result<CommandBuffer, Error>
 method	metal2vulkan-runtime::CommandQueue::device	pub fn device(&self) -> &Device
 method	metal2vulkan-runtime::CommandQueue::send_now	pub fn send_now(&self, command_buffer: &CommandBuffer)
+method	metal2vulkan-runtime::CommandQueue::untimed_command_buffer	pub fn untimed_command_buffer(&self) -> Result<CommandBuffer, Error>
 method	metal2vulkan-runtime::CommandRecords::commands	pub fn commands(&self, bytes: &[u8]) -> Result<Vec<CommandRecord>, Error>
 method	metal2vulkan-runtime::CommandRecords::length	pub fn length(&self) -> u64
 method	metal2vulkan-runtime::ComputeCommandEncoder::barrier_after_queue_stages	pub fn barrier_after_queue_stages(&mut self)

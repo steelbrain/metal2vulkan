@@ -5489,7 +5489,12 @@ while the driver's exit handler waited on a lock, with every runtime thread alre
 - A command buffer that finds every pair of the device's timestamp pools taken, where the device
   then refuses a new pool, runs untimed: its `gpu_start_time` and `gpu_end_time` are 0, and
   `Metrics::untimed_command_buffers` counts it. Once the device refuses a pool it asks for none
-  again. A command buffer whose pair reads as not available once its submission signalled has
+  again. A caller that reads no GPU time of a command buffer can make it so itself
+  (`CommandQueue::untimed_command_buffer`, which has no Metal counterpart), and spares the two
+  timestamps' cost (above). Its queue learns no expected GPU run from an untimed command buffer
+  (Queues, command buffers and events): it counts at the run the queue last learned, or at 4 ms
+  where the queue has learned none, and at most four join one submission while no timed one of the
+  queue retires. A command buffer whose pair reads as not available once its submission signalled has
   times of 0 too, and `Metrics::stamps_not_available` counts it: a submission the device cancelled
   at a reset, or a driver that makes timestamps available only after the signal. A command buffer
   retires only once a host wait has seen its submission's progress value: with one value pending

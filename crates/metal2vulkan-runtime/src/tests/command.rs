@@ -4264,22 +4264,46 @@ pub(crate) mod on_device {
     /// behind three running submissions, on a queue whose command buffers ran 1 ms, that many
     /// fills and two more go as two groups before the busy work ends, each held until the queue
     /// sends them (`send_now`), the two the full group does not take scheduled while the queue
-    /// has no room for them (`submit::room`). Sent only once the busy work
+    /// has no room for them (`submit::room`). Made untimed
+    /// ([`CommandQueue::untimed_command_buffer`]) on a queue that has learned no run, they go as the
+    /// same two groups. Sent only once the busy work
     /// ends, the second could go member by member: the busy work's long runs, retiring, raise the
     /// expected run before or after it goes.
     #[test]
     fn every_device_joins_at_most_unseen_joins_to_a_group_while_none_retires() {
-        each_device(Label::CommandGroupUnseen, |name, _, device| {
+        unseen_joins(Label::CommandGroupUnseen, true);
+    }
+
+    #[test]
+    fn every_device_joins_command_buffers_made_untimed() {
+        unseen_joins(Label::CommandGroupUntimed, false);
+    }
+
+    fn unseen_joins(label: Label, timed: bool) {
+        each_device(label, |name, _, device| {
             let mut arena = Arena::new(&device);
             let buffer = arena.buffer();
             let queue = queue(&device);
             let fills = UNSEEN_JOINS as u32 + 2;
             behind_busy(name, &device, &queue, |busy, before, _| {
                 let probe = queue.command_buffer().expect("a command buffer");
-                probe.queue().ran(1_000_000);
+                match timed {
+                    true => probe.queue().ran(1_000_000),
+                    // As before one of its command buffers retired.
+                    false => probe.queue().set_run_for_test(u64::MAX),
+                }
                 drop(probe);
                 let held: Vec<CommandBuffer> = (1..=fills)
-                    .map(|word| queue_fill(&queue, &buffer, word))
+                    .map(|word| {
+                        let command_buffer = match timed {
+                            true => queue.command_buffer(),
+                            false => queue.untimed_command_buffer(),
+                        }
+                        .expect("a command buffer");
+                        fill(&command_buffer, &buffer, word);
+                        command_buffer.commit().expect("a commit");
+                        command_buffer
+                    })
                     .collect();
                 for command_buffer in &held {
                     within(name, || {
@@ -4677,6 +4701,68 @@ pub(crate) mod on_device {
                 unsafe { raw.device.destroy_query_pool(pool, None) };
             }
             drop((first, second, event, queue, a, b, arena, device));
+        });
+    }
+
+    /// Command buffers made without their GPU timestamps
+    /// ([`CommandQueue::untimed_command_buffer`]): one of a segment with commands, one whose last
+    /// segment has none. Each does its work and completes, its GPU times 0, and is counted; the
+    /// device carves no pair of queries for them and resets none. One made as Metal makes it, of
+    /// the same queue after them, takes the first pair and has its times.
+    #[test]
+    fn every_device_runs_a_command_buffer_made_untimed_with_no_query() {
+        each_device(Label::CommandUntimedAsked, |name, _, device| {
+            let mut arena = Arena::new(&device);
+            let (a, b, c) = (arena.buffer(), arena.buffer(), arena.buffer());
+            let queue = queue(&device);
+            let core = device.core();
+            let untimed = || device.counters().metrics().untimed_command_buffers;
+            let (before, carved) = (untimed(), core.stamps.carved());
+            let event = device.new_event().expect("an event");
+            let first = queue.untimed_command_buffer().expect("a command buffer");
+            fill(&first, &a, 7);
+            first.commit().expect("a commit");
+            let second = queue.untimed_command_buffer().expect("a command buffer");
+            fill(&second, &b, 8);
+            second.encode_signal_event(&event, 1).expect("a signal");
+            second.commit().expect("a commit");
+            for command_buffer in [&first, &second] {
+                finished(name, command_buffer);
+                assert_eq!(
+                    command_buffer.status(),
+                    CommandBufferStatus::Completed,
+                    "{name}"
+                );
+                assert_eq!(
+                    (
+                        command_buffer.gpu_start_time(),
+                        command_buffer.gpu_end_time()
+                    ),
+                    (0, 0),
+                    "{name}: the GPU times of one made untimed"
+                );
+                assert_eq!(command_buffer.queries_reset(), None, "{name}");
+            }
+            assert_eq!(untimed() - before, 2, "{name}: counted");
+            assert_eq!(
+                core.stamps.carved(),
+                carved,
+                "{name}: pairs of queries carved for them"
+            );
+            let timed = queue.command_buffer().expect("a command buffer");
+            fill(&timed, &c, 9);
+            timed.commit().expect("a commit");
+            finished(name, &timed);
+            let (start, end) = (timed.gpu_start_time(), timed.gpu_end_time());
+            assert!(0 < start && start <= end, "{name}: {start} {end}");
+            assert_eq!(
+                (core.stamps.carved() - carved, untimed() - before),
+                (1, 2),
+                "{name}: the pairs carved and the untimed after the timed one"
+            );
+            assert_eq!((word(&a), word(&b), word(&c)), (7, 8, 9), "{name}");
+            println!("{name}: made untimed: no query of 2, then one timed: {start} {end}");
+            drop((first, second, timed, event, queue, a, b, c, arena, device));
         });
     }
 

@@ -5,7 +5,9 @@
 //! as it records its first commands. Its first command buffer writes the first where its commands
 //! begin; its last segment writes the second as its last command, after the copies back of the
 //! images its commands wrote and its end barrier, so the pair spans all the GPU work done for it.
-//! One that finds no pair runs untimed. The runtime's own command buffers, which no Metal command
+//! One that finds no pair, or was made to take none
+//! ([`CommandQueue::untimed_command_buffer`](crate::CommandQueue::untimed_command_buffer)), runs
+//! untimed. The runtime's own command buffers, which no Metal command
 //! buffer is (the uploads and the Managed buffers' copy-ins), take none.
 //! The GPU times are the two timestamps placed on the host clock by the device's last pairing of a
 //! GPU tick with a host time ([`Calibration`]), the pairing moved earlier where it would place a

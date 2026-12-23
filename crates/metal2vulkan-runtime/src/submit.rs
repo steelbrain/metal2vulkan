@@ -128,6 +128,11 @@ pub(crate) const GROUP_RUN: u64 = 16_000_000;
 /// the same submissions in every frame under both, as none of their groups passed four.
 pub(crate) const UNSEEN_JOINS: usize = 4;
 
+/// The run a queue expects, in nanoseconds, where a command buffer of it ran untimed and none has
+/// retired with its GPU times (`QueueInner::unmeasured`): the one at which [`UNSEEN_JOINS`] of them
+/// fill a group, so no more than that many unmeasured command buffers go in one job.
+pub(crate) const UNMEASURED_RUN: u64 = GROUP_RUN / UNSEEN_JOINS as u64;
+
 /// Whether a command buffer whose queue's expected run is `run` (none before one of its command
 /// buffers retired with its GPU times) joins a held group whose members' expected runs sum to
 /// `held`, `unseen` of them joined since the queue's last retirement: only while the sum with its

@@ -34,7 +34,7 @@ pub(crate) struct QueueInner {
     pub(crate) last_scheduled: AtomicU64,
     /// The GPU run, in nanoseconds, its next command buffer is expected to take
     /// ([`expected_run`](Self::expected_run)); `u64::MAX` before one of its command buffers
-    /// retired with its GPU times.
+    /// retired with its GPU times or was committed untimed.
     run: AtomicU64,
     /// Its command buffers retired with their GPU times ([`retired`](Self::retired)).
     retired: AtomicU64,
@@ -118,6 +118,33 @@ impl CommandQueue {
     /// Err: [`Error::Quiesced`]; [`Refusal::WaitOnOwnThread`] in a handler or a listener of its
     /// device where the queue's maximum count are made and not yet completed.
     pub fn command_buffer(&self) -> Result<CommandBuffer, Error> {
+        self.make(true)
+    }
+
+    /// [`command_buffer`](Self::command_buffer), made without its two GPU timestamps, for a
+    /// caller that reads no GPU time of it. No Metal counterpart: Metal reports the GPU times of
+    /// every command buffer, and has no way to ask for one without.
+    ///
+    /// It takes no timestamp queries and records none. Its
+    /// [`gpu_start_time`](CommandBuffer::gpu_start_time) and
+    /// [`gpu_end_time`](CommandBuffer::gpu_end_time) read 0, as those of a command buffer the
+    /// device has no queries left for, and
+    /// [`Metrics::untimed_command_buffers`](crate::Metrics::untimed_command_buffers) counts it; one
+    /// with nothing for the GPU has the times of any other such command buffer. All else is as
+    /// for any command buffer, but for what the runtime itself reads from the times: how long its
+    /// queue's command buffers run, by which it joins short ones into one submission. These count
+    /// at the run the queue last learned from timed ones, or at 4 ms each where it has learned
+    /// none, and at most four join a submission while no timed one of the queue retires, where
+    /// up to sixteen short timed ones do. And, on a device lost without a failed call, that the work
+    /// never ran (the runtime's README, Known gaps).
+    ///
+    /// Err: as [`command_buffer`](Self::command_buffer).
+    pub fn untimed_command_buffer(&self) -> Result<CommandBuffer, Error> {
+        self.make(false)
+    }
+
+    /// A command buffer, `timed` or without its GPU timestamps.
+    fn make(&self, timed: bool) -> Result<CommandBuffer, Error> {
         let core = self.device.core();
         let mut live = lock(&self.inner.live);
         loop {
@@ -152,6 +179,7 @@ impl CommandQueue {
             Arc::clone(&self.inner),
             self.device.clone(),
             record,
+            timed,
         ))
     }
 
@@ -207,7 +235,7 @@ impl CommandQueue {
 impl QueueInner {
     /// The GPU run, in nanoseconds, its next command buffer is expected to take: its command
     /// buffers' own, by their timestamps, as each retires ([`ran`](Self::ran)); None before one
-    /// retired with its GPU times.
+    /// retired with its GPU times or was committed untimed ([`unmeasured`](Self::unmeasured)).
     pub(crate) fn expected_run(&self) -> Option<u64> {
         Some(self.run.load(Ordering::Relaxed)).filter(|&run| run != u64::MAX)
     }
@@ -226,6 +254,14 @@ impl QueueInner {
             Some(next_run((run != u64::MAX).then_some(run), nanos))
         });
         self.retired.fetch_add(1, Ordering::Relaxed);
+    }
+
+    /// One of its command buffers is committed untimed, so its retirement tells no run: where none
+    /// is known, the queue expects [`UNMEASURED_RUN`](crate::submit::UNMEASURED_RUN) until one
+    /// is, so its untimed command buffers join groups too.
+    pub(crate) fn unmeasured(&self) {
+        let (none, run) = (u64::MAX, crate::submit::UNMEASURED_RUN);
+        let _ = (self.run).compare_exchange(none, run, Ordering::Relaxed, Ordering::Relaxed);
     }
 
     /// How many of its command buffers retired with their GPU times: a group counts its joins
