@@ -229,6 +229,8 @@ pub(crate) struct CbState {
     /// Scheduled, and its scheduled handlers have returned (or it has none): waits for
     /// scheduling return.
     scheduled_ran: bool,
+    /// Until commit: its handlers, which it takes while an encoder holds `building` too.
+    handlers: Option<Handlers>,
     /// Until commit: what is recorded, and the device, boxed once at the command buffer's making,
     /// so that an encoder's open and close move its box alone.
     pub(crate) building: Option<Box<Building>>,
@@ -271,6 +273,15 @@ impl CbState {
             self.notifications += 1;
         }
         condition.notify_all();
+    }
+
+    /// Its handlers, while it is not committed, whether or not an encoder is open. Err:
+    /// [`Refusal::Committed`].
+    fn uncommitted(&mut self) -> Result<&mut Handlers, Error> {
+        let recorded = self.encoding || (self.building.is_some() && !self.sealed);
+        (self.handlers.as_mut())
+            .filter(|_| recorded)
+            .ok_or(Error::Refused(Refusal::Committed))
     }
 
     /// What is being recorded. Err: [`Refusal::Committed`]; [`Refusal::EncoderOpen`].
@@ -338,7 +349,6 @@ pub(crate) struct Building {
     /// ([`CommandBuffer::writes_unbound`]).
     writes_unbound: bool,
     gpu: Box<Gpu>,
-    handlers: Handlers,
     /// A failed secondary cannot be executed. endEncoding has no error return, so fail commit.
     secondary_error: Option<vk::Result>,
     /// Whether the first command buffer began: the pair was taken, and where one was, the start
@@ -815,6 +825,7 @@ pub(crate) struct Segment {
     pub(crate) either: Vec<Either>,
 }
 
+#[derive(Default)]
 pub(crate) struct Handlers {
     pub(crate) scheduled: Vec<Handler>,
     /// Run only once the last segment reaches the device queue.
@@ -884,6 +895,7 @@ impl CommandBuffer {
                     error: None,
                     finished: false,
                     scheduled_ran: false,
+                    handlers: Some(Handlers::default()),
                     building: Some(Box::new(Building {
                         device,
                         #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
@@ -895,11 +907,6 @@ impl CommandBuffer {
                         reads_unbound: false,
                         writes_unbound: false,
                         gpu,
-                        handlers: Handlers {
-                            scheduled: Vec::new(),
-                            submitted: Vec::new(),
-                            completed: Vec::new(),
-                        },
                         secondary_error: None,
                         started: false,
                         stamps: None,
@@ -1223,15 +1230,20 @@ impl CommandBuffer {
     /// Those calls are refused because the handler runs on the submit thread, the one they would
     /// wait for.
     ///
+    /// It may be added while an encoder of the command buffer is open, as every handler and
+    /// [`enqueue`](Self::enqueue) may: an Apple M3 Max (macOS 27.0.1, job 111457) takes a
+    /// scheduled and a completed handler with a blit, a compute or a render encoder open, and an
+    /// `enqueue` with a blit encoder open, plain and under Metal's debug layer, and runs them as it
+    /// runs those added before the encoder.
+    ///
     /// Err: [`Refusal::Committed`].
     pub fn add_scheduled_handler(
         &self,
         handler: impl FnOnce(&CommandBuffer) + Send + 'static,
     ) -> Result<(), Error> {
-        self.building(|building| {
-            building.handlers.scheduled.push(Box::new(handler));
-            Ok(())
-        })
+        let mut state = self.state();
+        state.uncommitted()?.scheduled.push(Box::new(handler));
+        Ok(())
     }
 
     /// Runs on the submit thread after the last segment has passed `vkQueueSubmit2`.
@@ -1254,10 +1266,9 @@ impl CommandBuffer {
         &self,
         handler: impl FnOnce(&CommandBuffer) + Send + 'static,
     ) -> Result<(), Error> {
-        self.building(|building| {
-            building.handlers.submitted.push(Box::new(handler));
-            Ok(())
-        })
+        let mut state = self.state();
+        state.uncommitted()?.submitted.push(Box::new(handler));
+        Ok(())
     }
 
     /// `addCompletedHandler:`: runs on the completion thread once the command buffer has
@@ -1272,10 +1283,9 @@ impl CommandBuffer {
         &self,
         handler: impl FnOnce(&CommandBuffer) + Send + 'static,
     ) -> Result<(), Error> {
-        self.building(|building| {
-            building.handlers.completed.push(Box::new(handler));
-            Ok(())
-        })
+        let mut state = self.state();
+        state.uncommitted()?.completed.push(Box::new(handler));
+        Ok(())
     }
 
     /// `enqueue`: takes the command buffer's place in its queue now; the queue's later command
@@ -1283,14 +1293,15 @@ impl CommandBuffer {
     ///
     /// Err: [`Refusal::Committed`]; [`Error::Quiesced`].
     pub fn enqueue(&self) -> Result<(), Error> {
-        let device = self.device()?;
-        let core = device.core();
+        self.state().uncommitted()?;
+        // Its recording, an open encoder's too, keeps the device until its commit.
+        let core = (self.inner.queue.core()).ok_or(Error::Refused(Refusal::Committed))?;
         let mut work = core.work.lock();
         if work.closed() {
             return Err(Error::Quiesced);
         }
         let mut state = self.state();
-        state.open()?;
+        state.uncommitted()?;
         if state.status == CommandBufferStatus::NotEnqueued {
             work.enqueue(&self.inner);
             state.status = CommandBufferStatus::Enqueued;
@@ -1448,11 +1459,11 @@ impl CommandBuffer {
         let Building {
             device,
             gpu,
-            handlers,
             stamps,
             presents,
             ..
         } = *building;
+        let handlers = (state.handlers.take()).expect("a command buffer not yet committed");
         state.times.kernel_start = times::host_time();
         state.stamps = stamps;
         // Its drawables are presented: the presentation engine's once it has run.
