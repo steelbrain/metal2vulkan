@@ -1245,7 +1245,7 @@ pub(crate) struct Pool {
 #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
 pub(crate) type Gate = (std::sync::mpsc::Sender<()>, std::sync::mpsc::Receiver<()>);
 
-/// For the device tests: where a thread of the pool's meets a gate.
+/// For the device tests: where a thread meets a gate of the pool's list.
 #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
 pub(crate) enum GateAt {
     /// A step of the idle rule ([`idle_step`]) with the pool's lock dropped, before it learns
@@ -1266,6 +1266,11 @@ pub(crate) enum GateAt {
     /// The cut of an idle recorder ([`crate::record::Recorders::cut_idle`]), the recorder out of
     /// the idle ones, before the driver's calls.
     Cut,
+    /// The host thread ([`crate::complete::run_host`]) that found the completion thread waiting on
+    /// the GPU, before its round reads the completion side's state.
+    HostRound,
+    /// A loss the runtime met itself, before its report is read ([`crate::fault::report`]).
+    LossReport,
     /// The release of an object the function holds true for ([`Pool::release_marked`]), as it
     /// begins.
     Release(fn(&Free) -> bool),

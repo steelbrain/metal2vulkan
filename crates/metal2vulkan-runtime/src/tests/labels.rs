@@ -702,6 +702,7 @@ labels! {
     HostLimitSpill = "host_limit_spill",
     HostMake = "host_make",
     HostThreadDrop = "host_thread_drop",
+    HostThreadLoss = "host_thread_loss",
     HostThreadRounds = "host_thread_rounds",
     IcbCaches = "icb_caches",
     IcbCpuEncoded = "icb_cpu_encoded",

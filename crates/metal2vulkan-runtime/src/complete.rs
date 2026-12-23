@@ -716,14 +716,17 @@ impl Done {
     }
 }
 
-/// The device is lost, or a submission failed, from `loss`, whose failing call the runtime timed
-/// as `call` where it did: the submit thread ends what it holds and every later commit, and the
-/// completion thread ends what is in flight once the device is idle, without waiting on the GPU
-/// again. The loss's time and what is read with it are kept first, so they are set before
-/// [`Device::loss`](crate::Device::loss) answers the loss and before any command buffer ends with
-/// it ([`Done::loss_timing`]).
-pub(crate) fn lose(core: &Core, loss: DeviceLoss, call: Option<Timed>) {
+/// The device is lost, or a submission failed, its failing call timed as `call` where the runtime
+/// timed it: the submit thread ends what it holds and every later commit, and the completion side
+/// ends what is in flight once the device is idle, without waiting on the GPU again. The one way a
+/// loss is told, whoever met it, with no lock of the completion side's state held. The loss's time
+/// and what is read with it are kept first, before `loss`, which may ask the driver for its fault
+/// report, answers it, so they are set before [`Device::loss`](crate::Device::loss) answers the loss
+/// ([`Done::loss_timing`]); and the submit side has it before the completion side's state says
+/// lost, so before any command buffer ends with it.
+pub(crate) fn lose(core: &Core, call: Option<Timed>, loss: impl FnOnce() -> DeviceLoss) {
     core.done.lock().loss_seen(core, call);
+    let loss = loss();
     core.work.lose(loss);
     let mut state = core.done.lock();
     state.lost = true;
@@ -758,13 +761,6 @@ impl DoneState {
                 freed: core.spans.freed_since(at.saturating_sub(fault::TRAIL)),
             });
         }
-    }
-
-    /// The device is lost, as the completion thread finds it, at a call it timed as `call`
-    /// where it did.
-    fn lose(&mut self, core: &Core, call: Option<Timed>) {
-        self.lost = true;
-        self.loss_seen(core, call);
     }
 }
 
@@ -1079,15 +1075,13 @@ pub(crate) fn run(core: Arc<Core>) {
         core.counters.event_read(crate::counters::event_step::WAKE);
         let mut state = done.lock();
         state.waiting = Waiting::Not;
+        drop(state);
         if let Err(result) = result {
             let nanos = times::host_time().saturating_sub(began);
             let met_free = None;
-            state.lose(&core, Some(Timed { nanos, met_free }));
-            drop(state);
-            core.work.lose(fault::report(
-                &core,
-                DeviceLoss::of("vkWaitSemaphores")(result),
-            ));
+            lose(&core, Some(Timed { nanos, met_free }), || {
+                fault::report(&core, DeviceLoss::of("vkWaitSemaphores")(result))
+            });
         }
     };
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
@@ -1111,7 +1105,13 @@ pub(crate) fn run_host(core: Arc<Core>) {
         state.asked = false;
         drop(state);
         let mut rounds = lock(&done.rounds);
-        while done.waits_on_gpu() && round(&core, &mut rounds).is_none() {}
+        while done.waits_on_gpu() {
+            #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+            (core.pool).meet(|at| matches!(at, crate::memory::GateAt::HostRound));
+            if round(&core, &mut rounds).is_some() {
+                break;
+            }
+        }
     }
 }
 
@@ -1226,10 +1226,7 @@ fn round<'a>(core: &'a Arc<Core>, rounds: &mut Rounds) -> Option<MutexGuard<'a, 
                         state.last_reached = Some((seen, state.cbs_in_flight));
                     }
                 }
-                Err(loss) => {
-                    state.lose(core, None);
-                    newly_lost = Some(loss);
-                }
+                Err(loss) => newly_lost = Some(loss),
             }
         }
         let DoneState { watched, seen, .. } = &mut *state;
@@ -1246,7 +1243,7 @@ fn round<'a>(core: &'a Arc<Core>, rounds: &mut Rounds) -> Option<MutexGuard<'a, 
         if let Some(loss) = newly_lost {
             #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
             done.enter(format!("the loss's fault report and work.lose ({loss:?})"));
-            core.work.lose(fault::report(core, loss));
+            lose(core, None, || fault::report(core, loss));
         }
         // `completed` was raised before the submit thread's mark is read (`Work::completed`):
         // what it holds goes as the completion left room. The round sees no completion until
@@ -1284,9 +1281,8 @@ fn round<'a>(core: &'a Arc<Core>, rounds: &mut Rounds) -> Option<MutexGuard<'a, 
         if let Some(loss) = unrun.then(|| done.lost_by_value(core)).flatten() {
             let mut state = done.lock();
             state.last_reached = last_reached;
-            state.lose(core, None);
             drop(state);
-            core.work.lose(fault::report(core, loss));
+            lose(core, None, || fault::report(core, loss));
             core.wait_idle();
             retire = (retire.into_iter().zip(&stamps).enumerate())
                 .map(

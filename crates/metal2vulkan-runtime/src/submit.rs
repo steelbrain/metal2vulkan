@@ -4392,7 +4392,7 @@ fn submit(
         // A loss ends every command buffer of the submission, the withdrawn ones too, as lost.
         Err(loss) => {
             withdrawn.clear();
-            complete::lose(core, fault::report(core, loss), timed);
+            complete::lose(core, timed, || fault::report(core, loss));
         }
     }
     // Device work of the submission wrote these Managed buffers: their textures over their device

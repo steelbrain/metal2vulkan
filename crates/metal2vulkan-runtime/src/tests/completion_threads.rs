@@ -2,18 +2,21 @@
 //! cfg's kind: with work in flight the completion thread waits on one semaphore and sleeps in that
 //! wait; a listener a host value reaches, and a command buffer with nothing for the GPU on an idle
 //! queue, run at once on the host thread meanwhile; the two threads run one round at a time, so no
-//! handler or listener runs beside another, and each comes in the order one thread gave; and the
-//! device's last handle dropped in a listener on the host thread is torn down by the reaper.
+//! handler or listener runs beside another, and each comes in the order one thread gave; the
+//! device answers a loss before the host thread ends what it lost; and the device's last handle
+//! dropped in a listener on the host thread is torn down by the reaper.
 //!
 //! The GPU work stays pending while a test looks: a [`Busy`] gate submitted ahead of it holds every
 //! later command of the device's one `VkQueue` until the test opens it.
 
+use crate::memory::GateAt;
 use crate::tests::command::on_device::{
     each_device, fill, finished, shared_event, within, Arena, Busy, PATIENCE,
 };
 use crate::tests::labels::Label;
 use crate::{
-    Buffer, CommandBuffer, CommandBufferStatus, CommandQueue, Device, Gauges, SharedEvent,
+    Buffer, CommandBuffer, CommandBufferError, CommandBufferStatus, CommandQueue, Device, Gauges,
+    SharedEvent,
 };
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::SeqCst};
 use std::sync::{mpsc, Arc, Mutex};
@@ -185,6 +188,65 @@ fn what_the_host_makes_due_runs_while_the_gpu_is_held() {
         assert_eq!(next("the held handler"), (0, COMPLETION.to_owned()));
         finished(name, &held);
         drop((held, empty, busy, work, idle, event, target, arena, device));
+    });
+}
+
+/// The completion thread's GPU wait fails (the tests' stand-in, `Core::fail_gpu_waits`) while the
+/// host thread is about to run a round for a listener, having found that thread waiting
+/// (`GateAt::HostRound`), and the round runs as the loss's report is read (`GateAt::LossReport`),
+/// before the device answers the loss. The GPU completed the command buffer in flight, which the
+/// round completes: none ends `DeviceLost` before `Device::loss` answers. A later one does, after.
+#[test]
+fn a_loss_is_answered_before_the_host_thread_ends_what_it_lost() {
+    each_device(Label::HostThreadLoss, |name, _, device| {
+        let core = device.core();
+        let mut arena = Arena::new(&device);
+        let target = arena.buffer();
+        let queue = queue(&device);
+        let waker = shared_event(&device);
+        (waker.notify_listener(1, |_| ())).expect("a listener");
+        let gate = |at| {
+            let ((arrived, arrives), (go, goes)) = (mpsc::channel(), mpsc::channel::<()>());
+            core.pool.gate(at, (arrived, goes));
+            (arrives, go)
+        };
+        let [runs, later] = std::array::from_fn(|_| {
+            let command_buffer = queue.command_buffer().expect("a command buffer");
+            fill(&command_buffer, &target, 1);
+            command_buffer
+        });
+        let (host, host_goes) = gate(GateAt::HostRound);
+        let (report, report_goes) = gate(GateAt::LossReport);
+        let busy = Busy::new(&device);
+        submitted(name, &device, &runs);
+        within(name, || core.done.gpu_wait().is_some());
+        waker.set_signaled_value(1);
+        (host.recv_timeout(PATIENCE))
+            .unwrap_or_else(|_| panic!("{name}: the host thread at its gate"));
+        core.fail_gpu_waits.store(1, SeqCst);
+        busy.open();
+        (report.recv_timeout(PATIENCE))
+            .unwrap_or_else(|_| panic!("{name}: the loss's report at its gate"));
+        host_goes.send(()).expect("the host thread at its gate");
+        within(name, || done(&runs));
+        let seen = (runs.status(), runs.error(), device.loss().is_some());
+        report_goes.send(()).expect("the report at its gate");
+        assert_eq!(
+            seen,
+            (CommandBufferStatus::Completed, None, false),
+            "{name}: as the loss's report was read, the command buffer the GPU completed (its \
+             status, its error, whether the device answered a loss)"
+        );
+        within(name, || device.loss().is_some());
+        later.commit().expect("a commit");
+        finished(name, &later);
+        assert_eq!(
+            later.error(),
+            Some(CommandBufferError::DeviceLost { in_flight: false }),
+            "{name}"
+        );
+        println!("host thread: {name}: {seen:?} before {:?}", device.loss());
+        drop((runs, later, busy, queue, waker, target, arena, device));
     });
 }
 

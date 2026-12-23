@@ -1763,7 +1763,7 @@ impl Device {
     /// [`fault`](DeviceLoss::fault) is the one `loss` carries. As at any loss, the device is not
     /// recovered.
     pub fn report_loss(&self, loss: DeviceLoss) {
-        complete::lose(&self.shared.core, loss, None);
+        complete::lose(&self.shared.core, None, || loss);
     }
 
     /// No Metal counterpart: waits, up to `timeout`, until every command buffer committed is no

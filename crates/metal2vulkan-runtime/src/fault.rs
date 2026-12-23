@@ -771,6 +771,8 @@ impl fmt::Debug for FaultAddress {
 /// ([`Device::report_loss`](crate::Device::report_loss)), which may name a device that is not
 /// lost, never comes here.
 pub(crate) fn report(core: &Core, mut loss: DeviceLoss) -> DeviceLoss {
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    (core.pool).meet(|at| matches!(at, crate::memory::GateAt::LossReport));
     let first = !core.work.lock().lost();
     // For the device tests: a live device's stand-in for a lost one has no report to read.
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
