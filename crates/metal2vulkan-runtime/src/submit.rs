@@ -4666,9 +4666,10 @@ fn withdraw(
             let upload = Upload::begin(core, 0)?;
             let mut counts = Vec::new();
             // SAFETY: the upload's command buffer is recording, and only the submit thread has
-            // it; the command buffer withdrawn keeps each texture until it retires, at its part's
-            // value or later, after this upload in that part; a move from undefined names no
-            // layout the image must be in.
+            // it; the command buffer withdrawn keeps each texture its commands name and the image
+            // of each a `useHeap:` found (`Building::reads_unmoved`) until it retires, at its
+            // part's value or later, after this upload in that part; a move from undefined names
+            // no layout the image must be in.
             unsafe {
                 alias::record(
                     device,
