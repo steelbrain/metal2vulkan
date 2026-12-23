@@ -970,6 +970,7 @@ labels! {
     OverCopiedLife = "over_copied_life",
     OverCopyLayouts = "over_copy_layouts",
     OverDeclared = "over_declared",
+    OverDeclaredInstructions = "over_declared_instructions",
     OverDrawBack = "over_draw_back",
     OverFormatCompressed = "over_format_compressed",
     OverFormatDepth = "over_format_depth",

@@ -153,6 +153,16 @@ pub(crate) mod on_device {
         ComputePipelineState::for_test(device, &kernels::STEP, quiet).expect("the step kernel")
     }
 
+    /// [`step`] under an interface that may read through something other than its bound slot
+    /// (`Interface::reads_unbound`).
+    pub(crate) fn step_reading_unbound(device: &Device) -> ComputePipelineState {
+        let fields = vec![region(), address(0, Place::Push(32))];
+        let mut wild = interface(vec![(0, Access::ReadWrite)], fields, 40);
+        wild.reads_unbound = true;
+        ComputePipelineState::for_test(device, &kernels::STEP, wild)
+            .expect("the step kernel, reading outside its resources")
+    }
+
     /// [`step`] taking one threadgroup memory length from the encoder, at index 0, which its words
     /// do not read: each length the encoder sets, rounded up to 16 bytes, is a variant of its own.
     pub(crate) fn step_with_length(device: &Device) -> ComputePipelineState {
@@ -1857,11 +1867,7 @@ entry:
         each_device(Label::ComputeBarrierSources, |name, _, device| {
             let mut arena = Arena::new(&device);
             let (add, step) = (add(&device), step(&device));
-            let fields = vec![region(), address(0, Place::Push(32))];
-            let mut wild = interface(vec![(0, Access::ReadWrite)], fields, 40);
-            wild.reads_unbound = true;
-            let wild = (ComputePipelineState::for_test(&device, &kernels::STEP, wild))
-                .expect("the step kernel, reading outside its resources");
+            let wild = step_reading_unbound(&device);
             let queue = device.new_command_queue(4).expect("a queue");
             let counters = device.counters();
             // The sources the commands `record` encodes into one command buffer add, and every
@@ -2023,11 +2029,7 @@ entry:
         each_device(Label::ComputeUnboundRead, |name, _, device| {
             let mut arena = Arena::new(&device);
             let step = step(&device);
-            let fields = vec![region(), address(0, Place::Push(32))];
-            let mut wild = interface(vec![(0, Access::ReadWrite)], fields, 40);
-            wild.reads_unbound = true;
-            let wild = (ComputePipelineState::for_test(&device, &kernels::STEP, wild))
-                .expect("the step kernel, reading outside its resources");
+            let wild = step_reading_unbound(&device);
             let queue = device.new_command_queue(4).expect("a queue");
             let [x, y] = std::array::from_fn(|_| arena.buffer());
             for buffer in [&x, &y] {

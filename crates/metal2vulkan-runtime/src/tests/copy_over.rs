@@ -66,7 +66,7 @@ pub(crate) mod on_device {
     use crate::tests::command::on_device::{
         each_device, each_device_in_both_forms, finished, on_each_device, Arena,
     };
-    use crate::tests::compute::on_device::{add, step, words, WORDS};
+    use crate::tests::compute::on_device::{add, step, step_reading_unbound, words, WORDS};
     use crate::tests::draw::on_device as draw;
     use crate::tests::labels::Label;
     use crate::tests::storage_element::on_device::{place_id, ARGUMENT_FRAGMENT};
@@ -2092,6 +2092,92 @@ entry:
                 );
             }
             drop((dispatched, drawn, arena, color, state, kernel, queue));
+        });
+    }
+
+    /// The most user-space instructions 256 declared buffers may add to a dispatch that reads
+    /// through an address outside its slots, past four declared ones, while a texture over a
+    /// buffer in an image of its own lives that the dispatch does not reach: a tenth of one
+    /// instruction a declaration, so a walk of them fails it, whatever the device.
+    const DECLARED_INSTRUCTIONS: u64 = 26;
+
+    /// The user-space instructions a dispatch retires on the encoding thread whose kernel reads
+    /// through an address outside its slots, as one that follows an argument buffer does, 512 of
+    /// them after one uncounted in an encoder that declares four buffers read
+    /// (`useResource:usage:`), and in one that declares 256, while a texture over a buffer in an
+    /// image of its own lives that neither encoder binds or declares and no image is ahead of its
+    /// buffer: no declaration can owe a copy, so the second count is at most
+    /// [`DECLARED_INSTRUCTIONS`] past the first. Printed, and held, in an optimised build where the
+    /// kernel offers the counter (Linux; `crate::tests::budget`); each encoder's words are checked.
+    #[test]
+    fn every_device_dispatches_through_addresses_past_its_declarations_at_no_cost() {
+        const COUNTED: u32 = 512;
+        let test = Label::OverDeclaredInstructions;
+        let instance = crate::tests::validation::unlayered(test.name());
+        on_each_device(test, &instance, |name, _, device| {
+            let Some(mut counter) = crate::tests::budget::counter(name) else {
+                return;
+            };
+            let state = step_reading_unbound(&device);
+            let mut arena = Arena::new(&device);
+            let stepped = arena.buffer();
+            let block = (device.take_block(MemoryClass::Shared, 256 * 256))
+                .unwrap_or_else(|e| panic!("{name}: {e}"));
+            let declared: Vec<Buffer> = (0..256)
+                .map(|k| (device.new_buffer(block.id, k * 256, 256, Some(0))).expect("a buffer"))
+                .collect();
+            let (cpu, buffer, texture) = copied(name, &device, TextureUsage::SHADER_READ);
+            let queue = device.new_command_queue(4).expect("a queue");
+            let per = [4, 256].map(|count| {
+                write(&stepped, &[0; 256]);
+                let command_buffer = queue.command_buffer().expect("a command buffer");
+                let mut encoder = (command_buffer.compute_command_encoder(DispatchType::Serial))
+                    .expect("an encoder");
+                for buffer in &declared[..count] {
+                    (encoder.use_resource(Resource::Buffer(buffer), ResourceUsage::READ))
+                        .expect("a declaration");
+                }
+                encoder.set_compute_pipeline_state(&state).expect("a state");
+                (encoder.set_buffer(Some(&stepped), 0, 0)).expect("a buffer");
+                let mut dispatch = || {
+                    (encoder.dispatch_threads([WORDS as u32, 1, 1], [16, 1, 1]))
+                        .unwrap_or_else(|e| panic!("{name}: {e}"))
+                };
+                // One first, which finds the encoder's facts.
+                dispatch();
+                let ((), counted) = (counter.measure(|| {
+                    for _ in 0..COUNTED {
+                        dispatch();
+                    }
+                }))
+                .expect("a count");
+                encoder.end_encoding();
+                draw::run(name, &command_buffer);
+                // `x * 2 + 1` 513 times from 0 sets every bit.
+                assert_eq!(
+                    words(&stepped),
+                    [u32::MAX; WORDS],
+                    "{name}: {count} declared"
+                );
+                counted / u64::from(COUNTED)
+            });
+            let more = per[1].saturating_sub(per[0]);
+            println!(
+                "{name}: user-space instructions a dispatch that reads through an address while a \
+                 texture over a buffer lives: {} with 4 buffers declared, {} with 256, {more} more \
+                 (the bar {DECLARED_INSTRUCTIONS})",
+                per[0], per[1]
+            );
+            crate::tests::budget::measured(test.name(), name);
+            assert!(
+                more <= DECLARED_INSTRUCTIONS,
+                "{name}: 256 declared buffers add {more} instructions to a dispatch, over \
+                 {DECLARED_INSTRUCTIONS}"
+            );
+            drop((texture, buffer, declared));
+            for block in [cpu, block] {
+                (device.release_block(block)).unwrap_or_else(|e| panic!("{name}: {e}"));
+            }
         });
     }
 }
