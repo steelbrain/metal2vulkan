@@ -4580,41 +4580,56 @@ fn laid_extent(core: &Core, shape: &Shape, plan: &Plan, laid: Laid) -> Option<vk
         return None;
     }
     let handle = vk::ExternalMemoryHandleTypeFlags::DMA_BUF_EXT;
+    let tiling = vk::ImageTiling::DRM_FORMAT_MODIFIER_EXT;
+    let (max, features) = imported_extent(core, shape, plan, handle, tiling)?;
+    (features.contains(vk::ExternalMemoryFeatureFlags::IMPORTABLE)).then_some(max)
+}
+
+/// The largest extent of an image of `plan`'s format and linear usage of `shape`'s type, of
+/// `tiling` (linear, or the explicit `DRM_FORMAT_MOD_LINEAR`'s), made for memory of the import
+/// `handle`, with what its external query (`VkPhysicalDeviceExternalImageFormatInfo`) answers of
+/// that memory, where the device makes one and answers the handle compatible.
+fn imported_extent(
+    core: &Core,
+    shape: &Shape,
+    plan: &Plan,
+    handle: vk::ExternalMemoryHandleTypeFlags,
+    tiling: vk::ImageTiling,
+) -> Option<(vk::Extent3D, vk::ExternalMemoryFeatureFlags)> {
     let mut list = plan.format_list();
-    let mut modifier = vk::PhysicalDeviceImageDrmFormatModifierInfoEXT::default()
-        .drm_format_modifier(0)
-        .sharing_mode(vk::SharingMode::EXCLUSIVE);
     let mut info = vk::PhysicalDeviceImageFormatInfo2::default()
         .format(plan.image_format())
         .ty(shape.image_type)
-        .tiling(vk::ImageTiling::DRM_FORMAT_MODIFIER_EXT)
+        .tiling(tiling)
         .usage(plan.linear_usage())
         .flags(plan.flags(shape));
     if !plan.view_formats.is_empty() {
         info = info.push_next(&mut list);
     }
     let mut external = vk::PhysicalDeviceExternalImageFormatInfo::default().handle_type(handle);
-    let info = info.push_next(&mut external).push_next(&mut modifier);
+    info = info.push_next(&mut external);
+    let mut modifier = vk::PhysicalDeviceImageDrmFormatModifierInfoEXT::default()
+        .drm_format_modifier(0)
+        .sharing_mode(vk::SharingMode::EXCLUSIVE);
+    if tiling == vk::ImageTiling::DRM_FORMAT_MODIFIER_EXT {
+        info = info.push_next(&mut modifier);
+    }
     let mut answer = vk::ExternalImageFormatProperties::default();
-    let max = {
-        let mut properties = vk::ImageFormatProperties2::default().push_next(&mut answer);
-        // SAFETY: the physical device is the instance's, which is Vulkan 1.3; the dma-buf's
-        // extensions are enabled (the import was made) and so is the modifier extension.
-        unsafe {
-            (core.instance.vk()).get_physical_device_image_format_properties2(
-                core.physical,
-                &info,
-                &mut properties,
-            )
-        }
-        .ok()?;
-        properties.image_format_properties.max_extent
-    };
+    let mut properties = vk::ImageFormatProperties2::default().push_next(&mut answer);
+    // SAFETY: the physical device is the instance's, which is Vulkan 1.3; the handle's extensions
+    // are enabled (the import was made), and where the tiling is a modifier's, that extension too.
+    unsafe {
+        (core.instance.vk()).get_physical_device_image_format_properties2(
+            core.physical,
+            &info,
+            &mut properties,
+        )
+    }
+    .ok()?;
+    let max = properties.image_format_properties.max_extent;
     let memory = answer.external_memory_properties;
-    let binds = (memory.external_memory_features)
-        .contains(vk::ExternalMemoryFeatureFlags::IMPORTABLE)
-        && memory.compatible_handle_types.contains(handle);
-    binds.then_some(max)
+    (memory.compatible_handle_types.contains(handle))
+        .then_some((max, memory.external_memory_features))
 }
 
 /// The memory a texture over a buffer in place lies in ([`check_over`]).
@@ -4780,36 +4795,9 @@ fn linear_extent(
             .image_format_properties(&query)
             .map(|properties| properties.max_extent);
     };
-    let mut list = plan.format_list();
-    let mut linear = vk::PhysicalDeviceImageFormatInfo2::default()
-        .format(plan.image_format())
-        .ty(shape.image_type)
-        .tiling(tiling)
-        .usage(plan.linear_usage())
-        .flags(plan.flags(shape));
-    if !plan.view_formats.is_empty() {
-        linear = linear.push_next(&mut list);
-    }
-    let mut external = vk::PhysicalDeviceExternalImageFormatInfo::default().handle_type(handle);
-    let linear = linear.push_next(&mut external);
-    let mut answer = vk::ExternalImageFormatProperties::default();
-    let mut properties = vk::ImageFormatProperties2::default().push_next(&mut answer);
-    // SAFETY: the physical device is the instance's, which is Vulkan 1.3, and the handle's
-    // extensions are enabled (the import was made).
-    unsafe {
-        (core.instance.vk()).get_physical_device_image_format_properties2(
-            core.physical,
-            &linear,
-            &mut properties,
-        )
-    }
-    .ok()?;
-    let max = properties.image_format_properties.max_extent;
-    let memory = answer.external_memory_properties;
-    let features = memory.external_memory_features;
+    let (max, features) = imported_extent(core, shape, plan, handle, tiling)?;
     let binds = features.contains(vk::ExternalMemoryFeatureFlags::IMPORTABLE)
-        && !features.contains(vk::ExternalMemoryFeatureFlags::DEDICATED_ONLY)
-        && memory.compatible_handle_types.contains(handle);
+        && !features.contains(vk::ExternalMemoryFeatureFlags::DEDICATED_ONLY);
     binds.then_some(max)
 }
 
@@ -8294,6 +8282,62 @@ impl TextureInner {
         self.view.as_ref().map_or([0, 0], |view| view.base)
     }
 
+    /// The view of level `level` and the `layers` layers from `layer` (a slice, or a 3D image's
+    /// depth plane) of `image`, the texture's own image or its second plane (`plane`), in `format`
+    /// with `usage`, for a render pass: the one the texture keeps, taken once more, else one made
+    /// now and kept ([`AttachmentViews`]).
+    ///
+    /// Err: [`Error::Vulkan`] where it cannot be made.
+    ///
+    /// # Safety
+    ///
+    /// The image is bound, of `format` or lists it, holds the level and layers, 2D-array-compatible
+    /// where they are depth planes, and has `usage` and the attachment usage.
+    unsafe fn kept_view(
+        &self,
+        (image, format, usage): (&Image, vk::Format, Option<vk::ImageUsageFlags>),
+        (level, layer, layers): (u32, u32, u32),
+        plane: bool,
+    ) -> Result<Arc<AttachmentView>, Error> {
+        let mut kept = lock(&self.attachments);
+        let take = kept.takes;
+        kept.takes += 1;
+        let found = (kept.views.iter_mut()).find(|(a, _)| {
+            a.level == level && a.layer == layer && a.layers == layers && a.plane == plane
+        });
+        if let Some((held, taken)) = found {
+            *taken = take;
+            return Ok(Arc::clone(held));
+        }
+        let core = &self.core;
+        let room = attachment_bound(&self.descriptor).saturating_sub(1);
+        evict_idle(core, &mut kept.views, room);
+        let range = vk::ImageSubresourceRange {
+            aspect_mask: image.aspects,
+            base_mip_level: level,
+            level_count: 1,
+            base_array_layer: layer,
+            layer_count: layers,
+        };
+        let kind = match layers {
+            1 => vk::ImageViewType::TYPE_2D,
+            _ => vk::ImageViewType::TYPE_2D_ARRAY,
+        };
+        let identity = vk::ComponentMapping::default();
+        // SAFETY: the caller's contract.
+        let view = unsafe { image_view(core, image.image, kind, format, identity, range, usage) }?;
+        core.counters.rise(Gauge::AttachmentViews);
+        let held = Arc::new(AttachmentView {
+            level,
+            layer,
+            layers,
+            plane,
+            view,
+        });
+        kept.views.push((Arc::clone(&held), take));
+        Ok(held)
+    }
+
     /// The swizzle its texels are sampled and read through: a view's over its parent's, else its
     /// descriptor's; a texture buffer's, and a view of one's, each channel's own, as its swizzle
     /// leaves its format's read unchanged (`texel_swizzle`).
@@ -10262,61 +10306,19 @@ pub(crate) trait TextureObject {
             _ => usage,
         };
         let format = word.map_or(self.object().format, |word| word.word_format().into());
-        let mut kept = lock(&self.object().attachments);
-        let take = kept.takes;
-        kept.takes += 1;
-        let found = (kept.views.iter_mut()).find(|(a, _)| {
-            a.level == level_in_image && a.layer == first && a.layers == layers && !a.plane
-        });
-        let held = match found {
-            Some((held, taken)) => {
-                *taken = take;
-                Arc::clone(held)
-            }
-            None => {
-                let core = &self.object().core;
-                evict_idle(core, &mut kept.views, attachment_bound(d).saturating_sub(1));
-                let range = vk::ImageSubresourceRange {
-                    aspect_mask: image.aspects,
-                    base_mip_level: level_in_image,
-                    level_count: 1,
-                    base_array_layer: first,
-                    layer_count: layers,
-                };
-                let kind = match layers {
-                    1 => vk::ImageViewType::TYPE_2D,
-                    _ => vk::ImageViewType::TYPE_2D_ARRAY,
-                };
-                // SAFETY: the image is bound, of the texture's format or mutable with it listed,
-                // and lists the word's format where the view is of it, holds the level and layers
-                // (the texture's own, which lie in its image), or the level's depth planes (which
-                // lie in its depth, the check above), of a 3D image of the attachment usage, which
-                // its plan made 2D-array-compatible (`Plan::flags`), and has the attachment usage
-                // its render target usage or its resolves gave it (the caller's check).
-                let view = unsafe {
-                    image_view(
-                        core,
-                        image.image,
-                        kind,
-                        format,
-                        vk::ComponentMapping::default(),
-                        range,
-                        usage,
-                    )
-                }?;
-                core.counters.rise(Gauge::AttachmentViews);
-                let held = Arc::new(AttachmentView {
-                    level: level_in_image,
-                    layer: first,
-                    layers,
-                    plane: false,
-                    view,
-                });
-                kept.views.push((Arc::clone(&held), take));
-                held
-            }
-        };
-        drop(kept);
+        // SAFETY: the image is bound, of the texture's format or mutable with it listed, and lists
+        // the word's format where the view is of it, holds the level and layers (the texture's own,
+        // which lie in its image), or the level's depth planes (which lie in its depth, the check
+        // above), of a 3D image of the attachment usage, which its plan made 2D-array-compatible
+        // (`Plan::flags`), and has the attachment usage its render target usage or its resolves
+        // gave it (the caller's check).
+        let held = unsafe {
+            (self.object()).kept_view(
+                (image, format, usage),
+                (level_in_image, first, layers),
+                false,
+            )
+        }?;
         Ok(Attachment {
             view: held.view,
             held: Some(held),
@@ -10352,58 +10354,10 @@ pub(crate) trait TextureObject {
         if !plane.usage.contains(vk::ImageUsageFlags::COLOR_ATTACHMENT) {
             return Ok(None);
         }
-        let d = &object.descriptor;
-        let (level, layer, layers) = (attachment.level, attachment.layer, attachment.layers);
-        let mut kept = lock(&object.attachments);
-        let take = kept.takes;
-        kept.takes += 1;
-        let found = (kept.views.iter_mut())
-            .find(|(a, _)| a.level == level && a.layer == layer && a.layers == layers && a.plane);
-        let held = match found {
-            Some((held, taken)) => {
-                *taken = take;
-                Arc::clone(held)
-            }
-            None => {
-                let core = &object.core;
-                evict_idle(core, &mut kept.views, attachment_bound(d).saturating_sub(1));
-                let range = vk::ImageSubresourceRange {
-                    aspect_mask: plane.aspects,
-                    base_mip_level: level,
-                    level_count: 1,
-                    base_array_layer: layer,
-                    layer_count: layers,
-                };
-                let kind = match layers {
-                    1 => vk::ImageViewType::TYPE_2D,
-                    _ => vk::ImageViewType::TYPE_2D_ARRAY,
-                };
-                // SAFETY: the plane is bound, of its format, holds the texture's levels and layers,
-                // `attachment`'s among them, and has the attachment usage.
-                let view = unsafe {
-                    image_view(
-                        core,
-                        plane.image,
-                        kind,
-                        plane.format,
-                        vk::ComponentMapping::default(),
-                        range,
-                        None,
-                    )
-                }?;
-                core.counters.rise(Gauge::AttachmentViews);
-                let held = Arc::new(AttachmentView {
-                    level,
-                    layer,
-                    layers,
-                    plane: true,
-                    view,
-                });
-                kept.views.push((Arc::clone(&held), take));
-                held
-            }
-        };
-        drop(kept);
+        let place = (attachment.level, attachment.layer, attachment.layers);
+        // SAFETY: the plane is bound, of its format, holds the texture's levels and layers,
+        // `attachment`'s among them, and has the attachment usage.
+        let held = unsafe { object.kept_view((plane, plane.format, None), place, true) }?;
         Ok(Some(Attachment {
             view: held.view,
             held: Some(held),
