@@ -583,17 +583,9 @@ pub(super) fn interpolant_reads(
 /// Whether the entry may read lane 2 or 3 (z or w) of vector parameter `param`: anything but an
 /// extract of a constant lane 0 or 1, or a shuffle that takes only those lanes of it.
 fn reads_depth_lanes(cx: &SelectCx<'_>, param: u32) -> bool {
-    use crate::air::ir::{Const, InstKind};
+    use crate::air::ir::InstKind;
     let arg = Value::Arg(ArgIdx::new(param));
-    let xy = |idx: Value| match idx {
-        Value::Const(c) => cx
-            .entry
-            .module
-            .consts()
-            .get(c)
-            .is_some_and(|c| matches!(c.value, Const::Int(i) if i < 2)),
-        _ => false,
-    };
+    let xy = |idx: Value| cx.entry.module.int(idx).is_some_and(|i| i < 2);
     cx.body.insts.values().any(|inst| match &inst.kind {
         InstKind::ExtractElement { vec, idx } if *vec == arg => !xy(*idx),
         InstKind::ShuffleVector { a, b, mask } if *a == arg || *b == arg => {

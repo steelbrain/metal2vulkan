@@ -96,7 +96,7 @@ use crate::air::abi::{
     MeshField, MeshFieldRole, MeshOutputs, MeshTopology, ParamBinding, ParamRole,
 };
 use crate::air::intrinsics::{AirIntrinsic, Elem, MemFlags, Mesh as MeshOp, NumTy};
-use crate::air::ir::{Callee, Const, Inst, InstId, InstKind, Value};
+use crate::air::ir::{Callee, Inst, InstId, InstKind, Value};
 use crate::air::Entry;
 use crate::bind::mesh_arguments::{METAL_MESH_GRID_AXIS, METAL_MESH_GRID_TOTAL};
 use crate::device::requirements::{VkExtension, VkFeature, VkLimit};
@@ -617,15 +617,6 @@ pub fn select_param(cx: &mut SelectCx<'_>, b: &ParamBinding) -> Result<(), Error
     }
 }
 
-/// The integer constant `v`.
-fn const_u32(cx: &SelectCx<'_>, v: Value) -> Option<u32> {
-    let Value::Const(c) = v else { return None };
-    match cx.entry.module.consts().get(c)?.value {
-        Const::Int(b) => u32::try_from(b).ok(),
-        _ => None,
-    }
-}
-
 /// The element of a user output of `ty`, a 32-bit interface value: floats held as `float`
 /// (narrow ones widened), integers as `uint` (narrow ones zero-extended), as a vertex function's
 /// varyings are.
@@ -913,7 +904,10 @@ pub fn select(cx: &mut SelectCx<'_>, _at: InstId, inst: &Inst) -> Result<MeshStr
         }
         MeshOp::VertexData(ty) | MeshOp::PrimitiveData(ty) => {
             let per_primitive = matches!(op, MeshOp::PrimitiveData(_));
-            let slot = call.args.get(1).and_then(|v| const_u32(cx, *v));
+            let slot = call
+                .args
+                .get(1)
+                .and_then(|v| u32::try_from(cx.entry.module.int(*v)?).ok());
             let Some(slot) = slot else {
                 return Err(not_lowered());
             };

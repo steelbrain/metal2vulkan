@@ -348,17 +348,25 @@ pub(super) fn gep_offset(
     Some(at)
 }
 
+/// The integer `v` is written as: a null of an integer type, which a pass may have folded a value of
+/// no meaning to, is no literal.
+pub(super) fn literal(parts: &ModuleParts, v: Value) -> Option<u64> {
+    let Value::Const(c) = v else {
+        return None;
+    };
+    match parts.consts.get(c)?.value {
+        Const::Int(x) => Some(x),
+        _ => None,
+    }
+}
+
 /// The value of integer constant `v` when it is one and not negative.
 pub(super) fn int(parts: &ModuleParts, v: Value) -> Option<u64> {
+    let x = parts.consts.int(&parts.types, v)?;
     let Value::Const(c) = v else {
         return None;
     };
     let bits = parts.types.int_bits(parts.consts.ty(c)?)?;
-    let x = match parts.consts.get(c)?.value {
-        Const::Int(x) => x,
-        Const::Null => 0,
-        _ => return None,
-    };
     // A negative value (its sign bit set) is no offset, length, or flag here; an `i1` is a flag.
     ((x >> (u32::from(bits.clamp(1, 64)) - 1)) & 1 == 0 || bits == 1).then_some(x)
 }

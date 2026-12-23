@@ -59,8 +59,8 @@ use crate::spirv::ir::{
 };
 
 use super::{
-    const_int, coord, id, image_access, is_zero, mark, refuse, slot, Coord, ImageRef, Operands,
-    TexelClass, TexelConv, TexelForm,
+    coord, id, image_access, is_zero, mark, refuse, slot, Coord, ImageRef, Operands, TexelClass,
+    TexelConv, TexelForm,
 };
 
 /// A texture atomic.
@@ -141,7 +141,10 @@ pub(super) fn select(
     let signed = texel.1 == TexelClass::Sint;
     // The positions whose only established value is zero.
     let zero_offset = ops.get(TexRole::Offset).is_none_or(|v| is_zero(cx, v));
-    let relaxed = |role| ops.get(role).is_none_or(|v| const_int(cx, v) == Some(0));
+    let relaxed = |role| {
+        ops.get(role)
+            .is_none_or(|v| cx.entry.module.int(v) == Some(0))
+    };
     let ordered = ops.get(TexRole::Order).is_some() && relaxed(TexRole::Order);
     if !(zero_offset && ordered && relaxed(TexRole::FailureOrder)) || !image_access(cx, image)?.0 {
         return Err(refuse());

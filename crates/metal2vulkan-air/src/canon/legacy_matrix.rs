@@ -22,6 +22,7 @@ use crate::intrinsics::{AirIntrinsic, SimdMatrix};
 use crate::ir::{Block, Body, Call, Callee, Const, ConstId, Constant, FuncId, Idx, Inst, InstId};
 use crate::ir::{InstKind, ModuleParts, Type, TypeId, Value};
 
+use super::pieces::literal;
 use super::rewrite::invariant;
 
 /// An AIR 2.7 block operation's call: its declaration, its operation, and the call.
@@ -40,13 +41,8 @@ fn legacy(kind: &InstKind) -> Option<(FuncId, SimdMatrix, &Call)> {
 
 /// The call's transpose flag (its last operand), when a constant.
 fn flag(parts: &ModuleParts, call: &Call) -> Option<bool> {
-    let Value::Const(c) = *call.args.last()? else {
-        return None;
-    };
-    match parts.consts.get(c)?.value {
-        Const::Int(v) => Some(v & 1 == 1),
-        _ => None,
-    }
+    let flag = literal(parts, *call.args.last()?)?;
+    Some(flag & 1 == 1)
 }
 
 /// One AIR 2.8 descriptor operand: a value at hand, or an instruction to emit before the call.

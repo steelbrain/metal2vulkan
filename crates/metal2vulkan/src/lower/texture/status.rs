@@ -40,8 +40,6 @@ use crate::air::ir::{BinOp, Body, Callee, CastOp, InstId, InstKind, Type, Value}
 use crate::lower::select::SelectCx;
 use crate::lower::users::Users;
 
-use super::const_int;
-
 /// How a texel call's status word is observed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum StatusUse {
@@ -154,7 +152,7 @@ fn transfer(
     wu: Option<u32>,
     d: u64,
 ) -> Option<u64> {
-    let constant = |x: Value| const_int(cx, x);
+    let constant = |x: Value| cx.entry.module.int(x);
     match kind {
         InstKind::Phi { .. } | InstKind::Freeze(_) => Some(d),
         InstKind::Select { t, f, .. } if *t == v || *f == v => Some(d),

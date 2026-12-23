@@ -8,6 +8,7 @@
 use super::id::{Arena, ConstId, FuncId, GlobalId, TypeId};
 use super::inst::{BinOp, CastOp, IntFlags, Value};
 use super::intern::FxHashMap;
+use super::types::{Type, TypeTable};
 use crate::budget::Meter;
 use crate::error::Error;
 use crate::error::{InputError, InputErrorKind, Location, VerifyError};
@@ -239,6 +240,26 @@ impl ConstTable {
             },
             Value::Arg(_) | Value::Inst(_) => None,
         }
+    }
+
+    /// The value of integer constant `v`, zero-extended from its width; a null of an integer type
+    /// is 0. `None` for anything else.
+    pub(crate) fn int(&self, types: &TypeTable, v: Value) -> Option<u64> {
+        let Value::Const(c) = v else { return None };
+        let c = self.get(c)?;
+        match (&c.value, types.get(c.ty)?) {
+            (Const::Int(x), _) => Some(*x),
+            (Const::Null, Type::Int(_)) => Some(0),
+            _ => None,
+        }
+    }
+
+    /// [`ConstTable::int`], sign-extended from the constant's width.
+    pub(crate) fn signed_int(&self, types: &TypeTable, v: Value) -> Option<i64> {
+        let x = self.int(types, v)?;
+        let Value::Const(c) = v else { return None };
+        let shift = 64 - u32::from(types.int_bits(self.ty(c)?)?.clamp(1, 64));
+        Some(((x << shift) as i64) >> shift)
     }
 
     /// The type of the constant at `id`.

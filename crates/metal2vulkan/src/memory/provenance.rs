@@ -786,22 +786,6 @@ fn aggregate_store(e: &Entry, val: Value, m: &mut Meter) -> Result<Error, Error>
     })
 }
 
-/// Constant integer index `v` of `e`'s module, sign-extended from its width; `None` when not
-/// constant.
-fn const_index(e: &Entry, v: Value) -> Option<i64> {
-    let Value::Const(c) = v else { return None };
-    let k = e.module.consts().get(c)?;
-    match (&k.value, e.module.types().get(k.ty)?) {
-        (Const::Int(u), Type::Int(w)) => {
-            let w = u32::from(*w).clamp(1, 64);
-            let shift = 64 - w;
-            Some(((*u << shift) as i64) >> shift)
-        }
-        (Const::Null, Type::Int(_)) => Some(0),
-        _ => None,
-    }
-}
-
 /// The byte displacement of `getelementptr src_ty, _, idx..` in `e`'s module under `layouts`:
 /// the sum of its constant indices' displacements (`None` once it leaves `i64`), and the stride
 /// of each dynamic index (one per array level; an index over zero-sized elements adds none). A
@@ -823,7 +807,9 @@ pub(crate) fn gep_displacement(
         } else {
             match e.module.types().get(cur) {
                 Some(Type::Struct { fields, .. }) => {
-                    let k = const_index(e, i)
+                    let k = e
+                        .module
+                        .signed_int(i)
                         .ok_or_else(|| not_lowered(AccessCause::AddressComputation))?;
                     let k = usize::try_from(k)
                         .map_err(|_| not_lowered(AccessCause::AddressComputation))?;
@@ -845,7 +831,7 @@ pub(crate) fn gep_displacement(
             }
         }
         .ok_or_else(|| not_lowered(AccessCause::AddressComputation))?;
-        match const_index(e, i) {
+        match e.module.signed_int(i) {
             Some(k) => {
                 konst = konst.and_then(|c| {
                     i128::from(k)
@@ -869,7 +855,7 @@ fn array_extent(e: &Entry, layouts: &TypeLayouts, src_ty: TypeId, idx: &[Value])
     let mut cur = src_ty;
     let mut extent: Option<i64> = None;
     for (n, &i) in idx.iter().enumerate() {
-        let k = const_index(e, i);
+        let k = e.module.signed_int(i);
         if n == 0 {
             k?;
             continue;
@@ -979,7 +965,7 @@ fn gep_twos(e: &Entry, layouts: &TypeLayouts, src_ty: TypeId, idx: &[Value]) -> 
         } else {
             match e.module.types().get(cur) {
                 Some(Type::Struct { fields, .. }) => {
-                    let field = const_index(e, i).and_then(|k| usize::try_from(k).ok());
+                    let field = e.module.signed_int(i).and_then(|k| usize::try_from(k).ok());
                     let off = field.and_then(|k| layouts.field_offsets(cur)?.get(k).copied());
                     match (field.and_then(|k| fields.get(k)), off) {
                         (Some(f), Some(off)) => {
@@ -998,7 +984,7 @@ fn gep_twos(e: &Entry, layouts: &TypeLayouts, src_ty: TypeId, idx: &[Value]) -> 
             }
         };
         let Some(scale) = scale else { return 0 };
-        let term = match const_index(e, i) {
+        let term = match e.module.signed_int(i) {
             Some(k) => twos(i128::from(k) * i128::from(scale)),
             None => twos(i128::from(scale))
                 .saturating_add(known_twos(e, i, KNOWN_TWOS_DEPTH))
@@ -1020,7 +1006,7 @@ const KNOWN_TWOS_DEPTH: u8 = 4;
 /// 0 and 1 a truncation to it would not keep, so that one is 0). Anything else is 0.
 fn known_twos(e: &Entry, v: Value, depth: u8) -> u8 {
     use crate::air::ir::BinOp as IntOp;
-    if let Some(k) = const_index(e, v) {
+    if let Some(k) = e.module.signed_int(v) {
         return twos(i128::from(k));
     }
     let Value::Inst(id) = v else { return 0 };
@@ -1039,7 +1025,7 @@ fn known_twos(e: &Entry, v: Value, depth: u8) -> u8 {
             a,
             b,
             ..
-        } => match const_index(e, *b).and_then(|s| u8::try_from(s).ok()) {
+        } => match e.module.signed_int(*b).and_then(|s| u8::try_from(s).ok()) {
             Some(s) => of(*a).saturating_add(s).min(ALIGN_LOG_CAP),
             None => 0,
         },
@@ -1558,7 +1544,7 @@ impl<'a> Cx<'a> {
 
     /// A constant integer index, sign-extended from its width; `None` when not constant.
     fn const_index(&self, v: Value) -> Option<i64> {
-        const_index(self.e, v)
+        self.e.module.signed_int(v)
     }
 
     /// The fact of `getelementptr src_ty, base, idx..`. Over a base not reached yet

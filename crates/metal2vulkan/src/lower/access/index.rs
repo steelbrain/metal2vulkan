@@ -36,9 +36,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use crate::air::ir::{
-    BinOp as AirBin, Body, CastOp, Const, FuncId, Inst, InstId, InstKind, Module,
-};
+use crate::air::ir::{BinOp as AirBin, Body, CastOp, FuncId, Inst, InstId, InstKind, Module};
 use crate::air::ir::{Type, Value, ValueId};
 use crate::budget::{tree_bytes, Meter};
 use crate::error::Error;
@@ -94,12 +92,7 @@ fn word_op(module: &Module, op: AirBin, b: Value) -> bool {
 
 /// The low word of integer constant `v`.
 fn const_word(module: &Module, v: Value) -> Option<u32> {
-    let Value::Const(c) = v else { return None };
-    match &module.consts().get(c)?.value {
-        Const::Int(u) => Some(*u as u32),
-        Const::Null => Some(0),
-        _ => None,
-    }
+    module.int(v).map(|k| k as u32)
 }
 
 /// The index extensions and index words of `body` (the module docs' rules), whose GEPs' bases

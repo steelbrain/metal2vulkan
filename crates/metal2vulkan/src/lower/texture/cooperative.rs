@@ -312,7 +312,8 @@ fn region_holds(
             // The size operand is read only where the explicit-size flag is set
             // (`super::slice::select`).
             let role = |r| t.layout().index(r).and_then(|i| c.args.get(i)).copied();
-            let implicit = role(TexRole::Opaque(2)).is_some_and(|f| is_false(cx, f));
+            let implicit =
+                role(TexRole::Opaque(2)).is_some_and(|f| cx.entry.module.int(f) == Some(0));
             let ignored = role(TexRole::Opaque(4)).filter(|_| implicit);
             if !c.args.iter().all(|v| {
                 Some(*v) == ignored || imageblock_pointer(cx, *v) || u.is_uniform_value(e, *v)
@@ -342,17 +343,6 @@ fn slice_write(kind: &InstKind) -> Option<(&crate::air::ir::Call, &Texture)> {
         },
         _ => None,
     }
-}
-
-/// Whether `v` is the constant `false`.
-fn is_false(cx: &SelectCx<'_>, v: Value) -> bool {
-    let Value::Const(k) = v else {
-        return false;
-    };
-    matches!(
-        cx.entry.module.consts().get(k).map(|c| &c.value),
-        Some(Const::Int(0) | Const::Null)
-    )
 }
 
 /// Whether `v` is a pointer into the imageblock. A slice write reads only its field's offset,

@@ -25,7 +25,7 @@ use crate::budget::Meter;
 use crate::error::Error;
 use crate::intrinsics::LlvmIntOp;
 use crate::ir::{BinOp, CastOp, Const, ConstId, ConstTable, Constant, FloatPredicate};
-use crate::ir::{IntPredicate, Type, TypeId, TypeTable};
+use crate::ir::{IntPredicate, Type, TypeId, TypeTable, Value};
 
 use super::const_loads;
 
@@ -231,12 +231,7 @@ impl Folder<'_> {
 
     /// The value of a scalar integer constant (`zeroinitializer` is 0).
     pub fn int(&self, c: ConstId) -> Option<u64> {
-        self.int_bits(self.ty(c)?)?;
-        match self.value(c)? {
-            Const::Int(v) => Some(*v),
-            Const::Null => Some(0),
-            _ => None,
-        }
+        self.consts.int(self.types, Value::Const(c))
     }
 
     /// Whether the scalar integer `c` decides `c op x` and `x op c` whatever `x` holds: zero for

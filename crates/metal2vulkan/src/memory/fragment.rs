@@ -309,12 +309,8 @@ impl Fixpoint<'_> {
         let Some(InstKind::Alloca { ty, count, .. }) = body.insts.get(al).map(|i| &i.kind) else {
             return true;
         };
-        let count = match count {
-            Value::Const(c) => match e.module.consts().get(*c).map(|k| &k.value) {
-                Some(Const::Int(n)) => *n,
-                _ => return true,
-            },
-            _ => return true,
+        let Some(count) = e.module.int(*count) else {
+            return true;
         };
         let Some(shape) = self.fact(ptr).and_then(|(_, s)| s.known()) else {
             return true;

@@ -899,15 +899,6 @@ fn operands_of(kind: &InstKind) -> Vec<Value> {
     out
 }
 
-/// The integer constant `v`, if it is one.
-fn const_int(cx: &SelectCx<'_>, v: Value) -> Option<u64> {
-    let Value::Const(c) = v else { return None };
-    match cx.entry.module.consts().get(c)?.value {
-        Const::Int(b) => Some(b),
-        _ => None,
-    }
-}
-
 /// The exponent `v` is, as [`math::pow_const_int`] takes one: a constant of `f`'s format (`float`
 /// or `half`) whose every lane holds one integer from 2 to 16. The AIR front end decodes a vector
 /// constant of one value in each lane, whichever record spells it (a data vector, an aggregate of
@@ -1431,7 +1422,7 @@ fn select_in(
             },
         },
         // A constant index out of range (or `undef`) gives poison.
-        InstKind::ExtractElement { vec, idx } => match (idx, const_int(cx, *idx)) {
+        InstKind::ExtractElement { vec, idx } => match (idx, cx.entry.module.int(*idx)) {
             (Value::Const(_), Some(i)) if i < u64::from(lanes_of(cx, *vec)?) => {
                 S::ExtractConst(u32::try_from(i).map_err(|_| not_lowered())?)
             }
@@ -1440,7 +1431,7 @@ fn select_in(
                 index: form_in(cx, *idx, None)?,
             },
         },
-        InstKind::InsertElement { vec, idx, .. } => match (idx, const_int(cx, *idx)) {
+        InstKind::InsertElement { vec, idx, .. } => match (idx, cx.entry.module.int(*idx)) {
             (Value::Const(_), Some(i)) if i < u64::from(lanes_of(cx, *vec)?) => {
                 S::InsertConst(u32::try_from(i).map_err(|_| not_lowered())?)
             }
@@ -1869,7 +1860,7 @@ fn select_call(
                 IntFn::Fshl | IntFn::Fshr => args.get(2),
                 _ => None,
             };
-            match amount.and_then(|v| const_int(cx, *v)) {
+            match amount.and_then(|v| cx.entry.module.int(*v)) {
                 Some(c) => ArithStrategy::IntFnBy {
                     f: op,
                     k: (c % u64::from(f.bits())) as u8,

@@ -81,9 +81,7 @@ use super::emit::access_at;
 use super::local::{self, Home, LocalAccess, LocalPtr};
 use super::pointer;
 use super::psb;
-use super::{
-    const_index, not_lowered, operand, refuse, Access, AccessPlan, BufferReach, SideReach,
-};
+use super::{not_lowered, operand, refuse, Access, AccessPlan, BufferReach, SideReach};
 
 /// The most units a copy or fill unrolls (the proposed threshold); a longer one is a counted loop.
 pub const UNROLL_UNITS: u32 = 256;
@@ -471,7 +469,10 @@ fn const_arena_offset(cx: &mut SelectCx<'_>, v: Value, arena: Arena, steps: u32)
                 indices,
                 ..
             }) => {
-                if indices.iter().any(|i| const_index(cx, *i).is_none()) {
+                if indices
+                    .iter()
+                    .any(|i| cx.entry.module.signed_int(*i).is_none())
+                {
                     return None;
                 }
                 let (src_ty, base, indices) = (*src_ty, *base, indices.clone());
@@ -527,7 +528,7 @@ pub fn select(
     };
     let n = arg(cx, 2)?;
     // A constant length is split into units once the endpoints' alignment is known.
-    let span = match const_index(cx, n) {
+    let span = match cx.entry.module.signed_int(n) {
         // A constant length beyond the `u32` offset space reaches no Metal allocation's end.
         Some(len) => Span::Bytes(u32::try_from(len).map_err(|_| refuse(AccessCause::OffsetWidth))?),
         None if matches!(n, Value::Const(_)) => return Err(not_lowered(LowerFamily::Arith)),
@@ -606,7 +607,7 @@ pub fn select(
     }
     let src = if fill {
         let v = arg(cx, 1)?;
-        match const_index(cx, v) {
+        match cx.entry.module.signed_int(v) {
             Some(b) => Source::Fill {
                 value: None,
                 konst: b as u8,

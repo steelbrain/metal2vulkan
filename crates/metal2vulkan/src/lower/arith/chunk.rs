@@ -172,15 +172,6 @@ fn index_form(cx: &SelectCx<'_>, v: Value) -> Result<Form, Error> {
     Ok(f)
 }
 
-/// The constant lane index `v`, if it is one.
-fn const_index(cx: &SelectCx<'_>, v: Value) -> Option<u64> {
-    let Value::Const(c) = v else { return None };
-    match cx.entry.module.consts().get(c)?.value {
-        crate::air::ir::Const::Int(b) => Some(b),
-        _ => None,
-    }
-}
-
 /// Select the strategy of instruction `inst` that involves a chunked vector, metering in `m`
 /// the walks the store of `air.sincos` takes.
 pub fn select(
@@ -209,7 +200,7 @@ pub fn select(
             let src = shape_of(cx, ty)?;
             super::check_operands(cx, &[*vec])?;
             let result = cx.lowered_repr(Value::Inst(at), inst.ty)?;
-            Ok(match (idx, const_index(cx, *idx)) {
+            Ok(match (idx, cx.entry.module.int(*idx)) {
                 (Value::Const(_), Some(i)) if i < u64::from(src.lanes) => S::LaneExtract {
                     src,
                     at: Some(i as u32),
@@ -230,7 +221,7 @@ pub fn select(
             let dst = shape_of(cx, inst.ty)?;
             super::check_operands(cx, &[*vec, *elt])?;
             let result = cx.lowered_repr(Value::Inst(at), inst.ty)?;
-            Ok(match (idx, const_index(cx, *idx)) {
+            Ok(match (idx, cx.entry.module.int(*idx)) {
                 (Value::Const(_), Some(i)) if i < u64::from(dst.lanes) => S::LaneInsert {
                     dst,
                     at: Some(i as u32),

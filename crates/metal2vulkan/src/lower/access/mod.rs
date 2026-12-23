@@ -124,7 +124,7 @@ use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::air::abi::{AbiInt, ParamBinding, ParamRole};
-use crate::air::ir::{AddrSpace, CastOp, Const, Inst, InstId, InstKind, Type, Value, ValueId};
+use crate::air::ir::{AddrSpace, CastOp, Inst, InstId, InstKind, Type, Value, ValueId};
 use crate::budget::Meter;
 use crate::device::DeviceProfile;
 use crate::error::{AccessCause, Error, Feature, ImageblockCause, LowerFamily, Unsupported};
@@ -1618,21 +1618,6 @@ pub fn declare(
     Ok(d)
 }
 
-/// `v` as a sign-extended integer constant.
-fn const_index(cx: &SelectCx<'_>, v: Value) -> Option<i64> {
-    let Value::Const(c) = v else { return None };
-    let k = cx.entry.module.consts().get(c)?;
-    match (&k.value, cx.entry.module.types().get(k.ty)?) {
-        (Const::Int(u), Type::Int(w)) => {
-            let w = u32::from(*w).clamp(1, 64);
-            let shift = 64 - w;
-            Some(((*u << shift) as i64) >> shift)
-        }
-        (Const::Null, Type::Int(_)) => Some(0),
-        _ => None,
-    }
-}
-
 /// The value id of an instruction or parameter operand, or of a null device or constant pointer
 /// constant (`null`, `undef`, or `poison`: the null fat pointer `uvec2(0, 0)`,
 /// `pointer::null_operand`); any other constant is refused.
@@ -1751,7 +1736,10 @@ fn gep_offset_indexed(
         } else {
             match types.get(cur) {
                 Some(Type::Struct { fields, .. }) => {
-                    let k = const_index(cx, i)
+                    let k = cx
+                        .entry
+                        .module
+                        .signed_int(i)
                         .ok_or_else(|| refuse(AccessCause::AddressComputation))?;
                     let k =
                         usize::try_from(k).map_err(|_| refuse(AccessCause::AddressComputation))?;
@@ -1777,7 +1765,7 @@ fn gep_offset_indexed(
             }
         };
         let scale = scale.ok_or_else(|| refuse(AccessCause::AddressComputation))?;
-        match const_index(cx, i) {
+        match cx.entry.module.signed_int(i) {
             Some(k) => konst = konst.wrapping_add((k as u64).wrapping_mul(scale)),
             None if scale == 0 => {}
             None => dynamic.push((i, scale, over)),

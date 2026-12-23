@@ -373,14 +373,8 @@ fn extended_unorm_read(
 /// insert of another value over lane 3, of the parameter or of a value that carries it whole (a
 /// `phi` of it, a `select` of it, a `freeze` of it, or an insert over lane 0, 1 or 2 of it).
 fn reads_alpha_lane(cx: &SelectCx<'_>, param: u32) -> bool {
-    use crate::air::ir::{Const, InstKind};
-    let lane = |idx: Value| match idx {
-        Value::Const(c) => match cx.entry.module.consts().get(c).map(|c| &c.value) {
-            Some(Const::Int(i)) => u32::try_from(*i).ok(),
-            _ => None,
-        },
-        _ => None,
-    };
+    use crate::air::ir::InstKind;
+    let lane = |idx: Value| u32::try_from(cx.entry.module.int(idx)?).ok();
     let mut carriers = vec![Value::Arg(ArgIdx::new(param))];
     let mut next = 0;
     while let Some(&v) = carriers.get(next) {

@@ -11,6 +11,8 @@
 //!   when the latch has already written the next one.
 //! - An `i64` index that is not such an extension (a 64-bit load, a shift right of the extended
 //!   value) is a 64-bit value, a `u64`, and both profiles compile it exactly.
+//! - A constant index is the same index whether the module spells its zero `0` or a null, which a
+//!   folded `freeze` of an `undef` is.
 //!
 //! `llvm-as` assembles the kernels; without it the tests skip visibly.
 
@@ -610,5 +612,31 @@ fn an_i64_index_that_is_not_an_extension_is_a_64_bit_value() {
             let at = usize::try_from(index * 4).expect("in range");
             assert_eq!(out.buffers[1][..4], data[at..at + 4], "{name} {stem}");
         }
+    }
+}
+
+/// An index folded to a null reads as the literal 0 wherever a constant index is read: a GEP, the
+/// extraction of an element and its insertion.
+#[test]
+fn a_null_index_is_the_index_zero() {
+    let name = "null_index";
+    let text = |zero: &str| {
+        let body = format!(
+            "  %z = {zero}\n  %p = getelementptr <4 x i32>, ptr addrspace(1) %0, i64 %z\n  %v = load <4 x i32>, ptr addrspace(1) %p, align 16\n  %e = extractelement <4 x i32> %v, i64 %z\n  %f = add i32 %e, 7\n  %w = insertelement <4 x i32> %v, i32 %f, i64 %z\n  store <4 x i32> %w, ptr addrspace(1) %1, align 16\n"
+        );
+        kernel(name, &body, ("uint", 4), false)
+    };
+    let (Some(null), Some(zero)) = (
+        assemble_text(name, &text("freeze i64 undef")),
+        assemble_text(name, &text("add i64 0, 0")),
+    ) else {
+        return;
+    };
+    for (what, p) in profiles() {
+        let [null, zero] = [&null, &zero].map(|bc| {
+            let a = compile(bc, name, &p).unwrap_or_else(|e| panic!("{what}: {e}"));
+            a.module.words.clone()
+        });
+        assert_eq!(null, zero, "{what}");
     }
 }

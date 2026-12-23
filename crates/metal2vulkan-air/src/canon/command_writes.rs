@@ -1,9 +1,10 @@
 //! What an entry's indirect-command operations may write into the records they reach
 //! ([`CommandWrites`], `Entry::command_writes`).
 
+use super::pieces::literal;
 use crate::abi::EntryPoint;
 use crate::intrinsics::{AirIntrinsic, CommandStage, IndirectCommand};
-use crate::ir::{Call, Callee, Const, FuncId, InstKind, Module, ModuleParts, Value};
+use crate::ir::{Call, Callee, FuncId, InstKind, Module, ModuleParts};
 
 /// What a function's indirect-command operations may write into the records of the indirect
 /// command buffers they reach, read from its AIR: the kinds of operation its body may call
@@ -191,17 +192,6 @@ impl CommandWrites {
             primitive_types,
             kinds,
         }
-    }
-}
-
-/// The literal integer `v`, when it is one.
-fn literal(parts: &ModuleParts, v: Value) -> Option<u64> {
-    let Value::Const(c) = v else {
-        return None;
-    };
-    match parts.consts.get(c)?.value {
-        Const::Int(x) => Some(x),
-        _ => None,
     }
 }
 

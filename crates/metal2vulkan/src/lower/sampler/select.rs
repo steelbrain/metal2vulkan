@@ -882,10 +882,7 @@ fn offset_lane(cx: &SelectCx<'_>, v: Value, n: u8, lane: u32, steps: &mut usize)
     *steps = steps.checked_sub(1)?;
     match &cx.body.insts.get(i)?.kind {
         InstKind::InsertElement { vec, elt, idx } if n > 1 => {
-            let Const::Int(k) = konst(cx, *idx)? else {
-                return None;
-            };
-            if *k == u64::from(lane) {
+            if cx.entry.module.int(*idx)? == u64::from(lane) {
                 offset_lane(cx, *elt, 1, 0, steps)
             } else {
                 offset_lane(cx, *vec, n, lane, steps)
@@ -1505,7 +1502,7 @@ fn select_one(
     };
     if let Some(w) = ops.get(TexRole::DepthWord) {
         // The depth word's only observed value is 1; any other is not modelled.
-        if !matches!(konst(cx, w), Some(Const::Int(1))) {
+        if cx.entry.module.int(w) != Some(1) {
             return Err(refuse());
         }
     }

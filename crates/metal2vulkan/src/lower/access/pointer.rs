@@ -401,7 +401,7 @@ fn at_or_after(cx: &SelectCx<'_>, v: Value, m: &mut Meter) -> Result<bool, Error
                 }
                 for &i in indices {
                     m.tick(1)?;
-                    if super::const_index(cx, i).is_none() && !not_negative(cx, i, OPERANDS) {
+                    if cx.entry.module.signed_int(i).is_none() && !not_negative(cx, i, OPERANDS) {
                         return Ok(false);
                     }
                 }
@@ -447,7 +447,7 @@ fn width(cx: &SelectCx<'_>, v: Value) -> Option<u32> {
 /// proven within `depth` operands of it; `None` for a value of another type.
 fn significant(cx: &SelectCx<'_>, v: Value, depth: u32) -> Option<u32> {
     let width = width(cx, v)?;
-    if let Some(k) = super::const_index(cx, v) {
+    if let Some(k) = cx.entry.module.signed_int(v) {
         return Some(match u64::try_from(k) {
             Ok(k) => u64::BITS - k.leading_zeros(),
             Err(_) => width,
@@ -475,7 +475,11 @@ fn significant(cx: &SelectCx<'_>, v: Value, depth: u32) -> Option<u32> {
             AirBin::Mul => of(*a)? + of(*b)?,
             AirBin::UDiv => of(*a)?,
             AirBin::Shl | AirBin::LShr => {
-                let by = super::const_index(cx, *b).and_then(|k| u32::try_from(k).ok());
+                let by = cx
+                    .entry
+                    .module
+                    .signed_int(*b)
+                    .and_then(|k| u32::try_from(k).ok());
                 match (by.filter(|&k| k < width), op) {
                     (Some(k), AirBin::Shl) => of(*a)? + k,
                     (Some(k), _) => of(*a)?.saturating_sub(k),

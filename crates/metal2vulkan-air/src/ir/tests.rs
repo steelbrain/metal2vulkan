@@ -387,6 +387,34 @@ fn constants_intern_and_require_existing_children() {
     assert_eq!(c.ty(one), Some(i32t));
 }
 
+/// The one reader of an integer constant: an integer and a null of an integer type have a value; a
+/// null of another type, an `undef` and an operand that is no constant have none.
+#[test]
+fn an_integer_constant_reads_as_its_value() {
+    let mut m = meter();
+    let mut types = TypeTable::new();
+    let mut c = ConstTable::new();
+    let mut read = |ty: Type, value: Const| {
+        let ty = types.intern(ty, &mut m).unwrap();
+        let v = Value::Const(c.intern(Constant { ty, value }, &mut m).unwrap());
+        (c.int(&types, v), c.signed_int(&types, v))
+    };
+    assert_eq!(
+        read(Type::Int(8), Const::Int(0xF0)),
+        (Some(0xF0), Some(-16))
+    );
+    assert_eq!(read(Type::Int(1), Const::Int(1)), (Some(1), Some(-1)));
+    let all = Const::Int(u64::MAX);
+    assert_eq!(read(Type::Int(64), all), (Some(u64::MAX), Some(-1)));
+    assert_eq!(read(Type::Int(16), Const::Null), (Some(0), Some(0)));
+    assert_eq!(read(Type::Int(16), Const::Undef), (None, None));
+    let ptr = Type::Ptr {
+        space: AddrSpace::Device,
+    };
+    assert_eq!(read(ptr, Const::Null), (None, None));
+    assert_eq!(c.int(&types, Value::Arg(ArgIdx::new(0))), None);
+}
+
 #[test]
 fn symbols_intern_bytes() {
     let mut m = meter();

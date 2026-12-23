@@ -53,6 +53,7 @@ use crate::ir::{
 
 use super::inline;
 use super::out::Out;
+use super::pieces::literal;
 use super::rewrite::invariant;
 
 /// What one call becomes.
@@ -72,17 +73,6 @@ enum Lowered {
 /// The copy's operands after its size and alignment: `(dst, dst_epr, dst_stride, dst_tile, src,
 /// src_epr, src_stride, src_tile, offset, clamp)`.
 const COPY_ARGS: usize = 10;
-
-/// The literal integer `v`, when it is one.
-fn literal(parts: &ModuleParts, v: Value) -> Option<u64> {
-    let Value::Const(c) = v else {
-        return None;
-    };
-    match parts.consts.get(c)?.value {
-        Const::Int(x) => Some(x),
-        _ => None,
-    }
-}
 
 /// The asynchronous-copy operation `kind` calls, with the call.
 fn site(kind: &InstKind) -> Option<(AsyncCopy, &Call)> {

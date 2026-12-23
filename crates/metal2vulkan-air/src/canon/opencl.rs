@@ -80,6 +80,7 @@ use crate::ir::{
     FuncId, Idx, Inst, InstId, InstKind, IntFlags, IntPredicate, ModuleParts, Type, TypeId, Value,
 };
 
+use super::pieces::literal;
 use super::rewrite::{append_params, invariant};
 
 /// How far past the index its node states a buffer-indexed argument sits: past the three hidden
@@ -643,13 +644,9 @@ pub(super) fn barriers(mut body: Body, parts: &ModuleParts, m: &mut Meter) -> Re
         else {
             continue;
         };
-        let raw = match call.args.first() {
-            Some(Value::Const(c)) => match parts.consts.get(*c).map(|k| &k.value) {
-                Some(Const::Int(v)) => *v,
-                _ => return Err(invariant("a barrier's flags are no integer constant")),
-            },
-            _ => return Err(invariant("a barrier's flags are no constant")),
-        };
+        let raw = (call.args.first())
+            .and_then(|&v| literal(parts, v))
+            .ok_or_else(|| invariant("a barrier's flags are no integer constant"))?;
         call.callee = match MemFlags::from_cl_mem_fence_flags(raw) {
             Some(flags) => Callee::Air {
                 decl,

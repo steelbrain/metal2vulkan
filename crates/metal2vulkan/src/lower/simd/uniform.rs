@@ -286,14 +286,8 @@ impl State<'_> {
 
     /// The constant index `v`, where it is one below [`LANES`].
     fn lane_index(&self, v: Value) -> Option<u32> {
-        let Value::Const(c) = v else {
-            return None;
-        };
-        match self.e.module.consts().get(c).map(|k| &k.value) {
-            Some(Const::Int(k)) if *k < u64::from(LANES) => u32::try_from(*k).ok(),
-            Some(Const::Null) => Some(0),
-            _ => None,
-        }
+        let k = self.e.module.int(v).filter(|&k| k < u64::from(LANES))?;
+        u32::try_from(k).ok()
     }
 
     /// The divergent lanes of a lane-wise operation's operand `v` in a result of `n` lanes: its

@@ -128,6 +128,17 @@ impl Module {
         &self.parts.consts
     }
 
+    /// The value of integer constant `v`, zero-extended from its width; a null of an integer type is
+    /// 0. `None` for anything else.
+    pub fn int(&self, v: Value) -> Option<u64> {
+        self.parts.consts.int(&self.parts.types, v)
+    }
+
+    /// [`Module::int`], sign-extended from the constant's width.
+    pub fn signed_int(&self, v: Value) -> Option<i64> {
+        self.parts.consts.signed_int(&self.parts.types, v)
+    }
+
     /// The target data layout.
     pub fn data_layout(&self) -> &DataLayout {
         &self.parts.data_layout

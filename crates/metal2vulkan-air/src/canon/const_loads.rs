@@ -222,13 +222,8 @@ fn stepped(
 /// The value of the constant `getelementptr` index `k`. A negative index (its sign bit set)
 /// addresses no field.
 pub(super) fn index(types: &TypeTable, consts: &ConstTable, k: ConstId) -> Option<u64> {
-    let bits = types.int_bits(consts.ty(k)?)?;
-    let x = match consts.get(k)?.value {
-        Const::Int(x) => x,
-        Const::Null => 0,
-        _ => return None,
-    };
-    ((x >> (u32::from(bits.clamp(1, 64)) - 1)) & 1 == 0).then_some(x)
+    let x = consts.signed_int(types, Value::Const(k))?;
+    u64::try_from(x).ok()
 }
 
 /// The type of the member at indices `path` below type `t`: a struct's field, an array's element.

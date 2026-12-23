@@ -113,7 +113,7 @@ fn imageblocks() -> Error {
 
 /// Whether `v` is the constant `i1` `b`.
 fn is_flag(cx: &SelectCx<'_>, v: Value, b: bool) -> bool {
-    super::const_int(cx, v) == Some(u64::from(b))
+    cx.entry.module.int(v) == Some(u64::from(b))
 }
 
 /// The texel class of an integer element written to `slot`: the slot's from another operation,

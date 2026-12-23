@@ -60,8 +60,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::air::ir::{
-    AddrSpace, BinOp, Block, BlockId, Body, CastOp, Const, Idx, Inst, InstId, InstKind, Module,
-    Type, TypeId, TypeLayouts, Value,
+    AddrSpace, BinOp, Block, BlockId, Body, CastOp, Idx, Inst, InstId, InstKind, Module, Type,
+    TypeId, TypeLayouts, Value,
 };
 use crate::air::Entry;
 use crate::budget::Meter;
@@ -217,13 +217,7 @@ impl Shapes<'_> {
 
     /// The bits of integer constant `v`.
     fn int(&self, v: Value) -> Option<u64> {
-        let Value::Const(c) = v else {
-            return None;
-        };
-        match self.e.module.consts().get(c)?.value {
-            Const::Int(x) => Some(x),
-            _ => None,
-        }
+        self.e.module.int(v)
     }
 
     /// The value and pointer of a plain store of an `i32` or a `float` through a device pointer at

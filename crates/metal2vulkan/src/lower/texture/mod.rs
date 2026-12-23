@@ -1267,16 +1267,6 @@ fn id(cx: &SelectCx<'_>, v: Value) -> Result<ValueId, Error> {
         .ok_or_else(|| cx.invariant("a texture operand out of the value range"))
 }
 
-/// `v` as an integer constant, if it is one.
-fn const_int(cx: &SelectCx<'_>, v: Value) -> Option<u64> {
-    let Value::Const(c) = v else { return None };
-    match &cx.entry.module.consts().get(c)?.value {
-        Const::Int(u) => Some(*u),
-        Const::Null => Some(0),
-        _ => None,
-    }
-}
-
 /// Whether `v` is the zero constant (scalar or vector).
 fn is_zero(cx: &SelectCx<'_>, v: Value) -> bool {
     let Value::Const(c) = v else { return false };
@@ -2031,7 +2021,7 @@ fn coord(cx: &SelectCx<'_>, ops: &Operands<'_>, shape: ImageShape) -> Result<Coo
 fn level_zero(cx: &SelectCx<'_>, ops: &Operands<'_>) -> Result<(), Error> {
     match ops.get(TexRole::Lod) {
         None => Ok(()),
-        Some(v) if const_int(cx, v) == Some(0) => Ok(()),
+        Some(v) if cx.entry.module.int(v) == Some(0) => Ok(()),
         Some(_) => Err(refuse()),
     }
 }
@@ -2047,7 +2037,7 @@ fn storage_level(
     let Some(v) = ops.get(TexRole::Lod) else {
         return Ok(None);
     };
-    let constant = const_int(cx, v);
+    let constant = cx.entry.module.int(v);
     if constant == Some(0) {
         return Ok(None);
     }
@@ -2075,7 +2065,7 @@ fn select_read(
 ) -> Result<Read, Error> {
     // The depth word's only observed value is 1; any other is not modelled.
     if let Some(w) = ops.get(TexRole::DepthWord) {
-        if const_int(cx, w) != Some(1) {
+        if cx.entry.module.int(w) != Some(1) {
             return Err(refuse());
         }
     }
@@ -2500,7 +2490,7 @@ fn select_query(
     let level = match kind {
         QueryKind::Size { .. } if !shape.ms && shape.dim != ImageDim::Buffer => {
             match ops.get(TexRole::Lod) {
-                Some(v) if const_int(cx, v) == Some(0) => None,
+                Some(v) if cx.entry.module.int(v) == Some(0) => None,
                 Some(_) if storage && image.heap() => return Err(refuse()),
                 Some(v) => Some(id(cx, v)?),
                 None if storage => None,

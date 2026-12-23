@@ -61,7 +61,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use crate::air::abi::{AbiInt, ParamBinding, ParamRole};
 use crate::air::intrinsics::{AirIntrinsic, Fragment};
-use crate::air::ir::{Callee, Const, Inst, InstId, InstKind, Value, ValueId};
+use crate::air::ir::{Callee, Inst, InstId, InstKind, Value, ValueId};
 use crate::budget::Meter;
 use crate::device::subgroup::OpBits;
 use crate::error::{Attachment, Error, Feature, ImageblockCause, LowerFamily, Unsupported};
@@ -779,7 +779,7 @@ pub fn select(cx: &mut SelectCx<'_>, at: InstId, inst: &Inst) -> Result<Fragment
             let &[index, zero] = &call.args[..] else {
                 return Err(cx.invariant("get_sample_position takes two operands"));
             };
-            if !is_zero(cx, zero) {
+            if cx.entry.module.int(zero) != Some(0) {
                 return Err(not_lowered());
             }
             let ty = cx
@@ -802,17 +802,6 @@ pub fn select(cx: &mut SelectCx<'_>, at: InstId, inst: &Inst) -> Result<Fragment
     }
 }
 
-/// Whether `operand` is the constant 0.
-fn is_zero(cx: &SelectCx<'_>, operand: Value) -> bool {
-    let Value::Const(c) = operand else {
-        return false;
-    };
-    matches!(
-        cx.entry.module.consts().get(c).map(|k| &k.value),
-        Some(Const::Int(0) | Const::Null)
-    )
-}
-
 /// `get_num_samples()`: the call with operand 0, as Metal's header spells it, or with none, as it
 /// did up to Metal 2.0, is the pipeline's rasterization sample count, read from the
 /// `SpecKey::SampleCount` constant. Another operand has no established meaning and is refused.
@@ -823,7 +812,7 @@ fn num_samples(
 ) -> Result<FragmentStrategy, Error> {
     let read = match args {
         [] => true,
-        [operand] => is_zero(cx, *operand),
+        [operand] => cx.entry.module.int(*operand) == Some(0),
         _ => false,
     };
     if !read {

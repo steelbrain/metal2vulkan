@@ -32,7 +32,7 @@
 
 use crate::air::abi::{ImageblockKind, ParamRole};
 use crate::air::intrinsics::{AirIntrinsic, Imageblock};
-use crate::air::ir::{Callee, Const, Inst, InstKind, Value, ValueId};
+use crate::air::ir::{Callee, Inst, InstKind, Value, ValueId};
 use crate::error::{Error, Feature, ImageblockCause, LowerFamily, Unsupported};
 use crate::lower::emit::EmitCx;
 use crate::lower::select::SelectCx;
@@ -131,15 +131,6 @@ fn place_region(cx: &mut SelectCx<'_>, cell_bytes: u32) -> Result<(), Error> {
     Ok(())
 }
 
-/// Whether `v` is the integer constant 0.
-fn is_zero(cx: &SelectCx<'_>, v: Value) -> bool {
-    let Value::Const(c) = v else { return false };
-    matches!(
-        cx.entry.module.consts().get(c).map(|k| &k.value),
-        Some(Const::Int(0) | Const::Null)
-    )
-}
-
 /// The value id of operand `v`; a constant must be one the arith family materializes.
 pub(crate) fn operand(cx: &SelectCx<'_>, v: Value) -> Result<ValueId, Error> {
     if matches!(v, Value::Const(_)) && cx.constant(v).is_none() {
@@ -169,7 +160,7 @@ pub fn select(cx: &mut SelectCx<'_>, inst: &Inst) -> Result<Option<ImageblockStr
             };
             // Every `imageblock::data(ushort2)` passes `(coord, 0, 0)`; other values have no
             // Metal meaning this lowering knows.
-            if !is_zero(cx, index) || !is_zero(cx, tail) {
+            if cx.entry.module.int(index) != Some(0) || cx.entry.module.int(tail) != Some(0) {
                 return Err(imageblocks(ImageblockCause::DataOperands));
             }
             let cell_bytes = use_imageblock(cx, CellUse::Cells)?;

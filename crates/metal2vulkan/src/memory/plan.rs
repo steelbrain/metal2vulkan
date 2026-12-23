@@ -2172,13 +2172,8 @@ impl Planner<'_> {
             let InstKind::Alloca { ty, count, align } = &inst.kind else {
                 continue;
             };
-            let count = match count {
-                Value::Const(c) => match self.e.module.consts().get(*c).map(|k| &k.value) {
-                    Some(Const::Int(n)) => *n,
-                    _ => return Err(not_lowered(AccessCause::AllocaCount)),
-                },
-                _ => return Err(not_lowered(AccessCause::AllocaCount)),
-            };
+            let count =
+                (self.e.module.int(*count)).ok_or_else(|| not_lowered(AccessCause::AllocaCount))?;
             // A type with a member no typed object holds (a chunked vector) has a place in the
             // arena, whose leaves hold every such member; so does a simdgroup matrix's `<64 x
             // half>` storage that holds more than fragments.

@@ -25,8 +25,6 @@ use crate::air::ir::{Body, Callee, InstId, InstKind, Value};
 use crate::lower::select::SelectCx;
 use crate::lower::users::Users;
 
-use super::const_int;
-
 /// The lane of the texel's alpha.
 const ALPHA: u64 = 3;
 
@@ -103,7 +101,7 @@ pub(super) fn observed(cx: &SelectCx<'_>, body: &Body) -> BTreeSet<InstId> {
                 InstKind::InsertElement { vec, idx, .. }
                     if kind == Carried::Texel && *vec == Value::Inst(c) =>
                 {
-                    match const_int(cx, *idx) {
+                    match cx.entry.module.int(*idx) {
                         Some(k) if k != ALPHA => Some(Carried::Texel),
                         _ => None,
                     }
@@ -133,12 +131,12 @@ pub(super) fn observed(cx: &SelectCx<'_>, body: &Body) -> BTreeSet<InstId> {
                     matches!(indices.as_ref(), [0] | [1])
                 }
                 (InstKind::ExtractElement { vec, idx }, Carried::Texel) => {
-                    *vec == v && const_int(cx, *idx).is_some_and(|k| k < ALPHA)
+                    *vec == v && cx.entry.module.int(*idx).is_some_and(|k| k < ALPHA)
                 }
                 // At a constant lane the insertion is a carrier (checked itself) or drops the
                 // alpha.
                 (InstKind::InsertElement { vec, elt, idx }, Carried::Texel) => {
-                    *vec == v && *elt != v && const_int(cx, *idx).is_some()
+                    *vec == v && *elt != v && cx.entry.module.int(*idx).is_some()
                 }
                 (InstKind::ShuffleVector { a, b, mask }, Carried::Texel) => {
                     // Both operands have the texel's four lanes; `b`'s follow `a`'s.

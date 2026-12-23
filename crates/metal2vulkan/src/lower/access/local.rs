@@ -979,10 +979,7 @@ fn literal_address(cx: &SelectCx<'_>, mut c: ConstId) -> Option<u64> {
                 op: CastOp::IntToPtr,
                 ops: [o],
             }) => {
-                return match consts.get(*o)?.value {
-                    Const::Int(k) => Some(k),
-                    _ => None,
-                };
+                return cx.entry.module.int(Value::Const(*o));
             }
             _ => return None,
         }
@@ -1035,12 +1032,11 @@ pub(super) fn access_ptr(
 /// or a `getelementptr` of it, can reach any byte, Metal's answer for which is measured only inside
 /// its allocation.
 fn threadgroup_constant_refusal(cx: &SelectCx<'_>, c: ConstId) -> Error {
-    let consts = cx.entry.module.consts();
     let literal = match constant_base(cx, c) {
         Some(Const::Expr(ConstExpr::Cast {
             op: CastOp::IntToPtr,
             ops: [o],
-        })) => matches!(consts.get(*o).map(|k| &k.value), Some(Const::Int(_))),
+        })) => cx.entry.module.int(Value::Const(*o)).is_some(),
         _ => false,
     };
     if literal {

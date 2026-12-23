@@ -46,6 +46,7 @@ use crate::ir::{
 
 use super::inline;
 use super::out::Out;
+use super::pieces::literal;
 use super::rewrite::invariant;
 
 /// The second texel of a block, beside the first.
@@ -80,17 +81,6 @@ fn site(kind: &InstKind) -> Option<(Texture, &Call)> {
             op: AirIntrinsic::Texture(t),
             ..
         } if t.op == TexOp::BlockRead => Some((t, call)),
-        _ => None,
-    }
-}
-
-/// The literal integer `v`, when it is one.
-fn literal(parts: &ModuleParts, v: Value) -> Option<u64> {
-    let Value::Const(c) = v else {
-        return None;
-    };
-    match parts.consts.get(c)?.value {
-        Const::Int(x) => Some(x),
         _ => None,
     }
 }

@@ -55,6 +55,7 @@ use crate::ir::{
 use crate::tensor_ops::{Descriptor, MatMul2dFn, DESCRIPTOR_BYTES, RESERVED_INDEX};
 
 use super::inline;
+use super::pieces::literal;
 use super::rewrite::{append_params, invariant};
 use synth::{Helper, Lowered, Run};
 
@@ -188,12 +189,7 @@ fn eval_at(
     steps: &Cell<u32>,
 ) -> Option<u64> {
     let id = match v {
-        Value::Const(c) => {
-            return match parts.consts.get(c)?.value {
-                Const::Int(x) => Some(x),
-                _ => None,
-            };
-        }
+        Value::Const(_) => return literal(parts, v),
         Value::Inst(id) => id,
         Value::Arg(_) => return None,
     };

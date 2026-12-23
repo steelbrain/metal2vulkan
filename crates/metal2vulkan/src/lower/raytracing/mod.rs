@@ -86,8 +86,7 @@ use crate::air::intrinsics::{
     IntersectTags, ResultField,
 };
 use crate::air::ir::{
-    AddrSpace, ArgIdx, Body, Callee, CastOp, Const, FuncId, Inst, InstId, InstKind, Type, TypeId,
-    Value,
+    AddrSpace, ArgIdx, Body, Callee, CastOp, FuncId, Inst, InstId, InstKind, Type, TypeId, Value,
 };
 use crate::budget::{tree_bytes, vec_bytes, Growth, Meter};
 use crate::device::requirements::VkFeature;
@@ -787,13 +786,7 @@ fn reads(cx: &SelectCx<'_>, inst: &Inst) -> Vec<(Value, Option<u64>)> {
                 } => (Some(0), Some(1)),
                 _ => (None, None),
             };
-            let length = call.args.get(2).and_then(|&l| match l {
-                Value::Const(c) => match cx.entry.module.consts().get(c).map(|k| &k.value) {
-                    Some(Const::Int(n)) => Some(*n),
-                    _ => None,
-                },
-                _ => None,
-            });
+            let length = call.args.get(2).and_then(|&l| cx.entry.module.int(l));
             call.args
                 .iter()
                 .enumerate()
@@ -1020,21 +1013,7 @@ fn gep_range(
 ) -> Option<(i64, i64)> {
     let layouts = &cx.memory.layouts;
     let types = cx.entry.module.types();
-    let konst = |v: Value| match v {
-        Value::Const(c) => match cx.entry.module.consts().get(c).map(|k| &k.value) {
-            Some(Const::Int(n)) => {
-                let bits = cx.value_ty(v).and_then(|t| match types.get(t) {
-                    Some(Type::Int(b)) => Some(*b),
-                    _ => None,
-                })?;
-                // Sign-extend the index from its width.
-                let shift = 64u32.checked_sub(u32::from(bits))?;
-                Some(((*n as i64) << shift) >> shift)
-            }
-            _ => None,
-        },
-        _ => None,
-    };
+    let konst = |v: Value| cx.entry.module.signed_int(v);
     let add = |lo: &mut i64, hi: &mut i64, d: i64| -> Option<()> {
         *lo = lo.checked_add(d)?;
         *hi = hi.checked_add(d)?;
@@ -1353,15 +1332,8 @@ fn level_ids(
         ))
     };
     let levels = match arg(IntersectRole::MaxLevels) {
-        // A null constant is 0, as `air::intrinsics::sig::Immediates` reads an immediate: the
-        // decoder spells a scalar integer zero `Int(0)`, but the canonical passes fold
-        // `freeze i8 undef`, or an `extractvalue` of `zeroinitializer`, to a null `i8`.
-        Some(Value::Const(c)) => match cx.entry.module.consts().get(c).map(|k| &k.value) {
-            Some(Const::Int(n)) => Some(*n),
-            Some(Const::Null) => Some(0),
-            _ => None,
-        },
-        _ => None,
+        Some(v) => cx.entry.module.int(v),
+        None => None,
     };
     match levels {
         None => return Err(malformed(IntrinsicError::ImmediateNotConstant)),
