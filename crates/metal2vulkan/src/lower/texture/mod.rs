@@ -1619,42 +1619,23 @@ fn stored_where(
 /// stores no NaN.
 pub(super) fn half_write_nans(cx: &mut SelectCx<'_>, image: ImageRef) -> Result<(), Error> {
     use crate::vk::NumericFormat as N;
-    // Whether the stored NaN is exact (`Exact`), the device's (`Device`), or the bound format's
-    // to decide (`Bound`).
-    #[derive(PartialEq)]
-    enum Stored {
-        Exact,
-        Device,
-        Bound,
-    }
-    let declared = |f: crate::vk::Format| -> Stored {
-        if f == crate::vk::Format::B10G11R11_UFLOAT_PACK32 {
-            return Stored::Device;
-        }
-        match f.block() {
-            Some(b) if !matches!(b.color, Some(N::Sfloat | N::Ufloat)) => Stored::Exact,
-            _ => Stored::Device,
-        }
-    };
-    let stored = match image {
+    // Whether the texture's format, known here, is one that stores no NaN of the device's.
+    let exact = match image {
         // An element of any family the stage's handles can name.
-        ImageRef::Heap { .. } => Stored::Device,
+        ImageRef::Heap { .. } => false,
         ImageRef::Slot(index) => {
             let slot = slot_of(cx, index)?.slot;
-            match cx.inputs.storage_images.get(&slot) {
-                Some(c) => match c.class {
-                    StorageImageClass::Identity if c.vk_format == crate::vk::Format::UNDEFINED => {
-                        Stored::Bound
-                    }
-                    StorageImageClass::Identity => declared(c.vk_format),
-                    _ => Stored::Exact,
-                },
-                None => Stored::Bound,
-            }
+            cx.inputs
+                .storage_images
+                .get(&slot)
+                .is_some_and(|c| match c.class {
+                    StorageImageClass::Identity => (c.vk_format.block())
+                        .is_some_and(|b| !matches!(b.color, Some(N::Sfloat | N::Ufloat))),
+                    _ => true,
+                })
         }
     };
-    // A bound format any family may name, which may hold a NaN the device stores as it likes.
-    if matches!(stored, Stored::Bound | Stored::Device) {
+    if !exact {
         cx.precision.insert(PrecisionNote::DeviceNanEncoding);
     }
     Ok(())
