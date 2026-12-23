@@ -2898,14 +2898,16 @@ impl WorkState {
         counters.held_for_room();
     }
 
-    /// The FIFO, other than the one at `index`, whose head updates a fence that the command buffer
-    /// to go next at `index`, or to be scheduled next there where its head `waits` for room, waits
-    /// on, and could go before it but for room: committed before it, its first segment ready. Its
-    /// queue goes through to it, at the place given, and [`next_ready`](Self::next_ready) then
-    /// takes it, the earlier of the two. [`updater_held`](Self::updater_held) finds the updates
-    /// scheduled while they wait for room, which this head is not, as a wait of a later segment of
-    /// it is not met ([`hold`](Self::hold)). Room is not asked: the queue's expected run may have
-    /// changed since. A waiter scheduled already is not asked for: it would be taken first again.
+    /// The FIFO, other than the one at `index`, whose first command buffer not yet scheduled, its
+    /// head or the one behind those scheduled for room, updates a fence that the command buffer to
+    /// go next at `index`, or to be scheduled next there where its head `waits` for room, waits on,
+    /// and could go before it but for room: committed before it, its first segment ready. Its queue
+    /// goes through to it, at the place given, and [`next_ready`](Self::next_ready) then takes it,
+    /// the earlier of the two, behind those scheduled before it.
+    /// [`updater_held`](Self::updater_held) finds the updates scheduled while they wait for room,
+    /// which this one is not, as a wait of a later segment of it is not met ([`hold`](Self::hold)).
+    /// Room is not asked: the queue's expected run may have changed since. A waiter scheduled
+    /// already is not asked for: it would be taken first again.
     fn updater_waiting(&self, index: usize, waits: bool) -> Option<(usize, u64)> {
         let mut entries = self.fifos[index].entries.iter();
         let waiter = match waits {
@@ -2918,14 +2920,14 @@ impl WorkState {
         }
         let mut others = (self.fifos.iter().enumerate()).filter(|&(other, _)| other != index);
         others.find_map(|(other, fifo)| {
-            let head = fifo.entries.front()?;
-            let updater = head.pending()?;
-            let first = head.held.is_none() && head.error.is_none() && updater.next == 0;
+            let entry = fifo.entries.iter().find(|entry| entry.held.is_none())?;
+            let updater = entry.pending()?;
+            let first = entry.error.is_none() && updater.next == 0;
             (first
                 && updater.seq < waiter.seq
                 && updater.gpu.fences.updates_for(&waiter.gpu.fences)
                 && ready(&updater.gpu.segments[0]))
-            .then_some((other, head.place))
+            .then_some((other, entry.place))
         })
     }
 
