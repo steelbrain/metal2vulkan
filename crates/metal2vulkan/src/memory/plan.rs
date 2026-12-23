@@ -31,8 +31,8 @@
 //!   lowered representation, an open one a buffer pointer as its 8-byte guest address.
 //! - **Constant globals**: a closed, type-consistent constant is a `Private` variable with its
 //!   initializer, unless its type would take the function's typed objects past
-//!   `alloca::MAX_UNSHARED`; any other one is placed in the **constant blob**, the byte image the
-//!   artifact carries (`WriteSource::ConstantBlob`).
+//!   `alloca::MAX_UNSHARED`; any other one is placed in the **constant blob**, a `Private` array of
+//!   the module (`memory::blob`).
 //!
 //! Every refusal of a represented construct belongs to the family that lowers it.
 
@@ -46,7 +46,7 @@ use super::provenance::{
     ALIGN_LOG_CAP,
 };
 use super::window;
-use crate::air::abi::{AbiInt, Access, ImageblockArg, ImageblockKind, ParamRole};
+use crate::air::abi::{AbiInt, ImageblockArg, ImageblockKind, ParamRole};
 use crate::air::ir::{
     AddrSpace, Const, ConstId, GlobalId, InstId, InstKind, Type, TypeId, TypeLayouts, Value,
     ValueId, ValueIndex,
@@ -70,12 +70,6 @@ pub struct SlotPlan {
     /// the table's argument-table range. `None` for a buffer parameter.
     pub element: Option<u32>,
     pub space: AddrSpace,
-    /// The ABI's declared access.
-    pub declared: Access,
-    /// `air.arg_type_size`, when stated.
-    pub arg_size: Option<u32>,
-    /// `air.buffer_size` (a sized pointee), when stated.
-    pub buffer_size: Option<u32>,
     /// An argument buffer (`air.indirect_buffer`).
     pub argument_buffer: bool,
     /// What the function's accesses do (an atomic reads and writes).
@@ -1027,10 +1021,6 @@ impl Planner<'_> {
                         param: b.param,
                         element: Some(element),
                         space: arg.space,
-                        declared: arg.access,
-                        // The metadata's sizes describe the table argument, not its elements.
-                        arg_size: None,
-                        buffer_size: None,
                         argument_buffer,
                         access: AccessSet {
                             read: eu.read,
@@ -1058,9 +1048,6 @@ impl Planner<'_> {
                 param: b.param,
                 element: None,
                 space: arg.space,
-                declared: arg.access,
-                arg_size: b.ty.size,
-                buffer_size: arg.buffer_size,
                 argument_buffer,
                 access: AccessSet {
                     read: u.read,

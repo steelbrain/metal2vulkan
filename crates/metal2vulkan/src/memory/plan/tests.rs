@@ -4,8 +4,8 @@
 
 use super::*;
 use crate::air::abi::{
-    ArgTypeInfo, BufferArg, EntryPoint, IndirectArg, Member, MemberKind, ParamBinding, Slot,
-    Stage as AbiStage, StructInfo, StructRef, TextureArg,
+    Access, ArgTypeInfo, BufferArg, EntryPoint, IndirectArg, Member, MemberKind, ParamBinding,
+    Slot, Stage as AbiStage, StructInfo, StructRef, TextureArg,
 };
 use crate::air::ir::build::{FunctionBuilder, ModuleBuilder as AirBuilder};
 use crate::air::ir::{
@@ -1676,7 +1676,6 @@ fn hand_checked_fixtures() {
     let input = plan.slots.iter().find(|s| s.param == 0).expect("slot 0");
     assert_eq!(input.window, Some(Window::Bounded { start: 5, len: 1 }));
     assert_eq!(input.access, AccessSet::READ);
-    assert_eq!(input.buffer_size, Some(6));
 
     let e = spec("storage_texture_write").expect("fixture");
     let plan = ok(&e);
