@@ -81,3 +81,13 @@ pub enum DemoteTy {
     /// A handle-table index `u32`.
     HandleIndex,
 }
+
+impl DemoteTy {
+    /// Whether this is a pointer's or a handle's representation.
+    pub fn is_pointer(&self) -> bool {
+        matches!(
+            self,
+            DemoteTy::FatPtr | DemoteTy::Address | DemoteTy::ArenaOffset | DemoteTy::HandleIndex
+        )
+    }
+}

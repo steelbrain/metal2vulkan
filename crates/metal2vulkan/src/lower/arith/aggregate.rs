@@ -653,7 +653,9 @@ fn build(
     let is_ptr = matches!(cx.entry.module.types().get(ty), Some(Type::Ptr { .. }));
     Ok(match member(cx, v, path)? {
         // An intersection's primitive-data pointer has no value; nothing reads the member.
-        Member::Value(x) if is_ptr && raytracing::is_primitive_data(cx, x) => zero(want)?,
+        Member::Value(x) if is_ptr && raytracing::is_primitive_data(cx, x) => {
+            Build::Zero(want.clone())
+        }
         Member::Value(x) => {
             if !produced(x) {
                 return Err(other());
@@ -684,13 +686,13 @@ fn build(
             }
         }
         Member::Const(c) if is_ptr => match cx.entry.module.consts().get(c).map(|k| &k.value) {
-            Some(Const::Undef | Const::Poison) => zero(want)?,
-            Some(Const::Null) if null_pointer(cx, ty) => zero(want)?,
+            Some(Const::Undef | Const::Poison) => Build::Zero(want.clone()),
+            Some(Const::Null) if null_pointer(cx, ty) => Build::Zero(want.clone()),
             _ => return Err(other()),
         },
         Member::Const(c) => Build::Const(member_constant(cx, c, want).ok_or_else(other)?),
-        Member::Undef => zero(want)?,
-        Member::Zero if !is_ptr || null_pointer(cx, ty) => zero(want)?,
+        Member::Undef => Build::Zero(want.clone()),
+        Member::Zero if !is_ptr || null_pointer(cx, ty) => Build::Zero(want.clone()),
         Member::Zero => return Err(other()),
         Member::Opaque(cause) => return Err(refused(cause)),
         // The phi's representation is built from the same AIR type, member by member.
@@ -732,10 +734,7 @@ fn member_constant(cx: &SelectCx<'_>, c: ConstId, want: &DemoteTy) -> Option<Low
 /// representation, which must be a pointer's.
 fn null_member(cx: &SelectCx<'_>, at: InstId, ty: TypeId) -> Result<ArithStrategy, Error> {
     match cx.lowered_repr(Value::Inst(at), ty)? {
-        d @ (DemoteTy::FatPtr
-        | DemoteTy::Address
-        | DemoteTy::HandleIndex
-        | DemoteTy::ArenaOffset) => Ok(ArithStrategy::Null(d)),
+        d if d.is_pointer() => Ok(ArithStrategy::Null(d)),
         _ => Err(other()),
     }
 }
@@ -764,12 +763,6 @@ fn null_pointer(cx: &SelectCx<'_>, ty: TypeId) -> bool {
             space: AddrSpace::Device | AddrSpace::Constant
         })
     )
-}
-
-/// The zero of representation `d` as a [`Build`], where it is one: every representation but a
-/// composite with no zero of its own.
-fn zero(d: &DemoteTy) -> Result<Build, Error> {
-    Ok(Build::Zero(d.clone()))
 }
 
 /// The values the assembly of member-wise phi `phi`'s value on the edge from `from` reads, when
@@ -878,11 +871,9 @@ pub fn null_value(
     fb: &mut FunctionBuilder<'_>,
     d: &DemoteTy,
 ) -> BResult<SValue> {
-    match d {
-        DemoteTy::FatPtr | DemoteTy::Address | DemoteTy::HandleIndex | DemoteTy::ArenaOffset => {
-            zero_value(cx, fb, d)
-        }
-        _ => Err(cx.fail("a null pointer in a representation of no pointer")),
+    match d.is_pointer() {
+        true => zero_value(cx, fb, d),
+        false => Err(cx.fail("a null pointer in a representation of no pointer")),
     }
 }
 
@@ -899,16 +890,9 @@ fn zero_value(cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>, d: &DemoteTy) -
         DemoteTy::HandleIndex => fb.u32_value(handles::NULL_HANDLE),
         DemoteTy::ArenaOffset => fb.u32_value(0),
         DemoteTy::Composite(parts)
-            if parts.iter().any(|p| {
-                matches!(
-                    p,
-                    DemoteTy::FatPtr
-                        | DemoteTy::Address
-                        | DemoteTy::HandleIndex
-                        | DemoteTy::ArenaOffset
-                        | DemoteTy::Composite(_)
-                )
-            }) =>
+            if parts
+                .iter()
+                .any(|p| p.is_pointer() || matches!(p, DemoteTy::Composite(_))) =>
         {
             let mut xs = Vec::with_capacity(parts.len());
             for p in parts.iter() {

@@ -1905,11 +1905,6 @@ impl<'a> Cx<'a> {
     }
 }
 
-/// The byte size of a value of type `t` in memory (its store size).
-fn store_size(layouts: &TypeLayouts, t: TypeId) -> Option<u64> {
-    layouts.store_size(t)
-}
-
 /// Whether an access of type `a` at offset shape `shape` into an object of type `obj` (an array
 /// of the allocated type) is a typed access chain: an exact subobject, or one dynamic element index
 /// over each of the array levels whose element sizes are the strides (`alloca::path`, which the
@@ -2068,21 +2063,12 @@ fn buffer_object_param(abi: &AbiIndex, r: Root) -> Option<u32> {
     }
 }
 
-/// The argument-buffer member a pointer of `fact` addresses exactly: one root, a parameter (or
-/// buffer-table element) of an argument buffer with a layout, at a constant offset that starts one
-/// of the member's elements within the layout ([`member_at`](AbiIndex::member_at)). A load of a
-/// pointer there is the member's handle (`Walk::seed_loaded`).
+/// The argument-buffer member a pointer whose roots are `roots` and whose offset range is `range`
+/// addresses exactly: one root, a parameter (or buffer-table element) of an argument buffer with a
+/// layout, at a constant offset that starts one of the member's elements within the layout
+/// ([`member_at`](AbiIndex::member_at)). A load of a pointer there is the member's handle
+/// (`Walk::seed_loaded`).
 fn exact_member<'e>(
-    e: &'e Entry,
-    abi: &AbiIndex,
-    roots: &[Root],
-    fact: PtrFact,
-) -> Option<&'e Member> {
-    exact_member_at(e, abi, roots, fact.range)
-}
-
-/// [`exact_member`] of a pointer whose roots are `roots` and whose offset range is `range`.
-fn exact_member_at<'e>(
     e: &'e Entry,
     abi: &AbiIndex,
     roots: &[Root],
@@ -2110,7 +2096,7 @@ pub(crate) fn object_handle_load(
     range: OffsetRange,
     bytes: u64,
 ) -> Option<AbiHandle> {
-    let mem = exact_member_at(e, abi, roots, range)?;
+    let mem = exact_member(e, abi, roots, range)?;
     let h = mem.handle().filter(|h| is_object(*h))?;
     (bytes == u64::from(member_element_size(mem))).then_some(h)
 }
@@ -2939,7 +2925,7 @@ impl Walk<'_, '_> {
         // constant offset, the load `seed_loaded` classes as that object's handle.
         let handle_load = touch == Touch::Read
             && plain.and_then(|a| self.cx.space_of(a)).is_some()
-            && exact_member(e, &self.cx.abi, &roots, fact).is_some_and(|mem| {
+            && exact_member(e, &self.cx.abi, &roots, fact.range).is_some_and(|mem| {
                 mem.handle().is_some_and(is_object)
                     && reach.is_some_and(|r| {
                         r.start == 0 && r.end == u64::from(member_element_size(mem))
@@ -3247,10 +3233,10 @@ impl Walk<'_, '_> {
             self.reference(v, m)?;
         }
         let this = Value::Inst(id);
-        let size = |cx: &Cx<'_>, v: Value| cx.value_ty(v).and_then(|t| store_size(cx.layouts, t));
+        let size = |cx: &Cx<'_>, v: Value| cx.value_ty(v).and_then(|t| cx.layouts.store_size(t));
         match &inst.kind {
             InstKind::Load { ptr, .. } => {
-                let n = store_size(self.cx.layouts, inst.ty);
+                let n = self.cx.layouts.store_size(inst.ty);
                 // A pointer word from forwarding cells loads the pointer its `inttoptr`s are: each
                 // joins the slot.
                 let word = self.cx.cells.facts.words.get(&id).copied();
@@ -3456,7 +3442,9 @@ impl Walk<'_, '_> {
                 return self.seed(Value::Inst(id), Class::Byte, m);
             }
         }
-        if let Some(h) = exact_member(e, &self.cx.abi, roots, fact).and_then(|mem| mem.handle()) {
+        if let Some(h) =
+            exact_member(e, &self.cx.abi, roots, fact.range).and_then(|mem| mem.handle())
+        {
             self.seed(Value::Inst(id), Class::Handle(HandleClass::of_abi(h)), m)?;
         }
         Ok(())

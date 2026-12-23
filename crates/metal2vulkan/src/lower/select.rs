@@ -1236,6 +1236,25 @@ fn located_param(e: Error, cx: &SelectCx<'_>, arg: Option<u32>) -> Error {
     }
 }
 
+/// Whether emission produces a value for `v` under the strategies selected: a lowered constant, a
+/// parameter its family loads, or an instruction whose strategy yields one, a phi among them.
+fn produced(cx: &SelectCx<'_>, strategy: &[Option<Strategy>], v: Value) -> bool {
+    match v {
+        Value::Const(_) => cx.constant(v).is_some(),
+        Value::Arg(_) => {
+            cx.param(v).is_some() || access::handle::absent_param(cx.entry, v).is_some()
+        }
+        Value::Inst(i) => {
+            let valued = (cx.values.inst(i))
+                .and_then(|id| strategy.get(id.index())?.as_ref())
+                .is_some_and(|s| s.yields_value());
+            let phi =
+                (cx.body.insts.get(i)).is_some_and(|i| matches!(i.kind, InstKind::Phi { .. }));
+            valued || phi
+        }
+    }
+}
+
 fn select_body(
     cx: &mut SelectCx<'_>,
     body: &Body,
@@ -1327,24 +1346,6 @@ fn select_body(
 
     // Each member-wise phi's value on each edge, assembled from values emission produces.
     {
-        let produced = |v: Value| match v {
-            Value::Const(_) => cx.constant(v).is_some(),
-            Value::Arg(_) => {
-                cx.param(v).is_some() || access::handle::absent_param(cx.entry, v).is_some()
-            }
-            Value::Inst(i) => {
-                let valued = values
-                    .inst(i)
-                    .and_then(|id| strategy.get(id.index()))
-                    .and_then(Option::as_ref)
-                    .is_some_and(|s| s.yields_value());
-                let phi = body
-                    .insts
-                    .get(i)
-                    .is_some_and(|inst| matches!(inst.kind, InstKind::Phi { .. }));
-                valued || phi
-            }
-        };
         let located_phi = |(e, phi): (Error, InstId)| match body
             .blocks
             .iter()
@@ -1353,6 +1354,7 @@ fn select_body(
             Some((b, _)) => located(e, cx, b.raw(), phi),
             None => e,
         };
+        let produced = |v: Value| produced(cx, &strategy, v);
         let incoming = arith::aggregate::plan_incoming(cx, &produced, m).map_err(located_phi)?;
         cx.families.arith.incoming = incoming;
     }
@@ -1363,24 +1365,7 @@ fn select_body(
         let ty = cx
             .value_ty(v)
             .ok_or_else(|| invariant("a terminator operand without a type"))?;
-        let produced = match v {
-            Value::Const(_) => cx.constant(v).is_some(),
-            Value::Arg(_) => {
-                cx.param(v).is_some() || access::handle::absent_param(cx.entry, v).is_some()
-            }
-            Value::Inst(i) => {
-                let lowered = values
-                    .inst(i)
-                    .and_then(|id| strategy.get(id.index()))
-                    .is_some_and(Option::is_some);
-                let phi = body
-                    .insts
-                    .get(i)
-                    .is_some_and(|inst| matches!(inst.kind, InstKind::Phi { .. }));
-                lowered || phi
-            }
-        };
-        if !produced {
+        if !produced(cx, strategy, v) {
             return Err(not_lowered(LowerFamily::Arith));
         }
         cx.lowered_repr(v, ty)
