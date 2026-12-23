@@ -375,34 +375,12 @@ fn an_opencl_mode_pipeline_reflects_its_arguments_past_the_hidden_buffers() {
     );
     // Without the mode the arguments are where their nodes put them, and no buffer is hidden.
     assert_eq!(
-        rows(&descriptor(StageSource::Function(k.clone()), false)),
+        rows(&descriptor(StageSource::Function(k), false)),
         [
             buffer("a", 0, BindingAccess::ReadOnly, 4, 4, float),
             buffer("c", 1, BindingAccess::ReadWrite, 4, 4, float),
             tmp,
             buffer("n", 2, BindingAccess::ReadOnly, 4, 4, DataType::UInt),
-        ]
-    );
-    // Its slot writes name the same slots: the kernel's at their moved indices, then the hidden
-    // buffers'.
-    let writes = descriptor(StageSource::Function(k), true)
-        .slot_writes(&Budget::standard())
-        .expect("slot writes");
-    let indices: Vec<_> = writes
-        .kernel_slots()
-        .iter()
-        .map(|w| (w.name.clone(), w.index))
-        .collect();
-    assert_eq!(
-        indices,
-        [
-            ("a".to_owned(), Some(3)),
-            ("c".to_owned(), Some(4)),
-            ("tmp".to_owned(), Some(0)),
-            ("n".to_owned(), Some(5)),
-            ("__global_offset_and_num_dims".to_owned(), Some(0)),
-            ("__printf_buffer".to_owned(), Some(1)),
-            ("__image_order_data_type_table".to_owned(), Some(2)),
         ]
     );
 }

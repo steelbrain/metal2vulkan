@@ -287,25 +287,17 @@ surface! {
         struct Binding N;
         struct BufferBinding N;
         struct ComputePipelineReflection N;
-        struct DirectArgumentUse N;
         struct FunctionConstant N;
         struct FunctionProperties N;
         struct FunctionReflection N;
-        struct LinkedUseAnswers N;
-        enum LinkedUseGap N;
         struct ObjectPayloadBinding N;
         struct PointerType N;
         struct RenderPipelineReflection N;
-        struct SlotWrite N;
-        enum SlotWriteGap N;
-        enum SlotWritability N;
-        struct SlotWrites N;
         struct StructMember N;
         struct StructType N;
         struct TextureBinding N;
         struct TextureReferenceType N;
         struct ThreadgroupBinding N;
-        struct UnwrittenFragmentInputs N;
     }
     "pipeline" => metal2vulkan::pipeline {
         fn heap_unused_while_pending;

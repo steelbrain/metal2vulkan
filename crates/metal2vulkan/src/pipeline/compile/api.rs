@@ -252,13 +252,11 @@ impl Device {
     }
 
     /// [`Device::compile_function`], reading the stage's specialized entry from `entries`: the
-    /// one a linked-use question or a key of the same creation made
-    /// ([`RenderPipelineDescriptor::fragment_writes_depth_unattached`],
-    /// [`Device::render_variant_key`]), else one made there now, so a creation decodes and
-    /// specializes each stage once. It compiles and charges what `compile_function` compiles and
-    /// charges: an entry the creation already made is charged to `b` what making it charged,
-    /// though it is not made again, so a refusal at one of the budget's caps is
-    /// `compile_function`'s too.
+    /// one a key of the same creation made ([`Device::render_variant_key`]), else one made there
+    /// now, so a creation decodes and specializes each stage once. It compiles and charges what
+    /// `compile_function` compiles and charges: an entry the creation already made is charged to
+    /// `b` what making it charged, though it is not made again, so a refusal at one of the budget's
+    /// caps is `compile_function`'s too.
     pub fn compile_function_from_entries(
         &self,
         f: &FunctionDescriptor,

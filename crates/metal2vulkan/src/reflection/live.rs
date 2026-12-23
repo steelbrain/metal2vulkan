@@ -6,13 +6,12 @@
 //!   fence, a volatile or ordered load, a memory copy or set into memory other than the
 //!   function's own stack, and a call other than an `air.`/`llvm.` operation without an effect
 //!   (a texture write, atomic or fence, a barrier, a discard, an imageblock store, an indirect
-//!   command's encoding, an asynchronous copy, a call canonicalization left, among them). A mesh
-//!   function's write of an output field the pipeline keeps ([`Roots::mesh`]). The `ret`, which
-//!   demands the returned fields the pipeline keeps ([`Returned`]), and `unreachable`. Every
-//!   loop: the terminator of each block with a retreating edge, LLVM ADCE's default, which
-//!   removes no loop, so a loop's trip count is kept whatever its result feeds (a texel that sets a
-//!   trip count is kept with the loop's result going only to a varying no
-//!   fragment function reads).
+//!   command's encoding, a mesh output's write, an asynchronous copy, a call canonicalization left,
+//!   among them). The `ret`, which demands the returned fields the pipeline keeps ([`Returned`]),
+//!   and `unreachable`. Every loop: the terminator of each block with a retreating edge, LLVM
+//!   ADCE's default, which removes no loop, so a loop's trip count is kept whatever its result
+//!   feeds (a texel that sets a trip count is kept with the loop's result going only to a varying
+//!   no fragment function reads).
 //! - **Propagation.** A kept instruction keeps its operands. A struct value is kept field by
 //!   field: an `insertvalue` keeps its member where that field is demanded and passes the other
 //!   demanded fields to its aggregate, an `extractvalue` demands its field, and a `phi`, `select`
@@ -28,25 +27,19 @@
 //!   fields demanded of a struct value grow (at most once per field); each block's control
 //!   dependences are its post-dominance frontier, computed once from the post-dominator tree.
 //!   Everything is charged to the meter.
-//! - **Kept beyond Metal, where unmeasured** (so a state may be refused that Metal makes), each
-//!   rule on only where [`Roots::rules`] keeps its [`LinkedUseGap`]: a block that reaches no exit
-//!   (an infinite loop) keeps every branch (`EndlessLoop`); a load from the function's own stack
-//!   keeps every write into its allocation, and an allocation whose address goes elsewhere keeps
-//!   them all (`StackMemory`: no measured row passed a value through memory); a mesh function's
-//!   write of a built-in field its constants gate off is kept (`GatedOffMeshBuiltin`). With a rule
-//!   off, what only it keeps is dropped: the answer is then at most Metal's, so a use kept with
-//!   every rule off is one Metal's measured rule keeps (`linked.rs`).
+//! - **Kept where Metal's answer is unmeasured.** A block that reaches no exit (an infinite loop)
+//!   keeps every branch; a load from the function's own stack keeps every write into its
+//!   allocation, and an allocation whose address goes elsewhere keeps them all (no measured row
+//!   passed a value through memory).
 
 use std::collections::BTreeSet;
 
-use super::linked::{LinkedUseGap, Rules};
 use crate::air;
-use crate::air::abi::MeshFieldRole;
 use crate::air::intrinsics::{
     AirIntrinsic, AsyncCopy, Fragment, FunctionTable, Imageblock, IndirectCommand, LlvmIntrinsic,
-    Mesh, TexOp,
+    TexOp,
 };
-use crate::air::ir::{BlockId, CastOp, Const, InstKind, Type, TypeId, Value};
+use crate::air::ir::{BlockId, CastOp, InstKind, Type, TypeId, Value};
 use crate::budget::Meter;
 use crate::error::Error;
 use crate::graph::PostDomTree;
@@ -68,84 +61,15 @@ pub(crate) enum Returned {
     Fields(BTreeSet<u32>),
 }
 
-/// What a function's linking keeps beyond its effects.
-pub(crate) struct Roots {
-    /// What its `ret` demands.
-    pub returned: Returned,
-    /// For a mesh function, the data slots whose writes the pipeline keeps (`None`: not a mesh
-    /// function, or every write kept).
-    pub mesh: Option<MeshSlots>,
-    /// The rules kept beyond Metal that apply (the module docs).
-    pub rules: Rules,
-}
-
-/// A mesh function's data slots whose writes its pipeline keeps: those whose user key a fragment
-/// input reads.
-pub(crate) struct MeshSlots {
-    /// `air.set_vertex_data_mesh` slots kept.
-    pub vertex: BTreeSet<u64>,
-    /// `air.set_primitive_data_mesh` slots kept.
-    pub primitive: BTreeSet<u64>,
-    /// The built-in fields its function constants gate off.
-    pub gated_off: BTreeSet<MeshBuiltin>,
-}
-
-/// A built-in field of a mesh function's output, which one `air.set_*_mesh` call writes.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub(crate) enum MeshBuiltin {
-    Position,
-    PointSize,
-    ClipDistance,
-    PrimitiveCulled,
-    PrimitiveId,
-    RenderTargetArrayIndex,
-    ViewportArrayIndex,
-}
-
-impl MeshBuiltin {
-    /// The built-in field mesh output field `role` is, if any.
-    pub(crate) fn of_field(role: &MeshFieldRole) -> Option<MeshBuiltin> {
-        match role {
-            MeshFieldRole::Position { .. } => Some(MeshBuiltin::Position),
-            MeshFieldRole::PointSize => Some(MeshBuiltin::PointSize),
-            MeshFieldRole::ClipDistance { .. } => Some(MeshBuiltin::ClipDistance),
-            MeshFieldRole::PrimitiveCulled => Some(MeshBuiltin::PrimitiveCulled),
-            MeshFieldRole::PrimitiveId => Some(MeshBuiltin::PrimitiveId),
-            MeshFieldRole::RenderTargetArrayIndex => Some(MeshBuiltin::RenderTargetArrayIndex),
-            MeshFieldRole::ViewportArrayIndex => Some(MeshBuiltin::ViewportArrayIndex),
-            _ => None,
-        }
-    }
-
-    /// The built-in field mesh write `op` writes, if any.
-    fn of_write(op: Mesh) -> Option<MeshBuiltin> {
-        match op {
-            Mesh::Position => Some(MeshBuiltin::Position),
-            Mesh::PointSize => Some(MeshBuiltin::PointSize),
-            Mesh::ClipDistance => Some(MeshBuiltin::ClipDistance),
-            Mesh::PrimitiveCulled => Some(MeshBuiltin::PrimitiveCulled),
-            Mesh::PrimitiveId => Some(MeshBuiltin::PrimitiveId),
-            Mesh::RenderTargetArrayIndex(_) => Some(MeshBuiltin::RenderTargetArrayIndex),
-            Mesh::ViewportArrayIndex(_) => Some(MeshBuiltin::ViewportArrayIndex),
-            Mesh::ThreadgroupsPerGrid
-            | Mesh::VertexData(_)
-            | Mesh::Index
-            | Mesh::Indices(_)
-            | Mesh::PrimitiveData(_)
-            | Mesh::PrimitiveCount => None,
-        }
-    }
-}
-
 fn invariant(detail: &str) -> Error {
     crate::error::invariant(format!("linked use: {detail}"))
 }
 
 /// Whether each parameter of `entry`'s function is read by an instruction its pipeline's linking
-/// keeps under `roots` (the module docs), by parameter index.
+/// keeps where its `ret` demands `returned` (the module docs), by parameter index.
 pub(crate) fn kept_parameters(
     entry: &air::Entry,
-    roots: &Roots,
+    returned: &Returned,
     m: &mut Meter,
 ) -> Result<Vec<bool>, Error> {
     let function = entry
@@ -162,7 +86,7 @@ pub(crate) fn kept_parameters(
     };
     let pdt = PostDomTree::compute(&entry.cfg, m)?;
     let result = Engine::new(entry, body, params, m).and_then(|mut engine| {
-        let run = engine.run(roots, &pdt, m);
+        let run = engine.run(returned, &pdt, m);
         m.release(engine.charged);
         run.map(|()| engine.params)
     });
@@ -182,22 +106,22 @@ pub(crate) enum Reach {
     Kept,
 }
 
-/// What parameters `params` of `entry`'s function reach under `roots` (the module docs' roots):
-/// the backward analysis' dual, an independent check of it before a compile gives a parameter
-/// it drops no value. An instruction that reads a reached value is reached, a struct value field
-/// by field (`insertvalue`, `extractvalue`, `phi`, `select`, `freeze`); a branch or switch whose
-/// condition is reached reaches every instruction of each block control dependent on it, and the
-/// `phi`s that choose by an edge out of those blocks or its own; a write of a reached value into
-/// the function's own stack, under `StackMemory`, reaches every load from that allocation and
-/// every copy out of it, and is kept where the allocation's address goes elsewhere. Reaching a
-/// root, a loop's latch, a field of the returned value `roots` keeps, or, where `EndlessLoop`
-/// applies, a branch, is [`Reach::Kept`]. Linear in the function: each instruction is queued
-/// again only when the fields it carries grow, each block's dependents and each allocation's
-/// readers are visited once.
+/// What parameters `params` of `entry`'s function reach where its `ret` demands `returned`, from
+/// the module docs' roots: the backward analysis' dual, an independent check of it before a compile
+/// gives a parameter it drops no value. An instruction that reads a reached value is reached, a
+/// struct value field by field (`insertvalue`, `extractvalue`, `phi`, `select`, `freeze`); a branch
+/// or switch whose condition is reached reaches every instruction of each block control dependent
+/// on it, and the `phi`s that choose by an edge out of those blocks or its own; a write of a
+/// reached value into the function's own stack reaches every load from that allocation and every
+/// copy out of it, and is kept where the allocation's address goes elsewhere. Reaching a root, a
+/// loop's latch, a field of the returned value `returned` names, or, where a block reaches no exit,
+/// a branch, is [`Reach::Kept`]. Linear in the function: each instruction is queued again only when
+/// the fields it carries grow, each block's dependents and each allocation's readers are visited
+/// once.
 pub(crate) fn forward_reach(
     entry: &air::Entry,
     params: &BTreeSet<u32>,
-    roots: &Roots,
+    returned: &Returned,
     m: &mut Meter,
 ) -> Result<Reach, Error> {
     let function = entry
@@ -214,7 +138,7 @@ pub(crate) fn forward_reach(
     };
     let pdt = PostDomTree::compute(&entry.cfg, m)?;
     let result = Engine::new(entry, body, count, m).and_then(|mut engine| {
-        let reach = engine.forward(params, roots, &pdt, m);
+        let reach = engine.forward(params, returned, &pdt, m);
         m.release(engine.charged);
         reach
     });
@@ -398,17 +322,17 @@ impl<'a> Engine<'a> {
 
     fn run(
         &mut self,
-        roots: &Roots,
+        returned: &Returned,
         pdt: &PostDomTree<BlockId>,
         m: &mut Meter,
     ) -> Result<(), Error> {
         self.slots(m)?;
         self.stack(m)?;
         self.dependences(pdt, m)?;
-        self.seed(roots, pdt, m)?;
+        self.seed(pdt, m)?;
         while let Some(i) = self.work.pop() {
             self.step(m, 1)?;
-            self.process(i, roots, m)?;
+            self.process(i, returned, m)?;
         }
         m.tick(self.units)?;
         self.units = 0;
@@ -530,12 +454,7 @@ impl<'a> Engine<'a> {
     }
 
     /// The roots (the module docs).
-    fn seed(
-        &mut self,
-        roots: &Roots,
-        pdt: &PostDomTree<BlockId>,
-        m: &mut Meter,
-    ) -> Result<(), Error> {
+    fn seed(&mut self, pdt: &PostDomTree<BlockId>, m: &mut Meter) -> Result<(), Error> {
         let entry: &'a air::Entry = self.entry;
         let body: &'a air::ir::Body = self.body;
         let cfg = &entry.cfg;
@@ -543,7 +462,7 @@ impl<'a> Engine<'a> {
         for b in cfg.rpo() {
             for (id, inst) in body.block_insts(b) {
                 self.step(m, 1)?;
-                if self.is_root(&inst.kind, roots) {
+                if self.is_root(&inst.kind) {
                     self.keep(id.raw(), m)?;
                 }
             }
@@ -553,14 +472,11 @@ impl<'a> Engine<'a> {
             });
             // Every loop is kept (its latch's terminator), and where a block reaches no exit
             // every branch (the module docs).
-            if latch || (endless && branch && roots.rules.keeps(LinkedUseGap::EndlessLoop)) {
+            if latch || (endless && branch) {
                 self.keep_terminator(b.raw(), m)?;
             }
         }
         // The writes into an allocation whose address goes elsewhere.
-        if !roots.rules.keeps(LinkedUseGap::StackMemory) {
-            return Ok(());
-        }
         for k in 0..self.writes.len() {
             let Some(&(a, w)) = self.writes.get(k) else {
                 break;
@@ -573,7 +489,7 @@ impl<'a> Engine<'a> {
     }
 
     /// Whether instruction `kind` is a root (the module docs).
-    fn is_root(&self, kind: &InstKind, roots: &Roots) -> bool {
+    fn is_root(&self, kind: &InstKind) -> bool {
         match kind {
             InstKind::Store {
                 ptr,
@@ -589,7 +505,7 @@ impl<'a> Engine<'a> {
             | InstKind::Fence(_)
             | InstKind::Ret(_)
             | InstKind::Unreachable => true,
-            InstKind::Call(call) => self.call_is_root(call, roots),
+            InstKind::Call(call) => self.call_is_root(call),
             InstKind::BinOp { .. }
             | InstKind::FNeg { .. }
             | InstKind::Cast { .. }
@@ -612,7 +528,7 @@ impl<'a> Engine<'a> {
     }
 
     /// Whether call `call` has an effect the linking keeps.
-    fn call_is_root(&self, call: &air::ir::Call, roots: &Roots) -> bool {
+    fn call_is_root(&self, call: &air::ir::Call) -> bool {
         use air::ir::Callee;
         match &call.callee {
             Callee::Air { op, .. } => match op {
@@ -645,10 +561,10 @@ impl<'a> Engine<'a> {
                 AirIntrinsic::AsyncCopy(a) => {
                     !matches!(a, AsyncCopy::NullEvent | AsyncCopy::IsNullEvent)
                 }
-                AirIntrinsic::Mesh(op) => self.mesh_write_kept(*op, call, roots),
                 AirIntrinsic::VectorData(v) => v.stores(),
                 AirIntrinsic::IndirectCommand(c) => *c != IndirectCommand::Size,
                 AirIntrinsic::Atomic(_)
+                | AirIntrinsic::Mesh(_)
                 | AirIntrinsic::Sync(_)
                 | AirIntrinsic::SimdMatrix(_)
                 | AirIntrinsic::Intersect(_)
@@ -676,30 +592,6 @@ impl<'a> Engine<'a> {
             | Callee::Indirect { .. }
             | Callee::UnknownIntrinsic(_)
             | Callee::Unbound { .. } => true,
-        }
-    }
-
-    /// Whether a mesh function's write `op` (`call`) is kept: a data write to a slot whose key no
-    /// fragment input reads is not (one to a slot that is not a constant is), nor, where
-    /// `GatedOffMeshBuiltin` is off, a write of a built-in field its constants gate off.
-    fn mesh_write_kept(&self, op: Mesh, call: &air::ir::Call, roots: &Roots) -> bool {
-        let Some(slots) = &roots.mesh else {
-            return true;
-        };
-        let kept = match op {
-            Mesh::VertexData(_) => &slots.vertex,
-            Mesh::PrimitiveData(_) => &slots.primitive,
-            _ => {
-                return roots.rules.keeps(LinkedUseGap::GatedOffMeshBuiltin)
-                    || MeshBuiltin::of_write(op).is_none_or(|b| !slots.gated_off.contains(&b));
-            }
-        };
-        match call.args.get(1) {
-            Some(Value::Const(c)) => match self.entry.module.consts().get(*c).map(|k| &k.value) {
-                Some(Const::Int(slot)) => kept.contains(slot),
-                _ => true,
-            },
-            _ => true,
         }
     }
 
@@ -864,7 +756,7 @@ impl<'a> Engine<'a> {
     }
 
     /// Process kept instruction `i`: keep its block and what it reads (the module docs).
-    fn process(&mut self, i: u32, roots: &Roots, m: &mut Meter) -> Result<(), Error> {
+    fn process(&mut self, i: u32, returned: &Returned, m: &mut Meter) -> Result<(), Error> {
         let inst = self
             .inst(i)
             .ok_or_else(|| invariant("an instruction out of range"))?;
@@ -875,7 +767,7 @@ impl<'a> Engine<'a> {
         self.keep_block(b, m)?;
         let tracked = self.tracked(i).is_some();
         match &inst.kind {
-            InstKind::Ret(Some(v)) => match &roots.returned {
+            InstKind::Ret(Some(v)) => match returned {
                 Returned::Nothing => Ok(()),
                 Returned::All => self.demand(*v, m),
                 Returned::Fields(fields) => {
@@ -934,7 +826,7 @@ impl<'a> Engine<'a> {
             }
             InstKind::Load { ptr, .. } => {
                 let a = self.base_of(*ptr);
-                if a != NONE && roots.rules.keeps(LinkedUseGap::StackMemory) {
+                if a != NONE {
                     self.read_stack(a, m)?;
                 }
                 self.demand(*ptr, m)
@@ -942,7 +834,7 @@ impl<'a> Engine<'a> {
             kind => {
                 if let Some((_, Some(src))) = memory_operands(kind) {
                     let a = self.base_of(src);
-                    if a != NONE && roots.rules.keeps(LinkedUseGap::StackMemory) {
+                    if a != NONE {
                         self.read_stack(a, m)?;
                     }
                 }
@@ -966,7 +858,7 @@ impl<'a> Engine<'a> {
     fn forward(
         &mut self,
         params: &BTreeSet<u32>,
-        roots: &Roots,
+        returned: &Returned,
         pdt: &PostDomTree<BlockId>,
         m: &mut Meter,
     ) -> Result<Reach, Error> {
@@ -1017,7 +909,7 @@ impl<'a> Engine<'a> {
         }
         dependents.sort_unstable();
         let endless = cfg.rpo().any(|b| !pdt.is_reachable(b));
-        let every_branch = endless && roots.rules.keeps(LinkedUseGap::EndlessLoop);
+        let every_branch = endless;
         let mut work: Vec<u32> = Vec::new();
         for &p in params {
             push(&mut work, insts.saturating_add(p), m, &mut self.charged)?;
@@ -1038,12 +930,12 @@ impl<'a> Engine<'a> {
                         .inst(r)
                         .ok_or_else(|| invariant("an instruction out of range"))?
                         .kind;
-                    if self.is_root(kind, roots) {
+                    if self.is_root(kind) {
                         return Ok(Reach::Kept);
                     }
                     match memory_operands(kind) {
                         Some((dst, _)) => {
-                            if self.follow_write(dst, roots, &mut written, m)? {
+                            if self.follow_write(dst, &mut written, m)? {
                                 return Ok(Reach::Kept);
                             }
                         }
@@ -1091,16 +983,16 @@ impl<'a> Engine<'a> {
                             }
                             // A `ret` or `unreachable` too: the linking keeps every one, and
                             // so every branch that decides whether it runs.
-                            kind if self.is_root(kind, roots) => return Ok(Reach::Kept),
+                            kind if self.is_root(kind) => return Ok(Reach::Kept),
                             InstKind::Store { ptr, .. } => {
-                                if self.follow_write(*ptr, roots, &mut written, m)? {
+                                if self.follow_write(*ptr, &mut written, m)? {
                                     return Ok(Reach::Kept);
                                 }
                                 false
                             }
                             kind => match memory_operands(kind) {
                                 Some((dst, _)) => {
-                                    if self.follow_write(dst, roots, &mut written, m)? {
+                                    if self.follow_write(dst, &mut written, m)? {
                                         return Ok(Reach::Kept);
                                     }
                                     false
@@ -1161,7 +1053,7 @@ impl<'a> Engine<'a> {
                     .any(|s| cfg.is_retreating(BlockId::new(b), s));
                 let grew = match &inst.kind {
                     InstKind::Ret(Some(_)) => {
-                        let kept = match &roots.returned {
+                        let kept = match returned {
                             Returned::Nothing => false,
                             Returned::All => true,
                             Returned::Fields(fields) => match &carried {
@@ -1191,9 +1083,9 @@ impl<'a> Engine<'a> {
                         }
                         false
                     }
-                    kind if self.is_root(kind, roots) => return Ok(Reach::Kept),
+                    kind if self.is_root(kind) => return Ok(Reach::Kept),
                     InstKind::Store { ptr, .. } => {
-                        if self.follow_write(*ptr, roots, &mut written, m)? {
+                        if self.follow_write(*ptr, &mut written, m)? {
                             return Ok(Reach::Kept);
                         }
                         false
@@ -1254,7 +1146,7 @@ impl<'a> Engine<'a> {
                     kind => match memory_operands(kind) {
                         // A set, copy or move into the stack, whichever operand is reached.
                         Some((dst, _)) => {
-                            if self.follow_write(dst, roots, &mut written, m)? {
+                            if self.follow_write(dst, &mut written, m)? {
                                 return Ok(Reach::Kept);
                             }
                             false
@@ -1273,20 +1165,15 @@ impl<'a> Engine<'a> {
     }
 
     /// A reached value is written through stack pointer `ptr` by an instruction that is not a
-    /// root: whether that write is kept (`StackMemory` keeps every write into an allocation whose
-    /// address goes elsewhere); else the allocation is queued on `written` where it is new, so the
-    /// loads from it, and the copies out of it, are followed. Without `StackMemory` no load keeps
-    /// a write into the stack, and nothing is followed.
+    /// root: whether that write is kept (every write into an allocation whose address goes
+    /// elsewhere is); else the allocation is queued on `written` where it is new, so the loads from
+    /// it, and the copies out of it, are followed.
     fn follow_write(
         &mut self,
         ptr: Value,
-        roots: &Roots,
         written: &mut Vec<u32>,
         m: &mut Meter,
     ) -> Result<bool, Error> {
-        if !roots.rules.keeps(LinkedUseGap::StackMemory) {
-            return Ok(false);
-        }
         let a = self.base_of(ptr);
         if a == NONE {
             return Err(invariant("a write that is not a root outside the stack"));

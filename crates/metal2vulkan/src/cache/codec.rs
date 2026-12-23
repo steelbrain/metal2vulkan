@@ -68,10 +68,9 @@ use crate::pipeline::vertex::{
     PulledAttribute, VertexAttribute, VertexBinding, VertexInputState, VertexStride,
 };
 use crate::reflection::{
-    ArrayType, Binding as ReflectionBinding, BindingKind, BufferBinding, DirectArgumentUse,
-    LinkedUseAnswers, LinkedUseGap, ObjectPayloadBinding, PointerType, RenderPipelineReflection,
-    SlotWritability, SlotWrite, SlotWriteGap, StageReflection, StructMember, StructType,
-    TextureBinding, TextureReferenceType, ThreadgroupBinding, TypeDetail, UnwrittenFragmentInputs,
+    ArrayType, Binding as ReflectionBinding, BindingKind, BufferBinding, ObjectPayloadBinding,
+    PointerType, StageReflection, StructMember, StructType, TextureBinding, TextureReferenceType,
+    ThreadgroupBinding, TypeDetail,
 };
 use crate::spirv::serialize::RelocatableModule;
 use crate::vk;
@@ -1236,17 +1235,9 @@ codec_struct! {
     RelocatableModule { words, relocs, requirements }
     FunctionArtifact {
         key, module, interface, facts, subgroup, reconvergence, precision, strategies,
-        requirements, variant_bits, profile, kernel, reflection, slot_writes, stats,
+        requirements, variant_bits, profile, kernel, reflection, stats,
     }
     StageReflection { bindings, attributes }
-    SlotWrite { name, parameter, binding_type, index, count, used, access, writes }
-    RenderPipelineReflection { vertex, fragment, tile, object, mesh }
-    LinkedUseAnswers {
-        vertex_returns_value, fragment_writes_depth_unattached, stages_using_direct_arguments,
-        unwritten_fragment_inputs,
-    }
-    DirectArgumentUse { stage, gap }
-    UnwrittenFragmentInputs { names, gap }
     ReflectionBinding { name, binding_type, access, index, used, argument, kind }
     BufferBinding { alignment, data_size, data_type, struct_type, pointer_type }
     ThreadgroupBinding { alignment, data_size }
@@ -1321,9 +1312,6 @@ codec_struct! {
 
 codec_enum! {
     Reconvergence { Guaranteed, ImplementationDefined }
-    LinkedUseGap { EndlessLoop, StackMemory, GatedOffMeshBuiltin, UnmeasuredColorWrite }
-    SlotWritability { Never, Maybe, Unknown(f0) }
-    SlotWriteGap { UnresolvedIndex, UnmeasuredPayloadStage, MemberRole }
     PrecisionNote {
         F16FmaDoubleRounding, GradFromBias,
         DeviceTranscendentals, ReductionOrder, DeviceDenormals,

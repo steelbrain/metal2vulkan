@@ -864,9 +864,6 @@ enum	metal2vulkan::pipeline::VertexStride	#[cfg_attr(feature = "serde", derive(s
 enum	metal2vulkan::pipeline::Window	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] #[non_exhaustive] pub enum Window
 enum	metal2vulkan::pipeline::XrSrgbSamplers	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)] #[non_exhaustive] pub enum XrSrgbSamplers
 enum	metal2vulkan::pipeline::YCbCrDraw	#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] pub enum YCbCrDraw
-enum	metal2vulkan::reflection::LinkedUseGap	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] #[non_exhaustive] pub enum LinkedUseGap
-enum	metal2vulkan::reflection::SlotWritability	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] #[non_exhaustive] pub enum SlotWritability
-enum	metal2vulkan::reflection::SlotWriteGap	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] #[non_exhaustive] pub enum SlotWriteGap
 enum	metal2vulkan::vk::NumericFormat	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] #[non_exhaustive] pub enum NumericFormat
 enum	metal2vulkan::vk::NumericType	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] #[non_exhaustive] pub enum NumericType
 field	metal2vulkan-air::ConstValue.bytes	pub bytes: Box<[u8]>
@@ -3105,22 +3102,6 @@ field	metal2vulkan::pipeline::VertexInputState.pulled	pub pulled: Vec<PulledAttr
 field	metal2vulkan::pipeline::XrSrgbState.channels	pub channels: bool
 field	metal2vulkan::pipeline::XrSrgbState.one_level	pub one_level: bool
 field	metal2vulkan::pipeline::XrSrgbState.samplers	pub samplers: XrSrgbSamplers
-field	metal2vulkan::reflection::DirectArgumentUse.gap	pub gap: Option<LinkedUseGap>
-field	metal2vulkan::reflection::DirectArgumentUse.stage	pub stage: Stage
-field	metal2vulkan::reflection::LinkedUseAnswers.fragment_writes_depth_unattached	pub fragment_writes_depth_unattached: Option<bool>
-field	metal2vulkan::reflection::LinkedUseAnswers.stages_using_direct_arguments	pub stages_using_direct_arguments: Option<Vec<DirectArgumentUse>>
-field	metal2vulkan::reflection::LinkedUseAnswers.unwritten_fragment_inputs	pub unwritten_fragment_inputs: Option<Option<UnwrittenFragmentInputs>>
-field	metal2vulkan::reflection::LinkedUseAnswers.vertex_returns_value	pub vertex_returns_value: Option<bool>
-field	metal2vulkan::reflection::SlotWrite.access	pub access: Option<BindingAccess>
-field	metal2vulkan::reflection::SlotWrite.binding_type	pub binding_type: Option<BindingType>
-field	metal2vulkan::reflection::SlotWrite.count	pub count: Option<u32>
-field	metal2vulkan::reflection::SlotWrite.index	pub index: Option<u32>
-field	metal2vulkan::reflection::SlotWrite.name	pub name: String
-field	metal2vulkan::reflection::SlotWrite.parameter	pub parameter: u32
-field	metal2vulkan::reflection::SlotWrite.used	pub used: bool
-field	metal2vulkan::reflection::SlotWrite.writes	pub writes: SlotWritability
-field	metal2vulkan::reflection::UnwrittenFragmentInputs.gap	pub gap: Option<LinkedUseGap>
-field	metal2vulkan::reflection::UnwrittenFragmentInputs.names	pub names: Vec<String>
 field	metal2vulkan::vk::ComponentMapping.a	pub a: ComponentSwizzle
 field	metal2vulkan::vk::ComponentMapping.b	pub b: ComponentSwizzle
 field	metal2vulkan::vk::ComponentMapping.g	pub g: ComponentSwizzle
@@ -6357,7 +6338,6 @@ method	metal2vulkan-runtime::ComputeCommandEncoder::wait_for_fence	pub fn wait_f
 method	metal2vulkan-runtime::ComputePipelineDescriptor::lowering_inputs	pub fn lowering_inputs(&self) -> LoweringInputs
 method	metal2vulkan-runtime::ComputePipelineDescriptor::new	pub fn new(kernel: StageSource) -> ComputePipelineDescriptor
 method	metal2vulkan-runtime::ComputePipelineDescriptor::reflection	pub fn reflection(&self, budget: &crate::Budget) -> Result<ComputePipelineReflection, Error>
-method	metal2vulkan-runtime::ComputePipelineDescriptor::slot_writes	pub fn slot_writes(&self, budget: &crate::Budget) -> Result<SlotWrites, Error>
 method	metal2vulkan-runtime::ComputePipelineState::allocated_size	pub fn allocated_size(&self) -> u64
 method	metal2vulkan-runtime::ComputePipelineState::buffer_accesses	pub fn buffer_accesses(&self) -> Vec<(u32, BindingAccess)>
 method	metal2vulkan-runtime::ComputePipelineState::buffer_masks	pub fn buffer_masks(&self) -> (u32, u32)
@@ -6524,12 +6504,8 @@ method	metal2vulkan-runtime::LinkedFunction::with_precompiled	pub fn with_precom
 method	metal2vulkan-runtime::LinkedFunction::with_specialized	pub fn with_specialized(mut self, specialized: bool) -> LinkedFunction
 method	metal2vulkan-runtime::LinkedFunction::with_specialized_name	pub fn with_specialized_name(mut self, name: impl Into<String>) -> LinkedFunction
 method	metal2vulkan-runtime::MemoryClass::block_len	pub const fn block_len(self) -> u64
-method	metal2vulkan-runtime::MeshPipelineDescriptor::fragment_writes_depth_unattached	pub fn fragment_writes_depth_unattached(&self, budget: &crate::Budget, entries: &StageEntries) -> Result<bool, Error>
 method	metal2vulkan-runtime::MeshPipelineDescriptor::new	pub fn new(mesh: StageSource) -> MeshPipelineDescriptor
 method	metal2vulkan-runtime::MeshPipelineDescriptor::reflection	pub fn reflection(&self, budget: &crate::Budget) -> Result<RenderPipelineReflection, Error>
-method	metal2vulkan-runtime::MeshPipelineDescriptor::slot_writes	pub fn slot_writes(&self, budget: &crate::Budget) -> Result<SlotWrites, Error>
-method	metal2vulkan-runtime::MeshPipelineDescriptor::stages_using_direct_arguments	pub fn stages_using_direct_arguments(&self, budget: &crate::Budget, entries: &StageEntries) -> Result<Vec<DirectArgumentUse>, Error>
-method	metal2vulkan-runtime::MeshPipelineDescriptor::unwritten_fragment_inputs	pub fn unwritten_fragment_inputs(&self, budget: &crate::Budget, entries: &StageEntries) -> Result<Option<UnwrittenFragmentInputs>, Error>
 method	metal2vulkan-runtime::ModifiedRange::did_modify	pub fn did_modify(self) -> Result<(), Error>
 method	metal2vulkan-runtime::ModifiedRange::range	pub fn range(&self) -> (u64, u64)
 method	metal2vulkan-runtime::PhysicalDevice::check	pub fn check(&self) -> Result<floor::Capabilities, floor::BelowFloor>
@@ -6613,12 +6589,8 @@ method	metal2vulkan-runtime::RenderCommandEncoder::use_heap	pub fn use_heap(&mut
 method	metal2vulkan-runtime::RenderCommandEncoder::use_resource	pub fn use_resource(&mut self, resource: Resource<'_>, usage: ResourceUsage) -> Result<(), Error>
 method	metal2vulkan-runtime::RenderCommandEncoder::wait_for_fence	pub fn wait_for_fence(&mut self, fence: &Fence) -> Result<(), Error>
 method	metal2vulkan-runtime::RenderPassDescriptor::precision_notes	pub fn precision_notes(&self) -> PassNotes
-method	metal2vulkan-runtime::RenderPipelineDescriptor::fragment_writes_depth_unattached	pub fn fragment_writes_depth_unattached(&self, budget: &crate::Budget, entries: &StageEntries) -> Result<bool, Error>
 method	metal2vulkan-runtime::RenderPipelineDescriptor::new	pub fn new(vertex: StageSource) -> RenderPipelineDescriptor
 method	metal2vulkan-runtime::RenderPipelineDescriptor::reflection	pub fn reflection(&self, budget: &crate::Budget) -> Result<RenderPipelineReflection, Error>
-method	metal2vulkan-runtime::RenderPipelineDescriptor::slot_writes	pub fn slot_writes(&self, budget: &crate::Budget) -> Result<SlotWrites, Error>
-method	metal2vulkan-runtime::RenderPipelineDescriptor::stages_using_direct_arguments	pub fn stages_using_direct_arguments(&self, budget: &crate::Budget, entries: &StageEntries) -> Result<Vec<DirectArgumentUse>, Error>
-method	metal2vulkan-runtime::RenderPipelineDescriptor::unwritten_fragment_inputs	pub fn unwritten_fragment_inputs(&self, budget: &crate::Budget, entries: &StageEntries) -> Result<Option<UnwrittenFragmentInputs>, Error>
 method	metal2vulkan-runtime::RenderPipelineDescriptor::vertex_returns_value	pub fn vertex_returns_value(&self, budget: &crate::Budget, entries: &StageEntries) -> Result<bool, Error>
 method	metal2vulkan-runtime::RenderPipelineState::allocated_size	pub fn allocated_size(&self) -> u64
 method	metal2vulkan-runtime::RenderPipelineState::content_digest	pub fn content_digest(&self) -> Result<Hash256, Error>
@@ -6954,7 +6926,6 @@ method	metal2vulkan::pipeline::ComputePipeline::footprint	pub fn footprint(&self
 method	metal2vulkan::pipeline::ComputePipelineDescriptor::lowering_inputs	pub fn lowering_inputs(&self) -> LoweringInputs
 method	metal2vulkan::pipeline::ComputePipelineDescriptor::new	pub fn new(kernel: StageSource) -> ComputePipelineDescriptor
 method	metal2vulkan::pipeline::ComputePipelineDescriptor::reflection	pub fn reflection(&self, budget: &crate::Budget) -> Result<ComputePipelineReflection, Error>
-method	metal2vulkan::pipeline::ComputePipelineDescriptor::slot_writes	pub fn slot_writes(&self, budget: &crate::Budget) -> Result<SlotWrites, Error>
 method	metal2vulkan::pipeline::ConvertedLayout::bits	pub fn bits(self) -> u32
 method	metal2vulkan::pipeline::ConvertedLayout::halved	pub fn halved(self) -> bool
 method	metal2vulkan::pipeline::ConvertedLayout::of	pub fn of(pf: PixelFormat) -> Option<ConvertedLayout>
@@ -7014,24 +6985,16 @@ method	metal2vulkan::pipeline::LinkedSource::with_specialized	pub fn with_specia
 method	metal2vulkan::pipeline::LinkedSource::with_specialized_name	pub fn with_specialized_name(mut self, name: &'a str) -> LinkedSource<'a>
 method	metal2vulkan::pipeline::LoweringInputs::kernel_variant	pub fn kernel_variant(&self, variant: KernelVariant) -> LoweringInputs
 method	metal2vulkan::pipeline::LoweringInputs::new	pub fn new() -> LoweringInputs
-method	metal2vulkan::pipeline::MeshPipelineDescriptor::fragment_writes_depth_unattached	pub fn fragment_writes_depth_unattached(&self, budget: &crate::Budget, entries: &StageEntries) -> Result<bool, Error>
 method	metal2vulkan::pipeline::MeshPipelineDescriptor::new	pub fn new(mesh: StageSource) -> MeshPipelineDescriptor
 method	metal2vulkan::pipeline::MeshPipelineDescriptor::reflection	pub fn reflection(&self, budget: &crate::Budget) -> Result<RenderPipelineReflection, Error>
-method	metal2vulkan::pipeline::MeshPipelineDescriptor::slot_writes	pub fn slot_writes(&self, budget: &crate::Budget) -> Result<SlotWrites, Error>
-method	metal2vulkan::pipeline::MeshPipelineDescriptor::stages_using_direct_arguments	pub fn stages_using_direct_arguments(&self, budget: &crate::Budget, entries: &StageEntries) -> Result<Vec<DirectArgumentUse>, Error>
-method	metal2vulkan::pipeline::MeshPipelineDescriptor::unwritten_fragment_inputs	pub fn unwritten_fragment_inputs(&self, budget: &crate::Budget, entries: &StageEntries) -> Result<Option<UnwrittenFragmentInputs>, Error>
 method	metal2vulkan::pipeline::PrecisionNote::code	pub const fn code(self) -> &'static str
 method	metal2vulkan::pipeline::PrecisionNote::of_float_operator	pub fn of_float_operator(op: AirBin, width: FloatWidth, fmf: FastMath, p: &DeviceProfile) -> Option<BTreeSet<PrecisionNote>>
 method	metal2vulkan::pipeline::PrecisionNote::of_math_call	pub fn of_math_call(call: Math, fmf: FastMath, p: &DeviceProfile) -> Option<BTreeSet<PrecisionNote>>
 method	metal2vulkan::pipeline::PrivateRenderState::new	pub const fn new() -> PrivateRenderState
 method	metal2vulkan::pipeline::RenderPipeline::content_digest	pub fn content_digest(&self) -> Hash256
 method	metal2vulkan::pipeline::RenderPipeline::footprint	pub fn footprint(&self) -> u64
-method	metal2vulkan::pipeline::RenderPipelineDescriptor::fragment_writes_depth_unattached	pub fn fragment_writes_depth_unattached(&self, budget: &crate::Budget, entries: &StageEntries) -> Result<bool, Error>
 method	metal2vulkan::pipeline::RenderPipelineDescriptor::new	pub fn new(vertex: StageSource) -> RenderPipelineDescriptor
 method	metal2vulkan::pipeline::RenderPipelineDescriptor::reflection	pub fn reflection(&self, budget: &crate::Budget) -> Result<RenderPipelineReflection, Error>
-method	metal2vulkan::pipeline::RenderPipelineDescriptor::slot_writes	pub fn slot_writes(&self, budget: &crate::Budget) -> Result<SlotWrites, Error>
-method	metal2vulkan::pipeline::RenderPipelineDescriptor::stages_using_direct_arguments	pub fn stages_using_direct_arguments(&self, budget: &crate::Budget, entries: &StageEntries) -> Result<Vec<DirectArgumentUse>, Error>
-method	metal2vulkan::pipeline::RenderPipelineDescriptor::unwritten_fragment_inputs	pub fn unwritten_fragment_inputs(&self, budget: &crate::Budget, entries: &StageEntries) -> Result<Option<UnwrittenFragmentInputs>, Error>
 method	metal2vulkan::pipeline::RenderPipelineDescriptor::vertex_returns_value	pub fn vertex_returns_value(&self, budget: &crate::Budget, entries: &StageEntries) -> Result<bool, Error>
 method	metal2vulkan::pipeline::RuntimeDependency::new	pub fn new(fact: RuntimeFact) -> RuntimeDependency
 method	metal2vulkan::pipeline::RuntimeFact::name	pub fn name(self) -> &'static str
@@ -7054,7 +7017,6 @@ method	metal2vulkan::pipeline::TexelBytes::of	pub fn of(bytes: u32) -> Option<Te
 method	metal2vulkan::pipeline::TextureAccess::new	pub fn new(sample: bool, read: bool, write: bool) -> TextureAccess
 method	metal2vulkan::pipeline::TileRenderPipelineDescriptor::new	pub fn new(tile: StageSource) -> TileRenderPipelineDescriptor
 method	metal2vulkan::pipeline::TileRenderPipelineDescriptor::reflection	pub fn reflection(&self, budget: &crate::Budget) -> Result<RenderPipelineReflection, Error>
-method	metal2vulkan::pipeline::TileRenderPipelineDescriptor::slot_writes	pub fn slot_writes(&self, budget: &crate::Budget) -> Result<SlotWrites, Error>
 method	metal2vulkan::pipeline::VaryingKey::attribute	pub fn attribute(index: u32) -> VaryingKey
 method	metal2vulkan::pipeline::VaryingKey::color	pub fn color(attachment: u32, index: u32) -> VaryingKey
 method	metal2vulkan::pipeline::VaryingKey::indirect_command	pub fn indirect_command() -> VaryingKey
@@ -7109,8 +7071,6 @@ method	metal2vulkan::reflection::FunctionProperties::stage_input_attributes	pub 
 method	metal2vulkan::reflection::FunctionProperties::vertex_attributes	pub fn vertex_attributes(&self) -> Option<&[Attribute]>
 method	metal2vulkan::reflection::FunctionReflection::bindings	pub fn bindings(&self) -> &[Binding]
 method	metal2vulkan::reflection::FunctionReflection::user_annotation	pub fn user_annotation(&self) -> Option<&str>
-method	metal2vulkan::reflection::LinkedUseAnswers::from_bytes_for_key	pub fn from_bytes_for_key(bytes: &[u8], key: &PipelineKey, device: &Device) -> Result<crate::reflection::LinkedUseAnswers, ArtifactError>
-method	metal2vulkan::reflection::LinkedUseAnswers::to_bytes	pub fn to_bytes(&self, key: &PipelineKey, device: &Device) -> Vec<u8>
 method	metal2vulkan::reflection::ObjectPayloadBinding::object_payload_alignment	pub fn object_payload_alignment(&self) -> u64
 method	metal2vulkan::reflection::ObjectPayloadBinding::object_payload_data_size	pub fn object_payload_data_size(&self) -> u64
 method	metal2vulkan::reflection::PointerType::access	pub fn access(&self) -> BindingAccess
@@ -7121,20 +7081,10 @@ method	metal2vulkan::reflection::PointerType::element_is_argument_buffer	pub fn 
 method	metal2vulkan::reflection::PointerType::element_struct_type	pub fn element_struct_type(&self) -> Option<&StructType>
 method	metal2vulkan::reflection::PointerType::element_type	pub fn element_type(&self) -> DataType
 method	metal2vulkan::reflection::RenderPipelineReflection::fragment_bindings	pub fn fragment_bindings(&self) -> &[Binding]
-method	metal2vulkan::reflection::RenderPipelineReflection::from_bytes_for_key	pub fn from_bytes_for_key(bytes: &[u8], key: &PipelineKey, device: &Device) -> Result<crate::reflection::RenderPipelineReflection, ArtifactError>
 method	metal2vulkan::reflection::RenderPipelineReflection::mesh_bindings	pub fn mesh_bindings(&self) -> &[Binding]
 method	metal2vulkan::reflection::RenderPipelineReflection::object_bindings	pub fn object_bindings(&self) -> &[Binding]
 method	metal2vulkan::reflection::RenderPipelineReflection::tile_bindings	pub fn tile_bindings(&self) -> &[Binding]
-method	metal2vulkan::reflection::RenderPipelineReflection::to_bytes	pub fn to_bytes(&self, key: &PipelineKey, device: &Device) -> Vec<u8>
 method	metal2vulkan::reflection::RenderPipelineReflection::vertex_bindings	pub fn vertex_bindings(&self) -> &[Binding]
-method	metal2vulkan::reflection::SlotWritability::gap	pub fn gap(self) -> Option<SlotWriteGap>
-method	metal2vulkan::reflection::SlotWritability::is_never	pub fn is_never(self) -> bool
-method	metal2vulkan::reflection::SlotWrite::may_write	pub fn may_write(slots: &[SlotWrite], binding_type: BindingType, index: u32) -> SlotWritability
-method	metal2vulkan::reflection::SlotWrites::fragment_slots	pub fn fragment_slots(&self) -> &[SlotWrite]
-method	metal2vulkan::reflection::SlotWrites::kernel_slots	pub fn kernel_slots(&self) -> &[SlotWrite]
-method	metal2vulkan::reflection::SlotWrites::mesh_slots	pub fn mesh_slots(&self) -> &[SlotWrite]
-method	metal2vulkan::reflection::SlotWrites::stages	pub fn stages(&self) -> [&[SlotWrite]; 6]
-method	metal2vulkan::reflection::SlotWrites::vertex_slots	pub fn vertex_slots(&self) -> &[SlotWrite]
 method	metal2vulkan::reflection::StructMember::argument_index	pub fn argument_index(&self) -> u32
 method	metal2vulkan::reflection::StructMember::array_type	pub fn array_type(&self) -> Option<&ArrayType>
 method	metal2vulkan::reflection::StructMember::data_type	pub fn data_type(&self) -> DataType
@@ -7575,22 +7525,17 @@ struct	metal2vulkan::reflection::Attribute	#[cfg_attr(feature = "serde", derive(
 struct	metal2vulkan::reflection::Binding	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Debug, PartialEq, Eq, Hash)] #[non_exhaustive] pub struct Binding
 struct	metal2vulkan::reflection::BufferBinding	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Debug, PartialEq, Eq, Hash)] #[non_exhaustive] pub struct BufferBinding
 struct	metal2vulkan::reflection::ComputePipelineReflection	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Debug, PartialEq, Eq, Hash)] #[non_exhaustive] pub struct ComputePipelineReflection
-struct	metal2vulkan::reflection::DirectArgumentUse	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] #[non_exhaustive] pub struct DirectArgumentUse
 struct	metal2vulkan::reflection::FunctionConstant	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Debug, PartialEq, Eq, Hash)] #[non_exhaustive] pub struct FunctionConstant
 struct	metal2vulkan::reflection::FunctionProperties	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Debug, PartialEq, Eq, Hash)] #[non_exhaustive] pub struct FunctionProperties
 struct	metal2vulkan::reflection::FunctionReflection	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Debug, PartialEq, Eq, Hash)] #[non_exhaustive] pub struct FunctionReflection
-struct	metal2vulkan::reflection::LinkedUseAnswers	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Debug, Default, PartialEq, Eq, Hash)] #[non_exhaustive] pub struct LinkedUseAnswers
 struct	metal2vulkan::reflection::ObjectPayloadBinding	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Debug, PartialEq, Eq, Hash)] #[non_exhaustive] pub struct ObjectPayloadBinding
 struct	metal2vulkan::reflection::PointerType	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Debug, PartialEq, Eq, Hash)] #[non_exhaustive] pub struct PointerType
 struct	metal2vulkan::reflection::RenderPipelineReflection	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Debug, Default, PartialEq, Eq, Hash)] #[non_exhaustive] pub struct RenderPipelineReflection
-struct	metal2vulkan::reflection::SlotWrite	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Debug, PartialEq, Eq, Hash)] #[non_exhaustive] pub struct SlotWrite
-struct	metal2vulkan::reflection::SlotWrites	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Debug, Default, PartialEq, Eq, Hash)] #[non_exhaustive] pub struct SlotWrites
 struct	metal2vulkan::reflection::StructMember	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Debug, PartialEq, Eq, Hash)] #[non_exhaustive] pub struct StructMember
 struct	metal2vulkan::reflection::StructType	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Debug, PartialEq, Eq, Hash)] #[non_exhaustive] pub struct StructType
 struct	metal2vulkan::reflection::TextureBinding	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Debug, PartialEq, Eq, Hash)] #[non_exhaustive] pub struct TextureBinding
 struct	metal2vulkan::reflection::TextureReferenceType	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Debug, PartialEq, Eq, Hash)] #[non_exhaustive] pub struct TextureReferenceType
 struct	metal2vulkan::reflection::ThreadgroupBinding	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Debug, PartialEq, Eq, Hash)] #[non_exhaustive] pub struct ThreadgroupBinding
-struct	metal2vulkan::reflection::UnwrittenFragmentInputs	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Debug, PartialEq, Eq, Hash)] #[non_exhaustive] pub struct UnwrittenFragmentInputs
 struct	metal2vulkan::vk::ComponentMapping	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] pub struct ComponentMapping
 struct	metal2vulkan::vk::FormatBlock	#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] #[non_exhaustive] pub struct FormatBlock
 struct	metal2vulkan::vk::FormatExposure	#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] #[non_exhaustive] pub struct FormatExposure
@@ -10853,16 +10798,6 @@ variant	metal2vulkan::pipeline::YCbCrDraw::LoadRgb84442p	LoadRgb84442p
 variant	metal2vulkan::pipeline::YCbCrDraw::StoreRgb84202pChroma	StoreRgb84202pChroma
 variant	metal2vulkan::pipeline::YCbCrDraw::StoreRgb84202pLuma	StoreRgb84202pLuma
 variant	metal2vulkan::pipeline::YCbCrDraw::StoreRgb84442p	StoreRgb84442p
-variant	metal2vulkan::reflection::LinkedUseGap::EndlessLoop	EndlessLoop
-variant	metal2vulkan::reflection::LinkedUseGap::GatedOffMeshBuiltin	GatedOffMeshBuiltin
-variant	metal2vulkan::reflection::LinkedUseGap::StackMemory	StackMemory
-variant	metal2vulkan::reflection::LinkedUseGap::UnmeasuredColorWrite	UnmeasuredColorWrite
-variant	metal2vulkan::reflection::SlotWritability::Maybe	Maybe
-variant	metal2vulkan::reflection::SlotWritability::Never	Never
-variant	metal2vulkan::reflection::SlotWritability::Unknown	Unknown(SlotWriteGap)
-variant	metal2vulkan::reflection::SlotWriteGap::MemberRole	MemberRole
-variant	metal2vulkan::reflection::SlotWriteGap::UnmeasuredPayloadStage	UnmeasuredPayloadStage
-variant	metal2vulkan::reflection::SlotWriteGap::UnresolvedIndex	UnresolvedIndex
 variant	metal2vulkan::vk::NumericFormat::Bool	Bool
 variant	metal2vulkan::vk::NumericFormat::Sfixed5	Sfixed5
 variant	metal2vulkan::vk::NumericFormat::Sfloat	Sfloat

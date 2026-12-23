@@ -4,10 +4,8 @@
 //! magic        8 bytes   "M2VARTF\0"
 //! format       u32       ARTIFACT_FORMAT_VERSION
 //! semantics    u32       SEMANTICS_VERSION
-//! kind         u32       what the body encodes (function, compute or render pipeline, a render
-//!                        descriptor's linked-use answers or reflection)
-//! key          32 bytes  the artifact's key (FunctionCompileKey or PipelineKey digest; a render
-//!                        descriptor's key for its answers and reflection)
+//! kind         u32       what the body encodes (function, compute or render pipeline)
+//! key          32 bytes  the artifact's key (FunctionCompileKey or PipelineKey digest)
 //! profile      32 bytes  the fingerprint of the profile it was compiled for
 //! body length  u64
 //! body         the `codec` encoding of the artifact
@@ -39,10 +37,6 @@ pub(crate) enum Kind {
     Function = 1,
     ComputePipeline = 2,
     RenderPipeline = 3,
-    /// A render descriptor's `LinkedUseAnswers`, under its descriptor key.
-    LinkedUseAnswers = 4,
-    /// A render descriptor's `RenderPipelineReflection`, under its descriptor key.
-    RenderReflection = 5,
 }
 
 /// A verified frame: the key it names and its body.
