@@ -6071,14 +6071,28 @@ while the driver's exit handler waited on a lock, with every runtime thread alre
   nothing. Refused (`Refusal::MipmapFormat`), as Apple defines mipmaps of colour-renderable,
   filterable formats alone: a depth or stencil, compressed, YCbCr or integer format. Not built
   (`Gap::MipmapFilter`): an image the device's blits do not filter linearly (its format query),
-  one that holds its pixel format through a conversion (extended-range, YCbCr), a view in
+  one that holds its pixel format through a conversion that is not linear (`BGR10_XR_sRGB`, the
+  extended-range formats held raw, YCbCr) or beside a second plane (`RGB10A8_2P_XR10`), a view in
   another format than its image's, and a render target held through a word view, whose image is
-  of the word's unsigned integer format (`WordAttachment::of`).
+  of the word's unsigned integer format (`WordAttachment::of`). A `BGR10_XR` or `BGRA10_XR`
+  texture's levels are averages of its codes, which are linear in its values.
 - `synchronizeTexture:slice:level:` (no recorded stream calls it) and the other blit commands
   are not built yet.
 
 ### Known gaps of blit encoders
 
+- `generate_mipmaps` of a `BGRA10_XR` texture averages the codes of alpha, where Metal clamps each
+  alpha to 0 and 1 first (an M3 Max, the conformance recording `blit-generated-mipmaps-bgra10xr`).
+  A texel of a level differs where some of the four alphas above it lie beyond 0 or 1. Only bytes a
+  program uploads hold such an alpha: a pass and a function's write clamp it.
+- The levels `generate_mipmaps` makes of a `BGRA10_XR` texture keep the average's fraction of a
+  code in each field's six low bits, where Metal rounds to a code and leaves them zero. A sample
+  then answers the unrounded average, within half a code of Metal's; a read drops the bits, so it
+  answers the code below Metal's where the fraction is a half or more. A program that copies a
+  level's bytes out sees the bits.
+- The levels `generate_mipmaps` makes of a `BGR10_XR` texture hold in each word's two top bits the
+  average of the level above's, where an M3 Max writes ones (`blit-generated-mipmaps-bgr10xr`).
+  No shader reads them: a program sees them only in a level's bytes it copies out.
 - A fill whose whole words are fewer than 64 KiB and start at a nonzero multiple of 64 KiB of the
   `VkBuffer` its bytes lie in, a blit's `fill_buffer` or a zero fill in the upload, writes its first
   word by one `vkCmdUpdateBuffer` of four inline bytes and the rest by `vkCmdFillBuffer`, one

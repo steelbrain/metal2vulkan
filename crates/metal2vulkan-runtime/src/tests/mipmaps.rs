@@ -10,9 +10,13 @@
 //!   first level's bytes uploaded and read back before it. A texture of one level records
 //!   nothing, and one of an integer format is `Refusal::MipmapFormat`. The chain waits for a pass
 //!   that rendered one of the levels it writes, which its own barrier over them names.
+//! - A `BGR10_XR` and a `BGRA10_XR` texture's levels are averages of the codes above them, over the
+//!   codes' whole range, each within one code; a `BGR10_XR_sRGB` texture's, whose codes are not
+//!   linear, stay `Gap::MipmapFilter`.
 
-use crate::blit::mipmapped;
+use crate::blit::{averaged, filtered, mipmapped};
 use crate::PixelFormat;
+use metal2vulkan::metal::format::FormatEmulation;
 
 #[test]
 fn mipmaps_are_of_colour_renderable_filterable_formats() {
@@ -32,6 +36,29 @@ fn mipmaps_are_of_colour_renderable_filterable_formats() {
     }
 }
 
+/// Of the formats held as the UNORM codes of their bits, a resolve averages those whose codes are
+/// linear in their values, and a blit makes the levels of those of one plane.
+#[test]
+fn only_linear_codes_average() {
+    let codes = FormatEmulation::ExtendedRangeUnorm;
+    for (pf, emulation, resolved, blitted) in [
+        (PixelFormat::RGBA8Unorm, FormatEmulation::Direct, true, true),
+        (PixelFormat::BGR10XR, codes, true, true),
+        (PixelFormat::BGRA10XR, codes, true, true),
+        (PixelFormat::BGR10XRSRGB, codes, false, false),
+        (PixelFormat::RGB10A82PXR10, codes, true, false),
+        (
+            PixelFormat::BGRA10XRSRGB,
+            FormatEmulation::ExtendedRange,
+            false,
+            false,
+        ),
+    ] {
+        let found = (averaged(pf, emulation), filtered(pf, emulation));
+        assert_eq!(found, (resolved, blitted), "{pf:?}");
+    }
+}
+
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
     use crate::tests::blit::on_device::settled;
@@ -39,9 +66,9 @@ mod on_device {
     use crate::tests::labels::Label;
     use crate::tests::layouts::{image_barriers, Recording};
     use crate::{
-        BlitCommandEncoder, ClearColor, Device, Error, LoadAction, PixelFormat, Refusal, Region,
-        RenderPassDescriptor, StorageMode, StoreAction, Texture, TextureDescriptor, TextureType,
-        TextureUsage,
+        BlitCommandEncoder, ClearColor, Device, Error, Gap, LoadAction, PixelFormat, Refusal,
+        Region, RenderPassDescriptor, StorageMode, StoreAction, Texture, TextureDescriptor,
+        TextureType, TextureUsage,
     };
     use ash::vk;
 
@@ -58,15 +85,20 @@ mod on_device {
         (device.new_texture_for_views(&d)).unwrap_or_else(|error| panic!("{name}: {error}"))
     }
 
-    /// Level `level` of an `RGBA8Unorm` texture, row by row.
+    /// Level `level` of a texture of 4 bytes a texel, row by row.
     fn level_bytes(name: &str, texture: &Texture, level: u32) -> Vec<u8> {
+        level_texels(name, texture, level, 4)
+    }
+
+    /// Level `level` of a texture of `texel` bytes a texel, row by row.
+    fn level_texels(name: &str, texture: &Texture, level: u32, texel: u32) -> Vec<u8> {
         let side = (SIDE >> level).max(1);
-        let mut bytes = vec![0u8; (side * side * 4) as usize];
+        let mut bytes = vec![0u8; (side * side * texel) as usize];
         let whole = Region {
             origin: [0; 3],
             size: [side, side, 1],
         };
-        let row = u64::from(side) * 4;
+        let row = u64::from(side) * u64::from(texel);
         (texture.get_bytes(&mut bytes, row, row * u64::from(side), whole, level, 0))
             .unwrap_or_else(|error| panic!("{name}: level {level}: {error}"));
         bytes
@@ -243,6 +275,98 @@ mod on_device {
                 "{name}: each of {} levels within {worst} of a code of the box above",
                 LEVELS - 1
             );
+        });
+    }
+
+    /// The three codes of a `BGR10_XR` word, or the four of a `BGRA10_XR` texel, in code steps:
+    /// a 16-bit field's six low bits are the fraction.
+    fn codes(format: PixelFormat, texel: &[u8]) -> Vec<f32> {
+        match format {
+            PixelFormat::BGRA10XR => (texel.as_chunks::<2>().0.iter())
+                .map(|field| f32::from(u16::from_le_bytes(*field)) / 64.0)
+                .collect(),
+            _ => {
+                let word = u32::from_le_bytes(texel.try_into().expect("a word"));
+                [0, 10, 20].map(|at| (word >> at & 1023) as f32).to_vec()
+            }
+        }
+    }
+
+    #[test]
+    fn every_device_averages_the_codes_of_the_linear_extended_range_formats() {
+        each_device(Label::MipmapExtendedRange, |name, _, device| {
+            for (format, size) in [(PixelFormat::BGR10XR, 4), (PixelFormat::BGRA10XR, 8)] {
+                let name = &format!("{name}, {format:?}");
+                let mipmapped = texture(name, &device, format, LEVELS);
+                // A code of every channel of every texel, over the codes' whole range, so values
+                // below 0 and above 1 are among them; alpha between 0 and 1, where Metal's average
+                // is the codes'.
+                let code = |texel: u32, c: u32| match c {
+                    3 => 384 + (texel * 211) % 511,
+                    _ => (texel * 397 + c * 331) % 1024,
+                };
+                let first: Vec<u8> = (0..SIDE * SIDE)
+                    .flat_map(|texel| match format {
+                        PixelFormat::BGRA10XR => (0..4)
+                            .flat_map(|c| ((code(texel, c) as u16) << 6).to_le_bytes())
+                            .collect::<Vec<u8>>(),
+                        _ => (0..3)
+                            .fold(3 << 30, |word, c| word | code(texel, c) << (10 * c))
+                            .to_le_bytes()
+                            .to_vec(),
+                    })
+                    .collect();
+                let whole = Region {
+                    origin: [0; 3],
+                    size: [SIDE, SIDE, 1],
+                };
+                let row = u64::from(SIDE * size);
+                (mipmapped.replace_region(
+                    whole,
+                    0,
+                    0,
+                    crate::HostBytes::from(&first[..]),
+                    row,
+                    row * u64::from(SIDE),
+                ))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+                (generate(name, &device, &mipmapped)).unwrap_or_else(|e| panic!("{name}: {e}"));
+                assert!(
+                    level_texels(name, &mipmapped, 0, size) == first,
+                    "{name}: level 0 is kept"
+                );
+                let mut worst = 0.0f32;
+                for level in 1..LEVELS {
+                    let above = level_texels(name, &mipmapped, level - 1, size);
+                    let got = level_texels(name, &mipmapped, level, size);
+                    let (side, wide) = (SIDE >> level, SIDE >> (level - 1));
+                    let at = |bytes: &[u8], wide: u32, x: u32, y: u32| {
+                        let start = ((y * wide + x) * size) as usize;
+                        codes(format, &bytes[start..start + size as usize])
+                    };
+                    for (x, y) in (0..side * side).map(|i| (i % side, i / side)) {
+                        let four = [(0, 0), (1, 0), (0, 1), (1, 1)]
+                            .map(|(i, j)| at(&above, wide, 2 * x + i, 2 * y + j));
+                        for (c, got) in at(&got, side, x, y).into_iter().enumerate() {
+                            let mean = four.iter().map(|codes| codes[c]).sum::<f32>() / 4.0;
+                            worst = worst.max((got - mean).abs());
+                            assert!(
+                                (got - mean).abs() <= 1.0,
+                                "{name}: level {level} texel ({x}, {y}) channel {c}: code {got} \
+                                 against the average {mean}"
+                            );
+                        }
+                    }
+                }
+                println!("{name}: each level within {worst} of a code of the average above");
+            }
+            let encoded = texture(name, &device, PixelFormat::BGR10XRSRGB, LEVELS);
+            match generate(name, &device, &encoded) {
+                Err(Error::Unsupported(Gap::MipmapFilter {
+                    pixel_format: PixelFormat::BGR10XRSRGB,
+                })) => {}
+                other => panic!("{name}: a level of codes that are not linear: {other:?}"),
+            }
         });
     }
 }

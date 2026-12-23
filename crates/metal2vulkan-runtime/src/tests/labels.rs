@@ -973,6 +973,7 @@ labels! {
     MeshState = "mesh_state",
     MeshStateDrawn = "mesh_state_drawn",
     MinLod = "min_lod",
+    MipmapExtendedRange = "mipmap_extended_range",
     MipmapRenderedLevel = "mipmap_rendered_level",
     Mipmaps = "mipmaps",
     MismatchedVaryings = "mismatched_varyings",

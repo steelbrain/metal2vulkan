@@ -4252,8 +4252,8 @@ fn check_over(
 /// and where the device's blits do not take the image's format with the filter.
 fn tiled_levels(core: &Core, d: &TextureDescriptor, plan: &Plan) -> Result<(), Error> {
     // The blits move the image's own format, so an image of a word's format a pass renders it
-    // through (`Plan::image_format`), or a format held through a conversion, would be filtered or
-    // picked as other values.
+    // through (`Plan::image_format`), or a format held through a conversion that is not linear,
+    // would be filtered or picked as other values.
     use crate::tiled::Lower;
     use vk::FormatFeatureFlags2 as F;
     let blits = match Lower::of(d.pixel_format) {
@@ -4267,7 +4267,7 @@ fn tiled_levels(core: &Core, d: &TextureDescriptor, plan: &Plan) -> Result<(), E
     let (_, optimal) = core.format_features(plan.image_format());
     if blits.is_empty()
         || plan.image_format() != plan.format
-        || !crate::blit::filtered(plan.emulation)
+        || !crate::blit::filtered(d.pixel_format, plan.emulation)
         || !optimal.contains(blits)
     {
         let pixel_format = d.pixel_format;

@@ -1670,22 +1670,12 @@ impl Pass {
                 &c.resolve_texture,
             ) {
                 (true, Some(into)) => {
-                    // Metal resolves no integer format; an emulated one would average the
-                    // image's own encoding.
+                    // Metal resolves no integer format.
                     if !matches!(formats::sampled_type(pf), Some(SampledType::Float)) {
                         return Err(Error::Refused(Refusal::ResolveFormat { pixel_format: pf }));
                     }
-                    // Only the linear XR codes average as their values do. Resolving
-                    // BGR10_XR_sRGB in UNORM space would average nonlinear codes.
-                    if pf == PixelFormat::BGR10XRSRGB
-                        || !matches!(
-                            texture.emulation(),
-                            FormatEmulation::Direct
-                                | FormatEmulation::RotatedView
-                                | FormatEmulation::AlphaInRed
-                                | FormatEmulation::ExtendedRangeUnorm
-                        )
-                    {
+                    // A resolve averages the image's own encoding.
+                    if !crate::blit::averaged(pf, texture.emulation()) {
                         return Err(gap(RenderPassKind::Resolve));
                     }
                     let into = ResolveInto {

@@ -1359,7 +1359,9 @@ impl BlitCommandEncoder {
     }
 
     /// The static precision note of [`generate_mipmaps`](Self::generate_mipmaps): each level is
-    /// the device's linear filter of the one above, where Apple states no filter.
+    /// the device's linear filter of the one above, where Apple states no filter. It holds too for
+    /// a `BGRA10_XR` texture's alpha, of which Metal averages the values, each clamped to 0 and 1,
+    /// where the blit averages the codes.
     pub const GENERATE_MIPMAPS_NOTE: PrecisionNote = PrecisionNote::DeviceFilteredMipmaps;
 
     /// `generateMipmapsForTexture:`: each level of `texture` below its first made from the level
@@ -1398,12 +1400,12 @@ impl BlitCommandEncoder {
         }
         // The blit filters the image's own format, so a view in another format's levels, a
         // target held in its word's format (`Plan`'s `attachment_word`), or a format the image
-        // holds through a conversion, would be filtered as other values.
+        // holds through a conversion that is not linear, would be filtered as other values.
         use vk::FormatFeatureFlags2 as F;
         let filters = F::BLIT_SRC | F::BLIT_DST | F::SAMPLED_IMAGE_FILTER_LINEAR;
         let (_, optimal) = core.format_features(texture.image_format());
         if texture.format() != texture.image_format()
-            || !filtered(texture.emulation())
+            || !filtered(pixel_format, texture.emulation())
             || !optimal.contains(filters)
         {
             return Err(Error::Unsupported(Gap::MipmapFilter { pixel_format }));
@@ -2814,15 +2816,24 @@ pub(crate) fn mipmapped(pf: PixelFormat) -> bool {
         && formats::sampled_type(pf) == Some(SampledType::Float)
 }
 
-/// Whether an image holding its pixel format as `emulation` holds each channel as one channel of
-/// the same values, which a blit filters as the pixel format's.
-pub(crate) fn filtered(emulation: FormatEmulation) -> bool {
-    matches!(
-        emulation,
-        FormatEmulation::Direct
-            | FormatEmulation::SwizzledView
-            | FormatEmulation::AlphaInRed
-            | FormatEmulation::RotatedView
-            | FormatEmulation::XChannel
-    )
+/// Whether the average of texels of an image that holds `pf` as `emulation` is the average of the
+/// pixel format's values: the image holds each channel as one channel, of the same values or of
+/// linear codes of them, as the extended-range formats' are but `BGR10_XR_sRGB`'s.
+pub(crate) fn averaged(pf: PixelFormat, emulation: FormatEmulation) -> bool {
+    pf != PixelFormat::BGR10XRSRGB
+        && matches!(
+            emulation,
+            FormatEmulation::Direct
+                | FormatEmulation::SwizzledView
+                | FormatEmulation::AlphaInRed
+                | FormatEmulation::RotatedView
+                | FormatEmulation::XChannel
+                | FormatEmulation::ExtendedRangeUnorm
+        )
+}
+
+/// Whether a blit of an image that holds `pf` as `emulation` makes a level of the pixel format:
+/// it averages the format's values ([`averaged`]), and no second plane is left unmade.
+pub(crate) fn filtered(pf: PixelFormat, emulation: FormatEmulation) -> bool {
+    averaged(pf, emulation) && formats::second_plane(pf).is_none()
 }

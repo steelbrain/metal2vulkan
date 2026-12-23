@@ -1949,8 +1949,14 @@ pub enum PrecisionNote {
     /// measured on an M3 Max and an M4, but by Apple's datapath, whose answers differ between those
     /// GPUs by up to a unit in the last place. Where a level halves an even size, each sample falls
     /// between two texels on the axis, so the filter is a box of them at the device's filter
-    /// precision; an sRGB format is filtered in linear space. Static per operation: no pipeline
-    /// stage records it; `metal2vulkan-runtime`'s blit encoder carries it
+    /// precision; an sRGB format is filtered in linear space. A `BGR10_XR` or `BGRA10_XR` texture,
+    /// held as the UNORM codes of its bits, averages its codes, as the values average (the map is
+    /// affine), and a `BGRA10_XR` field keeps the average's fraction of a code in its six low
+    /// bits, as a resolve's does ([`PrecisionNote::DeviceRoundedResolve`]). Metal clamps each
+    /// `BGRA10_XR` alpha to 0 and 1 before it averages them (an M3 Max, the conformance recording
+    /// `blit-generated-mipmaps-bgra10xr`), where the blit averages the codes, so the two differ by
+    /// more than a rounding where alphas beyond 0 or 1 lie beside others. Static per operation: no
+    /// pipeline stage records it; `metal2vulkan-runtime`'s blit encoder carries it
     /// (`BlitCommandEncoder::GENERATE_MIPMAPS_NOTE`).
     ///
     /// Validation derives no tolerance from it, and builds none, though one could bound the
