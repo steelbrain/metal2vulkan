@@ -2507,7 +2507,10 @@ exported block, an exported surface in either form, and a Direct3D 11 import.
   host pointer in 6.6 to 6.8 ms median and 10.8 ms at most there, on the CPU in the driver with one
   page fault a page (3.4 to 5.1 ms with the pages present), and its free takes 30 to 31 ms, about
   1.03 ms per MiB (a standalone program). Beside another thread's allocation or free such an import
-  waited up to 100 ms on the driver's own lock, which the runtime does not choose. In another
+  waited up to 100 ms on the driver's own lock, which the runtime does not choose. A longer import
+  holds the lock longer: on the RTX 2080 the free of one of 547 MiB (73,000 to 87,000 runs of
+  pages) held other threads' imports for 305 to 431 ms, in 23 of 29 sessions of one consumer. It is
+  one call, so no wait between the runtime's calls shortens it. In another
   consumer's replay stream on the 2080 (the same driver), the first 1138 frames make 304 Shared
   takes of 9.5 GiB, whose allocations took 0.90 to 0.93 s in two plays, under 1% of the play. On
   three loading frames of 1.3 to 3.6 s they are 6 to 8.3% of the frame (at most 301 ms of 3.64 s);
