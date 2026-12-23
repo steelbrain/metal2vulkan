@@ -1813,28 +1813,7 @@ impl Device {
         descriptor: &IndirectCommandBufferDescriptor,
         max_command_count: u32,
     ) -> Result<IndirectCommandBuffer, Error> {
-        let core = self.core();
-        if core.closed() {
-            return Err(Error::Quiesced);
-        }
-        crate::command::not_in_scheduled_handler()?;
-        let (draws, commands) = commands_of(core, descriptor, max_command_count)?;
-        let memory = core.take_memory(
-            MemoryClass::Private,
-            commands.layout.bytes(max_command_count),
-            Site::PrivateTake,
-        )?;
-        let records = Arc::new(Block::new(memory, Arc::clone(core)));
-        let states = [
-            descriptor.inherit_pipeline_state,
-            descriptor.support_dynamic_attribute_stride,
-        ];
-        command_buffer(
-            core,
-            (records, 0),
-            (draws, commands, states),
-            max_command_count,
-        )
+        indirect_command_buffer(self.core(), descriptor, max_command_count, None)
     }
 
     /// `newIndirectCommandBufferWithDescriptor:maxCommandCount:options:` with the records at
@@ -1869,24 +1848,8 @@ impl Device {
         block: BlockId,
         offset: u64,
     ) -> Result<IndirectCommandBuffer, Error> {
-        let core = self.core();
-        if core.closed() {
-            return Err(Error::Quiesced);
-        }
-        crate::command::not_in_scheduled_handler()?;
-        let (draws, commands) = commands_of(core, descriptor, max_command_count)?;
-        let length = commands.layout.bytes(max_command_count);
-        let records = core.object_place(MemoryClass::Private, block, offset, length)?;
-        let states = [
-            descriptor.inherit_pipeline_state,
-            descriptor.support_dynamic_attribute_stride,
-        ];
-        command_buffer(
-            core,
-            (records, offset),
-            (draws, commands, states),
-            max_command_count,
-        )
+        let place = Some((block, offset));
+        indirect_command_buffer(self.core(), descriptor, max_command_count, place)
     }
 
     /// Nearest Metal counterpart: the `allocatedSize` of a buffer of
@@ -2018,6 +1981,40 @@ fn commands_of(
         inherits_buffers: descriptor.inherit_buffers,
     };
     Ok((draws, commands))
+}
+
+/// An indirect command buffer of `descriptor` and `max_command_count` commands, its records in a
+/// block of its own, or where `place` names a Private block, `place`'s bytes into it.
+///
+/// Err: as [`Device::new_indirect_command_buffer_in`], or, with no `place`,
+/// [`Device::new_indirect_command_buffer`].
+fn indirect_command_buffer(
+    core: &Arc<Core>,
+    descriptor: &IndirectCommandBufferDescriptor,
+    max_command_count: u32,
+    place: Option<(BlockId, u64)>,
+) -> Result<IndirectCommandBuffer, Error> {
+    if core.closed() {
+        return Err(Error::Quiesced);
+    }
+    crate::command::not_in_scheduled_handler()?;
+    let (draws, commands) = commands_of(core, descriptor, max_command_count)?;
+    let length = commands.layout.bytes(max_command_count);
+    let records = match place {
+        None => {
+            let memory = core.take_memory(MemoryClass::Private, length, Site::PrivateTake)?;
+            (Arc::new(Block::new(memory, Arc::clone(core))), 0)
+        }
+        Some((block, offset)) => {
+            let records = core.object_place(MemoryClass::Private, block, offset, length)?;
+            (records, offset)
+        }
+    };
+    let states = [
+        descriptor.inherit_pipeline_state,
+        descriptor.support_dynamic_attribute_stride,
+    ];
+    command_buffer(core, records, (draws, commands, states), max_command_count)
 }
 
 /// The buffer of `capacity` commands of `draws`, which inherit the encoder's pipeline state where
