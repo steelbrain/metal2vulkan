@@ -1723,7 +1723,8 @@ for dependency in &pipeline.dependencies {
   retire needs it to know which command buffers may reach what no encoder call named.
 - A texture slot's `rows` (`TextureSlot::rows`) says, provably, that every use of the slot is a
   read, a write or a width or height query of a plain 2D texture: never sampled, gathered,
-  compared, updated by an atomic, read through a sampler or at its level views, of no 4:2:2,
+  compared, updated by an atomic, written an imageblock slice, read through a sampler or at its
+  level views, of no 4:2:2,
   two-plane, extended-range, RGBX or in-place form and no `ulong` texel, on a profile that holds
   the set-1 texel-buffer arrays its rows reach (of run-time length, partially bound and updated
   after bind; for a storage slot, read and written without a format).

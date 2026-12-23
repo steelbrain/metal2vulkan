@@ -79,6 +79,8 @@ pub struct Uses {
     pub int_channels: bool,
     /// Read through a sampler (Metal 4.1 `read(sampler s, ...)`, `super::Through`).
     pub through: bool,
+    /// Written an imageblock slice (`super::slice`), a loop of writes to its image.
+    pub slice: bool,
 }
 
 /// The `OpTypeImage` a slot is declared as, and the conversion a storage image's class needs.
@@ -1410,6 +1412,7 @@ fn rows_capable(cx: &SelectCx<'_>, index: u32, s: &SlotPlan) -> bool {
         || u.dynamic_level
         || u.faces
         || u.through
+        || u.slice
         || s.offset_base;
     let own_form = s.decl.is_some_and(|d| {
         d.class == StorageImageClass::Identity

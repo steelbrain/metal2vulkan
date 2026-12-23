@@ -2273,6 +2273,7 @@ fn slice_cells<'c>(cx: &mut EmitCx<'c>, fb: &mut FunctionBuilder<'_>, s: &Slice)
             lanes: 4,
         };
         let texel = to_image(fb, &decl, (form, false), held)?;
+        let texel = saturated(cx, fb, &decl, (s.saturate, form), texel)?;
         let ty = vec(fb, u, dims)?;
         let delta = if dims == 2 {
             fb.composite_construct(ty, &[x, y])?

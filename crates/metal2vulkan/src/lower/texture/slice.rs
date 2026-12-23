@@ -81,6 +81,9 @@ pub struct Slice {
     pub leaf: Leaf,
     /// The element's texel conversion; its lanes are the element's.
     pub texel: TexelForm,
+    /// How an integer texel's lanes are saturated to the bound format's channels, as a write's
+    /// are (`super::int_range`).
+    pub saturate: super::IntRange,
     /// Discard a texel outside the texture in the shader (no robustness discards it).
     pub guard: bool,
     /// The cell loads are contained.
@@ -100,6 +103,7 @@ impl Slice {
             + if self.guard { 48 } else { 0 }
             + super::emit::class_write_words(self.class)
             + if self.cooperative { 24 } else { 0 }
+            + self.saturate.words()
             + 320
     }
 }
@@ -301,7 +305,12 @@ pub(super) fn select(
     if conv == TexelConv::F16 {
         super::half_write_nans(cx, image)?;
     }
-    mark(cx, image, |u| u.write = true);
+    let texel = TexelForm { conv, lanes };
+    let saturate = super::int_range(cx, image, TexelForm { conv, lanes: 4 })?;
+    mark(cx, image, |u| {
+        u.write = true;
+        u.slice = true;
+    });
     // Every invocation shares the write where its guard selects local id 0 at a uniform point.
     let cooperative = match super::cooperative::guard(cx, call, m)? {
         Some(cond) => {
@@ -322,7 +331,8 @@ pub(super) fn select(
         field,
         cell_bytes,
         leaf,
-        texel: TexelForm { conv, lanes },
+        texel,
+        saturate,
         guard,
         contained: imageblock::contained(cx),
         class,
