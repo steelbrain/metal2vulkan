@@ -9,7 +9,8 @@
 //! where none is left inside, it goes straight on. A submit then waits out at most one of its
 //! calls, the one it met, and what the thread made is handed on as soon as its call returned. A
 //! submit never waits for the block-maker thread: its call counts itself in and out under a lock
-//! held for an add, and wakes the thread only while it waits. A take that allocates on the
+//! held for an add, and wakes the thread only while it waits. An allocation a take waits for goes
+//! straight on ([`SubmitCalls::hurry`]). A take that allocates on the
 //! consumer's thread makes a single call, and waits for nothing; where that call failed for want
 //! of memory, the frees of its own pass of the pool's idle memory are made as the block-maker
 //! thread makes its own (`crate::memory::free_idle_inline`).
@@ -54,6 +55,18 @@ struct Calls {
     met: u64,
     /// The threads waiting for [`returned`](Self::returned) to reach a count.
     waiting: usize,
+    /// The takes waiting for the unit the block-maker thread makes ([`SubmitCalls::hurry`]).
+    hurried: usize,
+}
+
+/// A take that waits for the block-maker thread's allocation ([`SubmitCalls::hurry`]), until it
+/// drops.
+pub(crate) struct Hurry<'a>(&'a SubmitCalls);
+
+impl Drop for Hurry<'_> {
+    fn drop(&mut self) {
+        lock(&self.0.calls).hurried -= 1;
+    }
 }
 
 /// A submit call inside the driver: counted out as it drops, once the call returned. It holds
@@ -115,13 +128,25 @@ impl SubmitCalls {
         }
     }
 
+    /// A take waits for the block-maker thread's allocation until the guard drops: that
+    /// allocation waits for no submit call, as the take's own would not.
+    pub(crate) fn hurry(&self) -> Hurry<'_> {
+        let mut counts = lock(&self.calls);
+        counts.hurried += 1;
+        if counts.waiting > 0 {
+            self.returned.notify_all();
+        }
+        Hurry(self)
+    }
+
     /// On the block-maker thread, `call`, one `vkAllocateMemory`: first [`wait_out`] the submit
-    /// calls the last memory call met, then the call, then marks the submit calls inside the
-    /// driver as it returned.
+    /// calls the last memory call met, while no take waits for the allocation
+    /// ([`hurry`](Self::hurry)), then the call, then marks the submit calls inside the driver as
+    /// it returned.
     ///
     /// [`wait_out`]: Self::wait_out
     pub(crate) fn call<R>(&self, call: impl FnOnce() -> R) -> R {
-        self.wait_out();
+        self.wait_out(|counts| counts.hurried > 0);
         let made = call();
         self.mark();
         made
@@ -131,7 +156,7 @@ impl SubmitCalls {
     /// another thread: as [`call`](Self::call), counted in [`freeing`](Self::freeing) for the
     /// free's own length alone.
     pub(crate) fn free(&self, free: impl FnOnce()) {
-        self.wait_out();
+        self.wait_out(|_| false);
         self.freeing.fetch_add(1, Relaxed);
         self.frees_begun.fetch_add(1, Relaxed);
         #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
@@ -144,25 +169,25 @@ impl SubmitCalls {
     }
 
     /// Before one of the paced memory calls: waits until every submit call the last one met has
-    /// returned, blocking, for no longer than those calls take; with none
-    /// left inside the driver, it returns at once. The call is counted in
+    /// returned, or until the call is `due` at once, blocking, for no longer than those calls
+    /// take; with none left inside the driver, it returns at once. The call is counted in
     /// [`Metrics::maker_memory_calls`], and a wait in [`Metrics::maker_yields`] and
     /// [`Metrics::maker_yield_nanos`].
     ///
     /// [`Metrics::maker_memory_calls`]: crate::Metrics::maker_memory_calls
     /// [`Metrics::maker_yields`]: crate::Metrics::maker_yields
     /// [`Metrics::maker_yield_nanos`]: crate::Metrics::maker_yield_nanos
-    fn wait_out(&self) {
+    fn wait_out(&self, due: impl Fn(&Calls) -> bool) {
         let mut counts = lock(&self.calls);
         let met = counts.met;
-        if counts.returned >= met {
+        if counts.returned >= met || due(&counts) {
             drop(counts);
             self.counters.maker_memory_call(None);
             return;
         }
         let since = crate::host_time();
         counts.waiting += 1;
-        while counts.returned < met {
+        while counts.returned < met && !due(&counts) {
             counts = (self.returned.wait(counts)).unwrap_or_else(PoisonError::into_inner);
         }
         counts.waiting -= 1;

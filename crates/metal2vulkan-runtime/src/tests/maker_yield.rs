@@ -146,6 +146,38 @@ fn the_wait_before_a_free_is_not_part_of_the_free() {
     assert_eq!(counts(&counters), (2, 1, true));
 }
 
+/// While a take waits for the maker's allocation (`SubmitCalls::hurry`), that allocation goes on
+/// with the submit call its previous one met still inside the driver, one already waiting among
+/// them, and a free waits as before.
+#[test]
+fn an_allocation_a_take_waits_for_waits_for_no_submit_call() {
+    let counters = Counters::new();
+    let calls = Arc::new(SubmitCalls::new(counters.clone()));
+    let inside = calls.enter();
+    let maker = {
+        let calls = Arc::clone(&calls);
+        thread::spawn(move || {
+            make_ahead_here(Some(Arc::clone(&calls)));
+            maker_call(|| ());
+            maker_call(|| ());
+            maker_call(|| ());
+            calls.free(|| ());
+        })
+    };
+    until("the maker to wait before its second call", || {
+        calls.waiting() == 1
+    });
+    assert_eq!(counters.metrics().maker_memory_calls, 1);
+    let hurry = calls.hurry();
+    until("the maker to wait before its free", || {
+        counters.metrics().maker_memory_calls == 3 && calls.waiting() == 1
+    });
+    drop(inside);
+    maker.join().expect("the maker");
+    drop(hurry);
+    assert_eq!(counts(&counters), (4, 2, true));
+}
+
 /// A thread that makes no memory ahead of need, a consumer's take among them, waits for nothing
 /// around its calls, a submit call inside the driver or not, and counts none of them.
 #[test]

@@ -348,10 +348,12 @@ in its memory.
   that hold such a block. Before reserving a new allocation the take checks again for a stop
   and returns `Error::Quiesced` if the pool stopped. A texture block can still use a matching
   allocation returned since the first search, or a unit the block-maker just made. Where no
-  range fits, the take starts an allocation made in the call, of `MemoryClass::block_len`
-  (16 MiB of either class) or the block's length where that
-  is longer, up to the device's `maxMemoryAllocationSize` and `maxBufferSize` (`Limit::BlockLen`
-  past them). Its rest serves later takes.
+  range fits and the block-maker thread is making a unit of the class, or makes it next, a take of
+  up to 16 MiB waits for the rest of that make and lands in it
+  (`Metrics::take_unit_waits`). Else the take starts an allocation made in the call, of
+  `MemoryClass::block_len` (16 MiB of either class) or the block's length where that is longer, up
+  to the device's `maxMemoryAllocationSize` and `maxBufferSize` (`Limit::BlockLen` past them). Its
+  rest serves later takes.
 - Every allocation of the pool, and so every block and the first buffer of a block, has a device
   address that is a multiple of 16: Metal's offset rule for a device buffer (the offset aligned to
   the data type's size, at most 16) asks such a base, and the translator's accesses take it.
@@ -366,8 +368,12 @@ in its memory.
   no wholly free unit (an allocation of 16 MiB that no block holds), and at no other time. So a
   take of up to 16 MiB lands in memory made ahead once the block-maker thread has made it, and the
   trade is that a small take that breaks a class's last whole unit sets off an allocation beside
-  the consumer's next calls. A take that no free range fits allocates on the calling thread. A
-  driver may hold the device's other calls for the whole of an allocation, longer for more bytes:
+  the consumer's next calls. A take of up to 16 MiB that comes while that thread makes the next
+  unit waits for it: an allocation of the take's own beside it would take longer, as a driver may
+  hold one for the other. The thread makes a unit a take waits for before its other
+  work and beside any submit call. Where the thread is inside a free or another make, or its make
+  fails, and for a longer take, the take allocates on the calling thread. A driver may hold the
+  device's other calls for the whole of an allocation, longer for more bytes:
   on an RTX 3090 (NVIDIA's Linux driver) a pipeline state's creation beside a Shared allocation's
   making took 6 to 8 ms at 16 MiB and 40 to 45 ms at 256 MiB; on an RTX 2080 a compute
   pipeline's creation waited out the whole 3.4 ms of a 16 MiB Shared allocation made beside it.
@@ -392,7 +398,8 @@ in its memory.
   texture block's among them), `take_lock_waits` (its wait for the pool's lock), `take_makes`
   (an allocation it made for itself on the caller's thread: the buffer, `vkAllocateMemory`, the
   bind, the address and a Shared one's map), `take_maps` (the consumer's `BlockMappings::map` of
-  it) and `maker_makes` (the allocations made ahead of need, off every take); `zero_writes` times
+  it), `take_unit_waits` (a take's wait for the unit the block-maker thread was making) and
+  `maker_makes` (the allocations made ahead of need, off every take); `zero_writes` times
   `Device::new_buffer`'s host writes of zeros (`memset` through the block's mapping), and
   `long_take_zero_writes` those of them into a take past the 16 MiB unit. An exported block's make
   is timed the same way, whole and by step: `export_makes` (each `Device::new_exported_block` that

@@ -1937,6 +1937,7 @@ field	metal2vulkan-runtime::Metrics.synchronizations	pub synchronizations: u64
 field	metal2vulkan-runtime::Metrics.take_lock_waits	pub take_lock_waits: Timed
 field	metal2vulkan-runtime::Metrics.take_makes	pub take_makes: Timed
 field	metal2vulkan-runtime::Metrics.take_maps	pub take_maps: Timed
+field	metal2vulkan-runtime::Metrics.take_unit_waits	pub take_unit_waits: Timed
 field	metal2vulkan-runtime::Metrics.takes	pub takes: Timed
 field	metal2vulkan-runtime::Metrics.takes_from_free_ranges	pub takes_from_free_ranges: u64
 field	metal2vulkan-runtime::Metrics.tested_word_runs	pub tested_word_runs: u64

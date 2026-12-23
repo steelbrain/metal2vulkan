@@ -298,6 +298,8 @@ mod translator_fields;
 mod two_plane_targets;
 mod unattached_colors;
 mod unfreed;
+#[cfg(any(m2v_gpu, m2v_cpu_icd))]
+mod unit_waits;
 mod unrasterized_any_pass;
 mod unsubmitted;
 mod upload;

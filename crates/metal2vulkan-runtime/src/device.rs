@@ -1986,7 +1986,10 @@ impl Device {
     /// It is a free range of the class's allocations: the first that fits, in the order the
     /// allocations were made, with no Vulkan call. An allocation longer than
     /// [`MemoryClass::block_len`] (16 MiB), a long one, which a longer take made for itself,
-    /// serves only takes of its own length. Where no free range fits,
+    /// serves only takes of its own length. Where no free range fits and the block-maker thread
+    /// is making a unit of the class, or makes it next, a block of up to 16 MiB waits for
+    /// the rest of that make and lands in the unit
+    /// ([`Metrics::take_unit_waits`](crate::Metrics::take_unit_waits)); else
     /// it is the start of an allocation made in this call, of 16 MiB or the block's length where
     /// that is longer, whose rest later blocks share, which [`BlockMappings::map`] maps before the
     /// call returns. The block-maker thread makes a class's next allocation of 16 MiB off every

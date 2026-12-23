@@ -87,6 +87,8 @@ pub(crate) enum Part {
     TakeMake,
     /// [`Metrics::take_maps`].
     TakeMap,
+    /// [`Metrics::take_unit_waits`].
+    TakeWait,
     /// [`Metrics::maker_makes`].
     MakerMake,
     /// [`Metrics::zero_writes`].
@@ -3387,6 +3389,7 @@ impl Counters {
             take_lock_waits: part(Part::TakeLock),
             take_makes: part(Part::TakeMake),
             take_maps: part(Part::TakeMap),
+            take_unit_waits: part(Part::TakeWait),
             maker_makes: part(Part::MakerMake),
             zero_writes: part(Part::ZeroWrite),
             long_take_zero_writes: part(Part::LongTakeZeroWrite),
@@ -5543,6 +5546,11 @@ pub struct Metrics {
     /// The consumer's [`BlockMappings::map`](crate::BlockMappings::map) of those allocations, on
     /// the take's thread; their bytes the allocations'.
     pub take_maps: Timed,
+    /// The takes' waits for the unit the block-maker thread was making when no free range fit
+    /// them, each the rest of that make, where an allocation of the take's own would run beside
+    /// it; their bytes the blocks'. A take that waited and then allocated, as the make failed, is
+    /// in [`take_makes`](Self::take_makes) too.
+    pub take_unit_waits: Timed,
     /// Allocations of the pool made ahead of need, off every take: the block-maker thread's, and
     /// each class's first in the device's making; timed as [`take_makes`](Self::take_makes)
     /// times a take's, their bytes the allocations'.

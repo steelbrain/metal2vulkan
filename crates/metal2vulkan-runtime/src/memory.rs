@@ -1454,6 +1454,21 @@ impl Loose {
     }
 }
 
+/// What the block-maker thread is doing ([`run`]).
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Maker {
+    /// Not in its first pass yet, or ended: it makes nothing a take can wait for.
+    Away,
+    /// A pass over its work, the lock let go of for its looks at what waits, or for a free
+    /// ([`State::freeing`]) or an internal's make ([`State::making`]).
+    Passing,
+    /// A unit of the class ahead of need ([`ahead`]), off the lock.
+    Making(MemoryClass),
+    /// Its sleep, begun at this count of [`State::wakes`]: a higher count is a wake it has not
+    /// looked at yet.
+    Asleep(u64),
+}
+
 struct State {
     /// Per class, its allocations in the order they were made.
     allocations: [Vec<Allocation>; 2],
@@ -1503,9 +1518,12 @@ struct State {
     /// follows, more replays may, so the block-maker thread makes nothing with a device address
     /// ([`replaying`](Self::replaying)).
     replayed_at: Option<u64>,
-    /// The block-maker thread is making an allocation ahead of need, off the lock: a replay waits
-    /// for it to end.
-    making_ahead: bool,
+    /// What the block-maker thread is doing, for a take that no free range fits
+    /// ([`Pool::await_unit`]) and for a replay, which waits for a make ahead of need to end.
+    maker: Maker,
+    /// Per class, the takes waiting for the block-maker thread's unit ([`Pool::await_unit`]),
+    /// which it makes before its other work.
+    awaited: [usize; 2],
     stop: bool,
     /// The wakes given the block-maker thread, each counted under the lock as it is given
     /// ([`Pool::wake`]): a pass reads the count as it begins, and one that finds it moved as it
@@ -1644,6 +1662,11 @@ pub(crate) unsafe fn free(device: &ash::Device, memory: vk::DeviceMemory) {
     });
 }
 
+/// A free range a take reserved ([`State::fit`]): the range, when its allocation became idle where
+/// it was, whether that is a long allocation, and whether the take is the first to land in a unit
+/// made ahead of need.
+type Fit = (Carve, Option<Stamp>, bool, bool);
+
 /// Reserved under the pool lock, immediately before a foreground make.
 struct Make {
     block: BlockId,
@@ -1719,7 +1742,8 @@ impl Pool {
                 making: None,
                 replays: 0,
                 replayed_at: None,
-                making_ahead: false,
+                maker: Maker::Away,
+                awaited: [0, 0],
                 stop: false,
                 wakes: 0,
                 next_id: 1,
@@ -2075,6 +2099,14 @@ impl Pool {
         self.changed.notify_all();
     }
 
+    /// Tells the takes that wait for the block-maker thread's unit ([`await_unit`](Self::await_unit)),
+    /// where any does, that the thread goes on to something else, under the pool's lock `state`.
+    fn tell(&self, state: &State) {
+        if state.awaited != [0, 0] {
+            self.changed.notify_all();
+        }
+    }
+
     /// For the device tests: the passes the block-maker thread has begun ([`run`]).
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     pub(crate) fn passes_begun(&self) -> u64 {
@@ -2286,7 +2318,7 @@ impl Pool {
         // Made before the wait, so a panic in it lets the makes go on.
         let hold = AheadHold(self);
         let mut state = self.lock();
-        while state.making_ahead {
+        while matches!(state.maker, Maker::Making(_)) {
             let left = deadline.saturating_duration_since(Instant::now());
             assert!(
                 !left.is_zero(),
@@ -2417,7 +2449,8 @@ impl Pool {
 
     /// Takes a block of `class` of at least `len` bytes for `core`: the first free range that
     /// fits, in the order the allocations were made, a long allocation only for a take of its own
-    /// length; with no Vulkan call. Where none fits, a range of an allocation made here, of
+    /// length; with no Vulkan call. Where none fits, a range of the unit the block-maker thread
+    /// is making ([`await_unit`](Self::await_unit)); else a range of an allocation made here, of
     /// [`ALLOCATION_LEN`] or the block's length where that is longer, which the consumer's
     /// [`BlockMappings::map`] maps first, counted at `site`. A block's bytes are undefined.
     ///
@@ -2439,6 +2472,9 @@ impl Pool {
             Ok(memory) => return Ok(memory),
             Err(make) => make,
         };
+        if let Some(memory) = self.await_unit(core, class, (len, align), &make, site, started)? {
+            return Ok(memory);
+        }
         let memory = self.own(core, class, len, align, make, site)?;
         let mut state = self.lock();
         self.settle(&mut state, class);
@@ -2512,38 +2548,107 @@ impl Pool {
                 fit = state.fit(class, len, align, texture);
             }
         }
-        if let Some((carve, idle_since, long, ahead)) = fit {
-            if ahead {
-                self.counters.site_take_ahead(site, len);
-            }
-            if let Some(since) = idle_since {
-                (self.counters).reused_idle(self.clock().saturating_sub(since.at));
-            }
-            if long {
-                (self.counters).long_reuse(class == MemoryClass::Shared);
-            }
-            self.counters.carved();
-            self.settle(&mut state, class);
-            // The block-maker thread looks where the take is owed a look: it landed in an idle
-            // allocation (the class's last wholly free unit among them, which the thread makes
-            // again), a failed class tries again, the events reached the count the thread waits
-            // for, or the device was quiet.
-            if idle_since.is_some() || cleared || due || quiet {
-                self.wake(&mut state);
-            }
-            drop(state);
-            return Ok(Ok(self.took(
-                class,
-                carve.block(id, class, len),
-                started,
-                false,
-            )));
+        if let Some(fit) = fit {
+            // The block-maker thread looks where a failed class tries again, the events reached
+            // the count the thread waits for, or the device was quiet.
+            let owed = cleared || due || quiet;
+            let block = self.landed(state, class, fit, (id, len), site, owed);
+            return Ok(Ok(self.took(class, block, started, false)));
         }
         Ok(Err(Make {
             block: id,
             allocation: allocation_number(&mut state),
             started: make_started,
         }))
+    }
+
+    /// The block `id` of `len` bytes at `fit`, the free range of the class a take at `site` lands
+    /// in: counted, and the block-maker thread woken where the take is owed a look, as it landed
+    /// in an idle allocation (the class's last wholly free unit among them, which the thread
+    /// makes again) or as `owed` says.
+    fn landed(
+        &self,
+        mut state: MutexGuard<'_, State>,
+        class: MemoryClass,
+        (carve, idle_since, long, ahead): Fit,
+        (id, len): (BlockId, u64),
+        site: Site,
+        owed: bool,
+    ) -> Memory {
+        if ahead {
+            self.counters.site_take_ahead(site, len);
+        }
+        if let Some(since) = idle_since {
+            (self.counters).reused_idle(self.clock().saturating_sub(since.at));
+        }
+        if long {
+            (self.counters).long_reuse(class == MemoryClass::Shared);
+        }
+        self.counters.carved();
+        self.settle(&mut state, class);
+        if idle_since.is_some() || owed {
+            self.wake(&mut state);
+        }
+        drop(state);
+        carve.block(id, class, len)
+    }
+
+    /// The part of [`take`](Self::take) after no free range fit, for a take of up to a unit: the
+    /// block `make` numbered, in the unit of its class the block-maker thread is making or makes
+    /// next ([`State::makes`]). The take waits for the rest of that
+    /// make, where an allocation of its own would be a second one beside it, and is counted in
+    /// [`Metrics::take_unit_waits`](crate::Metrics::take_unit_waits). While it waits the thread
+    /// makes the unit before its other work, and holds the make for no submit call
+    /// ([`SubmitCalls::hurry`]). `None`, for the take to allocate at once, where the thread is
+    /// inside a free, an internal's make or the other class's, where the make failed, and on that
+    /// thread. The thread tells the takes that wait as it goes on to any of those, or to sleep.
+    ///
+    /// Err: [`Error::Quiesced`] once the pool is stopped.
+    fn await_unit(
+        &self,
+        core: &Core,
+        class: MemoryClass,
+        (len, align): (u64, u64),
+        make: &Make,
+        site: Site,
+        started: u64,
+    ) -> Result<Option<Memory>, Error> {
+        if len > ALLOCATION_LEN || on_maker() {
+            return Ok(None);
+        }
+        let mut state = self.lock();
+        if !state.makes(class) {
+            return Ok(None);
+        }
+        let since = crate::host_time();
+        let texture = matches!(site, Site::TextureBlock);
+        state.awaited[class.index()] += 1;
+        // In a pass that is past its look for such a take, the thread makes another for the wake.
+        if state.maker == Maker::Passing {
+            self.wake(&mut state);
+        }
+        let hurry = core.submit_calls.hurry();
+        let fit = loop {
+            if state.stop {
+                break Err(Error::Quiesced);
+            }
+            if let Some(fit) = state.fit(class, len, align, texture) {
+                break Ok(Some(fit));
+            }
+            if !state.makes(class) {
+                break Ok(None);
+            }
+            state = self.wait(state);
+        };
+        drop(hurry);
+        state.awaited[class.index()] -= 1;
+        let waited = crate::host_time().saturating_sub(since);
+        (self.counters).timed(Part::TakeWait, len, waited, false);
+        let Some(fit) = fit? else {
+            return Ok(None);
+        };
+        let block = self.landed(state, class, fit, (make.block, len), site, false);
+        Ok(Some(self.took(class, block, started, false)))
     }
 
     /// For the instruction budget's tests: a take of `len` bytes of `class` that lands in the
@@ -2865,7 +2970,7 @@ impl Pool {
     /// for the replays' end instead ([`State::replaying`]).
     fn await_maker(&self) {
         let mut state = self.lock();
-        while state.making_ahead || state.making == Some(Internal::RingBlock) {
+        while matches!(state.maker, Maker::Making(_)) || state.making == Some(Internal::RingBlock) {
             state = self.wait(state);
         }
         drop(state);
@@ -3201,6 +3306,12 @@ impl Pool {
         (self.counters).maker_wait(crate::host_time().saturating_sub(since));
     }
 
+    /// For the device tests: the takes waiting in [`Pool::await_unit`].
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    pub(crate) fn takes_waiting(&self) -> usize {
+        self.lock().awaited.iter().sum()
+    }
+
     /// For the device tests: the calls waiting in [`Pool::await_made`], each counted from the
     /// moment its wait's time starts until it ends.
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
@@ -3305,6 +3416,35 @@ impl State {
             .any(|allocation| allocation.unit() && !allocation.retiring && allocation.live == 0)
     }
 
+    /// Whether the block-maker thread is making a unit of `class`, or is about to begin a pass,
+    /// which makes the unit a take waits for before its other work ([`run`]): it sleeps with a
+    /// wake it has not looked at yet, or is in a pass that is inside no free and no internal's
+    /// make. A free of another thread's counts as its own.
+    fn makes(&self, class: MemoryClass) -> bool {
+        match self.maker {
+            Maker::Making(making) => making == class,
+            Maker::Asleep(wakes) => self.wakes != wakes,
+            Maker::Away => false,
+            Maker::Passing => self.making.is_none() && self.freeing.is_empty(),
+        }
+    }
+
+    /// Whether the block-maker thread owes `class` a unit it can make: the class holds no wholly
+    /// free one ([`whole`](Self::whole)), its last make did not fail ([`failed`](Self::failed)),
+    /// and where the consumer's host-memory limit refused it, `charge` is below what that make met
+    /// ([`limited`](Self::limited)).
+    fn owes(&self, class: MemoryClass, charge: u64) -> bool {
+        // The device tests' hold of the makes ahead of need, where they hold it.
+        #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+        if self.ahead_held {
+            return false;
+        }
+        let index = class.index();
+        !self.failed[index]
+            && self.limited[index].is_none_or(|held| charge < held)
+            && !self.whole(class)
+    }
+
     /// The allocation of `class` whose memory is `memory`.
     fn find(&mut self, class: MemoryClass, memory: vk::DeviceMemory) -> Option<&mut Allocation> {
         (self.allocations[class.index()].iter_mut()).find(|allocation| allocation.memory == memory)
@@ -3316,13 +3456,7 @@ impl State {
     /// range, when the allocation became idle where it was, whether it is a long allocation, and
     /// whether it is the first take to land in a unit the block-maker thread made ahead
     /// ([`Allocation::ahead`]).
-    fn fit(
-        &mut self,
-        class: MemoryClass,
-        len: u64,
-        align: u64,
-        texture: bool,
-    ) -> Option<(Carve, Option<Stamp>, bool, bool)> {
+    fn fit(&mut self, class: MemoryClass, len: u64, align: u64, texture: bool) -> Option<Fit> {
         let index = class.index();
         let (allocation, base) = (self.allocations[index].iter_mut())
             .filter(|allocation| allocation.serves(len))
@@ -3574,28 +3708,28 @@ pub(crate) fn stock(core: &Core) {
 }
 
 /// The block-maker thread, until the device's teardown or a quiesce stops it. Off every caller's
-/// path, in order: it takes up each internal asked of it and makes it ([`Internal`]), the
-/// device's fixed-size ones first of all, so an ask made during a make is made after it; it
-/// frees one thing given back whose wait is over, an imported or exported block (then it runs an
-/// import's release), other memory of the device's own, or an object held for work; it makes an
-/// allocation of a class that holds no wholly free unit ([`State::whole`]), having the consumer
-/// map it before it joins the pool; and it frees an idle allocation that is due ([`idle_due`]),
-/// after the consumer's unmap of it, or a preprocess region or parameter ring block the idle rules
-/// of their own give it ([`crate::indirect::Indirect::due`], [`crate::ring::Ring::due`]), or a
-/// further staging region that is due ([`crate::submit::Work::idle_region`]). Each
-/// pass frees at most one thing given back and then weighs the idle rule, so what is idle goes
-/// while releases keep coming, one free a pass of each. Once the device is quiet ([`QUIET_NANOS`])
-/// it frees everything idle, the further staging regions and the ring's idle blocks past the first
-/// included, but the reserve of a class that holds a block, and the first staging region while the
-/// device holds a block of the pool, and the idle recorders' command buffers over their bound
+/// path, in order: it makes the unit a take waits for ([`Pool::await_unit`]); it takes up each
+/// internal asked of it and makes it ([`Internal`]), the device's fixed-size ones ahead of the
+/// frees and the makes ahead of need, so an ask made during a make is made after it; it frees one
+/// thing given back whose wait is over, an imported or exported block (then it runs an import's
+/// release), other memory of the device's own, or an object held for work; it makes an allocation
+/// of a class that holds no wholly free unit ([`State::whole`]), having the consumer map it before
+/// it joins the pool; and it frees an idle allocation that is due ([`idle_due`]), after the
+/// consumer's unmap of it, or a preprocess region or parameter ring block the idle rules of their
+/// own give it ([`crate::indirect::Indirect::due`], [`crate::ring::Ring::due`]), or a further
+/// staging region that is due ([`crate::submit::Work::idle_region`]). Each pass frees at most one
+/// thing given back and then weighs the idle rule, so what is idle goes while releases keep coming,
+/// one free a pass of each. Once the device is quiet ([`QUIET_NANOS`]) it frees everything idle,
+/// the further staging regions and the ring's idle blocks past the first included, but the reserve
+/// of a class that holds a block, and the first staging region while the device holds a block of
+/// the pool, and the idle recorders' command buffers over their bound
 /// ([`crate::record::Recorders::cut_idle`]), and makes nothing ahead of need until the device's
-/// next event.
-/// Each of its allocations and frees starts once the submit calls inside the driver as its previous
-/// one returned have returned ([`maker_call`]), and what it made is handed on as its call returns.
-/// It sleeps until the next change, until what is idle is due by the clock, until the device's
-/// events reach the count at which it is due ([`Pool::event`]), or until the device would be quiet.
-/// Stopped, it makes nothing more: what is asked of it and not made, the calls that need it make.
-/// It ends as a stop however it ends, a panic of what it runs (one of the consumer's
+/// next event. Each of its allocations and frees starts once the submit calls inside the driver as
+/// its previous one returned have returned ([`maker_call`]), and what it made is handed on as its
+/// call returns. It sleeps until the next change, until what is idle is due by the clock, until the
+/// device's events reach the count at which it is due ([`Pool::event`]), or until the device would
+/// be quiet. Stopped, it makes nothing more: what is asked of it and not made, the calls that need
+/// it make. It ends as a stop however it ends, a panic of what it runs (one of the consumer's
 /// [`BlockMappings`] hooks) too ([`Ends`]).
 pub(crate) fn run(core: Arc<Core>) {
     let _ends = Ends(&core);
@@ -3609,6 +3743,7 @@ pub(crate) fn run(core: Arc<Core>) {
     }
     let pool = &core.pool;
     let mut state = pool.lock();
+    state.maker = Maker::Passing;
     // Since when the oldest imported block given back has waited for its sparse bind ([`bound`]),
     // in nanoseconds of [`host_time`](crate::host_time), where it has: recorded in
     // [`Metrics::sparse_bind_pending_max_nanos`](crate::Metrics::sparse_bind_pending_max_nanos)
@@ -3658,6 +3793,20 @@ pub(crate) fn run(core: Arc<Core>) {
                 pool.quiet.store(false, Ordering::SeqCst);
                 continue;
             }
+        }
+        // A unit a take waits for ([`Pool::await_unit`]) comes before all else, also in the moment
+        // the device would be quiet; none while a replay runs. Where the thread cannot make it the
+        // take is told, and allocates itself.
+        if state.awaited != [0, 0] {
+            let charge = core.counters.live(Gauge::HostBytes);
+            let awaited = (MemoryClass::ALL.into_iter()).find(|&class| {
+                state.awaited[class.index()] > 0 && state.replays == 0 && state.owes(class, charge)
+            });
+            if let Some(class) = awaited {
+                state = make_unit(&core, state, class);
+                continue;
+            }
+            pool.tell(&state);
         }
         if let Some(internal) = (Internal::ALL.into_iter())
             .find(|&i| state.asked[i.index()] && !(replaying && i == Internal::RingBlock))
@@ -3761,33 +3910,10 @@ pub(crate) fn run(core: Arc<Core>) {
         // class whose last make the consumer's host-memory limit refused waits for the charge to
         // fall below what that make met.
         let charge = core.counters.live(Gauge::HostBytes);
-        let wanted = (MemoryClass::ALL.into_iter()).find(|&class| {
-            let index = class.index();
-            !still
-                && !state.failed[index]
-                && state.limited[index].is_none_or(|held| charge < held)
-                && !state.whole(class)
-        });
-        // The device tests' hold of the makes ahead of need, where they hold it.
-        #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-        let wanted = wanted.filter(|_| !state.ahead_held);
+        let wanted =
+            (MemoryClass::ALL.into_iter()).find(|&class| !still && state.owes(class, charge));
         if let Some(class) = wanted {
-            state.making_ahead = true;
-            drop(state);
-            let made = ahead(&core, class);
-            state = pool.lock();
-            state.making_ahead = false;
-            match made {
-                // Idle from now: the reserve, which the idle rule does not weigh.
-                Ok(mut allocation) => {
-                    allocation.ahead = true;
-                    state.push(allocation);
-                    state.limited[class.index()] = None;
-                }
-                Err(limited) => state.unmade(class, limited),
-            }
-            pool.settle(&mut state, class);
-            pool.changed.notify_all();
+            state = make_unit(&core, state, class);
             continue;
         }
         // The idle rule. Quiet, everything idle is due but the reserve of a class that holds a
@@ -3850,6 +3976,8 @@ pub(crate) fn run(core: Arc<Core>) {
         // read, so a round before that store is seen by that read, and a round after it takes the
         // lock in `Pool::retired` and wakes the thread, counted.
         pool.awaiting.store(held, Ordering::SeqCst);
+        state.maker = Maker::Asleep(state.wakes);
+        pool.tell(&state);
         state = match wake.at {
             Some(at) => {
                 let timeout = Duration::from_nanos(at.saturating_sub(pool.clock()));
@@ -3857,7 +3985,36 @@ pub(crate) fn run(core: Arc<Core>) {
             }
             None => pool.wait(state),
         };
+        state.maker = Maker::Passing;
     }
+}
+
+/// On the block-maker thread: makes a unit of `class` ahead of need ([`ahead`]), off the lock
+/// `state` holds, puts it in the pool, or notes that it was not made, and tells the takes that
+/// wait for it ([`Pool::await_unit`]).
+fn make_unit<'a>(
+    core: &'a Core,
+    mut state: MutexGuard<'a, State>,
+    class: MemoryClass,
+) -> MutexGuard<'a, State> {
+    let pool = &core.pool;
+    state.maker = Maker::Making(class);
+    drop(state);
+    let made = ahead(core, class);
+    state = pool.lock();
+    state.maker = Maker::Passing;
+    match made {
+        // Idle from now: the reserve, which the idle rule does not weigh.
+        Ok(mut allocation) => {
+            allocation.ahead = true;
+            state.push(allocation);
+            state.limited[class.index()] = None;
+        }
+        Err(limited) => state.unmade(class, limited),
+    }
+    pool.settle(&mut state, class);
+    pool.changed.notify_all();
+    state
 }
 
 /// A replay past its first look for its allocation ([`Pool::take_replayed`]), counted in
@@ -3892,7 +4049,7 @@ impl Drop for Ends<'_> {
         state.stop = true;
         state.asked = [false; INTERNALS];
         state.making = None;
-        state.making_ahead = false;
+        state.maker = Maker::Away;
         pool.changed.notify_all();
         drop(state);
         self.0.ring.unasked();
@@ -3934,6 +4091,7 @@ fn ripe<'a, T>(
         state.handing_off_release = state.held.is_empty();
     }
     let free = (slot == OWNED).then(|| state.free_begin(&core.pool.counters));
+    core.pool.tell(&state);
     core.pool.awaiting.store(true, Ordering::SeqCst);
     drop(state);
     // The device tests' gate for the releases' queue, where they set one.
@@ -4145,6 +4303,7 @@ impl<'a> Freeing<'a> {
     /// One more in flight, under `state`, `pool`'s lock.
     fn begin(pool: &'a Pool, state: &mut State) -> Freeing<'a> {
         let id = state.free_begin(&pool.counters);
+        pool.tell(state);
         Freeing::of(pool, id)
     }
 
