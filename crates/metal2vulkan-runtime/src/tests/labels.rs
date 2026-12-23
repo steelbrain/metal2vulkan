@@ -1162,6 +1162,7 @@ labels! {
     SmallDrawManagedInstructions = "small_draw_managed_instructions",
     SmallLevels = "small_levels",
     Spill = "spill",
+    SpillReserve = "spill_reserve",
     Square = "square",
     SrgbDrawPushes = "srgb_draw_pushes",
     SrgbDrawVariants = "srgb_draw_variants",

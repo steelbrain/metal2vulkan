@@ -2683,7 +2683,7 @@ impl Pool {
     /// or taken again, wakes it), and the device's making as it stocks the pool.
     fn age(&self, state: &State) {
         for class in MemoryClass::ALL {
-            let (weighed, reserve) = state.aging(class, false);
+            let (weighed, reserve) = state.aging(class, Pass::At(Stamp::default()));
             let oldest = weighed.map_or(0, |(since, _)| since.at);
             let shared = class == MemoryClass::Shared;
             (self.counters).idle_since(shared, oldest);
@@ -2703,7 +2703,7 @@ impl Pool {
         if let Some(retiring) = (allocations.iter()).find(|allocation| allocation.retiring) {
             return Rule::Free(retiring.memory, Cause::Spilled);
         }
-        let Some((since, memory)) = state.aging(class, pass == Pass::Quiet).0 else {
+        let Some((since, memory)) = state.aging(class, pass).0 else {
             return Rule::Keep;
         };
         match pass {
@@ -3315,16 +3315,21 @@ impl State {
     /// they reach last, and a class whose takes come and go within a unit's bytes keeps its reserve
     /// with no allocation made or freed. A long allocation, which a take longer than the unit made
     /// for itself, is never the reserve: the rule frees it once it is due, so it is not held for
-    /// the device's life. Where `quiet`, the device is quiet ([`QUIET_NANOS`]): a class that holds
-    /// a block keeps its reserve, so the take that ends the quiet lands in memory made ahead, and
-    /// a class that holds none has no reserve, and the rule weighs every idle allocation of it.
-    fn aging(&self, class: MemoryClass, quiet: bool) -> (Option<(Stamp, vk::DeviceMemory)>, u64) {
+    /// the device's life. Nor is a spilled unit, made ahead of need while the device was full and
+    /// holding no block since, while another unit is idle: the rule weighs it as any other, so the
+    /// class's takes go back to device-local memory; but a `pass` for a call short of memory
+    /// ([`Pass::Short`]) frees the device-local unit and keeps that one, as device memory is what
+    /// the call wants. In a quiet `pass` ([`Pass::Quiet`]) a class that holds a block keeps its
+    /// reserve, so the take that ends the quiet lands in memory made ahead, and a class that holds
+    /// none has no reserve, and the rule weighs every idle allocation of it.
+    fn aging(&self, class: MemoryClass, pass: Pass) -> (Option<(Stamp, vk::DeviceMemory)>, u64) {
         let index = class.index();
         let idle = (self.allocations[index].iter())
             .filter(|allocation| allocation.live == 0 && !allocation.retiring);
         let in_use = self.shares[index].in_use > 0;
-        let reserve =
-            (idle.clone().rfind(|allocation| allocation.unit())).filter(|_| !quiet || in_use);
+        let mut units = idle.clone().filter(|allocation| allocation.unit());
+        let own = (units.clone()).rfind(|allocation| !allocation.spilled || pass == Pass::Short);
+        let reserve = (own.or_else(|| units.next_back())).filter(|_| pass != Pass::Quiet || in_use);
         let oldest = idle
             .filter(|allocation| reserve.is_none_or(|reserve| reserve.memory != allocation.memory))
             .map(|allocation| (allocation.idle_since, allocation.memory))

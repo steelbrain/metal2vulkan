@@ -486,7 +486,9 @@ in its memory.
   out of device memory (never a budget poll), it takes the next memory type the resource allows,
   in the device's order: `BlockInfo::device_local` is false for such a block, and
   `Gauges::spilled_bytes` counts the bytes until they are freed. A spilled allocation is freed
-  once its last block is given back, so the next tries device-local memory again. Textures are not
+  once its last block is given back, so the next tries device-local memory again; one that the
+  block-maker thread made ahead of need on a full device, and that no block landed in, goes by the
+  idle rule once a device-local allocation of 16 MiB of its class is idle beside it. Textures are not
   placed in a spilled block: a texture then takes an allocation of its own, which spills in the
   same way where the image allows another type. A Managed buffer's device copy that the consumer
   places in a spilled block is still its second copy, so `did_modify_range` and a GPU write keep
@@ -606,7 +608,8 @@ in its memory.
   frees between the allocations it makes, never beside one. While the device is in use, and
   through a quiet second while the class holds a block, each class keeps a reserve that the idle
   rule does not free: its last idle 16 MiB allocation in the
-  order the allocations were made, its wholly free unit. Takes land in the first allocation with
+  order the allocations were made, its wholly free unit, one that did not spill where it has one.
+  Takes land in the first allocation with
   room, so they reach the reserve last, and a class whose other idle allocations are due holds
   that one wholly free unit and no other. A long allocation, which a take longer than 16 MiB made
   for itself, is never the reserve. Idle long allocations of a class hold at most 256 MiB while the

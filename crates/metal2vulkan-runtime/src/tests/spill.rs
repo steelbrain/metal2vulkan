@@ -7,12 +7,14 @@
 //! another type, else the allocation's error), and Metal's two-copy rule holds for a Managed
 //! buffer: where the device is not unified, its device copy, which the consumer places in a Private
 //! block it takes while the pool's Private blocks spill, is in another memory type, its bytes
-//! counted in `Gauges::managed_spilled_bytes` while it lives. Every gauge reads zero after
+//! counted in `Gauges::managed_spilled_bytes` while it lives. A spilled allocation that no take
+//! landed in goes back once a device-local one is idle beside it. Every gauge reads zero after
 //! teardown.
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
-    use crate::tests::command::on_device::each_device_in_both_forms;
+    use crate::memory::{IDLE_AGE_NANOS, IDLE_EVENTS};
+    use crate::tests::command::on_device::{each_device, each_device_in_both_forms};
     use crate::tests::compute::on_device::WORDS;
     use crate::tests::labels::Label;
     use crate::tests::managed::on_device::two_copy_rule;
@@ -27,6 +29,72 @@ mod on_device {
             assert!(Instant::now() < deadline, "timed out waiting for {what}");
             thread::sleep(Duration::from_millis(1));
         }
+    }
+
+    /// The allocation the block-maker thread made ahead of need while the device was full, a
+    /// spilled one that no take landed in, goes back by the idle rule once the device has memory
+    /// again and a device-local allocation of its class is idle beside it: that one is the class's
+    /// reserve, and the next take of a unit is device-local.
+    #[test]
+    fn every_device_gives_back_a_spilled_reserve_once_a_device_local_one_is_idle() {
+        each_device(Label::SpillReserve, |name, _, device| {
+            let core = device.core();
+            let counters = device.counters();
+            let unit = MemoryClass::Private.block_len();
+            let take = |len| {
+                (device.take_block(MemoryClass::Private, len))
+                    .unwrap_or_else(|error| panic!("{name}: {error}"))
+            };
+            let release = |block| {
+                (device.release_block(block)).unwrap_or_else(|error| panic!("{name}: {error}"))
+            };
+            wait_until("a wholly free unit in each class", || {
+                core.pool.stocked(MemoryClass::Private) && core.pool.stocked(MemoryClass::Shared)
+            });
+            core.fail_private.store(1, Relaxed);
+            match device.take_block(MemoryClass::Private, unit + 1) {
+                Ok(block) => release(block),
+                Err(error) if error.is_out_of_device_memory() => {
+                    println!("SKIPPED: spill reserve: {name}: no other memory type to spill to");
+                    return;
+                }
+                Err(error) => panic!("{name}: a spilled block: {error}"),
+            }
+            // A small block holds the first unit, so the class holds a block throughout; the
+            // second is made ahead behind it, and a block takes it whole on the full device.
+            let kept = take(1);
+            wait_until("a second unit, and nothing spilled", || {
+                core.pool.stocked(MemoryClass::Private) && counters.gauges().spilled_bytes == 0
+            });
+            core.fail_private.store(u32::MAX, Relaxed);
+            let whole = take(unit);
+            assert!(whole.device_local, "{name}: the second unit");
+            wait_until("the pool's spilled allocation", || {
+                core.pool.stocked(MemoryClass::Private) && counters.gauges().spilled_bytes == unit
+            });
+            // The device has memory again.
+            core.fail_private.store(0, Relaxed);
+            let id = whole.id;
+            release(whole);
+            wait_until("the unit given back", || core.pool.holds(id));
+            // Both bounds of the idle rule pass.
+            for _ in 0..=IDLE_EVENTS {
+                core.pool.event(crate::host_time());
+            }
+            thread::sleep(Duration::from_nanos(2 * IDLE_AGE_NANOS));
+            core.pool.await_pass();
+            let spilled = counters.gauges().spilled_bytes;
+            let next = take(unit);
+            println!(
+                "spill reserve: {name}: {spilled} bytes spilled once the device-local unit was \
+                 idle; the next unit device-local: {}",
+                next.device_local
+            );
+            assert_eq!(spilled, 0, "{name}: the spilled unit is still held");
+            assert!(next.device_local, "{name}: the next unit");
+            release(next);
+            release(kept);
+        });
     }
 
     #[test]
