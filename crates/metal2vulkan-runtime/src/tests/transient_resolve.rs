@@ -16,19 +16,23 @@
 //!   One whose end fails, at the encoder's end or at an interruption, fails the commit, and a
 //!   second one, as `vkEndCommandBuffer`; later work of the queue draws.
 //! - Five such passes in one command buffer take five secondaries, and an idle recorder keeps at
-//!   most one for each of its primaries, which the next command buffers record into again.
+//!   most one for each of its primaries, which the next command buffers record into again. What
+//!   64 of them took of the driver goes back once the device is quiet; a command buffer of five
+//!   passes makes none anew, in use or after a quiet second.
 //! - Depth and stencil across two draws. The second draw sees the first one's writes even
 //!   after an interruption. A late store of either aspect keeps all the samples.
 //! - A fragment function that reads its own colour in place reads the samples of the draw before
 //!   it, in the secondary and in the rendering resumed after it.
 
+use crate::memory::QUIET_NANOS;
 use crate::render_pass::log_begins;
-use crate::tests::command::on_device::{each_device_with, within};
+use crate::tests::command::on_device::{each_device_with, stocked, within};
 use crate::tests::draw::on_device::{
     descriptor, examples, floats, library, pass, read, run, state, target, texels, vertices,
     Buffers, BLACK, BLUE, GREEN, SIDE,
 };
 use crate::tests::labels::Label;
+use crate::tests::recorders::on_device::mappings;
 use crate::tests::resolve::on_device::transient_options;
 use crate::texture::TextureObject;
 use crate::{
@@ -579,6 +583,79 @@ fn an_idle_recorder_keeps_at_most_a_secondary_for_each_primary() {
             let half = texels(|_, y| if y < SIDE / 2 { GREEN } else { BLACK });
             assert_eq!(read(&into, 4), half, "{name}: round {round}");
         }
+    });
+}
+
+/// The secondaries a command buffer of 64 transient resolves recorded, past the one its recorder
+/// keeps, leave nothing with the driver once the device is quiet: the process's mappings of the
+/// render node, two or more for each on RADV, are within a few of their number before it. Five
+/// resolves a command buffer make none anew after the first such one, behind one another or after
+/// a quiet second, though the recorder keeps one of their secondaries.
+#[test]
+fn a_burst_s_secondaries_give_the_driver_s_memory_back() {
+    let Some(examples) = examples() else { return };
+    let format = PixelFormat::RGBA8Unorm;
+    let plain = colored(&examples);
+    each(Label::TransientResolveSecondariesFreed, |name, device| {
+        let core = device.core();
+        let held = stocked(core);
+        let plain = state(name, &device, &plain);
+        let source = samples(&device, format, StorageMode::Memoryless);
+        let into = output(&device, format);
+        let mut buffers = Buffers::new(&device);
+        let (positions, colors) = vertices(&device, &mut buffers);
+        let queue = device.new_command_queue(4).unwrap();
+        let mut d = RenderPassDescriptor::default();
+        resolving(&mut d, 0, (&source, &into), black());
+        let resolve = |passes: usize| {
+            let cmd = queue.command_buffer().unwrap();
+            log_begins();
+            for _ in 0..passes {
+                let mut encoder = cmd.render_command_encoder(&d).unwrap();
+                encoder.set_render_pipeline_state(&plain).unwrap();
+                encoder.set_vertex_buffer(Some(&positions), 0, 0).unwrap();
+                encoder.set_vertex_buffer(Some(&colors), 0, 1).unwrap();
+                triangles(&mut encoder, 0, 3);
+                encoder.end_encoding();
+            }
+            assert_eq!(
+                core.render_passes.begins(),
+                vec![DISCARDED; passes],
+                "{name}"
+            );
+            run(name, &cmd);
+            drop(cmd);
+            within("every recorder idle", || {
+                core.recorders.idle_buffers().len() as u64 == core.recorders.made()
+            });
+        };
+        let quiet = || held.clock.advance(QUIET_NANOS);
+        resolve(1);
+        quiet();
+        let one = mappings();
+        resolve(64);
+        quiet();
+        let burst = mappings();
+        println!("secondaries freed: {name}: render node mappings {one:?}, then {burst:?}");
+        if let (Some(one), Some(burst)) = (one, burst) {
+            assert!(
+                burst <= one + 8,
+                "{name}: render node mappings {one} after one resolve, {burst} after 64, once \
+                 quiet"
+            );
+        }
+        resolve(5);
+        let anew = core.recorders.anew();
+        for round in 0..3 {
+            resolve(5);
+            quiet();
+            assert_eq!(
+                core.recorders.anew(),
+                anew,
+                "{name}: round {round}: secondaries made anew"
+            );
+        }
+        drop(held);
     });
 }
 

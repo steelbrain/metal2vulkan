@@ -23,12 +23,22 @@ pub(crate) const IDLE_MAX: usize = 64;
 /// 28 (Iris Xe), outside the moments a play's work drained; 48 is the most and a third.
 pub(crate) const WARM: usize = 48;
 
+/// The most command buffers a quiet device's idle recorders keep past the first of each pool,
+/// over all of them, in the recorders the next takes reach first; the driver's memory behind the
+/// rest goes back ([`Recorders::cut_idle`]). So the first frame after a quiet second makes none
+/// anew where its command buffers record no more than 32 segments past one each and the frame
+/// before was like it. The runtime's README (Memory blocks and buffers) has the measurement.
+pub(crate) const QUIET_SPARE: usize = 32;
+
 /// A command pool and the command buffers of it, one level's. The first `used` are recording,
 /// recorded or spent by a failed begin; the pool's reset recycles them all.
 struct Buffers {
     pool: vk::CommandPool,
     buffers: Vec<vk::CommandBuffer>,
     used: usize,
+    /// How many command buffers freed since the pool's last trim no allocation took the place of:
+    /// Mesa's drivers keep each whole on the pool's own list for its next allocation.
+    freed: usize,
 }
 
 impl Buffers {
@@ -44,6 +54,7 @@ impl Buffers {
             pool,
             buffers: Vec::new(),
             used: 0,
+            freed: 0,
         })
     }
 
@@ -65,6 +76,11 @@ impl Buffers {
                 .map_err(Error::vulkan("vkAllocateCommandBuffers"))?[0];
             self.buffers.push(buffer);
             core.counters.rise(Gauge::RecorderCommandBuffers);
+            #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+            if self.freed == 0 {
+                (core.recorders.anew).fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            }
+            self.freed = self.freed.saturating_sub(1);
         }
         let buffer = self.buffers[self.used];
         // A failed begin must not reuse an invalid buffer before the pool is reset.
@@ -90,18 +106,48 @@ impl Buffers {
         unsafe { device.reset_command_pool(self.pool, flags) }
     }
 
-    /// Frees the command buffers past the first `keep`.
+    /// Frees the command buffers past the first `keep`. The memory behind them stays with the
+    /// pool where the driver keeps it for the next allocation, until a [`cut`](Self::cut).
     ///
     /// # Safety
     ///
-    /// The pool has just been reset.
+    /// The pool was reset, and nothing was recorded from it since.
     unsafe fn keep(&mut self, core: &Core, keep: usize) {
         if let Some(over @ 1..) = self.buffers.len().checked_sub(keep) {
             // SAFETY: the caller's: no recording refers to these.
             unsafe { (core.device).free_command_buffers(self.pool, &self.buffers[keep..]) };
             self.buffers.truncate(keep);
+            self.freed += over;
             (core.counters).fall_by(Gauge::RecorderCommandBuffers, over as u64);
         }
+    }
+
+    /// The command buffers past the first whose memory the driver may hold: those of the pool, and
+    /// those freed and not trimmed.
+    fn spare(&self) -> usize {
+        self.buffers.len().saturating_sub(1) + self.freed
+    }
+
+    /// Gives the driver's memory behind `over` of the [`spare`](Self::spare) ones back, or behind
+    /// all of them where they are fewer, and returns how many `over` still lacks: the freed ones
+    /// first, then the last of the pool's. A trim gives back all that is freed, and Vulkan 1.4
+    /// (`vkTrimCommandPool`) says it may be expensive, so it runs only where something was.
+    ///
+    /// # Safety
+    ///
+    /// As [`keep`](Self::keep)'s.
+    unsafe fn cut(&mut self, core: &Core, over: usize) -> usize {
+        let left = over.saturating_sub(self.spare());
+        let free = (over - left).saturating_sub(self.freed);
+        if over > 0 && self.spare() > 0 {
+            // SAFETY: the caller's.
+            unsafe {
+                self.keep(core, self.buffers.len() - free);
+                (core.device).trim_command_pool(self.pool, vk::CommandPoolTrimFlags::empty());
+            }
+            self.freed = 0;
+        }
+        left
     }
 }
 
@@ -150,6 +196,11 @@ impl Recorder {
     fn held(&self) -> u64 {
         let secondaries = (self.secondaries.as_ref()).map_or(0, |s| s.buffers.len());
         (self.primaries.buffers.len() + secondaries) as u64
+    }
+
+    /// The command buffers past the first of each of its pools whose memory the driver may hold.
+    fn spare(&self) -> usize {
+        self.primaries.spare() + (self.secondaries.as_ref()).map_or(0, |s| s.spare())
     }
 
     /// Its command pools: the primaries', and the secondaries' where it has one.
@@ -405,9 +456,22 @@ pub(crate) struct Recorders {
     /// For the device tests: the recorders taken, idle or made ([`taken`](Self::taken)).
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     taken: std::sync::atomic::AtomicU64,
+    /// For the device tests: the command buffers allocated from a pool that had none freed since
+    /// its last trim ([`anew`](Self::anew)).
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    anew: std::sync::atomic::AtomicU64,
 }
 
-/// The idle recorders, by whether their pools kept their memory.
+/// Hands `recorder`'s command pools to the reaper to destroy, its command buffers with them.
+fn retire(core: &Core, recorder: Recorder) {
+    (core.counters).fall_by(Gauge::RecorderCommandBuffers, recorder.held());
+    for pool in recorder.pools() {
+        core.reaper.give(Job::Free(Free::CommandPool(pool)));
+    }
+}
+
+/// The idle recorders, by whether their pools kept their memory, each list in the order they went
+/// idle: a take has the last.
 #[derive(Default)]
 struct Idle {
     warm: Vec<Recorder>,
@@ -427,6 +491,8 @@ impl Recorders {
             made: std::sync::atomic::AtomicU64::new(0),
             #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
             taken: std::sync::atomic::AtomicU64::new(0),
+            #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+            anew: std::sync::atomic::AtomicU64::new(0),
         }
     }
 
@@ -464,6 +530,10 @@ impl Recorders {
     /// the burst's recorders hold neither while idle. The reset runs outside the lock, after a read
     /// of the count that another thread's give-back can pass meanwhile: a recorder whose reset kept
     /// its memory then goes among the released ones, and holds it until its next use.
+    ///
+    /// One that comes back on a device already quiet (a command buffer dropped uncommitted, or one
+    /// whose handlers ran on past the quiet time) wakes the block-maker thread to cut it
+    /// ([`cut_idle`](Self::cut_idle)).
     pub(crate) fn give_back(&self, core: &Core, mut recorder: Recorder) {
         #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
         (self.resets).fetch_add(1, std::sync::atomic::Ordering::SeqCst);
@@ -495,21 +565,71 @@ impl Recorders {
             true => recorder.hazards.restart(true),
             false => recorder.hazards = Hazards::default(),
         }
+        if reset.is_err() {
+            return retire(core, recorder);
+        }
+        self.put(core, recorder, warm, None);
+        core.pool.idled();
+    }
+
+    /// Puts `recorder`, reset, among the idle ones, those whose pools kept their memory where
+    /// `warm` and there is room there, as the last of its list or, where it was cut, at its place
+    /// `at`; past [`IDLE_MAX`] it goes to the reaper.
+    fn put(&self, core: &Core, recorder: Recorder, warm: bool, at: Option<usize>) {
         let mut idle = lock(&self.idle);
-        if reset.is_err() || idle.warm.len() + idle.cold.len() >= IDLE_MAX {
+        if idle.warm.len() + idle.cold.len() >= IDLE_MAX {
             drop(idle);
-            (core.counters).fall_by(Gauge::RecorderCommandBuffers, recorder.held());
-            for pool in recorder.pools() {
-                core.reaper.give(Job::Free(Free::CommandPool(pool)));
-            }
-            return;
+            return retire(core, recorder);
         }
         // Under the lock, so the take that finds it falls the gauge after this.
         (core.counters).rise_by(Gauge::IdleRecorderCommandBuffers, recorder.held());
-        match warm && idle.warm.len() < WARM {
-            true => idle.warm.push(recorder),
-            false => idle.cold.push(recorder),
+        let list = match warm && idle.warm.len() < WARM {
+            true => &mut idle.warm,
+            false => &mut idle.cold,
+        };
+        // Takes and give-backs meanwhile were at the list's end.
+        list.insert(at.map_or(list.len(), |at| at.min(list.len())), recorder);
+    }
+
+    /// One pass of the quiet device's cut, on the block-maker thread (`crate::memory`'s
+    /// `idle_step`): where the idle recorders hold more than [`QUIET_SPARE`] command buffers past
+    /// the first of each pool, those freed and still with the driver counted, the one a take would
+    /// reach last of those that hold any gives up what is over, as far as it has it; false where
+    /// they hold no more. The driver's calls run outside the lock, the recorder out of the idle
+    /// ones meanwhile, so a take waits for none of them, and it goes back to its place, so the
+    /// next frame takes the recorders the one before used, with their command buffers. Each keeps
+    /// its hazard table.
+    pub(crate) fn cut_idle(&self, core: &Core) -> bool {
+        let (mut recorder, warm, at, over) = {
+            let mut idle = lock(&self.idle);
+            let spare = (idle.warm.iter().chain(&idle.cold)).map(Recorder::spare);
+            let Some(over @ 1..) = spare.sum::<usize>().checked_sub(QUIET_SPARE) else {
+                return false;
+            };
+            let last = |recorders: &[Recorder]| recorders.iter().position(|r| r.spare() > 0);
+            let (recorder, warm, at) = match last(&idle.cold) {
+                Some(at) => (idle.cold.remove(at), false, at),
+                None => {
+                    let Some(at) = last(&idle.warm) else {
+                        return false;
+                    };
+                    (idle.warm.remove(at), true, at)
+                }
+            };
+            (core.counters).fall_by(Gauge::IdleRecorderCommandBuffers, recorder.held());
+            (recorder, warm, at, over)
+        };
+        // SAFETY: an idle recorder's pools were reset as it was given back, and only its taker
+        // records from them.
+        unsafe {
+            let left = match &mut recorder.secondaries {
+                Some(secondaries) => secondaries.cut(core, over),
+                None => over,
+            };
+            recorder.primaries.cut(core, left);
         }
+        self.put(core, recorder, warm, Some(at));
+        true
     }
 
     /// For the device tests: how many command pool resets ([`give_back`](Self::give_back)) began.
@@ -535,6 +655,13 @@ impl Recorders {
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     pub(crate) fn taken(&self) -> u64 {
         (self.taken).load(std::sync::atomic::Ordering::SeqCst)
+    }
+
+    /// For the device tests: how many command buffers were allocated from a pool that had none
+    /// freed since its last trim, so made anew by the driver.
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    pub(crate) fn anew(&self) -> u64 {
+        (self.anew).load(std::sync::atomic::Ordering::SeqCst)
     }
 
     /// For the device tests: the idle recorders whose pools kept their memory at the reset that
