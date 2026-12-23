@@ -2127,6 +2127,7 @@ pub fn entry(cx: &mut SelectCx<'_>) -> Result<(), Error> {
                     field: o.field,
                     function,
                 });
+                cx.families.fragment.alpha_test = true;
             }
         }
         // A `bfloat` color output is not Metal's (its compiler rejects the return type), whether
@@ -3108,9 +3109,11 @@ pub fn finish(cx: &mut SelectCx<'_>) -> Result<(), Error> {
         }
     }
     // The render pipeline's private alpha test, which each return runs on color 0: Metal's
-    // compiler fails a function that writes no color 0 under the test.
+    // compiler fails a function that writes no color 0 under the test. One that loops over its
+    // covered samples has no return that drops one sample's outputs (`fragment::coverage`).
     if let (Stage::Fragment, Some(function)) = (cx.stage, cx.inputs.alpha_test) {
-        if cx.families.stage_io.alpha_test.is_none() {
+        let looped = crate::lower::fragment::loops_samples(cx);
+        if looped || cx.families.stage_io.alpha_test.is_none() {
             return Err(alpha_test_refused());
         }
         if function != crate::metal::CompareFunction::Never {

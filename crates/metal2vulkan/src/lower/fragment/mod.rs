@@ -224,6 +224,9 @@ pub struct FragmentPlan {
     /// The function returns a `[[depth(...)]]` output (`StageIoPlan::depth_clamp`). Inside an
     /// interlocked body each return records a positive NaN depth as discarded.
     pub depth_output: bool,
+    /// Each return runs the pipeline's private alpha test (`StageIoPlan::alpha_test`). Inside an
+    /// interlocked body it records a failure as discarded.
+    pub alpha_test: bool,
 }
 
 impl FragmentPlan {
@@ -247,11 +250,13 @@ impl FragmentPlan {
 
     /// The function declares `discarded`: a predicated site, or inside an interlocked body a
     /// terminate-form site (which records the discard and returns to the entry) or a depth output
-    /// (whose returns record a positive NaN).
+    /// (whose returns record a positive NaN) or the private alpha test (whose returns record its
+    /// failure).
     pub fn records_discards(&self) -> bool {
         self.predicated()
             || (self.interlock.is_some()
                 && (self.depth_output
+                    || self.alpha_test
                     || self.discards.values().any(|f| *f == DiscardForm::Terminate)))
     }
 
