@@ -8334,7 +8334,9 @@ cache is answered compile-required on both.
   bindings records. The factor buffer counts among the draw's reads as an index buffer does (a
   Managed one's device copy brought up to date first), and the command buffer keeps it until it
   retires. The draw's `numberOfPatchControlPoints` changes nothing: the function's own count is
-  what Metal draws. A patch draw with a state that is not post-tessellation, or a draw of
+  what Metal draws. A function that states no count (`[[patch(quad)]]`) and reads
+  `patch_control_point<T>::size()` is the translator's refusal (`UnknownIntrinsic`, naming
+  `air.get_num_patch_control_points`). A patch draw with a state that is not post-tessellation, or a draw of
   primitives with one that is, is `Refusal::PatchDraw`; a patch draw with no factor buffer
   `Refusal::NoTessellationFactorBuffer`; factors at an odd byte
   `Refusal::TessellationFactorOffset` (an offset 2 past a multiple of 4, which Metal's validation

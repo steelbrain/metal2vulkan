@@ -3541,6 +3541,8 @@ fn known_families_decode_or_are_listed() {
         // A tensor's element and stride: listed, not decoded.
         "air.get_data_pointer_private_tensor.s.i32.global",
         "air.get_stride_private_tensor.i32",
+        // `patch_control_point<T>::size()` without a stated count: listed, not decoded.
+        "air.get_num_patch_control_points",
         // MSL's `__builtin_trap`: listed, not decoded (an `llvm.*` name never decodes as `air.*`).
         "llvm.trap",
     ];

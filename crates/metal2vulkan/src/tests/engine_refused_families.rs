@@ -11,7 +11,7 @@ use crate::air::error::{CanonError, InputErrorKind};
 use crate::device::profile::DeviceProfile;
 use crate::error::{DiagName, Error, Feature, Location, LowerFamily, Needs, Unsupported};
 use crate::pipeline::testing::{
-    compile, link_and_validate, llvm_assemble, profile, AssembleError, Scratch,
+    compile, engine_dir, link_and_validate, llvm_assemble, profile, AssembleError, Scratch,
 };
 use crate::spirv::testing::{committed_profiles, threadgroup_profiles};
 
@@ -104,6 +104,22 @@ fn assert_at_metadata(u: &Unsupported, entry: &str, arg: Option<u32>) {
         Some(Location::metadata(Some(DiagName::new(entry)), arg, None)),
         "{u}"
     );
+}
+
+/// `patch_control_point<T>::size()` in a post-tessellation function that states no count of control
+/// points (the owned fixture `engine/patch_control_point_open`) is refused by its name.
+#[test]
+fn the_size_of_a_patch_without_a_count_is_refused() {
+    const ENTRY: &str = "patch_control_point_open";
+    let bc = match llvm_assemble(&engine_dir().join(format!("{ENTRY}.ll"))) {
+        Ok(bc) => bc,
+        Err(AssembleError::Missing(why)) => return eprintln!("SKIPPED: {why}"),
+        Err(AssembleError::Rejected(why)) => panic!("llvm-as rejected {ENTRY}: {why}"),
+    };
+    let u = refusal(&bc, ENTRY);
+    assert_refused(&u, Feature::UnknownIntrinsic);
+    let symbol = Some(DiagName::new("air.get_num_patch_control_points"));
+    assert_eq!(u.symbol, symbol, "{u}");
 }
 
 /// Ray tracing: an acceleration structure used other than as an intersector's structure (its
