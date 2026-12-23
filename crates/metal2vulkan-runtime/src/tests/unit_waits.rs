@@ -281,7 +281,8 @@ fn a_take_beside_a_recorders_cut_allocates_itself() {
         within("a wholly free unit", || {
             core.pool.stocked(MemoryClass::Shared)
         });
-        assert!(core.recorders.over_bound(), "{name}: a recorder to cut");
+        // It comes back after its command buffer's wait returned.
+        within("a recorder to cut", || core.recorders.over_bound());
         let (arrived, at_gate) = mpsc::channel();
         let (go, gate) = mpsc::channel::<()>();
         core.pool.gate(GateAt::Cut, (arrived, gate));

@@ -825,15 +825,16 @@ fn a_commit_returns_while_other_queues_are_waited_for() {
     });
 }
 
-/// A command buffer's completed handlers begin before its command pool is reset: with the submit
+/// A round's completed handlers begin before any command pool of it is reset: with the submit
 /// thread paused ([`Work::pause`](crate::submit::Work::pause)), as many short command buffers of
 /// one queue (its expected run [`BODY_RUN`]) as a group takes while none of its queue's retires
 /// ([`UNSEEN_JOINS`]) are committed, each a fill with a completed handler that reads how many
 /// command pool resets have begun. Resumed, the thread sends them in one submission, so one round
-/// retires them, and each handler reads one more than the one before: its command buffer's pool
-/// is reset after it, the earlier ones' before it. The round then has reset all of them.
+/// retires them, and each handler reads what the first did: the reset of a long command buffer's
+/// pool takes as long as its commands are many, and no later one's handlers stand behind it. The
+/// round then resets all of them.
 #[test]
-fn every_device_runs_a_command_buffer_s_handlers_before_it_resets_its_command_pool() {
+fn every_device_runs_a_round_s_handlers_before_it_resets_a_command_pool() {
     each_device(Label::CompletionRecycle, |name, _, device| {
         let (block, buffer) = private(&device, 256);
         let queue = queue(&device);
@@ -871,11 +872,10 @@ fn every_device_runs_a_command_buffer_s_handlers_before_it_resets_its_command_po
         );
         let reads = crate::device::lock(&reads).clone();
         assert_eq!(reads.len(), UNSEEN_JOINS, "{name}: the handlers that ran");
-        let expected: Vec<u64> = (0..UNSEEN_JOINS as u64).map(|at| reads[0] + at).collect();
-        assert_eq!(
-            reads, expected,
-            "{name}: the command pool resets each handler read as it began, in order: each one \
-             after the earlier command buffers' resets and before its own"
+        assert!(
+            reads.iter().all(|&read| read == reads[0]),
+            "{name}: the command pool resets each handler read as it began, in order: {reads:?}, \
+             where none of the round's begins before its last handler returned"
         );
         let after = reads[0] + UNSEEN_JOINS as u64;
         within("the round's command pool resets", || {
@@ -975,12 +975,14 @@ fn every_device_s_wait_returns_before_a_later_command_buffer_s_handlers_in_its_r
     });
 }
 
-/// A wait returns once what the command buffer used went back, so a commit right after it takes
-/// the recorder and the timestamp pair its command buffer gave back: over 200 rounds of one short
-/// fill, committed and waited for, the device makes one recorder and carves one pair, and its
-/// gauges read the same after the 100th wait and the 200th.
+/// A wait returns once the timestamp pair of the command buffer went back, so a commit right after
+/// it takes that one; the recorder goes back after the wait, at the end of the round, which the next
+/// round begins behind, so the next commit takes that recorder or one other. Over 200 rounds of one
+/// short fill, committed and waited for, the device makes at most two recorders and carves one pair,
+/// and its gauges, read once the recorder is back, are the same after the 100th wait and the 200th
+/// where it made as many by both.
 #[test]
-fn every_device_s_commit_and_wait_takes_one_recorder_and_one_pair() {
+fn every_device_s_commit_and_wait_takes_two_recorders_and_one_pair() {
     each_device(Label::CompletionWaitLoop, |name, _, device| {
         let (block, buffer) = private(&device, 256);
         let queue = queue(&device);
@@ -997,6 +999,11 @@ fn every_device_s_commit_and_wait_takes_one_recorder_and_one_pair() {
             command_buffer.commit().expect("a commit");
             (command_buffer.wait_until_completed()).expect("a wait");
             assert_eq!(command_buffer.error(), None, "{name}");
+            if round % 100 == 0 {
+                within("the wait's recorder", || {
+                    core.recorders.idle_buffers().len() as u64 == core.recorders.made()
+                });
+            }
             if round == 100 {
                 hundredth = Some((taken(), core.counters.gauges()));
             }
@@ -1008,13 +1015,14 @@ fn every_device_s_commit_and_wait_takes_one_recorder_and_one_pair() {
              {at_100:?}, by the 200th {at_200:?}"
         );
         assert!(
-            at_200.0 <= 1 && at_200.1 <= 1 && at_100 == at_200,
+            at_200.0 <= 2 && at_200.1 <= 1 && at_100.1 == at_200.1,
             "{name}: recorders made and pairs carved over 200 rounds of commit and wait, by the \
-             100th wait {at_100:?} and by the 200th {at_200:?}, past the one each wait gave back"
+             100th wait {at_100:?} and by the 200th {at_200:?}, past the two recorders the waits \
+             take in turn and the one pair each gave back"
         );
-        assert_eq!(
-            gauges_100, gauges_200,
-            "{name}: the gauges after the 100th wait and the 200th"
+        assert!(
+            at_100.0 != at_200.0 || gauges_100 == gauges_200,
+            "{name}: the gauges after the 100th wait and the 200th: {gauges_100:?}, {gauges_200:?}"
         );
         drop(held);
         drop((buffer, block, queue, device));

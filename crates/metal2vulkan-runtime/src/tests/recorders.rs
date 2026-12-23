@@ -129,9 +129,13 @@ pub(crate) mod on_device {
             let queue = device.new_command_queue(4).expect("a queue");
             let mut arena = Arena::new(&device);
             let buffer = arena.buffer();
+            // Its recorder comes back after its wait returned.
             let run = |command_buffer: &CommandBuffer| {
                 command_buffer.commit().expect("a commit");
                 finished(name, command_buffer);
+                within("every recorder idle", || {
+                    core.recorders.idle_buffers().len() as u64 == core.recorders.made()
+                });
             };
             let primaries = || -> Vec<usize> {
                 (core.recorders.idle_buffers().iter())
