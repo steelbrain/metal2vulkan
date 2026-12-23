@@ -515,9 +515,10 @@ pub struct RangeFreed {
     pub at: u64,
     /// The command buffers committed and not retired at the free.
     pub in_flight: u64,
-    /// For an allocation of the pool, the progress value of the submission its free waited for,
-    /// the last of those committed when it went idle; None where none was in flight then, and for
-    /// every other kind.
+    /// For an allocation of the pool, the place in the device's commit order, from 1, of the last
+    /// command buffer its free waited for: the last that may reach a resource past what it was
+    /// given, of those committed when the allocation went idle. None where there was none yet, and
+    /// for every other kind.
     pub waited_for: Option<u64>,
 }
 
@@ -594,7 +595,7 @@ fn name(f: &mut fmt::Formatter<'_>, span: &FaultRange, from: u64) -> fmt::Result
         freed.in_flight
     )?;
     match freed.waited_for {
-        Some(progress) => write!(f, ", after progress {progress}"),
+        Some(place) => write!(f, ", after command buffer {place} retired"),
         None => Ok(()),
     }
 }
@@ -657,7 +658,7 @@ impl Spans {
     }
 
     /// `buffer`'s range is freed now, with `in_flight` command buffers committed and not retired,
-    /// after the submission of progress `waited_for`. A buffer not noted is skipped.
+    /// after the command buffer committed at place `waited_for`. A buffer not noted is skipped.
     pub(crate) fn freed(&self, buffer: vk::Buffer, in_flight: u64, waited_for: Option<u64>) {
         let at = crate::host_time();
         let mut book = lock(&self.0);

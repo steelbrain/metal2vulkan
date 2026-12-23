@@ -254,7 +254,7 @@ mod on_device {
     /// 20 ms into a pass of `SAMPLINGS` dispatches, while it samples them. The heap's range and
     /// each form's GPU span beside the drop's host time are printed, so a fault's address and
     /// time can be placed. A texture's going waits for the command buffers committed before its
-    /// release (`crate::memory::Wait`): each completes with no error, and its pass reads the
+    /// release (`crate::reaching`): each completes with no error, and its pass reads the
     /// textures as they were.
     #[cfg(any(m2v_cpu_icd, all(m2v_gpu, m2v_gpu_hazards)))]
     #[test]

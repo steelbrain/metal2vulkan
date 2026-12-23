@@ -297,12 +297,6 @@ pub(crate) struct WorkState {
     next_place: u64,
     /// The progress value of the last submission.
     progress: u64,
-    /// The command buffers that may reach past what they keep (`crate::command::Gpu::unbound`) a
-    /// segment of which a submission not seen complete when the submit thread last looked carried,
-    /// in the order submitted: each one's place in the commit order and that submission's progress
-    /// value ([`Work::settled`]). At most one a submission in flight for each command buffer it
-    /// carried a segment of.
-    carried: VecDeque<(u64, u64)>,
     /// The progress value at which the uploads the last submission to take any took complete:
     /// that submission's, or the one their own batch signals where the host waits for them
     /// ([`WorkState::close`]); 0 before the first.
@@ -1135,7 +1129,6 @@ impl Work {
                 next_seq: 0,
                 next_place: 0,
                 progress: 0,
-                carried: VecDeque::new(),
                 uploaded: 0,
                 upload: None,
                 sealed: VecDeque::new(),
@@ -2330,28 +2323,6 @@ impl Work {
     pub(crate) fn progress(&self) -> u64 {
         self.lock().progress
     }
-
-    /// Once every command buffer that may reach past what it keeps (`crate::command::Gpu::unbound`)
-    /// committed up to place `commits` in the commit order is submitted, or ended before it was:
-    /// the progress value of the last submission that carried a segment of one of them, the last
-    /// one or, where it ended before that, an earlier one, which no later commit moves, or 0 where
-    /// each was seen complete. None while one waits in its
-    /// queue's FIFO or in a group not yet submitted (`crate::memory::Wait`). A command buffer that
-    /// reaches only what it keeps is not waited for, held at an event wait or not.
-    pub(crate) fn settled(&self, commits: u64) -> Option<u64> {
-        let state = self.lock();
-        let waits = |pending: &Pending| pending.gpu.unbound && pending.seq <= commits;
-        let queued = (state.fifos.iter()).flat_map(|fifo| &fifo.entries);
-        let staged = (state.fifos.iter()).filter_map(|fifo| fifo.group.as_ref());
-        let held = queued.filter_map(Entry::pending).any(waits)
-            || (staged.flat_map(|group| &group.finished)).any(|(_, pending, _)| waits(pending));
-        // The values rise along the list: the last of them that carried one is the highest.
-        (!held).then(|| {
-            (state.carried.iter().rev())
-                .find(|&&(seq, _)| seq <= commits)
-                .map_or(0, |&(_, value)| value)
-        })
-    }
 }
 
 impl WorkState {
@@ -2967,9 +2938,6 @@ impl WorkState {
 
     /// Forgets the submissions seen complete by `completed`, and the FIFOs left with nothing.
     fn settle(&mut self, completed: u64) {
-        while (self.carried.front()).is_some_and(|&(_, value)| value <= completed) {
-            self.carried.pop_front();
-        }
         self.fifos.retain_mut(|fifo| {
             while (fifo.in_flight.front()).is_some_and(|&(value, _)| value <= completed) {
                 fifo.in_flight.pop_front();
@@ -3396,16 +3364,6 @@ impl WorkState {
         #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
         (self.assigned)
             .extend((batch.finished.iter()).map(|(_, pending, _)| (pending.seq, pending.value)));
-        // The head whose later segments are still to go is the group's last. It may end before they
-        // do (`Work::abandon`), and is known here alone from then on.
-        let head = fifo.head().filter(|_| partial);
-        (self.carried).extend(
-            (batch.finished.iter())
-                .map(|(_, pending, _)| pending)
-                .chain(head)
-                .filter(|pending| pending.gpu.unbound)
-                .map(|pending| (pending.seq, pending.value)),
-        );
         let through = through.max(self.raised);
         let uploads = self.take_uploads(core, released, uploaded, through);
         Some((value, alone.then_some(uploaded), uploads, batch))
@@ -3722,7 +3680,7 @@ pub(crate) fn run(core: Arc<Core>) {
             for upload in uploads {
                 upload.retire(&core);
             }
-            core.done.end_all(ended);
+            core.done.end_all(&core, ended);
             state = work.lock();
         } else {
             state = pass(&core, state);
@@ -3751,7 +3709,7 @@ pub(crate) fn run(core: Arc<Core>) {
             for copy_in in captured {
                 copy_in.retire(&core);
             }
-            core.done.end_all(ended);
+            core.done.end_all(&core, ended);
             // The last command buffers this thread ends went to the completion thread first, so
             // it retires them before it ends.
             core.done.stop();
@@ -3855,7 +3813,7 @@ fn pass<'a>(core: &'a Core, mut state: MutexGuard<'a, WorkState>) -> MutexGuard<
         drop(state);
         // Scheduled handlers run here, with no lock held, before the submission they are in.
         scheduled(&mut joined);
-        core.done.end_all(std::mem::take(&mut ended));
+        core.done.end_all(core, std::mem::take(&mut ended));
         let gone = submit(core, (earlier, value), alone, uploads, batch);
         sent = true;
         state = work.lock();
@@ -3890,7 +3848,7 @@ fn pass<'a>(core: &'a Core, mut state: MutexGuard<'a, WorkState>) -> MutexGuard<
         let handlers = !joined.is_empty();
         drop(state);
         scheduled(&mut joined);
-        core.done.end_all(ended);
+        core.done.end_all(core, ended);
         state = work.lock();
         if handlers {
             state.busy = Some((last, By::Handler));
@@ -4587,6 +4545,7 @@ fn submit(
         }
     }
     core.done.submitted(
+        core,
         complete::Sent { value, held },
         uploads,
         copy_ins,

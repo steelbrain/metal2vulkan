@@ -1032,7 +1032,7 @@ mod on_device {
     }
 
     /// A texture's image that the upload of its move home holds past the texture's release goes by
-    /// the release's own mark (`crate::memory::Wait`), the commits made by then, not by the
+    /// the release's own mark (`crate::reaching`), the commits made by then, not by the
     /// commits made by the time that upload retires. Each command buffer is of a queue of its own,
     /// and each fills four bytes of a Shared buffer, so each takes a submission. The first's completed
     /// handler holds the completion thread. A new Private texture's zeroing upload goes with the

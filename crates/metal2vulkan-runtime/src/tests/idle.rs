@@ -28,7 +28,6 @@ mod on_device {
     use std::sync::atomic::Ordering;
     use std::sync::mpsc;
     use std::thread;
-    use std::time::Instant;
 
     const MIB: u64 = 1 << 20;
 
@@ -521,12 +520,11 @@ mod on_device {
 
     /// The quiet time runs from the device's last event, however late the block-maker thread
     /// first looks at it: a pass of the thread is held at the test gate in the idle rule's window
-    /// (`crate::memory::GateAt::Window`), as a free ask has it weigh a long Private allocation
-    /// given back. Meanwhile a command buffer is committed and retired, the device's last event,
-    /// at the held idle clock, and the clock moves a millisecond short of the quiet time before
-    /// the gate lets go, so the first pass that sees that event begins after the move. The device
-    /// is not quiet then, and is quiet a millisecond later, at the quiet time from its last
-    /// event, as where a pass saw that event before the clock moved.
+    /// (`crate::memory::GateAt::Window`). Meanwhile a command buffer is committed and retired, the
+    /// device's last event, at the held idle clock, and the clock moves a millisecond short of the
+    /// quiet time before the gate lets go, so the first pass that sees that event begins after the
+    /// move. The device is not quiet then, and is quiet a millisecond later, at the quiet time from
+    /// its last event, as where a pass saw that event before the clock moved.
     #[test]
     fn every_device_quiet_at_the_quiet_time_from_an_event_the_block_maker_saw_late() {
         each_device(Label::IdleQuietSeenLate, |name, _, device| {
@@ -538,12 +536,11 @@ mod on_device {
                 ahead: _ahead,
             } = stocked(core);
             let held = clock.at();
-            take_and_give_back(name, &device, LONG);
             let (arrived, at_gate) = mpsc::channel();
             let (go, gate) = mpsc::channel::<()>();
             pool.gate(GateAt::Window, (arrived, gate));
+            pool.nudge();
             thread::scope(|scope| {
-                let ask = scope.spawn(|| pool.free_idle_now(Instant::now() + PATIENCE));
                 (at_gate.recv_timeout(PATIENCE))
                     .unwrap_or_else(|_| panic!("{name}: a pass of the block-maker at the gate"));
                 let last = queue.command_buffer().expect("a command buffer");
@@ -554,10 +551,6 @@ mod on_device {
                 within("the idle clock moved", || pool.clock() != held);
                 drop(go);
                 short.join().expect("the clock's move");
-                assert!(
-                    ask.join().expect("the ask"),
-                    "{name}: the free ask answered"
-                );
             });
             assert!(
                 !pool.is_quiet(),

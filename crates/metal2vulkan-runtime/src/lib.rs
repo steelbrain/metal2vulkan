@@ -65,6 +65,7 @@ mod pixel_format_info;
 mod places;
 mod positions;
 mod queue;
+mod reaching;
 mod readback;
 mod reaper;
 mod record;

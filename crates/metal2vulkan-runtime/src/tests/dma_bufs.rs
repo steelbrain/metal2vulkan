@@ -422,7 +422,7 @@ mod on_device {
             let _out = read_texture_through(name, &device, &read, &command_buffer, id);
             command_buffer.commit().expect("a commit");
             assert_eq!(
-                pool.unbound_in_flight(),
+                pool.reaching.in_flight(),
                 1,
                 "{name}: the command buffer in flight that reaches past what it keeps"
             );

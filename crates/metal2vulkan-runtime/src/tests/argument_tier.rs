@@ -480,7 +480,7 @@ pub(crate) mod on_device {
     /// buffer whose bytes the CPU wrote (`ab_address`), by a command buffer that waits on an event
     /// first and names nothing of it. Its block's last handle drops right after the commit, and
     /// the event is set past twice the idle age. The allocation's free waits for that command
-    /// buffer (`crate::memory::Wait`): it completes with no error, and the read sees the bytes the
+    /// buffer (`crate::reaching`): it completes with no error, and the read sees the bytes the
     /// buffer held.
     #[cfg(any(m2v_cpu_icd, all(m2v_gpu, m2v_gpu_hazards)))]
     #[test]
@@ -710,7 +710,7 @@ pub(crate) mod on_device {
     }
 
     /// A release under work committed before it that may reach past what it keeps waits for that
-    /// work (`crate::memory::Wait`): a command buffer that waits on an event and then reads a
+    /// work (`crate::reaching`): a command buffer that waits on an event and then reads a
     /// buffer through a stored address ([`reaching`]), committed before the last handles of a
     /// 17 MiB Shared block (an allocation of its own) and of a texture at an index drop, holds
     /// both, though it names neither. Past twice the idle age and the idle events the allocation is
@@ -738,7 +738,7 @@ pub(crate) mod on_device {
             let (command_buffer, out) = reaching(name, &device, &read, &queue, &event);
             command_buffer.commit().expect("a commit");
             assert_eq!(
-                device.core().pool.unbound_in_flight(),
+                device.core().pool.reaching.in_flight(),
                 1,
                 "{name}: the command buffer in flight that reaches past what it keeps"
             );
@@ -838,7 +838,7 @@ pub(crate) mod on_device {
     }
 
     /// A release waits for no command buffer in flight that cannot reach what it frees
-    /// (`crate::memory::Wait`). A command buffer that only waits on an event keeps nothing and
+    /// (`crate::reaching`). A command buffer that only waits on an event keeps nothing and
     /// runs no pipeline. It is committed before the last handles drop of a 17 MiB Shared block (an
     /// allocation of its own) and of a texture at an index. With the event unset, an ask to free
     /// every idle allocation now frees the block's allocation, and the index is vacated: the
@@ -862,7 +862,7 @@ pub(crate) mod on_device {
             command_buffer.commit().expect("a commit");
             let unblock = Unblock(&event);
             assert_eq!(
-                device.core().pool.unbound_in_flight(),
+                device.core().pool.reaching.in_flight(),
                 0,
                 "{name}: a command buffer in flight that reaches past what it keeps"
             );
@@ -903,7 +903,7 @@ pub(crate) mod on_device {
     }
 
     /// A release waits for the command buffers committed before it that may reach past what they
-    /// keep, and for no other (`crate::memory::Wait`). On one queue a command buffer that only
+    /// keep, and for no other (`crate::reaching`). On one queue a command buffer that only
     /// waits on an event is committed; on another, after it, one that waits on a second event and
     /// then reads a buffer through a stored address ([`reaching`]). The last handles of a 17 MiB
     /// Shared block (an allocation of its own) and of a texture at an index then drop. With both
@@ -983,7 +983,7 @@ pub(crate) mod on_device {
         });
     }
 
-    /// A release waits for no command buffer committed after it (`crate::memory::Wait`): a
+    /// A release waits for no command buffer committed after it (`crate::reaching`): a
     /// texture at an index is released under a command buffer that may reach past what it keeps
     /// ([`reaching`]), which waits on an event; the event is then set, and that command buffer
     /// completes. A second such command buffer, committed after, is held between its close and
@@ -1011,15 +1011,14 @@ pub(crate) mod on_device {
             let queue = device.new_command_queue(2).expect("a queue");
             let (first, first_out) = reaching(name, &device, &read, &queue, &event);
             first.commit().expect("a commit");
-            let mark = core.pool.unbound_commits();
+            let (list, noted) = (&core.pool.reaching, core.pool.reaching.noted());
             let live = counters.gauges().textures;
             drop(texture);
             let waiting = counters.gauges().releases_waiting;
             assert!(waiting >= 1, "{name}: {waiting} releases waiting");
-            assert_eq!(
-                core.work.settled(mark),
-                None,
-                "{name}: the mark before its commit went"
+            assert!(
+                !list.over(noted) && list.unsubmitted(noted),
+                "{name}: the wait before its commit went"
             );
             event.set_signaled_value(1);
             finished(name, &first);
@@ -1036,10 +1035,9 @@ pub(crate) mod on_device {
             .expect("a scheduled handler");
             second.commit().expect("a commit");
             (inside.recv_timeout(PATIENCE)).expect("the second's scheduled handler");
-            let (answer, completed) = (core.work.settled(mark), core.done.completed());
             assert!(
-                answer.is_some_and(|progress| progress <= completed),
-                "{name}: the mark answers {answer:?}, with {completed} completed"
+                list.over(noted) && !list.over(list.noted()),
+                "{name}: the wait over, with the second in flight"
             );
             within("the release under the later submission", || {
                 let gauges = counters.gauges();

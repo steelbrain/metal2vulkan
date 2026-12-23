@@ -123,17 +123,13 @@ fn a_take_in_the_window_of_a_pass_waits_for_the_next_one() {
         within("a wholly free unit", || {
             core.pool.stocked(MemoryClass::Shared)
         });
-        idle(name, &device, MemoryClass::Shared, 2 * UNIT);
         let (arrived, at_gate) = mpsc::channel();
         let (go, gate) = mpsc::channel::<()>();
         core.pool.gate(GateAt::Window, (arrived, gate));
+        core.pool.nudge();
         thread::scope(|scope| {
-            let ask = scope.spawn(|| core.pool.free_idle_now(Instant::now() + PATIENCE));
             (at_gate.recv_timeout(PATIENCE))
-                .unwrap_or_else(|_| panic!("{name}: the ask's pass at the gate"));
-            // In the idle allocation the pass weighs, so the pass frees nothing.
-            let long = (device.take_block(MemoryClass::Shared, 2 * UNIT))
-                .unwrap_or_else(|error| panic!("{name}: in the idle allocation: {error}"));
+                .unwrap_or_else(|_| panic!("{name}: a pass at the gate"));
             let first = whole(name, &device, MemoryClass::Shared);
             let before = device.counters().metrics();
             let second = scope.spawn(|| whole(name, &device, MemoryClass::Shared));
@@ -142,13 +138,12 @@ fn a_take_in_the_window_of_a_pass_waits_for_the_next_one() {
             });
             drop(go);
             let second = second.join().expect("the take");
-            assert!(ask.join().expect("the ask"), "{name}: the ask's answer");
             assert_eq!(
                 since(&device, &before),
                 (0, 1),
                 "{name}: (allocated on its own thread, waited for the unit)"
             );
-            for block in [long, first, second] {
+            for block in [first, second] {
                 device.release_block(block).expect("a release");
             }
         });

@@ -431,7 +431,7 @@ pub(crate) fn free(core: &Core, object: Free) {
             core.counters.fall(Gauge::DeviceSamplers);
         }
         // SAFETY: no pending work reads the elements: the work committed before the release
-        // retired (`crate::memory::Wait`), and each command buffer that used the object held it.
+        // retired (`crate::reaching`), and each command buffer that used the object held it.
         Free::TextureIndex(at, elements) => unsafe {
             (core.arrays).vacate_texture(device, &core.counters, at, elements)
         },

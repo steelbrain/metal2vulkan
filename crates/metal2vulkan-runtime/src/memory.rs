@@ -12,6 +12,7 @@ use crate::error::{Error, Limit, Refusal, Unreplayable};
 use crate::fault::RangeKind;
 use crate::floor;
 use crate::places::Ranges;
+use crate::reaching::{Reaching, Wait};
 use crate::reaper::{Free, Job};
 use crate::submit_calls::SubmitCalls;
 use ash::vk;
@@ -184,69 +185,6 @@ impl Freed {
 /// ([`Gauges::texture_block_sparse_bytes`](crate::Gauges::texture_block_sparse_bytes),
 /// [`Gauges::private_take_sparse_bytes`](crate::Gauges::private_take_sparse_bytes)).
 pub(crate) const SPARSE: u64 = 16;
-
-/// What a release waits for before its memory, object or index goes: the command buffers
-/// committed before it that may reach a resource past what they keep
-/// (`crate::command::Gpu::unbound`), which may reach it with no handle of it, by address (a heap's buffers through an argument
-/// buffer, a `gpuAddress` stored in memory) or through set 1 (a heap's textures and sampler states
-/// by their resource IDs). Which of those resources such a command buffer reaches nothing names,
-/// so every release waits for each one committed before it, as on a device-wide mark. A command
-/// buffer that reaches only what it keeps is waited for by no release: what it keeps is not
-/// released before it retires. A reader past what it keeps may read another block's bytes by
-/// then, as on a Mac, but never memory or an object the device freed. Nothing is kept past the
-/// work in flight, and no command buffer committed after the release is waited for.
-#[derive(Clone, Copy, Debug)]
-pub(crate) enum Wait {
-    /// Every command buffer that reaches past what it keeps, committed up to this place in the
-    /// commit order, is to be submitted.
-    Commits(u64),
-    /// Then the submission of this progress value is to complete: the last that carried one of
-    /// them, or none (0).
-    Progress(u64),
-}
-
-impl Wait {
-    /// Whether the work it waits for completed, on the block-maker thread without the pool's
-    /// lock: a wait for commits moves on, once each of them is submitted, to the progress value
-    /// of the last submission that carried one of them (`Work::settled`).
-    fn over(&mut self, core: &Core) -> bool {
-        if let Wait::Commits(commits) = *self {
-            match core.work.settled(commits) {
-                Some(progress) => *self = Wait::Progress(progress),
-                None => return false,
-            }
-        }
-        matches!(*self, Wait::Progress(progress) if core.done.completed() >= progress)
-    }
-
-    /// The progress value of the submission it waits for: None where it waits for none, or has
-    /// not learned it yet.
-    fn progress(self) -> Option<u64> {
-        match self {
-            Wait::Progress(0) | Wait::Commits(_) => None,
-            Wait::Progress(progress) => Some(progress),
-        }
-    }
-}
-
-/// A release's mark: what it waits for, and the place in the commit order it was noted at (the
-/// last command buffer's committed by then that may reach past what it keeps), by which the
-/// releases waiting are ordered ([`Pool::release_marked`]).
-#[derive(Clone, Copy, Debug)]
-pub(crate) struct Mark {
-    wait: Wait,
-    commits: u64,
-}
-
-impl Mark {
-    /// The later of two marks: the one noted at the later place, `self` where they are level.
-    pub(crate) fn later(self, other: Mark) -> Mark {
-        match other.commits > self.commits {
-            true => other,
-            false => self,
-        }
-    }
-}
 
 /// When something became idle, or now: the host time ([`Pool::clock`]) and the device's events
 /// counted by then ([`Pool::event`]).
@@ -1228,11 +1166,9 @@ pub(crate) struct Pool {
     /// looks. Each event raises it before it adds to the count, so a pass that reads a count reads
     /// a time no older than its events'.
     last_event: AtomicU64,
-    /// The place in the commit order of the last command buffer committed that may reach past
-    /// what it keeps (`crate::command::Gpu::unbound`), which memory given back notes, and those not
-    /// yet retired.
-    unbound_commits: AtomicU64,
-    unbound_in_flight: AtomicU64,
+    /// The command buffers in flight that may reach past what they keep, which what is given back
+    /// waits for.
+    pub(crate) reaching: Reaching,
     /// The frees of the pool's ended so far, on any thread, whose `vkFreeMemory` returned
     /// ([`Freeing`]), counted under the pool's lock as each ends: an allocation reads it before its
     /// first call, and makes its second where it rose ([`allocate_spilling`]).
@@ -1281,8 +1217,8 @@ pub(crate) type Gate = (std::sync::mpsc::Sender<()>, std::sync::mpsc::Receiver<(
 /// For the device tests: where a thread meets a gate of the pool's list.
 #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
 pub(crate) enum GateAt {
-    /// A step of the idle rule ([`idle_step`]) with the pool's lock dropped, before it learns
-    /// whether an allocation's wait is over.
+    /// A step of the idle rule ([`idle_step`]) that freed no allocation, with the pool's lock
+    /// dropped, before its look at the staging regions.
     Window,
     /// A foreground take with no fit, before it reserves a make.
     Miss,
@@ -1291,10 +1227,8 @@ pub(crate) enum GateAt {
     Failed,
     /// This block's give-back ([`Pool::give_back`]), before it takes the pool's lock.
     GiveBack(BlockId),
-    /// A release's mark ([`Pool::mark`]), between its two reads.
-    Mark,
-    /// The block-maker thread with the oldest release waiting out of its queue and the pool's lock
-    /// dropped ([`ripe`]), before it learns whether its wait is over.
+    /// The block-maker thread with a release whose wait is over out of its queue and the pool's
+    /// lock dropped, before it hands it on.
     Held,
     /// The cut of an idle recorder ([`crate::record::Recorders::cut_idle`]), the recorder out of
     /// the idle ones, before the driver's calls.
@@ -1504,12 +1438,11 @@ struct State {
     /// Memory of its own other threads' objects held, given back for the block-maker thread to
     /// free.
     loose: VecDeque<Loose>,
-    /// Objects and indices released while work was in flight, each with its [`Wait`] and the
-    /// place in the commit order its mark was noted at ([`Mark`]), in the order of those, for the
-    /// block-maker thread to hand to the reaper ([`Pool::release`]).
-    held: VecDeque<((Free, u64), Wait)>,
-    /// The block-maker has the last entry of [`held`](Self::held) out of the queue. Until it
-    /// restores the entry or hands it on, a later release must still queue behind it.
+    /// Objects and indices released while work was in flight, each with its [`Wait`], in the
+    /// order of those, for the block-maker thread to hand to the reaper ([`Pool::release`]).
+    held: VecDeque<(Free, Wait)>,
+    /// The block-maker has the last entry of [`held`](Self::held) out of the queue. Until it has
+    /// handed it on, a later release must still queue behind it.
     handing_off_release: bool,
     /// Per class, the block-maker thread could not make the last allocation it tried. It tries
     /// again after the class's next take or give-back.
@@ -1572,7 +1505,7 @@ struct State {
     shares: [Share; 2],
     /// Of [`held`](Self::held) and [`owned`](Self::owned), in that order, the entries waiting
     /// behind a command buffer committed and not yet submitted as the block-maker thread last
-    /// looked ([`ripe`]), which
+    /// looked ([`oldest_over`]), which
     /// [`Gauges::releases_behind_unsubmitted`](crate::Gauges::releases_behind_unsubmitted) sums.
     behind: [u64; 2],
     /// The bytes of the consumer's blocks in the Private units, the pool's share of
@@ -1805,8 +1738,7 @@ impl Pool {
             last_end: AtomicU64::new(0),
             // The quiet time runs from the device's making.
             last_event: AtomicU64::new(crate::host_time()),
-            unbound_commits: AtomicU64::new(0),
-            unbound_in_flight: AtomicU64::new(0),
+            reaching: Reaching::new(),
             frees_done: AtomicU64::new(0),
             #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
             rounds: AtomicU64::new(0),
@@ -1839,8 +1771,7 @@ impl Pool {
     pub(crate) fn committed(&self, seq: u64, unbound: bool, at: u64) {
         self.in_flight.fetch_add(1, Ordering::SeqCst);
         if unbound {
-            self.unbound_in_flight.fetch_add(1, Ordering::SeqCst);
-            self.unbound_commits.fetch_max(seq, Ordering::SeqCst);
+            self.reaching.committed(seq);
         }
         self.event(at);
     }
@@ -1907,18 +1838,15 @@ impl Pool {
         self.in_flight.load(Ordering::SeqCst)
     }
 
-    /// A command buffer committed retired, completed or ended; `unbound` as it was committed
-    /// ([`committed`](Self::committed)). Each notes when it ended, before it leaves the count, so
-    /// a thread that reads none in flight reads the last one's end too; the last one in flight
-    /// wakes the calls waiting for none to be ([`await_retired`](Self::await_retired)), and the
-    /// block-maker thread, whose quiet time may start from then ([`QUIET_NANOS`]), where it does not
-    /// sleep to such a time already ([`sleeps_to_quiet`](Self::sleeps_to_quiet)). The end leaves the
-    /// count before it reads either, and each is set or cleared before its thread reads the count,
-    /// so the end wakes a thread that read it in flight.
-    pub(crate) fn ended(&self, unbound: bool) {
-        if unbound {
-            self.unbound_in_flight.fetch_sub(1, Ordering::SeqCst);
-        }
+    /// A command buffer committed retired, completed or ended. Each notes when it ended, before it
+    /// leaves the count, so a thread that reads none in flight reads the last one's end too; the
+    /// last one in flight wakes the calls waiting for none to be
+    /// ([`await_retired`](Self::await_retired)), and the block-maker thread, whose quiet time may
+    /// start from then ([`QUIET_NANOS`]), where it does not sleep to such a time already
+    /// ([`sleeps_to_quiet`](Self::sleeps_to_quiet)). The end leaves the count before it reads
+    /// either, and each is set or cleared before its thread reads the count, so the end wakes a
+    /// thread that read it in flight.
+    pub(crate) fn ended(&self) {
         self.last_end.fetch_max(self.clock(), Ordering::SeqCst);
         let last = self.in_flight.fetch_sub(1, Ordering::SeqCst) == 1;
         let wanted = || {
@@ -1960,7 +1888,7 @@ impl Pool {
     /// ([`free_idle_inline`]), and waits for its answer up to `deadline`: true once a pass of the
     /// thread that began after the ask has found nothing more to free, false at the deadline or
     /// where the thread is stopped. An allocation whose work is not yet complete stays. The caller
-    /// holds no work lock, which the pass takes (`Wait::over`).
+    /// holds no work lock, which the pass takes ([`crate::submit::Work::idle_region`]).
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     pub(crate) fn free_idle_now(&self, deadline: Instant) -> bool {
         let mut state = self.lock();
@@ -2020,34 +1948,6 @@ impl Pool {
         self.frees_done() > since
     }
 
-    /// What memory given back now waits for: every command buffer committed so far that may reach
-    /// past what it keeps, nothing where none is in flight.
-    fn noted(&self) -> Wait {
-        match self.unbound_in_flight.load(Ordering::SeqCst) {
-            0 => Wait::Progress(0),
-            _ => Wait::Commits(self.unbound_commits.load(Ordering::SeqCst)),
-        }
-    }
-
-    /// What a release noted now waits for, with the place in the commit order it is noted at
-    /// ([`Mark`]): the last command buffer's that may reach past what it keeps. The place is read
-    /// first, and the mark waits for the command buffers up to it, or for nothing where none is in
-    /// flight after: each command buffer the place counts was counted in flight before it
-    /// ([`committed`](Self::committed)), so a mark never waits for nothing at a place that counts
-    /// a command buffer still in flight, and the later of two marks ([`Mark::later`]) waits for
-    /// every command buffer either does.
-    pub(crate) fn mark(&self) -> Mark {
-        let commits = self.unbound_commits.load(Ordering::SeqCst);
-        // The device tests' gate between the two reads, where they set one.
-        #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-        self.meet(|at| matches!(at, GateAt::Mark));
-        let wait = match self.unbound_in_flight.load(Ordering::SeqCst) {
-            0 => Wait::Progress(0),
-            _ => Wait::Commits(commits),
-        };
-        Mark { wait, commits }
-    }
-
     /// The program let go of `object` (a texture's or a sampler state's index, views, image or
     /// sampler), which work committed before now may reach with no handle of it, through set 1:
     /// it goes once that work retired ([`Wait`]): an index on the block-maker thread, an object
@@ -2059,17 +1959,15 @@ impl Pool {
     }
 
     /// As [`release`](Self::release), for `object` the program let go of at `marked` where that
-    /// is Some, noted then ([`mark`](Self::mark)): an image whose last holder, which kept it for
+    /// is Some, noted then ([`Reaching::noted`]): an image whose last holder, which kept it for
     /// its own work (an upload, a command buffer), let it go once that work retired. It waits for
     /// the work committed before the program let go, not for later commits, which cannot reach
-    /// it, and goes among the releases waiting in the order of their marks' commits, after those
-    /// noted at as many.
-    pub(crate) fn release_marked(&self, core: &Core, object: Free, marked: Option<Mark>) {
+    /// it, and goes among the releases waiting in the order of their waits, after its equals.
+    pub(crate) fn release_marked(&self, core: &Core, object: Free, marked: Option<Wait>) {
         // The device tests' gate for a release of this kind, where they set one.
         #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
         self.meet(|at| matches!(at, GateAt::Release(of) if of(&object)));
-        let wait = marked.map_or_else(|| self.noted(), |mark| mark.wait);
-        let now = matches!(wait, Wait::Progress(0));
+        let now = (self.reaching).over(marked.unwrap_or_else(|| self.reaching.noted()));
         if now
             && matches!(
                 object,
@@ -2087,12 +1985,12 @@ impl Pool {
             drop(state);
             return core.reaper.give(Job::Free(object));
         }
-        // Noted under the lock, or placed by the commits it was noted at, the marks rise along
-        // the queue, and a later mark waits for no less: the entries whose waits are over are its
-        // first, which the block-maker thread hands on in one pass.
-        let mark = marked.unwrap_or_else(|| self.mark());
-        let at = (state.held).partition_point(|&((_, commits), _)| commits <= mark.commits);
-        state.held.insert(at, ((object, mark.commits), mark.wait));
+        // Noted under the lock, or placed by what it was noted at, the waits rise along the queue:
+        // the entries whose waits are over are its first, which the block-maker thread hands on in
+        // one pass.
+        let wait = marked.unwrap_or_else(|| self.reaching.noted());
+        let at = (state.held).partition_point(|&(_, other)| other <= wait);
+        state.held.insert(at, (object, wait));
         self.counters.rise(Gauge::ReleasesWaiting);
         self.wake(&mut state);
     }
@@ -2153,20 +2051,6 @@ impl Pool {
             Ok((state, _)) => state,
             Err(poisoned) => poisoned.into_inner().0,
         }
-    }
-
-    /// For the device tests: the command buffers committed and not yet retired that may reach
-    /// past what they keep (`crate::command::Gpu::unbound`).
-    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-    pub(crate) fn unbound_in_flight(&self) -> u64 {
-        self.unbound_in_flight.load(Ordering::SeqCst)
-    }
-
-    /// For the device tests: the place in the commit order of the last command buffer committed
-    /// that may reach past what it keeps, which a release made now notes while one is in flight.
-    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-    pub(crate) fn unbound_commits(&self) -> u64 {
-        self.unbound_commits.load(Ordering::SeqCst)
     }
 
     /// For the device tests: whether the class holds a wholly free unit ([`State::whole`]), so
@@ -2660,7 +2544,7 @@ impl Pool {
                 placed: 0,
                 texture: false,
                 idle_since: self.stamp(),
-                wait: Wait::Progress(0),
+                wait: Wait::default(),
                 made: (0, 0),
                 retiring: false,
                 reused: false,
@@ -2947,7 +2831,7 @@ impl Pool {
         let end = wanted.saturating_add(len);
         (state.allocations.iter().flatten())
             .filter(|a| a.live == 0 && a.address < end && wanted < a.address + a.len)
-            .map(|a| (a.class, a.memory, a.idle_since, a.wait))
+            .map(|a| (a.class, a.memory))
             .collect()
     }
 
@@ -2966,15 +2850,10 @@ impl Pool {
                 unsafe { free_loose(core, block) };
                 free.ended();
             }
-            for (class, memory, since, mut wait) in met {
-                // Off the lock, as the idle rule learns it: the work lock is taken under it.
-                if !wait.over(core) {
-                    continue;
-                }
+            for (class, memory) in met {
                 let mut state = self.lock();
-                // Still in the idle time whose wait was read: no take landed in it since.
                 let idle = (state.find(class, memory))
-                    .is_some_and(|a| a.live == 0 && a.idle_since == since);
+                    .is_some_and(|a| a.live == 0 && self.reaching.over(a.wait));
                 let Some(allocation) = idle.then(|| state.take_out(class, memory)).flatten() else {
                     continue;
                 };
@@ -3145,7 +3024,7 @@ impl Pool {
                 // Noted under the lock, by the give-back that makes it idle: each earlier
                 // give-back of its blocks held the lock before this one, so the work committed
                 // before any of them was committed before this read, which waits for it.
-                allocation.wait = self.noted();
+                allocation.wait = self.reaching.noted();
                 allocation.retiring = allocation.spilled;
                 allocation.reused = false;
             }
@@ -3171,7 +3050,7 @@ impl Pool {
     fn give_back_own(&self, given: Given) {
         // Noted under the lock, as a release's ([`release`](Self::release)).
         let mut state = self.lock();
-        let wait = self.noted();
+        let wait = self.reaching.noted();
         // Counted under the lock, before the block-maker thread can take it.
         self.counters.rise(Gauge::ReleasesWaiting);
         self.counters.given_back(given.memory.len);
@@ -3795,24 +3674,17 @@ pub(crate) fn run(core: Arc<Core>) {
         // its other work while releases keep coming.
         let mut handed = false;
         for _ in 0..=state.held.len() {
-            let object;
-            (state, object) = ripe(
-                &core,
-                state,
-                |state| &mut state.held,
-                HELD,
-                &mut held,
-                |a, b| a.1 < b.1,
-                |_| true,
-            );
-            let Some(((object, _), _)) = object else {
-                // The oldest still waits, or none is left; else an earlier one came meanwhile.
-                if held || state.held.is_empty() {
-                    break;
-                }
-                continue;
-            };
+            let oldest = state.held.front().map(|&(_, wait)| wait);
+            if !oldest_over(&core, &mut state, oldest, HELD, &mut held) {
+                break;
+            }
+            let (object, _) = state.held.pop_front().expect("the oldest is over");
+            state.handing_off_release = state.held.is_empty();
+            pool.tell(&state);
             drop(state);
+            // The device tests' gate for the releases' queue, where they set one.
+            #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+            pool.meet(|at| matches!(at, GateAt::Held));
             // An index goes here, before the gauge falls, so every released index is vacated
             // once nothing waits; an object goes to the reaper.
             match object {
@@ -3838,35 +3710,34 @@ pub(crate) fn run(core: Arc<Core>) {
             if handed {
                 break 'given true;
             }
-            let own;
-            (state, own) = ripe(
-                &core,
-                state,
-                |state| &mut state.owned,
-                OWNED,
-                &mut held,
-                |_, _| false,
-                |given| {
-                    binding = !bound(&core, &given.memory);
-                    settling = !binding && !core.settle.over(&core, given.made);
-                    !binding && !settling
-                },
-            );
-            if binding {
-                core.counters.count(Metric::SparseBindReads);
-                bind_since.get_or_insert_with(crate::host_time);
-            }
-            if let Some((given, free)) = own {
+            let oldest = state.owned.front().map(|&(_, wait)| wait);
+            if oldest_over(&core, &mut state, oldest, OWNED, &mut held) {
+                // A free in flight from this hold of the lock, which takes it out: this thread
+                // alone takes from the queue, so it goes back first where it is not freed.
+                let (given, wait) = state.owned.pop_front().expect("the oldest is over");
+                let free = Freeing::begin(pool, &mut state);
                 drop(state);
-                if let Some(since) = bind_since.take() {
-                    (core.counters).bind_pending(crate::host_time().saturating_sub(since));
+                binding = !bound(&core, &given.memory);
+                settling = !binding && !core.settle.over(&core, given.made);
+                if binding {
+                    core.counters.count(Metric::SparseBindReads);
+                    bind_since.get_or_insert_with(crate::host_time);
                 }
-                let len = given.memory.len;
-                free_own(&core, given, free);
-                core.counters.fall(Gauge::ReleasesWaiting);
-                core.counters.fall_by(Gauge::UnfreedBytes, len);
+                if !binding && !settling {
+                    if let Some(since) = bind_since.take() {
+                        (core.counters).bind_pending(crate::host_time().saturating_sub(since));
+                    }
+                    let len = given.memory.len;
+                    free_own(&core, given, Some(free));
+                    core.counters.fall(Gauge::ReleasesWaiting);
+                    core.counters.fall_by(Gauge::UnfreedBytes, len);
+                    state = pool.lock();
+                    break 'given true;
+                }
+                drop(free);
+                held = true;
                 state = pool.lock();
-                break 'given true;
+                state.owned.push_front((given, wait));
             }
             let freed;
             (state, freed) = loose_step(&core, state);
@@ -3898,7 +3769,7 @@ pub(crate) fn run(core: Arc<Core>) {
         let step;
         (state, step) = idle_step(&core, state, pass, &mut held);
         let mut wake = match step {
-            Idle::Freed | Idle::Recheck => continue,
+            Idle::Freed => continue,
             Idle::Wake(wake) => wake,
         };
         if binding || settling {
@@ -3938,16 +3809,16 @@ pub(crate) fn run(core: Arc<Core>) {
                 continue;
             }
         }
-        // A wake given since the pass began, while it had the lock dropped (`ripe`, `idle_step`,
-        // a free or a make), met no thread waiting: the next pass answers it. Held from here to the
+        // A wake given since the pass began, while it had the lock dropped (`idle_step`, a free
+        // or a make), met no thread waiting: the next pass answers it. Held from here to the
         // wait, the lock lets no later wake in before the thread waits for it.
         if state.wakes != wakes {
             continue;
         }
         // A pass that holds a free sleeps through no retirement round it has not seen: `held` is
-        // set only after `ripe` or `idle_step` stored `awaiting` true and before their `Wait::over`
-        // read, so a round before that store is seen by that read, and a round after it takes the
-        // lock in `Pool::retired` and wakes the thread, counted.
+        // set only after `oldest_over` or `idle_step` stored `awaiting` true and before their
+        // `Reaching::over` read, so a round before that store is seen by that read, and a round
+        // after it takes the lock in `Pool::retired` and wakes the thread, counted.
         pool.awaiting.store(held, Ordering::SeqCst);
         // A class whose make the host-memory limit refused is looked at again as the device's work
         // ends: what the work held may have left the charge.
@@ -4000,9 +3871,8 @@ fn make_unit<'a>(
 /// again once no replay runs and the device's next event came ([`State::replaying`]).
 pub(crate) struct Replaying<'a>(&'a Pool);
 
-/// An idle allocation a replay frees ([`Pool::clear`]): its class, its memory, when it went idle,
-/// and the wait noted then.
-type Met = (MemoryClass, vk::DeviceMemory, Stamp, Wait);
+/// An idle allocation a replay frees ([`Pool::clear`]): its class and its memory.
+type Met = (MemoryClass, vk::DeviceMemory);
 
 impl Drop for Replaying<'_> {
     fn drop(&mut self) {
@@ -4039,79 +3909,32 @@ const HELD: usize = 0;
 /// [`State::behind`]'s place of the imported and exported blocks given back.
 const OWNED: usize = 1;
 
-/// The oldest entry of a queue of memory given back, taken out where its [`Wait`] is over and
-/// `ready` holds for it. If an earlier release arrived while the pool's lock was dropped for
-/// the checks, restore the entry in order and let the next pass check the new head. Otherwise
-/// an entry still waiting stays first and sets `held`. Only releases can come before it
-/// (`earlier`): blocks join at the back. The waits rise by their marks' commits for releases
-/// ([`Mark`]), and a later one waits for no less, so no entry behind one that holds is over: the
-/// thread, taking one after another, hands on each that is in one pass ([`run`]). Where the oldest still
-/// waits for a command buffer to be submitted ([`Wait::Commits`]), every entry of the queue waits
-/// behind it: their count goes to [`State::behind`] at `slot`, and 0 where the queue is empty or
-/// its oldest waits for no submission. For the queue of memory to free ([`OWNED`]), the
-/// oldest is a free in flight from the hold of the pool's lock that took it out ([`Freeing`]),
-/// which the entry taken out carries; one that goes back ends it with no free.
-fn ripe<'a, T>(
-    core: &'a Core,
-    mut state: MutexGuard<'a, State>,
-    queue: fn(&mut State) -> &mut VecDeque<(T, Wait)>,
+/// Whether the wait of the oldest entry of a queue of what was given back, `oldest`, is over
+/// ([`Reaching::over`]), for the block-maker thread to take it out; false where the queue is empty.
+/// One that waits sets `held`: the waits rise along each queue, so no entry behind it is over
+/// either. Where it waits for a command buffer the submit side still holds
+/// ([`Reaching::unsubmitted`]), every entry of the queue waits behind that: their count goes to
+/// [`State::behind`] at `slot`, and 0 where the queue is empty or its oldest waits for the GPU
+/// alone.
+fn oldest_over(
+    core: &Core,
+    state: &mut State,
+    oldest: Option<Wait>,
     slot: usize,
     held: &mut bool,
-    earlier: impl Fn(&T, &T) -> bool,
-    ready: impl FnOnce(&T) -> bool,
-) -> (MutexGuard<'a, State>, Option<(T, Option<Freeing<'a>>)>) {
-    let Some((item, mut wait)) = queue(&mut state).pop_front() else {
-        state.set_behind(&core.counters, slot, 0);
-        return (state, None);
-    };
-    if slot == HELD {
-        state.handing_off_release = state.held.is_empty();
-    }
-    let free = (slot == OWNED).then(|| state.free_begin(&core.pool.counters));
-    core.pool.tell(&state);
+) -> bool {
+    // Before the read (`run`).
     core.pool.awaiting.store(true, Ordering::SeqCst);
-    drop(state);
-    // The device tests' gate for the releases' queue, where they set one.
-    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-    if slot == HELD {
-        core.pool.meet(|at| matches!(at, GateAt::Held));
-    }
-    let over = wait.over(core) && ready(&item);
-    let mut state = core.pool.lock();
-    // A last image holder may have queued an older mark while the lock was dropped.
-    // Put the checked release after those marks but before all equal ones, keeping any
-    // progress it learned. The insertion advanced state.wakes, so the maker checks
-    // the new head before sleeping, even if the checked release was ready too.
-    let items = queue(&mut state);
-    let before = |(other, _): &(T, Wait)| earlier(other, &item);
-    if slot == HELD && items.front().is_some_and(before) {
-        let at = items.partition_point(before);
-        items.insert(at, (item, wait));
-        state.handing_off_release = false;
-        return (state, None);
-    }
-    if over {
-        return (
-            state,
-            Some((item, free.map(|id| Freeing::of(&core.pool, id)))),
-        );
-    }
-    if let Some(id) = free {
-        state.free_end(&core.pool.counters, id);
-        core.pool.changed.notify_all();
-    }
-    if slot == HELD {
-        state.handing_off_release = false;
-    }
-    let unsubmitted = matches!(wait, Wait::Commits(_));
-    queue(&mut state).push_front((item, wait));
-    let behind = match unsubmitted {
-        true => queue(&mut state).len() as u64,
+    let reaching = &core.pool.reaching;
+    let waits = oldest.filter(|&wait| !reaching.over(wait));
+    let behind = match waits.is_some_and(|wait| reaching.unsubmitted(wait)) {
+        true if slot == HELD => state.held.len(),
+        true => state.owned.len(),
         false => 0,
     };
-    state.set_behind(&core.counters, slot, behind);
-    *held = true;
-    (state, None)
+    state.set_behind(&core.counters, slot, behind as u64);
+    *held |= waits.is_some();
+    oldest.is_some() && waits.is_none()
 }
 
 /// What a step of the idle rule did ([`idle_step`]).
@@ -4119,9 +3942,6 @@ enum Idle {
     /// It freed one thing: command buffers of an idle recorder, a preprocess region,
     /// a parameter ring block, an idle allocation or a staging region.
     Freed,
-    /// The selection changed during the wait. The next pass checks its own candidate before
-    /// answering a request to free idle memory.
-    Recheck,
     /// It freed nothing: the next is due at this wake, or nothing it weighs is idle (no part).
     Wake(Wake),
 }
@@ -4135,10 +3955,7 @@ enum Idle {
 /// else a staging region that is due ([`crate::submit::Work::idle_region`]): a further one that
 /// has had no span live for the quiet time, or at once for a call short of memory, and, once the
 /// device is quiet and holds no block of the pool, the first too. The pool's lock is dropped for
-/// each free, and to learn whether an allocation's wait is over (`Wait::over`): the allocation goes
-/// only where it is still in the idle time whose wait was checked, by its stamp, and the rule
-/// still selects it. A change of candidate starts a new pass with that candidate's wait, even
-/// where the previous wait has not finished. In the block-maker thread's
+/// each free and for the look at the staging regions. In the block-maker thread's
 /// pass ([`run`]), and in the pass of a call that failed for want of memory, on its own thread
 /// ([`free_idle_inline`]).
 fn idle_step<'a>(
@@ -4187,38 +4004,13 @@ fn idle_step<'a>(
     let mut gone = None;
     for class in MemoryClass::ALL {
         let due = match pool.rule(&state, class, pass) {
-            Rule::Free(memory, _) => {
-                let Some((id, since, mut wait)) =
-                    (state.find(class, memory)).map(|a| (a.id, a.idle_since, a.wait))
-                else {
+            Rule::Free(memory, cause) => {
+                let Some(wait) = state.find(class, memory).map(|a| a.wait) else {
                     continue;
                 };
+                // Before the read (`run`).
                 pool.awaiting.store(true, Ordering::SeqCst);
-                drop(state);
-                // The device tests' gate in this window, where they set one.
-                #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-                pool.meet(|at| matches!(at, GateAt::Window));
-                let over = wait.over(core);
-                state = pool.lock();
-                // Its idle time is the one the wait was read in while its stamp is the same: a
-                // take counts one of the device's events under the lock, so the give-back that
-                // makes it idle again stamps a later idle time, with the wait it noted.
-                let Some(allocation) = state.find(class, memory) else {
-                    return (state, Idle::Recheck);
-                };
-                if allocation.id != id || allocation.idle_since != since || allocation.live != 0 {
-                    return (state, Idle::Recheck);
-                }
-                allocation.wait = wait;
-                // A take elsewhere can make this the reserve or bring the idle bytes below
-                // the bound. A returned spill takes priority even over an unfinished wait.
-                let Rule::Free(current, cause) = pool.rule(&state, class, pass) else {
-                    return (state, Idle::Recheck);
-                };
-                if current != memory {
-                    return (state, Idle::Recheck);
-                }
-                if !over {
+                if !pool.reaching.over(wait) {
                     *held = true;
                     continue;
                 }
@@ -4237,9 +4029,12 @@ fn idle_step<'a>(
         let first = pass == Pass::Quiet && !state.holds_blocks();
         // Without the pool's lock, which the staging lock is never taken under. A further region's
         // spans retire in a retirement round, which wakes the thread where `held` is set: stored
-        // before the region's look at the completed work, as `ripe` stores it.
+        // before the region's look at the completed work, as `oldest_over` stores it.
         drop(state);
         pool.awaiting.store(true, Ordering::SeqCst);
+        // The device tests' gate in this window, where they set one.
+        #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+        pool.meet(|at| matches!(at, GateAt::Window));
         let region = match core.work.idle_region(core, pass, first, held) {
             Some(Ok(region)) => region,
             Some(Err(due)) => return (pool.lock(), Idle::Wake(wake.min(due))),
@@ -4282,11 +4077,6 @@ impl<'a> Freeing<'a> {
     fn begin(pool: &'a Pool, state: &mut State) -> Freeing<'a> {
         let id = state.free_begin(&pool.counters);
         pool.tell(state);
-        Freeing::of(pool, id)
-    }
-
-    /// The free in flight that `id` numbers ([`State::free_begin`]).
-    fn of(pool: &'a Pool, id: u64) -> Freeing<'a> {
         Freeing {
             pool,
             id,
@@ -4357,8 +4147,8 @@ pub(crate) fn free_ahead_of_retry(core: &Core) {
 /// until teardown. Each of its frees waits out the submit calls inside the driver as the previous
 /// memory call returned, as the block-maker thread's do ([`Paced`]), and counts in
 /// [`Pool::frees_done`] as it ends. The caller holds neither the pool's lock nor the work lock,
-/// which a step takes to learn what an allocation given back under work waits for (`Wait::over`);
-/// each free, and its wait for the submit calls, runs with the pool's lock dropped ([`idle_step`]).
+/// which a step takes to look at the staging regions ([`crate::submit::Work::idle_region`]); each
+/// free, and its wait for the submit calls, runs with the pool's lock dropped ([`idle_step`]).
 fn free_idle_inline(core: &Core) {
     let _paced = Paced::here(core);
     let mut state = core.pool.lock();
@@ -4676,7 +4466,7 @@ fn make_allocation(
         texture: false,
         idle_since: core.pool.stamp(),
         made: (0, 0),
-        wait: Wait::Progress(0),
+        wait: Wait::default(),
         retiring: false,
         reused: false,
         ahead: false,
@@ -5497,7 +5287,7 @@ fn free_idle(core: &Core, allocation: Allocation, cause: Cause) {
 /// and whose unmap has run. Freeing the memory also unmaps the runtime's own mapping of it.
 fn free_allocation(core: &Core, allocation: Allocation) {
     let in_flight = core.pool.in_flight();
-    (core.spans).freed(allocation.buffer, in_flight, allocation.wait.progress());
+    (core.spans).freed(allocation.buffer, in_flight, allocation.wait.place());
     // SAFETY: no GPU work uses the buffer or the memory: a command buffer or upload that uses a
     // block holds it until it retires.
     unsafe {
@@ -5530,13 +5320,12 @@ pub(crate) fn free_given_back(core: &Core, deadline: Option<Instant>) {
             };
             own
         };
-        let mut still = wait;
-        if !(still.over(core)
+        if !(core.pool.reaching.over(wait)
             && bound(core, &given.memory)
             && core.settle.now(core, given.made, deadline))
         {
             let mut state = core.pool.lock();
-            state.owned.push_front((given, still));
+            state.owned.push_front((given, wait));
             return;
         }
         let len = given.memory.len;
@@ -5560,11 +5349,7 @@ pub(crate) fn free_all(core: &mut Core) {
         core.counters
             .fall_by(Gauge::ReleasesBehindUnsubmitted, behind);
         state.behind = [0; 2];
-        state
-            .held
-            .drain(..)
-            .map(|((object, _), _)| object)
-            .collect()
+        state.held.drain(..).map(|(object, _)| object).collect()
     };
     for object in held {
         core.counters.fall(Gauge::ReleasesWaiting);
@@ -5616,7 +5401,3 @@ pub(crate) fn free_all(core: &mut Core) {
         free_allocation(core, allocation);
     }
 }
-
-#[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-#[path = "tests/retirement.rs"]
-mod retirement_tests;

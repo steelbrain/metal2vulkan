@@ -660,7 +660,7 @@ pub(crate) struct Gpu {
     /// One of its commands may reach a resource past the objects it keeps ([`Gpu::kept`]), one no
     /// encoder call named, through an address or a resource ID that memory holds
     /// ([`Building::reaches_unbound`]). A release waits for every such command buffer
-    /// committed before it, and for no other (`crate::memory::Wait`): what a command buffer keeps
+    /// committed before it, and for no other (`crate::reaching`): what a command buffer keeps
     /// is not released before it retires.
     pub(crate) unbound: bool,
 }
@@ -849,6 +849,12 @@ pub(crate) struct Pending {
 }
 
 impl Pending {
+    /// Its place in the commit order where it may reach past what it keeps, which releases made
+    /// after its commit wait for ([`crate::reaching`]).
+    pub(crate) fn reaches(&self) -> Option<u64> {
+        self.gpu.unbound.then_some(self.seq)
+    }
+
     /// How many of its pair's two queries the segments it has passed to the GPU write, the start
     /// first, none where it runs untimed: the start in the first segment with commands, the end
     /// in the last segment, which its commit gave commands unless the command buffer has nothing
@@ -857,9 +863,10 @@ impl Pending {
     /// but where it withdraws a command buffer (`submit::withdraw`), which ends `OutOfMemory`
     /// with none of that submission's segments of it sent, their timestamps' writes among them. An
     /// earlier submission's segments ran: the start counts where one of those holds it. So its
-    /// retirement resets each query a submission wrote and no other (`times::reset`). At a loss the command buffer ends `DeviceLost`, its timestamps never
-    /// read. So the completion thread reads, with no wait, only queries of a submission it saw
-    /// complete (`readback::timestamps`), which wrote both unless the device cancelled it.
+    /// retirement resets each query a submission wrote and no other (`times::reset`). At a loss the
+    /// command buffer ends `DeviceLost`, its timestamps never read. So the completion thread reads,
+    /// with no wait, only queries of a submission it saw complete (`readback::timestamps`), which
+    /// wrote both unless the device cancelled it.
     pub(crate) fn stamps_written(&self) -> u32 {
         if !self.timed {
             return 0;
@@ -1505,7 +1512,7 @@ impl CommandBuffer {
         }
         let seq = work.seq();
         // What is given back from now waits for this command buffer where it may reach past what
-        // it keeps (`crate::memory::Wait`).
+        // it keeps (`crate::reaching`).
         core.pool
             .committed(seq, gpu.unbound, state.times.kernel_start);
         let pending = Pending {
@@ -4048,8 +4055,7 @@ pub(crate) fn retire(
             coherence.retired(reach);
         }
     }
-    // What was released while it was in flight may go (`crate::memory::Wait`).
-    core.pool.ended(gpu.unbound);
+    core.pool.ended();
     let (stamps, stages) = {
         let mut state = lock(&inner.state);
         // One whose timestamps were read has the times they place, as Metal reports the run of a

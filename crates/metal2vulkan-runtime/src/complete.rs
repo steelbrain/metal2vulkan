@@ -197,6 +197,7 @@ impl Retiree {
     /// `held` and `last` as the fields say, `last` its own value where it is `None`.
     fn command((cb, pending, error): Ended, held: Option<u64>, last: Option<u64>) -> Retiree {
         let written = pending.stamps_written();
+        let reaches = pending.reaches();
         let Pending {
             value,
             gpu,
@@ -213,9 +214,15 @@ impl Retiree {
                 handlers,
                 error,
                 written,
+                reaches,
             },
         }
     }
+}
+
+/// The places of those of `ended` that may reach past what they keep ([`crate::reaching`]).
+fn reaching(ended: &[Ended]) -> impl Iterator<Item = u64> + '_ {
+    (ended.iter()).filter_map(|(_, pending, _)| pending.reaches())
 }
 
 impl DoneState {
@@ -242,6 +249,8 @@ enum Item {
         error: Option<CommandBufferError>,
         /// How many of its two queries a submission wrote.
         written: u32,
+        /// Its place where it may reach past what it keeps ([`Pending::reaches`]).
+        reaches: Option<u64>,
     },
     Upload(Box<Upload>),
     /// A Managed buffer's copy-in the submission took (`crate::capture`).
@@ -653,6 +662,7 @@ impl Done {
     /// earlier one is left to wait ([`wake`](Self::wake)) and reads the event as it wakes for that.
     pub(crate) fn submitted(
         &self,
+        core: &Core,
         sent: Sent,
         uploads: Vec<Upload>,
         copy_ins: Vec<CopyIn>,
@@ -663,6 +673,7 @@ impl Done {
         let (held, last) = (held.then_some(value), value);
         let ends = |(_, pending, _): &Finished| pending.value == value;
         let part = uploads.is_empty() && copy_ins.is_empty() && !finished.iter().any(ends);
+        core.pool.reaching.handed_over(reaching(&finished));
         let mut state = self.lock();
         let retiree = |item| Retiree {
             value,
@@ -693,10 +704,11 @@ impl Done {
     /// it ended: each retires once what it had in flight completes, at once where it had nothing
     /// in flight. One that retires no earlier than the oldest work in flight, which the thread
     /// already waits for, leaves it to wait ([`wake`](Self::wake)).
-    pub(crate) fn end_all(&self, ended: Vec<Ended>) {
+    pub(crate) fn end_all(&self, core: &Core, ended: Vec<Ended>) {
         if ended.is_empty() {
             return;
         }
+        core.pool.reaching.handed_over(reaching(&ended));
         let mut state = self.lock();
         let front = state.flight.front().map(|retiree| retiree.value);
         let mut flight_only = true;
@@ -827,6 +839,7 @@ impl Retiree {
                 handlers,
                 error,
                 written,
+                reaches: _,
             } => {
                 command::retire(core, cb, gpu, handlers, error, written, completion);
                 Recycle::default()
@@ -1176,9 +1189,8 @@ fn round<'a>(core: &'a Arc<Core>, rounds: &mut Rounds) -> Option<MutexGuard<'a, 
             // Nothing is pending once the device is idle, which a lost device reaches at once:
             // what was in flight before the idle wait no longer uses what it held, a lost
             // device's wait answering as its success does for that. Its values are marked
-            // completed before it retires, as the GPU's are, so what waits for them goes
-            // (`memory::Wait`). One submitted during the wait stays in flight for the next
-            // round's own idle wait.
+            // completed before it retires, as the GPU's are, so what waits for them goes. One
+            // submitted during the wait stays in flight for the next round's own idle wait.
             drop(state);
             #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
             done.enter("the lost device's idle wait (vkDeviceWaitIdle)".to_owned());
@@ -1280,6 +1292,12 @@ fn round<'a>(core: &'a Arc<Core>, rounds: &mut Rounds) -> Option<MutexGuard<'a, 
         core.work.completed(reached);
         #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
         done.enter("pool.retired".to_owned());
+        // What was released while they were in flight may go (`crate::reaching`), before the
+        // pool's thread that frees it is woken.
+        (core.pool.reaching).retired(retire.iter().filter_map(|retiree| match retiree.item {
+            Item::Command { reaches, .. } => reaches,
+            _ => None,
+        }));
         core.pool.retired();
         // Handlers and listeners run with no lock held.
         // Each completed command buffer's timestamps are placed on the host clock by the

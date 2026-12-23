@@ -558,21 +558,18 @@ fn a_shared_allocation_out_of_memory_goes_on_its_retry_while_the_block_maker_is_
 }
 
 /// (h) An ask to free every idle allocation now (`Pool::free_idle_now`) made while the block-maker
-/// thread's pass for an earlier ask has the pool's lock dropped, to learn whether an idle
-/// allocation's wait is over (held there by the test's gate, `GateAt::Window`): a take lands
-/// in that allocation meanwhile, so the pass frees nothing and answers the earlier ask, and the
-/// later one is answered at once by the thread's next pass, not left for a wake that nothing
-/// here brings. Both asks wait up to the tests' patience; the later one's wait is printed.
+/// thread's pass for an earlier ask has the pool's lock dropped, for its look at the staging
+/// regions (held there by the test's gate, `GateAt::Window`): the pass finds nothing to free and
+/// answers the earlier ask, and the later one is answered at once by the thread's next pass, not
+/// left for a wake that nothing here brings. Both asks wait up to the tests' patience; the later
+/// one's wait is printed.
 #[test]
 fn an_ask_made_while_the_block_maker_s_pass_has_the_lock_dropped_is_answered_at_once() {
     each_device(Label::AllocationRetryAskInWindow, |name, _, device| {
         let core = device.core();
         let pool = &core.pool;
-        // The makes ahead of need held: nothing but the asks and the take moves the pool.
+        // The makes ahead of need held: nothing but the asks moves the pool.
         let _stocked = stocked(core);
-        let unit = MemoryClass::Shared.block_len();
-        // The idle clock held: the idle allocation is due only to an ask.
-        let allocation = idle(name, &device, MemoryClass::Shared, 2 * unit);
         let (arrived, at_gate) = mpsc::channel();
         let (go, gate) = mpsc::channel::<()>();
         pool.gate(GateAt::Window, (arrived, gate));
@@ -580,12 +577,6 @@ fn an_ask_made_while_the_block_maker_s_pass_has_the_lock_dropped_is_answered_at_
             let first = scope.spawn(|| pool.free_idle_now(Instant::now() + PATIENCE));
             (at_gate.recv_timeout(PATIENCE))
                 .unwrap_or_else(|_| panic!("{name}: the first ask's pass at the gate"));
-            let block = (device.take_block(MemoryClass::Shared, 2 * unit))
-                .unwrap_or_else(|error| panic!("{name}: a take in the idle allocation: {error}"));
-            assert_eq!(
-                block.allocation, allocation,
-                "{name}: the take in the idle allocation"
-            );
             let asks = pool.asks();
             let second = scope.spawn(|| {
                 let began = Instant::now();
@@ -606,11 +597,6 @@ fn an_ask_made_while_the_block_maker_s_pass_has_the_lock_dropped_is_answered_at_
                 "{name}: the ask made in the pass's window answered, after {} ms",
                 waited.as_millis()
             );
-            assert!(
-                holds(&device, MemoryClass::Shared, allocation),
-                "{name}: the allocation the take landed in kept"
-            );
-            release(name, &device, block);
         });
     });
 }
@@ -917,23 +903,18 @@ fn a_shared_allocation_out_of_memory_waits_for_no_import_s_release() {
     });
 }
 
-/// Runs `run` while the block-maker thread is late past any wait for it: its pass for an ask to
-/// free every idle allocation now is held with the pool's lock dropped (`GateAt::Window`), ahead
-/// of its look at an idle allocation's wait, which one must be idle for, until `run` returns.
+/// Runs `run` while the block-maker thread is late past any wait for it: a pass of it is held with
+/// the pool's lock dropped (`GateAt::Window`), having freed no allocation, as none is due at the
+/// idle clock the caller holds, until `run` returns.
 pub(crate) fn beside_a_late_maker<T>(name: &str, device: &Device, run: impl FnOnce() -> T) -> T {
     let pool = &device.core().pool;
     let (arrived, at_gate) = mpsc::channel();
-    let (go, gate) = mpsc::channel::<()>();
+    let (_go, gate) = mpsc::channel::<()>();
     pool.gate(GateAt::Window, (arrived, gate));
-    thread::scope(|scope| {
-        let ask = scope.spawn(|| pool.free_idle_now(Instant::now() + PATIENCE));
-        (at_gate.recv_timeout(PATIENCE))
-            .unwrap_or_else(|_| panic!("{name}: the block-maker thread's pass at the gate"));
-        let ran = run();
-        drop(go);
-        assert!(ask.join().expect("the ask"), "{name}: the ask answered");
-        ran
-    })
+    pool.nudge();
+    (at_gate.recv_timeout(PATIENCE))
+        .unwrap_or_else(|_| panic!("{name}: the block-maker thread's pass at the gate"));
+    run()
 }
 
 /// Wakes the block-maker thread as it drops (`Pool::nudge`): a test that ends in a panic with the
@@ -964,9 +945,8 @@ fn held(name: &str, device: &Device, event: &SharedEvent) -> CommandBuffer {
 }
 
 /// (l) A stop of the block-maker thread, as a quiesce or the device's teardown makes it
-/// (`device::halt`), made while the thread's pass has the pool's lock dropped to learn whether an
-/// idle allocation's wait is over (held there by the test's gate, `GateAt::Window`). A take
-/// lands in that allocation meanwhile, so the pass frees nothing, and a command buffer was in
+/// (`device::halt`), made while the thread's pass has the pool's lock dropped, for its look at the
+/// staging regions (held there by the test's gate, `GateAt::Window`). A command buffer was in
 /// flight as the pass began ([`held`]), so the thread would sleep with no timeout; the quiesce
 /// ends that command buffer before the gate lets go, so its end's wake comes in the window too.
 /// The thread ends as the pass does, and the quiesce answers true within the tests' patience,
@@ -977,24 +957,16 @@ fn a_stop_made_while_the_block_maker_s_pass_has_the_lock_dropped_ends_the_thread
         let core = device.core();
         let pool = &core.pool;
         let _stocked = stocked(core);
-        let unit = MemoryClass::Shared.block_len();
-        let allocation = idle(name, &device, MemoryClass::Shared, 2 * unit);
         let event = device.new_shared_event().expect("a shared event");
         let command_buffer = held(name, &device, &event);
         let (arrived, at_gate) = mpsc::channel();
         let (go, gate) = mpsc::channel::<()>();
         pool.gate(GateAt::Window, (arrived, gate));
         let _nudge = Nudge(pool);
-        let block = thread::scope(|scope| {
-            let ask = scope.spawn(|| pool.free_idle_now(Instant::now() + PATIENCE));
+        pool.nudge();
+        thread::scope(|scope| {
             (at_gate.recv_timeout(PATIENCE))
-                .unwrap_or_else(|_| panic!("{name}: the ask's pass at the gate"));
-            let block = (device.take_block(MemoryClass::Shared, 2 * unit))
-                .unwrap_or_else(|error| panic!("{name}: a take in the idle allocation: {error}"));
-            assert_eq!(
-                block.allocation, allocation,
-                "{name}: the take in the idle allocation"
-            );
+                .unwrap_or_else(|_| panic!("{name}: a pass at the gate"));
             let quiesce = scope.spawn(|| {
                 let began = Instant::now();
                 (device.quiesce(PATIENCE), began.elapsed())
@@ -1002,7 +974,6 @@ fn a_stop_made_while_the_block_maker_s_pass_has_the_lock_dropped_ends_the_thread
             within("the block-maker thread stopped", || pool.stopped());
             within("the held command buffer ended", || pool.in_flight() == 0);
             drop(go);
-            let _ = ask.join().expect("the ask");
             let (idle, took) = quiesce.join().expect("the quiesce");
             println!(
                 "maker wakes: {name}: a stop made in the pass's window: the quiesce answered \
@@ -1014,14 +985,12 @@ fn a_stop_made_while_the_block_maker_s_pass_has_the_lock_dropped_ends_the_thread
                 "{name}: a stop made in the pass's window: the quiesce answered false after {} ms",
                 took.as_millis()
             );
-            block
         });
         assert_eq!(
             command_buffer.status(),
             CommandBufferStatus::Error,
             "{name}: the held command buffer ended by the quiesce"
         );
-        drop(block);
     });
 }
 
@@ -1037,47 +1006,30 @@ fn an_internal_asked_while_the_block_maker_s_pass_has_the_lock_dropped_is_made()
         let pool = &core.pool;
         let counters = device.counters();
         let _stocked = stocked(core);
-        let unit = MemoryClass::Shared.block_len();
-        let allocation = idle(name, &device, MemoryClass::Shared, 2 * unit);
         let event = device.new_shared_event().expect("a shared event");
         let command_buffer = held(name, &device, &event);
         let (arrived, at_gate) = mpsc::channel();
         let (go, gate) = mpsc::channel::<()>();
         pool.gate(GateAt::Window, (arrived, gate));
         let _nudge = Nudge(pool);
-        let block = thread::scope(|scope| {
-            let ask = scope.spawn(|| pool.free_idle_now(Instant::now() + PATIENCE));
-            (at_gate.recv_timeout(PATIENCE))
-                .unwrap_or_else(|_| panic!("{name}: the ask's pass at the gate"));
-            let block = (device.take_block(MemoryClass::Shared, 2 * unit))
-                .unwrap_or_else(|error| panic!("{name}: a take in the idle allocation: {error}"));
-            assert_eq!(
-                block.allocation, allocation,
-                "{name}: the take in the idle allocation"
-            );
-            let rings = counters.gauges().ring_blocks;
-            assert!(
-                pool.ask(Internal::RingBlock),
-                "{name}: the ring's next block asked"
-            );
-            drop(go);
-            assert!(
-                ask.join().expect("the ask"),
-                "{name}: the free ask answered"
-            );
-            let began = Instant::now();
-            within("the ring's next block made", || {
-                counters.gauges().ring_blocks > rings
-            });
-            println!(
-                "maker wakes: {name}: an internal asked in the pass's window: made after {} us",
-                began.elapsed().as_micros()
-            );
-            block
+        pool.nudge();
+        (at_gate.recv_timeout(PATIENCE)).unwrap_or_else(|_| panic!("{name}: a pass at the gate"));
+        let rings = counters.gauges().ring_blocks;
+        assert!(
+            pool.ask(Internal::RingBlock),
+            "{name}: the ring's next block asked"
+        );
+        drop(go);
+        let began = Instant::now();
+        within("the ring's next block made", || {
+            counters.gauges().ring_blocks > rings
         });
+        println!(
+            "maker wakes: {name}: an internal asked in the pass's window: made after {} us",
+            began.elapsed().as_micros()
+        );
         event.set_signaled_value(1);
         finished(name, &command_buffer);
-        drop(block);
     });
 }
 

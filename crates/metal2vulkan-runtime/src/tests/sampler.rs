@@ -183,7 +183,8 @@ mod on_device {
             // core's own drop.
             core.pool.committed(1, true, 0);
             drop(kept);
-            core.pool.ended(true);
+            core.pool.reaching.retired([1]);
+            core.pool.ended();
             let waiting = counters.gauges();
             assert_eq!(
                 (waiting.releases_waiting, waiting.device_samplers),

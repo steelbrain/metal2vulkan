@@ -361,7 +361,7 @@ fn a_loss_timing_names_the_last_completion_the_failing_call_and_the_frees_before
          1 s before the loss, oldest first: import [0x40000000, +0x10000) made 1.000 s before, \
          freed 0.500 s before with 2 command buffers in flight; export block 4 [0x50000000, \
          +0x10000) made 6.000 s before, freed 0.120 s before with 2 command buffers \
-         in flight, after progress 17"
+         in flight, after command buffer 17 retired"
     );
     let waited = LossTiming {
         call_nanos: Some(2_000_100_000),

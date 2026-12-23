@@ -1220,7 +1220,7 @@ pub(crate) struct Image {
     /// then. Its release waits for that, not for the commits made by the time its last holder,
     /// one that kept it for its own work (an upload, a command buffer), let it go once that work
     /// retired. `None` where no texture let go of it.
-    released: Mutex<Option<memory::Mark>>,
+    released: Mutex<Option<crate::reaching::Wait>>,
     /// Its texture was released, and it counts in
     /// [`Gauges::releases_waiting`](crate::Gauges::releases_waiting) until its own release does
     /// ([`release_waits`](Self::release_waits)).
@@ -2200,9 +2200,9 @@ impl Drop for TextureInner {
             if self.view.is_none() && !kept {
                 image.release_waits();
             }
-            let mark = core.pool.mark();
+            let noted = Some(core.pool.reaching.noted());
             let mut released = lock(&image.released);
-            *released = Some(released.map_or(mark, |earlier| earlier.later(mark)));
+            *released = (*released).max(noted);
         }
     }
 }
