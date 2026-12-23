@@ -77,7 +77,6 @@ use crate::lower::arith::LoweredConst;
 use crate::lower::emit::EmitCx;
 use crate::lower::select::SelectCx;
 use crate::memory::leaf::k32;
-use crate::memory::provenance::Repr;
 use crate::memory::roots::k64;
 use crate::pipeline::facts::RuntimeFact;
 use crate::pipeline::IndirectDrawLayout as Records;
@@ -87,7 +86,8 @@ use crate::spirv::error::BResult;
 use crate::spirv::ids::Value as SValue;
 use crate::spirv::ir::{BinOp, ConvOp, MemAccess, Type as SType};
 
-use super::{buffer_roots, dynamic, operand, pointer, refuse, Target, SLOT_ADDRESS_BIAS};
+use super::pointer::{emit_address, metal_address, Addr};
+use super::{dynamic, operand, refuse, SLOT_ADDRESS_BIAS};
 
 /// One operation's writes into its command.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -105,13 +105,13 @@ pub enum Write {
     /// A buffer's address at `slot` (`i32`) of the vertex slots, or of the fragment slots.
     Buffer {
         fragment: bool,
-        address: Address,
+        address: Addr,
         slot: ValueId,
     },
     /// An indexed draw of triangles: `count` indices of 16 or 32 bits (`wide`) at `indices`.
     Indexed {
         count: ValueId,
-        indices: Address,
+        indices: Addr,
         wide: bool,
         instances: ValueId,
         base_vertex: ValueId,
@@ -130,28 +130,16 @@ pub enum Write {
     Patches {
         start: ValueId,
         count: ValueId,
-        patch_indices: Address,
-        control_points: Option<Address>,
+        patch_indices: Addr,
+        control_points: Option<Addr>,
         instances: ValueId,
         base_instance: ValueId,
-        factors: Address,
+        factors: Addr,
     },
     /// A reset.
     Reset,
     /// A copy of command `index` (`i32`, read as unsigned) of the buffer of word `records`.
     Copy { records: ValueId, index: ValueId },
-}
-
-/// A buffer pointer's Metal address.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Address {
-    /// The null pointer constant: 0.
-    Null,
-    /// A static-root fat pointer: its slot's address plus its displacement
-    /// (`dynamic::static_guest_address`).
-    Static { ptr: ValueId, targets: Vec<Target> },
-    /// A wide pointer: the address it carries (`dynamic::guest_address`).
-    Wide(ValueId),
 }
 
 /// The commands a command buffer holds (`command_buffer::size`).
@@ -236,29 +224,6 @@ fn value(cx: &SelectCx<'_>, v: Value) -> Result<ValueId, Error> {
     cx.values
         .id(v)
         .ok_or_else(|| cx.invariant("an encoder operand out of the value range"))
-}
-
-/// The Metal address of buffer pointer `v`, planned.
-fn address(cx: &mut SelectCx<'_>, v: Value, m: &mut Meter) -> Result<Address, Error> {
-    if pointer::null_constant(cx, v) {
-        return Ok(Address::Null);
-    }
-    match cx.memory.repr(v) {
-        Some(Repr::BufPtr { wide: true, .. }) => Ok(Address::Wide(dynamic::plan_entry(cx, v)?)),
-        Some(Repr::BufPtr { wide: false, .. }) => {
-            let (targets, _, in_blob) = buffer_roots(cx, v, m)?;
-            // A pointer into the constant blob has no Metal address.
-            if in_blob {
-                return Err(refuse(AccessCause::ConstantAddress));
-            }
-            dynamic::plan_static_guest(cx, &targets)?;
-            Ok(Address::Static {
-                ptr: operand(cx, v)?,
-                targets,
-            })
-        }
-        _ => Err(refuse(AccessCause::PointerForm)),
-    }
 }
 
 /// The refusal of every operation on a device that cannot write the records: a vertex or fragment
@@ -352,7 +317,7 @@ pub fn select(cx: &mut SelectCx<'_>, inst: &Inst, m: &mut Meter) -> Result<Optio
             needs(cx)?;
             Write::Buffer {
                 fragment: stage == CommandStage::Fragment,
-                address: address(cx, arg(2)?, m)?,
+                address: metal_address(cx, arg(2)?, m)?,
                 slot: value(cx, arg(if strided { 4 } else { 3 })?)?,
             }
         }
@@ -361,7 +326,7 @@ pub fn select(cx: &mut SelectCx<'_>, inst: &Inst, m: &mut Meter) -> Result<Optio
             needs(cx)?;
             Write::Indexed {
                 count: value(cx, arg(3)?)?,
-                indices: address(cx, arg(4)?, m)?,
+                indices: metal_address(cx, arg(4)?, m)?,
                 wide,
                 instances: value(cx, arg(5)?)?,
                 base_vertex: value(cx, arg(6)?)?,
@@ -385,11 +350,11 @@ pub fn select(cx: &mut SelectCx<'_>, inst: &Inst, m: &mut Meter) -> Result<Optio
             Write::Patches {
                 start: value(cx, arg(3)?)?,
                 count: value(cx, arg(4)?)?,
-                patch_indices: address(cx, arg(5)?, m)?,
+                patch_indices: metal_address(cx, arg(5)?, m)?,
                 control_points: None,
                 instances: value(cx, arg(6)?)?,
                 base_instance: value(cx, arg(7)?)?,
-                factors: address(cx, arg(8)?, m)?,
+                factors: metal_address(cx, arg(8)?, m)?,
             }
         }
         // The same, the control-point indices at operand 6 and every later operand one on.
@@ -398,11 +363,11 @@ pub fn select(cx: &mut SelectCx<'_>, inst: &Inst, m: &mut Meter) -> Result<Optio
             Write::Patches {
                 start: value(cx, arg(3)?)?,
                 count: value(cx, arg(4)?)?,
-                patch_indices: address(cx, arg(5)?, m)?,
-                control_points: Some(address(cx, arg(6)?, m)?),
+                patch_indices: metal_address(cx, arg(5)?, m)?,
+                control_points: Some(metal_address(cx, arg(6)?, m)?),
                 instances: value(cx, arg(7)?)?,
                 base_instance: value(cx, arg(8)?)?,
-                factors: address(cx, arg(9)?, m)?,
+                factors: metal_address(cx, arg(9)?, m)?,
             }
         }
         IndirectCommand::ResetRenderCommand => {
@@ -453,21 +418,6 @@ fn header(fb: &mut FunctionBuilder<'_>, records: SValue, at: u32) -> BResult<SVa
             ..MemAccess::default()
         },
     )
-}
-
-/// The Metal address of `a`, a `u64`.
-fn emit_address(cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>, a: &Address) -> BResult<SValue> {
-    match a {
-        Address::Null => k64(fb, 0),
-        Address::Wide(p) => {
-            // A wide pointer is the address it holds.
-            cx.operand(fb, *p)
-        }
-        Address::Static { ptr, targets } => {
-            let fat = cx.operand(fb, *ptr)?;
-            dynamic::static_guest_address(cx, fb, targets, fat)
-        }
-    }
 }
 
 /// The header's capacity, vertex slots, fragment slots and stride at `records` (a `u64`), and the

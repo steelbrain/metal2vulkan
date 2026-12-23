@@ -41,6 +41,9 @@
 //! - A kernel's command that names a nil buffer (an address of 0) writes the address of the nil
 //!   buffer the header names in its place: run on the CPU interpreter, `icb_merged_ipatches` with
 //!   its frame, control-point indices and factors nil.
+//! - A kernel's command that names a buffer the kernel itself reads, at constant offsets past its
+//!   first byte alone, writes the buffer's own address, whichever operand names it
+//!   (`engine/icb_encodes_read_buffers.ll`, run on the CPU interpreter).
 //!
 //! `llvm-as` assembles the fixtures; without it a test skips visibly.
 
@@ -529,6 +532,70 @@ fn a_kernels_command_that_names_a_nil_buffer_writes_the_nil_buffers_address() {
         let want = [slot_word(NIL), slot_word(guest(4)), NIL, 0, NIL];
         assert_eq!(written, want, "{stem}: the nil buffers' addresses");
     }
+}
+
+/// A kernel that reads the buffers it names in a command at constant offsets past their first byte
+/// alone writes each buffer's own address, whichever operand names it: a vertex and a fragment
+/// buffer, an indexed draw's indices, and an indexed patch draw's patch indices, control-point
+/// indices and factors. A pointer to the word before a buffer's address writes that word's
+/// address. Run on the CPU interpreter: `engine/icb_encodes_read_buffers.ll`'s kernels encode
+/// command 0.
+#[test]
+fn a_kernels_command_names_a_buffer_the_kernel_reads_past_its_first_byte() {
+    let Some(bc) = assemble("icb_encodes_read_buffers") else {
+        return;
+    };
+    let layout = Records::new(2, 1).expect("a layout");
+    let mut records = vec![0u8; layout.bytes(1) as usize];
+    let header = layout.header(1, ZERO, NIL);
+    records[..header.len()].copy_from_slice(&header);
+    let command = layout.command(0) as usize;
+    let of_slots = [
+        (layout.vertex_slot(0), slot_word(guest(1))),
+        (layout.vertex_slot(1), slot_word(guest(2) - 4)),
+        (layout.fragment_slot(0), slot_word(guest(3))),
+    ];
+    let of_indices = [(layout.index(), guest(1))];
+    let of_patches = [
+        (layout.patch_indices(), guest(1)),
+        (layout.control_point_indices(), guest(2)),
+        (layout.factors(), guest(3)),
+    ];
+    // Each kernel, the buffers it names (`[[buffer(1)]]` on), and where a command keeps them.
+    let kernels: [(&str, usize, &[(u32, u64)]); 3] = [
+        ("icb_reads_drawn_buffers", 3, &of_slots),
+        ("icb_reads_drawn_indices", 1, &of_indices),
+        ("icb_reads_drawn_patches", 3, &of_patches),
+    ];
+    let mut wrong = Vec::new();
+    for stem in ["lavapipe", "moltenvk-m3", "amd-780m-hawkpoint-radv"] {
+        let p = profile(stem).unwrap_or_else(|e| panic!("{e}"));
+        for (entry, named, want) in kernels {
+            let (plan, m) =
+                typed_module(&bc, entry, &p).unwrap_or_else(|e| panic!("{stem}: {entry}: {e:?}"));
+            let slots: Vec<Option<Vec<u8>>> = [Some(RECORDS.to_le_bytes().to_vec())]
+                .into_iter()
+                .chain((0..named).map(|_| Some(vec![0u8; 96])))
+                .collect();
+            let out = run(
+                &m,
+                &Config::default(),
+                thread_resources(&plan, &slots, &records),
+            )
+            .unwrap_or_else(|e| panic!("{stem}: {entry}: {e}"));
+            let after = &out.buffers[slots.len()];
+            for &(at, want) in want {
+                let at = command + at as usize;
+                let wrote = u64::from_le_bytes(after[at..at + 8].try_into().expect("8 bytes"));
+                if wrote != want {
+                    wrong.push(format!(
+                        "{stem}: {entry}: {wrote:#x} at {at}, not {want:#x}"
+                    ));
+                }
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
 /// A kernel's copy of a compute command is refused: no indirect command buffer holds one.

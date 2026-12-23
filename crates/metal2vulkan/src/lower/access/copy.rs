@@ -77,6 +77,7 @@ use super::blob;
 use super::dynamic::{self, WideAccess, WideBase};
 use super::emit::access_at;
 use super::local::{self, Home, LocalAccess, LocalPtr};
+use super::pointer;
 use super::psb;
 use super::{
     const_index, not_lowered, operand, refuse, Access, AccessPlan, BufferReach, SideReach,
@@ -164,8 +165,9 @@ pub enum Overlap {
     Directed { start: u32 },
     /// A `memmove` between buffer endpoints that may be one allocation through different roots
     /// (one buffer bound at two slots, or a wide pointer): as `Directed`, comparing the
-    /// endpoints' Metal addresses.
-    Addressed,
+    /// endpoints' Metal addresses. `dst` and `from` are the start of the 2³² bytes each static
+    /// endpoint's offset lies in, where its offset range fixes one (`pointer::range_start`).
+    Addressed { dst: Option<i64>, from: Option<i64> },
 }
 
 /// What a memory intrinsic writes.
@@ -251,12 +253,12 @@ impl MemOp {
         let dynamic = matches!(self.length, Length::Dynamic { .. });
         match (&self.src, self.looped(), dynamic) {
             (Source::Copy { overlap, .. }, _, true) => match overlap {
-                Overlap::Directed { .. } | Overlap::Addressed => "access.memmove.dynamic",
+                Overlap::Directed { .. } | Overlap::Addressed { .. } => "access.memmove.dynamic",
                 _ => "access.memcpy.dynamic",
             },
             (Source::Copy { overlap, .. }, looped, false) => match (overlap, looped) {
                 (Overlap::Buffered, _) => "access.memmove",
-                (Overlap::Directed { .. } | Overlap::Addressed, _) => "access.memmove.loop",
+                (Overlap::Directed { .. } | Overlap::Addressed { .. }, _) => "access.memmove.loop",
                 (Overlap::Disjoint, false) => "access.memcpy",
                 (Overlap::Disjoint, true) => "access.memcpy.loop",
             },
@@ -275,7 +277,7 @@ impl MemOp {
         let addressed = matches!(
             &self.src,
             Source::Copy {
-                overlap: Overlap::Addressed,
+                overlap: Overlap::Addressed { .. },
                 ..
             }
         );
@@ -303,7 +305,7 @@ impl MemOp {
         // A directed copy emits its units twice (forward and backward).
         let copies: u32 = match &self.src {
             Source::Copy {
-                overlap: Overlap::Directed { .. } | Overlap::Addressed,
+                overlap: Overlap::Directed { .. } | Overlap::Addressed { .. },
                 ..
             } => 2,
             _ => 1,
@@ -622,7 +624,7 @@ pub fn select(
         let overlap = match (overlap, buffered) {
             (false, _) => Overlap::Disjoint,
             (true, true) => Overlap::Buffered,
-            (true, false) => directed(cx, &dst, &from)?,
+            (true, false) => directed(cx, (&dst, d), (&from, arg(cx, 1)?))?,
         };
         Source::Copy { from, overlap }
     };
@@ -695,8 +697,17 @@ fn known_align(e: &Endpoint, call: u64) -> u64 {
     call.max(at).min(4)
 }
 
-/// How a long or dynamic `memmove` from `from` to `dst` handles overlap (module doc).
-fn directed(cx: &mut SelectCx<'_>, dst: &Endpoint, from: &Endpoint) -> Result<Overlap, Error> {
+/// How a long or dynamic `memmove` from `from` to `dst`, each with the pointer it is, handles
+/// overlap (module doc).
+fn directed(
+    cx: &mut SelectCx<'_>,
+    (dst, dst_ptr): (&Endpoint, Value),
+    (from, from_ptr): (&Endpoint, Value),
+) -> Result<Overlap, Error> {
+    let addressed = |cx: &SelectCx<'_>| Overlap::Addressed {
+        dst: pointer::range_start(cx, dst_ptr),
+        from: pointer::range_start(cx, from_ptr),
+    };
     Ok(match (dst, from) {
         (Endpoint::Arena(a), Endpoint::Arena(b)) if a.arena == b.arena => {
             Overlap::Directed { start: 0 }
@@ -716,26 +727,29 @@ fn directed(cx: &mut SelectCx<'_>, dst: &Endpoint, from: &Endpoint) -> Result<Ov
                     Overlap::Directed { start }
                 }
                 // Different or several candidate slots may be one buffer bound twice.
-                _ => addressed(cx, &[a, b])?,
+                _ => {
+                    observe(cx, &[a, b])?;
+                    addressed(cx)
+                }
             }
         }
-        (Endpoint::Wide(_), Endpoint::Wide(_)) => Overlap::Addressed,
+        (Endpoint::Wide(_), Endpoint::Wide(_)) => addressed(cx),
         (Endpoint::Wide(_), Endpoint::Buffer(a)) | (Endpoint::Buffer(a), Endpoint::Wide(_)) => {
-            addressed(cx, &[a])?
+            observe(cx, &[a])?;
+            addressed(cx)
         }
         // Different memories never overlap.
         _ => Overlap::Disjoint,
     })
 }
 
-/// A `memmove` between buffer endpoints that may alias, the static ones `statics`: their Metal
-/// addresses are compared (`Overlap::Addressed`), which reads each candidate slot's
-/// `SlotGuestBase`.
-fn addressed(cx: &mut SelectCx<'_>, statics: &[&Access]) -> Result<Overlap, Error> {
-    for a in statics {
-        dynamic::plan_static_guest(cx, &a.targets)?;
+/// Read the Metal address of each candidate slot of the static endpoints `statics` of a `memmove`
+/// that compares addresses (`Overlap::Addressed`).
+fn observe(cx: &mut SelectCx<'_>, statics: &[&Access]) -> Result<(), Error> {
+    for t in statics.iter().flat_map(|a| &a.targets) {
+        pointer::observe(cx, t.slot)?;
     }
-    Ok(Overlap::Addressed)
+    Ok(())
 }
 
 /// An endpoint with its base resolved in the open block.
@@ -1203,12 +1217,13 @@ fn span_copy<'c>(
 }
 
 /// Where a directed `memmove` compares endpoint `b`: its offset from `start` in its memory
-/// (`Directed`, a `u32`), or its Metal address (`Addressed`, a `u64`).
+/// (`Directed`, a `u32`), or its Metal address (`Addressed`, a `u64`), whose static offset lies in
+/// the 2³² bytes from `at` where it is some.
 fn position(
     cx: &mut EmitCx<'_>,
     fb: &mut FunctionBuilder<'_>,
     b: Base<'_>,
-    overlap: Overlap,
+    (overlap, at): (Overlap, Option<i64>),
 ) -> BResult<SValue> {
     match (overlap, b) {
         (Overlap::Directed { start }, Base::Buffer { m: off, .. })
@@ -1216,10 +1231,11 @@ fn position(
             let k = k32(fb, start)?;
             fb.binary(BinOp::ISub, off, k)
         }
-        (Overlap::Addressed, Base::Buffer { a, fat, .. }) => {
-            dynamic::static_guest_address(cx, fb, &a.targets, fat)
+        (Overlap::Addressed { .. }, Base::Buffer { a, fat, .. }) => {
+            let targets = a.targets.iter().map(|t| (t.slot, t.root));
+            pointer::static_address(cx, fb, fat, (targets, a.null), at)
         }
-        (Overlap::Addressed, Base::Wide { p, .. }) => Ok(p),
+        (Overlap::Addressed { .. }, Base::Wide { p, .. }) => Ok(p),
         _ => Err(cx.fail("a directed memmove between endpoints it cannot compare")),
     }
 }
@@ -1267,14 +1283,18 @@ pub fn emit<'c>(
             }
             Ok(())
         }
-        Overlap::Directed { .. } | Overlap::Addressed => {
+        Overlap::Directed { .. } | Overlap::Addressed { .. } => {
             let Feed::Base(src) = from else {
                 return Err(cx.fail("a memmove without a source"));
             };
             // Forward when the destination is not above the source, else backward: each unit
             // is read before any overlapping unit is written.
-            let d = position(cx, fb, dst, overlap)?;
-            let s = position(cx, fb, src, overlap)?;
+            let (to, of) = match overlap {
+                Overlap::Addressed { dst, from } => (dst, from),
+                _ => (None, None),
+            };
+            let d = position(cx, fb, dst, (overlap, to))?;
+            let s = position(cx, fb, src, (overlap, of))?;
             let forward = fb.binary(BinOp::ULessThanEqual, d, s)?;
             let (step, e) = (op.unit, Ends { dst, from });
             let then: ArmFn<'_, EmitCx<'c>> = Box::new(move |fb, cx| {

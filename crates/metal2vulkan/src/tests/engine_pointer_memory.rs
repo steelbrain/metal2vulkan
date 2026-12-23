@@ -12,6 +12,8 @@
 //!   endpoints that may alias compares their Metal addresses.
 //! - Pointers stored into buffers and threadgroup cells are guest addresses that resolve back;
 //!   stored and loaded volatile, their words are volatile accesses.
+//! - A `memmove` between slots of one allocation, into the bytes before a slot's address too, runs
+//!   in the direction their Metal addresses give.
 //! - A private struct zero-filled by `memset` before its pointers are stored stays a forwarding
 //!   cell, and a pointer slot the fill covers reads null, directly and through a copy; a fill over
 //!   part of a slot opens the cell.
@@ -1819,6 +1821,58 @@ fn a_memmove_between_slots_aliasing_one_allocation_is_exact() {
             }
         }
     }
+}
+
+/// A `memmove` of a run-time length into the bytes before `[[buffer(0)]]`'s address, from
+/// `[[buffer(1)]]`, both bound inside one allocation: the destination, 64 bytes below 512, is below
+/// the source at 480, so the copy over their overlap runs forward, as the two Metal addresses say.
+#[test]
+fn a_memmove_to_before_a_slots_address_compares_metal_addresses() {
+    let body = "  %l = load i32, ptr addrspace(1) %b2, align 4
+  %d = getelementptr inbounds i8, ptr addrspace(1) %b0, i64 -64
+  call void @llvm.memmove.p1.p1.i32(ptr addrspace(1) align 1 %d, ptr addrspace(1) align 1 %b1, i32 %l, i1 false)
+";
+    let decls =
+        "declare void @llvm.memmove.p1.p1.i32(ptr addrspace(1), ptr addrspace(1), i32, i1)\n";
+    let Some(bc) = assemble("before_move", &kernel("before_move", 3, body, decls)) else {
+        return;
+    };
+    let binds = [
+        Bind {
+            slot: 0,
+            alloc: 0,
+            offset: 512,
+        },
+        Bind {
+            slot: 1,
+            alloc: 0,
+            offset: 480,
+        },
+    ];
+    let data: Vec<u8> = (0..1024u32).map(|i| (i * 7 + 3) as u8).collect();
+    let mut ran = 0;
+    for (what, p) in profiles() {
+        let (plan, m) = checked(&bc, "before_move", &p, &LowerInputs::new(), &what);
+        // Two bound views over one allocation are not modelled.
+        if p.binds_kernel_buffers() {
+            continue;
+        }
+        let mem = Memory {
+            slots: vec![vec![0; 4], vec![0; 4], le_words(&[300])],
+            allocs: vec![data.clone()],
+        };
+        let (res, at) = resources_bound(&plan, &mem, 1, &binds);
+        let mut want = data.clone();
+        want.copy_within(480..780, 448);
+        for out in run_orders(&m, &res, &what) {
+            assert!(out[at.alloc(0)] == want, "{what}: the overlap was not kept");
+        }
+        ran += 1;
+    }
+    assert!(
+        ran > 0,
+        "no profile reaches a kernel's buffers at their device addresses"
+    );
 }
 
 fn fixture(stem: &str) -> Option<Vec<u8>> {

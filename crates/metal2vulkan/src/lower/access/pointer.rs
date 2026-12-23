@@ -81,7 +81,7 @@ use super::{blob, buffer_roots, dynamic, operand, psb, refuse, statics, AccessPl
 /// Bytes a `u32` offset tells apart.
 const SPAN: i128 = 1 << 32;
 
-/// Where a compare operand's Metal address comes from.
+/// Where a pointer's Metal address comes from.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Addr {
     /// The null pointer constant (`null`, `undef`, or `poison`): address 0.
@@ -326,7 +326,7 @@ fn buffer_space(cx: &SelectCx<'_>, v: Value) -> bool {
 }
 
 /// The start of the 2³² bytes pointer `v`'s proven offset range lies in, when it fits them.
-fn range_start(cx: &SelectCx<'_>, v: Value) -> Option<i64> {
+pub(super) fn range_start(cx: &SelectCx<'_>, v: Value) -> Option<i64> {
     match cx.memory.offset(v)? {
         OffsetRange::Span { lo, hi } if i128::from(hi) - i128::from(lo) < SPAN => Some(lo),
         _ => None,
@@ -387,8 +387,28 @@ fn single_slot(cx: &SelectCx<'_>, v: Value) -> Result<Option<usize>, Error> {
     })
 }
 
-/// The address of compare operand `v`: its slots' guest bases become push fields, and a slot
-/// whose address only a compare observes gets a window (`access::finish_slots`).
+/// The Metal address of buffer pointer `v` as an operand reads it, planned: an encoded command's
+/// (`icb`). A pointer into the constant blob or a typed constant has none and is refused.
+pub(super) fn metal_address(cx: &mut SelectCx<'_>, v: Value, m: &mut Meter) -> Result<Addr, Error> {
+    let k = kind(cx, v)?;
+    address(cx, v, &k, m)
+}
+
+/// Read memory-plan slot `slot`'s Metal address: its guest base becomes a push field, and a slot
+/// whose address only such a read observes gets a window (`access::finish_slots`).
+pub(super) fn observe(cx: &mut SelectCx<'_>, slot: usize) -> Result<(), Error> {
+    let named = cx
+        .memory
+        .slots
+        .get(slot)
+        .ok_or_else(|| cx.invariant("a pointer's address names a missing slot"))?
+        .slot;
+    cx.push.insert(PushField::SlotGuestBase(named));
+    cx.families.access.observed.insert(slot);
+    Ok(())
+}
+
+/// The address of pointer `v` of kind `k`, its slots observed ([`observe`]).
 fn address(cx: &mut SelectCx<'_>, v: Value, k: &Kind, m: &mut Meter) -> Result<Addr, Error> {
     match k {
         Kind::Null => Ok(Addr::Null),
@@ -401,14 +421,7 @@ fn address(cx: &mut SelectCx<'_>, v: Value, k: &Kind, m: &mut Meter) -> Result<A
             }
             let mut out = Vec::with_capacity(targets.len());
             for t in &targets {
-                let slot = cx
-                    .memory
-                    .slots
-                    .get(t.slot)
-                    .ok_or_else(|| cx.invariant("a compared pointer names a missing slot"))?
-                    .slot;
-                cx.push.insert(PushField::SlotGuestBase(slot));
-                cx.families.access.observed.insert(t.slot);
+                observe(cx, t.slot)?;
                 out.push((t.slot, t.root));
             }
             Ok(Addr::Static(StaticAddr {
@@ -808,39 +821,59 @@ fn window_start(cx: &mut EmitCx<'_>, slot: usize) -> BResult<(SlotRef, i64)> {
 }
 
 /// The Metal address of `a` (a `u64`) in the open block.
-fn emit_address(cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>, a: &Addr) -> BResult<SValue> {
+pub(super) fn emit_address(
+    cx: &mut EmitCx<'_>,
+    fb: &mut FunctionBuilder<'_>,
+    a: &Addr,
+) -> BResult<SValue> {
     match a {
         Addr::Null => k64(fb, 0),
         // A wide pointer is the address it holds.
         Addr::Wide(p) => cx.operand(fb, *p),
         Addr::Static(s) => {
             let fat = cx.operand(fb, s.ptr)?;
-            let root = fat_part(fb, fat, 0)?;
-            let m = fat_part(fb, fat, 1)?;
-            let mut acc = if s.null {
-                Some(psb::displacement(fb, m, s.start.unwrap_or(0))?)
-            } else {
-                None
-            };
-            for &(slot, r) in &s.targets {
-                let (slot, window) = window_start(cx, slot)?;
-                let base = slot_address(cx, fb, slot)?;
-                let d = psb::displacement(fb, m, s.start.unwrap_or(window))?;
-                let here = fb.binary(BinOp::IAdd, base, d)?;
-                acc = Some(match acc {
-                    None => here,
-                    Some(prev) => {
-                        let rk = k32(fb, r)?;
-                        let is = fb.binary(BinOp::IEqual, root, rk)?;
-                        fb.select(is, here, prev)?
-                    }
-                });
-            }
-            match acc {
-                Some(x) => Ok(x),
-                None => Err(cx.fail("a static address with no candidate")),
-            }
+            static_address(cx, fb, fat, (s.targets.iter().copied(), s.null), s.start)
         }
+    }
+}
+
+/// The Metal address (a `u64`) of static-root fat pointer `fat`, whose candidates are `targets`
+/// (memory-plan slot, root number) and, where `null`, the null root: the slot's address its root
+/// names plus the displacement its `u32` offset stands for in the 2³² bytes from `start`, or from
+/// each slot's [`window_start`] where the pointer's offset range fixes none ([`range_start`]).
+/// The pointer need not lie in its slot's window: a stored, compared or encoded pointer is not an
+/// access.
+pub(super) fn static_address(
+    cx: &mut EmitCx<'_>,
+    fb: &mut FunctionBuilder<'_>,
+    fat: SValue,
+    (targets, null): (impl Iterator<Item = (usize, u32)>, bool),
+    start: Option<i64>,
+) -> BResult<SValue> {
+    let root = fat_part(fb, fat, 0)?;
+    let m = fat_part(fb, fat, 1)?;
+    let mut acc = if null {
+        Some(psb::displacement(fb, m, start.unwrap_or(0))?)
+    } else {
+        None
+    };
+    for (slot, r) in targets {
+        let (slot, window) = window_start(cx, slot)?;
+        let base = slot_address(cx, fb, slot)?;
+        let d = psb::displacement(fb, m, start.unwrap_or(window))?;
+        let here = fb.binary(BinOp::IAdd, base, d)?;
+        acc = Some(match acc {
+            None => here,
+            Some(prev) => {
+                let rk = k32(fb, r)?;
+                let is = fb.binary(BinOp::IEqual, root, rk)?;
+                fb.select(is, here, prev)?
+            }
+        });
+    }
+    match acc {
+        Some(x) => Ok(x),
+        None => Err(cx.fail("a static address with no candidate")),
     }
 }
 

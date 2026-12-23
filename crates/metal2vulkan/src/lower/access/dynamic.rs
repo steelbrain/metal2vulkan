@@ -55,7 +55,7 @@
 //! access each unit at its displacement from it ([`wide_at`]), under the null floor as a leaf
 //! access is. A
 //! `memmove` that may alias compares the endpoints' Metal addresses: a wide pointer's address, and
-//! a static-root pointer's `static_guest_address` (`SlotGuestBase` plus its displacement).
+//! a static-root pointer's (`pointer::static_address`).
 //!
 //! A volatile access (a leaf, or a pointer's guest address) is the same access whose words carry
 //! `Volatile` (`access::volatile_form`).
@@ -94,7 +94,7 @@ use super::local::{self, Home, LocalAccess};
 use super::psb::PsbMem;
 use super::{
     is_ptr_ty, not_lowered, operand, refuse, static_roots, Access, AccessPlan, BufferReach,
-    IndexForm, SideReach, Target, WideGepTerms,
+    IndexForm, SideReach, WideGepTerms,
 };
 
 /// The access family's dynamic-root plan.
@@ -1261,53 +1261,6 @@ fn metal_address(cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>, side: Side) 
     };
     // A wide pointer is the address it holds.
     Ok(p)
-}
-
-/// The Metal (guest) address of static-root fat pointer `fat` whose candidates are `targets`: for
-/// the candidate its root names, `SlotGuestBase(slot)` (the bound buffer's `gpu_address + offset`)
-/// plus the 64-bit displacement its `u32` offset stands for in the slot's window
-/// (`psb::displacement`); 0 through the null root. Exact for every offset a Metal-defined access of
-/// the window reaches.
-pub(super) fn static_guest_address(
-    cx: &mut EmitCx<'_>,
-    fb: &mut FunctionBuilder<'_>,
-    targets: &[Target],
-    fat: SValue,
-) -> BResult<SValue> {
-    let root = fb.composite_extract(fat, &[0])?;
-    let m = fb.composite_extract(fat, &[1])?;
-    let mut acc = k64(fb, 0)?;
-    for t in targets {
-        let Some(choice) = cx.plan.slots.get(t.slot).copied().flatten() else {
-            return Err(cx.fail("a guest address names an unplanned slot"));
-        };
-        let start = match choice.window {
-            crate::pipeline::interface::Window::Bounded { start, .. } => start,
-            crate::pipeline::interface::Window::Whole => 0,
-        };
-        let base = super::pointer::slot_address(cx, fb, choice.slot)?;
-        let disp = super::psb::displacement(fb, m, start)?;
-        let guest = fb.binary(BinOp::IAdd, base, disp)?;
-        let r = k32(fb, t.root)?;
-        let here = fb.binary(BinOp::IEqual, root, r)?;
-        acc = fb.select(here, guest, acc)?;
-    }
-    Ok(acc)
-}
-
-/// Plan the Metal addresses of the static-root candidates `targets` ([`static_guest_address`]):
-/// their `SlotGuestBase` push fields, summed with displacements in `u64` arithmetic.
-pub(super) fn plan_static_guest(cx: &mut SelectCx<'_>, targets: &[Target]) -> Result<(), Error> {
-    for t in targets {
-        let slot = cx
-            .memory
-            .slots
-            .get(t.slot)
-            .ok_or_else(|| cx.invariant("a guest address names a missing slot"))?
-            .slot;
-        cx.push.insert(PushField::SlotGuestBase(slot));
-    }
-    Ok(())
 }
 
 /// Emit dynamic strategy `s`, defining value `vid`.
