@@ -55,6 +55,7 @@ use crate::handed::Aliases;
 use crate::hazard::{Access, HeapId};
 use crate::host_bytes::HostBytes;
 use crate::last_used::take_idle;
+use crate::made::Made;
 use crate::memory::{self, Block, BlockId, MemoryClass, Own, Took};
 use crate::over::{Reached, Span};
 use crate::pass::moved;
@@ -80,7 +81,7 @@ use metal2vulkan::metal::{
 use metal2vulkan::pipeline::{ConvertedLayout, ConvertedPlanes, PrecisionNote, StorageImageChoice};
 use metal2vulkan::vk::ComponentMapping;
 use std::ops::Range;
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 mod contents;
@@ -304,7 +305,7 @@ pub(crate) struct TextureInner {
     /// Its run of set 1's level elements ([`TextureObject::hold_levels`]), once a dispatch or a
     /// draw bound it to a slot written or read at a level other than the constant 0, and given
     /// back with it.
-    levels: Mutex<Option<LevelRun>>,
+    levels: Made<LevelRun>,
     /// Whether its index's element of set 2 is its second plane, a texture of a format Metal holds
     /// in two planes, which only the functions the runtime lowers for it read
     /// ([`TextureObject::two_plane`], [`Gauge::TwoPlaneTextures`]).
@@ -334,14 +335,14 @@ pub(crate) struct TextureInner {
     /// first copy that reads its samples' stencil ([`TextureObject::stencil_element`]), and freed
     /// with the texture. A depth or stencil image takes no attachment reads, so nothing else names
     /// that element.
-    stencil: Mutex<Option<vk::ImageView>>,
+    stencil: Made<vk::ImageView>,
 }
 
 /// Lazy non-transient fallback state held on a transient `Memoryless` colour target (`Parent`) and
 /// its lazily created non-transient fallback (`Fallback`), which borrows the parent's
 /// `(index, owner)` for its second element in set 1.
 enum TransientFetch {
-    Parent(Mutex<Option<Arc<TextureInner>>>),
+    Parent(Made<Arc<TextureInner>>),
     Fallback((u32, Owner)),
 }
 
@@ -386,7 +387,7 @@ struct Planes {
     /// A converted texture's run of set 1's level elements, its two planes' storage views, which
     /// its store writes through, taken at the first pass that stores it and kept for its life
     /// ([`Texture::ycbcr_store_run`]).
-    store_run: Mutex<Option<LevelRun>>,
+    store_run: Made<LevelRun>,
     /// A converted texture of unknown usage whose planes take no store, as the device's linear
     /// tiling of a plane's format lacks what the store's storage view asks of it
     /// ([`linear_stores`]): its planes are made without storage, and a pass into it is refused
@@ -403,63 +404,44 @@ struct Planes {
 struct PlaneFetch {
     /// The mapping of the plane's byte (`metal::format::second_plane`).
     components: vk::ComponentMapping,
-    placed: LazyElement,
+    placed: PlacedView,
 }
 
 /// A view at an element of a descriptor set, made and placed by the first draw that reads it and
-/// kept for its texture's life.
-#[derive(Default)]
-struct LazyElement {
-    /// The element, 0 until one is taken: no array gives its element 0 out this way.
-    element: AtomicU32,
-    /// The view there. Its lock is held while one is made, so that one draw makes it.
-    view: Mutex<Option<vk::ImageView>>,
-}
+/// kept for its texture's life: the element, then the view. No array gives its element 0 out this
+/// way.
+type PlacedView = Made<(u32, vk::ImageView)>;
 
-impl LazyElement {
-    /// The element, `None` until one is taken.
-    fn get(&self) -> Option<u32> {
-        let element = self.element.load(Ordering::Acquire);
-        (element != 0).then_some(element)
-    }
-
-    /// The element: where none is taken yet, `place`'s of the view `make` makes. `None` where
-    /// `place` finds none free, the view then destroyed.
-    ///
-    /// Err: `make`'s and `place`'s.
-    ///
-    /// # Safety
-    ///
-    /// The view `make` gives is `core`'s and nothing else's, and where `place` gives no element,
-    /// no work reads it.
-    unsafe fn ensure(
-        &self,
-        core: &Core,
-        make: impl FnOnce() -> Result<vk::ImageView, Error>,
-        place: impl FnOnce(vk::ImageView) -> Result<Option<u32>, Error>,
-    ) -> Result<Option<u32>, Error> {
-        let mut held = lock(&self.view);
-        if let Some(element) = self.get() {
-            return Ok(Some(element));
+/// The element of `placed`: where none is taken yet, `place`'s of the view `make` makes. `None`
+/// where `place` finds none free, the view then destroyed.
+///
+/// Err: `make`'s and `place`'s.
+///
+/// # Safety
+///
+/// The view `make` gives is `core`'s and nothing else's, and where `place` gives no element, no
+/// work reads it.
+unsafe fn ensure_placed(
+    placed: &PlacedView,
+    core: &Core,
+    make: impl FnOnce() -> Result<vk::ImageView, Error>,
+    place: impl FnOnce(vk::ImageView) -> Result<Option<u32>, Error>,
+) -> Result<Option<u32>, Error> {
+    let made = placed.ensure(|| {
+        let view = make().map_err(Some)?;
+        match place(view) {
+            Ok(Some(element)) => Ok((element, view)),
+            unplaced => {
+                // SAFETY: the caller's contract.
+                unsafe { core.device.destroy_image_view(view, None) };
+                Err(unplaced.err())
+            }
         }
-        let view = make()?;
-        let placed = place(view);
-        let Ok(Some(element)) = placed else {
-            // SAFETY: the caller's contract.
-            unsafe { core.device.destroy_image_view(view, None) };
-            return placed;
-        };
-        *held = Some(view);
-        self.element.store(element, Ordering::Release);
-        Ok(Some(element))
-    }
-
-    /// The element and its view, for the reaper, as the texture goes.
-    fn take(&mut self) -> Option<(u32, vk::ImageView)> {
-        let view = (self.view.get_mut())
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .take()?;
-        Some((*self.element.get_mut(), view))
+    });
+    match made {
+        Ok(&(element, _)) => Ok(Some(element)),
+        Err(None) => Ok(None),
+        Err(Some(error)) => Err(error),
     }
 }
 
@@ -469,7 +451,7 @@ impl PlaneFetch {
     ///
     /// Err: [`Error::Vulkan`] where the view or set 2 cannot be made.
     fn ensure(&self, plane: &TextureInner) -> Result<Option<u32>, Error> {
-        if let Some(element) = self.placed.get() {
+        if let Some(&(element, _)) = self.placed.get() {
             return Ok(Some(element));
         }
         let (core, image) = (&plane.core, plane.imaged());
@@ -500,7 +482,7 @@ impl PlaneFetch {
             (core.arrays).place_plane_fetch(&core.device, &core.counters, (view, looped))
         };
         // SAFETY: the view is made for the element alone, so no work reads it before it is placed.
-        unsafe { self.placed.ensure(core, make, place) }
+        unsafe { ensure_placed(&self.placed, core, make, place) }
     }
 }
 
@@ -539,7 +521,7 @@ struct Floats {
     /// The texture's second element: its index plus `TEXTURES`.
     element: u32,
     /// The image's texture alone, which holds no handle of the device, once a pass made it.
-    made: Mutex<Option<Arc<TextureInner>>>,
+    made: Made<Arc<TextureInner>>,
 }
 
 impl Drop for Planes {
@@ -552,12 +534,8 @@ impl Drop for Planes {
         if let Some((element, view)) = fetched {
             (core.pool).release(core, Free::PlaneFetched(element, view));
         }
-        let made = (self.floats.as_mut()).and_then(|floats| {
-            (floats.made.get_mut())
-                .unwrap_or_else(std::sync::PoisonError::into_inner)
-                .as_ref()
-                .map(|texture| texture.imaged().bytes)
-        });
+        let made = (self.floats.as_ref())
+            .and_then(|floats| (floats.made.get()).map(|texture| texture.imaged().bytes));
         if let Some(bytes) = made {
             core.counters.fall(Gauge::YCbCrFloatImages);
             core.counters.fall_by(Gauge::YCbCrFloatImageBytes, bytes);
@@ -798,7 +776,7 @@ struct ShadowView {
     components: vk::ComponentMapping,
     range: vk::ImageSubresourceRange,
     /// Made at the first draw that reads through it, and freed with the texture.
-    view: Mutex<Option<vk::ImageView>>,
+    view: Made<vk::ImageView>,
     fetch: Option<UnswizzledFetch>,
 }
 
@@ -828,13 +806,13 @@ impl ShadowView {
         let fetch =
             (plan.swizzled_sampled() && (can_read || ms_sample_copy)).then(|| UnswizzledFetch {
                 natural: plan.natural.into(),
-                placed: LazyElement::default(),
+                placed: PlacedView::default(),
             });
         (image.shadowing.is_some() || fetch.is_some()).then(|| ShadowView {
             view_type,
             components,
             range: range(aspect),
-            view: Mutex::new(None),
+            view: Made::default(),
             fetch,
         })
     }
@@ -843,7 +821,7 @@ impl ShadowView {
 /// Lazy unswizzled view and [`FETCH_ELEMENTS`](crate::floor::FETCH_ELEMENTS) slot for swizzled `[[color(n)]]` fetches.
 struct UnswizzledFetch {
     natural: vk::ComponentMapping,
-    placed: LazyElement,
+    placed: PlacedView,
 }
 
 impl UnswizzledFetch {
@@ -854,7 +832,7 @@ impl UnswizzledFetch {
     ///
     /// Err: [`Error::Vulkan`] where the shadow or the view cannot be made; [`Error::Quiesced`].
     fn ensure(&self, at: &ShadowView, inner: &TextureInner) -> Result<Option<u32>, Error> {
-        if let Some(element) = self.placed.get() {
+        if let Some(&(element, _)) = self.placed.get() {
             return Ok(Some(element));
         }
         let (core, img) = (&inner.core, inner.imaged());
@@ -890,7 +868,7 @@ impl UnswizzledFetch {
         // its shadow) is in whenever a draw reads the element.
         let place = |view| Ok(unsafe { core.arrays.place_fetched(&core.device, (view, layout)) });
         // SAFETY: the view is made for the element alone, so no work reads it before it is placed.
-        unsafe { self.placed.ensure(core, make, place) }
+        unsafe { ensure_placed(&self.placed, core, make, place) }
     }
 }
 
@@ -1359,7 +1337,7 @@ const SHADOW_USAGE: vk::ImageUsageFlags = vk::ImageUsageFlags::from_raw(
 struct Shadowing {
     /// The texture's descriptor and shape, and its plan with the shadow's usage and no view.
     made: (TextureDescriptor, Shape, Plan),
-    shadow: Mutex<Option<Arc<Image>>>,
+    shadow: Made<Arc<Image>>,
 }
 
 /// What the image a pass resolves into in place of a linear image that takes no attachment usage
@@ -1753,7 +1731,7 @@ impl Image {
             plane.release_waits();
         }
         if let Some(shadowing) = &self.shadowing {
-            if let Some(shadow) = &*lock(&shadowing.shadow) {
+            if let Some(shadow) = shadowing.shadow.get() {
                 shadow.release_waits();
             }
         }
@@ -2022,12 +2000,16 @@ impl Image {
         let Some(shadowing) = &self.shadowing else {
             return Ok(None);
         };
-        let mut shadow = lock(&shadowing.shadow);
-        if let Some(made) = &*shadow {
-            return Ok(Some((made.image, made.usage)));
-        }
+        let shadow = shadowing.shadow.ensure(|| self.shadowed(&shadowing.made))?;
+        Ok(Some((shadow.image, shadow.usage)))
+    }
+
+    /// Its shadow of `made`, what [`Shadowing`] says it is made of ([`shadow`](Self::shadow)).
+    fn shadowed(
+        &self,
+        (d, shape, plan): &(TextureDescriptor, Shape, Plan),
+    ) -> Result<Arc<Image>, Error> {
         let core = &self.core;
-        let (d, shape, plan) = &shadowing.made;
         // SAFETY: the device is live, and the texture's plan checked the shadow's usage against
         // its image format query for the shape (`plan`).
         let (image, backing, bytes, usage, _, _) =
@@ -2064,8 +2046,7 @@ impl Image {
             _under: None,
         });
         core.work.home(core, &made)?;
-        *shadow = Some(made);
-        Ok(Some((image, usage)))
+        Ok(made)
     }
 }
 
@@ -2191,19 +2172,14 @@ impl Drop for TextureInner {
                 }
             }
         }
-        let stencil = (self.stencil.get_mut())
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .take();
+        let stencil = self.stencil.take();
         match (self.index, &self.body) {
             (Some(at), Body::Image(image)) => {
                 // A two-plane RGB render target's second element holds its image of floats, once
                 // a pass made it; a transient `Memoryless` colour target's holds its fallback.
                 let floats = (self.planes.as_ref()).is_some_and(|p| p.floats.is_some());
-                let fetched = match &mut self.transient_fetch {
-                    Some(TransientFetch::Parent(s)) => s
-                        .get_mut()
-                        .unwrap_or_else(std::sync::PoisonError::into_inner)
-                        .is_some(),
+                let fetched = match &self.transient_fetch {
+                    Some(TransientFetch::Parent(fallback)) => fallback.get().is_some(),
                     _ => false,
                 };
                 let stencil = stencil.is_some();
@@ -2230,11 +2206,7 @@ impl Drop for TextureInner {
         }
         // Its element is null, or another texture's: its view of the shadow goes before the
         // shadow, which its image holds.
-        let shadow = (self.shadow.as_mut()).and_then(|shadow| {
-            (shadow.view.get_mut())
-                .unwrap_or_else(std::sync::PoisonError::into_inner)
-                .take()
-        });
+        let shadow = (self.shadow.as_mut()).and_then(|shadow| shadow.view.take());
         if let Some(view) = shadow {
             core.pool.release(core, Free::SideView(view));
         }
@@ -2245,16 +2217,10 @@ impl Drop for TextureInner {
             core.pool.release(core, Free::Fetched(el, v));
         }
         // Its run's elements go null before its views go.
-        let levels = (self.levels.get_mut())
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .take();
+        let levels = self.levels.take();
         // A converted texture's store run likewise, whose elements hold its planes' own storage
         // views: those go with the images, the chroma plane's, which the planes keep, after them.
-        let store = (self.planes.as_mut()).and_then(|planes| {
-            (planes.store_run.get_mut())
-                .unwrap_or_else(std::sync::PoisonError::into_inner)
-                .take()
-        });
+        let store = (self.planes.as_mut()).and_then(|planes| planes.store_run.take());
         for LevelRun { first, views } in levels.into_iter().chain(store) {
             core.pool.release(core, Free::LevelElements(first));
             if !views.is_empty() {
@@ -2943,7 +2909,7 @@ impl Device {
         }
         // Views of the image's own format take its whole usage, which the swapchain's creation
         // checked against the format (`VUID-VkSwapchainCreateInfoKHR-imageFormat-01778`).
-        let mut made = Made::default();
+        let mut made = Parts::default();
         // SAFETY: the image is the device's and bound (the caller's contract), of the plan's
         // format, and has the swapchain's usage, which includes the plan's.
         let views = unsafe { made.views(core, image, &shape, &plan, swapchain.image_usage) };
@@ -3047,14 +3013,14 @@ impl Device {
             declared: AtomicBool::new(false),
             attachments: Mutex::default(),
             shadow: None,
-            levels: Mutex::new(None),
+            levels: Made::default(),
             two_plane: false,
             clear_converted,
             plain: false,
             planes: None,
             rows: None,
             transient_fetch: None,
-            stencil: Mutex::new(None),
+            stencil: Made::default(),
         };
         inner.note_extended();
         Ok(Texture {
@@ -3381,7 +3347,7 @@ impl Device {
         let shadowing = (attachment_reads && !looped).then(|| {
             Box::new(Shadowing {
                 made: (d, shape, plan.shadow()),
-                shadow: Mutex::new(None),
+                shadow: Made::default(),
             })
         });
         // In place in the runtime's own memory with no attachment usage, where the plan's optimal
@@ -3611,17 +3577,17 @@ impl Device {
             declared: AtomicBool::new(false),
             attachments: Mutex::default(),
             shadow,
-            levels: Mutex::new(None),
+            levels: Made::default(),
             two_plane,
             clear_converted,
             plain: false,
             planes,
             rows,
-            stencil: Mutex::new(None),
+            stencil: Made::default(),
             transient_fetch: match borrowed_index {
                 Some(at) => Some(TransientFetch::Fallback(at)),
                 None if is_transient && index.is_some() && pre_reads => {
-                    Some(TransientFetch::Parent(Mutex::new(None)))
+                    Some(TransientFetch::Parent(Made::default()))
                 }
                 None => None,
             },
@@ -6164,7 +6130,7 @@ unsafe fn make(
     plan: &Plan,
     bind: Bind,
 ) -> Result<Objects, Unmade> {
-    let mut made = Made::default();
+    let mut made = Parts::default();
     // SAFETY: the caller's contract; what was made is destroyed where a later step fails.
     let objects = unsafe { made.make(core, d, shape, plan, bind) };
     if objects.is_err() {
@@ -6360,7 +6326,7 @@ unsafe fn unfit(device: &ash::Device, made: &Unbound, bind: Bind) -> Option<Over
 
 /// Why the device's image of `bind`, a [`Bind::InPlace`], does not lie as the texture's bytes do,
 /// as [`make`] finds it ([`unfit`], [`explicit_fit`]): the image is made as `make` makes it
-/// ([`Made::image`]), read and destroyed, never bound. `Ok` where it lies there.
+/// ([`Parts::image`]), read and destroyed, never bound. `Ok` where it lies there.
 ///
 /// # Safety
 ///
@@ -6377,7 +6343,7 @@ unsafe fn in_place_fit(
     };
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     core.stands.fit_images.fetch_add(1, Ordering::Relaxed);
-    let mut trial = Made::default();
+    let mut trial = Parts::default();
     // SAFETY: the caller's contract.
     let made = unsafe { trial.image(core, d, shape, plan, bind) };
     let fit = made.and_then(|made| match dma_buf {
@@ -6621,7 +6587,7 @@ pub(crate) fn misread_pitch(row_pitch: u64, rows: u64, texel: u64) -> bool {
 }
 
 /// Why the explicit `DRM_FORMAT_MOD_LINEAR` image `made` of `bind` would not lie in place over the
-/// dma-buf of the open `fd`, as [`Made::make`] finds it past its making: its plane as laid ends
+/// dma-buf of the open `fd`, as [`Parts::make`] finds it past its making: its plane as laid ends
 /// past a render target's reach ([`OverCause::RenderReach`]); its size passes the dma-buf's import,
 /// or no memory type both the fd and the image take ([`OverCause::ImageMemory`]); its own import
 /// would pass the over imports' bound or the allocation bound, or would find no fd to spare for its
@@ -6992,13 +6958,13 @@ fn heap_place(
 
 /// What [`make`] has made so far.
 #[derive(Default)]
-struct Made {
+struct Parts {
     image: Option<vk::Image>,
     backing: Option<Backing>,
     views: Vec<vk::ImageView>,
 }
 
-/// An image [`Made::image`] made, bound to nothing.
+/// An image [`Parts::image`] made, bound to nothing.
 struct Unbound {
     image: vk::Image,
     usage: vk::ImageUsageFlags,
@@ -7012,7 +6978,7 @@ struct Unbound {
     created: u64,
 }
 
-impl Made {
+impl Parts {
     /// The image as `bind` has it, and what the device asks of its memory.
     ///
     /// # Safety
@@ -7543,7 +7509,7 @@ impl TextureInner {
     pub(crate) fn plane_fetch(&self) -> u32 {
         (self.plane_fetches())
             .and_then(|fetch| fetch.placed.get())
-            .unwrap_or(0)
+            .map_or(0, |&(element, _)| element)
     }
 
     /// [`plane_fetch`](Self::plane_fetch), taken where it has none yet; `None` where it can take
@@ -8579,26 +8545,24 @@ impl Texture {
         };
         let planes = (inner.planes.as_ref()).filter(|planes| planes.converted.is_some());
         let planes = planes.ok_or_else(gap)?;
-        let mut run = lock(&planes.store_run);
-        if let Some(run) = run.as_ref() {
-            return Ok(run.first);
-        }
-        // A converted texture's planes are made for shader writes (`Buffer::new_ycbcr_texture`),
-        // so each image has its storage view.
-        let views = [inner.imaged().storage, planes.plane.imaged().storage];
-        let [Some(luma), Some(chroma)] = views else {
-            return Err(gap());
-        };
-        let core = &inner.core;
-        // SAFETY: each view is live, of the device and of a plane's image, at home in the general
-        // layout, until the texture's drop gives back the run before its images go.
-        let first =
-            unsafe { (core.arrays).place_levels(&core.device, &core.counters, &[luma, chroma])? };
-        *run = Some(LevelRun {
-            first,
-            views: Vec::new(),
+        let run = planes.store_run.ensure(|| {
+            // A converted texture's planes are made for shader writes
+            // (`Buffer::new_ycbcr_texture`), so each image has its storage view.
+            let views = [inner.imaged().storage, planes.plane.imaged().storage];
+            let [Some(luma), Some(chroma)] = views else {
+                return Err(gap());
+            };
+            let (core, planes) = (&inner.core, [luma, chroma]);
+            // SAFETY: each view is live, of the device and of a plane's image, at home in the
+            // general layout, until the texture's drop gives back the run before its images go.
+            let first =
+                unsafe { (core.arrays).place_levels(&core.device, &core.counters, &planes)? };
+            Ok(LevelRun {
+                first,
+                views: Vec::new(),
+            })
         });
-        Ok(first)
+        run.map(|run| run.first)
     }
 
     /// The image of floats a pass renders a two-plane RGB texture through, made on `device` at
@@ -8622,34 +8586,32 @@ impl Texture {
         };
         let floats = (self.inner.planes.as_ref()).and_then(|p| p.floats.as_ref());
         let floats = floats.ok_or_else(gap)?;
-        let mut made = lock(&floats.made);
-        if let Some(texture) = made.as_ref() {
-            return Ok(self.beside(texture));
-        }
-        let mut f = TextureDescriptor::new(
-            TextureType::Type2D,
-            PixelFormat::RGBA16Float,
-            d.width,
-            d.height,
-        );
-        f.usage = TextureUsage::SHADER_READ | TextureUsage::RENDER_TARGET;
-        f.storage_mode = StorageMode::Private;
-        let texture = device.new_texture_for_views(&f)?;
-        let image = texture.inner.imaged();
-        let view = (image.sampled).ok_or_else(gap)?;
-        let core = &self.inner.core;
-        if let Some(at) = self.inner.index {
-            // SAFETY: set 1 holds every index's second element; the view is of the image the
-            // texture keeps until its index is vacated with its second element (its drop), at
-            // home whenever work reads it there; the element is written where the texture still
-            // owns the index.
-            unsafe { (core.arrays).place_shadow(&core.device, at, (view, image.home)) };
-        }
-        core.counters.rise(Gauge::YCbCrFloatImages);
-        core.counters
-            .rise_by(Gauge::YCbCrFloatImageBytes, image.bytes);
-        *made = Some(Arc::clone(&texture.inner));
-        Ok(texture)
+        let made = floats.made.ensure(|| {
+            let mut f = TextureDescriptor::new(
+                TextureType::Type2D,
+                PixelFormat::RGBA16Float,
+                d.width,
+                d.height,
+            );
+            f.usage = TextureUsage::SHADER_READ | TextureUsage::RENDER_TARGET;
+            f.storage_mode = StorageMode::Private;
+            let texture = device.new_texture_for_views(&f)?;
+            let image = texture.inner.imaged();
+            let view = (image.sampled).ok_or_else(gap)?;
+            let core = &self.inner.core;
+            if let Some(at) = self.inner.index {
+                // SAFETY: set 1 holds every index's second element; the view is of the image the
+                // texture keeps until its index is vacated with its second element (its drop), at
+                // home whenever work reads it there; the element is written where the texture still
+                // owns the index.
+                unsafe { (core.arrays).place_shadow(&core.device, at, (view, image.home)) };
+            }
+            core.counters.rise(Gauge::YCbCrFloatImages);
+            core.counters
+                .rise_by(Gauge::YCbCrFloatImageBytes, image.bytes);
+            Ok(texture.inner)
+        });
+        made.map(|made| self.beside(made))
     }
 
     /// Whether it still owns the index it was made at: its elements of set 1 and set 2 are its
@@ -9034,14 +8996,14 @@ impl Texture {
                 declared: AtomicBool::new(false),
                 attachments: Mutex::default(),
                 shadow,
-                levels: Mutex::new(None),
+                levels: Made::default(),
                 two_plane,
                 clear_converted,
                 plain: false,
                 planes: None,
                 rows: None,
                 transient_fetch: None,
-                stencil: Mutex::new(None),
+                stencil: Made::default(),
             };
             view.plain = view.reads_plain();
             view.note_extended();
@@ -9779,8 +9741,7 @@ pub(crate) trait TextureObject {
         let object = self.object();
         let (core, image) = (&object.core, object.imaged());
         let at = object.index.expect("checked by has_sampled_element");
-        let mut made = lock(&object.stencil);
-        if made.is_none() {
+        object.stencil.ensure(|| -> Result<_, Error> {
             let shape = shape(&object.descriptor)?;
             let [base_mip_level, base_array_layer] = object.base();
             let range = vk::ImageSubresourceRange {
@@ -9805,8 +9766,8 @@ pub(crate) trait TextureObject {
                 core.arrays
                     .place_shadow(&core.device, at, (view, image.home))
             };
-            *made = Some(view);
-        }
+            Ok(view)
+        })?;
         Ok(Some(at.0 + crate::floor::TEXTURES))
     }
 
@@ -9865,7 +9826,7 @@ pub(crate) trait TextureObject {
     /// the fetch tail where it is swizzled (0 while none is placed), else its second element.
     fn fetched_element(&self) -> u32 {
         match self.object().shadow.as_ref().and_then(|s| s.fetch.as_ref()) {
-            Some(f) => f.placed.get().unwrap_or(0),
+            Some(f) => f.placed.get().map_or(0, |&(element, _)| element),
             None => self.second_resource_id().index,
         }
     }
@@ -9896,8 +9857,7 @@ pub(crate) trait TextureObject {
         let Some((shadow, shadow_usage)) = self.object().imaged().shadow()? else {
             return Ok(None);
         };
-        let mut view = lock(&at.view);
-        if view.is_none() {
+        at.view.ensure(|| -> Result<_, Error> {
             let core = &self.object().core;
             let own = (self.object().views_usage).map(|_| vk::ImageUsageFlags::SAMPLED);
             // SAFETY: the shadow is bound, of the image's format, levels and layers, which hold
@@ -9913,13 +9873,13 @@ pub(crate) trait TextureObject {
                     sampled_view_usage(shadow_usage, own, at.components),
                 )
             }?;
-            *view = Some(made);
             let home = core.home(vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL);
             // SAFETY: the set has the second elements (the device reads attachments); the view
             // lives until the texture's elements are vacated, and the shadow is at home
             // (`Image::shadow`) whenever work reads it.
             unsafe { (core.arrays).place_shadow(&core.device, index, (made, home)) };
-        }
+            Ok(made)
+        })?;
         Ok(Some(shadow))
     }
 
@@ -10849,7 +10809,7 @@ pub(crate) trait TextureObject {
     /// it held the texture's run first.
     fn level_base(&self) -> u32 {
         let inner = self.object();
-        match &*lock(&inner.levels) {
+        match inner.levels.get() {
             Some(run) => run.first,
             None => inner.index.map_or(0, |(index, _)| index),
         }
@@ -10861,7 +10821,7 @@ pub(crate) trait TextureObject {
     /// run's elements, where it has a storage element or an alias (the alias's views); none where
     /// it has neither, so its run reads and writes as nil does. Made at the first dispatch or draw
     /// that binds it to a slot written or read at a level other than the constant 0, or through
-    /// its alias, and given back as it goes; a later bind takes its lock and makes nothing.
+    /// its alias, and given back as it goes; a later bind makes nothing.
     ///
     /// Err: [`Limit::LevelElements`] where every run is held, or it has as many levels as a run,
     /// whose last element stays null (`crate::arrays::STORAGE_NULL`);
@@ -10873,35 +10833,30 @@ pub(crate) trait TextureObject {
         if (levels < 2 && !aliased) || inner.index.is_none() {
             return Ok(());
         }
-        let mut run = lock(&inner.levels);
-        if run.is_some() {
-            return Ok(());
-        }
-        if levels >= crate::floor::LEVEL_RUN {
-            return Err(Error::Limit(Limit::LevelElements {
-                max: crate::floor::LEVEL_ELEMENTS / crate::floor::LEVEL_RUN,
-            }));
-        }
-        let views = match inner.stores() || aliased {
-            true => inner.level_views(levels)?,
-            false => Vec::new(),
-        };
-        let core = &inner.core;
-        // SAFETY: each view is live, of the device and of the texture's image, which is in the
-        // general layout whenever work uses its storage views, until the texture's drop gives back
-        // the run before its views.
-        let placed = unsafe { (core.arrays).place_levels(&core.device, &core.counters, &views) };
-        match placed {
-            Ok(first) => {
-                *run = Some(LevelRun { first, views });
-                Ok(())
+        let run = inner.levels.ensure(|| {
+            if levels >= crate::floor::LEVEL_RUN {
+                return Err(Error::Limit(Limit::LevelElements {
+                    max: crate::floor::LEVEL_ELEMENTS / crate::floor::LEVEL_RUN,
+                }));
             }
-            Err(error) => {
-                // SAFETY: nothing used the views.
-                unsafe { destroy_views(&core.device, views) };
-                Err(error)
+            let views = match inner.stores() || aliased {
+                true => inner.level_views(levels)?,
+                false => Vec::new(),
+            };
+            let core = &inner.core;
+            // SAFETY: each view is live, of the device and of the texture's image, which is in the
+            // general layout whenever work uses its storage views, until the texture's drop gives
+            // back the run before its views.
+            match unsafe { (core.arrays).place_levels(&core.device, &core.counters, &views) } {
+                Ok(first) => Ok(LevelRun { first, views }),
+                Err(error) => {
+                    // SAFETY: nothing used the views.
+                    unsafe { destroy_views(&core.device, views) };
+                    Err(error)
+                }
             }
-        }
+        });
+        run.map(drop)
     }
 
     /// How Metal's bicubic filter treats its texels, under the swizzle it is sampled through
@@ -11755,7 +11710,7 @@ impl Buffer {
         // without, so no texture without one is made).
         let floats = (index.filter(|_| renders)).map(|at| Floats {
             element: at + crate::floor::TEXTURES,
-            made: Mutex::new(None),
+            made: Made::default(),
         });
         let answered = Answered {
             descriptor: d,
@@ -11766,7 +11721,7 @@ impl Buffer {
                 fetch: None,
                 floats,
                 converted,
-                store_run: Mutex::new(None),
+                store_run: Made::default(),
                 unstored,
             }),
         };
@@ -11831,7 +11786,7 @@ impl Buffer {
             .map(|(components, aspect)| (vk::ComponentMapping::from(components), aspect));
         let fetch = mapped.map(|(components, _)| PlaneFetch {
             components,
-            placed: LazyElement::default(),
+            placed: PlacedView::default(),
         });
         let mapped = mapped.filter(|_| read);
         let element = match (mapped, image.sampled) {
@@ -11863,7 +11818,7 @@ impl Buffer {
                 fetch,
                 floats: None,
                 converted: None,
-                store_run: Mutex::new(None),
+                store_run: Made::default(),
                 unstored: false,
             }),
         };
@@ -12459,14 +12414,14 @@ impl Device {
             declared: AtomicBool::new(false),
             attachments: Mutex::default(),
             shadow: None,
-            levels: Mutex::new(None),
+            levels: Made::default(),
             two_plane: false,
             clear_converted,
             plain: false,
             planes: None,
             rows: None,
             transient_fetch: None,
-            stencil: Mutex::new(None),
+            stencil: Made::default(),
         };
         if form.words.is_some() {
             core.counters.rise(Gauge::WordTextureBuffers);
@@ -12630,7 +12585,7 @@ impl Device {
                 missing: missing.as_raw(),
             }));
         }
-        let mut views = Made::default();
+        let mut views = Parts::default();
         // SAFETY: the image is the device's and bound, of the plan's format or mutable with it
         // listed, with the plan's usage and more, which the plan's format's features hold.
         let made_views = unsafe { views.views(core, made.image.raw, &shape, &plan, made.usage) };
@@ -12659,7 +12614,7 @@ impl Device {
             .then(|| {
                 Box::new(Shadowing {
                     made: (d, shape, plan.shadow()),
-                    shadow: Mutex::new(None),
+                    shadow: Made::default(),
                 })
             });
         let image = Arc::new(Image {
@@ -12751,14 +12706,14 @@ impl Device {
             declared: AtomicBool::new(false),
             attachments: Mutex::default(),
             shadow,
-            levels: Mutex::new(None),
+            levels: Made::default(),
             two_plane: false,
             clear_converted,
             plain: false,
             planes: None,
             rows: None,
             transient_fetch: None,
-            stencil: Mutex::new(None),
+            stencil: Made::default(),
         };
         inner.plain = inner.reads_plain();
         inner.note_extended();
@@ -12792,32 +12747,30 @@ impl Texture {
         else {
             return Ok(self.clone());
         };
-        let mut cached = lock(slot);
-        if let Some(inner) = cached.as_ref() {
-            return Ok(Texture {
-                inner: Arc::clone(inner),
-                device: device.clone(),
-            });
-        }
-        let reach = Reach::TransientFallback(at);
-        let fallback = device.texture(&self.inner.descriptor, reach, Source::Plain, None)?;
-        let image = fallback.inner.imaged();
-        if let Some(view) = image.sampled.filter(|_| image.looped()) {
-            let layout = vk::ImageLayout::ATTACHMENT_FEEDBACK_LOOP_OPTIMAL_EXT;
-            let core = &self.inner.core;
-            // SAFETY: set 1 holds every index's second element; `view` lives on `fallback`
-            // until this parent texture vacates `at` with `second = true` in `Drop`.
-            unsafe { core.arrays.place_shadow(&core.device, at, (view, layout)) };
-        }
-        *cached = Some(Arc::clone(&fallback.inner));
-        Ok(fallback)
+        let made = slot.ensure(|| {
+            let reach = Reach::TransientFallback(at);
+            let fallback = device.texture(&self.inner.descriptor, reach, Source::Plain, None)?;
+            let image = fallback.inner.imaged();
+            if let Some(view) = image.sampled.filter(|_| image.looped()) {
+                let layout = vk::ImageLayout::ATTACHMENT_FEEDBACK_LOOP_OPTIMAL_EXT;
+                let core = &self.inner.core;
+                // SAFETY: set 1 holds every index's second element; `view` lives on `fallback`
+                // until this parent texture vacates `at` with `second = true` in `Drop`.
+                unsafe { core.arrays.place_shadow(&core.device, at, (view, layout)) };
+            }
+            Ok(fallback.inner)
+        });
+        made.map(|inner| Texture {
+            inner: Arc::clone(inner),
+            device: device.clone(),
+        })
     }
 
     /// For the device tests: whether this transient `Memoryless` colour target has lazily created
     /// its non-transient fallback.
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     pub(crate) fn has_transient_fallback(&self) -> bool {
-        matches!(&self.inner.transient_fetch, Some(TransientFetch::Parent(s)) if lock(s).is_some())
+        matches!(&self.inner.transient_fetch, Some(TransientFetch::Parent(s)) if s.get().is_some())
     }
 }
 

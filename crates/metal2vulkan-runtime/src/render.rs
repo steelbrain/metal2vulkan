@@ -117,6 +117,7 @@ use crate::error::{
 use crate::hazard::Access;
 use crate::kernel_map::{under_bindings, Aliases, Chroma, KernelKey, MadeFor, MEMO_ENTRIES};
 use crate::last_used::LastUsed;
+use crate::made::Made;
 use crate::pass::Pass;
 use crate::pipeline::{
     access, created_through_cache, extended_slot, loaded, lower, made_through_cache,
@@ -142,7 +143,7 @@ use metal2vulkan::pipeline::{
 };
 use std::ffi::CStr;
 use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
-use std::sync::{Arc, Condvar, Mutex, OnceLock, PoisonError};
+use std::sync::{Arc, Mutex, OnceLock};
 
 /// `MTLRenderPipelineState`.
 ///
@@ -209,7 +210,7 @@ pub(crate) struct RenderInner {
     /// The state of the content's twin of each [`Fold`] ([`RenderPipelineState::folded`]), taken at
     /// the state's first draw that needs it, or the translator's refusal of it, which every later
     /// such draw of the state answers without lowering again.
-    folded: [OnceLock<Result<RenderPipelineState, metal2vulkan::error::Error>>; Fold::KINDS],
+    folded: [Made<Result<RenderPipelineState, metal2vulkan::error::Error>>; Fold::KINDS],
     /// The states of this state's contents for a pass or for its draws
     /// ([`RenderPipelineState::for_pass`], [`RenderPipelineState::for_draws`]), each under what it
     /// was made for: the last [`MEMO_ENTRIES`] taken, so a state takes one again with no key of
@@ -219,9 +220,8 @@ pub(crate) struct RenderInner {
     taken: Mutex<LastUsed<Taken, RenderPipelineState>>,
     /// The state of this state's content with the map of extended-range textures
     /// (`Kinds::maps`), where its own has none: made once, by the first draw that needs it or
-    /// an earlier [`RenderPipelineState::finish_pipeline`], the lock held while it is made, and
-    /// held as long as the state.
-    extended: Mutex<Option<RenderPipelineState>>,
+    /// an earlier [`RenderPipelineState::finish_pipeline`], and held as long as the state.
+    extended: Made<RenderPipelineState>,
 }
 
 /// Who asks for a render content, and so what a lookup and a make of it count as
@@ -1239,22 +1239,10 @@ impl FormSets {
 /// that failed keeps nothing, and the next call or draw, a draw that waited for it included,
 /// makes it again.
 #[derive(Default)]
-pub(crate) struct Main {
-    /// The pipeline once made, which a draw reads with no lock.
-    made: OnceLock<vk::Pipeline>,
-    /// Whether a thread is making it.
-    making: Mutex<bool>,
-    /// Signalled when a make ends, made or failed: a draw waiting for it looks again.
-    ended: Condvar,
-}
+pub(crate) struct Main(Made<vk::Pipeline>);
 
 #[cfg(test)]
-thread_local! {
-    /// Told each time a call on this thread begins to wait for another thread's make of a
-    /// [`Main`] in flight, for a test that ends that make once a call waits for it.
-    pub(crate) static WAITING: std::cell::RefCell<Option<std::sync::mpsc::Sender<()>>> =
-        const { std::cell::RefCell::new(None) };
-}
+pub(crate) use crate::made::WAITING;
 
 /// For the device tests: one `vkCreateGraphicsPipelines` call of a content
 /// ([`RenderCompiled::passes`]).
@@ -1289,7 +1277,7 @@ pub(crate) struct Meeting {
     held: std::sync::atomic::AtomicBool,
     /// The forms' makes in flight, the most in flight at once, and the meetings counted.
     forms: Mutex<(u32, u32, u32)>,
-    arrived: Condvar,
+    arrived: std::sync::Condvar,
 }
 
 #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
@@ -1321,7 +1309,7 @@ impl Meeting {
         let waited = self
             .arrived
             .wait_timeout_while(forms, Self::PATIENCE, |forms| forms.1 < 2);
-        let (mut forms, _) = waited.unwrap_or_else(PoisonError::into_inner);
+        let (mut forms, _) = waited.unwrap_or_else(std::sync::PoisonError::into_inner);
         if forms.1 >= 2 {
             forms.2 += 1;
         }
@@ -1335,21 +1323,10 @@ impl Meeting {
     }
 }
 
-/// A make of a [`Main`] in flight: when it ends, made or not, panicking included, the cell is no
-/// longer being made, and the draws waiting for it wake.
-struct Making<'a>(&'a Main);
-
-impl Drop for Making<'_> {
-    fn drop(&mut self) {
-        *lock(&self.0.making) = false;
-        self.0.ended.notify_all();
-    }
-}
-
 impl Main {
     /// The pipeline, where it is made.
     fn get(&self) -> Option<vk::Pipeline> {
-        self.made.get().copied()
+        self.0.get().copied()
     }
 
     /// Makes the pipeline with `make` on the calling thread, where it is neither made nor being
@@ -1359,18 +1336,12 @@ impl Main {
         &self,
         make: impl FnOnce() -> Result<vk::Pipeline, Error>,
     ) -> Result<Option<u64>, Error> {
-        if self.made.get().is_some() {
-            return Ok(None);
-        }
-        let mut making = lock(&self.making);
-        if *making || self.made.get().is_some() {
-            return Ok(None);
-        }
-        *making = true;
-        drop(making);
-        let began = host_time();
-        self.make(make)?;
-        Ok(Some(host_time().saturating_sub(began)))
+        let mut began = 0;
+        let made = self.0.ahead(|| {
+            began = host_time();
+            make()
+        })?;
+        Ok(made.map(|_| host_time().saturating_sub(began)))
     }
 
     /// The pipeline: read with no lock where it is made; else waited for where another thread is
@@ -1400,41 +1371,7 @@ impl Main {
         &self,
         make: impl FnOnce() -> Result<vk::Pipeline, Error>,
     ) -> Result<vk::Pipeline, Error> {
-        if let Some(pipeline) = self.get() {
-            return Ok(pipeline);
-        }
-        let mut making = lock(&self.making);
-        while *making {
-            #[cfg(test)]
-            WAITING.with_borrow(|told| {
-                if let Some(told) = told {
-                    // A test that stopped listening is told nothing.
-                    let _ = told.send(());
-                }
-            });
-            making = (self.ended.wait(making)).unwrap_or_else(PoisonError::into_inner);
-        }
-        let made = self.get();
-        if made.is_none() {
-            *making = true;
-        }
-        drop(making);
-        match made {
-            Some(pipeline) => Ok(pipeline),
-            None => self.make(make),
-        }
-    }
-
-    /// Runs `make`, the cell marked as being made by the caller, and keeps what it made.
-    fn make(
-        &self,
-        make: impl FnOnce() -> Result<vk::Pipeline, Error>,
-    ) -> Result<vk::Pipeline, Error> {
-        let _making = Making(self);
-        let pipeline = make()?;
-        // Only the thread that marked the cell sets it, and it was empty when marked.
-        let _ = self.made.set(pipeline);
-        Ok(pipeline)
+        self.0.ensure(make).copied()
     }
 }
 
@@ -1777,7 +1714,7 @@ impl crate::Device {
                 ])),
                 folded: Default::default(),
                 taken: Mutex::new(LastUsed::new(MEMO_ENTRIES)),
-                extended: Mutex::default(),
+                extended: Made::default(),
             }),
         })
     }
@@ -1912,7 +1849,7 @@ fn render_pipeline_state(
             mesh_linked: None,
             folded: Default::default(),
             taken: Mutex::new(LastUsed::new(MEMO_ENTRIES)),
-            extended: Mutex::default(),
+            extended: Made::default(),
         }),
     })
 }
@@ -4091,8 +4028,8 @@ impl RenderPipelineState {
     ///
     /// The state takes it at its first such draw and holds it from then on: from the device's map
     /// of contents, which every state of the content shares, or made there, its lowering and its
-    /// `VkPipeline`'s compile a stall of that draw. Its samplers are numbered at this state's
-    /// indices.
+    /// `VkPipeline`'s compile a stall of that draw. Another first such draw meanwhile waits for that
+    /// make. Its samplers are numbered at this state's indices.
     ///
     /// Err: [`DrawKind::Viewport`](crate::DrawKind::Viewport), or
     /// [`DrawKind::VertexStride`](crate::DrawKind::VertexStride) for one that fetches its
@@ -4134,27 +4071,30 @@ impl RenderPipelineState {
             encode: true,
             ..Asked::default()
         };
-        let state =
-            match render_pipeline_state(&compiled.core, descriptor, made_for, asked, |samplers| {
-                match samplers == compiled.numbered.as_slice() {
+        let state = folded.ensure(|| {
+            let numbered =
+                |samplers: &[NumberedSampler]| match samplers == compiled.numbered.as_slice() {
                     true => Ok(self.inner.numbered.ids.clone()),
                     false => Err(refused()),
-                }
-            }) {
+                };
+            let made = render_pipeline_state(&compiled.core, descriptor, made_for, asked, numbered);
+            let state = match made {
                 Ok(state) => state,
                 Err(Error::Translation { error, .. }) if !passes(&error) => {
-                    return kept(folded.get_or_init(|| Err(error)));
+                    return Ok(Err(error));
                 }
                 Err(error) => return Err(error),
             };
-        let twin = &state.inner.compiled;
-        let mapped = (twin.draws.fields.iter())
-            .any(|(_, _, value)| matches!(value, FieldValue::ViewportFold));
-        // A function that stores no position rasterizes nothing: it has nothing to fold.
-        if (twin.fixed.fold, mapped) != (fold.depth(), fold.viewport()) && !twin.fixed.discard {
-            return Err(refused());
-        }
-        kept(folded.get_or_init(|| Ok(state)))
+            let twin = &state.inner.compiled;
+            let mapped = (twin.draws.fields.iter())
+                .any(|(_, _, value)| matches!(value, FieldValue::ViewportFold));
+            // A function that stores no position rasterizes nothing: it has nothing to fold.
+            if (twin.fixed.fold, mapped) != (fold.depth(), fold.viewport()) && !twin.fixed.discard {
+                return Err(refused());
+            }
+            Ok(Ok(state))
+        });
+        kept(state?)
     }
 
     /// Whether the state lowers every function it has from its AIR again for a content of its
@@ -4251,17 +4191,14 @@ impl RenderPipelineState {
     ///
     /// Err: as [`for_draws`](Self::for_draws); the next caller then makes it again.
     fn extended_content(&self, encode: bool) -> Result<RenderPipelineState, Error> {
-        let mut held = lock(&self.inner.extended);
-        if let Some(state) = &*held {
-            return Ok(state.clone());
-        }
-        let made_for = MadeFor {
-            arrays: self.inner.compiled.arrays(),
-            ..MadeFor::of(Chroma::EXTENDED)
-        };
-        let state = self.content(made_for, encode)?;
-        *held = Some(state.clone());
-        Ok(state)
+        let state = self.inner.extended.ensure(|| {
+            let made_for = MadeFor {
+                arrays: self.inner.compiled.arrays(),
+                ..MadeFor::of(Chroma::EXTENDED)
+            };
+            self.content(made_for, encode)
+        });
+        state.cloned()
     }
 
     /// The state of this state's descriptor for `made_for` ([`for_draws`](Self::for_draws)), its

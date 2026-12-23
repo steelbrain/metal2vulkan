@@ -212,6 +212,59 @@ mod on_device {
         });
     }
 
+    /// Two threads that each make a state's first draw through a depth range past `[0, 1]` at once
+    /// make its depth range twin once between them, each function lowered once: the second waits
+    /// for the first's make. Each call into the translator is held a moment as it begins, so both
+    /// have asked before either could answer.
+    #[test]
+    fn two_threads_first_draws_through_a_depth_range_make_the_twin_once() {
+        use crate::pipeline::{Host, HOST};
+        use crate::render::Fold;
+        use std::time::Duration;
+
+        let Some(library) = library(&engine_dir().join("rt6_viewports.ll")) else {
+            return;
+        };
+        let function = |name| {
+            StageSource::Function(FunctionDescriptor::new(
+                library.function(name).expect("the function"),
+            ))
+        };
+        let mut d = RenderPipelineDescriptor::new(function("rt6_select"));
+        d.fragment = Some(function("rt6_viewport_read"));
+        d.color_attachments[0] = Some(ColorAttachmentDescriptor::new(PixelFormat::RGBA8Unorm));
+        d.depth_format = Some(PixelFormat::Depth32Float);
+        each_device(Label::ViewportFoldsAtOnce, |name, _, device| {
+            let state = state(name, &device, &d);
+            let counters = device.counters();
+            let before = counters.metrics();
+            let start = std::sync::Barrier::new(2);
+            let [first, second] = std::thread::scope(|scope| {
+                let draws = [(); 2].map(|()| {
+                    scope.spawn(|| {
+                        HOST.set(Host::Slow(
+                            Duration::from_secs(20),
+                            Duration::from_millis(300),
+                        ));
+                        start.wait();
+                        let twin = state.folded(Fold::new(true, false, false));
+                        HOST.set(Host::Idle);
+                        twin.unwrap_or_else(|error| panic!("{name}: {error}"))
+                    })
+                });
+                draws.map(|draw| draw.join().expect("a draw's thread"))
+            });
+            assert!(std::sync::Arc::ptr_eq(&first.inner, &second.inner));
+            let after = counters.metrics();
+            let made = (
+                after.depth_range_twins - before.depth_range_twins,
+                after.translations_at_encode - before.translations_at_encode,
+            );
+            assert_eq!(made, (1, 1), "{name}: twins made, stalls of a draw on one");
+            println!("{name}: two first draws at once, one twin made");
+        });
+    }
+
     /// A vertex function of seven clip distances behind a fragment function that reads its
     /// position, under a depth range past `[0, 1]`: the depth range twin's two more pass a device's
     /// `maxClipDistances` of 8, so the translator refuses the twin at its vertex function, at the

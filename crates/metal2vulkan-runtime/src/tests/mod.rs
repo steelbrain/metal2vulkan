@@ -151,6 +151,7 @@ mod locks;
 mod lost_progress;
 mod lost_writes;
 mod lowered;
+mod made;
 mod main_cells;
 mod make_parts;
 mod maker_yield;

@@ -421,7 +421,7 @@ pub(crate) struct Arrays {
     /// Set 2's pool and its one set, made with the first texture that has a second plane
     /// ([`Arrays::plane_set_made`]) and kept until the device's drop. Taken after the grants'
     /// lock where both are.
-    planes: Mutex<Option<(vk::DescriptorPool, vk::DescriptorSet)>>,
+    planes: crate::made::Made<(vk::DescriptorPool, vk::DescriptorSet)>,
     /// The default sampler of the plain and integer-texture arrays.
     pub(crate) plain: vk::Sampler,
     /// The default sampler of the comparison array.
@@ -511,7 +511,7 @@ impl Arrays {
 
     /// Set 2, where a texture with a second plane has made it.
     pub(crate) fn plane_set(&self) -> Option<vk::DescriptorSet> {
-        lock(&self.planes).map(|(_, set)| set)
+        self.planes.get().map(|&(_, set)| set)
     }
 
     /// Set 2, made where it is not yet ([`make_plane_set`]): every element a null descriptor; the
@@ -530,15 +530,13 @@ impl Arrays {
         let Some(layout) = self.planes_layout else {
             return Ok(None);
         };
-        let mut planes = lock(&self.planes);
-        if let Some((_, set)) = *planes {
-            return Ok(Some(set));
-        }
-        // SAFETY: the caller's contract; the layout is the device's.
-        let (pool, set) = unsafe { make_plane_set(device, layout) }?;
-        counters.rise(Gauge::SecondPlaneSets);
-        *planes = Some((pool, set));
-        Ok(Some(set))
+        let made = self.planes.ensure(|| {
+            // SAFETY: the caller's contract; the layout is the device's.
+            let made = unsafe { make_plane_set(device, layout) }?;
+            counters.rise(Gauge::SecondPlaneSets);
+            Ok(made)
+        });
+        made.map(|&(_, set)| Some(set))
     }
 
     /// Places a texture at `index` ([`Grants::place`]) and writes its elements before another
@@ -1324,7 +1322,7 @@ impl Arrays {
         };
         // SAFETY: the caller's contract; destroying set 2's pool frees its set.
         unsafe {
-            if let Some((pool, _)) = lock(&self.planes).take() {
+            if let Some(&(pool, _)) = self.planes.get() {
                 device.destroy_descriptor_pool(pool, None);
                 counters.fall(Gauge::SecondPlaneSets);
             }
@@ -1482,7 +1480,7 @@ impl Made {
             set,
             planes_layout: self.planes_layout,
             inputs: self.inputs,
-            planes: Mutex::new(None),
+            planes: crate::made::Made::default(),
             plain,
             compare,
             fetch_elements,

@@ -72,6 +72,7 @@ use crate::error::{Error, Gap, KernelInputKind, Refusal};
 use crate::hazard::Access;
 use crate::kernel_map::{bound_slots, under_bindings, Chroma, KernelKey, MadeFor, MEMO_ENTRIES};
 use crate::last_used::{take_idle, LastUsed};
+use crate::made::Made;
 use crate::reaper::{Free, Job};
 use crate::ring::CHUNK;
 use crate::sampler::{canonical, constexpr_notes, hold_constexpr, release_constexpr};
@@ -204,9 +205,9 @@ pub(crate) struct PipelineInner {
     taken: Mutex<LastUsed<MadeFor, Arc<Compiled>>>,
     /// The state's content with the map of extended-range textures (`Kinds::maps`), where its
     /// own has none: made once, by the first dispatch that needs it or an earlier
-    /// [`ComputePipelineState::finish_pipeline`], the lock held while it is made, and held as long
-    /// as the state.
-    extended: Mutex<Option<Arc<Compiled>>>,
+    /// [`ComputePipelineState::finish_pipeline`], and held as long as the state. `None` for a
+    /// kernel the consumer compiled.
+    extended: Made<Option<Arc<Compiled>>>,
 }
 
 /// What one compute pipeline content ([`KernelKey`]) compiles to, shared by every state of it
@@ -425,40 +426,38 @@ pub(crate) enum Need<'a> {
 
 /// The variants of a kernel function's content beside its whole module, each lowered at its first
 /// need ([`Compiled::variant_kernel`]) and once.
+///
+/// A make that ended by a passing error ([`passes`]) keeps nothing: the next need makes it again.
 struct Later {
     /// The inputs of the plain module, which each variant's are made of
     /// (`LoweringInputs::kernel_variant`): the content holds no descriptor of its own, and takes
     /// the one of the state that needs a variant first.
     plain: LoweringInputs,
     /// An observing kernel's partial-threadgroups variant ([`Module::Partial`]).
-    partial: Lazy,
+    partial: Made<Lowered>,
     /// The emulated-SIMD-group variant of a kernel whose whole module runs only whole SIMD groups
     /// ([`Module::Emulated`]).
-    emulated: Lazy,
+    emulated: Made<Lowered>,
     /// The partial-threadgroups variant on emulated SIMD groups of an observing kernel whose
     /// partial-threadgroups variant runs only whole SIMD groups ([`Module::EmulatedPartial`]).
-    emulated_partial: Lazy,
+    emulated_partial: Made<Lowered>,
 }
 
 impl Later {
     /// No variant of the plain module's inputs `plain` lowered yet, the partial-threadgroups one
     /// known to be refused where `refused` says why.
     fn new(plain: LoweringInputs, refused: Option<VariantRefusal>) -> Later {
-        let partial = Lazy {
-            making: Mutex::new(()),
-            lowered: refused.map_or_else(OnceLock::new, |why| Lowered::Refused(why).into()),
-        };
         Later {
             plain,
-            partial,
-            emulated: Lazy::default(),
-            emulated_partial: Lazy::default(),
+            partial: refused.map_or_else(Made::default, |why| Lowered::Refused(why).into()),
+            emulated: Made::default(),
+            emulated_partial: Made::default(),
         }
     }
 
     /// The variant whose module `module` is, and what the translator lowers for it: none for the
     /// content's own.
-    fn of(&self, module: Module) -> Option<(&Lazy, KernelVariant)> {
+    fn of(&self, module: Module) -> Option<(&Made<Lowered>, KernelVariant)> {
         match module {
             Module::Whole | Module::Tiles => None,
             Module::Partial => Some((&self.partial, KernelVariant::PartialThreadgroups)),
@@ -469,16 +468,6 @@ impl Later {
             )),
         }
     }
-}
-
-/// A variant's lowering, made once. A caller that finds another thread making it waits for that
-/// one. A make that ended by a passing error ([`passes`]) keeps nothing: the next need makes it
-/// again.
-#[derive(Default)]
-struct Lazy {
-    /// Held while a thread makes the lowering.
-    making: Mutex<()>,
-    lowered: OnceLock<Lowered>,
 }
 
 /// Whether `error` is the host's state at the call and not the translator's answer to the input
@@ -1432,7 +1421,7 @@ impl crate::Device {
                 for_commands,
                 source,
                 taken: Mutex::new(LastUsed::new(MEMO_ENTRIES)),
-                extended: Mutex::default(),
+                extended: Made::default(),
             }),
         })
     }
@@ -2914,7 +2903,7 @@ impl ComputePipelineState {
                 for_commands: false,
                 source: None,
                 taken: Mutex::new(LastUsed::new(MEMO_ENTRIES)),
-                extended: Mutex::default(),
+                extended: Made::default(),
             }),
         })
     }
@@ -2982,13 +2971,8 @@ impl PipelineInner {
     ///
     /// Err: as [`variant`](Self::variant); the next caller then makes it again.
     fn extended_content(&self, encode: bool) -> Result<Option<Arc<Compiled>>, Error> {
-        let mut held = lock(&self.extended);
-        if let Some(compiled) = &*held {
-            return Ok(Some(Arc::clone(compiled)));
-        }
-        let made = self.content(&MadeFor::of(Chroma::EXTENDED), encode)?;
-        *held = made.clone();
-        Ok(made)
+        let make = || self.content(&MadeFor::of(Chroma::EXTENDED), encode);
+        self.extended.ensure(make).cloned()
     }
 
     /// The content of the state's kernel for `made_for` ([`variant`](Self::variant)): the one the
@@ -3066,7 +3050,7 @@ impl Compiled {
     /// The content's variant whose module `module` is, where it is lowered: none for its own.
     pub(crate) fn variant(&self, module: Module) -> Option<&Lowered> {
         let (lazy, _) = self.later.as_ref()?.of(module)?;
-        lazy.lowered.get()
+        lazy.get()
     }
 
     /// The modules of the variants lowered so far, each with the translator's notes of it.
@@ -3101,28 +3085,20 @@ impl Compiled {
         else {
             return Ok(());
         };
-        if lazy.lowered.get().is_some() {
-            return Ok(());
-        }
-        let _making = lock(&lazy.making);
-        // Another thread may have made it while this one waited.
-        if lazy.lowered.get().is_some() {
-            return Ok(());
-        }
-        let core = &self.core;
-        let began = host_time();
-        let inputs = later.plain.kernel_variant(variant);
-        let lowered = lower_variant(core, descriptor, function, &inputs, &self.whole.interface);
-        if dispatch {
-            (core.counters).translation_at_encode(host_time().saturating_sub(began));
-        }
-        match lowered {
-            Lowered::Translation(error) if passes(&error) => Err(Error::translation(error)),
-            lowered => {
-                lazy.lowered.get_or_init(|| lowered);
-                Ok(())
+        let lowered = lazy.ensure(|| {
+            let core = &self.core;
+            let began = host_time();
+            let inputs = later.plain.kernel_variant(variant);
+            let lowered = lower_variant(core, descriptor, function, &inputs, &self.whole.interface);
+            if dispatch {
+                (core.counters).translation_at_encode(host_time().saturating_sub(began));
             }
-        }
+            match lowered {
+                Lowered::Translation(error) if passes(&error) => Err(Error::translation(error)),
+                lowered => Ok(lowered),
+            }
+        });
+        lowered.map(drop)
     }
 
     /// The kernel of the content's variant whose module `module` is, lowered now where it is not
@@ -3620,7 +3596,7 @@ impl Drop for Compiled {
             &mut later.emulated,
             &mut later.emulated_partial,
         ] {
-            if let Some(lowered) = lazy.lowered.get_mut() {
+            if let Some(lowered) = lazy.get_mut() {
                 lowered.release(&self.core);
             }
         }

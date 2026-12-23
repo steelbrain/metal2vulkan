@@ -56,6 +56,7 @@ mod instance;
 mod kept;
 mod kernel_map;
 mod last_used;
+mod made;
 mod memory;
 mod mesh_draw;
 mod over;
