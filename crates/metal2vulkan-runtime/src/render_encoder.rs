@@ -7434,9 +7434,8 @@ impl RenderCommandEncoder {
         let pass = &self.pass;
         let sampled = slots.chain(declared).filter(|texture| {
             let bytes = texture.texel_bytes_in();
-            let attached = (pass.targets().map(|t| &t.texture))
-                .chain(pass.resolves().map(|r| &r.texture))
-                .any(|attached| bytes.meet(attached));
+            let attached = pass.targets().any(|t| bytes.meet(&t.texture))
+                || (pass.resolving && pass.resolves().any(|r| bytes.meet(&r.texture)));
             !attached
         });
         let owed = self.away.owed(sampled);
