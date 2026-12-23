@@ -6684,7 +6684,8 @@ impl RenderCommandEncoder {
             Ok(())
         })?;
         if !counted.is_empty() {
-            // The count kernel reads the range ahead of every draw, and is recorded though none is.
+            // The count kernel reads the range ahead of every draw, and stays recorded where a draw
+            // is refused.
             self.building().keep(range_buffer);
             self.buffer_owed(range_buffer, Access::Read)?;
             self.execution_counts(range, &mut counted)?;

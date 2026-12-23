@@ -71,8 +71,8 @@
 //!     dispatch and the count kernel's.
 //!   - an execution over a range written through a texture over its buffer, in an image of its
 //!     own, reads that range: the copy back goes before the count kernel's dispatch.
-//!   - an execution at a tessellation factor scale of 0, which draws nothing, keeps the buffer
-//!     of its range: its count kernel reads it.
+//!   - an execution refused at its draw keeps the buffer of its range: its count kernel, recorded
+//!     ahead of the draw, reads it.
 //!   - an execution over a range a buffer holds, of more parts than the device takes workgroups,
 //!     counts them in dispatches within that limit, and draws what its range names.
 //!   - a dispatch after executions over ranges a buffer holds (all four commands, none, and the
@@ -2611,35 +2611,20 @@ pub(crate) mod on_device {
         }
     }
 
-    /// An execution of patch commands over a range a buffer holds, at a tessellation factor scale
-    /// of 0, draws nothing, and its count kernel reads the range all the same: the command buffer
-    /// keeps the buffer, whose last handle is dropped before the commit, until it retires.
+    /// An execution refused at its draw, after its count kernel is recorded: triangles whose edges
+    /// draw as lines, at width 2. The kernel reads the range the buffer holds all the same, so the
+    /// command buffer keeps that buffer past the program's last hold, and runs.
     #[test]
-    fn every_device_keeps_the_range_of_an_execution_that_draws_nothing() {
-        let Some(patches) = library(&engine_dir().join("icb_merged_patches.ll")) else {
+    fn every_device_keeps_the_range_of_an_execution_refused_at_its_draw() {
+        let Some(indexed) = library(&engine_dir().join("icb_merged_indexed.ll")) else {
             return;
         };
         each_form(Label::IcbHeldRangeKept, |name, _, device| {
-            let mut d = descriptor(3, 0);
-            d.command_types = IndirectCommandType::DRAW_PATCHES;
-            let indirect = device.core().indirect.as_ref();
-            if indirect.is_some_and(|i| !i.limits.tessellation_stages) {
-                println!("SKIPPED: {name}: executions run no tessellation stage");
-                return;
-            }
-            let Some(commands) = commands(name, &device, &d, N) else {
+            let Some(commands) = commands(name, &device, &descriptor(3, 1), N) else {
                 return;
             };
-            let mut scaled =
-                RenderPipelineDescriptor::new(function(&patches, "icb_merged_patch_vertex"));
-            scaled.fragment = Some(function(&patches, "icb_merged_patch_fragment"));
-            scaled.color_attachments[0] =
-                Some(ColorAttachmentDescriptor::new(PixelFormat::RGBA32Uint));
-            scaled.support_indirect_command_buffers = true;
-            let mut t = TessellationDescriptor::default();
-            t.factor_scale_enabled = true;
-            scaled.tessellation = Some(t);
-            let state = state(name, &device, &scaled);
+            let entries = ("icb_indexed_vertex", "icb_indexed_fragment");
+            let state = flagged(name, &device, &indexed, entries);
             let range = Buffers::new(&device).of(&device, &words(&[0, N]));
             let object = Arc::downgrade(crate::buffer::BufferObject::object(&range));
             let color = target(
@@ -2654,11 +2639,17 @@ pub(crate) mod on_device {
                 command_buffer.render_command_encoder(&pass(&color, None)),
             );
             ok(name, e.set_render_pipeline_state(&state));
-            e.set_tessellation_factor_scale(0.0);
-            ok(
-                name,
-                e.execute_commands_in_buffer_with_range(&commands, &range, 0),
-            );
+            if e.set_triangle_fill_mode(TriangleFillMode::Lines).is_err() {
+                println!("SKIPPED: {name}: no triangles drawn as their edges");
+                return;
+            }
+            e.set_line_width(2.0);
+            match e.execute_commands_in_buffer_with_range(&commands, &range, 0) {
+                Err(Error::Unsupported(Gap::Draw {
+                    kind: DrawKind::LineWidth,
+                })) => {}
+                other => panic!("{name}: triangles' edges at width 2: {other:?}"),
+            }
             e.end_encoding();
             drop(range);
             assert!(
@@ -2667,7 +2658,7 @@ pub(crate) mod on_device {
             );
             run(name, &command_buffer);
             assert_eq!(marks(name, &read(&color, 16)), want(&[]), "{name}");
-            println!("{name}: an execution that draws nothing keeps the buffer of its range");
+            println!("{name}: an execution refused at its draw keeps the buffer of its range");
         });
     }
 
