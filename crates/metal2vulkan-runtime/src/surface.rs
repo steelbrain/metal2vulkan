@@ -29,9 +29,7 @@
 
 use crate::block::Block;
 use crate::buffer::Buffer;
-#[cfg(unix)]
-use crate::counters::Gauge;
-use crate::counters::{Metric, Part};
+use crate::counters::{Gauge, Metric, Part};
 use crate::device::{lock, Core, Device};
 use crate::error::{Error, Gap, Limit, Refusal};
 use crate::export::{Export, ExportHandle};
@@ -904,15 +902,140 @@ pub(crate) fn type_of(bits: &[u32], private: u32, device_local: u32) -> Option<u
     }
 }
 
-/// A plane image made for the surface, not yet bound.
-struct Made {
-    image: vk::Image,
+/// A surface plane's image that no texture holds yet: destroyed as this drops, unless the plane's
+/// texture took it ([`kept`](Self::kept)).
+pub(crate) struct OwnedImage<'a> {
+    device: &'a ash::Device,
+    pub(crate) raw: vk::Image,
+}
+
+impl<'a> OwnedImage<'a> {
+    /// # Safety
+    ///
+    /// `raw` is `device`'s, held by nothing else, and no work reads it before a texture takes it.
+    pub(crate) unsafe fn new(device: &'a ash::Device, raw: vk::Image) -> OwnedImage<'a> {
+        OwnedImage { device, raw }
+    }
+
+    /// The image, the texture's now.
+    pub(crate) fn kept(self) -> vk::Image {
+        let raw = self.raw;
+        std::mem::forget(self);
+        raw
+    }
+}
+
+impl Drop for OwnedImage<'_> {
+    fn drop(&mut self) {
+        // SAFETY: nothing else holds the image, and no work reads it ([`OwnedImage::new`]).
+        unsafe { self.device.destroy_image(self.raw, None) };
+    }
+}
+
+/// An allocation of a surface's make, counted in the blocks gauge ([`memory::allocate`]): freed as
+/// this drops, unless the plane's texture took it ([`kept`](Self::kept)).
+pub(crate) struct OwnedMemory<'a> {
+    core: &'a Core,
+    raw: vk::DeviceMemory,
+    /// The bytes the surface imports gauges count of it, where it is a plane's own import; `None`
+    /// for the exportable allocation the planes import.
+    import: Option<u64>,
+}
+
+impl<'a> OwnedMemory<'a> {
+    /// The exportable allocation `raw`.
+    ///
+    /// # Safety
+    ///
+    /// `raw` is `core`'s, held by nothing else, and nothing is ever bound to it.
+    #[cfg(unix)]
+    unsafe fn exportable(core: &'a Core, raw: vk::DeviceMemory) -> OwnedMemory<'a> {
+        OwnedMemory {
+            core,
+            raw,
+            import: None,
+        }
+    }
+
+    /// A plane's own import `raw` of `bytes` bytes, counted from here.
+    ///
+    /// # Safety
+    ///
+    /// `raw` is `core`'s, held by nothing else, and the plane's image alone is bound to it.
+    pub(crate) unsafe fn import(
+        core: &'a Core,
+        raw: vk::DeviceMemory,
+        bytes: u64,
+    ) -> OwnedMemory<'a> {
+        core.counters.surface_imported(bytes);
+        OwnedMemory {
+            core,
+            raw,
+            import: Some(bytes),
+        }
+    }
+
+    /// The memory as the plane's texture holds it.
+    pub(crate) fn kept(self) -> Backing {
+        let backing = match self.import {
+            Some(bytes) => Backing::Import(self.raw, bytes),
+            None => Backing::InBlock,
+        };
+        std::mem::forget(self);
+        backing
+    }
+}
+
+impl Drop for OwnedMemory<'_> {
+    fn drop(&mut self) {
+        // SAFETY: nothing else holds the memory, and no work reaches the image bound to it, where
+        // one is ([`OwnedMemory::import`], [`OwnedMemory::exportable`]).
+        unsafe { self.core.device.free_memory(self.raw, None) };
+        self.core.counters.fall(Gauge::Blocks);
+        if let Some(bytes) = self.import {
+            self.core.counters.surface_import_freed(bytes);
+        }
+    }
+}
+
+/// A plane image made for the surface.
+struct Made<'a> {
+    image: OwnedImage<'a>,
+    /// Its own import, once it is bound to one; after the image, so that it is freed after it.
+    import: Option<OwnedMemory<'a>>,
     format: vk::Format,
     usage: vk::ImageUsageFlags,
     list: Vec<vk::Format>,
     needs: vk::MemoryRequirements,
     layout: vk::SubresourceLayout,
     requires: bool,
+}
+
+impl<'a> Made<'a> {
+    /// The image, bound to its import or in `block`, for its plane's texture: exported to `family`,
+    /// its rows as `laid`, `linear` where it renders as a linear colour attachment alone.
+    fn plane(
+        self,
+        block: Option<Arc<memory::Block>>,
+        family: u32,
+        linear: bool,
+        laid: Option<PlaneLayout>,
+    ) -> SurfaceImage<'a> {
+        let imported = self.import.as_ref().and_then(|import| import.import);
+        SurfaceImage {
+            image: self.image,
+            import: self.import,
+            bytes: imported.unwrap_or(self.needs.size),
+            usage: self.usage,
+            format: self.format,
+            view_formats: self.list,
+            block,
+            d3d11: false,
+            family,
+            linear_attachment: linear,
+            laid,
+        }
+    }
 }
 
 /// The DRM format modifier a dma-buf's plane image takes ([`make_image`]).
@@ -939,13 +1062,13 @@ const DRIVER_LINEAR: Modifier<'static> = Modifier::Listed(&[MOD_LINEAR]);
 ///
 /// The device makes such an image ([`Query::plane`] or [`Query::modifier_image`] accepted it),
 /// its extensions enabled.
-unsafe fn make_image(
-    core: &Core,
+unsafe fn make_image<'a>(
+    core: &'a Core,
     descriptor: &TextureDescriptor,
     (format, usage, list): (vk::Format, vk::ImageUsageFlags, &[vk::Format]),
     handle: ExportHandle,
     modifier: Modifier<'_>,
-) -> Result<Made, vk::Result> {
+) -> Result<Made<'a>, vk::Result> {
     let tiling = InPlaceTiling::of(handle);
     let dma = tiling == InPlaceTiling::DrmModifier;
     let (modifiers, stated) = match modifier {
@@ -1024,7 +1147,9 @@ unsafe fn make_image(
     // SAFETY: the image is linear, or of a modifier, whose memory plane 0 every modifier has.
     let layout = unsafe { device.get_image_subresource_layout(image, sub) };
     Ok(Made {
-        image,
+        // SAFETY: made just above, for the caller alone.
+        image: unsafe { OwnedImage::new(device, image) },
+        import: None,
         format,
         usage,
         list: list.to_vec(),
@@ -1035,7 +1160,7 @@ unsafe fn make_image(
 }
 
 /// The memory type every plane's image takes ([`type_of`]).
-fn common_type(core: &Core, made: &[Made]) -> Option<u32> {
+fn common_type(core: &Core, made: &[Made<'_>]) -> Option<u32> {
     let bits: Vec<u32> = made.iter().map(|m| m.needs.memory_type_bits).collect();
     let private = core.memory_type(crate::MemoryClass::Private);
     type_of(&bits, private, core.device_local)
@@ -1043,21 +1168,13 @@ fn common_type(core: &Core, made: &[Made]) -> Option<u32> {
 
 /// What the in-place forms make: each plane's image, bound, the export, and what the surface's
 /// buffer is made on.
-struct InPlace {
-    images: Vec<SurfaceImage>,
+struct InPlace<'a> {
+    images: Vec<SurfaceImage<'a>>,
     export: Export,
     planes: Vec<PlaneLayout>,
     source: Source,
     /// The export's modifier ([`SurfaceExport::modifier`]).
     modifier: Option<u64>,
-}
-
-/// Destroys images not yet bound or wrapped.
-fn destroy(device: &ash::Device, made: Vec<Made>) {
-    for m in made {
-        // SAFETY: nothing uses the image, bound to nothing that outlives it.
-        unsafe { device.destroy_image(m.image, None) };
-    }
 }
 
 impl Device {
@@ -1206,20 +1323,12 @@ impl Device {
         });
         let aliases = Arc::new(Aliases::within(memory));
         let mut planes = Vec::with_capacity(count);
-        let mut images = made.images.into_iter();
-        for (plane, image) in spec.planes.iter().zip(images.by_ref()) {
+        for (plane, image) in spec.planes.iter().zip(made.images) {
             let unit = Arc::clone(&unit);
             let aliased = Some(Arc::clone(&aliases));
-            match self.surface_texture(&plane.descriptor, plane.index, image, unit, aliased) {
-                Ok(texture) => planes.push(texture),
-                Err(error) => {
-                    for image in images {
-                        // SAFETY: nothing uses the image or its memory.
-                        unsafe { crate::texture::discard_surface_image(core, image) };
-                    }
-                    return Err(error);
-                }
-            }
+            let texture =
+                self.surface_texture(&plane.descriptor, plane.index, image, unit, aliased)?;
+            planes.push(texture);
         }
         // The images move to the general layout and go to the other API in the next commit's
         // submission, which the make does not wait for: the consumer waits for it on its own
@@ -1311,18 +1420,13 @@ impl Device {
         spec: &SurfaceSpec<'_>,
         plans: &[PlanePlan],
         multiple: u64,
-    ) -> Result<Result<InPlace, SurfaceCopy>, Error> {
+    ) -> Result<Result<InPlace<'_>, SurfaceCopy>, Error> {
         let core = self.core();
         let device = &core.device;
         let query = Query::new(core, spec.handle);
-        let mut made: Vec<Made> = Vec::with_capacity(plans.len());
+        let mut made: Vec<Made<'_>> = Vec::with_capacity(plans.len());
         // Whether each plane's image renders as a linear colour attachment alone.
         let mut alone = Vec::with_capacity(plans.len());
-        let copy =
-            |made: Vec<Made>, reason: SurfaceCopy| -> Result<Result<InPlace, SurfaceCopy>, Error> {
-                destroy(device, made);
-                Ok(Err(reason))
-            };
         for (at, (plane, plan)) in spec.planes.iter().zip(plans).enumerate() {
             let PlaneImage {
                 usage,
@@ -1330,7 +1434,7 @@ impl Device {
                 linear,
             } = match query.plane(at, plan) {
                 Ok(found) => found,
-                Err(reason) => return copy(made, reason),
+                Err(reason) => return Ok(Err(reason)),
             };
             alone.push(linear);
             // SAFETY: the query accepted the image; the handle's extensions are enabled.
@@ -1343,16 +1447,7 @@ impl Device {
                     DRIVER_LINEAR,
                 )
             };
-            match image {
-                Ok(image) => made.push(image),
-                Err(result) => {
-                    destroy(device, made);
-                    return Err(Error::Vulkan {
-                        call: "vkCreateImage",
-                        result,
-                    });
-                }
-            }
+            made.push(image.map_err(Error::vulkan("vkCreateImage"))?);
         }
         let shapes: Vec<PlaneShape> = (made.iter())
             .map(|m| PlaneShape {
@@ -1365,50 +1460,31 @@ impl Device {
             .collect();
         let pitch = match opaque_pitch(&shapes, multiple) {
             Ok(pitch) => pitch,
-            Err(reason) => return copy(made, reason),
+            Err(reason) => return Ok(Err(reason)),
         };
         let Some((starts, end)) = lay(spec, plans, pitch) else {
-            return copy(made, SurfaceCopy::Start { plane: 0 });
+            return Ok(Err(SurfaceCopy::Start { plane: 0 }));
         };
         if let Err(reason) = opaque_starts(&shapes, &starts) {
-            return copy(made, reason);
+            return Ok(Err(reason));
         }
         let Some(index) = common_type(core, &made) else {
-            return copy(made, SurfaceCopy::MemoryType);
+            return Ok(Err(SurfaceCopy::MemoryType));
         };
         let reach = (made.iter().zip(&starts)).map(|(m, &start)| start + m.needs.size);
         let len = reach.fold(end, u64::max);
         // SAFETY: each image's handle is the allocation's, and none requires an allocation of
         // its own.
-        let memory = match unsafe { memory::export_surface(core, len, index, spec.handle, None) } {
-            Ok(memory) => memory,
-            Err(error) => {
-                destroy(device, made);
-                return Err(error);
-            }
-        };
+        let memory = unsafe { memory::export_surface(core, len, index, spec.handle, None) }?;
         let raw = memory.device_memory();
         let block = Arc::new(memory::Block::new(memory, Arc::clone(core)));
-        for at in 0..made.len() {
-            let (image, start) = (made[at].image, starts[at]);
+        for (m, &start) in made.iter().zip(&starts) {
             // SAFETY: the allocation holds the image's size from its start, at its alignment, in a
             // type its requirements list, exportable as a handle the image was made for.
-            let bind = || unsafe { device.bind_image_memory(image, raw, start) };
-            if let Err(result) = bind() {
-                destroy(device, made);
-                return Err(Error::Vulkan {
-                    call: "vkBindImageMemory",
-                    result,
-                });
-            }
+            unsafe { device.bind_image_memory(m.image.raw, raw, start) }
+                .map_err(Error::vulkan("vkBindImageMemory"))?;
         }
-        let fd = match core.exports.handle(raw, spec.handle) {
-            Ok(fd) => fd,
-            Err(error) => {
-                destroy(device, made);
-                return Err(error);
-            }
-        };
+        let fd = core.exports.handle(raw, spec.handle)?;
         let export = Export {
             handle: fd,
             size: block.memory.len,
@@ -1422,18 +1498,9 @@ impl Device {
             })
             .collect();
         let images = (made.into_iter().zip(alone).zip(&planes))
-            .map(|((m, linear), &laid)| SurfaceImage {
-                image: m.image,
-                backing: Backing::InBlock,
-                bytes: m.needs.size,
-                usage: m.usage,
-                format: m.format,
-                view_formats: m.list,
-                block: Some(Arc::clone(&block)),
-                d3d11: false,
-                family: spec.handle.family(),
-                linear_attachment: linear,
-                laid: Some(laid),
+            .map(|((m, linear), &laid)| {
+                let block = Some(Arc::clone(&block));
+                m.plane(block, spec.handle.family(), linear, Some(laid))
             })
             .collect();
         Ok(Ok(InPlace {
@@ -1455,11 +1522,10 @@ impl Device {
         spec: &SurfaceSpec<'_>,
         plans: &[PlanePlan],
         multiple: u64,
-    ) -> Result<Result<InPlace, SurfaceCopy>, Error> {
+    ) -> Result<Result<InPlace<'_>, SurfaceCopy>, Error> {
         let core = self.core();
         let device = &core.device;
         let query = Query::new(core, spec.handle);
-        let vulkan = |call: &'static str| move |result: vk::Result| Error::Vulkan { call, result };
         // Each plane's image with the implicit list: the driver's own pitch.
         let mut chosen = Vec::with_capacity(plans.len());
         let mut pitch = 0u64;
@@ -1482,9 +1548,9 @@ impl Device {
                     DRIVER_LINEAR,
                 )
             }
-            .map_err(vulkan("vkCreateImage"))?;
+            .map_err(Error::vulkan("vkCreateImage"))?;
             pitch = pitch.max(implicit.layout.row_pitch);
-            destroy(device, vec![implicit]);
+            drop(implicit);
             chosen.push((usage, list, linear));
         }
         let max = self.core().max_block_len;
@@ -1494,12 +1560,7 @@ impl Device {
             .ok_or_else(too_long)?;
         let (starts, end) = lay(spec, plans, pitch).ok_or_else(too_long)?;
         // Each plane's image stated at its start and the pitch.
-        let mut made: Vec<Made> = Vec::with_capacity(plans.len());
-        let copy =
-            |made: Vec<Made>, reason: SurfaceCopy| -> Result<Result<InPlace, SurfaceCopy>, Error> {
-                destroy(device, made);
-                Ok(Err(reason))
-            };
+        let mut made: Vec<Made<'_>> = Vec::with_capacity(plans.len());
         for (at, ((plane, plan), (usage, list, _))) in
             spec.planes.iter().zip(plans).zip(&chosen).enumerate()
         {
@@ -1530,33 +1591,24 @@ impl Device {
                         )
                     };
                     let reason = match at_zero {
-                        Ok(image) => {
-                            destroy(device, vec![image]);
-                            SurfaceCopy::Start { plane: at }
-                        }
+                        Ok(_) => SurfaceCopy::Start { plane: at },
                         Err(_) => SurfaceCopy::Pitch { plane: at },
                     };
-                    return copy(made, reason);
+                    return Ok(Err(reason));
                 }
-                Err(result) => {
-                    destroy(device, made);
-                    return Err(Error::Vulkan {
-                        call: "vkCreateImage",
-                        result,
-                    });
-                }
+                Err(result) => return Err(Error::vulkan("vkCreateImage")(result)),
             }
         }
         for at in 0..made.len() {
             if made[at].layout.row_pitch != pitch {
-                return copy(made, SurfaceCopy::Pitch { plane: at });
+                return Ok(Err(SurfaceCopy::Pitch { plane: at }));
             }
             if made[at].layout.offset != starts[at] {
-                return copy(made, SurfaceCopy::Start { plane: at });
+                return Ok(Err(SurfaceCopy::Start { plane: at }));
             }
         }
         let Some(index) = common_type(core, &made) else {
-            return copy(made, SurfaceCopy::MemoryType);
+            return Ok(Err(SurfaceCopy::MemoryType));
         };
         // Each import holds its plane's rows from the stated offset, whatever its requirement
         // counts of them.
@@ -1564,13 +1616,7 @@ impl Device {
             .map(|m| m.needs.size.max(m.layout.offset + m.layout.size))
             .collect();
         let len = sizes.iter().copied().fold(end, u64::max);
-        let len = match memory::round(len, memory::GRANULE, core.max_block_len) {
-            Ok(len) => len,
-            Err(error) => {
-                destroy(device, made);
-                return Err(error);
-            }
-        };
+        let len = memory::round(len, memory::GRANULE, core.max_block_len)?;
         let mut export = vk::ExportMemoryAllocateInfo::default().handle_types(spec.handle.vk());
         // The allocation, each plane's import and the buffer's ([`Surface::buffer`]) take
         // `memory::payload_flags`: one payload's allocations in one device take one set of flags
@@ -1583,68 +1629,30 @@ impl Device {
             .push_next(&mut export)
             .push_next(&mut flags);
         // SAFETY: an exportable allocation of a type every image takes, bound to nothing.
-        let block = match unsafe {
-            memory::allocate(device, &core.counters, core.max_allocations, &info, None)
-        } {
-            Ok(block) => block,
-            Err(error) => {
-                destroy(device, made);
-                return Err(error);
-            }
+        let block = unsafe {
+            let max = core.max_allocations;
+            let raw = memory::allocate(device, &core.counters, max, &info, None)?;
+            OwnedMemory::exportable(core, raw)
         };
-        let exported = || core.exports.handle(block, spec.handle);
-        let free_block = || {
-            // SAFETY: nothing is bound to the allocation; the imports and the handles hold the
-            // payload ("freeing ... releases that memory object's reference" alone).
-            unsafe { device.free_memory(block, None) };
-            core.counters.fall(Gauge::Blocks);
-        };
+        let raw = block.raw;
+        let exported = || core.exports.handle(raw, spec.handle);
         let Some(fds) = core.exports.fds() else {
-            free_block();
-            destroy(device, made);
             return Err(Error::Limit(Limit::NoExport {
                 handle: spec.handle,
             }));
         };
-        let mut images = Vec::with_capacity(made.len());
-        let mut imported: Vec<vk::DeviceMemory> = Vec::with_capacity(made.len());
         let mut first_type = None;
-        let undo = |imported: Vec<vk::DeviceMemory>,
-                    made: Vec<Made>,
-                    error: Error|
-         -> Result<Result<InPlace, SurfaceCopy>, Error> {
-            destroy(device, made);
-            for (memory, &size) in imported.into_iter().zip(&sizes) {
-                // SAFETY: the image bound to it is destroyed.
-                unsafe { device.free_memory(memory, None) };
-                core.counters.fall(Gauge::Blocks);
-                core.counters.surface_import_freed(size);
-            }
-            free_block();
-            Err(error)
-        };
-        for at in 0..made.len() {
-            let (image, image_bits, size) =
-                (made[at].image, made[at].needs.memory_type_bits, sizes[at]);
-            let fd = match exported() {
-                Ok(fd) => fd,
-                Err(error) => return undo(imported, made, error),
-            };
-            let types = match fd_types(fds, &fd) {
-                Ok(types) => types,
-                Err(error) => return undo(imported, made, error),
-            };
-            let bits = types & image_bits;
+        for (m, &size) in made.iter_mut().zip(&sizes) {
+            let image = m.image.raw;
+            let fd = exported()?;
+            let types = fd_types(fds, &fd)?;
+            let bits = types & m.needs.memory_type_bits;
             let import_type = match bits & (1 << index) {
                 0 if bits == 0 => {
-                    return undo(
-                        imported,
-                        made,
-                        Error::Limit(Limit::ExportType {
-                            handle: spec.handle,
-                            listed: Some(types),
-                        }),
-                    );
+                    return Err(Error::Limit(Limit::ExportType {
+                        handle: spec.handle,
+                        listed: Some(types),
+                    }));
                 }
                 0 => bits.trailing_zeros(),
                 _ => index,
@@ -1661,52 +1669,32 @@ impl Device {
                 .push_next(&mut dedicated)
                 .push_next(&mut flags);
             // SAFETY: an import of the dma-buf, dedicated to the image, of a type both take, at
-            // least the image's requirement and its stated rows.
-            let memory = match unsafe { import_lent(core, core.max_allocations, &info, lent) } {
-                Ok(memory) => memory,
-                Err(error) => return undo(imported, made, error),
+            // least the image's requirement and its stated rows, the image alone bound to it.
+            let imported = unsafe {
+                let raw = import_lent(core, core.max_allocations, &info, lent)?;
+                OwnedMemory::import(core, raw, size)
             };
-            core.counters.surface_imported(size);
-            imported.push(memory);
+            let memory = m.import.insert(imported).raw;
             // SAFETY: the memory is the image's dedicated import, of its size and a type it lists.
-            let bind = || unsafe { device.bind_image_memory(image, memory, 0) };
-            if let Err(result) = bind() {
-                return undo(imported, made, vulkan("vkBindImageMemory")(result));
-            }
+            unsafe { device.bind_image_memory(image, memory, 0) }
+                .map_err(Error::vulkan("vkBindImageMemory"))?;
         }
-        let handle = match exported() {
-            Ok(fd) => fd,
-            Err(error) => return undo(imported, made, error),
-        };
+        let handle = exported()?;
         // The runtime's own fd, which the surface's buffer's import duplicates.
-        let spare = match exported() {
-            Ok(fd) => fd,
-            Err(error) => return undo(imported, made, error),
-        };
-        free_block();
+        let spare = exported()?;
+        // The imports and the handles hold the payload ("freeing ... releases that memory object's
+        // reference" alone).
+        drop(block);
         let planes: Vec<PlaneLayout> = (starts.iter())
             .map(|&offset| PlaneLayout {
                 offset,
                 row_pitch: pitch,
             })
             .collect();
-        let imports = imported.into_iter().zip(sizes);
-        let made = made.into_iter().zip(imports).zip(chosen).zip(&planes);
-        for (((m, (memory, size)), (_, _, linear)), &laid) in made {
-            images.push(SurfaceImage {
-                image: m.image,
-                backing: Backing::Import(memory, size),
-                bytes: size,
-                usage: m.usage,
-                format: m.format,
-                view_formats: m.list,
-                block: None,
-                d3d11: false,
-                family: spec.handle.family(),
-                linear_attachment: linear,
-                laid: Some(laid),
-            });
-        }
+        let family = spec.handle.family();
+        let images = (made.into_iter().zip(chosen).zip(&planes))
+            .map(|((m, (_, _, linear)), &laid)| m.plane(None, family, linear, Some(laid)))
+            .collect();
         let export = Export {
             handle,
             size: len,
@@ -1737,7 +1725,7 @@ impl Device {
         &self,
         spec: &SurfaceSpec<'_>,
         plans: &[PlanePlan],
-    ) -> Result<Option<InPlace>, Error> {
+    ) -> Result<Option<InPlace<'_>>, Error> {
         let core = self.core();
         let device = &core.device;
         let (Some(drm), [plane], [plan]) = (core.exports.drm(), spec.planes, plans) else {
@@ -1759,19 +1747,13 @@ impl Device {
             .map_err(Error::vulkan("vkCreateImage"))?;
         let mut chosen = vk::ImageDrmFormatModifierPropertiesEXT::default();
         // SAFETY: the image is of the modifier tiling, the extension enabled.
-        let read = unsafe { drm.get_image_drm_format_modifier_properties(made.image, &mut chosen) };
-        if let Err(result) = read {
-            destroy(device, vec![made]);
-            return Err(Error::vulkan("vkGetImageDrmFormatModifierPropertiesEXT")(
-                result,
-            ));
-        }
+        unsafe { drm.get_image_drm_format_modifier_properties(made.image.raw, &mut chosen) }
+            .map_err(Error::vulkan("vkGetImageDrmFormatModifierPropertiesEXT"))?;
         let modifier = chosen.drm_format_modifier;
         let found_planes = (found.modifiers.iter()).find(|&&(m, _)| m == modifier);
         let (Some(&(_, count)), Some(index)) =
             (found_planes, common_type(core, std::slice::from_ref(&made)))
         else {
-            destroy(device, vec![made]);
             return Ok(None);
         };
         // Each memory plane as the driver laid it, from the image's first byte, which is the
@@ -1786,59 +1768,32 @@ impl Device {
                     array_layer: 0,
                 };
                 // SAFETY: the image is live, of a modifier with `count` memory planes.
-                let layout = unsafe { device.get_image_subresource_layout(made.image, sub) };
+                let layout = unsafe { device.get_image_subresource_layout(made.image.raw, sub) };
                 PlaneLayout {
                     offset: layout.offset,
                     row_pitch: layout.row_pitch,
                 }
             })
             .collect();
-        let (image, size) = (made.image, made.needs.size);
+        let (image, size) = (made.image.raw, made.needs.size);
         // SAFETY: the image is made for the handle, and the allocation is dedicated to it.
-        let exported =
-            unsafe { memory::export_surface(core, size, index, spec.handle, Some(image)) };
-        let memory = match exported {
-            Ok(memory) => memory,
-            Err(error) => {
-                destroy(device, vec![made]);
-                return Err(error);
-            }
-        };
+        let memory =
+            unsafe { memory::export_surface(core, size, index, spec.handle, Some(image)) }?;
         let raw = memory.device_memory();
         let block = Arc::new(memory::Block::new(memory, Arc::clone(core)));
         // SAFETY: the allocation is the image's dedicated one, of its size and a type it lists.
-        let bind = || unsafe { device.bind_image_memory(image, raw, 0) };
-        if let Err(result) = bind() {
-            destroy(device, vec![made]);
-            return Err(Error::vulkan("vkBindImageMemory")(result));
-        }
+        unsafe { device.bind_image_memory(image, raw, 0) }
+            .map_err(Error::vulkan("vkBindImageMemory"))?;
         let exported = || core.exports.handle(raw, spec.handle);
         // A linear plane's buffer imports the runtime's own fd ([`Surface::buffer`]).
-        let handles = exported().and_then(|handle| match modifier {
-            MOD_LINEAR => Ok((handle, Source::DmaBuf(exported()?, index))),
-            _ => Ok((handle, Source::Tiled(modifier))),
-        });
-        let (handle, source) = match handles {
-            Ok(handles) => handles,
-            Err(error) => {
-                destroy(device, vec![made]);
-                return Err(error);
-            }
+        let handle = exported()?;
+        let source = match modifier {
+            MOD_LINEAR => Source::DmaBuf(exported()?, index),
+            _ => Source::Tiled(modifier),
         };
         let bytes = block.memory.len;
-        let image = SurfaceImage {
-            image,
-            backing: Backing::InBlock,
-            bytes: size,
-            usage: made.usage,
-            format: made.format,
-            view_formats: made.list,
-            block: Some(block),
-            d3d11: false,
-            family: spec.handle.family(),
-            linear_attachment: false,
-            laid: layouts.first().copied().filter(|_| modifier == MOD_LINEAR),
-        };
+        let laid = layouts.first().copied().filter(|_| modifier == MOD_LINEAR);
+        let image = made.plane(Some(block), spec.handle.family(), false, laid);
         let export = Export {
             handle,
             size: bytes,

@@ -61,6 +61,7 @@ use crate::reaper::{Free, Job};
 use crate::shadow::{self, Area};
 use crate::staging::{self, Band};
 use crate::submit::Held;
+use crate::surface::{OwnedImage, OwnedMemory};
 use crate::tiled::Fill;
 use crate::ImportHandle;
 use crate::PlaneLayout;
@@ -12484,11 +12485,14 @@ impl crate::kept::Handle for Texture {
 }
 
 /// A surface plane's image in place, made and bound by `crate::surface`, for
-/// [`Device::surface_texture`]: its backing, its memory's bytes, its usage and view-format list,
-/// and the opaque handle's allocation it is bound in.
-pub(crate) struct SurfaceImage {
-    pub(crate) image: vk::Image,
-    pub(crate) backing: Backing,
+/// [`Device::surface_texture`]: its own import, its memory's bytes, its usage and view-format list,
+/// and the opaque handle's allocation it is bound in. The image and the import go as this drops,
+/// where no texture took them.
+pub(crate) struct SurfaceImage<'a> {
+    pub(crate) image: OwnedImage<'a>,
+    /// The plane's own import, which the image is bound to; `None` for one bound in `block`. After
+    /// the image, so that it is freed after it.
+    pub(crate) import: Option<OwnedMemory<'a>>,
     pub(crate) bytes: u64,
     pub(crate) usage: vk::ImageUsageFlags,
     /// The image's own format: the texture's, or one its texture views as the texture's, which
@@ -12511,22 +12515,6 @@ pub(crate) struct SurfaceImage {
     /// plane and for an image of a modifier other than `DRM_FORMAT_MOD_LINEAR`, whose bytes are
     /// not rows (`crate::SurfaceSpec::modifiers`).
     pub(crate) laid: Option<PlaneLayout>,
-}
-
-/// Destroys a surface plane's image not wrapped in a texture, and frees its own import.
-///
-/// # Safety
-///
-/// Nothing uses the image or its memory.
-pub(crate) unsafe fn discard_surface_image(core: &Core, made: SurfaceImage) {
-    // SAFETY: the caller's contract.
-    unsafe { core.device.destroy_image(made.image, None) };
-    if let Backing::Import(memory, bytes) = made.backing {
-        // SAFETY: the image bound to it is destroyed.
-        unsafe { core.device.free_memory(memory, None) };
-        core.counters.fall(Gauge::Blocks);
-        core.counters.surface_import_freed(bytes);
-    }
 }
 
 impl Device {
@@ -12578,49 +12566,35 @@ impl Device {
         &self,
         descriptor: &TextureDescriptor,
         index: Option<u32>,
-        made: SurfaceImage,
+        made: SurfaceImage<'_>,
         unit: Arc<HeapId>,
         aliases: Option<Arc<Aliases>>,
     ) -> Result<Texture, Error> {
         let core = self.core();
         let d = *descriptor;
-        let checked = self.prepare(&d).and_then(|(shape, plan, usage)| {
-            // With no index, a plane shaders reach is reached through its views alone.
-            if index.is_some() && !reached(d.pixel_format, usage) {
-                return Err(Error::Refused(Refusal::TextureIndex { index }));
-            }
-            // The plane's image is made by the surface's rule ([`Device::plane_plan`]).
-            let plan = plan.unextended();
-            let missing = plan.linear_usage() & !made.usage;
-            if !missing.is_empty() {
-                return Err(Error::Unsupported(Gap::SurfaceUsage {
-                    pixel_format: d.pixel_format,
-                    missing: missing.as_raw(),
-                }));
-            }
-            Ok((shape, plan))
-        });
-        let (shape, plan) = match checked {
-            Ok(checked) => checked,
-            Err(error) => {
-                // SAFETY: nothing uses the image or its memory.
-                unsafe { discard_surface_image(core, made) };
-                return Err(error);
-            }
-        };
+        let (shape, plan, usage) = self.prepare(&d)?;
+        // With no index, a plane shaders reach is reached through its views alone.
+        if index.is_some() && !reached(d.pixel_format, usage) {
+            return Err(Error::Refused(Refusal::TextureIndex { index }));
+        }
+        // The plane's image is made by the surface's rule ([`Device::plane_plan`]).
+        let plan = plan.unextended();
+        let missing = plan.linear_usage() & !made.usage;
+        if !missing.is_empty() {
+            return Err(Error::Unsupported(Gap::SurfaceUsage {
+                pixel_format: d.pixel_format,
+                missing: missing.as_raw(),
+            }));
+        }
         let mut views = Made::default();
         // SAFETY: the image is the device's and bound, of the plan's format or mutable with it
         // listed, with the plan's usage and more, which the plan's format's features hold.
-        let made_views = unsafe { views.views(core, made.image, &shape, &plan, made.usage) };
+        let made_views = unsafe { views.views(core, made.image.raw, &shape, &plan, made.usage) };
         let (sampled, storage) = match made_views {
             Ok(made_views) => made_views,
             Err(error) => {
-                // SAFETY: nothing else holds the views; `views` holds no image. Nothing uses the
-                // image or its memory.
-                unsafe {
-                    views.destroy(core);
-                    discard_surface_image(core, made);
-                }
+                // SAFETY: nothing else holds the views; `views` holds no image.
+                unsafe { views.destroy(core) };
                 return Err(error);
             }
         };
@@ -12646,8 +12620,8 @@ impl Device {
             });
         let image = Arc::new(Image {
             core: Arc::clone(core),
-            image: made.image,
-            backing: made.backing,
+            image: made.image.kept(),
+            backing: made.import.map_or(Backing::InBlock, OwnedMemory::kept),
             bytes: made.bytes,
             sampled,
             storage,

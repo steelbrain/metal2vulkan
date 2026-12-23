@@ -55,13 +55,14 @@
 mod on_device {
     use crate::hazard::HeapId;
     use crate::memory;
+    use crate::surface::{OwnedImage, OwnedMemory};
     use crate::tests::blit::on_device::settled;
     use crate::tests::command::on_device::each_device;
     use crate::tests::draw::on_device::{
         descriptor, examples, floats, library, run, state, Buffers,
     };
     use crate::tests::labels::Label;
-    use crate::texture::{Backing, SurfaceImage, TextureObject};
+    use crate::texture::{SurfaceImage, TextureObject};
     use crate::{
         BufferLayout, ColorAttachmentDescriptor, CommandQueue, Device, Error, FunctionDescriptor,
         IndexClass, LoadAction, Metrics, PixelFormat, PrimitiveType, RenderPassDescriptor,
@@ -196,7 +197,6 @@ mod on_device {
             )
         }
         .unwrap_or_else(|error| panic!("{name}: the memory: {error}"));
-        core.counters.surface_imported(needs.size);
         // SAFETY: the memory is the image's dedicated allocation, of a type its requirements
         // list.
         unsafe { device_vk.bind_image_memory(image, memory, 0) }
@@ -228,8 +228,10 @@ mod on_device {
         .unwrap_or_else(|error| panic!("{name}: the move to the general layout: {error}"));
         run(name, &made_by_d3d11);
         let made = SurfaceImage {
-            image,
-            backing: Backing::Import(memory, needs.size),
+            // SAFETY: the image is the device's, and nothing but this holds it.
+            image: unsafe { OwnedImage::new(device_vk, image) },
+            // SAFETY: the memory is the device's, held by nothing else, and the image is bound to it.
+            import: Some(unsafe { OwnedMemory::import(core, memory, needs.size) }),
             bytes: needs.size,
             usage,
             format,

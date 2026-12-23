@@ -9,14 +9,13 @@
 //! `VK_QUEUE_FAMILY_EXTERNAL` at its start and gives it back at its end, before its signals
 //! (`crate::submit::parts`).
 
-use crate::counters::Gauge;
 use crate::device::{Core, Device};
 use crate::error::{Error, Gap, Limit, Refusal};
 use crate::hazard::HeapId;
 use crate::import::ImportHandle;
 use crate::memory;
-use crate::surface::{Surface, MAX_PLANES};
-use crate::texture::{plane_within, Backing, SurfaceImage, Texture, TextureDescriptor};
+use crate::surface::{OwnedImage, OwnedMemory, Surface, MAX_PLANES};
+use crate::texture::{plane_within, SurfaceImage, Texture, TextureDescriptor};
 use crate::PixelFormat;
 use ash::vk;
 use metal2vulkan::metal::format as formats;
@@ -371,26 +370,19 @@ impl Device {
         // SAFETY: the query accepted such an image for the handle; the extension is enabled.
         let image =
             unsafe { device.create_image(&info, None) }.map_err(Error::vulkan("vkCreateImage"))?;
-        let destroy = || {
-            // SAFETY: nothing uses the image, bound to nothing that outlives it.
-            unsafe { device.destroy_image(image, None) };
-        };
+        // SAFETY: made just above, for the plane's texture alone.
+        let owned = unsafe { OwnedImage::new(device, image) };
         // SAFETY: the image is the device's.
         let needs = unsafe { device.get_image_memory_requirements(image) };
         let raw = plane.handle.as_raw_handle() as vk::HANDLE;
         let mut properties = vk::MemoryWin32HandlePropertiesKHR::default();
         // SAFETY: the extension is enabled; the handle is the consumer's live NT handle of a
         // Direct3D 11 texture, borrowed for the call.
-        let types =
-            unsafe { win32.get_memory_win32_handle_properties(HANDLE, raw, &mut properties) };
-        if let Err(result) = types {
-            destroy();
-            return Err(Error::vulkan("vkGetMemoryWin32HandlePropertiesKHR")(result));
-        }
+        unsafe { win32.get_memory_win32_handle_properties(HANDLE, raw, &mut properties) }
+            .map_err(Error::vulkan("vkGetMemoryWin32HandlePropertiesKHR"))?;
         let bits = properties.memory_type_bits & needs.memory_type_bits;
         let index = match (bits, bits & core.device_local) {
             (0, _) => {
-                destroy();
                 return Err(Error::Limit(Limit::ImportType {
                     handle,
                     offered: properties.memory_type_bits,
@@ -411,35 +403,13 @@ impl Device {
             .memory_type_index(index)
             .push_next(&mut import)
             .push_next(&mut dedicated);
+        let max = core.max_allocations;
         // SAFETY: an import of the handle, dedicated to the image, of a type both list.
-        let memory = match unsafe {
-            memory::allocate(
-                device,
-                &core.counters,
-                core.max_allocations,
-                &allocate,
-                None,
-            )
-        } {
-            Ok(memory) => memory,
-            Err(error) => {
-                destroy();
-                return Err(error);
-            }
-        };
-        core.counters.surface_imported(needs.size);
-        // SAFETY: the memory is the image's dedicated import, of a type its requirements list.
-        if let Err(result) = unsafe { device.bind_image_memory(image, memory, 0) } {
-            destroy();
-            // SAFETY: the image bound to nothing is destroyed.
-            unsafe { device.free_memory(memory, None) };
-            core.counters.fall(Gauge::Blocks);
-            core.counters.surface_import_freed(needs.size);
-            return Err(Error::vulkan("vkBindImageMemory")(result));
-        }
+        let memory = unsafe { memory::allocate(device, &core.counters, max, &allocate, None) }?;
         let made = SurfaceImage {
-            image,
-            backing: Backing::Import(memory, needs.size),
+            image: owned,
+            // SAFETY: imported just above for the image, which alone is bound to it.
+            import: Some(unsafe { OwnedMemory::import(core, memory, needs.size) }),
             bytes: needs.size,
             usage,
             format,
@@ -450,6 +420,9 @@ impl Device {
             linear_attachment: false,
             laid: None,
         };
+        // SAFETY: the memory is the image's dedicated import, of a type its requirements list.
+        unsafe { device.bind_image_memory(image, memory, 0) }
+            .map_err(Error::vulkan("vkBindImageMemory"))?;
         self.surface_texture(d, plane.index, made, unit, None)
     }
 }
