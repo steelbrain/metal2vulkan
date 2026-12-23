@@ -269,26 +269,38 @@ fn edgecheck_matches_the_measured_contract() {
 const SENTINEL: u8 = 0xA5;
 
 /// A global emask kernel on `<lanes x iN>`: lane-masked load of `in` by `t`'s low mask bits,
-/// then lane-masked store into `out` by the next mask bits.
-fn emask_global_kernel(name: &str, lanes: u32, bits: u32) -> String {
+/// then lane-masked store into `out` by the next mask bits. The two are `b0` and `b1`, or, when
+/// `loaded`, at the addresses `b0` holds.
+fn emask_global_kernel(name: &str, lanes: u32, bits: u32, loaded: bool) -> String {
     let ty = format!("<{lanes} x i{bits}>");
     let tag = format!("v{lanes}i{bits}");
     let shape = (1u32 << lanes) - 1;
     let size = bits / 8;
+    let (pointers, from, to, buffers) = match loaded {
+        true => (
+            "  %in = load ptr addrspace(1), ptr addrspace(1) %b0, align 8\n  \
+             %p1 = getelementptr inbounds i64, ptr addrspace(1) %b0, i64 1\n  \
+             %out = load ptr addrspace(1), ptr addrspace(1) %p1, align 8\n",
+            "%in",
+            "%out",
+            1,
+        ),
+        false => ("", "%b0", "%b1", 2),
+    };
     let body = format!(
-        "  %o32 = mul i32 %t, {lanes}\n  %o = zext i32 %o32 to i64\n  \
-         %p = getelementptr inbounds i{bits}, ptr addrspace(1) %b0, i64 %o\n  \
+        "{pointers}  %o32 = mul i32 %t, {lanes}\n  %o = zext i32 %o32 to i64\n  \
+         %p = getelementptr inbounds i{bits}, ptr addrspace(1) {from}, i64 %o\n  \
          %t16 = trunc i32 %t to i16\n  %lm = and i16 %t16, {shape}\n  \
          %v = tail call {ty} @llvm.agx3.load.with.emask.global.{tag}(ptr addrspace(1) %p, i16 %lm, i16 {shape}, i16 {size})\n  \
          %s0 = lshr i16 %t16, {lanes}\n  %sm = and i16 %s0, {shape}\n  \
-         %q = getelementptr inbounds i{bits}, ptr addrspace(1) %b1, i64 %o\n  \
+         %q = getelementptr inbounds i{bits}, ptr addrspace(1) {to}, i64 %o\n  \
          tail call void @llvm.agx3.store.with.emask.global.{tag}(ptr addrspace(1) %q, {ty} %v, i16 %sm, i16 {shape}, i16 {size})\n"
     );
     let decls = format!(
         "declare {ty} @llvm.agx3.load.with.emask.global.{tag}(ptr addrspace(1), i16, i16, i16)\n\
          declare void @llvm.agx3.store.with.emask.global.{tag}(ptr addrspace(1), {ty}, i16, i16, i16)\n"
     );
-    kernel(name, 2, "", &body, &decls)
+    kernel(name, buffers, "", &body, &decls)
 }
 
 /// A threadgroup emask kernel on `<4 x i8>`: the thread's four bytes of threadgroup memory are
@@ -333,15 +345,29 @@ fn input_bytes(n: usize) -> Vec<u8> {
 /// unchanged.
 #[test]
 fn global_emask_accesses_touch_exactly_their_active_lanes() {
+    global_emasks(false);
+}
+
+/// The same accesses through pointers the kernel loaded from a buffer.
+#[test]
+fn emask_accesses_through_loaded_pointers_touch_exactly_their_active_lanes() {
+    global_emasks(true);
+}
+
+fn global_emasks(loaded: bool) {
     let p = moltenvk();
     for (lanes, bits) in [(4u32, 32u32), (2, 32), (4, 16), (2, 16), (4, 8), (2, 8)] {
         let name = format!("emask_v{lanes}i{bits}");
-        let Some(bc) = assemble_text(&name, &emask_global_kernel(&name, lanes, bits)) else {
+        let Some(bc) = assemble_text(&name, &emask_global_kernel(&name, lanes, bits, loaded))
+        else {
             return;
         };
         let (plan, m) = typed_module(&bc, &name, &p).unwrap_or_else(|e| panic!("{name}: {e}"));
         // Named by the slot's reach: bound, or at its device address (`.psb`).
-        let reach = if p.binds_kernel_buffers() { "" } else { ".psb" };
+        let reach = match p.binds_kernel_buffers() && !loaded {
+            true => "",
+            false => ".psb",
+        };
         assert_eq!(
             emasks(&plan),
             ["agx.emask_load", "agx.emask_store"].map(|n| (format!("{n}{reach}"), 1)),
@@ -354,13 +380,13 @@ fn global_emask_accesses_touch_exactly_their_active_lanes() {
         let padded = len.div_ceil(4) * 4;
         let mut input = input_bytes(padded);
         input.truncate(padded);
-        let out = run_all(
-            &plan,
-            &m,
-            threads,
-            SubgroupSize::W32,
-            &[input.clone(), vec![SENTINEL; padded]],
-        );
+        let mut bufs = vec![input.clone(), vec![SENTINEL; padded]];
+        if loaded {
+            let at = super::identity_harness::buffer_address;
+            bufs.insert(0, [at(1), at(2)].map(u64::to_le_bytes).concat());
+        }
+        let out = run_all(&plan, &m, threads, SubgroupSize::W32, &bufs);
+        let written = &out[bufs.len() - 1];
         let shape = (1u32 << lanes) - 1;
         for t in 0..threads {
             let (lm, sm) = (t & shape, (t >> lanes) & shape);
@@ -374,7 +400,7 @@ fn global_emask_accesses_touch_exactly_their_active_lanes() {
                     } else {
                         0
                     };
-                    assert_eq!(out[1][at + b], want, "{name} thread {t} lane {i} byte {b}");
+                    assert_eq!(written[at + b], want, "{name} thread {t} lane {i} byte {b}");
                 }
             }
         }
@@ -815,7 +841,7 @@ fn agx_kernels_compile_or_refuse_with_the_tier() {
     ];
     for (lanes, bits) in [(4u32, 32u32), (2, 16), (4, 8)] {
         let name = format!("emask_v{lanes}i{bits}");
-        let text = emask_global_kernel(&name, lanes, bits);
+        let text = emask_global_kernel(&name, lanes, bits, false);
         kernels.push((name, text, false));
     }
     for (op, half, _) in MATMADS {

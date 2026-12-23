@@ -17,8 +17,9 @@
 //!   diagonal matrices;
 //! - blocks whose leading dimension and origin are runtime values, a block and plain accesses at
 //!   constant `getelementptr`s into a threadgroup array, and the memory facts of block accesses: a
-//!   block load reads and a block store writes exactly the hull of its cells; and a block at its
-//!   buffer's first byte, whose cells past the buffer's end read zero and are not written.
+//!   block load reads and a block store writes exactly the hull of its cells; a block at its
+//!   buffer's first byte, whose cells past the buffer's end read zero and are not written; and
+//!   blocks through pointers the kernel loads from a buffer, a null one among them.
 //!
 //! The data are small integers (or 8-bit floats that are multiples of 1/4 no larger than 4), so
 //! every product and sum is exact and the expectations do not depend on the accumulation's
@@ -919,6 +920,71 @@ fn a_block_at_a_buffer_s_start_is_checked_against_its_end() {
         ran > 0,
         "no profile reaches its slots at their device addresses"
     );
+}
+
+/// `b0` holds the addresses of a source and a destination, then a null pointer, and `b1` the
+/// `ulong`s `n` and `ox`. The block at leading dimension `n` and origin `(ox, 0)` of the source is
+/// stored through the null pointer and at the head of the destination, and one loaded through the
+/// null pointer beside it, eight cells further along each row; the destination's leading dimension
+/// is 16.
+fn block_through_pointers_kernel(name: &str) -> String {
+    let at = "<2 x i64> <i64 8, i64 8>, <2 x i64> <i64 1, i64 16>, <2 x i64> zeroinitializer";
+    let body = format!(
+        "  %src = load ptr addrspace(1), ptr addrspace(1) %b0, align 8\n  \
+         %p1 = getelementptr inbounds i64, ptr addrspace(1) %b0, i64 1\n  %dst = load ptr addrspace(1), ptr addrspace(1) %p1, align 8\n  \
+         %p2 = getelementptr inbounds i64, ptr addrspace(1) %b0, i64 2\n  %nil = load ptr addrspace(1), ptr addrspace(1) %p2, align 8\n  \
+         %n = load i64, ptr addrspace(1) %b1, align 8\n  \
+         %p3 = getelementptr inbounds i64, ptr addrspace(1) %b1, i64 1\n  %ox = load i64, ptr addrspace(1) %p3, align 8\n  \
+         %s = insertelement <2 x i64> <i64 1, i64 poison>, i64 %n, i64 1\n  \
+         %o = insertelement <2 x i64> <i64 poison, i64 0>, i64 %ox, i64 0\n  \
+         %a = tail call <64 x float> @{LOAD1}(ptr addrspace(1) %src, <2 x i64> <i64 8, i64 8>, <2 x i64> %s, <2 x i64> %o)\n  \
+         tail call void @{STORE1}(<64 x float> %a, ptr addrspace(1) %nil, {at})\n  \
+         tail call void @{STORE1}(<64 x float> %a, ptr addrspace(1) %dst, {at})\n  \
+         %z = tail call <64 x float> @{LOAD1}(ptr addrspace(1) %nil, {at})\n  \
+         %q = getelementptr inbounds float, ptr addrspace(1) %dst, i64 8\n  \
+         tail call void @{STORE1}(<64 x float> %z, ptr addrspace(1) %q, {at})\n"
+    );
+    kernel(name, 2, &body, &block_decls())
+}
+
+/// A block through a pointer the kernel loaded: a wide pointer holds an address, so each cell
+/// stands at its 64-bit displacement from it, here from a pointer into the middle of its buffer
+/// at an origin that counts back (Metal's `ulong` wraps), and it is contained as a copy through
+/// the pointer is, under the null floor: cells loaded through a null pointer read zero and cells
+/// stored through one go nowhere (the interpreter traps an access at no buffer).
+#[test]
+fn a_block_through_a_loaded_pointer_stands_at_its_address() {
+    let name = "block_through_pointers";
+    let Some(bc) = assemble_text(name, &block_through_pointers_kernel(name)) else {
+        return;
+    };
+    let (n, start, back) = (12usize, 20usize, 3usize);
+    let input = ints(128, 23);
+    let sentinel = f64::from(f32::from_bits(0x7F7F_7F7F));
+    let mut want = vec![sentinel; 130];
+    for (r, c) in (0..8).flat_map(|r| (0..8).map(move |c| (r, c))) {
+        want[16 * r + c] = input[start - back + n * r + c];
+        want[16 * r + c + 8] = 0.0;
+    }
+    let u64s = |v: &[u64]| v.iter().flat_map(|x| x.to_le_bytes()).collect::<Vec<u8>>();
+    let address = super::identity_harness::buffer_address;
+    let bufs = [
+        u64s(&[address(2) + 4 * start as u64, address(3), 0]),
+        u64s(&[n as u64, (back as u64).wrapping_neg()]),
+        f32s(&input),
+        vec![0x7F; 4 * want.len()],
+    ];
+    for (p, tier, lanes, locals) in tiers() {
+        let what = format!("the {tier:?} tier");
+        let (plan, module) = typed_module(&bc, name, &p).unwrap_or_else(|e| panic!("{what}: {e}"));
+        assert_eq!(plan.simd.1, tier, "{what}");
+        let a = compile(&bc, name, &p).unwrap_or_else(|e| panic!("{what}: {e}"));
+        link_and_validate(&a, &p).unwrap_or_else(|e| panic!("{what}: L3: {e}"));
+        for &l in locals {
+            let out = run_with(&plan, &module, (l, lanes), &bufs, &[0; 64]);
+            assert_eq!(read_f32(&out[3]), want, "{what}, local {l}");
+        }
+    }
 }
 
 /// Constant `getelementptr`s with a nonzero offset into a threadgroup array address the arena at

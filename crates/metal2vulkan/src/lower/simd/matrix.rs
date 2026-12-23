@@ -30,8 +30,9 @@
 //!   alignment). Constant descriptors are displacements fixed at selection (the farthest cell
 //!   within `u32`); a runtime descriptor (a leading dimension the kernel computes) is read lane by
 //!   lane as its low word and the displacement computed in wrapping `u32` arithmetic, which is
-//!   exact for every Metal-defined cell because pointer offsets are `u32`. [`block_touch`] states
-//!   what a block reads or writes for memory provenance.
+//!   exact for every Metal-defined cell because pointer offsets are `u32`; from a wide pointer,
+//!   which holds an address, whole and in `u64` arithmetic. [`block_touch`] states what a block
+//!   reads or writes for memory provenance.
 //! - `multiply_accumulate(a, b, c)` = `c + a·b`: per step `k`, a lane reads its `a` cell from the
 //!   lane owning `(row, k)` and its `b` cells from the lane owning `(k, col)` with absolute
 //!   shuffles inside its own simdgroup (in a simdgroup only partly taking part, which MSL leaves
@@ -81,7 +82,7 @@ use crate::spirv::builder::constructs::{ArmEnd, ArmFn, LoopFn, LoopSpec};
 use crate::spirv::builder::FunctionBuilder;
 use crate::spirv::error::BResult;
 use crate::spirv::ids::Value as SValue;
-use crate::spirv::ir::{BinOp, GlslOp, MemAccess};
+use crate::spirv::ir::{BinOp, ConvOp, GlslOp, MemAccess};
 
 use super::group::{bin_k, lane, shuffle, Lane, Live};
 use super::{arg, check_operands, value_id};
@@ -179,8 +180,9 @@ pub enum Addressing {
     /// and to cell `(0, 0)`, the farthest cell within `u32` ([`block_steps`]).
     Const { step: [u32; 2], origin: u32 },
     /// Some descriptor is a runtime value: cell `(r, c)` is at byte
-    /// `((r + origin.y) · stride.y + (c + origin.x) · stride.x) · size` in wrapping `u32`
-    /// arithmetic, each component its low word.
+    /// `((r + origin.y) · stride.y + (c + origin.x) · stride.x) · size` in wrapping arithmetic
+    /// as wide as the endpoint's offsets: `u64` from a wide pointer, else `u32`, each component
+    /// its low word.
     Runtime { stride: Desc, origin: Desc },
 }
 
@@ -894,19 +896,29 @@ fn nth2(cx: &mut EmitCx<'_>, xs: &[[SValue; 2]], i: usize) -> BResult<[SValue; 2
     }
 }
 
-/// The low word of lane `j` of runtime descriptor `d`, or a constant component modulo 2³².
+/// Component `j` of block descriptor `d`: the `u64` when `wide`, else its low word.
 fn component(
     cx: &mut EmitCx<'_>,
     fb: &mut FunctionBuilder<'_>,
     d: Desc,
     j: u32,
+    wide: bool,
 ) -> BResult<SValue> {
     match d {
-        Desc::Const([x, y]) => fb.u32_value(if j == 0 { x } else { y } as u32),
+        Desc::Const([x, y]) => {
+            let k = if j == 0 { x } else { y };
+            match wide {
+                true => fb.u64_value(k),
+                false => fb.u32_value(k as u32),
+            }
+        }
         Desc::Value { id } => {
             let x = cx.operand(fb, id)?;
             let l = fb.composite_extract(x, &[j])?;
-            ops::low_word(fb, l)
+            match wide {
+                true => Ok(l),
+                false => ops::low_word(fb, l),
+            }
         }
     }
 }
@@ -917,7 +929,7 @@ fn displacements(
     fb: &mut FunctionBuilder<'_>,
     ln: &Lane,
     b: &Block,
-) -> BResult<[SValue; 2]> {
+) -> BResult<[Delta; 2]> {
     let own = ln.metal(fb)?;
     let r = row(fb, own)?;
     let c = col(fb, own)?;
@@ -928,24 +940,36 @@ fn displacements(
             let d = fb.binary(BinOp::IAdd, dr, dc)?;
             let d0 = bin_k(fb, BinOp::IAdd, d, origin)?;
             let d1 = bin_k(fb, BinOp::IAdd, d0, step[0])?;
-            Ok([d0, d1])
+            Ok([Delta::Value(d0), Delta::Value(d1)])
         }
         Addressing::Runtime { stride, origin } => {
-            // Everything modulo 2³²: the fat pointer's and the arena's offsets are `u32`, so each
-            // 64-bit component contributes its low word.
-            let sx = component(cx, fb, stride, 0)?;
-            let sy = component(cx, fb, stride, 1)?;
-            let ox = component(cx, fb, origin, 0)?;
-            let oy = component(cx, fb, origin, 1)?;
-            let sx = bin_k(fb, BinOp::IMul, sx, b.leaf.bytes)?;
-            let sy = bin_k(fb, BinOp::IMul, sy, b.leaf.bytes)?;
+            // Everything modulo the width of the endpoint's offsets: a fat pointer's and an arena's
+            // are `u32`, so each 64-bit component contributes its low word; a wide pointer's `u64`.
+            let wide = matches!(b.end, Endpoint::Wide(_));
+            let sx = component(cx, fb, stride, 0, wide)?;
+            let sy = component(cx, fb, stride, 1, wide)?;
+            let ox = component(cx, fb, origin, 0, wide)?;
+            let oy = component(cx, fb, origin, 1, wide)?;
+            let (r, c, size) = match wide {
+                true => {
+                    let u64_ = fb.uint_ty(64)?;
+                    (
+                        fb.convert(ConvOp::UConvert, r, u64_)?,
+                        fb.convert(ConvOp::UConvert, c, u64_)?,
+                        fb.u64_value(u64::from(b.leaf.bytes))?,
+                    )
+                }
+                false => (r, c, fb.u32_value(b.leaf.bytes)?),
+            };
+            let sx = fb.binary(BinOp::IMul, sx, size)?;
+            let sy = fb.binary(BinOp::IMul, sy, size)?;
             let rr = fb.binary(BinOp::IAdd, r, oy)?;
             let cc = fb.binary(BinOp::IAdd, c, ox)?;
             let dr = fb.binary(BinOp::IMul, rr, sy)?;
             let dc = fb.binary(BinOp::IMul, cc, sx)?;
             let d0 = fb.binary(BinOp::IAdd, dr, dc)?;
             let d1 = fb.binary(BinOp::IAdd, d0, sx)?;
-            Ok([d0, d1])
+            Ok([d0, d1].map(if wide { Delta::Wide } else { Delta::Value }))
         }
     }
 }
@@ -958,8 +982,8 @@ fn load(
 ) -> BResult<SValue> {
     let base = copy::base(cx, fb, &b.end)?;
     let [d0, d1] = displacements(cx, fb, ln, b)?;
-    let x0 = copy::read(cx, fb, base, Delta::Value(d0), b.leaf)?;
-    let x1 = copy::read(cx, fb, base, Delta::Value(d1), b.leaf)?;
+    let x0 = copy::read(cx, fb, base, d0, b.leaf)?;
+    let x1 = copy::read(cx, fb, base, d1, b.leaf)?;
     fragment(cx, fb, Held::Float(b.cell), [x0, x1])
 }
 
@@ -972,7 +996,7 @@ fn store(cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>, ln: &Lane, b: &Block
     let base = copy::base(cx, fb, &b.end)?;
     let ds = displacements(cx, fb, ln, b)?;
     for (x, d) in xs.into_iter().zip(ds) {
-        copy::write(cx, fb, base, Delta::Value(d), b.leaf, x)?;
+        copy::write(cx, fb, base, d, b.leaf, x)?;
     }
     Ok(())
 }

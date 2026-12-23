@@ -366,13 +366,17 @@ pub fn arg_align(call: &crate::air::ir::Call, i: usize) -> u64 {
 
 /// Resolve pointer `v` as a memory intrinsic's endpoint, written when `write`. The simd family
 /// reaches the cells of a matrix block and the lanes of an AGX emask access through the same
-/// endpoints. The caller notes what it accesses from it ([`note_displaced`]).
+/// endpoints. A wide pointer is one in all three: the address it holds, under the null floor. The
+/// caller notes what it accesses from it ([`note_displaced`]).
 pub fn endpoint(
     cx: &mut SelectCx<'_>,
     v: Value,
     write: bool,
     m: &mut Meter,
 ) -> Result<Endpoint, Error> {
+    if let Some(a) = dynamic::memory_endpoint(cx, v)? {
+        return Ok(Endpoint::Wide(a));
+    }
     let leaf = unit_leaf(1);
     if blob::is_blob(cx, v)? {
         if write {
@@ -453,19 +457,6 @@ pub fn note_displaced(
         }
     }
     Ok(())
-}
-
-/// A memory intrinsic's endpoint `v`: a wide pointer's allocation, else [`endpoint`]'s.
-fn intrinsic_endpoint(
-    cx: &mut SelectCx<'_>,
-    v: Value,
-    write: bool,
-    m: &mut Meter,
-) -> Result<Endpoint, Error> {
-    match dynamic::memory_endpoint(cx, v)? {
-        Some(a) => Ok(Endpoint::Wide(a)),
-        None => endpoint(cx, v, write, m),
-    }
 }
 
 /// The most steps [`const_arena_offset`] follows from a pointer back to its object.
@@ -576,11 +567,11 @@ pub fn select(
         }
     };
     let d = arg(cx, 0)?;
-    let dst = intrinsic_endpoint(cx, d, true, m)?.with_volatile(volatile);
+    let dst = endpoint(cx, d, true, m)?.with_volatile(volatile);
     let from = if fill {
         None
     } else {
-        Some(intrinsic_endpoint(cx, arg(cx, 1)?, false, m)?.with_volatile(volatile))
+        Some(endpoint(cx, arg(cx, 1)?, false, m)?.with_volatile(volatile))
     };
     let unit = unit_of(
         (
