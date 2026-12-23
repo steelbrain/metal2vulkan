@@ -854,6 +854,7 @@ labels! {
     KeptLibrariesLive = "kept_libraries_live",
     KeptLibrariesRender = "kept_libraries_render",
     KernelMapApart = "kernel_map_apart",
+    KernelMapCompiled = "kernel_map_compiled",
     KernelMapIdle = "kernel_map_idle",
     KernelMapPastCap = "kernel_map_past_cap",
     KernelMapShared = "kernel_map_shared",

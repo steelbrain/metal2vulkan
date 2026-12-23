@@ -8,7 +8,8 @@
 //!   translation, one shader module and one `VkPipeline` per variant, for a kernel that tiles its
 //!   grid and for one that observes its threadgroups, and a make whose equal landed in the map
 //!   first is dropped and counted; states of other constant values, or of
-//!   other linked functions, do not share; filled past a cap of 2, the map holds 2, a forgotten
+//!   other linked functions, do not share, nor does the state of a function share with that of the
+//!   function the consumer compiled; filled past a cap of 2, the map holds 2, a forgotten
 //!   kernel lives while a state holds it and goes once that state does, and a content forgotten
 //!   compiles again; the idle trim forgets the contents no state holds, keeps one a state holds,
 //!   which a later state of it shares, and forgets that one once its states are gone; every gauge
@@ -93,7 +94,9 @@ fn the_map_forgets_entries_unused_since_a_time() {
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
     use crate::kernel_map::KernelKey;
-    use crate::tests::command::on_device::each_device;
+    use crate::tests::command::on_device::{each_device, each_device_with};
+    use crate::tests::compute::on_device::addresses;
+    use crate::tests::extended_range::on_device::coded;
     use crate::tests::labels::Label;
     use crate::{
         ComputePipelineDescriptor, ComputePipelineState, Device, FunctionDescriptor, Library,
@@ -101,7 +104,8 @@ mod on_device {
     };
     use metal2vulkan::library::{FunctionConstantValue, FunctionConstantValues};
     use metal2vulkan::metal::DataType;
-    use metal2vulkan::pipeline::LinkedFunctions;
+    use metal2vulkan::pipeline::{LinkedFunction, LinkedFunctions};
+    use metal2vulkan::Budget;
     use metal2vulkan_devtools::{engine_dir, fixtures_dir, llvm_assemble, AssembleError};
     use std::path::Path;
     use std::sync::Arc;
@@ -167,6 +171,52 @@ mod on_device {
         function.constants = constants;
         function.specialized = true;
         of(function)
+    }
+
+    /// On a device that reads no constant-space argument through a uniform view ([`addresses`])
+    /// and holds a texture of an extended range that shaders read, so that every kernel lowered
+    /// while it lives reads one, as a compiled kernel does: the state of a kernel the consumer
+    /// compiled under the descriptor's inputs, then the state of the same kernel's function. The
+    /// second takes a content of its own, which links the kernel's functions and so answers their
+    /// handles; the first's answers none.
+    #[test]
+    fn every_device_keeps_a_function_s_kernel_apart_from_a_compiled_one() {
+        let (Some(caller), Some(functions)) = (
+            library("visible_table_caller"),
+            library("visible_table_functions"),
+        ) else {
+            return;
+        };
+        let function = |name: &str| functions.function(name).expect(name);
+        let linked = LinkedFunctions::new()
+            .with_function(function("table_add"))
+            .with_function(function("table_mul"));
+        let kernel = (caller.function("visible_table_dispatch")).expect("the kernel");
+        let lowered = of(FunctionDescriptor::new(kernel).with_linked(linked));
+        each_device_with(Label::KernelMapCompiled, addresses, |name, _, device| {
+            assert!(!device.core().constant_views, "{name}: a uniform view");
+            let _coded = coded(name, &device);
+            let StageSource::Function(source) = &lowered.kernel else {
+                unreachable!("a function's descriptor");
+            };
+            let mut compiled = lowered.clone();
+            compiled.kernel = StageSource::Compiled(
+                (device.translator())
+                    .compile_function(source, &lowered.lowering_inputs(), &Budget::standard())
+                    .unwrap_or_else(|error| panic!("{name}: {error}")),
+            );
+            let compiled = state(name, &device, &compiled);
+            let lowered = state(name, &device, &lowered);
+            let handle = |of: &ComputePipelineState| {
+                of.function_handle(&LinkedFunction::new(function("table_add")))
+            };
+            assert!(handle(&compiled).is_none(), "{name}: a compiled kernel's");
+            assert!(
+                handle(&lowered).is_some(),
+                "{name}: the function's state links nothing: it took the compiled kernel's content"
+            );
+            assert!(!shared(&compiled, &lowered), "{name}: one content");
+        });
     }
 
     /// Two states of one content share one translation, one shader module and one `VkPipeline`

@@ -1845,7 +1845,7 @@ fn render_pipeline_state(
         chroma,
         fold,
         rows: false,
-        constant_views: false,
+        lowers: false,
     };
     let compiled = match core.kernels.find_render(&key) {
         Some(compiled) => compiled,

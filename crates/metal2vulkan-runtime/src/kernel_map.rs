@@ -63,31 +63,30 @@ pub(crate) struct KernelKey {
     pub(crate) chroma: Chroma,
     pub(crate) fold: Fold,
     pub(crate) rows: bool,
-    /// The runtime's ask of a kernel it lowers itself, its constant-space arguments through
-    /// uniform buffers (`Core::constant_views`, `LoweringInputs::uniform_constant_buffers`), which
-    /// the translator's key of its descriptor leaves out: false for a kernel the consumer
-    /// compiled, whose own key carries the inputs it was lowered under, and for a render state's
-    /// content. A consumer's kernel lowered under the descriptor's inputs and the runtime's
-    /// lowering of the same function so have two keys.
-    pub(crate) constant_views: bool,
+    /// The runtime lowers the kernel itself, from its function: false for one the consumer
+    /// compiled, and for a render state's content, whose translator's key says it. The
+    /// translator's key of a compute descriptor is one for a function and for that function
+    /// compiled under the descriptor's inputs, but their contents differ: the runtime lowers its
+    /// own under the device's inputs too (`Core::constant_views`), links its functions, and makes
+    /// its variants for a grid of partial threadgroups or SIMD groups, which a compiled kernel has
+    /// not.
+    pub(crate) lowers: bool,
 }
 
 impl KernelKey {
     /// The key of the compute state `descriptor` makes on `core`'s device.
     pub(crate) fn compute(core: &Core, descriptor: &crate::ComputePipelineDescriptor) -> KernelKey {
+        let lowers = matches!(descriptor.kernel, crate::StageSource::Function(_));
         KernelKey {
             pipeline: core.translator.compute_pipeline_key(descriptor),
             required: descriptor.required_threads_per_threadgroup,
             aliases: Aliases::default(),
             words: 0,
             arrays: 0,
-            chroma: Chroma::own(
-                core.extended(matches!(descriptor.kernel, crate::StageSource::Function(_))),
-            ),
+            chroma: Chroma::own(core.extended(lowers)),
             fold: Fold::default(),
             rows: false,
-            constant_views: core.constant_views
-                && matches!(descriptor.kernel, crate::StageSource::Function(_)),
+            lowers,
         }
     }
 }

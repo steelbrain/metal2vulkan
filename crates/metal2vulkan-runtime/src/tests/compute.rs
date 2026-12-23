@@ -546,7 +546,7 @@ entry:
     /// kernel's buffers at their device addresses (`DeviceProfile::binds_kernel_buffers`), each
     /// access at an offset that is not a constant checked in the shader against the slot's pushed
     /// bounds (`FieldValue::BufferBounds`).
-    fn addresses() -> crate::DeviceOptions {
+    pub(crate) fn addresses() -> crate::DeviceOptions {
         crate::DeviceOptions {
             described: Some(|mut description| {
                 description
