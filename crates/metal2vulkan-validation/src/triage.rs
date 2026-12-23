@@ -1453,7 +1453,7 @@ entry:
         unsupported.unobserved_calls = encoding.unobserved_calls.clone();
         let mut unknown_air = supported.clone();
         unknown_air.unrecognized_air_intrinsics =
-            BTreeMap::from([("air.future_tensor.i32".into(), 3)]);
+            BTreeMap::from([("air.future_operation.i32".into(), 3)]);
         write_cached(
             &index,
             [
@@ -1485,7 +1485,7 @@ entry:
             BTreeMap::from([(UnobservedEffect::IndirectCommandContents, 2)])
         );
         assert_eq!(
-            summary.unrecognized_air_intrinsics["air.future_tensor.i32"],
+            summary.unrecognized_air_intrinsics["air.future_operation.i32"],
             3
         );
         assert_eq!(

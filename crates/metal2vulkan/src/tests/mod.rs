@@ -198,6 +198,7 @@ mod engine_store_quad_exchange;
 mod engine_table_copies;
 mod engine_tables;
 mod engine_target_indices;
+mod engine_tensor_operations;
 mod engine_tessellation;
 mod engine_texture;
 mod engine_texture_atomic_unk;

@@ -568,14 +568,14 @@ mod tests {
 
     #[test]
     fn call_inventory_ignores_non_callees_and_counts_all_call_forms() {
-        let ll = "define void @main() {\nentry:\n %a = call i32 @air.abs.s.i32(i32 -1)\n %b = tail call i32 @air.future_tensor.i32(i32 1)\n %c = musttail\tcall i32 @air.future_tensor.i32(i32 2)\n %d = invoke i32 @\"air.quoted_future.i32\"(i32 3) to label %ok unwind label %err\n callbr void @air.branch_future() to label %ok [label %err]\n call void @ordinary(ptr @air.declaration_only.i32) ; @air.comment_only\n ret void\n}\ndefine void @compact() { %x = call i32 @air.compact_future(i32 0) ret void }\ndeclare i32 @air.declaration_only.i32(i32)";
+        let ll = "define void @main() {\nentry:\n %a = call i32 @air.abs.s.i32(i32 -1)\n %b = tail call i32 @air.future_operation.i32(i32 1)\n %c = musttail\tcall i32 @air.future_operation.i32(i32 2)\n %d = invoke i32 @\"air.quoted_future.i32\"(i32 3) to label %ok unwind label %err\n callbr void @air.branch_future() to label %ok [label %err]\n call void @ordinary(ptr @air.declaration_only.i32) ; @air.comment_only\n ret void\n}\ndefine void @compact() { %x = call i32 @air.compact_future(i32 0) ret void }\ndeclare i32 @air.declaration_only.i32(i32)";
         assert_eq!(
             air_call_counts(ll),
             BTreeMap::from([
                 ("air.abs.s.i32".into(), 1),
                 ("air.branch_future".into(), 1),
                 ("air.compact_future".into(), 1),
-                ("air.future_tensor.i32".into(), 2),
+                ("air.future_operation.i32".into(), 2),
                 ("air.quoted_future.i32".into(), 1),
             ])
         );

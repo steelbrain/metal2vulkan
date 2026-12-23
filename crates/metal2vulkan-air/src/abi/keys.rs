@@ -56,6 +56,8 @@ keys! {
     PrimitiveAccelerationStructure = b"air.primitive_acceleration_structure",
     VisibleFunctionTable = b"air.visible_function_table",
     IntersectionFunctionTable = b"air.intersection_function_table",
+    /// `air.tensor` (a Metal 4 tensor bound as one, an argument or an argument buffer's member).
+    Tensor = b"air.tensor",
     IndirectConstant = b"air.indirect_constant",
     CommandBuffer = b"air.command_buffer",
     ComputePipelineState = b"air.compute_pipeline_state",

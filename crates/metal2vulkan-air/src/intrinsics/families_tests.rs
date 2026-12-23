@@ -3561,6 +3561,9 @@ fn known_families_decode_or_are_listed() {
         "air.get_imageblock_num_colors",
         "air.get_color_coverage_mask",
         "air.store.implicit_imageblock.mask.v4f16",
+        // A tensor's element and stride: listed, not decoded.
+        "air.get_data_pointer_private_tensor.s.i32.global",
+        "air.get_stride_private_tensor.i32",
         // MSL's `__builtin_trap`: listed, not decoded (an `llvm.*` name never decodes as `air.*`).
         "llvm.trap",
     ];
@@ -3677,6 +3680,21 @@ fn undecoded_features_are_undecoded_prefixes() {
         assert_eq!(
             undecoded_feature(name.as_bytes()),
             Some(Feature::RayTracing),
+            "{name}"
+        );
+    }
+    // A tensor's operations outside `matmul2d`'s, as Apple's compiler declares them.
+    for name in [
+        "air.get_data_pointer_global_tensor.s.i32.global",
+        "air.get_data_pointer_private_tensor.s.i32.global",
+        "air.get_stride_private_tensor.i32",
+        "air.get_extent_global_tensor.i32",
+        "air.is_null_global_tensor",
+    ] {
+        assert_eq!(classify_self(name), DeclClass::Unknown, "{name}");
+        assert_eq!(
+            undecoded_feature(name.as_bytes()),
+            Some(Feature::Tensors),
             "{name}"
         );
     }

@@ -343,9 +343,17 @@ pub const UNDECODED: &[(&str, &str)] = &[
         "air.store.implicit_imageblock.mask.",
         MULTISAMPLE_IMAGEBLOCK,
     ),
+    // An element's address and a stride of a tensor made in the function. [`undecoded_feature`]
+    // types them, as it types every other operation of a tensor outside `matmul2d`'s.
+    ("air.get_data_pointer_private_tensor.", TENSOR_ELEMENTS),
+    ("air.get_stride_private_tensor.", TENSOR_ELEMENTS),
     // MSL's `__builtin_trap`: a call, then `unreachable`.
     ("llvm.trap", TRAP),
 ];
+
+/// The reason the reads of a tensor's elements and strides are [`UNDECODED`].
+const TENSOR_ELEMENTS: &str = "a tensor is built for MetalPerformancePrimitives' matmul2d alone, \
+                               whose lowering reads its elements itself";
 
 /// The reason `llvm.trap` is [`UNDECODED`].
 const TRAP: &str = "MSL and Metal's headers do not define a reached trap; a trap that survives \
@@ -373,7 +381,7 @@ pub fn undecoded_family(name: &str) -> Option<&'static (&'static str, &'static s
 /// The undecoded `air.*` families that belong to a typed feature not implemented yet, by the name
 /// prefix of the stable AIR ABI, with that feature. A call to one of them that survives
 /// canonicalization is refused as that feature (`NotImplemented`) rather than as an unknown
-/// intrinsic; so is a name of the ray tracing families that does not decode
+/// intrinsic; so is a name of the ray tracing or the tensor families that does not decode
 /// ([`undecoded_feature`]); every other undecoded name stays `Feature::UnknownIntrinsic`. Every
 /// prefix here is also an [`UNDECODED`] prefix, so no such name ever decodes.
 pub const UNDECODED_FEATURES: &[(&str, Feature)] = &[
@@ -391,15 +399,17 @@ pub const UNDECODED_FEATURES: &[(&str, Feature)] = &[
 ];
 
 /// The typed feature of the undecoded intrinsic `name` ([`UNDECODED_FEATURES`]), if it belongs
-/// to such a family, or `RayTracing` for an undecoded name of the ray tracing families (an
-/// intersector name the grammar rejects, or an `intersection_query` operation). `name` is a
-/// declaration's symbol bytes.
+/// to such a family; `RayTracing` for an undecoded name of the ray tracing families (an
+/// intersector name the grammar rejects, or an `intersection_query` operation); `Tensors` for one
+/// of a tensor's operations outside `matmul2d`'s (`air.<op>_tensor[.<form>]*`: an element's
+/// address, a stride, a bound tensor's extent). `name` is a declaration's symbol bytes.
 pub fn undecoded_feature(name: &[u8]) -> Option<Feature> {
     UNDECODED_FEATURES
         .iter()
         .find(|(prefix, _)| name.starts_with(prefix.as_bytes()))
         .map(|(_, feature)| feature.clone())
         .or_else(|| undecoded_ray_tracing(name).then_some(Feature::RayTracing))
+        .or_else(|| undecoded_tensor(name).then_some(Feature::Tensors))
 }
 
 /// Whether `name` is a ray tracing intrinsic that does not decode, by the first component of its
@@ -408,14 +418,28 @@ pub fn undecoded_feature(name: &[u8]) -> Option<Feature> {
 /// `air.<op>_intersection_query[.<tag>]*` (`next`, `reset`, `commit_triangle_intersection`, the
 /// candidate and committed getters), which is not decoded yet.
 fn undecoded_ray_tracing(name: &[u8]) -> bool {
-    let Some(rest) = name.strip_prefix(b"air.") else {
+    let Some((head, rest)) = air_head(name) else {
         return false;
     };
-    let head = rest.split(|&b| b == b'.').next().unwrap_or_default();
     if head == b"intersect" {
         return std::str::from_utf8(rest).map_or(true, |r| Intersect::parse(r).is_none());
     }
     head.ends_with(b"_intersection_query")
+}
+
+/// Whether `name` is an operation of a tensor that does not decode, by the first component of its
+/// stable AIR name.
+fn undecoded_tensor(name: &[u8]) -> bool {
+    air_head(name).is_some_and(|(head, rest)| {
+        head.ends_with(b"_tensor")
+            && std::str::from_utf8(rest).map_or(true, |r| Tensor::parse(r).is_none())
+    })
+}
+
+/// The first component of an `air.*` name, and all of it past `air.`.
+fn air_head(name: &[u8]) -> Option<(&[u8], &[u8])> {
+    let rest = name.strip_prefix(b"air.")?;
+    Some((rest.split(|&b| b == b'.').next().unwrap_or_default(), rest))
 }
 
 /// What a declaration named `air.*` / `llvm.*` decodes to. The `Air` / `Llvm` variants hold the

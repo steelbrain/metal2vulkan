@@ -2702,7 +2702,7 @@ define float @frag() { ret float 5.000000e-01 }
     #[test]
     fn the_intrinsic_contract_is_the_engines_table() {
         let filled = "air.simdgroup_matrix_8x8_init_filled.v64f32.f32";
-        let unknown = "air.future_tensor.i32";
+        let unknown = "air.future_operation.i32";
         let calls = BTreeMap::from([(filled.to_string(), 1), (unknown.to_string(), 2)]);
         assert_eq!(
             unrecognized_air_intrinsics(&calls),

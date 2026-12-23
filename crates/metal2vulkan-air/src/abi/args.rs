@@ -16,8 +16,8 @@ use super::{
 };
 use crate::bitcode::PointeeTable;
 use crate::budget::Meter;
-use crate::error::Error;
 use crate::error::{AbiError, DiagName};
+use crate::error::{Error, Feature, Unsupported};
 use crate::ir::{AddrSpace, FuncId, GlobalId, MdId, Module, Type, TypeId, TypeLayouts};
 
 /// The decoder state shared by every node: the module, the meter, the layout arena, and the two
@@ -991,6 +991,11 @@ impl<'m> Cx<'m, '_> {
             Key::SampleMaskIn => builtin(self.meter, Builtin::SampleMaskIn)?,
             Key::RenderTargetArrayIndex => builtin(self.meter, Builtin::RenderTargetArrayIndex)?,
             Key::ViewportArrayIndex => builtin(self.meter, Builtin::ViewportArrayIndex)?,
+            Key::Tensor => {
+                return Err(Unsupported::not_implemented(Feature::Tensors)
+                    .at(site.at(Some(Key::Tensor.name())))
+                    .into())
+            }
             other => return Err(site.err(AbiError::UnknownKey, Some(other.name()))),
         })
     }
