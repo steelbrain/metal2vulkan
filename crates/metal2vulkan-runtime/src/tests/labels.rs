@@ -1526,6 +1526,7 @@ labels! {
     TwoPlaneTexelPitch = "two_plane_texel_pitch",
     UnaliasedOvers = "unaliased_overs",
     UnattachedColors = "unattached_colors",
+    UnattachedColorsRetried = "unattached_colors_retried",
     UnitWaitBesideAFree = "unit_wait_beside_a_free",
     UnitWaitBesideARecordersCut = "unit_wait_beside_a_recorders_cut",
     UnitWaitHurries = "unit_wait_hurries",

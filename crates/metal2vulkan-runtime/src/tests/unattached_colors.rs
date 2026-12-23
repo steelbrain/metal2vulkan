@@ -17,21 +17,25 @@
 //!   colour 2's attachment (`pass-pipeline-color-unattached-between`).
 //! - The lacking state is refused in a pass whose colour 0 is another format, in a pass with a
 //!   depth attachment, and at a raster sample count other than the pass's.
+//! - The lacking state whose content the device had no memory to make draws once it is set again
+//!   in the same encoder and the make succeeds, on a device without the attachment feedback loop,
+//!   where a content takes a render pass object the tests can fail.
 //!
 //! It prints, per device, the time of the make at encode.
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
     use crate::render::FOR_PASS;
-    use crate::tests::command::on_device::each_device;
+    use crate::tests::command::on_device::{each_device, each_device_with};
     use crate::tests::draw::on_device::{
         floats, forms, library, read, run, state, target, Buffers, SIDE,
     };
     use crate::tests::labels::Label;
     use crate::{
-        ColorAttachmentDescriptor, DrawKind, Error, FunctionDescriptor, Gap, Library, LoadAction,
-        PixelFormat, PrimitiveType, RenderPassDescriptor, RenderPipelineDescriptor, ScissorRect,
-        StageSource, StorageMode, Texture, TextureDescriptor, TextureType, TextureUsage,
+        ColorAttachmentDescriptor, DeviceOptions, DrawKind, Error, FunctionDescriptor, Gap,
+        Library, LoadAction, PixelFormat, PrimitiveType, RenderPassDescriptor,
+        RenderPipelineDescriptor, ScissorRect, StageSource, StorageMode, Texture,
+        TextureDescriptor, TextureType, TextureUsage,
     };
     use metal2vulkan_devtools::engine_dir;
 
@@ -280,6 +284,67 @@ mod on_device {
                  second pass's; the between shape, another format, a depth attachment and another \
                  sample count refused"
             );
+        });
+    }
+
+    /// The first set of the state in a pass that lacks its last colour fails: the device has no
+    /// memory for the render pass object of the content it draws through there. The second set of
+    /// the same state makes that content, and the draw after it renders.
+    #[test]
+    fn every_device_makes_a_lacking_state_s_content_again_at_the_next_set() {
+        let Some(pair) = library(&engine_dir().join("rt6_pair.ll")) else {
+            return;
+        };
+        let two = [Some(PixelFormat::BGRA8Unorm), Some(PixelFormat::RG16Float)];
+        let lacking = descriptor(&pair, ("rt6_pair_vertex", "rt6_pair_two"), &two, 1);
+        let view = || DeviceOptions {
+            without: crate::floor::ATTACHMENT_READ_EXTENSIONS,
+            ..DeviceOptions::default()
+        };
+        each_device_with(Label::UnattachedColorsRetried, view, |name, _, device| {
+            let state = state(name, &device, &lacking);
+            let mut buffers = Buffers::new(&device);
+            let ones = buffers.of(&device, &floats(&[1.0; (4 * SIDE * SIDE) as usize]));
+            let width = buffers.of(&device, &SIDE.to_le_bytes());
+            let color = target(
+                &device,
+                PixelFormat::BGRA8Unorm,
+                TextureUsage::RENDER_TARGET,
+            );
+            let queue = device.new_command_queue(1).expect("a queue");
+            let command_buffer = queue.command_buffer().expect("a command buffer");
+            let mut encoder = (command_buffer.render_command_encoder(&pass(&[Some(&color)])))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let failing = &device.core().stands.fail_render_passes;
+            failing.store(1, std::sync::atomic::Ordering::Relaxed);
+            match encoder.set_render_pipeline_state(&state) {
+                Err(Error::Vulkan { call, .. }) => {
+                    assert_eq!(call, "vkCreateRenderPass2", "{name}: the call that failed")
+                }
+                answer => panic!("{name}: the first set: {answer:?}"),
+            }
+            let ok = |result: Result<(), Error>, what| {
+                result.unwrap_or_else(|error| panic!("{name}: {what}: {error}"))
+            };
+            ok(
+                encoder.set_render_pipeline_state(&state),
+                "the state set again",
+            );
+            ok(encoder.set_fragment_buffer(Some(&ones), 0, 0), "a buffer");
+            ok(encoder.set_fragment_buffer(Some(&width), 0, 1), "a buffer");
+            ok(encoder.set_fragment_buffer(Some(&ones), 0, 2), "a buffer");
+            ok(
+                encoder.draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0),
+                "its draw",
+            );
+            encoder.end_encoding();
+            run(name, &command_buffer);
+            assert_eq!(
+                read(&color, 4),
+                vec![255; (4 * SIDE * SIDE) as usize],
+                "{name}: colour 0"
+            );
+            println!("{name}: a state whose content failed draws once set again");
         });
     }
 }
