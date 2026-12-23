@@ -812,7 +812,7 @@ mod tests {
         assert_eq!(asked.len(), cases.len());
         assert_eq!(
             cases.len(),
-            FORMATS.len() * BLENDS.len() + SOURCE_COLOR_BLENDS.len()
+            FORMATS.len() * BLENDS.len() + SOURCE_COLOR_BLENDS.len() + DESTINATION_BLENDS.len()
         );
     }
 
