@@ -222,9 +222,9 @@ pub struct VariantKey {
     /// asks for it for such a draw (`RuntimeFact::QuadPrimitiveIds`).
     #[cfg_attr(feature = "serde", serde(default))]
     pub quad_primitive_ids: bool,
-    /// A draw of one of Metal's private primitive types drawn in the pulled list form
-    ///: the variant's vertex function runs each position of the
-    /// consumer's list once, without indices, reading its index and Metal's base vertex at the
+    /// A draw of one of Metal's private primitive types drawn in the pulled list form: the
+    /// variant's vertex function runs each position of the consumer's list once, without indices,
+    /// reading its index and Metal's base vertex at the
     /// list's address (`LoweringInputs::private_list`). The runtime asks for it for such a draw
     /// whose vertex function writes memory or the primitive ID's varying, or whose vertex start
     /// a list's base vertex cannot carry (`RuntimeFact::PrivateList`).
@@ -308,14 +308,17 @@ impl VariantKey {
             && !self.tile_image_attachments
     }
 
-    /// The lowering inputs of the function of `stage` under this key: its storage-image choices,
-    /// device-address slots, kept storage views, raw sRGB slots, for the kernel the emulated
-    /// simdgroups and the partial threadgroups, for the vertex and fragment functions the draws of
-    /// one amplification each, for the fragment function the colors it writes zero to and those it
-    /// drops, its depth's clamp range and whether its draws' tests are read-only, for a tile
-    /// function the imageblock bytes its pass keeps, and for the vertex function the dropped
-    /// `Layer` output, the window depth and its commands' records (a vertex function's projection
-    /// is derived from the vertex descriptor when the pipeline compiles,
+    /// The lowering inputs of the function of `stage` under this key. For every function: its
+    /// storage-image choices and its slots of an extended-range format. For a kernel, a tile
+    /// function among them: the emulated simdgroups, the partial threadgroups and the imageblock
+    /// bytes its pass keeps. For the vertex and fragment functions: the draws of one amplification
+    /// each. For the vertex function: the region viewports, the folds of the depth range and of the
+    /// viewport, its commands' records, the index type of its de-indexed form and the pulled list.
+    /// For the fragment function: the colors it writes zero to and those it drops, its depth's
+    /// clamp range, the rotated weights and the quads' primitive IDs. The key's other fields are
+    /// not copied here: the line band is the pipeline's link's, and the render pipeline's compile
+    /// reads the pulled attributes and the two forms of attachment reads (a vertex function's
+    /// projection is derived from the vertex descriptor there too,
     /// `Device::render_variant_key`). A key carries no stage-input descriptor: a kernel of a
     /// compute pipeline with one compiles its variant under these inputs with the pipeline's
     /// `stage_input` added (`LoweringInputs::stage_input`).

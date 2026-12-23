@@ -143,8 +143,8 @@ pub fn canonical_inputs(inputs: &LowerInputs) -> LowerInputs {
 }
 
 /// The encoding of the lowering inputs a key has hashed: the vertex-fetch projection and the
-/// storage-image choices, written as the derived `Debug` of
-/// `LoweringInputs` wrote them previously added a field. The maps and sets are canonical (ordered,
+/// storage-image choices, in the form of `LoweringInputs`' derived `Debug` when it had no other
+/// field. The maps and sets are canonical (ordered,
 /// of plain enums), so their `Debug` form is a total, deterministic encoding of them, as the
 /// profile fingerprint's is of the profile. Later fields are appended by [`function_key`] only when
 /// set.

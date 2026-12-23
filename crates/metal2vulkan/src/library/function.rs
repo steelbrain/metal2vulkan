@@ -967,8 +967,8 @@ pub struct FunctionConstant {
 /// Metal makes too, its own reads of the constant varying from read to read (docs/API.md,
 /// "Accepted differences"). Metal makes no pipeline state of a function made by
 /// `newFunctionWithName:` whose function declares a constant: its creation ends the process
-/// ([`FunctionDescriptor::needs_specialization`](crate::pipeline::FunctionDescriptor::needs_specialization)),
-/// and the runtime refuses it as Metal does.
+/// ([`FunctionDescriptor::needs_specialization`](crate::pipeline::FunctionDescriptor::needs_specialization));
+/// the runtime does not ask it and makes the state (docs/API.md, "Accepted differences").
 #[non_exhaustive]
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]

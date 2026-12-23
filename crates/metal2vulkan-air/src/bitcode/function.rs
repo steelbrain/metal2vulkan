@@ -1666,10 +1666,6 @@ impl FnDecoder {
         }
     }
 
-    /// Classify a callee: a function whose type matches the call is direct, or an intrinsic
-    /// when it is a declaration named with the stable `air.`/`llvm.` ABI prefix (classified
-    /// once per declaration by `air::intrinsics`). Any other callee is a call through a pointer
-    /// with the call's function type.
     /// The symbol of function `f`, for a diagnostic; `?` where the module has no such function
     /// or its name is not interned.
     fn symbol_name(&self, cx: &FnCx<'_>, f: FuncId) -> DiagName {
@@ -1681,6 +1677,10 @@ impl FnDecoder {
         DiagName::new(String::from_utf8_lossy(bytes))
     }
 
+    /// Classify a callee: a function whose type matches the call is direct, or an intrinsic
+    /// when it is a declaration named with the stable `air.`/`llvm.` ABI prefix (classified
+    /// once per declaration by `air::intrinsics`). Any other callee is a call through a pointer
+    /// with the call's function type.
     fn callee(&self, cx: &FnCx<'_>, callee: Value, fn_ty: TypeId) -> Target {
         let func = match callee {
             Value::Const(c) => match cx.consts.get(c).map(|c| &c.value) {
