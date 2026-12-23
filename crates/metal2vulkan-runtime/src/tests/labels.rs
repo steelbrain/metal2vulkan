@@ -138,6 +138,7 @@ labels! {
     AliasedEncoders = "aliased_encoders",
     AllocatedSize = "allocated_size",
     AllocationMissLong = "allocation_miss_long",
+    AllocationMissLongBuffer = "allocation_miss_long_buffer",
     AllocationMissShared = "allocation_miss_shared",
     AllocationMissStop = "allocation_miss_stop",
     AllocationMissUnit = "allocation_miss_unit",

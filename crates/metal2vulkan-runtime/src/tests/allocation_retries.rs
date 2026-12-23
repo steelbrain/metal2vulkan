@@ -1105,8 +1105,9 @@ fn a_block_maker_thread_with_nothing_to_do_sleeps_through_the_ends_of_command_bu
     });
 }
 
-/// Give a foreground take one change after its first miss, before it reserves an
-/// allocation number. A texture takes an entire long block or an aligned unit.
+/// Gives a foreground take one change after its first miss, before its second look: the memory it
+/// needs, given back, or that and a stop. A take of an entire long block or an aligned unit lands
+/// in what came back, whatever it is for.
 fn at_miss(test: Label, class: MemoryClass, site: crate::counters::Site, len: u64, stop: bool) {
     each_device(test, |name, _, device| {
         let core = device.core();
@@ -1183,6 +1184,17 @@ fn a_texture_takes_the_long_allocation_returned_after_its_first_miss() {
         MemoryClass::Private,
         crate::counters::Site::TextureBlock,
         unit + unit / 2,
+        false,
+    );
+}
+
+#[test]
+fn a_buffer_takes_the_long_allocation_returned_after_its_first_miss() {
+    at_miss(
+        Label::AllocationMissLongBuffer,
+        MemoryClass::Private,
+        crate::counters::Site::PrivateTake,
+        2 * MemoryClass::Private.block_len(),
         false,
     );
 }

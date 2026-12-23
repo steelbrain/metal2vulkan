@@ -1220,7 +1220,7 @@ pub(crate) enum GateAt {
     /// A step of the idle rule ([`idle_step`]) that freed no allocation, with the pool's lock
     /// dropped, before its look at the staging regions.
     Window,
-    /// A foreground take with no fit, before it reserves a make.
+    /// A foreground take no free range fit, before its second look.
     Miss,
     /// An allocation whose first call failed for want of memory ([`allocate_spilling`]), before its
     /// own pass.
@@ -1634,11 +1634,11 @@ pub(crate) unsafe fn free(device: &ash::Device, memory: vk::DeviceMemory) {
 /// made ahead of need.
 type Fit = (Carve, Option<Stamp>, bool, bool);
 
-/// Reserved under the pool lock, immediately before a foreground make.
-struct Make {
+/// A take no free range fit: the number its block has, and whether the block-maker thread is owed a
+/// look all the same ([`Pool::land`]).
+struct Missed {
     block: BlockId,
-    allocation: AllocationId,
-    started: u64,
+    owed: bool,
 }
 
 /// What a block is: a range of an allocation.
@@ -2317,14 +2317,17 @@ impl Pool {
     ) -> Result<Memory, Error> {
         let started = crate::host_time();
         let (len, align) = self.shape(len, max)?;
-        let make = match self.land(class, len, align, site, started)? {
+        let missed = match self.land(class, len, align, site, started)? {
             Ok(memory) => return Ok(memory),
-            Err(make) => make,
+            Err(missed) => missed,
         };
-        if let Some(memory) = self.await_unit(core, class, (len, align), &make, site, started)? {
+        #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+        self.meet(|at| matches!(at, GateAt::Miss));
+        let block = missed.block;
+        if let Some(memory) = self.await_unit(core, class, (len, align), missed, site, started)? {
             return Ok(memory);
         }
-        let memory = self.own(core, class, len, align, make, site)?;
+        let memory = self.own(core, class, (len, align), block, site)?;
         let mut state = self.lock();
         self.settle(&mut state, class);
         self.wake(&mut state);
@@ -2341,8 +2344,8 @@ impl Pool {
     }
 
     /// The part of [`take`](Self::take) that needs no device: a block of `len` bytes at a multiple
-    /// of `align`, shaped, landed in the first free range that fits; else, where none does, the
-    /// block and allocation numbers, for the caller to make an allocation of its own.
+    /// of `align`, shaped, landed in the first free range that fits; else, where none does, what the
+    /// rest of the take needs of it.
     ///
     /// Err: [`Error::Quiesced`] once the pool is stopped.
     fn land(
@@ -2352,7 +2355,7 @@ impl Pool {
         align: u64,
         site: Site,
         started: u64,
-    ) -> Result<Result<Memory, Make>, Error> {
+    ) -> Result<Result<Memory, Missed>, Error> {
         let index = class.index();
         let mut state = self.lock();
         let locked = crate::host_time();
@@ -2371,42 +2374,15 @@ impl Pool {
         let events = self.events.fetch_add(1, Ordering::SeqCst) + 1;
         let due = events >= self.due_events.load(Ordering::SeqCst);
         let quiet = self.quiet.swap(false, Ordering::SeqCst);
+        // The block-maker thread looks where a failed class tries again, the events reached the
+        // count the thread waits for, or the device was quiet.
+        let owed = cleared || due || quiet;
         let texture = matches!(site, Site::TextureBlock);
-        let mut fit = state.fit(class, len, align, texture);
-        let mut make_started = started;
-        if fit.is_none() {
-            let wakes = state.wakes;
-            drop(state);
-            #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-            self.meet(|at| matches!(at, GateAt::Miss));
-            make_started = crate::host_time();
-            // Reserve the allocation number under this second lock. A give-back that
-            // emptied an allocation woke the maker. A new unit can also have joined the
-            // pool without a wake. In either case a texture can use the returned memory.
-            state = self.lock();
-            if state.stop {
-                return Err(Error::Quiesced);
-            }
-            if texture
-                && !state.unmapped
-                && state.shares[index].idle >= len
-                && (len <= ALLOCATION_LEN || state.wakes != wakes)
-            {
-                fit = state.fit(class, len, align, texture);
-            }
-        }
-        if let Some(fit) = fit {
-            // The block-maker thread looks where a failed class tries again, the events reached
-            // the count the thread waits for, or the device was quiet.
-            let owed = cleared || due || quiet;
-            let block = self.landed(state, class, fit, (id, len), site, owed);
-            return Ok(Ok(self.took(class, block, started, false)));
-        }
-        Ok(Err(Make {
-            block: id,
-            allocation: allocation_number(&mut state),
-            started: make_started,
-        }))
+        let Some(fit) = state.fit(class, len, align, texture) else {
+            return Ok(Err(Missed { block: id, owed }));
+        };
+        let block = self.landed(state, class, fit, (id, len), site, owed);
+        Ok(Ok(self.took(class, block, started, false)))
     }
 
     /// The block `id` of `len` bytes at `fit`, the free range of the class a take at `site` lands
@@ -2440,17 +2416,16 @@ impl Pool {
         carve.block(id, class, len)
     }
 
-    /// The part of [`take`](Self::take) after no free range fit, for a take of up to a unit: the
-    /// block `make` numbered, in the unit of its class the block-maker thread is making or makes
-    /// next ([`State::makes`]). The take waits for the rest of that
+    /// The part of [`take`](Self::take) after no free range fit: the block `missed` numbered, in
+    /// a range that fits by now, as memory came back or a unit joined the pool since the take's
+    /// first look; else, for a take of up to a unit, in the unit of its class the block-maker
+    /// thread is making or makes next ([`State::makes`]). The take waits for the rest of that
     /// make, where an allocation of its own would be a second one beside it, and is counted in
     /// [`Metrics::take_unit_waits`](crate::Metrics::take_unit_waits). While it waits the thread
     /// makes the unit before its other work, and holds the make for no submit call
-    /// ([`SubmitCalls::hurry`]). A range that fits by now, as the unit joined the pool since the
-    /// take's first look, it lands in at once. `None`, for the take to allocate at once, where the
-    /// thread is inside a free, an internal's make or the other class's, where the make failed, and
-    /// on that thread. The thread tells the takes that wait as it goes on to any of those, or to
-    /// sleep.
+    /// ([`SubmitCalls::hurry`]). `None`, for the take to allocate at once, where the thread is
+    /// inside a free, an internal's make or the other class's, where the make failed, and on that
+    /// thread. The thread tells the takes that wait as it goes on to any of those, or to sleep.
     ///
     /// Err: [`Error::Quiesced`] once the pool is stopped.
     fn await_unit(
@@ -2458,33 +2433,14 @@ impl Pool {
         core: &Core,
         class: MemoryClass,
         (len, align): (u64, u64),
-        make: &Make,
+        missed: Missed,
         site: Site,
         started: u64,
     ) -> Result<Option<Memory>, Error> {
-        if len > ALLOCATION_LEN || on_maker() {
-            return Ok(None);
-        }
         let texture = matches!(site, Site::TextureBlock);
+        let waits = len <= ALLOCATION_LEN && !on_maker();
+        let mut waited = None;
         let mut state = self.lock();
-        // The unit may have joined the pool since the take found no range ([`land`](Self::land)),
-        // with the thread asleep again.
-        if !state.stop {
-            if let Some(fit) = state.fit(class, len, align, texture) {
-                let block = self.landed(state, class, fit, (make.block, len), site, false);
-                return Ok(Some(self.took(class, block, started, false)));
-            }
-        }
-        if !state.makes(class) {
-            return Ok(None);
-        }
-        let since = crate::host_time();
-        state.awaited[class.index()] += 1;
-        // In a pass that is past its look for such a take, the thread makes another for the wake.
-        if state.maker == Maker::Passing {
-            self.wake(&mut state);
-        }
-        let hurry = core.submit_calls.hurry();
         let fit = loop {
             if state.stop {
                 break Err(Error::Quiesced);
@@ -2492,19 +2448,30 @@ impl Pool {
             if let Some(fit) = state.fit(class, len, align, texture) {
                 break Ok(Some(fit));
             }
-            if !state.makes(class) {
+            if !waits || !state.makes(class) {
                 break Ok(None);
+            }
+            if waited.is_none() {
+                state.awaited[class.index()] += 1;
+                // In a pass that is past its look for such a take, the thread makes another for
+                // the wake.
+                if state.maker == Maker::Passing {
+                    self.wake(&mut state);
+                }
+                waited = Some((crate::host_time(), core.submit_calls.hurry()));
             }
             state = self.wait(state);
         };
-        drop(hurry);
-        state.awaited[class.index()] -= 1;
-        let waited = crate::host_time().saturating_sub(since);
-        (self.counters).timed(Part::TakeWait, len, waited, false);
+        if let Some((since, hurry)) = waited {
+            drop(hurry);
+            state.awaited[class.index()] -= 1;
+            let nanos = crate::host_time().saturating_sub(since);
+            (self.counters).timed(Part::TakeWait, len, nanos, false);
+        }
         let Some(fit) = fit? else {
             return Ok(None);
         };
-        let block = self.landed(state, class, fit, (make.block, len), site, false);
+        let block = self.landed(state, class, fit, (missed.block, len), site, missed.owed);
         Ok(Some(self.took(class, block, started, false)))
     }
 
@@ -2557,22 +2524,21 @@ impl Pool {
         self.settle(&mut state, class);
     }
 
-    /// Makes a block of `len` bytes at a multiple of `align` at the start of an allocation of
+    /// Makes the block `id` of `len` bytes at a multiple of `align` at the start of an allocation of
     /// its own, of [`ALLOCATION_LEN`] or `len` where that is longer, whose rest later takes share,
     /// counted at `site`; the consumer maps the allocation first.
     fn own(
         &self,
         core: &Core,
         class: MemoryClass,
-        len: u64,
-        align: u64,
-        make: Make,
+        (len, align): (u64, u64),
+        id: BlockId,
         site: Site,
     ) -> Result<Memory, Error> {
-        let started = make.started;
+        let started = crate::host_time();
+        let number = allocation_number(&mut self.lock());
         let length = len.max(ALLOCATION_LEN);
-        let mut allocation =
-            make_allocation(core, class, length, Some(site), make.allocation, None)?;
+        let mut allocation = make_allocation(core, class, length, Some(site), number, None)?;
         let made = crate::host_time();
         allocation.made = (started, made.saturating_sub(started));
         let bytes = allocation.len;
@@ -2586,7 +2552,7 @@ impl Pool {
             return Err(Error::Limit(Limit::AllocationNotMapped { class, len }));
         }
         let base = allocation.free.take(len, align).unwrap_or(0);
-        let memory = allocation.carve(base).block(make.block, class, len);
+        let memory = allocation.carve(base).block(id, class, len);
         allocation.live = 1;
         allocation.placed = len;
         allocation.texture = matches!(site, Site::TextureBlock);
