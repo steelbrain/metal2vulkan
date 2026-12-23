@@ -723,17 +723,21 @@ pub(crate) struct RenderCompiled {
     /// What it was made from, for the device's slowest pipeline makes
     /// ([`Counters::slow_pipelines`]): its maker sets it once the content is made.
     origin: Origin,
-    /// On a device without the attachment feedback loop, the render pass object of the own inputs
-    /// form of the content's attachment formats and samples that its `VkPipeline`s of
-    /// [`cells`](Self::cells) are made against (`crate::render_pass`), held while they live; `None`
-    /// on a device with the loop, where they are made for dynamic rendering.
-    pass: Option<Arc<crate::render_pass::Object>>,
-    /// Each stage's module (its specialization constants fixed), entry point and stage.
-    stages: Modules,
+    /// The content's modules and `VkPipeline`s of the own inputs form, its only form on a device
+    /// with the attachment feedback loop.
+    own: FormSets,
+    /// On a device without the loop, those of the no inputs form (`crate::render_pass`), which a
+    /// draw of a pass of that form takes: of the content's own modules where its fragment function
+    /// reads no input attachment, else of its second translation's, lowered without them
+    /// (`VariantKey::input_attachments` false), which reads every attachment through the copy
+    /// form. Each `VkPipeline` is made in the same make as the own inputs form's of its class and
+    /// raster state ([`make_formed`](Self::make_formed)), so a draw of either form makes nothing a
+    /// draw of the other would not. Absent on a device with the loop, for a fragment function that
+    /// requires an ordered input attachment, and for one that needs a second plane's input
+    /// attachment.
+    bare: Option<FormSets>,
     /// The fixed-function state every `VkPipeline` of the content takes.
     fixed: Fixed,
-    /// The content's `VkPipeline`s of [`stages`](Self::stages).
-    cells: Cells,
     /// The graphics pipeline libraries every `VkPipeline` of the content links, its words twin's
     /// and its no inputs form's included, on a device with them (`Core::pipeline_libraries`);
     /// none elsewhere.
@@ -742,13 +746,9 @@ pub(crate) struct RenderCompiled {
     /// (`inputPrimitiveTopology`): its `VkPipeline` at the default raster state is a main one too
     /// ([`Cells::named`]).
     named: Option<vk::PrimitiveTopology>,
-    /// The words twin, where a stage declares `SpecKey::TexelBufferWords`.
-    words: Option<Box<RenderWords>>,
-    /// On a device without the attachment feedback loop, the content's `VkPipeline`s of the no
-    /// inputs form ([`Bare`]). Absent on a device with the loop, for a fragment function that
-    /// requires an ordered input attachment, and for one that needs a second plane's input
-    /// attachment.
-    bare: Option<Box<Bare>>,
+    /// Whether a stage reaches a texture buffer through a handle (an argument buffer's texture),
+    /// which no slot names, where the content has a words twin ([`FormSets::words`]).
+    word_handles: bool,
     /// Whether a draw of points rasterizes them: the vertex function writes `[[point_size]]`, or
     /// the descriptor names the point class, under which Metal draws a point of a function that
     /// writes no size 1 pixel wide (the module writes `PointSize` 1.0). Under any other class
@@ -974,7 +974,7 @@ pub(crate) struct Raster {
 }
 
 /// A render content's `VkPipeline`s of one set of stage modules: its plain modules' or its words
-/// twin's ([`RenderWords`]).
+/// twin's ([`FormSets::words`]).
 #[derive(Default)]
 struct Cells {
     /// The main `VkPipeline`: the triangle class's, or a post-tessellation vertex function's patch
@@ -1093,50 +1093,55 @@ impl Parts {
     }
 }
 
-/// A render content's words twin: each stage's module specialized with
-/// `SpecKey::TexelBufferWords` true, whose `VkPipeline`s a draw that binds a texture buffer held
-/// as words where a function reaches it runs, each made in the same make as the plain one of its
-/// class and raster state, counted ([`Gauges::word_pipelines`](crate::Gauges::word_pipelines)).
-struct RenderWords {
-    stages: Modules,
+/// A set of a render content's modules, one a stage, with the `VkPipeline`s made of them.
+struct Set {
+    /// Shared by the two forms' sets where one translation serves both.
+    modules: Arc<Modules>,
     cells: Cells,
-    /// A stage reaches a texture buffer through a handle (an argument buffer's texture), which no
-    /// slot names.
-    handles: bool,
 }
 
-/// A render content's `VkPipeline`s of the no inputs form, on a device without the attachment
-/// feedback loop (`crate::render_pass`), which a draw of a pass of that form takes: made against
-/// that form's render pass object of the content's formats, of the content's own stage modules
-/// where its fragment function reads no input attachment, else of its second translation's,
-/// lowered without them (`VariantKey::input_attachments` false), which reads every attachment
-/// through the copy form. Each is made in the same make as the own inputs form's `VkPipeline` of
-/// its class and raster state ([`RenderCompiled::make_formed`]), so a draw of either form makes
-/// nothing a draw of the other would not.
-struct Bare {
-    pass: Arc<crate::render_pass::Object>,
-    /// The second translation's stage modules, and its words twin's where the content has one
-    /// (empty where it has none); `None` where the content's own modules serve.
-    modules: Option<(Modules, Modules)>,
-    cells: Cells,
-    /// The words twin's `VkPipeline`s of this form, where the content has a words twin.
-    word_cells: Cells,
+impl Set {
+    /// The set of `modules`, no `VkPipeline` of it made.
+    fn of(modules: Arc<Modules>) -> Set {
+        Set {
+            modules,
+            cells: Cells::default(),
+        }
+    }
 }
 
-impl Bare {
-    /// The stage modules of `bare`, the second translation of a content of `own` draws, and,
-    /// where the content has a words twin (`twin`), its words twin's (else empty).
+/// A render content's sets of one form: of the own inputs form or of the no inputs form
+/// (`crate::render_pass`).
+struct FormSets {
+    /// On a device without the attachment feedback loop, the render pass object of the form, of
+    /// the content's attachment formats and samples, that the sets' `VkPipeline`s are made against,
+    /// held while they live; `None` on a device with the loop, where they are made for dynamic
+    /// rendering.
+    pass: Option<Arc<crate::render_pass::Object>>,
+    /// Each stage's module (its specialization constants fixed), entry point and stage.
+    plain: Set,
+    /// The words twin's, where a stage declares `SpecKey::TexelBufferWords`: each stage's module
+    /// specialized with it true, whose `VkPipeline`s a draw that binds a texture buffer held as
+    /// words where a function reaches it runs, each made in the same make as the plain one of its
+    /// class and raster state, counted
+    /// ([`Gauges::word_pipelines`](crate::Gauges::word_pipelines)).
+    words: Option<Set>,
+}
+
+impl FormSets {
+    /// The no inputs form's sets against `pass`, of the modules of `bare`, the second translation
+    /// of a content of `own` draws, with a words twin's where the content has one (`twin`).
     ///
     /// Err: [`DrawInputCause::DescriptorSet`] where `bare` reads an input attachment, or reaches
     /// other slots, push fields or attachment reads than `own`, whose draws a draw of either form
     /// supplies; as [`stage_module`].
-    fn modules(
+    fn bare(
         core: &Arc<Core>,
-        bare: &RenderPipeline,
-        own: &Draws,
+        pass: Arc<crate::render_pass::Object>,
+        (bare, own): (&RenderPipeline, &Draws),
         (window, twin): ((bool, u32), bool),
         content: &Content,
-    ) -> Result<(Modules, Modules), Error> {
+    ) -> Result<FormSets, Error> {
         let mesh = content.mesh;
         let (of_bare, _) = draws(bare, window, mesh.is_some())?;
         let agree = !of_bare.inputs
@@ -1150,12 +1155,40 @@ impl Bare {
         if !agree {
             return Err(draw_input(DrawInputCause::DescriptorSet));
         }
-        let made = (content.samples, mesh);
-        let twins = if twin { &bare.stages[..] } else { &[] };
-        Ok((
-            Modules::of(core, &bare.stages, made, false)?,
-            Modules::of(core, twins, made, true)?,
-        ))
+        let set = |words| Modules::of(core, &bare.stages, (content.samples, mesh), words);
+        Ok(FormSets {
+            pass: Some(pass),
+            plain: Set::of(set(false)?),
+            words: match twin {
+                true => Some(Set::of(set(true)?)),
+                false => None,
+            },
+        })
+    }
+
+    /// The sets of the same modules against `pass`, no `VkPipeline` of them made: the no inputs
+    /// form's, where the content's fragment function reads no input attachment.
+    fn against(&self, pass: Arc<crate::render_pass::Object>) -> FormSets {
+        let again = |set: &Set| Set::of(Arc::clone(&set.modules));
+        FormSets {
+            pass: Some(pass),
+            plain: again(&self.plain),
+            words: self.words.as_ref().map(again),
+        }
+    }
+
+    /// The set of the words twin where `words` and the content has one, else the plain one.
+    fn set(&self, words: bool) -> &Set {
+        match &self.words {
+            Some(twin) if words => twin,
+            _ => &self.plain,
+        }
+    }
+
+    /// Each set with whether it is the words twin's.
+    fn sets(&mut self) -> impl Iterator<Item = (&mut Set, bool)> {
+        let words = self.words.iter_mut().map(|set| (set, true));
+        std::iter::once((&mut self.plain, false)).chain(words)
     }
 }
 
@@ -1399,7 +1432,7 @@ impl Modules {
         stages: &[metal2vulkan::pipeline::StageModule],
         made: (u32, Option<MeshThreads>),
         words: bool,
-    ) -> Result<Modules, Error> {
+    ) -> Result<Arc<Modules>, Error> {
         let mut modules = Modules {
             core: Arc::clone(core),
             each: Vec::with_capacity(stages.len()),
@@ -1407,7 +1440,7 @@ impl Modules {
         for stage in stages {
             (modules.each).push(stage_module(core, stage, made, words)?);
         }
-        Ok(modules)
+        Ok(Arc::new(modules))
     }
 }
 
@@ -1787,7 +1820,7 @@ fn render_pipeline_state(
                 let made_for: MadeFor = (arrays, words, aliases.clone(), chroma);
                 // The lowerings a record names, or those made now, which a content of its own
                 // keeps in its record, its no inputs form's fragment lowering with them where
-                // it needs one ([`Bare`]).
+                // it needs one ([`RenderCompiled::bare`]).
                 let (lowered, bare, mut lowerings, kept) = match record {
                     Some((lowered, bare, lowerings)) => (lowered, bare, lowerings, true),
                     None => {
@@ -2672,9 +2705,9 @@ fn reads_records(core: &Core, descriptor: &RenderPipelineDescriptor) -> bool {
 /// multi-draws ([`reads_records`]); where `inputs`, on a device without the feedback loop, the
 /// fragment function reading its colours in place through the input attachments of a render pass
 /// object of the own inputs form (`VariantKey::input_attachments`, `crate::render_pass`), and
-/// else not, for the no inputs form ([`Bare`]); on a device with coherent tile-image reads
-/// (`Core::tile_image_color_read`), every content's fragment function reading the colours it
-/// fetches in place through their tile images (`VariantKey::tile_image_attachments`).
+/// else not, for the no inputs form ([`RenderCompiled::bare`]); on a device with coherent
+/// tile-image reads (`Core::tile_image_color_read`), every content's fragment function reading the
+/// colours it fetches in place through their tile images (`VariantKey::tile_image_attachments`).
 pub(crate) fn lowered_content(
     core: &Core,
     descriptor: &RenderPipelineDescriptor,
@@ -2707,8 +2740,8 @@ pub(crate) fn lowered_content(
     lowered
 }
 
-/// The no inputs form ([`Bare`]) of a content of `descriptor`, whose own form [`lowered_content`]
-/// lowered as `lowered` under `made_for` and `fold`: its fragment function lowered again without
+/// The no inputs form ([`RenderCompiled::bare`]) of a content of `descriptor`, whose own form
+/// [`lowered_content`] lowered as `lowered` under `made_for` and `fold`: its fragment function lowered again without
 /// the input attachments, behind the vertex function already lowered, which reads none
 /// (`VariantKey::input_attachments` is the fragment stage's alone).
 fn lowered_without_inputs(
@@ -2731,8 +2764,8 @@ fn lowered_without_inputs(
 /// specialization of a function, counted
 /// ([`Metrics::render_records_read`](crate::Metrics::render_records_read), each lowering in
 /// `translations_loaded`); with it, the descriptor of the content's no inputs form, its fragment
-/// stage the record's lowering of it, where the record names one ([`Bare`]), and the record's
-/// lowerings. None where it holds no record, and the content takes the path of a content with no
+/// stage the record's lowering of it, where the record names one ([`RenderCompiled::bare`]), and
+/// the record's lowerings. None where it holds no record, and the content takes the path of a content with no
 /// record; a record that names a lowering the directory no longer holds is counted
 /// ([`Metrics::render_records_stale`](crate::Metrics::render_records_stale)).
 fn recorded(
@@ -2812,8 +2845,8 @@ impl RenderCompiled {
     /// function fetching the colours of its first through elements holding 2D array views
     /// ([`RenderCompiled::arrays`]), with its shader modules and no `VkPipeline` made. On a device without
     /// the feedback loop, where its fragment function reads an input attachment, with the
-    /// translation of the descriptor `bare` lowers for the no inputs form too ([`Bare`]),
-    /// unless it requires an ordered input attachment or reads an alpha plane that needs its own
+    /// translation of the descriptor `bare` lowers for the no inputs form too
+    /// ([`RenderCompiled::bare`]), unless it requires an ordered input attachment or reads an alpha plane that needs its own
     /// input.
     fn of(
         core: &Arc<Core>,
@@ -2909,8 +2942,8 @@ impl RenderCompiled {
 
     /// The content of translated `pipeline`, of what its descriptor states beside it (`content`):
     /// its shader modules, and no `VkPipeline` made; on a device without the feedback loop, with
-    /// its no inputs form ([`Bare`]), of the modules of `bare`, its second translation, where it
-    /// has one.
+    /// its no inputs form ([`RenderCompiled::bare`]), of the modules of `bare`, its second
+    /// translation, where it has one.
     ///
     /// Err: as [`of`](Self::of); [`DrawInputCause::DescriptorSet`] where the fragment function
     /// reads an input attachment and no second translation that reads none, of the same slots and
@@ -2959,7 +2992,8 @@ impl RenderCompiled {
             return Err(draw_input(DrawInputCause::DescriptorSet));
         }
         let samples = content.samples;
-        let stages = Modules::of(core, &pipeline.stages, (samples, mesh), false)?;
+        let modules = |words| Modules::of(core, &pipeline.stages, (samples, mesh), words);
+        let plain = Set::of(modules(false)?);
         let mut notes: Vec<_> = constexpr_notes(translator.profile(), &constexprs).collect();
         // Where a stage declares `SpecKey::TexelBufferWords`, whether one reaches a texture buffer
         // through a handle: the content's words twin is made beside it.
@@ -2974,13 +3008,9 @@ impl RenderCompiled {
         }
         // The words twin's modules: each stage's specialized with the constant true.
         let words = match handles {
-            Some(handles) => {
+            Some(_) => {
                 core.counters.count(Metric::WordContents);
-                Some(Box::new(RenderWords {
-                    stages: Modules::of(core, &pipeline.stages, (samples, mesh), true)?,
-                    cells: Cells::default(),
-                    handles,
-                }))
+                Some(Set::of(modules(true)?))
             }
             None => None,
         };
@@ -3004,38 +3034,32 @@ impl RenderCompiled {
             written: written_colors(pipeline, &planes),
             ..Fixed::of(pipeline)
         };
-        let (pass, bare) = (|| {
-            if core.feedback_loop {
-                return Ok((None, None));
-            }
+        let mut own = FormSets {
+            pass: None,
+            plain,
+            words,
+        };
+        let mut no_inputs = None;
+        if !core.feedback_loop {
             let passes = &core.render_passes;
             let pass = passes.compat(core, &fixed.form(), true)?;
-            if requires_ordered_input(pipeline) {
-                if !pass.ordered || !draws.inputs {
-                    return Err(draw_input(DrawInputCause::DescriptorSet));
-                }
-                return Ok((Some(pass), None));
+            let ordered = requires_ordered_input(pipeline);
+            if ordered && (!pass.ordered || !draws.inputs) {
+                return Err(draw_input(DrawInputCause::DescriptorSet));
             }
-            if plane_input {
-                return Ok((Some(pass), None));
+            own.pass = Some(pass);
+            if !ordered && !plane_input {
+                let pass = passes.compat(core, &fixed.form(), false)?;
+                let twin = own.words.is_some();
+                no_inputs = Some(match (draws.inputs, bare) {
+                    (false, _) => own.against(pass),
+                    (true, Some(bare)) => {
+                        FormSets::bare(core, pass, (bare, &draws), (window, twin), &content)?
+                    }
+                    (true, None) => return Err(draw_input(DrawInputCause::DescriptorSet)),
+                });
             }
-            let bare_pass = passes.compat(core, &fixed.form(), false)?;
-            let twin = words.is_some();
-            let modules = match (draws.inputs, bare) {
-                (false, _) => None,
-                (true, Some(bare)) => {
-                    Some(Bare::modules(core, bare, &draws, (window, twin), &content)?)
-                }
-                (true, None) => return Err(draw_input(DrawInputCause::DescriptorSet)),
-            };
-            let bare = Bare {
-                pass: bare_pass,
-                modules,
-                cells: Cells::default(),
-                word_cells: Cells::default(),
-            };
-            Ok((Some(pass), Some(Box::new(bare))))
-        })()?;
+        }
         core.counters.rise(Gauge::RenderContents);
         if pipeline.graphics.interpolates_at_sample {
             core.counters.count(Metric::SampleInterpolatingStates);
@@ -3043,14 +3067,12 @@ impl RenderCompiled {
         Ok(RenderCompiled {
             core: Arc::clone(core),
             origin: OWN,
-            pass,
-            stages,
+            own,
+            bare: no_inputs,
             fixed,
-            cells: Cells::default(),
             parts: Parts::default(),
             named,
-            words,
-            bare,
+            word_handles: handles.unwrap_or(false),
             rasterizes_points: pipeline.graphics.writes_point_size
                 || content.class == PrimitiveTopologyClass::Point,
             interpolates_at_sample: pipeline.graphics.interpolates_at_sample,
@@ -3084,7 +3106,7 @@ impl RenderCompiled {
     /// named class's, each counted as made, both tried where the first fails. Err: the first
     /// make's error, the call counted as failed.
     fn finish(&self) -> Result<(), Error> {
-        let cells = &self.cells;
+        let cells = &self.own.plain.cells;
         let primary = (
             self.class(vk::PrimitiveTopology::TRIANGLE_LIST),
             &cells.primary,
@@ -3200,7 +3222,7 @@ impl RenderCompiled {
 
     /// An ordered blend or an alpha plane needs the pass's input attachments.
     pub(crate) fn needs_inputs(&self) -> bool {
-        self.pass.is_some() && self.bare.is_none()
+        self.own.pass.is_some() && self.bare.is_none()
     }
 
     /// Bit `c` for each Metal colour `c` a draw of the content writes (`Fixed::written`).
@@ -3253,45 +3275,31 @@ impl RenderCompiled {
             }));
         }
         let inputs = inputs || self.bare.is_none();
-        let (cells, word_cells) = self.cells_of(inputs);
-        let plain = self.found(cells, (class, raster), || {
+        let sets = self.of_form(inputs);
+        let plain = self.found(&sets.plain.cells, (class, raster), || {
             self.make_formed(class, raster, inputs)
         })?;
-        match (words, word_cells) {
-            (true, Some(word_cells)) => self.found(word_cells, (class, raster), || {
+        match &sets.words {
+            Some(twin) if words => self.found(&twin.cells, (class, raster), || {
                 self.make_twin(class, raster, inputs)
             }),
             _ => Ok(plain),
         }
     }
 
-    /// The cells of the content's `VkPipeline`s of the own inputs form where `inputs`, else of
-    /// the no inputs form ([`Bare`]), and of its words twin's of the form, where it has a twin.
-    fn cells_of(&self, inputs: bool) -> (&Cells, Option<&Cells>) {
-        match (&self.bare, inputs) {
-            (Some(bare), false) => (&bare.cells, self.words.as_ref().map(|_| &bare.word_cells)),
-            _ => (&self.cells, self.words.as_ref().map(|twin| &twin.cells)),
+    /// The content's sets of the own inputs form where `inputs` or where it has no other, else of
+    /// the no inputs form.
+    fn of_form(&self, inputs: bool) -> &FormSets {
+        match &self.bare {
+            Some(bare) if !inputs => bare,
+            _ => &self.own,
         }
     }
 
     /// The stage modules of the own inputs form where `inputs`, else of the no inputs form, and of
     /// the words twin where `words`.
     fn stages_of(&self, inputs: bool, words: bool) -> &[Module] {
-        let own = match (words, &self.words) {
-            (true, Some(twin)) => &twin.stages,
-            _ => &self.stages,
-        };
-        let of = match (&self.bare, inputs) {
-            (Some(bare), false) => match &bare.modules {
-                Some((plain, twin)) => match words {
-                    true => twin,
-                    false => plain,
-                },
-                None => own,
-            },
-            _ => own,
-        };
-        &of.each
+        &self.of_form(inputs).set(words).modules.each
     }
 
     /// Whether a draw with `tables` bound runs the words twin, and why: where a stage declares
@@ -3302,11 +3310,11 @@ impl RenderCompiled {
     /// declared (`heaps`), in whose memory one may be made before the draw runs, as for a dispatch
     /// (`Kernel::binds_words`). `held` answers whether a function's slot holds such a texture.
     pub(crate) fn binds_words(&self, heaps: bool, held: impl Fn(usize, u32) -> bool) -> WordsRun {
-        let Some(twin) = &self.words else {
+        if self.own.words.is_none() {
             return WordsRun::Plain;
-        };
+        }
         let bound = (self.draws.texel_buffers.iter()).any(|&(table, slot)| held(table, slot));
-        WordsRun::of(&self.core, bound, twin.handles, heaps)
+        WordsRun::of(&self.core, bound, self.word_handles, heaps)
     }
 
     /// The `VkPipeline` of `cells` for `class` under `raster`, made by `make` where it is not, by
@@ -3347,7 +3355,7 @@ impl RenderCompiled {
         during: impl FnOnce(),
     ) -> Result<vk::Pipeline, Error> {
         let class = self.class(topology);
-        self.found(&self.cells, (class, Raster::default()), || {
+        self.found(&self.own.plain.cells, (class, Raster::default()), || {
             during();
             self.make_formed(class, Raster::default(), true)
         })
@@ -3366,11 +3374,11 @@ impl RenderCompiled {
         inputs: bool,
     ) -> Result<vk::Pipeline, Error> {
         let plain = self.make(false, class, raster, inputs)?;
-        let (_, Some(cells)) = self.cells_of(inputs) else {
+        let Some(twin) = &self.of_form(inputs).words else {
             return Ok(plain);
         };
         let make = || self.make_twin(class, raster, inputs);
-        match self.ahead(cells, (class, raster), make) {
+        match self.ahead(&twin.cells, (class, raster), make) {
             Ok(()) => Ok(plain),
             Err(error) => {
                 (self.core.reaper).give(Job::Free(Free::Pipeline(plain)));
@@ -3399,7 +3407,7 @@ impl RenderCompiled {
         if self.bare.is_none() {
             return self.make_twinned(class, raster, inputs);
         }
-        let (cells, _) = self.cells_of(!inputs);
+        let cells = &self.of_form(!inputs).plain.cells;
         let other = || {
             let make = || self.formed(|| self.make_twinned(class, raster, !inputs));
             self.ahead(cells, (class, raster), make)
@@ -3605,7 +3613,8 @@ impl RenderCompiled {
 
     /// Whether the content has a fragment function's stage.
     fn fragment(&self) -> bool {
-        (self.stages.each.iter()).any(|stage| stage.stage == vk::ShaderStageFlags::FRAGMENT)
+        (self.stages_of(true, false).iter())
+            .any(|stage| stage.stage == vk::ShaderStageFlags::FRAGMENT)
     }
 
     /// The library of `part`, counted made, by its part with its time, and live
@@ -3705,10 +3714,8 @@ impl RenderCompiled {
     /// form is made against, `None` for dynamic rendering, and whether its layout reads input
     /// attachments.
     fn form(&self, inputs: bool) -> (Option<&Arc<crate::render_pass::Object>>, bool) {
-        match (&self.bare, inputs) {
-            (Some(bare), false) => (Some(&bare.pass), false),
-            _ => (self.pass.as_ref(), self.draws.inputs),
-        }
+        let own = inputs || self.bare.is_none();
+        (self.of_form(inputs).pass.as_ref(), own && self.draws.inputs)
     }
 
     /// The pipeline layout of a `VkPipeline` of the form (`inputs`).
@@ -4782,22 +4789,14 @@ impl Drop for RenderCompiled {
         // it retired.
         self.core.counters.fall(Gauge::RenderContents);
         // Only what was made: a main pipeline no call or draw made, or whose make failed, is none.
-        for pipeline in self.cells.made() {
-            (self.core.reaper).give(Job::Free(Free::Pipeline(pipeline)));
-        }
-        if let Some(twin) = &mut self.words {
-            for pipeline in twin.cells.made() {
-                self.core.counters.fall(Gauge::WordPipelines);
-                (self.core.reaper).give(Job::Free(Free::Pipeline(pipeline)));
-            }
-        }
-        if let Some(bare) = &mut self.bare {
-            for pipeline in bare.cells.made() {
-                (self.core.reaper).give(Job::Free(Free::Pipeline(pipeline)));
-            }
-            for pipeline in bare.word_cells.made() {
-                self.core.counters.fall(Gauge::WordPipelines);
-                (self.core.reaper).give(Job::Free(Free::Pipeline(pipeline)));
+        let core = &self.core;
+        let forms = std::iter::once(&mut self.own).chain(&mut self.bare);
+        for (set, words) in forms.flat_map(FormSets::sets) {
+            for pipeline in set.cells.made() {
+                if words {
+                    core.counters.fall(Gauge::WordPipelines);
+                }
+                (core.reaper).give(Job::Free(Free::Pipeline(pipeline)));
             }
         }
         // The libraries after every pipeline linked from them: the reaper frees in order

@@ -622,7 +622,7 @@ pub(crate) mod on_device {
 
     /// On a device without the feedback loop a content that fetches a colour has its fragment
     /// function lowered twice, to read an input attachment and without one, and its vertex function
-    /// once for both forms (`crate::render::Bare`): under every fold and every kind of override a
+    /// once for both forms (`RenderCompiled::bare`): under every fold and every kind of override a
     /// content is made for, the vertex function's lowering for the one form is that for the other,
     /// by its key, while the fragment function's are two.
     ///

@@ -1,5 +1,5 @@
 //! The two render pass object forms of a render content on a device without the attachment
-//! feedback loop (`Bare` in `crate::render`): one make of a class makes both forms' `VkPipeline`s
+//! feedback loop (`RenderCompiled::bare`): one make of a class makes both forms' `VkPipeline`s
 //! (`RenderCompiled::make_formed`).
 //!
 //! Under a device cfg, on every device of the cfg's kind without the loop (CI's lavapipe leg

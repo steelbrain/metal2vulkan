@@ -1267,7 +1267,7 @@ pub(crate) fn frame(data: &[u8]) -> [u8; 24] {
 /// What a render content's record holds: the `FunctionCompileKey` digest of each of its
 /// functions' lowerings, `None` for a stage the descriptor gives compiled, or has not; and, on a
 /// device without the attachment feedback loop, of its fragment function's lowering for the no
-/// inputs form, where the content's reads an input attachment (`crate::render`'s `Bare`), else
+/// inputs form, where the content's reads an input attachment (`crate::render`'s `RenderCompiled::bare`), else
 /// `None`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Lowerings {
