@@ -104,8 +104,8 @@ use crate::spirv::ir::{
 use super::agx::AgxStrategy;
 use super::divergent;
 use super::group::{
-    bin_k, fill_source, minus_zero_unless, nth, post, pre, quad_tree, sixteen_bit_half, Exchange,
-    Lane, SIMD_WIDTH,
+    bin_k, fill_source, minus_zero_unless, move_source, nth, post, pre, quad_tree,
+    sixteen_bit_half, Exchange, Lane, SIMD_WIDTH,
 };
 use super::matrix::MatrixStrategy;
 use super::uniform::Uniformity;
@@ -1278,56 +1278,18 @@ fn present(fb: &mut FunctionBuilder<'_>, e: &Emu, first: SValue, span: u32) -> B
     fb.select(full, all, partial)
 }
 
-/// The linear thread a move of `g` reads for the calling lane, linear thread `lin`: lane `lane` of
-/// the group of `width` lanes (a simdgroup's or a quad's) that starts at `base`. The lane operand
-/// is the selected constant, or the operand's low bits. `g` moves a value from one lane.
-fn move_source(
+/// The value `v` of the linear thread a move of `g` reads for the calling lane (`move_source`), whose
+/// group of `width` lanes starts at `base` and which is lane `lane` of it.
+fn moved_from(
     fb: &mut FunctionBuilder<'_>,
-    lin: SValue,
+    ln: &Lane,
     (base, lane, width): (SValue, SValue, u32),
     g: &GroupPlan,
     a: &[SValue],
 ) -> BResult<SValue> {
-    use GroupOp as G;
-    let last = width - 1;
-    let by = || nth(a, 1);
-    let within = |fb: &mut FunctionBuilder<'_>| match g.konst {
-        Some(i) => fb.u32_value(i),
-        None => bin_k(fb, BinOp::BitwiseAnd, by()?, last),
-    };
-    let at = match g.op {
-        G::ShuffleXor => {
-            let mask = within(fb)?;
-            return fb.binary(BinOp::BitwiseXor, lin, mask);
-        }
-        // The source is at or below the calling lane, which exists: never past the thread
-        // count.
-        G::ShuffleUp => {
-            let d = by()?;
-            let ok = fb.binary(BinOp::ULessThanEqual, d, lane)?;
-            let from = fb.binary(BinOp::ISub, lin, d)?;
-            return fb.select(ok, from, lin);
-        }
-        G::ShuffleDown => {
-            let d = by()?;
-            let t = fb.binary(BinOp::IAdd, lane, d)?;
-            let w = fb.u32_value(width)?;
-            let ok = fb.binary(BinOp::ULessThan, t, w)?;
-            let from = fb.binary(BinOp::IAdd, lin, d)?;
-            return fb.select(ok, from, lin);
-        }
-        G::ShuffleRotateDown => {
-            let t = fb.binary(BinOp::IAdd, lane, by()?)?;
-            bin_k(fb, BinOp::BitwiseAnd, t, last)?
-        }
-        G::ShuffleRotateUp => {
-            let t = fb.binary(BinOp::ISub, lane, by()?)?;
-            bin_k(fb, BinOp::BitwiseAnd, t, last)?
-        }
-        // A broadcast or a shuffle.
-        _ => within(fb)?,
-    };
-    fb.binary(BinOp::BitwiseOr, base, at)
+    let at = |fb: &mut FunctionBuilder<'_>, i| fb.binary(BinOp::BitwiseOr, base, i);
+    let src = move_source(fb, (ln.l, width), |_| Ok(lane), at, g, a)?;
+    one(fb, ln, nth(a, 0)?, src)
 }
 
 /// A simdgroup operation in the emulated tier (see the module documentation).
@@ -1352,10 +1314,7 @@ pub(super) fn simd_op(
         | G::ShuffleUp
         | G::ShuffleDown
         | G::ShuffleRotateUp
-        | G::ShuffleRotateDown => {
-            let src = move_source(fb, lin, (base, m, SIMD_WIDTH), g, a)?;
-            one(fb, ln, v()?, src)
-        }
+        | G::ShuffleRotateDown => moved_from(fb, ln, (base, m, SIMD_WIDTH), g, a),
         G::ShuffleAndFillUp | G::ShuffleAndFillDown => shift_and_fill(fb, ln, g, a),
         // In a divergent block the first active lane (none: the calling lane, which is not
         // live); else every lane of the simdgroup below the thread count is active and lane 0 is
@@ -1447,10 +1406,7 @@ pub(super) fn quad_op(
         | G::ShuffleUp
         | G::ShuffleDown
         | G::ShuffleRotateUp
-        | G::ShuffleRotateDown => {
-            let src = move_source(fb, lin, (qbase, q, 4), g, a)?;
-            one(fb, ln, v()?, src)
-        }
+        | G::ShuffleRotateDown => moved_from(fb, ln, (qbase, q, 4), g, a),
         G::ShuffleAndFillUp | G::ShuffleAndFillDown => shift_and_fill(fb, ln, g, a),
         // In a divergent block the quad's first active lane by the published flags (none: the
         // calling lane, which is then not live, reads its own); else the quad's first lane, which
