@@ -418,6 +418,7 @@ labels! {
     ContentDigest = "content_digest",
     ContentMemoBound = "content_memo_bound",
     ContentMemoLookups = "content_memo_lookups",
+    CopiesOfTwoBytes = "copies_of_two_bytes",
     CopyCause = "copy_cause",
     CopyInOutsideTheSpan = "copy_in_outside_the_span",
     CopyOutRows = "copy_out_rows",

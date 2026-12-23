@@ -42,6 +42,7 @@ mod compute;
 mod constant_data;
 mod constant_views;
 mod content_memo;
+mod copies_of_two_bytes;
 mod copy_cause;
 mod copy_out;
 mod copy_over;
