@@ -9,7 +9,8 @@
 //! the shadow what it reads that the shadow does not hold, with no look-ahead: everything it reads
 //! at the pass's first draw that reads the image, and later only what is new, as one area of each
 //! read where what is new is one. Consecutive passes reading a chain of whole mip levels
-//! can keep levels neither renders across their first draws ([`Held::pyramid`]).
+//! can keep levels the first does not render across their first draws ([`Held::pyramid`]), the
+//! level the second renders among them unless its load clears it.
 //!
 //! The pass's draws render the attachment only inside the scissors they record, on its level and
 //! layer, so what the shadow holds goes out of date only there. For each rendered slice read

@@ -4579,12 +4579,14 @@ impl RenderCommandEncoder {
             if let Some((_, levels, _)) = previous.filter(|&(shadow, _, _)| shadow == s.shadow) {
                 kept = levels;
             }
-            // The pass's load can change this level. Leave it to the usual copy
-            // or clear and keep it out of the levels the next pass can trust.
-            kept &= !(1 << s.rendered.0);
+            // This level too is up to date until the pass draws, unless its load
+            // clears it. Keep it out of the levels the next pass can trust.
+            let rendered = 1 << s.rendered.0;
+            let loaded = !s.load_clears && kept & rendered != 0;
+            kept &= !rendered;
             planned[0].retain(|p| {
                 if p.area.level == s.rendered.0 {
-                    return true;
+                    return !loaded;
                 }
                 let bit = 1 << p.area.level;
                 let copy = kept & bit == 0;
@@ -4593,6 +4595,9 @@ impl RenderCommandEncoder {
             });
         }
         if planned.iter().all(Vec::is_empty) {
+            if pyramid {
+                self.shadowed[0].held.pyramid = kept;
+            }
             return Ok(());
         }
         // The copies' layouts, and the shadows' home (`TextureObject::shadow`): each the general

@@ -5086,6 +5086,8 @@ define internal void @_GLOBAL__sub_I_() section "air.static_init" {
     /// and that no pass rendered since.
     #[test]
     fn every_device_reads_a_pyramid_across_passes_and_after_a_write() {
+        use crate::LoadAction::{Clear, DontCare, Load};
+
         let Some(library) = examples() else {
             return;
         };
@@ -5132,13 +5134,11 @@ define internal void @_GLOBAL__sub_I_() section "air.static_init" {
             let counters = device.counters();
             let bytes = |level: u32| u64::from(WIDTH >> level).pow(2) * 4;
             let total: u64 = (0..LEVELS).map(bytes).sum();
-            let check = |texture: &Texture, level, load: bool, mut copies, mut size| {
+            let check = |texture: &Texture, level, load, mut copies, mut size| {
                 let before = counters.metrics();
                 let mut dst = pass(texture, None);
                 dst.color_attachments[0].level = level;
-                if load {
-                    dst.color_attachments[0].load_action = crate::LoadAction::Load;
-                }
+                dst.color_attachments[0].load_action = load;
                 let mut e = cb.render_command_encoder(&dst).expect("a pass");
                 e.set_render_pipeline_state(&state).expect("pipeline");
                 e.set_vertex_buffer(Some(&positions), 0, 0)
@@ -5159,20 +5159,24 @@ define internal void @_GLOBAL__sub_I_() section "air.static_init" {
                     after.attachment_read_copy_bytes_first_in_pass
                         - before.attachment_read_copy_bytes_first_in_pass,
                 );
-                println!("{name}: pyramid level {level}, load {load}, copies and bytes {actual:?}");
+                println!(
+                    "{name}: pyramid level {level}, load {load:?}, copies and bytes {actual:?}"
+                );
                 assert_eq!(
                     actual,
                     (copies, size, size),
-                    "{name}: level {level}, load {load}"
+                    "{name}: level {level}, load {load:?}"
                 );
             };
             let sample = |texture: &Texture, level, previous: Option<u32>| {
                 // On the way back, load the level the earlier pass rendered.
-                let load = previous.is_some_and(|l| l > level);
+                let load = match previous.is_some_and(|l| l > level) {
+                    true => Load,
+                    false => Clear,
+                };
                 let (copies, size) = match previous {
                     None => (u64::from(LEVELS - 1), total - bytes(level)),
                     Some(l) if l == level => (0, 0),
-                    Some(l) if load => (2, bytes(l) + bytes(level)),
                     Some(l) => (1, bytes(l)),
                 };
                 check(texture, level, load, copies, size);
@@ -5184,20 +5188,22 @@ define internal void @_GLOBAL__sub_I_() section "air.static_init" {
             sample(&chain, LEVELS - 2, Some(LEVELS - 1));
             // The descriptor names a level of the view. Count copies by the image's
             // levels. Level 8 is stale. Clearing 1 in 0..2 leaves 0 up to date.
-            check(&partial, 1, false, 0, 0);
-            // In 1..4, clear 2, then load 3. The first needs 1, the second 2 and 3.
-            check(&shifted, 1, false, 1, bytes(1));
-            check(&shifted, 2, true, 2, bytes(2) + bytes(3));
+            check(&partial, 1, Clear, 0, 0);
+            // In 1..4, clear 2, then load 3. The first needs 1, the second 2 alone.
+            check(&shifted, 1, Clear, 1, bytes(1));
+            check(&shifted, 2, Load, 1, bytes(2));
             // Widen to the whole image. Both levels 3 and 8 need refreshing.
-            check(&chain, 2, false, 2, bytes(3) + bytes(8));
+            check(&chain, 2, Clear, 2, bytes(3) + bytes(8));
+            // A pass that does not care what 4 holds needs what the last one drew alone.
+            check(&chain, 4, DontCare, 1, bytes(2));
             // Another image forgets the lot. A first read of 0..2 and clear of
             // level 1 leaves just 0 for the whole chain, whose clear supplies 3.
             sample(&other, 1, None);
-            check(&partial, 1, false, 1, bytes(0));
+            check(&partial, 1, Clear, 1, bytes(0));
             check(
                 &chain,
                 3,
-                false,
+                Clear,
                 u64::from(LEVELS - 2),
                 total - bytes(0) - bytes(3),
             );
@@ -5214,7 +5220,7 @@ define internal void @_GLOBAL__sub_I_() section "air.static_init" {
             sample(&chain, 1, None);
             // Only the shifted view writes 2 after the blit. Its read of 1 has
             // to see the green the previous draw wrote, checked below.
-            check(&shifted, 1, false, 1, bytes(1));
+            check(&shifted, 1, Clear, 1, bytes(1));
             let event = device.new_event().expect("an event");
             cb.encode_signal_event(&event, 1).expect("a signal");
             cb.encode_wait_for_event(&event, 1).expect("a wait");
@@ -5223,6 +5229,36 @@ define internal void @_GLOBAL__sub_I_() section "air.static_init" {
                 .expect("a compute pass")
                 .end_encoding();
             sample(&chain, 4, None);
+            // Each draw reads the level it renders, 1: first the shadow as it stands, then what
+            // the pass before drew.
+            check(&shifted, 0, Load, 0, 0);
+            check(&shifted, 0, Load, 1, bytes(1));
+            // A blit writes 1 between two passes: the draw reads its white, which 2 takes next.
+            let read = bytes(1) + bytes(2) + bytes(3);
+            let mut blit = cb.blit_command_encoder().expect("a blit");
+            blit.copy_from_texture(
+                &other,
+                crate::TexturePlace::default(),
+                [WIDTH >> 1, WIDTH >> 1, 1],
+                &chain,
+                crate::TexturePlace {
+                    level: 1,
+                    ..Default::default()
+                },
+            )
+            .expect("replace level one");
+            blit.end_encoding();
+            check(&shifted, 0, Load, 3, read);
+            check(&shifted, 1, Clear, 1, bytes(1));
+            // Another pass writes 1, and reads nothing: the draw reads its green.
+            let mut clear = pass(&chain, None);
+            clear.color_attachments[0].level = 1;
+            let [r, g, b, a] = GREEN.map(f64::from);
+            clear.color_attachments[0].clear_color = crate::ClearColor::new(r, g, b, a);
+            cb.render_command_encoder(&clear)
+                .expect("clear level one")
+                .end_encoding();
+            check(&shifted, 0, Load, 3, read);
             // A pass with no draw can still change level zero.
             let mut clear = pass(&chain, None);
             clear.color_attachments[0].clear_color = crate::ClearColor::new(1.0, 1.0, 1.0, 1.0);
@@ -5249,8 +5285,8 @@ define internal void @_GLOBAL__sub_I_() section "air.static_init" {
                     )
                     .expect("read a level");
                 let want = rgba8(match level {
-                    1..=4 => GREEN,
-                    5 => WHITE,
+                    1 | 3 | 4 => GREEN,
+                    2 | 5 => WHITE,
                     _ => BLUE,
                 });
                 assert!(
@@ -5347,7 +5383,6 @@ define internal void @_GLOBAL__sub_I_() section "air.static_init" {
                         (true, _) => (0, 0),
                         (false, None) => (u64::from(LEVELS - 1), total - bytes(level)),
                         (false, Some(l)) if l == level => (0, 0),
-                        (false, Some(l)) if load => (2, bytes(l) + bytes(level)),
                         (false, Some(l)) => (1, bytes(l)),
                     };
                     let actual = (

@@ -8468,8 +8468,8 @@ cache is answered compile-required on both.
   When consecutive render encoders in one command buffer segment read a mip chain on their
   first draw through a single shadow slot, they keep whole levels the shadow holds up to date.
   A view can start at any level and cover part of the chain. The next read refreshes the
-  levels no view has copied or a pass has rendered since their last copy. Each pass handles
-  the level it renders according to its own load.
+  levels no view has copied or a pass has rendered since their last copy. The level a pass
+  renders is one of those kept, unless the pass's load clears it.
   This holds for a single-layer 2D texture without shader writes, outside buffers and surfaces;
   a heap-placed texture with overlapping placements keeps it while no other placement is written
   and no alias move runs. A resolve, another shadow or a possible write outside the
