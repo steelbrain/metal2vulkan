@@ -1114,8 +1114,8 @@ MTLDevice.h	MTLDevice	method	minimumLinearTextureAlignmentForPixelFormat:		I	run
 MTLDevice.h	MTLDevice	method	minimumTextureBufferAlignmentForPixelFormat:		I	runtime	Device::minimum_texture_buffer_alignment			
 MTLDevice.h	MTLDevice	method	newRenderPipelineStateWithTileDescriptor:options:reflection:error:		M			tile render pipelines; metal2vulkan-runtime makes none	L	tile
 MTLDevice.h	MTLDevice	method	newRenderPipelineStateWithTileDescriptor:options:completionHandler:		M			tile render pipelines; metal2vulkan-runtime makes none	L	tile
-MTLDevice.h	MTLDevice	method	newRenderPipelineStateWithMeshDescriptor:options:reflection:error:		M			mesh render pipelines; metal2vulkan-runtime makes none	L	mesh
-MTLDevice.h	MTLDevice	method	newRenderPipelineStateWithMeshDescriptor:options:completionHandler:		M			mesh render pipelines; metal2vulkan-runtime makes none	L	mesh
+MTLDevice.h	MTLDevice	method	newRenderPipelineStateWithMeshDescriptor:options:reflection:error:		I	runtime	Device::new_mesh_render_pipeline_state	without reflection, which the consumer builds		
+MTLDevice.h	MTLDevice	method	newRenderPipelineStateWithMeshDescriptor:options:completionHandler:		M			a pipeline creation form metal2vulkan-runtime does not take	S	pipelines
 MTLDevice.h	MTLDevice	property	maxThreadgroupMemoryLength		I	runtime	Device::max_threadgroup_memory_length			
 MTLDevice.h	MTLDevice	property	maxArgumentBufferSamplerCount		M			a query or call metal2vulkan-runtime does not answer	S	queries
 MTLDevice.h	MTLDevice	property	programmableSamplePositionsSupported		I	runtime	Device::programmable_sample_positions_supported			
@@ -1606,30 +1606,30 @@ MTLRenderCommandEncoder.h	MTLRenderCommandEncoder	method	setStencilStoreAction:	
 MTLRenderCommandEncoder.h	MTLRenderCommandEncoder	method	setColorStoreActionOptions:atIndex:	yes	M			store action options, whose one option needs more than one sample	S	encoder-calls
 MTLRenderCommandEncoder.h	MTLRenderCommandEncoder	method	setDepthStoreActionOptions:	yes	M			store action options, whose one option needs more than one sample	S	encoder-calls
 MTLRenderCommandEncoder.h	MTLRenderCommandEncoder	method	setStencilStoreActionOptions:	yes	M			store action options, whose one option needs more than one sample	S	encoder-calls
-MTLRenderCommandEncoder.h	MTLRenderCommandEncoder	method	setObjectBytes:length:atIndex:		M			mesh render pipelines; metal2vulkan-runtime makes none	L	mesh
-MTLRenderCommandEncoder.h	MTLRenderCommandEncoder	method	setObjectBuffer:offset:atIndex:		M			mesh render pipelines; metal2vulkan-runtime makes none	L	mesh
-MTLRenderCommandEncoder.h	MTLRenderCommandEncoder	method	setObjectBufferOffset:atIndex:		M			mesh render pipelines; metal2vulkan-runtime makes none	L	mesh
-MTLRenderCommandEncoder.h	MTLRenderCommandEncoder	method	setObjectBuffers:offsets:withRange:		M			mesh render pipelines; metal2vulkan-runtime makes none	L	mesh
-MTLRenderCommandEncoder.h	MTLRenderCommandEncoder	method	setObjectTexture:atIndex:		M			mesh render pipelines; metal2vulkan-runtime makes none	L	mesh
-MTLRenderCommandEncoder.h	MTLRenderCommandEncoder	method	setObjectTextures:withRange:		M			mesh render pipelines; metal2vulkan-runtime makes none	L	mesh
-MTLRenderCommandEncoder.h	MTLRenderCommandEncoder	method	setObjectSamplerState:atIndex:		M			mesh render pipelines; metal2vulkan-runtime makes none	L	mesh
-MTLRenderCommandEncoder.h	MTLRenderCommandEncoder	method	setObjectSamplerStates:withRange:		M			mesh render pipelines; metal2vulkan-runtime makes none	L	mesh
-MTLRenderCommandEncoder.h	MTLRenderCommandEncoder	method	setObjectSamplerState:lodMinClamp:lodMaxClamp:atIndex:		M			mesh render pipelines; metal2vulkan-runtime makes none	L	mesh
-MTLRenderCommandEncoder.h	MTLRenderCommandEncoder	method	setObjectSamplerStates:lodMinClamps:lodMaxClamps:withRange:		M			mesh render pipelines; metal2vulkan-runtime makes none	L	mesh
-MTLRenderCommandEncoder.h	MTLRenderCommandEncoder	method	setObjectThreadgroupMemoryLength:atIndex:		M			mesh render pipelines; metal2vulkan-runtime makes none	L	mesh
-MTLRenderCommandEncoder.h	MTLRenderCommandEncoder	method	setMeshBytes:length:atIndex:		M			mesh render pipelines; metal2vulkan-runtime makes none	L	mesh
-MTLRenderCommandEncoder.h	MTLRenderCommandEncoder	method	setMeshBuffer:offset:atIndex:		M			mesh render pipelines; metal2vulkan-runtime makes none	L	mesh
-MTLRenderCommandEncoder.h	MTLRenderCommandEncoder	method	setMeshBufferOffset:atIndex:		M			mesh render pipelines; metal2vulkan-runtime makes none	L	mesh
-MTLRenderCommandEncoder.h	MTLRenderCommandEncoder	method	setMeshBuffers:offsets:withRange:		M			mesh render pipelines; metal2vulkan-runtime makes none	L	mesh
-MTLRenderCommandEncoder.h	MTLRenderCommandEncoder	method	setMeshTexture:atIndex:		M			mesh render pipelines; metal2vulkan-runtime makes none	L	mesh
-MTLRenderCommandEncoder.h	MTLRenderCommandEncoder	method	setMeshTextures:withRange:		M			mesh render pipelines; metal2vulkan-runtime makes none	L	mesh
-MTLRenderCommandEncoder.h	MTLRenderCommandEncoder	method	setMeshSamplerState:atIndex:		M			mesh render pipelines; metal2vulkan-runtime makes none	L	mesh
-MTLRenderCommandEncoder.h	MTLRenderCommandEncoder	method	setMeshSamplerStates:withRange:		M			mesh render pipelines; metal2vulkan-runtime makes none	L	mesh
-MTLRenderCommandEncoder.h	MTLRenderCommandEncoder	method	setMeshSamplerState:lodMinClamp:lodMaxClamp:atIndex:		M			mesh render pipelines; metal2vulkan-runtime makes none	L	mesh
-MTLRenderCommandEncoder.h	MTLRenderCommandEncoder	method	setMeshSamplerStates:lodMinClamps:lodMaxClamps:withRange:		M			mesh render pipelines; metal2vulkan-runtime makes none	L	mesh
-MTLRenderCommandEncoder.h	MTLRenderCommandEncoder	method	drawMeshThreadgroups:threadsPerObjectThreadgroup:threadsPerMeshThreadgroup:		M			mesh render pipelines; metal2vulkan-runtime makes none	L	mesh
-MTLRenderCommandEncoder.h	MTLRenderCommandEncoder	method	drawMeshThreads:threadsPerObjectThreadgroup:threadsPerMeshThreadgroup:		M			mesh render pipelines; metal2vulkan-runtime makes none	L	mesh
-MTLRenderCommandEncoder.h	MTLRenderCommandEncoder	method	drawMeshThreadgroupsWithIndirectBuffer:indirectBufferOffset:threadsPerObjectThreadgroup:threadsPerMeshThreadgroup:		M			mesh render pipelines; metal2vulkan-runtime makes none	L	mesh
+MTLRenderCommandEncoder.h	MTLRenderCommandEncoder	method	setObjectBytes:length:atIndex:		I	runtime	RenderCommandEncoder::set_object_bytes			
+MTLRenderCommandEncoder.h	MTLRenderCommandEncoder	method	setObjectBuffer:offset:atIndex:		I	runtime	RenderCommandEncoder::set_object_buffer			
+MTLRenderCommandEncoder.h	MTLRenderCommandEncoder	method	setObjectBufferOffset:atIndex:		I	runtime	RenderCommandEncoder::set_object_buffer_offset			
+MTLRenderCommandEncoder.h	MTLRenderCommandEncoder	method	setObjectBuffers:offsets:withRange:		I	runtime	RenderCommandEncoder::set_object_buffer	a loop of it		
+MTLRenderCommandEncoder.h	MTLRenderCommandEncoder	method	setObjectTexture:atIndex:		I	runtime	RenderCommandEncoder::set_object_texture			
+MTLRenderCommandEncoder.h	MTLRenderCommandEncoder	method	setObjectTextures:withRange:		I	runtime	RenderCommandEncoder::set_object_texture	a loop of it		
+MTLRenderCommandEncoder.h	MTLRenderCommandEncoder	method	setObjectSamplerState:atIndex:		I	runtime	RenderCommandEncoder::set_object_sampler_state			
+MTLRenderCommandEncoder.h	MTLRenderCommandEncoder	method	setObjectSamplerStates:withRange:		I	runtime	RenderCommandEncoder::set_object_sampler_state	a loop of it		
+MTLRenderCommandEncoder.h	MTLRenderCommandEncoder	method	setObjectSamplerState:lodMinClamp:lodMaxClamp:atIndex:		I	runtime	RenderCommandEncoder::set_object_sampler_state_with_lod_clamps			
+MTLRenderCommandEncoder.h	MTLRenderCommandEncoder	method	setObjectSamplerStates:lodMinClamps:lodMaxClamps:withRange:		I	runtime	RenderCommandEncoder::set_object_sampler_state_with_lod_clamps	a loop of it		
+MTLRenderCommandEncoder.h	MTLRenderCommandEncoder	method	setObjectThreadgroupMemoryLength:atIndex:		M			an object or mesh function's threadgroup memory argument is not built; such a mesh pipeline is refused (`Gap::RenderPipeline`)	M	mesh
+MTLRenderCommandEncoder.h	MTLRenderCommandEncoder	method	setMeshBytes:length:atIndex:		I	runtime	RenderCommandEncoder::set_mesh_bytes			
+MTLRenderCommandEncoder.h	MTLRenderCommandEncoder	method	setMeshBuffer:offset:atIndex:		I	runtime	RenderCommandEncoder::set_mesh_buffer			
+MTLRenderCommandEncoder.h	MTLRenderCommandEncoder	method	setMeshBufferOffset:atIndex:		I	runtime	RenderCommandEncoder::set_mesh_buffer_offset			
+MTLRenderCommandEncoder.h	MTLRenderCommandEncoder	method	setMeshBuffers:offsets:withRange:		I	runtime	RenderCommandEncoder::set_mesh_buffer	a loop of it		
+MTLRenderCommandEncoder.h	MTLRenderCommandEncoder	method	setMeshTexture:atIndex:		I	runtime	RenderCommandEncoder::set_mesh_texture			
+MTLRenderCommandEncoder.h	MTLRenderCommandEncoder	method	setMeshTextures:withRange:		I	runtime	RenderCommandEncoder::set_mesh_texture	a loop of it		
+MTLRenderCommandEncoder.h	MTLRenderCommandEncoder	method	setMeshSamplerState:atIndex:		I	runtime	RenderCommandEncoder::set_mesh_sampler_state			
+MTLRenderCommandEncoder.h	MTLRenderCommandEncoder	method	setMeshSamplerStates:withRange:		I	runtime	RenderCommandEncoder::set_mesh_sampler_state	a loop of it		
+MTLRenderCommandEncoder.h	MTLRenderCommandEncoder	method	setMeshSamplerState:lodMinClamp:lodMaxClamp:atIndex:		I	runtime	RenderCommandEncoder::set_mesh_sampler_state_with_lod_clamps			
+MTLRenderCommandEncoder.h	MTLRenderCommandEncoder	method	setMeshSamplerStates:lodMinClamps:lodMaxClamps:withRange:		I	runtime	RenderCommandEncoder::set_mesh_sampler_state_with_lod_clamps	a loop of it		
+MTLRenderCommandEncoder.h	MTLRenderCommandEncoder	method	drawMeshThreadgroups:threadsPerObjectThreadgroup:threadsPerMeshThreadgroup:		I	runtime	RenderCommandEncoder::draw_mesh_threadgroups			
+MTLRenderCommandEncoder.h	MTLRenderCommandEncoder	method	drawMeshThreads:threadsPerObjectThreadgroup:threadsPerMeshThreadgroup:		I	runtime	RenderCommandEncoder::draw_mesh_threads			
+MTLRenderCommandEncoder.h	MTLRenderCommandEncoder	method	drawMeshThreadgroupsWithIndirectBuffer:indirectBufferOffset:threadsPerObjectThreadgroup:threadsPerMeshThreadgroup:		I	runtime	RenderCommandEncoder::draw_mesh_threadgroups_indirect	a state with an object function is refused, `DrawKind::IndirectObjectGrid`		
 MTLRenderCommandEncoder.h	MTLRenderCommandEncoder	method	drawPrimitives:vertexStart:vertexCount:instanceCount:		I	runtime	RenderCommandEncoder::draw_primitives			
 MTLRenderCommandEncoder.h	MTLRenderCommandEncoder	method	drawPrimitives:vertexStart:vertexCount:		I	runtime	RenderCommandEncoder::draw_primitives			
 MTLRenderCommandEncoder.h	MTLRenderCommandEncoder	method	drawIndexedPrimitives:indexCount:indexType:indexBuffer:indexBufferOffset:instanceCount:		I	runtime	RenderCommandEncoder::draw_indexed_primitives			
@@ -1809,11 +1809,11 @@ MTLRenderPipeline.h	MTLRenderPipelineState	property	threadgroupSizeMatchesTileSi
 MTLRenderPipeline.h	MTLRenderPipelineState	property	imageblockSampleLength		I	runtime	RenderPipelineState::imageblock_sample_length			
 MTLRenderPipeline.h	MTLRenderPipelineState	method	imageblockMemoryLengthForDimensions:		I	runtime	RenderPipelineState::imageblock_memory_length_for_dimensions			
 MTLRenderPipeline.h	MTLRenderPipelineState	property	supportIndirectCommandBuffers		I	runtime	RenderPipelineState::support_indirect_command_buffers			
-MTLRenderPipeline.h	MTLRenderPipelineState	property	maxTotalThreadsPerObjectThreadgroup		M			mesh render pipelines; metal2vulkan-runtime makes none	L	mesh
-MTLRenderPipeline.h	MTLRenderPipelineState	property	maxTotalThreadsPerMeshThreadgroup		M			mesh render pipelines; metal2vulkan-runtime makes none	L	mesh
-MTLRenderPipeline.h	MTLRenderPipelineState	property	objectThreadExecutionWidth		M			mesh render pipelines; metal2vulkan-runtime makes none	L	mesh
-MTLRenderPipeline.h	MTLRenderPipelineState	property	meshThreadExecutionWidth		M			mesh render pipelines; metal2vulkan-runtime makes none	L	mesh
-MTLRenderPipeline.h	MTLRenderPipelineState	property	maxTotalThreadgroupsPerMeshGrid		M			mesh render pipelines; metal2vulkan-runtime makes none	L	mesh
+MTLRenderPipeline.h	MTLRenderPipelineState	property	maxTotalThreadsPerObjectThreadgroup		I	runtime	RenderPipelineState::max_total_threads_per_object_threadgroup			
+MTLRenderPipeline.h	MTLRenderPipelineState	property	maxTotalThreadsPerMeshThreadgroup		I	runtime	RenderPipelineState::max_total_threads_per_mesh_threadgroup			
+MTLRenderPipeline.h	MTLRenderPipelineState	property	objectThreadExecutionWidth		I	runtime	RenderPipelineState::object_thread_execution_width			
+MTLRenderPipeline.h	MTLRenderPipelineState	property	meshThreadExecutionWidth		I	runtime	RenderPipelineState::mesh_thread_execution_width			
+MTLRenderPipeline.h	MTLRenderPipelineState	property	maxTotalThreadgroupsPerMeshGrid		I	runtime	RenderPipelineState::max_total_threadgroups_per_mesh_grid			
 MTLRenderPipeline.h	MTLRenderPipelineState	property	gpuResourceID		M			a query or call metal2vulkan-runtime does not answer	S	queries
 MTLRenderPipeline.h	MTLRenderPipelineState	method	functionHandleWithFunction:stage:		I	runtime	RenderPipelineState::function_handle			
 MTLRenderPipeline.h	MTLRenderPipelineState	method	newVisibleFunctionTableWithDescriptor:stage:		I	runtime	RenderPipelineState::new_visible_function_table			
@@ -1821,8 +1821,8 @@ MTLRenderPipeline.h	MTLRenderPipelineState	method	newIntersectionFunctionTableWi
 MTLRenderPipeline.h	MTLRenderPipelineState	method	newRenderPipelineStateWithAdditionalBinaryFunctions:error:		M			tile functions' function tables, binary functions and dynamic libraries	L	function-tables
 MTLRenderPipeline.h	MTLRenderPipelineState	property	shaderValidation		M			shader validation (not scheduled)	L	shadervalidation
 MTLRenderPipeline.h	MTLRenderPipelineState	property	requiredThreadsPerTileThreadgroup		M			tile render pipelines; metal2vulkan-runtime makes none	L	tile
-MTLRenderPipeline.h	MTLRenderPipelineState	property	requiredThreadsPerObjectThreadgroup		M			mesh render pipelines; metal2vulkan-runtime makes none	L	mesh
-MTLRenderPipeline.h	MTLRenderPipelineState	property	requiredThreadsPerMeshThreadgroup		M			mesh render pipelines; metal2vulkan-runtime makes none	L	mesh
+MTLRenderPipeline.h	MTLRenderPipelineState	property	requiredThreadsPerObjectThreadgroup		I	runtime	RenderPipelineState::required_threads_per_object_threadgroup			
+MTLRenderPipeline.h	MTLRenderPipelineState	property	requiredThreadsPerMeshThreadgroup		I	runtime	RenderPipelineState::required_threads_per_mesh_threadgroup			
 MTLRenderPipeline.h	MTLRenderPipelineColorAttachmentDescriptorArray	class	MTLRenderPipelineColorAttachmentDescriptorArray		I	translator	RenderPipelineDescriptor.color_attachments	an array		
 MTLRenderPipeline.h	MTLRenderPipelineColorAttachmentDescriptorArray	method	objectAtIndexedSubscript:		I	translator	RenderPipelineDescriptor.color_attachments			
 MTLRenderPipeline.h	MTLRenderPipelineColorAttachmentDescriptorArray	method	setObject:atIndexedSubscript:		I	translator	RenderPipelineDescriptor.color_attachments			

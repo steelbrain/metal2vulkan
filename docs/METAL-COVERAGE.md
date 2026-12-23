@@ -10,12 +10,12 @@ Every public item of the macOS 27.3 SDK (Xcode 27.3, 27C47)'s Metal headers, by 
 
 | Status | Items | Of which deprecated |
 |---|---|---|
-| implemented | 699 | 29 |
-| missing | 1012 | 34 |
+| implemented | 730 | 29 |
+| missing | 981 | 34 |
 | out of scope | 424 | 5 |
 | all | 2135 | 68 |
 
-Implemented by the runtime: 332; by the translator's values: 367. Missing by size: S 180, M 188, L 268, XL 376.
+Implemented by the runtime: 363; by the translator's values: 367. Missing by size: S 181, M 189, L 235, XL 376.
 
 ## Missing, in build order
 
@@ -30,7 +30,7 @@ Cheap items a plain app calls first, then medium pieces by how often a plain app
 | device, state and resource queries | S | 69 | `MTLAllocation.allocatedSize`, `MTLBuffer.sparseBufferTier`, `MTLCommandBuffer.device`, ... |
 | plain-value constructors (`MTLOriginMake` and the rest) | S | 6 | `MTLOriginMake`, `MTLSizeMake`, `MTLRegionMake1D`, ... |
 | a buffer made with bytes | S | 1 | `MTLDevice.newBufferWithBytes:length:options:` |
-| pipeline creation forms (from a function, with a completion handler) | S | 6 | `MTLDevice.newRenderPipelineStateWithDescriptor:options:completionHandler:`, `MTLDevice.newComputePipelineStateWithFunction:error:`, `MTLDevice.newComputePipelineStateWithFunction:options:reflection:error:`, ... |
+| pipeline creation forms (from a function, with a completion handler) | S | 7 | `MTLDevice.newRenderPipelineStateWithDescriptor:options:completionHandler:`, `MTLDevice.newComputePipelineStateWithFunction:error:`, `MTLDevice.newComputePipelineStateWithFunction:options:reflection:error:`, ... |
 | render pass descriptor fields | S/M/L | 4 | `MTLRenderPassAttachmentDescriptor.storeActionOptions`, `MTLRenderPassDescriptor.imageblockSampleLength`, `MTLRenderPassDescriptor.threadgroupMemoryLength`, ... |
 | encoder calls (stride setters, indirect draws, store action options, a render encoder's heap uses) | S/M/L | 10 | `MTLBlitCommandEncoder.synchronizeTexture:slice:level:`, `MTLBlitCommandEncoder.optimizeContentsForGPUAccess:`, `MTLBlitCommandEncoder.optimizeContentsForGPUAccess:slice:level:`, ... |
 | `textureBarrier` | S | 1 | `MTLRenderCommandEncoder.textureBarrier` |
@@ -55,7 +55,7 @@ Cheap items a plain app calls first, then medium pieces by how often a plain app
 | indirect command buffers | L | 40 | `MTLArgumentEncoder.setIndirectCommandBuffer:atIndex:`, `MTLArgumentEncoder.setIndirectCommandBuffers:withRange:`, `MTLComputeCommandEncoder.executeCommandsInBuffer:withRange:`, ... |
 | tile functions' function tables, binary functions and dynamic libraries | L | 12 | `MTLComputePipelineState.functionHandleWithBinaryFunction:`, `MTLComputePipelineState.newComputePipelineStateWithBinaryFunctions:error:`, `MTLComputePipelineState.newComputePipelineStateWithAdditionalBinaryFunctions:error:`, ... |
 | render passes through a rasterization rate map | L | 1 | `MTLDevice.supportsRasterizationRateMapWithLayerCount:` |
-| mesh render pipelines and their encoder calls | L | 33 | `MTLDevice.newRenderPipelineStateWithMeshDescriptor:options:reflection:error:`, `MTLDevice.newRenderPipelineStateWithMeshDescriptor:options:completionHandler:`, `MTLRenderCommandEncoder.setObjectBytes:length:atIndex:`, ... |
+| mesh render pipelines and their encoder calls | M | 1 | `MTLRenderCommandEncoder.setObjectThreadgroupMemoryLength:atIndex:` |
 | tile render pipelines and their encoder calls | L | 20 | `MTLDevice.newRenderPipelineStateWithTileDescriptor:options:reflection:error:`, `MTLDevice.newRenderPipelineStateWithTileDescriptor:options:completionHandler:`, `MTLRenderCommandEncoder.tileWidth`, ... |
 | counter sample buffers | M | 54 | `MTLBlitCommandEncoder.sampleCountersInBuffer:atSampleIndex:withBarrier:`, `MTLBlitCommandEncoder.resolveCounters:inRange:destinationBuffer:destinationOffset:`, `MTLBlitPassSampleBufferAttachmentDescriptor`, ... |
 | residency sets | M | 25 | `MTLCommandBuffer.useResidencySet:`, `MTLCommandBuffer.useResidencySets:count:`, `MTLCommandQueue.addResidencySet:`, ... |
@@ -1450,8 +1450,8 @@ Cheap items a plain app calls first, then medium pieces by how often a plain app
 | `MTLDevice.minimumTextureBufferAlignmentForPixelFormat:` | method | implemented | `Device::minimum_texture_buffer_alignment` (runtime) |
 | `MTLDevice.newRenderPipelineStateWithTileDescriptor:options:reflection:error:` | method | missing | L: tile render pipelines; metal2vulkan-runtime makes none |
 | `MTLDevice.newRenderPipelineStateWithTileDescriptor:options:completionHandler:` | method | missing | L: tile render pipelines; metal2vulkan-runtime makes none |
-| `MTLDevice.newRenderPipelineStateWithMeshDescriptor:options:reflection:error:` | method | missing | L: mesh render pipelines; metal2vulkan-runtime makes none |
-| `MTLDevice.newRenderPipelineStateWithMeshDescriptor:options:completionHandler:` | method | missing | L: mesh render pipelines; metal2vulkan-runtime makes none |
+| `MTLDevice.newRenderPipelineStateWithMeshDescriptor:options:reflection:error:` | method | implemented | `Device::new_mesh_render_pipeline_state` (runtime): without reflection, which the consumer builds |
+| `MTLDevice.newRenderPipelineStateWithMeshDescriptor:options:completionHandler:` | method | missing | S: a pipeline creation form metal2vulkan-runtime does not take |
 | `MTLDevice.maxThreadgroupMemoryLength` | property | implemented | `Device::max_threadgroup_memory_length` (runtime) |
 | `MTLDevice.maxArgumentBufferSamplerCount` | property | missing | S: a query or call metal2vulkan-runtime does not answer |
 | `MTLDevice.programmableSamplePositionsSupported` | property | implemented | `Device::programmable_sample_positions_supported` (runtime) |
@@ -2062,30 +2062,30 @@ Cheap items a plain app calls first, then medium pieces by how often a plain app
 | `MTLRenderCommandEncoder.setColorStoreActionOptions:atIndex:` (deprecated) | method | missing | S: store action options, whose one option needs more than one sample |
 | `MTLRenderCommandEncoder.setDepthStoreActionOptions:` (deprecated) | method | missing | S: store action options, whose one option needs more than one sample |
 | `MTLRenderCommandEncoder.setStencilStoreActionOptions:` (deprecated) | method | missing | S: store action options, whose one option needs more than one sample |
-| `MTLRenderCommandEncoder.setObjectBytes:length:atIndex:` | method | missing | L: mesh render pipelines; metal2vulkan-runtime makes none |
-| `MTLRenderCommandEncoder.setObjectBuffer:offset:atIndex:` | method | missing | L: mesh render pipelines; metal2vulkan-runtime makes none |
-| `MTLRenderCommandEncoder.setObjectBufferOffset:atIndex:` | method | missing | L: mesh render pipelines; metal2vulkan-runtime makes none |
-| `MTLRenderCommandEncoder.setObjectBuffers:offsets:withRange:` | method | missing | L: mesh render pipelines; metal2vulkan-runtime makes none |
-| `MTLRenderCommandEncoder.setObjectTexture:atIndex:` | method | missing | L: mesh render pipelines; metal2vulkan-runtime makes none |
-| `MTLRenderCommandEncoder.setObjectTextures:withRange:` | method | missing | L: mesh render pipelines; metal2vulkan-runtime makes none |
-| `MTLRenderCommandEncoder.setObjectSamplerState:atIndex:` | method | missing | L: mesh render pipelines; metal2vulkan-runtime makes none |
-| `MTLRenderCommandEncoder.setObjectSamplerStates:withRange:` | method | missing | L: mesh render pipelines; metal2vulkan-runtime makes none |
-| `MTLRenderCommandEncoder.setObjectSamplerState:lodMinClamp:lodMaxClamp:atIndex:` | method | missing | L: mesh render pipelines; metal2vulkan-runtime makes none |
-| `MTLRenderCommandEncoder.setObjectSamplerStates:lodMinClamps:lodMaxClamps:withRange:` | method | missing | L: mesh render pipelines; metal2vulkan-runtime makes none |
-| `MTLRenderCommandEncoder.setObjectThreadgroupMemoryLength:atIndex:` | method | missing | L: mesh render pipelines; metal2vulkan-runtime makes none |
-| `MTLRenderCommandEncoder.setMeshBytes:length:atIndex:` | method | missing | L: mesh render pipelines; metal2vulkan-runtime makes none |
-| `MTLRenderCommandEncoder.setMeshBuffer:offset:atIndex:` | method | missing | L: mesh render pipelines; metal2vulkan-runtime makes none |
-| `MTLRenderCommandEncoder.setMeshBufferOffset:atIndex:` | method | missing | L: mesh render pipelines; metal2vulkan-runtime makes none |
-| `MTLRenderCommandEncoder.setMeshBuffers:offsets:withRange:` | method | missing | L: mesh render pipelines; metal2vulkan-runtime makes none |
-| `MTLRenderCommandEncoder.setMeshTexture:atIndex:` | method | missing | L: mesh render pipelines; metal2vulkan-runtime makes none |
-| `MTLRenderCommandEncoder.setMeshTextures:withRange:` | method | missing | L: mesh render pipelines; metal2vulkan-runtime makes none |
-| `MTLRenderCommandEncoder.setMeshSamplerState:atIndex:` | method | missing | L: mesh render pipelines; metal2vulkan-runtime makes none |
-| `MTLRenderCommandEncoder.setMeshSamplerStates:withRange:` | method | missing | L: mesh render pipelines; metal2vulkan-runtime makes none |
-| `MTLRenderCommandEncoder.setMeshSamplerState:lodMinClamp:lodMaxClamp:atIndex:` | method | missing | L: mesh render pipelines; metal2vulkan-runtime makes none |
-| `MTLRenderCommandEncoder.setMeshSamplerStates:lodMinClamps:lodMaxClamps:withRange:` | method | missing | L: mesh render pipelines; metal2vulkan-runtime makes none |
-| `MTLRenderCommandEncoder.drawMeshThreadgroups:threadsPerObjectThreadgroup:threadsPerMeshThreadgroup:` | method | missing | L: mesh render pipelines; metal2vulkan-runtime makes none |
-| `MTLRenderCommandEncoder.drawMeshThreads:threadsPerObjectThreadgroup:threadsPerMeshThreadgroup:` | method | missing | L: mesh render pipelines; metal2vulkan-runtime makes none |
-| `MTLRenderCommandEncoder.drawMeshThreadgroupsWithIndirectBuffer:indirectBufferOffset:threadsPerObjectThreadgroup:threadsPerMeshThreadgroup:` | method | missing | L: mesh render pipelines; metal2vulkan-runtime makes none |
+| `MTLRenderCommandEncoder.setObjectBytes:length:atIndex:` | method | implemented | `RenderCommandEncoder::set_object_bytes` (runtime) |
+| `MTLRenderCommandEncoder.setObjectBuffer:offset:atIndex:` | method | implemented | `RenderCommandEncoder::set_object_buffer` (runtime) |
+| `MTLRenderCommandEncoder.setObjectBufferOffset:atIndex:` | method | implemented | `RenderCommandEncoder::set_object_buffer_offset` (runtime) |
+| `MTLRenderCommandEncoder.setObjectBuffers:offsets:withRange:` | method | implemented | `RenderCommandEncoder::set_object_buffer` (runtime): a loop of it |
+| `MTLRenderCommandEncoder.setObjectTexture:atIndex:` | method | implemented | `RenderCommandEncoder::set_object_texture` (runtime) |
+| `MTLRenderCommandEncoder.setObjectTextures:withRange:` | method | implemented | `RenderCommandEncoder::set_object_texture` (runtime): a loop of it |
+| `MTLRenderCommandEncoder.setObjectSamplerState:atIndex:` | method | implemented | `RenderCommandEncoder::set_object_sampler_state` (runtime) |
+| `MTLRenderCommandEncoder.setObjectSamplerStates:withRange:` | method | implemented | `RenderCommandEncoder::set_object_sampler_state` (runtime): a loop of it |
+| `MTLRenderCommandEncoder.setObjectSamplerState:lodMinClamp:lodMaxClamp:atIndex:` | method | implemented | `RenderCommandEncoder::set_object_sampler_state_with_lod_clamps` (runtime) |
+| `MTLRenderCommandEncoder.setObjectSamplerStates:lodMinClamps:lodMaxClamps:withRange:` | method | implemented | `RenderCommandEncoder::set_object_sampler_state_with_lod_clamps` (runtime): a loop of it |
+| `MTLRenderCommandEncoder.setObjectThreadgroupMemoryLength:atIndex:` | method | missing | M: an object or mesh function's threadgroup memory argument is not built; such a mesh pipeline is refused (`Gap::RenderPipeline`) |
+| `MTLRenderCommandEncoder.setMeshBytes:length:atIndex:` | method | implemented | `RenderCommandEncoder::set_mesh_bytes` (runtime) |
+| `MTLRenderCommandEncoder.setMeshBuffer:offset:atIndex:` | method | implemented | `RenderCommandEncoder::set_mesh_buffer` (runtime) |
+| `MTLRenderCommandEncoder.setMeshBufferOffset:atIndex:` | method | implemented | `RenderCommandEncoder::set_mesh_buffer_offset` (runtime) |
+| `MTLRenderCommandEncoder.setMeshBuffers:offsets:withRange:` | method | implemented | `RenderCommandEncoder::set_mesh_buffer` (runtime): a loop of it |
+| `MTLRenderCommandEncoder.setMeshTexture:atIndex:` | method | implemented | `RenderCommandEncoder::set_mesh_texture` (runtime) |
+| `MTLRenderCommandEncoder.setMeshTextures:withRange:` | method | implemented | `RenderCommandEncoder::set_mesh_texture` (runtime): a loop of it |
+| `MTLRenderCommandEncoder.setMeshSamplerState:atIndex:` | method | implemented | `RenderCommandEncoder::set_mesh_sampler_state` (runtime) |
+| `MTLRenderCommandEncoder.setMeshSamplerStates:withRange:` | method | implemented | `RenderCommandEncoder::set_mesh_sampler_state` (runtime): a loop of it |
+| `MTLRenderCommandEncoder.setMeshSamplerState:lodMinClamp:lodMaxClamp:atIndex:` | method | implemented | `RenderCommandEncoder::set_mesh_sampler_state_with_lod_clamps` (runtime) |
+| `MTLRenderCommandEncoder.setMeshSamplerStates:lodMinClamps:lodMaxClamps:withRange:` | method | implemented | `RenderCommandEncoder::set_mesh_sampler_state_with_lod_clamps` (runtime): a loop of it |
+| `MTLRenderCommandEncoder.drawMeshThreadgroups:threadsPerObjectThreadgroup:threadsPerMeshThreadgroup:` | method | implemented | `RenderCommandEncoder::draw_mesh_threadgroups` (runtime) |
+| `MTLRenderCommandEncoder.drawMeshThreads:threadsPerObjectThreadgroup:threadsPerMeshThreadgroup:` | method | implemented | `RenderCommandEncoder::draw_mesh_threads` (runtime) |
+| `MTLRenderCommandEncoder.drawMeshThreadgroupsWithIndirectBuffer:indirectBufferOffset:threadsPerObjectThreadgroup:threadsPerMeshThreadgroup:` | method | implemented | `RenderCommandEncoder::draw_mesh_threadgroups_indirect` (runtime): a state with an object function is refused, `DrawKind::IndirectObjectGrid` |
 | `MTLRenderCommandEncoder.drawPrimitives:vertexStart:vertexCount:instanceCount:` | method | implemented | `RenderCommandEncoder::draw_primitives` (runtime) |
 | `MTLRenderCommandEncoder.drawPrimitives:vertexStart:vertexCount:` | method | implemented | `RenderCommandEncoder::draw_primitives` (runtime) |
 | `MTLRenderCommandEncoder.drawIndexedPrimitives:indexCount:indexType:indexBuffer:indexBufferOffset:instanceCount:` | method | implemented | `RenderCommandEncoder::draw_indexed_primitives` (runtime) |
@@ -2275,11 +2275,11 @@ Cheap items a plain app calls first, then medium pieces by how often a plain app
 | `MTLRenderPipelineState.imageblockSampleLength` | property | implemented | `RenderPipelineState::imageblock_sample_length` (runtime) |
 | `MTLRenderPipelineState.imageblockMemoryLengthForDimensions:` | method | implemented | `RenderPipelineState::imageblock_memory_length_for_dimensions` (runtime) |
 | `MTLRenderPipelineState.supportIndirectCommandBuffers` | property | implemented | `RenderPipelineState::support_indirect_command_buffers` (runtime) |
-| `MTLRenderPipelineState.maxTotalThreadsPerObjectThreadgroup` | property | missing | L: mesh render pipelines; metal2vulkan-runtime makes none |
-| `MTLRenderPipelineState.maxTotalThreadsPerMeshThreadgroup` | property | missing | L: mesh render pipelines; metal2vulkan-runtime makes none |
-| `MTLRenderPipelineState.objectThreadExecutionWidth` | property | missing | L: mesh render pipelines; metal2vulkan-runtime makes none |
-| `MTLRenderPipelineState.meshThreadExecutionWidth` | property | missing | L: mesh render pipelines; metal2vulkan-runtime makes none |
-| `MTLRenderPipelineState.maxTotalThreadgroupsPerMeshGrid` | property | missing | L: mesh render pipelines; metal2vulkan-runtime makes none |
+| `MTLRenderPipelineState.maxTotalThreadsPerObjectThreadgroup` | property | implemented | `RenderPipelineState::max_total_threads_per_object_threadgroup` (runtime) |
+| `MTLRenderPipelineState.maxTotalThreadsPerMeshThreadgroup` | property | implemented | `RenderPipelineState::max_total_threads_per_mesh_threadgroup` (runtime) |
+| `MTLRenderPipelineState.objectThreadExecutionWidth` | property | implemented | `RenderPipelineState::object_thread_execution_width` (runtime) |
+| `MTLRenderPipelineState.meshThreadExecutionWidth` | property | implemented | `RenderPipelineState::mesh_thread_execution_width` (runtime) |
+| `MTLRenderPipelineState.maxTotalThreadgroupsPerMeshGrid` | property | implemented | `RenderPipelineState::max_total_threadgroups_per_mesh_grid` (runtime) |
 | `MTLRenderPipelineState.gpuResourceID` | property | missing | S: a query or call metal2vulkan-runtime does not answer |
 | `MTLRenderPipelineState.functionHandleWithFunction:stage:` | method | implemented | `RenderPipelineState::function_handle` (runtime) |
 | `MTLRenderPipelineState.newVisibleFunctionTableWithDescriptor:stage:` | method | implemented | `RenderPipelineState::new_visible_function_table` (runtime) |
@@ -2287,8 +2287,8 @@ Cheap items a plain app calls first, then medium pieces by how often a plain app
 | `MTLRenderPipelineState.newRenderPipelineStateWithAdditionalBinaryFunctions:error:` | method | missing | L: tile functions' function tables, binary functions and dynamic libraries |
 | `MTLRenderPipelineState.shaderValidation` | property | missing | L: shader validation (not scheduled) |
 | `MTLRenderPipelineState.requiredThreadsPerTileThreadgroup` | property | missing | L: tile render pipelines; metal2vulkan-runtime makes none |
-| `MTLRenderPipelineState.requiredThreadsPerObjectThreadgroup` | property | missing | L: mesh render pipelines; metal2vulkan-runtime makes none |
-| `MTLRenderPipelineState.requiredThreadsPerMeshThreadgroup` | property | missing | L: mesh render pipelines; metal2vulkan-runtime makes none |
+| `MTLRenderPipelineState.requiredThreadsPerObjectThreadgroup` | property | implemented | `RenderPipelineState::required_threads_per_object_threadgroup` (runtime) |
+| `MTLRenderPipelineState.requiredThreadsPerMeshThreadgroup` | property | implemented | `RenderPipelineState::required_threads_per_mesh_threadgroup` (runtime) |
 | `MTLRenderPipelineColorAttachmentDescriptorArray` | class | implemented | `RenderPipelineDescriptor.color_attachments` (translator): an array |
 | `MTLRenderPipelineColorAttachmentDescriptorArray.objectAtIndexedSubscript:` | method | implemented | `RenderPipelineDescriptor.color_attachments` (translator) |
 | `MTLRenderPipelineColorAttachmentDescriptorArray.setObject:atIndexedSubscript:` | method | implemented | `RenderPipelineDescriptor.color_attachments` (translator) |
