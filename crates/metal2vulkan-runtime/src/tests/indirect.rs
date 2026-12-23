@@ -372,8 +372,8 @@ pub(crate) mod on_device {
         each_device_and_without(test, Without::GeneratedCommands, body);
     }
 
-    /// Whether `device` runs executions as generated commands, printed where not: what the tests
-    /// of that form's layouts, shapes and preprocess regions ask.
+    /// Whether `device` runs executions as generated commands, printed where not: what a test of
+    /// both forms asks where they differ.
     pub(crate) fn generates(name: &str, device: &Device) -> bool {
         let generates =
             (device.core().indirect.as_ref()).is_some_and(|indirect| !indirect.reads_records());
@@ -381,6 +381,16 @@ pub(crate) mod on_device {
             println!("{name}: no VK_EXT_device_generated_commands: nothing generated");
         }
         generates
+    }
+
+    /// Whether a test of generated commands alone, of their layouts, shapes and preprocess
+    /// regions, leaves `device` out: it runs executions in the other form.
+    fn skipped(name: &str, device: &Device) -> bool {
+        let skipped = !generates(name, device);
+        if skipped {
+            println!("SKIPPED: {name}: no VK_EXT_device_generated_commands");
+        }
+        skipped
     }
 
     /// Commands of indexed draws that inherit the pipeline state and bind `vertex` vertex and
@@ -3717,7 +3727,7 @@ pub(crate) mod on_device {
             return;
         };
         each_device(Label::IcbCaches, |name, _, device| {
-            if !generates(name, &device) {
+            if skipped(name, &device) {
                 return;
             }
             let Some(_commands) = commands(name, &device, &descriptor(3, 1), 1) else {
@@ -3823,7 +3833,7 @@ pub(crate) mod on_device {
             return;
         };
         each_device(Label::IcbPartBytes, |name, _, device| {
-            if !generates(name, &device) {
+            if skipped(name, &device) {
                 return;
             }
             let Some(_commands) = commands(name, &device, &descriptor(3, 1), 1) else {
@@ -3889,7 +3899,7 @@ pub(crate) mod on_device {
             return;
         };
         each_device(Label::AllocationRetryRegion, |name, _, device| {
-            if !generates(name, &device) {
+            if skipped(name, &device) {
                 return;
             }
             let Some(commands) = commands(name, &device, &descriptor(3, 1), N) else {
@@ -3948,7 +3958,7 @@ pub(crate) mod on_device {
             return;
         };
         each_device(Label::IcbPool, |name, _, device| {
-            if !generates(name, &device) {
+            if skipped(name, &device) {
                 return;
             }
             let Some(commands) = commands(name, &device, &descriptor(3, 1), N) else {
