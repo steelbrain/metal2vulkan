@@ -638,7 +638,6 @@ pub fn param(cx: &mut SelectCx<'_>, b: &ParamBinding) -> Result<(), Error> {
     let mut at_pixel = false;
     let mut at_loop_sample = false;
     let mut uniform = false;
-    let mut quad_primitive = false;
     let link = match (&b.role, stage) {
         (ParamRole::VertexInput { location }, Stage::Vertex) => {
             let AbiInt::Const(index) = location.index else {
@@ -922,13 +921,6 @@ pub fn param(cx: &mut SelectCx<'_>, b: &ParamBinding) -> Result<(), Error> {
             ) {
                 cx.facts.insert(RuntimeFact::BaseVertexInstance);
             }
-            // A draw of Metal's private quads lists two triangles a quad: the fragment function
-            // reads the quad's, Vulkan's `PrimitiveId` shifted right by one
-            // (`LoweringInputs::quad_primitive_ids`).
-            if contract == StageBuiltin::PrimitiveId && cx.inputs.quad_primitive_ids {
-                quad_primitive = true;
-                cx.facts.insert(RuntimeFact::QuadPrimitiveIds);
-            }
             note_rotated_weights(cx, place);
             if contract == StageBuiltin::FragCoord {
                 at_pixel = cx.inputs.multisampled;
@@ -962,8 +954,6 @@ pub fn param(cx: &mut SelectCx<'_>, b: &ParamBinding) -> Result<(), Error> {
             Source::PixelCenter(link)
         } else if uniform {
             Source::Uniform(link)
-        } else if quad_primitive {
-            Source::QuadPrimitive(link)
         } else {
             Source::Io(link)
         },

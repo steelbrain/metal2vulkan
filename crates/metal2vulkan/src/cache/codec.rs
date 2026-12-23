@@ -1218,7 +1218,6 @@ codec_enum! {
         RotatedWeights,
         TileThreadgroup { tile_sized },
         ObjectThreadgroupArena { static_bytes, payload },
-        QuadPrimitiveIds,
         PartialObjectThreadgroups,
         RegionViewports,
         PartialThreadgroups,

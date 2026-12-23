@@ -714,7 +714,6 @@ fn the_inputs_encoding_is_the_earlier_derived_debug() {
                 .replace(", open_cl_mode: false", "")
                 .replace(", render_target_array_index_varying: false", "")
                 .replace(", primitive_id_varying: false", "")
-                .replace(", quad_primitive_ids: false", "")
                 .replace(", indirect_range: false", "")
                 .replace(", indirect_records: false", "")
                 .replace(", color_writes: {}", "")

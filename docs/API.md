@@ -1398,9 +1398,6 @@ Where Metal's rules differ from Vulkan's, the pipeline gives Metal's answer:
   vertex and base instance do not move it. A fragment stage declares `PrimitiveId` through
   `geometryShader` or `tessellationShader`. On a device without both, a pipeline whose fragment
   function reads it is refused (`NotImplemented(PrimitiveId)`).
-  A draw of Metal's private quads or quad strip, which the consumer lists as two triangles a quad
-  runs the fragment variant that reads `PrimitiveId` shifted
-  right by one (`VariantKey::quad_primitive_ids`), as Metal counts one primitive a quad.
 - A device draws to at most the lesser of its `maxColorAttachments` and
   `maxFragmentOutputAttachments` color attachments at once (eight at the runtime's floor), where
   Metal takes eight. A pipeline with an attachment at an index at or past the first is refused

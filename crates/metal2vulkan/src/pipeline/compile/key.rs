@@ -271,10 +271,6 @@ pub fn function_key(
         h.bytes(b"primitive-id-varying");
     }
     // Appended only when set.
-    if inputs.quad_primitive_ids {
-        h.bytes(b"quad-primitive-ids");
-    }
-    // Appended only when set.
     if inputs.indirect_range {
         h.bytes(b"indirect-range");
     }

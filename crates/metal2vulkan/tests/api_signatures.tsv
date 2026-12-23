@@ -2335,7 +2335,6 @@ field	metal2vulkan::cache::VariantKey.input_attachments	pub input_attachments: b
 field	metal2vulkan::cache::VariantKey.line_band	pub line_band: Option<crate::pipeline::BandPrimitive>
 field	metal2vulkan::cache::VariantKey.partial_threadgroups	pub partial_threadgroups: bool
 field	metal2vulkan::cache::VariantKey.pulled_attributes	pub pulled_attributes: bool
-field	metal2vulkan::cache::VariantKey.quad_primitive_ids	pub quad_primitive_ids: bool
 field	metal2vulkan::cache::VariantKey.region_viewports	pub region_viewports: bool
 field	metal2vulkan::cache::VariantKey.rotated_weights	pub rotated_weights: bool
 field	metal2vulkan::cache::VariantKey.storage_images	pub storage_images: BTreeMap<SlotRef, StorageImageChoice>
@@ -2839,7 +2838,6 @@ field	metal2vulkan::pipeline::LoweringInputs.partial_threadgroups	pub partial_th
 field	metal2vulkan::pipeline::LoweringInputs.primitive_id_varying	pub primitive_id_varying: bool
 field	metal2vulkan::pipeline::LoweringInputs.primitive_varyings	pub primitive_varyings: BTreeSet<VaryingKey>
 field	metal2vulkan::pipeline::LoweringInputs.push_base	pub push_base: u32
-field	metal2vulkan::pipeline::LoweringInputs.quad_primitive_ids	pub quad_primitive_ids: bool
 field	metal2vulkan::pipeline::LoweringInputs.region_viewports	pub region_viewports: bool
 field	metal2vulkan::pipeline::LoweringInputs.render_target_array_index_varying	pub render_target_array_index_varying: bool
 field	metal2vulkan::pipeline::LoweringInputs.rotated_blends	pub rotated_blends: BTreeSet<u32>
@@ -10746,7 +10744,6 @@ variant	metal2vulkan::pipeline::RuntimeFact::PartialObjectThreadgroups	PartialOb
 variant	metal2vulkan::pipeline::RuntimeFact::PartialThreadgroups	PartialThreadgroups
 variant	metal2vulkan::pipeline::RuntimeFact::PredicationVote	PredicationVote
 variant	metal2vulkan::pipeline::RuntimeFact::PrivateArena	PrivateArena { slot_bytes: u32 }
-variant	metal2vulkan::pipeline::RuntimeFact::QuadPrimitiveIds	QuadPrimitiveIds
 variant	metal2vulkan::pipeline::RuntimeFact::RegionViewports	RegionViewports
 variant	metal2vulkan::pipeline::RuntimeFact::RenderTargetArrayLength	RenderTargetArrayLength
 variant	metal2vulkan::pipeline::RuntimeFact::RobustStorageBuffers	RobustStorageBuffers

@@ -226,14 +226,6 @@ pub struct LoweringInputs {
     /// `NeedsInput(PrimitiveId)`. Any other function compiles as without it.
     #[cfg_attr(feature = "serde", serde(default))]
     pub primitive_id_varying: bool,
-    /// The draw lists Metal's private quads or quad strip as two triangles a quad, the quad's
-    /// triangles adjacent (`VariantKey::quad_primitive_ids`): a fragment function's
-    /// `[[primitive_id]]` read from Vulkan's `PrimitiveId` is that value shifted right by one, the
-    /// quad's, as Metal counts one primitive a quad. The function's pipeline states it
-    /// (`RuntimeFact::QuadPrimitiveIds`). Any other function, and one that reads the primitive
-    /// ID's varying (`primitive_id_varying`), compiles as without it.
-    #[cfg_attr(feature = "serde", serde(default))]
-    pub quad_primitive_ids: bool,
     /// The function's render pipeline state is made for indirect command buffers
     /// (`supportIndirectCommandBuffers`): a vertex function reads the execution range at
     /// `PushField::IndirectRange` and its command, `PushField::IndirectSequence` plus

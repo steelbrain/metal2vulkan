@@ -237,10 +237,6 @@ pub enum Source {
     /// the variable, declared `Flat`, read as Metal's interpolation returns such a value
     /// ([`metal_interpolated_constant`]).
     Uniform(Link),
-    /// A fragment function's `[[primitive_id]]` under `LoweringInputs::quad_primitive_ids`:
-    /// Vulkan's `PrimitiveId` (the variable) shifted right by one, the quad of the list's
-    /// triangle, as Metal counts one primitive a quad of its private quads and quad strip.
-    QuadPrimitive(Link),
     /// An `interpolant` (Metal's pull-model interpolation): the variable, which has no value of
     /// its own and which only the interpolation functions read ([`interpolate`]);
     /// `interpolate_at_center` through its pixel-center form where `at_pixel`
@@ -1178,7 +1174,6 @@ pub fn emit_entry(cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>) -> BResult<
             | Source::Absent(_)
             | Source::StageInRegion { .. }
             | Source::Uniform(_)
-            | Source::QuadPrimitive(_)
             | Source::Interpolant { .. } => None,
         })
         .collect();
@@ -1234,13 +1229,6 @@ pub fn param_value(
             let x = placed(fb, &link, x)?;
             let x = metal_interpolated_constant(fb, link.form, x)?;
             return narrow::round(fb, link.form, x);
-        }
-        Some(Source::QuadPrimitive(link)) => {
-            let p = pointer(cx, fb, &link)?;
-            let x = fb.load(p, MemAccess::default())?;
-            let one = k32(fb, 1)?;
-            let x = fb.binary(BinOp::ShiftRightLogical, x, one)?;
-            return to_lowered(cx, fb, &link, x);
         }
         Some(Source::Interpolant { .. }) => {
             return Err(cx.fail(format!(

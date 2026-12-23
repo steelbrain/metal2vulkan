@@ -154,11 +154,6 @@ pub enum RuntimeFact {
         static_bytes: u32,
         payload: Option<u32>,
     },
-    /// The render pipeline was compiled under `VariantKey::quad_primitive_ids`, and its fragment
-    /// function reads `[[primitive_id]]` from Vulkan's `PrimitiveId` shifted right by one
-    /// (`LoweringInputs::quad_primitive_ids`): for a draw of Metal's private quads or quad strip,
-    /// listed as two triangles a quad.
-    QuadPrimitiveIds,
     /// The object function runs a partial threadgroup of a `drawMeshThreads` as Metal does
     /// (`lower::dispatch`'s partial object threadgroups): where its `DispatchRegion`
     /// carries `lower::dispatch::NONUNIFORM`, it answers its
@@ -293,7 +288,6 @@ impl RuntimeFact {
             RuntimeFact::RotatedWeights => "RotatedWeights",
             RuntimeFact::TileThreadgroup { .. } => "TileThreadgroup",
             RuntimeFact::ObjectThreadgroupArena { .. } => "ObjectThreadgroupArena",
-            RuntimeFact::QuadPrimitiveIds => "QuadPrimitiveIds",
             RuntimeFact::PartialObjectThreadgroups => "PartialObjectThreadgroups",
             RuntimeFact::RegionViewports => "RegionViewports",
             RuntimeFact::PartialThreadgroups => "PartialThreadgroups",

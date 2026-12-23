@@ -176,12 +176,6 @@ pub struct VariantKey {
     /// not draw runs. Its graphics state states it (`GraphicsState::line_band`).
     #[cfg_attr(feature = "serde", serde(default))]
     pub line_band: Option<crate::pipeline::BandPrimitive>,
-    /// A draw of Metal's private quads or quad strip, listed as two triangles a quad, of a
-    /// pipeline whose fragment function reads Vulkan's `PrimitiveId`: the variant's fragment function reads `[[primitive_id]]` as that
-    /// value shifted right by one, the quad's (`LoweringInputs::quad_primitive_ids`). The runtime
-    /// asks for it for such a draw (`RuntimeFact::QuadPrimitiveIds`).
-    #[cfg_attr(feature = "serde", serde(default))]
-    pub quad_primitive_ids: bool,
     /// The render pipeline draws a rasterization-rate-mapped pass's regions several at a time,
     /// each one draw of a multi-draw whose index selects its viewport and scissor: its vertex
     /// function stores `ViewportIndex` as `DrawIndex`
@@ -243,7 +237,6 @@ impl VariantKey {
             && self.extended_range.is_empty()
             && !self.rotated_weights
             && self.line_band.is_none()
-            && !self.quad_primitive_ids
             && !self.region_viewports
             && !self.depth_range_fold
             && !self.viewport_fold
@@ -257,7 +250,7 @@ impl VariantKey {
     /// storage-image choices and its slots of an extended-range format. For a kernel: the
     /// emulated simdgroups and the partial threadgroups. For the vertex function: the region
     /// viewports, the folds of the depth range and of the viewport, and its commands' records.
-    /// For the fragment function: the rotated weights and the quads' primitive IDs. The key's other fields are
+    /// For the fragment function: the rotated weights. The key's other fields are
     /// not copied here: the line band is the pipeline's link's, and the render pipeline's compile
     /// reads the pulled attributes and the two forms of attachment reads (a vertex function's
     /// projection is derived from the vertex descriptor there too,
@@ -295,8 +288,6 @@ impl VariantKey {
         if stage == crate::pipeline::sym::Stage::Fragment {
             out.rotated_weights = self.rotated_weights;
         }
-        out.quad_primitive_ids =
-            self.quad_primitive_ids && stage == crate::pipeline::sym::Stage::Fragment;
         out
     }
 }
