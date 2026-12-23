@@ -115,7 +115,7 @@ use crate::memory::leaf::Coherence;
 use crate::pipeline::facts::RuntimeFact;
 use crate::pipeline::stage_io::{IoNumeric, IoRole, IoType, IoVariable, StageBuiltin};
 use crate::pipeline::sym::{AirUserKey, PushField, Stage, VaryingKey};
-use crate::spirv::builder::constructs::{ArmEnd, ArmFn, LoopFn, LoopSpec};
+use crate::spirv::builder::constructs::{ArmEnd, ArmFn};
 use crate::spirv::builder::{FunctionBuilder, ModuleBuilder};
 use crate::spirv::error::BResult;
 use crate::spirv::ids::{FuncId, GlobalId, TypeId, Value as SValue};
@@ -1362,34 +1362,6 @@ pub fn wraps(plan: &MeshPlan) -> bool {
     plan.object || plan.mesh.is_some()
 }
 
-/// Run `each(k)` for `k = lin, lin + n, ...` below `limit`.
-fn strided<'c>(
-    cx: &mut EmitCx<'c>,
-    fb: &mut FunctionBuilder<'_>,
-    (lin, n): (SValue, SValue),
-    limit: u32,
-    each: impl FnOnce(&mut FunctionBuilder<'_>, &mut EmitCx<'c>, SValue) -> BResult<()> + 'c,
-) -> BResult<()> {
-    let u = u32_ty(fb.module())?;
-    let limit = k32(fb, limit)?;
-    let var = fb.local_var(u, None)?;
-    let counter = fb.var_ptr(var)?;
-    fb.store(counter, lin, MemAccess::default())?;
-    let body: LoopFn<'_, EmitCx<'c>> = Box::new(move |fb, cx, lc| {
-        let k = fb.load(counter, MemAccess::default())?;
-        let done = fb.binary(BinOp::UGreaterThanEqual, k, limit)?;
-        let exit: ArmFn<'_, EmitCx<'c>> = Box::new(move |fb, _| {
-            lc.break_(fb)?;
-            Ok(ArmEnd::Exits)
-        });
-        fb.if_(cx, done, exit, None)?;
-        let next = fb.binary(BinOp::IAdd, k, n)?;
-        fb.store(counter, next, MemAccess::default())?;
-        each(fb, cx, k)
-    });
-    fb.loop_(cx, LoopSpec::default(), body)
-}
-
 /// A constant of `ty` with `bits`, as a value.
 fn konst(fb: &mut FunctionBuilder<'_>, ty: TypeId, bits: u64) -> BResult<SValue> {
     let c = fb.module().constant(Constant::Scalar {
@@ -1490,7 +1462,7 @@ pub fn wrap_entry(cx: &mut EmitCx<'_>, mb: &mut ModuleBuilder, body: FuncId) -> 
     let staged = d.staged;
     let k = shape.per_primitive();
     let kk = k32(&mut fb, k)?;
-    strided(cx, &mut fb, (lin, n), shape.primitives, move |fb, _, p| {
+    fb.strided(cx, (lin, n), np, move |fb, _, p| {
         let unstaged = staged.is_none().then_some((indices, none));
         for (g, v) in unstaged.into_iter().chain([(culled, no), (ids, p)]) {
             let base = fb.module().global_value(g)?;
@@ -1513,7 +1485,7 @@ pub fn wrap_entry(cx: &mut EmitCx<'_>, mb: &mut ModuleBuilder, body: FuncId) -> 
     if let Some(g) = sizes {
         let f32_ = fb.module().ty(Type::Float { width: 32 })?;
         let one = konst(&mut fb, f32_, u64::from(1f32.to_bits()))?;
-        strided(cx, &mut fb, (lin, n), shape.vertices, move |fb, _, v| {
+        fb.strided(cx, (lin, n), nv, move |fb, _, v| {
             let base = fb.module().global_value(g)?;
             let ptr = fb.access_chain(base, &[v])?;
             fb.store(ptr, one, MemAccess::default())
@@ -1535,7 +1507,7 @@ pub fn wrap_entry(cx: &mut EmitCx<'_>, mb: &mut ModuleBuilder, body: FuncId) -> 
         let access = word_access(coherence, &mut fb, false)?;
         fb.load(p, access)?
     };
-    strided(cx, &mut fb, (lin, n), shape.primitives, move |fb, cx, p| {
+    fb.strided(cx, (lin, n), np, move |fb, cx, p| {
         if let Some(w) = staged {
             // The primitive's staged indices, written whole.
             let at = fb.binary(BinOp::IMul, p, kk)?;

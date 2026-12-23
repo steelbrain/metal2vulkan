@@ -35,8 +35,8 @@ use crate::spirv::builder::module::BlockDraft;
 use crate::spirv::error::{BResult, BuildError, ControlRule, Dangling, EntryRule, OperandRule};
 use crate::spirv::ids::{BlockId, FuncId, TypeId, Value, VarId};
 use crate::spirv::ir::{
-    Block, EntryPoint, ExecModel, Function, Inst, LoopMeta, Merge, Phi, Shape, Terminator, Type,
-    Unrolling, ValueOrigin,
+    BinOp, Block, EntryPoint, ExecModel, Function, Inst, LoopMeta, MemAccess, Merge, Phi, Shape,
+    Terminator, Type, Unrolling, ValueOrigin,
 };
 
 /// An arm of `if_`/`switch_`: runs with the arm's first block open and says how it ends.
@@ -410,6 +410,33 @@ impl FunctionBuilder<'_> {
             self.terminate(None, Terminator::Unreachable)?;
         }
         Ok(())
+    }
+
+    /// Run `each(k)` for `k = first, first + step, ...` below `limit`, all of them `u32`s.
+    pub fn strided<C>(
+        &mut self,
+        ctx: &mut C,
+        (first, step): (Value, Value),
+        limit: Value,
+        each: impl FnOnce(&mut FunctionBuilder<'_>, &mut C, Value) -> BResult<()>,
+    ) -> BResult<()> {
+        let ty = self.value_ty(first)?;
+        let var = self.local_var(ty, None)?;
+        let counter = self.var_ptr(var)?;
+        self.store(counter, first, MemAccess::default())?;
+        let body: LoopFn<'_, C> = Box::new(move |fb, ctx, lc| {
+            let k = fb.load(counter, MemAccess::default())?;
+            let done = fb.binary(BinOp::UGreaterThanEqual, k, limit)?;
+            let exit: ArmFn<'_, C> = Box::new(move |fb, _| {
+                lc.break_(fb)?;
+                Ok(ArmEnd::Exits)
+            });
+            fb.if_(ctx, done, exit, None)?;
+            let next = fb.binary(BinOp::IAdd, k, step)?;
+            fb.store(counter, next, MemAccess::default())?;
+            each(fb, ctx, k)
+        });
+        self.loop_(ctx, LoopSpec::default(), body)
     }
 
     /// `OpDemoteToHelperInvocation` (fragment only).

@@ -6,7 +6,7 @@ use crate::lower::arith::narrow;
 use crate::lower::emit::EmitCx;
 use crate::lower::sync::barrier::{memory_model, BarrierModel};
 use crate::pipeline::lower_inputs::StorageImageClass;
-use crate::spirv::builder::constructs::{ArmEnd, ArmFn, LoopFn, LoopSpec};
+use crate::spirv::builder::constructs::{ArmEnd, ArmFn};
 use crate::spirv::builder::FunctionBuilder;
 use crate::spirv::error::BResult;
 use crate::spirv::ids::{ConstId, TypeId, Value as SValue};
@@ -2161,22 +2161,10 @@ fn slice_cells<'c>(cx: &mut EmitCx<'c>, fb: &mut FunctionBuilder<'_>, s: &Slice)
         true => shares(cx, fb)?,
         false => (u32s(fb, 1, 0)?, u32s(fb, 1, 1)?),
     };
-    let var = fb.local_var(u, None)?;
-    let counter = fb.var_ptr(var)?;
-    fb.store(counter, first, MemAccess::default())?;
     let dims = coord_len(&decl);
     let s = *s;
     let mem = texel_memory(cx, fb, &s.image, None)?;
-    let body: LoopFn<'_, EmitCx<'c>> = Box::new(move |fb, cx, lc| {
-        let k = fb.load(counter, MemAccess::default())?;
-        let done = fb.binary(BinOp::UGreaterThanEqual, k, n)?;
-        let exit: ArmFn<'_, EmitCx<'c>> = Box::new(move |fb, _| {
-            lc.break_(fb)?;
-            Ok(ArmEnd::Exits)
-        });
-        fb.if_(cx, done, exit, None)?;
-        let next = fb.binary(BinOp::IAdd, k, step)?;
-        fb.store(counter, next, MemAccess::default())?;
+    fb.strided(cx, (first, step), n, move |fb, cx, k| {
         let x = fb.binary(BinOp::UMod, k, bw)?;
         let y = fb.binary(BinOp::UDiv, k, bw)?;
         let cell = imageblock::cell_offset(cx, fb, x, y, s.cell_bytes)?;
@@ -2222,9 +2210,7 @@ fn slice_cells<'c>(cx: &mut EmitCx<'c>, fb: &mut FunctionBuilder<'_>, s: &Slice)
         });
         fb.if_(cx, inb, then, None)?;
         Ok(())
-    });
-    fb.loop_(cx, LoopSpec::default(), body)?;
-    Ok(())
+    })
 }
 
 /// A cooperative slice's first cell and step: the invocation's index in the threadgroup and the
