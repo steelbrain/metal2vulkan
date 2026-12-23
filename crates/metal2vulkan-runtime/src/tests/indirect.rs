@@ -146,6 +146,7 @@ fn draws(fields: Vec<(DrawPlace, usize, FieldValue)>) -> Draws {
         push_len: 128,
         fields,
         offsets: None,
+        ids: None,
         blocks: [None; crate::render::TABLES],
         first_instance_zero: false,
         patches: false,

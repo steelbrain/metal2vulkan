@@ -321,6 +321,11 @@ pub(crate) struct TextureInner {
     /// whose index's second element an attachment read past `IN_PLACE_COLORS` or without
     /// `own_inputs` may need (`Pass::floats`).
     transient_fetch: Option<TransientFetch>,
+    /// A function's sampled image reads it as itself, through its resource ID alone, and binding it
+    /// asks nothing of a draw beside that ([`reads_plain`](Self::reads_plain)), decided at its
+    /// making: another such texture in its place at a slot a function only reads changes the slot's
+    /// eight bytes and nothing else (`crate::render_encoder`).
+    plain: bool,
     /// Its view of the stencil beside its depth, made and named by its index's second element at the
     /// first copy that reads its samples' stencil ([`TextureObject::stencil_element`]), and freed
     /// with the texture. A depth or stencil image takes no attachment reads, so nothing else names
@@ -2928,6 +2933,7 @@ impl Device {
             levels: Mutex::new(None),
             two_plane: false,
             clear_converted,
+            plain: false,
             planes: None,
             rows: None,
             transient_fetch: None,
@@ -3470,7 +3476,7 @@ impl Device {
             None => (d, plan.word, None),
         };
         let clear_converted = formats::clear_converted(descriptor.pixel_format);
-        let inner = TextureInner {
+        let mut inner = TextureInner {
             core: Arc::clone(core),
             descriptor,
             body: Body::Image(image),
@@ -3495,6 +3501,7 @@ impl Device {
             levels: Mutex::new(None),
             two_plane,
             clear_converted,
+            plain: false,
             planes,
             rows,
             stencil: Mutex::new(None),
@@ -3506,6 +3513,7 @@ impl Device {
                 None => None,
             },
         };
+        inner.plain = inner.reads_plain();
         inner.note_extended();
         // Over a buffer of no device copy, the commands track what they write while it lives
         // (`crate::over`).
@@ -8058,6 +8066,31 @@ impl TextureInner {
         usage_taken(&self.descriptor).contains(TextureUsage::SHADER_READ) || self.unasked.is_some()
     }
 
+    /// Whether it is [`plain`](Self::plain): an image of its own format, unswizzled, at an index, of
+    /// a usage that lets shaders read it. Not one a draw looks at beside its ID: one only a
+    /// function lowered for it reads (4:2:2 pairs, two planes, an extended-range format's codes),
+    /// one with a storage alias, a texture buffer, one over a buffer or a surface's
+    /// memory, one in a Shared heap, a `Memoryless` one, and one whose element names another layout than its home.
+    fn reads_plain(&self) -> bool {
+        let own = |image: &Image| match &image._under {
+            Some(Under::Heap { block, .. }) => block.memory.class != MemoryClass::Shared,
+            _ => image.aliases().is_none(),
+        };
+        self.index.is_some()
+            && usage_taken(&self.descriptor).contains(TextureUsage::SHADER_READ)
+            && self.emulation == FormatEmulation::Direct
+            && self.reads() == TextureSwizzleChannels::DEFAULT
+            && self.descriptor.storage_mode != StorageMode::Memoryless
+            && self.image_of().is_some_and(|image| own(image))
+            && self.alias.is_none()
+            && self.unasked.is_none()
+            && self.named.is_none()
+            && self.rows.is_none()
+            && !self.two_plane
+            && self.surface_plane().is_none()
+            && self.transient_fetch.is_none()
+    }
+
     /// Whether it is an image of `BGR10_XR_sRGB` that shaders may read through its index, at a slot
     /// or a handle, which only a function lowered for one decodes
     /// (`LoweringInputs::xr_srgb_slots`, `LoweringInputs::xr_srgb_handles`).
@@ -9013,7 +9046,7 @@ impl Texture {
             owed: named.owed.clone(),
         });
         let clear_converted = formats::clear_converted(d.pixel_format);
-        let view = TextureInner {
+        let mut view = TextureInner {
             core: Arc::clone(&inner.core),
             descriptor: TextureDescriptor {
                 swizzle: swizzle.unwrap_or(p.swizzle),
@@ -9048,11 +9081,13 @@ impl Texture {
             levels: Mutex::new(None),
             two_plane,
             clear_converted,
+            plain: false,
             planes: None,
             rows: None,
             transient_fetch: None,
             stencil: Mutex::new(None),
         };
+        view.plain = view.reads_plain();
         view.note_extended();
         Ok(Texture {
             inner: Arc::new(view),
@@ -10736,6 +10771,12 @@ pub(crate) trait TextureObject {
     /// Whether it reads through a swizzle other than each channel's own.
     fn swizzled(&self) -> bool {
         TextureInner::reads(self.object()) != TextureSwizzleChannels::DEFAULT
+    }
+
+    /// Whether a draw takes its resource ID from it and nothing else, at a slot a function only
+    /// reads ([`TextureInner`]'s `plain`).
+    fn plain(&self) -> bool {
+        self.object().plain
     }
 
     /// The usage a function's use of it at a texture slot asks of it
@@ -12486,6 +12527,7 @@ impl Device {
             levels: Mutex::new(None),
             two_plane: false,
             clear_converted,
+            plain: false,
             planes: None,
             rows: None,
             transient_fetch: None,
@@ -12789,7 +12831,7 @@ impl Device {
             core.counters.rise(Gauge::ChromaTextures);
         }
         let clear_converted = formats::clear_converted(d.pixel_format);
-        let inner = TextureInner {
+        let mut inner = TextureInner {
             core: Arc::clone(core),
             descriptor: d,
             body: Body::Image(image),
@@ -12814,11 +12856,13 @@ impl Device {
             levels: Mutex::new(None),
             two_plane: false,
             clear_converted,
+            plain: false,
             planes: None,
             rows: None,
             transient_fetch: None,
             stencil: Mutex::new(None),
         };
+        inner.plain = inner.reads_plain();
         inner.note_extended();
         let texture = Texture {
             inner: Arc::new(inner),

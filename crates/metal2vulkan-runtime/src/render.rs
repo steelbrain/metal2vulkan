@@ -106,7 +106,7 @@ use crate::cache::{self, Lowerings};
 use crate::counters::{Counters, FirstUse, Gauge, LibraryPart, Metric, TranslatorCall};
 use crate::depth_stencil::EVERY_FRAGMENT;
 use crate::device::{lock, Core};
-use crate::encoder::BUFFER_SLOTS;
+use crate::encoder::{BUFFER_SLOTS, SAMPLER_SLOTS, TEXTURE_SLOTS};
 use crate::error::{
     DrawInputCause, Error, Gap, Refusal, RenderPipelineKind, StageGap, WorkGroupLimit,
 };
@@ -345,6 +345,113 @@ impl OffsetLayout {
     }
 }
 
+/// The tables of an [`IdLayout`]: the vertex function's and the fragment function's. An object or a
+/// mesh function's draws fill their push bytes each.
+const ID_TABLES: usize = FRAGMENT + 1;
+
+/// Where the push range holds the resource ID of each texture and sampler slot from which a draw
+/// takes that ID and nothing else: another plain texture ([`crate::texture::TextureInner::plain`]),
+/// or another sampler state, at the slot moves those eight bytes alone.
+pub(crate) struct IdLayout {
+    /// Each slot's word of the push range, by table; [`NOWHERE`](Self::NOWHERE) for a slot a
+    /// function does not use, stores to or reads as storage, one of which it takes another field
+    /// (a level count, the channels an integer write saturates to, a bicubic filter's treatment),
+    /// and one whose reads may go through an input attachment ([`Draws::in_place_textures`]).
+    textures: [[u8; TEXTURE_SLOTS as usize]; ID_TABLES],
+    samplers: [[u8; SAMPLER_SLOTS as usize]; ID_TABLES],
+}
+
+impl IdLayout {
+    const NOWHERE: u8 = u8::MAX;
+
+    /// The layout of a content of `fields`, all in its push range, whose texture slots ask the
+    /// `usages` of their textures and may be read `in_place` by its fragment function.
+    fn new(
+        fields: &[(DrawPlace, usize, FieldValue)],
+        usages: &[(usize, u32, TextureUsage)],
+        in_place: &[u32],
+    ) -> IdLayout {
+        let mut layout = IdLayout {
+            textures: [[Self::NOWHERE; TEXTURE_SLOTS as usize]; ID_TABLES],
+            samplers: [[Self::NOWHERE; SAMPLER_SLOTS as usize]; ID_TABLES],
+        };
+        // The slots a field named so far, by table: the textures', then the samplers'.
+        let mut named = [[0u128; ID_TABLES]; 2];
+        // A slot of a second field has no place.
+        let once = |held: &mut u8, named: &mut u128, slot: u32, word| {
+            *held = match *named >> slot & 1 {
+                0 => word,
+                _ => Self::NOWHERE,
+            };
+            *named |= 1 << slot;
+        };
+        for &(place, table, value) in fields {
+            let DrawPlace::Push(at) = place else {
+                continue;
+            };
+            let word = match u8::try_from(at / 4) {
+                Ok(word) if at.is_multiple_of(4) => word,
+                _ => Self::NOWHERE,
+            };
+            let (slot, word) = match value {
+                FieldValue::TextureId(slot) => (slot, word),
+                FieldValue::IntegerChannels(slot)
+                | FieldValue::BicubicTexels(slot)
+                | FieldValue::TextureLevels(slot)
+                | FieldValue::TextureLevelBase(slot)
+                | FieldValue::TextureRows(slot) => (slot, Self::NOWHERE),
+                FieldValue::SamplerId(slot) => {
+                    if let Some(held) = Self::slot_mut(&mut layout.samplers, table, slot) {
+                        once(held, &mut named[1][table], slot, word);
+                    }
+                    continue;
+                }
+                _ => continue,
+            };
+            if let Some(held) = Self::slot_mut(&mut layout.textures, table, slot) {
+                once(held, &mut named[0][table], slot, word);
+            }
+        }
+        let stored = (usages.iter())
+            .filter(|&&(.., asked)| asked != TextureUsage::SHADER_READ)
+            .map(|&(table, slot, _)| (table, slot));
+        for (table, slot) in stored.chain(in_place.iter().map(|&slot| (FRAGMENT, slot))) {
+            if let Some(held) = Self::slot_mut(&mut layout.textures, table, slot) {
+                *held = Self::NOWHERE;
+            }
+        }
+        layout
+    }
+
+    fn slot_mut<const N: usize>(
+        words: &mut [[u8; N]; ID_TABLES],
+        table: usize,
+        slot: u32,
+    ) -> Option<&mut u8> {
+        words.get_mut(table)?.get_mut(slot as usize)
+    }
+
+    /// The byte offset in the push range of slot `slot`'s ID in `words`, where the layout has it.
+    fn place<const N: usize>(
+        words: &[[u8; N]; ID_TABLES],
+        table: usize,
+        slot: u32,
+    ) -> Option<usize> {
+        let word = *words.get(table)?.get(slot as usize)?;
+        (word != Self::NOWHERE).then_some(4 * usize::from(word))
+    }
+
+    /// The byte offset in the push range of the ID of texture slot `slot` of `table`.
+    pub(crate) fn texture(&self, table: usize, slot: u32) -> Option<usize> {
+        Self::place(&self.textures, table, slot)
+    }
+
+    /// The byte offset in the push range of the ID of sampler slot `slot` of `table`.
+    pub(crate) fn sampler(&self, table: usize, slot: u32) -> Option<usize> {
+        Self::place(&self.samplers, table, slot)
+    }
+}
+
 /// A fixed-function vertex binding of a content.
 #[derive(Clone, Copy)]
 pub(crate) struct DrawBinding {
@@ -512,6 +619,8 @@ pub(crate) struct Draws {
     pub(crate) fields: Vec<(DrawPlace, usize, FieldValue)>,
     /// Offset-dependent push fields and vertex bindings of a draw with no spilled block.
     pub(crate) offsets: Option<Box<OffsetLayout>>,
+    /// Where such a draw's push range holds its textures' and its sampler states' IDs.
+    pub(crate) ids: Option<Box<IdLayout>>,
     /// Each function's parameter block, where its fields spill past its share of the push range:
     /// its length, and the push offset of its address (`PushField::ArgumentTableAddress`).
     pub(crate) blocks: [Option<(u32, u32)>; TABLES],
@@ -2132,8 +2241,9 @@ fn draws(
     fetched.dedup();
     planes_fetched.sort_unstable();
     planes_fetched.dedup();
-    let offsets = (blocks == [None; TABLES])
-        .then(|| Box::new(OffsetLayout::new(&fields, &bindings, &buffers)));
+    let pushed = blocks == [None; TABLES];
+    let offsets = pushed.then(|| Box::new(OffsetLayout::new(&fields, &bindings, &buffers)));
+    let ids = pushed.then(|| Box::new(IdLayout::new(&fields, &usages, &in_place_textures)));
     let draws = Draws {
         buffers,
         textures,
@@ -2168,6 +2278,7 @@ fn draws(
         push_len,
         fields,
         offsets,
+        ids,
         blocks,
         first_instance_zero: divided && !nonzero_first_instance,
         patches: pipeline.graphics.tessellation.is_some(),

@@ -374,7 +374,10 @@ impl Shadowed {
 /// stride leaves the facts held, where the draw writes none of them, but for its vertex buffer,
 /// which the draw patches ([`update_offsets`]), and for `managed`, which its bind raises: a
 /// `managed` that no buffer bound explains any more has each draw look at its buffers again, no
-/// more. Nothing outside the encoder changes what a fact holds: each is of the objects
+/// more. A texture slot a function only reads that takes one plain texture for another, neither an
+/// attachment of the pass, leaves them held too: the bind moves the slot's ID in the push bytes and
+/// nothing else ([`Draws::ids`]), as a sampler slot's does. Nothing outside the encoder changes
+/// what a fact holds: each is of the objects
 /// bound (a buffer's device copy, storage and length, a texture's image, storage and pixel
 /// format) and of the pass, which do not change. What can change outside it between two draws, a
 /// Managed buffer's textures over its device copy and the textures over a buffer in images of
@@ -882,6 +885,12 @@ impl Tables {
             false => self.memoryless & !bit,
         };
         *held = texture;
+    }
+
+    /// Binds the plain `texture` ([`TextureObject::plain`]) at `slot`, which holds another plain
+    /// one: neither is of a kind the tables count.
+    fn replace_plain(&mut self, slot: u32, texture: Option<Lent<Texture>>) {
+        self.textures[slot as usize] = texture;
     }
 
     /// The buffer bound at `slot`, where a buffer is.
@@ -1517,6 +1526,10 @@ pub struct RenderCommandEncoder {
     /// The push bytes are those of the bound pipeline state and resources, and of the images the
     /// pass moved and the shadows the last draw read: the next draw pushes them as they are.
     push_filled: bool,
+    /// For the device tests' debug builds: a bind moved an ID alone since the last draw
+    /// ([`push_id`](Self::push_id)), which the next draw checks.
+    #[cfg(all(test, debug_assertions, any(m2v_gpu, m2v_cpu_icd)))]
+    patched: bool,
     /// Buffer slots whose offset changed, or that hold another buffer or copy of bytes in place of
     /// one with the same stride ([`rebind`](Self::rebind)), by stage.
     dirty_offsets: [u32; TABLES],
@@ -1663,6 +1676,8 @@ impl CommandBuffer {
             push: Vec::new(),
             blocks: Default::default(),
             push_filled: false,
+            #[cfg(all(test, debug_assertions, any(m2v_gpu, m2v_cpu_icd)))]
+            patched: false,
             dirty_offsets: [0; TABLES],
             pass: Loan::new(pass),
         })
@@ -2941,11 +2956,111 @@ impl RenderCommandEncoder {
             }
             None => None,
         };
+        if let Some(at) = self.plain_place(table, index, lent.as_deref()) {
+            let id = lent.as_deref().map_or(0, |t| t.gpu_resource_id().to_bits());
+            self.tables[table].replace_plain(index, lent);
+            self.push_id(at, id);
+            return Ok(());
+        }
         self.tables[table].set_texture(index, lent);
         self.memoryless = self.tables.iter().any(|t| t.memoryless != 0);
         self.samples_away = self.tables.iter().any(|t| t.samples_away != 0);
         self.changed();
         Ok(())
+    }
+
+    /// Where the push bytes hold the ID of texture slot `slot` of `table`, where a draw takes
+    /// nothing else of `texture` in place of the one it holds: the facts held are of a content that
+    /// only reads the slot ([`Draws::ids`]) and of no attachment read, both textures are plain
+    /// ([`TextureObject::plain`]), and the pass renders no part of the new one.
+    fn plain_place(
+        &self,
+        table: usize,
+        slot: u32,
+        texture: Option<&Arc<TextureInner>>,
+    ) -> Option<usize> {
+        if !self.facts.held || self.facts.attachments {
+            return None;
+        }
+        let texture = texture.filter(|texture| texture.plain())?;
+        self.tables[table].texture(slot).filter(|t| t.plain())?;
+        let draws = &self.pipeline.as_ref()?.inner.compiled.draws;
+        let at = draws.ids.as_ref()?.texture(table, slot)?;
+        let hazard = texture.hazard_id();
+        let attached = (self.pass.targets()).any(|t| t.texture.hazard_id() == hazard);
+        (!attached).then_some(at)
+    }
+
+    /// Puts the resource ID `id` at byte `at` of the push bytes, where they are filled: else the
+    /// next draw fills them from the tables.
+    fn push_id(&mut self, at: usize, id: u64) {
+        #[cfg(all(test, debug_assertions, any(m2v_gpu, m2v_cpu_icd)))]
+        {
+            self.patched = true;
+        }
+        if self.push_filled {
+            self.push[at..at + 8].copy_from_slice(&id.to_le_bytes());
+            self.building().last_draw.pushes(at, 8);
+        }
+    }
+
+    /// For the device tests' debug builds, at each draw after a bind that moved an ID alone
+    /// ([`push_id`](Self::push_id)): the content, the facts and the push bytes the draw holds are
+    /// the ones it would find.
+    #[cfg(all(test, debug_assertions, any(m2v_gpu, m2v_cpu_icd)))]
+    fn check_patched(&mut self, binds: bool) {
+        let content = |encoder: &Self| {
+            (encoder.pipeline.as_ref()).map(|state| std::ptr::from_ref(&*state.inner.compiled))
+        };
+        let held = content(self);
+        (self.bind_content(binds)).expect("the content of a draw after a texture's ID moved");
+        assert_eq!(held, content(self), "another content than the one held");
+        let state = self.pipeline.as_ref().expect("a content held");
+        let draws = &state.inner.compiled.draws;
+        let mut found = Facts::default();
+        (found.find(
+            draws,
+            &self.tables,
+            &self.pass,
+            &self.declared,
+            &self.aliases,
+        ))
+        .expect("the facts of a draw after a texture's ID moved");
+        let of = |f: &Facts| (f.vertex.clone(), f.attachments, f.host, f.levels);
+        assert_eq!(
+            of(&self.facts),
+            of(&found),
+            "other facts than the ones held"
+        );
+        assert!(self.facts.managed || !found.managed, "a device copy missed");
+        let factors = (self.factors.as_ref()).map_or(0, |(buffer, offset)| {
+            buffer.gpu_address().wrapping_add(*offset)
+        });
+        let [patches, control_points] = self.patch_indices;
+        let Viewport { znear, zfar, .. } = self.viewports[0];
+        let sides = self.core.limits.viewport_sides();
+        let (mut push, mut blocks) = (Vec::new(), Default::default());
+        fill_push(
+            (&mut push, &mut blocks),
+            (
+                &self.tables,
+                self.facts.nil,
+                [factors, patches, control_points],
+            ),
+            [
+                self.alpha_test,
+                self.viewport_count.into(),
+                self.factor_stride as u32,
+                self.factor_scale.to_bits(),
+            ],
+            (
+                || [znear as f32, (zfar - znear) as f32],
+                || mapped(&self.viewports[0], self.pass.area, sides).1,
+            ),
+            (&self.moved, &self.shadow_slots, &self.in_place, &self.pass),
+            state,
+        );
+        assert_eq!(self.push, push, "other push bytes than the ones held");
     }
 
     /// `setVertexSamplerState:atIndex:` (`setVertexSamplerStates:withRange:` is a loop of it).
@@ -3198,8 +3313,18 @@ impl RenderCommandEncoder {
         if held.as_ref().map(Lent::address) == lent.as_ref().map(Lent::address) {
             return Ok(());
         }
+        // The slot's ID alone, but where a content depends on the samplers' filters
+        // (`xr_srgb_states`).
+        let at = (self.pipeline.as_ref())
+            .filter(|_| self.facts.held && !self.chroma.kinds.samples())
+            .and_then(|state| state.inner.compiled.draws.ids.as_ref())
+            .and_then(|ids| ids.sampler(table, index));
+        let id = (lent.as_deref()).map_or(0, |sampler| sampler.gpu_resource_id().to_bits());
         self.tables[table].set_sampler(index, lent);
-        self.push_filled = false;
+        match at {
+            Some(at) => self.push_id(at, id),
+            None => self.push_filled = false,
+        }
         Ok(())
     }
 
@@ -5468,6 +5593,14 @@ impl RenderCommandEncoder {
             if self.chroma.two_plane() {
                 self.building().count(Metric::TwoPlaneLaunches);
             }
+        }
+        #[cfg(all(test, debug_assertions, any(m2v_gpu, m2v_cpu_icd)))]
+        if std::mem::take(&mut self.patched)
+            && self.facts.held
+            && self.push_filled
+            && matches!(call, Call::Direct { .. } | Call::Indexed { .. })
+        {
+            self.check_patched(binds);
         }
         let Some(state) = &self.pipeline else {
             return Err(Error::Refused(Refusal::NoPipeline));
