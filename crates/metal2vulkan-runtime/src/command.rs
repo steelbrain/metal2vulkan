@@ -1486,19 +1486,15 @@ impl CommandBuffer {
         drop(state);
         // Where it is the last handle, the device ends below, once no lock is held.
         let last = device.release();
-        if work.lost() {
-            drop(work);
-            #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-            crate::encoded::at(&core.work.commit_let_go);
-            let error = ended.unwrap_or(CommandBufferError::DeviceLost { in_flight: false });
-            core.done
-                .end_all(&core, vec![(Arc::clone(&self.inner), pending, Some(error))]);
-        } else {
-            // One ended while enqueued retires behind its queue's work held or in flight.
-            work.commit(&self.inner, pending, ended);
-            drop(work);
-            core.work.wake();
-        }
+        // One ended while enqueued retires behind its queue's work held or in flight. On a lost
+        // device the submit thread ends it, as it ends everything it holds. It takes it under the
+        // lock that found the device not closed, so ahead of any stop: a stopped submit thread
+        // ends what it holds before it stops the completion thread, which retires it.
+        work.commit(&self.inner, pending, ended);
+        drop(work);
+        #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+        crate::encoded::at(&core.work.commit_let_go);
+        core.work.wake();
         drop(core);
         drop(last);
         Ok(())
