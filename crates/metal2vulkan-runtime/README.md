@@ -8282,9 +8282,11 @@ cache is answered compile-required on both.
   format, extent, levels and layers, made at the first draw that reads the image and freed with it
   (`Gauges::shadows` and `shadow_bytes`). A texture that reaches the attachment's level and layer
   reads the shadow through its second element; one that reaches neither reads the image at home.
-  When consecutive render encoders in one command buffer segment read a full mip chain
-  on their first draw through a single shadow slot, the next can keep the levels neither
-  renders. It refreshes the preceding attachment level and handles its own load as usual.
+  When consecutive render encoders in one command buffer segment read a mip chain on their
+  first draw through a single shadow slot, they keep whole levels the shadow holds up to date.
+  A view can start at any level and cover part of the chain. The next read refreshes the
+  levels no view has copied or a pass has rendered since their last copy. Each pass handles
+  the level it renders according to its own load.
   This holds for a single-layer 2D texture without shader writes, outside buffers and surfaces;
   a heap-placed texture with overlapping placements keeps it while no other placement is written
   and no alias move runs. A resolve, another shadow or a possible write outside the

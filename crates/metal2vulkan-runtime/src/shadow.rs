@@ -8,8 +8,8 @@
 //! (`crate::arrays`); one that reaches neither reads the image itself, at home. A draw copies into
 //! the shadow what it reads that the shadow does not hold, with no look-ahead: everything it reads
 //! at the pass's first draw that reads the image, and later only what is new, as one area of each
-//! read where what is new is one. Consecutive passes reading a whole pyramid can keep levels
-//! neither renders across their first draws ([`Held::pyramid`]).
+//! read where what is new is one. Consecutive passes reading a chain of whole mip levels
+//! can keep levels neither renders across their first draws ([`Held::pyramid`]).
 //!
 //! The pass's draws render the attachment only inside the scissors they record, on its level and
 //! layer, so what the shadow holds goes out of date only there: for each shadow, the encoder keeps
@@ -401,9 +401,9 @@ pub(crate) struct Held {
     fresh: Vec<Area>,
     /// A draw since the last barrier may have written the image other than as its attachment.
     written: bool,
-    /// The first draw brought the whole pyramid up to date and nothing could have
-    /// changed it since except rendering its attachment level. A barrier cannot restore it.
-    pub(crate) pyramid: bool,
+    /// Bit n for each whole level n the first draw found or brought up to date
+    /// and this pass does not render. A possible write clears all the bits.
+    pub(crate) pyramid: u32,
     /// A barrier left it holding nothing, and it has held nothing since.
     dropped: bool,
 }
@@ -479,7 +479,7 @@ impl Held {
     /// wrote it outside its draws: the next barrier leaves the shadow holding nothing.
     pub(crate) fn written(&mut self) {
         self.written = true;
-        self.pyramid = false;
+        self.pyramid = 0;
     }
 
     /// A memory barrier after draws, or a draw that reads a colour attachment at its own pixel

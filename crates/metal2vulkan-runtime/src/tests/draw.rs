@@ -5002,7 +5002,9 @@ define internal void @_GLOBAL__sub_I_() section "air.static_init" {
 
     /// Successive passes render a different level of a pyramid, each sampling level zero
     /// through the full texture. The shadow can keep every other level between the passes,
-    /// including on a chain longer than the areas one pass remembers.
+    /// including on a chain longer than the areas one pass remembers. Two partial views
+    /// sample the first level of each view. The shadow keeps just the levels it copied
+    /// and that no pass rendered since.
     #[test]
     fn every_device_reads_a_pyramid_across_passes_and_after_a_write() {
         let Some(library) = examples() else {
@@ -5012,9 +5014,10 @@ define internal void @_GLOBAL__sub_I_() section "air.static_init" {
         const WIDTH: u32 = 1 << (LEVELS - 1);
         let format = PixelFormat::RGBA8Unorm;
         let d = descriptor(&library, "first_level_fragment", format);
-        each_device(Label::AttachmentPyramid, |name, _, device| {
+        let test = Label::AttachmentPyramid;
+        each_device_and_without(test, Without::FeedbackLoop, |name, _, device| {
             for (class, first) in [(IndexClass::Texture, 4096), (IndexClass::Sampler, 1)] {
-                device.grant_indices(class, first, 4).expect("a grant");
+                device.grant_indices(class, first, 5).expect("a grant");
             }
             let state = device
                 .new_render_pipeline_state(&d, |_| Ok(vec![CONSTEXPR]))
@@ -5030,6 +5033,9 @@ define internal void @_GLOBAL__sub_I_() section "air.static_init" {
             let partial = chain
                 .new_texture_view(format, TextureType::Type2D, 0..2, 0..1, Some(4098))
                 .expect("a view of two levels");
+            let shifted = chain
+                .new_texture_view(format, TextureType::Type2D, 1..4, 0..1, Some(4100))
+                .expect("a view starting at level one");
             td.mipmap_level_count = 1;
             let green = device.new_texture(&td, Some(4099)).expect("a blit source");
             let mut buffers = Buffers::new(&device);
@@ -5046,14 +5052,11 @@ define internal void @_GLOBAL__sub_I_() section "air.static_init" {
             }
             let counters = device.counters();
             let bytes = |level: u32| u64::from(WIDTH >> level).pow(2) * 4;
-            let sample = |texture: &Texture, level, previous: Option<u32>| {
-                let levels = texture.descriptor().mipmap_level_count;
-                let total: u64 = (0..levels).map(bytes).sum();
+            let total: u64 = (0..LEVELS).map(bytes).sum();
+            let check = |texture: &Texture, level, load: bool, mut copies, mut size| {
                 let before = counters.metrics();
                 let mut dst = pass(texture, None);
                 dst.color_attachments[0].level = level;
-                // On the way back, load the level the earlier pass rendered.
-                let load = previous.is_some_and(|l| l > level);
                 if load {
                     dst.color_attachments[0].load_action = crate::LoadAction::Load;
                 }
@@ -5068,38 +5071,57 @@ define internal void @_GLOBAL__sub_I_() section "air.static_init" {
                     .expect("a draw");
                 e.end_encoding();
                 let after = counters.metrics();
-                // A load also copies the current level. The feedback loop copies nothing.
-                let (copies, size) = match (device.core().feedback_loop, previous) {
-                    (true, _) => (0, 0),
-                    (false, None) => (u64::from(levels - 1), total - bytes(level)),
-                    (false, Some(l)) if l == level => (0, 0),
-                    (false, Some(l)) if load => (2, bytes(l) + bytes(level)),
-                    (false, Some(l)) => (1, bytes(l)),
-                };
+                if device.core().feedback_loop {
+                    (copies, size) = (0, 0);
+                }
                 let actual = (
                     after.attachment_read_copies - before.attachment_read_copies,
                     after.attachment_read_copy_bytes - before.attachment_read_copy_bytes,
                     after.attachment_read_copy_bytes_first_in_pass
                         - before.attachment_read_copy_bytes_first_in_pass,
                 );
-                println!("{name}: pyramid level {level}, previous {previous:?}, copies and bytes {actual:?}");
+                println!("{name}: pyramid level {level}, load {load}, copies and bytes {actual:?}");
                 assert_eq!(
                     actual,
                     (copies, size, size),
-                    "{name}: level {level} after {previous:?}"
+                    "{name}: level {level}, load {load}"
                 );
+            };
+            let sample = |texture: &Texture, level, previous: Option<u32>| {
+                // On the way back, load the level the earlier pass rendered.
+                let load = previous.is_some_and(|l| l > level);
+                let (copies, size) = match previous {
+                    None => (u64::from(LEVELS - 1), total - bytes(level)),
+                    Some(l) if l == level => (0, 0),
+                    Some(l) if load => (2, bytes(l) + bytes(level)),
+                    Some(l) => (1, bytes(l)),
+                };
+                check(texture, level, load, copies, size);
             };
             for level in 1..LEVELS {
                 sample(&chain, level, (level > 1).then_some(level - 1));
             }
             sample(&chain, LEVELS - 1, Some(LEVELS - 1));
             sample(&chain, LEVELS - 2, Some(LEVELS - 1));
-            // A partial view cannot vouch for the rest of the image. Nor can the
-            // full shadow of a different image with the same shape.
-            sample(&partial, 1, None);
-            sample(&chain, 2, None);
+            // The descriptor names a level of the view. Count copies by the image's
+            // levels. Level 8 is stale. Clearing 1 in 0..2 leaves 0 up to date.
+            check(&partial, 1, false, 0, 0);
+            // In 1..4, clear 2, then load 3. The first needs 1, the second 2 and 3.
+            check(&shifted, 1, false, 1, bytes(1));
+            check(&shifted, 2, true, 2, bytes(2) + bytes(3));
+            // Widen to the whole image. Both levels 3 and 8 need refreshing.
+            check(&chain, 2, false, 2, bytes(3) + bytes(8));
+            // Another image forgets the lot. A first read of 0..2 and clear of
+            // level 1 leaves just 0 for the whole chain, whose clear supplies 3.
             sample(&other, 1, None);
-            sample(&chain, 3, None);
+            check(&partial, 1, false, 1, bytes(0));
+            check(
+                &chain,
+                3,
+                false,
+                u64::from(LEVELS - 2),
+                total - bytes(0) - bytes(3),
+            );
             let mut blit = cb.blit_command_encoder().expect("a blit");
             blit.copy_from_texture(
                 &green,
@@ -5111,7 +5133,9 @@ define internal void @_GLOBAL__sub_I_() section "air.static_init" {
             .expect("replace level zero");
             blit.end_encoding();
             sample(&chain, 1, None);
-            sample(&chain, 2, Some(1));
+            // Only the shifted view writes 2 after the blit. Its read of 1 has
+            // to see the green the previous draw wrote, checked below.
+            check(&shifted, 1, false, 1, bytes(1));
             let event = device.new_event().expect("an event");
             cb.encode_signal_event(&event, 1).expect("a signal");
             cb.encode_wait_for_event(&event, 1).expect("a wait");

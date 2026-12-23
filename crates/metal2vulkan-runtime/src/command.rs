@@ -408,8 +408,8 @@ pub(crate) struct Building {
     /// The drawables it presents, each with the consumer's semaphore its end signals and the
     /// acquisition generation it matched ([`CommandBuffer::present_drawable`]).
     presents: Vec<(Texture, vk::Semaphore, u64)>,
-    /// The last encoder in this segment left this shadow up to date at every level
-    /// except the one it rendered, alongside its heap placement key where placed on a heap.
+    /// The shadow the last encoder in this segment left up to date at the levels
+    /// of a bit mask, alongside its heap placement key where placed on a heap.
     /// Its attachment keeps the image, shadow and placement alive.
     pub(crate) shadow_levels: Option<(vk::Image, u32, Option<usize>)>,
     /// What its commands did to the heap placements with links they touched (`crate::alias`),

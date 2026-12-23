@@ -17,7 +17,8 @@ A full rewrite: nothing of 0.1.0's API or command line remains.
 - **Runtime** (`metal2vulkan-runtime`): the Metal API on Vulkan. Devices, command queues and
   buffers, the encoders, buffers, textures, heaps, pipeline states, events and indirect command
   buffers run on a Vulkan device through `ash`. Consecutive render passes reading a mipmapped
-  attachment through a shadow can keep the levels neither pass renders. A render pass into an
+  attachment through a shadow can keep unchanged levels across views of part or all of
+  the mip chain. A render pass into an
   `RGB8_444_2P` or `RGB8_420_2P` texture over a surface's two planes renders through an image of
   16-bit floats. An explicit converted YCbCr render target can store through a copy when a
   plane's linear tiling lacks storage.

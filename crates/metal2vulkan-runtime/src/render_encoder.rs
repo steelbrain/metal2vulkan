@@ -644,7 +644,7 @@ struct ShadowRead {
 }
 
 impl ShadowRead {
-    /// A read of every level of a single-layer image, with no other way to write
+    /// A read of whole levels of a single-layer image, with no other way to write
     /// its texels through a buffer or surface. Heap-placed textures stay eligible
     /// because `Building::aliases` invalidates `shadow_levels` whenever another
     /// placement writes or an alias move runs.
@@ -653,7 +653,6 @@ impl ShadowRead {
         !self.own_pixel
             && self.areas.len() > 1
             && t.descriptor().texture_type == crate::TextureType::Type2D
-            && self.areas.len() == t.whole().level_count as usize
             && t.whole().layer_count == 1
             && t.backing() == crate::TextureBacking::Texture
             && !t.metal_usage().contains(crate::TextureUsage::SHADER_WRITE)
@@ -4355,15 +4354,28 @@ impl RenderCommandEncoder {
                 false => s.held.plan(&reading),
             });
         }
-        // The previous pass could change its rendered level, and this pass's load
-        // can change the new one. Leave both to the usual copy or clear. The shadow
-        // already holds the rest, including levels the bounded area lists forget.
+        // The first draw plans one whole area per level of the view. A bit
+        // names the image's level, so two views need not start or end alike.
+        // An image has at most 32 levels (its dimensions are u32, texture::shape).
+        let mut kept = 0;
         if pyramid {
             let previous = self.building().shadow_levels;
             let s = &self.shadowed[0];
-            if let Some((_, last, _)) = previous.filter(|&(shadow, _, _)| shadow == s.shadow) {
-                planned[0].retain(|p| p.area.level == last || p.area.level == s.rendered.0);
+            if let Some((_, levels, _)) = previous.filter(|&(shadow, _, _)| shadow == s.shadow) {
+                kept = levels;
             }
+            // The pass's load can change this level. Leave it to the usual copy
+            // or clear and keep it out of the levels the next pass can trust.
+            kept &= !(1 << s.rendered.0);
+            planned[0].retain(|p| {
+                if p.area.level == s.rendered.0 {
+                    return true;
+                }
+                let bit = 1 << p.area.level;
+                let copy = kept & bit == 0;
+                kept |= bit;
+                copy
+            });
         }
         if planned.iter().all(Vec::is_empty) {
             return Ok(());
@@ -4507,7 +4519,7 @@ impl RenderCommandEncoder {
         })?;
         self.opens_pass = true;
         if pyramid {
-            self.shadowed[0].held.pyramid = true;
+            self.shadowed[0].held.pyramid = kept;
         }
         Ok(())
     }
@@ -7938,8 +7950,8 @@ impl RenderCommandEncoder {
         }
         // Read off the pass, which goes back below.
         building.shadow_levels = match self.shadowed.as_slice() {
-            [s] if s.held.pyramid && !(s.placement.is_some() && self.wrote_over(s.hazard)) => {
-                Some((s.shadow, s.rendered.0, s.placement))
+            [s] if s.held.pyramid != 0 && !(s.placement.is_some() && self.wrote_over(s.hazard)) => {
+                Some((s.shadow, s.held.pyramid, s.placement))
             }
             _ => None,
         };
