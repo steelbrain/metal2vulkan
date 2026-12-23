@@ -1073,12 +1073,7 @@ impl Ser<'_> {
                                 let index = Decoration::InputAttachmentIndex;
                                 self.decorate(w, id, index, &[color])?;
                             }
-                            // Two Metal buffer slots may be bound to the same memory, so every
-                            // writable view of a Metal buffer is `Aliased`.
-                            if (slot.kind == ResourceKind::Buffer
-                                && gv.class == StorageClass::StorageBuffer)
-                                || storage.aliased.contains(g)
-                            {
+                            if storage.aliased.contains(g) {
                                 self.decorate(w, id, Decoration::Aliased, &[])?;
                             }
                             if storage.read_only.contains(g) {

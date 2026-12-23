@@ -76,6 +76,9 @@ pub struct ModuleBuilder {
     volatile: BTreeSet<GlobalId>,
     /// Buffer bindings whose memory nothing in the module writes (`ModuleBuilder::unwritten_buffer`).
     unwritten_buffers: BTreeSet<ResourceSlot>,
+    /// Buffer bindings whose memory no other binding or address reaches
+    /// (`ModuleBuilder::unaliased_buffer`).
+    unaliased_buffers: BTreeSet<ResourceSlot>,
     /// Storage image arrays whose elements no other array reaches (`ModuleBuilder::apart`).
     apart: BTreeSet<GlobalId>,
     /// The enabling capability lowering chose for a builtin whose registry offers alternatives
@@ -321,7 +324,7 @@ impl ModuleBuilder {
             + tree_bytes(self.volatile.len(), std::mem::size_of::<GlobalId>())
             + tree_bytes(self.apart.len(), std::mem::size_of::<GlobalId>())
             + tree_bytes(
-                self.unwritten_buffers.len(),
+                self.unwritten_buffers.len() + self.unaliased_buffers.len(),
                 std::mem::size_of::<ResourceSlot>(),
             )
             + tree_bytes(
@@ -858,6 +861,13 @@ impl ModuleBuilder {
         self.unwritten_buffers.insert(sym);
     }
 
+    /// State that no other binding and no address reaches the memory bound at buffer binding `sym`
+    /// (its Metal argument is unaliased). The serializer leaves `Aliased` off its storage view where
+    /// the module has one of it (`spirv::serialize`).
+    pub fn unaliased_buffer(&mut self, sym: ResourceSlot) {
+        self.unaliased_buffers.insert(sym);
+    }
+
     /// State that the module reaches no element of storage image array `global` through another of
     /// its arrays too, whatever their formats: the serializer decorates neither `Aliased` for the
     /// other's sake (`spirv::serialize`).
@@ -1288,6 +1298,7 @@ impl ModuleBuilder {
             coherent,
             volatile: self.volatile,
             unwritten_buffers: self.unwritten_buffers,
+            unaliased_buffers: self.unaliased_buffers,
             apart: self.apart,
             enabling: self.enabling,
             non_uniform: self.non_uniform,

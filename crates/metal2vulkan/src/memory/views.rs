@@ -4,8 +4,9 @@
 //! `StorageBuffer` block `{ u32 words[]; }` (std430, `ArrayStride` 4). It is valid on every
 //! profile, reads and writes every leaf through word composition (`memory::leaf`), and its
 //! `OpArrayLength` is the bound range in words, so the padded byte size is available to the
-//! in-shader containment check. The serializer decorates it `Aliased`: two Metal buffer slots may
-//! be bound to the same memory.
+//! in-shader containment check. The serializer decorates it `Aliased` (two Metal buffer slots may
+//! be bound to the same memory) unless it is the only view of an argument the AIR declares
+//! unaliased (`ModuleBuilder::unaliased_buffer`).
 //!
 //! A slot may also have **narrow views** ([`NarrowView`]): `StorageBuffer { u16[] }` and `{
 //! u8[] }` blocks at the slot's binding (`ModuleBuilder::resource_view`), declared only where the
@@ -272,7 +273,7 @@ impl UnitViews {
 
 /// Declare the `uvecN` view (`N = lanes`, 2 or 4) of `slot`, whose word view [`declare`]
 /// declared: `StorageBuffer { uvecN[] }` (std430, `ArrayStride` `4N`). The serializer decorates it
-/// `Aliased` as every storage view of a Metal buffer.
+/// and the word view `Aliased`: they are one memory.
 pub fn declare_vec(mb: &mut ModuleBuilder, slot: SlotRef, lanes: u32) -> BResult<VecView> {
     let sym = binding_symbol(slot);
     let u32_ty = u32_type(mb)?;

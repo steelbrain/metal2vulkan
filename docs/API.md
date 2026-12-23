@@ -3871,6 +3871,11 @@ named states the rule in full.
   writes it through another argument or pointer may read those bytes as they were before its own
   writes, where the device reads read-only memory through another path (RADV reads a uniform
   address of it with a scalar load). The attribute states that no other argument reaches that memory.
+  An unaliased argument a kernel writes is taken at the same word where the device binds its buffers:
+  the only view of such an argument is not decorated `Aliased` (the views of two element widths of
+  one buffer are), so a dispatch that binds one memory to two arguments and writes it through one of
+  them may read the other's bytes as they were before its own writes, unless the kernel loads or
+  stores a pointer that may be the argument's own address.
   Loads that one block of any function makes at neighbouring constant offsets of such an argument,
   reached by its device address, are read together, up to 64 bytes from one pointer: from the first
   word they read to the last, with any words between them.

@@ -822,6 +822,9 @@ pub struct AccessPlan {
     /// (`psb::PsbMem::read_only`), so the device may read them as read-only memory (on RADV a
     /// uniform read is a scalar load).
     pub unwritten: BTreeSet<usize>,
+    /// Memory-plan slots read or written through a storage view whose memory no other argument and
+    /// no pointer reaches ([`unaliased_slots`]): the only view of one is not decorated `Aliased`.
+    pub unaliased: BTreeSet<usize>,
     /// The loads of a block at neighbouring constant offsets, read from one pointer ([`joined`]).
     pub joined: joined::Joined,
     /// Memory-plan slots reached under the identity domains from their address as it is, each
@@ -1359,6 +1362,7 @@ fn place_slots(cx: &mut SelectCx<'_>, m: &mut Meter) -> Result<Vec<Option<SlotCh
     sourced.sort_by_key(|p| p.slot.index);
     cx.families.access.pulled = sourced;
     cx.families.access.unwritten = unwritten_slots(cx, &lowering, &sources);
+    cx.families.access.unaliased = unaliased_slots(cx, &lowering, &sources);
     cx.families.access.slots = lowering;
     cx.families.access.psb_units = psb::narrow_units(p);
     Ok(slots)
@@ -1441,6 +1445,35 @@ fn unwritten_slots(
                 && !sources.contains(&plan.slot)
                 && !plan.atomic
                 && !cx.families.access.ordered.contains(&i)
+        })
+        .map(|(i, _)| i)
+        .collect()
+}
+
+/// The memory-plan slots reached through a storage view (`lowering`) whose memory nothing but the
+/// slot reaches: a plain buffer argument the AIR declares unaliased ([`BUFFER_NO_ALIAS`]) whose
+/// address no access may come back as (`SlotPlan::wide`). A store to another argument leaves it as
+/// it was, and a store to it leaves the others. A buffer-table element and a pulled fetch's source
+/// are left out.
+fn unaliased_slots(
+    cx: &SelectCx<'_>,
+    lowering: &[Option<SlotLowering>],
+    sources: &[SlotRef],
+) -> BTreeSet<usize> {
+    if cx.entry.module.func(cx.entry.func).is_none() {
+        return BTreeSet::new();
+    }
+    cx.memory
+        .slots
+        .iter()
+        .zip(lowering)
+        .enumerate()
+        .filter(|&(_, (plan, l))| {
+            matches!(l, Some(SlotLowering::View))
+                && plan.element.is_none()
+                && !(plan.wide.read || plan.wide.write)
+                && !sources.contains(&plan.slot)
+                && unaliased(cx.entry, plan.param)
         })
         .map(|(i, _)| i)
         .collect()
@@ -1585,8 +1618,14 @@ pub fn declare(
             (Some(c), Some(SlotLowering::View)) => Some(views::declare_in(mb, c.slot, words)?),
             _ => None,
         };
-        if let (Some(c), Some(_), true) = (s, view, plan.families.access.unwritten.contains(&i)) {
-            mb.unwritten_buffer(views::binding_symbol(c.slot));
+        if let (Some(c), Some(_)) = (s, view) {
+            let binding = views::binding_symbol(c.slot);
+            if plan.families.access.unwritten.contains(&i) {
+                mb.unwritten_buffer(binding);
+            }
+            if plan.families.access.unaliased.contains(&i) {
+                mb.unaliased_buffer(binding);
+            }
         }
         d.views.push(view);
         let units = plan

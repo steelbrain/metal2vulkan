@@ -27,8 +27,11 @@
 //!
 //! Two variables that reach one memory must both be `Aliased` where the module writes it: without
 //! it a consumer may assume the write reaches nothing the other variable reads (SPIR-V 2.18.2), and
-//! take a read after a texture atomic for an equal one before it. A Metal buffer's views say so
-//! where they are declared. Of set 1's arrays, those of one shape and numeric type may hold one
+//! take a read after a texture atomic for an equal one before it. A Metal buffer's views are
+//! `Aliased`, since two slots may be bound to one memory, but for the only view of a binding the
+//! lowering states to be reached through no other (`ModuleBuilder::unaliased_buffer`): a store to
+//! another buffer leaves what it holds, so a consumer may keep a value it read before the store.
+//! Of set 1's arrays, those of one shape and numeric type may hold one
 //! texture at an element (`lower::texture::slot`): a texture atomic's `R32ui` or `R32i` array and
 //! the formatless array the same textures are read and written through. The others hold, at any
 //! element, a texture no access of these may reach, and stay undecorated, as an array does that the
@@ -62,7 +65,8 @@ pub(super) struct Decorated {
     /// bindings nothing writes; of a compute module, the variables of its unwritten buffer bindings
     /// that nothing writes.
     pub(super) read_only: BTreeSet<GlobalId>,
-    /// `Aliased`: the storage image arrays, two or more, that may hold one texture the module
+    /// `Aliased`: the storage views of a Metal buffer, the only view of an unaliased binding
+    /// excepted, and the storage image arrays, two or more, that may hold one texture the module
     /// writes through one of them.
     pub(super) aliased: BTreeSet<GlobalId>,
 }
@@ -115,6 +119,8 @@ pub(super) fn decorated(m: &TypedModule) -> BResult<Decorated> {
     let mut resources: Vec<(GlobalId, Kind, ResourceSlot)> = Vec::new();
     // The storage images by the textures they may hold.
     let mut images: BTreeMap<ResourceSlot, Vec<GlobalId>> = BTreeMap::new();
+    // The storage views of each Metal buffer.
+    let mut buffers: BTreeMap<ResourceSlot, Vec<GlobalId>> = BTreeMap::new();
     let mut asked = false;
     for (i, g) in m.globals.iter().enumerate() {
         let GlobalKind::Resource(slot) = g.kind else {
@@ -129,9 +135,17 @@ pub(super) fn decorated(m: &TypedModule) -> BResult<Decorated> {
             let g = GlobalId::new(i);
             resources.push((g, kind, slot));
             asked |= !compute || m.unwritten_buffers.contains(&slot);
+            if slot.kind == ResourceKind::Buffer && kind == Kind::Buffer {
+                buffers.entry(slot).or_default().push(g);
+            }
             if kind == Kind::Image && !m.apart.contains(&g) {
                 images.entry(textures(kind, slot)).or_default().push(g);
             }
+        }
+    }
+    for (slot, views) in buffers {
+        if views.len() > 1 || !m.unaliased_buffers.contains(&slot) {
+            out.aliased.extend(views);
         }
     }
     images.retain(|_, held| held.len() > 1);

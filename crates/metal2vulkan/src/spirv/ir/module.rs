@@ -1524,6 +1524,11 @@ pub struct TypedModule {
     /// walk finds no write to the binding.
     pub(in crate::spirv) unwritten_buffers:
         std::collections::BTreeSet<crate::pipeline::sym::ResourceSlot>,
+    /// Buffer bindings whose memory no other binding or address reaches
+    /// (`ModuleBuilder::unaliased_buffer`): the storage view of one that has a single view is not
+    /// decorated `Aliased`.
+    pub(in crate::spirv) unaliased_buffers:
+        std::collections::BTreeSet<crate::pipeline::sym::ResourceSlot>,
     /// Storage image arrays whose elements the module reaches through no other array
     /// (`ModuleBuilder::apart`).
     pub(in crate::spirv) apart: std::collections::BTreeSet<GlobalId>,
