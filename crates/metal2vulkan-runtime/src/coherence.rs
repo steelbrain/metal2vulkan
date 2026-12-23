@@ -197,15 +197,13 @@ pub(crate) struct Ranges {
 
 impl Ranges {
     /// Of a recording: each buffer and texture it keeps (`kept`), each heap's block it keeps
-    /// (`blocks`: written, where Shared), each block declared read (`read_blocks`: reached, not
-    /// written), and what its commands may write (`writes`); where a command may write through
-    /// something other than its bound slots (`writes_unbound`), every texture over a Shared
-    /// buffer in an image of its own it keeps counts as written. `None` where it reaches no
-    /// Shared memory.
+    /// (`ByKind::blocks`: written, where Shared), each block declared read
+    /// (`ByKind::read_blocks`: reached, not written), and what its commands may write (`writes`);
+    /// where a command may write through something other than its bound slots (`writes_unbound`),
+    /// every texture over a Shared buffer in an image of its own it keeps counts as written.
+    /// `None` where it reaches no Shared memory.
     pub(crate) fn of(
         kept: &crate::kept::ByKind,
-        blocks: &[Arc<crate::memory::Block>],
-        read_blocks: &[Arc<crate::memory::Block>],
         writes: &Writes,
         writes_unbound: bool,
         atom: u64,
@@ -213,13 +211,13 @@ impl Ranges {
         use crate::buffer::BufferObject;
         use crate::texture::TextureObject;
         let mut written = writes.ranges.clone();
-        let heaps = (blocks.iter())
+        let heaps = (kept.blocks.iter())
             .filter_map(|block| Range::of_block(&block.memory, 0, block.memory.len, atom));
         written.extend(heaps);
         let mut reached: Vec<Range> = (kept.buffers.iter())
             .filter_map(|buffer| buffer.shared_range(atom))
             .collect();
-        let read_heaps = (read_blocks.iter())
+        let read_heaps = (kept.read_blocks.iter())
             .filter_map(|block| Range::of_block(&block.memory, 0, block.memory.len, atom));
         reached.extend(read_heaps);
         for texture in kept.textures.iter() {

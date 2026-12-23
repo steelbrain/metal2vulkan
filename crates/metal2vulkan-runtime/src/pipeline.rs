@@ -695,19 +695,6 @@ impl Twins {
     }
 }
 
-impl crate::kept::Handle for Arc<Listed> {
-    /// The variant itself.
-    type Kept = Arc<Listed>;
-
-    fn object(&self) -> &Arc<Listed> {
-        self
-    }
-
-    fn address_of(object: &Arc<Listed>) -> usize {
-        Arc::as_ptr(object) as usize
-    }
-}
-
 impl More {
     fn pending(&self, key: Key<'_>) -> Option<usize> {
         (self.pending.iter()).position(|making| making.variant.key() == key)
@@ -3183,20 +3170,6 @@ impl PipelineInner {
             }
         }
         made.map(Some)
-    }
-}
-
-impl crate::kept::Handle for Arc<Compiled> {
-    /// The content itself: a command buffer that dispatched a variant keeps it
-    /// ([`PipelineInner::variant`]), which its state may let go: it keeps its last two.
-    type Kept = Arc<Compiled>;
-
-    fn object(&self) -> &Arc<Compiled> {
-        self
-    }
-
-    fn address_of(object: &Arc<Compiled>) -> usize {
-        Arc::as_ptr(object) as usize
     }
 }
 

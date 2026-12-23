@@ -602,16 +602,11 @@ impl LastDraw {
 pub(crate) struct Gpu {
     pub(crate) recorder: Option<Recorder>,
     pub(crate) segments: Vec<Segment>,
-    /// Each heap's block the commands use (`useHeap:`), once: a block released meanwhile is
-    /// reused only after the command buffer retires.
-    pub(crate) blocks: Vec<Arc<Block>>,
-    /// Each block declared read ([`CommandBuffer::declare_read_block`]), once, kept until the
-    /// command buffer retires: reached, and not written (`crate::coherence`).
-    pub(crate) read_blocks: Vec<Arc<Block>>,
     /// The buffers, textures, sampler states and pipeline states the encoders bound, declared or
-    /// copied, once each, kept until the command buffer retires: a buffer's block and device copy
-    /// with it, and a texture's and a sampler's elements of set 1 stay theirs while work may read
-    /// them (`crate::kept`).
+    /// copied, the blocks of the heaps they use and what their passes began through, once each,
+    /// kept until the command buffer retires: a buffer's block and device copy with it, and a
+    /// texture's and a sampler's elements of set 1 stay theirs while work may read them
+    /// (`crate::kept`).
     pub(crate) kept: ByKind,
     /// The dynamic state its current `VkCommandBuffer` holds, as its render encoders recorded it.
     pub(crate) dynamic: Dynamic,
@@ -639,9 +634,6 @@ pub(crate) struct Gpu {
     /// Its executions of indirect command buffers' layouts and preprocess regions, each region
     /// given back to the device's pool as it retires (`crate::indirect`).
     pub(crate) executed: Vec<crate::indirect::Executed>,
-    /// The render pass objects and framebuffers its passes began through, on a device without
-    /// the attachment feedback loop (`crate::render_pass`).
-    pub(crate) render_passes: Vec<Arc<crate::render_pass::BegunHeld>>,
     /// The occlusion queries of its render encoders' visibility results, from pools of its own,
     /// each given back to the device as it retires (`crate::visibility`).
     pub(crate) queries: Queries,
@@ -664,8 +656,8 @@ pub(crate) struct Gpu {
     pub(crate) unbound: Option<Unbound>,
 }
 
-/// What makes a command buffer reach a resource past the objects it keeps ([`Gpu::kept`],
-/// [`Gpu::blocks`]): a resource no encoder call named, through an address or a resource ID that
+/// What makes a command buffer reach a resource past the objects it keeps ([`Gpu::kept`]): a
+/// resource no encoder call named, through an address or a resource ID that
 /// memory holds. A release waits for every such command buffer committed before it, and for no
 /// other (`crate::memory::Wait`): what a command buffer keeps is not released before it retires.
 /// These are every path that sets [`Gpu::unbound`], and [`Building::reaches_unbound`] is the one
@@ -722,13 +714,14 @@ const SEGMENTS_KEPT: usize = 4;
 const EXECUTIONS_KEPT: usize = 16;
 
 /// What [`KEPT_BOUND`] counts of a record beside [`Gpu::kept`]: itself, its segments, its
-/// executions and its five lists of handles.
+/// executions and its lists of the textures over a Managed buffer and of images.
 const _: () = assert!(
     size_of::<Gpu>() - size_of::<ByKind>()
         + SEGMENTS_KEPT * size_of::<Segment>()
         + EXECUTIONS_KEPT * size_of::<crate::indirect::Executed>()
-        + 5 * KEPT_BOUND * size_of::<usize>()
-        <= 12 << 10
+        + KEPT_BOUND * size_of::<(Arc<TextureInner>, bool)>()
+        + KEPT_BOUND * size_of::<Arc<Image>>()
+        <= 10 << 10
 );
 
 impl Gpu {
@@ -738,8 +731,6 @@ impl Gpu {
         let Gpu {
             recorder,
             segments,
-            blocks,
-            read_blocks,
             kept,
             dynamic: _,
             ring,
@@ -748,7 +739,6 @@ impl Gpu {
             images,
             fences,
             executed,
-            render_passes,
             queries,
             sets,
             input_sets,
@@ -757,13 +747,10 @@ impl Gpu {
             unbound,
         } = self;
         empty(segments, SEGMENTS_KEPT);
-        empty(blocks, KEPT_BOUND);
-        empty(read_blocks, KEPT_BOUND);
         empty(managed_imaged, KEPT_BOUND);
         empty(images, KEPT_BOUND);
         fences.clear();
         empty(executed, EXECUTIONS_KEPT);
-        empty(render_passes, KEPT_BOUND);
         kept.clear();
         *copy_in_only = false;
         *coherence = None;
@@ -1388,7 +1375,7 @@ impl CommandBuffer {
         if building.writes_unbound {
             return true;
         }
-        if building.gpu.blocks.iter().any(|b| b.memory.id == id) {
+        if (building.gpu.kept.blocks.iter()).any(|b| b.memory.id == id) {
             return true;
         }
         building.gpu.kept.wrote_blocks.contains(id.0)
@@ -1947,14 +1934,7 @@ impl Building {
         let writes_unbound = self.writes_unbound;
         let gpu = &mut self.gpu;
         if let Some(held) = &mut gpu.coherence {
-            let reach = Ranges::of(
-                &gpu.kept,
-                &gpu.blocks,
-                &gpu.read_blocks,
-                &held.writes,
-                writes_unbound,
-                held.atom,
-            );
+            let reach = Ranges::of(&gpu.kept, &held.writes, writes_unbound, held.atom);
             held.reach = reach.map(Arc::new);
             if let (Some(reach), Some(coherence)) = (&held.reach, &core.coherence) {
                 coherence.committed(reach);
@@ -3045,10 +3025,10 @@ impl Building {
     /// part of the ring (`bytes`), that part is held until both retired.
     pub(crate) fn carry(&mut self, before: &mut Building, bytes: bool) {
         self.gpu.fences.carry(&before.gpu.fences);
-        for block in &before.gpu.blocks {
+        for block in before.gpu.kept.blocks.iter() {
             self.keep_block(block);
         }
-        for block in &before.gpu.read_blocks {
+        for block in before.gpu.kept.read_blocks.iter() {
             self.keep_read_block(block);
         }
         if bytes {
@@ -3203,10 +3183,7 @@ impl Building {
 
     /// Keeps what a pass began through (`crate::render_pass`) until the command buffer retires.
     pub(crate) fn keep_render_pass(&mut self, held: &Arc<crate::render_pass::BegunHeld>) {
-        let kept = &mut self.gpu.render_passes;
-        if !kept.iter().rev().any(|k| Arc::ptr_eq(k, held)) {
-            kept.push(Arc::clone(held));
-        }
+        self.gpu.kept.render_passes.hold(held);
     }
 
     /// Keeps an execution's layout and preprocess region until the command buffer retires.
@@ -3237,10 +3214,7 @@ impl Building {
     /// Keeps `block` until the command buffer retires, handed over by the current segment's
     /// submission part where another API shares it ([`Segment::handed`]).
     pub(crate) fn keep_block(&mut self, block: &Arc<Block>) {
-        let blocks = &mut self.gpu.blocks;
-        if !blocks.iter().rev().any(|kept| Arc::ptr_eq(kept, block)) {
-            blocks.push(Arc::clone(block));
-        }
+        self.gpu.kept.blocks.hold(block);
         // SAFETY: hold, then note: the command buffer's blocks keep `block` now, until it retires
         // or drops.
         unsafe { self.hand_block(block) };
@@ -3259,10 +3233,7 @@ impl Building {
     /// Keeps `block`, which the commands may read and write none of, until the command buffer
     /// retires ([`CommandBuffer::declare_read_block`]).
     pub(crate) fn keep_read_block(&mut self, block: &Arc<Block>) {
-        let blocks = &mut self.gpu.read_blocks;
-        if !blocks.iter().rev().any(|kept| Arc::ptr_eq(kept, block)) {
-            blocks.push(Arc::clone(block));
-        }
+        self.gpu.kept.read_blocks.hold(block);
         // SAFETY: hold, then note: the command buffer's read blocks keep `block` now, until it
         // retires or drops.
         unsafe { self.hand_block(block) };

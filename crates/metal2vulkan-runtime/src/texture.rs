@@ -849,19 +849,6 @@ pub(crate) struct AttachmentView {
     view: vk::ImageView,
 }
 
-impl crate::kept::Handle for Arc<AttachmentView> {
-    /// The view itself.
-    type Kept = Arc<AttachmentView>;
-
-    fn object(&self) -> &Arc<AttachmentView> {
-        self
-    }
-
-    fn address_of(object: &Arc<AttachmentView>) -> usize {
-        Arc::as_ptr(object) as usize
-    }
-}
-
 /// A texture's attachment views, each with the number of the last take that found or made it,
 /// and the number of the next take. At most [`attachment_bound`] of them: a view made past it
 /// first evicts the least recently taken views no command buffer holds, to the reaper, until the
