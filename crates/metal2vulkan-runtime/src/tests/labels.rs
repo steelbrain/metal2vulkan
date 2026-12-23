@@ -558,6 +558,7 @@ labels! {
     FailedDeviceIdleWait = "failed_device_idle_wait",
     FailedIdleWait = "failed_idle_wait",
     FailedRecordMaking = "failed_record_making",
+    FailedRecordMakingSurface = "failed_record_making_surface",
     FailedRecordMakingBeginTwice = "failed_record_making_begin_twice",
     FailedRecordMakingEndTwice = "failed_record_making_end_twice",
     FailedRecordSide = "failed_record_side",

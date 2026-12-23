@@ -6,7 +6,8 @@
 //! - Each site that records again, its begin or its end failing once: the work completes, the
 //!   device lives, one retry is counted (`Metrics::record_retries`), and every other count is the
 //!   one a run with no failure counts, so the recording thrown away counts nothing. The sites: an
-//!   exported block's making, its hand-over to the other API, and a command buffer's acquire of
+//!   exported block's making, its hand-over to the other API, an exported surface's, whose images
+//!   move out of the undefined layout ahead of it, and a command buffer's acquire of
 //!   such a block and release of it back (where the device exports a handle);
 //!   the upload begun for the copy-in of a texture over a Shared buffer in an image of its own (its
 //!   begin: nothing is recorded in it before the copies); the move of a heap texture from
@@ -27,8 +28,9 @@ use crate::tests::labels::Label;
 use crate::texture::TextureObject;
 use crate::{
     Block, Buffer, BufferLayout, CommandBuffer, CommandBufferError, CommandQueue, Device, Error,
-    ExportHandle, HeapRange, HostBytes, IndexClass, MemoryClass, Metrics, PixelFormat, Region,
-    StorageMode, Texture, TextureDescriptor, TexturePlace, TextureType, TextureUsage,
+    ExportHandle, HeapRange, HostBytes, IndexClass, MemoryClass, Metrics, PixelFormat, PlaneSpec,
+    Region, StorageMode, SurfaceForm, SurfaceSpec, Texture, TextureDescriptor, TexturePlace,
+    TextureType, TextureUsage,
 };
 use ash::vk;
 use std::sync::atomic::AtomicU32;
@@ -193,6 +195,36 @@ fn making(name: &str, device: &Device, _: u32, armed: Option<(Call, u32)>) -> Op
     arm(device, armed);
     let completed = block.wait_until_ready().is_ok();
     println!("failed record: {name}: an export of {handle:?}");
+    Some(Ran::since(device, &before, armed, completed))
+}
+
+/// An exported surface's making, of one plane made in place: as [`making`], after its image's move
+/// out of the undefined layout.
+fn making_surface(name: &str, device: &Device, _: u32, armed: Option<(Call, u32)>) -> Option<Ran> {
+    let handle = exported(name, device)?;
+    let queue = queue(device);
+    let mut arena = Arena::new(device);
+    flush(name, &queue, &mut arena);
+    let mut descriptor =
+        TextureDescriptor::new(TextureType::Type2D, PixelFormat::RGBA8Unorm, SIDE, SIDE);
+    descriptor.usage = TextureUsage::SHADER_READ;
+    let planes = [PlaneSpec {
+        descriptor,
+        index: None,
+        rows_below: 0,
+    }];
+    let spec = SurfaceSpec::new(handle, &planes);
+    let (surface, export) = (device.new_exported_surface(&spec))
+        .unwrap_or_else(|error| panic!("{name}: {handle:?}: {error}"));
+    if export.form != SurfaceForm::InPlace {
+        println!("SKIPPED: {name}: a surface of {handle:?} is no image on its own memory");
+        return None;
+    }
+    owe_nothing(name, device);
+    let before = device.counters().metrics();
+    arm(device, armed);
+    let completed = surface.wait_until_ready().is_ok();
+    println!("failed record: {name}: a surface of {handle:?}");
     Some(Ran::since(device, &before, armed, completed))
 }
 
@@ -509,6 +541,15 @@ fn lost(test: Label, scenario: Scenario, call: Call) {
 #[test]
 fn a_making_whose_recording_failed_once_records_again() {
     once(Label::FailedRecordMaking, making, &[Call::Begin, Call::End]);
+}
+
+#[test]
+fn a_surface_s_making_whose_recording_failed_once_records_again() {
+    once(
+        Label::FailedRecordMakingSurface,
+        making_surface,
+        &[Call::Begin, Call::End],
+    );
 }
 
 #[test]

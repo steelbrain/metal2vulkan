@@ -798,15 +798,24 @@ impl Upload {
         hand: Hand,
         hands: &mut Option<Recorder>,
     ) -> Result<Upload, DeviceLoss> {
-        record::retried(core, || Upload::handing(core, handed, hand, hands))
+        // A making's images move out of the undefined layout first, within the runtime's queue
+        // family, so that its release names the general layout. The moves are taken once, for
+        // whichever recording is submitted.
+        let moves = match hand {
+            Hand::Make => handed::moves(handed),
+            _ => Vec::new(),
+        };
+        record::retried(core, || Upload::handing(core, handed, hand, &moves, hands))
     }
 
-    /// One recording of [`hand_over`](Self::hand_over)'s upload, ended, and only then counted;
-    /// where a call fails, the upload begun retires, its command buffer spent in `hands`.
+    /// One recording of [`hand_over`](Self::hand_over)'s upload, `moves` ahead of the hand-over,
+    /// ended, and only then counted; where a call fails, the upload begun retires, its command
+    /// buffer spent in `hands`.
     fn handing(
         core: &Core,
         handed: &[Handed],
         hand: Hand,
+        moves: &[vk::ImageMemoryBarrier2<'static>],
         hands: &mut Option<Recorder>,
     ) -> Result<Upload, Error> {
         let recorder = match hands.take() {
@@ -822,14 +831,8 @@ impl Upload {
             record::barrier(device, upload.command, Reach::Commands);
             barriers += 1;
         }
-        // A making's images move out of the undefined layout first, within the runtime's queue
-        // family, so that its release names the general layout.
-        let moves = match hand {
-            Hand::Make => handed::moves(handed),
-            _ => Vec::new(),
-        };
         if !moves.is_empty() {
-            let dependency = vk::DependencyInfo::default().image_memory_barriers(&moves);
+            let dependency = vk::DependencyInfo::default().image_memory_barriers(moves);
             // SAFETY: the upload's command buffer is recording, and only the submit thread has
             // it; each image is the device's, held by the submission until it retires, undefined
             // and not yet used.
@@ -851,7 +854,7 @@ impl Upload {
             core.counters.count(Metric::UploadBarriers);
         }
         core.counters
-            .count_by(Metric::HomeMoves, home_moves(&moves) + home_moves(&images));
+            .count_by(Metric::HomeMoves, home_moves(moves) + home_moves(&images));
         core.counters.count_by(Metric::SubmitBarriers, barriers);
         core.counters.count(match acquire {
             true => Metric::ExternalAcquires,
