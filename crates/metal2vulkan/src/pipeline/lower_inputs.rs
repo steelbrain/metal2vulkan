@@ -724,7 +724,8 @@ pub struct LoweringInputs {
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct HeldColor {
     /// How the attachment takes each channel of a float output (red, green, blue, alpha; `None`
-    /// for a channel the format lacks), where its format converts it (a normalized, sRGB or small
+    /// for a channel the format lacks beside one the function rounds or blends), where its format
+    /// converts it (a normalized, sRGB or small
     /// float format) or the function blends it: a half-float channel's rule under
     /// `TextureWriteRoundingMode::NearestEven` ([`ChannelWrite::FloatNearestEven`]), which the
     /// function rounds itself, a 32-bit float shader-blended channel

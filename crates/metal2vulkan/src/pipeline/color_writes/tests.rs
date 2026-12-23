@@ -29,10 +29,10 @@ fn a_blended_32_bit_float_channel_is_the_devices() {
     let mut device_blends = 0;
     for (stem, dev) in crate::metal::format::tests::committed_devices() {
         let p = dev.profile();
-        for (pf, channels) in [
-            (PixelFormat::R32Float, 1),
-            (PixelFormat::RG32Float, 2),
-            (PixelFormat::RGBA32Float, 4),
+        for pf in [
+            PixelFormat::R32Float,
+            PixelFormat::RG32Float,
+            PixelFormat::RGBA32Float,
         ] {
             let map = |blend| {
                 let colors = [Some(attachment(pf, blend))];
@@ -43,11 +43,11 @@ fn a_blended_32_bit_float_channel_is_the_devices() {
                 )
             };
             let blended = map(Some(true));
-            let mut want = [None; 4];
-            for channel in want.iter_mut().take(channels) {
-                *channel = Some(ChannelWrite::Device);
-            }
-            assert_eq!(blended[&0].rules, want, "{stem} {pf:?}");
+            assert_eq!(
+                blended[&0].rules,
+                [Some(ChannelWrite::Device); 4],
+                "{stem} {pf:?}"
+            );
             device_blends += 1;
             assert!(map(None).is_empty(), "{stem} {pf:?} unblended");
             assert!(map(Some(false)).is_empty(), "{stem} {pf:?} one and zero");
@@ -163,7 +163,7 @@ fn float_32_bit_attachments_use_shader_blend_without_native_blend_support() {
     let (r1, r2) = (|x| [x, None, None, None], |x| [x, x, None, None]);
     let r3 = |x| [x, x, x, None];
     let rg = att(RG32, M::ALL, one, omsa, O::Add);
-    let (rg_w, rg_d) = (fb(one, omsa, O::Add, false), r2(dw));
+    let (rg_w, rg_d) = (fb(one, omsa, O::Add, false), [dw; 4]);
     let (add_w, add_a) = (fb(one, one, O::Add, false), fb(one, one, O::Add, true));
     let mut rgba = att(RGBA32, M::ALL, sa, F::DestinationAlpha, O::ReverseSubtract);
     rgba.source_alpha_blend_factor = F::SourceColor;
@@ -190,7 +190,7 @@ fn float_32_bit_attachments_use_shader_blend_without_native_blend_support() {
     chk(rg_un, ff, rg_fb);
     chk(att(RG32, M::GREEN, one, omsa, O::Add), ff, g_fb);
     chk(att(R32, M::ALL, one, omsa, O::Add), ff, r1(rg_w));
-    chk(att(R32, M::ALL, one, omsa, O::Add), ft, r1(dw));
+    chk(att(R32, M::ALL, one, omsa, O::Add), ft, [dw; 4]);
     chk(rgba, ff, rgba_fb);
     assert_eq!(cw(rgba, ff, &native), [dw; 4]);
     chk(rgba, tf, [dw; 4]);

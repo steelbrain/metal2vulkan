@@ -18,15 +18,17 @@
 //! function rounds itself keeps its rule ([`ChannelWrite::FloatNearestEven`]), a 32-bit float
 //! channel blended in the shader keeps its blend rule ([`ChannelWrite::FloatBlend`]), and every
 //! other channel is [`ChannelWrite::Device`], whose conversion the device makes, whatever the
-//! format, the blend or the device. So a fragment function linked into pipelines that differ only
-//! there compiles under one map, once: a sweep of blend states (one of them of factors one and
-//! zero) does, and so do formats whose writes lower to the same words, such as `BGRA8Unorm` and
-//! `RGBA16Float` at Metal's default rounding. What each pipeline's own attachments make of the
-//! outputs is the pipeline's, outside the shared module. Link notes it
-//! ([`conversion_notes`]): the device's conversion, the device's rounding of a blend, and the
-//! device's NaN in a half-float channel. It reads the function's float outputs
-//! (`StageIo::float_colors`) and its integer ones ([`past_channel_range`]). Whether a pipeline's attachment takes a rule of Metal's at all,
-//! which decides its blend of one and zero (`link::graphics`), is the pipeline's own
+//! format, the blend or the device. Where the function rounds and blends no channel of an
+//! attachment, the device converts all four in the map, the ones its format lacks too. So a
+//! fragment function linked into pipelines that differ only there compiles under one map, once: a
+//! sweep of blend states (one of them of factors one and zero) does, and so do formats whose
+//! writes lower to the same words, such as `BGRA8Unorm`, `R8Unorm` and `RGBA16Float` at Metal's
+//! default rounding. What each pipeline's own attachments make of the outputs is the pipeline's,
+//! outside the shared module. Link notes it ([`conversion_notes`]): the device's conversion, the
+//! device's rounding of a blend, and the device's NaN in a half-float channel. It reads the
+//! function's float outputs (`StageIo::float_colors`) and its integer ones
+//! ([`past_channel_range`]). Whether a pipeline's attachment takes a rule of Metal's at all, which
+//! decides its blend of one and zero (`link::graphics`), is the pipeline's own
 //! ([`takes_metal_rule`]).
 //!
 //! Under `TextureWriteRoundingMode::NearestEven` (Apple's `textureWriteRoundingMode` 2) Metal
@@ -105,7 +107,7 @@ pub(crate) fn held_colors(
                 .map(|&(_, at)| at);
             let rules = metal_rules(color, colors, modes, p).unwrap_or_default();
             let held = HeldColor {
-                rules: rules.map(|rule| rule.map(words)),
+                rules: words(rules),
                 form: color_form((color, c), plane, modes, p),
                 factors: second_output_lanes(c, p),
             };
@@ -370,17 +372,26 @@ fn float_shader_blend(
     ])
 }
 
-/// `rule` as far as it changes the fragment function's words (`lower::stage_io::color_write`):
+/// `rules` as far as they change the fragment function's words (`lower::stage_io::color_write`):
 /// the rule itself for a channel the function rounds to nearest even
 /// ([`ChannelWrite::FloatNearestEven`]) or blends in the shader ([`ChannelWrite::FloatBlend`]),
 /// and [`ChannelWrite::Device`] for every other rule. The device's conversion stores such a
 /// channel, and the function writes it as computed. A unorm, snorm or sRGB channel's rule, a
 /// small float's, a half-float channel's at Metal's default rounding, and one rounded after a
-/// blend of other factors all give the same words.
-fn words(rule: ChannelWrite) -> ChannelWrite {
-    match rule {
-        ChannelWrite::FloatNearestEven { .. } | ChannelWrite::FloatBlend { .. } => rule,
-        _ => ChannelWrite::Device,
+/// blend of other factors all give the same words. So does a channel the format lacks, which
+/// nothing stores: where the function rounds and blends none, all four are the device's.
+fn words(rules: [Option<ChannelWrite>; 4]) -> [Option<ChannelWrite>; 4] {
+    let own = |rule: &ChannelWrite| {
+        matches!(
+            rule,
+            ChannelWrite::FloatNearestEven { .. } | ChannelWrite::FloatBlend { .. }
+        )
+    };
+    let device = Some(ChannelWrite::Device);
+    if rules.iter().flatten().any(own) {
+        rules.map(|rule| rule.filter(own).or(rule.and(device)))
+    } else {
+        [rules.iter().flatten().next().and(device); 4]
     }
 }
 
