@@ -8227,11 +8227,10 @@ cache is answered compile-required on both.
   stage. One such state so holds back the vertex work of every pass on the device while it lives.
   Without unified image layouts it gains nothing: there the end of each pass moves its images home
   by a barrier that has every stage wait.
-  Measured against every stage waiting, in GPU time a frame. On an RX 7900 XTX (RADV, Mesa 26.3.2;
-  job 112615) 0.955 and 0.964 ms against 1.076 and 1.077 ms, 10.8% less. On a Radeon 780M (the
-  same driver; job 112462) 4.503 ms against 4.637 ms, 2.9% less, each side's 4 runs within 0.2%.
-  On an RTX 2080 (620.85.02; job 112404) and an Iris Xe (Mesa 26.2.6; job 112594) no change past
-  the runs' spread.
+  Measured against every stage waiting, in GPU time a frame. On an RX 7900 XTX (RADV, Mesa 26.3.2)
+  0.955 and 0.964 ms against 1.076 and 1.077 ms, 10.8% less. On a Radeon 780M (the same driver)
+  4.503 ms against 4.637 ms, 2.9% less, each side's 4 runs within 0.2%. On an RTX 2080 (620.85.02)
+  and an Iris Xe (Mesa 26.2.6) no change past the runs' spread.
 - Refused, as Metal's validation stops them: an attachment's texture made without `RenderTarget`
   usage, but a colour texture of one sample whose image has the attachment usage
   (`Refusal::AttachmentUsage`, Textures), a level or slice past its texture's
