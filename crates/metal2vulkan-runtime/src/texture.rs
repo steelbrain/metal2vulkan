@@ -6291,22 +6291,15 @@ fn linear_info<'a>(
     }
 }
 
-/// Why the device's linear image `image` of `bind`, a [`Bind::InPlace`], does not lie as the
-/// texture's bytes do, with its memory `requirements` and an allocation of its own required
-/// (`own`): its rows at another pitch, an attachment's backing past its reach, its place off
+/// Why the device's linear image `made` of `bind`, a [`Bind::InPlace`], does not lie as the
+/// texture's bytes do: its rows at another pitch, an attachment's backing past its reach, its place off
 /// its memory alignment, or its other memory requirements (another memory type, an allocation of
 /// its own, a size past the block); `None` where it lies there.
 ///
 /// # Safety
 ///
-/// `image` is the device's, linear, of one level and layer of a color format.
-unsafe fn unfit(
-    device: &ash::Device,
-    image: vk::Image,
-    requirements: &vk::MemoryRequirements,
-    own: bool,
-    bind: Bind,
-) -> Option<OverCause> {
+/// `made`'s image is the device's, linear, of one level and layer of a color format.
+unsafe fn unfit(device: &ash::Device, made: &Unbound, bind: Bind) -> Option<OverCause> {
     let Bind::InPlace {
         base,
         memory_types,
@@ -6325,8 +6318,9 @@ unsafe fn unfit(
         array_layer: 0,
     };
     // SAFETY: the caller's contract.
-    let layout = unsafe { device.get_image_subresource_layout(image, color) };
-    let memory_fits = !own
+    let layout = unsafe { device.get_image_subresource_layout(made.image, color) };
+    let requirements = &made.requirements;
+    let memory_fits = !made.own
         && requirements.memory_type_bits & memory_types != 0
         && at
             .checked_add(requirements.size)
@@ -6344,9 +6338,9 @@ unsafe fn unfit(
     }
 }
 
-/// Why the device's linear image of `bind`, a [`Bind::InPlace`], does not lie as the texture's
-/// bytes do, as [`make`] finds it ([`unfit`]): the image is made as `make` makes it, read and
-/// destroyed, never bound. `Ok` where it lies there.
+/// Why the device's image of `bind`, a [`Bind::InPlace`], does not lie as the texture's bytes do,
+/// as [`make`] finds it ([`unfit`], [`explicit_fit`]): the image is made as `make` makes it
+/// ([`Made::image`]), read and destroyed, never bound. `Ok` where it lies there.
 ///
 /// # Safety
 ///
@@ -6358,46 +6352,26 @@ unsafe fn in_place_fit(
     plan: &Plan,
     bind: Bind,
 ) -> Result<(), Unmade> {
-    let Bind::InPlace {
-        handle, dma_buf, ..
-    } = bind
-    else {
+    let Bind::InPlace { dma_buf, .. } = bind else {
         return Ok(());
     };
-    if let Some(fd) = dma_buf {
-        // SAFETY: the caller's contract.
-        return unsafe { explicit_fit(core, d, shape, plan, bind, fd) };
-    }
-    let device = &core.device;
-    let mut list = plan.format_list();
-    let mut external = vk::ExternalMemoryImageCreateInfo::default();
-    let info = linear_info(
-        image_info(d, shape, plan, &mut list),
-        plan,
-        handle,
-        &mut external,
-    );
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     core.fit_images.fetch_add(1, Ordering::Relaxed);
-    // SAFETY: the caller's contract: the device makes such an image.
-    let image =
-        unsafe { device.create_image(&info, None) }.map_err(Error::vulkan("vkCreateImage"))?;
-    let mut dedicated = vk::MemoryDedicatedRequirements::default();
-    let mut needs = vk::MemoryRequirements2::default().push_next(&mut dedicated);
-    let of = vk::ImageMemoryRequirementsInfo2::default().image(image);
-    // SAFETY: the image is the device's.
-    unsafe { device.get_image_memory_requirements2(&of, &mut needs) };
-    let requirements = needs.memory_requirements;
-    let own = dedicated.requires_dedicated_allocation != vk::FALSE;
-    // SAFETY: the image is the device's, linear, of one level and layer of a color format (a
-    // texture over a buffer's, `over_texel`).
-    let cause = unsafe { unfit(device, image, &requirements, own, bind) };
+    let mut trial = Made::default();
+    // SAFETY: the caller's contract.
+    let made = unsafe { trial.image(core, d, shape, plan, bind) };
+    let fit = made.and_then(|made| match dma_buf {
+        Some(fd) => explicit_fit(core, &made, bind, fd),
+        // SAFETY: the image is the device's, linear, of one level and layer of a color format (a
+        // texture over a buffer's, `over_texel`).
+        None => match unsafe { unfit(&core.device, &made, bind) } {
+            Some(cause) => Err(Unmade::Unfit(cause)),
+            None => Ok(()),
+        },
+    });
     // SAFETY: nothing else holds the image, which is bound to nothing.
-    unsafe { device.destroy_image(image, None) };
-    match cause {
-        Some(cause) => Err(Unmade::Unfit(cause)),
-        None => Ok(()),
-    }
+    unsafe { trial.destroy(core) };
+    fit
 }
 
 /// The one plane of the explicit `DRM_FORMAT_MOD_LINEAR` image of `bind`, where it is one
@@ -6445,14 +6419,16 @@ fn explicit_info<'a>(
         .push_next(explicit)
 }
 
-/// Whether the explicit `DRM_FORMAT_MOD_LINEAR` image of `bind`, a render target's, has its plane,
-/// as the device laid it (`laid`, [`explicit_image`]), end past its `reach` ([`in_reach`]): a
-/// store, a clear or a resolve may write back any byte of it ([`OverCause::RenderReach`]).
-fn explicit_past_reach(laid: &vk::SubresourceLayout, required: u64, bind: Bind) -> bool {
-    let Bind::InPlace { reach, .. } = bind else {
-        return false;
-    };
-    !in_reach(laid, required, reach)
+/// Whether the explicit `DRM_FORMAT_MOD_LINEAR` image `made` of `bind`, a render target's, has its
+/// plane, as the device laid it, end past its `reach` ([`in_reach`]): a store, a clear or a resolve
+/// may write back any byte of it ([`OverCause::RenderReach`]).
+fn explicit_past_reach(made: &Unbound, bind: Bind) -> bool {
+    match (made.laid, bind) {
+        (Some(laid), Bind::InPlace { reach, .. }) => {
+            !in_reach(&laid, made.requirements.size, reach)
+        }
+        _ => false,
+    }
 }
 
 /// The count of live allocations a texture's own import of a dma-buf is held to: the device's
@@ -6623,55 +6599,25 @@ pub(crate) fn misread_pitch(row_pitch: u64, rows: u64, texel: u64) -> bool {
     (row_pitch.checked_mul(rows)).is_none_or(|bytes| !bytes.is_multiple_of(slice))
 }
 
-/// Why the explicit `DRM_FORMAT_MOD_LINEAR` image of `bind` would not lie in place, as
-/// [`Made::make`] finds it: its plane ends past the dma-buf, or the driver refuses it or lays it
-/// elsewhere ([`OverCause::PlaneLayout`], [`explicit_image`]); its plane as laid ends past a
-/// render target's reach ([`OverCause::RenderReach`]); its size passes the dma-buf's import, or no
-/// memory type both the fd and the image take ([`OverCause::ImageMemory`]); its own import would
-/// pass the over imports' bound or the allocation bound, or would find no fd to spare for its
+/// Why the explicit `DRM_FORMAT_MOD_LINEAR` image `made` of `bind` would not lie in place over the
+/// dma-buf of the open `fd`, as [`Made::make`] finds it past its making: its plane as laid ends
+/// past a render target's reach ([`OverCause::RenderReach`]); its size passes the dma-buf's import,
+/// or no memory type both the fd and the image take ([`OverCause::ImageMemory`]); its own import
+/// would pass the over imports' bound or the allocation bound, or would find no fd to spare for its
 /// duplicate of the dma-buf's fd ([`OverCause::Allocations`], [`over_import_bound`],
-/// [`over_import_max`], [`crate::import::duplicate`]). The image is made, read and destroyed,
-/// never bound; the duplicate is made and closed. `Ok` where it lies there.
-///
-/// # Safety
-///
-/// As [`make`]; `fd` is open.
-unsafe fn explicit_fit(
-    core: &Core,
-    d: &TextureDescriptor,
-    shape: &Shape,
-    plan: &Plan,
-    bind: Bind,
-    fd: i32,
-) -> Result<(), Unmade> {
+/// [`over_import_max`], [`crate::import::duplicate`]), which is made and closed here. `Ok` where it
+/// lies there.
+fn explicit_fit(core: &Core, made: &Unbound, bind: Bind, fd: i32) -> Result<(), Unmade> {
     let Bind::InPlace { block_len, .. } = bind else {
         return Ok(());
     };
-    let device = &core.device;
-    let mut list = plan.format_list();
-    let mut external = vk::ExternalMemoryImageCreateInfo::default();
-    let planes = explicit_planes(bind);
-    let mut explicit = vk::ImageDrmFormatModifierExplicitCreateInfoEXT::default();
-    let info = explicit_info(
-        image_info(d, shape, plan, &mut list),
-        plan,
-        &planes,
-        &mut external,
-        &mut explicit,
-    );
-    // SAFETY: the caller's contract: the device's queries offer the modifier's image.
-    let (image, laid) = unsafe { explicit_image(core, &info, bind, plan.unit) }?;
-    // SAFETY: the image is the device's.
-    let requirements = unsafe { device.get_image_memory_requirements(image) };
-    let past = explicit_past_reach(&laid, requirements.size, bind);
-    // SAFETY: nothing else holds the image, which is bound to nothing.
-    unsafe { device.destroy_image(image, None) };
+    let requirements = &made.requirements;
     let types = dma_buf_types(core, fd)?;
     let max = u64::from(over_import_max(core));
     let counters = &core.counters;
     let bound = counters.live(Gauge::OverImports) >= over_import_bound(core)
         || counters.live(Gauge::Blocks) >= max;
-    if past {
+    if explicit_past_reach(made, bind) {
         Err(Unmade::Unfit(OverCause::RenderReach))
     } else if requirements.size > block_len || types & requirements.memory_type_bits == 0 {
         Err(Unmade::Unfit(OverCause::ImageMemory))
@@ -7106,18 +7052,34 @@ struct Made {
     views: Vec<vk::ImageView>,
 }
 
+/// An image [`Made::image`] made, bound to nothing.
+struct Unbound {
+    image: vk::Image,
+    usage: vk::ImageUsageFlags,
+    requirements: vk::MemoryRequirements,
+    /// The device requires an allocation of its own for it.
+    own: bool,
+    /// The plane of an explicit `DRM_FORMAT_MOD_LINEAR` image, as the device laid it
+    /// ([`explicit_image`]); `None` for any other image.
+    laid: Option<vk::SubresourceLayout>,
+    /// The nanoseconds its create took.
+    created: u64,
+}
+
 impl Made {
+    /// The image as `bind` has it, and what the device asks of its memory.
+    ///
     /// # Safety
     ///
     /// As [`make`].
-    unsafe fn make(
+    unsafe fn image(
         &mut self,
         core: &Core,
         d: &TextureDescriptor,
         shape: &Shape,
         plan: &Plan,
         bind: Bind,
-    ) -> Result<Objects, Unmade> {
+    ) -> Result<Unbound, Unmade> {
         let device = &core.device;
         let mut list = plan.format_list();
         let info = image_info(d, shape, plan, &mut list);
@@ -7150,13 +7112,44 @@ impl Made {
         // SAFETY: the image is the device's.
         unsafe { device.get_image_memory_requirements2(&of, &mut needs) };
         let requirements = needs.memory_requirements;
+        Ok(Unbound {
+            image,
+            usage: info.usage,
+            requirements,
+            own: dedicated.requires_dedicated_allocation != vk::FALSE,
+            laid,
+            created,
+        })
+    }
+
+    /// # Safety
+    ///
+    /// As [`make`].
+    unsafe fn make(
+        &mut self,
+        core: &Core,
+        d: &TextureDescriptor,
+        shape: &Shape,
+        plan: &Plan,
+        bind: Bind,
+    ) -> Result<Objects, Unmade> {
+        let device = &core.device;
+        // SAFETY: the caller's contract.
+        let made = unsafe { self.image(core, d, shape, plan, bind) }?;
+        let Unbound {
+            image,
+            usage,
+            requirements,
+            own,
+            created,
+            ..
+        } = made;
         (core.counters).timed(Part::ImageCreate, requirements.size, created, false);
         let bits = requirements.memory_type_bits;
         // A place in a texture block where the image takes the blocks' memory type and the device
         // does not require an allocation of its own for it (preferring one is no reason): one of
         // its own length where it is longer than a block.
-        let placed = dedicated.requires_dedicated_allocation == vk::FALSE
-            && bits & (1 << core.memory_type(MemoryClass::Private)) != 0;
+        let placed = !own && bits & (1 << core.memory_type(MemoryClass::Private)) != 0;
         // Where the device-local memory has no texture block left, memory of its own.
         let pooled = match placed && matches!(bind, Bind::Pooled) {
             true => match (core.places).place(core, requirements.size, requirements.alignment) {
@@ -7173,7 +7166,7 @@ impl Made {
             ..
         } = bind
         {
-            if laid.is_some_and(|laid| explicit_past_reach(&laid, requirements.size, bind)) {
+            if explicit_past_reach(&made, bind) {
                 return Err(Unmade::Unfit(OverCause::RenderReach));
             }
             // SAFETY: the image is the device's, unbound, made for the dma-buf's handle; the
@@ -7186,9 +7179,8 @@ impl Made {
             memory, base, at, ..
         } = bind
         {
-            let own = dedicated.requires_dedicated_allocation != vk::FALSE;
             // SAFETY: the image is the device's, linear, of one level and layer of a color format.
-            if let Some(cause) = unsafe { unfit(device, image, &requirements, own, bind) } {
+            if let Some(cause) = unsafe { unfit(device, &made, bind) } {
                 return Err(Unmade::Unfit(cause));
             }
             (Backing::InBlock, memory, base + at)
@@ -7201,8 +7193,7 @@ impl Made {
             offset,
         } = bind
         {
-            let dedicated = dedicated.requires_dedicated_allocation != vk::FALSE;
-            let fit = heap_fit(core, d, class, &requirements, dedicated)?;
+            let fit = heap_fit(core, d, class, &requirements, own)?;
             let at = heap_place(heap, offset, fit, base, block_len)?;
             (Backing::InBlock, memory, at)
         } else if let Some((place, block)) = pooled {
@@ -7227,11 +7218,11 @@ impl Made {
                 // device-local type.
                 (prefer_local(bits, core.device_local), bits)
             };
-            let mut own = vk::MemoryDedicatedAllocateInfo::default().image(image);
+            let mut dedicated = vk::MemoryDedicatedAllocateInfo::default().image(image);
             let allocate = vk::MemoryAllocateInfo::default()
                 .allocation_size(requirements.size)
                 .memory_type_index(memory_type)
-                .push_next(&mut own);
+                .push_next(&mut dedicated);
             // SAFETY: the type, and each a spill takes, is one the image's requirements allow, and
             // the allocation its own. Its first type is device-local (or lazily allocated for a
             // transient image, which never spills), so the allocation takes host charge only where
@@ -7262,8 +7253,7 @@ impl Made {
             device.bind_image_memory(image, memory, offset)
         });
         bound.map_err(Error::vulkan("vkBindImageMemory"))?;
-        // SAFETY: the image is bound, of the plan's format, and has `info`'s usage.
-        let usage = info.usage;
+        // SAFETY: the image is bound, of the plan's format, and has `usage`.
         let (sampled, storage) = unsafe { self.views(core, image, shape, plan, usage) }?;
         Ok((image, backing, requirements.size, usage, sampled, storage))
     }
