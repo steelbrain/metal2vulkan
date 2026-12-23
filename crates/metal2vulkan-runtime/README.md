@@ -5079,14 +5079,13 @@ same colour with the larger mantissas.
   well, where Metal may run it at once.
 - `barrier_after_queue_stages` on compute, render and blit encoders is
   `barrierAfterQueueStages:beforeStages:`, taking no stages. It closes a blit encoder's run of
-  fills or of copies between buffers and adds no barrier of its own. Every encoder already runs after all the queue's earlier
-  work, all stages after all stages. An encoder that wrote owes a barrier at its end. A
-  `Serial` dispatch takes one at a hazard and a `Concurrent` encoder begins with one. A render
-  pass, a run of fills or of copies between buffers and each other blit command that reads or
-  writes memory run after every
-  earlier command and before every later one, through barriers of their own or a command
-  buffer's end barrier. Each Vulkan command buffer ends with a barrier, which
-  orders it before the later ones on the device's one `VkQueue`.
+  fills or of copies between buffers and adds no barrier of its own. Every encoder already runs
+  after all the queue's earlier work, all stages after all stages. An encoder that wrote owes a
+  barrier at its end. A `Serial` dispatch takes one at a hazard and a `Concurrent` encoder begins
+  with one. A render pass, a run of fills or of copies between buffers and each other blit command
+  that reads or writes memory run after every earlier command and before every later one, through
+  barriers of their own or a command buffer's end barrier. Each Vulkan command buffer ends with a
+  barrier, which orders it before the later ones on the device's one `VkQueue`.
 - `CommandQueue::abandon` ends every command buffer of the queue held at an event wait or not yet
   scheduled with `NotRun` and runs its handlers, as a Mac drops a dead process's held work, each
   retiring in the queue's order. Segments already submitted still complete, and so does a group
@@ -5803,7 +5802,8 @@ while the driver's exit handler waited on a lock, with every runtime thread alre
   barriers, the segment's end among them. Where the first would move no image and every earlier
   command is ordered already, behind another copy's second barrier or as the command buffer's first
   command, it is not recorded: N copies in a row have N + 1 barriers after other work. Copies
-  between buffers that share no byte any of them writes run between one pair (below). The encoder owes nothing at its end.
+  between buffers that share no byte any of them writes run between one pair (below). The encoder
+  owes nothing at its end.
 - A texture of `Memoryless` storage on either side of any blit, of any size, and its mipmaps of
   more than one level, record nothing and fail the command buffer with
   `CommandBufferError::InvalidResource`, as plain Metal fails it (`MTLResource.h`: "Blit
@@ -5968,8 +5968,9 @@ while the driver's exit handler waited on a lock, with every runtime thread alre
   rounded up. Two ranges on the same bytes copy nothing. Copies in a row, each writing no byte
   another of them reads or writes, share one pair of barriers and may run at once: the first that
   meets one of them, or any other command, waits for them all. Such a run holds 32 ranges, those
-  that go on where another ends counted as one, and the copy past them starts the next run. Two
-  ranges meet where they share a byte of one block, through one buffer or two.
+  that go on where another ends counted as one, and the copy past them starts the next run (Known
+  gaps of blit encoders). Two ranges meet where they share a byte of one block, through one buffer
+  or two.
 - `fill_buffer` is `fillBuffer:range:value:`: one `vkCmdFillBuffer` of the byte in each whole 4-byte
   word of the range in the bytes shaders reach (in one shape the first word by a
   `vkCmdUpdateBuffer`, in the known gaps below), and, where the range starts or ends off a word, one
@@ -6012,6 +6013,19 @@ while the driver's exit handler waited on a lock, with every runtime thread alre
 
 ### Known gaps of blit encoders
 
+- A run of copies between buffers holds at most 32 byte ranges, on every device: a fixed bound, as
+  each copy is compared with every range held. The copy past them waits for the run, where Metal
+  may run it at once. The GPU time of 2,000 copies of 256 bytes in one encoder, out of bytes in a
+  row, with a barrier behind each copy and in runs, and the barriers recorded for the runs:
+
+  | | behind each | into bytes in a row, 1 barrier | into bytes with gaps, 65 barriers |
+  |---|---|---|---|
+  | Radeon 780M (RADV, Mesa 26.3.2) | 3.64 ms | 0.10 ms | 0.21 ms |
+  | Iris Xe (ANV, Mesa 26.2.6) | 5.23 ms | 1.86 ms | 1.99 ms |
+  | RTX 5080 (NVIDIA 615.71.09) | 4.25 ms | 2.01 ms | 1.99 ms |
+
+  With gaps the bound costs at most 0.13 ms (the Iris Xe), where the runs save 2.2 to 3.5 ms.
+  Copies with gaps on both sides fill a run after 16.
 - `generate_mipmaps` of a `BGRA10_XR` texture averages the codes of alpha, where Metal clamps each
   alpha to 0 and 1 first (an M3 Max, the conformance recording `blit-generated-mipmaps-bgra10xr`).
   A texel of a level differs where some of the four alphas above it lie beyond 0 or 1. Only bytes a
