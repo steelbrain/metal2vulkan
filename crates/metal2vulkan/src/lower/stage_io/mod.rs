@@ -972,12 +972,8 @@ fn to_lowered(
 /// The value `x` loaded through `link` holds at its place: the leading barycentric weights, or
 /// the whole.
 fn placed(fb: &mut FunctionBuilder<'_>, link: &Link, x: SValue) -> BResult<SValue> {
-    let Place::Weights { lanes, rotated } = link.place else {
+    let Place::Weights { lanes } = link.place else {
         return Ok(x);
-    };
-    let x = match rotated {
-        true => rotated_weights(fb, x)?,
-        false => x,
     };
     Ok(match lanes {
         1 => fb.composite_extract(x, &[0])?,
@@ -999,8 +995,8 @@ fn one_less_sum(fb: &mut FunctionBuilder<'_>, x: SValue, y: SValue) -> BResult<S
     fb.binary_no_contraction(BinOp::FSub, one, sum)
 }
 
-/// The three barycentric weights of `x`, a `float3` (`BaryCoordKHR`) or `float2`
-/// ([`rotated_weights`]') whose first two lanes are the first two weights: those, and
+/// The three barycentric weights of `x`, a `float3` (`BaryCoordKHR`) whose first two lanes are the
+/// first two weights: those, and
 /// `1 - (x + y)` as the third, Metal's (`plan::input_builtin`).
 fn weights(fb: &mut FunctionBuilder<'_>, x: SValue) -> BResult<SValue> {
     let f32_ty = fb.module().ty(SType::Float { width: 32 })?;
@@ -1012,25 +1008,6 @@ fn weights(fb: &mut FunctionBuilder<'_>, x: SValue) -> BResult<SValue> {
     let second = fb.composite_extract(x, &[1])?;
     let third = one_less_sum(fb, first, second)?;
     fb.composite_construct(ty, &[first, second, third])
-}
-
-/// Metal's first two barycentric weights of a triangle drawn with Metal's last vertex first,
-/// `(c, a, b)` for Metal's `(a, b, c)` (`Place::Weights`'s `rotated`), of `x`, whose first two
-/// lanes `(x, y)` are the drawn triangle's first two weights: `(y, 1 - (x + y))`. The first is
-/// Metal's bit for bit, since Metal interpolates a rotated triangle alike, and the second its own
-/// rounding of Metal's, as the third weight [`weights`] computes from them is (Metal probes on the
-/// Apple M3 Max, macOS 27.0.1, 200 triangles: 67,821 of 67,821 pixels' first weight, 9,150 the
-/// first two, the rest within `2^-15` of Metal's; 61,548, 9,877 and `2^-17` without perspective).
-fn rotated_weights(fb: &mut FunctionBuilder<'_>, x: SValue) -> BResult<SValue> {
-    let f32_ty = fb.module().ty(SType::Float { width: 32 })?;
-    let ty = fb.module().ty(SType::Vector {
-        elem: f32_ty,
-        len: 2,
-    })?;
-    let first = fb.composite_extract(x, &[0])?;
-    let second = fb.composite_extract(x, &[1])?;
-    let third = one_less_sum(fb, first, second)?;
-    fb.composite_construct(ty, &[second, third])
 }
 
 /// `x`, the `f32` lanes (of a `float` or `half` form `form`) of a varying the fragment function

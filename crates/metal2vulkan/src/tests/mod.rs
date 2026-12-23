@@ -164,7 +164,6 @@ mod engine_returned_members;
 mod engine_rgbx_storage;
 mod engine_roll;
 mod engine_rotated_colors;
-mod engine_rotated_weights;
 mod engine_sample_coordinates;
 mod engine_sampler;
 mod engine_sampler_anisotropy;

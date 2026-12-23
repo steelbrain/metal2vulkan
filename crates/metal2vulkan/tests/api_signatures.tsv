@@ -2336,7 +2336,6 @@ field	metal2vulkan::cache::VariantKey.line_band	pub line_band: Option<crate::pip
 field	metal2vulkan::cache::VariantKey.partial_threadgroups	pub partial_threadgroups: bool
 field	metal2vulkan::cache::VariantKey.pulled_attributes	pub pulled_attributes: bool
 field	metal2vulkan::cache::VariantKey.region_viewports	pub region_viewports: bool
-field	metal2vulkan::cache::VariantKey.rotated_weights	pub rotated_weights: bool
 field	metal2vulkan::cache::VariantKey.storage_images	pub storage_images: BTreeMap<SlotRef, StorageImageChoice>
 field	metal2vulkan::cache::VariantKey.tile_image_attachments	pub tile_image_attachments: bool
 field	metal2vulkan::cache::VariantKey.viewport_fold	pub viewport_fold: bool
@@ -2843,7 +2842,6 @@ field	metal2vulkan::pipeline::LoweringInputs.render_target_array_index_varying	p
 field	metal2vulkan::pipeline::LoweringInputs.rotated_blends	pub rotated_blends: BTreeSet<u32>
 field	metal2vulkan::pipeline::LoweringInputs.rotated_colors	pub rotated_colors: BTreeSet<u32>
 field	metal2vulkan::pipeline::LoweringInputs.rotated_factors	pub rotated_factors: BTreeMap<u32, [FactorLane; 4]>
-field	metal2vulkan::pipeline::LoweringInputs.rotated_weights	pub rotated_weights: bool
 field	metal2vulkan::pipeline::LoweringInputs.sample_mask	pub sample_mask: Option<[u32; 4]>
 field	metal2vulkan::pipeline::LoweringInputs.signed_color_attachments	pub signed_color_attachments: BTreeSet<u32>
 field	metal2vulkan::pipeline::LoweringInputs.stage_input	pub stage_input: Option<StageInputDescriptor>
@@ -10747,7 +10745,6 @@ variant	metal2vulkan::pipeline::RuntimeFact::PrivateArena	PrivateArena { slot_by
 variant	metal2vulkan::pipeline::RuntimeFact::RegionViewports	RegionViewports
 variant	metal2vulkan::pipeline::RuntimeFact::RenderTargetArrayLength	RenderTargetArrayLength
 variant	metal2vulkan::pipeline::RuntimeFact::RobustStorageBuffers	RobustStorageBuffers
-variant	metal2vulkan::pipeline::RuntimeFact::RotatedWeights	RotatedWeights
 variant	metal2vulkan::pipeline::RuntimeFact::SampleCount	SampleCount
 variant	metal2vulkan::pipeline::RuntimeFact::SamplePositions	SamplePositions
 variant	metal2vulkan::pipeline::RuntimeFact::SimdgroupEmulation	SimdgroupEmulation { bytes_per_simdgroup: u32, arena: Option<u32> }

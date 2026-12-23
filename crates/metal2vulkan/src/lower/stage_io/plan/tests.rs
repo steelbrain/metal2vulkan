@@ -70,26 +70,16 @@ fn a_barycentric_read_names_what_it_does_not_take() {
         perspective: true,
     };
     for lanes in 1..=3 {
-        let got = barycentric_read(smooth, float(FloatFmt::F32, lanes), false);
-        assert_eq!(
-            got,
-            Ok((
-                true,
-                Place::Weights {
-                    lanes,
-                    rotated: false
-                }
-            )),
-            "{lanes}"
-        );
+        let got = barycentric_read(smooth, float(FloatFmt::F32, lanes));
+        assert_eq!(got, Ok((true, Place::Weights { lanes })), "{lanes}");
     }
     assert_eq!(
-        barycentric_read(AirInterp::Flat, float(FloatFmt::F32, 3), false),
+        barycentric_read(AirInterp::Flat, float(FloatFmt::F32, 3)),
         Err(refused(StageIoCause::BuiltinInterpolation))
     );
     for f in [float(FloatFmt::F32, 4), int(32, 3)] {
         assert_eq!(
-            barycentric_read(smooth, f, false),
+            barycentric_read(smooth, f),
             Err(refused(StageIoCause::BuiltinType)),
             "{f:?}"
         );

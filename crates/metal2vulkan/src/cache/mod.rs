@@ -163,12 +163,6 @@ pub struct VariantKey {
         serde(default, with = "crate::pipeline::serde_pairs")
     )]
     pub extended_range: BTreeMap<SlotRef, crate::metal::format::ExtendedRange>,
-    /// The fragment function's triangles are drawn with Metal's last vertex first
-    /// (`LoweringInputs::rotated_weights`): the variant a listed
-    /// triangle draw under Apple's last provoking vertex runs, whose `[[barycentric_coord]]` reads
-    /// take Metal's weights back from the drawn triangle's.
-    #[cfg_attr(feature = "serde", serde(default))]
-    pub rotated_weights: bool,
     /// The pipeline draws its lines, or its triangles' edges, as bands of triangles through
     /// synthesized tessellation stages, each patch one primitive of this kind
     /// (`pipeline::link::band`): the variant a draw of lines, or of
@@ -235,7 +229,6 @@ impl VariantKey {
             && !self.emulated_simdgroups
             && !self.partial_threadgroups
             && self.extended_range.is_empty()
-            && !self.rotated_weights
             && self.line_band.is_none()
             && !self.region_viewports
             && !self.depth_range_fold
@@ -250,7 +243,7 @@ impl VariantKey {
     /// storage-image choices and its slots of an extended-range format. For a kernel: the
     /// emulated simdgroups and the partial threadgroups. For the vertex function: the region
     /// viewports, the folds of the depth range and of the viewport, and its commands' records.
-    /// For the fragment function: the rotated weights. The key's other fields are
+    /// The key's other fields are
     /// not copied here: the line band is the pipeline's link's, and the render pipeline's compile
     /// reads the pulled attributes and the two forms of attachment reads (a vertex function's
     /// projection is derived from the vertex descriptor there too,
@@ -285,9 +278,6 @@ impl VariantKey {
             .filter(|(s, _)| s.stage == stage)
             .map(|(s, x)| (*s, *x))
             .collect();
-        if stage == crate::pipeline::sym::Stage::Fragment {
-            out.rotated_weights = self.rotated_weights;
-        }
         out
     }
 }

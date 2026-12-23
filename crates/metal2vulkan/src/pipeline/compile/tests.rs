@@ -723,7 +723,6 @@ fn the_inputs_encoding_is_the_earlier_derived_debug() {
                 .replace(", extended_range: {}", "")
                 .replace(", extended_range_colors: {}", "")
                 .replace(", word_colors: {}", "")
-                .replace(", rotated_weights: false", "")
                 .replace(", unattached_colors: {}", "")
                 .replace(", sample_mask: None", "")
                 .replace(", alpha_test: None", "")

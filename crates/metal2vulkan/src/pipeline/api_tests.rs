@@ -12,7 +12,7 @@ use crate::{metal, vk};
 fn keys_and_inputs_start_empty() {
     assert!(VariantKey::new().is_empty());
     let mut v = VariantKey::new();
-    v.rotated_weights = true;
+    v.emulated_simdgroups = true;
     assert!(!v.is_empty());
     assert_eq!(LoweringInputs::new(), LoweringInputs::default());
     let key = PipelineKey::new([0xab; 32]);
@@ -102,7 +102,6 @@ mod serde_round_trips {
                 slot(Stage::Kernel, SlotClass::Texture, 5),
                 crate::metal::format::ExtendedRange::Bgra10 { srgb: true },
             )]),
-            rotated_weights: true,
             line_band: Some(crate::pipeline::BandPrimitive::Triangles),
             region_viewports: true,
             depth_range_fold: true,
@@ -226,7 +225,6 @@ mod serde_round_trips {
                 crate::metal::format::WordAttachment::layout(metal::PixelFormat::ABGR4Unorm)
                     .expect("a word layout"),
             )]),
-            rotated_weights: true,
             unattached_colors: BTreeSet::from([5, 7]),
             sample_mask: Some([0b1010, 0b0010, 0b1000, 0]),
             alpha_test: Some(metal::CompareFunction::GreaterEqual),

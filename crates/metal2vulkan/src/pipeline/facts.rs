@@ -130,10 +130,6 @@ pub enum RuntimeFact {
     /// draw's pieces, within the task stage's limits, each run a part of Metal's object grid. Every
     /// object function has it.
     FoldedGroups,
-    /// The fragment function was compiled under `VariantKey::rotated_weights`
-    /// (`LoweringInputs::rotated_weights`) and reads `[[barycentric_coord]]`: it takes Metal's
-    /// weights back from a triangle drawn with Metal's last vertex first.
-    RotatedWeights,
     /// The tile function reads a builtin whose answer depends on its pipeline's
     /// `threadgroupSizeMatchesTileSize` (its threads per threadgroup, simdgroups or quadgroups
     /// per threadgroup or their `dispatch_` forms, its position in the grid, the threads per
@@ -285,7 +281,6 @@ impl RuntimeFact {
             RuntimeFact::CallStackDepth { .. } => "CallStackDepth",
             RuntimeFact::OpenClMode => "OpenClMode",
             RuntimeFact::FoldedGroups => "FoldedGroups",
-            RuntimeFact::RotatedWeights => "RotatedWeights",
             RuntimeFact::TileThreadgroup { .. } => "TileThreadgroup",
             RuntimeFact::ObjectThreadgroupArena { .. } => "ObjectThreadgroupArena",
             RuntimeFact::PartialObjectThreadgroups => "PartialObjectThreadgroups",

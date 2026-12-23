@@ -295,10 +295,6 @@ pub fn function_key(
     if inputs.partial_threadgroups {
         h.bytes(b"partial-threadgroups");
     }
-    // Appended only when set.
-    if inputs.rotated_weights {
-        h.bytes(b"rotated-weights");
-    }
     // Appended only when set, in its derived `Debug` form (an ordered set of integers, a total
     // encoding as `inputs_encoding`'s).
     if !inputs.unattached_colors.is_empty() {
