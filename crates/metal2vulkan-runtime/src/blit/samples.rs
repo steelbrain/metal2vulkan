@@ -301,13 +301,13 @@ impl BlitCommandEncoder {
             false => (Access::Read, Access::Write),
         };
         if building.aliased() {
-            building.places(
+            building.places(|| {
                 [
                     (texture.object().placement(), into),
                     (buffer.object().placement(), out),
                 ]
-                .into_iter(),
-            )?;
+                .into_iter()
+            })?;
         }
         let overs = match into_image {
             true => [
