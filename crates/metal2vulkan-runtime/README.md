@@ -658,7 +658,8 @@ in its memory.
   `Gauges::private_allocation_bytes` the bytes of each class's live allocations, idle ones
   included; `Gauges::allocations_in_use` counts the allocations of both classes that hold a block,
   and `Gauges::ring_blocks` the parameter ring's blocks. `Gauges::frees_in_flight` counts the
-  pool's frees from where the memory left the pool to its `vkFreeMemory`'s return: an idle
+  pool's frees from where the memory left the pool to its `vkFreeMemory`'s return, and a quiet
+  device's cuts of its idle recorders' command buffers: an idle
   allocation leaves the idle bytes as its free begins and `Gauges::blocks` as it ends, so a read
   that waits for no idle bytes waits for no free in flight too. `Gauges::shared_placed_bytes` and `private_placed_bytes` count the bytes of the blocks
   taken and not given back, so a class's allocation bytes less its placed and idle bytes are the

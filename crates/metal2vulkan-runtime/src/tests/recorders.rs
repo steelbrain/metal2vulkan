@@ -92,11 +92,11 @@ pub(crate) mod on_device {
 
     /// The segments of [`deep`]'s command buffer in the test of the quiet device's bound: more
     /// than twice what the idle recorders keep.
-    const SEGMENTS: usize = 2 * QUIET_SPARE + 16;
+    pub(crate) const SEGMENTS: usize = 2 * QUIET_SPARE + 16;
 
     /// A command buffer of `segments` segments: each fills `buffer` with its number, from 1, and
     /// ends in a signal.
-    fn deep(queue: &CommandQueue, buffer: &Buffer, segments: usize) -> CommandBuffer {
+    pub(crate) fn deep(queue: &CommandQueue, buffer: &Buffer, segments: usize) -> CommandBuffer {
         let command_buffer = queue.command_buffer().expect("a command buffer");
         let device = command_buffer.device().expect("a device");
         let event = device.new_event().expect("an event");

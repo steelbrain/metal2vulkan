@@ -1436,6 +1436,7 @@ labels! {
     UnaliasedOvers = "unaliased_overs",
     UnattachedColors = "unattached_colors",
     UnitWaitBesideAFree = "unit_wait_beside_a_free",
+    UnitWaitBesideARecordersCut = "unit_wait_beside_a_recorders_cut",
     UnitWaitHurries = "unit_wait_hurries",
     UnitWaitInWindow = "unit_wait_in_window",
     UnitWaitMadeMeanwhile = "unit_wait_made_meanwhile",

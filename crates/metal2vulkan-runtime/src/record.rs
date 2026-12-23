@@ -478,6 +478,14 @@ struct Idle {
     cold: Vec<Recorder>,
 }
 
+impl Idle {
+    /// How many command buffers past the first of each pool are over [`QUIET_SPARE`].
+    fn over(&self) -> usize {
+        let spare = (self.warm.iter().chain(&self.cold)).map(Recorder::spare);
+        spare.sum::<usize>().saturating_sub(QUIET_SPARE)
+    }
+}
+
 impl Recorders {
     pub(crate) fn new(family: u32) -> Recorders {
         Recorders {
@@ -591,27 +599,32 @@ impl Recorders {
         list.insert(at.map_or(list.len(), |at| at.min(list.len())), recorder);
     }
 
+    /// Whether the idle recorders hold more than [`QUIET_SPARE`] command buffers past the first of
+    /// each pool, those freed and still with the driver counted.
+    pub(crate) fn over_bound(&self) -> bool {
+        lock(&self.idle).over() > 0
+    }
+
     /// One pass of the quiet device's cut, on the block-maker thread (`crate::memory`'s
-    /// `idle_step`): where the idle recorders hold more than [`QUIET_SPARE`] command buffers past
-    /// the first of each pool, those freed and still with the driver counted, the one a take would
-    /// reach last of those that hold any gives up what is over, as far as it has it; false where
-    /// they hold no more. The driver's calls run outside the lock, the recorder out of the idle
-    /// ones meanwhile, so a take waits for none of them, and it goes back to its place, so the
-    /// next frame takes the recorders the one before used, with their command buffers. Each keeps
-    /// its hazard table.
-    pub(crate) fn cut_idle(&self, core: &Core) -> bool {
+    /// `idle_step`), where the idle recorders are [over their bound](Self::over_bound): the one a
+    /// take would reach last of those that hold any command buffer past a pool's first gives up
+    /// what is over, as far as it has it; nothing where a take meanwhile left them within it. The
+    /// driver's calls run outside the lock, the recorder out of the idle ones meanwhile, so a take
+    /// waits for none of them, and it goes back to its place, so the next frame takes the
+    /// recorders the one before used, with their command buffers. Each keeps its hazard table.
+    pub(crate) fn cut_idle(&self, core: &Core) {
         let (mut recorder, warm, at, over) = {
             let mut idle = lock(&self.idle);
-            let spare = (idle.warm.iter().chain(&idle.cold)).map(Recorder::spare);
-            let Some(over @ 1..) = spare.sum::<usize>().checked_sub(QUIET_SPARE) else {
-                return false;
-            };
+            let over = idle.over();
+            if over == 0 {
+                return;
+            }
             let last = |recorders: &[Recorder]| recorders.iter().position(|r| r.spare() > 0);
             let (recorder, warm, at) = match last(&idle.cold) {
                 Some(at) => (idle.cold.remove(at), false, at),
                 None => {
                     let Some(at) = last(&idle.warm) else {
-                        return false;
+                        return;
                     };
                     (idle.warm.remove(at), true, at)
                 }
@@ -619,6 +632,8 @@ impl Recorders {
             (core.counters).fall_by(Gauge::IdleRecorderCommandBuffers, recorder.held());
             (recorder, warm, at, over)
         };
+        #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+        (core.pool).meet(|at| matches!(at, crate::memory::GateAt::Cut));
         // SAFETY: an idle recorder's pools were reset as it was given back, and only its taker
         // records from them.
         unsafe {
@@ -629,7 +644,6 @@ impl Recorders {
             recorder.primaries.cut(core, left);
         }
         self.put(core, recorder, warm, Some(at));
-        true
     }
 
     /// For the device tests: how many command pool resets ([`give_back`](Self::give_back)) began.

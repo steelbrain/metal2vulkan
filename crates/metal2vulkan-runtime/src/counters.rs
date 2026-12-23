@@ -6388,6 +6388,8 @@ pub struct Gauges {
     /// a staging region, or memory given back, from the look at whether the work it waits for
     /// is done, which ends the count where it is not) to its `vkFreeMemory`'s return, the
     /// consumer's [`BlockMappings::unmap`](crate::BlockMappings::unmap) of an allocation included.
+    /// A quiet device's cut of an idle recorder's command buffers counts too, to its
+    /// `vkTrimCommandPool`'s return.
     /// An idle allocation leaves the idle bytes as its free begins and [`blocks`](Self::blocks) as
     /// it ends, so while this is above 0, `blocks` counts memory that nothing holds any more. Metal
     /// has no counterpart.

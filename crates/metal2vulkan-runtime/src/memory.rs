@@ -1263,6 +1263,9 @@ pub(crate) enum GateAt {
     /// The block-maker thread with the oldest release waiting out of its queue and the pool's lock
     /// dropped ([`ripe`]), before it learns whether its wait is over.
     Held,
+    /// The cut of an idle recorder ([`crate::record::Recorders::cut_idle`]), the recorder out of
+    /// the idle ones, before the driver's calls.
+    Cut,
     /// The release of an object the function holds true for ([`Pool::release_marked`]), as it
     /// begins.
     Release(fn(&Free) -> bool),
@@ -2324,7 +2327,7 @@ impl Pool {
     /// For the device tests: meets the first gate set where `here` holds, where one is, and takes it
     /// away.
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-    fn meet(&self, here: impl Fn(&GateAt) -> bool) {
+    pub(crate) fn meet(&self, here: impl Fn(&GateAt) -> bool) {
         let gate = {
             let mut gates = lock(&self.gates);
             (gates.iter().position(|(at, _)| here(at))).map(|at| gates.remove(at))
@@ -4067,13 +4070,14 @@ fn idle_step<'a>(
     held: &mut bool,
 ) -> (MutexGuard<'a, State>, Idle) {
     let pool = &core.pool;
-    if pass == Pass::Quiet {
+    if pass == Pass::Quiet && core.recorders.over_bound() {
+        // A free in flight as the others below, so a take waits for no unit behind it
+        // ([`State::makes`]).
+        let free = Freeing::begin(pool, &mut state);
         drop(state);
-        let cut = core.recorders.cut_idle(core);
-        state = pool.lock();
-        if cut {
-            return (state, Idle::Freed);
-        }
+        core.recorders.cut_idle(core);
+        free.ended();
+        return (pool.lock(), Idle::Freed);
     }
     let mut wake = Wake::default();
     match (core.indirect.as_ref()).and_then(|indirect| indirect.due(pass)) {
@@ -4184,11 +4188,11 @@ fn idle_step<'a>(
 
 /// A free of the pool's in flight: from the hold of the pool's lock in which what it frees left
 /// the pool to the free's end. What it frees: an idle allocation, preprocess region or parameter
-/// ring block of the idle rule's ([`idle_step`]), on any thread, or memory given back to the
-/// block-maker thread, an imported or exported block or [`Loose`] memory ([`run`]). It ends as it
-/// drops, off the pool's lock, counted as memory given back where its `vkFreeMemory` returned
-/// ([`ended`](Self::ended)), not where its unmap panicked, and wakes the calls that wait for it
-/// ([`Pool::await_frees`]).
+/// ring block of the idle rule's or an idle recorder's command buffers ([`idle_step`]), on any
+/// thread, or memory given back to the block-maker thread, an imported or exported block or
+/// [`Loose`] memory ([`run`]). It ends as it drops, off the pool's lock, counted as memory given
+/// back where its `vkFreeMemory`, or a recorder's trim, returned ([`ended`](Self::ended)), not
+/// where its unmap panicked, and wakes the calls that wait for it ([`Pool::await_frees`]).
 struct Freeing<'a> {
     pool: &'a Pool,
     id: u64,
@@ -4212,7 +4216,7 @@ impl<'a> Freeing<'a> {
         }
     }
 
-    /// Its `vkFreeMemory` returned: it ends, counted as memory given back.
+    /// Its `vkFreeMemory` or trim returned: it ends, counted as memory given back.
     fn ended(mut self) {
         self.freed = true;
     }

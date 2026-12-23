@@ -4,16 +4,17 @@
 //! thread, a take in the middle of a pass of that thread's among them; the unit a take waits for
 //! waits for no submit call inside the driver; a take lands in a unit that joined the pool after
 //! the take found no range, the thread asleep again; and a take goes on with an allocation of its
-//! own before that thread's first pass, while it is inside a free, and where the consumer mapped no
-//! allocation of that thread's.
+//! own before that thread's first pass, while it is inside a free or the cut of an idle recorder's
+//! command buffers, and where the consumer mapped no allocation of that thread's.
 
-use crate::memory::{GateAt, MakerTest};
+use crate::memory::{GateAt, MakerTest, QUIET_NANOS};
 use crate::tests::allocation_retries::{holds, idle, HeldFrees};
 use crate::tests::command::on_device::{
-    each_device, each_device_with, stocked, within, Release, Stocked, PATIENCE,
+    each_device, each_device_with, finished, stocked, within, Arena, Release, Stocked, PATIENCE,
 };
 use crate::tests::devices_of_the_cfgs_kind;
 use crate::tests::labels::Label;
+use crate::tests::recorders::on_device::{deep, SEGMENTS};
 use crate::{
     AllocationId, AllocationInfo, Block, BlockMappings, Device, DeviceOptions, MemoryClass, Metrics,
 };
@@ -258,6 +259,57 @@ fn a_take_beside_a_free_of_the_block_maker_thread_allocates_itself() {
                 counted,
                 (1, 0),
                 "{name}: (allocated on this thread, waited for the unit)"
+            );
+            for block in [first, second] {
+                device.release_block(block).expect("a release");
+            }
+        });
+        drop(clock);
+    });
+}
+
+/// While the block-maker thread's quiet pass is inside the driver with an idle recorder's command
+/// buffers (held before them by the test's gate, `GateAt::Cut`), a take that no free range fits
+/// allocates on its own thread, and returns before that cut does.
+#[test]
+fn a_take_beside_a_recorders_cut_allocates_itself() {
+    each_device(Label::UnitWaitBesideARecordersCut, |name, _, device| {
+        let core = device.core();
+        let clock = stocked(core).clock;
+        let queue = device.new_command_queue(4).expect("a queue");
+        // Its Shared block has the class keep its reserve through the quiet.
+        let mut arena = Arena::new(&device);
+        let buffer = arena.buffer();
+        let deep = deep(&queue, &buffer, SEGMENTS);
+        deep.commit().expect("a commit");
+        finished(name, &deep);
+        within("a wholly free unit", || {
+            core.pool.stocked(MemoryClass::Shared)
+        });
+        assert!(core.recorders.over_bound(), "{name}: a recorder to cut");
+        let (arrived, at_gate) = mpsc::channel();
+        let (go, gate) = mpsc::channel::<()>();
+        core.pool.gate(GateAt::Cut, (arrived, gate));
+        thread::scope(|scope| {
+            let quiet = scope.spawn(|| clock.advance(QUIET_NANOS));
+            (at_gate.recv_timeout(PATIENCE))
+                .unwrap_or_else(|_| panic!("{name}: the quiet pass at the gate"));
+            // In the class's reserve.
+            let first = whole(name, &device, MemoryClass::Shared);
+            let before = device.counters().metrics();
+            let second = scope.spawn(|| whole(name, &device, MemoryClass::Shared));
+            within("the take to wait or go on", || {
+                core.pool.takes_waiting() == 1 || second.is_finished()
+            });
+            let returned = second.is_finished();
+            drop(go);
+            let second = second.join().expect("the take");
+            quiet.join().expect("the quiet pass");
+            assert_eq!(
+                (returned, since(&device, &before)),
+                (true, (1, 0)),
+                "{name}: (returned inside the cut, (allocated on its own thread, waited for the \
+                 unit))"
             );
             for block in [first, second] {
                 device.release_block(block).expect("a release");
