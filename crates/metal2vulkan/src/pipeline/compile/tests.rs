@@ -545,13 +545,25 @@ fn function_keys_cover_their_inputs() {
     let multisampled = a.function_compile_key(&fd, &multisampled);
     assert_ne!(with_true, multisampled);
     assert_ne!(signed(&[0]), multisampled);
-    // So is OpenCL mode, which binds the hidden buffers and honors `air.convert`'s suffixes: a
-    // pipeline of either mode never takes the other's translation.
+    // So is a kernel's OpenCL mode, which binds the hidden buffers and honors `air.convert`'s
+    // suffixes: a pipeline of either mode never takes the other's translation. No other stage's
+    // compile reads it.
     let mut cl = LoweringInputs::new();
     cl.open_cl_mode = true;
-    let cl = a.function_compile_key(&fd, &cl);
-    assert_ne!(with_true, cl);
-    assert_ne!(multisampled, cl);
+    assert_eq!(with_true, a.function_compile_key(&fd, &cl));
+    let Some(bc) = fixture("store_const") else {
+        return;
+    };
+    let kernel = FunctionDescriptor::new(
+        Library::from_air(&bc)
+            .expect("library")
+            .function("store_const")
+            .expect("function"),
+    );
+    assert_ne!(
+        a.function_compile_key(&kernel, &none),
+        a.function_compile_key(&kernel, &cl)
+    );
     // So is the raw viewport index's varying.
     let mut viewport = LoweringInputs::new();
     viewport.viewport_index_varying = true;
