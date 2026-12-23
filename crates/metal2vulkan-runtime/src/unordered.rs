@@ -140,9 +140,10 @@ impl Unordered {
     /// whose images the fragment stages wait for already, or for the move of an image to a layout a
     /// shader reads it in, the feedback layout among them: a move is a write of the image. Not where
     /// a barrier found nothing unordered and only moved the coming rendering's own images to the
-    /// attachment layout, or a resolve's image from undefined: every earlier command runs before
-    /// every stage already, no shader reads an image in the attachment layout, so one that reads it
-    /// comes behind another move, and what an image from undefined holds is written by the
+    /// attachment layout, or to the general one for its fragments' input attachments, or a resolve's
+    /// image from undefined: every earlier command runs before every stage already, no stage before
+    /// the fragments reads an image in either layout ([`readable`]), so one that reads it comes
+    /// behind another move, and what an image from undefined holds is written by the
     /// rendering's end, which counts as its writes.
     pub(crate) fn waits(&self) -> bool {
         self.behind
@@ -270,11 +271,15 @@ fn narrowed(barrier: &vk::ImageMemoryBarrier2<'static>) -> vk::ImageMemoryBarrie
     narrow
 }
 
-/// Whether a shader may read its image where `barrier` leaves it, with no other barrier of the
-/// image first: neither in the attachment layout nor with its contents discarded.
+/// Whether a stage before the fragments may read its image where `barrier` leaves it, with no
+/// other barrier of the image first: neither in the attachment layout nor in the general one, to
+/// which a rendering moves its colour attachments where its fragments read them as input
+/// attachments (`Pass::input_layouts`; every other shader reads the image's shadow, behind the
+/// barriers of its copy), nor with its contents discarded.
 fn readable(barrier: &vk::ImageMemoryBarrier2<'static>) -> bool {
-    barrier.old_layout != vk::ImageLayout::UNDEFINED
-        && barrier.new_layout != vk::ImageLayout::ATTACHMENT_OPTIMAL
+    use vk::ImageLayout as L;
+    barrier.old_layout != L::UNDEFINED
+        && ![L::ATTACHMENT_OPTIMAL, L::GENERAL].contains(&barrier.new_layout)
 }
 
 /// Whether `whole` holds every subresource of `part`.

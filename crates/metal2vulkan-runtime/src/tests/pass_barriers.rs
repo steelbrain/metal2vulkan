@@ -101,7 +101,8 @@ fn a_barrier_names_the_images_written_or_every_write() {
 /// Before a rendering the fragment stages alone wait: what that barrier names waits from there for
 /// a barrier of every stage, which names it once more, and the next one before a rendering does
 /// not. Behind commands all ordered already, an image that barrier moves gives a stage before the
-/// fragments something to wait for only where a shader may read it in its new layout.
+/// fragments something to wait for only where one may read it in its new layout, which is not the
+/// general one of an input attachment.
 #[test]
 fn a_barrier_before_a_rendering_leaves_its_images_waiting() {
     type S = vk::PipelineStageFlags2;
@@ -137,7 +138,7 @@ fn a_barrier_before_a_rendering_leaves_its_images_waiting() {
         (undefined, general, false),
         (sampled, looped, true),
         (attachment, looped, true),
-        (sampled, general, true),
+        (sampled, general, false),
         (attachment, still, true),
     ] {
         let mut unordered = Unordered::default();

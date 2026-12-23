@@ -266,7 +266,8 @@ mod on_device {
     /// every stage waiting, and its rendering ends for nothing; one that starts with another state
     /// still runs ahead. Without unified image layouts the pass before ends with a barrier of every
     /// stage, which moves its target home: no rendering ends for the read, and nothing is
-    /// remembered.
+    /// remembered, without the attachment feedback loop as well, where the pass moves its own
+    /// attachments to the general layout for its fragments' input attachments.
     #[test]
     fn every_device_ends_a_rendering_once_for_a_later_draw_that_reads_before_the_fragments() {
         let Some(library) = library(&engine_dir().join("var_reads.ll")) else {
@@ -321,6 +322,11 @@ mod on_device {
                     run(name, &cb);
                     drop(cb);
                     let interrupted = interrupts() - interrupted;
+                    println!(
+                        "{what}: {ahead} barriers of the fragment stages alone, {interrupted} \
+                         renderings ended, passes that waited {:?}",
+                        waited(&device)
+                    );
                     assert_eq!(
                         texel(name, &device, &seen[1], 0),
                         GREEN8,
