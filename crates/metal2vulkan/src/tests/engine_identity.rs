@@ -4396,7 +4396,8 @@ pub(super) fn device_address_loads(words: &[u32]) -> (usize, usize, usize) {
                 }
             }
             ACCESS_CHAIN => {
-                if let Some(&ro) = bases.get(&i[3]) {
+                // A joined load's place is a member of a place.
+                if let Some(&ro) = bases.get(&i[3]).or_else(|| places.get(&i[3])) {
                     places.insert(i[2], ro);
                 }
             }
