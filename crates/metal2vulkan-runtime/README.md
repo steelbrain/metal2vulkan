@@ -4281,6 +4281,17 @@ same colour with the larger mantissas.
   (`use_heap`, which moves the heap's unmoved textures ahead of its segment, but for one whose
   bytes another resource wrote since it was placed) after the newer one was made and before that
   one is written.
+- A heap buffer's write over bytes that a texture was written in takes a barrier that reaches every
+  write of memory, in place of the one between dispatches, which reaches a shader's writes and is
+  what Vulkan asks there. On the Iris Xe of RPL-P (ANV, Mesa 26.2.6) a shader's writes to a
+  compressed image stay in the GPU's caches past that one, and may be written back over what the
+  buffer's write left: a 64 by 64 `RGBA32Float` texture written and then a buffer over it, in one
+  encoder, left the buffer with the texture's lines in every run. It is the barrier the two commands
+  owe anyway, taken once: the same wide on every device, and none beside it. Within a pass, a draw
+  that writes such a buffer after a draw that wrote the texture interrupts the rendering for it. A
+  write rt cannot name, through a resource ID or an address outside the encoder's slots and
+  `use_resource` declarations, takes the barrier between dispatches alone, so on that device such a
+  buffer may lose bytes to a texture written before it in the same segment.
 - A heap buffer's use that may write it (a bound slot its kernel or draw does not read only, or a
   declared write) makes every heap texture over its bytes stale, though the use wrote other bytes
   or none: that texture's next write moves its whole image from undefined, so on a device whose

@@ -1555,6 +1555,10 @@ struct Atomics {
     /// tests.
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     closings: [AtomicU64; 2],
+    /// Writes of heap buffers behind a barrier that `crate::alias::takes_over` widened, for the
+    /// tests.
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    takeovers: AtomicU64,
     /// Reads of the pipeline cache's data for a blob write, for the tests.
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     cache_data_reads: AtomicU64,
@@ -2658,6 +2662,18 @@ impl Counters {
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     pub(crate) fn completion_pairings(&self) -> u64 {
         self.atomics.completion_pairings.load(Relaxed)
+    }
+
+    /// One more write of a heap buffer that `crate::alias::takes_over` found over a texture's.
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    pub(crate) fn took_over(&self) {
+        self.atomics.takeovers.fetch_add(1, Relaxed);
+    }
+
+    /// The writes of heap buffers `crate::alias::takes_over` found over a texture's.
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    pub(crate) fn takeovers(&self) -> u64 {
+        self.atomics.takeovers.load(Relaxed)
     }
 
     /// One more barrier that ended a blit of an image, holding `globals` global memory barriers.

@@ -49,8 +49,8 @@ pub(crate) mod on_device {
     /// The kernels: `rows_write` and `rows_read` of `examples/texel_rows`, and `invert_texels` of
     /// the runtime's examples.
     pub(crate) struct Kernels {
-        write: ComputePipelineState,
-        read: ComputePipelineState,
+        pub(crate) write: ComputePipelineState,
+        pub(crate) read: ComputePipelineState,
         invert: ComputePipelineState,
     }
 
@@ -171,7 +171,7 @@ pub(crate) mod on_device {
         width: u32,
         height: u32,
         pub(crate) texture: Texture,
-        view: Texture,
+        pub(crate) view: Texture,
     }
 
     /// Texture `t` of `format`, `width` by `height`, at offset 0 of `heap`, at index `index`, and

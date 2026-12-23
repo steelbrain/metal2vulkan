@@ -415,9 +415,12 @@ pub(crate) struct Building {
     /// What its commands did to the heap placements with links they touched (`crate::alias`),
     /// from the first such touch.
     marks: Option<Box<Marks>>,
-    /// The current segment's number among the device's, which the heap placements its commands use
-    /// keep ([`number`](Self::number)); 0 until its first such command.
+    /// The number of the current segment's first command that uses heap placements
+    /// ([`number`](Self::number)); 0 until it has one.
     segment: u64,
+    /// The number of the current segment's next such command, one number for the commands between
+    /// two barriers known to reach every command ([`reached`](Self::reached)); 0 until the first.
+    number: u64,
     /// The current segment's command buffer began once heap placements of the device had met, so
     /// each heap placement its commands used kept its number.
     segment_kept: bool,
@@ -913,6 +916,7 @@ impl CommandBuffer {
                         shadow_levels: None,
                         marks: None,
                         segment: 0,
+                        number: 0,
                         segment_kept: false,
                         uncommitted: None,
                     })),
@@ -2078,7 +2082,7 @@ impl Building {
     fn split(&mut self) -> Result<(), Error> {
         self.close(&[], None)?;
         self.shadow_levels = None;
-        self.segment = 0;
+        (self.segment, self.number) = (0, 0);
         self.segment_kept = self.aliased();
         self.gpu.segments.push(Segment::default());
         Ok(())
@@ -2276,7 +2280,8 @@ impl Building {
         if !rendering && !self.last().signals.is_empty() {
             self.split()?;
         }
-        let kept = self.segment_kept.then(|| self.number());
+        self.number();
+        let kept = self.segment_kept.then_some(self.segment);
         let marks = self.marks.get_or_insert_with(Box::default);
         if !rendering
             && (self.gpu.segments.last()).is_some_and(|segment| segment.command.is_some())
@@ -2311,13 +2316,39 @@ impl Building {
         moves
     }
 
-    /// The current segment's number, taken at its first use, which the heap placements its commands
-    /// use keep (`crate::alias::Placement::used_by`).
+    /// The number the current segment's next command that uses heap placements gives them
+    /// (`crate::alias::Placement::used_by`), above that of every command before the last barrier
+    /// known to reach every command ([`reached`](Self::reached)).
     pub(crate) fn number(&mut self) -> u64 {
-        if self.segment == 0 {
-            self.segment = self.device.core().heap_ids.number();
+        if self.number == 0 {
+            self.number = self.device.core().heap_ids.number();
+            self.segment = self.number;
         }
-        self.segment
+        self.number
+    }
+
+    /// The commands from the next on are behind a barrier that reaches every command
+    /// ([`Reach::Commands`]), recorded already or before the next command: they take a number
+    /// above those before it.
+    pub(crate) fn reached(&mut self) {
+        if self.number != 0 {
+            self.number = self.device.core().heap_ids.number();
+        }
+    }
+
+    /// Whether the command whose uses of heap placements with links are `uses`, the next, needs a
+    /// barrier that reaches every command before it (`crate::alias::takes_over`). Where it does,
+    /// the caller records or owes one, and the command's uses take the number past it.
+    pub(crate) fn takes_over(&mut self, uses: &[(&Arc<Placement>, Use)]) -> bool {
+        let number = self.number();
+        let since = (self.segment_kept || number > self.segment).then_some(number);
+        let over = crate::alias::takes_over(uses, since);
+        if over {
+            self.reached();
+            #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+            self.device.core().counters.took_over();
+        }
+        over
     }
 
     /// Whether a heap placement of the device has or had links (`crate::alias`): until one has, a
@@ -2333,17 +2364,26 @@ impl Building {
         &mut self,
         uses: impl Iterator<Item = (Option<&'a Arc<Placement>>, Access)> + Clone,
     ) -> Result<(), Error> {
+        if self.owed_all {
+            self.reached();
+        }
         let number = self.number();
         let linked = crate::alias::uses(uses.clone(), number);
         if linked.is_empty() {
             return Ok(());
         }
         let moves = self.aliases(&linked, false)?;
-        // Where the segment ended, the command goes in the next: its uses are that one's.
+        // A buffer's write over a texture's: the barrier before it, which the two writes owe,
+        // reaches every command (`crate::alias::takes_over`).
+        if self.takes_over(&linked) {
+            self.owe(Owed::Other);
+            self.owed_all = true;
+        }
+        // Behind that barrier, or in the next segment, the command's uses take its number there.
         let next = self.number();
         if next != number {
-            for place in uses.filter_map(|(place, _)| place) {
-                place.used_by(next);
+            for (place, access) in uses.filter_map(|(place, access)| Some((place?, access))) {
+                place.used_by(next, access.writes());
             }
         }
         self.record_moves(&moves)

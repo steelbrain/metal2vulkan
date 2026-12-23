@@ -124,6 +124,8 @@ labels! {
     AliasPlacedLater = "alias_placed_later",
     AliasReleased = "alias_released",
     AliasSplit = "alias_split",
+    AliasTakeover = "alias_takeover",
+    AliasTakeoverDraws = "alias_takeover_draws",
     AliasTexels = "alias_texels",
     AliasVisibility = "alias_visibility",
     AliasedEncoders = "aliased_encoders",

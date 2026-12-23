@@ -1913,6 +1913,8 @@ fn begin(
     building.overs_before_pass(overs_before(), whole)?;
     let opens = building.opens_command_buffer();
     let command = building.ordered_command()?;
+    // The pass's first barrier, recorded below or before its first draw, reaches every command.
+    building.reached();
     // Set 2, which the load reads, bound before anything is marked or moved: nothing after fails.
     if planes_in {
         // SAFETY: `command` is the current segment's, recording outside any rendering.
@@ -4076,6 +4078,7 @@ impl RenderCommandEncoder {
         self.interrupt(false, |building, _, _| {
             let command = building.ordered_command()?;
             building.barrier(command, Reach::Commands, Metric::OtherBarriers);
+            building.reached();
             Ok(())
         })
     }
@@ -7175,17 +7178,29 @@ impl RenderCommandEncoder {
         let building = (self.building.as_deref_mut())
             .expect("an encoder holds its command buffer's recording until it ends");
         let all = bound.chain(textures).chain(declared).chain(read);
-        let uses = alias::uses(all, building.number());
+        let uses = alias::uses(all.clone(), building.number());
         if uses.is_empty() {
             return Ok(());
         }
         let mut moves = building.aliases(&uses, true)?;
-        drop(uses);
+        // A buffer's write over a texture's, in the pass: the barrier between them, which reaches
+        // every command, interrupts it as a move does (`alias::takes_over`).
+        let over = building.takes_over(&uses);
+        if over {
+            let number = building.number();
+            for (place, access) in all
+                .clone()
+                .filter_map(|(place, access)| Some((place?, access)))
+            {
+                place.used_by(number, access.writes());
+            }
+        }
+        drop((uses, all));
         // An attachment of the pass is in the layout the pass renders it in, which a move from
         // undefined would leave: it stays as the pass's begin left it.
         let pass = &self.pass;
         moves.retain(|m| !pass.targets().any(|t| t.attachment.image == m.image));
-        if moves.is_empty() {
+        if moves.is_empty() && !over {
             return Ok(());
         }
         self.shadows_written();
@@ -7718,6 +7733,7 @@ impl RenderCommandEncoder {
                         .image_memory_barriers(back.as_slice()),
                 );
             }
+            building.reached();
             building.count(Metric::PassHomeBarriers);
             building.count_by(Metric::HomeMoves, home_moves(back.as_slice()));
         }

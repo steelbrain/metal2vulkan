@@ -51,9 +51,13 @@
 //! which finds a move owed where the texture is still unmoved as the segment is staged. A segment
 //! that used one of the placement's links before the use ends first, so the move never goes ahead
 //! of that use; inside a rendering nothing ends, and the check goes at the head of the segment
-//! the pass is in. Each heap placement keeps the number of the last segment that used it
+//! the pass is in. Each heap placement keeps the number of the last commands that used it
 //! ([`Placement::used_by`]), linked or not, so a use made before the link is found too. Then the
 //! segment's writes apply, in their order.
+//!
+//! A buffer's write over a texture's moves nothing, but the barrier before it must reach every
+//! write of memory and not a shader's alone: [`takes_over`] finds such a write by the numbers the
+//! placements keep, one number for the commands between two barriers that do.
 //!
 //! A segment whose submission the submit thread withdraws, its calls having failed for want of
 //! memory (`CommandBufferError::OutOfMemory`), never runs, though its writes applied as it was
@@ -143,6 +147,8 @@ struct Shared {
     ///
     /// [`HeapIds::number`]: crate::hazard::HeapIds::number
     used: AtomicU64,
+    /// Of a texture: the last such number whose commands may have written it, kept as `used` is.
+    written: AtomicU64,
 }
 
 /// A link to a placement whose bytes meet another's: the placement, held weakly, and what it
@@ -329,11 +335,17 @@ impl Placement {
         self.unmoved.load(Relaxed)
     }
 
-    /// A command of the segment numbered `number` uses it ([`Shared::used`]): one load where the
-    /// segment used it before.
-    pub(crate) fn used_by(&self, number: u64) {
-        if self.shared.used.load(Relaxed) < number {
-            self.shared.used.fetch_max(number, Relaxed);
+    /// A command numbered `number` uses it, writing it where `writes` ([`Shared::used`],
+    /// [`Shared::written`]): a load or two where a command of the number did so before.
+    pub(crate) fn used_by(&self, number: u64, writes: bool) {
+        let keep = |last: &AtomicU64| {
+            if last.load(Relaxed) < number {
+                last.fetch_max(number, Relaxed);
+            }
+        };
+        keep(&self.shared.used);
+        if writes && self.moved.is_some() {
+            keep(&self.shared.written);
         }
     }
 
@@ -424,7 +436,7 @@ pub(crate) enum Use {
 
 /// Of the uses `uses` of resources, the ones of placements that take part: the uses a command's
 /// marks and moves look at. Empty, and nothing allocated, where none does. Each heap placement
-/// among them, one that takes no part included, keeps `number`, its segment's
+/// among them, one that takes no part included, keeps `number`, the command's
 /// (`crate::command::Building::number`): a placement over its bytes later finds the use there.
 pub(crate) fn uses<'a>(
     uses: impl Iterator<Item = (Option<&'a Arc<Placement>>, Access)>,
@@ -432,7 +444,7 @@ pub(crate) fn uses<'a>(
 ) -> Vec<(&'a Arc<Placement>, Use)> {
     uses.filter_map(|(place, access)| {
         let place = place?;
-        place.used_by(number);
+        place.used_by(number, access.writes());
         let how = match access.writes() {
             true => Use::Write,
             false => Use::Read,
@@ -440,6 +452,26 @@ pub(crate) fn uses<'a>(
         place.linked().then_some((place, how))
     })
     .collect()
+}
+
+/// Whether a command whose uses of linked placements are `uses` writes a heap buffer over bytes that
+/// a texture's shader writes may still lie in the device's caches for: one of the buffer's linked
+/// textures was written by a command of number `since` or later, with no barrier since that is
+/// known to reach every write of memory. `None` where the commands before kept no number: any
+/// linked texture may have been.
+///
+/// Vulkan asks no more of the barrier between the two writes than a shader's writes made
+/// available. ANV (Mesa 26.2.6) answers that on Gen12 with a flush that leaves a compressed
+/// image's lines in the caches beside the buffer's own over the same bytes, and the image's may be
+/// written back last. A barrier whose first access is `MEMORY_WRITE` writes them back first, so the
+/// one this command owes anyway takes that access ([`Reach::Commands`]). A texture over a texture's
+/// bytes needs no such rule: its move from undefined is in a barrier of that reach already.
+pub(crate) fn takes_over(uses: &[(&Arc<Placement>, Use)], since: Option<u64>) -> bool {
+    let written =
+        |link: &Link| since.is_none_or(|since| link.shared.written.load(Relaxed) >= since);
+    (uses.iter())
+        .filter(|(place, how)| *how == Use::Write && place.moved.is_none())
+        .any(|(place, _)| lock(&place.links).textures.iter().any(written))
 }
 
 /// What a placement's state is in a command buffer, as its commands so far leave it.

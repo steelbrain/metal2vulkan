@@ -30,6 +30,10 @@
 //! - A buffer read before a texture is placed over its bytes, in one command buffer: the segment
 //!   ends before the texture's check all the same.
 //! - A `useHeap:` of a heap whose texture lies over a buffer written since: no texture moves.
+//! - T written, then a buffer over its bytes: the buffer's write asks for one barrier that reaches
+//!   every write of memory, however the two are encoded, and the buffer holds what was written.
+//! - Two draws of one pass, the first writing P and the second a buffer over its bytes: that
+//!   barrier interrupts the rendering.
 //! - A host write of a texture a buffer's fill left stale: the host write moves it, its next GPU
 //!   write (its mipmaps, a blit into another region, a pass that loads it) moves nothing, and the
 //!   region the host wrote holds the host's texels.
@@ -54,11 +58,11 @@ mod on_device {
     use crate::texture::TextureObject;
     use crate::{
         Block, Buffer, BufferLayout, ColorAttachmentDescriptor, CommandBuffer, CommandQueue,
-        CullMode, Device, DispatchType, Error, FunctionDescriptor, Gap, HeapRange, HostBytes,
-        IndexBuffer, IndexClass, IndexType, LoadAction, MemoryClass, PixelFormat, PrimitiveType,
-        Region, RenderPassDescriptor, RenderPipelineDescriptor, RenderPipelineState, StageSource,
-        StorageMode, StoreAction, TextureDescriptor, TexturePlace, TextureType, TextureUsage,
-        VisibilityResultMode,
+        ComputeCommandEncoder, CullMode, Device, DispatchType, Error, FunctionDescriptor, Gap,
+        HeapRange, HostBytes, IndexBuffer, IndexClass, IndexType, LoadAction, MemoryClass,
+        PixelFormat, PrimitiveType, Region, RenderPassDescriptor, RenderPipelineDescriptor,
+        RenderPipelineState, StageSource, StorageMode, StoreAction, TextureDescriptor,
+        TexturePlace, TextureType, TextureUsage, VisibilityResultMode,
     };
     use metal2vulkan::library::{FunctionConstantValue, FunctionConstantValues, Library};
     use metal2vulkan::metal::{DataType, VertexFormat};
@@ -1332,6 +1336,329 @@ mod on_device {
             assert_eq!(host_reads, [1, 0], "{name}: U's host reads");
             drop((p, q, r, s, u, p_in, q_in, out, buffers, queue));
             (device.release_block(block)).unwrap_or_else(|error| panic!("{name}: {error}"));
+        });
+    }
+
+    /// How [`every_device_keeps_what_a_shader_writes_into_a_buffer_over_a_texture_s_bytes`] writes
+    /// T and then B, over one memory.
+    #[derive(Clone, Copy, Debug, PartialEq)]
+    enum Over {
+        /// Two dispatches of one serial encoder, both made before the first.
+        OneEncoder,
+        /// So, B written once more behind its first write.
+        Twice,
+        /// So, B made once T is written and its last handle dropped.
+        MadeAfter,
+        /// Two dispatches in an encoder each.
+        TwoEncoders,
+        /// B's bytes copied into it by a blit.
+        Copied,
+        /// B written through a linear texture over its bytes.
+        Through,
+        /// Two command buffers of one queue, committed with no wait between.
+        CommandBuffers,
+        /// Two command buffers of two queues, an event between.
+        Queues,
+    }
+
+    /// T, a 64 by 64 `RGBA32Float` texture of texels a device may compress, and B, a buffer over
+    /// its whole bytes, both at offset 0 of one heap. A kernel writes T, a second one writes B, and
+    /// B is read: it holds what the second wrote, bit for bit. A device may keep both writes' lines
+    /// in its caches at once, T's compressed ones and B's own, and write T's back last, unless the
+    /// barrier between them reaches every write of memory: the write of B asks for that one
+    /// barrier, however the two commands are encoded, and a write of B behind it for none. The
+    /// first of the cases is the first of the device's heap placements to meet: T was then written
+    /// before a command looked at any. Then the other way round: B written and T behind it, whose
+    /// move from undefined is in the barrier between them, and T's read holds its own texels.
+    #[test]
+    fn every_device_keeps_what_a_shader_writes_into_a_buffer_over_a_texture_s_bytes() {
+        let Some(libraries) = libraries() else {
+            return;
+        };
+        const RUNS: usize = 4;
+        each_device(Label::AliasTakeover, |name, _, device| {
+            let kernels = kernels(name, &device, &libraries);
+            let _grant = (device.grant_indices(IndexClass::Texture, FIRST, 6))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let (block, over) = heap(name, &device);
+            let (apart, elsewhere) = heap(name, &device);
+            let queues = [0, 1].map(|_| device.new_command_queue(4).expect("a queue"));
+            let source = place(name, &device, elsewhere, (3, F32, 64, 64), FIRST);
+            let mut buffers = Buffers::new(name, &device, 3);
+            let source_in = buffers.of(name, &device, &input(&source));
+            // One float of few bits a texel and three zeros.
+            let texels: Vec<f32> = (0..TEXELS as u32 / 4)
+                .map(|i| match i % 4 {
+                    0 => 0.25 + (i % 977) as f32 / 1024.0,
+                    _ => 0.0,
+                })
+                .collect();
+            let t_in = buffers.of(name, &device, &texels);
+            let out = buffers.of(name, &device, &vec![0.0; texels.len()]);
+            let bits = |floats: &[f32]| floats.iter().map(|f| f.to_bits()).collect::<Vec<u32>>();
+            let want = bits(&input(&source));
+            let cb = queues[0].command_buffer().expect("a command buffer");
+            write(name, &cb, &kernels, &source, &source_in);
+            run(name, &cb);
+            let place_t = || place(name, &device, over, (5, F32, 64, 64), FIRST + 2);
+            let place_b = || {
+                (device.new_heap_buffer(over, 0, TEXELS))
+                    .unwrap_or_else(|error| panic!("{name}: {error}"))
+            };
+            let serial = |cb: &CommandBuffer| {
+                (cb.compute_command_encoder(DispatchType::Serial)).expect("an encoder")
+            };
+            let write_t = |e: &mut ComputeCommandEncoder, t: &Placed| {
+                done(name, e.set_compute_pipeline_state(&kernels.write));
+                done(name, e.set_buffer(Some(&t_in), 0, 0));
+                done(name, e.set_bytes(&64u32.to_ne_bytes(), 1));
+                done(name, e.set_texture(Some(&t.view), 0));
+                done(name, e.dispatch_threads([64, 64, 1], [8, 8, 1]));
+            };
+            let write_b = |e: &mut ComputeCommandEncoder, b: &Buffer| {
+                done(name, e.set_compute_pipeline_state(&kernels.read));
+                done(name, e.set_texture(Some(&source.texture), 0));
+                done(name, e.set_buffer(Some(b), 0, 0));
+                done(name, e.set_bytes(&64u32.to_ne_bytes(), 1));
+                done(name, e.dispatch_threads([64, 64, 1], [8, 8, 1]));
+            };
+            let read_b = |cb: &CommandBuffer, b: &Buffer| {
+                let mut blit = cb.blit_command_encoder().expect("a blit encoder");
+                done(name, blit.copy_from_buffer_to_buffer(b, 0, &out, 0, TEXELS));
+                blit.end_encoding();
+            };
+            let mut linear = TextureDescriptor::new(TextureType::Type2D, F32, 64, 64);
+            linear.usage = TextureUsage::SHADER_WRITE;
+            linear.storage_mode = StorageMode::Private;
+            let mut lines = Vec::new();
+            for how in [
+                Over::MadeAfter,
+                Over::OneEncoder,
+                Over::MadeAfter,
+                Over::Twice,
+                Over::TwoEncoders,
+                Over::Copied,
+                Over::Through,
+                Over::CommandBuffers,
+                Over::Queues,
+            ] {
+                let before = device.counters().takeovers();
+                let mut wrong = Vec::new();
+                for _ in 0..RUNS {
+                    let t = place_t();
+                    let cb = queues[0].command_buffer().expect("a command buffer");
+                    let mut e = serial(&cb);
+                    let (b, cb) = match how {
+                        Over::MadeAfter => {
+                            write_t(&mut e, &t);
+                            drop(t);
+                            let b = place_b();
+                            write_b(&mut e, &b);
+                            e.end_encoding();
+                            (b, cb)
+                        }
+                        Over::OneEncoder | Over::Twice => {
+                            let b = place_b();
+                            write_t(&mut e, &t);
+                            write_b(&mut e, &b);
+                            if how == Over::Twice {
+                                write_b(&mut e, &b);
+                            }
+                            e.end_encoding();
+                            (b, cb)
+                        }
+                        Over::TwoEncoders => {
+                            let b = place_b();
+                            write_t(&mut e, &t);
+                            e.end_encoding();
+                            let mut e = serial(&cb);
+                            write_b(&mut e, &b);
+                            e.end_encoding();
+                            (b, cb)
+                        }
+                        Over::Copied => {
+                            let b = place_b();
+                            write_t(&mut e, &t);
+                            e.end_encoding();
+                            let mut blit = cb.blit_command_encoder().expect("a blit encoder");
+                            done(
+                                name,
+                                blit.copy_from_buffer_to_buffer(&source_in, 0, &b, 0, TEXELS),
+                            );
+                            blit.end_encoding();
+                            (b, cb)
+                        }
+                        Over::Through => {
+                            let b = place_b();
+                            let linear = (b.new_texture(&linear, Some(FIRST + 4), 0, 64 * 16))
+                                .unwrap_or_else(|error| panic!("{name}: {error}"));
+                            write_t(&mut e, &t);
+                            done(name, e.set_texture(Some(&linear), 0));
+                            done(name, e.set_buffer(Some(&source_in), 0, 0));
+                            done(name, e.dispatch_threads([64, 64, 1], [8, 8, 1]));
+                            e.end_encoding();
+                            (b, cb)
+                        }
+                        Over::CommandBuffers | Over::Queues => {
+                            let b = place_b();
+                            write_t(&mut e, &t);
+                            e.end_encoding();
+                            let queue = &queues[usize::from(how == Over::Queues)];
+                            let next = queue.command_buffer().expect("a command buffer");
+                            if how == Over::Queues {
+                                let event = device.new_event().expect("an event");
+                                done(name, cb.encode_signal_event(&event, 1));
+                                done(name, next.encode_wait_for_event(&event, 1));
+                            }
+                            cb.commit().expect("a commit");
+                            let mut e = serial(&next);
+                            write_b(&mut e, &b);
+                            e.end_encoding();
+                            (b, next)
+                        }
+                    };
+                    read_b(&cb, &b);
+                    run(name, &cb);
+                    let got = bits(&floats(&out));
+                    wrong.push((0..got.len()).filter(|&i| got[i] != want[i]).count());
+                }
+                let took = device.counters().takeovers() - before;
+                println!("heap takeover: {name}: {how:?}: {took} in {RUNS}, wrong words {wrong:?}");
+                lines.push((how, took, wrong));
+            }
+            let mut moved = Vec::new();
+            for _ in 0..RUNS {
+                let (t, b) = (place_t(), place_b());
+                let before = moves(&device);
+                let cb = queues[0].command_buffer().expect("a command buffer");
+                let mut e = serial(&cb);
+                write_b(&mut e, &b);
+                write_t(&mut e, &t);
+                e.end_encoding();
+                read(name, &cb, &kernels, &t, &out);
+                run(name, &cb);
+                let got = floats(&out);
+                let wrong = (0..got.len()).filter(|&i| got[i] != texels[i]).count();
+                moved.push((moves(&device) - before, wrong));
+            }
+            println!("heap takeover: {name}: T behind B: (moves, wrong words) {moved:?}");
+            for (how, took, wrong) in lines {
+                let runs = match how {
+                    Over::CommandBuffers | Over::Queues => 0,
+                    _ => RUNS as u64,
+                };
+                assert_eq!(wrong, [0; RUNS], "{name}: {how:?}: B's wrong words");
+                assert_eq!(took, runs, "{name}: {how:?}: barriers asked for");
+            }
+            assert_eq!(moved, [(1, 0); RUNS], "{name}: T written behind B");
+            drop((source, source_in, t_in, out, buffers, queues));
+            for block in [block, apart] {
+                (device.release_block(block)).unwrap_or_else(|error| panic!("{name}: {error}"));
+            }
+        });
+    }
+
+    /// A draw whose fragment writes P, and a second whose fragment writes a buffer over P's bytes,
+    /// in one pass: the write of the buffer interrupts the rendering for the barrier between them.
+    /// With `memoryBarrier` between the draws its barrier is that one, and nothing more is asked
+    /// for; nor by a dispatch that writes the buffer behind the pass, whose end is one too.
+    #[test]
+    fn every_device_orders_a_draw_s_write_of_a_buffer_over_a_texture_s_bytes() {
+        let Some(libraries) = libraries() else {
+            return;
+        };
+        let Some(writes) = library(&fixtures_dir().join("examples/lost_writes.ll")) else {
+            return;
+        };
+        each_device(Label::AliasTakeoverDraws, |name, _, device| {
+            let kernels = kernels(name, &device, &libraries);
+            let _grant = (device.grant_indices(IndexClass::Texture, FIRST, 6))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let (block, over) = heap(name, &device);
+            let (apart, elsewhere) = heap(name, &device);
+            let shape = (0, PixelFormat::RGBA32Float, WIDTH, HEIGHT);
+            let source = place(name, &device, elsewhere, shape, FIRST);
+            let mut buffers = Buffers::new(name, &device, 2);
+            let source_in = buffers.of(name, &device, &input(&source));
+            let runs = buffers.of(name, &device, &[0.0]);
+            let function = |name| {
+                StageSource::Function(FunctionDescriptor::new(
+                    writes.function(name).expect("the function"),
+                ))
+            };
+            let mut d = RenderPipelineDescriptor::new(function("lw_cover"));
+            d.fragment = Some(function("lw_late_write"));
+            d.color_attachments[0] = Some(ColorAttachmentDescriptor::new(PixelFormat::RGBA8Unorm));
+            let drawn = state(name, &device, &d);
+            let mut target =
+                TextureDescriptor::new(TextureType::Type2D, PixelFormat::RGBA8Unorm, WIDTH, HEIGHT);
+            target.usage = TextureUsage::RENDER_TARGET;
+            target.storage_mode = StorageMode::Private;
+            let target = (device.new_texture_for_views(&target))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let queue = device.new_command_queue(4).expect("a queue");
+            let cb = queue.command_buffer().expect("a command buffer");
+            write(name, &cb, &kernels, &source, &source_in);
+            run(name, &cb);
+            let mut counted = Vec::new();
+            for (what, barrier, dispatched) in [
+                ("two draws", false, false),
+                ("two draws and a barrier", true, false),
+                ("a draw and a dispatch", false, true),
+            ] {
+                let p = place(name, &device, over, shape, FIRST + 2);
+                let b = (device.new_heap_buffer(over, 0, u64::from(WIDTH * HEIGHT) * 16))
+                    .unwrap_or_else(|error| panic!("{name}: {error}"));
+                let before = device.counters().takeovers();
+                let interrupts = device.counters().metrics().rendering_interrupts;
+                let cb = queue.command_buffer().expect("a command buffer");
+                let mut encoder = (cb.render_command_encoder(&pass(&target, None)))
+                    .unwrap_or_else(|error| panic!("{name}: {error}"));
+                done(name, encoder.set_render_pipeline_state(&drawn));
+                encoder.set_cull_mode(CullMode::None);
+                done(name, encoder.set_fragment_texture(Some(&p.texture), 0));
+                done(name, encoder.set_fragment_buffer(Some(&runs), 0, 0));
+                done(
+                    name,
+                    encoder.draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0),
+                );
+                if barrier {
+                    done(name, encoder.memory_barrier());
+                }
+                if !dispatched {
+                    done(name, encoder.set_fragment_texture(Some(&source.texture), 0));
+                    done(name, encoder.set_fragment_buffer(Some(&b), 0, 0));
+                    done(
+                        name,
+                        encoder.draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0),
+                    );
+                }
+                encoder.end_encoding();
+                if dispatched {
+                    read(name, &cb, &kernels, &source, &b);
+                }
+                let after = device.counters().metrics().rendering_interrupts;
+                counted.push((
+                    what,
+                    device.counters().takeovers() - before,
+                    after - interrupts,
+                ));
+                run(name, &cb);
+            }
+            println!("heap takeover: {name}: (asked for, interrupts) {counted:?}");
+            let want = [
+                ("two draws", 1, 1),
+                ("two draws and a barrier", 0, 1),
+                ("a draw and a dispatch", 0, 0),
+            ];
+            assert_eq!(
+                counted, want,
+                "{name}: (what, barriers asked for, interrupts)"
+            );
+            drop((source, source_in, runs, buffers, target, queue));
+            for block in [block, apart] {
+                (device.release_block(block)).unwrap_or_else(|error| panic!("{name}: {error}"));
+            }
         });
     }
 }
