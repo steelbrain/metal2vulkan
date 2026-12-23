@@ -8946,10 +8946,11 @@ cache is answered compile-required on both.
   writes to texture reads does there: 16 full-screen draws at 1920 x 1080 that each read their own
   pixel of a `BGRA8Unorm` target take 1.03 ms of GPU time, and 0.17 ms through an input attachment,
   which the driver turns into Metal's framebuffer fetch (a plain Vulkan program; one such draw takes
-  0.12 ms either way). The runtime keeps the loop: on RADV every input attachment read fetches a
-  layer coordinate too, 1% slower in the same program on the RX 7900 XTX, and no Vulkan query
-  tells the two apart. Coherent tile images (Floor, Attachment reads), which this driver does not
-  list, would give a `[[color(n)]]` read the fetch.
+  0.12 ms either way). The runtime keeps the loop: on RADV every input attachment read takes the
+  fragment's layer too, which its fast-linked pipelines (Floor, Pipeline libraries) unpack in every
+  fragment: the same 16 draws are 9 to 10% slower so on the RX 7900 XTX (171 against 186 and 190
+  us), and no Vulkan query tells the two drivers apart. Coherent tile images (Floor, Attachment
+  reads), which KosmicKrisp does not list, would give a `[[color(n)]]` read the fetch.
 - On the Mac host (KosmicKrisp, Mesa 26.3.1, on an Apple M3 Max), an indirect patch draw
   (`draw_patches_indirect`, `draw_indexed_patches_indirect`) of more than one instance can draw a
   patch of an instance past the first from an earlier instance's data: the patch is missing where it
