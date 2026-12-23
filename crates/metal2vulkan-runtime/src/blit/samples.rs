@@ -29,9 +29,8 @@
 //! pipelines, made once a device, in
 //! [`Metrics::pipelines_created`](crate::Metrics::pipelines_created).
 
-use super::{BlitCommandEncoder, BlitOption, BufferLayout, Side, Span, TexturePlace};
+use super::{sides, BlitCommandEncoder, BlitOption, BufferLayout, Side, Span, TexturePlace};
 use crate::buffer::{Buffer, BufferObject};
-use crate::command::Building;
 use crate::counters::{home_moves, Metric};
 use crate::error::{Error, Gap, Refusal, TextureBytesCause};
 use crate::over::Reached;
@@ -284,8 +283,9 @@ impl BlitCommandEncoder {
             }
         };
         let building = self.building();
-        let sides = (texture, Reached::Texture(texture.object()), buffer);
-        let command = building.copy_command(sides, into_image, Building::ordered_command)?;
+        let samples_of = (texture, Reached::Texture(texture.object()));
+        let command = building.touch(&sides(samples_of, buffer, into_image))?;
+        building.wrote_memory();
         let earlier = [memory_barrier(Reach::Commands)];
         let device = &core.device;
         match work {

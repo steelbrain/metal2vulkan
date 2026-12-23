@@ -47,6 +47,7 @@
 //! is owed, as a render pass's is, and the command buffer's end barrier pays it where nothing
 //! follows.
 
+use crate::alias::Placement;
 use crate::buffer::{Buffer, BufferObject};
 use crate::command::{Building, CommandBuffer};
 use crate::command_records::CommandRecords;
@@ -335,38 +336,13 @@ impl BlitCommandEncoder {
         commands: impl Iterator<Item = impl AsRef<[vk::ImageCopy]>>,
     ) -> Result<(), Error> {
         let (core, building) = self.parts();
-        // The copy's segment marks what it does, in a new one past a signal.
-        building.open_segment()?;
-        building.keep_texture(source);
-        if matches!(into, Reached::Whole(_)) {
-            building.cleared_managed(destination);
-        }
-        building.keep_texture(destination);
-        building.wrote_texture_managed(destination);
-        // A heap texture it writes that an alias's write left stale moves from undefined first
-        // (`crate::alias`).
-        if building.aliased() {
-            building.places(|| {
-                [
-                    (source.object().placement(), Access::Read),
-                    (destination.object().placement(), Access::Write),
-                ]
-                .into_iter()
-            })?;
-        }
-        let overs = [
-            (Reached::Texture(source.object()), Access::Read),
-            (into, Access::ReadWrite),
-        ];
-        building.overs_before(overs, false)?;
-        let command = building.paying_command()?;
-        // Marked after `paying_command`, as in `buffer_copy`: the host reads a texture over a
-        // Shared buffer's bytes in the buffer.
-        if destination.host_reads() {
-            building.wrote_host();
-        }
-        building.wrote_texture(destination);
-        building.overs_after(overs, false);
+        let command = building.touch(&[
+            (
+                Touched::Texture(source, Reached::Texture(source.object())),
+                Access::Read,
+            ),
+            (Touched::Texture(destination, into), Access::Write),
+        ])?;
         let (away, back) = (moves.away(), moves.back());
         let device = &core.device;
         let (named_read, named_write) = (source.copy_layout(read), destination.copy_layout(write));
@@ -900,44 +876,11 @@ impl BlitCommandEncoder {
         chunks: BufferChunks,
     ) -> Result<(), Error> {
         let (core, building) = self.parts();
-        // The copy's segment marks what it does and takes the copies back owed to it, in a new
-        // one past a signal.
-        building.open_segment()?;
-        if let Some(source) = source {
-            building.keep(source);
-        }
-        building.keep(destination);
-        // The textures over either device copy go back to it first; the destination's owe their
-        // copies in (`crate::over::ManagedOvers`).
-        let mut backs = Vec::new();
-        if let Some(source) = source {
-            building.managed_reach(source, Access::Read, &mut backs);
-        }
-        building.managed_reach(destination, Access::Write, &mut backs);
-        building.managed_backs(backs)?;
-        // A write of a heap buffer leaves the textures over its bytes stale (`crate::alias`).
-        if building.aliased() {
-            building.places(|| {
-                (source
-                    .map(|source| (source.object().placement(), Access::Read))
-                    .into_iter())
-                .chain([(destination.object().placement(), Access::Write)])
-            })?;
-        }
-        let overs = || {
-            (source
-                .map(|source| (Reached::Buffer(source.span()), Access::Read))
-                .into_iter())
-            .chain([(Reached::Buffer(destination.span()), Access::Write)])
-        };
-        building.overs_before(overs(), false)?;
-        let command = building.paying_command()?;
-        building.overs_after(overs(), false);
-        // Marked after `paying_command`, as a copy into a buffer is.
-        if destination.is_shared() {
-            building.wrote_host();
-        }
-        building.wrote_buffer(destination);
+        let into = (Touched::Buffer(destination), Access::Write);
+        let command = match source {
+            Some(source) => building.touch(&[(Touched::Buffer(source), Access::Read), into]),
+            None => building.touch(&[into]),
+        }?;
         let device = &core.device;
         // SAFETY: the command buffer records outside any render pass and keeps both buffers until
         // it retires; the rest is the caller's.
@@ -1071,8 +1014,7 @@ impl BlitCommandEncoder {
             [copy] if into_image => texture.copied_into(&copy.placed, copy.unit.aspect),
             _ => Reached::Texture(texture.object()),
         };
-        let sides = (texture, reached, buffer);
-        let command = building.copy_command(sides, into_image, Building::paying_command)?;
+        let command = building.touch(&sides((texture, reached), buffer, into_image))?;
         let (layout, access) = match into_image {
             true => (
                 vk::ImageLayout::TRANSFER_DST_OPTIMAL,
@@ -1199,26 +1141,7 @@ impl BlitCommandEncoder {
             }
         }
         let (_, building) = self.parts();
-        // The fill's segment marks what it does and takes the copies back owed to it, in a new
-        // one past a signal.
-        building.open_segment()?;
-        building.keep(buffer);
-        let mut backs = Vec::new();
-        building.managed_reach(buffer, Access::Write, &mut backs);
-        building.managed_backs(backs)?;
-        // A write of a heap buffer leaves the textures over its bytes stale (`crate::alias`).
-        if building.aliased() {
-            building.places(|| [(buffer.object().placement(), Access::Write)].into_iter())?;
-        }
-        let overs = [(Reached::Buffer(buffer.span()), Access::Write)];
-        building.overs_before(overs, false)?;
-        let command = building.paying_command()?;
-        building.overs_after(overs, false);
-        // Marked after `paying_command`, as a copy into a buffer is.
-        if buffer.is_shared() {
-            building.wrote_host();
-        }
-        building.wrote_buffer(buffer);
+        let command = building.touch(&[(Touched::Buffer(buffer), Access::Write)])?;
         building.order(command, &[], Metric::BlitBarriers);
         // Until the run of fills closes.
         building.wrote_memory();
@@ -1482,23 +1405,9 @@ impl BlitCommandEncoder {
         {
             return Err(Error::Unsupported(Gap::MipmapFilter { pixel_format }));
         }
-        // The chain's segment marks what it does, in a new one past a signal.
-        building.open_segment()?;
-        building.keep_texture(texture);
-        building.wrote_texture_managed(texture);
-        // Its levels past the first are written: a heap texture an alias's write left stale
-        // moves from undefined first (`crate::alias`).
-        if building.aliased() {
-            building.places(|| [(texture.object().placement(), Access::ReadWrite)].into_iter())?;
-        }
-        let overs = [(Reached::Texture(texture.object()), Access::ReadWrite)];
-        building.overs_before(overs, false)?;
-        let command = building.paying_command()?;
-        if texture.host_reads() {
-            building.wrote_host();
-        }
-        building.wrote_texture(texture);
-        building.overs_after(overs, false);
+        // Its levels past the first are written.
+        let levels = Touched::Texture(texture, Reached::Texture(texture.object()));
+        let command = building.touch(&[(levels, Access::ReadWrite)])?;
         use vk::AccessFlags2 as A;
         use vk::PipelineStageFlags2 as S;
         let (read, write) = (
@@ -1763,73 +1672,114 @@ impl Drop for BlitCommandEncoder {
     }
 }
 
+/// A resource a copy command touches ([`Building::touch`]).
+#[derive(Clone, Copy)]
+enum Touched<'a> {
+    Buffer(&'a Buffer),
+    /// A texture, and how the copy reaches it, as the copies over buffers read it.
+    Texture(&'a Texture, Reached<'a>),
+}
+
+impl<'a> Touched<'a> {
+    fn placement(self) -> Option<&'a Arc<Placement>> {
+        match self {
+            Touched::Buffer(buffer) => buffer.object().placement(),
+            Touched::Texture(texture, _) => texture.object().placement(),
+        }
+    }
+
+    fn reached(self) -> Reached<'a> {
+        match self {
+            Touched::Buffer(buffer) => Reached::Buffer(buffer.span()),
+            Touched::Texture(_, reached) => reached,
+        }
+    }
+}
+
+/// What a copy between `texture`, reached as named beside it, and `buffer` touches: the one it goes
+/// into (`into_image`: the texture) written, the other read.
+fn sides<'a>(
+    (texture, reached): (&'a Texture, Reached<'a>),
+    buffer: &'a Buffer,
+    into_image: bool,
+) -> [(Touched<'a>, Access); 2] {
+    let (into, out) = match into_image {
+        true => (Access::Write, Access::Read),
+        false => (Access::Read, Access::Write),
+    };
+    [
+        (Touched::Texture(texture, reached), into),
+        (Touched::Buffer(buffer), out),
+    ]
+}
+
 impl Building {
-    /// Opens a copy between `texture`, whose texels it reaches as `reached` says, and `buffer`:
-    /// keeps both, notes what it reads and writes, records what is owed before it, and gives the
-    /// command buffer `command` takes, into which the copy goes after a barrier of its own that
-    /// orders every earlier command first.
-    fn copy_command(
-        &mut self,
-        (texture, reached, buffer): (&Texture, Reached<'_>, &Buffer),
-        into_image: bool,
-        command: impl FnOnce(&mut Building) -> Result<vk::CommandBuffer, Error>,
-    ) -> Result<vk::CommandBuffer, Error> {
+    /// Everything a copy command does before it records, `touched` the resources it touches: keeps
+    /// each, notes what it reads and writes of them, records what is owed before it, and gives the
+    /// command buffer, into which the copy goes after a barrier of its own that orders every
+    /// earlier command first ([`order`](Building::order)).
+    ///
+    /// Err: [`Error::Vulkan`] where the command buffer cannot record.
+    #[inline(always)]
+    fn touch(&mut self, touched: &[(Touched<'_>, Access)]) -> Result<vk::CommandBuffer, Error> {
         // The copy's segment marks what it does and takes the copies back owed to it, in a new one
         // past a signal.
         self.open_segment()?;
-        if matches!(reached, Reached::Whole(_)) {
-            self.cleared_managed(texture);
+        for &(resource, _) in touched {
+            match resource {
+                Touched::Buffer(buffer) => self.keep(buffer),
+                Touched::Texture(texture, reached) => {
+                    if matches!(reached, Reached::Whole(_)) {
+                        self.cleared_managed(texture);
+                    }
+                    self.keep_texture(texture);
+                }
+            }
         }
-        self.keep_texture(texture);
-        self.keep(buffer);
-        // The device copy's textures' copies back go first; a copy into the buffer owes them
-        // their copies in, and one into the texture its copy back (`crate::over::ManagedOvers`).
-        let (into, out) = match into_image {
-            true => (Access::Write, Access::Read),
-            false => (Access::Read, Access::Write),
-        };
+        // The textures over a buffer's device copy go back to it first; a copy into the buffer
+        // owes them their copies in, and one into a texture over it its copy back
+        // (`crate::over::ManagedOvers`).
         let mut backs = Vec::new();
-        self.managed_reach(buffer, out, &mut backs);
+        for &(resource, access) in touched {
+            if let Touched::Buffer(buffer) = resource {
+                self.managed_reach(buffer, access, &mut backs);
+            }
+        }
         self.managed_backs(backs)?;
-        if into_image {
-            self.wrote_texture_managed(texture);
+        for &(resource, access) in touched {
+            if let (Touched::Texture(texture, _), true) = (resource, access.writes()) {
+                self.wrote_texture_managed(texture);
+            }
         }
         // A heap texture it writes that an alias's write left stale moves from undefined first,
         // and a write of a heap buffer leaves the textures over its bytes stale (`crate::alias`).
         if self.aliased() {
             self.places(|| {
-                [
-                    (texture.object().placement(), into),
-                    (buffer.object().placement(), out),
-                ]
-                .into_iter()
+                (touched.iter()).map(|&(resource, access)| (resource.placement(), access))
             })?;
         }
-        let overs = match into_image {
-            true => [
-                (reached, Access::ReadWrite),
-                (Reached::Buffer(buffer.span()), Access::Read),
-            ],
-            false => [
-                (reached, Access::Read),
-                (Reached::Buffer(buffer.span()), Access::ReadWrite),
-            ],
-        };
-        self.overs_before(overs, false)?;
-        let command = command(self)?;
-        self.overs_after(overs, false);
-        // Marked after `command`, which may have split the recording at a signal: the
-        // mark is the copy's own segment's.
-        let host = match into_image {
-            true => texture.host_reads(),
-            false => buffer.is_shared(),
-        };
-        if host {
-            self.wrote_host();
-        }
-        match into_image {
-            true => self.wrote_texture(texture),
-            false => self.wrote_buffer(buffer),
+        let overs = || (touched.iter()).map(|&(resource, access)| (resource.reached(), access));
+        self.overs_before(overs(), false)?;
+        let command = self.paying_command()?;
+        self.overs_after(overs(), false);
+        // The host reads a texture over a Shared buffer's bytes in the buffer.
+        for &(resource, access) in touched {
+            if !access.writes() {
+                continue;
+            }
+            let host = match resource {
+                Touched::Buffer(buffer) => {
+                    self.wrote_buffer(buffer);
+                    buffer.is_shared()
+                }
+                Touched::Texture(texture, _) => {
+                    self.wrote_texture(texture);
+                    texture.host_reads()
+                }
+            };
+            if host {
+                self.wrote_host();
+            }
         }
         Ok(command)
     }

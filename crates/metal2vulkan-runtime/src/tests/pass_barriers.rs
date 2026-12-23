@@ -181,7 +181,8 @@ fn a_barrier_before_a_rendering_leaves_its_images_waiting() {
 enum Ordered {
     /// `Building::wrote_memory` after each such write, before the function's next one or its end.
     Marked,
-    /// Its command buffer is `Building::command`'s or `ordered_command`'s, which note it.
+    /// Noted before the function's first such write: its command buffer is `Building::command`'s or
+    /// `ordered_command`'s, which note it, or it calls `Building::wrote_memory`.
     Taken,
     /// The function's own barrier after it orders it, and `Unordered::clear` says so.
     Closed,
@@ -329,7 +330,8 @@ fn every_write_outside_a_rendering_is_noted_for_the_next_barrier() {
                     has(&body[from..to], ".wrote_memory()")
                 }),
                 Ordered::Taken => {
-                    has(&body[..first], "ordered_command()") || has(&body[..first], ".command(")
+                    let calls = ["ordered_command()", ".command(", ".wrote_memory()"];
+                    calls.iter().any(|call| has(&body[..first], call))
                 }
                 Ordered::Closed => has(&body[last..], ".unordered().clear()"),
                 Ordered::Caller => true,
