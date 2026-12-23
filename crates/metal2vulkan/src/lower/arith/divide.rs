@@ -50,13 +50,14 @@ pub fn native_words(f: Form) -> u32 {
 ///
 /// On `half`, in a module that computes `half` in 16 bits
 /// (`ModuleBuilder::sixteen_bit_half`), the device's 16-bit `OpFDiv` ([`native_16`]); otherwise the
-/// `float` quotient of the widened operands, as on `float`, rounded to `half`.
+/// `float` quotient of the widened operands rounded to `half`: a `half` divisor widened is at most
+/// 65504, so none is past `2^126` and nothing is scaled.
 pub fn native(fb: &mut FunctionBuilder<'_>, f: Form, x: Value, y: Value) -> BResult<Value> {
     match f.float_fmt() {
         Some(FloatFmt::Half) if fb.module().sixteen_bit_half() => native_16(fb, f, x, y),
         Some(FloatFmt::F32) => scaled(fb, f, x, y),
         Some(FloatFmt::Half) => {
-            let q = scaled(fb, f, x, y)?;
+            let q = fb.binary(BinOp::FDiv, x, y)?;
             narrow::round(fb, f, q)
         }
         _ => Err(BuildError::Type(TypeRule::FunctionSignature)),

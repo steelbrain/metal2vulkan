@@ -26,7 +26,7 @@ use crate::memory::static_root::analyze_memory;
 use crate::pipeline::sym::{ResourceKind, ResourceSlot, Stage};
 use crate::pipeline::testing::{
     compile, compile_kept, device_nan_bits, link_and_validate, llvm_assemble, meter, profile,
-    AssembleError, Scratch,
+    typed_module, AssembleError, Scratch,
 };
 use crate::pipeline::PrecisionNote;
 use crate::spirv::builder::QuantizeForm;
@@ -1520,4 +1520,45 @@ fn half_arithmetic_on_the_device_takes_the_airs_contraction() {
         fast_without > 0,
         "no fast operation without RoundingModeRTE"
     );
+}
+
+/// A `half` division computed in `float`, on every profile without `shaderFloat16`, is one
+/// `OpFDiv` with no product beside it: only a divisor past `2^126` is scaled, and a widened `half`
+/// is at most 65504. On the interpreter each quotient is the exact one rounded once to `half`.
+#[test]
+fn a_half_division_in_float_scales_no_operand() {
+    const DIVISION: [(&str, &str); 1] = [(
+        "half_quotient",
+        "  %ha = fptrunc float %a to half\n  %hb = fptrunc float %b to half\n  %hq = fdiv half %ha, %hb\n  %r = fpext half %hq to float\n",
+    )];
+    let Some(bc) = assemble("half-division", &module_of(&DIVISION)) else {
+        return;
+    };
+    let mut seen = 0;
+    for (stem, p) in &committed_profiles().expect("profiles") {
+        if p.fields().leaf.float16 {
+            continue;
+        }
+        seen += 1;
+        let (_, m) = typed_module(&bc, "half_quotient", p).expect("compile");
+        let count = |op: BinOp| {
+            let insts = m.blocks().iter().flat_map(|b| &b.insts);
+            insts
+                .filter(|n| matches!(n.inst, Inst::Binary { op: o, .. } if o == op))
+                .count()
+        };
+        assert_eq!((count(BinOp::FDiv), count(BinOp::FMul)), (1, 0), "{stem}");
+        for (x, y, q) in [
+            (1.0, 3.0, 0.333_251_95),
+            (65504.0, 65504.0, 1.0),
+            (1.0, 65504.0, 2f32.powi(-16)),
+            (2f32.powi(-14), 2f32.powi(-24), 1024.0),
+            (65504.0, 0.5, f32::INFINITY),
+            (-1.0, 0.0, f32::NEG_INFINITY),
+        ] {
+            let r = interpret(&bc, "half_quotient", p, [x, y]);
+            assert_eq!(r, q, "{x} / {y} on {stem}");
+        }
+    }
+    assert!(seen > 0, "a committed profile lacks shaderFloat16");
 }
