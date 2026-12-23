@@ -1052,6 +1052,7 @@ labels! {
     Present = "present",
     PresentAsyncAcquire = "present_async_acquire",
     PresentAsyncAcquireLoss = "present_async_acquire_loss",
+    PresentEncoderOpen = "present_encoder_open",
     PresentHeadless = "present_headless",
     PresentHoldsSubmissions = "present_holds_submissions",
     PresentInputViews = "present_input_views",
