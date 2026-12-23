@@ -1074,12 +1074,10 @@ pub fn emit(
         PointerValue::CompareOffsets { pred, a, b, start } => {
             let mut x = offset_value(cx, fb, *a)?;
             let mut y = offset_value(cx, fb, *b)?;
-            if !matches!(pred, IntPredicate::Eq | IntPredicate::Ne) {
-                if *start as u32 != 0 {
-                    let k = k32(fb, *start as u32)?;
-                    x = fb.binary(BinOp::ISub, x, k)?;
-                    y = fb.binary(BinOp::ISub, y, k)?;
-                }
+            if !matches!(pred, IntPredicate::Eq | IntPredicate::Ne) && *start as u32 != 0 {
+                let k = k32(fb, *start as u32)?;
+                x = fb.binary(BinOp::ISub, x, k)?;
+                y = fb.binary(BinOp::ISub, y, k)?;
             }
             fb.binary(predicate_op(*pred), x, y)?
         }
