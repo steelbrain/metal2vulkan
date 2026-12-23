@@ -996,19 +996,11 @@ impl Deriver<'_> {
                 indices,
                 non_uniform,
             } => self.access_chain(*base, indices, *non_uniform)?,
-            Inst::AtomicLoad { ptr, scope, sem } => {
-                self.scope(*scope);
-                self.semantics(*sem);
-                self.atomic(*ptr)?;
-            }
-            Inst::AtomicStore {
+            Inst::AtomicLoad { ptr, scope, sem }
+            | Inst::AtomicStore {
                 ptr, scope, sem, ..
-            } => {
-                self.scope(*scope);
-                self.semantics(*sem);
-                self.atomic(*ptr)?;
             }
-            Inst::Atomic {
+            | Inst::Atomic {
                 ptr, scope, sem, ..
             } => {
                 self.scope(*scope);
