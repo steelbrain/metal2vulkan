@@ -9,16 +9,11 @@
 //! On the profiles of the reported device's family (`nvidia-rtx50-linux`, `nvidia-rtx5080-laptop`),
 //! on MoltenVK's, on lavapipe's and on the runtime's floor:
 //!
-//! - A written blended `BGRA10_XR` attachment, held as the UNORM codes of its bits
-//!   (`R16G16B16A16_UNORM`), is made where `pipeline::extended_blend` covers the blend: Vulkan's
-//!   source factor one, its destination factors Metal's, read from a second output the function
-//!   writes where they read the source (`SRC1`). A blend whose factors read the destination's
-//!   alpha (destination-over, source-in, source-out, source-atop, xor) is refused
-//!   `NotImplemented(Format)`, and so is one whose `SRC1` factors a device without `dualSrcBlend`
-//!   lacks, naming the feature ([`floor_lacks_dual_source`]: the floor does not require it). Nor
-//!   does the floor require `R16G16B16A16_UNORM` as a blended color attachment, so on its
-//!   description every other covered blend is refused naming those two usages
-//!   ([`floor_lacks_the_image`]), and each is made on the floor's description with what it lacks.
+//! - For `BGRA10_XR` Vulkan blends the codes where it can, reading a second output
+//!   when it needs one. Otherwise the fragment function blends decoded values. A
+//!   device with neither the loop nor ordered input reads refuses that fetch
+//!   ([`lacks_fetch`]), unless the mask drops the write. The floor also lacks the
+//!   UNORM image as a color attachment and as a blended one ([`floor_lacks_the_image`]).
 //! - A written blended `BGRA10_XR_sRGB` attachment is refused `NotImplemented(Format)`: Metal's
 //!   tile holds the attachment as `half` through the pass, which the raw codes it holds do not keep
 //!   (`lower::fragment::fetch::codes_round_the_tile`).
@@ -136,18 +131,19 @@ fn attachment(
 
 /// The refusal of a covered blend into a `BGRA10_XR` attachment on a device whose
 /// `R16G16B16A16_UNORM` is not a blended color attachment (the floor's description): `Format`,
-/// needing both usages, at color 0.
-fn floor_lacks_the_image(u: &Unsupported, what: &str) {
+/// needing the attachment usage, and also the blend usage for Vulkan's blend, at color 0.
+fn floor_lacks_the_image(u: &Unsupported, what: &str, blended: bool) {
     use crate::device::requirements::FormatUsage;
     use crate::error::Capability;
     let usage = |usage| Capability::Format {
         format: vk::Format::R16G16B16A16_UNORM,
         usage,
     };
-    let needs = Needs::AnyOf(vec![vec![
-        usage(FormatUsage::ColorAttachment),
-        usage(FormatUsage::ColorAttachmentBlend),
-    ]]);
+    let mut usages = vec![usage(FormatUsage::ColorAttachment)];
+    if blended {
+        usages.push(usage(FormatUsage::ColorAttachmentBlend));
+    }
+    let needs = Needs::AnyOf(vec![usages]);
     assert_eq!(u.feature, Feature::Format, "{what}: {u:?}");
     assert_eq!(u.needs, needs, "{what}: {u:?}");
     let at = u.location.as_ref().and_then(|l| l.attachment());
@@ -158,17 +154,23 @@ fn floor_lacks_the_image(u: &Unsupported, what: &str) {
     );
 }
 
-/// The refusal of a `BGRA10_XR` blend whose factors read a second output on a device without
-/// `dualSrcBlend` (the floor's description), which comes before the image's: `DualSourceBlending`,
-/// needing the feature.
-fn floor_lacks_dual_source(u: &Unsupported, what: &str) {
-    use crate::device::requirements::VkFeature;
-    let wanted = Unsupported::needs(
-        Feature::DualSourceBlending,
-        crate::error::Capability::Feature(VkFeature::DualSrcBlend),
+/// A shader blend has neither the loop nor an ordered input for color zero.
+pub(super) fn lacks_fetch(u: &Unsupported, what: &str) {
+    use crate::device::VkFeature;
+    use crate::error::{Attachment, Capability};
+    let needs = Needs::AnyOf(vec![
+        vec![Capability::Feature(VkFeature::AttachmentFeedbackLoopLayout)],
+        vec![Capability::Feature(
+            VkFeature::RasterizationOrderColorAttachmentAccess,
+        )],
+    ]);
+    assert_eq!(u.feature, Feature::FramebufferFetch, "{what}: {u:?}");
+    assert_eq!(u.needs, needs, "{what}: {u:?}");
+    assert_eq!(
+        u.location.as_ref().and_then(|l| l.attachment()),
+        Some(Attachment::Color(0)),
+        "{what}: {u:?}"
     );
-    assert_eq!(u.feature, wanted.feature, "{what}: {u:?}");
-    assert_eq!(u.needs, wanted.needs, "{what}: {u:?}");
 }
 
 /// The floor's description with `R16G16B16A16_UNORM` a blended color attachment of
@@ -186,13 +188,9 @@ fn with_the_unorm_image(mut desc: DeviceDescription) -> DeviceDescription {
     desc
 }
 
-/// Every shape a wide-gamut client makes writes the blended attachment: on every venue, under a
-/// mask of every channel and of none alike, a `BGRA10_XR` one is made where the blend is covered,
-/// with Vulkan's source factors one and the destination factors read as Metal's (`SRC1` where they
-/// read the source), and refused where its factors read the destination's alpha; a
-/// `BGRA10_XR_sRGB` one is refused. On the floor's description a covered blend is refused naming
-/// `dualSrcBlend` where it reads a second output ([`floor_lacks_dual_source`]), and the image the
-/// floor lacks elsewhere ([`floor_lacks_the_image`]).
+/// Every shape a wide-gamut client makes, with all channels written and with none.
+/// Check Vulkan's exact blend factors where it blends, the absence of that blend
+/// otherwise, and each missing capability on the floor and on MoltenVK.
 #[test]
 fn wide_gamut_client_pipelines_blend_the_codes_or_are_refused() {
     let Some(library) = library() else {
@@ -211,7 +209,7 @@ fn wide_gamut_client_pipelines_blend_the_codes_or_are_refused() {
     let second = [s1, ms1, V::SRC1_COLOR];
     // The compositing blends (source and destination, color then alpha) and straight
     // alpha-over, with Vulkan's destination factors (color, alpha) of `BGRA10_XR`'s, `None` where
-    // it is refused.
+    // the function must blend the decoded values.
     type Blend = (&'static str, [F; 4], Option<(V, V)>);
     let blends: [Blend; 12] = [
         ("source-over", [F::One, msa, F::One, msa], Some((ms1, ms1))),
@@ -248,7 +246,7 @@ fn wide_gamut_client_pipelines_blend_the_codes_or_are_refused() {
         Some(PixelFormat::Stencil8),
         Some(PixelFormat::Depth32FloatStencil8),
     ];
-    let (mut made_count, mut refused_count, mut floor_count) = (0, 0, 0);
+    let (mut made_count, mut refused_count, mut floor_count, mut no_read) = (0, 0, 0, 0);
     for stem in VENUES.into_iter().chain(["runtime-floor"]) {
         let dev = device(stem);
         for pf in FORMATS {
@@ -270,23 +268,33 @@ fn wide_gamut_client_pipelines_blend_the_codes_or_are_refused() {
                                     "{stem} {pf:?} {name} mask {} {ds:?} x{samples} {fill}",
                                     mask.as_raw()
                                 );
-                                let codes = codes.filter(|_| pf == PixelFormat::BGRA10XR);
-                                let Some((color, alpha)) = codes else {
+                                if pf != PixelFormat::BGRA10XR {
                                     refused(&dev, &d, &what);
                                     refused_count += 1;
                                     continue;
+                                }
+                                let shader = match codes {
+                                    None => true,
+                                    Some((color, alpha)) => {
+                                        stem == "runtime-floor"
+                                            && [color, alpha].iter().any(|f| second.contains(f))
+                                    }
                                 };
+                                if shader
+                                    && !mask.is_empty()
+                                    && matches!(stem, "runtime-floor" | "moltenvk-m3")
+                                {
+                                    match dev.compile_render_pipeline(&d, &Budget::standard()) {
+                                        Err(Error::Unsupported(u)) => lacks_fetch(&u, &what),
+                                        other => panic!("{what}: {:?}", other.map(|_| ())),
+                                    }
+                                    no_read += 1;
+                                    continue;
+                                }
                                 if stem == "runtime-floor" {
                                     match dev.compile_render_pipeline(&d, &Budget::standard()) {
-                                        Err(Error::Unsupported(u))
-                                            if [color, alpha]
-                                                .iter()
-                                                .any(|f| second.contains(f)) =>
-                                        {
-                                            floor_lacks_dual_source(&u, &what)
-                                        }
                                         Err(Error::Unsupported(u)) => {
-                                            floor_lacks_the_image(&u, &what)
+                                            floor_lacks_the_image(&u, &what, !shader)
                                         }
                                         other => panic!("{what}: {:?}", other.map(|_| ())),
                                     }
@@ -301,9 +309,21 @@ fn wide_gamut_client_pipelines_blend_the_codes_or_are_refused() {
                                 made_count += 1;
                                 let a = pipe.graphics.color_attachments[0].expect("attachment");
                                 assert_eq!(a.format, vk::Format::R16G16B16A16_UNORM, "{what}");
-                                let b = a.blend.expect("a blend");
-                                assert_eq!((b.src_color, b.src_alpha), (V::ONE, V::ONE), "{what}");
-                                assert_eq!((b.dst_color, b.dst_alpha), (color, alpha), "{what}");
+                                if let Some((color, alpha)) = codes {
+                                    let b = a.blend.expect("a blend");
+                                    assert_eq!(
+                                        (b.src_color, b.src_alpha),
+                                        (V::ONE, V::ONE),
+                                        "{what}"
+                                    );
+                                    assert_eq!(
+                                        (b.dst_color, b.dst_alpha),
+                                        (color, alpha),
+                                        "{what}"
+                                    );
+                                } else {
+                                    assert!(a.blend.is_none(), "{what}");
+                                }
                                 use vk::ColorComponentFlags as C;
                                 let fields = match mask == ColorWriteMask::ALL {
                                     true => C::R | C::G | C::B | C::A,
@@ -317,17 +337,14 @@ fn wide_gamut_client_pipelines_blend_the_codes_or_are_refused() {
             }
         }
     }
-    // Every shape at both sample counts on each venue: `BGRA10_XR`'s covered blends made but on
-    // the floor, the rest refused.
-    let per_blend = 2 * depth_stencil.len() * 2 * 2;
-    let covered = blends.iter().filter(|b| b.2.is_some()).count();
-    assert_eq!(made_count, VENUES.len() * covered * per_blend);
-    assert_eq!(floor_count, covered * per_blend);
-    let refused_blends = FORMATS.len() * blends.len() - covered;
-    assert_eq!(
-        refused_count,
-        (VENUES.len() + 1) * refused_blends * per_blend
-    );
+    // Of the twelve linear blends, five require a fetch on MoltenVK.
+    // On the floor all but clear and plus require one. An empty mask drops it.
+    let shapes = depth_stencil.len() * 2 * 2;
+    let all = blends.len() * 2 * shapes;
+    assert_eq!(made_count, VENUES.len() * all - 5 * shapes);
+    assert_eq!(no_read, (5 + 10) * shapes);
+    assert_eq!(floor_count, all - 10 * shapes);
+    assert_eq!(refused_count, (VENUES.len() + 1) * all);
 }
 
 /// A pipeline without a fragment function and one whose function writes no color (depth alone)
@@ -431,12 +448,9 @@ fn unwritten_and_masked_extended_range_attachments_are_made() {
 
 /// On the runtime's floor (no `fragmentShaderPixelInterlock`), a written blended `BGRA10_XR_sRGB`
 /// attachment is refused `NotImplemented(Format)`, as on every device: no device would make it.
-/// The floor requires neither `dualSrcBlend` nor `R16G16B16A16_UNORM` as a blended color
-/// attachment, so a `BGRA10_XR` one under premultiplied source-over is refused naming the feature
-/// ([`floor_lacks_dual_source`]) and one of constant factors (plus) naming the image
-/// ([`floor_lacks_the_image`]). On the floor's description with the image
-/// ([`with_the_unorm_image`]), source-over is still refused and plus is made; with `dualSrcBlend`
-/// too, source-over is made, its destination factors read from the second output. The unwritten attachment, which takes no blend, is made on both.
+/// On the floor the function cannot read the destination for source-over and Vulkan lacks
+/// the image for plus. Adding the image allows plus. Adding `dualSrcBlend` too allows
+/// source-over with a second output. The unwritten attachment takes no blend on either.
 #[test]
 fn the_floor_blends_bgra10_xr_codes_and_refuses_its_twin() {
     let Some(library) = library() else {
@@ -480,11 +494,11 @@ fn the_floor_blends_bgra10_xr_codes_and_refuses_its_twin() {
         let what = format!("{stem} {fill}");
         let floor = device(stem);
         match compile(&floor, PixelFormat::BGRA10XR, over, Some(fill)) {
-            Err(Error::Unsupported(u)) => floor_lacks_dual_source(&u, &what),
+            Err(Error::Unsupported(u)) => lacks_fetch(&u, &what),
             other => panic!("{what}: {:?}", other.map(|_| ())),
         }
         match compile(&floor, PixelFormat::BGRA10XR, plus, Some(fill)) {
-            Err(Error::Unsupported(u)) => floor_lacks_the_image(&u, &what),
+            Err(Error::Unsupported(u)) => floor_lacks_the_image(&u, &what, true),
             other => panic!("{what} plus: {:?}", other.map(|_| ())),
         }
     }
@@ -500,7 +514,7 @@ fn the_floor_blends_bgra10_xr_codes_and_refuses_its_twin() {
                         assert_eq!(b.dst_color, vk::BlendFactor::ONE_MINUS_SRC1_ALPHA, "{what}");
                     }
                     (PixelFormat::BGRA10XR, false, Err(Error::Unsupported(u))) => {
-                        floor_lacks_dual_source(&u, &what)
+                        lacks_fetch(&u, &what)
                     }
                     (_, _, Err(Error::Unsupported(u))) if pf != PixelFormat::BGRA10XR => {
                         assert_eq!(u.feature, Feature::Format, "{what}: {u:?}");

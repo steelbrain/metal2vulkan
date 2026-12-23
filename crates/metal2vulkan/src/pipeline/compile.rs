@@ -3458,8 +3458,8 @@ fn lower_bounded<K>(
     );
     let mut requirements = module.requirements.clone();
     // A blend the fragment function computes over its own read of the attachment, in place and
-    // ordered within a draw: a 32-bit float target's, and `BGR10_XR`'s blend of the source's color
-    // on a device without `dualSrcBlend` and without the attachment feedback loop.
+    // ordered within a draw. This covers 32-bit floats and, without the attachment
+    // feedback loop, a `BGR10_XR` or `BGRA10_XR` shader blend that needs the destination.
     if !plan.families.fragment.ordered_colors.is_empty()
         || !plan.families.fragment.tile_image_inputs
             && plan.families.fragment.in_place_colors.keys().any(|c| {

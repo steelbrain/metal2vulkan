@@ -438,7 +438,7 @@ pub struct StageIoPlan {
     /// The attachments of `extended_unorm` whose blend the function computes on the profile
     /// (`pipeline::extended_blend::takes_shader_blend`), which `extended_unorm_color::encode`
     /// stores as the code of the blend's result.
-    pub shader_blends: BTreeSet<u32>,
+    pub shader_blends: BTreeMap<u32, crate::pipeline::extended_blend::ShaderBlend>,
     /// The word attachments whose `float` or `half` output each return stores as the word Metal
     /// stores (`word_color::encode`), with each word's layout.
     pub words_written: BTreeMap<u32, crate::metal::format::WordAttachment>,

@@ -28,6 +28,11 @@
 //! Each run prints, per blend, how many texels equal the model and how many lie one or more codes
 //! from it, before the checks.
 //!
+//! `BGRA10_XR` stores alpha in a fourth field. Without dual-source blending, check the
+//! function's separate color and alpha equations over random 16-bit fields, through both
+//! forms of attachment read, including a device where neither is available. Test
+//! equations that need the decoded destination even on devices with dual-source blending.
+//!
 //! `llvm-as` assembles the fixtures; without it the tests skip visibly.
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
@@ -42,7 +47,7 @@ mod on_device {
         TextureDescriptor, TextureType, TextureUsage,
     };
     use metal2vulkan::metal::format::ExtendedRange;
-    use metal2vulkan::metal::{BlendFactor as F, BlendOperation as O};
+    use metal2vulkan::metal::{BlendFactor as F, BlendOperation as O, ColorWriteMask as M};
     use metal2vulkan_devtools::engine_dir;
 
     /// The target's width and height: one texel an output.
@@ -189,13 +194,12 @@ mod on_device {
         library(&engine_dir().join("rt6_samples.ll"))
     }
 
-    /// The pipeline state of `vertex` and `fragment` of `library` into one `BGR10_XR` attachment
-    /// under the blend `(src, dst, op)` of the color, and Metal's default alpha blend.
+    /// The pipeline state of `vertex` and `fragment` of `library` into one blended attachment.
     fn blended(
         device: &Device,
         library: &Library,
         (vertex, fragment): (&str, &str),
-        (src, dst, op): (F, F, O),
+        attachment: ColorAttachmentDescriptor,
     ) -> Result<RenderPipelineState, crate::Error> {
         let function = |name| {
             StageSource::Function(FunctionDescriptor::new(
@@ -204,21 +208,16 @@ mod on_device {
         };
         let mut d = RenderPipelineDescriptor::new(function(vertex));
         d.fragment = Some(function(fragment));
-        let mut a = ColorAttachmentDescriptor::new(PixelFormat::BGR10XR);
-        a.blending_enabled = true;
-        a.source_rgb_blend_factor = src;
-        a.destination_rgb_blend_factor = dst;
-        a.rgb_blend_operation = op;
-        d.color_attachments[0] = Some(a);
+        d.color_attachments[0] = Some(attachment);
         let state = device.new_render_pipeline_state(&d, crate::tests::no_constexpr_samplers)?;
         state.finish_pipeline()?;
         Ok(state)
     }
 
-    /// A shared `BGR10_XR` target of `w` by `h` of render target usage, made with index 1, which
+    /// A shared XR target of `w` by `h` of render target usage, made with index 1, which
     /// the caller's grant holds.
-    fn target(name: &str, device: &Device, (w, h): (u32, u32)) -> Texture {
-        let mut d = TextureDescriptor::new(TextureType::Type2D, PixelFormat::BGR10XR, w, h);
+    fn target(name: &str, device: &Device, format: PixelFormat, (w, h): (u32, u32)) -> Texture {
+        let mut d = TextureDescriptor::new(TextureType::Type2D, format, w, h);
         d.storage_mode = StorageMode::Shared;
         d.usage = TextureUsage::RENDER_TARGET;
         (device.new_texture(&d, Some(1))).unwrap_or_else(|e| panic!("{name}: the target: {e}"))
@@ -252,7 +251,7 @@ mod on_device {
             .unwrap_or_else(|e| panic!("{name}: {e}"));
         let core = device.core();
         let ordered = form == Form::DualSource || core.feedback_loop || core.raster_order;
-        let target = target(name, device, (W, H));
+        let target = target(name, device, PixelFormat::BGR10XR, (W, H));
         let outputs = outputs();
         let words = destination();
         let mut buffers = Buffers::sized(device, 1 << 20);
@@ -273,11 +272,16 @@ mod on_device {
         let mut failures = Vec::new();
         for (blend, src, dst, op) in BLENDS {
             let what = format!("{name}: {blend}");
+            let mut a = ColorAttachmentDescriptor::new(PixelFormat::BGR10XR);
+            a.blending_enabled = true;
+            a.source_rgb_blend_factor = src;
+            a.destination_rgb_blend_factor = dst;
+            a.rgb_blend_operation = op;
             let state = match blended(
                 device,
                 library,
                 ("rt6_fill_vertex", "rt6_fill_rgba16float"),
-                (src, dst, op),
+                a,
             ) {
                 Ok(state) => state,
                 Err(e) if !ordered && refused_read(&e) => {
@@ -414,5 +418,301 @@ mod on_device {
                 blend_all(name, &device, &library, Form::Function);
             },
         );
+    }
+
+    type Equation = (F, F, O);
+    /// Name, color and alpha equations, write mask and whether the draw reads the target.
+    type Case = (&'static str, Equation, Equation, M, bool);
+
+    /// Blends Vulkan reads from a second output, in the color term, the alpha term or both.
+    const OVER: Equation = (F::One, F::OneMinusSourceAlpha, O::Add);
+    const REPLACE: Equation = (F::One, F::Zero, O::Add);
+    const SECOND: &[Case] = {
+        use F::{
+            One, OneMinusSourceAlpha as Inv, OneMinusSourceColor as Screen, SourceAlpha as A,
+            SourceColor as C, Zero,
+        };
+        use O::{Add, Max, Min, Subtract};
+        let straight = (A, Inv, Add);
+        &[
+            ("over", OVER, OVER, M::ALL, true),
+            ("straight", straight, OVER, M::ALL, true),
+            ("straight-both", straight, straight, M::ALL, true),
+            ("modulate", (Zero, C, Add), (Zero, C, Add), M::ALL, true),
+            (
+                "screen",
+                (One, Screen, Add),
+                (One, Screen, Add),
+                M::ALL,
+                true,
+            ),
+            ("alpha-only", REPLACE, (C, Screen, Subtract), M::ALL, true),
+            ("rgb-only", (Inv, C, Subtract), REPLACE, M::ALL, true),
+            (
+                "min-alpha",
+                (Screen, A, Add),
+                (One, Zero, Min),
+                M::ALL,
+                true,
+            ),
+            ("max-rgb", (One, Zero, Max), (One, A, Add), M::ALL, true),
+            ("alpha-mask", OVER, OVER, M::ALPHA, true),
+            ("red-mask", OVER, OVER, M::RED, true),
+            ("no-mask", OVER, OVER, M::NONE, false),
+        ]
+    };
+
+    /// Blends the UNORM codes cannot express even with a second output.
+    const DESTINATION: &[Case] = {
+        use F::{
+            DestinationAlpha as Da, DestinationColor as D, One, OneMinusDestinationAlpha as Inv,
+            SourceAlphaSaturated as Sat, Zero,
+        };
+        use O::{Add, ReverseSubtract as Rev};
+        &[
+            ("dest-over", (Inv, One, Add), (Inv, One, Add), M::ALL, true),
+            ("src-in", (Da, Zero, Add), (Da, Zero, Add), M::ALL, true),
+            ("saturate", (Sat, One, Add), (Sat, Zero, Add), M::ALL, true),
+            ("reverse", (One, D, Rev), (One, D, Rev), M::ALL, true),
+            ("dst-color", (D, Zero, Add), (D, Zero, Add), M::ALL, true),
+            ("dst-alpha", OVER, (One, Da, Add), M::ALL, true),
+            ("reverse-source", (One, Zero, Rev), REPLACE, M::ALL, false),
+        ]
+    };
+
+    /// A BGRA field's ten-bit code after blending, channel `j` in Metal order.
+    /// On load the high ten bits are clamped and their value rounded to half.
+    fn bgra_code(
+        j: usize,
+        output: [u16; 4],
+        field: u16,
+        alpha: u16,
+        (src, dst, op): Equation,
+    ) -> u16 {
+        let (lo, hi) = if j == 3 { (384, 894) } else { (0, 1022) };
+        let value = |code| (f64::from(code) - 384.0) / 510.0;
+        let s = f64::from(half_value(output[j])).clamp(value(lo), value(hi));
+        let a = f64::from(half_value(output[3])).clamp(0.0, 1.0);
+        let loaded = |c| f64::from(half_value(half_bits(value(c) as f32)));
+        let d = loaded((field >> 6).clamp(lo, hi));
+        let da = loaded((alpha >> 6).clamp(384, 894));
+        let weight = |f| match f {
+            F::DestinationColor => d,
+            F::DestinationAlpha => da,
+            F::OneMinusDestinationAlpha => 1.0 - da,
+            F::SourceAlphaSaturated if j == 3 => 1.0,
+            F::SourceAlphaSaturated => a.min(1.0 - da),
+            _ => factor(f, s, a),
+        };
+        let v = match op {
+            O::Add => s * weight(src) + d * weight(dst),
+            O::Subtract => s * weight(src) - d * weight(dst),
+            O::ReverseSubtract => d * weight(dst) - s * weight(src),
+            O::Min => s.min(d),
+            O::Max => s.max(d),
+            _ => panic!("unexpected blend {op:?}"),
+        };
+        let last = if j == 3 { 894.0 } else { 1023.0 };
+        (v * 510.0 + 384.0)
+            .round_ties_even()
+            .clamp(f64::from(lo), last) as u16
+    }
+
+    /// With a partial mask start from encodings a store can produce. A Metal
+    /// tile can discard padding and clamp the loaded alpha even on a masked lane.
+    /// With a full mask, any 16-bit pattern may be the destination.
+    fn initial_fields(mask: M) -> Vec<u8> {
+        let mut rng = Rng(0xd0_5eed);
+        let mut out = Vec::with_capacity((W * H * 8) as usize);
+        for _ in 0..W * H {
+            let texel = rng.next();
+            for i in 0..4 {
+                let field = (texel >> (16 * i)) as u16;
+                let stored = if mask == M::ALL {
+                    field
+                } else if i == 3 {
+                    (field >> 6).clamp(384, 894) << 6
+                } else {
+                    (field >> 6).min(1022) << 6
+                };
+                out.extend(stored.to_le_bytes());
+            }
+        }
+        out
+    }
+
+    /// Check every field in the image's order, including all six padding bits.
+    fn bgra_blends(
+        name: &str,
+        device: &Device,
+        library: &Library,
+        cases: impl IntoIterator<Item = &'static Case>,
+    ) {
+        let core = device.core();
+        let can_read = core.feedback_loop || core.raster_order;
+        let format = PixelFormat::BGRA10XR;
+        let _grant = device
+            .grant_indices(IndexClass::Texture, 1, 1)
+            .expect("texture grant");
+        let target = target(name, device, format, (W, H));
+        let outputs = outputs();
+        let mut buffers = Buffers::sized(device, 1 << 20);
+        let values: Vec<u8> = outputs
+            .iter()
+            .flatten()
+            .flat_map(|v| v.to_le_bytes())
+            .collect();
+        let values = buffers.of(device, &values);
+        let shape = buffers.of(device, &[W.to_le_bytes(), 1u32.to_le_bytes()].concat());
+        let queue = device.new_command_queue(1).expect("queue");
+        let region = Region {
+            origin: [0; 3],
+            size: [W, H, 1],
+        };
+        let row = u64::from(W) * 8;
+        let mut pass = RenderPassDescriptor::default();
+        pass.color_attachments[0].texture = Some(target.clone());
+        pass.color_attachments[0].load_action = LoadAction::Load;
+        for &(blend, rgb, alpha, mask, read) in cases {
+            let mut c = ColorAttachmentDescriptor::new(format);
+            c.blending_enabled = true;
+            c.write_mask = mask;
+            (
+                c.source_rgb_blend_factor,
+                c.destination_rgb_blend_factor,
+                c.rgb_blend_operation,
+            ) = rgb;
+            (
+                c.source_alpha_blend_factor,
+                c.destination_alpha_blend_factor,
+                c.alpha_blend_operation,
+            ) = alpha;
+            let functions = ("rt6_fill_vertex", "rt6_fill_rgba16float");
+            let state = match blended(device, library, functions, c) {
+                Err(e) if read && !can_read && refused_read(&e) => {
+                    println!("{name}: BGRA10_XR {blend}: no ordered input or feedback loop");
+                    continue;
+                }
+                Err(e) => panic!("{name}: {blend}: {e}"),
+                Ok(state) => state,
+            };
+            assert!(
+                !read || can_read,
+                "{name}: {blend} made without a destination read"
+            );
+            let bytes = initial_fields(mask);
+            target
+                .replace_region(region, 0, 0, HostBytes::from(&bytes[..]), row, 0)
+                .expect("initial fields");
+            let before = device.counters().metrics();
+            let cb = queue.command_buffer().expect("a command buffer");
+            let mut e = cb.render_command_encoder(&pass).expect("a pass");
+            e.set_render_pipeline_state(&state).expect("pipeline");
+            e.set_fragment_buffer(Some(&values), 0, 0).expect("values");
+            e.set_fragment_buffer(Some(&shape), 0, 1).expect("shape");
+            e.draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0)
+                .expect("a draw");
+            e.end_encoding();
+            run(name, &cb);
+            let after = device.counters().metrics();
+            let reads = (
+                after.attachment_loop_reads - before.attachment_loop_reads,
+                after.attachment_in_place_reads - before.attachment_in_place_reads,
+                after.attachment_read_copies - before.attachment_read_copies,
+            );
+            let looped = core.feedback_loop && !core.tile_image_color_read;
+            assert_eq!(
+                reads,
+                if !read {
+                    (0, 0, 0)
+                } else if looped {
+                    (1, 0, 0)
+                } else {
+                    (0, 1, 0)
+                },
+                "{name}: {blend}"
+            );
+            let mut got = vec![0u8; bytes.len()];
+            target
+                .get_bytes(&mut got, row, 0, region, 0, 0)
+                .expect("the fields");
+            let mut largest = 0;
+            for (i, (&pixel, &old)) in got
+                .as_chunks::<8>()
+                .0
+                .iter()
+                .zip(bytes.as_chunks::<8>().0)
+                .enumerate()
+            {
+                let field = |v: [u8; 8], k: usize| u16::from_le_bytes([v[2 * k], v[2 * k + 1]]);
+                for (k, channel) in [M::BLUE, M::GREEN, M::RED, M::ALPHA]
+                    .into_iter()
+                    .enumerate()
+                {
+                    let actual = field(pixel, k);
+                    let initial = field(old, k);
+                    if !mask.contains(channel) {
+                        assert_eq!(actual, initial, "{name}: {blend}: masked {i} {channel:?}");
+                        continue;
+                    }
+                    let j = [2, 1, 0, 3][k];
+                    let want = bgra_code(
+                        j,
+                        outputs[i],
+                        initial,
+                        field(old, 3),
+                        if j == 3 { alpha } else { rgb },
+                    );
+                    assert_eq!(actual & 63, 0, "{name}: {blend}: padding at {i}");
+                    largest = largest.max((actual >> 6).abs_diff(want));
+                }
+            }
+            println!(
+                "{name}: BGRA10_XR {blend}: reads {reads:?}, largest difference {largest} codes"
+            );
+            assert!(largest <= 1, "{name}: {blend}: {largest} codes");
+        }
+    }
+
+    #[test]
+    fn bgra10_xr_blends_both_terms_without_dual_source_blending() {
+        let Some(library) = fills() else {
+            return;
+        };
+        let options = || crate::DeviceOptions {
+            reported: Some(without_dual_source),
+            ..Default::default()
+        };
+        each_device_with(Label::ExtendedRangeBgraBlend, options, |name, _, device| {
+            assert!(!dual_source(&device));
+            bgra_blends(name, &device, &library, SECOND.iter().chain(DESTINATION));
+        });
+    }
+
+    #[test]
+    fn bgra10_xr_blends_both_terms_without_the_feedback_loop() {
+        let Some(library) = fills() else {
+            return;
+        };
+        let options = || crate::DeviceOptions {
+            without: crate::floor::ATTACHMENT_READ_EXTENSIONS,
+            reported: Some(without_dual_source),
+            ..Default::default()
+        };
+        each_device_with(Label::ExtendedRangeBgraInput, options, |name, _, device| {
+            assert!(!device.core().feedback_loop);
+            assert!(!dual_source(&device));
+            bgra_blends(name, &device, &library, SECOND.iter().chain(DESTINATION));
+        });
+    }
+
+    #[test]
+    fn bgra10_xr_blends_with_destination_factors() {
+        let Some(library) = fills() else {
+            return;
+        };
+        each_device(Label::ExtendedRangeBgraDestination, |name, _, device| {
+            bgra_blends(name, &device, &library, DESTINATION);
+        });
     }
 }

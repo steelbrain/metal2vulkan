@@ -114,8 +114,8 @@ fn recommendations_are_closed_fixed_points_on_every_committed_profile() {
 /// Only the path that renders through input attachments, a device without the attachment
 /// feedback loop, enables raster order, its colour member alone, and there only where a shader
 /// blend reads its destination in order: a 32-bit float format's where it does not blend, and
-/// `BGR10_XR`'s blend of the source's color where the device has no `dualSrcBlend`. None of the
-/// committed profiles requires this path.
+/// a linear XR format's without `dualSrcBlend`. A renderable `BGRA10_XR` can need a read
+/// even with both features. None of the committed profiles requires this path.
 #[test]
 fn only_shader_blends_on_the_input_path_enable_colour_order() {
     let d = profile("lavapipe");
@@ -132,10 +132,14 @@ fn only_shader_blends_on_the_input_path_enable_colour_order() {
         vk::Format::R32G32B32A32_SFLOAT,
     ] {
         assert!(d.formats.supports(fmt, FormatUsage::ColorAttachmentBlend));
-        for view in 0..8u32 {
+        for view in 0..16u32 {
             let (feedback, blend, dual) = (view & 1 != 0, view & 2 != 0, view & 4 != 0);
-            let what = format!("{fmt:?} feedback {feedback} blend {blend} dual {dual}");
+            let bgra = view & 8 != 0;
+            let what = format!("{fmt:?} feedback {feedback} blend {blend} dual {dual} bgra {bgra}");
             let mut desc = d.clone();
+            if !bgra {
+                desc.formats.formats.remove(&vk::Format::R16G16B16A16_UNORM);
+            }
             if !feedback {
                 desc.features
                     .remove(&VkFeature::AttachmentFeedbackLoopLayout);
@@ -150,7 +154,7 @@ fn only_shader_blends_on_the_input_path_enable_colour_order() {
                     .difference(vk::FormatFeatureFlags2::COLOR_ATTACHMENT_BLEND);
             }
             let rec = desc.recommended_enables();
-            let ordered = !feedback && (!blend || !dual);
+            let ordered = !feedback && (!blend || !dual || bgra);
             assert_eq!(rec.features.contains(&order), ordered, "{what}");
             assert_eq!(rec.extensions.contains(&ext), ordered, "{what}");
             assert!(!rec

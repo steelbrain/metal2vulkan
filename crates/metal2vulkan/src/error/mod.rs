@@ -782,9 +782,8 @@ pub enum Feature {
     RasterOrderGroups,
     /// Framebuffer fetch in a shape not implemented (a write the function would compute over its
     /// own read of the attachment), or that needs a feature the device lacks (sample-rate shading
-    /// for a multisampled pass's read; for a `BGR10_XR` blend the function computes over its read
-    /// of the destination on a device without `dualSrcBlend`, the attachment feedback loop or
-    /// rasterization-order colour reads).
+    /// for a multisampled pass's read, or an attachment feedback loop or rasterization-order
+    /// colour reads for a `BGR10_XR` or `BGRA10_XR` shader blend that needs the destination).
     FramebufferFetch,
     /// `[[primitive_id]]` in a fragment function: behind a mesh function on a device without
     /// geometry or tessellation shaders, whose fragment stage reads it from a varying no mesh
@@ -1705,9 +1704,9 @@ pub enum VaryingCause {
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum RuntimeInput {
     /// A blend the fragment function computes over its read of the attachment, ordered within a
-    /// draw (a shader-blended 32-bit float output, or `BGR10_XR`'s blend of the source's color on a
-    /// device without `dualSrcBlend` and without the attachment feedback loop), requires its
-    /// ordered in-place color input.
+    /// draw, requires its ordered in-place color input. This applies to a shader-blended
+    /// 32-bit float output and, without the attachment feedback loop, to a shader blend
+    /// that fetches a `BGR10_XR` or `BGRA10_XR` destination.
     OrderedColorInput,
     /// The format of a storage texture on a profile that cannot access it without one: the
     /// slot's `StorageImageChoice`.

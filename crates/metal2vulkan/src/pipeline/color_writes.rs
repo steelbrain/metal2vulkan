@@ -621,9 +621,8 @@ pub(crate) fn extended_range_colors(
         .collect()
 }
 
-/// Whether the fragment function computes the blend `b` of an attachment of `pf` on `p`, one it
-/// takes at all: every `BGR10_XR_sRGB` blend, and `BGR10_XR`'s of the source's color on a device
-/// without `dualSrcBlend` (`pipeline::extended_blend::takes_shader_blend`).
+/// Whether the fragment function handles the blend `b` on `p`. This includes all blends
+/// on `BGR10_XR_sRGB` and the linear XR blends selected by `takes_shader_blend`.
 fn blends_in_function(pf: metal::PixelFormat, b: &ExtendedUnormBlend, p: &DeviceProfile) -> bool {
     pf == metal::PixelFormat::BGR10XRSRGB
         || crate::pipeline::extended_blend::takes_shader_blend(pf, b, p).is_some()
@@ -643,7 +642,12 @@ fn extended_unorm_blend(
         .union(M::BLUE)
         .union(M::UNSPECIALIZED);
     let blend = c.blending_enabled.then(|| ExtendedUnormBlend::of(c))?;
-    let masked = (c.write_mask & rgb).is_empty();
+    let channels = if c.pixel_format == metal::PixelFormat::BGRA10XR {
+        rgb.union(M::ALPHA)
+    } else {
+        rgb
+    };
+    let masked = (c.write_mask & channels).is_empty();
     (!masked || !blends_in_function(c.pixel_format, &blend, p)).then_some(blend)
 }
 

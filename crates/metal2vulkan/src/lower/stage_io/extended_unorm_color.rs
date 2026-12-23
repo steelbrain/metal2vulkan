@@ -29,20 +29,18 @@
 //! (`lower::texture::extended_unorm::fetched`), each below code 947 after the sRGB encode, but
 //! the blend's result can reach code 1023 at the signed sRGB store.
 //!
-//! `BGR10_XR` blends the same way where its color's destination factor is the source's color or one
-//! minus it, on a device without `dualSrcBlend` (`pipeline::extended_blend::takes_shader_blend`; a
-//! device with it blends them through a second output, below), the destination always fetched and
-//! decoded, and its result stored as the code of its value, clamped to codes 0 to 1023, as Metal's
-//! blend stores it. Its read is the ordinary color fetch's ([`blend_read`]): through the attachment
-//! feedback loop where the device has it, else in place through the colour's input attachment of a
-//! subpass that orders input reads within a draw, which the module requires
-//! (`VkFeature::RasterizationOrderColorAttachmentAccess`); a device with neither refuses it.
+//! A linear XR blend that needs a second output on a device without `dualSrcBlend` also
+//! blends in the function. On `BGRA10_XR` this covers both equations. A blend the device
+//! cannot express on the codes also runs here for that format. The function writes the
+//! result as whole codes, clamping the alpha code to `384..=894`. Where it needs a
+//! destination it reads the attachment through the feedback loop or an ordered input
+//! attachment ([`blend_read`]). It needs no extra image.
 //!
 //! Where the pipeline blends there, the output is first clamped as Metal's blend clamps its source
 //! (measured, an Apple M3 Max under macOS 27.0.1): each color channel to the values of codes 0 and
 //! 1022, a NaN to code 0's, and alpha to `[0, 1]`, a NaN to 0. Under a blend that stores the
 //! source as it is (one and zero, added) the function writes the clamped output's codes as an
-//! unblended one does, which Metal's store is. For other blends on a linear attachment,
+//! unblended one does, which Metal's store is. For a linear attachment blended by Vulkan,
 //! it writes the value `X` that makes
 //! Vulkan's blend of the codes, with a source factor of one, Metal's blend of the values
 //! (`pipeline::extended_blend`): with `r = 510 / m` and `c = 384 / m`, `X = Fs v r + (1 - Fd) c`
@@ -63,9 +61,9 @@ use crate::metal::format::{extended_unorm_field, ExtendedRange};
 use crate::metal::{BlendFactor, BlendOperation, PixelFormat};
 use crate::pipeline::artifact::PrecisionNote;
 use crate::pipeline::extended_blend::{
-    covered, lane_alpha, notes, plane_multiply, shader_blend, takes_shader_blend, ShaderBlend,
+    covered, lane_alpha, notes, plane_multiply, takes_shader_blend, ShaderBlend,
 };
-use crate::pipeline::lower_inputs::{ExtendedUnormBlend, ExtendedUnormColor};
+use crate::pipeline::lower_inputs::ExtendedUnormColor;
 use crate::pipeline::stage_io::{IoNumeric, IoType};
 use crate::pipeline::sym::{SampledType, Stage};
 use crate::spirv::builder::FunctionBuilder;
@@ -102,18 +100,19 @@ pub(super) fn plan(
     }
     // The codes the function stores are the device's arithmetic (`write_codes` in [`encode`]). It
     // stores none where Vulkan blends the image's codes, whose note is `ExtendedRangeBlend`.
-    let vulkan_blends = e.blend.is_some_and(|b| {
-        !b.stores_source(e.pixel_format)
-            && takes_shader_blend(e.pixel_format, &b, cx.profile).is_none()
-    });
+    let shader = e
+        .blend
+        .and_then(|b| takes_shader_blend(e.pixel_format, &b, cx.profile));
+    let vulkan_blends =
+        shader.is_none() && e.blend.is_some_and(|b| !b.stores_source(e.pixel_format));
     if !vulkan_blends {
         cx.precision.insert(PrecisionNote::DevicePackConversion);
     }
     if let Some(b) = e.blend {
-        if let Some(blend) = takes_shader_blend(e.pixel_format, &b, cx.profile) {
-            cx.families.stage_io.shader_blends.insert(color);
+        if let Some(blend) = shader {
+            cx.families.stage_io.shader_blends.insert(color, blend);
             if blend == ShaderBlend::Fetch {
-                if e.pixel_format == PixelFormat::BGR10XR {
+                if matches!(e.pixel_format, PixelFormat::BGR10XR | PixelFormat::BGRA10XR) {
                     blend_read(cx, color)?;
                 }
                 crate::lower::fragment::plan_fetch(cx, color, f, None)?;
@@ -141,7 +140,7 @@ pub(super) fn plan(
     }))
 }
 
-/// Plan how `BGR10_XR`'s shader blend at attachment `color` reads its destination (the module
+/// Plan how a linear XR shader blend at attachment `color` reads its destination (the module
 /// docs): through the attachment feedback loop where the profile enables it, which needs nothing
 /// more; else in place through the colour's input attachment, ordered within a draw, where the
 /// profile enables `rasterizationOrderColorAttachmentAccess`: the colour joins
@@ -211,9 +210,7 @@ pub(super) fn encode(
         return fb.vector_shuffle(inv, black, &[0, 1, 2, 7]);
     }
     // The blend the function computes, where the plan took it (`StageIoPlan::shader_blends`).
-    let shader = (e.blend)
-        .filter(|_| cx.plan.families.stage_io.shader_blends.contains(&color))
-        .and_then(|b| shader_blend(e.pixel_format, &b));
+    let shader = cx.plan.families.stage_io.shader_blends.get(&color).copied();
     let v = match (e.blend, shader) {
         (Some(b), Some(blend)) => {
             let dst = match blend {
@@ -228,7 +225,15 @@ pub(super) fn encode(
                 }
             };
             // `write_codes` clamps the stored result to the full ten-bit range.
-            linear_blend(cx, fb, &b, v, dst)?
+            let rgb = (b.source_rgb, b.destination_rgb, b.rgb_operation);
+            let color = linear_blend(cx, fb, rgb, v, dst, four)?;
+            let alpha = (b.source_alpha, b.destination_alpha, b.alpha_operation);
+            if four && alpha != rgb {
+                let a = linear_blend(cx, fb, alpha, v, dst, four)?;
+                fb.vector_shuffle(color, a, &[0, 1, 2, 7])?
+            } else {
+                color
+            }
         }
         _ => v,
     };
@@ -346,35 +351,50 @@ fn vec4(fb: &mut FunctionBuilder<'_>) -> BResult<crate::spirv::ids::TypeId> {
     fb.module().ty(Type::Vector { elem: f32_, len: 4 })
 }
 
-/// Blend the linear RGB returned by the shader with the decoded attachment.
-/// The alpha lane is discarded. Destination alpha factors use one, even when the
-/// two padding bits in the backing image are zero.
+/// One equation of the blend of the linear output with the decoded attachment.
+/// In lane three a color factor reads alpha. On `BGRA10_XR` the destination
+/// has its own alpha. On both BGR formats `factor` uses one for it.
 fn linear_blend(
     cx: &mut crate::lower::emit::EmitCx<'_>,
     fb: &mut FunctionBuilder<'_>,
-    b: &ExtendedUnormBlend,
+    (source, destination, op): (BlendFactor, BlendFactor, BlendOperation),
     src: Value,
     dst: Value,
+    four: bool,
 ) -> BResult<Value> {
+    use BlendFactor as F;
     use BlendOperation as O;
-    match b.rgb_operation {
+    match op {
         O::Min => return fb.glsl(GlslOp::FMin, &[src, dst]),
         O::Max => return fb.glsl(GlslOp::FMax, &[src, dst]),
         _ => {}
     }
     let weight = |fb: &mut FunctionBuilder<'_>, f| match f {
-        BlendFactor::DestinationColor => Ok(dst),
-        BlendFactor::OneMinusDestinationColor => {
+        F::DestinationAlpha if four => fb.vector_shuffle(dst, dst, &[3; 4]),
+        F::OneMinusDestinationAlpha | F::SourceAlphaSaturated if four => {
+            let one = per_lane_f(fb, [1.0; 4])?;
+            let da = fb.vector_shuffle(dst, dst, &[3; 4])?;
+            let inv = fb.binary(BinOp::FSub, one, da)?;
+            if f == F::OneMinusDestinationAlpha {
+                return Ok(inv);
+            }
+            // Metal's saturated source alpha is min(As, 1 - Ad) in RGB and one in alpha.
+            let a = fb.vector_shuffle(src, src, &[3; 4])?;
+            let rgb = fb.glsl(GlslOp::FMin, &[a, inv])?;
+            fb.vector_shuffle(rgb, one, &[0, 1, 2, 7])
+        }
+        F::DestinationColor => Ok(dst),
+        F::OneMinusDestinationColor => {
             let one = per_lane_f(fb, [1.0; 4])?;
             fb.binary(BinOp::FSub, one, dst)
         }
         _ => factor(fb, f, false, src),
     };
-    let fs = weight(fb, b.source_rgb)?;
-    let fd = weight(fb, b.destination_rgb)?;
+    let fs = weight(fb, source)?;
+    let fd = weight(fb, destination)?;
     let s = fb.binary(BinOp::FMul, fs, src)?;
     let d = fb.binary(BinOp::FMul, fd, dst)?;
-    match b.rgb_operation {
+    match op {
         O::Add => fb.binary(BinOp::FAdd, s, d),
         O::Subtract => fb.binary(BinOp::FSub, s, d),
         O::ReverseSubtract => fb.binary(BinOp::FSub, d, s),

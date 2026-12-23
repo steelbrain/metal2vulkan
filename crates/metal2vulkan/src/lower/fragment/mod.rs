@@ -199,8 +199,8 @@ pub struct FragmentPlan {
     /// (`TexturePlan::in_place`), whose variables the texture family declares (`input`).
     pub inputs: BTreeMap<u32, crate::pipeline::sym::SampledType>,
     /// The colors of `in_place_colors` whose read a blend the function computes needs in
-    /// rasterization order within a draw (`stage_io::extended_unorm_color`, on a device without
-    /// `dualSrcBlend` and without the attachment feedback loop): the module requires
+    /// rasterization order within a draw (`stage_io::extended_unorm_color`, without
+    /// the attachment feedback loop). The module requires
     /// `VkFeature::RasterizationOrderColorAttachmentAccess`, so the consumer renders it only in a
     /// subpass that orders its input reads, and reads each of them in place.
     pub ordered_colors: BTreeSet<u32>,

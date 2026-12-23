@@ -3856,8 +3856,17 @@ same colour with the larger mantissas.
   each device without the feature: through the attachment feedback loop, else in place in
   rasterization order. A device with neither refuses the state, an `Error::Translation` naming
   `FramebufferFetch`.
-- A blended `BGR10_XR` or `BGRA10_XR` attachment blends its codes in the device's precision,
-  rounding to the field at every draw, where Metal's tile blends `half` values through the pass:
+- On `BGRA10_XR` a blend that would take a second output for a destination factor (the
+  source's colour or alpha, or one minus either) also runs in the fragment function without
+  `dualSrcBlend`. Equations that use the destination colour or alpha as a factor, saturated
+  source alpha or reverse subtraction run there even with `dualSrcBlend`. The function blends
+  colour and alpha independently in `float` and writes whole codes at every draw, where Metal's
+  tile can keep `half` values through the pass (`PrecisionNote::ExtendedRangeBlend`).
+  A source-only blend and a fully masked write need no read. Otherwise it decodes the
+  destination through the attachment feedback loop or an ordered colour input as above.
+  Without ordered reads, overlapping fragments in a draw can miss earlier writes.
+- Where Vulkan blends `BGR10_XR` or `BGRA10_XR` codes it rounds to the field at every draw.
+  Within the blend window (`PrecisionNote::ExtendedRangeBlendWindow`, docs/API.md),
   a channel stores Metal's code or one beside it a draw, and a `BGRA10_XR` field's six low bits
   hold the fraction (`PrecisionNote::ExtendedRangeBlend`, docs/API.md). Where the blend's corrected
   source term can leave the code range (an addition with a negative source; premultiplied
@@ -3867,11 +3876,11 @@ same colour with the larger mantissas.
   (`PrecisionNote::ExtendedRangeBlendWindow`). Trigger: a
   kept stream or a walk in which a pipeline carrying `ExtendedRangeBlendWindow` blends an
   extended-range target and a picture differs from Metal's; the exact form, an ordered read of
-  the attachment where the device has the pixel interlock, then goes back to the planner. A blend
-  whose factors read the destination's colour, `BGRA10_XR`'s destination alpha, the blend colour
-  or a second output of the function's own, or a reverse subtraction, is refused
-  (`NotImplemented(Format)`); a blend whose destination factor reads the source's colour, or
-  `BGRA10_XR`'s source alpha, reads it from a second output, which needs dual-source blending at
+  the attachment where the device has the pixel interlock, then goes back to the planner.
+  A blend that needs the blend colour or a second output of the function's own is refused
+  (`NotImplemented(Format)`). On `BGR10_XR` so are a destination colour factor and a reverse
+  subtraction. With `dualSrcBlend` a Vulkan blend whose destination factor reads the source's
+  colour, or `BGRA10_XR`'s source alpha, reads it from a second output at
   attachment 0. A `BGR10_XR` blend whose destination factor reads the source's alpha reads it from
   the first output, beside any other attachment, and writes the format's two top bits as zeros,
   the padding's value Apple's documentation gives, where Metal's measured store writes ones under
@@ -7708,9 +7717,9 @@ cache is answered compile-required on both.
   `DualSourceBlending` and `dualSrcBlend`: a fragment function with a second output for colour
   attachment 0 (`[[color(0), index(1)]]`), whatever its blend; a blend of a `Source1` factor; a
   blend into `ARGB8Unorm` whose factors its rotated image gives only from a second output, straight
-  and premultiplied source-over among them; and a blend into `BGRA10_XR` whose destination factor
-  reads the source's colour or alpha. A `BGR10_XR` blend by the source's colour takes the fragment
-  function's blend there instead (Known gaps of textures). Metal has no query for dual-source
+  and premultiplied source-over among them. A blend into `BGR10_XR` or `BGRA10_XR` that
+  would read a factor from an output the translator adds runs in the fragment function there
+  instead (Known gaps of textures). Metal has no query for dual-source
   blending. Every device the project runs on or holds a profile of reports the feature
   (`crates/metal2vulkan-validation/profiles`).
 - On a device without `fragmentShaderBarycentric` (Barycentrics, under Floor), a fragment function
@@ -8439,7 +8448,8 @@ cache is answered compile-required on both.
   is a fragment function's colour read
   (`[[color(n)]]`) of the attachment's numeric class whose image holds its format itself (or an
   `A8Unorm`'s alpha in red, which the read moves to alpha), an `RGB10A8_2P_XR10` colour
-  read with both planes below 4, a colour input or blend destination of either `BGR10_XR` format,
+  read with both planes below 4, a colour input or blend destination of either `BGR10_XR`
+  format or `BGRA10_XR`,
   whose red and blue the shader exchanges, or a texture slot the fragment function reads only at its
   own pixel, does not write, and binds a texture whose image, first
   level and layer, format held as itself, identity components, 2D type and single sample are the
@@ -8494,7 +8504,8 @@ cache is answered compile-required on both.
   (`OpColorAttachmentReadEXT`), with no descriptor, no usage and no layout of its image asked,
   where the colour is below 4, the read is a fragment function's colour read (`[[color(n)]]`) of
   the attachment's numeric class whose image holds its format itself (or an `A8Unorm`'s alpha in
-  red, or a colour input or blend destination of either `BGR10_XR` format, decoded by the shader),
+  red, or a colour input or blend destination of either `BGR10_XR` format or `BGRA10_XR`,
+  decoded by the shader),
   and the pass renders the attachment itself, of one plane, not through a stand-in. The
   read is coherent: in rasterization order after the colour writes of every earlier fragment of
   the pixel, those of its own draw included, as Metal orders it, so no barrier goes before it, the
@@ -8778,8 +8789,8 @@ cache is answered compile-required on both.
   pixel. A fetch in place through an input attachment where `raster_order` holds (Attachment
   reads), and one through a tile image (below), are ordered as Metal's. The note
   (`PrecisionNote::UnorderedFetchWithinDraw`) is static: the translator records it for every
-  fetch but a tile image's and one its module requires ordered (a `BGR10_XR` blend in the function
-  without the feedback loop), since the runtime chooses each draw's form as it records the draw, so
+  fetch but a tile image's and one its module requires ordered (a `BGR10_XR` or `BGRA10_XR`
+  shader blend without the feedback loop). Since the runtime chooses each draw's form as it records it,
   a state whose reads are ordered carries it too: a `BGR10_XR_sRGB` blend on such a device reads in
   order in a pass of the own inputs form alone, and through a copy in any other.
 - A fetch through a tile image (Render encoders, "In place through tile images") is undefined in a
@@ -10260,7 +10271,7 @@ The others, but unified image layouts, are one feature each:
 | `shaderMaximalReconvergence` | `VkPhysicalDeviceShaderMaximalReconvergenceFeaturesKHR` | SIMD groups that reconverge as Metal's do |
 | `shaderSubgroupUniformControlFlow` | `VkPhysicalDeviceShaderSubgroupUniformControlFlowFeaturesKHR` | SIMD groups' reconvergence where maximal reconvergence is not offered |
 | `maintenance8` | `VkPhysicalDeviceMaintenance8FeaturesKHR` | a sample at a texel offset the shader computes, with the offset as the sample's own `Offset` operand; where it is false, the sample branches over the offset's values, each branch with its value as `ConstOffset`, which costs compile time (Known gaps of pipeline states) |
-| `dualSrcBlend` | `VkPhysicalDeviceFeatures` | a fragment's second output for colour attachment 0 as the blend's second source: Metal's `[[color(0), index(1)]]` with `Source1Color`, `Source1Alpha` and their complements, and the factors a blend into `ARGB8Unorm`, `BGR10_XR` or `BGRA10_XR` reads from an output the translator adds; where it is false, a `BGR10_XR` blend whose colour's destination factor is the source's colour or one minus it is the fragment function's own over an ordered read (Known gaps of textures), and every other state that needs a second output is refused (Known gaps of render pipeline states) |
+| `dualSrcBlend` | `VkPhysicalDeviceFeatures` | a fragment's second output for colour attachment 0, either Metal's `[[color(0), index(1)]]` for `Source1` factors or an output the translator adds for `ARGB8Unorm`, `BGR10_XR` or `BGRA10_XR`. Without it, a blend requiring that added output on either linear XR format runs in the fragment function (Known gaps of textures). Other states that require a second output are refused (Known gaps of render pipeline states) |
 
 `sparseBinding` (`VkPhysicalDeviceFeatures`) chooses no form: device creation enables it only
 where the device offers imports over several dma-bufs (`Device::import_dma_bufs`, Imported
