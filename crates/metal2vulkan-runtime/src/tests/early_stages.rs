@@ -580,8 +580,9 @@ mod on_device {
     /// The states that have every stage wait, by what their stages before the fragments do: one
     /// whose vertex function reads its slots of bytes alone does not, nor one of patches or of a
     /// mesh function that only draws; one that reads a texture there does, one that writes a
-    /// buffer there, after tessellation and in a mesh function too. One that indirect commands may
-    /// draw does not for that: their execution does.
+    /// buffer there, after tessellation and in a mesh function too, and one that reads there through
+    /// an argument buffer, but none whose fragment function alone does. One that indirect commands
+    /// may draw does not for that: their execution does.
     #[test]
     fn every_device_tells_the_states_that_have_every_stage_wait() {
         let files = ["var_reads", "rvc_draw_bases", "tess_primitive_ids"];
@@ -590,6 +591,12 @@ mod on_device {
         let ([Some(reads), Some(bases), Some(ids)], [Some(patches), Some(meshes)]) =
             (files.map(open), more.map(open))
         else {
+            return;
+        };
+        let (Some(heap), Some(sets)) = (
+            library(&fixtures_dir().join("examples/heap_draws.ll")),
+            open("abt_descriptor_sets"),
+        ) else {
             return;
         };
         let plain = || pipeline(&reads, ["var_rect", "var_solid"], (1, 1), true);
@@ -627,6 +634,21 @@ mod on_device {
                 true,
             ),
             ("indirect commands", commands, false),
+            (
+                "a fragment function that reads an argument buffer",
+                pipeline(
+                    &heap,
+                    ["cover_vertex", "read_argument_fragment"],
+                    (1, 1),
+                    true,
+                ),
+                false,
+            ),
+            (
+                "a vertex function that reads one",
+                alone(&sets, "abt_vert_sets"),
+                true,
+            ),
         ];
         each_device(Label::EarlyStagesStates, |name, _, device| {
             for (what, d, waits) in &rows {
