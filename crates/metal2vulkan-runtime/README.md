@@ -8342,7 +8342,8 @@ cache is answered compile-required on both.
   Every other pass takes the no inputs form, with no input attachment or self-dependency.
   Its draws read attachments by the copy form above where one exists.
   Where `floor::DriverBug::InputAttachmentReads` applies, a single-sample pass with a colour
-  input references its inputs again in a second subpass. This subpass draws nothing. A
+  input references its inputs again in a second subpass. This subpass draws nothing and
+  preserves the pass's other attachments, whose contents Vulkan leaves undefined otherwise. A
   by-region dependency orders it after the drawing subpass. On an Adreno 840 with Qualcomm's
   driver 0x8034a003 a single subpass can miss a write under a one-pixel scissor even with a
   by-region barrier before every read. The row starts at the first reported version,

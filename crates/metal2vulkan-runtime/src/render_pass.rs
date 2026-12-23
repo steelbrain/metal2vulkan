@@ -31,7 +31,8 @@
 //! so the input attachments of both alias the same colour slots.
 //!
 //! Where a single subpass can miss colour writes (`Core::separate_input_stores`), a pass
-//! with single-sample inputs uses them again in a second subpass that records no draws.
+//! with single-sample inputs uses them again in a second subpass that records no draws and
+//! preserves its other attachments.
 //! The pipeline and the pass agree on this from their form, formats and samples alone.
 //! Multisample passes keep one subpass, so their resolves may still differ. A pass that
 //! can use its own inputs ([`Begun::inputs`]) may start without them ([`Begun::deferred_inputs`])
@@ -274,6 +275,18 @@ impl Shape {
                 .all(|a| a.samples == vk::SampleCountFlags::TYPE_1)
     }
 
+    /// The attachments the second subpass preserves: each one its inputs do not name, so the
+    /// depth and stencil attachment and the colours at [`IN_PLACE_COLORS`] and past. The contents
+    /// of an attachment an earlier subpass uses "become undefined at the start of a subpass" that
+    /// depends on it, where "the attachment is not used or preserved in subpass S" (vkspec 1.4.366,
+    /// `VkSubpassDescription`), and the pass stores them.
+    pub(crate) fn preserved(&self) -> Vec<u32> {
+        let input = |at| self.inputs.iter().flatten().any(|&input| input == Some(at));
+        (0..self.attachments.len() as u32)
+            .filter(|&at| !input(at))
+            .collect()
+    }
+
     /// Makes the render pass object on `core`'s device.
     ///
     /// Err: [`Error::Vulkan`] where it cannot be made.
@@ -365,9 +378,14 @@ impl Shape {
         // the last subpass that uses them (Vulkan, Render Pass Store Operations). The
         // drawing subpass and the pipelines made against it still have index zero.
         let separate = core.separate_input_stores && self.can_separate_stores();
+        let preserved = match separate {
+            true => self.preserved(),
+            false => Vec::new(),
+        };
         let stores = vk::SubpassDescription2::default()
             .pipeline_bind_point(vk::PipelineBindPoint::GRAPHICS)
-            .input_attachments(&inputs);
+            .input_attachments(&inputs)
+            .preserve_attachments(&preserved);
         let subpasses = [subpass, stores];
         let dependencies = [reads, writes, reads.dst_subpass(1)];
         let dependency_count = if separate {

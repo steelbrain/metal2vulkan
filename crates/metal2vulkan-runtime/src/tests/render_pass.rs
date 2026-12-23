@@ -89,6 +89,21 @@ fn only_a_single_sample_pass_with_an_input_can_separate_its_stores() {
     assert!(!Shape::of(&depth, true).can_separate_stores());
 }
 
+/// The second subpass names every attachment the first does, once: as an input or as preserved.
+/// One it left out would hold undefined contents where the pass stores it.
+#[test]
+fn the_second_subpass_preserves_each_attachment_it_takes_no_input_of() {
+    let preserved = |colors: &[vk::Format], depth, stencil| {
+        Shape::of(&form(colors, depth, stencil), true).preserved()
+    };
+    assert!(preserved(&[A], NONE, NONE).is_empty());
+    assert_eq!(preserved(&[A, B], D, D), [2]);
+    assert_eq!(preserved(&[NONE, B], D, D), [1]);
+    // The colours at index 4 and past are no inputs.
+    assert_eq!(preserved(&[A, B, A, B, A, B], D, D), [4, 5, 6]);
+    assert_eq!(preserved(&[A, NONE, A, B, A], NONE, NONE), [3]);
+}
+
 #[test]
 fn the_no_inputs_form_takes_no_input() {
     let (_, inputs) = Shape::of(&form(&[A, B], D, D), false).references();
