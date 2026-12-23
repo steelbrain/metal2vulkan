@@ -15,6 +15,9 @@
 //! - A pointer that walks a table (`*w++`, a run-time count) and a pointer a `switch` takes to one
 //!   of three tables read what Metal's do, on small tables and past the floor.
 //!
+//! - A table of structs that hold a pointer to another table beside a number reads both at a
+//!   run-time index, through one address or an address of the element first.
+//!
 //! `llvm-as` assembles the functions; without it the tests skip visibly.
 
 use std::collections::BTreeMap;
@@ -360,6 +363,66 @@ join:
                 assert_eq!(pushed(&plan), n == 5000, "{what}");
                 assert_eq!(&output(&plan, &m, at.len() as u32, &at), want, "{what}");
             }
+        }
+    }
+}
+
+/// `struct { constant uint *words; uint count; }` in a table of three, at the index `b1[t]`:
+/// thread `t` stores the last of the element's words plus their count. `one` reads the two members
+/// at their own addresses, `two` through the element's.
+#[test]
+fn a_table_of_pointers_and_counts_reads_both_at_a_run_time_index() {
+    let decls = [
+        table("a", 0, 3),
+        table("b", 100, 5),
+        table("c", 200, 9),
+        "@sets = internal addrspace(2) constant [3 x { ptr addrspace(2), i32 }] [{ ptr addrspace(2), i32 } { ptr addrspace(2) @a, i32 3 }, { ptr addrspace(2), i32 } { ptr addrspace(2) @b, i32 5 }, { ptr addrspace(2), i32 } { ptr addrspace(2) @c, i32 9 }], align 8
+".to_owned(),
+    ]
+    .concat();
+    let body = |members: &str| {
+        format!(
+            "  %g = zext i32 %t to i64
+  %ip = getelementptr inbounds i32, ptr addrspace(1) %b1, i64 %g
+  %i = load i32, ptr addrspace(1) %ip, align 4
+  %q = zext i32 %i to i64
+{members}  %n = load i32, ptr addrspace(2) %np, align 8
+  %w = load ptr addrspace(2), ptr addrspace(2) %wp, align 8
+  %e = add i32 %n, -1
+  %xp = getelementptr inbounds i32, ptr addrspace(2) %w, i32 %e
+  %x = load i32, ptr addrspace(2) %xp, align 4
+  %r = add i32 %x, %n
+  %o = getelementptr inbounds i32, ptr addrspace(1) %b0, i64 %g
+  store i32 %r, ptr addrspace(1) %o, align 4
+"
+        )
+    };
+    let one = body(
+        "  %np = getelementptr inbounds [3 x { ptr addrspace(2), i32 }], ptr addrspace(2) @sets, i64 0, i64 %q, i32 1
+  %wp = getelementptr inbounds [3 x { ptr addrspace(2), i32 }], ptr addrspace(2) @sets, i64 0, i64 %q, i32 0
+",
+    );
+    let two = body(
+        "  %f = getelementptr inbounds [3 x { ptr addrspace(2), i32 }], ptr addrspace(2) @sets, i64 0, i64 %q
+  %np = getelementptr inbounds { ptr addrspace(2), i32 }, ptr addrspace(2) %f, i64 0, i32 1
+  %wp = getelementptr inbounds { ptr addrspace(2), i32 }, ptr addrspace(2) %f, i64 0, i32 0
+",
+    );
+    let input = [2, 0, 1, 1, 2, 0];
+    let want: Vec<u32> = (input.iter())
+        .map(|&i| [element(2) + 3, element(104) + 5, element(208) + 9][i as usize])
+        .collect();
+    for (name, body) in [("one", &one), ("two", &two)] {
+        let Some(bc) = assemble(name, &kernel(name, 2, body, &decls)) else {
+            return;
+        };
+        for stem in PROFILES {
+            let p = profile(stem).expect("profile");
+            let what = format!("{stem} {name}");
+            let (a, plan, m) =
+                compile_kept(&bc, name, &p).unwrap_or_else(|e| panic!("{what}: {e}"));
+            link_and_validate(&a, &p).unwrap_or_else(|e| panic!("{what}: L3: {e}"));
+            assert_eq!(output(&plan, &m, 6, &input), want, "{what}");
         }
     }
 }

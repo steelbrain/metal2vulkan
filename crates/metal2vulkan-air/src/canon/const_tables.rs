@@ -8,31 +8,37 @@
 //! module was refused (`Lowering(Access)`).
 //!
 //! This pass reads such a load as the choice among the table's constants it is: a non-volatile,
-//! non-atomic load of a pointer whose address is a `getelementptr` instruction over a field of a
-//! constant global (the global itself, or a field of it at constant indices, as `const_loads`
-//! reads one), its first index 0 and every later index a constant but one, which indexes an array
-//! of at most [`ELEMENTS`] elements. Each element's field must be a constant of the load's type,
-//! or the load stays. The load becomes the `select` chain over that index: element `k` where the
-//! index is `k`, for each `k` below the last, and the last element for every other index. Metal
-//! leaves an index outside the array undefined; the last element keeps the load on one of the
-//! table's, as a handle array's index is clamped to its elements (`memory::handles`). The sampler
-//! family reads a `select` of sampler addresses as a sampler of several candidates, sampled by a
-//! switch at its use. SCCP runs again over a body this pass changed, so a chain whose index it
-//! then finds constant folds to that element.
+//! non-atomic load of a pointer whose address is a field of a constant global, every index on the
+//! way to it (through any number of `getelementptr`s, each starting at the one before) a constant
+//! but one, which indexes an array of at most [`ELEMENTS`] elements. Each element's field must be
+//! a constant of the load's type, or the load stays. The load becomes the `select` chain over that
+//! index: element `k` where the index is `k`, for each `k` below the last, and the last element for
+//! every other index. Metal leaves an index outside the array undefined; the last element keeps
+//! the load on one of the table's, as a handle array's index is clamped to its elements
+//! (`memory::handles`). The sampler family reads a `select` of sampler addresses as a sampler of
+//! several candidates, sampled by a switch at its use. SCCP runs again over a body this pass
+//! changed, so a chain whose index it then finds constant folds to that element.
+//!
+//! A table's elements may hold numbers beside a pointer (a filter's weights and their count). A
+//! load of such a number is read the same way: it would keep the table, whose pointers have no
+//! bytes to put in memory. A number of a table that holds no pointer is left to memory.
 
 use std::collections::BTreeSet;
 
 use crate::budget::Meter;
 use crate::error::Error;
-use crate::ir::{Block, Body, Const, ConstId, Constant, FastMath, FuncId, Idx, Inst, InstId};
-use crate::ir::{InstKind, IntPredicate, ModuleParts, Type, TypeId, Value};
+use crate::ir::{Block, Body, Const, ConstId, Constant, FastMath, FuncId, GlobalId, Idx, Inst};
+use crate::ir::{InstId, InstKind, IntPredicate, ModuleParts, Type, TypeId, Value};
 
-use super::const_loads::{field_address, field_value, index, member_type};
+use super::const_loads::{field_address, field_value, index, member_type, numbers_only};
 use super::rewrite::invariant;
 
 /// The most elements of a table this pass reads a load of: a longer table's load stays, refused
 /// by the memory plan as before. Each element costs the load a compare and a `select`.
 pub(super) const ELEMENTS: u64 = 64;
+
+/// The most `getelementptr`s one address is followed through.
+const STEPS: usize = 8;
 
 /// A table load's replacement: its address, the index it chooses by, and each element's constant
 /// in order.
@@ -80,8 +86,20 @@ pub(super) fn fold(
     }
 }
 
-/// Each load of `body` that reads a pointer from a constant table at a dynamic index, with its
-/// chain, in instruction order.
+/// A field of a constant global, at one index only the run knows.
+struct Field {
+    global: GlobalId,
+    /// The member indices from the global to the field; at `at`, any.
+    path: Vec<u64>,
+    /// The field's type.
+    ty: TypeId,
+    /// The dynamic index: its position in `path`, its value, and the array's element type and
+    /// length. `None` while every index is a constant.
+    dynamic: Option<(usize, Value, TypeId, u64)>,
+}
+
+/// Each load of `body` that reads a constant table holding pointers at a dynamic index (module
+/// docs), with its chain, in instruction order.
 fn find(
     body: &Body,
     parts: &mut ModuleParts,
@@ -91,11 +109,8 @@ fn find(
 ) -> Result<(), Error> {
     for (id, inst) in body.insts.iter() {
         m.tick(1)?;
-        if !matches!(parts.types.get(inst.ty), Some(Type::Ptr { .. })) {
-            continue;
-        }
         let InstKind::Load {
-            ptr: Value::Inst(p),
+            ptr: Value::Inst(gep),
             volatile: false,
             atomic: None,
             ..
@@ -103,34 +118,18 @@ fn find(
         else {
             continue;
         };
-        let Some(InstKind::Gep {
-            src_ty,
-            base,
-            indices,
+        let Some(Field {
+            global,
+            mut path,
+            dynamic: Some((at, dynamic, elem, len)),
             ..
-        }) = body.insts.get(p).map(|g| &g.kind)
+        }) = field(body, parts, Value::Inst(gep), m)?
         else {
             continue;
         };
-        let Some((g, path)) = field_address(body, parts, *base) else {
-            continue;
-        };
-        let Some(global) = parts.globals.get(g) else {
-            continue;
-        };
-        if member_type(&parts.types, global.value_ty, &path) != Some(*src_ty) {
-            continue;
-        }
-        let Some((first, rest)) = indices.split_first() else {
-            continue;
-        };
-        if !matches!(first, Value::Const(k) if index(&parts.types, &parts.consts, *k) == Some(0)) {
-            continue;
-        }
-        let Some((at, len, dynamic)) = dynamic_index(parts, *src_ty, rest) else {
-            continue;
-        };
+        let pointer = matches!(parts.types.get(inst.ty), Some(Type::Ptr { .. }));
         if len > ELEMENTS
+            || !pointer && numbers_only(&parts.types, elem)
             || value_ty(body, parts, func, dynamic)
                 .and_then(|t| parts.types.int_bits(t))
                 .is_none()
@@ -141,18 +140,9 @@ fn find(
         m.reserve(&mut elems, len as usize)?;
         for k in 0..len {
             m.tick(1)?;
-            let mut field = path.clone();
-            for (j, x) in rest.iter().enumerate() {
-                field.push(match (j == at, *x) {
-                    (true, _) => k,
-                    (false, Value::Const(c)) => {
-                        index(&parts.types, &parts.consts, c).ok_or_else(|| invariant("index"))?
-                    }
-                    (false, _) => return Err(invariant("a second dynamic index")),
-                });
-            }
+            *path.get_mut(at).ok_or_else(|| invariant("index"))? = k;
             let (types, consts, globals) = (&parts.types, &mut parts.consts, &parts.globals);
-            match field_value((types, consts, globals), g, &field, inst.ty, m)? {
+            match field_value((types, consts, globals), global, &path, inst.ty, m)? {
                 Some(c) => elems.push(c),
                 None => break,
             }
@@ -165,7 +155,7 @@ fn find(
         found.push((
             id,
             Chain {
-                gep: p,
+                gep,
                 index: dynamic,
                 elems,
             },
@@ -174,35 +164,81 @@ fn find(
     Ok(())
 }
 
-/// The one index of `indices` (a `getelementptr`'s after its first, stepping from `src_ty`) that
-/// is no constant, with its position and the length of the array it indexes, when every other
-/// index is a constant that stays inside its aggregate. `None` otherwise.
-fn dynamic_index(
+/// The field of a constant global `v` addresses: a constant address of one, or `getelementptr`s
+/// over it, each over the type of the field before it, its first index 0 and every later index a
+/// constant inside its aggregate, but one at most. `None` for any other address.
+fn field(
+    body: &Body,
     parts: &ModuleParts,
-    src_ty: TypeId,
-    indices: &[Value],
-) -> Option<(usize, u64, Value)> {
-    let mut t = src_ty;
-    let mut found = None;
-    for (j, x) in indices.iter().enumerate() {
-        match *x {
-            Value::Const(c) => {
-                let i = index(&parts.types, &parts.consts, c)?;
-                t = member_type(&parts.types, t, &[i])?;
-            }
-            v => {
-                let Some(Type::Array { elem, len }) = parts.types.get(t) else {
-                    return None;
-                };
-                if found.is_some() || *len == 0 {
-                    return None;
+    mut v: Value,
+    m: &mut Meter,
+) -> Result<Option<Field>, Error> {
+    // The `getelementptr`s from `v` down to the constant they start at.
+    let mut steps: Vec<(TypeId, &[Value])> = Vec::new();
+    let constant = loop {
+        m.tick(1)?;
+        match v {
+            Value::Const(_) => break v,
+            Value::Inst(i) => match body.insts.get(i).map(|i| &i.kind) {
+                Some(InstKind::Gep {
+                    src_ty,
+                    base,
+                    indices,
+                    ..
+                }) if steps.len() < STEPS => {
+                    steps.push((*src_ty, indices));
+                    v = *base;
                 }
-                found = Some((j, *len, v));
-                t = *elem;
+                _ => return Ok(None),
+            },
+            Value::Arg(_) => return Ok(None),
+        }
+    };
+    let Some((global, path)) = field_address(body, parts, constant) else {
+        return Ok(None);
+    };
+    Ok(stepped(parts, global, path, &steps))
+}
+
+/// The field the `getelementptr`s `steps` (each its source type and its indices, the last one the
+/// first) reach from `global`'s field at `path` ([`field`]).
+fn stepped(
+    parts: &ModuleParts,
+    global: GlobalId,
+    path: Vec<u64>,
+    steps: &[(TypeId, &[Value])],
+) -> Option<Field> {
+    let constant = |c| index(&parts.types, &parts.consts, c);
+    let mut f = Field {
+        global,
+        ty: member_type(&parts.types, parts.globals.get(global)?.value_ty, &path)?,
+        path,
+        dynamic: None,
+    };
+    for &(src_ty, indices) in steps.iter().rev() {
+        let (&first, rest) = indices.split_first()?;
+        if src_ty != f.ty || !matches!(first, Value::Const(c) if constant(c) == Some(0)) {
+            return None;
+        }
+        for &x in rest {
+            if let Value::Const(c) = x {
+                let i = constant(c)?;
+                f.ty = member_type(&parts.types, f.ty, &[i])?;
+                f.path.push(i);
+                continue;
             }
+            let Some(&Type::Array { elem, len }) = parts.types.get(f.ty) else {
+                return None;
+            };
+            if f.dynamic.is_some() || len == 0 {
+                return None;
+            }
+            f.dynamic = Some((f.path.len(), x, elem, len));
+            f.ty = elem;
+            f.path.push(0);
         }
     }
-    found
+    Some(f)
 }
 
 /// The type of `v` in the entry `func`'s `body`.
@@ -223,8 +259,8 @@ fn value_ty(body: &Body, parts: &ModuleParts, func: FuncId, v: Value) -> Option<
 /// `body` with each load of `found` (in instruction order) replaced, in its place, by its chain:
 /// the compares of its index with each element's position below the last, then the `select`s
 /// from the last element back, the first of them the load's value. A table of one element is
-/// that element's constant. A load's `getelementptr` that nothing else uses is dropped: the
-/// address of a table element at a dynamic index is what the memory plan refuses.
+/// that element's constant. The `getelementptr`s of a load's address that nothing else uses are
+/// dropped: the address of a table element at a dynamic index is what the memory plan refuses.
 fn rebuild(
     body: &Body,
     parts: &mut ModuleParts,
@@ -240,20 +276,27 @@ fn rebuild(
             .map(|(_, c)| c)
     };
     let i1 = parts.types.intern(Type::Int(1), m)?;
-    // The addresses only the chains' loads use.
-    let mut dropped: BTreeSet<InstId> = found.iter().map(|(_, c)| c.gep).collect();
-    m.charge(dropped.len().saturating_mul(SET_ENTRY))?;
+    // The addresses only the chains' loads use, each with the ones it starts at.
+    let mut dropped = BTreeSet::new();
+    for (_, c) in found {
+        let mut at = Value::Inst(c.gep);
+        while let Value::Inst(i) = at {
+            m.tick(1)?;
+            let Some(InstKind::Gep { base, .. }) = body.insts.get(i).map(|i| &i.kind) else {
+                break;
+            };
+            dropped.insert(i);
+            at = *base;
+        }
+    }
     let held = dropped.len().saturating_mul(SET_ENTRY);
+    m.charge(held)?;
     for (i, inst) in body.insts.iter() {
         m.tick(1)?;
-        if chain(i).is_some() {
+        if chain(i).is_some() || dropped.contains(&i) {
             continue;
         }
-        inst.kind.for_each_value(|v| {
-            if let Value::Inst(u) = v {
-                dropped.remove(&u);
-            }
-        });
+        inst.kind.for_each_value(|v| keep(body, &mut dropped, v));
     }
     // Each old instruction's value in the output: a chain's is its last `select`, or the
     // element's constant for a table of one; a dropped address has none.
@@ -375,6 +418,19 @@ fn rebuild(
     }
     m.release(result.capacity() * std::mem::size_of::<Option<Value>>() + held);
     Ok(out)
+}
+
+/// Take `v` out of the addresses `dropped`, with the ones it starts at: something reads it.
+fn keep(body: &Body, dropped: &mut BTreeSet<InstId>, mut v: Value) {
+    while let Value::Inst(i) = v {
+        if !dropped.remove(&i) {
+            return;
+        }
+        let Some(InstKind::Gep { base, .. }) = body.insts.get(i).map(|i| &i.kind) else {
+            return;
+        };
+        v = *base;
+    }
 }
 
 /// The bytes the ledger holds for each entry of a set of instruction ids.
