@@ -821,6 +821,59 @@ fn mode_two_fragment_texture_writes_round_as_metal_or_the_device() {
     }
 }
 
+/// An integer past a channel's range is the device's conversion, and noted: a texel written to an
+/// argument buffer's texture, whose format the function does not know, and a color output wider
+/// than a channel of its attachment. A write through a slot saturates in the shader, and an output
+/// as wide as its channels stores as it is, so neither is noted.
+#[test]
+fn integers_past_a_channel_s_range_are_noted_as_the_device_s() {
+    use crate::pipeline::artifact::PrecisionNote::DeviceColorConversion;
+    let Some(bc) = assemble("integer_channel_writes.ll") else {
+        return;
+    };
+    for stem in ["amd-780m-radv", "nvidia-rtx5080-laptop", "lavapipe"] {
+        let p = prof(stem);
+        for (entry, noted) in [
+            ("icw_uint", false),
+            ("icw_int", false),
+            ("icw_held_uint", true),
+            ("icw_held_int", true),
+        ] {
+            let f = compile(&bc, entry, &p).unwrap_or_else(|e| panic!("{stem} {entry}: {e}"));
+            let notes = &f.precision;
+            assert_eq!(
+                notes.contains(&DeviceColorConversion),
+                noted,
+                "{stem} {entry}: {notes:?}"
+            );
+        }
+        let v = compile(&bc, "icw_vertex", &p).expect("vertex");
+        for (entry, pf, noted) in [
+            ("icw_color_uint", PixelFormat::R8Uint, true),
+            ("icw_color_uint", PixelFormat::RGB10A2Uint, true),
+            ("icw_color_uint", PixelFormat::RGBA32Uint, false),
+            ("icw_color_int", PixelFormat::RG16Sint, true),
+            ("icw_color_int", PixelFormat::R32Sint, false),
+        ] {
+            let what = format!("{stem} {entry} {pf:?}");
+            let mut r = RenderLinkInputs::new();
+            r.color_attachments[0] = Some(ColorAttachmentDescriptor::new(pf));
+            let mut inputs = fragment_inputs(&r, &p);
+            if entry == "icw_color_int" {
+                inputs.signed_color_attachments.insert(0);
+            }
+            let f = compile_with(&bc, entry, &p, &inputs).unwrap_or_else(|e| panic!("{what}: {e}"));
+            let l = link(&[&v, &f], &render(&r), &p).unwrap_or_else(|e| panic!("{what}: {e}"));
+            let (notes, _) = crate::pipeline::compile::api::stage_notes(&f, &l);
+            assert_eq!(
+                notes.contains(&DeviceColorConversion),
+                noted,
+                "{what}: {notes:?}"
+            );
+        }
+    }
+}
+
 /// A fragment function's output to a normalized or small float attachment is written as computed
 /// on every profile, its conversion the device's: nothing rounds (no `OpIsNan` of a rounding), the
 /// attachment is not listed as rounded, and its blend of one and zero takes no Vulkan blend, as
