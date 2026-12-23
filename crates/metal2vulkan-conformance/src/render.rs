@@ -44,8 +44,9 @@
 //! - and the **draws**: direct, indexed and indirect.
 //!
 //! **A multisampled attachment is read one sample at a time through a kernel**, not through a
-//! call of its own: neither side can `getBytes` or blit a multisample texture, so a case makes the
-//! target `shader_read` as well ([`TargetSpec::multisampled`] beside
+//! call of its own: neither side can `getBytes` of a multisample texture, and the runtime's blit
+//! copies none of a colour format to a buffer (`Gap::TextureBytes`), so a case makes the target
+//! `shader_read` as well ([`TargetSpec::multisampled`] beside
 //! [`TargetSpec::read`]), binds it to a [`Dispatch`] in the same command buffer, and the kernel
 //! writes each sample's texels into a buffer. A resolve is the other half of that question and is
 //! the descriptor's ([`PassColor::resolving`]).
