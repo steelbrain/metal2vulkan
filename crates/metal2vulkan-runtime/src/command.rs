@@ -375,10 +375,6 @@ pub(crate) struct Building {
     /// reaches every later command ([`Reach::Commands`]), whatever the command that pays it
     /// names.
     owed_all: bool,
-    /// A dispatch wrote since the last barrier that reached indirect argument reads: a barrier
-    /// between dispatches leaves them out unless the dispatch after it is indirect, so an
-    /// indirect dispatch after such a write needs one that reaches them.
-    args_unordered: bool,
     /// The compute pipeline bound in the current segment's command buffer; set 1 is bound at the
     /// compute bind point with the first ([`bind_compute`](Self::bind_compute)).
     bound: Option<vk::Pipeline>,
@@ -923,7 +919,6 @@ impl CommandBuffer {
                         stamps: None,
                         owed: None,
                         owed_all: false,
-                        args_unordered: false,
                         bound: None,
                         views: crate::bound::Held::default(),
                         again: Again::default(),
@@ -2090,9 +2085,8 @@ impl Building {
                 // Its end barrier pays what is owed and starts the hazard sets again.
                 self.owed = None;
                 self.owed_all = false;
-                self.args_unordered = false;
                 if let Some(recorder) = &mut self.gpu.recorder {
-                    recorder.hazards.clear();
+                    recorder.hazards.restart(true);
                 }
                 // The host reads what the segment wrote to Shared memory once the command buffer
                 // completes, and may read after an event the segment signals.
@@ -2225,8 +2219,8 @@ impl Building {
     pub(crate) fn command(&mut self, reach: Reach) -> Result<vk::CommandBuffer, Error> {
         let command = self.current()?;
         if let Some(owed) = self.owed {
-            self.barrier(command, reach, owed.metric());
-            self.hazards().clear();
+            let arguments = self.barrier(command, reach, owed.metric());
+            self.hazards().restart(arguments);
         }
         Ok(command)
     }
@@ -2251,8 +2245,7 @@ impl Building {
         let command = self.current()?;
         self.owed = None;
         self.owed_all = false;
-        self.args_unordered = false;
-        self.hazards().clear();
+        self.hazards().restart(true);
         Ok(command)
     }
 
@@ -2300,8 +2293,14 @@ impl Building {
 
     /// Records a barrier into `command`, the current segment's, reaching what the caller records
     /// next (`reach`), counted in `cause`, one of the barrier causes, and pays what is owed. The
-    /// caller starts the hazard sets again where it has not.
-    pub(crate) fn barrier(&mut self, command: vk::CommandBuffer, reach: Reach, cause: Metric) {
+    /// caller starts the hazard sets again where it has not, with whether the barrier reached
+    /// indirect argument reads, which this answers ([`Hazards::restart`]).
+    pub(crate) fn barrier(
+        &mut self,
+        command: vk::CommandBuffer,
+        reach: Reach,
+        cause: Metric,
+    ) -> bool {
         // One owed after a render pass or a release reaches every later command, whatever the
         // caller names.
         let reach = match self.owed.is_some() && self.owed_all {
@@ -2312,9 +2311,7 @@ impl Building {
         self.tally.count(cause);
         self.owed = None;
         self.owed_all = false;
-        if reach.reaches_indirect() {
-            self.args_unordered = false;
-        }
+        reach.reaches_indirect()
     }
 
     /// A command's uses of heap placements with links, `uses` (`crate::alias`), before it is
@@ -2548,17 +2545,6 @@ impl Building {
     /// and no range is named.
     pub(crate) fn coherence(&mut self) -> Option<&mut coherence::Recorded> {
         self.gpu.coherence.as_deref_mut()
-    }
-
-    /// A dispatch wrote: an indirect dispatch after it needs a barrier that reaches its
-    /// argument read.
-    pub(crate) fn wrote(&mut self) {
-        self.args_unordered = true;
-    }
-
-    /// Whether a dispatch wrote since the last barrier that reached indirect argument reads.
-    pub(crate) fn args_unordered(&self) -> bool {
-        self.args_unordered
     }
 
     /// The hazard sets, once the command buffer records: they live with its recorder.

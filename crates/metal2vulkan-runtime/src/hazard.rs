@@ -60,6 +60,14 @@ pub(crate) struct Hazards {
     own: Vec<[u32; 2]>,
     /// The current generation, from 1.
     generation: u32,
+    /// The first generation whose writes no barrier since has ordered before indirect argument
+    /// reads: one between dispatches reaches those only where the dispatch after it is indirect,
+    /// so a write outlives in this the barriers that end its generation.
+    arguments_from: u32,
+    /// Since the last barrier that reached indirect argument reads: something was written through
+    /// an address outside every resource, or the generations started over, so any buffer may hold
+    /// arguments written since.
+    arguments_wild: bool,
     /// Since the last barrier: something was written, through a resource or through an address
     /// outside every resource.
     wrote: bool,
@@ -107,6 +115,8 @@ impl Default for Hazards {
             marks: Vec::new(),
             own: Vec::new(),
             generation: 1,
+            arguments_from: 1,
+            arguments_wild: false,
             wrote: false,
             touched: false,
             read_wild: false,
@@ -116,6 +126,15 @@ impl Default for Hazards {
 }
 
 impl Hazards {
+    /// Empty sets one barrier from their generations starting over, for `tests::hazard`.
+    #[cfg(test)]
+    pub(crate) fn at_last_generation() -> Hazards {
+        Hazards {
+            generation: u32::MAX,
+            ..Hazards::default()
+        }
+    }
+
     /// What `access` of resource `id` depends on in the sets, where it conflicts with them: it
     /// reads or writes a resource in the written set (`Write`), or writes one in the read set
     /// alone (`Read`).
@@ -149,6 +168,7 @@ impl Hazards {
     /// A write through an address outside every resource.
     pub(crate) fn mark_wild_write(&mut self) {
         self.changes += 1;
+        self.arguments_wild = true;
         self.wrote = true;
         self.touched = true;
     }
@@ -159,6 +179,14 @@ impl Hazards {
         self.changes += 1;
         self.touched = true;
         self.read_wild = true;
+    }
+
+    /// Whether an indirect dispatch's arguments in resource `id` may hold a write that no barrier
+    /// since has ordered before their read.
+    pub(crate) fn arguments_unordered(&self, id: u32) -> bool {
+        self.arguments_wild
+            || (self.marks.get(id as usize))
+                .is_some_and(|&[_, written]| written >= self.arguments_from)
     }
 
     /// Whether anything was written since the last barrier.
@@ -225,12 +253,24 @@ impl Hazards {
             self.marks.fill([0, 0]);
             self.own.fill([0, 0]);
             self.generation = 0;
+            self.arguments_from = 1;
+            self.arguments_wild = true;
         }
         self.generation += 1;
         self.changes += 1;
         self.wrote = false;
         self.touched = false;
         self.read_wild = false;
+    }
+
+    /// [`clear`](Self::clear) at a barrier recorded just now, which ordered every write before
+    /// indirect argument reads too where `arguments`.
+    pub(crate) fn restart(&mut self, arguments: bool) {
+        self.clear();
+        if arguments {
+            self.arguments_from = self.generation;
+            self.arguments_wild = false;
+        }
     }
 }
 

@@ -3775,8 +3775,9 @@ pub struct Metrics {
     /// Of those, the ones owed by a render pass that moved nothing home, or that copied a resolve
     /// into a buffer, paid by a dispatch with neither dependency.
     pub dispatch_pass_end_barriers: u64,
-    /// Of those, the ones before an indirect dispatch after a write since the last barrier that
-    /// reached indirect argument reads, whatever buffer was written.
+    /// Of those, the ones before an indirect dispatch whose arguments buffer, or its heap, a
+    /// dispatch wrote since the last barrier that reached indirect argument reads, or may have
+    /// through an address outside every resource.
     pub dispatch_indirect_barriers: u64,
     /// Of those, the ones for an access through an address outside every resource: a read after
     /// a write, a write after any access, a write of a resource after such a read, or the barrier

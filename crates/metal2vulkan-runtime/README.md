@@ -221,7 +221,8 @@ and a call that needs a runtime thread after `Device::quiesce` (`Error::Quiesced
 cumulative counts (submissions, passes, barriers, each counted in one cause: a pass's start, a
 pass's move home, a blit, a dispatch's hazard, a segment's end, an upload or another, and a
 dispatch's in one source: its own dependency on a write or on a read, an encoder's end, a render
-pass's end, an indirect dispatch after a write, an access outside every resource, a Private-arena
+pass's end, an indirect dispatch whose arguments a dispatch may have written, an access outside
+every resource, a Private-arena
 piece, a heap's one id or another; bytes copied, pipelines created, blocks made,
 first-use waits, kernels lowered, kernels read from the cache directory, upload waits, pushes,
 and the draws and dispatches whose push bytes the command buffer already held), and times in
@@ -5720,8 +5721,10 @@ while the driver's exit handler waited on a lock, with every runtime thread alre
   segment's own end barrier pays it, so a command buffer of one writing encoder has one barrier.
 - A barrier within a segment orders dispatches after dispatches: compute shader writes before it,
   compute shader reads (uniform reads among them) and writes after it, and indirect argument reads
-  only where the dispatch after it is indirect. An indirect dispatch after a write that no barrier
-  since has ordered before indirect argument reads gets one that does, in either kind of encoder. The
+  only where the dispatch after it is indirect. An indirect dispatch whose arguments buffer, or
+  another resource of its heap, was written, or after a write through an address outside every
+  resource, that no barrier since has ordered before indirect argument reads gets one that does, in
+  either kind of encoder; a write of anything else orders no indirect dispatch after it. The
   other commands a segment records that touch memory, blit copies, order themselves against everything
   before and after them; the barrier at a segment's end takes every command and the host.
 - A dispatch whose kernel reaches a buffer bound where its address, its `gpuAddress` plus the

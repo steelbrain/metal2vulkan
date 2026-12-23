@@ -3267,11 +3267,12 @@ impl Building {
         let reach = Reach::Dispatches { indirect };
         let command = self.current_command()?;
         let owed = self.owed();
-        // In either kind of encoder: the barriers since a write may have left indirect argument
-        // reads out.
-        let args = indirect && self.args_unordered();
         let marked = self.again.marked;
         let hazards = self.hazards();
+        // In either kind of encoder: the barriers since a write of the arguments may have left
+        // indirect argument reads out.
+        let args = (accesses.indirect)
+            .is_some_and(|([_, tracked], ..)| hazards.arguments_unordered(tracked));
         // Metal orders the dispatch after what the sets hold in a serial encoder, and after what
         // an owed barrier orders in either kind.
         let ordered = serial || owed.is_some();
@@ -3283,14 +3284,13 @@ impl Building {
                 "a dispatch's accesses, marked by the one before it"
             );
             if ordered {
-                self.barrier(command, reach, Metric::DispatchAfterWriteBarriers);
+                let arguments = self.barrier(command, reach, Metric::DispatchAfterWriteBarriers);
+                // Sets left as they are hold its writes as arguments unordered still, which those
+                // it makes behind the barrier are.
                 if !again.alone() {
-                    self.hazards().clear();
+                    self.hazards().restart(arguments);
                     self.mark_dispatch(interface, accesses);
                 }
-            }
-            if again.wrote {
-                self.wrote();
             }
             return Ok(again.wrote);
         }
@@ -3341,8 +3341,8 @@ impl Building {
             } else {
                 Metric::DispatchOtherBarriers
             };
-            self.barrier(command, reach, cause);
-            self.hazards().clear();
+            let arguments = self.barrier(command, reach, cause);
+            self.hazards().restart(arguments);
         }
         Ok(self.mark_dispatch(interface, accesses))
     }
@@ -3370,9 +3370,6 @@ impl Building {
             wrote = true;
         }
         self.again.marked = Some(hazards.marked(alone, writes, wrote));
-        if wrote {
-            self.wrote();
-        }
         wrote
     }
 

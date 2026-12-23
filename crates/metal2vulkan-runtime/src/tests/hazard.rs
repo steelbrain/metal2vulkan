@@ -89,6 +89,50 @@ fn own_ids_place_nothing_and_tell_a_resource_from_its_heap() {
     );
 }
 
+/// An indirect dispatch's arguments are unordered from their write to the first barrier that
+/// reaches argument reads, past any that does not; no other resource's write counts, and a write
+/// through an address outside every resource counts as theirs.
+#[test]
+fn arguments_stay_unordered_until_a_barrier_reaches_their_read() {
+    let mut sets = Hazards::default();
+    assert!(!sets.arguments_unordered(3), "never marked");
+    sets.mark(3, Access::Write);
+    sets.mark(4, Access::Read);
+    sets.restart(false);
+    sets.mark(5, Access::Write);
+    for (id, unordered) in [(3, true), (4, false), (5, true), (6, false)] {
+        assert_eq!(sets.arguments_unordered(id), unordered, "{id}");
+    }
+    sets.restart(true);
+    for id in 3..6 {
+        assert!(!sets.arguments_unordered(id), "{id} after the barrier");
+    }
+    sets.mark(5, Access::Write);
+    sets.restart(false);
+    assert!(sets.arguments_unordered(5) && !sets.arguments_unordered(3));
+
+    sets.mark_wild_write();
+    sets.restart(false);
+    assert!(sets.arguments_unordered(6), "a write of any memory");
+    sets.restart(true);
+    assert!(!sets.arguments_unordered(6) && !sets.arguments_unordered(5));
+}
+
+/// Where the generations start over the marks are gone, so any arguments may have been written,
+/// until a barrier reaches their read.
+#[test]
+fn arguments_are_unordered_where_the_generations_start_over() {
+    let mut sets = Hazards::at_last_generation();
+    sets.mark(3, Access::Write);
+    sets.restart(false);
+    assert_eq!(sets.dependency(3, Access::Read), None);
+    assert!(sets.arguments_unordered(3) && sets.arguments_unordered(4));
+    sets.restart(true);
+    assert!(!sets.arguments_unordered(3) && !sets.arguments_unordered(4));
+    sets.mark(4, Access::Write);
+    assert!(sets.arguments_unordered(4) && !sets.arguments_unordered(3));
+}
+
 #[test]
 fn accesses_outside_every_resource_count_as_touched_and_writes_as_written() {
     let mut sets = Hazards::default();
