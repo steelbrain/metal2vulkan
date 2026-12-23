@@ -20,13 +20,12 @@ use crate::error::Error;
 use crate::library::{FunctionArtifact, FunctionConstantValues};
 use crate::lower::select::LowerInputs;
 use crate::lower::select::Plan;
-use crate::metal::resource_word::TextureWord;
 use crate::pipeline::compile::{
     compile_bitcode, compile_bitcode_kept, specialized_bitcode_entry, EntryRef, LinkedSource,
 };
 use crate::pipeline::link::{link, LinkInputs, LinkTable};
 use crate::pipeline::relocate::relocate;
-use crate::spirv::ir::{ConstKind, Constant, TypedModule};
+use crate::spirv::ir::TypedModule;
 use crate::spirv::testing::check_words_valid;
 pub use metal2vulkan_devtools::{
     engine_dir, fixtures_dir, llvm_assemble, llvm_assemble_text, metal_assemble, AssembleError,
@@ -354,15 +353,6 @@ pub fn typed_module_specialized(
     consts: &FunctionConstantValues,
 ) -> Result<(Plan, TypedModule), Error> {
     typed_module_of(bitcode, entry, p, (&LowerInputs::new(), &[]), consts)
-}
-
-/// Whether `m` asks a texture's resource ID's word if the bound format has no alpha
-/// (`TextureWord::OUT_OF_BOUNDS_ALPHA_ONE`): it holds that bit as a constant.
-pub fn reads_missing_alpha(m: &TypedModule) -> bool {
-    let bit = u64::from(TextureWord::OUT_OF_BOUNDS_ALPHA_ONE);
-    (m.consts().iter()).any(|(_, c)| {
-        matches!(&c.kind, ConstKind::Plain(Constant::Scalar { bits, .. }) if bits.0 == bit)
-    })
 }
 
 /// [`typed_module`] with the module's visible-function references resolved against `linked`.

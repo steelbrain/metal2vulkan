@@ -41,8 +41,8 @@ use crate::pipeline::interface::PushLoc;
 use crate::pipeline::lower_inputs::{StorageImageChoice, StorageImageClass};
 use crate::pipeline::sym::{PushField, ResourceKind, ResourceSlot, SlotClass, SlotRef, Stage};
 use crate::pipeline::testing::{
-    compile, engine_dir, link_and_validate, llvm_assemble, reads_missing_alpha, typed_module,
-    typed_module_with, AssembleError,
+    compile, engine_dir, link_and_validate, llvm_assemble, typed_module, typed_module_with,
+    AssembleError,
 };
 use crate::spirv::interp::{run_with_images, Buffer, Config, Image, Order, Resources};
 use crate::spirv::ir::TypedModule;
@@ -1512,7 +1512,8 @@ impl ReadCase {
             // The out-of-bounds alpha is the resource ID's word's, read where the shader selects
             // the texel and observes its alpha.
             let selects = class != Class::Device || beyond != Beyond::Nothing;
-            let observed = reads_missing_alpha(&m);
+            let observed =
+                (plan.families.texture.slots.get(&TEXTURE.index)).is_some_and(|s| s.oob_alpha);
             if !self.buffer {
                 assert_eq!(
                     observed,
@@ -2048,8 +2049,9 @@ fn only_an_observed_alpha_reads_the_word() {
         ("oob_depth", false),
         ("oob_1d_half", true),
     ] {
-        let (_, m) = typed_module(&bc, entry, &p).expect(entry);
-        assert_eq!(reads_missing_alpha(&m), observed, "{entry}");
+        let (plan, _) = typed_module(&bc, entry, &p).expect(entry);
+        let read = (plan.families.texture.slots.get(&TEXTURE.index)).is_some_and(|s| s.oob_alpha);
+        assert_eq!(read, observed, "{entry}");
     }
 }
 
