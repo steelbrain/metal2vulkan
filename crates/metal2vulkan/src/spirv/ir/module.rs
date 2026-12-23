@@ -411,7 +411,75 @@ pub enum Inst {
     RayQuery(RayQueryInst),
 }
 
+/// The memory an instruction writes ([`Inst::memory_write`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MemoryWrite {
+    /// Through a pointer (a store, memory copy destination, or atomic).
+    Pointer(Value),
+    /// Through an image value (`OpImageWrite`).
+    Image(Value),
+}
+
 impl Inst {
+    /// What the instruction writes, if anything. The match is exhaustive on purpose: a new
+    /// instruction must be classified here, so a write is never mistaken for a read (and its
+    /// variable decorated `NonWritable`). A call writes nothing itself.
+    pub fn memory_write(&self) -> Option<MemoryWrite> {
+        match self {
+            Inst::Store { ptr, .. }
+            | Inst::AtomicStore { ptr, .. }
+            | Inst::Atomic { ptr, .. }
+            | Inst::AtomicCompareExchange { ptr, .. } => Some(MemoryWrite::Pointer(*ptr)),
+            Inst::ImageWrite { image, .. } => Some(MemoryWrite::Image(*image)),
+            // Initializing, proceeding, and confirming update the query's own state.
+            Inst::RayQuery(
+                RayQueryInst::Initialize { query, .. }
+                | RayQueryInst::Proceed { query }
+                | RayQueryInst::Confirm { query },
+            ) => Some(MemoryWrite::Pointer(*query)),
+            Inst::RayQuery(RayQueryInst::Get { .. }) => None,
+            Inst::Load { .. }
+            | Inst::Unary { .. }
+            | Inst::Binary { .. }
+            | Inst::Select { .. }
+            | Inst::BitFieldInsert { .. }
+            | Inst::BitFieldExtract { .. }
+            | Inst::Convert { .. }
+            | Inst::CompositeConstruct { .. }
+            | Inst::CompositeExtract { .. }
+            | Inst::CompositeInsert { .. }
+            | Inst::VectorExtractDynamic { .. }
+            | Inst::VectorInsertDynamic { .. }
+            | Inst::VectorShuffle { .. }
+            | Inst::Undef
+            | Inst::AccessChain { .. }
+            | Inst::ArrayLength { .. }
+            | Inst::Call { .. }
+            | Inst::AtomicLoad { .. }
+            | Inst::ImageTexelPointer { .. }
+            | Inst::ControlBarrier { .. }
+            | Inst::MemoryBarrier { .. }
+            | Inst::SampledImage { .. }
+            | Inst::Image(_)
+            | Inst::ImageSample { .. }
+            | Inst::ColorAttachmentRead { .. }
+            | Inst::ImageFetch { .. }
+            | Inst::ImageGather { .. }
+            | Inst::ImageDrefGather { .. }
+            | Inst::ImageRead { .. }
+            | Inst::ImageQuery { .. }
+            | Inst::ImageQueryLod { .. }
+            | Inst::Derivative { .. }
+            | Inst::Group { .. }
+            | Inst::Glsl { .. }
+            | Inst::BeginInterlock
+            | Inst::EndInterlock
+            | Inst::DemoteToHelperInvocation
+            | Inst::IsHelperInvocation
+            | Inst::SetMeshOutputs { .. } => None,
+        }
+    }
+
     /// The heap bytes of the instruction's boxed operand list, for the byte ledger.
     pub fn heap_bytes(&self) -> usize {
         match self {
@@ -1529,6 +1597,14 @@ impl TypedModule {
             self.decls.push(Decl::Const(id));
         }
         Ok(id)
+    }
+
+    /// The storage class and pointee of pointer value `v`.
+    pub fn pointer(&self, v: Value) -> BResult<(StorageClass, TypeId)> {
+        match self.types.get(self.value(v)?.ty)? {
+            Type::Pointer { class, pointee } => Ok((*class, *pointee)),
+            _ => Err(BuildError::Dangling(Dangling::Value(v))),
+        }
     }
 
     /// Every value definition, indexed by [`Value`].

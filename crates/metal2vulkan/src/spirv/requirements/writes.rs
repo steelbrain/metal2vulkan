@@ -13,9 +13,9 @@
 #[cfg(test)]
 mod tests;
 
-use crate::spirv::error::{BResult, BuildError, Dangling};
+use crate::spirv::error::BResult;
 use crate::spirv::ids::Value;
-use crate::spirv::ir::{Inst, StorageClass, Type, TypedModule};
+use crate::spirv::ir::{MemoryWrite, StorageClass, TypedModule};
 
 /// Whether module `m` writes memory that another invocation or a later command can read: the
 /// stage's stores and atomics of [`super::derive`] without its atomic loads, which write nothing,
@@ -24,16 +24,13 @@ use crate::spirv::ir::{Inst, StorageClass, Type, TypedModule};
 pub fn writes_memory(m: &TypedModule, fence_words: &[Value]) -> BResult<bool> {
     for b in m.blocks() {
         for n in &b.insts {
-            let ptr = match &n.inst {
-                Inst::ImageWrite { .. } => return Ok(true),
-                Inst::Store { ptr, .. }
-                | Inst::AtomicStore { ptr, .. }
-                | Inst::Atomic { ptr, .. }
-                | Inst::AtomicCompareExchange { ptr, .. } => *ptr,
-                _ => continue,
+            let ptr = match n.inst.memory_write() {
+                Some(MemoryWrite::Image(_)) => return Ok(true),
+                Some(MemoryWrite::Pointer(ptr)) => ptr,
+                None => continue,
             };
             let shared = matches!(
-                class(m, ptr)?,
+                m.pointer(ptr)?.0,
                 StorageClass::StorageBuffer
                     | StorageClass::PhysicalStorageBuffer
                     | StorageClass::Image
@@ -44,12 +41,4 @@ pub fn writes_memory(m: &TypedModule, fence_words: &[Value]) -> BResult<bool> {
         }
     }
     Ok(false)
-}
-
-/// The storage class of pointer `ptr`.
-fn class(m: &TypedModule, ptr: Value) -> BResult<StorageClass> {
-    match m.types().get(m.value(ptr)?.ty)? {
-        Type::Pointer { class, .. } => Ok(*class),
-        _ => Err(BuildError::Dangling(Dangling::Value(ptr))),
-    }
 }

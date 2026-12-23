@@ -22,7 +22,7 @@
 
 use crate::budget::Meter;
 use crate::spirv::ids::Value;
-use crate::spirv::ir::{Inst, Merge, StorageClass, Terminator, Type, TypedModule};
+use crate::spirv::ir::{Inst, Merge, StorageClass, Terminator, TypedModule};
 
 use super::VerifyError;
 
@@ -117,14 +117,11 @@ fn leaves_nothing(m: &TypedModule, inst: &Inst) -> bool {
 /// Whether `ptr` points into the invocation's own or its workgroup's memory. A pointer whose type
 /// is not found is not.
 fn local(m: &TypedModule, ptr: Value) -> bool {
-    let Ok(def) = m.value(ptr) else {
-        return false;
-    };
     matches!(
-        m.types().get(def.ty),
-        Ok(Type::Pointer {
-            class: StorageClass::Function | StorageClass::Private | StorageClass::Workgroup,
-            ..
-        })
+        m.pointer(ptr),
+        Ok((
+            StorageClass::Function | StorageClass::Private | StorageClass::Workgroup,
+            _
+        ))
     )
 }

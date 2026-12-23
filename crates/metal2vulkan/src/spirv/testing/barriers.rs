@@ -55,7 +55,7 @@ use crate::error::{Error, InternalError, InternalKind};
 use crate::graph::{Cfg, Graph, PostDomTree};
 use crate::spirv::ids::{BlockId, FuncId, GlobalId, Value, VarId};
 use crate::spirv::ir::{
-    GlobalKind, Inst, Scope, StorageClass, Terminator, Type, TypedModule, ValueOrigin,
+    GlobalKind, Inst, Scope, StorageClass, Terminator, TypedModule, ValueOrigin,
 };
 
 /// What [`workgroup_barriers`] found.
@@ -204,11 +204,7 @@ fn writes_workgroup(m: &TypedModule, inst: &Inst) -> bool {
 
 /// The storage class of pointer value `p`'s type.
 fn pointer_class(m: &TypedModule, p: Value) -> Option<StorageClass> {
-    let ty = m.value(p).ok()?.ty;
-    match m.types().get(ty).ok()? {
-        Type::Pointer { class, .. } => Some(*class),
-        _ => None,
-    }
+    m.pointer(p).ok().map(|(class, _)| class)
 }
 
 /// The analysis state of one module.

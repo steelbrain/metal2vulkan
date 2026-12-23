@@ -44,7 +44,7 @@ use crate::pipeline::sym::{
 use crate::spirv::error::BResult;
 use crate::spirv::ids::{GlobalId, TypeId, Value};
 use crate::spirv::ir::{
-    ExecModel, GlobalKind, ImageUsage, Inst, RayQueryInst, StorageClass, Type, TypedModule,
+    ExecModel, GlobalKind, ImageUsage, Inst, MemoryWrite, StorageClass, Type, TypedModule,
     ValueOrigin,
 };
 
@@ -226,95 +226,19 @@ impl Writes {
         };
         for b in &m.blocks {
             for node in &b.insts {
-                match memory_write(&node.inst) {
-                    Some(Write::Pointer(ptr)) => match pointer_class(m, ptr)? {
-                        Some(StorageClass::StorageBuffer) => write(ptr, Kind::Buffer)?,
-                        Some(StorageClass::Image) => write(ptr, Kind::Image)?,
+                match node.inst.memory_write() {
+                    Some(MemoryWrite::Pointer(ptr)) => match m.pointer(ptr)?.0 {
+                        StorageClass::StorageBuffer => write(ptr, Kind::Buffer)?,
+                        StorageClass::Image => write(ptr, Kind::Image)?,
                         _ => {}
                     },
-                    Some(Write::Image(image)) => write(image, Kind::Image)?,
+                    Some(MemoryWrite::Image(image)) => write(image, Kind::Image)?,
                     None => {}
                 }
             }
         }
         Ok(writes)
     }
-}
-
-/// The memory an instruction writes.
-enum Write {
-    /// Through a pointer (a store, memory copy destination, or atomic).
-    Pointer(Value),
-    /// Through an image value (`OpImageWrite`).
-    Image(Value),
-}
-
-/// What `inst` writes, if anything. The match is exhaustive on purpose: a new instruction must
-/// be classified here, so a write can never be mistaken for a read and its variable decorated
-/// `NonWritable`. A call writes nothing itself; the callee's own writes are seen through its
-/// parameters, which never trace to a variable.
-fn memory_write(inst: &Inst) -> Option<Write> {
-    match inst {
-        Inst::Store { ptr, .. }
-        | Inst::AtomicStore { ptr, .. }
-        | Inst::Atomic { ptr, .. }
-        | Inst::AtomicCompareExchange { ptr, .. } => Some(Write::Pointer(*ptr)),
-        Inst::ImageWrite { image, .. } => Some(Write::Image(*image)),
-        // Initializing, proceeding, and confirming update the query's own state.
-        Inst::RayQuery(
-            RayQueryInst::Initialize { query, .. }
-            | RayQueryInst::Proceed { query }
-            | RayQueryInst::Confirm { query },
-        ) => Some(Write::Pointer(*query)),
-        Inst::RayQuery(RayQueryInst::Get { .. }) => None,
-        Inst::Load { .. }
-        | Inst::Unary { .. }
-        | Inst::Binary { .. }
-        | Inst::Select { .. }
-        | Inst::BitFieldInsert { .. }
-        | Inst::BitFieldExtract { .. }
-        | Inst::Convert { .. }
-        | Inst::CompositeConstruct { .. }
-        | Inst::CompositeExtract { .. }
-        | Inst::CompositeInsert { .. }
-        | Inst::VectorExtractDynamic { .. }
-        | Inst::VectorInsertDynamic { .. }
-        | Inst::VectorShuffle { .. }
-        | Inst::Undef
-        | Inst::AccessChain { .. }
-        | Inst::ArrayLength { .. }
-        | Inst::Call { .. }
-        | Inst::AtomicLoad { .. }
-        | Inst::ImageTexelPointer { .. }
-        | Inst::ControlBarrier { .. }
-        | Inst::MemoryBarrier { .. }
-        | Inst::SampledImage { .. }
-        | Inst::Image(_)
-        | Inst::ImageSample { .. }
-        | Inst::ColorAttachmentRead { .. }
-        | Inst::ImageFetch { .. }
-        | Inst::ImageGather { .. }
-        | Inst::ImageDrefGather { .. }
-        | Inst::ImageRead { .. }
-        | Inst::ImageQuery { .. }
-        | Inst::ImageQueryLod { .. }
-        | Inst::Derivative { .. }
-        | Inst::Group { .. }
-        | Inst::Glsl { .. }
-        | Inst::BeginInterlock
-        | Inst::EndInterlock
-        | Inst::DemoteToHelperInvocation
-        | Inst::IsHelperInvocation
-        | Inst::SetMeshOutputs { .. } => None,
-    }
-}
-
-/// The storage class of pointer value `v` (`None` for a non-pointer).
-fn pointer_class(m: &TypedModule, v: Value) -> BResult<Option<StorageClass>> {
-    Ok(match m.types.get(m.value(v)?.ty)? {
-        Type::Pointer { class, .. } => Some(*class),
-        _ => None,
-    })
 }
 
 fn is_image(m: &TypedModule, t: TypeId) -> BResult<bool> {

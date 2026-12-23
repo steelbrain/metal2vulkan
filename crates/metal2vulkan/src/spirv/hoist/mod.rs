@@ -45,7 +45,8 @@ use crate::budget::Meter;
 use crate::error::Error;
 use crate::spirv::ids::{BlockId, Value};
 use crate::spirv::ir::{
-    GlobalKind, Inst, InstNode, LoopMeta, StorageClass, Terminator, Type, TypedModule, ValueOrigin,
+    GlobalKind, Inst, InstNode, LoopMeta, MemoryWrite, StorageClass, Terminator, Type, TypedModule,
+    ValueOrigin,
 };
 
 /// How deep an address's chain of moved instructions may go: a deeper one stays (a bound on the
@@ -202,34 +203,21 @@ fn buffer_writers(m: &TypedModule, meter: &mut Meter) -> Result<Vec<bool>, Error
 
 /// Whether `inst` writes buffer or image memory, a call through `writers`.
 fn writes_memory(m: &TypedModule, inst: &Inst, writers: &[bool]) -> bool {
-    let reaches = |ptr: Value| {
-        pointer_class(m, ptr).is_none_or(|c| {
+    if let Inst::Call { func, .. } = inst {
+        return writers.get(func.index()).copied().unwrap_or(true);
+    }
+    match inst.memory_write() {
+        Some(MemoryWrite::Pointer(ptr)) => m.pointer(ptr).map_or(true, |(class, _)| {
             matches!(
-                c,
+                class,
                 StorageClass::StorageBuffer
                     | StorageClass::PhysicalStorageBuffer
                     | StorageClass::Uniform
                     | StorageClass::Image
             )
-        })
-    };
-    match inst {
-        Inst::Store { ptr, .. }
-        | Inst::AtomicStore { ptr, .. }
-        | Inst::Atomic { ptr, .. }
-        | Inst::AtomicCompareExchange { ptr, .. } => reaches(*ptr),
-        Inst::ImageWrite { .. } => true,
-        Inst::Call { func, .. } => writers.get(func.index()).copied().unwrap_or(true),
-        _ => false,
-    }
-}
-
-/// The storage class of the pointer `v`.
-fn pointer_class(m: &TypedModule, v: Value) -> Option<StorageClass> {
-    let def = m.values.get(v.index())?;
-    match m.types.get(def.ty).ok()? {
-        Type::Pointer { class, .. } => Some(*class),
-        _ => None,
+        }),
+        Some(MemoryWrite::Image(_)) => true,
+        None => false,
     }
 }
 
