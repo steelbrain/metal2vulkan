@@ -1,13 +1,13 @@
 //! Byte layout of typed data, and typed loads and stores.
 //!
-//! Explicitly laid-out types use their declared offsets and strides (`Offset`, `ArrayStride`,
-//! `MatrixStride`); implicit-layout types (`Function`, `Private`, `Workgroup` data) use a packed
-//! scalar-aligned layout private to the interpreter, which logical addressing cannot observe.
+//! Explicitly laid-out types use their declared offsets and strides (`Offset`, `ArrayStride`);
+//! implicit-layout types (`Function`, `Private`, `Workgroup` data) use a packed scalar-aligned
+//! layout private to the interpreter, which logical addressing cannot observe.
 //! Loads and stores go scalar by scalar, so struct padding is never read and a partially written
 //! `Workgroup` aggregate traps only on the bytes that matter.
 
 use crate::spirv::ids::TypeId;
-use crate::spirv::ir::{StorageClass, Type};
+use crate::spirv::ir::{StorageClass, StructLayout, Type};
 
 use super::memory::Mem;
 use super::value::{Ptr, Root, Tys, Val};
@@ -56,52 +56,41 @@ fn align(t: &Tys<'_>, ty: TypeId) -> IResult<u64> {
 }
 
 /// The element stride of an array type.
-fn stride(t: &Tys<'_>, elem: TypeId, explicit: Option<u32>, ms: Option<u32>) -> IResult<u64> {
+fn stride(t: &Tys<'_>, elem: TypeId, explicit: Option<u32>) -> IResult<u64> {
     match explicit {
         Some(s) => Ok(u64::from(s)),
-        None => round_up(size(t, elem, ms)?, align(t, elem)?),
+        None => round_up(size(t, elem)?, align(t, elem)?),
     }
 }
 
-/// The byte size of `ty` (a runtime array counts as empty). `ms` is the matrix stride when `ty` is
-/// a matrix or array of matrices in an explicit layout.
-pub(super) fn size(t: &Tys<'_>, ty: TypeId, ms: Option<u32>) -> IResult<u64> {
+/// The byte size of `ty` (a runtime array counts as empty).
+pub(super) fn size(t: &Tys<'_>, ty: TypeId) -> IResult<u64> {
     let tt = t.get(ty)?;
     if let Some(b) = scalar_bytes(tt) {
         return Ok(b);
     }
     let overflow = || malformed("layout overflow");
     match tt {
-        Type::Vector { elem, len } => Ok(u64::from(*len) * size(t, *elem, None)?),
-        Type::Matrix { col, cols } => {
-            let c = size(t, *col, None)?;
-            let s = ms.map_or(c, u64::from);
-            Ok(u64::from(*cols) * s)
-        }
+        Type::Vector { elem, len } => Ok(u64::from(*len) * size(t, *elem)?),
+        Type::Matrix { col, cols } => Ok(u64::from(*cols) * size(t, *col)?),
         Type::Array {
             elem,
             len,
             stride: s,
         } => t
             .array_len(*len)?
-            .checked_mul(stride(t, *elem, *s, ms)?)
+            .checked_mul(stride(t, *elem, *s)?)
             .ok_or_else(overflow),
         Type::RuntimeArray { .. } => Ok(0),
         Type::Struct { members, layout } => {
             let mut end = 0u64;
             let mut off = 0u64;
             for (i, m) in members.iter().enumerate() {
-                let (o, mms) = match layout {
-                    Some(l) => {
-                        let ml = l
-                            .members
-                            .get(i)
-                            .ok_or_else(|| malformed("struct layout member count"))?;
-                        (u64::from(ml.offset), ml.matrix_stride)
-                    }
-                    None => (round_up(off, align(t, *m)?)?, None),
+                let o = match layout {
+                    Some(l) => member_offset(l, i)?,
+                    None => round_up(off, align(t, *m)?)?,
                 };
-                off = o.checked_add(size(t, *m, mms)?).ok_or_else(overflow)?;
+                off = o.checked_add(size(t, *m)?).ok_or_else(overflow)?;
                 end = end.max(off);
             }
             match layout {
@@ -113,15 +102,17 @@ pub(super) fn size(t: &Tys<'_>, ty: TypeId, ms: Option<u32>) -> IResult<u64> {
     }
 }
 
-/// Part `i` of `ty`: its type, byte offset inside `ty`, and matrix stride. An index outside a
-/// vector, matrix, or sized array traps; one past a runtime array's end is left to the access's
-/// bounds check.
-pub(super) fn child(
-    t: &Tys<'_>,
-    ty: TypeId,
-    ms: Option<u32>,
-    i: i64,
-) -> IResult<(TypeId, u64, Option<u32>)> {
+/// The declared offset of member `i` of a laid-out struct.
+fn member_offset(l: &StructLayout, i: usize) -> IResult<u64> {
+    l.offsets
+        .get(i)
+        .map(|o| u64::from(*o))
+        .ok_or_else(|| malformed("struct layout member count"))
+}
+
+/// Part `i` of `ty`: its type and byte offset inside `ty`. An index outside a vector, matrix, or
+/// sized array traps; one past a runtime array's end is left to the access's bounds check.
+pub(super) fn child(t: &Tys<'_>, ty: TypeId, i: i64) -> IResult<(TypeId, u64)> {
     let tt = t.get(ty)?;
     let range = |len: u64| -> IResult<u64> {
         match u64::try_from(i) {
@@ -133,15 +124,11 @@ pub(super) fn child(
     match tt {
         Type::Vector { elem, len } => {
             let k = range(u64::from(*len))?;
-            Ok((*elem, k * size(t, *elem, None)?, None))
+            Ok((*elem, k * size(t, *elem)?))
         }
         Type::Matrix { col, cols } => {
             let k = range(u64::from(*cols))?;
-            let s = match ms {
-                Some(s) => u64::from(s),
-                None => size(t, *col, None)?,
-            };
-            Ok((*col, k * s, None))
+            Ok((*col, k * size(t, *col)?))
         }
         Type::Array {
             elem,
@@ -149,14 +136,14 @@ pub(super) fn child(
             stride: s,
         } => {
             let k = range(t.array_len(*len)?)?;
-            let off = k.checked_mul(stride(t, *elem, *s, ms)?).ok_or_else(far)?;
-            Ok((*elem, off, ms))
+            let off = k.checked_mul(stride(t, *elem, *s)?).ok_or_else(far)?;
+            Ok((*elem, off))
         }
         Type::RuntimeArray { elem, stride: s } => {
             // Indices are signed; a runtime array has no element before the first.
             let k = u64::try_from(i).map_err(|_| TrapKind::NegativeIndex { index: i }.err())?;
-            let off = k.checked_mul(stride(t, *elem, *s, ms)?).ok_or_else(far)?;
-            Ok((*elem, off, ms))
+            let off = k.checked_mul(stride(t, *elem, *s)?).ok_or_else(far)?;
+            Ok((*elem, off))
         }
         Type::Struct { members, layout } => {
             let k = range(members.len() as u64)? as usize;
@@ -164,13 +151,7 @@ pub(super) fn child(
                 .get(k)
                 .ok_or_else(|| malformed("struct member out of range"))?;
             match layout {
-                Some(l) => {
-                    let ml = l
-                        .members
-                        .get(k)
-                        .ok_or_else(|| malformed("struct layout member count"))?;
-                    Ok((m, u64::from(ml.offset), ml.matrix_stride))
-                }
+                Some(l) => Ok((m, member_offset(l, k)?)),
                 None => {
                     let mut off = 0u64;
                     for (j, mt) in members.iter().enumerate() {
@@ -178,9 +159,9 @@ pub(super) fn child(
                         if j == k {
                             break;
                         }
-                        off += size(t, *mt, None)?;
+                        off += size(t, *mt)?;
                     }
-                    Ok((m, off, None))
+                    Ok((m, off))
                 }
             }
         }
@@ -212,7 +193,6 @@ pub(super) fn load(t: &Tys<'_>, mem: &mut Mem<'_>, p: Ptr, ty: TypeId) -> IResul
             Type::Pointer { .. } => Val::P(Ptr {
                 root: Root::Physical,
                 off: bits,
-                ms: None,
             }),
             _ => Val::S(bits),
         });
@@ -225,16 +205,8 @@ pub(super) fn load(t: &Tys<'_>, mem: &mut Mem<'_>, p: Ptr, ty: TypeId) -> IResul
     };
     let mut parts = Vec::with_capacity(n.min(1 << 16) as usize);
     for i in 0..n {
-        let (ct, co, cms) = child(t, ty, p.ms, i as i64)?;
-        parts.push(load(
-            t,
-            mem,
-            Ptr {
-                ms: cms,
-                ..offset(p, co)?
-            },
-            ct,
-        )?);
+        let (ct, co) = child(t, ty, i as i64)?;
+        parts.push(load(t, mem, offset(p, co)?, ct)?);
     }
     Ok(Val::C(parts.into()))
 }
@@ -258,24 +230,15 @@ pub(super) fn store(t: &Tys<'_>, mem: &mut Mem<'_>, p: Ptr, ty: TypeId, v: &Val)
     }
     let parts = v.parts()?;
     for (i, part) in parts.iter().enumerate() {
-        let (ct, co, cms) = child(t, ty, p.ms, i as i64)?;
-        store(
-            t,
-            mem,
-            Ptr {
-                ms: cms,
-                ..offset(p, co)?
-            },
-            ct,
-            part,
-        )?;
+        let (ct, co) = child(t, ty, i as i64)?;
+        store(t, mem, offset(p, co)?, ct, part)?;
     }
     Ok(())
 }
 
 /// The bytes of `v` (a `ty`) in the implicit layout, for initializing a fresh allocation.
 pub(super) fn encode(t: &Tys<'_>, ty: TypeId, v: &Val) -> IResult<Vec<u8>> {
-    let n = size(t, ty, None)?;
+    let n = size(t, ty)?;
     let n = usize::try_from(n).map_err(|_| Unmodelled::Type(ty).err())?;
     let mut lane = vec![super::memory::Region::new(
         super::MemoryKind::Private,
@@ -299,7 +262,6 @@ pub(super) fn encode(t: &Tys<'_>, ty: TypeId, v: &Val) -> IResult<Vec<u8>> {
         Ptr {
             root: Root::Lane(0),
             off: 0,
-            ms: None,
         },
         ty,
         v,

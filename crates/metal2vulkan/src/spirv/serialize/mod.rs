@@ -1301,21 +1301,14 @@ impl Ser<'_> {
                 if l.block {
                     self.decorate(w, id, Decoration::Block, &[])?;
                 }
-                for (i, ml) in l.members.iter().enumerate() {
+                for (i, &offset) in l.offsets.iter().enumerate() {
                     let i = i as u32;
                     w.inst(
                         Op::MemberDecorate,
-                        &[id, i, Decoration::Offset as u32, ml.offset],
+                        &[id, i, Decoration::Offset as u32, offset],
                     )?;
                     if l.non_writable {
                         w.inst(Op::MemberDecorate, &[id, i, Decoration::NonWritable as u32])?;
-                    }
-                    if let Some(ms) = ml.matrix_stride {
-                        w.inst(Op::MemberDecorate, &[id, i, Decoration::ColMajor as u32])?;
-                        w.inst(
-                            Op::MemberDecorate,
-                            &[id, i, Decoration::MatrixStride as u32, ms],
-                        )?;
                     }
                 }
                 Ok(())

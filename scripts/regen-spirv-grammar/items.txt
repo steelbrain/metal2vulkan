@@ -101,7 +101,7 @@ enum ImageFormat
 values *
 
 enum Decoration
-values SpecId Block ColMajor ArrayStride MatrixStride BuiltIn NoPerspective Flat Patch Centroid
+values SpecId Block ArrayStride BuiltIn NoPerspective Flat Patch Centroid
 values Sample Invariant Aliased Volatile Coherent NonWritable Location Component Index Binding
 values DescriptorSet Offset NoContraction PerPrimitiveEXT NonUniform
 values AliasedPointer InputAttachmentIndex
@@ -128,10 +128,10 @@ enum FPFastMathMode test
 values NOT_NAN NOT_INF NSZ ALLOW_RECIP ALLOW_REASSOC ALLOW_CONTRACT
 
 enum GlslStd450Op
-values Round RoundEven Trunc FAbs SAbs FSign SSign Floor Ceil Fract Radians Degrees Sin Cos Tan
+values Round RoundEven Trunc FAbs SAbs FSign Floor Ceil Fract Sin Cos Tan
 values Asin Acos Atan Sinh Cosh Tanh Asinh Acosh Atanh Atan2 Pow Exp Log Exp2 Log2 Sqrt InverseSqrt
-values Determinant MatrixInverse ModfStruct FMin UMin SMin FMax UMax SMax FClamp UClamp SClamp FMix
-values Step SmoothStep Fma FrexpStruct Ldexp PackSnorm4x8 PackUnorm4x8 PackSnorm2x16 PackUnorm2x16
+values FMin UMin SMin FMax UMax SMax FClamp UClamp SClamp FMix
+values Fma FrexpStruct Ldexp PackSnorm4x8 PackUnorm4x8 PackSnorm2x16 PackUnorm2x16
 values PackHalf2x16 UnpackSnorm2x16 UnpackUnorm2x16 UnpackHalf2x16 UnpackSnorm4x8 UnpackUnorm4x8
-values Length Distance Cross Normalize FaceForward Reflect Refract FindILsb FindSMsb FindUMsb
+values Length FindILsb FindUMsb
 values InterpolateAtCentroid InterpolateAtSample InterpolateAtOffset NMin NMax NClamp

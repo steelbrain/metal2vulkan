@@ -3,7 +3,7 @@
 //! [`FunctionBuilder::glsl`] checks each instruction's operand contract from the `GLSL.std.450`
 //! specification: float-only operations take 16- or 32-bit floats, and 64-bit floats only where the
 //! specification permits them (not the trigonometric, exponential, logarithmic, `Pow` or `Atan2`
-//! families); `FindILsb`/`FindSMsb`/`FindUMsb` take 32-bit integers;
+//! families); `FindILsb`/`FindUMsb` take 32-bit integers;
 //! operands that share a type must be the same type. Errors are [`BuildError::ExtOperand`].
 
 use crate::spirv::builder::function::FunctionBuilder;
@@ -14,7 +14,7 @@ use crate::spirv::ir::{Contraction, GlslOp, Inst, StorageClass, Type};
 
 impl FunctionBuilder<'_> {
     /// A `GLSL.std.450` instruction `op` on `args`, with its result type derived from the
-    /// operands (e.g. `Length` gives the component type, `ModfStruct` a `struct { T, T }`,
+    /// operands (e.g. `Length` gives the component type, `FrexpStruct` a `struct { T, int }`,
     /// the packs a `u32`, the interpolations the pointee of their `Input` pointer).
     pub fn glsl(&mut self, op: GlslOp, args: &[Value]) -> BResult<Value> {
         self.glsl_with(op, args, Contraction::Allowed)
@@ -69,7 +69,7 @@ impl FunctionBuilder<'_> {
                 self.glsl_same(op, args, 3, Num::is_float, true)?.ty
             }
             GlslOp::SAbs => self.glsl_same(op, args, 1, Num::is_int, true)?.ty,
-            GlslOp::FindILsb | GlslOp::FindSMsb | GlslOp::FindUMsb => {
+            GlslOp::FindILsb | GlslOp::FindUMsb => {
                 let x = self.glsl_same(op, args, 1, Num::is_int, true)?;
                 if x.width != 32 {
                     return Err(e(OperandRule::Width(0)));
@@ -92,39 +92,20 @@ impl FunctionBuilder<'_> {
                 }
                 x.ty
             }
-            GlslOp::ModfStruct | GlslOp::FrexpStruct => {
+            GlslOp::FrexpStruct => {
                 let [a] = args else {
                     return Err(e(OperandRule::Arity));
                 };
                 let x = self.glsl_float(op, 0, *a, true)?;
-                let second = if op == GlslOp::ModfStruct {
-                    x.ty
-                } else {
-                    let i32_ty = self.module().ty(Type::Int {
-                        width: 32,
-                        signed: true,
-                    })?;
-                    self.vec_of(i32_ty, x.n)?
-                };
+                let i32_ty = self.module().ty(Type::Int {
+                    width: 32,
+                    signed: true,
+                })?;
+                let exponent = self.vec_of(i32_ty, x.n)?;
                 self.module().ty(Type::Struct {
-                    members: [x.ty, second].into(),
+                    members: [x.ty, exponent].into(),
                     layout: None,
                 })?
-            }
-            GlslOp::Determinant => {
-                let [m] = args else {
-                    return Err(e(OperandRule::Arity));
-                };
-                let ty = self.value_ty(*m)?;
-                let (col, cols) = match self.mb().types().get(ty)? {
-                    Type::Matrix { col, cols } => (*col, *cols),
-                    _ => return Err(e(OperandRule::Category(0))),
-                };
-                let c = self.num_of(col)?.ok_or(e(OperandRule::Category(0)))?;
-                if c.n != cols {
-                    return Err(e(OperandRule::Category(0)));
-                }
-                c.elem
             }
             GlslOp::PackSnorm4x8
             | GlslOp::PackUnorm4x8

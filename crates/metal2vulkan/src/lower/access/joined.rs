@@ -35,7 +35,7 @@ use crate::memory::leaf::{self, u32_op, Path};
 use crate::spirv::builder::FunctionBuilder;
 use crate::spirv::error::BResult;
 use crate::spirv::ids::{TypeId, Value as SValue};
-use crate::spirv::ir::{BinOp, LayoutRule, MemberLayout, StructLayout, Type as SType};
+use crate::spirv::ir::{BinOp, LayoutRule, StructLayout, Type as SType};
 
 use super::emit::{prepare, Mem};
 use super::{Access, AccessPlan, AccessStrategy, SlotLowering, Target};
@@ -314,10 +314,7 @@ fn load(
     for k in 0..g.units.len() {
         for (at, n) in members(g.extent(k)) {
             tys.push(words_ty(fb, n)?);
-            offsets.push(MemberLayout {
-                offset: 4 * (UNIT * k as u32 + at),
-                matrix_stride: None,
-            });
+            offsets.push(4 * (UNIT * k as u32 + at));
         }
     }
     let block = fb.module().ty(SType::Struct {
@@ -326,7 +323,7 @@ fn load(
             rule: LayoutRule::Std430,
             block: false,
             non_writable: false,
-            members: offsets.into(),
+            offsets: offsets.into(),
         }),
     })?;
     let (place, held) = mem.words_place(fb, off, block, alignment(0))?;

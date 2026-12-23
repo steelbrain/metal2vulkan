@@ -115,13 +115,11 @@ pub(super) enum Root {
     Texel(u32),
 }
 
-/// A pointer: its memory object, byte offset, and the matrix stride of the matrix (or array of
-/// matrices) it points to, when it came from an explicit layout.
+/// A pointer: its memory object and byte offset.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct Ptr {
     pub root: Root,
     pub off: u64,
-    pub ms: Option<u32>,
 }
 
 /// The component class of a scalar.
@@ -308,7 +306,6 @@ impl<'m> Tys<'m> {
             } => Ok(Val::P(Ptr {
                 root: Root::Physical,
                 off: 0,
-                ms: None,
             })),
             Type::Vector { .. }
             | Type::Matrix { .. }

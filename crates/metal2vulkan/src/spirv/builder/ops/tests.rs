@@ -9,9 +9,9 @@ use crate::spirv::ids::{TypeId, Value};
 use crate::spirv::ir::{
     natural_layout, AtomicOp, BinOp, ConstBits, Constant, Contraction, ConvOp, DerivOp, Dim,
     ExecMode, ExecModel, GlslOp, GroupArith, ImageOperandKind as K, ImageOperands, ImageQuery,
-    ImageType, ImageUsage, Inst, IoDir, LayoutRule, MemAccess, MemberLayout, MemoryOrder,
-    ModelNeed, QuadDirection, Scope, Semantics, ShuffleOp, StorageClass, StructLayout, TexelMemory,
-    Type, UnOp,
+    ImageType, ImageUsage, Inst, IoDir, LayoutRule, MemAccess, MemoryOrder, ModelNeed,
+    QuadDirection, Scope, Semantics, ShuffleOp, StorageClass, StructLayout, TexelMemory, Type,
+    UnOp,
 };
 
 use crate::spv::{ImageFormat, Op};
@@ -694,7 +694,7 @@ fn def_of(f: &FunctionBuilder<'_>, v: Value) -> Inst {
 }
 
 /// A device place is the access chain to member 0 of a one-member `Block { T }` at offset 0,
-/// reached by converting the address; the block takes the pointee's rule, at most std430.
+/// reached by converting the address; the block takes the pointee's rule.
 #[test]
 fn device_places_are_block_members_at_offset_zero() {
     in_fn(|f, t| {
@@ -704,11 +704,7 @@ fn device_places_are_block_members_at_offset_zero() {
                 rule,
                 block: true,
                 non_writable: false,
-                members: [MemberLayout {
-                    offset: 0,
-                    matrix_stride: None,
-                }]
-                .into(),
+                offsets: [0].into(),
             };
             mty(
                 f,
@@ -1970,18 +1966,6 @@ fn glsl_instructions_check_their_contracts() {
             },
         );
         assert_eq!(ty(f, r), want);
-        let m32 = mty(
-            f,
-            Type::Matrix {
-                col: t.vec3,
-                cols: 2,
-            },
-        );
-        let m = p(f, m32);
-        assert_eq!(
-            f.glsl(GlslOp::Determinant, &[m]),
-            ext_err(GlslOp::Determinant, OperandRule::Category(0))
-        );
         let priv_ptr = mty(
             f,
             Type::Pointer {

@@ -251,7 +251,6 @@ pub(super) fn exec(p: &Prog<'_>, l: &mut Lane, sh: &mut Shared, node: &InstNode)
             Val::P(Ptr {
                 root: Root::Image(k + i as u32),
                 off: 0,
-                ms: None,
             })
         }
         // An element of a descriptor array of buffers (`sched`): the buffer bound to it, then
@@ -294,16 +293,12 @@ pub(super) fn exec(p: &Prog<'_>, l: &mut Lane, sh: &mut Shared, node: &InstNode)
             let mut cur = Ptr {
                 root: Root::Buffer(k + e as u32),
                 off: 0,
-                ms: None,
             };
             for idx in rest.iter() {
                 let n = t.num_of(*idx)?;
                 let raw = get(l, *idx)?.s()?;
-                let (ct, co, cms) = layout::child(t, ty, cur.ms, sext(raw, n.width))?;
-                cur = Ptr {
-                    ms: cms,
-                    ..layout::offset(cur, co)?
-                };
+                let (ct, co) = layout::child(t, ty, sext(raw, n.width))?;
+                cur = layout::offset(cur, co)?;
                 ty = ct;
             }
             Val::P(cur)
@@ -317,11 +312,8 @@ pub(super) fn exec(p: &Prog<'_>, l: &mut Lane, sh: &mut Shared, node: &InstNode)
                 let raw = get(l, *idx)?.s()?;
                 // Indices are signed; a negative one is out of range.
                 let i = sext(raw, n.width);
-                let (ct, co, cms) = layout::child(t, ty, cur.ms, i)?;
-                cur = Ptr {
-                    ms: cms,
-                    ..layout::offset(cur, co)?
-                };
+                let (ct, co) = layout::child(t, ty, i)?;
+                cur = layout::offset(cur, co)?;
                 ty = ct;
             }
             Val::P(cur)
@@ -329,7 +321,7 @@ pub(super) fn exec(p: &Prog<'_>, l: &mut Lane, sh: &mut Shared, node: &InstNode)
         Inst::ArrayLength { ptr, member } => {
             let q = get(l, *ptr)?.ptr()?;
             let (_, block) = t.pointee(t.value_ty(*ptr)?)?;
-            let (rta, moff, _) = layout::child(t, block, None, i64::from(*member))?;
+            let (rta, moff) = layout::child(t, block, i64::from(*member))?;
             let stride = match t.get(rta)? {
                 Type::RuntimeArray {
                     stride: Some(s), ..
@@ -860,7 +852,6 @@ fn convert(p: &Prog<'_>, op: ConvOp, a: Value, va: &Val, res: TypeId) -> IResult
         ConvOp::ConvertUToPtr => Ok(Val::P(Ptr {
             root: Root::Physical,
             off: va.s()?,
-            ms: None,
         })),
         ConvOp::Bitcast => bitcast(p, a, va, res),
         _ => {
@@ -972,7 +963,6 @@ fn bitcast(p: &Prog<'_>, a: Value, va: &Val, res: TypeId) -> IResult<Val> {
         return Ok(Val::P(Ptr {
             root: Root::Physical,
             off,
-            ms: None,
         }));
     }
     Ok(Val::from_comps(out))

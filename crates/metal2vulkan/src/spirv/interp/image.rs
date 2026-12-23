@@ -332,7 +332,6 @@ pub(super) fn exec(
                 Ok(i) => Some(Val::P(Ptr {
                     root: Root::Texel(k),
                     off: i as u64,
-                    ms: None,
                 })),
                 _ => return Err(unmodelled()),
             }

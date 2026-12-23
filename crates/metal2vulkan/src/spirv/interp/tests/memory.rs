@@ -240,15 +240,21 @@ fn explicit_layouts_and_push_constants() {
     let f32_ = b.ty(Type::Float { width: 32 }).expect("f32");
     let u32_ = u32_ty(&mut b);
     let vec2 = b.ty(Type::Vector { elem: f32_, len: 2 }).expect("vec2");
-    let mat2 = b.ty(Type::Matrix { col: vec2, cols: 2 }).expect("mat2");
-    // Block { f32 s; mat2 m; } under std140: m at 16 with MatrixStride 16.
+    let len = b.scalar_const(u32_, 2).expect("length");
+    let pair = b
+        .ty(Type::Array {
+            elem: vec2,
+            len,
+            stride: Some(16),
+        })
+        .expect("vec2 array");
+    // Block { f32 s; vec2 m[2]; } under std430: m at 8, its second element at 24.
     let layout =
-        natural_layout(b.types(), LayoutRule::Std140, true, &[f32_, mat2]).expect("layout");
-    assert_eq!(layout.members[1].offset, 16);
-    assert_eq!(layout.members[1].matrix_stride, Some(16));
+        natural_layout(b.types(), LayoutRule::Std430, true, &[f32_, pair]).expect("layout");
+    assert_eq!(*layout.offsets, [0, 8]);
     let block = b
         .ty(Type::Struct {
-            members: [f32_, mat2].into(),
+            members: [f32_, pair].into(),
             layout: Some(layout),
         })
         .expect("block");
@@ -263,12 +269,12 @@ fn explicit_layouts_and_push_constants() {
     let base = f.module().global_value(ubo).expect("ubo");
     let one = c32(&mut f, 1);
     let zero = c32(&mut f, 0);
-    // m[1][0] through the access chain, m[1][1] through a whole-matrix load.
+    // m[1][0] through the access chain, m[1][1] through a load of its element.
     let p = f.access_chain(base, &[one, one, zero]).expect("chain");
     let a = f.load(p, MemAccess::default()).expect("load");
-    let pm = f.access_chain(base, &[one]).expect("chain");
+    let pm = f.access_chain(base, &[one, one]).expect("chain");
     let m = f.load(pm, MemAccess::default()).expect("load");
-    let bb = f.composite_extract(m, &[1, 1]).expect("extract");
+    let bb = f.composite_extract(m, &[1]).expect("extract");
     let pp = f.module().global_value(push).expect("push");
     let pq = f.access_chain(pp, &[zero]).expect("chain");
     let c = f.load(pq, MemAccess::default()).expect("load");
@@ -287,8 +293,8 @@ fn explicit_layouts_and_push_constants() {
     )
     .expect("entry");
     let m = b.finalize().expect("finalize");
-    let mut ubo_bytes = vec![0u8; 48];
-    for (off, v) in [(32usize, 5.5f32), (36, -7.25)] {
+    let mut ubo_bytes = vec![0u8; 40];
+    for (off, v) in [(24usize, 5.5f32), (28, -7.25)] {
         ubo_bytes[off..off + 4].copy_from_slice(&v.to_bits().to_le_bytes());
     }
     let res = Resources {

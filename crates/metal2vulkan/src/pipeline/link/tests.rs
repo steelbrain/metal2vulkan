@@ -242,7 +242,7 @@ pub(super) fn ssbo(b: &mut ModuleBuilder, slot: ResourceSlot) -> GlobalId {
         .expect("ssbo")
 }
 
-/// A `Block { uvec4 data[n]; }` uniform buffer (std140) bound to `slot`.
+/// A `Block { uvec4 data[n]; }` uniform buffer bound to `slot`.
 pub(super) fn ubo(b: &mut ModuleBuilder, slot: ResourceSlot, n: u64) -> GlobalId {
     let u = u32_ty(b);
     let uvec4 = b.ty(Type::Vector { elem: u, len: 4 }).expect("uvec4");
@@ -254,7 +254,7 @@ pub(super) fn ubo(b: &mut ModuleBuilder, slot: ResourceSlot, n: u64) -> GlobalId
             stride: Some(16),
         })
         .expect("array");
-    let layout = natural_layout(b.types(), LayoutRule::Std140, true, &[arr]).expect("layout");
+    let layout = natural_layout(b.types(), LayoutRule::Std430, true, &[arr]).expect("layout");
     let block = b
         .ty(Type::Struct {
             members: [arr].into(),

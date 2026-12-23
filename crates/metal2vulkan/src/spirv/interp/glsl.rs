@@ -138,22 +138,6 @@ pub(super) fn eval(p: &Prog<'_>, op: GlslOp, args: &[Value], vals: &[Val]) -> IR
             }
             r(v)
         }),
-        GlslOp::ModfStruct => {
-            let (mut frac, mut whole) = (Vec::new(), Vec::new());
-            for x in comps(0)? {
-                let v = f(x)?;
-                let i = v.trunc();
-                whole.push(r(i)?);
-                frac.push(r(if v.is_infinite() {
-                    0.0f64.copysign(v)
-                } else {
-                    v - i
-                })?);
-            }
-            Ok(Val::C(
-                vec![Val::from_comps(frac), Val::from_comps(whole)].into(),
-            ))
-        }
         GlslOp::FrexpStruct => {
             let (mut mant, mut exps) = (Vec::new(), Vec::new());
             for x in comps(0)? {
@@ -179,16 +163,6 @@ pub(super) fn eval(p: &Prog<'_>, op: GlslOp, args: &[Value], vals: &[Val]) -> IR
         }),
         GlslOp::FindUMsb => lanes(1, &|x| {
             let v = at(x, 0)? as u32;
-            Ok(if v == 0 {
-                u64::from(u32::MAX)
-            } else {
-                u64::from(31 - v.leading_zeros())
-            })
-        }),
-        GlslOp::FindSMsb => lanes(1, &|x| {
-            let v = at(x, 0)? as u32;
-            // For a negative value, the most significant 0 bit.
-            let v = if v & 0x8000_0000 != 0 { !v } else { v };
             Ok(if v == 0 {
                 u64::from(u32::MAX)
             } else {

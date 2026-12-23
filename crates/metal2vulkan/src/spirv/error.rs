@@ -107,7 +107,7 @@ pub enum TypeRule {
     MixedLayout,
     /// A `Block` struct nested inside another aggregate other than a descriptor array.
     NestedBlock,
-    /// `bool` (or an opaque type) inside an explicitly laid-out aggregate.
+    /// `bool`, a matrix or an opaque type inside an explicitly laid-out aggregate.
     NotLayoutable,
     /// The pointee is not allowed in the pointer's storage class.
     PointeeForClass(StorageClass),
@@ -129,10 +129,6 @@ pub enum LayoutViolation {
     Misaligned { offset: u32, align: u32 },
     /// The member starts before the end (and required padding) of the previous one.
     Overlap { offset: u32, min: u32 },
-    /// A matrix member without a matrix stride, or a non-matrix member with one.
-    MatrixStridePresence,
-    /// A matrix stride that is too small or misaligned for the column.
-    MatrixStride { stride: u32 },
     /// An array stride that is too small or misaligned for the element.
     ArrayStride { stride: u32 },
     /// A nested laid-out aggregate follows a less strict rule than its container.

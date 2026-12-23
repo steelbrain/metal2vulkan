@@ -8,14 +8,14 @@ use crate::spirv::builder::constructs;
 use crate::spirv::builder::function::FunctionBuilder;
 use crate::spirv::dead::Offer;
 use crate::spirv::error::{
-    BResult, BuildError, ControlRule, Dangling, EntryRule, GlobalRule, LayoutViolation, TypeRule,
+    BResult, BuildError, ControlRule, Dangling, EntryRule, GlobalRule, TypeRule,
 };
 use crate::spirv::ids::{BlockId, ConstId, FuncId, GlobalId, TypeId, Value, VarId};
 use crate::spirv::ir::{
     Block, ConstBits, Constant, Consts, Decl, Dim, EntryPoint, ExecMode, ExecModel, Function,
     GlobalKind, GlobalVar, ImageType, ImageUsage, InstNode, IoDecor, IoDir, LayoutRule, LocalVar,
-    LoopMeta, MemberLayout, Merge, Phi, PushMember, Shape, SpecOp, StorageClass, StructLayout,
-    Terminator, Type, TypedModule, Types, ValueDef, ValueOrigin,
+    LoopMeta, Merge, Phi, PushMember, Shape, SpecOp, StorageClass, StructLayout, Terminator, Type,
+    TypedModule, Types, ValueDef, ValueOrigin,
 };
 use crate::spirv::requirements;
 
@@ -685,12 +685,6 @@ impl ModuleBuilder {
                 StorageClass::PushConstant,
             )));
         }
-        if facts.matrix {
-            return Err(BuildError::Layout {
-                member: Some(self.push.len() as u32),
-                violation: LayoutViolation::MatrixStridePresence,
-            });
-        }
         let min = match self.push.last() {
             None => 0,
             Some(prev) => {
@@ -722,21 +716,14 @@ impl ModuleBuilder {
             return Err(BuildError::Global(GlobalRule::PushEmpty));
         }
         let members: Box<[TypeId]> = self.push.iter().map(|m| m.ty).collect();
-        let offsets: Box<[MemberLayout]> = self
-            .push
-            .iter()
-            .map(|m| MemberLayout {
-                offset: m.offset,
-                matrix_stride: None,
-            })
-            .collect();
+        let offsets: Box<[u32]> = self.push.iter().map(|m| m.offset).collect();
         let block = |rule| Type::Struct {
             members: members.clone(),
             layout: Some(StructLayout {
                 rule,
                 block: true,
                 non_writable: false,
-                members: offsets.clone(),
+                offsets: offsets.clone(),
             }),
         };
         let ty = match self.ty(block(LayoutRule::Std430)) {

@@ -547,7 +547,6 @@ impl Lane {
                     Cow::Owned(Val::P(Ptr {
                         root: Root::Lane((f.arena_mark + k) as u32),
                         off: 0,
-                        ms: None,
                     }))
                 })
                 .ok_or_else(|| malformed(format!("variable {var:?} of another function"))),
@@ -591,11 +590,7 @@ impl Lane {
             Some(GRoot::Missing(e)) => return Err(e.clone()),
             None => return Err(malformed(format!("global {g:?}"))),
         };
-        Ok(Ptr {
-            root,
-            off: 0,
-            ms: None,
-        })
+        Ok(Ptr { root, off: 0 })
     }
 
     /// Set the current frame's value `v`.
@@ -731,7 +726,7 @@ impl Lane {
 }
 
 fn zeroed(t: &Tys<'_>, ty: TypeId) -> IResult<Vec<u8>> {
-    let n = layout::size(t, ty, None)?;
+    let n = layout::size(t, ty)?;
     let n = usize::try_from(n).map_err(|_| Unmodelled::Type(ty).err())?;
     Ok(vec![0; n])
 }
@@ -1216,7 +1211,7 @@ pub(super) fn run(
             if g.class != StorageClass::Workgroup {
                 continue;
             }
-            let size = layout::size(&p.t, g.pointee, None)?;
+            let size = layout::size(&p.t, g.pointee)?;
             let size = usize::try_from(size).map_err(|_| Unmodelled::Type(g.pointee).err())?;
             let region = match g.init {
                 Some(c) => {

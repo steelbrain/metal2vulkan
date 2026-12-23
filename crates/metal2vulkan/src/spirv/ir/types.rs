@@ -1,7 +1,7 @@
 //! SPIR-V types and the type interner.
 //!
 //! [`Type`] is a closed enum. Interning makes equal types the same [`TypeId`], and explicit layout
-//! (`Offset`, `ArrayStride`, `MatrixStride`, `Block`) is part of the type, never a free decoration:
+//! (`Offset`, `ArrayStride`, `Block`) is part of the type, never a free decoration:
 //! a laid-out struct and the same members without layout are different types, so a `Block` struct
 //! can never be reused in `Function` storage. [`Types::intern`] checks every typing and layout rule
 //! before a type exists, so an ill-formed type is unrepresentable in a built module.
@@ -88,29 +88,17 @@ pub enum LayoutRule {
     Scalar,
     /// Base alignment (std430).
     Std430,
-    /// Extended alignment (std140).
-    Std140,
 }
 
 impl LayoutRule {
-    const ALL: [LayoutRule; 3] = [LayoutRule::Scalar, LayoutRule::Std430, LayoutRule::Std140];
+    const ALL: [LayoutRule; 2] = [LayoutRule::Scalar, LayoutRule::Std430];
 
     fn slot(self) -> usize {
         match self {
             LayoutRule::Scalar => 0,
             LayoutRule::Std430 => 1,
-            LayoutRule::Std140 => 2,
         }
     }
-}
-
-/// The layout of one struct member. Matrices are always column-major (Metal's order).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub struct MemberLayout {
-    pub offset: u32,
-    /// `MatrixStride`: present exactly when the member is a matrix or a (nested) strided array of
-    /// matrices.
-    pub matrix_stride: Option<u32>,
 }
 
 /// The explicit layout of a struct: its rule, member offsets, whether it is a `Block`, and whether
@@ -122,7 +110,8 @@ pub struct StructLayout {
     /// Every member is decorated `NonWritable`: the block of a device-address place of memory
     /// nothing writes while the module runs (`FunctionBuilder::device_place_read_only`).
     pub non_writable: bool,
-    pub members: Box<[MemberLayout]>,
+    /// Each member's `Offset`.
+    pub offsets: Box<[u32]>,
 }
 
 /// Image dimensionality.
@@ -241,17 +230,16 @@ pub enum Shape {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct TypeFacts {
     pub shape: Shape,
-    /// Can appear in an explicitly laid-out aggregate (no `bool`, opaque, or logical pointer).
+    /// Can appear in an explicitly laid-out aggregate (no `bool`, matrix, opaque, or logical
+    /// pointer).
     pub layoutable: bool,
     /// A struct decorated `Block`.
     pub block: bool,
     /// A runtime array, or a struct ending in one.
     pub runtime_sized: bool,
-    /// A matrix, or a strided array (of arrays) of matrices: needs a member `MatrixStride`.
-    pub matrix: bool,
     /// Alignment under each [`LayoutRule`] (meaningful when `layoutable`).
-    align: [u32; 3],
-    /// Byte size, when fixed and independent of a matrix stride.
+    align: [u32; 2],
+    /// Byte size, when fixed.
     size: Option<u32>,
     /// The strictest rule this type's own layout satisfies (plain types satisfy all).
     max_rule: LayoutRule,
@@ -280,14 +268,13 @@ impl TypeFacts {
             layoutable: false,
             block: false,
             runtime_sized: false,
-            matrix: false,
-            align: [1; 3],
+            align: [1; 2],
             size: None,
-            max_rule: LayoutRule::Std140,
+            max_rule: LayoutRule::Std430,
         }
     }
 
-    fn plain(align: [u32; 3], size: Option<u32>) -> TypeFacts {
+    fn plain(align: [u32; 2], size: Option<u32>) -> TypeFacts {
         TypeFacts {
             shape: Shape::Plain,
             layoutable: true,
@@ -316,7 +303,7 @@ impl Type {
                 std::mem::size_of_val::<[TypeId]>(members)
                     + layout
                         .as_ref()
-                        .map_or(0, |l| std::mem::size_of_val::<[MemberLayout]>(&l.members))
+                        .map_or(0, |l| std::mem::size_of_val::<[u32]>(&l.offsets))
             }
             Type::Function { params, .. } => std::mem::size_of_val::<[TypeId]>(params),
             _ => 0,
@@ -416,19 +403,19 @@ impl Types {
             }
             Type::Bool => Ok(TypeFacts {
                 layoutable: false,
-                ..TypeFacts::plain([1; 3], None)
+                ..TypeFacts::plain([1; 2], None)
             }),
             Type::Int { width, .. } => match width {
                 8 | 16 | 32 | 64 => {
                     let b = u32::from(*width) / 8;
-                    Ok(TypeFacts::plain([b; 3], Some(b)))
+                    Ok(TypeFacts::plain([b; 2], Some(b)))
                 }
                 _ => ty_err(TypeRule::ScalarWidth),
             },
             Type::Float { width } => match width {
                 16 | 32 | 64 => {
                     let b = u32::from(*width) / 8;
-                    Ok(TypeFacts::plain([b; 3], Some(b)))
+                    Ok(TypeFacts::plain([b; 2], Some(b)))
                 }
                 _ => ty_err(TypeRule::ScalarWidth),
             },
@@ -443,11 +430,11 @@ impl Types {
                 match ef.size {
                     None => Ok(TypeFacts {
                         layoutable: false,
-                        ..TypeFacts::plain([1; 3], None)
+                        ..TypeFacts::plain([1; 2], None)
                     }),
                     Some(c) => {
                         let base = if n == 2 { 2 * c } else { 4 * c };
-                        Ok(TypeFacts::plain([c, base, base], Some(n * c)))
+                        Ok(TypeFacts::plain([c, base], Some(n * c)))
                     }
                 }
             }
@@ -459,17 +446,9 @@ impl Types {
                 if !is_float_vec || !(2..=4).contains(cols) {
                     return ty_err(TypeRule::MatrixShape);
                 }
-                let cf = *self.facts(*col)?;
                 Ok(TypeFacts {
-                    matrix: true,
-                    ..TypeFacts::plain(
-                        [
-                            cf.align(LayoutRule::Scalar),
-                            cf.align(LayoutRule::Std430),
-                            round16(cf.align(LayoutRule::Std140))?,
-                        ],
-                        None,
-                    )
+                    layoutable: false,
+                    ..TypeFacts::plain([1; 2], None)
                 })
             }
             Type::Array { elem, len, stride } => {
@@ -481,7 +460,7 @@ impl Types {
             Type::Pointer { class, pointee } => {
                 self.check_pointee(*class, *pointee)?;
                 if *class == StorageClass::PhysicalStorageBuffer {
-                    Ok(TypeFacts::plain([8; 3], Some(8)))
+                    Ok(TypeFacts::plain([8; 2], Some(8)))
                 } else {
                     Ok(TypeFacts::other(Shape::NotData))
                 }
@@ -558,14 +537,10 @@ impl Types {
                 return Err(violation(LayoutViolation::ArrayStride { stride }));
             }
         }
-        let mut align = [1; 3];
+        let mut align = [1; 2];
         let mut max_rule = None;
         for rule in LayoutRule::ALL {
-            let a = if rule == LayoutRule::Std140 {
-                round16(ef.align(rule))?
-            } else {
-                ef.align(rule)
-            };
+            let a = ef.align(rule);
             if let Some(slot) = align.get_mut(rule.slot()) {
                 *slot = a;
             }
@@ -589,7 +564,6 @@ impl Types {
             layoutable: true,
             block: false,
             runtime_sized: runtime,
-            matrix: ef.matrix,
             align,
             size,
             max_rule,
@@ -618,7 +592,7 @@ impl Types {
                 ..TypeFacts::other(Shape::Implicit)
             });
         };
-        if layout.members.len() != members.len() {
+        if layout.offsets.len() != members.len() {
             return Err(BuildError::Layout {
                 member: None,
                 violation: LayoutViolation::MemberCount,
@@ -628,8 +602,8 @@ impl Types {
         let last = members.len() - 1;
         let mut end = 0u32;
         let mut runtime_sized = false;
-        let mut align = [1u32; 3];
-        for (i, (m, ml)) in members.iter().zip(layout.members.iter()).enumerate() {
+        let mut align = [1u32; 2];
+        for (i, (m, &offset)) in members.iter().zip(layout.offsets.iter()).enumerate() {
             let at = |v| BuildError::Layout {
                 member: Some(i as u32),
                 violation: v,
@@ -655,43 +629,25 @@ impl Types {
                 return Err(at(LayoutViolation::NestedRule));
             }
             let a = f.align(rule);
-            if !ml.offset.is_multiple_of(a) {
-                return Err(at(LayoutViolation::Misaligned {
-                    offset: ml.offset,
-                    align: a,
-                }));
+            if !offset.is_multiple_of(a) {
+                return Err(at(LayoutViolation::Misaligned { offset, align: a }));
             }
-            if ml.offset < end {
-                return Err(at(LayoutViolation::Overlap {
-                    offset: ml.offset,
-                    min: end,
-                }));
+            if offset < end {
+                return Err(at(LayoutViolation::Overlap { offset, min: end }));
             }
-            let size = if f.matrix {
-                let Some(ms) = ml.matrix_stride else {
-                    return Err(at(LayoutViolation::MatrixStridePresence));
-                };
-                self.matrix_member_size(*m, ms, rule).map_err(at)?
-            } else if ml.matrix_stride.is_some() {
-                return Err(at(LayoutViolation::MatrixStridePresence));
-            } else {
-                f.size
-            };
             for r in LayoutRule::ALL {
                 if let Some(slot) = align.get_mut(r.slot()) {
                     *slot = (*slot).max(f.align(r));
                 }
             }
-            end = match size {
+            end = match f.size {
                 // Only the last (runtime array) member has no size.
                 None => u32::MAX,
                 Some(size) => {
-                    let e = ml
-                        .offset
+                    let e = offset
                         .checked_add(size)
                         .ok_or(at(LayoutViolation::Overflow))?;
-                    let aggregate = f.matrix || f.shape == Shape::Explicit;
-                    if aggregate {
+                    if f.shape == Shape::Explicit {
                         round_up(e, a).ok_or(at(LayoutViolation::Overflow))?
                     } else {
                         e
@@ -699,72 +655,15 @@ impl Types {
                 }
             };
         }
-        if let Some(slot) = align.get_mut(LayoutRule::Std140.slot()) {
-            *slot = round16(*slot)?;
-        }
         Ok(TypeFacts {
             shape: Shape::Explicit,
             layoutable: true,
             block: layout.block,
             runtime_sized,
-            matrix: false,
             align,
             size: if runtime_sized { None } else { Some(end) },
             max_rule: rule,
         })
-    }
-
-    /// Size of a matrix member (or strided array of matrices) with matrix stride `ms`, after
-    /// checking the matrix stride and every enclosing array stride under `rule`.
-    fn matrix_member_size(
-        &self,
-        ty: TypeId,
-        ms: u32,
-        rule: LayoutRule,
-    ) -> Result<Option<u32>, LayoutViolation> {
-        // Walk the array chain down to the matrix, remembering (len, stride) outermost first.
-        let mut chain = Vec::new();
-        let mut cur = ty;
-        let (col, cols) = loop {
-            match self.get(cur).map_err(|_| LayoutViolation::Overflow)? {
-                Type::Matrix { col, cols } => break (*col, *cols),
-                Type::Array { elem, stride, .. } | Type::RuntimeArray { elem, stride } => {
-                    let len = self
-                        .facts(cur)
-                        .ok()
-                        .and_then(|f| f.size)
-                        .zip(*stride)
-                        .and_then(|(size, s)| size.checked_div(s));
-                    chain.push((len, stride.unwrap_or(0)));
-                    cur = *elem;
-                }
-                _ => return Err(LayoutViolation::MatrixStridePresence),
-            }
-        };
-        let cf = *self.facts(col).map_err(|_| LayoutViolation::Overflow)?;
-        let col_size = cf.size.ok_or(LayoutViolation::UnsizedElement)?;
-        let col_align = if rule == LayoutRule::Std140 {
-            round16(cf.align(rule)).map_err(|_| LayoutViolation::Overflow)?
-        } else {
-            cf.align(rule)
-        };
-        if ms < col_size || !ms.is_multiple_of(col_align) {
-            return Err(LayoutViolation::MatrixStride { stride: ms });
-        }
-        let mut size = u32::from(cols)
-            .checked_mul(ms)
-            .ok_or(LayoutViolation::Overflow)?;
-        // Innermost array first: each stride must hold the element below it.
-        for (len, stride) in chain.iter().rev() {
-            if *stride < size {
-                return Err(LayoutViolation::ArrayStride { stride: *stride });
-            }
-            size = match len {
-                Some(n) => n.checked_mul(*stride).ok_or(LayoutViolation::Overflow)?,
-                None => return Ok(None),
-            };
-        }
-        Ok(Some(size))
     }
 
     fn check_pointee(&self, class: StorageClass, pointee: TypeId) -> BResult<()> {
@@ -868,16 +767,9 @@ fn round_up(v: u32, a: u32) -> Option<u32> {
     v.checked_add(a - 1).map(|x| x / a * a)
 }
 
-fn round16(v: u32) -> BResult<u32> {
-    round_up(v, 16).ok_or(BuildError::Layout {
-        member: None,
-        violation: LayoutViolation::Overflow,
-    })
-}
-
 /// The natural layout of `members` under `rule`: each member at the next offset its alignment
-/// allows, matrices with the smallest valid stride. Used by lowering and tests to build
-/// [`StructLayout`]s; interning still checks the result.
+/// allows. Used by lowering and tests to build [`StructLayout`]s; interning still checks the
+/// result.
 pub fn natural_layout(
     types: &Types,
     rule: LayoutRule,
@@ -894,27 +786,12 @@ pub fn natural_layout(
         let f = *types.facts(*m)?;
         let a = f.align(rule);
         let offset = round_up(end, a).ok_or(overflow(i))?;
-        let (matrix_stride, size) = if f.matrix {
-            let ms = matrix_col_stride(types, *m, rule)?;
-            let size = types
-                .matrix_member_size(*m, ms, rule)
-                .map_err(|v| BuildError::Layout {
-                    member: Some(i as u32),
-                    violation: v,
-                })?;
-            (Some(ms), size)
-        } else {
-            (None, f.size)
-        };
-        out.push(MemberLayout {
-            offset,
-            matrix_stride,
-        });
-        end = match size {
+        out.push(offset);
+        end = match f.size {
             None => u32::MAX,
             Some(s) => {
                 let e = offset.checked_add(s).ok_or(overflow(i))?;
-                if f.matrix || f.shape == Shape::Explicit {
+                if f.shape == Shape::Explicit {
                     round_up(e, a).ok_or(overflow(i))?
                 } else {
                     e
@@ -926,35 +803,6 @@ pub fn natural_layout(
         rule,
         block,
         non_writable: false,
-        members: out.into_boxed_slice(),
+        offsets: out.into_boxed_slice(),
     })
-}
-
-/// The smallest valid matrix stride for the matrix at the bottom of `ty`'s array chain.
-fn matrix_col_stride(types: &Types, ty: TypeId, rule: LayoutRule) -> BResult<u32> {
-    let mut cur = ty;
-    loop {
-        match types.get(cur)? {
-            Type::Matrix { col, .. } => {
-                let cf = *types.facts(*col)?;
-                let size = cf.size.unwrap_or(0);
-                let a = if rule == LayoutRule::Std140 {
-                    round16(cf.align(rule))?
-                } else {
-                    cf.align(rule)
-                };
-                return round_up(size, a).ok_or(BuildError::Layout {
-                    member: None,
-                    violation: LayoutViolation::Overflow,
-                });
-            }
-            Type::Array { elem, .. } | Type::RuntimeArray { elem, .. } => cur = *elem,
-            _ => {
-                return Err(BuildError::Layout {
-                    member: None,
-                    violation: LayoutViolation::MatrixStridePresence,
-                })
-            }
-        }
-    }
 }

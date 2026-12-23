@@ -649,7 +649,6 @@ fn glsl_extended_instructions() {
                     Exp2,
                     Log2,
                     Length,
-                    ModfStruct,
                     FrexpStruct,
                 ] {
                     f.glsl(op, &[*a]).unwrap_or_else(|e| panic!("{op:?}: {e}"));
@@ -675,7 +674,6 @@ fn glsl_extended_instructions() {
             for a in [i, iv] {
                 f.glsl(SAbs, &[*a]).expect("sabs");
                 f.glsl(FindILsb, &[*a]).expect("findilsb");
-                f.glsl(FindSMsb, &[*a]).expect("findsmsb");
                 f.glsl(SMin, &[*a, *a]).expect("smin");
                 f.glsl(SMax, &[*a, *a]).expect("smax");
                 f.glsl(SClamp, &[*a, *a, *a]).expect("sclamp");
@@ -698,17 +696,6 @@ fn glsl_extended_instructions() {
             ] {
                 f.glsl(op, &[*u]).unwrap_or_else(|e| panic!("{op:?}: {e}"));
             }
-        },
-    );
-    assert_spirv_valid(m);
-}
-
-#[test]
-fn glsl_determinant() {
-    let m = compute(
-        |t| vec![t.mat4],
-        |f, p, _| {
-            f.glsl(GlslOp::Determinant, &[p[0]]).expect("determinant");
         },
     );
     assert_spirv_valid(m);

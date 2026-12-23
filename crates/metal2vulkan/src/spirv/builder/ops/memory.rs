@@ -6,7 +6,7 @@ use crate::spirv::builder::ops::{err, index};
 use crate::spirv::error::{BResult, BuildError, ControlRule, OperandRule};
 use crate::spirv::ids::{FuncId, TypeId, Value};
 use crate::spirv::ir::{
-    natural_layout, ConvOp, Inst, LayoutRule, Shape, StorageClass, StructLayout, Type, ValueOrigin,
+    natural_layout, ConvOp, Inst, Shape, StorageClass, StructLayout, Type, ValueOrigin,
 };
 
 impl FunctionBuilder<'_> {
@@ -122,8 +122,8 @@ impl FunctionBuilder<'_> {
     /// pointers denote `addr`. The member is GLSL's `buffer_reference` shape, which SPIRV-Cross
     /// writes as a place (`ptr->m`); a bare `OpConvertUToPtr` result is an rvalue in its MSL, and
     /// an atomic needs its operand's address. Every device-address pointer the core builds comes
-    /// from here. The block takes the pointee's own layout rule, at most std430, so it needs no
-    /// layout feature the pointee does not.
+    /// from here. The block takes the pointee's own layout rule, so it needs no layout feature the
+    /// pointee does not.
     pub fn device_place(&mut self, addr: Value, pointee: TypeId) -> BResult<Value> {
         self.place_at(addr, pointee, false)
     }
@@ -136,12 +136,7 @@ impl FunctionBuilder<'_> {
     }
 
     fn place_at(&mut self, addr: Value, pointee: TypeId, non_writable: bool) -> BResult<Value> {
-        let rule = self
-            .mb()
-            .types()
-            .facts(pointee)?
-            .max_rule()
-            .min(LayoutRule::Std430);
+        let rule = self.mb().types().facts(pointee)?.max_rule();
         let layout = StructLayout {
             non_writable,
             ..natural_layout(self.mb().types(), rule, true, &[pointee])?

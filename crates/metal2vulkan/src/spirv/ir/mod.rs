@@ -21,6 +21,6 @@ pub use module::{
     Sampling, Terminator, TypedModule, Unrolling, ValueDef, ValueOrigin,
 };
 pub use types::{
-    natural_layout, Dim, ImageType, ImageUsage, IoDir, LayoutRule, MemberLayout, Shape,
-    StorageClass, StructLayout, Type, TypeFacts, Types,
+    natural_layout, Dim, ImageType, ImageUsage, IoDir, LayoutRule, Shape, StorageClass,
+    StructLayout, Type, TypeFacts, Types,
 };
