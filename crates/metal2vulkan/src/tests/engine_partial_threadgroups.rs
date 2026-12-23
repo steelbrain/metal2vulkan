@@ -1,7 +1,6 @@
-//! A kernel's partial-threadgroups variant (`LoweringInputs::partial_threadgroups`): it is
-//! refused with another form of the kernel's (a flat grid, folded groups, or a replay's bindings),
-//! and made with emulated simdgroups and over an imageblock slice write every invocation shares.
-//! No GPU is used.
+//! A kernel's partial-threadgroups variant (`LoweringInputs::partial_threadgroups`), made
+//! with emulated simdgroups and over an imageblock slice write every invocation shares. No GPU is
+//! used.
 //!
 //! `llvm-as` assembles the kernels; a missing tool skips visibly.
 
@@ -270,30 +269,6 @@ fn a_partial_threadgroup_s_shared_slice_holds_zero_past_its_threads() {
         checked += 1;
     }
     assert!(checked > 0, "no profile lowers the plain kernel");
-}
-
-/// The variant is refused with another form of the kernel's: a flat grid or folded groups,
-/// naming its cause, `OtherForm`. With emulated simdgroups it is made, its exchanges walked
-/// (`engine_identity`'s `an_emulated_partial_threadgroup_exchanges_among_metal_s_threads`).
-#[test]
-fn partial_threadgroups_are_refused_with_another_form() {
-    let Some(bc) = assemble_text("neighbour_forms", &neighbour(false)) else {
-        return;
-    };
-    let dev = device("moltenvk-m3", |_| {});
-    let forms: [fn(&mut LoweringInputs); 2] = [|i| i.flat_grid = true, |i| i.folded_groups = true];
-    for (n, form) in forms.into_iter().enumerate() {
-        let mut inputs = LoweringInputs::new();
-        inputs.partial_threadgroups = true;
-        form(&mut inputs);
-        match pipeline(&dev, &bc, "neighbour", &inputs) {
-            Err(Error::Unsupported(u)) => {
-                assert_eq!(u.feature, Feature::PartialThreadgroups, "form {n}");
-                assert_eq!(cause(&u).as_deref(), Some("OtherForm"), "form {n}: {u}");
-            }
-            other => panic!("form {n}: {:?}", other.map(|_| ())),
-        }
-    }
 }
 
 /// `scan`: an inclusive scan of the threadgroup's threads over a declared array of `words` words:

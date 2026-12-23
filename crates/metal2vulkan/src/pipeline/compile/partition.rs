@@ -1,5 +1,5 @@
 //! How a kernel observes its threadgroup partition, decided from the specialized entry's AIR
-//! alone: `KernelFacts::partition_oblivious` and `KernelFacts::partition_simdgroups`.
+//! alone (`KernelFacts::partition_oblivious`).
 //!
 //! A kernel that does not observe it computes the same in every partition of its grid into
 //! threadgroups, so the runtime may run an indirect command's dispatch in threadgroups of its own
@@ -24,16 +24,6 @@
 //! samplers, device-scope atomics and fences, indirect commands, function constants and tables,
 //! `air.all` and `air.any` of a boolean vector (a thread's own vector), and `quad_is_helper_thread`
 //! and `simd_is_helper_thread`, which no kernel thread is.
-//!
-//! A kernel observes it **through its simdgroups alone** when every observation is a simdgroup's:
-//! a barrier the kernel executes at simdgroup scope (a simdgroup barrier whose memory scope is no
-//! wider than the simdgroup; one whose memory scope reaches past it is the workgroup barrier,
-//! `lower::sync::barrier::workgroup_scope`), a fence or an atomic of simdgroup scope, a simdgroup or
-//! quad function (`simd_*`, `quad_*`), `is_uniform`, the simdgroup size, and the builtins
-//! `thread_index_in_simdgroup`, `thread_index_in_quadgroup` and `threads_per_simdgroup`. Such a
-//! kernel computes the same in any partition that keeps its threadgroups, and with them their
-//! simdgroups and quadgroups (each of a threadgroup's consecutive 32 or 4 threads): a flat grid of
-//! the call's own threadgroups (`LoweringInputs::call_threadgroups`).
 
 use std::collections::BTreeSet;
 
@@ -41,27 +31,15 @@ use crate::air;
 use crate::air::abi::{Builtin, ParamRole, Stage as AbiStage};
 use crate::air::intrinsics::{AirIntrinsic, Fragment, Sync, ThreadScope};
 use crate::air::ir::{AddrSpace, Callee, InstKind, Type, Value};
-use crate::lower::sync::barrier::workgroup_scope;
 
-/// How a kernel observes its threadgroup partition (see the module).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub(crate) enum Partition {
-    /// It does not observe it.
-    Oblivious,
-    /// It observes it through its simdgroups alone.
-    Simdgroups,
-    /// It observes it otherwise, or is not a kernel with a body.
-    Observed,
-}
-
-/// How kernel `e` observes its threadgroup partition (see the module). Any other stage, and an
+/// Whether kernel `e` observes its threadgroup partition (see the module). Any other stage, and an
 /// entry without a body, observes it.
-pub(crate) fn partition(e: &air::Entry) -> Partition {
+pub(crate) fn observes(e: &air::Entry) -> bool {
     if !matches!(e.ep.stage, AbiStage::Kernel { .. }) {
-        return Partition::Observed;
+        return true;
     }
     let Some(body) = e.module.func(e.func).and_then(|f| f.body.as_ref()) else {
-        return Partition::Observed;
+        return true;
     };
     if e.module
         .parts()
@@ -69,19 +47,17 @@ pub(crate) fn partition(e: &air::Entry) -> Partition {
         .iter()
         .any(|(_, g)| partitioned(g.space))
     {
-        return Partition::Observed;
+        return true;
     }
     let types = e.module.types();
-    let mut seen = Partition::Oblivious;
     let mut read = BTreeSet::new();
     for inst in body.insts.values() {
         if matches!(types.get(inst.ty), Some(Type::Ptr { space }) if partitioned(*space)) {
-            return Partition::Observed;
+            return true;
         }
         if let InstKind::Call(call) = &inst.kind {
-            seen = seen.max(observes(&call.callee));
-            if seen == Partition::Observed {
-                return seen;
+            if call_observes(&call.callee) {
+                return true;
             }
         }
         inst.kind.for_each_value(|v| {
@@ -90,10 +66,8 @@ pub(crate) fn partition(e: &air::Entry) -> Partition {
             }
         });
     }
-    let params = e.ep.params.iter().filter(|b| read.contains(&b.param));
-    params
-        .map(|b| partition_role(&b.role))
-        .fold(seen, Partition::max)
+    let mut params = e.ep.params.iter().filter(|b| read.contains(&b.param));
+    params.any(|b| role_observes(&b.role))
 }
 
 /// Whether `space` is memory one threadgroup shares.
@@ -104,22 +78,22 @@ fn partitioned(space: AddrSpace) -> bool {
     )
 }
 
-/// How a parameter of `role`, read, observes the partition.
-fn partition_role(role: &ParamRole) -> Partition {
+/// Whether a parameter of `role`, read, observes the partition.
+fn role_observes(role: &ParamRole) -> bool {
     match role {
-        ParamRole::Threadgroup(_) | ParamRole::Imageblock(_) => Partition::Observed,
-        ParamRole::Builtin(b) => partition_builtin(*b),
-        _ => Partition::Oblivious,
+        ParamRole::Threadgroup(_) | ParamRole::Imageblock(_) => true,
+        ParamRole::Builtin(b) => builtin_observes(*b),
+        _ => false,
     }
 }
 
-/// How builtin `b`, read, observes the partition (see the module).
-fn partition_builtin(b: Builtin) -> Partition {
+/// Whether builtin `b`, read, observes the partition (see the module).
+fn builtin_observes(b: Builtin) -> bool {
     match b {
         Builtin::ThreadIndexInSimdgroup
         | Builtin::ThreadIndexInQuadgroup
-        | Builtin::ThreadsPerSimdgroup => Partition::Simdgroups,
-        Builtin::ThreadPositionInThreadgroup
+        | Builtin::ThreadsPerSimdgroup
+        | Builtin::ThreadPositionInThreadgroup
         | Builtin::ThreadgroupPositionInGrid
         | Builtin::ThreadsPerThreadgroup
         | Builtin::ThreadgroupsPerGrid
@@ -130,11 +104,11 @@ fn partition_builtin(b: Builtin) -> Partition {
         | Builtin::QuadgroupsPerThreadgroup
         | Builtin::DispatchThreadsPerThreadgroup
         | Builtin::DispatchSimdgroupsPerThreadgroup
-        | Builtin::DispatchQuadgroupsPerThreadgroup => Partition::Observed,
+        | Builtin::DispatchQuadgroupsPerThreadgroup => true,
         Builtin::ThreadPositionInGrid
         | Builtin::ThreadsPerGrid
         | Builtin::StageInGridSize
-        | Builtin::StageInGridOrigin => Partition::Oblivious,
+        | Builtin::StageInGridOrigin => false,
         // Other stages' builtins: no kernel reads them.
         Builtin::VertexId
         | Builtin::InstanceId
@@ -153,39 +127,31 @@ fn partition_builtin(b: Builtin) -> Partition {
         | Builtin::PostDepthCoverage
         | Builtin::BarycentricCoord(_)
         | Builtin::RenderTargetArrayIndex
-        | Builtin::ViewportArrayIndex => Partition::Observed,
+        | Builtin::ViewportArrayIndex => true,
     }
 }
 
-/// How a call to `callee` observes the partition (see the module).
-fn observes(callee: &Callee) -> Partition {
+/// Whether a call to `callee` observes the partition (see the module).
+fn call_observes(callee: &Callee) -> bool {
     let op = match callee {
         Callee::Air { op, .. } => op,
-        Callee::Llvm { .. } => return Partition::Oblivious,
+        Callee::Llvm { .. } => return false,
         // Canonicalization inlines every defined callee; what remains is not the kernel's own.
         Callee::Direct(_)
         | Callee::Indirect { .. }
         | Callee::UnknownIntrinsic(_)
-        | Callee::Unbound { .. } => return Partition::Observed,
+        | Callee::Unbound { .. } => return true,
     };
-    let scoped = |scope: ThreadScope| match scope {
-        ThreadScope::Simdgroup => Partition::Simdgroups,
-        ThreadScope::Threadgroup => Partition::Observed,
-        _ => Partition::Oblivious,
-    };
+    let scoped =
+        |scope: ThreadScope| matches!(scope, ThreadScope::Simdgroup | ThreadScope::Threadgroup);
     match op {
-        AirIntrinsic::Sync(Sync::Barrier { scope, memory, .. }) => {
-            match workgroup_scope(*scope, *memory) {
-                ThreadScope::Simdgroup => Partition::Simdgroups,
-                _ => Partition::Observed,
-            }
-        }
+        AirIntrinsic::Sync(Sync::Barrier { .. }) => true,
         AirIntrinsic::Sync(Sync::Fence { scope, .. }) => scoped(*scope),
         AirIntrinsic::Atomic(a) => scoped(a.scope),
-        AirIntrinsic::Group(_) | AirIntrinsic::IsUniform(_) | AirIntrinsic::SimdgroupSize(_) => {
-            Partition::Simdgroups
-        }
-        AirIntrinsic::SimdMatrix(_)
+        AirIntrinsic::Group(_)
+        | AirIntrinsic::IsUniform(_)
+        | AirIntrinsic::SimdgroupSize(_)
+        | AirIntrinsic::SimdMatrix(_)
         | AirIntrinsic::Imageblock(_)
         | AirIntrinsic::AsyncCopy(_)
         | AirIntrinsic::Derivative(_)
@@ -198,7 +164,7 @@ fn observes(callee: &Callee) -> Partition {
         | AirIntrinsic::Tensor(_)
         | AirIntrinsic::AccelerationStructure(_)
         | AirIntrinsic::Intersect(_)
-        | AirIntrinsic::Mesh(_) => Partition::Observed,
+        | AirIntrinsic::Mesh(_) => true,
         // A reduction of a thread's own boolean vector, or of its own vote mask.
         AirIntrinsic::BoolReduce(_)
         | AirIntrinsic::MaskVote(_)
@@ -214,18 +180,17 @@ fn observes(callee: &Callee) -> Partition {
         | AirIntrinsic::Sampler(_)
         | AirIntrinsic::FunctionConstant(_)
         | AirIntrinsic::FunctionTable(_)
-        | AirIntrinsic::IndirectCommand(_) => Partition::Oblivious,
+        | AirIntrinsic::IndirectCommand(_) => false,
         // The dispatch's offset and dimension count, which every threadgroup reads alike.
-        AirIntrinsic::WorkItem(_) => Partition::Oblivious,
+        AirIntrinsic::WorkItem(_) => false,
         // A global built-in read canonicalization left a call (its lane is no constant, and
         // lowering refuses it) reads its built-in as the parameter would.
-        AirIntrinsic::GlobalBuiltin(g) => partition_builtin(g.var.builtin()),
+        AirIntrinsic::GlobalBuiltin(g) => builtin_observes(g.var.builtin()),
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::Partition;
     use crate::budget::{Budget, Meter};
     use crate::library::FunctionConstantValues;
     use crate::pipeline::testing::{
@@ -347,14 +312,14 @@ entry:
         );
     }
 
-    /// How kernel `k`'s specialized entry observes its partition.
-    fn partition(name: &str, k: &Kernel<'_>) -> Option<Partition> {
+    /// Whether kernel `k`'s specialized entry observes its partition.
+    fn observes(name: &str, k: &Kernel<'_>) -> Option<bool> {
         let bc = k.bitcode(name)?;
         let mut m = Meter::new(&Budget::default());
         let none = FunctionConstantValues::defaults();
         let e = specialized_entry(&bc, "k", &none, &[], &mut m)
             .unwrap_or_else(|e| panic!("{name}: {e}"));
-        Some(super::partition(&e))
+        Some(super::observes(&e))
     }
 
     /// A kernel of the grid's builtins, a device-scope fence and a device-scope atomic does not
@@ -420,49 +385,45 @@ entry:
                 },
             ),
         ] {
-            let Some(partition) = partition(name, &k) else {
+            let Some(observes) = observes(name, &k) else {
                 return;
             };
-            assert_eq!(partition, Partition::Oblivious, "{name}");
+            assert!(!observes, "{name}");
         }
     }
 
-    /// Each builtin of the partition, read, makes a kernel observe it: a lane's index in its
-    /// simdgroup or quadgroup and the simdgroup's width through its simdgroups alone.
+    /// Each builtin of the partition, read, makes a kernel observe it.
     #[test]
     fn each_builtin_of_the_partition_is_observed() {
-        use Partition::{Observed, Simdgroups};
-        for (builtin, want) in [
-            ("thread_position_in_threadgroup", Observed),
-            ("threadgroup_position_in_grid", Observed),
-            ("threads_per_threadgroup", Observed),
-            ("threadgroups_per_grid", Observed),
-            ("thread_index_in_threadgroup", Observed),
-            ("thread_index_in_simdgroup", Simdgroups),
-            ("thread_index_in_quadgroup", Simdgroups),
-            ("simdgroup_index_in_threadgroup", Observed),
-            ("quadgroup_index_in_threadgroup", Observed),
-            ("threads_per_simdgroup", Simdgroups),
-            ("simdgroups_per_threadgroup", Observed),
-            ("quadgroups_per_threadgroup", Observed),
-            ("dispatch_threads_per_threadgroup", Observed),
-            ("dispatch_simdgroups_per_threadgroup", Observed),
-            ("dispatch_quadgroups_per_threadgroup", Observed),
+        for builtin in [
+            "thread_position_in_threadgroup",
+            "threadgroup_position_in_grid",
+            "threads_per_threadgroup",
+            "threadgroups_per_grid",
+            "thread_index_in_threadgroup",
+            "thread_index_in_simdgroup",
+            "thread_index_in_quadgroup",
+            "simdgroup_index_in_threadgroup",
+            "quadgroup_index_in_threadgroup",
+            "threads_per_simdgroup",
+            "simdgroups_per_threadgroup",
+            "quadgroups_per_threadgroup",
+            "dispatch_threads_per_threadgroup",
+            "dispatch_simdgroups_per_threadgroup",
+            "dispatch_quadgroups_per_threadgroup",
         ] {
-            let Some(partition) = partition(builtin, &Kernel { builtin, ..PLAIN }) else {
+            let Some(observes) = observes(builtin, &Kernel { builtin, ..PLAIN }) else {
                 return;
             };
-            assert_eq!(partition, want, "{builtin}");
+            assert!(observes, "{builtin}");
         }
     }
 
     /// Threadgroup memory (an argument or a global), each barrier, a fence or an atomic of
     /// threadgroup or simdgroup scope, and a simdgroup or quad function each make a kernel observe
-    /// its partition: a simdgroup barrier, fence or function and a quad function through its
-    /// simdgroups alone, unless the kernel observes it otherwise too.
+    /// its partition.
     #[test]
     fn each_partition_feature_is_observed() {
-        use Partition::{Observed, Simdgroups};
         let tg_param = (
             ", ptr addrspace(3) %tg",
             r#"!5 = !{i32 2, !"air.buffer", !"air.location_index", i32 0, i32 1, !"air.read_write", !"air.address_space", i32 3, !"air.arg_type_size", i32 4, !"air.arg_type_align_size", i32 4, !"air.arg_type_name", !"uint", !"air.arg_name", !"tg"}"#,
@@ -481,7 +442,6 @@ entry:
                            %v = load i32, ptr addrspace(3) %tg, align 4",
                     ..PLAIN
                 },
-                Observed,
             ),
             (
                 "threadgroup global",
@@ -491,7 +451,6 @@ entry:
                            %v = load i32, ptr addrspace(3) @g, align 4",
                     ..PLAIN
                 },
-                Observed,
             ),
             (
                 "threadgroup barrier",
@@ -500,7 +459,6 @@ entry:
                     declarations: barrier,
                     ..PLAIN
                 },
-                Observed,
             ),
             (
                 "simdgroup barrier",
@@ -509,7 +467,6 @@ entry:
                     declarations: simd_barrier,
                     ..PLAIN
                 },
-                Simdgroups,
             ),
             (
                 "threadgroup fence",
@@ -518,7 +475,6 @@ entry:
                     declarations: fence,
                     ..PLAIN
                 },
-                Observed,
             ),
             (
                 "simdgroup fence",
@@ -527,7 +483,6 @@ entry:
                     declarations: fence,
                     ..PLAIN
                 },
-                Simdgroups,
             ),
             (
                 "threadgroup atomic",
@@ -537,7 +492,6 @@ entry:
                     declarations: atomic,
                     ..PLAIN
                 },
-                Observed,
             ),
             (
                 "simdgroup function",
@@ -547,7 +501,6 @@ entry:
                     declarations: "declare i32 @air.simd_shuffle.u.i32(i32, i16)",
                     ..PLAIN
                 },
-                Simdgroups,
             ),
             (
                 "quad function",
@@ -556,7 +509,6 @@ entry:
                     declarations: "declare i32 @air.quad_max.s.i32(i32)",
                     ..PLAIN
                 },
-                Simdgroups,
             ),
             (
                 "simdgroup and threadgroup barriers",
@@ -567,7 +519,6 @@ entry:
                                    declare void @air.wg.barrier(i32, i32)",
                     ..PLAIN
                 },
-                Observed,
             ),
             (
                 "simdgroup function and threadgroup builtin",
@@ -578,31 +529,29 @@ entry:
                     declarations: "declare i32 @air.simd_shuffle.u.i32(i32, i16)",
                     ..PLAIN
                 },
-                Observed,
             ),
         ];
-        for (name, k, want) in cases {
-            let Some(partition) = partition(name, &k) else {
+        for (name, k) in cases {
+            let Some(observes) = observes(name, &k) else {
                 return;
             };
-            assert_eq!(partition, want, "{name}");
+            assert!(observes, "{name}");
         }
     }
 
-    /// The compiled artifact carries the facts (`KernelFacts::partition_oblivious`,
-    /// `KernelFacts::partition_simdgroups`).
+    /// The compiled artifact carries the fact (`KernelFacts::partition_oblivious`).
     #[test]
     fn the_artifact_states_whether_the_kernel_observes_its_partition() {
         let p = lavapipe();
         for (name, k, want) in [
-            ("grid", PLAIN, (true, false)),
+            ("grid", PLAIN, true),
             (
                 "simdgroup",
                 Kernel {
                     builtin: "thread_index_in_simdgroup",
                     ..PLAIN
                 },
-                (false, true),
+                false,
             ),
             (
                 "threadgroup",
@@ -610,15 +559,14 @@ entry:
                     builtin: "thread_position_in_threadgroup",
                     ..PLAIN
                 },
-                (false, false),
+                false,
             ),
         ] {
             let Some(bc) = k.bitcode(name) else {
                 return;
             };
             let a = compile(&bc, "k", &p).unwrap_or_else(|e| panic!("{name}: {e}"));
-            let facts = (a.kernel.partition_oblivious, a.kernel.partition_simdgroups);
-            assert_eq!(facts, want, "{name}");
+            assert_eq!(a.kernel.partition_oblivious, want, "{name}");
         }
     }
 }

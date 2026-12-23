@@ -189,46 +189,6 @@ pub struct LoweringInputs {
     /// function compiles as without it.
     #[cfg_attr(feature = "serde", serde(default))]
     pub open_cl_mode: bool,
-    /// The kernel runs its dispatch's grid flat (`VariantKey::flat_grid`): the dispatch is any
-    /// number of threadgroups of the variant's local size, whose invocations count the grid's
-    /// threads in order (`x` fastest) from the `threads_per_grid` of the 32-byte region record at
-    /// `PushField::ReplayRegionAddress`, each taking the thread position it counts to and returning
-    /// early past the grid's last thread. So one variant runs every grid and threadgroup size of
-    /// its pipeline, which only a kernel that does not observe its threadgroup partition
-    /// (`KernelFacts::partition_oblivious`) allows: it reads no dispatch builtin but
-    /// `thread_position_in_grid` and `threads_per_grid`. Any other function is
-    /// `Unsupported{GpuEncodedIndirectCommands, NotRepresentable}` under it, but a kernel that
-    /// observes its partition through its simdgroups alone under
-    /// [`call_threadgroups`](Self::call_threadgroups). The kernel binds as any other, and a
-    /// preprocess writes the record beside its dispatch's group counts. The identity domains refuse it
-    /// (`Unsupported{IdentityDomains}`). It needs device addresses, and refuses a
-    /// stage-input region, a tile function and `emulated_simdgroups`
-    /// (`Unsupported{GpuEncodedIndirectCommands, NotImplemented}`). Its tangled instructions take
-    /// the profile's reconvergence mode even where the plain module's are reached together, as
-    /// a partial-threadgroups variant's do ([`partial_threadgroups`](Self::partial_threadgroups)):
-    /// its invocations past the grid return before the body, and SPIR-V reconverges only over
-    /// all invocations, those that returned included (SPIR-V 1.6 section 2.2.5, "Dynamic
-    /// Instance"); so on a device without maximal reconvergence it records
-    /// `Reconvergence::ImplementationDefined` and `PrecisionNote::DeviceReconvergence`.
-    #[cfg_attr(feature = "serde", serde(default))]
-    pub flat_grid: bool,
-    /// With [`flat_grid`](Self::flat_grid), the dispatch's threadgroups are the call's
-    /// (`VariantKey::call_threadgroups`): the grid is one row along `x`, in threadgroups of the
-    /// variant's local size, one row along `x` too, so workgroup `w`, counted `x` fastest, is
-    /// Metal's threadgroup `w`, and its invocations count its threads in the order of its
-    /// simdgroups' lanes (`lin`, the flattened tiers' subgroups). A kernel that observes its
-    /// partition through its simdgroups alone (`KernelFacts::partition_simdgroups`) then computes
-    /// what Metal's dispatch computes, and may read `thread_index_in_simdgroup`,
-    /// `thread_index_in_quadgroup` and `threads_per_simdgroup` besides the grid's builtins. The
-    /// invocations past the grid's last thread return before the body, so its simdgroup
-    /// operations and barriers run on the live lanes of the last simdgroup, Metal's partial one;
-    /// a module that would hold a workgroup barrier (a simdgroup barrier or fence emitted at
-    /// workgroup scope, in a tier whose subgroup is not the simdgroup) is
-    /// `Unsupported{GpuEncodedIndirectCommands, NotImplemented}`, and so is the input without
-    /// `flat_grid`. The caller states the dispatch's shape: nothing in
-    /// the module checks it.
-    #[cfg_attr(feature = "serde", serde(default))]
-    pub call_threadgroups: bool,
     /// The fragment function's render pipeline has a vertex function that writes
     /// `[[render_target_array_index]]`. That function stores `Layer` as 0 for an index at or past
     /// the render pass's `renderTargetArrayLength`, where Metal renders the pass's first layer, and
@@ -403,25 +363,6 @@ pub struct LoweringInputs {
     /// attachments; empty for any other function.
     #[cfg_attr(feature = "serde", serde(default))]
     pub absent_varyings: BTreeSet<VaryingKey>,
-    /// The kernel runs a threadgroup dispatch whose group counts are GPU data
-    /// (`dispatchThreadgroupsWithIndirectBuffer:`) as one Vulkan dispatch within the device's
-    /// group-count limits, whatever the counts (`VariantKey::folded_groups`): Vulkan workgroup
-    /// `(wx, wy, wz)` of a dispatch of `(nx, ny, nz)` workgroups is Metal's threadgroup number `(wz
-    /// · ny + wy) · nx + wx`, counted over Metal's group counts `x` fastest, in 64 bits. The group
-    /// counts are `threads_per_grid / threads_per_threadgroup` of the 32-byte region record at
-    /// `PushField::ReplayRegionAddress` (the `DispatchRegion` value: base 0, the packed threadgroup
-    /// size, and `threads_per_grid`), which a preprocess writes beside the dispatch's group counts,
-    /// and every grid builtin reads its region from that record (`MultiRegion` 1). A workgroup past
-    /// Metal's last threadgroup returns before the body, as a whole. So a kernel that observes its
-    /// threadgroup partition runs any group counts on one variant of the call's threadgroup size.
-    /// It needs device addresses, and refuses a stage-input region, a tile function and
-    /// `flat_grid` (`Unsupported{GpuEncodedIndirectCommands, NotImplemented}`). An object
-    /// function is folded whatever this says, its one grid form: it reads its draw's group counts
-    /// at its `PushField::GroupCountsAddress` and the rest of its region from its own
-    /// `PushField::DispatchRegion`, and its draws run its grid in pieces within the task stage's
-    /// limits. Any other function compiles as without it.
-    #[cfg_attr(feature = "serde", serde(default))]
-    pub folded_groups: bool,
     /// The kernel runs a `dispatchThreads` grid that is not a whole number of threadgroups in the
     /// threadgroups its threads fill, rounded up, each at the call's threadgroup size `L`
     /// (`VariantKey::partial_threadgroups`; `lower::dispatch`'s partial threadgroups): where its
@@ -440,8 +381,7 @@ pub struct LoweringInputs {
     /// memory starts, which is what the M3 Max recorded for Metal's partial threadgroup (probe
     /// `imageblock_slice_past_the_grid`). It declares `MultiRegion` and reads the
     /// region whatever builtins it reads, and states `RuntimeFact::PartialThreadgroups`. A tile
-    /// function, compute derivatives,
-    /// `flat_grid` and `folded_groups` are `Unsupported{PartialThreadgroups,
+    /// function, compute derivatives and an object function are `Unsupported{PartialThreadgroups,
     /// NotImplemented}`, and a body whose uniform barriers' vote word its workgroup memory cannot
     /// hold is `Unsupported{PartialThreadgroups}` needing the `Limit` of
     /// `maxComputeSharedMemorySize` the word passes, each naming its cause

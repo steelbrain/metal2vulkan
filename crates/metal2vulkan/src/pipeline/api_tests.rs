@@ -97,10 +97,7 @@ mod serde_round_trips {
         round_trip(&VariantKey {
             storage_images,
             emulated_simdgroups: true,
-            flat_grid: true,
-            call_threadgroups: true,
             amplification_draws: Some(AmplificationDraws::new(true, false)),
-            folded_groups: true,
             partial_threadgroups: true,
             extended_range: BTreeMap::from([(
                 slot(Stage::Kernel, SlotClass::Texture, 5),
@@ -174,8 +171,6 @@ mod serde_round_trips {
             viewport_index_varying: true,
             max_call_stack_depth: Some(8),
             open_cl_mode: true,
-            flat_grid: true,
-            call_threadgroups: true,
             render_target_array_index_varying: true,
             primitive_id_varying: true,
             primitive_id_indices: Some(crate::metal::IndexType::UInt16),
@@ -218,7 +213,6 @@ mod serde_round_trips {
                 VaryingKey::viewport_index(),
             ]),
             absent_varyings: BTreeSet::from([VaryingKey::user(b"generated(5colorDv4_f)")]),
-            folded_groups: true,
             partial_threadgroups: true,
             extended_range: BTreeMap::from([(
                 slot(Stage::Fragment, SlotClass::Texture, 2),

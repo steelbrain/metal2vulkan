@@ -2137,7 +2137,7 @@ category, and says what makes an operation carry the note and what may differ. E
     computed from them), and no thread skips the block by a `break`, `continue` or `return`.
     A loop whose exit differs between threads is not proven uniform, even where a barrier on
     every path makes every thread run it as often. A kernel compiled for partial threadgroups
-    or a flat grid (`LoweringInputs::flat_grid`) has no such block: its invocations past the
+    has no such block: its invocations past the
     grid return before the body, and SPIR-V states
     reconvergence over all invocations, those that returned included (SPIR-V 1.6 section 2.2.5,
     "Dynamic Instance": "Invocations may only resume executing the same dynamic instances when

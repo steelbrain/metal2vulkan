@@ -54,8 +54,6 @@ fn every_fact() -> Vec<RuntimeFact> {
         RuntimeFact::CallStackDepth { depth: 8 },
         RuntimeFact::OpenClMode,
         RuntimeFact::AddressAlignment { slot, align: 16 },
-        RuntimeFact::FlatGrid,
-        RuntimeFact::CallThreadgroups,
         RuntimeFact::TileThreadgroupMemory { index: 1 },
         RuntimeFact::TileImageblock {
             data_size: 8,
@@ -131,7 +129,6 @@ fn variant(f: &RuntimeFact) -> usize {
         RuntimeFact::ViewportCount => 30,
         RuntimeFact::AliasedImageblock { .. } => 31,
         RuntimeFact::CallStackDepth { .. } => 32,
-        RuntimeFact::FlatGrid => 33,
         RuntimeFact::TileThreadgroupMemory { .. } => 34,
         RuntimeFact::TileImageblock { .. } => 36,
         RuntimeFact::AmplificationDraws { .. } => 37,
@@ -147,16 +144,15 @@ fn variant(f: &RuntimeFact) -> usize {
         RuntimeFact::PrivateList => 35,
         RuntimeFact::PartialObjectThreadgroups => 27,
         RuntimeFact::OpenClMode => 25,
-        RuntimeFact::CallThreadgroups => 26,
         RuntimeFact::PartialThreadgroups => 49,
         RuntimeFact::AddressAlignment { .. } => 47,
         RuntimeFact::GridTiles => 38,
         RuntimeFact::PrivateArena { .. } => 50,
         RuntimeFact::StencilBitDraws => 51,
-        RuntimeFact::SamplePositions => 54,
+        RuntimeFact::SamplePositions => 26,
         RuntimeFact::RobustStorageBuffers => 44,
         RuntimeFact::ViewportFold => 52,
-        RuntimeFact::CommandCopies => 53,
+        RuntimeFact::CommandCopies => 33,
     }
 }
 
@@ -164,7 +160,7 @@ fn variant(f: &RuntimeFact) -> usize {
 fn mechanism_is_total_over_every_fact_and_profile() {
     let facts = every_fact();
     let covered: std::collections::BTreeSet<usize> = facts.iter().map(variant).collect();
-    assert_eq!(covered, (0..55).collect(), "every_fact misses a variant");
+    assert_eq!(covered, (0..53).collect(), "every_fact misses a variant");
     for (stem, _) in super::committed_profiles() {
         let dev = device(&stem);
         let p = dev.profile();
@@ -196,8 +192,6 @@ fn mechanism_is_total_over_every_fact_and_profile() {
                 RuntimeFact::StorageTextureNumericType { .. }
                 | RuntimeFact::EmulatedSimdgroups
                 | RuntimeFact::RenderTargetArrayLength { .. }
-                | RuntimeFact::FlatGrid
-                | RuntimeFact::CallThreadgroups
                 | RuntimeFact::PartialThreadgroups
                 | RuntimeFact::AmplificationDraws { .. }
                 | RuntimeFact::FoldedGroups

@@ -1,18 +1,17 @@
-//! The reconvergence of a kernel module whose invocations past the grid return before the body:
-//! the partial-threadgroups variant (`LoweringInputs::partial_threadgroups`) and the flat grid
-//! (`LoweringInputs::flat_grid`). Its invocations past the grid return before the body, and SPIR-V states
+//! The reconvergence of a kernel module whose invocations past the grid return before the body: the
+//! partial-threadgroups variant (`LoweringInputs::partial_threadgroups`). SPIR-V states
 //! reconvergence over all invocations, returned ones included (SPIR-V 1.6 section 2.2.5, "Dynamic
 //! Instance": "Invocations may only resume executing the same dynamic instances when all
 //! invocations reach the same static instruction"). Only `MaximallyReconvergesKHR` lets an
 //! invocation that returned escape reconvergence (`SPV_KHR_maximal_reconvergence`,
-//! "Reconvergence"). So such a module's tangled instructions take the profile's mode even where
-//! the plain module's are reached together (`lower::simd::together`): on a profile with maximal
+//! "Reconvergence"). So such a module's tangled instructions take the profile's mode even where the
+//! plain module's are reached together (`lower::simd::together`): on a profile with maximal
 //! reconvergence both are `Guaranteed` with no note, and on one without it the early-returning
 //! module records `ImplementationDefined` with `DeviceReconvergence` while the plain module is
-//! `Guaranteed`. A block the workgroup uniformity proves uniform does not keep the live
-//! invocations together either: the lowering adds selections of its own (a bounds-checked load or
-//! store) whose condition differs between invocations, and after the return nothing reconverges
-//! them at those merges.
+//! `Guaranteed`. A block the workgroup uniformity proves uniform does not keep the live invocations
+//! together either: the lowering adds selections of its own (a bounds-checked load or store) whose
+//! condition differs between invocations, and after the return nothing reconverges them at those
+//! merges.
 //!
 //! The kernel is the engine's `a27_a4_simdgroup_barrier` (a simdgroup barrier in the entry block,
 //! loop-free), whose plain module needs no mode.

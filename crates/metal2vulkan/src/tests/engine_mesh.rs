@@ -406,9 +406,8 @@ fn pushed(p: &crate::pipeline::RenderPipeline, stage: crate::pipeline::sym::Stag
 /// An object function reads its draw's three group counts, Metal's
 /// `MTLDispatchThreadgroupsIndirectArguments`, at the address its draw pushes
 /// (`PushField::GroupCountsAddress`), and its threadgroup size, threads per grid and partial flag
-/// from its pushed region (`PushField::DispatchRegion`): no 32-byte record holds them
-/// (`PushField::ReplayRegionAddress`), so the counts need nothing beside them, as an indirect
-/// buffer holds them. On every committed profile with the mesh stages.
+/// from its pushed region (`PushField::DispatchRegion`): the counts need nothing beside them, as an
+/// indirect buffer holds them. On every committed profile with the mesh stages.
 #[test]
 fn an_object_function_reads_its_group_counts_at_an_address() {
     let Some(pipelines) = mesh_draws_pipelines() else {
@@ -419,16 +418,44 @@ fn an_object_function_reads_its_group_counts_at_an_address() {
             continue;
         }
         let fields = pushed(p, crate::pipeline::sym::Stage::Object);
-        for (field, held) in [
-            ("GroupCountsAddress", true),
-            ("DispatchRegion", true),
-            ("ReplayRegionAddress", false),
-        ] {
-            assert_eq!(
+        for field in ["GroupCountsAddress", "DispatchRegion"] {
+            assert!(
                 fields.iter().any(|f| f == field),
-                held,
                 "{stem}: {field} in {fields:?}"
             );
+        }
+    }
+}
+
+/// An object function runs its grid in one form of its own, so one asked for a kernel's
+/// partial-threadgroups variant (`LoweringInputs::partial_threadgroups`) is refused, naming its
+/// cause, `OtherForm`, on every committed profile with the mesh stages.
+#[test]
+fn an_object_function_refuses_partial_threadgroups() {
+    let Some(bc) = fixture("mesh_draws") else {
+        return;
+    };
+    let mut inputs = LoweringInputs::new();
+    inputs.partial_threadgroups = true;
+    for (stem, p) in threadgroup_profiles().expect("committed profiles") {
+        if !lists_mesh_shader(&stem) {
+            continue;
+        }
+        let compiled = compile_bitcode(
+            &bc,
+            EntryRef::Name("mesh_draws_object"),
+            &FunctionConstantValues::defaults(),
+            &p,
+            &inputs,
+            &mut meter(),
+            SPIRV_WORDS,
+        );
+        match compiled {
+            Err(Error::Unsupported(u)) => {
+                assert_eq!(u.feature, Feature::PartialThreadgroups, "{stem}");
+                assert!(u.to_string().contains("OtherForm"), "{stem}: {u}");
+            }
+            other => panic!("{stem}: {:?}", other.map(|_| ())),
         }
     }
 }

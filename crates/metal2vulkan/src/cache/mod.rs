@@ -148,18 +148,6 @@ pub struct VariantKey {
     /// runs simdgroups on whole subgroups.
     #[cfg_attr(feature = "serde", serde(default))]
     pub emulated_simdgroups: bool,
-    /// The kernel runs its grid flat (`LoweringInputs::flat_grid`): one variant runs every grid
-    /// and threadgroup size of a kernel that does not observe its threadgroup partition
-    /// (`KernelFacts::partition_oblivious`), reading the grid from the region record at its
-    /// `PushField::ReplayRegionAddress`.
-    #[cfg_attr(feature = "serde", serde(default))]
-    pub flat_grid: bool,
-    /// With [`flat_grid`](Self::flat_grid), its dispatch's threadgroups are the call's
-    /// (`LoweringInputs::call_threadgroups`): a one-row grid in threadgroups of one row, so a
-    /// kernel that observes its partition through its simdgroups alone
-    /// (`KernelFacts::partition_simdgroups`) runs flat too.
-    #[cfg_attr(feature = "serde", serde(default))]
-    pub call_threadgroups: bool,
     /// The render pipeline draws each vertex amplification as a draw of its own
     /// (`LoweringInputs::amplification_draws` for its vertex and fragment functions): the variant a
     /// shape whose amplification Vulkan multiview cannot draw as Metal renders it asks for (a `nil`
@@ -168,13 +156,6 @@ pub struct VariantKey {
     /// `bind::graphics`).
     #[cfg_attr(feature = "serde", serde(default))]
     pub amplification_draws: Option<crate::pipeline::AmplificationDraws>,
-    /// The kernel folds Metal's group counts into one dispatch within the device's limits
-    /// (`LoweringInputs::folded_groups`): the variant a threadgroup dispatch whose group counts
-    /// are GPU data runs on, for a kernel that observes its threadgroup partition, reading its
-    /// group counts and every grid builtin's region from the region record at its
-    /// `PushField::ReplayRegionAddress`.
-    #[cfg_attr(feature = "serde", serde(default))]
-    pub folded_groups: bool,
     /// The kernel runs a ragged `dispatchThreads` grid in the threadgroups its threads fill, at the
     /// call's threadgroup size, the last along an axis Metal's partial threadgroup
     /// (`LoweringInputs::partial_threadgroups`): the variant such a dispatch of a kernel that
@@ -306,10 +287,7 @@ impl VariantKey {
     pub fn is_empty(&self) -> bool {
         self.storage_images.is_empty()
             && !self.emulated_simdgroups
-            && !self.flat_grid
-            && !self.call_threadgroups
             && self.amplification_draws.is_none()
-            && !self.folded_groups
             && !self.partial_threadgroups
             && self.extended_range.is_empty()
             && self.zeroed_colors.is_empty()
@@ -331,15 +309,14 @@ impl VariantKey {
     }
 
     /// The lowering inputs of the function of `stage` under this key: its storage-image choices,
-    /// device-address slots, kept storage views, raw sRGB slots,
-    /// for the kernel the emulated simdgroups, the flat grid, the folded groups and the partial
-    /// threadgroups, for the vertex and fragment functions the draws of one amplification each, for
-    /// the fragment function the colors it writes zero to and those it drops, its depth's clamp
-    /// range and whether its draws' tests are read-only, for a tile function the imageblock bytes
-    /// its pass keeps, and for the vertex function the
-    /// dropped `Layer` output, the window depth and its commands' records
-    /// (a vertex function's projection is derived from the vertex descriptor when the pipeline
-    /// compiles, `Device::render_variant_key`). A key carries no stage-input descriptor: a kernel of a
+    /// device-address slots, kept storage views, raw sRGB slots, for the kernel the emulated
+    /// simdgroups and the partial threadgroups, for the vertex and fragment functions the draws of
+    /// one amplification each, for the fragment function the colors it writes zero to and those it
+    /// drops, its depth's clamp range and whether its draws' tests are read-only, for a tile
+    /// function the imageblock bytes its pass keeps, and for the vertex function the dropped
+    /// `Layer` output, the window depth and its commands' records (a vertex function's projection
+    /// is derived from the vertex descriptor when the pipeline compiles,
+    /// `Device::render_variant_key`). A key carries no stage-input descriptor: a kernel of a
     /// compute pipeline with one compiles its variant under these inputs with the pipeline's
     /// `stage_input` added (`LoweringInputs::stage_input`).
     pub fn lowering_inputs(
@@ -355,10 +332,6 @@ impl VariantKey {
             .collect();
         out.emulated_simdgroups =
             self.emulated_simdgroups && stage == crate::pipeline::sym::Stage::Kernel;
-        out.flat_grid = self.flat_grid && stage == crate::pipeline::sym::Stage::Kernel;
-        out.call_threadgroups =
-            self.call_threadgroups && stage == crate::pipeline::sym::Stage::Kernel;
-        out.folded_groups = self.folded_groups && stage == crate::pipeline::sym::Stage::Kernel;
         out.partial_threadgroups =
             self.partial_threadgroups && stage == crate::pipeline::sym::Stage::Kernel;
         out.amplification_draws = self

@@ -6959,8 +6959,7 @@ cache is answered compile-required on both.
     stage-in stride, `StageInStride`; a fragment function's depth clamp range, `DepthClampRange`;
     a vertex amplification's `AmplificationId`, `AmplificationLayerOffset` and
     `AmplificationViewportOffset`; the primitive ID's `VerticesPerPrimitive`,
-    `CaptureIndexAddress` and `CaptureLayout`; a flat or folded dispatch's
-    `ReplayRegionAddress`; and the others the translator pushes beside
+    `CaptureIndexAddress` and `CaptureLayout`; and the others the translator pushes beside
     the identity fields: no test yet;
   - a buffer argument not reached through its device address ("a buffer argument not reached
     through its device address"): no test yet;

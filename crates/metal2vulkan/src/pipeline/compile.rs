@@ -29,7 +29,6 @@ use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::Arc;
 
-use self::partition::Partition;
 use crate::air::abi::{AbiInt, AirAbi, OutputRole, ParamRole, Stage as AbiStage};
 use crate::air::container::{self, LibraryFunction};
 use crate::air::{self, ConstValue, LinkedCode, LinkedModule, LinkedName, SpecRequest};
@@ -2611,7 +2610,7 @@ pub(crate) fn kernel_observes_partition(
             Shared::Entry(entries, fd),
             |r| {
                 let ordered = ordered_entry(r, m)?;
-                Ok(partition::partition(&ordered.spec) != Partition::Oblivious)
+                Ok(partition::observes(&ordered.spec))
             },
         )
     })
@@ -2837,12 +2836,9 @@ fn instanced_attributes(
 /// The caller's inputs `i` for the specialized entry `spec`, its object payload kept only where it
 /// widens an object or mesh function's payload arena (`LoweringInputs::object_payload`): any other
 /// function, and one whose own arena holds it, compiles as without it. OpenCL mode is kept for a
-/// kernel alone (`LoweringInputs::open_cl_mode`). An object function is always folded
-/// (`LoweringInputs::folded_groups`): its draws run any object grid Metal runs in pieces within the
-/// task stage's limits (`bind::mesh_arguments`), its one grid form.
+/// kernel alone (`LoweringInputs::open_cl_mode`).
 fn given_inputs(spec: &air::Entry, i: &LowerInputs) -> LowerInputs {
     let mut out = i.clone();
-    out.folded_groups = i.folded_groups || matches!(spec.ep.stage, AbiStage::Object { .. });
     out.open_cl_mode = i.open_cl_mode && matches!(spec.ep.stage, AbiStage::Kernel { .. });
     out.object_payload = i.object_payload.filter(|&bytes| {
         matches!(
@@ -3129,7 +3125,7 @@ struct Analyzed {
     ordered: Arc<Specialized>,
     inputs: LowerInputs,
     memory: crate::memory::plan::MemoryPlan,
-    observed: Partition,
+    observed: bool,
     image_only: bool,
     unbound: unbound::Unbound,
 }
@@ -3169,8 +3165,7 @@ impl Analyzed {
             } else {
                 memory.tg_metal_static
             },
-            partition_oblivious: observed == Partition::Oblivious,
-            partition_simdgroups: observed == Partition::Simdgroups,
+            partition_oblivious: !observed,
             image_only: self.image_only,
         };
         Ok((plan, kernel))
@@ -3204,30 +3199,14 @@ fn analyze_one(r: &Request<'_>, p: &DeviceProfile, m: &mut Meter) -> Result<Anal
         _ => None,
     };
     let inputs = lower_inputs_with(spec, r.inputs, p, cache, m)?;
-    // A partial threadgroups variant runs a direct `dispatchThreads`, whose invocations past the
-    // grid it walks: none of the other forms. It is refused first, so the variant asked with
-    // another form is refused as itself.
-    if inputs.partial_threadgroups && (inputs.flat_grid || inputs.folded_groups) {
+    // A partial threadgroups variant runs a kernel's direct `dispatchThreads`, whose invocations
+    // past the grid it walks; an object function has its one grid form.
+    if inputs.partial_threadgroups && matches!(spec.ep.stage, AbiStage::Object { .. }) {
         let other_form = crate::error::PartialThreadgroupsCause::OtherForm;
         return Err(Unsupported::partial_threadgroups(other_form).into());
     }
-    // A flat variant runs its grid in threadgroups of its own: only a kernel that does not observe
-    // its partition computes the same there; one of the call's threadgroups, also a kernel that
-    // observes it through its simdgroups alone.
-    let observed = partition::partition(spec);
+    let observed = partition::observes(spec);
     let image_only = images::image_only(spec);
-    let flat_runs = match inputs.call_threadgroups {
-        false => observed == Partition::Oblivious,
-        true => observed <= Partition::Simdgroups,
-    };
-    if inputs.flat_grid && !flat_runs {
-        return Err(Unsupported::not_representable(Feature::GpuEncodedIndirectCommands).into());
-    }
-    // A folded variant runs one threadgroup dispatch of its own threadgroup size, not a flat
-    // grid. The call's threadgroups are a flat grid's alone.
-    if inputs.folded_groups && inputs.flat_grid || inputs.call_threadgroups && !inputs.flat_grid {
-        return Err(Unsupported::not_implemented(Feature::GpuEncodedIndirectCommands).into());
-    }
     let linked: Vec<LinkedKey<'_>> = r.linked.iter().map(|s| s.key).collect();
     let key = key::function_key(
         &ordered.air_hash,

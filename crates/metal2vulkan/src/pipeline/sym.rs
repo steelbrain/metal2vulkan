@@ -528,12 +528,6 @@ pub enum PushField {
     /// partial flag in its [`PushField::DispatchRegion`]. An indirect buffer holds counts in this
     /// layout. Placed after the region, so the push window always holds it.
     GroupCountsAddress,
-    /// Device address (`u64`) of the 32-byte region record a flat or folded kernel
-    /// (`LoweringInputs::flat_grid`, `LoweringInputs::folded_groups`) reads its `DispatchRegion`
-    /// value from, which a preprocess writes beside its dispatch's group counts. Such a kernel
-    /// declares it in place of `DispatchRegion`, and in its place in the order: a per-region field
-    /// the push window always holds.
-    ReplayRegionAddress,
     /// Base vertex and base instance without `shaderDrawParameters`.
     BaseVertexInstance,
     /// The draw's vertices per primitive `n`, a `u32`: 3 for a triangle list, 2 for a line list,
@@ -807,7 +801,6 @@ mod tests {
             PushField::CaptureIndexAddress,
             PushField::DispatchRegion,
             PushField::GroupCountsAddress,
-            PushField::ReplayRegionAddress,
             PushField::BaseVertexInstance,
             PushField::VerticesPerPrimitive,
             PushField::SlotBindOffset(slot(SlotClass::Buffer, 0)),

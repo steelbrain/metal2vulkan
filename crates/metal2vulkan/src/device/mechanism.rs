@@ -75,9 +75,6 @@ pub fn mechanism(fact: &RuntimeFact, profile: &DeviceProfile) -> Mechanism {
         // The mode a kernel was compiled in: the compile layer checks it against the pipeline's;
         // nothing on the device reads it.
         RuntimeFact::OpenClMode => Mechanism::None,
-        // A pipeline compiled under the flat-grid variant; its plans state it.
-        RuntimeFact::FlatGrid => Mechanism::Variant,
-        RuntimeFact::CallThreadgroups => Mechanism::Variant,
         // The offsets and the tile memory are specialized; the pass binds its tile memory.
         RuntimeFact::TileThreadgroupMemory { .. } => Mechanism::Specialization,
         // The binder checks the object function's arena with the encoder's lengths, which it
@@ -88,7 +85,7 @@ pub fn mechanism(fact: &RuntimeFact, profile: &DeviceProfile) -> Mechanism {
         // A separate compile of the pipeline, which an amplification multiview does not express
         // asks for; the binder writes each amplification's words before its draw.
         RuntimeFact::AmplificationDraws { .. } => Mechanism::Variant,
-        // A pipeline compiled under the folded-groups variant; its plans state it.
+        // Every object function's one grid form, compiled in.
         RuntimeFact::FoldedGroups => Mechanism::Variant,
         RuntimeFact::QuadPrimitiveIds => Mechanism::Variant,
         RuntimeFact::PrivateList => Mechanism::Variant,

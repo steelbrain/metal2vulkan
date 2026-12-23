@@ -259,14 +259,6 @@ pub fn function_key(
         h.bytes(b"open-cl-mode");
     }
     // Appended only when set.
-    if inputs.flat_grid {
-        h.bytes(b"flat-grid");
-    }
-    // Appended only when set.
-    if inputs.call_threadgroups {
-        h.bytes(b"call-threadgroups");
-    }
-    // Appended only when set.
     if inputs.render_target_array_index_varying {
         h.bytes(b"render-target-array-index-varying");
     }
@@ -312,10 +304,6 @@ pub fn function_key(
     if !inputs.absent_varyings.is_empty() {
         h.bytes(b"absent-varyings")
             .bytes(format!("{:?}", inputs.absent_varyings).as_bytes());
-    }
-    // Appended only when set.
-    if inputs.folded_groups {
-        h.bytes(b"folded-groups");
     }
     // Appended only when set.
     if inputs.partial_threadgroups {

@@ -830,16 +830,12 @@ impl<'a> EmitCx<'a> {
         Ok(v)
     }
 
-    /// Whether the function derives push field `field` from something other than its own
-    /// member or `ArgumentTable` entry ([`EmitCx::load_push_field`]): a flat variant reads its
-    /// grid from its dispatch's region record, and a folded variant its region and group counts.
+    /// Whether the function derives push field `field` from something other than its own member or
+    /// `ArgumentTable` entry ([`EmitCx::load_push_field`]): a folded object function reads its
+    /// group counts at their address, the rest of its region from its own field.
     fn derives(&self, field: PushField) -> bool {
-        let flat = self
-            .plan
-            .dispatch
-            .as_ref()
-            .is_some_and(|d| d.flat_grid || d.folded_groups);
-        matches!(field, PushField::DispatchRegion) && flat
+        let folded = self.plan.dispatch.as_ref().is_some_and(|d| d.folded_groups);
+        matches!(field, PushField::DispatchRegion) && folded
     }
 
     /// Load push field `field` in the open block.
@@ -849,16 +845,7 @@ impl<'a> EmitCx<'a> {
         field: PushField,
     ) -> BResult<SValue> {
         if self.derives(field) {
-            return match field {
-                // A folded object function's counts are at their address, its region its own.
-                PushField::DispatchRegion
-                    if self.plan.dispatch.as_ref().is_some_and(|d| d.draw_pieces) =>
-                {
-                    access::object_region(self, fb)
-                }
-                PushField::DispatchRegion => access::replay_region(self, fb),
-                _ => Err(self.fail("a derived push field without its source")),
-            };
+            return access::object_region(self, fb);
         }
         self.held_push_field(fb, field)
     }

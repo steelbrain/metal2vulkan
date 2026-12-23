@@ -1549,8 +1549,7 @@ fn finish(
     sync::memory_model::finish(&mut cx)?;
     arith::finish(&mut cx, m)?;
 
-    // An object function's partial threadgroups read its region, which a folded variant's slot
-    // plan then reads from its record; so do a kernel's under its input.
+    // An object function's partial threadgroups read its region; so do a kernel's under its input.
     mesh::plan_partial_groups(&mut cx)?;
     let slots = access::finish_slots(&mut cx, m)?;
     sync::memory_model::finish_coherent_slots(&mut cx, &slots)?;
@@ -1605,17 +1604,6 @@ fn finish(
         subgroup::tier(&cx.simd, stage, model)?
     };
     cx.families.simd.quad_free = quad_free;
-    // A flat grid of the call's threadgroups returns its invocations past the grid before the
-    // body (`dispatch::emit_entry`), so the rest of their workgroup cannot meet a workgroup
-    // synchronization: a module that would hold one (the emulated tier's exchanges, or a
-    // simdgroup barrier emitted at workgroup scope where the subgroup is not the simdgroup) is
-    // refused, and its dispatch runs split instead.
-    if cx.inputs.flat_grid && cx.inputs.call_threadgroups {
-        let set = simd::divergent::SyncSet::WorkgroupBarriers { stage, tier };
-        if tier == Tier::Emulated || sel.strategy.iter().flatten().any(|s| set.holds(s)) {
-            return Err(Unsupported::not_implemented(Feature::GpuEncodedIndirectCommands).into());
-        }
-    }
     if tier == Tier::Emulated {
         match simd::workgroup::check(
             &mut cx,
@@ -1789,7 +1777,6 @@ fn identity_pushes(field: PushField, loc: PushLoc, views: bool) -> bool {
         | PushField::AmplificationId
         | PushField::AmplificationLayerOffset
         | PushField::AmplificationViewportOffset
-        | PushField::ReplayRegionAddress
         | PushField::BaseVertexInstance
         | PushField::VerticesPerPrimitive
         | PushField::TessellationFactorOffset

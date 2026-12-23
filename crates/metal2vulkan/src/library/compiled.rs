@@ -198,9 +198,9 @@ impl CompiledFunction {
     /// otherwise in another partition of its grid into threadgroups, as it holds threadgroup
     /// memory, a barrier, a fence or atomic of threadgroup or simdgroup scope, a simdgroup or quad
     /// function, or reads a builtin of the partition. Decided from its AIR alone. A kernel that
-    /// does not runs any grid in threadgroups of a consumer's choosing (`LoweringInputs`'s
-    /// `flat_grid`); one that does runs a grid that is not a whole number of threadgroups on its
-    /// partial-threadgroups variant (`partial_threadgroups`) or split. `true` for a function that
+    /// does not runs any grid in threadgroups of a consumer's choosing; one that does runs a grid
+    /// that is not a whole number of threadgroups on its partial-threadgroups variant
+    /// (`LoweringInputs::partial_threadgroups`) or split. `true` for a function that
     /// is not a kernel.
     pub fn observes_threadgroup_partition(&self) -> bool {
         !self.0.kernel.partition_oblivious
@@ -359,15 +359,6 @@ pub struct KernelFacts {
     /// threadgroup memory, no barrier, no fence or atomic of threadgroup or simdgroup scope, no
     /// simdgroup or quad function, and no builtin of the partition.
     pub partition_oblivious: bool,
-    /// The kernel observes its threadgroup partition through its simdgroups alone: its only
-    /// observations are barriers of simdgroup execution scope, fences and atomics of simdgroup
-    /// scope, simdgroup and quad functions, `is_uniform`, the simdgroup size, and the builtins
-    /// `thread_index_in_simdgroup`, `thread_index_in_quadgroup` and `threads_per_simdgroup`. It
-    /// computes the same in any partition that keeps its threadgroups, so a one-dimensional
-    /// dispatch of the call's threadgroups may run flat (`LoweringInputs::call_threadgroups`).
-    /// `false` for a kernel that does not observe its partition
-    /// ([`partition_oblivious`](Self::partition_oblivious)). Decided as that one is.
-    pub partition_simdgroups: bool,
     /// The kernel reads an image and loads, stores and updates atomically nothing in device
     /// memory (`pipeline::compile`'s `images`): it samples, gathers or reads a texture, and no
     /// load, store or atomic, and no call but a texture or sampler operation, goes through a

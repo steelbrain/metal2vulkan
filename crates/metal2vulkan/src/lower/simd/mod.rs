@@ -763,12 +763,12 @@ fn reads_live_lanes(s: &Strategy) -> bool {
     }
 }
 
-/// The tangled instructions of a kernel compiled without partial threadgroups or a flat grid that
+/// The tangled instructions of a kernel compiled without partial threadgroups that
 /// stand in a block every invocation of its workgroup executes together, the same number of times
 /// (`uniform`, under the kernel's unit axes: `divergent::workgroup_uniformity`): from `uniform`
 /// where `partly_live` computed it, else computed here where some tangled instruction is not a
 /// threadgroup barrier. Empty for every other function. A
-/// kernel compiled with partial threadgroups or a flat grid (`LoweringInputs::flat_grid`) has
+/// kernel compiled with partial threadgroups (`LoweringInputs::partial_threadgroups`) has
 /// none: its invocations past the grid return before the body, and SPIR-V reconverges only over
 /// all invocations, those that returned included ("Invocations may only resume executing the
 /// same dynamic instances when all invocations reach the same static instruction", SPIR-V 1.6
@@ -787,8 +787,7 @@ fn together(
     let mut together = BTreeSet::new();
     let barriers = &cx.families.barrier;
     let wanted = (cx.tangled.iter()).any(|&v| !barriers.threadgroup.contains(&v));
-    let returns_early = cx.inputs.partial_threadgroups || cx.inputs.flat_grid;
-    if cx.stage != Stage::Kernel || returns_early || !wanted {
+    if cx.stage != Stage::Kernel || cx.inputs.partial_threadgroups || !wanted {
         return Ok(together);
     }
     let computed = match uniform {

@@ -119,7 +119,6 @@ impl Device {
         let info = f.function.info();
         // What the compile settles by the stage alone (`given_inputs`).
         let mut given = inp.clone();
-        given.folded_groups |= info.stage == FunctionStage::Object;
         given.open_cl_mode &= info.stage == FunctionStage::Kernel;
         let dynamic = dynamic_order(&f.function, &f.linked, &f.libraries);
         function_key(

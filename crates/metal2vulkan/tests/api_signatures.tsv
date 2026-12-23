@@ -2332,14 +2332,11 @@ field	metal2vulkan::bind::StageInRegion.size	pub size: [u32; 3]
 field	metal2vulkan::cache::SpecializationKey.data	pub data: Vec<u8>
 field	metal2vulkan::cache::SpecializationKey.entries	pub entries: Vec<vk::SpecializationMapEntry>
 field	metal2vulkan::cache::VariantKey.amplification_draws	pub amplification_draws: Option<crate::pipeline::AmplificationDraws>
-field	metal2vulkan::cache::VariantKey.call_threadgroups	pub call_threadgroups: bool
 field	metal2vulkan::cache::VariantKey.depth_clamp_range	pub depth_clamp_range: bool
 field	metal2vulkan::cache::VariantKey.depth_range_fold	pub depth_range_fold: bool
 field	metal2vulkan::cache::VariantKey.dropped_colors	pub dropped_colors: BTreeSet<u32>
 field	metal2vulkan::cache::VariantKey.emulated_simdgroups	pub emulated_simdgroups: bool
 field	metal2vulkan::cache::VariantKey.extended_range	pub extended_range: BTreeMap<SlotRef, crate::metal::format::ExtendedRange>
-field	metal2vulkan::cache::VariantKey.flat_grid	pub flat_grid: bool
-field	metal2vulkan::cache::VariantKey.folded_groups	pub folded_groups: bool
 field	metal2vulkan::cache::VariantKey.indirect_records	pub indirect_records: bool
 field	metal2vulkan::cache::VariantKey.input_attachments	pub input_attachments: bool
 field	metal2vulkan::cache::VariantKey.kept_imageblock_bytes	pub kept_imageblock_bytes: Option<u32>
@@ -2832,7 +2829,6 @@ field	metal2vulkan::pipeline::LoweringInputs.alpha_in_red_colors	pub alpha_in_re
 field	metal2vulkan::pipeline::LoweringInputs.alpha_test	pub alpha_test: Option<crate::metal::CompareFunction>
 field	metal2vulkan::pipeline::LoweringInputs.amplification_draws	pub amplification_draws: Option<AmplificationDraws>
 field	metal2vulkan::pipeline::LoweringInputs.arrayed_fetches	pub arrayed_fetches: BTreeSet<u32>
-field	metal2vulkan::pipeline::LoweringInputs.call_threadgroups	pub call_threadgroups: bool
 field	metal2vulkan::pipeline::LoweringInputs.chroma_handles	pub chroma_handles: bool
 field	metal2vulkan::pipeline::LoweringInputs.chroma_pairs	pub chroma_pairs: BTreeSet<SlotRef>
 field	metal2vulkan::pipeline::LoweringInputs.color_writes	pub color_writes: BTreeMap<u32, [Option<ChannelWrite>; 4]>
@@ -2844,8 +2840,6 @@ field	metal2vulkan::pipeline::LoweringInputs.emulated_simdgroups	pub emulated_si
 field	metal2vulkan::pipeline::LoweringInputs.extended_range	pub extended_range: BTreeMap<SlotRef, metal::format::ExtendedRange>
 field	metal2vulkan::pipeline::LoweringInputs.extended_range_colors	pub extended_range_colors: BTreeMap<u32, ExtendedRangeColor>
 field	metal2vulkan::pipeline::LoweringInputs.extended_unorm_colors	pub extended_unorm_colors: BTreeMap<u32, ExtendedUnormColor>
-field	metal2vulkan::pipeline::LoweringInputs.flat_grid	pub flat_grid: bool
-field	metal2vulkan::pipeline::LoweringInputs.folded_groups	pub folded_groups: bool
 field	metal2vulkan::pipeline::LoweringInputs.indirect_range	pub indirect_range: bool
 field	metal2vulkan::pipeline::LoweringInputs.indirect_records	pub indirect_records: bool
 field	metal2vulkan::pipeline::LoweringInputs.input_attachments	pub input_attachments: BTreeMap<u32, SampledType>
@@ -10763,7 +10757,6 @@ variant	metal2vulkan::pipeline::PushField::PatchIndexBound	PatchIndexBound
 variant	metal2vulkan::pipeline::PushField::PatchIndexOffset	PatchIndexOffset
 variant	metal2vulkan::pipeline::PushField::PrivateArenaAddress	PrivateArenaAddress
 variant	metal2vulkan::pipeline::PushField::RenderTargetArrayLength	RenderTargetArrayLength
-variant	metal2vulkan::pipeline::PushField::ReplayRegionAddress	ReplayRegionAddress
 variant	metal2vulkan::pipeline::PushField::RowsTable	RowsTable
 variant	metal2vulkan::pipeline::PushField::SamplePositions	SamplePositions
 variant	metal2vulkan::pipeline::PushField::SlotBindOffset	SlotBindOffset(SlotRef)
@@ -10803,7 +10796,6 @@ variant	metal2vulkan::pipeline::RuntimeFact::AmplificationCount	AmplificationCou
 variant	metal2vulkan::pipeline::RuntimeFact::AmplificationDraws	AmplificationDraws { layered: bool, viewports: bool }
 variant	metal2vulkan::pipeline::RuntimeFact::BaseVertexInstance	BaseVertexInstance
 variant	metal2vulkan::pipeline::RuntimeFact::CallStackDepth	CallStackDepth { depth: u32 }
-variant	metal2vulkan::pipeline::RuntimeFact::CallThreadgroups	CallThreadgroups
 variant	metal2vulkan::pipeline::RuntimeFact::CommandCopies	CommandCopies
 variant	metal2vulkan::pipeline::RuntimeFact::DepthClampRange	DepthClampRange
 variant	metal2vulkan::pipeline::RuntimeFact::DepthRangeFold	DepthRangeFold
@@ -10811,7 +10803,6 @@ variant	metal2vulkan::pipeline::RuntimeFact::DeviceAddresses	DeviceAddresses { s
 variant	metal2vulkan::pipeline::RuntimeFact::DispatchGrid	DispatchGrid
 variant	metal2vulkan::pipeline::RuntimeFact::DroppedColor	DroppedColor { color: u32 }
 variant	metal2vulkan::pipeline::RuntimeFact::EmulatedSimdgroups	EmulatedSimdgroups
-variant	metal2vulkan::pipeline::RuntimeFact::FlatGrid	FlatGrid
 variant	metal2vulkan::pipeline::RuntimeFact::FoldedGroups	FoldedGroups
 variant	metal2vulkan::pipeline::RuntimeFact::FramebufferFetch	FramebufferFetch { color: u32 }
 variant	metal2vulkan::pipeline::RuntimeFact::GridTiles	GridTiles

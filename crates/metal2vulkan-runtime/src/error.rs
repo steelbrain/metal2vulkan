@@ -2453,7 +2453,7 @@ pub enum DrawInputCause {
     /// a layer index the translator's variant drops (`RuntimeFact::RenderTargetArrayLength` with
     /// `layer_dropped`). Metal's counterpart is the draw's state the fact stands for.
     RuntimeFact {
-        /// The fact's name (`RuntimeFact::name`), such as `"FlatGrid"`.
+        /// The fact's name (`RuntimeFact::name`), such as `"DispatchGrid"`.
         fact: &'static str,
     },
     /// An argument slot the encoder does not bind: an intersection function table at a buffer
@@ -2508,7 +2508,7 @@ pub enum KernelInputKind {
     /// Metal's counterpart is the dispatch's state the fact stands for: the bound resource's own
     /// state.
     RuntimeFact {
-        /// The fact's name (`RuntimeFact::name`), such as `"FlatGrid"`.
+        /// The fact's name (`RuntimeFact::name`), such as `"DispatchGrid"`.
         fact: &'static str,
     },
     /// An argument slot the encoder does not bind: an intersection function table at a buffer

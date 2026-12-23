@@ -1153,7 +1153,7 @@ fn place_slots(cx: &mut SelectCx<'_>, m: &mut Meter) -> Result<Vec<Option<SlotCh
         .iter()
         .map(|&b| crate::lower::stage_io::fetch::slot(stage, b))
         .collect();
-    if cx.inputs.flat_grid || cx.inputs.folded_groups {
+    if stage == Stage::Object {
         plan_regions(cx, &sources)?;
     }
     // A kernel on a device that binds its buffer arguments reaches each through its storage view,
@@ -1455,76 +1455,23 @@ fn unwritten_slots(
         .collect()
 }
 
-/// The checks and push fields of a flat variant (`LoweringInputs::flat_grid`) or a folded variant
-/// (`LoweringInputs::folded_groups`), before its slots' forms are chosen: a kernel with neither a
-/// stage-input descriptor or fetch (`sources`) nor a tile function's attachments, or for a folded
-/// variant also an object function (whose draw's pieces fold its grid, `bind::mesh_arguments`). A
-/// flat variant reads the record's `threads_per_grid` whatever builtins it reads, from the record
-/// a preprocess writes for its dispatch beside the group counts ([`replay_region`]), so the push
-/// block holds that record's address in place of its `DispatchRegion`; and it runs no emulated
-/// simdgroups: its threads return early past the grid, which no workgroup barrier may follow. A
-/// folded variant reads its group counts and every grid builtin's region from the record a
-/// preprocess writes for its dispatch, whatever builtins it reads, and a folded object function
-/// its draw's counts at `GroupCountsAddress` and the rest of its region from its own
-/// `DispatchRegion` ([`object_region`]); its workgroups past Metal's last threadgroup return early
-/// as wholes, so it runs emulated simdgroups too.
+/// The checks and push fields of an object function, whose draw's pieces fold its grid
+/// (`bind::mesh_arguments`), before its slots' forms are chosen: neither a stage-input descriptor
+/// or fetch (`sources`) nor a tile function's attachments. It reads its draw's group counts at
+/// `GroupCountsAddress` and the rest of its region from its own `DispatchRegion`, whatever builtins
+/// it reads ([`object_region`]); its workgroups past Metal's last threadgroup return early as
+/// wholes.
 fn plan_regions(cx: &mut SelectCx<'_>, sources: &[SlotRef]) -> Result<(), Error> {
-    use crate::pipeline::sym::Stage;
-    // A folded object function: its draw's pieces fold Metal's object grid
-    // (`bind::mesh_arguments`).
-    let pieces = cx.inputs.folded_groups && cx.stage == Stage::Object;
-    if (cx.stage != Stage::Kernel && !pieces)
-        || !sources.is_empty()
+    if !sources.is_empty()
         || cx.inputs.stage_input.is_some()
         || cx.inputs.tile_attachments.is_some()
         || cx.families.access.tile.is_some()
     {
         return Err(Unsupported::not_implemented(Feature::GpuEncodedIndirectCommands).into());
     }
-    if cx.inputs.flat_grid && cx.inputs.emulated_simdgroups {
-        return Err(Unsupported::not_implemented(Feature::GpuEncodedIndirectCommands).into());
-    }
-    // A folded object function reads its draw's group counts at their address and the rest of
-    // its region from its own field, whatever builtins it reads ([`object_region`]); a folded
-    // kernel and a flat variant read their region from a record.
-    if pieces {
-        cx.push.insert(PushField::DispatchRegion);
-        cx.push.insert(PushField::GroupCountsAddress);
-    } else {
-        cx.push.remove(&PushField::DispatchRegion);
-        cx.push.insert(PushField::ReplayRegionAddress);
-    }
+    cx.push.insert(PushField::DispatchRegion);
+    cx.push.insert(PushField::GroupCountsAddress);
     Ok(())
-}
-
-/// The `DispatchRegion` value (`array<uvec4, 2>`, the layout) of a flat or folded kernel's
-/// dispatch: the 32-byte region record at `ReplayRegionAddress`, which a preprocess wrote for its
-/// dispatch beside its group counts. Routed here by `EmitCx::push_field` for the `DispatchRegion`
-/// of either.
-pub fn replay_region(cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>) -> BResult<SValue> {
-    let address = cx.push_field(fb, PushField::ReplayRegionAddress)?;
-    let u32_ = fb.module().ty(SType::Int {
-        width: 32,
-        signed: false,
-    })?;
-    let uvec4 = fb.module().ty(SType::Vector { elem: u32_, len: 4 })?;
-    let two = fb.module().constant(Constant::Scalar {
-        ty: u32_,
-        bits: ConstBits(2),
-    })?;
-    let region = fb.module().ty(SType::Array {
-        elem: uvec4,
-        len: two,
-        stride: Some(16),
-    })?;
-    let place = fb.device_place(address, region)?;
-    fb.load(
-        place,
-        crate::spirv::ir::MemAccess {
-            aligned: Some(16),
-            ..crate::spirv::ir::MemAccess::default()
-        },
-    )
 }
 
 /// The `DispatchRegion` value (`array<uvec4, 2>`) of a folded object function's draw: its own

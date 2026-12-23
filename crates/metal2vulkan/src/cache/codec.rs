@@ -863,7 +863,7 @@ codec_enum! {
         DispatchRegion, BaseVertexInstance,
         SlotBindOffset(f0), SlotGuestBase(f0), VertexBufferStride(f0), StageInRegion,
         TessellationFactorOffset, TessellationFactorInstanceStride, TessellationFactorScale,
-        TextureLevels(f0), InstanceCount(f0), ReplayRegionAddress,
+        TextureLevels(f0), InstanceCount(f0),
         ViewportCount, RenderTargetArrayLength,
         PatchIndexOffset, PatchIndexBound, StageInStride(f0),
         AmplificationId, AmplificationLayerOffset, AmplificationViewportOffset,
@@ -1227,8 +1227,6 @@ codec_enum! {
         AliasedImageblock { data_size },
         CallStackDepth { depth },
         OpenClMode,
-        FlatGrid,
-        CallThreadgroups,
         TileThreadgroupMemory { index },
         TileImageblock { data_size, alignment },
         AmplificationDraws { layered, viewports },
@@ -1291,7 +1289,7 @@ codec_struct! {
     TextureReferenceType { data_type, texture_type, access, depth }
     KernelFacts {
         max_total_threads, work_group_size, flat_local_size, static_threadgroup_bytes,
-        partition_oblivious, partition_simdgroups, image_only,
+        partition_oblivious, image_only,
     }
     StrategyCensus { entries }
     StrategyUse { uses, words }

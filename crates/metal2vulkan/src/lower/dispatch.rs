@@ -163,41 +163,23 @@
 //! picks, whose invocations past the grid return before the body as a tile's do. Every profile
 //! (`Device::from_queries`) answers Metal's partial threadgroup as above.
 //!
-//! **Flat grids**. A flat variant (`LoweringInputs::flat_grid`, of a device replay or not) of a
-//! kernel that does not observe its threadgroup partition runs any grid in threadgroups of its own
-//! local size `N = sx·sy·sz`, dispatched `(nx, ny, nz)`: invocation `((wz · ny + wy) · nx + wx) ·
-//! N + LocalInvocationIndex` counts the grid's threads `x` fastest over `threads_per_grid =
-//! region[1].xyz`, in 64 bits, and takes the position it counts to; one past the grid's last thread
-//! returns before the body ([`emit_entry`]). Such a kernel reads no builtin but
-//! `thread_position_in_grid` and `threads_per_grid` (the compile refuses any other kernel under the
-//! input). Of the call's threadgroups (`LoweringInputs::call_threadgroups`: a one-row grid in
-//! threadgroups of one row), the invocation counts by `lin` in place of `LocalInvocationIndex`,
-//! so in a flattened tier its thread is its simdgroup lane's, and workgroup `w` is Metal's
-//! threadgroup `w` with its simdgroups and quadgroups: a kernel that observes its partition through
-//! its simdgroups alone reads `thread_index_in_simdgroup`, `thread_index_in_quadgroup` and
-//! `threads_per_simdgroup` too, and its simdgroup operations run on the lanes left live, as on
-//! Metal's partial simdgroup. A module that would hold a workgroup barrier there is refused
-//! (`select`).
-//!
-//! **Folded groups**. A folded variant (`LoweringInputs::folded_groups`) runs a threadgroup
-//! dispatch whose group counts are GPU data as one dispatch `(nx, ny, nz)` within the device's
-//! limits, in workgroups of the call's threadgroup size: workgroup `(wx, wy, wz)` is Metal's
-//! threadgroup number `(wz · ny + wy) · nx + wx`, counted over Metal's group counts `region[1].xyz
-//! / (sx, sy, sz)` `x` fastest, in 64 bits ([`KernelDecl::folded`]); a workgroup past the last
-//! returns before the body as a whole ([`emit_entry`]). Its threadgroup and thread positions in the
-//! grid come from that count; its other grid builtins read the region record at
-//! `ReplayRegionAddress` (base 0, `MultiRegion` 1). An object function, always folded
-//! ([`DispatchPlan::draw_pieces`]), reads its draw's group counts at `GroupCountsAddress` (Metal's
+//! **Folded groups**. An object function runs its draw's group counts in pieces within the task
+//! stage's limits (`bind::mesh_arguments`), each a grid `(nx, ny, nz)` of Vulkan workgroups:
+//! workgroup `(wx, wy, wz)` of piece `DrawIndex` is Metal's threadgroup number `((wz · ny + wy) ·
+//! nx + wx) + DrawIndex · nx · ny · nz`, counted over Metal's group counts `x` fastest, in 64 bits
+//! ([`KernelDecl::folded`]); a workgroup past the last returns before the body as a whole
+//! ([`emit_entry`]). It reads its draw's group counts at `GroupCountsAddress` (Metal's
 //! `MTLDispatchThreadgroupsIndirectArguments`) and the rest of its region from its own
-//! `DispatchRegion` (`access::object_region`): its threadgroups per grid are the counts, and its
-//! threads per grid the counts times `L`, wrapping as Metal's do, or the region's grid where its
-//! draw states one (a draw of threads). So the counts need nothing beside them.
+//! `DispatchRegion` (`access::object_region`): its threadgroup and thread positions in the grid
+//! come from its count, its threadgroups per grid are the counts, and its threads per grid the
+//! counts times `L`, wrapping as Metal's do, or the region's grid where its draw states one (a draw
+//! of threads). So the counts need nothing beside them.
 //!
 //! **Facts.** Every kernel depends on `ThreadsPerThreadgroup` and `LocalSizeLimits`, and on
 //! `IndirectGroupCount` (any kernel may be dispatched indirectly, and the planner clamps
 //! GPU-written counts); a flattened kernel on `LocalSizeConstraint{multiple}` (the tier's subgroup
-//! size); a kernel reading grid builtins on `DispatchGrid`; a flat grid on `DispatchGrid` and
-//! `FlatGrid`; a folded variant on `DispatchGrid` and `FoldedGroups`; a kernel's
+//! size); a kernel reading grid builtins on `DispatchGrid`; an object function on
+//! `DispatchGrid` and `FoldedGroups`; a kernel's
 //! partial-threadgroups variant on `DispatchGrid` and `PartialThreadgroups`, and one that runs its
 //! grid in tiles on `GridTiles`. A threadgroup-memory length is a `ThreadgroupMemoryLength{index}`
 //! specialization ([`threadgroup_length`]), which the arena lowering declares through this module.
@@ -509,20 +491,12 @@ pub struct DispatchPlan {
     /// [`KernelBuiltin::follows_tile`] read the region's nominal size, and its thread index is
     /// `simdgroup · 32 + lane`.
     pub tile_sized: bool,
-    /// The kernel runs its grid flat (`LoweringInputs::flat_grid`).
-    pub flat_grid: bool,
-    /// With `flat_grid`, its threadgroups are the call's (`LoweringInputs::call_threadgroups`):
-    /// it counts its threads by `lin` and may read the lanes' builtins.
-    pub call_threadgroups: bool,
     /// The specialization keys of its threadgroup size and grid form: an object function's own, the
     /// kernel's for every other stage.
     pub keys: DispatchKeys,
-    /// The kernel folds Metal's group counts into its dispatch (`LoweringInputs::folded_groups`).
+    /// An object function: its draw's pieces each run `nx · ny · nz` of Metal's threadgroups, so
+    /// its threadgroup's number adds `DrawIndex · nx · ny · nz` ([`KernelDecl::folded`]).
     pub folded_groups: bool,
-    /// A folded object function: its draw's pieces each run `nx · ny · nz` of Metal's
-    /// threadgroups, so its threadgroup's number adds `DrawIndex · nx · ny · nz`
-    /// ([`KernelDecl::folded`]).
-    pub draw_pieces: bool,
     /// An object function, or a kernel under `LoweringInputs::partial_threadgroups`
     /// (`lower::mesh::plan_partial_groups`): where its region says so ([`NONUNIFORM`]), its
     /// threadgroup runs only the threads Metal's partial threadgroup has (the module docs). It
@@ -600,8 +574,8 @@ fn reads_region(b: KernelBuiltin, tile_sized: bool) -> bool {
 /// (`pipeline::compile::partition`, decided from its AIR), whose regions state their base on
 /// every dispatch (the module docs).
 fn grid_edge(cx: &SelectCx<'_>) -> bool {
-    use crate::pipeline::compile::partition::{partition, Partition};
-    cx.stage == crate::pipeline::sym::Stage::Kernel && partition(cx.entry) == Partition::Oblivious
+    cx.stage == crate::pipeline::sym::Stage::Kernel
+        && !crate::pipeline::compile::partition::observes(cx.entry)
 }
 
 /// Plan the kernel's dispatch under subgroup tier `tier`: the local-size form (flattened in the
@@ -670,9 +644,7 @@ pub fn plan_kernel(cx: &mut SelectCx<'_>, tier: Tier) -> Result<DispatchPlan, Er
     {
         cx.facts.insert(RuntimeFact::TileThreadgroup { tile_sized });
     }
-    let flat_grid = cx.inputs.flat_grid;
-    let call_threadgroups = flat_grid && cx.inputs.call_threadgroups;
-    let folded_groups = cx.inputs.folded_groups;
+    let folded_groups = cx.stage == crate::pipeline::sym::Stage::Object;
     cx.facts.insert(RuntimeFact::ThreadsPerThreadgroup);
     cx.facts.insert(RuntimeFact::LocalSizeLimits);
     cx.facts.insert(RuntimeFact::IndirectGroupCount);
@@ -688,16 +660,9 @@ pub fn plan_kernel(cx: &mut SelectCx<'_>, tier: Tier) -> Result<DispatchPlan, Er
             multiple: req.local_size_multiple,
         });
     }
-    // A flat grid reads the grid's size whatever builtins it reads, and so does a folded
-    // variant its group counts; the plans of both state their variant.
-    if multi_region || flat_grid || folded_groups {
+    // An object function reads its group counts whatever builtins it reads.
+    if multi_region || folded_groups {
         cx.facts.insert(RuntimeFact::DispatchGrid);
-    }
-    if flat_grid {
-        cx.facts.insert(RuntimeFact::FlatGrid);
-    }
-    if call_threadgroups {
-        cx.facts.insert(RuntimeFact::CallThreadgroups);
     }
     if folded_groups {
         cx.facts.insert(RuntimeFact::FoldedGroups);
@@ -728,11 +693,8 @@ pub fn plan_kernel(cx: &mut SelectCx<'_>, tier: Tier) -> Result<DispatchPlan, Er
         params,
         tile: crate::lower::access::tile::is_tile(cx),
         tile_sized,
-        flat_grid,
-        call_threadgroups,
         keys: SpecKey::dispatch_keys(cx.stage),
         folded_groups,
-        draw_pieces: folded_groups && cx.stage == crate::pipeline::sym::Stage::Object,
         partial_groups,
         grid_edge,
         pinned_subgroup_size,
@@ -772,32 +734,12 @@ pub fn emit_entry(cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>) -> BResult<
     if plan.private_arena {
         cx.arena_slot(fb)?;
     }
-    // A flat grid's invocation past the grid's last thread returns before the body. Its position
-    // is derived here once, with the test, and is the `thread_position_in_grid` every parameter
-    // reads: a second derivation would repeat the divisions in a construct of its own, which the
-    // driver does not merge with this one. So is a grid edge's.
-    let mut tested_position = None;
-    if plan.flat_grid {
-        let decl: &crate::lower::emit::Declared = cx.decl;
-        let Some(decl) = decl.families.dispatch.kernel.as_ref() else {
-            return Err(cx.fail("a flat grid without its kernel's declarations"));
-        };
-        let (pos, inside) =
-            decl.flat(fb, &mut |fb| cx.push_field(fb, PushField::DispatchRegion))?;
-        tested_position = Some(pos);
-        let past = fb.unary(UnOp::LogicalNot, inside)?;
-        let leave: ArmFn<'_, ()> = Box::new(|fb, _| {
-            fb.ret(None)?;
-            Ok(ArmEnd::Exits)
-        });
-        fb.if_(&mut (), past, leave, None)?;
-    }
-    // A folded variant's workgroup past Metal's last threadgroup returns before the body, as a
+    // An object function's workgroup past Metal's last threadgroup returns before the body, as a
     // whole: the test reads only workgroup-uniform values.
     if plan.folded_groups {
         let decl: &crate::lower::emit::Declared = cx.decl;
         let Some(decl) = decl.families.dispatch.kernel.as_ref() else {
-            return Err(cx.fail("folded groups without its kernel's declarations"));
+            return Err(cx.fail("folded groups without the function's declarations"));
         };
         let (_, inside) =
             decl.folded(fb, &mut |fb| cx.push_field(fb, PushField::DispatchRegion))?;
@@ -867,7 +809,7 @@ pub fn emit_entry(cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>) -> BResult<
         else {
             return Err(cx.fail(format!("dispatch parameter {} is out of range", p.param)));
         };
-        let x = param_value(cx, fb, b, tested_position)?;
+        let x = param_value(cx, fb, b)?;
         cx.hold(v, x);
     }
     Ok(())
@@ -879,7 +821,6 @@ fn param_value(
     cx: &mut EmitCx<'_>,
     fb: &mut FunctionBuilder<'_>,
     b: &ParamBinding,
-    tested_position: Option<SValue>,
 ) -> BResult<SValue> {
     let (plan, decl): (&Plan, &crate::lower::emit::Declared) = (cx.plan, cx.decl);
     let planned = plan
@@ -891,16 +832,9 @@ fn param_value(
     let (Some(p), Some(decl)) = (planned, decl) else {
         return Err(cx.fail(format!("parameter {} has no dispatch value", b.param)));
     };
-    // A flat grid derives the grid's builtins alone, and of the call's threadgroups the lanes'.
-    if decl.flat_grid && !decl.flat_reads(p.builtin) {
-        return Err(cx.fail(format!("parameter {} is not a flat grid's", b.param)));
-    }
-    let raw = match (p.builtin, tested_position) {
-        (KernelBuiltin::ThreadPositionInGrid, Some(pos)) if decl.flat_grid || decl.grid_edge => pos,
-        _ => decl.value(fb, p.builtin, &mut |fb| {
-            cx.push_field(fb, PushField::DispatchRegion)
-        })?,
-    };
+    let raw = decl.value(fb, p.builtin, &mut |fb| {
+        cx.push_field(fb, PushField::DispatchRegion)
+    })?;
     match project(fb, raw, p.projection)? {
         Some(x) => Ok(x),
         None => Err(cx.fail(format!("parameter {} has no projection", b.param))),
@@ -971,13 +905,8 @@ pub struct KernelDecl {
     tile: bool,
     /// The tile function's threadgroup is the tile ([`DispatchPlan::tile_sized`]).
     tile_sized: bool,
-    /// The kernel runs its grid flat ([`KernelDecl::flat`]).
-    flat_grid: bool,
-    /// Of the call's threadgroups ([`DispatchPlan::call_threadgroups`]).
-    call_threadgroups: bool,
-    /// The kernel folds Metal's group counts into its dispatch ([`KernelDecl::folded`]).
-    folded_groups: bool,
-    /// A folded object function's `DrawIndex`, its draw's piece ([`DispatchPlan::draw_pieces`]).
+    /// An object function's `DrawIndex`, its draw's piece, with which it folds Metal's group counts
+    /// into its draw ([`DispatchPlan::folded_groups`], [`KernelDecl::folded`]).
     draw_index: Option<GlobalId>,
     uvec3: TypeId,
     /// `sx, sy, sz`.
@@ -1062,22 +991,13 @@ struct Needs {
 impl Needs {
     fn of(dp: &DispatchPlan) -> Needs {
         use KernelBuiltin as K;
-        // A flat grid counts its threads from its threadgroup's position and its own.
-        if dp.flat_grid {
-            return Needs {
-                lin: true,
-                local_pos: false,
-                workgroup_id: true,
-                num_workgroups: true,
-            };
-        }
         let has = |b| dp.builtins.contains(b);
         // A grid edge tests every invocation's position in the grid, whatever builtins it reads.
         let local_pos =
             has(K::ThreadPositionInThreadgroup) || has(K::ThreadPositionInGrid) || dp.grid_edge;
         // A partial object threadgroup counts its threads from its position and its own `lin`.
         let partial = dp.partial_groups;
-        // A folded variant counts its threadgroup from its workgroup's position and the
+        // An object function counts its threadgroup from its workgroup's position and the
         // dispatch's size, whatever builtins it reads.
         let folded = dp.folded_groups;
         // A tile function derives its position from `lin` in every tier.
@@ -1318,15 +1238,12 @@ impl KernelDecl {
         };
         let needs = Needs::of(dp);
         let flat = dp.local_size == LocalSizeForm::Flat;
-        // A flat grid counts its threads by `LocalInvocationIndex` in either form: it reads no
-        // simdgroup. One of the call's threadgroups counts them by `lin`, its simdgroups' lanes.
-        let by_index = dp.flat_grid && !dp.call_threadgroups;
-        // A grid tile counts by `LocalInvocationIndex` in either form too, and a deep
+        // A grid tile counts by `LocalInvocationIndex` in either form, and a deep
         // threadgroup's position is unflattened from it.
-        let index = (needs.lin && (!flat || by_index || dp.grid_edge))
+        let index = (needs.lin && (!flat || dp.grid_edge))
             || (needs.local_pos && deep.is_some())
             || dp.private_arena;
-        let subgroups = needs.lin && flat && !by_index && !dp.grid_edge;
+        let subgroups = needs.lin && flat && !dp.grid_edge;
         use crate::spv::BuiltIn as B;
         let mut var = |on: bool, b: crate::spv::BuiltIn, ty: TypeId| -> BResult<Option<GlobalId>> {
             if on {
@@ -1343,10 +1260,7 @@ impl KernelDecl {
             form: dp.local_size,
             tile: dp.tile,
             tile_sized: dp.tile_sized,
-            flat_grid: dp.flat_grid,
-            call_threadgroups: dp.call_threadgroups,
-            folded_groups: dp.folded_groups,
-            draw_index: var(dp.draw_pieces, B::DrawIndex, u32_)?,
+            draw_index: var(dp.folded_groups, B::DrawIndex, u32_)?,
             uvec3,
             size,
             workgroup,
@@ -1585,9 +1499,9 @@ impl KernelDecl {
         let flagged = fb.binary(BinOp::INotEqual, flag, zero)?;
         let no = Self::flag(fb, false)?;
         let partial = fb.select(mr, flagged, no)?;
-        // The threadgroup's position and `L`: a folded variant's from its count (its local size
-        // is `L`), every other's from its region.
-        let (group, l) = if self.folded_groups {
+        // The threadgroup's position and `L`: an object function's from its count, every other's
+        // from its region.
+        let (group, l) = if self.draw_index.is_some() {
             (self.folded(fb, region)?.0, self.nominal(fb, region)?)
         } else {
             let (base, l) = self.region(fb, region)?;
@@ -1838,20 +1752,6 @@ impl KernelDecl {
         fb.binary(BinOp::IAdd, base, within)
     }
 
-    /// Whether a flat grid derives builtin `b`: the grid's position and size, and, of the call's
-    /// threadgroups ([`DispatchPlan::call_threadgroups`]), a lane's index in its simdgroup or
-    /// quadgroup and the simdgroup's width, which its `lin` answers as Metal's threadgroup does.
-    fn flat_reads(&self, b: KernelBuiltin) -> bool {
-        use KernelBuiltin as K;
-        match b {
-            K::ThreadPositionInGrid | K::ThreadsPerGrid => true,
-            K::ThreadIndexInSimdgroup | K::ThreadIndexInQuadgroup | K::ThreadsPerSimdgroup => {
-                self.call_threadgroups
-            }
-            _ => false,
-        }
-    }
-
     /// `thread_index_in_threadgroup`: `lin`, or a tile function's index of its position
     /// ([`Self::tile_index`]), but `lin` where its threadgroup is the tile.
     fn thread_index(&self, fb: &mut FunctionBuilder<'_>) -> BResult<SValue> {
@@ -1926,238 +1826,16 @@ impl KernelDecl {
         fb.binary(BinOp::INotEqual, any, zero)
     }
 
-    /// A flat grid's thread position in the grid (a `uvec3`) and whether the invocation is inside
-    /// the grid: its index `((wz · ny + wy) · nx + wx) · N + LocalInvocationIndex` over the
-    /// dispatch (`lin` for the call's threadgroups, [`Self::lin`]), with `N = sx·sy·sz`, counted
-    /// over `threads_per_grid` (`region[1].xyz`) `x` fastest. Inside the grid each axis's position
-    /// is below its size, so it fits its `u32`; past it the position is unused.
-    ///
-    /// Three arms, each chosen by values uniform over the workgroup, so a workgroup takes one:
-    ///
-    /// - a workgroup with `wy = wz = 0` (group `wx`) whose last index `wx·N + N - 1` is below
-    ///   2^32 counts in 32 bits from `wx·N`, its test and start read from the workgroup's id and
-    ///   `N` alone (every workgroup of a dispatch whose groups fit along `x`);
-    /// - any other, of a dispatch of at most 2^32 invocations (`nx · ny · nz · N <= 2^32`, so
-    ///   every index is below 2^32), counts in 32 bits from `((wz · ny + wy) · nx + wx) · N`;
-    /// - past that the index is 64-bit and divided by [`Self::divmod_64_by_32`].
-    ///
-    /// Devices without a 64-bit divider (Intel's) lower each 64-bit division to a long software
-    /// sequence per invocation. ANV (Mesa 26.2) also compiles a whole kernel at SIMD8 while
-    /// 64-bit `OpUDiv`/`OpUMod` sit in any arm of it, and merges `NumWorkgroups` from two sources
-    /// per invocation: the first arm reads neither.
-    fn flat(
-        &self,
-        fb: &mut FunctionBuilder<'_>,
-        region: &mut RegionFn<'_>,
-    ) -> BResult<(SValue, SValue)> {
-        let u64_ = fb.module().ty(Type::Int {
-            width: 64,
-            signed: false,
-        })?;
-        let u32_ = fb.module().ty(Type::Int {
-            width: 32,
-            signed: false,
-        })?;
-        let wg = self.load(fb, self.workgroup_id)?;
-        let groups = self.load(fb, self.num_workgroups)?;
-        let lin = match self.call_threadgroups {
-            true => self.lin(fb)?,
-            false => self.load(fb, self.local_index)?,
-        };
-        let s = self.size3(fb)?;
-        let n = Self::volume(fb, s)?;
-        let r = region(fb)?;
-        let grid = fb.composite_extract(r, &[1])?;
-        let part = |fb: &mut FunctionBuilder<'_>, v: SValue| -> BResult<[SValue; 3]> {
-            Ok([
-                fb.composite_extract(v, &[0])?,
-                fb.composite_extract(v, &[1])?,
-                fb.composite_extract(v, &[2])?,
-            ])
-        };
-        let [wx, wy, wz] = part(fb, wg)?;
-        let [nx, ny, nz] = part(fb, groups)?;
-        let [gx, gy, gz] = part(fb, grid)?;
-        let w = |fb: &mut FunctionBuilder<'_>, v: SValue| fb.convert(ConvOp::UConvert, v, u64_);
-        let limit = fb.module().constant(Constant::Scalar {
-            ty: u64_,
-            bits: ConstBits(1 << 32),
-        })?;
-        let limit = fb.module().const_value(limit)?;
-        // A workgroup of the first row and layer (`wy = wz = 0`, every workgroup of a dispatch
-        // whose groups fit along `x`) is group `wx`, whatever the counts: when its last index
-        // `wx·N + N - 1` is below 2^32 its indices are counted in 32 bits from `wx·N`. The test
-        // and `wx·N` read only the workgroup's id and the threadgroup size, values the driver
-        // holds once per hardware thread, not per invocation; the counts (`NumWorkgroups`) a
-        // driver may merge per invocation are read only past it.
-        let (wx64, n64) = (w(fb, wx)?, w(fb, n)?);
-        let row = fb.binary(BinOp::BitwiseOr, wy, wz)?;
-        let zero = Self::k(fb, 0)?;
-        let first_row = fb.binary(BinOp::IEqual, row, zero)?;
-        let start = fb.binary(BinOp::IMul, wx64, n64)?;
-        let end = fb.binary(BinOp::IAdd, start, n64)?;
-        let below = fb.binary(BinOp::ULessThanEqual, end, limit)?;
-        let row_fits = fb.binary(BinOp::LogicalAnd, first_row, below)?;
-        let first: ArmFn<'_, ()> = Box::new(move |fb, _| {
-            let first = fb.convert(ConvOp::UConvert, start, u32_)?;
-            let index = fb.binary(BinOp::IAdd, first, lin)?;
-            let x = fb.binary(BinOp::UMod, index, gx)?;
-            let row = fb.binary(BinOp::UDiv, index, gx)?;
-            let y = fb.binary(BinOp::UMod, row, gy)?;
-            let z = fb.binary(BinOp::UDiv, row, gy)?;
-            let inside = fb.binary(BinOp::ULessThan, z, gz)?;
-            Ok(ArmEnd::FallThrough(vec![x, y, z, inside]))
-        });
-        let narrow: ArmFn<'_, ()> = Box::new(move |fb, _| {
-            let group = fb.binary(BinOp::IMul, wz, ny)?;
-            let group = fb.binary(BinOp::IAdd, group, wy)?;
-            let group = fb.binary(BinOp::IMul, group, nx)?;
-            let group = fb.binary(BinOp::IAdd, group, wx)?;
-            let first = fb.binary(BinOp::IMul, group, n)?;
-            let index = fb.binary(BinOp::IAdd, first, lin)?;
-            let x = fb.binary(BinOp::UMod, index, gx)?;
-            let row = fb.binary(BinOp::UDiv, index, gx)?;
-            let y = fb.binary(BinOp::UMod, row, gy)?;
-            let z = fb.binary(BinOp::UDiv, row, gy)?;
-            let inside = fb.binary(BinOp::ULessThan, z, gz)?;
-            Ok(ArmEnd::FallThrough(vec![x, y, z, inside]))
-        });
-        let wide: ArmFn<'_, ()> = Box::new(move |fb, _| {
-            let w = |fb: &mut FunctionBuilder<'_>, v: SValue| fb.convert(ConvOp::UConvert, v, u64_);
-            let (wx, wy, wz) = (w(fb, wx)?, w(fb, wy)?, w(fb, wz)?);
-            let (nx, ny, n, lin) = (w(fb, nx)?, w(fb, ny)?, w(fb, n)?, w(fb, lin)?);
-            let group = fb.binary(BinOp::IMul, wz, ny)?;
-            let group = fb.binary(BinOp::IAdd, group, wy)?;
-            let group = fb.binary(BinOp::IMul, group, nx)?;
-            let group = fb.binary(BinOp::IAdd, group, wx)?;
-            let first = fb.binary(BinOp::IMul, group, n)?;
-            let index = fb.binary(BinOp::IAdd, first, lin)?;
-            let lo = fb.convert(ConvOp::UConvert, index, u32_)?;
-            let thirty_two = Self::k(fb, 32)?;
-            let hi = fb.binary(BinOp::ShiftRightLogical, index, thirty_two)?;
-            let hi = fb.convert(ConvOp::UConvert, hi, u32_)?;
-            let (row_lo, row_hi, x) = Self::divmod_64_by_32(fb, [lo, hi], gx)?;
-            let (z_lo, z_hi, y) = Self::divmod_64_by_32(fb, [row_lo, row_hi], gy)?;
-            // `z < gz` in 64 bits; the position's `z` is its low word, as the conversion was.
-            let zero = Self::k(fb, 0)?;
-            let small = fb.binary(BinOp::IEqual, z_hi, zero)?;
-            let below = fb.binary(BinOp::ULessThan, z_lo, gz)?;
-            let inside = fb.binary(BinOp::LogicalAnd, small, below)?;
-            Ok(ArmEnd::FallThrough(vec![x, y, z_lo, inside]))
-        });
-        // Any other workgroup: whether every invocation's index fits in 32 bits, `a = nx·ny`,
-        // `b = a·nz`, `c = b·N` in 64 bits, each at most 2^32. While `a` and `b` are, the next
-        // product cannot wrap (`nz`, `N` < 2^32); a product past a failed test is not read.
-        let rest: ArmFn<'_, ()> = Box::new(move |fb, _| {
-            let w = |fb: &mut FunctionBuilder<'_>, v: SValue| fb.convert(ConvOp::UConvert, v, u64_);
-            let (nx64, ny64, nz64) = (w(fb, nx)?, w(fb, ny)?, w(fb, nz)?);
-            let a = fb.binary(BinOp::IMul, nx64, ny64)?;
-            let b = fb.binary(BinOp::IMul, a, nz64)?;
-            let c = fb.binary(BinOp::IMul, b, n64)?;
-            let fa = fb.binary(BinOp::ULessThanEqual, a, limit)?;
-            let fbb = fb.binary(BinOp::ULessThanEqual, b, limit)?;
-            let fc = fb.binary(BinOp::ULessThanEqual, c, limit)?;
-            let fits = fb.binary(BinOp::LogicalAnd, fa, fbb)?;
-            let fits = fb.binary(BinOp::LogicalAnd, fits, fc)?;
-            let merged = fb.if_(&mut (), fits, narrow, Some(wide))?.0;
-            Ok(ArmEnd::FallThrough(merged))
-        });
-        let merged = fb.if_(&mut (), row_fits, first, Some(rest))?.0;
-        let [x, y, z, inside] = merged[..] else {
-            return Err(crate::spirv::error::BuildError::Dangling(
-                crate::spirv::error::Dangling::Value(SValue::new(u32::MAX)),
-            ));
-        };
-        let pos = fb.composite_construct(self.uvec3, &[x, y, z])?;
-        Ok((pos, inside))
-    }
-
-    /// The quotient (low word, high word) and remainder of the `u64` `n` (`[low, high]`) by the
-    /// `u32` `d` (not 0), in 32-bit operations: `hi / d` and `r = hi % d` (so `r < d`), then 32
-    /// restoring steps over the low word's bits, highest first, each `r = 2r + bit` and, when
-    /// that is at least `d`, `r -= d` and the step's quotient bit set. `2r + bit < 2d < 2^33`: its
-    /// bit 32 (`r`'s top bit before the shift) is the carry, and with it set the value is past `d`
-    /// and `2r + bit - d < d` is exact modulo 2^32. The loop asks the driver not to unroll it.
-    ///
-    /// The flat variant's 64-bit arm divides by it rather than by a 64-bit `OpUDiv`/`OpUMod`:
-    /// lowered on a device without a 64-bit divider (Intel's), four of those made the arm so large
-    /// that the whole kernel compiled at a narrower SIMD width (SIMD8 for SIMD16 on ANV, Mesa
-    /// 26.2), though the arm runs only past 2^32 invocations.
-    fn divmod_64_by_32(
-        fb: &mut FunctionBuilder<'_>,
-        [lo, hi]: [SValue; 2],
-        d: SValue,
-    ) -> BResult<(SValue, SValue, SValue)> {
-        use crate::spirv::builder::constructs::{LoopFn, LoopSpec};
-        let u32_ = fb.module().ty(Type::Int {
-            width: 32,
-            signed: false,
-        })?;
-        let q_hi = fb.binary(BinOp::UDiv, hi, d)?;
-        let r0 = fb.binary(BinOp::UMod, hi, d)?;
-        let [r, q, i] = [
-            fb.local_var(u32_, None)?,
-            fb.local_var(u32_, None)?,
-            fb.local_var(u32_, None)?,
-        ];
-        let [r, q, i] = [fb.var_ptr(r)?, fb.var_ptr(q)?, fb.var_ptr(i)?];
-        let zero = Self::k(fb, 0)?;
-        let steps = Self::k(fb, 32)?;
-        fb.store(r, r0, MemAccess::default())?;
-        fb.store(q, zero, MemAccess::default())?;
-        fb.store(i, steps, MemAccess::default())?;
-        let body: LoopFn<'_, ()> = Box::new(move |fb, cx, lc| {
-            let k = fb.load(i, MemAccess::default())?;
-            let zero = Self::k(fb, 0)?;
-            let done = fb.binary(BinOp::IEqual, k, zero)?;
-            let exit: ArmFn<'_, ()> = Box::new(move |fb, _| {
-                lc.break_(fb)?;
-                Ok(ArmEnd::Exits)
-            });
-            fb.if_(cx, done, exit, None)?;
-            let one = Self::k(fb, 1)?;
-            let k = fb.binary(BinOp::ISub, k, one)?;
-            let rv = fb.load(r, MemAccess::default())?;
-            let qv = fb.load(q, MemAccess::default())?;
-            let bit = fb.binary(BinOp::ShiftRightLogical, lo, k)?;
-            let bit = fb.binary(BinOp::BitwiseAnd, bit, one)?;
-            let top = Self::k(fb, 31)?;
-            let carry = fb.binary(BinOp::ShiftRightLogical, rv, top)?;
-            let carry = fb.binary(BinOp::INotEqual, carry, zero)?;
-            let twice = fb.binary(BinOp::ShiftLeftLogical, rv, one)?;
-            let twice = fb.binary(BinOp::BitwiseOr, twice, bit)?;
-            let reaches = fb.binary(BinOp::UGreaterThanEqual, twice, d)?;
-            let take = fb.binary(BinOp::LogicalOr, carry, reaches)?;
-            let less = fb.binary(BinOp::ISub, twice, d)?;
-            let rv = fb.select(take, less, twice)?;
-            let place = fb.binary(BinOp::ShiftLeftLogical, one, k)?;
-            let place = fb.select(take, place, zero)?;
-            let qv = fb.binary(BinOp::BitwiseOr, qv, place)?;
-            fb.store(r, rv, MemAccess::default())?;
-            fb.store(q, qv, MemAccess::default())?;
-            fb.store(i, k, MemAccess::default())
-        });
-        let spec = LoopSpec {
-            exit_sel: None,
-            unrolling: crate::spirv::ir::Unrolling::DontUnroll,
-        };
-        fb.loop_(&mut (), spec, body)?;
-        let q_lo = fb.load(q, MemAccess::default())?;
-        let rem = fb.load(r, MemAccess::default())?;
-        Ok((q_lo, q_hi, rem))
-    }
-
-    /// A folded variant's threadgroup position in the Metal grid (a `uvec3`) and whether its
-    /// workgroup is one of Metal's threadgroups: the workgroup's index `(wz · ny + wy) · nx + wx`
-    /// over the dispatch (plus `DrawIndex · nx · ny · nz` for a folded object function, whose
-    /// draw's pieces each run that many), counted over Metal's group counts `x` fastest, all in 64
-    /// bits. A kernel's counts are `threads_per_grid / (sx, sy, sz)` (`region[1].xyz`); a folded
-    /// object function's are its draw's counts, read at `GroupCountsAddress` into `region[0].xyz`,
-    /// which no folded variant reads as a base (`access::object_region`), since its threads per
-    /// grid are Metal's, wrapped to 32 bits. Every value it reads is the workgroup's, so the whole workgroup
-    /// is inside or past. Inside the grid each axis's position is below its
-    /// count, so it fits its `u32`; past it the position is unused. A count of zero runs no
-    /// workgroup (the preprocess writes a zero dispatch), so no running invocation divides by it.
+    /// An object function's threadgroup position in the Metal grid (a `uvec3`) and whether its
+    /// workgroup is one of Metal's threadgroups: the workgroup's index `(wz · ny + wy) · nx + wx +
+    /// DrawIndex · nx · ny · nz` over the draw, whose pieces each run `nx · ny · nz`, counted over
+    /// Metal's group counts `x` fastest, all in 64 bits. The counts are read at
+    /// `GroupCountsAddress` into `region[0].xyz`, which no object function reads as a base
+    /// (`access::object_region`), since its threads per grid are Metal's, wrapped to 32 bits. Every
+    /// value it reads is the workgroup's, so the whole workgroup is inside or past. Inside the grid
+    /// each axis's position is below its count, so it fits its `u32`; past it the position is
+    /// unused. A count of zero runs no workgroup (the draw's counts are zero), so no running
+    /// invocation divides by it.
     fn folded(
         &self,
         fb: &mut FunctionBuilder<'_>,
@@ -2178,30 +1856,15 @@ impl KernelDecl {
         let index = fb.binary(BinOp::IMul, wz, ny)?;
         let index = fb.binary(BinOp::IAdd, index, wy)?;
         let index = fb.binary(BinOp::IMul, index, nx)?;
-        let mut index = fb.binary(BinOp::IAdd, index, wx)?;
-        if let Some(draw) = self.draw_index {
-            let piece = fb.module().global_value(draw)?;
-            let piece = fb.load(piece, MemAccess::default())?;
-            let piece = fb.convert(ConvOp::UConvert, piece, u64_)?;
-            let nz = wide(fb, dispatched, 2)?;
-            let size = fb.binary(BinOp::IMul, nx, ny)?;
-            let size = fb.binary(BinOp::IMul, size, nz)?;
-            let first = fb.binary(BinOp::IMul, piece, size)?;
-            index = fb.binary(BinOp::IAdd, index, first)?;
-        }
-        let r = region(fb)?;
-        let counts = match self.draw_index {
-            Some(_) => {
-                let runs = fb.composite_extract(r, &[0])?;
-                fb.vector_shuffle(runs, runs, &[0, 1, 2])?
-            }
-            None => {
-                let threads = fb.composite_extract(r, &[1])?;
-                let threads = fb.vector_shuffle(threads, threads, &[0, 1, 2])?;
-                let s = self.size3(fb)?;
-                fb.binary(BinOp::UDiv, threads, s)?
-            }
-        };
+        let index = fb.binary(BinOp::IAdd, index, wx)?;
+        let piece = self.load(fb, self.draw_index)?;
+        let piece = fb.convert(ConvOp::UConvert, piece, u64_)?;
+        let nz = wide(fb, dispatched, 2)?;
+        let size = fb.binary(BinOp::IMul, nx, ny)?;
+        let size = fb.binary(BinOp::IMul, size, nz)?;
+        let first = fb.binary(BinOp::IMul, piece, size)?;
+        let index = fb.binary(BinOp::IAdd, index, first)?;
+        let counts = self.object_counts(fb, region)?;
         let [cx, cy, cz] = [
             wide(fb, counts, 0)?,
             wide(fb, counts, 1)?,
@@ -2224,7 +1887,7 @@ impl KernelDecl {
         Ok((pos, inside))
     }
 
-    /// A folded object function's group counts: its region's first `xyz`
+    /// An object function's group counts: its region's first `xyz`
     /// (`access::object_region`, which reads them at the draw's `GroupCountsAddress`).
     fn object_counts(
         &self,
@@ -2283,9 +1946,8 @@ impl KernelDecl {
             let n = Self::k(fb, n)?;
             fb.binary(op, a, n)
         };
-        // A folded variant's: its threadgroup's position unfolded from its workgroup's; every other
-        // grid builtin reads the region record (`MultiRegion` 1).
-        if self.folded_groups {
+        // An object function's: its threadgroup's position unfolded from its workgroup's.
+        if self.draw_index.is_some() {
             match b {
                 K::ThreadgroupPositionInGrid => return Ok(self.folded(fb, region)?.0),
                 K::ThreadPositionInGrid => {
@@ -2295,14 +1957,11 @@ impl KernelDecl {
                     let pos = self.local_pos(fb, region)?;
                     return fb.binary(BinOp::IAdd, first, pos);
                 }
-                // A folded object function's grid is its draw's group counts (`region[0].xyz`,
-                // read at their address), and its threads per grid the counts times `L`, wrapping
-                // as Metal's do, or the region's grid where its draw states one (a draw of
-                // threads).
-                K::ThreadgroupsPerGrid if self.draw_index.is_some() => {
-                    return self.object_counts(fb, region);
-                }
-                K::ThreadsPerGrid if self.draw_index.is_some() => {
+                // Its grid is its draw's group counts (`region[0].xyz`, read at their address), and
+                // its threads per grid the counts times `L`, wrapping as Metal's do, or the
+                // region's grid where its draw states one (a draw of threads).
+                K::ThreadgroupsPerGrid => return self.object_counts(fb, region),
+                K::ThreadsPerGrid => {
                     let counts = self.object_counts(fb, region)?;
                     let l = self.nominal(fb, region)?;
                     let whole = fb.binary(BinOp::IMul, counts, l)?;
@@ -2310,18 +1969,6 @@ impl KernelDecl {
                         Some((mr, t)) => fb.select(mr, t, whole),
                         None => Ok(whole),
                     };
-                }
-                _ => {}
-            }
-        }
-        // A flat grid's: its position, and the region record's grid.
-        if self.flat_grid {
-            match b {
-                K::ThreadPositionInGrid => return Ok(self.flat(fb, region)?.0),
-                K::ThreadsPerGrid => {
-                    let r = region(fb)?;
-                    let r1 = fb.composite_extract(r, &[1])?;
-                    return fb.vector_shuffle(r1, r1, &[0, 1, 2]);
                 }
                 _ => {}
             }
