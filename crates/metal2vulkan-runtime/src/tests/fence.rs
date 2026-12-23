@@ -6,7 +6,8 @@
 //! submit thread holds in a group, a wait with nothing for the GPU completes after it, and so does
 //! a wait held at an event while an update committed after it is held so, a render encoder's
 //! wait among them, and a wait on the update of a command buffer abandoned after that part of it
-//! joined a group; a wait does not wait for an update held at an event wait or behind an
+//! joined a group, or that waits for room unscheduled, a later part of it waiting for an event; a
+//! wait does not wait for an update held at an event wait or behind an
 //! uncommitted enqueue, as on an M3 Max, nor on a fence never updated.
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
@@ -14,7 +15,7 @@ mod on_device {
     use crate::submit::{GROUP_RUN, IN_FLIGHT};
     use crate::tests::blit::on_device::settled;
     use crate::tests::command::on_device::{
-        behind_busy, each_device, finished, two_queues, within, word, BODY_RUN,
+        behind_busy, each_device, finished, two_queues, within, word, Busy, BODY_RUN,
     };
     use crate::tests::draw::on_device::{pass, target};
     use crate::tests::labels::Label;
@@ -361,6 +362,60 @@ mod on_device {
             };
             let log = two_queues(name, &device, (true, 2), encode, |_, _| {});
             assert_eq!(log, [0, 1, 2, 3, 6, 4], "{name}: the one run before each");
+        });
+    }
+
+    /// An update on queue A in a command buffer that waits for room and is not scheduled for it, as
+    /// it goes on past a wait for an event's value that nothing set: a wait on queue B, committed
+    /// after it, runs after the update all the same. B has nothing in flight; or it has no room
+    /// either, and its command buffer, which signals an event, is scheduled while it waits for
+    /// room, which B then has before A.
+    #[test]
+    fn every_device_orders_a_wait_after_an_update_for_room_whose_later_part_waits_for_an_event() {
+        each_device(Label::FenceRoomUnscheduled, |name, _, device| {
+            for full in [false, true] {
+                let (written, copy) = written_and_copy(&device);
+                let (rest, _) = written_and_copy(&device);
+                let fence = device.new_fence();
+                let [asks, answers, after] =
+                    [(); 3].map(|()| device.new_shared_event().expect("a shared event"));
+                let a = device.new_command_queue(8).expect("a queue");
+                let b = device.new_command_queue(8).expect("a queue");
+                let mut busy = Busy::new(&device);
+                for queue in [&b, &b, &a, &a].into_iter().skip(if full { 0 } else { 2 }) {
+                    busy.commit(name, queue);
+                }
+
+                let updater = a.command_buffer().expect("a command buffer");
+                let mut blit = updater.blit_command_encoder().expect("an encoder");
+                blit.fill_buffer(&written, 0..64, 0x5a).expect("a fill");
+                blit.update_fence(&fence).expect("an update");
+                blit.end_encoding();
+                (updater.encode_signal_event(asks.as_event(), 1)).expect("an event's signal");
+                (updater.encode_wait_for_event(answers.as_event(), 1)).expect("an event's wait");
+                let mut blit = updater.blit_command_encoder().expect("an encoder");
+                blit.fill_buffer(&rest, 0..64, 1).expect("a fill");
+                blit.end_encoding();
+                updater.commit().expect("a commit");
+                within(name, || device.core().work.taken_in());
+
+                let waiter = wait(&b, &written, &copy, &fence, None);
+                if full {
+                    (waiter.encode_signal_event(after.as_event(), 1)).expect("an event's signal");
+                }
+                waiter.commit().expect("a commit");
+                staged(name, &waiter);
+                busy.open();
+                finished(name, &waiter);
+                assert_eq!(
+                    word(&copy),
+                    0x5a5a_5a5a,
+                    "{name}: the wait reads the fill, B full: {full}"
+                );
+                answers.set_signaled_value(1);
+                finished(name, &updater);
+                assert_eq!(updater.error(), None, "{name}");
+            }
         });
     }
 

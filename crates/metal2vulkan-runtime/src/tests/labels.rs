@@ -626,6 +626,7 @@ labels! {
     FenceHeld = "fence_held",
     FenceNeverUpdated = "fence_never_updated",
     FenceRoom = "fence_room",
+    FenceRoomUnscheduled = "fence_room_unscheduled",
     Fences = "fences",
     Fetch = "fetch",
     FetchA8 = "fetch_a8",
