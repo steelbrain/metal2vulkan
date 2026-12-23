@@ -125,13 +125,6 @@ pub struct DispatchVariant {
     lengths: Lengths,
 }
 
-impl DispatchVariant {
-    /// Its `VkPipeline`'s key among its kernel's variants.
-    fn key(&self) -> Key<'_> {
-        (self.local, &self.lengths, self.module == Module::Tiles)
-    }
-}
-
 #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
 impl ComputePipelineState {
     /// For the tests: the kernel function the state keeps, none for a kernel the consumer
@@ -421,17 +414,6 @@ impl Numbered {
     }
 }
 
-/// Which of a content's variants, each lowered with the state.
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Which {
-    /// [`Compiled::emulated`].
-    Emulated,
-    /// [`Form::Sized`]'s partial-threadgroups variant.
-    Partial,
-    /// [`Compiled::emulated_partial`], where it is made.
-    EmulatedPartial,
-}
-
 /// Who meets a variant made at its first need ([`Compiled::emulated_partial_kernel`]): a
 /// consumer's [`ComputePipelineState::prepare_dispatch`] or a dispatch, which make it from their
 /// state's descriptor (`None` for a kernel the consumer compiled), or a key's reader (the state's
@@ -565,16 +547,9 @@ pub(crate) enum Form {
     /// The kernel observes its partition: a dispatch runs at its own threadgroup size, and a
     /// `dispatchThreads` grid that is not a whole number of threadgroups on the
     /// partial-threadgroups variant (`partial`), lowered with the state where the content has a
-    /// function to lower it from.
-    Sized { partial: Partial },
-}
-
-/// An observing kernel's partial-threadgroups variant ([`Form::Sized`]).
-pub(crate) enum Partial {
-    /// The variant, lowered with the state beside the plain module, which is the content's.
-    Beside(Box<Lowered>),
-    /// The content has no function to lower the variant from.
-    Absent,
+    /// function to lower it from, beside the plain module, which is the content's; none where it
+    /// has not.
+    Sized { partial: Option<Box<Lowered>> },
 }
 
 /// One translated module of a state, its interface, and the `VkPipeline`s made of it so far.
@@ -628,7 +603,7 @@ const LISTED_VARIANTS: usize = 56;
 /// made, so makes of different variants run at once and one variant is made once at a time.
 #[derive(Default)]
 struct Variants {
-    cells: [OnceLock<(Variant, Twins)>; VARIANT_CELLS],
+    cells: [OnceLock<(DispatchVariant, Twins)>; VARIANT_CELLS],
     more: Mutex<More>,
     /// Signalled when a make ends, made or failed: a dispatch waiting for its pending variant
     /// looks again.
@@ -657,7 +632,7 @@ struct Making {
 /// taken only under the list's lock, so a variant the lock finds with the list's count alone is
 /// idle, and stays idle while the lock is held.
 pub(crate) struct Listed {
-    variant: Variant,
+    variant: DispatchVariant,
     pipeline: Twins,
 }
 
@@ -721,26 +696,23 @@ impl Twins {
 }
 
 impl More {
-    fn pending(&self, key: Key<'_>) -> Option<usize> {
-        (self.pending.iter()).position(|making| making.variant.key() == key)
+    fn pending(&self, key: &DispatchVariant) -> Option<usize> {
+        (self.pending.iter()).position(|making| making.variant == *key)
     }
 
     /// Where the list holds the variant `key`.
-    fn listed(&self, (size, lengths, tiles): Key<'_>) -> Option<usize> {
-        (self.made.iter()).position(|listed| listed.variant.is(size, lengths, tiles))
+    fn listed(&self, key: &DispatchVariant) -> Option<usize> {
+        (self.made.iter()).position(|listed| listed.variant == *key)
     }
 }
 
 impl Variants {
-    /// The pipeline of the variant of `size`, threadgroup memory `lengths` (the imageblock's size
-    /// with them) and `tiles`, where its cell holds it, read with no lock; `more`, the list past
-    /// the cells, where they are all full.
-    fn in_cells(&self, (size, lengths, tiles): Key<'_>) -> Result<Twins, bool> {
+    /// The pipeline of the variant `key` where its cell holds it, read with no lock; `more`, the
+    /// list past the cells, where they are all full.
+    fn in_cells(&self, key: &DispatchVariant) -> Result<Twins, bool> {
         for cell in &self.cells {
             match cell.get() {
-                Some((variant, pipeline)) if variant.is(size, lengths, tiles) => {
-                    return Ok(*pipeline)
-                }
+                Some((variant, pipeline)) if variant == key => return Ok(*pipeline),
                 Some(_) => {}
                 // Cells fill in order, under the lock: none after an empty one is full.
                 None => return Err(false),
@@ -750,7 +722,7 @@ impl Variants {
     }
 
     /// The pipeline of the variant `key` where it is made, read under the lock `more` is.
-    fn made(&self, more: &More, key: Key<'_>) -> Option<Twins> {
+    fn made(&self, more: &More, key: &DispatchVariant) -> Option<Twins> {
         match self.in_cells(key) {
             Ok(pipeline) => Some(pipeline),
             Err(false) => None,
@@ -763,7 +735,7 @@ impl Variants {
     fn dispatched(
         &self,
         more: &mut More,
-        key: Key<'_>,
+        key: &DispatchVariant,
         hold: &mut impl FnMut(&Arc<Listed>),
     ) -> Option<Twins> {
         match self.in_cells(key) {
@@ -786,7 +758,7 @@ impl Variants {
         &self,
         core: &Core,
         more: &'m mut More,
-        variant: Variant,
+        variant: DispatchVariant,
         pipeline: Twins,
     ) -> Option<&'m Arc<Listed>> {
         core.counters.rise(Gauge::KernelVariants);
@@ -844,18 +816,19 @@ struct Pending<'a, H: FnMut(&Arc<Listed>)> {
     variant: DispatchVariant,
     start: VariantStart,
     began: u64,
-    made: Option<(Variant, Twins)>,
+    made: Option<Twins>,
     hold: &'a mut H,
 }
 
 impl<H: FnMut(&Arc<Listed>)> Drop for Pending<'_, H> {
     fn drop(&mut self) {
         let mut more = lock(&self.variants.more);
-        let at = more.pending(self.variant.key());
+        let at = more.pending(&self.variant);
         let making = at.map(|at| more.pending.swap_remove(at));
         let made = self.made.is_some();
-        if let Some((variant, pipeline)) = self.made.take() {
-            if let Some(listed) = self.variants.keep(self.core, &mut more, variant, pipeline) {
+        if let Some(pipeline) = self.made.take() {
+            let kept = (self.variants).keep(self.core, &mut more, self.variant, pipeline);
+            if let Some(listed) = kept {
                 (self.hold)(listed);
             }
         }
@@ -875,10 +848,6 @@ impl<H: FnMut(&Arc<Listed>)> Drop for Pending<'_, H> {
         self.variants.ended.notify_all();
     }
 }
-
-/// A variant's key: its threadgroup size, its threadgroup memory lengths and imageblock size,
-/// whether it runs a kernel's grid tiles.
-pub(crate) type Key<'a> = ([u32; 3], &'a Lengths, bool);
 
 /// What the runtime needs of a kernel, from the translator.
 pub(crate) struct Interface {
@@ -1003,7 +972,7 @@ pub(crate) struct Interface {
     /// words twin ([`Kernel::binds_words`]).
     pub(crate) words: Option<WordReach>,
     /// The index of each threadgroup memory argument the kernel takes, in the order of
-    /// [`Variant::lengths`]' words.
+    /// [`DispatchVariant`]'s lengths' words.
     pub(crate) threadgroups: Vec<u32>,
     /// `maxTotalThreadsPerThreadgroup`.
     pub(crate) max_total_threads: u32,
@@ -1089,7 +1058,7 @@ pub(crate) enum Constant {
     /// The explicit imageblock's width (0) or height (1), as the encoder set it
     /// (`Lengths::imageblock`).
     Imageblock(usize),
-    /// `MultiRegion`: 1 for a kernel's grid tiles ([`Variant::tiles`]), whose regions carry the
+    /// `MultiRegion`: 1 for a kernel's grid tiles ([`Module::Tiles`]), whose regions carry the
     /// tile; 0 for every other launch, whose region states the pipeline's own threadgroup size,
     /// so the kernel takes `L` from its workgroup size and reads no decode.
     MultiRegion,
@@ -1300,23 +1269,6 @@ pub(crate) enum FieldValue {
     TextureRows(u32),
 }
 
-/// A `VkPipeline`'s specialization: the threadgroup size, the threadgroup memory lengths in the
-/// order of [`Interface::threadgroups`] with the imageblock's size, and whether it runs a kernel's
-/// grid tiles.
-pub(crate) struct Variant {
-    pub(crate) size: [u32; 3],
-    pub(crate) lengths: Lengths,
-    /// The launches are a kernel's grid tiles (`MultiRegion` 1).
-    pub(crate) tiles: bool,
-}
-
-impl Variant {
-    /// Whether this is the variant of `size`, threadgroup memory `lengths` and `tiles`.
-    fn is(&self, size: [u32; 3], lengths: &Lengths, tiles: bool) -> bool {
-        self.size == size && self.lengths == *lengths && self.tiles == tiles
-    }
-}
-
 /// The workgroup an image-only kernel that does not observe its threadgroup partition runs a grid
 /// one deep in ([`Form::Square`]).
 pub(crate) const SQUARE: [u32; 3] = [16, 16, 1];
@@ -1479,13 +1431,6 @@ impl Compiled {
         let core = Arc::clone(core);
         let translator = &core.translator;
         let required = descriptor.required_threads_per_threadgroup;
-        let compiled = |function: CompiledFunction| {
-            let mut compiled = descriptor.clone();
-            compiled.kernel = StageSource::Compiled(function);
-            translating(&core, TranslatorCall::Kernel, |budget| {
-                translator.compile_compute_pipeline(&compiled, budget)
-            })
-        };
         let (whole, notes, partial, image_only, source, answers) = match &descriptor.kernel {
             StageSource::Function(function) => {
                 let entries = &core.entries;
@@ -1580,8 +1525,9 @@ impl Compiled {
                     Found::Lowered(variant) if !variant.observes_threadgroup_partition() => {
                         let image_only = variant.is_image_only();
                         let imageblock = declares_imageblock(descriptor, &variant);
-                        let pipeline = compiled(variant).map_err(Error::translation)?;
-                        let partial = (!grid_tiles(&pipeline)).then_some(Partial::Absent);
+                        let pipeline =
+                            link(&core, descriptor, variant).map_err(Error::translation)?;
+                        let partial = (!grid_tiles(&pipeline)).then_some(None);
                         let answers = Answers::of(&pipeline, imageblock);
                         let (whole, notes) = made(&core, pipeline, (descriptor, began))?;
                         (whole, notes, partial, image_only, Some(source), answers)
@@ -1593,15 +1539,15 @@ impl Compiled {
                         let variant = link_variant(&core, descriptor, function, &inputs, variant)
                             .map_or_else(
                                 |lowered| lowered,
-                                |(_, pipeline)| made_variant(&core, pipeline, (descriptor, began)),
+                                |pipeline| made_variant(&core, pipeline, (descriptor, began)),
                             );
                         let plain = lower(&plain).map_err(Error::translation)?;
                         let imageblock = declares_imageblock(descriptor, &plain);
-                        let plain = compiled(plain).map_err(Error::translation)?;
+                        let plain = link(&core, descriptor, plain).map_err(Error::translation)?;
                         let answers = Answers::of(&plain, imageblock);
                         let (whole, notes) = made(&core, plain, (descriptor, began))?;
                         let variant = beside(variant, &whole.interface);
-                        let partial = Some(Partial::Beside(Box::new(variant)));
+                        let partial = Some(Some(Box::new(variant)));
                         (whole, notes, partial, false, Some(source), answers)
                     }
                 }
@@ -1618,7 +1564,7 @@ impl Compiled {
                 // (`ForeignCompiledFunction` otherwise), on which a non-observer's partial
                 // variant states `GridTiles`: a module without it observes its partition or is
                 // the plain module, and runs at its own size.
-                let partial = (!grid_tiles(&pipeline)).then_some(Partial::Absent);
+                let partial = (!grid_tiles(&pipeline)).then_some(None);
                 // A constant-space argument it reads through a uniform buffer has no variant
                 // that reads it through a storage buffer, which a binding no uniform range holds
                 // needs: refused (`LoweringInputs::uniform_constant_buffers`).
@@ -1675,7 +1621,7 @@ impl Compiled {
         // not here ([`Compiled::emulated_partial`]).
         let whole_groups = match &compiled.form {
             Form::Sized {
-                partial: Partial::Beside(lowered),
+                partial: Some(lowered),
             } => matches!(&**lowered, Lowered::Made(kernel, _)
                 if !kernel.interface.multiples.is_empty()),
             Form::Sized { .. } | Form::Tiled | Form::Square => false,
@@ -1851,20 +1797,20 @@ fn lower_variant(
 ) -> Lowered {
     let began = host_time();
     match link_variant(core, descriptor, function, inputs, found) {
-        Ok((_, pipeline)) => beside(made_variant(core, pipeline, (descriptor, began)), whole),
+        Ok(pipeline) => beside(made_variant(core, pipeline, (descriptor, began)), whole),
         Err(lowered) => lowered,
     }
 }
 
-/// [`lower_variant`]'s lowering and compile: the variant's lowering and its pipeline. Err: the
-/// translator's refusal ([`Lowered::Refused`]) or failure ([`Lowered::Translation`]).
+/// [`lower_variant`]'s lowering and compile: the variant's pipeline. Err: the translator's refusal
+/// ([`Lowered::Refused`]) or failure ([`Lowered::Translation`]).
 fn link_variant(
     core: &Core,
     descriptor: &ComputePipelineDescriptor,
     function: &FunctionDescriptor,
     inputs: &LoweringInputs,
     found: Found,
-) -> Result<(CompiledFunction, ComputePipeline), Lowered> {
+) -> Result<ComputePipeline, Lowered> {
     let translator = &core.translator;
     let compiled = match found {
         Found::Lowered(compiled) => compiled,
@@ -1894,17 +1840,23 @@ fn link_variant(
             }
         }
     };
-    let mut descriptor = descriptor.clone();
-    descriptor.kernel = StageSource::Compiled(compiled.clone());
-    match translating(core, TranslatorCall::Kernel, |budget| {
-        translator.compile_compute_pipeline(&descriptor, budget)
-    }) {
-        Ok(pipeline) => Ok((compiled, pipeline)),
-        Err(TranslationError::Unsupported(refused)) => {
-            Err(Lowered::Refused(VariantRefusal::of(&refused)))
-        }
-        Err(error) => Err(Lowered::Translation(error)),
-    }
+    link(core, descriptor, compiled).map_err(|error| match error {
+        TranslationError::Unsupported(refused) => Lowered::Refused(VariantRefusal::of(&refused)),
+        error => Lowered::Translation(error),
+    })
+}
+
+/// The pipeline of `descriptor` with `function`, its kernel lowered, in its kernel's place.
+fn link(
+    core: &Core,
+    descriptor: &ComputePipelineDescriptor,
+    function: CompiledFunction,
+) -> Result<ComputePipeline, TranslationError> {
+    let mut linked = descriptor.clone();
+    linked.kernel = StageSource::Compiled(function);
+    translating(core, TranslatorCall::Kernel, |budget| {
+        (core.translator).compile_compute_pipeline(&linked, budget)
+    })
 }
 
 /// A variant's `pipeline` as a module of the device, with the translator's notes of it, of a
@@ -2865,7 +2817,7 @@ impl ComputePipelineState {
         let (kernel, module, local, lengths) =
             compiled.dispatched(dispatch, size, set, Need::Key)?;
         let variant = compiled.dispatch_key(module, local, lengths);
-        Some((variant, kernel.is_made(variant.key())))
+        Some((variant, kernel.is_made(&variant)))
     }
 
     /// `maxTotalThreadsPerThreadgroup`: the translator's answer for the device, which is Metal's
@@ -3013,8 +2965,8 @@ impl ComputePipelineState {
         if written && self.inner.source.is_some() {
             notes.push(PrecisionNote::DevicePackConversion);
         }
-        for which in [Which::Emulated, Which::Partial] {
-            if let Some(Lowered::Made(_, more)) = compiled.variant(which) {
+        for module in [Module::Emulated, Module::Partial] {
+            if let Some(Lowered::Made(_, more)) = compiled.variant(module) {
                 notes.extend(more);
             }
         }
@@ -3039,9 +2991,7 @@ impl ComputePipelineState {
             origin: crate::counters::OWN,
             variants: Variants::default(),
         };
-        let form = Form::Sized {
-            partial: Partial::Absent,
-        };
+        let form = Form::Sized { partial: None };
         let answers = Answers::default();
         let compiled = Compiled::new(core, whole, form, None, (Vec::new(), answers));
         Ok(ComputePipelineState {
@@ -3234,18 +3184,16 @@ impl Compiled {
         Ok(())
     }
 
-    /// The content's `which` variant, where it has one.
-    fn variant(&self, which: Which) -> Option<&Lowered> {
-        match (which, &self.form) {
-            (Which::Emulated, _) => self.emulated.as_ref(),
-            (
-                Which::Partial,
-                Form::Sized {
-                    partial: Partial::Beside(lowered),
-                },
-            ) => Some(lowered),
-            (Which::Partial, Form::Sized { .. } | Form::Tiled | Form::Square) => None,
-            (Which::EmulatedPartial, _) => {
+    /// The content's variant whose module `module` is, where it has one: none for its own.
+    fn variant(&self, module: Module) -> Option<&Lowered> {
+        match module {
+            Module::Whole | Module::Tiles => None,
+            Module::Partial => match &self.form {
+                Form::Sized { partial } => partial.as_deref(),
+                Form::Tiled | Form::Square => None,
+            },
+            Module::Emulated => self.emulated.as_ref(),
+            Module::EmulatedPartial => {
                 (self.emulated_partial.as_ref()).and_then(|lazy| lazy.lowered.get())
             }
         }
@@ -3313,7 +3261,7 @@ impl Compiled {
             .map(Some)
     }
 
-    /// The module of the content's `which` variant, lowered with the state.
+    /// The kernel of the content's variant whose module `module` is, lowered with the state.
     ///
     /// Err: `refused` of why where the content has no such variant (as the translator's other
     /// refusals) or the translator refused it ([`Lowered::Refused`]); [`Error::Translation`] where
@@ -3321,10 +3269,10 @@ impl Compiled {
     /// encoder does not supply.
     pub(crate) fn variant_kernel(
         &self,
-        which: Which,
+        module: Module,
         refused: impl FnOnce(VariantRefusal) -> Error,
     ) -> Result<&Kernel, Error> {
-        match self.variant(which) {
+        match self.variant(module) {
             Some(lowered) => lowered.kernel(refused),
             None => Err(refused(VariantRefusal::Translator)),
         }
@@ -3333,21 +3281,19 @@ impl Compiled {
     /// Whether a variant lowered with the content ended by an error that passes ([`passes`]): the
     /// next making of the content may have the variant.
     pub(crate) fn holds_a_passing_error(&self) -> bool {
-        [Which::Partial, Which::Emulated].into_iter().any(|which| {
-            matches!(self.variant(which), Some(Lowered::Translation(error)) if passes(error))
+        let mut variants = [Module::Partial, Module::Emulated].into_iter();
+        variants.any(|module| {
+            matches!(self.variant(module), Some(Lowered::Translation(error)) if passes(error))
         })
     }
 
     /// The kernel whose module a dispatch of `module` runs, where the content has it made: the
     /// content's own for its whole module and its tiles, else its variant's.
     fn kernel_of(&self, module: Module) -> Option<&Kernel> {
-        let which = match module {
-            Module::Whole | Module::Tiles => return Some(&self.whole),
-            Module::Partial => Which::Partial,
-            Module::Emulated => Which::Emulated,
-            Module::EmulatedPartial => Which::EmulatedPartial,
-        };
-        match self.variant(which)? {
+        if matches!(module, Module::Whole | Module::Tiles) {
+            return Some(&self.whole);
+        }
+        match self.variant(module)? {
             Lowered::Made(kernel, _) => Some(&**kernel),
             Lowered::Refused(_) | Lowered::Translation(_) | Lowered::Unsupplied(_) => None,
         }
@@ -3497,7 +3443,7 @@ impl Kernel {
         mut hold: impl FnMut(&Arc<Listed>),
     ) -> Result<Twins, Error> {
         let variants = &self.variants;
-        let key = variant.key();
+        let key = &variant;
         if let Ok(pipeline) = variants.in_cells(key) {
             return Ok(pipeline);
         }
@@ -3539,7 +3485,7 @@ impl Kernel {
     /// Whether the variant `key` is made: read from its cell with no lock, and past the cells under
     /// the list's lock, which no make holds while it compiles. False for a make that ends after
     /// the read.
-    fn is_made(&self, key: Key<'_>) -> bool {
+    fn is_made(&self, key: &DispatchVariant) -> bool {
         let variants = &self.variants;
         match variants.in_cells(key) {
             Ok(_) => true,
@@ -3558,7 +3504,7 @@ impl Kernel {
         start: VariantStart,
     ) -> Result<Option<u64>, Error> {
         let variants = &self.variants;
-        let key = variant.key();
+        let key = &variant;
         if variants.in_cells(key).is_ok() {
             return Ok(None);
         }
@@ -3599,19 +3545,13 @@ impl Kernel {
             made: None,
             hold,
         };
-        let (size, lengths, tiles) = variant.key();
-        let made = Variant {
-            size,
-            lengths: *lengths,
-            tiles,
-        };
-        let plain = self.make(core, &made, false)?;
+        let plain = self.make(core, &variant, false)?;
         // The words twin, in the same make: a dispatch that binds a texture buffer held as words
         // makes no pipeline its plain twin would not.
         let words = match self.interface.words {
             Some(_) => {
                 let began = host_time();
-                match self.make(core, &made, true) {
+                match self.make(core, &variant, true) {
                     Ok(words) => {
                         core.counters
                             .word_pipeline(host_time().saturating_sub(began));
@@ -3626,7 +3566,7 @@ impl Kernel {
             None => vk::Pipeline::null(),
         };
         let pipeline = Twins { plain, words };
-        pending.made = Some((made, pipeline));
+        pending.made = Some(pipeline);
         Ok(pipeline)
     }
 
@@ -3653,10 +3593,10 @@ impl Kernel {
 
     /// The ids of the kernel's specialization constants and their values for `variant`, 4 bytes
     /// each, in order: its words twin's where `words`.
-    fn specialization(&self, variant: &Variant, words: bool) -> (Vec<u32>, Vec<u8>) {
+    fn specialization(&self, variant: &DispatchVariant, words: bool) -> (Vec<u32>, Vec<u8>) {
         let constants = &self.interface.constants;
         let ids: Vec<u32> = constants.iter().map(|&(id, _)| id).collect();
-        let threadgroup = threadgroup_constants(variant.size);
+        let threadgroup = threadgroup_constants(variant.local);
         let values: Vec<u8> = constants
             .iter()
             .map(|&(_, set)| match set {
@@ -3666,7 +3606,7 @@ impl Kernel {
                     .map_or(0, |&(_, value)| u32::try_from(value).unwrap_or(u32::MAX)),
                 Constant::ThreadgroupLength(at) => variant.lengths.as_slice()[at],
                 Constant::Imageblock(axis) => variant.lengths.imageblock[axis],
-                Constant::MultiRegion => u32::from(variant.tiles),
+                Constant::MultiRegion => u32::from(variant.module == Module::Tiles),
                 Constant::TexelWords => u32::from(words),
                 Constant::TextureRows => 1,
             })
@@ -3695,13 +3635,18 @@ impl Kernel {
 
     /// For the device tests: the words a create of `variant` makes its shader module of.
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-    pub(crate) fn driver_words(&self, variant: &Variant) -> Result<Vec<u32>, Error> {
+    pub(crate) fn driver_words(&self, variant: &DispatchVariant) -> Result<Vec<u32>, Error> {
         let (ids, data) = self.specialization(variant, false);
         self.create(&ids, &data).specialize(self.code.words())
     }
 
     /// The `VkPipeline` of `variant`, its words twin's where `words`.
-    fn make(&self, core: &Core, variant: &Variant, words: bool) -> Result<vk::Pipeline, Error> {
+    fn make(
+        &self,
+        core: &Core,
+        variant: &DispatchVariant,
+        words: bool,
+    ) -> Result<vk::Pipeline, Error> {
         let (ids, data) = self.specialization(variant, words);
         let stage = self.create(&ids, &data);
         let words = stage.specialize(self.code.words())?;
@@ -3792,7 +3737,7 @@ impl Drop for Compiled {
         self.whole.release(&self.core);
         let partial = match &mut self.form {
             Form::Sized {
-                partial: Partial::Beside(lowered),
+                partial: Some(lowered),
             } => Some(&mut **lowered),
             Form::Sized { .. } | Form::Tiled | Form::Square => None,
         };

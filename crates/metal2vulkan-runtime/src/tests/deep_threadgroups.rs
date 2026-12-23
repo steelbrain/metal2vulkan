@@ -235,11 +235,11 @@ entry:
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             let whole = &state.inner.compiled.whole;
             for (threadgroup, workgroup) in cases {
-                let variant = crate::pipeline::Variant {
-                    size: threadgroup,
-                    lengths: crate::encoder::Lengths::zeros(0),
-                    tiles: false,
-                };
+                let variant = state.inner.compiled.dispatch_key(
+                    crate::encoder::Module::Whole,
+                    threadgroup,
+                    crate::encoder::Lengths::zeros(0),
+                );
                 let words = (whole.driver_words(&variant))
                     .unwrap_or_else(|error| panic!("{name}: {threadgroup:?}: {error}"));
                 let mut at = 5;

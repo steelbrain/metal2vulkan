@@ -22,7 +22,7 @@ use crate::memory::BlockId;
 use crate::over::{self, Reached, Span};
 use crate::pipeline::{
     address_word, Compiled, ComputePipelineState, Field, FieldValue, Form, Interface, Kernel, Need,
-    Place, VariantRefusal, Which, WordsRun, PUSH_STAGES, SQUARE,
+    Place, VariantRefusal, WordsRun, PUSH_STAGES, SQUARE,
 };
 use crate::record::Reach;
 use crate::ring::{Placed, CHUNK};
@@ -2306,7 +2306,7 @@ pub(crate) fn decide<'a>(
             .copied()
     };
     let kernel = match choice.module {
-        Module::Partial => compiled.variant_kernel(Which::Partial, refused)?,
+        Module::Partial => compiled.variant_kernel(Module::Partial, refused)?,
         _ => &compiled.whole,
     };
     match short(kernel) {
@@ -2328,7 +2328,7 @@ pub(crate) fn decide<'a>(
                     width,
                 })
             };
-            let emulated = compiled.variant_kernel(Which::Emulated, partial_simdgroups)?;
+            let emulated = compiled.variant_kernel(Module::Emulated, partial_simdgroups)?;
             Ok((choice, Module::Emulated, emulated))
         }
     }

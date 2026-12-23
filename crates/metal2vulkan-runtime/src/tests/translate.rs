@@ -157,11 +157,11 @@ mod on_device {
     /// How many modules `state`'s make made: its whole one, and each variant it lowered beside
     /// it.
     fn modules_made(state: &ComputePipelineState) -> usize {
-        use crate::pipeline::{Form, Lowered, Partial};
+        use crate::pipeline::{Form, Lowered};
 
         let partial = match &state.inner.compiled.form {
             Form::Sized {
-                partial: Partial::Beside(lowered),
+                partial: Some(lowered),
             } => matches!(**lowered, Lowered::Made(..)),
             _ => false,
         };
@@ -2165,7 +2165,7 @@ attributes #1 = { convergent nounwind willreturn }
     /// and every word past the grid keeps its fill. Prints the variant's tier.
     #[test]
     fn every_device_runs_a_shuffle_kernels_ragged_grid_on_its_partial_variant() {
-        use crate::pipeline::Which;
+        use crate::encoder::Module;
 
         const K: usize = 24;
         const SIZE: u32 = 64;
@@ -2181,7 +2181,7 @@ attributes #1 = { convergent nounwind willreturn }
         let want = wps_uint(K, 32, &input);
         each_device(Label::ComputeWpsRagged, |name, _, device| {
             let state = state(name, &device, &descriptor);
-            let partial = (state.inner.compiled.variant_kernel(Which::Partial, |_| {
+            let partial = (state.inner.compiled.variant_kernel(Module::Partial, |_| {
                 panic!("{name}: the partial-threadgroups variant is refused")
             }))
             .unwrap_or_else(|error| panic!("{name}: {error}"));
@@ -2283,7 +2283,8 @@ attributes #1 = { convergent nounwind willreturn }
     /// before the dispatches. Prints whether the variant runs only whole SIMD groups.
     #[test]
     fn every_device_runs_a_ragged_grid_of_partial_simdgroups_on_emulated_simdgroups() {
-        use crate::pipeline::{Host, Which, HOST};
+        use crate::encoder::Module;
+        use crate::pipeline::{Host, HOST};
         use crate::Dispatch;
 
         const THREADS: u32 = 3 * PARTIAL_SIZE + 40;
@@ -2317,13 +2318,16 @@ attributes #1 = { convergent nounwind willreturn }
                 // lowering is the late one.
                 HOST.set(Host::Late(2));
                 let late = state(name, &device, &descriptor);
-                match late.inner.compiled.variant_kernel(Which::Partial, refused) {
+                match late.inner.compiled.variant_kernel(Module::Partial, refused) {
                     Err(Error::Translation { error, .. }) if crate::pipeline::passes(&error) => {}
                     other => panic!("{name}: past the deadline: {:?}", other.err()),
                 }
                 let state = state(name, &device, &descriptor);
-                let partial = (state.inner.compiled.variant_kernel(Which::Partial, refused))
-                    .unwrap_or_else(|error| panic!("{name}: {error}"));
+                let partial = (state
+                    .inner
+                    .compiled
+                    .variant_kernel(Module::Partial, refused))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
                 let whole_only = !partial.interface.multiples.is_empty();
                 let count = SPAN as usize * k;
                 let mut buffers = Buffers::new(&device, 8 * count as u64 + (1 << 16));
@@ -2405,7 +2409,7 @@ attributes #1 = { convergent nounwind willreturn }
     /// elsewhere by 0); every thread's whole SIMD groups have the CPU's words.
     #[test]
     fn every_device_lowers_a_variant_racing_dispatches_need_once() {
-        use crate::pipeline::Which;
+        use crate::encoder::Module;
         use std::sync::Barrier;
 
         const K: usize = 40;
@@ -2419,7 +2423,7 @@ attributes #1 = { convergent nounwind willreturn }
             Label::ComputeWpsPartialSimdgroupsRacing,
             |name, _, device| {
                 let state = state(name, &device, &descriptor);
-                let partial = (state.inner.compiled.variant_kernel(Which::Partial, |_| {
+                let partial = (state.inner.compiled.variant_kernel(Module::Partial, |_| {
                     panic!("{name}: the partial-threadgroups variant is refused")
                 }))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
@@ -2574,7 +2578,7 @@ attributes #1 = { convergent nounwind willreturn }
     /// the device gives, and the ragged grids it ran.
     #[test]
     fn every_device_runs_a_quad_only_kernels_ragged_grid_on_its_partial_variant() {
-        use crate::pipeline::Which;
+        use crate::encoder::Module;
         use ash::vk;
 
         let bitcode = match llvm_assemble_text(QUAD_EDGE) {
@@ -2596,7 +2600,7 @@ attributes #1 = { convergent nounwind willreturn }
             let (min, max, quad_free) = quad_sizes(&device);
             let state = state(name, &device, &descriptor);
             let compiled = &state.inner.compiled;
-            let partial = (compiled.variant_kernel(Which::Partial, |_| {
+            let partial = (compiled.variant_kernel(Module::Partial, |_| {
                 panic!("{name}: the partial-threadgroups variant is refused")
             }))
             .unwrap_or_else(|error| panic!("{name}: {error}"));
@@ -7179,7 +7183,7 @@ $REGION_META!4 = !{i32 $OUT, !"air.buffer", !"air.location_index", i32 0, i32 1,
     /// nothing and waiting for nothing.
     #[test]
     fn every_device_runs_an_observer_on_its_plain_module_where_the_vote_word_passes_the_limit() {
-        use crate::pipeline::Which;
+        use crate::encoder::Module;
 
         each_device(Label::ComputeVoteWordAtTheLimit, |name, _, device| {
             let limit = device.core().limits.max_shared_memory;
@@ -7211,7 +7215,7 @@ $REGION_META!4 = !{i32 $OUT, !"air.buffer", !"air.location_index", i32 0, i32 1,
                 let state = state(name, &device, &descriptor);
                 let made = device.counters().metrics();
                 let compiled = &state.inner.compiled;
-                let partial = (compiled.variant_kernel(Which::Partial, |_| {
+                let partial = (compiled.variant_kernel(Module::Partial, |_| {
                     panic!("{name}: {kernel}: the partial-threadgroups variant is refused")
                 }))
                 .unwrap_or_else(|error| panic!("{name}: {kernel}: {error}"));
@@ -7435,7 +7439,8 @@ $REGION_META!3 = !{i32 $OUT, !"air.buffer", !"air.location_index", i32 0, i32 1,
     /// answer the sums. Each outcome is printed; the test fails on any other.
     #[test]
     fn every_device_runs_a_1024_thread_observers_ragged_grid_in_the_limit_less_its_vote_word() {
-        use crate::pipeline::{Which, VOTE_BYTES};
+        use crate::encoder::Module;
+        use crate::pipeline::VOTE_BYTES;
 
         each_device(Label::ComputeScanAtTheToldLimit, |name, _, device| {
             let limit = device.core().limits.max_shared_memory;
@@ -7478,7 +7483,7 @@ $REGION_META!3 = !{i32 $OUT, !"air.buffer", !"air.location_index", i32 0, i32 1,
                     let compiled = &state.inner.compiled;
                     // The variant's vote word, or why the translator refused the variant.
                     let mut refused = None;
-                    let vote = (compiled.variant_kernel(Which::Partial, |why| {
+                    let vote = (compiled.variant_kernel(Module::Partial, |why| {
                         refused = Some(why);
                         Error::Quiesced
                     }))
@@ -7609,7 +7614,7 @@ declare void @air.wg.barrier(i32, i32)
     /// threadgroup of `n`.
     #[test]
     fn every_device_runs_a_kernel_without_a_vote_word_at_a_length_past_its_answer() {
-        use crate::pipeline::Which;
+        use crate::encoder::Module;
 
         let bitcode = match metal2vulkan_devtools::llvm_assemble_text(NEIGHBOUR_LENGTH) {
             Ok(bitcode) => bitcode,
@@ -7630,7 +7635,7 @@ declare void @air.wg.barrier(i32, i32)
             let answer = device.max_threadgroup_memory_length();
             let state = state(name, &device, &descriptor);
             let compiled = &state.inner.compiled;
-            let partial = (compiled.variant_kernel(Which::Partial, |why| {
+            let partial = (compiled.variant_kernel(Module::Partial, |why| {
                 panic!("{name}: the partial-threadgroups variant is refused: {why:?}")
             }))
             .unwrap_or_else(|error| panic!("{name}: {error}"));
