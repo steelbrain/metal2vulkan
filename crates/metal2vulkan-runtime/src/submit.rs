@@ -2827,6 +2827,37 @@ impl WorkState {
         counters.held_for_room();
     }
 
+    /// The FIFO, other than the one at `index`, whose head updates a fence that the command buffer
+    /// to go next at `index`, or to be scheduled next there where its head `waits` for room, waits
+    /// on, and could go before it but for room: committed before it, its first segment ready. Its
+    /// queue goes through to it, at the place given, and [`next_ready`](Self::next_ready) then
+    /// takes it, the earlier of the two. [`updater_held`](Self::updater_held) finds the updates
+    /// scheduled while they wait for room, which this head is not, as a wait of a later segment of
+    /// it is not met ([`hold`](Self::hold)). Room is not asked: the queue's expected run may have
+    /// changed since. A waiter scheduled already is not asked for: it would be taken first again.
+    fn updater_waiting(&self, index: usize, waits: bool) -> Option<(usize, u64)> {
+        let mut entries = self.fifos[index].entries.iter();
+        let waiter = match waits {
+            true => entries.find(|entry| entry.held.is_none()),
+            false => entries.next().filter(|entry| entry.held.is_none()),
+        };
+        let waiter = waiter?.pending()?;
+        if !waiter.gpu.fences.waits() {
+            return None;
+        }
+        let mut others = (self.fifos.iter().enumerate()).filter(|&(other, _)| other != index);
+        others.find_map(|(other, fifo)| {
+            let head = fifo.entries.front()?;
+            let updater = head.pending()?;
+            let first = head.held.is_none() && head.error.is_none() && updater.next == 0;
+            (first
+                && updater.seq < waiter.seq
+                && updater.gpu.fences.updates_for(&waiter.gpu.fences)
+                && ready(&updater.gpu.segments[0]))
+            .then_some((other, head.place))
+        })
+    }
+
     /// The FIFO, other than the one at `index`, holding a command buffer that updates a fence the
     /// head at `index` waits on, and the place its queue goes through to: the last such command
     /// buffer scheduled while held for room before that head was (`crate::fence`), or where none
@@ -2885,6 +2916,11 @@ impl WorkState {
         let Some((index, waits)) = self.next_ready() else {
             return Step::Idle;
         };
+        if let Some((other, place)) = self.updater_waiting(index, waits) {
+            let fifo = &mut self.fifos[other];
+            fifo.send_through = fifo.send_through.max(place);
+            return Step::Staged;
+        }
         if waits {
             self.hold(index, now, counters, joined);
             return Step::Staged;
