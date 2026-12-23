@@ -332,6 +332,102 @@ fn an_index_the_ir_does_not_bound_keeps_its_clamp() {
     }
 }
 
+/// Over a region of 256 `float`s, `%z` word 255 of the output and `%w` its low byte: a store at each
+/// of `t - (z & 15)` where `t` is no less, `z` where it is below 256, `z` where that and another
+/// test hold, and `w - 1` where `w` is not 0; then one at `z` where it is not below 256, one at
+/// `z` past the join, one at `z` where it is below 256 as a signed integer, and one at `w - 1`
+/// past the join.
+const GUARDED: &str = r#"entry:
+  %zp = getelementptr inbounds i32, ptr addrspace(1) %out, i64 255
+  %z = load i32, ptr addrspace(1) %zp, align 4
+  %w = and i32 %z, 255
+  %step = and i32 %z, 15
+  %less = icmp ult i32 %t, %step
+  br i1 %less, label %first, label %back
+
+back:
+  %b = sub i32 %t, %step
+  %p0 = getelementptr inbounds float, ptr addrspace(3) %a, i32 %b
+  store float 1.0, ptr addrspace(3) %p0, align 4
+  br label %first
+
+first:
+  %below = icmp ult i32 %z, 256
+  br i1 %below, label %in, label %past
+
+in:
+  %p1 = getelementptr inbounds float, ptr addrspace(3) %a, i32 %z
+  store float 1.0, ptr addrspace(3) %p1, align 4
+  br label %second
+
+past:
+  %p2 = getelementptr inbounds float, ptr addrspace(3) %a, i32 %z
+  store float 1.0, ptr addrspace(3) %p2, align 4
+  br label %second
+
+second:
+  %odd = icmp ne i32 %step, 3
+  %two = and i1 %odd, %below
+  br i1 %two, label %conj, label %join
+
+conj:
+  %z4 = zext i32 %z to i64
+  %p3 = getelementptr inbounds float, ptr addrspace(3) %a, i64 %z4
+  store float 1.0, ptr addrspace(3) %p3, align 4
+  br label %join
+
+join:
+  %p4 = getelementptr inbounds float, ptr addrspace(3) %a, i32 %z
+  store float 1.0, ptr addrspace(3) %p4, align 4
+  %signed = icmp slt i32 %z, 256
+  br i1 %signed, label %neg, label %third
+
+neg:
+  %z5 = add i32 %z, 0
+  %p5 = getelementptr inbounds float, ptr addrspace(3) %a, i32 %z5
+  store float 1.0, ptr addrspace(3) %p5, align 4
+  br label %third
+
+third:
+  %some = icmp eq i32 %w, 0
+  br i1 %some, label %done, label %before
+
+before:
+  %w1 = add i32 %w, -1
+  %p6 = getelementptr inbounds float, ptr addrspace(3) %a, i32 %w1
+  store float 1.0, ptr addrspace(3) %p6, align 4
+  br label %done
+
+done:
+  %w2 = add i32 %w, -1
+  %p7 = getelementptr inbounds float, ptr addrspace(3) %a, i32 %w2
+  store float 1.0, ptr addrspace(3) %p7, align 4
+  ret void
+"#;
+
+/// The four of [`GUARDED`]'s eight stores whose tests keep their indices below 256 are bare at a
+/// region of 256 words, on every profile, and the four no test bounds where they run keep their
+/// clamps.
+#[test]
+fn a_test_on_the_way_to_an_access_bounds_its_index() {
+    let kernel = one_region("tg_guarded", "float", GUARDED, "");
+    let Some(bc) = assemble("tg_guarded", &kernel) else {
+        return;
+    };
+    for stem in PROFILES {
+        for z in [0, 3, 200, 256, 5000, u32::MAX - 7] {
+            let length = [(SpecKey::TgLength(0), 1024)];
+            let got = at_lengths(&bc, "tg_guarded", stem, &length, z);
+            let want = Held {
+                chains: 8,
+                clamped: 4,
+                selected: 0,
+            };
+            assert_eq!(got, want, "{stem}, z {z}");
+        }
+    }
+}
+
 /// The kernel of three local arrays, each a typed object: its accesses at the thread's own place
 /// are bare at a threadgroup of 64 threads, a store and a load of each array, and the three
 /// stores and three loads at a read index keep their clamps.
