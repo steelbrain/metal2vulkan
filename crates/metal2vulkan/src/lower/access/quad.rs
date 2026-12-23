@@ -71,7 +71,7 @@ use crate::error::{invariant, Error};
 use crate::lower::emit::EmitCx;
 use crate::lower::select::SelectCx;
 use crate::lower::strategy::Strategy;
-use crate::memory::leaf::{self, Path, Units, WordMem, WordOps};
+use crate::memory::leaf::{self, Path, Units, WordOps};
 use crate::memory::provenance::{self, Root};
 use crate::pipeline::sym::Stage;
 use crate::spirv::builder::constructs::{ArmEnd, ArmFn};
@@ -896,7 +896,7 @@ pub(super) fn emit<'c>(cx: &mut EmitCx<'c>, fb: &mut FunctionBuilder<'_>, q: &Qu
         .with(WordOps::of(crate::lower::sync::memory_model::coherence(
             cx.plan,
         )));
-    let Some(aligned) = at.mem.sixteen(fb, at.off)? else {
+    let Some(aligned) = at.mem.words().sixteen(fb, at.off)? else {
         return four(cx, fb, q, &values);
     };
     let c = match at.inb {
@@ -908,7 +908,7 @@ pub(super) fn emit<'c>(cx: &mut EmitCx<'c>, fb: &mut FunctionBuilder<'_>, q: &Qu
     let x = fb.composite_construct(uvec4, &words)?;
     let then: ArmFn<'_, EmitCx<'c>> = Box::new(move |fb, _| {
         let mut mem = at.mem;
-        mem.write_sixteen(fb, at.off, x)?;
+        mem.words().write_sixteen(fb, at.off, x)?;
         Ok(ArmEnd::FallThrough(Vec::new()))
     });
     // The exchange is the descriptor view's form alone: a slot at its device address keeps the four
@@ -1029,7 +1029,7 @@ fn exchanged<'c>(
         let k16 = fb.u32_value(16)?;
         let base = leaf::u32_op(fb, SBinOp::IAdd, start, k16)?;
         let mut mem = at.mem;
-        mem.write_sixteen(fb, base, x)?;
+        mem.words().write_sixteen(fb, base, x)?;
         Ok(ArmEnd::FallThrough(Vec::new()))
     });
     fb.if_(cx, joins, store, None)?;

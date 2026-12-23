@@ -161,144 +161,12 @@ impl Mem {
             Mem::Psb(m) => Mem::Psb(m.with(ops)),
         }
     }
-}
 
-impl WordMem for Mem {
-    fn read(&mut self, fb: &mut FunctionBuilder<'_>, word: SValue) -> BResult<SValue> {
+    /// Its words, whichever memory holds them.
+    pub(super) fn words(&mut self) -> &mut dyn WordMem {
         match self {
-            Mem::View(m) => m.read(fb, word),
-            Mem::Psb(m) => m.read(fb, word),
-        }
-    }
-
-    fn write(&mut self, fb: &mut FunctionBuilder<'_>, word: SValue, value: SValue) -> BResult<()> {
-        match self {
-            Mem::View(m) => m.write(fb, word, value),
-            Mem::Psb(m) => m.write(fb, word, value),
-        }
-    }
-
-    fn write_bits(
-        &mut self,
-        fb: &mut FunctionBuilder<'_>,
-        word: SValue,
-        mask: SValue,
-        bits: SValue,
-    ) -> BResult<()> {
-        match self {
-            Mem::View(m) => m.write_bits(fb, word, mask, bits),
-            Mem::Psb(m) => m.write_bits(fb, word, mask, bits),
-        }
-    }
-
-    fn units(&self) -> Units {
-        match self {
-            Mem::View(m) => m.units(),
-            Mem::Psb(m) => m.units(),
-        }
-    }
-
-    fn read_vec(
-        &mut self,
-        fb: &mut FunctionBuilder<'_>,
-        lanes: u32,
-        index: SValue,
-    ) -> BResult<SValue> {
-        match self {
-            Mem::View(m) => m.read_vec(fb, lanes, index),
-            Mem::Psb(m) => m.read_vec(fb, lanes, index),
-        }
-    }
-
-    fn write_vec(
-        &mut self,
-        fb: &mut FunctionBuilder<'_>,
-        lanes: u32,
-        index: SValue,
-        value: SValue,
-    ) -> BResult<()> {
-        match self {
-            Mem::View(m) => m.write_vec(fb, lanes, index, value),
-            Mem::Psb(m) => m.write_vec(fb, lanes, index, value),
-        }
-    }
-
-    fn read_unit(
-        &mut self,
-        fb: &mut FunctionBuilder<'_>,
-        bytes: u32,
-        index: SValue,
-    ) -> BResult<SValue> {
-        match self {
-            Mem::View(m) => m.read_unit(fb, bytes, index),
-            Mem::Psb(m) => m.read_unit(fb, bytes, index),
-        }
-    }
-
-    fn write_unit(
-        &mut self,
-        fb: &mut FunctionBuilder<'_>,
-        bytes: u32,
-        index: SValue,
-        value: SValue,
-    ) -> BResult<()> {
-        match self {
-            Mem::View(m) => m.write_unit(fb, bytes, index, value),
-            Mem::Psb(m) => m.write_unit(fb, bytes, index, value),
-        }
-    }
-
-    fn whole(&self) -> bool {
-        match self {
-            Mem::View(m) => m.whole(),
-            Mem::Psb(m) => m.whole(),
-        }
-    }
-
-    fn sixteen(&mut self, fb: &mut FunctionBuilder<'_>, off: SValue) -> BResult<Option<SValue>> {
-        match self {
-            Mem::View(m) => m.sixteen(fb, off),
-            Mem::Psb(m) => m.sixteen(fb, off),
-        }
-    }
-
-    fn write_sixteen(
-        &mut self,
-        fb: &mut FunctionBuilder<'_>,
-        off: SValue,
-        value: SValue,
-    ) -> BResult<()> {
-        match self {
-            Mem::View(m) => m.write_sixteen(fb, off, value),
-            Mem::Psb(m) => m.write_sixteen(fb, off, value),
-        }
-    }
-
-    fn read_whole(
-        &mut self,
-        fb: &mut FunctionBuilder<'_>,
-        off: SValue,
-        at: u32,
-        ty: TypeId,
-        align: u32,
-    ) -> BResult<SValue> {
-        match self {
-            Mem::View(m) => m.read_whole(fb, off, at, ty, align),
-            Mem::Psb(m) => m.read_whole(fb, off, at, ty, align),
-        }
-    }
-
-    fn write_whole(
-        &mut self,
-        fb: &mut FunctionBuilder<'_>,
-        off: SValue,
-        at: u32,
-        value: SValue,
-        align: u32,
-    ) -> BResult<()> {
-        match self {
-            Mem::View(m) => m.write_whole(fb, off, at, value, align),
-            Mem::Psb(m) => m.write_whole(fb, off, at, value, align),
+            Mem::View(m) => m,
+            Mem::Psb(m) => m,
         }
     }
 }
@@ -460,9 +328,8 @@ fn prepare_access(
 }
 
 /// Load `leaf` from `p`, contained: the value, or 0 out of bounds.
-fn load_one(fb: &mut FunctionBuilder<'_>, leaf: &Leaf, p: Prepared) -> BResult<SValue> {
-    let mut mem = p.mem;
-    let v = leaf::load(fb, &mut mem, leaf, p.off)?;
+fn load_one(fb: &mut FunctionBuilder<'_>, leaf: &Leaf, mut p: Prepared) -> BResult<SValue> {
+    let v = leaf::load(fb, p.mem.words(), leaf, p.off)?;
     match p.inb {
         None => Ok(v),
         Some(_) if p.reads_zero => Ok(v),
@@ -472,21 +339,24 @@ fn load_one(fb: &mut FunctionBuilder<'_>, leaf: &Leaf, p: Prepared) -> BResult<S
 
 /// Store `v` as `leaf` at `p`, contained. Returns whether the store merges a partial word
 /// ([`leaf::store`]).
-fn store_one(fb: &mut FunctionBuilder<'_>, leaf: &Leaf, p: Prepared, v: SValue) -> BResult<bool> {
-    let mut mem = p.mem;
+fn store_one(
+    fb: &mut FunctionBuilder<'_>,
+    leaf: &Leaf,
+    mut p: Prepared,
+    v: SValue,
+) -> BResult<bool> {
     match p.inb {
         Some(inb) => {
             let leaf = *leaf;
             let then: ArmFn<'_, bool> = Box::new(move |fb, merged| {
-                let mut mem = p.mem;
-                *merged = leaf::store(fb, &mut mem, &leaf, p.off, v)?;
+                *merged = leaf::store(fb, p.mem.words(), &leaf, p.off, v)?;
                 Ok(ArmEnd::FallThrough(Vec::new()))
             });
             let mut merged = false;
             fb.if_(&mut merged, inb, then, None)?;
             Ok(merged)
         }
-        None => leaf::store(fb, &mut mem, leaf, p.off, v),
+        None => leaf::store(fb, p.mem.words(), leaf, p.off, v),
     }
 }
 
