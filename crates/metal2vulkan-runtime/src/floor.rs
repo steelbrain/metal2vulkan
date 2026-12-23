@@ -1577,8 +1577,8 @@ pub struct Capabilities {
     /// reads it through its tile image, coherent, so a fetching draw neither ends the rendering
     /// nor records a barrier. Where it does not hold, such a read goes through the feedback loop,
     /// one by-region barrier recorded inside the rendering before each fetching draw after an
-    /// earlier draw of the pass (in a layered or multisampled pass, the rendering ended, one
-    /// barrier recorded and the rendering begun again).
+    /// earlier draw of the pass (in a multisampled pass, the rendering ended, one barrier recorded
+    /// and the rendering begun again).
     pub tile_image_color_read: bool,
     /// The device lists [`UNIFIED_LAYOUT_EXTENSIONS`] and reports `unifiedImageLayouts`, which
     /// device creation then enables: every image's home is the general layout, and a pass, blit,

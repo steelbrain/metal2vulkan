@@ -4640,9 +4640,10 @@ pub struct Metrics {
     /// ([`attachment_in_place_reads`](Self::attachment_in_place_reads)), to the input attachment
     /// reads, which a render pass object's subpass's dependency on itself allows; through the
     /// attachment feedback loop ([`attachment_loop_reads`](Self::attachment_loop_reads)), in a
-    /// pass of one layer and one sample, to the fragment shader's sampled reads, a global memory
-    /// barrier, which `dynamicRenderingLocalRead` allows in a dynamic rendering. The rendering
-    /// goes on: no such read, and no such write in a pass of one layer and one sample, ends it.
+    /// pass of one layer and one sample, or for a colour read (`[[color(n)]]`) in a layered pass
+    /// of one sample, to the fragment shader's sampled reads, a global memory barrier, which
+    /// `dynamicRenderingLocalRead` allows in a dynamic rendering. The rendering goes on: no such
+    /// read, and no such write in a pass of one layer and one sample, ends it.
     pub in_pass_barriers: u64,
     /// Draws whose functions may read a texture beyond their slots (an argument buffer's
     /// texture, a resource ID) while a [`use_resource`](crate::RenderCommandEncoder::use_resource)
@@ -5367,8 +5368,8 @@ pub struct Metrics {
     /// Renderings a render encoder ended and began again inside itself, loading what it stored,
     /// to record work between its draws (`crate::render_encoder`): a barrier (a memory barrier
     /// after a draw that wrote memory, or the one owed before a draw that reads an attachment
-    /// through the feedback loop beyond its fragments' own pixels, or in a layered or multisampled
-    /// pass),
+    /// through the feedback loop beyond its fragments' own pixels, through a texture's slot in a
+    /// layered pass, or in a multisampled one),
     /// copies a draw or a visibility result mode needs first (of textures over a buffer in images
     /// of their own or over a Managed buffer's device copy, and into attachments' shadows),
     /// moves of attachments to the feedback layout or of heap textures, and an execution's count

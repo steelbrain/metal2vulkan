@@ -1115,7 +1115,8 @@ pub(crate) mod on_device {
     /// lowered at the first such pass's `set_render_pipeline_state` and kept in the device's
     /// bounded map of contents: lowered once over the passes, the map at a cap of 1 holding 1. A
     /// pass that renders both slices reads the one each draw renders. One that renders slice 1
-    /// alone is `Gap::Draw { FetchedAttachment }`.
+    /// alone is `Gap::Draw { FetchedAttachment }`. Every device runs it again without the feedback
+    /// loop, through the shadow, one copy of each layer the pass renders.
     #[test]
     fn every_device_fetches_the_first_slice_of_a_2d_array_rendering_one_layer() {
         let Some(d) = fetching(
@@ -1125,7 +1126,8 @@ pub(crate) mod on_device {
         ) else {
             return;
         };
-        each_device(Label::FetchArray, |name, _, device| {
+        let test = Label::FetchArray;
+        each_device_and_without(test, Without::FeedbackLoop, |name, _, device| {
             (device.grant_indices(IndexClass::Texture, 4096, 8))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             device.core().kernels.set_cap(1);
