@@ -54,6 +54,7 @@ use crate::error::{
 use crate::handed::Aliases;
 use crate::hazard::{Access, HeapId};
 use crate::host_bytes::HostBytes;
+use crate::last_used::take_idle;
 use crate::memory::{self, Block, BlockId, MemoryClass, Own, Took};
 use crate::over::{Reached, Span};
 use crate::pass::moved;
@@ -927,16 +928,11 @@ impl AttachmentView {
     }
 }
 
-/// A texture's attachment views, each with the number of the last take that found or made it,
-/// and the number of the next take. At most [`attachment_bound`] of them: a view made past it
-/// first evicts the least recently taken views no command buffer holds, to the reaper, until the
-/// bound has room for it; where command buffers in flight hold every one, it evicts none, so the
-/// list holds the bound and what work not yet retired holds past it.
-#[derive(Default)]
-struct AttachmentViews {
-    views: Vec<(Arc<AttachmentView>, u64)>,
-    takes: u64,
-}
+/// A texture's attachment views, the least recently taken first. At most [`attachment_bound`] of
+/// them: a view made past it first evicts the least recently taken views no command buffer holds,
+/// to the reaper, until the bound has room for it; where command buffers in flight hold every one,
+/// it evicts none, so the list holds the bound and what work not yet retired holds past it.
+type AttachmentViews = Vec<Arc<AttachmentView>>;
 
 /// The most attachment views `d`'s texture keeps: one for each level and slice a pass renders one
 /// layer of (each depth plane of a 3D texture's levels), and one more a level, a layered pass's
@@ -956,26 +952,6 @@ fn attachment_bound(d: &TextureDescriptor) -> usize {
                 .sum(),
             _ => levels * (slices(d) as usize + 1),
         }
-}
-
-/// Evicts the least recently taken views of `views` that no command buffer holds, to the reaper,
-/// until `room` or fewer remain or none is idle. Called under the list's lock, so a view it finds
-/// idle stays so ([`AttachmentView`]).
-fn evict_idle(core: &Core, views: &mut Vec<(Arc<AttachmentView>, u64)>, room: usize) {
-    let mut evicted = Vec::new();
-    while views.len() > room {
-        let idle = (views.iter().enumerate())
-            .filter(|(_, (view, _))| Arc::strong_count(view) == 1)
-            .min_by_key(|(_, (_, taken))| *taken)
-            .map(|(at, _)| at);
-        let Some(at) = idle else {
-            break;
-        };
-        evicted.push(views.swap_remove(at).0.view);
-    }
-    if !evicted.is_empty() {
-        core.reaper.give(Job::Free(Free::AttachmentViews(evicted)));
-    }
 }
 
 /// A level and slices of a texture as a render pass attachment ([`Texture::attachment`]).
@@ -2167,8 +2143,8 @@ impl Drop for TextureInner {
         let core = &self.core;
         let attachments =
             (self.attachments.get_mut()).unwrap_or_else(std::sync::PoisonError::into_inner);
-        if !attachments.views.is_empty() {
-            let views = attachments.views.drain(..).map(|(a, _)| a.view).collect();
+        if !attachments.is_empty() {
+            let views = attachments.drain(..).map(|a| a.view).collect();
             core.reaper.give(Job::Free(Free::AttachmentViews(views)));
         }
         if self.view.is_none() && self.emulation == FormatEmulation::ChromaPairs {
@@ -8279,18 +8255,21 @@ impl TextureInner {
         plane: bool,
     ) -> Result<Arc<AttachmentView>, Error> {
         let mut kept = lock(&self.attachments);
-        let take = kept.takes;
-        kept.takes += 1;
-        let found = (kept.views.iter_mut()).find(|(a, _)| {
+        let found = (kept.iter()).position(|a| {
             a.level == level && a.layer == layer && a.layers == layers && a.plane == plane
         });
-        if let Some((held, taken)) = found {
-            *taken = take;
-            return Ok(Arc::clone(held));
+        if let Some(at) = found {
+            let held = Arc::clone(&kept[at]);
+            kept[at..].rotate_left(1);
+            return Ok(held);
         }
         let core = &self.core;
         let room = attachment_bound(&self.descriptor).saturating_sub(1);
-        evict_idle(core, &mut kept.views, room);
+        let evicted = take_idle(&mut kept, room, |view| view);
+        if !evicted.is_empty() {
+            let evicted = evicted.iter().map(|view| view.view).collect();
+            core.reaper.give(Job::Free(Free::AttachmentViews(evicted)));
+        }
         let range = vk::ImageSubresourceRange {
             aspect_mask: image.aspects,
             base_mip_level: level,
@@ -8313,7 +8292,7 @@ impl TextureInner {
             plane,
             view,
         });
-        kept.views.push((Arc::clone(&held), take));
+        kept.push(Arc::clone(&held));
         Ok(held)
     }
 
@@ -11146,16 +11125,16 @@ pub(crate) trait TextureObject {
     /// image and its layer count, in no order.
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     fn attachment_views(&self) -> Vec<(u32, u32, u32)> {
-        (lock(&self.object().attachments).views.iter())
-            .map(|(a, _)| (a.level, a.layer, a.layers))
+        (lock(&self.object().attachments).iter())
+            .map(|a| (a.level, a.layer, a.layers))
             .collect()
     }
 
     /// For the device tests: the `VkImageView`s of the attachment views it keeps, in no order.
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     fn attachment_view_handles(&self) -> Vec<vk::ImageView> {
-        (lock(&self.object().attachments).views.iter())
-            .map(|(a, _)| a.view)
+        (lock(&self.object().attachments).iter())
+            .map(|a| a.view)
             .collect()
     }
 

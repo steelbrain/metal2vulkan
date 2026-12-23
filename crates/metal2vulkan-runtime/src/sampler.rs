@@ -26,6 +26,7 @@ use crate::arrays::{Owner, ResourceId};
 use crate::counters::Gauge;
 use crate::device::{lock, Core, Device};
 use crate::error::{Error, Limit};
+use crate::last_used::take_idle;
 use crate::reaper::Free;
 use ash::vk;
 use metal2vulkan::bind::SamplerDescriptor;
@@ -570,13 +571,9 @@ impl SamplerState {
         }
         // The least recently bound variant no command buffer holds gives its place, and its
         // element, to the new one.
-        let evicted = match kept.len() < KEPT_VARIANTS {
-            true => None,
-            false => (kept.iter())
-                .position(|(_, variant)| Arc::strong_count(variant) == 1)
-                .map(|at| kept.remove(at)),
-        };
-        drop(evicted);
+        drop(take_idle(&mut kept, KEPT_VARIANTS - 1, |(_, variant)| {
+            variant
+        }));
         let mut descriptor = state.descriptor;
         (descriptor.lod_min_clamp, descriptor.lod_max_clamp) = (lo, hi);
         let variant = Arc::new(SamplerInner::variant(&state.core, &descriptor)?);

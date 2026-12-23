@@ -71,7 +71,7 @@ use crate::encoder::{
 use crate::error::{Error, Gap, KernelInputKind, Refusal};
 use crate::hazard::Access;
 use crate::kernel_map::{bound_slots, under_bindings, Chroma, KernelKey, MadeFor, MEMO_ENTRIES};
-use crate::last_used::LastUsed;
+use crate::last_used::{take_idle, LastUsed};
 use crate::reaper::{Free, Job};
 use crate::ring::CHUNK;
 use crate::sampler::{canonical, constexpr_notes, hold_constexpr, release_constexpr};
@@ -811,13 +811,7 @@ impl Variants {
             let _ = cell.set((variant, pipeline));
             return None;
         }
-        let mut excess = (more.made.len() + 1).saturating_sub(LISTED_VARIANTS);
-        let idle = more.made.extract_if(.., |listed| {
-            let evicted = excess > 0 && Arc::strong_count(listed) == 1;
-            excess -= usize::from(evicted);
-            evicted
-        });
-        for listed in idle {
+        for listed in take_idle(&mut more.made, LISTED_VARIANTS - 1, |listed| listed) {
             // The list's count is the last: no command buffer that dispatched it is left.
             if let Some(Listed { pipeline, .. }) = Arc::into_inner(listed) {
                 give_back(core, pipeline);

@@ -1,6 +1,7 @@
-//! A short list that forgets the least recently used, a handful of entries searched in order
-//! ([`LastUsed`]). A map of many entries, or one looked up by a key it can hash with no work, is a
-//! [`Lru`](crate::kernel_map::Lru).
+//! Short lists that forget the least recently used, a handful of entries searched in order:
+//! [`LastUsed`], whose values other holders may keep past it, and a list in order of use that lets
+//! go only of what no work holds ([`take_idle`]). A map of many entries, or one looked up by a key
+//! it can hash with no work, is a [`Lru`](crate::kernel_map::Lru).
 
 use std::sync::Arc;
 
@@ -66,4 +67,25 @@ impl<K, V: Clone> LastUsed<K, V> {
     pub(crate) fn each(&self) -> impl Iterator<Item = (&K, &V)> {
         self.entries.iter().map(|(key, value, _)| (key, value))
     }
+}
+
+/// Takes out of `held`, in order of use, the least recent first, the first entries whose `hold` is
+/// the only one, until `room` or fewer remain or none is idle. A caller that gives a hold away
+/// under the lock of its list alone calls this under that lock: what it finds with the list's
+/// count alone is then idle, and stays so.
+pub(crate) fn take_idle<E, T>(
+    held: &mut Vec<E>,
+    room: usize,
+    hold: impl Fn(&E) -> &Arc<T>,
+) -> Vec<E> {
+    let mut excess = held.len().saturating_sub(room);
+    if excess == 0 {
+        return Vec::new();
+    }
+    let idle = held.extract_if(.., |entry| {
+        let idle = excess > 0 && Arc::strong_count(hold(entry)) == 1;
+        excess -= usize::from(idle);
+        idle
+    });
+    idle.collect()
 }
