@@ -590,7 +590,6 @@ impl TextureInner {
             imported: None,
             drawable: None,
             plane: None,
-            copied_over: false,
             _under: None,
         };
         let aspects = match import {

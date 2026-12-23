@@ -744,7 +744,7 @@ impl Upload {
             unsafe { device.cmd_copy_buffer(command, from.0, to.0, &region) };
             // An image in place over the import: none of its own.
             let (class, kind) = (Some(restore.class), restore.kind);
-            (core.counters).over_copied(None, restore.size, true, class, kind);
+            (core.counters).over_copied(restore.size, true, class, kind);
         };
         let copy_writes = (Stage::COPY, Access::TRANSFER_WRITE);
         barrier(

@@ -726,18 +726,15 @@ contract (below) where the surface is made, and each check matches where the sta
   `over_copies_pitch` and the eleven like them, each beside its `over_copy_bytes_` sum, split them by
   the runtime's cause (`Metrics::over_copies_host_memory` and the rest), and its
   `over_copy_bytes_private` and `over_copy_bytes_shared` split their bytes by the memory class
-  the buffer's bytes are in, the rest being over a Managed buffer's device copy. Its
-  `textures_copied_over_made` counts the images of their own made for such textures, and its
-  `textures_copied_over_gone_copied_at_most_once`, `textures_copied_over_gone_copied_2_to_10` and
-  `textures_copied_over_gone_copied_over_10` those gone, by the copies each took in its life. Each
-  frame's `rendering_interrupts` counts the renderings a render encoder ended and began again inside
-  itself (`Metrics::rendering_interrupts`), its `renderings_before_first_draw` those ended
-  before the encoder's first draw, and its `renderings_not_begun` the render encoders that began
-  none (no draw, no clear, no resolve and no visibility result query). Its `repeated_state_sets`
-  counts the dynamic state setter calls that set the value the encoder held;
-  and `over_copies_before_clears` and `over_copy_bytes_before_clears` the copies into a texture
-  over a buffer in an image of its own that a pass whose load writes it whole would overwrite,
-  which the runtime makes none of (`Metrics::renderings_before_first_draw` and the rest). The
+  the buffer's bytes are in, the rest being over a Managed buffer's device copy. Each frame's
+  `rendering_interrupts` counts the renderings a render encoder ended and began again inside itself
+  (`Metrics::rendering_interrupts`), its `renderings_before_first_draw` those ended before the
+  encoder's first draw, and its `renderings_not_begun` the render encoders that began none (no draw,
+  no clear, no resolve and no visibility result query). Its `repeated_state_sets` counts the dynamic
+  state setter calls that set the value the encoder held; and `over_copies_before_clears` and
+  `over_copy_bytes_before_clears` the copies into a texture over a buffer in an image of its own
+  that a pass whose load writes it whole would overwrite, which the runtime makes none of
+  (`Metrics::renderings_before_first_draw` and the rest). The
   report's `no-copy buffers` line counts the descriptor-form ones in a block, those outside
   every block and their bytes, and the bytes-form ones and their bytes imported, apart; its
   `textures over buffers` line

@@ -273,8 +273,7 @@ not yet in a group (`held_for_room`); the command buffers of the runtime's own i
 the Managed buffers' copy-ins, which write no timestamps (`runtime_command_buffers`);
 the copies of textures over a buffer that no linear image holds are split by cause
 (`over_copies_pitch` and the rest, in Textures below), and their runs between one pair of barriers
-(`over_copy_batches`); such textures' images made (`textures_copied_over_made`), and those gone by
-the copies each took (`textures_copied_over_gone_copied_at_most_once`, `_2_to_10`, `_over_10`);
+(`over_copy_batches`);
 a tiled texture's copies of its buffer into its image, at its first use and at the first use after
 each announcement, and their bytes (`tiled_fills`, `tiled_fill_bytes`, Textures below);
 the exported blocks a public call handed

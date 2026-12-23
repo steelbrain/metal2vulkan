@@ -1238,10 +1238,6 @@ pub(crate) struct Image {
     /// as a color attachment of its own ([`TextureObject::plane_attachment`]). `None` for every
     /// other image.
     plane: Option<Arc<Image>>,
-    /// The image of its own of a texture over a buffer that its linear image does not hold in
-    /// place (`crate::over`): the counters count its copies until it goes
-    /// ([`Counters::copied_over_made`](crate::counters::Counters::copied_over_made)).
-    copied_over: bool,
     /// What holds the memory the image lies in, where it is not the image's own, while anything
     /// holds the image.
     _under: Option<Under>,
@@ -2009,7 +2005,6 @@ impl Image {
             imported: None,
             drawable: None,
             plane: None,
-            copied_over: false,
             _under: None,
         });
         core.work.home(core, &made)?;
@@ -2020,9 +2015,6 @@ impl Image {
 
 impl Drop for Image {
     fn drop(&mut self) {
-        if self.copied_over {
-            self.core.counters.copied_over_gone(self.image);
-        }
         let released = (self.released.get_mut())
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .take();
@@ -2951,7 +2943,6 @@ impl Device {
                 from_present: AtomicBool::new(false),
             }),
             plane: None,
-            copied_over: false,
             _under: None,
         });
         // The texture's elements of set 1, written as it takes its index; a refusal frees the
@@ -3401,15 +3392,10 @@ impl Device {
             zero,
             drawable: None,
             plane,
-            copied_over: (named.as_ref())
-                .is_some_and(|named| matches!(named.form, Form::Copied(_))),
             _under: block,
         });
         if let Some(place) = &place {
             place.imaged(&image);
-        }
-        if image.copied_over {
-            core.counters.copied_over_made(image.image);
         }
         // In place over host memory's import, the block its move home saves the bytes under it
         // in: taken here, on the making's thread, rather than where the upload records the move,
@@ -3483,9 +3469,9 @@ impl Device {
         };
         // Its image is an encoder's to move and move home where nothing else uses it between the
         // encoder's commands. A texture with no index has none for its views.
-        let own = !image.copied_over
-            && image.imported.is_none()
-            && (named.as_ref()).is_none_or(|named| named.owed.is_none());
+        let own = image.imported.is_none()
+            && (named.as_ref())
+                .is_none_or(|named| named.owed.is_none() && !matches!(named.form, Form::Copied(_)));
         let unasked = sampled.and_then(|_| self::unasked(&plan, &d, home, (own, plane.is_some())));
         // The texture's elements of set 1, written as it takes its index; a refusal frees the
         // image as `image` drops, and the rows' view here.
@@ -6241,7 +6227,6 @@ fn second_plane(
         imported: None,
         drawable: None,
         plane: None,
-        copied_over: false,
         _under: None,
     });
     Ok(plane)
@@ -12655,7 +12640,6 @@ impl Device {
             zero: None,
             drawable: None,
             plane: None,
-            copied_over: false,
             _under: Some(Under::Surface {
                 _block: made.block,
                 d3d11: general,

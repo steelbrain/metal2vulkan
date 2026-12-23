@@ -125,7 +125,7 @@ fn each_cause_counts_in_its_own_pair_alone() {
         let counters = Counters::new();
         let before = counters.metrics();
         let bytes = 64 * (at as u64 + 1);
-        counters.over_copied(None, bytes, false, None, kind(cause, 16));
+        counters.over_copied(bytes, false, None, kind(cause, 16));
         let after = counters.metrics();
         for (other, pair) in moved(&before, &after) {
             let expected = match other == cause {
@@ -157,7 +157,7 @@ fn each_plane_layout_cause_counts_in_the_plane_layout_pair_and_names_its_kind() 
     let kinds = causes.map(|cause| kind(OverCause::PlaneLayout(cause), 16));
     for (at, &kind) in kinds.iter().enumerate() {
         let before = counters.metrics();
-        counters.over_copied(None, 64, false, None, kind);
+        counters.over_copied(64, false, None, kind);
         let after = counters.metrics();
         for (other, pair) in moved(&before, &after) {
             let expected = match other {
@@ -184,7 +184,7 @@ fn each_memory_class_counts_its_copies_bytes_alone() {
         (None, 256),
     ] {
         let counters = Counters::new();
-        counters.over_copied(None, bytes, false, class, kind(OverCause::Pitch, 16));
+        counters.over_copied(bytes, false, class, kind(OverCause::Pitch, 16));
         let after = counters.metrics();
         let of = |c| match class == Some(c) {
             true => bytes,
@@ -210,7 +210,7 @@ fn a_kind_at_another_pitch_is_another_kind() {
         ..packed
     };
     for kind in [packed, wider, packed, wider] {
-        counters.over_copied(None, 256, false, None, kind);
+        counters.over_copied(256, false, None, kind);
     }
     assert_eq!(counters.over_copy_kinds(0), [packed, wider]);
     assert_eq!(counters.metrics().over_copies_unkept_kind, 0);
@@ -226,20 +226,20 @@ fn the_counters_name_each_copied_kind_once_up_to_their_bound() {
     let kinds: Vec<OverCopyKind> = (0..OVER_COPY_KINDS as u32 + 3)
         .map(|at| kind(CAUSES[at as usize % CAUSES.len()], 1 + at))
         .collect();
-    counters.over_copied(None, 64, false, None, kinds[0]);
-    counters.over_copied(None, 64, true, None, kinds[1]);
-    counters.over_copied(None, 64, false, None, kinds[0]);
+    counters.over_copied(64, false, None, kinds[0]);
+    counters.over_copied(64, true, None, kinds[1]);
+    counters.over_copied(64, false, None, kinds[0]);
     assert_eq!(counters.over_copy_kinds(0), kinds[..2]);
     assert_eq!(counters.over_copy_kinds(1), kinds[1..2]);
     assert!(counters.over_copy_kinds(2).is_empty());
     assert!(counters.over_copy_kinds(3).is_empty());
     for &kind in &kinds {
-        counters.over_copied(None, 64, false, None, kind);
+        counters.over_copied(64, false, None, kind);
     }
     assert_eq!(counters.over_copy_kinds(0), kinds[..OVER_COPY_KINDS]);
     assert_eq!(counters.metrics().over_copies_unkept_kind, 3);
-    counters.over_copied(None, 64, false, None, kinds[OVER_COPY_KINDS]);
-    counters.over_copied(None, 64, false, None, kinds[OVER_COPY_KINDS - 1]);
+    counters.over_copied(64, false, None, kinds[OVER_COPY_KINDS]);
+    counters.over_copied(64, false, None, kinds[OVER_COPY_KINDS - 1]);
     let m = counters.metrics();
     assert_eq!(m.over_copies_unkept_kind, 4);
     assert_eq!(m.over_copies, kinds.len() as u64 + 5);
