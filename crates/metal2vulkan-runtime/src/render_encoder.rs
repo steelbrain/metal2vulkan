@@ -4611,7 +4611,11 @@ impl RenderCommandEncoder {
                 declared.each.push((id, access, texture, span, place));
             }
         }
-        self.changed();
+        // The facts a draw holds take the declared writes alone (`Facts::find`, `overs_after`);
+        // each draw looks at the declared reads itself.
+        if access.writes() {
+            self.changed();
+        }
         Ok(())
     }
 

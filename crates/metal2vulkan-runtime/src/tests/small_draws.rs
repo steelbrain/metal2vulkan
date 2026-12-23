@@ -496,12 +496,14 @@ mod on_device {
         Streams,
         /// A fragment texture and its sampler state.
         Texture,
+        /// Nothing but a `useResource:` that reads a buffer the draw has bound.
+        Declared,
     }
 
     /// Each change, with the most instructions a draw after it may retire, its calls included: its
     /// buffers Shared, then Managed. Each is lavapipe's count in the lavapipe image (llvmpipe, LLVM
     /// 23.1.1, 128 bits, on an AMD Zen 4) plus a tenth, rounded up.
-    const CHANGES: [(Change, [u64; 2]); 8] = [
+    const CHANGES: [(Change, [u64; 2]); 9] = [
         (Change::Nothing, [1_556, 1_556]),
         (Change::Upload, [2_136, 2_137]),
         (Change::Aliased, [2_417, 2_418]),
@@ -510,6 +512,7 @@ mod on_device {
         (Change::Buffer, [2_207, 2_208]),
         (Change::Streams, [3_248, 3_276]),
         (Change::Texture, [4_702, 4_607]),
+        (Change::Declared, [1_708, 1_708]),
     ];
 
     impl Change {
@@ -545,6 +548,8 @@ mod on_device {
                     encoder.set_fragment_texture(Some(&resources.textures[turn]), 0)?;
                     encoder.set_fragment_sampler_state(Some(&resources.samplers[turn]), 0)
                 }
+                Change::Declared => encoder
+                    .use_resource(Resource::Buffer(&resources.uploads[0]), ResourceUsage::READ),
             }
         }
     }
