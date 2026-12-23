@@ -603,9 +603,12 @@ mod on_device {
     /// Draws of one encoder, each over a pixel of its own, that change between ordinary textures and
     /// one of each kind of [`Kinds`], at either slot, or none, and their sampler states, with the
     /// light and the placement moved between some of them: each pixel holds what the textures and the
-    /// states bound at its draw answer. The one texture that a draw reads of the pass's own target is
-    /// at a pixel no draw reaches. Then a texture made for shader writes alone, bound after an
-    /// ordinary one, has its draw refused, and one of `Memoryless` storage fails its command buffer.
+    /// states bound at its draw answer. Textures of every kind and sampler states change at a slot
+    /// the functions do not name too, and move no draw; and before some draws the textures change
+    /// under a state that names no texture slot, drawn through once, which the draw's own state then
+    /// reads. The one texture that a draw reads of the pass's own target is at a pixel no draw
+    /// reaches. Then a texture made for shader writes alone, bound after an ordinary one, has its
+    /// draw refused, and one of `Memoryless` storage fails its command buffer.
     #[test]
     fn every_device_draws_each_small_draw_after_a_change_of_its_textures_kinds() {
         let Some(library) = functions() else {
@@ -614,6 +617,11 @@ mod on_device {
         let d = small_descriptor(&library, false);
         each_device_in_both_forms(Label::SmallDrawTextureKinds, |name, _, device| {
             let ok = |result: Result<(), Error>| result.unwrap_or_else(|e| panic!("{name}: {e}"));
+            let unnamed = {
+                let mut d = small_descriptor(&library, false);
+                (d.fragment, d.rasterization_enabled) = (None, false);
+                state(name, &device, &d)
+            };
             let state = state(name, &device, &d);
             let mut buffers = Buffers::sized(&device, 4 * UPLOAD);
             let (kinds, color) = Kinds::new(name, &device, &mut buffers);
@@ -662,6 +670,18 @@ mod on_device {
                         shown.push("no draw".into());
                         continue;
                     }
+                    // A slot past the functions' two holds any kind, and nothing reads it.
+                    if random.below(2) == 0 {
+                        let any = &kinds.textures[random.below(all as u64)].1;
+                        ok(encoder.set_fragment_texture(Some(any), 2));
+                        let sampler = &kinds.samplers[random.below(2)];
+                        ok(encoder.set_fragment_sampler_state(Some(sampler), 2));
+                    }
+                    let elsewhere = random.below(8) == 0;
+                    if elsewhere {
+                        ok(encoder.set_render_pipeline_state(&unnamed));
+                        ok(encoder.draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0));
+                    }
                     for slot in 0..2 {
                         // Half the time an ordinary texture, so that most changes to and from
                         // another kind are of an ordinary one's place.
@@ -686,6 +706,9 @@ mod on_device {
                             let sampler = &kinds.samplers[samplers[slot]];
                             ok(encoder.set_fragment_sampler_state(Some(sampler), slot as u32));
                         }
+                    }
+                    if elsewhere {
+                        ok(encoder.set_render_pipeline_state(&state));
                     }
                     let place = u64::from(pixel) * STEP;
                     ok(encoder.set_vertex_buffer_offset(place, PLACEMENT));
@@ -865,6 +888,8 @@ mod on_device {
         Streams,
         /// A fragment texture and its sampler state.
         Texture,
+        /// A texture and a sampler state at a slot the functions do not name.
+        Unnamed,
         /// Nothing but a `useResource:` that reads a buffer the draw has bound.
         Declared,
         /// Nothing but a `useResource:` that writes a buffer the draw does not bind, the same at
@@ -881,7 +906,7 @@ mod on_device {
     /// Each change, with the most instructions a draw after it may retire, its calls included: its
     /// buffers Shared, then Managed. Each is lavapipe's count in the lavapipe image (llvmpipe, LLVM
     /// 23.1.1, 128 bits, on an AMD Zen 4) plus a tenth, rounded up.
-    const CHANGES: [(Change, [u64; 2]); 13] = [
+    const CHANGES: [(Change, [u64; 2]); 14] = [
         (Change::Nothing, [1_556, 1_556]),
         (Change::Upload, [2_136, 2_137]),
         (Change::Aliased, [2_417, 2_418]),
@@ -890,6 +915,7 @@ mod on_device {
         (Change::Buffer, [2_207, 2_208]),
         (Change::Streams, [3_248, 3_276]),
         (Change::Texture, [2_104, 2_104]),
+        (Change::Unnamed, [1_900, 1_900]),
         (Change::Declared, [1_708, 1_708]),
         (Change::DeclaredWrite, [1_663, 1_641]),
         (Change::Empty, [1_499, 1_499]),
@@ -938,6 +964,10 @@ mod on_device {
                 Change::Texture => {
                     encoder.set_fragment_texture(Some(&resources.textures[turn]), 0)?;
                     encoder.set_fragment_sampler_state(Some(&resources.samplers[turn]), 0)
+                }
+                Change::Unnamed => {
+                    encoder.set_fragment_texture(Some(&resources.textures[turn]), 2)?;
+                    encoder.set_fragment_sampler_state(Some(&resources.samplers[turn]), 2)
                 }
                 Change::Declared => encoder
                     .use_resource(Resource::Buffer(&resources.uploads[0]), ResourceUsage::READ),
