@@ -1256,6 +1256,8 @@ struct Atomics {
     pipeline_cache_lock_waits: AtomicU64,
     pipeline_cache_lock_wait_nanos: AtomicU64,
     pipeline_cache_lock_wait_max_nanos: AtomicU64,
+    cache_lookup_nanos: AtomicU64,
+    cache_lookup_max_nanos: AtomicU64,
     cache_writes_dropped: AtomicU64,
     pipeline_caches_replaced: AtomicU64,
     kernel_makes_dropped: AtomicU64,
@@ -1899,6 +1901,14 @@ impl Counters {
         a.pipeline_cache_lock_wait_nanos.fetch_add(nanos, Relaxed);
         a.pipeline_cache_lock_wait_max_nanos
             .fetch_max(nanos, Relaxed);
+    }
+
+    /// A lookup in the cache directory that took `nanos` nanoseconds of the creating thread
+    /// ([`Metrics::cache_lookup_nanos`]).
+    pub(crate) fn cache_lookup(&self, nanos: u64) {
+        let a = &self.atomics;
+        a.cache_lookup_nanos.fetch_add(nanos, Relaxed);
+        a.cache_lookup_max_nanos.fetch_max(nanos, Relaxed);
     }
 
     /// A submission of `infos` submit infos ([`Metrics::submit_infos`]).
@@ -3084,6 +3094,8 @@ impl Counters {
             pipeline_cache_lock_waits: a.pipeline_cache_lock_waits.load(Relaxed),
             pipeline_cache_lock_wait_nanos: a.pipeline_cache_lock_wait_nanos.load(Relaxed),
             pipeline_cache_lock_wait_max_nanos: a.pipeline_cache_lock_wait_max_nanos.load(Relaxed),
+            cache_lookup_nanos: a.cache_lookup_nanos.load(Relaxed),
+            cache_lookup_max_nanos: a.cache_lookup_max_nanos.load(Relaxed),
             cache_writes_dropped: a.cache_writes_dropped.load(Relaxed),
             pipeline_caches_replaced: a.pipeline_caches_replaced.load(Relaxed),
             kernel_makes_dropped: a.kernel_makes_dropped.load(Relaxed),
@@ -3897,7 +3909,8 @@ pub struct Metrics {
     /// pipeline state's at each creation
     /// ([`Device::new_mesh_render_pipeline_state`](crate::Device::new_mesh_render_pipeline_state)).
     /// A content's make is everything before its first `VkPipeline`: the translator's calls (also
-    /// in [`translation_nanos`](Self::translation_nanos)), the cache directory's reads, the
+    /// in [`translation_nanos`](Self::translation_nanos)), the cache directory's lookups
+    /// (in [`cache_lookup_nanos`](Self::cache_lookup_nanos)), the
     /// specialization of its stages and their shader modules.
     pub render_content_makes: u64,
     /// The nanoseconds of [`host_time`](crate::host_time) the
@@ -4343,6 +4356,17 @@ pub struct Metrics {
     /// The longest such wait, in nanoseconds; a maximum since the device was made, so the
     /// difference of two reads does not apply to it.
     pub pipeline_cache_lock_wait_max_nanos: u64,
+    /// The nanoseconds of [`host_time`](crate::host_time) threads that made states spent looking
+    /// for lowerings, refusals and render contents' records in the cache directory
+    /// ([`DeviceOptions::pipeline_cache_dir`](crate::DeviceOptions::pipeline_cache_dir)), in
+    /// total, each lookup from its start to its answer: a miss's opens of absent files, and a
+    /// hit's read, its decoding and its move into the young generation. Not in
+    /// [`translation_nanos`](Self::translation_nanos). Metal has no counterpart: Metal's compiler
+    /// service keeps its own cache.
+    pub cache_lookup_nanos: u64,
+    /// The longest such lookup, in nanoseconds; a maximum since the device was made, so the
+    /// difference of two reads does not apply to it.
+    pub cache_lookup_max_nanos: u64,
     /// Lowerings, refusals and render contents' records not kept in the cache directory: each was
     /// handed to the reaper, which writes them off every guest thread, where it would have taken
     /// the ones waiting for it past 8 MiB, and was dropped rather than waited for (one larger than

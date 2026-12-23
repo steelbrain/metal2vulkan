@@ -234,7 +234,9 @@ a pipeline make's two sides, the time inside `vkCreateComputePipelines` and
 `pipeline_creation_max_nanos`) and inside the translator's calls, its
 lowerings from AIR to SPIR-V and its links and plans (`translation_nanos`), of which the calls
 for render contents (`render_translation_nanos`), and of those the fragment functions lowered, by
-count and time (`fragment_lowerings`, `fragment_lowering_nanos`);
+count and time (`fragment_lowerings`, `fragment_lowering_nanos`), and the time a state's creation
+spent looking in the cache directory (`cache_lookup_nanos`, the longest lookup in
+`cache_lookup_max_nanos`);
 the pipelines made whose creation feedback (`VkPipelineCreationFeedbackCreateInfo`, which each of
 those calls chains) the driver marked valid, by whether it found the pipeline in the pipeline
 cache the call named (`pipeline_cache_hits`, `pipeline_cache_misses`), a call whose feedback the

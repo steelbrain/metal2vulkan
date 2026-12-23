@@ -305,7 +305,8 @@ pub(crate) struct Store {
     /// Young's number as this store last read or wrote the state file, 0 before it has: what a
     /// lookup tries, without reading the file. It only grows.
     young: AtomicU64,
-    /// The device's counters, whose thread gauge holds the removal thread while it runs.
+    /// The device's counters, which hold the lookups' time, and whose thread gauge holds the
+    /// removal thread while it runs.
     counters: Counters,
     /// The removal thread last started, joined by the next start or at the device's teardown.
     removal: Mutex<Option<std::thread::JoinHandle<()>>>,
@@ -507,9 +508,24 @@ impl Store {
         self.join_removal();
     }
 
-    /// Looks `file` up in young, then old: `decode`'s answer for its bytes where they are `len`
-    /// long (any length with none). Bytes that do not decode are removed where `torn`.
+    /// [`find`](Self::find) on the calling thread, a creating one, its time counted
+    /// (`Metrics::cache_lookup_nanos`).
     fn lookup<T>(
+        self: &Arc<Self>,
+        file: &str,
+        fits: impl Fn(u64) -> bool,
+        decode: impl FnOnce(&[u8]) -> Option<T>,
+        torn: bool,
+    ) -> Option<T> {
+        let start = host_time();
+        let found = self.find(file, fits, decode, torn);
+        (self.counters).cache_lookup(host_time().saturating_sub(start));
+        found
+    }
+
+    /// Looks `file` up in young, then old: `decode`'s answer for its bytes where their length
+    /// `fits`. Bytes that do not decode are removed where `torn`.
+    fn find<T>(
         self: &Arc<Self>,
         file: &str,
         fits: impl Fn(u64) -> bool,

@@ -292,6 +292,40 @@ fn a_lookup_reads_no_state_and_sees_another_stores_move_at_its_next_write() {
     assert_eq!(first.get(&name(10), whole), Some(vec![5; 100]));
 }
 
+/// Every lookup's time is counted, a miss's and a hit's, in total and longest
+/// (`Metrics::cache_lookup_nanos`, `cache_lookup_max_nanos`); a write's is not.
+#[test]
+fn a_lookups_time_is_counted_and_a_writes_is_not() {
+    /// How long the slow lookup's decoding takes.
+    const SLOW: Duration = Duration::from_millis(20);
+    let scratch = Scratch::new("store-lookup-time");
+    let counters = Counters::new();
+    let store = Store::open(scratch.0.clone(), 1000, counters.clone(), Versions::BUILT);
+    let read = || {
+        let metrics = counters.metrics();
+        (metrics.cache_lookup_nanos, metrics.cache_lookup_max_nanos)
+    };
+    assert!(store.put(&name(0), &[0; 100]));
+    assert_eq!(read(), (0, 0), "a write is no lookup");
+    assert_eq!(store.get(&name(1), whole), None);
+    let (missed, longest) = read();
+    assert!(missed > 0, "the miss counted");
+    assert_eq!(missed, longest, "one lookup is the longest");
+    let slow = |bytes: &[u8]| {
+        std::thread::sleep(SLOW);
+        whole(bytes)
+    };
+    assert_eq!(store.get(&name(0), slow), Some(vec![0; 100]));
+    let (total, longest) = read();
+    let slow = SLOW.as_nanos() as u64;
+    assert!(longest >= slow, "the slow lookup took {longest} ns");
+    assert!(total >= missed + slow, "{total} ns in all");
+    assert!(!store.holds(&name(1), b"refused"));
+    let (after, still) = read();
+    assert!(after > total, "a marker's lookup counted");
+    assert!(still >= longest, "the longest stays");
+}
+
 #[test]
 fn a_reopened_store_reads_its_state_and_lists_no_directory() {
     let scratch = Scratch::new("store-reopen");

@@ -1646,6 +1646,8 @@ field	metal2vulkan-runtime::Metrics.buffer_sets_written	pub buffer_sets_written:
 field	metal2vulkan-runtime::Metrics.bytes_copied	pub bytes_copied: u64
 field	metal2vulkan-runtime::Metrics.bytes_zeroed	pub bytes_zeroed: u64
 field	metal2vulkan-runtime::Metrics.cache_bytes_written	pub cache_bytes_written: u64
+field	metal2vulkan-runtime::Metrics.cache_lookup_max_nanos	pub cache_lookup_max_nanos: u64
+field	metal2vulkan-runtime::Metrics.cache_lookup_nanos	pub cache_lookup_nanos: u64
 field	metal2vulkan-runtime::Metrics.cache_writes_dropped	pub cache_writes_dropped: u64
 field	metal2vulkan-runtime::Metrics.calibration_nanos	pub calibration_nanos: u64
 field	metal2vulkan-runtime::Metrics.calibrations	pub calibrations: u64
