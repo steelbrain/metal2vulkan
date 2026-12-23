@@ -72,11 +72,14 @@ pub(crate) const CALIBRATED_TIMESTAMP_EXTENSIONS: [&CStr; 2] = [
 /// `VK_EXT_pipeline_robustness`, with its `pipelineRobustness` feature where the device reports it,
 /// through which a kernel's pipeline contains its buffer arguments' storage buffers by robust
 /// buffer access 2, `VK_KHR_maintenance8` ([`MAINTENANCE8`]), for the
-/// optional feature of its own, `VK_EXT_extended_dynamic_state`, with its `extendedDynamicState`
-/// feature where the device reports it, which adds no form and no state of the runtime's, and
-/// `VK_EXT_sample_locations`, which has no feature, through which
-/// a render pass rasterizes at the sample positions its descriptor sets, where its properties
-/// hold them ([`Device::programmable_sample_positions_supported`](crate::Device::programmable_sample_positions_supported)).
+/// optional feature of its own, `VK_KHR_maintenance5`, with its `maintenance5` feature, which
+/// Vulkan requires of a device that lists it, for the granularity of a render pass's area
+/// ([`Device::render_area_granularity`](crate::Device::render_area_granularity)) and for the usage
+/// of an indirect command buffer's preprocess memory, `VK_EXT_extended_dynamic_state`, with its
+/// `extendedDynamicState` feature where the device reports it, which adds no form and no state of
+/// the runtime's, and `VK_EXT_sample_locations`, which has no feature, through which a render pass
+/// rasterizes at the sample positions its descriptor sets, where its properties hold them
+/// ([`Device::programmable_sample_positions_supported`](crate::Device::programmable_sample_positions_supported)).
 pub const OPTIONAL_EXTENSIONS: &[&CStr] = &[
     ash::khr::shader_maximal_reconvergence::NAME,
     ash::khr::shader_subgroup_uniform_control_flow::NAME,
@@ -95,6 +98,7 @@ pub const OPTIONAL_EXTENSIONS: &[&CStr] = &[
     ash::nv::linear_color_attachment::NAME,
     ash::ext::device_fault::NAME,
     ash::ext::pipeline_robustness::NAME,
+    ash::khr::maintenance5::NAME,
     MAINTENANCE8,
     ash::ext::extended_dynamic_state::NAME,
     ash::ext::sample_locations::NAME,
@@ -309,17 +313,16 @@ pub const PIPELINE_LIBRARY_EXTENSIONS: &[&CStr] = &[
     ash::ext::graphics_pipeline_library::NAME,
 ];
 
-/// The device extensions of Metal's indirect command buffers of draws
-/// (`VK_EXT_device_generated_commands`) and of the one structure its preprocess memory takes
-/// beside it (`VkBufferUsageFlags2CreateInfoKHR`, for `VK_BUFFER_USAGE_2_PREPROCESS_BUFFER_BIT_EXT`),
-/// `VK_KHR_maintenance5`. Device creation enables both, with `deviceGeneratedCommands` and
-/// `maintenance5`, where the device lists both, reports both features and offers what
-/// [`IndirectCommandLimits`] needs at least; and neither otherwise, where a device without the two
+/// The device extension of Metal's indirect command buffers of draws,
+/// `VK_EXT_device_generated_commands`. Its preprocess memory takes one structure of
+/// `VK_KHR_maintenance5` ([`OPTIONAL_EXTENSIONS`]) beside it (`VkBufferUsageFlags2CreateInfoKHR`,
+/// for `VK_BUFFER_USAGE_2_PREPROCESS_BUFFER_BIT_EXT`). Device creation enables it, with
+/// `deviceGeneratedCommands`, where the device lists both, reports both features and offers what
+/// [`IndirectCommandLimits`] needs at least; and not otherwise, where a device without the two
 /// runs an indirect command buffer's commands as `INDIRECT_DRAWS` says and one that lists both
-/// refuses the buffer (`IndirectCommandsKind::Extension`). No other path reads either, so no other form
-/// differs. Of what `maintenance5` changes, a core entry point past the asked Vulkan 1.3 answers
-/// null, and the runtime loads none.
-pub const INDIRECT_COMMANDS: &[&CStr] = &[crate::dgc::NAME, ash::khr::maintenance5::NAME];
+/// refuses the buffer (`IndirectCommandsKind::Extension`). No other path reads it, so no other form
+/// differs.
+pub const INDIRECT_COMMANDS: &[&CStr] = &[crate::dgc::NAME];
 
 pub use crate::dgc::DgcFeatures;
 
@@ -653,7 +656,7 @@ pub struct Features {
     /// `deviceGeneratedCommands` enabled with [`INDIRECT_COMMANDS`] alone.
     pub generated_commands: DgcFeatures,
     /// `VkPhysicalDeviceMaintenance5FeaturesKHR`, of `VK_KHR_maintenance5`: read where the device
-    /// lists it, and `maintenance5` enabled with [`INDIRECT_COMMANDS`] alone.
+    /// lists it, and `maintenance5` enabled there.
     pub maintenance5: vk::PhysicalDeviceMaintenance5FeaturesKHR<'static>,
     /// `VkPhysicalDeviceMaintenance8FeaturesKHR`, of `VK_KHR_maintenance8` ([`MAINTENANCE8`]):
     /// read and enabled only where the device lists it, and then only `maintenance8`.
@@ -1174,6 +1177,14 @@ pub(crate) const REPORTED: &[Feature] = &[
     // epilog under the dynamic depth or stencil test enable every render pipeline takes; with no
     // cache, that draw's epilog lookup calls through a null pointer.
     feature!(extended_dynamic_state.extended_dynamic_state => ExtendedDynamicState),
+    // `VK_KHR_maintenance5`, which Vulkan requires of a device that lists it. It chooses no form.
+    // Of what it changes, a core entry point past the asked Vulkan 1.3 answers null, and the
+    // runtime loads none; a point whose shader writes no size is one pixel wide, where the
+    // translator writes each point's; and every call after a lost device's error answers it too.
+    // The translator is told of neither the feature nor the extension: told, it would hold
+    // `A8Unorm` in `A8_UNORM` on a device with them and in `R8_UNORM` on one without, a second form
+    // chosen by a query. The README's `Enabled, not stated` table records both.
+    feature!(maintenance5.maintenance5),
 ];
 
 /// The feature of `VK_KHR_fragment_shader_barycentric` ([`BARYCENTRIC_EXTENSIONS`]): enabled with
@@ -1244,22 +1255,17 @@ pub(crate) const PIPELINE_LIBRARIES: &[Feature] = &[feature!(
     graphics_pipeline_library.graphics_pipeline_library
 )];
 
-/// The features of [`INDIRECT_COMMANDS`]: enabled together where the device offers indirect
-/// command buffers ([`IndirectCommandLimits`]), and neither otherwise. The translator is told of
-/// neither `maintenance5` nor `VK_KHR_maintenance5`: told, it would hold `A8Unorm` in `A8_UNORM`
-/// on a device with indirect command buffers and in `R8_UNORM` on one without, a second form
-/// chosen by a query. The README's `Enabled, not stated` table records both.
-pub(crate) const INDIRECT_COMMAND_FEATURES: &[Feature] = &[
-    feature!(generated_commands.device_generated_commands),
-    feature!(maintenance5.maintenance5),
-];
+/// The feature of [`INDIRECT_COMMANDS`]: enabled where the device offers indirect command buffers
+/// ([`IndirectCommandLimits`]).
+pub(crate) const INDIRECT_COMMAND_FEATURES: &[Feature] =
+    &[feature!(generated_commands.device_generated_commands)];
 
 /// The features of an indirect command buffer's commands run as multi-draws
-/// ([`IndirectCommandForm::Draws`]): enabled together where the device does not list both
-/// of [`INDIRECT_COMMANDS`] and reports both features. An indirect command buffer is refused where
-/// it reports one alone or none, and where it lists the extensions and falls short of their form
-/// (`IndirectCommandsKind::Extension`). The form's other two,
-/// `shaderDrawParameters`, whose `DrawIndex` names a draw's command, and
+/// ([`IndirectCommandForm::Draws`]): enabled together where the device does not list both the
+/// extension of [`INDIRECT_COMMANDS`] and `VK_KHR_maintenance5`, and reports both features. An
+/// indirect command buffer is refused where it reports one alone or none, and where it lists the
+/// extensions and falls short of their form (`IndirectCommandsKind::Extension`). The form's other
+/// two, `shaderDrawParameters`, whose `DrawIndex` names a draw's command, and
 /// `drawIndirectFirstInstance`, are the floor's.
 pub(crate) const INDIRECT_DRAWS: &[Feature] = &[
     feature!(core.multi_draw_indirect => MultiDrawIndirect),
@@ -1307,7 +1313,7 @@ pub(crate) const GROUPS: &[Group] = &[
             && !device.driver_bugs.contains(&DriverBug::PipelineLibraries)
     }),
     Group(&[], INDIRECT_DRAWS, |device| {
-        !device.offers(INDIRECT_COMMANDS, &[])
+        !device.offers(INDIRECT_COMMANDS, &[]) || !device.lists(ash::khr::maintenance5::NAME)
     }),
     Group(&[], PIPELINE_ROBUSTNESS, |device| {
         kernel_buffers_fit(device, KERNEL_BUFFER_BINDINGS)
@@ -1739,7 +1745,7 @@ pub struct Capabilities {
     /// [`raster_order`](Self::raster_order) holds, then [`BORDER_SWIZZLE_EXTENSIONS`] where the
     /// device lists them and reports both the border swizzle's features, then
     /// [`BARYCENTRIC_EXTENSIONS`] where the device lists it and reports its feature, then
-    /// [`INDIRECT_COMMANDS`] where the device lists both and reports their features
+    /// [`INDIRECT_COMMANDS`] where an indirect command buffer runs by generated commands
     /// ([`indirect_commands`](Self::indirect_commands)), then [`MESH_EXTENSIONS`] where the device
     /// lists it and reports its three features (`taskShader`, `meshShader` and
     /// `multiDrawIndirect`), then [`TILE_IMAGE_EXTENSIONS`] where
@@ -2089,15 +2095,18 @@ pub(crate) fn decide(device: &Queried) -> Result<Capabilities, BelowFloor> {
     })
 }
 
-/// Whether the generated commands of a device that offers [`INDIRECT_COMMANDS`] hold the Vulkan index
-/// buffer token's input mode, the vertex and fragment stages, and a command of the runtime's largest
-/// layout (`IndirectDrawLayout`'s stride of 560 bytes, and a token at most that far in).
+/// Whether the generated commands of a device that offers [`INDIRECT_COMMANDS`] run an indirect
+/// command buffer: with `VK_KHR_maintenance5` and its feature, the Vulkan index buffer token's
+/// input mode, the vertex and fragment stages, and a command of the runtime's largest layout
+/// (`IndirectDrawLayout`'s stride of 560 bytes, and a token at most that far in).
 fn indirect_commands_fit(device: &Queried) -> bool {
     let p = &device.generated_commands;
     let most = metal2vulkan::pipeline::IndirectDrawLayout::MAX_SLOTS;
     let largest = metal2vulkan::pipeline::IndirectDrawLayout::new(most, most)
         .map_or(u32::MAX, |layout| layout.stride());
-    p.supported_input_modes & crate::dgc::INPUT_MODE_VULKAN != 0
+    device.lists(ash::khr::maintenance5::NAME)
+        && device.features.maintenance5.maintenance5 == vk::TRUE
+        && p.supported_input_modes & crate::dgc::INPUT_MODE_VULKAN != 0
         && p.supported_shader_stages.contains(crate::dgc::STAGES)
         && p.max_indirect_commands_indirect_stride >= largest
         && p.max_indirect_commands_token_offset >= largest

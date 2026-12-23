@@ -323,6 +323,8 @@ pub(crate) struct Core {
     /// (`floor::Capabilities::indirect_commands`); an indirect command buffer is refused without
     /// one.
     pub(crate) indirect: Option<crate::indirect::Indirect>,
+    /// What [`Device::render_area_granularity`] answers, asked once at the device's making.
+    pub(crate) render_area_granularity: Option<[u32; 2]>,
     /// The depth and stencil resolve modes a render pass may resolve by.
     pub(crate) resolve_modes: ResolveModes,
     /// `VK_EXT_sample_locations`' commands and sample counts, where device creation enabled it
@@ -925,6 +927,16 @@ impl Device {
             };
             Some(crate::indirect::Indirect::new(form, made.limits()))
         });
+        let render_area_granularity = (capabilities.features.maintenance5.maintenance5 == vk::TRUE)
+            .then(|| {
+                let loader = ash::khr::maintenance5::Device::new(vk_instance, &device);
+                let colors = [vk::Format::B8G8R8A8_UNORM];
+                let pass = vk::RenderingAreaInfoKHR::default().color_attachment_formats(&colors);
+                // SAFETY: device creation enabled the extension with its feature, and `pass` and
+                // the format it names live through the call.
+                let answer = unsafe { loader.get_rendering_area_granularity(&pass) };
+                [answer.width, answer.height]
+            });
         let limits = &properties.limits;
         // The sampler arrays' two defaults count against the device's samplers too.
         let sampler_cap = limits.max_sampler_allocation_count.saturating_sub(2);
@@ -1007,6 +1019,7 @@ impl Device {
             device_local,
             lazily_allocated,
             unified_memory,
+            render_area_granularity,
             counters,
             ticks,
             calibrated,
@@ -1147,6 +1160,17 @@ impl Device {
     /// its own in device memory ([`Device::new_heap_texture`]).
     pub fn has_unified_memory(&self) -> bool {
         self.shared.core.unified_memory
+    }
+
+    /// No Metal counterpart: the width and height, in pixels, a render pass's area is best a
+    /// multiple of, by the driver's own answer (`vkGetRenderingAreaGranularityKHR`): on a tiled
+    /// GPU its tile, and `[1, 1]` where the driver prefers none. It is a preference, which no
+    /// pass is refused for. It is asked once, when the device is made, for a pass of one
+    /// `BGRA8Unorm` colour attachment of one layer, with no depth and no stencil; a pass of other
+    /// attachments may have another. `None` on a device that does not list
+    /// `VK_KHR_maintenance5`.
+    pub fn render_area_granularity(&self) -> Option<[u32; 2]> {
+        self.shared.core.render_area_granularity
     }
 
     /// `maxThreadgroupMemoryLength`: the device's `maxComputeSharedMemorySize` less the 4-byte

@@ -253,6 +253,20 @@ fn every_device_of_the_cfgs_kind_opens_presents_and_tears_down_to_zero() {
                 vk::PhysicalDeviceType::INTEGRATED_GPU | vk::PhysicalDeviceType::CPU
             )
         );
+        // The driver's answer where the device lists the extension that asks it, and none where
+        // not. Lavapipe, the one CPU device, answers its tile.
+        let granularity = device.render_area_granularity();
+        println!("{name}: render area granularity {granularity:?}");
+        let asked = (device.extensions().iter())
+            .any(|listed| listed.as_c_str() == ash::khr::maintenance5::NAME);
+        assert_eq!(granularity.is_some(), asked, "{name}: {granularity:?}");
+        assert!(
+            granularity.is_none_or(|[width, height]| width > 0 && height > 0),
+            "{name}: {granularity:?}"
+        );
+        if cpu {
+            assert_eq!(granularity, Some([64, 64]), "{name}");
+        }
 
         // The presenting queue runs a submission, from a thread other than the device's maker.
         let presenting = device.clone();
@@ -720,7 +734,7 @@ fn every_device_of_the_cfgs_kind_enables_the_consumers_extensions_it_offers() {
         if barycentric {
             expected.extend(floor::BARYCENTRIC_EXTENSIONS);
         }
-        // The indirect commands' pair, where device creation took it.
+        // The indirect commands' one, where device creation took it.
         if (device.core().indirect.as_ref()).is_some_and(|indirect| !indirect.reads_records()) {
             expected.extend(floor::INDIRECT_COMMANDS);
         }

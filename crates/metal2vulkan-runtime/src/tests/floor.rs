@@ -189,11 +189,14 @@ const SHORT: [fn(&mut Queried); 4] = [
     },
 ];
 
+/// The two extensions generated commands need.
+const GENERATED: [&CStr; 2] = [crate::dgc::NAME, ash::khr::maintenance5::NAME];
+
 /// A device at the floor that lists both extensions of indirect command buffers, reports both
 /// features, and offers an execution of the runtime's largest command: lavapipe's limits.
 fn with_indirect_commands() -> Queried {
     let mut device = at_the_floor();
-    (device.extensions).extend(INDIRECT_COMMANDS.iter().map(|&name| name.to_owned()));
+    (device.extensions).extend(GENERATED.map(CStr::to_owned));
     device.features.generated_commands.device_generated_commands = vk::TRUE;
     device.features.maintenance5.maintenance5 = vk::TRUE;
     let offered = &mut device.generated_commands;
@@ -206,12 +209,13 @@ fn with_indirect_commands() -> Queried {
     device
 }
 
-/// Indirect command buffers come with both extensions and both features, enabled together, and
+/// Indirect command buffers come with both extensions and both features, and
 /// the device's limits, the tessellation stages among them where the device's stages hold them; a
 /// device short of either feature, of the Vulkan index buffer input mode or of a command's 560
-/// bytes gets neither extension and neither feature, and stays above the floor.
+/// bytes does not get generated commands' extension and feature, and stays above the floor.
+/// `VK_KHR_maintenance5` is enabled wherever it is listed, its feature where it is reported too.
 #[test]
-fn indirect_commands_take_both_extensions_or_neither() {
+fn indirect_commands_take_both_extensions_and_leave_maintenance5() {
     let capabilities = decide(&with_indirect_commands()).expect("above the floor");
     assert_eq!(
         capabilities.indirect_commands,
@@ -227,8 +231,8 @@ fn indirect_commands_take_both_extensions_or_neither() {
         .expect("above the floor")
         .indirect_commands;
     assert_eq!(limits.map(|l| l.limits().tessellation_stages), Some(true));
-    for name in INDIRECT_COMMANDS {
-        assert!(capabilities.extensions.contains(name), "{name:?} enabled");
+    for name in GENERATED {
+        assert!(capabilities.extensions.contains(&name), "{name:?} enabled");
     }
     let features = &capabilities.features;
     assert_eq!(
@@ -243,19 +247,15 @@ fn indirect_commands_take_both_extensions_or_neither() {
         shorten(&mut device);
         let capabilities = decide(&device).expect("above the floor");
         assert_eq!(capabilities.indirect_commands, None, "short of item {at}");
-        for name in INDIRECT_COMMANDS {
-            assert!(
-                !capabilities.extensions.contains(name),
-                "{name:?} with item {at} short"
-            );
-        }
+        let kept = GENERATED.map(|name| capabilities.extensions.contains(&name));
+        assert_eq!(kept, [false, true], "extensions with item {at} short");
         let features = &capabilities.features;
         assert_eq!(
             (
                 features.generated_commands.device_generated_commands,
                 features.maintenance5.maintenance5
             ),
-            (vk::FALSE, vk::FALSE),
+            (vk::FALSE, device.features.maintenance5.maintenance5),
             "short of item {at}"
         );
     }
@@ -310,10 +310,10 @@ fn indirect_commands_run_as_multi_draws_without_the_extension() {
         "{form:?}"
     );
     assert_eq!(enabled, 0, "the features of the form it does not take");
-    for name in INDIRECT_COMMANDS {
+    for name in GENERATED {
         let mut device = with_indirect_commands();
         report(&mut device);
-        (device.extensions).retain(|listed| listed.as_c_str() != *name);
+        (device.extensions).retain(|listed| listed.as_c_str() != name);
         let decided = decided(&device);
         assert_eq!(
             decided,
@@ -1615,6 +1615,10 @@ fn a_group_is_enabled_whole_or_not_at_all() {
         let bare = || {
             let mut device = at_the_floor();
             device.generated_commands = with_indirect_commands().generated_commands;
+            if group.0 == INDIRECT_COMMANDS {
+                (device.extensions).push(ash::khr::maintenance5::NAME.to_owned());
+                device.features.maintenance5.maintenance5 = vk::TRUE;
+            }
             (device.tile_image).shader_tile_image_coherent_read_accelerated = vk::TRUE;
             let library = &mut device.pipeline_library;
             library.graphics_pipeline_library_fast_linking = vk::TRUE;
@@ -2066,6 +2070,7 @@ fn the_readme_states_the_floor() {
         "Linear-attachment feature",
         "Fault-report feature",
         "Extended-dynamic-state feature",
+        "Maintenance feature",
     ];
     let tables: [(&[&str], &[crate::floor::Feature]); 14] = [
         (&["Feature"], REQUIRED),

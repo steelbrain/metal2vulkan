@@ -4568,7 +4568,7 @@ same colour with the larger mantissas.
 - An opaque-black border sampled through a view whose component mapping is not the identity (a
   swizzle, or the mapping a pixel format takes: `A8Unorm` is held in `R8_UNORM` read through
   `(0, 0, 0, r)` on every device, as rt uses Vulkan 1.3 and takes no format of
-  `VK_KHR_maintenance5`, so `A8_UNORM` is not used; where indirect command buffers enable
+  `VK_KHR_maintenance5`, so `A8_UNORM` is not used; where device creation enables
   `VK_KHR_maintenance5`, that changes nothing here) is the device's answer on a device that
   does not report `borderColorSwizzleFromImage`
   (`VkPhysicalDeviceBorderColorSwizzleFeaturesEXT`, `VK_EXT_border_color_swizzle`): Vulkan leaves
@@ -9471,7 +9471,7 @@ cache is answered compile-required on both.
 
 `Device::new_indirect_command_buffer` (`newIndirectCommandBufferWithDescriptor:maxCommandCount:options:`)
 makes a buffer of draw commands on a device that enables `VK_EXT_device_generated_commands` and
-`VK_KHR_maintenance5` (`floor::INDIRECT_COMMANDS`, in the Floor's extensions), whose executions
+`VK_KHR_maintenance5` (in the Floor's extensions), whose executions
 run the commands as generated commands, and on a device without them whose multi-draws can run the
 commands' records (Draws over the records, below). What follows is of both, but where it names
 generated commands. The runtime builds
@@ -9680,7 +9680,7 @@ of its command buffer reads: a render pass's end orders its writes before every 
   allocation of the pool is (Memory blocks and buffers). The gauges
   `indirect_command_buffers`, `preprocess_used_bytes` and `preprocess_idle_bytes` count them, each
   zero once the device is dropped.
-- Of `VK_KHR_maintenance5` the runtime uses one structure, `VkBufferUsageFlags2CreateInfoKHR`, for
+- Of `VK_KHR_maintenance5` they use one structure, `VkBufferUsageFlags2CreateInfoKHR`, for
   the preprocess buffers' `VK_BUFFER_USAGE_2_PREPROCESS_BUFFER_BIT_EXT`.
 
 ### Draws over the records
@@ -10174,13 +10174,13 @@ Presenting runs on the runtime's own device; nothing is exported or imported.
 | `VK_NV_linear_color_attachment` | device, where listed | an opaque handle's surface planes in place whose `LINEAR` tiling renders as a linear colour attachment alone, through the linear-attachment feature below |
 | `VK_EXT_device_fault` | device, where listed | a lost device's fault report, read once at its first loss (`DeviceLoss::fault`), with each queue's last command buffers (`DeviceFault::recent`), through the fault-report feature below |
 | `VK_EXT_pipeline_robustness` | device, where listed | a kernel's buffers bound as storage buffers of set 0, contained by its pipeline's robust buffer access 2, through the pipeline-robustness feature below (Bound kernel buffers) |
+| `VK_KHR_maintenance5` | device, where listed | the granularity of a render pass's area (`Device::render_area_granularity`), and the usage flag of an indirect command buffer's preprocess buffers (`VkBufferUsageFlags2CreateInfoKHR`), through the maintenance feature below (Render area granularity) |
 | `VK_KHR_maintenance8` | device, where listed | a sample at a texel offset the shader computes, with the offset as the sample's own `Offset` operand, through the optional feature `maintenance8` below |
 | `VK_EXT_extended_dynamic_state` | device, where listed | no state and no form of the runtime's: every render pipeline's dynamic state is Vulkan 1.3's. Enabled, with the extended-dynamic-state feature below, for a driver that keys work of its own on it (Extended dynamic state, below) |
 | `VK_EXT_sample_locations` | device, where listed | a render pass's sample positions (`RenderPassDescriptor::sample_positions`), as the dynamic sample locations of pipelines made for them, where its properties hold what `Device::programmable_sample_positions_supported` asks; it has no feature |
 | `VK_EXT_custom_border_color` | device, where reported from the image | Vulkan requires it of a device that enables the border swizzle below; none of its features is enabled |
 | `VK_EXT_border_color_swizzle` | device, where reported from the image | an opaque-black border sampled through a view whose component mapping is not the identity, defined and read through that mapping (Border swizzle, below) |
 | `VK_EXT_device_generated_commands` | device, with indirect command buffers | an indirect command buffer's execution, through `deviceGeneratedCommands`, enabled where the device reports it with the limits an execution needs (Indirect command buffers, above) |
-| `VK_KHR_maintenance5` | device, with indirect command buffers | the preprocess buffers' usage flag (`VkBufferUsageFlags2CreateInfoKHR`), through `maintenance5`, enabled with the extension above alone |
 | `VK_KHR_fragment_shader_barycentric` | device, where reported | a fragment function's `[[barycentric_coord]]`, through the barycentric feature below; `Device::extensions` names it only where that feature is enabled |
 | `VK_EXT_mesh_shader` | device, with the mesh stages | Metal's object and mesh functions, as task and mesh shaders, through the mesh-stage features below (Mesh stages, below); `Device::extensions` names it only with all three |
 | `VK_KHR_pipeline_library` | device, with pipeline libraries | pipeline libraries, which the extension below requires (Pipeline libraries, below) |
@@ -10959,6 +10959,26 @@ covers them all. This was read in the release's source, not reproduced in the la
 |---|---|---|
 | `extendedDynamicState` | `VkPhysicalDeviceExtendedDynamicStateFeaturesEXT` | no state of the runtime's; RADV 26.3.1's cache of fragment epilogs, which a depth or stencil output under a dynamic test enable draws through |
 
+### Render area granularity
+
+Where the device lists `VK_KHR_maintenance5`, device creation enables it, and its feature below,
+which Vulkan requires of a device that lists it. `Device::render_area_granularity` gives the
+driver's answer to `vkGetRenderingAreaGranularityKHR`, asked once at the device's making for a pass
+of one `BGRA8Unorm` colour attachment: the width and height a render pass's area is best a multiple
+of, which is a tiled GPU's tile and `[1, 1]` where the driver prefers none. It is `None` on a
+device that does not list the extension. The runtime's own passes do not read it. Vulkan 1.0's
+`vkGetRenderAreaGranularity`, which needs no extension, is not asked instead: Mesa's shared answer
+to it is 1 by 1, which KosmicKrisp gives too, whose answer to the other is the Apple GPU's tile
+(read in Mesa's source).
+
+The feature chooses no form. Of what else it changes, `vkGetDeviceProcAddr` answers null for a core
+command past the asked Vulkan 1.3, of which the runtime loads none, and a point whose shader writes
+no size is one pixel wide.
+
+| Maintenance feature | Structure | Used for |
+|---|---|---|
+| `maintenance5` | `VkPhysicalDeviceMaintenance5FeaturesKHR` | the granularity of a render pass's area, and the usage flag of an indirect command buffer's preprocess buffers |
+
 ### Indirect draws
 
 Where the device does not list both `VK_EXT_device_generated_commands` and `VK_KHR_maintenance5`
@@ -11029,7 +11049,7 @@ creation enables that the translator names, the description states.
 
 | Item | Kind | Why it is not stated |
 |---|---|---|
-| `maintenance5` | feature (`VkPhysicalDeviceMaintenance5FeaturesKHR`) | enabled with indirect command buffers alone. Stated, the translator would hold `A8Unorm` in `A8_UNORM` where a device has them and in `R8_UNORM` read as `(0, 0, 0, r)` where it does not, a second form chosen by a query; it is held in `R8_UNORM` on every device (Known gaps of textures) |
+| `maintenance5` | feature (`VkPhysicalDeviceMaintenance5FeaturesKHR`) | enabled where the device lists the extension (Render area granularity). Stated, the translator would hold `A8Unorm` in `A8_UNORM` where a device has it and in `R8_UNORM` read as `(0, 0, 0, r)` where it does not, a second form chosen by a query; it is held in `R8_UNORM` on every device (Known gaps of textures) |
 | `VK_KHR_maintenance5` | extension | as `maintenance5` |
 
 `tests::feature_enables` holds this table to the code: an item creation enables that the
