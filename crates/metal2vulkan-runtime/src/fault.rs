@@ -769,7 +769,7 @@ impl fmt::Debug for FaultAddress {
 /// otherwise. Only then is the device lost, as `vkGetDeviceFaultInfoEXT` requires
 /// (`VUID-vkGetDeviceFaultInfoEXT-device-07336`), so a loss the consumer reports
 /// ([`Device::report_loss`](crate::Device::report_loss)), which may name a device that is not
-/// lost, never comes here.
+/// lost, comes here only once it is the device's first already, and reads nothing.
 pub(crate) fn report(core: &Core, mut loss: DeviceLoss) -> DeviceLoss {
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     (core.pool).meet(|at| matches!(at, crate::memory::GateAt::LossReport));

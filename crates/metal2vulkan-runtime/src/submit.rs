@@ -4447,11 +4447,10 @@ fn submit(
                 met = By::Memory;
                 drop(queue);
                 // The work before the part: the highest progress value the parts before it
-                // signal, else the submission's before this one. A wait that a loss ends,
-                // the driver's answer or one another thread learned of, goes on to the retry,
-                // which answers for it; so does an ask of the block-maker thread it does not
-                // answer in time. Not `Done::wait`, whose end at such a loss waits for this
-                // thread's own.
+                // signal, else the submission's before this one. A wait the driver's answer
+                // of a loss ends goes on to the retry, which answers for it; so does an ask of the
+                // block-maker thread it does not answer in time. Not `Done::wait`, whose end at
+                // such a loss waits for this thread's own.
                 let before = (parts[..from].iter())
                     .flat_map(|(_, part)| part)
                     .flat_map(|staged| &staged.signals)
@@ -4460,33 +4459,40 @@ fn submit(
                     .max()
                     .unwrap_or(earlier);
                 complete::wait_through(core, || core.done.wait_or_loss(core, before));
-                (core.pool).free_idle_now(std::time::Instant::now() + complete::LOSS_POLL);
-                queue = lock(&core.queue);
-                match calls(core, &queue, &parts, from) {
-                    Ok(_) => {}
-                    Err((_, result, timing)) if !short_of_memory(result) => {
-                        ok = Err(lost(result, timing))
-                    }
-                    Err((from, _, _)) => {
-                        drop(queue);
-                        let mut settles = Vec::new();
-                        match withdraw(core, &mut parts[from..], &mut settles) {
-                            Ok(seqs) => withdrawn = seqs,
-                            Err(loss) => ok = Err(loss),
+                // A loss another thread learned of ends the wait too, and there is no retry: nothing
+                // more is submitted, and the completion side may hold the queue in its idle wait.
+                let known = core.work.lock().loss();
+                if let Some(loss) = known {
+                    ok = Err(loss);
+                } else {
+                    (core.pool).free_idle_now(std::time::Instant::now() + complete::LOSS_POLL);
+                    queue = lock(&core.queue);
+                    match calls(core, &queue, &parts, from) {
+                        Ok(_) => {}
+                        Err((_, result, timing)) if !short_of_memory(result) => {
+                            ok = Err(lost(result, timing))
                         }
-                        (core.counters).runtime_command_buffers(settles.len() as u64);
-                        uploads.extend(settles);
-                        queue = lock(&core.queue);
-                        if ok.is_ok() {
-                            if let Err((_, result, timing)) = calls(core, &queue, &parts, from) {
-                                ok = Err(lost(result, timing));
+                        Err((from, _, _)) => {
+                            drop(queue);
+                            let mut settles = Vec::new();
+                            match withdraw(core, &mut parts[from..], &mut settles) {
+                                Ok(seqs) => withdrawn = seqs,
+                                Err(loss) => ok = Err(loss),
+                            }
+                            (core.counters).runtime_command_buffers(settles.len() as u64);
+                            uploads.extend(settles);
+                            queue = lock(&core.queue);
+                            if ok.is_ok() {
+                                if let Err((_, result, timing)) = calls(core, &queue, &parts, from)
+                                {
+                                    ok = Err(lost(result, timing));
+                                }
                             }
                         }
                     }
                 }
             }
         }
-        drop(queue);
     }
     // A command buffer withdrawn from the submission sent none of its commands, so its pair of
     // timestamps wrote no query (`Pending::stamps_written`), at a loss too.
