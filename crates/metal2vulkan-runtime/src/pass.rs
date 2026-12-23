@@ -72,7 +72,7 @@ use crate::buffer::{Buffer, BufferObject};
 use crate::device::Core;
 use crate::error::{Error, Gap, Refusal, RenderPassKind, YCbCrPlanesGap};
 use crate::ring::Reserved;
-use crate::texture::{barrier_layers, Attachment, ResolveCopy, Texture, TextureObject};
+use crate::texture::{barrier_layers, Attachment, OverCopy, ResolveCopy, Texture, TextureObject};
 use ash::vk;
 use metal2vulkan::metal::format::{self as formats, FormatEmulation, WordAttachment};
 use metal2vulkan::metal::PixelFormat;
@@ -1313,6 +1313,26 @@ impl Pass {
             .flatten();
         (self.targets().filter(|t| t.moves()).map(|t| &t.texture))
             .chain(resolves.filter(|r| r.moves()).map(|r| &r.texture))
+    }
+
+    /// Names in each of `copies` whose image the pass renders or resolves into, a texture over a
+    /// buffer in an image of its own (`crate::over`), the layout the pass holds the image in now:
+    /// the copy, recorded while the pass's rendering has ended, takes the image from there and
+    /// leaves it there for the rendering to begin again. Any other copy keeps its image's home.
+    pub(crate) fn hold<'a>(&self, copies: impl Iterator<Item = &'a mut OverCopy>) {
+        for copy in copies {
+            let target = (self.each_target())
+                .filter(|t| !t.at_home && t.attachment.image == copy.image)
+                .map(|t| t.layout);
+            let resolve = (self.resolving.then(|| self.resolves()))
+                .into_iter()
+                .flatten()
+                .filter(|r| !r.at_home && r.attachment.image == copy.image)
+                .map(|r| r.layout);
+            if let Some(layout) = target.chain(resolve).next() {
+                copy.layout = layout;
+            }
+        }
     }
 
     /// The pass of a render encoder that goes on in another command buffer

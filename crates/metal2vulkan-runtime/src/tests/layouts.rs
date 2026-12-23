@@ -2665,7 +2665,7 @@ mod on_device {
                     .map(|from| from.map(vk::ImageLayout::as_raw))
                     .collect()
             };
-            let (ins, backs, home) = (shown(&into), shown(&back), over.home.as_raw());
+            let (ins, backs, home) = (shown(&into), shown(&back), over.layout.as_raw());
             println!("over copy layouts: {name}: copies in from {ins:?}, back from {backs:?}, home {home}");
             assert!(
                 into.len() >= 2 && !back.is_empty(),
@@ -2677,7 +2677,7 @@ mod on_device {
                 "{name}: each copy in from undefined (0): {ins:?}"
             );
             assert!(
-                back.iter().all(|&from| from == Some(over.home)),
+                back.iter().all(|&from| from == Some(over.layout)),
                 "{name}: each copy back from home ({home}): {backs:?}"
             );
             let after = moves(handle);

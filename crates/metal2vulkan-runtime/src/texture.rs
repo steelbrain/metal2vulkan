@@ -11079,7 +11079,7 @@ pub(crate) trait TextureObject {
         let image = inner.imaged();
         let copy = OverCopy {
             image: image.image,
-            home: image.home,
+            layout: image.home,
             into_layout: image.copy_layout(vk::ImageLayout::TRANSFER_DST_OPTIMAL),
             back_layout: image.copy_layout(vk::ImageLayout::TRANSFER_SRC_OPTIMAL),
             aspects: image.aspects,
@@ -12554,8 +12554,9 @@ impl Device {
 #[derive(Clone, Copy)]
 pub(crate) struct OverCopy {
     pub(crate) image: vk::Image,
-    /// The image's layout outside a copy.
-    pub(crate) home: vk::ImageLayout,
+    /// The image's layout before and after the copy: its home, or, in a pass that renders the
+    /// image, the layout the pass holds it in (`crate::pass::Pass::hold`).
+    pub(crate) layout: vk::ImageLayout,
     /// The layouts a copy into the image and a copy back name it in ([`Image::copy_layout`] of
     /// the transfer destination and source layouts): home itself under unified image layouts.
     pub(crate) into_layout: vk::ImageLayout,

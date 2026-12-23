@@ -595,8 +595,8 @@ pub(crate) unsafe fn record(
 /// `Metrics::over_copies_draw_rows` too. A copy into an image moves
 /// it from the undefined layout, discarding what it held: its one region writes the image's whole
 /// level and slice, of its only aspect, the colour one (`texture::over_texel` refuses any other
-/// texture over a buffer). A copy back moves it from home, which keeps its texels. Answers how
-/// many barriers it recorded: none where `copies` is empty, else the two.
+/// texture over a buffer). A copy back moves it from the layout it is in (`OverCopy::layout`),
+/// which keeps its texels; both leave it in that layout. Answers how many barriers it recorded: none where `copies` is empty, else the two.
 ///
 /// # Safety
 ///
@@ -642,7 +642,7 @@ pub(crate) unsafe fn record_side(
     };
     let from = |copy: &OverCopy| match into {
         true => vk::ImageLayout::UNDEFINED,
-        false => copy.home,
+        false => copy.layout,
     };
     let away: Vec<_> = (copies.iter())
         .map(|copy| {
@@ -655,7 +655,7 @@ pub(crate) unsafe fn record_side(
         .collect();
     let back: Vec<_> = (copies.iter())
         .map(|copy| {
-            image(copy, layout(copy), copy.home)
+            image(copy, layout(copy), copy.layout)
                 .src_stage_mask(S::COPY)
                 .src_access_mask(A::TRANSFER_WRITE)
                 .dst_stage_mask(S::ALL_COMMANDS)

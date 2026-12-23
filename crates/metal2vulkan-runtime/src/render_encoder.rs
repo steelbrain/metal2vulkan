@@ -3833,13 +3833,29 @@ impl RenderCommandEncoder {
         let copies = building.overs_owed(written, false);
         let mut backs = Vec::new();
         building.managed_reach(&**buffer, &mut backs);
+        self.overs_between(copies, backs)
+    }
+
+    /// Records `copies` and `backs`, those a command of the pass needs first of textures over
+    /// buffers in images of their own (`crate::over`), between the rendering's end and its new
+    /// beginning, or before it; nothing where there are none. One whose image the pass renders
+    /// takes it from the layout the pass holds it in and leaves it there ([`Pass::hold`]).
+    ///
+    /// Err: [`Error::Vulkan`] where the command buffer cannot record.
+    fn overs_between(
+        &mut self,
+        mut copies: over::Copies,
+        mut backs: Vec<over::Back>,
+    ) -> Result<(), Error> {
         if copies.is_empty() && backs.is_empty() {
             return Ok(());
         }
         self.shadows_written();
         let took = !copies.back.is_empty() || !backs.is_empty();
         let loaded = self.copies_load(&copies, &backs);
-        self.interrupt(loaded, |building, _, _| {
+        self.interrupt(loaded, |building, _, pass| {
+            let owned = copies.back.iter_mut().chain(&mut copies.into);
+            pass.hold(owned.chain(backs.iter_mut().map(|(_, copy, _)| copy)));
             building.record_overs(copies)?;
             building.managed_backs(backs)
         })?;
@@ -7525,16 +7541,7 @@ impl RenderCommandEncoder {
                 building.wrote_texture_managed(texture);
             }
         }
-        if !copies.is_empty() || !backs.is_empty() {
-            self.shadows_written();
-            let took = !copies.back.is_empty() || !backs.is_empty();
-            let loaded = self.copies_load(&copies, &backs);
-            self.interrupt(loaded, |building, _, _| {
-                building.record_overs(copies)?;
-                building.managed_backs(backs)
-            })?;
-            self.took_back |= took;
-        }
+        self.overs_between(copies, backs)?;
         self.overs_after(commands);
         Ok(())
     }

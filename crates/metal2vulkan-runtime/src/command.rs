@@ -3542,8 +3542,8 @@ impl Building {
         let command = self.ordered_command()?;
         let core = Arc::clone(self.device.core());
         // SAFETY: the command buffer records outside any render pass and keeps each texture,
-        // which holds its buffer, until it retires; each image is in its home layout between
-        // commands.
+        // which holds its buffer, until it retires; between commands each image is in its home
+        // layout, or in the one its copy names (`OverCopy::layout`).
         let host = unsafe { over::record(&core.device, command, &copies, &core.counters) };
         self.unordered.clear();
         self.host_written |= host;
@@ -3563,8 +3563,8 @@ impl Building {
         let core = Arc::clone(self.device.core());
         let copies: Vec<OverCopy> = backs.iter().map(|(_, copy, _)| *copy).collect();
         // SAFETY: the command buffer records outside any render pass and keeps each image, and
-        // each buffer through its texture or below, until it retires; each image is in its home
-        // layout between commands.
+        // each buffer through its texture or below, until it retires; between commands each image
+        // is in its home layout, or in the one its copy names (`OverCopy::layout`).
         unsafe {
             over::record_side(
                 &core.device,
