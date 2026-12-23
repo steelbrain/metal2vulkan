@@ -663,6 +663,7 @@ labels! {
     FreeWindowGiveBacks = "free_window_give_backs",
     FreeWindowLateImage = "free_window_late_image",
     FreeWindowMark = "free_window_mark",
+    FreeWindowReady = "free_window_ready",
     FreeWindowTake = "free_window_take",
     FreeWindowViews = "free_window_views",
     FunctionTables = "function_tables",

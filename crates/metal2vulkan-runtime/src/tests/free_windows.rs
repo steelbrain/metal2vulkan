@@ -29,6 +29,8 @@
 //! - (f) A command buffer's first part is submitted and still on the GPU, its second held at an
 //!   event, as its queue is abandoned or the consumer reports a loss, which ends it: the
 //!   allocation the first part reads waits for that part.
+//! - (g) Textures released under a command buffer in flight are all handed on once it retired,
+//!   before the block-maker thread frees idle memory (`GateAt::Window`).
 //!
 //! `llvm-as` assembles the fixtures; without it the tests skip visibly.
 
@@ -490,6 +492,89 @@ fn every_device_releases_views_after_the_index_taken_from_the_queue() {
         within("the view freed and only its parent left", || {
             device.counters().gauges().textures == 1
         });
+    });
+}
+
+/// (g) Eight textures let go of while a command buffer that may reach them is held at its event
+/// wait, and an idle allocation an ask to free every one has the block-maker thread weigh. That
+/// thread is held with the first release out of the queue (`GateAt::Held`) until the command buffer
+/// retired, so every release is ready before it is let go, and again as it first weighs idle memory
+/// (`GateAt::Window`), a free that can take long in the driver: no release still waits there.
+#[test]
+fn every_device_hands_on_every_ready_release_before_it_frees_idle_memory() {
+    let Some(library) = library("ab_pointers") else {
+        return;
+    };
+    each_device(Label::FreeWindowReady, |name, _, device| {
+        let read = state(name, &device, &library, "ab_address");
+        let pool = &device.core().pool;
+        let _stocked = stocked(device.core());
+        let mut d = TextureDescriptor::new(TextureType::Type2D, PixelFormat::RGBA32Float, 4, 4);
+        d.usage = TextureUsage::SHADER_READ;
+        let textures: Vec<_> = (0..8)
+            .map(|_| {
+                (device.new_texture(&d, None))
+                    .unwrap_or_else(|error| panic!("{name}: a texture: {error}"))
+            })
+            .collect();
+        let queue = device.new_command_queue(1).expect("a queue");
+        // Carries and retires what the textures' making left in flight.
+        let carry = queue.command_buffer().expect("a command buffer");
+        carry.commit().expect("a commit");
+        finished(name, &carry);
+        assert_eq!(carry.error(), None, "{name}: the textures' making");
+        drop(carry);
+        let class = MemoryClass::Private;
+        let block = (device.take_block(class, class.block_len()))
+            .unwrap_or_else(|error| panic!("{name}: a block: {error}"));
+        let buffer = (device.new_buffer(block.id, 0, READ, None))
+            .unwrap_or_else(|error| panic!("{name}: a buffer in the block: {error}"));
+        idle(name, &device, class, 2 * class.block_len());
+        let event = shared_event(&device);
+        let _abandon = Abandon(&queue);
+        let _nudge = Nudge(pool);
+        let command_buffer = reaching(name, &device, &read, &queue, &event, buffer.gpu_address());
+        assert_eq!(pool.releases_queued(), 0, "{name}: releases waiting before");
+
+        drop(textures);
+        // A pass that looks at the oldest has it out of the queue.
+        within("the releases in the queue", || pool.releases_queued() >= 8);
+        let (gate, at_held, held) = channel();
+        pool.gate(GateAt::Held, gate);
+        event.set_signaled_value(1);
+        finished(name, &command_buffer);
+        assert_eq!(command_buffer.error(), None, "{name}: the command buffer");
+        assert!(pool.await_retired(Some(Instant::now() + PATIENCE)));
+        (at_held.recv_timeout(PATIENCE)).expect("the first release out of the queue");
+        let released = pool.releases_queued();
+        assert!(
+            released >= 7,
+            "{name}: {released} releases behind the first"
+        );
+        let (gate, at_window, window) = channel();
+        pool.gate(GateAt::Window, gate);
+        let asks = pool.asks();
+        let left = thread::scope(|scope| {
+            let ask = scope.spawn(|| pool.free_idle_now(Instant::now() + PATIENCE));
+            within("the ask", || pool.asks() > asks);
+            drop(held);
+            (at_window.recv_timeout(PATIENCE)).expect("a pass that weighs idle memory");
+            let left = pool.releases_queued();
+            drop(window);
+            assert!(ask.join().expect("the ask"), "{name}: the ask answered");
+            left
+        });
+        println!(
+            "free windows: {name}: {released} releases ready behind the first; {left} still \
+             waiting as idle memory is weighed"
+        );
+        assert_eq!(
+            left, 0,
+            "{name}: ready releases behind a free of idle memory"
+        );
+        assert_eq!(device.loss(), None, "{name}: the device");
+        drop(buffer);
+        (device.release_block(block)).unwrap_or_else(|error| panic!("{name}: a release: {error}"));
     });
 }
 
