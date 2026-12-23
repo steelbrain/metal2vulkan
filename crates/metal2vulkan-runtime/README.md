@@ -9385,8 +9385,8 @@ cache is answered compile-required on both.
   `RGBA16Float` target of shader-read and shader-write usage (the harness's `draw_full`) take
   413.8 µs against 404.7 µs on an image without it (2.2%), and the same draws into a target of
   render-target usage alone take the same time either way.
-- On a device that does not report both `attachmentFeedbackLoopLayout` and
-  `attachmentFeedbackLoopDynamicState` (expected of the UHD 630 among the lab's, Windows driver
+- On a device that does not report all three of `attachmentFeedbackLoopLayout`,
+  `attachmentFeedbackLoopDynamicState` and `dynamicRenderingLocalRead` (expected of the UHD 630 among the lab's, Windows driver
   101.2145: no public report of that card on Windows lists
   `VK_EXT_attachment_feedback_loop_layout`), a draw reads an attachment it cannot read in place
   (Render encoders) through a copy into the image's shadow, which Metal does not make: at
@@ -9672,8 +9672,8 @@ and the count kernel are the same in both forms.
   what an execution needs of them (a feature of either, the Vulkan index buffer token's input mode,
   the vertex and fragment stages, or a stride and a token offset of 560 bytes) refuses every indirect
   command buffer (`Extension`), where a device without them draws over the records.
-- On a device without `VK_EXT_device_generated_commands`, and on no other, an indexed command draws
-  without an index buffer (Draws over the records, above), so its vertex function runs once for each
+- On a device that draws over the records (Draws over the records, above), and on no other, an
+  indexed command draws without an index buffer, so its vertex function runs once for each
   index: no result is shared by the triangles that name one vertex. An indexed mesh takes about
   twice the GPU time of the same draws made directly: on an Iris Xe (ANV, Mesa 26.2.6) four commands
   of 6,144 indices each over a grid of 1,089 vertices take 27 us, where direct draws with a state
@@ -10448,7 +10448,7 @@ apart from 1.8 to 3% Private, so the host link's rate above is not on their path
 
 ### Chosen by a query
 
-Nine features choose between two forms by the device's answer: 16-bit floats, storage-image reads
+A device's answer chooses one of two forms for each of these: 16-bit floats, storage-image reads
 without a format, 64-bit atomics, 64-bit floats, SIMD groups, run-time texel offsets, dual-source
 blending, clock calibration, and unified image layouts (every image at home in the general layout
 where the device has them, else in its use's layout, with the moves between; Image layouts, below).
@@ -10913,8 +10913,8 @@ covers them all. This was read in the release's source, not reproduced in the la
 
 ### Indirect draws
 
-Where the device does not enable `VK_EXT_device_generated_commands` and reports both features
-below, device creation enables the two, and an indirect command buffer's commands run as
+Where the device does not list both `VK_EXT_device_generated_commands` and `VK_KHR_maintenance5`
+and reports both features below, device creation enables the two, and an indirect command buffer's commands run as
 multi-draws over their records (Draws over the records, above); where it lacks either, creation
 enables neither for them, and an indirect command buffer is refused
 (`IndirectCommandsKind::Extension`).

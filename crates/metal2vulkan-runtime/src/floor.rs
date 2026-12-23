@@ -1450,6 +1450,10 @@ pub enum DriverBug {
     /// the process. The device makes every render pipeline whole there:
     /// [`Capabilities::pipeline_libraries`] is false and device creation enables neither
     /// extension of [`PIPELINE_LIBRARY_EXTENSIONS`].
+    ///
+    /// AMD's proprietary driver (`VK_DRIVER_ID_AMD_PROPRIETARY`), every version, for a fault met on
+    /// a Radeon RX 6750 XT at 26.11.2 with the same answer: command buffers of several passes drawn
+    /// with linked pipelines hang the GPU's queue. No minimal repro shows it yet.
     PipelineLibraries,
     /// RADV (`VK_DRIVER_ID_MESA_RADV`), every version: an explicit `DRM_FORMAT_MOD_LINEAR`
     /// image whose plane's pitch in texels times its rows is no multiple of 64 texels, nor of 256

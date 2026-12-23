@@ -73,10 +73,11 @@ const ROWS: &[Row] = rows! {
     // AMDVLK): on a Radeon RX 6750 XT (1002:73df) at AMD proprietary driver 26.11.2
     // (`feedback_loop: false`, render-pass-object colour attachment reads), fast-linked graphics
     // pipeline libraries hang the GPU queue on multi-pass UI blur/fetch command buffers (filling
-    // the 64-CB in-flight queue with 0 completions; the standalone demote/make repro passes on
-    // 26.11.2, so the trigger is in multi-pass render-pass-object linking). Making every render
-    // pipeline whole (`floor::Capabilities::pipeline_libraries` false) avoids the hang completely.
-    // No fixed driver version is known, so the range stays open.
+    // the 64-CB in-flight queue with 0 completions). Making every render pipeline whole
+    // (`floor::Capabilities::pipeline_libraries` false) avoids the hang completely. The repro named
+    // is the row above's, of its demoted pixels and its makes, and passes on 26.11.2: no minimal
+    // repro shows this hang yet, so its cause is not known beyond linked pipelines under several
+    // render pass objects. No fixed driver version is known, so the range stays open.
     DriverBug {
         bug: DriverBug::PipelineLibraries,
         driver: vk::DriverId::AMD_PROPRIETARY,
