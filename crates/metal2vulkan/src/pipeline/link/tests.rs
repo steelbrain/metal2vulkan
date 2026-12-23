@@ -1367,9 +1367,9 @@ pub(super) fn io_stage(stage: Stage, io: StageIo) -> FunctionArtifact {
     from_module(stage, m, io)
 }
 
-/// Attributes are dense in attribute order, colors sit at their attachment, vertex outputs are
-/// dense in output order and each fragment input takes its key's location; alone, a fragment
-/// function numbers its inputs in declaration order.
+/// Attributes are dense in attribute order, colors sit at their attachment, the vertex outputs the
+/// fragment function reads come before the one it does not, and each fragment input takes its
+/// key's location; alone, a fragment function's inputs are placed the widest first.
 #[test]
 fn locations_follow_the_stage_io_contract() {
     // The attributes are fixed function and so take locations.
@@ -1433,8 +1433,8 @@ fn locations_follow_the_stage_io_contract() {
             (VaryingKey::attribute(2), (0, 0)),
             (VaryingKey::attribute(7), (1, 0)),
             (key("a"), (0, 0)),
-            (key("b"), (1, 0)),
-            (key("c"), (2, 0)),
+            (key("c"), (1, 0)),
+            (key("b"), (2, 0)),
             (VaryingKey::color(3, 0), (3, 0)),
             (VaryingKey::color(0, 1), (0, 0)),
         ])
@@ -1450,8 +1450,8 @@ fn locations_follow_the_stage_io_contract() {
         .unwrap_or_else(|e| panic!("spirv-val: {e}"));
     }
     let alone = link(&[&fs], &LinkInputs::standalone(), &p).expect("alone");
-    assert_eq!(alone.table.locations[&key("c")], (0, 0));
-    assert_eq!(alone.table.locations[&key("a")], (1, 0));
+    assert_eq!(alone.table.locations[&key("a")], (0, 0));
+    assert_eq!(alone.table.locations[&key("c")], (1, 0));
     // A missing producer or a type mismatch is Metal's link error, naming which.
     for (input, cause) in [
         (varying("zz", f4, SMOOTH), VaryingCause::KeyUnwritten),
@@ -1527,11 +1527,11 @@ fn the_raw_viewport_index_links_behind_a_vertex_function_that_writes_it() {
     }
 }
 
-/// Over the interface limits the varyings are packed into shared locations by numeric class and
-/// interpolation, fragment reads first; the packed modules pass `spirv-val`. Beyond what packing
-/// fits, the pipeline is refused naming the limit.
+/// The varyings share locations by numeric class and interpolation, fragment reads first, whatever
+/// the limits; the packed modules pass `spirv-val`. Beyond what packing fits, the pipeline is
+/// refused naming the limit.
 #[test]
-fn varyings_pack_into_components_when_the_limits_need_it() {
+fn varyings_share_locations_by_class_and_interpolation() {
     let mut p = profile("moltenvk-m3");
     let f = |n| io_ty(IoNumeric::Float, n);
     let u = |n| io_ty(IoNumeric::Uint, n);
@@ -1552,15 +1552,9 @@ fn varyings_pack_into_components_when_the_limits_need_it() {
         varying("f", u(2), flat),
     ];
     let fs = io_stage(Stage::Fragment, stage_io(inputs, vec![]));
-    // Dense: six locations out, fragment reads up to location 5.
-    p.edit(|x| {
-        x.limits.max_vertex_output_components = 6 * 4;
-        x.limits.max_fragment_input_components = 6 * 4;
-    });
-    let dense = link(&[&vs, &fs], &render(), &p).expect("dense");
-    assert!(dense.table.locations.values().all(|l| l.1 == 0));
-    // Four locations: packed. Reads first by decreasing width: d(3) a(1) | f(2) c(1) (uint,
-    // flat); then b(2) e(1) as unread float.
+    // Six varyings in three locations, where six would fit too and where only three do. Reads first
+    // by decreasing width: d(3) a(1) | f(2) c(1) (uint, flat); then b(2) e(1) as unread float.
+    let roomy = link(&[&vs, &fs], &render(), &p).expect("packed");
     p.edit(|x| {
         x.limits.max_vertex_output_components = 4 * 4;
         x.limits.max_fragment_input_components = 2 * 4;
@@ -1577,6 +1571,7 @@ fn varyings_pack_into_components_when_the_limits_need_it() {
             (key("e"), (2, 2)),
         ])
     );
+    assert_eq!(roomy.table.locations, l.table.locations);
     for a in [&vs, &fs] {
         let words = crate::pipeline::relocate::relocate(a, &l).expect("relocate");
         let opts = crate::spirv::testing::ValOptions::for_requirements(&a.requirements);
@@ -1679,11 +1674,10 @@ fn an_evaluation_stage_s_outputs_fit_the_evaluation_output_limit() {
     }
 }
 
-/// Link packs as little as the limits need. When packing the unread vertex outputs is enough, the
-/// varyings the fragment stage reads keep whole locations at component 0 (no interpolated input
-/// shares a location), and only the vertex module's unread outputs need a relocatable `Component`.
+/// The outputs the fragment stage does not read share the last locations, apart from what it reads.
+/// A pipeline one of whose modules carries no relocatable `Component` keeps a location for each.
 #[test]
-fn unread_outputs_pack_before_read_varyings() {
+fn unread_outputs_share_the_last_locations() {
     let mut p = profile("moltenvk-m3");
     let f = |n| io_ty(IoNumeric::Float, n);
     let u = |n| io_ty(IoNumeric::Uint, n);
@@ -1698,23 +1692,18 @@ fn unread_outputs_pack_before_read_varyings() {
     let vs = io_stage(Stage::Vertex, stage_io(vec![], outputs));
     let inputs = vec![varying("a", f(1), SMOOTH), varying("g", f(3), SMOOTH)];
     let fs = io_stage(Stage::Fragment, stage_io(inputs.clone(), vec![]));
-    // Dense needs six locations out.
-    p.edit(|x| {
-        x.limits.max_vertex_output_components = 4 * 4;
-        x.limits.max_fragment_input_components = 4 * 4;
-    });
-    let l = link(&[&vs, &fs], &render(), &p).expect("unread outputs packed");
-    // Reads first, whole, in output order: a(0) g(1); then the unread by decreasing width,
-    // first fit per numeric class: c(2) b d | e (uint).
+    let l = link(&[&vs, &fs], &render(), &p).expect("packed");
+    // Reads first: g(3) a(1). Then the unread by decreasing width, first fit per numeric class:
+    // c(2) b d | e (uint).
     assert_eq!(
         l.table.locations,
         BTreeMap::from([
-            (key("a"), (0, 0)),
-            (key("g"), (1, 0)),
-            (key("c"), (2, 0)),
-            (key("b"), (2, 2)),
-            (key("d"), (2, 3)),
-            (key("e"), (3, 0)),
+            (key("g"), (0, 0)),
+            (key("a"), (0, 3)),
+            (key("c"), (1, 0)),
+            (key("b"), (1, 2)),
+            (key("d"), (1, 3)),
+            (key("e"), (2, 0)),
         ])
     );
     for a in [&vs, &fs] {
@@ -1727,8 +1716,7 @@ fn unread_outputs_pack_before_read_varyings() {
         )
         .unwrap_or_else(|e| panic!("packed spirv-val: {e}"));
     }
-    // A fragment module whose inputs carry no relocatable `Component` still links: its inputs
-    // are never moved off component 0.
+    // A fragment module whose inputs carry no relocatable `Component`.
     let mut b = ModuleBuilder::new();
     let f32_ = f32_ty(&mut b);
     let f3 = b.ty(Type::Vector { elem: f32_, len: 3 }).expect("vec3");
@@ -1741,14 +1729,13 @@ fn unread_outputs_pack_before_read_varyings() {
         finish(b, ExecModel::Fragment),
         stage_io(inputs, vec![]),
     );
-    let l2 = link(&[&vs, &fixed], &render(), &p).expect("fixed fragment inputs");
-    assert_eq!(l2.table.locations, l.table.locations);
-    // Without room for the reads' whole locations, everything packs (the fragment module must
-    // then relocate its components too).
+    let l = link(&[&vs, &fixed], &render(), &p).expect("fixed fragment inputs");
+    for (n, name) in ["b", "a", "c", "d", "e", "g"].into_iter().enumerate() {
+        assert_eq!(l.table.locations[&key(name)], (n as u32, 0), "{name}");
+    }
+    // Three locations hold the packed form alone.
     p.edit(|x| x.limits.max_vertex_output_components = 3 * 4);
-    let l3 = link(&[&vs, &fs], &render(), &p).expect("everything packed");
-    assert_eq!(l3.table.locations[&key("g")], (0, 0));
-    assert_eq!(l3.table.locations[&key("a")], (0, 3));
+    link(&[&vs, &fs], &render(), &p).expect("packed in three");
     assert!(link(&[&vs, &fixed], &render(), &p).is_err());
 }
 

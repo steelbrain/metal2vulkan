@@ -282,7 +282,8 @@ fn the_agx_flag_reaches_link_and_a_wider_input_is_our_gap() {
 /// component 0, which Vulkan matches under `maintenance4`: for `float` under perspective,
 /// no-perspective and flat interpolation and for `uint` and `int` flat, a vector or a scalar read
 /// from a wider vector. Both relocated modules pass L3 (`spirv-val` under the profile's settings,
-/// `maintenance4` among them), and the input's `Location` is the output's, past `user(locn1)`.
+/// `maintenance4` among them), and the input's `Location` is the output's, before `user(locn1)`,
+/// which no input reads.
 #[test]
 fn behind_the_agx_flag_a_narrower_input_links_at_its_output() {
     let p = profile("lavapipe").expect("profile");
@@ -318,7 +319,7 @@ fn behind_the_agx_flag_a_narrower_input_links_at_its_output() {
                 })
                 .collect();
             let at = location(&vs, &words[0], &key);
-            assert_eq!(at, 1, "{case}: past user(locn1)");
+            assert_eq!(at, 0, "{case}: before user(locn1)");
             assert_eq!(location(&fs, &words[1], &key), at, "{case}");
         }
     }
@@ -372,7 +373,7 @@ fn located(words: &[u32], storage: StorageClass, at: u32) -> u32 {
 /// declares the output at the count the fragment function reads, its own lanes first and a
 /// constant 0 in each lane past them (`LoweringInputs::widened_varyings`), for `float` under
 /// perspective, no-perspective and flat interpolation and for `uint` and `int` flat. Every stage
-/// passes L3, the output and the input at the varying's `Location` (past `user(locn1)`) have the
+/// passes L3, the output and the input at the varying's `Location` (before `user(locn1)`) have the
 /// input's count, and the pipeline's key is the one `Device::render_pipeline_key` gives. Behind
 /// a module stating 0 it stays Metal's link error.
 #[test]
@@ -419,8 +420,8 @@ fn behind_the_agx_flag_a_render_pipeline_widens_its_vertex_output() {
             };
             let vertex = stage(crate::vk::ShaderStage::VERTEX);
             let fragment = stage(crate::vk::ShaderStage::FRAGMENT);
-            assert_eq!(located(vertex, StorageClass::Output, 1), read, "{case}");
-            assert_eq!(located(fragment, StorageClass::Input, 1), read, "{case}");
+            assert_eq!(located(vertex, StorageClass::Output, 0), read, "{case}");
+            assert_eq!(located(fragment, StorageClass::Input, 0), read, "{case}");
             assert_eq!(zeros_stored(vertex, read), read - written, "{case}");
             let keys = (device.render_pipeline_key(&d, &budget))
                 .unwrap_or_else(|e| panic!("{case}: keys: {e}"));
