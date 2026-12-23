@@ -22,7 +22,7 @@ use crate::command_states::Primitives;
 use crate::device::{lock, Core};
 use crate::encoder::attribute_stride;
 use crate::error::{Error, Gap, IndirectCommandsKind, Refusal};
-use crate::indirect::{executes_commands, IndirectCommandBuffer, WeakCommands};
+use crate::indirect::{IndirectCommandBuffer, WeakCommands};
 use crate::pipeline::address_word;
 use crate::render::RenderPipelineState;
 use crate::render_encoder::{IndexBuffer, PatchIndexBuffers};
@@ -406,7 +406,7 @@ impl IndirectRenderCommand {
         if compiled.mesh.is_some() {
             return Err(Error::Refused(Refusal::MeshDraw));
         }
-        if !executes_commands(&compiled.draws) {
+        if !compiled.draws.addresses.whole {
             return Err(Error::Unsupported(Gap::IndirectCommandBuffers {
                 kind: IndirectCommandsKind::UnflaggedState,
             }));

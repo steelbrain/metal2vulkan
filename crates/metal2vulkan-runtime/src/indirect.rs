@@ -1323,12 +1323,33 @@ impl Indirect {
     }
 }
 
+/// The push offset of a field a command gives its value.
+///
+/// Err: [`IndirectCommandsKind::DrawInput`] for a field outside the push constants.
+fn pushed(place: DrawPlace) -> Result<u32, IndirectCommandsKind> {
+    match place {
+        DrawPlace::Push(at) => Ok(at),
+        DrawPlace::Block(..) => Err(IndirectCommandsKind::DrawInput),
+    }
+}
+
+/// Checks that a command can give a draw of `draws`' content its inputs.
+///
+/// Err: [`IndirectCommandsKind::DrawInput`] for a fixed-function vertex binding, or a content that
+/// must draw at base instance 0.
+fn check_inputs(draws: &Draws) -> Result<(), IndirectCommandsKind> {
+    match draws.bindings.is_empty() && !draws.first_instance_zero {
+        true => Ok(()),
+        false => Err(IndirectCommandsKind::DrawInput),
+    }
+}
+
 /// The tokens of an execution of `draws`' content's commands of `commands` drawing `draw`
 /// ([`Tokens`]): a push constant token for each slot word the content pushes of a slot the
 /// command binds itself, and for each of a patch draw's addresses the content pushes (its factors',
-/// its patch indices' and an indexed patch draw's control-point indices'), then, for indexed draws, the index buffer, then the sequence index at the
-/// content's `IndirectSequence` field and the draw; the part's first command goes at its
-/// `IndirectBase` field.
+/// its patch indices' and an indexed patch draw's control-point indices'), then, for indexed
+/// draws, the index buffer, then the sequence index at the content's `IndirectSequence` field and
+/// the draw; the part's first command goes at its `IndirectBase` field.
 ///
 /// Err: [`IndirectCommandsKind::UnflaggedState`] for a content whose vertex function reads no
 /// execution range; [`IndirectCommandsKind::DrawInput`] for one that reads a slot the command
@@ -1341,56 +1362,33 @@ pub(crate) fn tokens(
 ) -> Result<Tokens, IndirectCommandsKind> {
     let layout = commands.layout;
     let mut words = Vec::new();
-    let (mut sequence, mut base, mut range) = (None, None, false);
+    let (mut sequence, mut base) = (None, None);
     for &(place, table, value) in &draws.fields {
         match value {
-            FieldValue::BufferAddress { slot, .. } => {
-                if slot >= commands.own_slots(table) {
-                    continue;
-                }
+            FieldValue::BufferAddress { slot, .. } if slot < commands.own_slots(table) => {
                 let at = match table {
                     VERTEX => layout.vertex_slot(slot),
                     _ => layout.fragment_slot(slot),
                 };
-                match place {
-                    DrawPlace::Push(push) => words.push((at, push)),
-                    DrawPlace::Block(..) => return Err(IndirectCommandsKind::DrawInput),
-                }
+                words.push((at, pushed(place)?));
             }
             // A patch draw's addresses, which only a patch draw's content reads.
-            FieldValue::TessellationFactors
-            | FieldValue::PatchIndices
-            | FieldValue::ControlPointIndices => {
-                let at = match value {
-                    FieldValue::TessellationFactors => layout.factors(),
-                    FieldValue::PatchIndices => layout.patch_indices(),
-                    _ => layout.control_point_indices(),
-                };
-                match place {
-                    DrawPlace::Push(push) => words.push((at, push)),
-                    DrawPlace::Block(..) => return Err(IndirectCommandsKind::DrawInput),
-                }
+            FieldValue::TessellationFactors => words.push((layout.factors(), pushed(place)?)),
+            FieldValue::PatchIndices => words.push((layout.patch_indices(), pushed(place)?)),
+            FieldValue::ControlPointIndices => {
+                words.push((layout.control_point_indices(), pushed(place)?));
             }
-            FieldValue::IndirectSequence => match place {
-                DrawPlace::Push(push) => sequence = Some(push),
-                DrawPlace::Block(..) => return Err(IndirectCommandsKind::DrawInput),
-            },
-            FieldValue::IndirectBase => match place {
-                DrawPlace::Push(push) => base = Some(push),
-                DrawPlace::Block(..) => return Err(IndirectCommandsKind::DrawInput),
-            },
-            FieldValue::IndirectRange => range = true,
+            FieldValue::IndirectSequence => sequence = Some(pushed(place)?),
+            FieldValue::IndirectBase => base = Some(pushed(place)?),
             // A bind's stride among them: the encoder's buffers keep theirs, and a run's commands
             // share one.
             _ => {}
         }
     }
-    let (Some(sequence), Some(base), true) = (sequence, base, range) else {
+    let (Some(sequence), Some(base), true) = (sequence, base, draws.addresses.whole) else {
         return Err(IndirectCommandsKind::UnflaggedState);
     };
-    if !draws.bindings.is_empty() || draws.first_instance_zero {
-        return Err(IndirectCommandsKind::DrawInput);
-    }
+    check_inputs(draws)?;
     words.sort_unstable();
     Ok(Tokens {
         layout,
@@ -1428,31 +1426,21 @@ pub(crate) fn record_draws(
     kinds: &'static [CommandDraw],
     most: u32,
 ) -> Result<RecordDraws, IndirectCommandsKind> {
-    let (mut base, mut layout, mut range) = (None, None, false);
+    let (mut base, mut layout) = (None, None);
     for &(place, table, value) in &draws.fields {
-        let field = match value {
-            FieldValue::IndirectBase => &mut base,
+        match value {
+            FieldValue::IndirectBase => base = Some(pushed(place)? as usize),
             // An execution of one kind, or of patches, states the layout once.
             FieldValue::IndirectLayout if table == VERTEX && kinds.len() > 1 && !draws.patches => {
-                &mut layout
+                layout = Some(pushed(place)? as usize);
             }
-            FieldValue::IndirectRange => {
-                range = true;
-                continue;
-            }
-            _ => continue,
-        };
-        match place {
-            DrawPlace::Push(push) => *field = Some(push as usize),
-            DrawPlace::Block(..) => return Err(IndirectCommandsKind::DrawInput),
+            _ => {}
         }
     }
-    let (Some(base), true, true) = (base, draws.records, range) else {
+    let (Some(base), true, true) = (base, draws.records, draws.addresses.whole) else {
         return Err(IndirectCommandsKind::UnflaggedState);
     };
-    if !draws.bindings.is_empty() || draws.first_instance_zero {
-        return Err(IndirectCommandsKind::DrawInput);
-    }
+    check_inputs(draws)?;
     let part = match kinds.len() {
         1 => most.max(1),
         _ => 1,
@@ -1674,12 +1662,6 @@ impl Execution {
             }
         }
     }
-}
-
-/// Whether an execution draws with a state of `draws`: its vertex function tests its command
-/// against the execution's range, as one made with `supportIndirectCommandBuffers` does.
-pub(crate) fn executes_commands(draws: &Draws) -> bool {
-    (draws.fields.iter()).any(|(.., value)| matches!(value, FieldValue::IndirectRange))
 }
 
 /// The copies of `template`'s commands over commands `range` of `buffer`: one region for each run
