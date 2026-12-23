@@ -1755,7 +1755,7 @@ impl Device {
     }
 
     /// No Metal counterpart (x86Sim): forgets the compiled contents, compute and render, of the
-    /// device's map of the last 1,024 contents used that nothing else holds (no pipeline state,
+    /// device's map of the last 2,048 contents used that nothing else holds (no pipeline state,
     /// and no command buffer that has not retired) and whose last lookup or keep is at least
     /// `idle` old. Each goes at once, with its `VkPipeline`s and shader modules; a later state of
     /// its content compiles it again, from the cache directory where it holds the lowerings. A

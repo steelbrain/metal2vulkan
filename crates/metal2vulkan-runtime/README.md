@@ -4128,7 +4128,7 @@ same colour with the larger mantissas.
   views lie in the texture's run of level elements (Set 1 and index grants), and a dispatch or a
   draw that binds such a texture at such a slot runs a variant of its state's content that
   declares each such slot as its texture's alias and converts there, lowered at the first such
-  dispatch or draw and kept in the device's map of contents (1,024 entries, the least recently
+  dispatch or draw and kept in the device's map of contents (2,048 entries, the least recently
   used forgotten past them) and by the state, which keeps the last two such contents it took.
 - A draw or dispatch whose function writes a texture with no storage element and no storage alias
   (above) bound to a slot, or reads it there through its storage image (`access::read_write`), is
@@ -6042,7 +6042,7 @@ while the driver's exit handler waited on a lock, with every runtime thread alre
   `requiredThreadsPerThreadgroup`. Every state of one content shares one compiled kernel: its
   translation, its shader modules (a module past the stage bound as its words, with no shader
   module: Kernels past the stage bound) and their `VkPipeline`s, its emulated-SIMD-group variant
-  and its precision notes. The device's map holds the last 1,024 contents used, so a state of a
+  and its precision notes. The device's map holds the last 2,048 contents used, so a state of a
   content it holds costs a lookup and its samplers' numbering, and compiles nothing. Past them the
   map forgets the least recently used content, which every state that took it keeps; a compiled
   kernel goes once its last state and the map have let it go. Each state numbers its own
@@ -6058,7 +6058,7 @@ while the driver's exit handler waited on a lock, with every runtime thread alre
   compute and render, that nothing else holds (no state, and no command buffer that has not
   retired) and whose last lookup or keep is at least `idle` old, and answers how many: for a
   long-lived consumer whose programs come and go, whose map otherwise holds the contents of
-  programs that ended, with their `VkPipeline`s, up to the 1,024 for the device's life. Each goes
+  programs that ended, with their `VkPipeline`s, up to the 2,048 for the device's life. Each goes
   at once; a later state of its content compiles it again, from the cache directory's lowerings
   where it holds them. An entry a live state holds stays, so a later state of its content shares
   it rather than compiling a second.
@@ -7389,7 +7389,7 @@ cache is answered compile-required on both.
   constant values and linked functions, and every field (the translator's
   `Device::queried_render_descriptor_key`). Every state of one content shares one compiled content: its
   translation, its shader modules and their `VkPipeline`s, and its precision notes. Render
-  contents and compute kernels share the device's one map of the last 1,024 contents used, so a
+  contents and compute kernels share the device's one map of the last 2,048 contents used, so a
   state of a content it holds costs the key, which reads no function, and a lookup.
   `Gauges::render_contents` counts the compiled render contents alive, and
   `Gauges::kernel_entries` the map's entries, compute and render together. Two descriptors that
@@ -9220,8 +9220,8 @@ patch draws (`MTLIndirectCommandTypeDrawPatches`) and indexed patch draws
 (`MTLIndirectCommandTypeDrawIndexedPatches`), one type or several in a buffer, that either
 draw with the executing encoder's pipeline state (`inheritPipelineState`) or each with its own, and
 either bind their own vertex and fragment buffers, at most 31 of each stage, or draw with the
-encoder's (`inheritBuffers`). What a draw writes into the commands, an execution in a later encoder of its command buffer reads: a render
-pass's end orders its writes before every later command.
+encoder's (`inheritBuffers`). What a draw writes into the commands, an execution in a later encoder
+of its command buffer reads: a render pass's end orders its writes before every later command.
 
 - The floor enables the two extensions where the device reports both features, the Vulkan index
   buffer input mode, the vertex and fragment stages in `supportedIndirectCommandsShaderStages`,

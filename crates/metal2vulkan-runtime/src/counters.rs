@@ -5818,7 +5818,7 @@ pub struct Gauges {
     /// ([`use_resource`](crate::ComputeCommandEncoder::use_resource)).
     pub two_plane_textures: u64,
     /// Entries of the device's map of compiled contents, compute and render, which holds at most
-    /// 1,024 and forgets the least recently used past them.
+    /// 2,048 and forgets the least recently used past them.
     pub kernel_entries: u64,
     /// Entries of the device's two maps of what a texture's plan asks it: its image format query's
     /// answers, by the query (at most 4,096), and the part of a plan its profile alone decides, by

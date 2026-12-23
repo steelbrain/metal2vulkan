@@ -1293,7 +1293,7 @@ impl crate::Device {
     /// and dynamic libraries, the descriptor's fields that change the compile, and its
     /// `requiredThreadsPerThreadgroup`. Every state of one content shares its translation, its
     /// shader modules and their `VkPipeline`s: a state of a content the device holds (the last
-    /// 1,024 contents used) costs a lookup, its samplers' numbering and nothing compiled. For a
+    /// 2,048 contents used) costs a lookup, its samplers' numbering and nothing compiled. For a
     /// content the device does not hold, the translator compiles the kernel on the calling
     /// thread, which waits for it, within the translator's 20-second budget per lowering: a
     /// kernel that does not observe its threadgroup partition as its partial-threadgroups

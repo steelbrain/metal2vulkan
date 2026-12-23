@@ -1382,7 +1382,7 @@ impl crate::Device {
     ///
     /// A state's content is its descriptor: its functions with their constant values and linked
     /// functions, and every field. Every state of one content shares its translation, its shader
-    /// modules and their `VkPipeline`s: a state of a content the device holds (the last 1,024
+    /// modules and their `VkPipeline`s: a state of a content the device holds (the last 2,048
     /// contents used, compute and render together) costs the translator's key of the descriptor,
     /// which reads no function, and a lookup. For a
     /// content the device does not hold, the translator lowers each function on the calling
