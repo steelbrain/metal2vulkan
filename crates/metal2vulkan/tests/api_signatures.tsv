@@ -9538,11 +9538,12 @@ variant	metal2vulkan-runtime::YCbCrRange::Video	Video
 variant	metal2vulkan-runtime::ZerosRefused::Capture	Capture
 variant	metal2vulkan-runtime::ZerosRefused::Made	Made
 variant	metal2vulkan-runtime::floor::DriverBug::CaptureReplay	CaptureReplay
+variant	metal2vulkan-runtime::floor::DriverBug::IndirectPatchInstances	IndirectPatchInstances
 variant	metal2vulkan-runtime::floor::DriverBug::LinearPlanePitch	LinearPlanePitch
 variant	metal2vulkan-runtime::floor::DriverBug::MultisampleStencilCopy	MultisampleStencilCopy
 variant	metal2vulkan-runtime::floor::DriverBug::PipelineLibraries	PipelineLibraries
 variant	metal2vulkan-runtime::floor::DriverBug::RasterOrderWrites	RasterOrderWrites
-variant	metal2vulkan-runtime::floor::IndirectCommandForm::Draws	Draws { most: u32 }
+variant	metal2vulkan-runtime::floor::IndirectCommandForm::Draws	Draws { most: u32, tessellation_stages: bool }
 variant	metal2vulkan-runtime::floor::IndirectCommandForm::Generated	Generated(IndirectCommandLimits)
 variant	metal2vulkan-runtime::floor::Missing::Extension	Extension(&'static CStr)
 variant	metal2vulkan-runtime::floor::Missing::Feature	Feature { structure: &'static str, member: String }

@@ -9482,7 +9482,10 @@ and the count kernel are the same in both forms.
 - Refused by `Gap::IndirectCommandBuffers`, naming its `IndirectCommandsKind`: command types other
   than the four draws, or none (`CommandTypes`, which names the descriptor's types), patch draws of
   either kind on a device
-  whose `supportedIndirectCommandsShaderStages` lacks the tessellation control or evaluation stage
+  whose `supportedIndirectCommandsShaderStages` lacks the tessellation control or evaluation stage,
+  or, as draws over the records, on KosmicKrisp, by the driver-bug row
+  `floor::DriverBug::IndirectPatchInstances`: its indirect draws of patches run some of a later
+  instance's patches on an earlier one's control points (Mesa 26.3.1, on an Apple M3 Max)
   (`TessellationStages`: a buffer of patch draws alone at its making, one of other draws too at an
   execution of patches), more than 31 buffers of a stage (`BindCount`), a count of 0 or one past
   `maxIndirectSequenceCount` (`Capacity`), a compute state for indirect command buffers

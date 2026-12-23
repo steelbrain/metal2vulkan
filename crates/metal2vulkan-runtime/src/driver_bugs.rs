@@ -180,6 +180,25 @@ const ROWS: &[Row] = rows! {
         versions: 0..,
         repro: "crates/metal2vulkan-devtools/examples/raster_order_repro.rs",
     },
+    // KosmicKrisp, Mesa's driver over Metal: `vkCmdDrawIndirect` of a tessellated draw of several
+    // instances runs some patches of a later instance on an earlier one's control points, where
+    // `vkCmdDraw` of the same draw is right. On an Apple M3 Max at Mesa 26.3.1 (0x6803001) the repro
+    // counted 8 of 8 indirect draws of 8 instances wrong, and none of 8 direct ones, nor of 8 draws
+    // of 1 instance in either form. By the driver's source, read and not instrumented: the vertex
+    // and control shaders of such a draw run in compute, and an indirect draw's thread counts are
+    // dispatched as threadgroup counts
+    // (`libkk_tess_setup_indirect`, src/kosmickrisp/libkk/kk_tessellation.cl:80-87), so the
+    // invocations past an instance's vertices write over the next instance's. Not measured: every
+    // other version, so the range is the whole of the driver, as a missed one draws a wrong
+    // picture. No fixed driver is known. There an indirect command buffer's patch draws, which
+    // the runtime runs as such indirect draws, are refused. The ID is
+    // `VK_DRIVER_ID_MESA_KOSMICKRISP`, which `ash` does not name.
+    DriverBug {
+        bug: DriverBug::IndirectPatchInstances,
+        driver: vk::DriverId::from_raw(28),
+        versions: 0..,
+        repro: "crates/metal2vulkan-devtools/examples/indirect_patch_instances_repro.rs",
+    },
 };
 
 /// The bugs of the rows that apply to a driver of ID `driver` at version `version`, in the table's

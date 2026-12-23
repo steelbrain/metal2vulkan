@@ -28,9 +28,9 @@ windows-sys = { workspace = true, features = ["Win32_Foundation", "Win32_Storage
 # and the real driver's library loaded through dlopen. The driver-bug repros
 # (`examples/pipeline_library_repro/`, `examples/linear_pitch_repro/`,
 # `examples/capture_replay_repro/`, `examples/multisample_stencil_copy_repro.rs`,
-# `examples/raster_order_repro.rs`, on Android too): Vulkan's types, and the loader loaded through
-# ash.
-[target.'cfg(any(target_os = "android", target_os = "linux", windows))'.dev-dependencies]
+# `examples/raster_order_repro.rs`, on Android too, `examples/indirect_patch_instances_repro.rs`,
+# on macOS too): Vulkan's types, and the loader loaded through ash.
+[target.'cfg(any(target_os = "android", target_os = "linux", target_os = "macos", windows))'.dev-dependencies]
 ash = { workspace = true, features = ["loaded"] }
 [target.'cfg(target_os = "linux")'.dev-dependencies]
 libc.workspace = true
@@ -101,3 +101,11 @@ name = "multisample_stencil_copy_repro"
 # so and exits.
 [[example]]
 name = "raster_order_repro"
+
+# A program, for the driver-bug table's row of indirect patch draws of several instances
+# (`metal2vulkan-runtime/src/driver_bugs.rs`, its `repro`): a minimal repro of a driver whose
+# `vkCmdDrawIndirect` of a tessellated draw runs a later instance's patches on an earlier one's
+# control points, with no part of this repository in it. Linux, macOS and Windows; elsewhere it says
+# so and exits.
+[[example]]
+name = "indirect_patch_instances_repro"

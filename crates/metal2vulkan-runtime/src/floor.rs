@@ -339,22 +339,27 @@ pub enum IndirectCommandForm {
     Draws {
         /// The most commands of one multi-draw, `maxDrawIndirectCount`.
         most: u32,
+        /// Whether a multi-draw runs the tessellation stages, as an execution of patch draws does:
+        /// on every driver but one of [`DriverBug::IndirectPatchInstances`].
+        tessellation_stages: bool,
     },
 }
 
 impl IndirectCommandForm {
     /// What the form offers a buffer's execution. Multi-draws bound neither the commands of a
-    /// buffer, which runs in as many as its commands take, nor their tokens, and run the
-    /// tessellation stages.
+    /// buffer, which runs in as many as its commands take, nor their tokens.
     pub(crate) fn limits(self) -> IndirectCommandLimits {
         match self {
             IndirectCommandForm::Generated(limits) => limits,
-            IndirectCommandForm::Draws { .. } => IndirectCommandLimits {
+            IndirectCommandForm::Draws {
+                tessellation_stages,
+                ..
+            } => IndirectCommandLimits {
                 sequences: u32::MAX,
                 tokens: u32::MAX,
                 token_offset: u32::MAX,
                 stride: u32::MAX,
-                tessellation_stages: true,
+                tessellation_stages,
             },
         }
     }
@@ -1380,6 +1385,13 @@ pub enum DriverBug {
     /// ([`Metrics::in_pass_barriers`](crate::Metrics::in_pass_barriers)), as on a device without
     /// [`Capabilities::raster_order`].
     RasterOrderWrites,
+    /// KosmicKrisp (`VK_DRIVER_ID_MESA_KOSMICKRISP`), every version: an indirect draw of patches of
+    /// more than one instance runs some of a later instance's patches on an earlier one's control
+    /// points. Measured on an Apple M3 Max at Mesa 26.3.1; the row holds every other version too,
+    /// where the fault is not measured. The device runs no patch draws of an indirect command
+    /// buffer there ([`IndirectCommandForm::Draws`]'s `tessellation_stages` is false), which are
+    /// refused ([`IndirectCommandsKind::TessellationStages`](crate::IndirectCommandsKind)).
+    IndirectPatchInstances,
 }
 
 /// No Metal counterpart: one item of the floor that a device lacks.
@@ -2265,6 +2277,9 @@ fn indirect_commands(device: &Queried, features: &mut Features) -> Option<Indire
         }
         return Some(IndirectCommandForm::Draws {
             most: device.limits.max_draw_indirect_count,
+            tessellation_stages: !device
+                .driver_bugs
+                .contains(&DriverBug::IndirectPatchInstances),
         });
     }
     for feature in INDIRECT_COMMAND_FEATURES {

@@ -1257,7 +1257,7 @@ impl Device {
                     // form says.
                     Form::Generated(unsafe { crate::dgc::Dgc::load(vk_instance, device.handle()) }?)
                 }
-                IndirectCommandForm::Draws { most } => {
+                IndirectCommandForm::Draws { most, .. } => {
                     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
                     let most = most.min(options.record_draws_cap.unwrap_or(u32::MAX));
                     Form::Draws { most }

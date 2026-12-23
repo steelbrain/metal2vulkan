@@ -260,7 +260,8 @@ fn indirect_commands_take_both_extensions_or_neither() {
 /// buffer's commands as multi-draws where it reports both features of them, enabled together, at
 /// most `maxDrawIndirectCount` each; a device short of either enables neither and has no form. A
 /// device with generated commands enables neither for them, and one that lists both extensions and
-/// falls short of a feature or a limit of theirs has no form, whatever it reports.
+/// falls short of a feature or a limit of theirs has no form, whatever it reports. The multi-draws
+/// run patches but on a driver of the row `DriverBug::IndirectPatchInstances`.
 #[test]
 fn indirect_commands_run_as_multi_draws_without_the_extension() {
     let decided = |device: &Queried| {
@@ -278,9 +279,18 @@ fn indirect_commands_run_as_multi_draws_without_the_extension() {
     };
     let mut device = at_the_floor();
     report(&mut device);
-    let draws = IndirectCommandForm::Draws { most: 7 };
+    let draws = IndirectCommandForm::Draws {
+        most: 7,
+        tessellation_stages: true,
+    };
     assert_eq!(decided(&device), (Some(draws), INDIRECT_DRAWS.len()));
-    assert!(draws.limits().tessellation_stages);
+    device.driver_bugs = vec![DriverBug::IndirectPatchInstances];
+    let without_patches = IndirectCommandForm::Draws {
+        most: 7,
+        tessellation_stages: false,
+    };
+    assert_eq!(decided(&device).0, Some(without_patches));
+    assert!(!without_patches.limits().tessellation_stages);
     for lacking in INDIRECT_DRAWS {
         let mut device = at_the_floor();
         report(&mut device);

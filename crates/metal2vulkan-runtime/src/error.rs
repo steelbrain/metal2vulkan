@@ -2307,7 +2307,9 @@ pub enum IndirectCommandsKind {
     /// (`MTLIndirectCommandTypeDrawIndexedPatches`), at the buffer's making where it holds no
     /// other kind and else at an execution of them, on a device whose
     /// `supportedIndirectCommandsShaderStages` lacks the tessellation control or evaluation stage,
-    /// which their execution runs (`VUID-vkCmdExecuteGeneratedCommandsEXT-supportedIndirectCommandsShaderStages-11060`).
+    /// which their execution runs (`VUID-vkCmdExecuteGeneratedCommandsEXT-supportedIndirectCommandsShaderStages-11060`),
+    /// or on one that runs commands as indirect draws and whose driver is one of
+    /// [`DriverBug::IndirectPatchInstances`](crate::floor::DriverBug::IndirectPatchInstances).
     TessellationStages,
     /// A command given another pipeline state
     /// (`-[MTLIndirectRenderCommand setRenderPipelineState:]`, or a blit's copy over it) while a
