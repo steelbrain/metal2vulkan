@@ -2905,6 +2905,17 @@ pub enum RenderPassKind {
     /// renders at most that many layers (VUID-VkRenderingInfo-layerCount-07817), and requires 256
     /// of it, where Metal's arrays hold 2048 slices.
     ArrayLength,
+    /// More colour attachments than a rendering takes, `count` of them: the pass's colours up to
+    /// the last one set, then the alpha plane of each attachment of a format Metal holds in two
+    /// planes (`RGB10A8_2P_XR10`), a colour attachment of its own. The device's
+    /// `maxColorAttachments` bounds them
+    /// (VUID-VkRenderingInfo-colorAttachmentCount-06106), 8 on every device measured, all of which
+    /// Metal's own colours may take. A render pipeline state of as many is refused as it is made;
+    /// this refuses the pass, which may only clear.
+    ColorAttachments {
+        /// The attachments the pass would have.
+        count: u32,
+    },
 }
 
 /// What a texture view changes that the runtime does not build ([`Gap::TextureView`]).

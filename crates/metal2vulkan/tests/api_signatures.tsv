@@ -9114,6 +9114,7 @@ variant	metal2vulkan-runtime::RefusalBasis::Ours	Ours
 variant	metal2vulkan-runtime::RenderPassKind::ArrayLength	ArrayLength
 variant	metal2vulkan-runtime::RenderPassKind::ClearDepth	ClearDepth
 variant	metal2vulkan-runtime::RenderPassKind::ClearFormat	ClearFormat
+variant	metal2vulkan-runtime::RenderPassKind::ColorAttachments	ColorAttachments { count: u32 }
 variant	metal2vulkan-runtime::RenderPassKind::DepthStencilViews	DepthStencilViews
 variant	metal2vulkan-runtime::RenderPassKind::LateStore	LateStore
 variant	metal2vulkan-runtime::RenderPassKind::NoAttachment	NoAttachment

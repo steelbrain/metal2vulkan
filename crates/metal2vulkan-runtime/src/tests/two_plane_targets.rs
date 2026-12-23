@@ -58,8 +58,9 @@ mod on_device {
         BufferLayout, ClearColor, ColorAttachmentDescriptor, ComputePipelineDescriptor, Device,
         DispatchType, DrawKind, Error, FunctionDescriptor, Gap, HeapRange, IndexClass, Library,
         LoadAction, MemoryClass, PixelFormat, PrimitiveType, Refusal, RenderPassDescriptor,
-        RenderPipelineDescriptor, StageSource, StorageMode, Texture, TextureDescriptor,
-        TexturePlace, TextureSwizzle, TextureSwizzleChannels, TextureType, TextureUsage,
+        RenderPassKind, RenderPipelineDescriptor, StageSource, StorageMode, Texture,
+        TextureDescriptor, TexturePlace, TextureSwizzle, TextureSwizzleChannels, TextureType,
+        TextureUsage,
     };
     use ash::vk::Handle;
     use metal2vulkan::metal::format::ExtendedRange;
@@ -244,7 +245,9 @@ mod on_device {
             );
             let command_buffer = queue.command_buffer().expect("a command buffer");
             match command_buffer.render_command_encoder(&clears(7)) {
-                Err(Error::Unsupported(Gap::RenderPass { .. })) => {}
+                Err(Error::Unsupported(Gap::RenderPass {
+                    kind: RenderPassKind::ColorAttachments { count: 9 },
+                })) => {}
                 Err(error) => panic!("{name}: nine attachments: {error}"),
                 Ok(encoder) => {
                     encoder.end_encoding();

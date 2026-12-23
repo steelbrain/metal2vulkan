@@ -3911,7 +3911,9 @@ same colour with the larger mantissas.
   texture that holds no alpha plane, is `Gap::TextureView` of `SecondPlane`, as it would read one
   plane of the two, and one that shaders read through a swizzle other than each channel from
   itself is `Gap::TwoPlaneUse` of `Swizzle`, as such a texture's own is; an attachment of the
-  format whose texture holds no plane that renders is `Gap::RenderPass` of `SecondPlane`.
+  format whose texture holds no plane that renders is `Gap::RenderPass` of `SecondPlane`. A pass
+  whose colours, up to the last one set, and alpha planes are more than eight is `Gap::RenderPass`
+  of `ColorAttachments`, whether it draws or only clears: Metal gives it all eight colours.
   Trigger: a guest's walk or kept stream that meets one.
 - A fragment function's read (`[[color(n)]]`) of a `BGR10_XR`, `BGR10_XR_sRGB`, `BGRA10_XR` or `RGB10A8_2P_XR10`
   attachment decodes the code the image holds, where Metal's tile holds the `half` each draw or

@@ -1888,6 +1888,12 @@ impl Pass {
         }
         if two_planes {
             self.planes = planes(&self.colors, d)?;
+            // Only planes pass Metal's eight, and the floor holds the device's limit to no fewer.
+            let count = (self.colors.len() + self.planes.len()) as u32;
+            let limits = core.translator.profile().limits();
+            if count > (limits.max_color_attachments).min(MAX_COLOR_ATTACHMENTS as u32) {
+                return Err(gap(RenderPassKind::ColorAttachments { count }));
+            }
         }
         self.formats = Formats::of(&self.colors, &self.planes);
         self.boxes_draws = (self.colors.iter().flatten())
