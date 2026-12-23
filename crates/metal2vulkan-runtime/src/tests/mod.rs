@@ -121,6 +121,7 @@ mod indirect;
 mod indirect_placed;
 mod inline_barriers;
 mod instances;
+mod interleave;
 mod interpolation;
 mod interpolation_exact;
 mod kept;

@@ -1,5 +1,5 @@
 //! Conversions: `air.convert.<kind>.<type>.<kind>.<type>[.<rounding>[.sat]]` and
-//! `air.{pack,unpack}.<format>.<type>`.
+//! `air.{pack,unpack}.<format>.<type>`, and MSL 4.1's `air.{interleave,deinterleave}.<type>`.
 //!
 //! The rounding (`rte`, `rtz`, `rtp`, `rtn`) and `.sat` are the suffixes Apple's OpenCL compiler
 //! spells on every `convert_<type>[_sat][_<mode>]` it emits ([`Convert::rounding`],
@@ -294,6 +294,60 @@ impl Pack {
         match self.dir {
             PackDir::Pack => Signature::new(packed, &[floats]),
             PackDir::Unpack => Signature::new(floats, &[packed]),
+        }
+    }
+}
+
+/// `air.interleave.<word>` or `air.deinterleave.<word>` (MSL 4.1's `interleave` and
+/// `deinterleave`), `<word>` one of `i16`, `i32` and `i64`: the two halves of a pair, half as wide
+/// as the word, at the word's even bits (lane 0) and odd bits (lane 1). Metal's front end answers
+/// the `n`-lane forms with these too, a pair at a time; no vector form has been observed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct Interleave {
+    /// Whether this takes the word apart (`air.deinterleave`) instead of making it.
+    pub apart: bool,
+    /// The word.
+    pub word: Elem,
+}
+
+impl Interleave {
+    /// Parse a name after `air.`.
+    pub(super) fn parse(rest: &str) -> Option<Interleave> {
+        let (verb, word) = rest.split_once('.')?;
+        let apart = match verb {
+            "interleave" => false,
+            "deinterleave" => true,
+            _ => return None,
+        };
+        let word = NumTy::parse(word)?;
+        let i = Interleave {
+            apart,
+            word: word.elem,
+        };
+        (!word.is_vector() && i.half().is_some()).then_some(i)
+    }
+
+    /// The element half as wide as the word.
+    fn half(self) -> Option<Elem> {
+        Some(match self.word {
+            Elem::I16 => Elem::I8,
+            Elem::I32 => Elem::I16,
+            Elem::I64 => Elem::I32,
+            _ => return None,
+        })
+    }
+
+    /// `word (pair)` or `pair (word)`.
+    pub fn signature(&self) -> Signature {
+        let word = Operand::Num(NumTy::scalar(self.word));
+        let pair = Operand::Num(NumTy {
+            elem: self.half().unwrap_or(self.word),
+            lanes: 2,
+        });
+        if self.apart {
+            Signature::new(pair, &[word])
+        } else {
+            Signature::new(word, &[pair])
         }
     }
 }

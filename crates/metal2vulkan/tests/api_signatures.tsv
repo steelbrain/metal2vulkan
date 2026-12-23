@@ -1084,6 +1084,8 @@ field	metal2vulkan-air::intrinsics::ImageShape.array	pub array: bool
 field	metal2vulkan-air::intrinsics::ImageShape.depth	pub depth: bool
 field	metal2vulkan-air::intrinsics::ImageShape.dim	pub dim: ImageDim
 field	metal2vulkan-air::intrinsics::ImageShape.ms	pub ms: bool
+field	metal2vulkan-air::intrinsics::Interleave.apart	pub apart: bool
+field	metal2vulkan-air::intrinsics::Interleave.word	pub word: Elem
 field	metal2vulkan-air::intrinsics::Interpolate.at	pub at: InterpolateAt
 field	metal2vulkan-air::intrinsics::Interpolate.perspective	pub perspective: bool
 field	metal2vulkan-air::intrinsics::Interpolate.ty	pub ty: NumTy
@@ -5806,6 +5808,7 @@ method	metal2vulkan-air::intrinsics::Immediates::get	pub fn get(&self, i: usize)
 method	metal2vulkan-air::intrinsics::Immediates::new	pub fn new(sig: Signature, args: &'a [Value], consts: &'a ConstTable) -> Immediates<'a>
 method	metal2vulkan-air::intrinsics::IndirectCommand::records_address	pub fn records_address(self) -> bool
 method	metal2vulkan-air::intrinsics::IndirectCommand::signature	pub fn signature(&self) -> Signature
+method	metal2vulkan-air::intrinsics::Interleave::signature	pub fn signature(&self) -> Signature
 method	metal2vulkan-air::intrinsics::Interpolate::signature	pub fn signature(&self) -> Signature
 method	metal2vulkan-air::intrinsics::Intersect::index	pub fn index(&self, role: Role) -> Option<usize>
 method	metal2vulkan-air::intrinsics::Intersect::layout	pub fn layout(&self) -> Layout<Role>
@@ -6989,6 +6992,7 @@ struct	metal2vulkan-air::intrinsics::GlobalBuiltin	#[derive(Clone, Copy, Debug, 
 struct	metal2vulkan-air::intrinsics::Group	#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] pub struct Group
 struct	metal2vulkan-air::intrinsics::ImageShape	#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] pub struct ImageShape
 struct	metal2vulkan-air::intrinsics::Immediates	pub struct Immediates<'a>
+struct	metal2vulkan-air::intrinsics::Interleave	#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] pub struct Interleave
 struct	metal2vulkan-air::intrinsics::Interpolate	#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] pub struct Interpolate
 struct	metal2vulkan-air::intrinsics::Intersect	#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] pub struct Intersect
 struct	metal2vulkan-air::intrinsics::IntersectTags	#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] pub struct IntersectTags
@@ -7970,6 +7974,7 @@ variant	metal2vulkan-air::intrinsics::AirIntrinsic::GlobalBuiltin	GlobalBuiltin(
 variant	metal2vulkan-air::intrinsics::AirIntrinsic::Group	Group(Group)
 variant	metal2vulkan-air::intrinsics::AirIntrinsic::Imageblock	Imageblock(Imageblock)
 variant	metal2vulkan-air::intrinsics::AirIntrinsic::IndirectCommand	IndirectCommand(IndirectCommand)
+variant	metal2vulkan-air::intrinsics::AirIntrinsic::Interleave	Interleave(Interleave)
 variant	metal2vulkan-air::intrinsics::AirIntrinsic::Interpolate	Interpolate(Interpolate)
 variant	metal2vulkan-air::intrinsics::AirIntrinsic::Intersect	Intersect(Intersect)
 variant	metal2vulkan-air::intrinsics::AirIntrinsic::IsUniform	IsUniform(IsUniform)

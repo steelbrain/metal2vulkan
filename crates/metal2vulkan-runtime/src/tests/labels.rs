@@ -853,6 +853,7 @@ labels! {
     InPlaceReadsUnordered = "in_place_reads_unordered",
     InPlaceViews = "in_place_views",
     IndexBuffersKept = "index_buffers_kept",
+    Interleave = "interleave",
     InternalsOffTheCaller = "internals_off_the_caller",
     VertexPlannedOnce = "vertex_planned_once",
     ZeroSourceMemory = "zero_source_memory",

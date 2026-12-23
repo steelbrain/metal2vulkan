@@ -744,7 +744,9 @@ pub(crate) fn decl_name(cx: &SelectCx<'_>, decl: FuncId) -> DiagName {
 fn route_air(cx: &SelectCx<'_>, op: &AirIntrinsic, decl: FuncId) -> Route {
     use AirIntrinsic as A;
     match op {
-        A::Math(_) | A::Convert(_) | A::Pack(_) => Route::Family(LowerFamily::Arith),
+        A::Math(_) | A::Convert(_) | A::Pack(_) | A::Interleave(_) => {
+            Route::Family(LowerFamily::Arith)
+        }
         A::Atomic(_) | A::Coherent(_) | A::AsyncCopy(_) => Route::Family(LowerFamily::Access),
         A::Texture(_) => Route::Family(LowerFamily::Texture),
         A::Sampler(_) => Route::Family(LowerFamily::Sampler),

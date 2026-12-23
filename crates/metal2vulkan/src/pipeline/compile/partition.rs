@@ -166,6 +166,7 @@ fn call_observes(callee: &Callee) -> bool {
         | AirIntrinsic::Math(_)
         | AirIntrinsic::Convert(_)
         | AirIntrinsic::Pack(_)
+        | AirIntrinsic::Interleave(_)
         | AirIntrinsic::Coherent(_)
         | AirIntrinsic::VectorData(_)
         | AirIntrinsic::PointerSpace(_)

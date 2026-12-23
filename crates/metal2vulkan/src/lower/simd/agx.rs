@@ -25,8 +25,8 @@
 //!   `2i` is bit `i` of `a`, bit `2i + 1` bit `i` of `b` (measured on an M3 Max over all 2^32
 //!   pairs; MSL documents the same contract for `interleave(ushort, ushort)`, which compiles to
 //!   another intrinsic). Each operand, held zero-extended in its container, is spread to the even
-//!   bits by four mask-and-shift steps, and `b`'s is shifted up by one. Per-thread arithmetic,
-//!   exact on every device, no subgroup operation.
+//!   bits by four mask-and-shift steps ([`interleave::spread`]), and `b`'s is shifted up by one.
+//!   Per-thread arithmetic, exact on every device, no subgroup operation.
 //! - **`llvm.agx2.{f16,f32}matmad{4x4,8x8}.v2{f16,f32}(a, b, c)`** is `c + a·b` over an 8x8
 //!   tile distributed two cells per lane over the 32 lanes of the simdgroup (device-measured
 //!   storage mapping: lane `L` owns row `((L >> 1) & 3) | ((L >> 4) << 2)`, columns
@@ -49,7 +49,7 @@ use crate::error::{Error, Feature, Unsupported};
 use crate::lower::access::copy::{self, Delta, Endpoint};
 use crate::lower::access::AccessPlan;
 use crate::lower::arith::legal::{form_on, FloatFmt, Form, LoweredConst};
-use crate::lower::arith::{narrow, ops};
+use crate::lower::arith::{interleave, narrow, ops};
 use crate::lower::emit::EmitCx;
 use crate::lower::select::SelectCx;
 use crate::memory::leaf::{Leaf, Path};
@@ -288,8 +288,9 @@ pub(super) fn emit<'c>(
         AgxStrategy::ClusterNum(form) => ops::splat(fb, *form, 0)?,
         AgxStrategy::Shfl => {
             let a = args(cx, fb, at)?;
-            let even = spread(fb, nth(&a, 0)?)?;
-            let odd = spread(fb, nth(&a, 1)?)?;
+            let f = interleave::narrow(16, 1);
+            let even = interleave::spread(fb, f, nth(&a, 0)?)?;
+            let odd = interleave::spread(fb, f, nth(&a, 1)?)?;
             let odd = bin_k(fb, BinOp::ShiftLeftLogical, odd, 1)?;
             fb.binary(BinOp::BitwiseOr, even, odd)?
         }
@@ -339,23 +340,6 @@ fn edgecheck(
         };
     }
     Ok(acc)
-}
-
-/// The 16 bits of `x` (an `i16` held zero-extended) spread to the even bits of a word, bit `i` to
-/// bit `2i`: each step moves the upper half of every group of bits up by the step, and the mask
-/// keeps the moved halves and the lower ones.
-fn spread(fb: &mut FunctionBuilder<'_>, mut x: SValue) -> BResult<SValue> {
-    for (step, mask) in [
-        (8, 0x00FF_00FF),
-        (4, 0x0F0F_0F0F),
-        (2, 0x3333_3333),
-        (1, 0x5555_5555),
-    ] {
-        let up = bin_k(fb, BinOp::ShiftLeftLogical, x, step)?;
-        let both = fb.binary(BinOp::BitwiseOr, x, up)?;
-        x = bin_k(fb, BinOp::BitwiseAnd, both, mask)?;
-    }
-    Ok(x)
 }
 
 /// `c + a·b` of the distributed tile ([`super::matrix::tile_mad`]), each step rounded to the

@@ -62,7 +62,7 @@ mod intersect_tests;
 mod tests;
 
 pub use atomic::{AccessKind, Atomic, AtomicOp, Coherent, MemoryOrder, ThreadScope};
-pub use convert::{Convert, Fp8, NumKind, Pack, PackDir, PackFormat, Rounding};
+pub use convert::{Convert, Fp8, Interleave, NumKind, Pack, PackDir, PackFormat, Rounding};
 pub use generic::PointerSpace;
 pub use intersect::{Instancing, Intersect, IntersectTags, ResultField, Role as IntersectRole};
 pub use layout::Layout;
@@ -105,6 +105,9 @@ pub enum AirIntrinsic {
     Convert(Convert),
     /// `air.{pack,unpack}.<format>.<type>`: floats to or from a packed integer.
     Pack(Pack),
+    /// `air.{interleave,deinterleave}.<type>` (MSL 4.1): the bits of a pair and of a word twice as
+    /// wide.
+    Interleave(Interleave),
     /// `air.atomic.{global,local,private}.<op>.*`: an atomic on memory.
     Atomic(Atomic),
     /// `air.{load,store}.{device,system}_coherent.*`: a plain access with coherent semantics.
@@ -224,6 +227,7 @@ impl AirIntrinsic {
             .or_else(|| Mesh::parse(rest).map(A::Mesh))
             .or_else(|| VectorData::parse(rest).map(A::VectorData))
             .or_else(|| PointerSpace::parse(rest).map(A::PointerSpace))
+            .or_else(|| Interleave::parse(rest).map(A::Interleave))
             .or_else(|| Math::parse(rest).map(A::Math))
     }
 
@@ -254,6 +258,7 @@ impl AirIntrinsic {
             AirIntrinsic::Math(m) => m.signature(),
             AirIntrinsic::Convert(c) => c.signature(),
             AirIntrinsic::Pack(p) => p.signature(),
+            AirIntrinsic::Interleave(i) => i.signature(),
             AirIntrinsic::Atomic(a) => a.signature(),
             AirIntrinsic::Coherent(c) => c.signature(),
             AirIntrinsic::Derivative(d) => d.signature(),

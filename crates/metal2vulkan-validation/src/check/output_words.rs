@@ -1491,6 +1491,7 @@ fn writes_through(callee: &Callee) -> bool {
             AirIntrinsic::Math(_)
                 | AirIntrinsic::Convert(_)
                 | AirIntrinsic::Pack(_)
+                | AirIntrinsic::Interleave(_)
                 | AirIntrinsic::Derivative(_)
                 | AirIntrinsic::BoolReduce(_)
                 | AirIntrinsic::Texture(_)
@@ -1569,6 +1570,7 @@ fn callee_families(callee: &Callee) -> Families {
                 }
             }
             AirIntrinsic::Pack(_) => one(F::Pack),
+            AirIntrinsic::Interleave(_) => Families::NONE,
             AirIntrinsic::Texture(_) | AirIntrinsic::Sampler(_) => one(F::Texture),
             AirIntrinsic::Derivative(_)
             | AirIntrinsic::Group(_)

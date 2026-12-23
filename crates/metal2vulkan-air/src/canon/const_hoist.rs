@@ -463,6 +463,7 @@ fn reads_only(op: &AirIntrinsic) -> bool {
         AirIntrinsic::Math(_)
         | AirIntrinsic::Convert(_)
         | AirIntrinsic::Pack(_)
+        | AirIntrinsic::Interleave(_)
         | AirIntrinsic::BoolReduce(_)
         | AirIntrinsic::Group(_)
         | AirIntrinsic::IsUniform(_)

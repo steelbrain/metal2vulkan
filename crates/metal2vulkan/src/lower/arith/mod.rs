@@ -70,6 +70,7 @@ pub mod exact_division;
 pub mod extended_range;
 pub mod fma;
 pub mod half_chain;
+pub mod interleave;
 pub mod legal;
 pub mod libm;
 pub mod math;
@@ -315,6 +316,11 @@ pub enum ArithStrategy {
         format: PackFormat,
         floats: Form,
     },
+    /// `air.interleave` or, `apart`, `air.deinterleave` of a word of form `word`.
+    Interleave {
+        apart: bool,
+        word: Form,
+    },
     /// A `zext`/`sext` to a 64-bit integer that the access family consumes as a narrow GEP index
     /// (`access::index`): nothing is emitted, and no 64-bit value is formed.
     IndexExtension,
@@ -481,6 +487,8 @@ impl FamilyStrategy for ArithStrategy {
                 dir: PackDir::Pack, ..
             } => "arith.pack",
             S::Pack { .. } => "arith.unpack",
+            S::Interleave { apart: false, .. } => "arith.interleave",
+            S::Interleave { .. } => "arith.deinterleave",
             S::IndexExtension => "arith.index_extension",
             S::IndexWord(_) => "arith.index_word",
             S::SinCos { .. } => "arith.sincos",
@@ -570,6 +578,7 @@ impl FamilyStrategy for ArithStrategy {
                 format,
                 floats,
             } => pack::words(*format, *dir, *floats),
+            S::Interleave { word, .. } => interleave::words(*word),
             S::SinCos { shape, store } => {
                 chunk::sin_cos_words(*shape).saturating_add(store.words())
             }
@@ -1790,6 +1799,10 @@ fn select_call(
             op: AirIntrinsic::Pack(p),
             ..
         } if chunk.is_none() => return select_pack(cx, inst, call, p),
+        Callee::Air {
+            op: AirIntrinsic::Interleave(i),
+            ..
+        } if chunk.is_none() => return select_interleave(cx, inst, call, i.apart),
         Callee::Llvm { op, .. } => llvm_math(op)?,
         _ => return Err(not_lowered()),
     };
@@ -2354,6 +2367,25 @@ fn select_pack(
     })
 }
 
+fn select_interleave(
+    cx: &mut SelectCx<'_>,
+    inst: &Inst,
+    call: &crate::air::ir::Call,
+    apart: bool,
+) -> Result<ArithStrategy, Error> {
+    let x = *call
+        .args
+        .first()
+        .ok_or_else(|| cx.invariant("a bit interleave without an operand"))?;
+    check_operands(cx, &[x])?;
+    let (from, to) = (form(cx, x)?, result_form(cx, inst)?);
+    let (word, pair) = if apart { (from, to) } else { (to, from) };
+    if !word.is_int() || word.lanes != 1 || pair != interleave::pair(word) {
+        return Err(cx.invariant("a bit interleave whose pair is not half its word"));
+    }
+    Ok(ArithStrategy::Interleave { apart, word })
+}
+
 fn select_convert(
     cx: &mut SelectCx<'_>,
     inst: &Inst,
@@ -2589,6 +2621,7 @@ fn arity(s: &ArithStrategy) -> Option<usize> {
         | S::Freeze(_)
         | S::Convert { .. }
         | S::Pack { .. }
+        | S::Interleave { .. }
         | S::ExtractConst(_)
         | S::SinCos { .. }
         | S::WordBitcast { .. }
@@ -2821,6 +2854,14 @@ fn value(
             match dir {
                 PackDir::Pack => pack::pack(fb, *format, *floats, p)?,
                 PackDir::Unpack => pack::unpack(fb, *format, *floats, p)?,
+            }
+        }
+        S::Interleave { apart, word } => {
+            let x = a(cx, 0)?;
+            if *apart {
+                interleave::deinterleave(fb, *word, x)?
+            } else {
+                interleave::interleave(fb, *word, x)?
             }
         }
     })

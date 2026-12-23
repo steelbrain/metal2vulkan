@@ -1242,6 +1242,7 @@ fn value_only(kind: &InstKind) -> bool {
                 AirIntrinsic::Math(_)
                     | AirIntrinsic::Convert(_)
                     | AirIntrinsic::Pack(_)
+                    | AirIntrinsic::Interleave(_)
                     | AirIntrinsic::BoolReduce(_)
                     | AirIntrinsic::MaskVote(_)
             ) && !op

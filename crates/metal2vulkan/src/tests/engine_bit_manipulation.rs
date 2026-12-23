@@ -7,7 +7,8 @@
 //! Synthetic modules cover the whole family besides: each intrinsic on `i8`, `i16`, `i32` and
 //! `i64`, scalar and on 2-, 3- and 4-lane vectors, `ctlz` and `cttz` with the zero-poison flag
 //! false (a zero operand answers the width) and true (no zero operand), and the funnel shifts on
-//! two distinct operands with amounts past the width. Each runs on `moltenvk-m3` (64-bit
+//! two distinct operands with amounts past the width. The owned fixture `engine/interleave_bits`
+//! holds MSL 4.1's `interleave` and `deinterleave` at each width, checked the same way. Each runs on `moltenvk-m3` (64-bit
 //! containers); `i8` and `i16` are held in 32-bit containers on every profile. `llvm-as` and
 //! `xcrun metal-as` assemble; a missing tool skips visibly. No GPU is used.
 
@@ -127,23 +128,23 @@ fn run_kernel(
 
 // ---- The fixture ----
 
-/// The fixture under each available assembler: `(spelling, bitcode)`.
-fn spellings() -> Vec<(&'static str, Vec<u8>)> {
+/// Fixture `stem` under each available assembler: `(spelling, bitcode)`.
+fn spellings(stem: &str) -> Vec<(&'static str, Vec<u8>)> {
     let mut out = Vec::new();
     for (what, assembled) in [
         (
             "llvm-as",
-            llvm_assemble(&engine_dir().join(format!("{STEM}.ll"))),
+            llvm_assemble(&engine_dir().join(format!("{stem}.ll"))),
         ),
         (
             "metal-as",
-            metal_assemble(&engine_dir().join(format!("{STEM}.air.ll"))),
+            metal_assemble(&engine_dir().join(format!("{stem}.air.ll"))),
         ),
     ] {
         match assembled {
             Ok(bc) => out.push((what, bc)),
             Err(AssembleError::Missing(why)) => eprintln!("SKIPPED {what}: {why}"),
-            Err(AssembleError::Rejected(why)) => panic!("{what} rejected {STEM}: {why}"),
+            Err(AssembleError::Rejected(why)) => panic!("{what} rejected {stem}: {why}"),
         }
     }
     out
@@ -248,7 +249,7 @@ fn bit_ops_words(w: u64, n: u32) -> [u32; 48] {
 #[test]
 fn the_bit_manipulation_fixture_translates_everywhere() {
     let profiles = committed_profiles().expect("profiles");
-    for (what, bc) in spellings() {
+    for (what, bc) in spellings(STEM) {
         for (stem, p) in &profiles {
             let a =
                 compile(&bc, "bit_ops", p).unwrap_or_else(|e| panic!("{what} on {stem}: {e:?}"));
@@ -269,7 +270,7 @@ fn the_bit_manipulation_fixture_answers_its_definition() {
         .zip(S)
         .flat_map(|(&w, n)| bit_ops_words(w, n))
         .collect();
-    for (what, bc) in spellings() {
+    for (what, bc) in spellings(STEM) {
         let (stem, p) = ("moltenvk-m3", m3());
         let (plan, m) =
             typed_module(&bc, "bit_ops", &p).unwrap_or_else(|e| panic!("{what} {stem}: {e:?}"));
@@ -298,6 +299,73 @@ fn the_bit_manipulation_fixture_answers_its_definition() {
                 S[i / 48]
             );
         }
+    }
+}
+
+// ---- MSL 4.1's `interleave` and `deinterleave` ----
+
+const INTERLEAVE: &str = "interleave_bits";
+
+/// The bits of `x` and `y`, `n` of each, at the even and at the odd bits of a word.
+fn interleaved(x: u64, y: u64, n: u32) -> u64 {
+    (0..n).fold(0, |w, i| {
+        w | (x >> i & 1) << (2 * i) | (y >> i & 1) << (2 * i + 1)
+    })
+}
+
+/// The even bits and the odd bits of `w`, `n` of each.
+fn parted(w: u64, n: u32) -> [u64; 2] {
+    [0, 1].map(|odd| (0..n).fold(0, |x, i| x | (w >> (2 * i + odd) & 1) << i))
+}
+
+/// What the fixture writes for the pair of words `x`, `y`, from the MSL.
+fn interleave_words(x: u32, y: u32) -> [u32; 8] {
+    let (a, b) = (u64::from(x), u64::from(y));
+    let (h, c) = (a & 0xFFFF, a & 0xFF);
+    let joined = interleaved(a, b, 32);
+    let word = parted(a | b << 32, 32);
+    let half = parted(a, 16);
+    let byte = parted(h, 8);
+    [
+        joined,
+        joined >> 32,
+        word[0],
+        word[1],
+        interleaved(h, b & 0xFFFF, 16),
+        half[0] | half[1] << 16,
+        interleaved(c, b & 0xFF, 8),
+        byte[0] << 8 | byte[1] | interleaved(a >> 8 & 0xFF, b >> 8 & 0xFF, 8) << 16,
+    ]
+    .map(|w| w as u32)
+}
+
+/// `interleave_bits` translates, links and validates on every committed profile, in both
+/// spellings, with no precision note, and answers its definition on the edge words.
+#[test]
+fn interleave_and_deinterleave_answer_their_definition() {
+    let profiles = committed_profiles().expect("profiles");
+    let x: Vec<u8> = X.iter().flat_map(|v| v.to_le_bytes()).collect();
+    let want: Vec<u32> = X
+        .iter()
+        .flat_map(|w| interleave_words(*w as u32, (*w >> 32) as u32))
+        .collect();
+    for (what, bc) in spellings(INTERLEAVE) {
+        for (stem, p) in &profiles {
+            let a =
+                compile(&bc, INTERLEAVE, p).unwrap_or_else(|e| panic!("{what} on {stem}: {e:?}"));
+            assert_eq!(a.precision, [], "{what} on {stem}");
+            link_and_validate(&a, p).unwrap_or_else(|e| panic!("{what} on {stem}: {e}"));
+        }
+        let (plan, m) =
+            typed_module(&bc, INTERLEAVE, &m3()).unwrap_or_else(|e| panic!("{what}: {e:?}"));
+        let out = run_kernel(what, &plan, &m, 16, &[x.clone(), vec![0; 16 * 32]]);
+        let got: Vec<u32> = out[1]
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|w| u32::from_le_bytes(*w))
+            .collect();
+        assert_eq!(got, want, "{what}");
     }
 }
 

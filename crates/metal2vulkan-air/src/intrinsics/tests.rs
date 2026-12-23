@@ -266,6 +266,13 @@ fn math_conversion_and_atomic_families_decode() {
         // MSL 4's `unpack_snorm10a2_to_float` and `pack_half_to_snorm10a2`.
         "air.unpack.snorm.rgb10a2.v4f32",
         "air.pack.snorm.rgb10a2.v4f16",
+        // MSL 4.1's `interleave` and `deinterleave`.
+        "air.interleave.i16",
+        "air.interleave.i32",
+        "air.interleave.i64",
+        "air.deinterleave.i16",
+        "air.deinterleave.i32",
+        "air.deinterleave.i64",
         "air.atomic.local.store.i32",
         "air.atomic.global.load.i32",
         "air.atomic.global.load.u.i32",
@@ -298,6 +305,9 @@ fn math_conversion_and_atomic_families_decode() {
         "air.convert.s.i32.u.v2i32",      // lane counts differ
         "air.convert.f.i32.s.i32",        // kind disagrees with type
         "air.convert.s.i1.f.f32",         // booleans are `u.i1`
+        "air.interleave.i8",              // no pair of 4-bit halves
+        "air.deinterleave.f32",           // a word is an integer
+        "air.interleave.v2i32",           // no vector form observed
         "air.pack.unorm4x8.v3f32",        // lane count
         "air.atomic.global.min.i32",      // integer min spells its sign
         "air.atomic.global.and.f32",      // no float and

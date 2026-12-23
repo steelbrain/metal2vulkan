@@ -4221,6 +4221,7 @@ mod convert_suffix;
 mod divide;
 mod fast;
 mod fused;
+mod interleave;
 mod libm;
 mod narrow;
 mod pack;
