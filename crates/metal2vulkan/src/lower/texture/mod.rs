@@ -1087,49 +1087,35 @@ pub fn declare(
             e.insert(heap_array(mb, plan.stage, class, decl)?);
         }
     }
+    // The texel-buffer arrays the texture buffers held as words and the textures that are rows of
+    // their buffers share, volatile where a storage texture buffer slot is.
+    let volatile = plan.families.texture.slots.values().any(|s| {
+        s.volatile
+            && s.decl.is_some_and(|d| {
+                d.dim == crate::spirv::ir::Dim::Buffer
+                    && d.usage == crate::spirv::ir::ImageUsage::Storage
+            })
+    });
+    let stage = plan.stage;
+    let mut array = |mb: &mut ModuleBuilder, class, decl| {
+        let g = heap_array(mb, stage, class, decl)?;
+        if volatile && volatile_decorated(plan) {
+            mb.volatile(g)?;
+        }
+        Ok(g)
+    };
     // The texture buffers held as words: the unsigned integer texel-buffer arrays and the
-    // routines. Their storage accesses take the function's coherence, and are volatile where a
-    // storage texture buffer slot is.
+    // routines. Their storage accesses take the function's coherence.
     let w = &plan.families.texture.words;
     if w.uniform || w.storage {
-        let volatile = plan.families.texture.slots.values().any(|s| {
-            s.volatile
-                && s.decl.is_some_and(|d| {
-                    d.dim == crate::spirv::ir::Dim::Buffer
-                        && d.usage == crate::spirv::ir::ImageUsage::Storage
-                })
-        });
         let coherence = crate::lower::sync::memory_model::coherence(plan);
-        let stage = plan.stage;
-        let mut array = |mb: &mut ModuleBuilder, class, decl| {
-            let g = heap_array(mb, stage, class, decl)?;
-            if volatile && volatile_decorated(plan) {
-                mb.volatile(g)?;
-            }
-            Ok(g)
-        };
         let operands = (coherence, volatile && !volatile_decorated(plan));
         d.words = words::declare(mb, w, &mut d.heap, &mut array, operands)?;
     }
     // The textures that are rows of their buffers: the texel-buffer arrays of their classes,
-    // shared with the texture buffers', volatile where a storage texture buffer slot is.
+    // shared with the texture buffers'.
     let r = &plan.families.texture.rows;
     if !(r.uniform.is_empty() && r.storage.is_empty()) {
-        let volatile = plan.families.texture.slots.values().any(|s| {
-            s.volatile
-                && s.decl.is_some_and(|d| {
-                    d.dim == crate::spirv::ir::Dim::Buffer
-                        && d.usage == crate::spirv::ir::ImageUsage::Storage
-                })
-        });
-        let stage = plan.stage;
-        let mut array = |mb: &mut ModuleBuilder, class, decl| {
-            let g = heap_array(mb, stage, class, decl)?;
-            if volatile && volatile_decorated(plan) {
-                mb.volatile(g)?;
-            }
-            Ok(g)
-        };
         d.rows = rows::declare(mb, r, &mut d.heap, &mut array, volatile)?;
     }
     Ok(d)
