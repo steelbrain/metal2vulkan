@@ -2864,10 +2864,6 @@ impl RenderCompiled {
         };
         notes.sort_unstable();
         notes.dedup();
-        core.counters.rise(Gauge::RenderContents);
-        if pipeline.graphics.interpolates_at_sample {
-            core.counters.count(Metric::SampleInterpolatingStates);
-        }
         // A state whose fragment function reaches an imageblock is not made (`unbuilt`), so its
         // sample is its colors alone.
         let imageblock_sample =
@@ -2928,6 +2924,10 @@ impl RenderCompiled {
                 return Err(error);
             }
         };
+        core.counters.rise(Gauge::RenderContents);
+        if pipeline.graphics.interpolates_at_sample {
+            core.counters.count(Metric::SampleInterpolatingStates);
+        }
         Ok(RenderCompiled {
             core: Arc::clone(core),
             pass,
