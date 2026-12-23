@@ -1448,23 +1448,16 @@ impl BlitCommandEncoder {
                 .dst_access_mask(A::MEMORY_READ | A::MEMORY_WRITE),
         ];
         let [level, layer] = texture.base();
-        let slices = match d.texture_type {
-            TextureType::Cube | TextureType::CubeArray => d.array_length * 6,
-            TextureType::Type3D => 1,
-            _ => d.array_length,
-        };
-        let extent = |at: u32| [d.width, d.height, d.depth].map(|e| (e >> at).max(1));
-        let corner = |e: [u32; 3]| vk::Offset3D {
+        let corner = |at: u32| {
             // A level's extent is a `u32` the image format query bounds far below 2^31.
-            x: e[0] as i32,
-            y: e[1] as i32,
-            z: e[2] as i32,
+            let [x, y, z] = level_size(&d, at).map(|e| e as i32);
+            vk::Offset3D { x, y, z }
         };
         let layers = |at: u32| vk::ImageSubresourceLayers {
             aspect_mask: vk::ImageAspectFlags::COLOR,
             mip_level: level + at,
             base_array_layer: layer,
-            layer_count: slices,
+            layer_count: slices(&d),
         };
         let device = &core.device;
         let mut moved = home_moves(&away) + home_moves(&back);
@@ -1478,9 +1471,9 @@ impl BlitCommandEncoder {
             for at in 1..levels {
                 let region = vk::ImageBlit {
                     src_subresource: layers(at - 1),
-                    src_offsets: [vk::Offset3D::default(), corner(extent(at - 1))],
+                    src_offsets: [vk::Offset3D::default(), corner(at - 1)],
                     dst_subresource: layers(at),
-                    dst_offsets: [vk::Offset3D::default(), corner(extent(at))],
+                    dst_offsets: [vk::Offset3D::default(), corner(at)],
                 };
                 device.cmd_blit_image(
                     command,
