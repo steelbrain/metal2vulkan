@@ -145,9 +145,6 @@ struct DoneState {
     /// The completion thread has ended, and the host thread ends too: nothing takes `fire` any
     /// more.
     over: bool,
-    /// The highest progress value whose work a round took from `flight`, a loss's apart: the
-    /// signals of the submissions up to it are the events' ([`EventInner::observe`]).
-    seen: u64,
     /// A value the counter read and the host wait then reported not reached: the next GPU wait is
     /// for it, so the thread sleeps until the wait agrees rather than reading the counter again.
     behind: Option<u64>,
@@ -182,11 +179,10 @@ enum Waiting {
 
 struct Retiree {
     value: u64,
-    /// Of a held group's submission ([`Sent::held`]): its last progress value, which its members
-    /// share where it goes member by member, each with a value of its own.
-    held: Option<u64>,
-    /// Its submission's progress value. A member of a group sent member by member that retires
-    /// before it, at a value of its own, feeds its queue's expected run only as that value
+    /// Of a held group's submission ([`Sent::held`]).
+    held: bool,
+    /// Its submission's progress value: the last of a group sent member by member. A member that
+    /// retires before it, at a value of its own, feeds its queue's expected run only as that value
     /// retires, as it would with one signal for the group ([`Completion::expects`]).
     last: u64,
     item: Item,
@@ -195,7 +191,7 @@ struct Retiree {
 impl Retiree {
     /// A command buffer that ended, at its own progress value, 0 where nothing of it is in flight:
     /// `held` and `last` as the fields say, `last` its own value where it is `None`.
-    fn command((cb, pending, error): Ended, held: Option<u64>, last: Option<u64>) -> Retiree {
+    fn command((cb, pending, error): Ended, held: bool, last: Option<u64>) -> Retiree {
         let written = pending.stamps_written();
         let reaches = pending.reaches();
         let Pending {
@@ -361,7 +357,6 @@ impl Done {
                 waiting: Waiting::Not,
                 asked: false,
                 over: false,
-                seen: 0,
                 behind: None,
                 stop: false,
                 lost: false,
@@ -670,7 +665,6 @@ impl Done {
         watch: Vec<Arc<EventInner>>,
     ) {
         let Sent { value, held } = sent;
-        let (held, last) = (held.then_some(value), value);
         let ends = |(_, pending, _): &Finished| pending.value == value;
         let part = uploads.is_empty() && copy_ins.is_empty() && !finished.iter().any(ends);
         core.pool.reaching.handed_over(reaching(&finished));
@@ -678,7 +672,7 @@ impl Done {
         let retiree = |item| Retiree {
             value,
             held,
-            last,
+            last: value,
             item,
         };
         if part {
@@ -688,7 +682,7 @@ impl Done {
         let copy_ins = copy_ins.into_iter().map(Item::CopyIn);
         (state.flight).extend(uploads.chain(copy_ins).map(retiree));
         for command in finished {
-            state.fly(Retiree::command(command, held, Some(last)));
+            state.fly(Retiree::command(command, held, Some(value)));
         }
         let back = state.flight.back().map(|retiree| retiree.value);
         debug_assert_eq!(
@@ -713,7 +707,7 @@ impl Done {
         let front = state.flight.front().map(|retiree| retiree.value);
         let mut flight_only = true;
         for command in ended {
-            let retiree = Retiree::command(command, None, None);
+            let retiree = Retiree::command(command, false, None);
             let value = retiree.value;
             flight_only &= value > 0 && front.is_some_and(|front| front <= value);
             if value == 0 {
@@ -1259,7 +1253,6 @@ fn round<'a>(core: &'a Arc<Core>, rounds: &mut Rounds) -> Option<MutexGuard<'a, 
                     while (state.flight.front()).is_some_and(|retiree| retiree.value <= reached) {
                         retire.extend(state.flight.pop_front());
                     }
-                    state.seen = state.seen.max(reached);
                     // A round that took work: its time, with the command buffers still in
                     // flight, for a loss's timing (`Done::loss_timing`).
                     if retire.len() > ended {
@@ -1273,11 +1266,11 @@ fn round<'a>(core: &'a Arc<Core>, rounds: &mut Rounds) -> Option<MutexGuard<'a, 
                 Err(loss) => newly_lost = Some(loss),
             }
         }
-        let DoneState { watched, seen, .. } = &mut *state;
-        gone.extend(watched.extract_if(.., |event| !event.observe(*seen, &mut fire)));
+        let completed = done.completed();
+        gone.extend((state.watched).extract_if(.., |event| !event.observe(completed, &mut fire)));
     }
     for event in &fired {
-        event.observe(state.seen, &mut fire);
+        event.observe(done.completed(), &mut fire);
     }
     gone.extend(fired);
     if newly_lost.is_some() || !retire.is_empty() || !fire.is_empty() {
@@ -1378,8 +1371,8 @@ fn round<'a>(core: &'a Arc<Core>, rounds: &mut Rounds) -> Option<MutexGuard<'a, 
                 // Retirees come in submission order: the first of a held group's command
                 // buffers with both timestamps starts the GPU's time behind it, from the
                 // latest end before it where the start is the later.
-                if let Some(group) = retiree.held.filter(|&group| group != *gapped) {
-                    *gapped = group;
+                if retiree.held && retiree.last != *gapped {
+                    *gapped = retiree.last;
                     if let Some(last) = *last_end {
                         core.counters.held_start_gap(core.ticks.span(last, start));
                     }
