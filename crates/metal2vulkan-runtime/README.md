@@ -1110,7 +1110,8 @@ the consumer's calls and command buffers ask for (a zeroed `Device::new_buffer`,
 `Texture::replace_region` of a texture over a buffer), and is held with them. Measured with Vulkan
 alone on a UHD 630 (Intel's Windows driver 101.2140): CPU and GPU writes to byte 0 were lost during
 the import, and no CPU write was lost at the pointer's query, while the import lived, used and
-idle, or at its free. The same program lost none on a Radeon 780M (RADV, Linux).
+idle, or at its free. Under Linux the same program lost no write, CPU or GPU, on a Radeon 780M
+(RADV) or an RTX 2080 (NVIDIA 620.85.02).
 
 Padding: the memory a guest names seldom ends at a multiple of the granule, so the calls for
 dma-bufs take the block's own `length` apart from the dma-bufs' bytes. The bytes past it, fewer than
