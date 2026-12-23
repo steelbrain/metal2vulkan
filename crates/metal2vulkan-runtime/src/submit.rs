@@ -569,7 +569,7 @@ impl Upload {
     ///
     /// Err: [`Error::Vulkan`] where a command pool or buffer cannot be made.
     fn begin(core: &Core, number: u64) -> Result<Upload, Error> {
-        let mut recorder = core.recorders.take(&core.device)?;
+        let mut recorder = core.recorders.take(core)?;
         match record::next_own(core, &mut recorder) {
             Ok(command) => Ok(Upload::recording(number, command, Some(recorder))),
             Err(error) => {
@@ -820,7 +820,7 @@ impl Upload {
     ) -> Result<Upload, Error> {
         let recorder = match hands.take() {
             Some(recorder) => recorder,
-            None => core.recorders.take(&core.device)?,
+            None => core.recorders.take(core)?,
         };
         let command = record::next_own(core, hands.insert(recorder))?;
         let upload = Upload::recording(0, command, None);

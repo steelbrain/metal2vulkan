@@ -1471,6 +1471,7 @@ field	metal2vulkan-runtime::Gauges.framebuffers	pub framebuffers: u64
 field	metal2vulkan-runtime::Gauges.frees_in_flight	pub frees_in_flight: u64
 field	metal2vulkan-runtime::Gauges.handles_out	pub handles_out: u64
 field	metal2vulkan-runtime::Gauges.host_bytes	pub host_bytes: u64
+field	metal2vulkan-runtime::Gauges.idle_recorder_command_buffers	pub idle_recorder_command_buffers: u64
 field	metal2vulkan-runtime::Gauges.import_bytes	pub import_bytes: u64
 field	metal2vulkan-runtime::Gauges.imports	pub imports: u64
 field	metal2vulkan-runtime::Gauges.indirect_command_buffers	pub indirect_command_buffers: u64
@@ -1504,6 +1505,7 @@ field	metal2vulkan-runtime::Gauges.private_take_sparse_allocations	pub private_t
 field	metal2vulkan-runtime::Gauges.private_take_sparse_bytes	pub private_take_sparse_bytes: u64
 field	metal2vulkan-runtime::Gauges.private_unit_used_bytes	pub private_unit_used_bytes: u64
 field	metal2vulkan-runtime::Gauges.private_units	pub private_units: u64
+field	metal2vulkan-runtime::Gauges.recorder_command_buffers	pub recorder_command_buffers: u64
 field	metal2vulkan-runtime::Gauges.releases_behind_unsubmitted	pub releases_behind_unsubmitted: u64
 field	metal2vulkan-runtime::Gauges.releases_waiting	pub releases_waiting: u64
 field	metal2vulkan-runtime::Gauges.render_contents	pub render_contents: u64

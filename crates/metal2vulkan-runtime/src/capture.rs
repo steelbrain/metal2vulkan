@@ -454,11 +454,11 @@ pub(crate) fn copy_in(
     number: u64,
 ) -> Result<CopyIn, Box<(Error, Vec<Modified>)>> {
     let device = &core.device;
-    let mut recorder = match core.recorders.take(device) {
+    let mut recorder = match core.recorders.take(core) {
         Ok(recorder) => recorder,
         Err(error) => return Err(Box::new((error, named))),
     };
-    let command = match recorder.next(device) {
+    let command = match recorder.next(core) {
         Ok(command) => command,
         Err(error) => {
             core.recorders.give_back(core, recorder);

@@ -2905,7 +2905,7 @@ impl Drop for Core {
         // The runtime's threads have ended: the core is dropped only once none holds it, and with
         // it every command buffer and upload, each of which held what it used. The teardown ran
         // the consumer's unmap hook, so freeing runs none.
-        self.recorders.destroy_all(&self.device);
+        self.recorders.destroy_all(&self.device, &self.counters);
         // The reaper has ended; what it was given since is freed here (a texture's place among
         // it, which may give a texture block back to the pool), and then the pools of the queues
         // still alive.

@@ -844,6 +844,10 @@ pub(crate) enum Gauge {
     YCbCrFloatImageBytes,
     /// [`Gauges::textures_copied_over`].
     TexturesCopiedOver,
+    /// [`Gauges::recorder_command_buffers`].
+    RecorderCommandBuffers,
+    /// [`Gauges::idle_recorder_command_buffers`].
+    IdleRecorderCommandBuffers,
     /// [`Gauges::timestamp_pools`].
     TimestampPools,
     /// [`Gauges::occlusion_pools`].
@@ -1506,6 +1510,8 @@ struct Atomics {
     ycbcr_float_images: AtomicU64,
     ycbcr_float_image_bytes: AtomicU64,
     textures_copied_over: AtomicU64,
+    recorder_command_buffers: AtomicU64,
+    idle_recorder_command_buffers: AtomicU64,
     timestamp_pools: AtomicU64,
     occlusion_pools: AtomicU64,
     buffer_set_pools: AtomicU64,
@@ -2838,6 +2844,8 @@ impl Counters {
             Gauge::YCbCrFloatImages => &a.ycbcr_float_images,
             Gauge::YCbCrFloatImageBytes => &a.ycbcr_float_image_bytes,
             Gauge::TexturesCopiedOver => &a.textures_copied_over,
+            Gauge::RecorderCommandBuffers => &a.recorder_command_buffers,
+            Gauge::IdleRecorderCommandBuffers => &a.idle_recorder_command_buffers,
             Gauge::TimestampPools => &a.timestamp_pools,
             Gauge::OcclusionPools => &a.occlusion_pools,
             Gauge::BufferSetPools => &a.buffer_set_pools,
@@ -3471,6 +3479,8 @@ impl Counters {
             ycbcr_float_images: a.ycbcr_float_images.load(Relaxed),
             ycbcr_float_image_bytes: a.ycbcr_float_image_bytes.load(Relaxed),
             textures_copied_over: a.textures_copied_over.load(Relaxed),
+            recorder_command_buffers: a.recorder_command_buffers.load(Relaxed),
+            idle_recorder_command_buffers: a.idle_recorder_command_buffers.load(Relaxed),
             timestamp_pools: a.timestamp_pools.load(Relaxed),
             occlusion_pools: a.occlusion_pools.load(Relaxed),
             buffer_set_pools: a.buffer_set_pools.load(Relaxed),
@@ -5987,6 +5997,15 @@ pub struct Gauges {
     /// buffers are [`Metrics::over_copies`]. A view is its texture's. The rest of the textures over
     /// buffers are in place.
     pub textures_copied_over: u64,
+    /// The `VkCommandBuffer`s the device's recorders hold, in use and idle: a recorder, one Metal
+    /// command buffer's or one of the runtime's own submissions', holds one for each segment its
+    /// largest use recorded (an event's wait or signal ends a segment) and one for each of its
+    /// transient resolves, and keeps them for its next use. A driver may keep memory of its own
+    /// for each: RADV keeps two mappings of 80 KiB and 16 KiB or more. Metal has no counterpart.
+    pub recorder_command_buffers: u64,
+    /// Of [`recorder_command_buffers`](Self::recorder_command_buffers), those of the idle
+    /// recorders, at most 64 recorders.
+    pub idle_recorder_command_buffers: u64,
     /// The device's timestamp query pools, each of 4096 queries, a pair for each command buffer
     /// from its first record until its times are read at its completion: made as command buffers
     /// need them, and kept until the device drops.

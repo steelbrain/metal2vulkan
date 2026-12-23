@@ -2005,10 +2005,10 @@ impl Building {
         }
         let recorder = match self.gpu.recorder.take() {
             Some(recorder) => recorder,
-            None => core.recorders.take(&core.device)?,
+            None => core.recorders.take(core)?,
         };
         let recorder = self.gpu.recorder.insert(recorder);
-        let command = recorder.next(&core.device)?;
+        let command = recorder.next(core)?;
         if !self.started {
             self.started = true;
             self.stamps = core.stamps.take(&core.device, &core.counters);

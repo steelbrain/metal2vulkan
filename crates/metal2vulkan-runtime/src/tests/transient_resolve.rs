@@ -636,10 +636,10 @@ fn a_recorder_resets_its_secondaries_only_after_it_recorded_one() {
             // Every idle recorder, the resolve's among them, records a primary alone.
             let idle = core.recorders.idle_buffers().len();
             let mut taken: Vec<_> = (0..idle)
-                .map(|_| core.recorders.take(&core.device).unwrap())
+                .map(|_| core.recorders.take(core).unwrap())
                 .collect();
             for recorder in &mut taken {
-                let command = recorder.next(&core.device).unwrap();
+                let command = recorder.next(core).unwrap();
                 crate::record::end_own(core, command).unwrap();
             }
             for recorder in taken {

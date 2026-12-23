@@ -26,7 +26,8 @@ use std::path::Path;
 /// The runtime's other kinds follow the program's objects and the work it does with them, not one
 /// object each (`blocks`, `pipelines`, `kernels`, `kernel_variants`, `kernel_entries`,
 /// `render_contents`, `attachment_views`, `descriptor_slots`, `device_samplers`,
-/// `lod_clamp_variants`, `level_elements`, `stage_entries`, `command_buffers`, `timestamp_pools`,
+/// `lod_clamp_variants`, `level_elements`, `stage_entries`, `command_buffers`,
+/// `recorder_command_buffers`, `idle_recorder_command_buffers`, `timestamp_pools`,
 /// `occlusion_pools`, `buffer_set_pools`, `second_plane_sets`, `shadows`, `resolve_images`,
 /// `plane_stand_ins`, `render_passes`, `framebuffers`, `input_set_pools`, `textures_copied_over`, `imports`, `exports`, `surface_imports`, `surface_buffers`,
 /// `indirect_command_buffers`): a play holds none flat, and the harness's loops hold those its

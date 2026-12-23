@@ -455,7 +455,9 @@ in its memory.
   reset only where one was recorded or where the first pool's reset releases memory. A submission's
   hand-overs of memory another API shares (its making's release, each part's acquire and release)
   record in one recorder for them all, taken at the first and reset once the submission
-  completes, each still a command buffer of its own. A recorder
+  completes, each still a command buffer of its own.
+  `Gauges::recorder_command_buffers` counts the `VkCommandBuffer`s of every recorder, and
+  `Gauges::idle_recorder_command_buffers` those of the idle ones. A recorder
   whose work completed goes idle for the next. The device keeps at most 64 idle, and destroys one given back
   past them. While fewer than 48 idle recorders kept their pools' memory, the reset that idles
   one keeps its pool's memory and its table for its next use; past them the reset releases both,

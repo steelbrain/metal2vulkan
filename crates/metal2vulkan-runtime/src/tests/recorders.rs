@@ -20,8 +20,8 @@ mod on_device {
     fn recorded(core: &Core, count: usize) -> Vec<Recorder> {
         (0..count)
             .map(|_| {
-                let mut recorder = core.recorders.take(&core.device).expect("a recorder");
-                let buffer = recorder.next(&core.device).expect("a command buffer");
+                let mut recorder = core.recorders.take(core).expect("a recorder");
+                let buffer = recorder.next(core).expect("a command buffer");
                 recorder.hazards.mark(ID, Access::Write);
                 record::end(&core.device, buffer, false, &[], None, &core.counters)
                     .expect("the command buffer ended");
