@@ -1874,18 +1874,8 @@ fn begin(
     let mut planes_in = false;
     let mut wider_clear = false;
     let own = |draw| core.own.ycbcr_draw(core, draw);
-    // Only a 4:2:0 load needs an extent: the chroma plane's, to which it clamps its neighbours.
-    // Each store reads its element alone.
-    let block = |building: &mut Building, element: u32, bounds: Option<[u32; 2]>| {
-        let Some([width, height]) = bounds else {
-            return building.write_ring(&element.to_le_bytes());
-        };
-        let mut bytes = [0; 12];
-        bytes[..4].copy_from_slice(&element.to_le_bytes());
-        bytes[4..8].copy_from_slice(&width.to_le_bytes());
-        bytes[8..].copy_from_slice(&height.to_le_bytes());
-        building.write_ring(&bytes)
-    };
+    // Each load's and each draw store's block is the element it reads.
+    let block = |building: &mut Building, element: u32| building.write_ring(&element.to_le_bytes());
     for t in pass.colors.iter_mut().flatten() {
         let Some(y) = t.ycbcr.as_deref_mut() else {
             continue;
@@ -1897,7 +1887,7 @@ fn begin(
                 None => YCbCrDraw::LoadRgb84442p,
             })?;
             let luma = y.element - crate::floor::TEXTURES;
-            y.blocks[0] = block(building, luma, y.halved.then_some(y.planes[1].extent))?;
+            y.blocks[0] = block(building, luma)?;
             planes_in = true;
         }
         if y.store {
@@ -1913,11 +1903,11 @@ fn begin(
                 None if y.halved => {
                     y.stored = own(YCbCrDraw::StoreRgb84202pLuma)?;
                     y.chroma_store = Some(own(YCbCrDraw::StoreRgb84202pChroma)?);
-                    y.blocks[1] = block(building, y.element, None)?;
+                    y.blocks[1] = block(building, y.element)?;
                 }
                 None => {
                     y.stored = own(YCbCrDraw::StoreRgb84442p)?;
-                    y.blocks[1] = block(building, y.element, None)?;
+                    y.blocks[1] = block(building, y.element)?;
                 }
             }
             wider_clear |= t.load == vk::AttachmentLoadOp::CLEAR && y.reach != pass.reach;

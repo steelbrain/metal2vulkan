@@ -18,7 +18,9 @@
 use super::samples::{block_address, f32_value, types};
 use super::word;
 use crate::bind::ycbcr_store::{mean_bits, store_rows, StoreRow};
-use crate::metal::format::{ycbcr_format, ChromaSubsampling, YCbCrMatrix, YCbCrRange, YCbCrReads};
+use crate::metal::format::{
+    ycbcr_format, ChromaSubsampling, YCbCrFormat, YCbCrMatrix, YCbCrRange, YCbCrReads,
+};
 use crate::metal::PixelFormat;
 use crate::pipeline::sym::{
     HandleClass, ImageAccess, ImageDim, ImageHandleClass, PushField, ResourceKind, ResourceSlot,
@@ -68,6 +70,19 @@ impl ConvertedLayout {
         match self {
             ConvertedLayout::Ycbcr10420 => 10,
             ConvertedLayout::Ycbcr8420 | ConvertedLayout::Ycbcr8444 => 8,
+        }
+    }
+
+    /// The format of the layout.
+    pub(super) fn format(self) -> YCbCrFormat {
+        YCbCrFormat {
+            bits: self.bits(),
+            subsampling: match self.halved() {
+                true => ChromaSubsampling::Chroma420,
+                false => ChromaSubsampling::Chroma444,
+            },
+            packed: false,
+            reads: YCbCrReads::Converted,
         }
     }
 

@@ -130,12 +130,17 @@ impl TextureWord {
             YCbCrRange::Video => 0,
             YCbCrRange::Full => Self::YCBCR_FULL_RANGE,
         };
-        let matrix = match matrix {
+        let matrix = Self::matrix_code(matrix) << Self::YCBCR_MATRIX_SHIFT;
+        Some(TextureWord(w | range | matrix))
+    }
+
+    /// The value of [`YCBCR_MATRIX`](Self::YCBCR_MATRIX) that names `matrix`.
+    pub(crate) fn matrix_code(matrix: YCbCrMatrix) -> u32 {
+        match matrix {
             YCbCrMatrix::Bt601 => 0,
             YCbCrMatrix::Bt709 => 1,
             YCbCrMatrix::Bt2020 => 2,
-        } << Self::YCBCR_MATRIX_SHIFT;
-        Some(TextureWord(w | range | matrix))
+        }
     }
 
     /// The range and matrix the word of a two-plane YCbCr texture held as its planes carries

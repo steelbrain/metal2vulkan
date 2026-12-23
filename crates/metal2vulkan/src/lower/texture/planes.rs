@@ -329,6 +329,29 @@ pub(crate) struct Held {
 }
 
 impl Held {
+    /// How a texture known to be of format `f`, held as its planes, of range `range` and matrix
+    /// `matrix` is read: every site of it, by that format alone.
+    pub(crate) fn known(
+        fb: &mut FunctionBuilder<'_>,
+        f: YCbCrFormat,
+        (range, matrix): (YCbCrRange, YCbCrMatrix),
+    ) -> BResult<Held> {
+        let bool_ = fb.bool_ty(1)?;
+        let yes = fb.scalar_value(bool_, 1)?;
+        let no = fb.scalar_value(bool_, 0)?;
+        let matrix = fb.u32_value(TextureWord::matrix_code(matrix))?;
+        Ok(Held {
+            test: yes,
+            full: match range {
+                YCbCrRange::Full => yes,
+                YCbCrRange::Video => no,
+            },
+            matrix,
+            formats: vec![(f, yes)],
+            alpha: no,
+        })
+    }
+
     /// Whether `prop` holds of the site's format, in a branch that runs for the formats `among`
     /// alone: known where those formats agree, else read from their tests.
     fn flag(
@@ -1454,6 +1477,7 @@ fn chroma_axis(
 /// there is `luma` (the device's fetch, a `vec4` of `f32`) and whose chroma plane is `chroma` (module
 /// docs): four chroma fetches at the base level, the codes, the `9 / 3 / 3 / 1` filter (on an axis
 /// the plane does not halve, both taps the texel's own), and the conversion or the codes' values.
+/// Of a texture known to be of a 4:4:4 format, one chroma fetch, whose codes the filter keeps.
 pub(crate) fn texel(
     fb: &mut FunctionBuilder<'_>,
     held: &Held,
@@ -1466,41 +1490,51 @@ pub(crate) fn texel(
     let y = fb.composite_extract(luma, &[0])?;
     let y = codes(fb, y, 1, eight)?;
     let zero = fb.u32_value(0)?;
-    let size = fb.query(ImageQuery::SizeLod(zero), chroma)?;
     let ops = ImageOperands {
         lod: Some(zero),
         ..ImageOperands::default()
     };
-    let x = fb.composite_extract(at, &[0])?;
-    let row = fb.composite_extract(at, &[1])?;
-    let w = fb.composite_extract(size, &[0])?;
-    let h = fb.composite_extract(size, &[1])?;
-    let columns = held.flag(
-        fb,
-        |f| matches!(f.subsampling.halved(), [true, _]),
-        |_| true,
-    )?;
-    let rows = held.flag(
-        fb,
-        |f| matches!(f.subsampling.halved(), [_, true]),
-        |_| true,
-    )?;
-    let [x0, x1] = chroma_axis(fb, x, w, columns)?;
-    let [y0, y1] = chroma_axis(fb, row, h, rows)?;
-    // The nearer texel weighted 9, the two beside it 3, the farther 1; the sum from 8, which
-    // rounds it.
-    let mut sum = lanes(fb, u, &[8; 2])?;
-    for (column, line, weight) in [(x0, y0, 9), (x1, y0, 3), (x0, y1, 3), (x1, y1, 1)] {
-        let site = fb.composite_construct(uv2, &[column, line])?;
+    // The chroma pair's codes at `site` of its plane.
+    let pair = |fb: &mut FunctionBuilder<'_>, site: SValue| -> BResult<SValue> {
         let t = fb.fetch(chroma, site, &ops)?;
         let pair = fb.vector_shuffle(t, t, &[0, 1])?;
-        let c = codes(fb, pair, 2, eight)?;
-        let k = lanes(fb, u, &[weight; 2])?;
-        let c = fb.binary(BinOp::IMul, c, k)?;
-        sum = fb.binary(BinOp::IAdd, sum, c)?;
-    }
-    let four = lanes(fb, u, &[4; 2])?;
-    let c = fb.binary(BinOp::ShiftRightLogical, sum, four)?;
+        codes(fb, pair, 2, eight)
+    };
+    let whole = (held.formats.iter()).all(|(f, _)| f.subsampling.halved() == [false; 2]);
+    let c = match whole {
+        true => pair(fb, at)?,
+        false => {
+            let size = fb.query(ImageQuery::SizeLod(zero), chroma)?;
+            let x = fb.composite_extract(at, &[0])?;
+            let row = fb.composite_extract(at, &[1])?;
+            let w = fb.composite_extract(size, &[0])?;
+            let h = fb.composite_extract(size, &[1])?;
+            let columns = held.flag(
+                fb,
+                |f| matches!(f.subsampling.halved(), [true, _]),
+                |_| true,
+            )?;
+            let rows = held.flag(
+                fb,
+                |f| matches!(f.subsampling.halved(), [_, true]),
+                |_| true,
+            )?;
+            let [x0, x1] = chroma_axis(fb, x, w, columns)?;
+            let [y0, y1] = chroma_axis(fb, row, h, rows)?;
+            // The nearer texel weighted 9, the two beside it 3, the farther 1; the sum from 8, which
+            // rounds it.
+            let mut sum = lanes(fb, u, &[8; 2])?;
+            for (column, line, weight) in [(x0, y0, 9), (x1, y0, 3), (x0, y1, 3), (x1, y1, 1)] {
+                let site = fb.composite_construct(uv2, &[column, line])?;
+                let c = pair(fb, site)?;
+                let k = lanes(fb, u, &[weight; 2])?;
+                let c = fb.binary(BinOp::IMul, c, k)?;
+                sum = fb.binary(BinOp::IAdd, sum, c)?;
+            }
+            let four = lanes(fb, u, &[4; 2])?;
+            fb.binary(BinOp::ShiftRightLogical, sum, four)?
+        }
+    };
     let cb = fb.composite_extract(c, &[0])?;
     let cr = fb.composite_extract(c, &[1])?;
     let codes_read = held.flag(fb, reads_codes, |_| true)?;

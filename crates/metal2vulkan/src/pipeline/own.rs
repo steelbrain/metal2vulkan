@@ -245,9 +245,10 @@ fn execution_counts() -> BResult<TypedModule> {
 #[cfg(test)]
 mod tests {
     use super::{
-        execution_counts, own_kernel, own_ycbcr_draw, samples, ExecutionCounts, OwnKernel,
-        YCbCrDraw,
+        execution_counts, own_kernel, own_ycbcr_draw, samples, ConvertedLayout, ConvertedPlanes,
+        ExecutionCounts, OwnKernel, YCbCrDraw,
     };
+    use crate::metal::format::{YCbCrMatrix, YCbCrRange};
     use crate::spirv::interp::{run as interpret, Buffer, Config, Resources};
 
     /// Where the interpreter puts the parameter block and the range.
@@ -366,20 +367,64 @@ mod tests {
         assert!(!profiles.is_empty(), "no committed profile");
     }
 
-    /// Every helper draw for `RGB8_444_2P` and `RGB8_420_2P` passes `spirv-val` on every
-    /// committed profile, both vertex and fragment modules after relocation.
+    /// The converted formats' loads, one of each layout, range and matrix.
+    fn converted_loads() -> Vec<YCbCrDraw> {
+        let mut loads = Vec::new();
+        for layout in [
+            ConvertedLayout::Ycbcr8420,
+            ConvertedLayout::Ycbcr8444,
+            ConvertedLayout::Ycbcr10420,
+        ] {
+            for range in [YCbCrRange::Video, YCbCrRange::Full] {
+                for matrix in [YCbCrMatrix::Bt601, YCbCrMatrix::Bt709, YCbCrMatrix::Bt2020] {
+                    loads.push(YCbCrDraw::LoadConverted(ConvertedPlanes {
+                        layout,
+                        range,
+                        matrix,
+                    }));
+                }
+            }
+        }
+        loads
+    }
+
+    /// A load fetches the luma plane once and the chroma plane once where it holds a pair for each
+    /// texel, four times where it holds one for each 2 x 2.
+    #[test]
+    fn a_load_fetches_each_plane_as_often_as_its_layout_needs() {
+        let mut loads = converted_loads();
+        loads.extend([YCbCrDraw::LoadRgb84442p, YCbCrDraw::LoadRgb84202p]);
+        for draw in loads {
+            let whole = match draw {
+                YCbCrDraw::LoadConverted(planes) => !planes.layout.halved(),
+                draw => draw == YCbCrDraw::LoadRgb84442p,
+            };
+            let words = crate::spirv::serialize::serialize(
+                samples::ycbcr_fragment(draw).expect("the fragment module"),
+            )
+            .expect("the words")
+            .words;
+            let fetches = crate::pipeline::testing::count_op(&words, crate::spv::Op::ImageFetch);
+            assert_eq!(fetches, if whole { 2 } else { 5 }, "{draw:?}");
+        }
+    }
+
+    /// Every helper draw for the two-plane formats passes `spirv-val` on every committed profile,
+    /// both vertex and fragment modules after relocation.
     #[test]
     fn ycbcr_draws_are_valid_on_every_committed_profile() {
         let profiles = crate::spirv::testing::committed_profiles().expect("the profiles");
         let vert = samples::triangle().expect("the vertex module");
         for (stem, profile) in &profiles {
-            for draw in [
+            let mut draws = converted_loads();
+            draws.extend([
                 YCbCrDraw::StoreRgb84442p,
                 YCbCrDraw::LoadRgb84442p,
                 YCbCrDraw::StoreRgb84202pLuma,
                 YCbCrDraw::StoreRgb84202pChroma,
                 YCbCrDraw::LoadRgb84202p,
-            ] {
+            ]);
+            for draw in draws {
                 let frag = samples::ycbcr_fragment(draw).expect("the fragment module");
                 let modules = own_ycbcr_draw(draw, profile)
                     .unwrap_or_else(|e| panic!("{stem} ({draw:?}): {e}"));
