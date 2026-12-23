@@ -4996,11 +4996,11 @@ same colour with the larger mantissas.
   held in a group or for room included, so a scheduled handler that blocks outside the runtime
   until such a command buffer completes never returns, where Metal, running it on a thread of its
   own, would go on: a known gap. While the completion thread runs a round it sees no completion,
-  so held work waits for the round's end: a completed handler or listener that runs longer than
-  the work in flight leaves the GPU idle for the rest, where Metal, running it on a thread of its
-  own, would go on: a known gap. A scheduled handler may run while another command buffer's
-  completed handler runs on the completion thread. A scheduled handler may read the command buffer's status
-  and times, enqueue command buffers, make objects that take no upload, and do the consumer's own
+  so work held for room waits for the round's end, or until nothing was seen complete for 15
+  seconds: a completed handler or listener that runs longer than the work in flight leaves the GPU
+  idle until then, where Metal, running it on a thread of its own, would go on: a known gap. A
+  scheduled handler may run while another command buffer's completed handler runs on the completion
+  thread. A scheduled handler may read the command buffer's status and times, enqueue command buffers, make objects that take no upload, and do the consumer's own
   work. Each call that may wait for the submit thread is `Refusal::InScheduledHandler` in it, on
   every device: `commit`, the waits (`wait_until_scheduled`, `wait_until_completed`,
   `wait_until_signaled_value`), the uploads and readbacks (`replace_region`, `get_bytes`,

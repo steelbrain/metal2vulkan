@@ -197,7 +197,10 @@ fn a_host_wait_is_met_by_a_later_signal_or_by_the_host_value() {
 fn a_host_wait_is_met_while_a_completed_handler_runs() {
     each_device(Label::EventHostWaitsBesideAHandler, |name, _, device| {
         let [submitted_first, waited_first, set, never] = [(); 4].map(|()| shared_event(&device));
-        let (parked, signals) = (queue(&device), queue(&device));
+        // A queue for each signal: while the handler runs no submission is seen complete, and a
+        // queue holds its third for room.
+        let queues = [(); 5].map(|()| queue(&device));
+        let [parked, one, two, three, four] = &queues;
         let (go, goes) = mpsc::channel::<()>();
         let (runs, running) = mpsc::channel();
         let holder = parked.command_buffer().expect("a command buffer");
@@ -223,22 +226,22 @@ fn a_host_wait_is_met_while_a_completed_handler_runs() {
         };
 
         let busy = Busy::new(&device);
-        let first = signal(name, &device, &signals, submitted_first.as_event(), 1);
+        let first = signal(name, &device, one, submitted_first.as_event(), 1);
         let ends = wait(&submitted_first);
         busy.open();
         assert!(ends("a signal submitted before the wait"), "{name}");
 
         let ends = wait(&waited_first);
-        let second = signal(name, &device, &signals, waited_first.as_event(), 1);
+        let second = signal(name, &device, two, waited_first.as_event(), 1);
         assert!(ends("a signal committed after the wait began"), "{name}");
 
         let held = Busy::new(&device);
-        let third = signal(name, &device, &signals, set.as_event(), 1);
+        let third = signal(name, &device, three, set.as_event(), 1);
         let ends = wait(&set);
         set.set_signaled_value(1);
         assert!(ends("a host's set, the signal held"), "{name}");
 
-        let fourth = signal(name, &device, &signals, never.as_event(), 1);
+        let fourth = signal(name, &device, four, never.as_event(), 1);
         let ends = wait(&never);
         device.report_loss(crate::DeviceLoss {
             call: "vkQueuePresentKHR",
@@ -254,15 +257,7 @@ fn a_host_wait_is_met_while_a_completed_handler_runs() {
         }
         println!("{name}: four host waits ended beside a handler that ran on");
         drop((holder, first, second, third, fourth, busy, held));
-        drop((
-            submitted_first,
-            waited_first,
-            set,
-            never,
-            parked,
-            signals,
-            device,
-        ));
+        drop((submitted_first, waited_first, set, never, queues, device));
     });
 }
 
