@@ -110,6 +110,7 @@ pub mod fresh_contents;
 pub mod function_bindings;
 pub mod function_constants_half3;
 pub mod function_facts;
+pub mod half_derivatives;
 pub mod half_output_blends;
 pub mod half_read_nans;
 pub mod half_storage_writes;
@@ -292,6 +293,7 @@ pub fn all() -> Vec<Box<dyn Case>> {
     }
     cases.push(Box::new(signed_remainders::case()));
     cases.push(Box::new(ushort_grid::case()));
+    cases.push(Box::new(half_derivatives::case()));
     cases.push(Box::new(stage_in_regions::stage_in_region_clamps()));
     for case in compressed_decode::all() {
         cases.push(Box::new(case));
