@@ -420,9 +420,6 @@ struct Facts {
     /// 0, and the whole execution range's where the vertex function reads an execution range
     /// (`Ring::whole`), else 0.
     nil: (u64, u64, u64),
-    /// The draw's push carries a storage texture's level count or first level element
-    /// ([`FieldValue::TextureLevels`], [`FieldValue::TextureLevelBase`]).
-    levels: bool,
 }
 
 /// The room of the lists an encoder's draws fill, its [`Facts::vertex`] and its push bytes, which
@@ -552,7 +549,6 @@ impl Facts {
                 texture.hold_levels()?;
             }
         }
-        self.levels = draws.pushes_levels;
         self.attachments = !draws.fetched.is_empty()
             || !draws.in_place_colors.is_empty()
             || odd_slots(draws, tables).any(|(table, slot, _)| {
@@ -2790,7 +2786,7 @@ impl RenderCommandEncoder {
             &self.aliases,
         ))
         .expect("the facts of a draw after a texture's ID moved");
-        let of = |f: &Facts| (f.vertex.clone(), f.attachments, f.host, f.levels);
+        let of = |f: &Facts| (f.vertex.clone(), f.attachments, f.host);
         assert_eq!(
             of(&self.facts),
             of(&found),
@@ -5487,6 +5483,7 @@ impl RenderCommandEncoder {
         let writes_memory = draws.writes_memory;
         let reaches_unbound = draws.reaches_unbound;
         let strides = draws.strides;
+        let pushes_levels = draws.pushes_levels;
         let planes = draws.planes;
         let inputs = draws.inputs && own_inputs;
         // How an execution draws its commands, with a generated one's preprocess region, before
@@ -6171,7 +6168,7 @@ impl RenderCommandEncoder {
                 building.count(Metric::StencilBitDraws);
             }
         }
-        if self.facts.levels {
+        if pushes_levels {
             building.count(Metric::LevelFieldCommands);
         }
         Ok(())
