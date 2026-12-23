@@ -153,10 +153,9 @@ pub(super) fn check_places(
                 .ok_or(Violation::Dangling(Dangling::Value(ptr)))?;
             let place = match origin {
                 ValueOrigin::Global(_) | ValueOrigin::Var(_) => true,
-                ValueOrigin::Inst(_) => defs
-                    .block(ptr)
-                    .zip(defs.index(ptr))
-                    .and_then(|(d, i)| m.blocks.get(d.index())?.insts.get(i))
+                ValueOrigin::Inst(d) => defs
+                    .index(ptr)
+                    .and_then(|i| m.blocks.get(d.index())?.insts.get(i))
                     .is_some_and(|n| n.inst.is_place()),
                 _ => false,
             };

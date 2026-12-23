@@ -35,11 +35,9 @@ pub(super) fn block_of(m: &TypedModule, b: BlockId) -> Result<&Block, VerifyErro
         .ok_or(VerifyError::Rule(Violation::Dangling(Dangling::Block(b))))
 }
 
-/// Which function lists each block, and at which layout position.
+/// Where each block lies in the layout of its function, which lists it once ([`Block::func`]).
 pub(super) struct Layout {
-    /// Block -> index of the function that lists it.
-    owner: Vec<u32>,
-    /// Block -> position in its function's layout.
+    /// Block -> position in its function's layout, `NONE` while the build has met it in none.
     pos: Vec<u32>,
 }
 
@@ -52,7 +50,6 @@ impl Layout {
         ledger: &mut Ledger,
     ) -> Result<Layout, VerifyError> {
         let n = m.blocks.len();
-        let mut owner = ledger.filled(meter, n, NONE)?;
         let mut pos = ledger.filled(meter, n, NONE)?;
         for (fi, f) in m.functions.iter().enumerate() {
             let fid = FuncId::new(u32::try_from(fi).unwrap_or(NONE));
@@ -64,19 +61,15 @@ impl Layout {
                 if block_of(m, *b)?.func != fid {
                     return Err(Violation::BlockOwnership(*b).into());
                 }
-                match (owner.get_mut(b.index()), pos.get_mut(b.index())) {
-                    (Some(o), Some(p)) if *o == NONE => {
-                        *o = fid.0;
-                        *p = u32::try_from(i).unwrap_or(NONE);
-                    }
+                match pos.get_mut(b.index()) {
+                    Some(p) if *p == NONE => *p = u32::try_from(i).unwrap_or(NONE),
                     _ => return Err(Violation::BlockOwnership(*b).into()),
                 }
             }
         }
-        if let Some(i) = owner.iter().position(|o| *o == NONE) {
+        if let Some(i) = pos.iter().position(|p| *p == NONE) {
             return Err(Violation::BlockOwnership(BlockId::new(i as u32)).into());
         }
-        let layout = Layout { owner, pos };
         for (i, b) in m.blocks.iter().enumerate() {
             let from = BlockId::new(i as u32);
             let f = func_of(m, b.func)?;
@@ -86,8 +79,7 @@ impl Layout {
                 None => [None, None],
             };
             for to in b.term.targets().chain(merge_targets.into_iter().flatten()) {
-                block_of(m, to)?;
-                if layout.owner(to) != b.func.0 {
+                if block_of(m, to)?.func != b.func {
                     return Err(Violation::ForeignTarget { from, to }.into());
                 }
             }
@@ -97,11 +89,7 @@ impl Layout {
                 }
             }
         }
-        Ok(layout)
-    }
-
-    fn owner(&self, b: BlockId) -> u32 {
-        at(&self.owner, b.index())
+        Ok(Layout { pos })
     }
 
     /// The layout position of `b` in its function.
@@ -110,11 +98,11 @@ impl Layout {
     }
 }
 
-/// Where every instruction and phi result is defined.
+/// Where in its block every instruction and phi result is defined; the block is the one its origin
+/// names.
 pub(super) struct Defs {
-    /// Value -> defining block, `NONE` for values no instruction or phi defines.
-    block: Vec<u32>,
-    /// Value -> instruction index in its block, or `PHI`.
+    /// Value -> instruction index in its block, or `PHI`; `NONE` for values no instruction or phi
+    /// defines.
     index: Vec<u32>,
 }
 
@@ -127,7 +115,6 @@ impl Defs {
         ledger: &mut Ledger,
     ) -> Result<Defs, VerifyError> {
         let n = m.values.len();
-        let mut block = ledger.filled(meter, n, NONE)?;
         let mut index = ledger.filled(meter, n, NONE)?;
         let origin = |v: Value| -> Result<ValueOrigin, VerifyError> {
             m.values
@@ -150,11 +137,8 @@ impl Defs {
                 if origin(r)? != want {
                     return Err(Violation::ResultOrigin(r).into());
                 }
-                match (block.get_mut(r.index()), index.get_mut(r.index())) {
-                    (Some(b), Some(x)) if *b == NONE => {
-                        *b = bid.0;
-                        *x = i;
-                    }
+                match index.get_mut(r.index()) {
+                    Some(x) if *x == NONE => *x = i,
                     _ => return Err(Violation::DefinedTwice(r).into()),
                 }
             }
@@ -189,14 +173,12 @@ impl Defs {
                 return Err(Violation::ResultOrigin(*v).into());
             }
         }
-        Ok(Defs { block, index })
+        Ok(Defs { index })
     }
 
-    /// The block defining instruction or phi result `v`, if any.
-    pub(super) fn block(&self, v: Value) -> Option<BlockId> {
-        Some(at(&self.block, v.index()))
-            .filter(|b| *b != NONE)
-            .map(BlockId::new)
+    /// Whether an instruction or a phi defines `v`.
+    fn defined(&self, v: Value) -> bool {
+        at(&self.index, v.index()) != NONE
     }
 
     /// The instruction index of `v` in its block (`None` for a phi or an undefined value).
@@ -405,11 +387,10 @@ impl FnCtx<'_> {
             },
             ValueOrigin::Param { .. } => Err(foreign.into()),
             ValueOrigin::Removed => Err(Violation::Undefined { value: v, block: b }.into()),
-            ValueOrigin::Inst(_) | ValueOrigin::Phi(_) => {
-                let d = self
-                    .defs
-                    .block(v)
-                    .ok_or(Violation::Undefined { value: v, block: b })?;
+            ValueOrigin::Inst(d) | ValueOrigin::Phi(d) => {
+                if !self.defs.defined(v) {
+                    return Err(Violation::Undefined { value: v, block: b }.into());
+                }
                 if block_of(self.m, d)?.func != self.func {
                     return Err(foreign.into());
                 }
@@ -443,11 +424,14 @@ impl FnCtx<'_> {
             .get(v.index())
             .ok_or(VerifyError::Rule(Violation::Dangling(Dangling::Value(v))))?;
         match def.origin {
-            ValueOrigin::Inst(_) | ValueOrigin::Phi(_) => {
-                let d = self.defs.block(v).ok_or(Violation::Undefined {
-                    value: v,
-                    block: phi_block,
-                })?;
+            ValueOrigin::Inst(d) | ValueOrigin::Phi(d) => {
+                if !self.defs.defined(v) {
+                    return Err(Violation::Undefined {
+                        value: v,
+                        block: phi_block,
+                    }
+                    .into());
+                }
                 if block_of(self.m, d)?.func != self.func {
                     return Err(Violation::ForeignValue {
                         value: v,
