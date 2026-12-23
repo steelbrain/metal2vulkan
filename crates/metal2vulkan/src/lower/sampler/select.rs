@@ -559,9 +559,12 @@ fn select_heap_switch(
     smp_handle: ValueId,
     cands: &[Candidate],
 ) -> Result<TextureStrategy, Error> {
+    let counted = cx.families.sampler.offset_arms;
     if let Some(array) = select_heap_array(cx, call, heap, smp_handle, cands)? {
         return Ok(array);
     }
+    // The switch's arms count their own texel-offset arms.
+    cx.families.sampler.offset_arms = counted;
     let ops = Operands {
         t: call.t,
         args: call.args,
@@ -634,8 +637,11 @@ fn select_heap_array(
     // Each candidate's sampling, as the switch's arm would take it; the heap sampler uses they
     // add are dropped where the array replaces them.
     let before = cx.families.sampler.heap.clone();
+    // The array's one sampling emits one candidate's texel-offset arms, which each plans alike.
+    let counted = cx.families.sampler.offset_arms;
     let mut arms = Vec::with_capacity(order.len());
     for &c in &order {
+        cx.families.sampler.offset_arms = counted;
         let sampler = sampler_of(cx, c)?;
         match select_heap_arm(cx, call, heap, sampler, Some(false))? {
             TextureStrategy::Sampling(x) => arms.push(*x),
