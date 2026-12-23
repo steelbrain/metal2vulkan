@@ -95,6 +95,7 @@ pub(crate) type FxHashMap<K, V> = std::collections::HashMap<K, V, BuildHasherDef
 #[cfg(test)]
 mod tests {
     use super::{FxHashMap, FxHasher};
+    use crate::ir::{Const, Constant, TypeId};
     use std::hash::{BuildHasher, BuildHasherDefault, Hasher};
 
     /// Equal keys hash equal, which is all a map requires of a hasher, at every length through a
@@ -124,6 +125,24 @@ mod tests {
         let mut h = FxHasher::default();
         h.write(b"air.buffer");
         assert_eq!(h.finish(), 0xa3c5_22f6_ff18_5a7b);
+    }
+
+    /// A power of two apart from its neighbours, a value's low bits are all zero, and a table takes
+    /// its bucket from the hash's low bits: the `float` constants `k / 256` still spread over a
+    /// table of 512 buckets.
+    #[test]
+    fn constants_with_equal_low_bits_take_different_buckets() {
+        let b: BuildHasherDefault<FxHasher> = BuildHasherDefault::default();
+        let buckets: std::collections::BTreeSet<u64> = (0u16..256)
+            .map(|k| {
+                let bits = u64::from((f32::from(k) / 256.0).to_bits());
+                b.hash_one(Constant {
+                    ty: TypeId::new(1),
+                    value: Const::Float(bits),
+                }) & 511
+            })
+            .collect();
+        assert!(buckets.len() > 100, "{} buckets", buckets.len());
     }
 
     /// The map behaves as a map: distinct keys stay distinct and equal keys collide.

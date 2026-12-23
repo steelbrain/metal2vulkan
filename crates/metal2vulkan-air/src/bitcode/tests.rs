@@ -867,6 +867,32 @@ fn attribute_lists_decode_in_linear_work() {
     assert_eq!(r.enums.params.len(), n);
 }
 
+/// A version-2 name is hashed whole at each record that names it, and records may name one stretch
+/// of the string table again and again: the meter counts a unit for each eight bytes hashed, so a
+/// small module of a long name reaches the work cap rather than the deadline.
+#[test]
+fn a_name_s_bytes_are_counted_at_each_record_that_names_it() {
+    const RECORDS: u64 = 64;
+    const NAME: usize = 256 << 10;
+    let bytes = stream(2, 0, &vec![b'n'; NAME], |w| {
+        block(w, codes::TYPE_BLOCK, &good_types());
+        for _ in 0..RECORDS {
+            // An external `i32` in the constant space, with no initializer.
+            w.unabbrev(7, &[0, NAME as u64, 0, 1 | 2 | (2 << 2), 0, 0, 3, 0]);
+        }
+    });
+    let hashed = RECORDS * NAME as u64 / 8;
+    let mut m = meter();
+    let t = decode_module(&bytes, DecodeOptions::default(), &mut m).unwrap();
+    assert_eq!(t.parts.globals.len() as u64, RECORDS);
+    assert!(m.work() >= hashed, "{} units", m.work());
+    let mut tight = Meter::with_caps(&Budget::default(), hashed / 2, crate::budget::LEDGER_BYTES);
+    assert_eq!(
+        decode_module(&bytes, DecodeOptions::default(), &mut tight).unwrap_err(),
+        Error::LimitExceeded(Limit::WorkUnits)
+    );
+}
+
 /// The kinds LLVM 23 adds are known: `denormal_fpenv` (106, its value checked) and
 /// `dead_on_return` (103) in its new integer form are advisory and dropped; the enum kinds
 /// `nooutline`, `flatten`, `noipa` (107 to 109) and `dead_on_return`'s older enum spelling are

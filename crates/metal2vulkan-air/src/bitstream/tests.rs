@@ -762,6 +762,45 @@ fn bit_flips_never_panic_and_work_stays_bounded() {
     assert!(failed > 0 && ok + failed == 4000);
 }
 
+/// The search of `BLOCKINFO`'s block ids is work the meter counts: `n` ids, each looked for among
+/// those before it, are at least `n (n - 1) / 2` units, so a stream of nothing else reaches the work
+/// cap rather than the deadline. A record's abbreviation is found without a search.
+#[test]
+fn the_search_of_blockinfo_ids_is_counted() {
+    const N: u64 = 1000;
+    const RECORDS: u64 = 1000;
+    let mut w = Writer::bitcode();
+    w.enter(BLOCKINFO_BLOCK_ID.into(), 2);
+    for id in 0..N {
+        w.unabbrev(u64::from(BLOCKINFO_CODE_SETBID), &[100 + id]);
+        w.define(&[DefOp::Literal(id)]);
+    }
+    w.end();
+    w.enter(100 + N - 1, 3);
+    for _ in 0..RECORDS {
+        w.abbreviated(4, &[Enc::Literal], &[Field::Scalar(N - 1)]);
+    }
+    w.end();
+    let bytes = w.finish();
+    let searched = N * (N - 1) / 2;
+    let mut m = meter();
+    let entries = walk_with(&bytes, &mut m).unwrap();
+    assert_eq!(entries.len() as u64, RECORDS + 2);
+    assert!(m.work() >= searched, "{} units", m.work());
+    // Every other entry is a few units, and the last block's records search nothing.
+    let rest = m.work() - searched;
+    assert!(rest <= 8 * (N + RECORDS), "{rest} units beside the search");
+    let mut tight = Meter::with_caps(
+        &Budget::default(),
+        searched / 2,
+        crate::budget::LEDGER_BYTES,
+    );
+    assert_eq!(
+        walk_with(&bytes, &mut tight).unwrap_err(),
+        Error::LimitExceeded(Limit::WorkUnits)
+    );
+}
+
 #[test]
 fn the_operand_buffer_is_charged_on_growth_not_per_record() {
     let bytes = block(1, 4, |w| {
