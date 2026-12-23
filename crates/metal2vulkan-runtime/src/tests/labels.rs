@@ -1031,6 +1031,7 @@ labels! {
     PresentInputViews = "present_input_views",
     PresentKernelEnd = "present_kernel_end",
     PresentOutOfMemory = "present_out_of_memory",
+    PresentRecordedFirst = "present_recorded_first",
     PresentRefusals = "present_refusals",
     PresentTwo = "present_two",
     PrivateArena51200 = "private_arena_51200",

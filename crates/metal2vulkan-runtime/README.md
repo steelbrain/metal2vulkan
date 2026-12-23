@@ -9756,6 +9756,11 @@ renders into the swapchain's images. Nothing is exported, imported or copied.
   `commit`, `wait_until_scheduled`, and where the status is not `Error`, call `vkQueuePresentKHR`
   waiting on the ready semaphore inside `with_present_queue`. On `Error` on the binary-semaphore
   path, wait for completion and check `CommandBuffer::binary_wait_submitted` per acquire semaphore.
+  Encoders may also be recorded into the texture before `drawable_acquired`, with other command
+  buffers committed in between: the call then comes before `present_drawable` and before the commit
+  of every command buffer that uses the texture. The runtime does not check that order, and a
+  command buffer committed ahead of the call runs on an image that is not in its home layout. A CPU
+  copy (`Texture::replace_region`, `Texture::get_bytes`) is not recorded, and follows the acquire.
 
 ### Destroying a swapchain
 

@@ -2730,8 +2730,10 @@ impl Device {
     /// [`CommandBuffer::acquire_drawable`](crate::CommandBuffer::acquire_drawable) (binary
     /// semaphore path; see its safety contract) to the commit of the command buffer that presents
     /// it ([`CommandBuffer::present_drawable`](crate::CommandBuffer::present_drawable)), and then
-    /// again after the next acquire. Metal hands a drawable out from `nextDrawable` and takes it
-    /// back at its present; here the consumer owns the swapchain, the acquires and the presents.
+    /// again after the next acquire. Encoding into the texture is not a use of the image, the
+    /// commit is: encoders may be recorded before [`Texture::drawable_acquired`]. Metal hands a
+    /// drawable out from `nextDrawable` and takes it back at its present; here the consumer owns
+    /// the swapchain, the acquires and the presents.
     ///
     /// Err: what [`Device::new_texture`] refuses of the descriptor but the device's image format
     /// query, which the swapchain's creation answered; [`Refusal::DrawableDescriptor`] for a
@@ -2754,7 +2756,9 @@ impl Device {
     /// - The image is used only while acquired, via [`Texture::drawable_acquired`] (after waiting
     ///   for the acquire's fence) or
     ///   [`CommandBuffer::acquire_drawable`](crate::CommandBuffer::acquire_drawable) (following
-    ///   its safety contract).
+    ///   its safety contract). On the fence path, encoders may be recorded into the texture before
+    ///   the call; every command buffer that uses the texture is committed after it, and every CPU
+    ///   copy ([`Texture::replace_region`], [`Texture::get_bytes`]) is made after it.
     /// - The swapchain is destroyed only once every command buffer that encoded into, acquired
     ///   ([`CommandBuffer::acquire_drawable`](crate::CommandBuffer::acquire_drawable)) or
     ///   presented the texture has completed, each present of its image has completed, and (where
@@ -9064,7 +9068,9 @@ impl Texture {
     /// command buffer presented it, which keeps its texels as Vulkan keeps a presented image's,
     /// else from undefined. The texture is used from here until the commit of the command buffer
     /// that presents it
-    /// ([`CommandBuffer::present_drawable`](crate::CommandBuffer::present_drawable)).
+    /// ([`CommandBuffer::present_drawable`](crate::CommandBuffer::present_drawable)). Encoders may
+    /// be recorded into it before the call, as they name only its home layout; a command buffer
+    /// that uses it is committed after the call.
     ///
     /// The consumer acquires with a fence and waits for it before the call: the move waits on no
     /// semaphore, so the presentation engine's reads of the image are to be done. Where the
@@ -9077,12 +9083,14 @@ impl Texture {
     ///
     /// # Safety
     ///
-    /// The consumer acquired the image (`vkAcquireNextImageKHR`) since its texture was made or
-    /// last presented, and waited for the acquire's fence before calling. The swapchain is not
-    /// destroyed until every command buffer that uses or presents the texture, each present of its
-    /// image, and a command buffer with commands committed after this call (carrying the queued
-    /// move home) have completed. These are Vulkan's rules on a swapchain's image, which the
-    /// runtime cannot check.
+    /// The consumer acquired the image (`vkAcquireNextImageKHR`) since its texture was made or last
+    /// presented, and waited for the acquire's fence before calling. Between that making or present
+    /// and this call, no command buffer that uses the texture is committed and no CPU copy of it is
+    /// made ([`Texture::replace_region`], [`Texture::get_bytes`]). The swapchain is not destroyed
+    /// until every command buffer that uses or presents the texture, each present of its image, and
+    /// a command buffer with commands committed after this call (carrying the queued move home)
+    /// have completed. These are Vulkan's rules on a swapchain's image, which the runtime cannot
+    /// check.
     pub unsafe fn drawable_acquired(&self) -> Result<(), Error> {
         let (from_present, generation) = self.turn_acquire()?;
         let core = &self.inner.core;
