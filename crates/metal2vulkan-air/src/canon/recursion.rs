@@ -99,7 +99,7 @@ use crate::graph::{Graph, Sccs};
 
 use super::devirt::{declare, FunctionWords};
 use super::inline;
-use super::link::{Candidate, Stub, Stubs};
+use super::link::{Candidate, Stubs};
 use super::rewrite::{filled, invariant, scoped};
 
 /// The frames of a stack at `maxCallStackDepth` `k`, the activations it holds: Metal's stack, `k`
@@ -249,9 +249,9 @@ fn signature(parts: &ModuleParts, ty: TypeId) -> Result<(TypeId, Vec<TypeId>), E
     }
 }
 
-/// The defined function a call through constant `callee` at type `ty` calls (for a stub's, what a
-/// call to the stub calls: its linked definition, or the definition's adapter), as
-/// devirtualization makes it direct.
+/// The defined function a call through constant `callee` at type `ty` calls (for a stub's or a
+/// dynamic-library import's, what a call to it calls: [`Stubs::target`]), as devirtualization makes
+/// it direct.
 fn constant_callee(
     parts: &ModuleParts,
     stubs: &Stubs,
@@ -264,10 +264,7 @@ fn constant_callee(
     let Some(Const::FuncAddr(f)) = parts.consts.get(c).map(|k| &k.value) else {
         return None;
     };
-    let target = match stubs.get(*f) {
-        Some(Stub::Resolved { call, .. }) => *call,
-        _ => *f,
-    };
+    let target = stubs.target(*f);
     let func = parts.funcs.get(target)?;
     (func.body.is_some() && func.ty == ty).then_some(target)
 }
@@ -295,9 +292,8 @@ fn graph_node(
 }
 
 /// Push to `found` each defined function whose address constant `c` holds, itself or among its
-/// elements and operands (for a stub's, what a call to the stub calls: its linked definition, or
-/// the definition's adapter), and each stub declaration no
-/// linked function resolves whose address it holds (its address has a word too), reading each
+/// elements and operands (for a stub's or a dynamic-library import's, what a call to it calls:
+/// [`Stubs::target`]), and each stub declaration no linked function resolves whose address it holds (its address has a word too), reading each
 /// constant once (`seen`). Each push is charged to `held`.
 fn addressed(
     parts: &ModuleParts,
@@ -319,10 +315,7 @@ fn addressed(
             continue;
         };
         if let Const::FuncAddr(f) = k.value {
-            let def = match stubs.get(f) {
-                Some(Stub::Resolved { call, .. }) => *call,
-                _ => f,
-            };
+            let def = stubs.target(f);
             if parts.funcs.get(def).is_some_and(|d| d.body.is_some()) || stubs.get(def).is_some() {
                 m.charge(std::mem::size_of::<FuncId>())?;
                 *held += std::mem::size_of::<FuncId>();

@@ -601,10 +601,7 @@ fn constant_target(
     let Some(Const::FuncAddr(f)) = parts.consts.get(c).map(|k| &k.value) else {
         return None;
     };
-    let target = match stubs.get(*f) {
-        Some(link::Stub::Resolved { call, .. }) => *call,
-        _ => *f,
-    };
+    let target = stubs.target(*f);
     let func = parts.funcs.get(target)?;
     (func.body.is_some() && func.ty == fn_ty).then_some(target)
 }
@@ -868,8 +865,8 @@ struct IdOp {
     index: Option<Value>,
 }
 
-/// The function constant `v` holds the address of, what a call to a resolved stub calls (its
-/// linked definition, or the definition's adapter) for the stub's, with its word when it has one.
+/// The function constant `v` holds the address of, what a call to it calls for a stub's or a
+/// dynamic-library import's ([`Stubs::target`]), with its word when it has one.
 fn addr_word(parts: &ModuleParts, stubs: &Stubs, cx: &Cx<'_>, v: Value) -> Option<(FuncId, u32)> {
     let Value::Const(c) = v else {
         return None;
@@ -877,10 +874,7 @@ fn addr_word(parts: &ModuleParts, stubs: &Stubs, cx: &Cx<'_>, v: Value) -> Optio
     let Some(Const::FuncAddr(f)) = parts.consts.get(c).map(|k| &k.value) else {
         return None;
     };
-    let target = match stubs.get(*f) {
-        Some(Stub::Resolved { call, .. }) => *call,
-        _ => *f,
-    };
+    let target = stubs.target(*f);
     cx.words.word(target).map(|w| (target, w))
 }
 
