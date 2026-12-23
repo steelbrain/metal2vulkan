@@ -15,12 +15,12 @@ use crate::budget::Meter;
 use crate::error::Error;
 use crate::intrinsics::{Elem, LlvmIntrinsic};
 use crate::ir::{
-    AddrSpace, Align, Block, Body, Call, Callee, Const, Constant, FastMath, FuncId, Idx, Inst,
-    InstId, InstKind, ModuleParts, TailKind, Type, TypeId, TypeLayouts, Value,
+    AddrSpace, Align, Body, Call, Callee, Const, Constant, FastMath, FuncId, Idx, Inst, InstKind,
+    ModuleParts, TailKind, Type, TypeId, TypeLayouts, Value,
 };
 
 use super::devirt::declare;
-use super::rewrite::invariant;
+use super::rewrite::{expand, invariant, Becomes};
 
 /// The copy's declaration: `void @llvm.memcpy.p0.p0.i64(ptr, ptr, i64, i1)`.
 const MEMCPY: &[u8] = b"llvm.memcpy.p0.p0.i64";
@@ -231,54 +231,20 @@ fn every_argument_in_thread_memory(parts: &ModuleParts) -> bool {
 
 /// `body` with each `byval` argument's copy made before its call (see the module).
 fn copied(parts: &ModuleParts, body: &Body, shared: &Shared, m: &mut Meter) -> Result<Body, Error> {
-    // Each old instruction's id in the output: a call's copies come before it.
-    let mut result: Vec<InstId> = Vec::new();
-    m.reserve(&mut result, body.insts.len())?;
-    let mut next = 0u32;
-    for (_, inst) in body.insts.iter() {
-        let copies = u32::try_from(byvals(parts, &inst.kind).count())
-            .map_err(|_| invariant("a call's arguments"))?;
-        next = next
-            .checked_add(2 * copies)
-            .ok_or_else(|| invariant("instruction ids"))?;
-        result.push(InstId::new(next));
-        next = next
-            .checked_add(1)
-            .ok_or_else(|| invariant("instruction ids"))?;
-    }
-    let map = |v: Value| -> Result<Value, Error> {
-        match v {
-            Value::Inst(i) => result
-                .get(i.index())
-                .copied()
-                .map(Value::Inst)
-                .ok_or_else(|| invariant("an operand out of range")),
-            other => Ok(other),
-        }
-    };
-    let mut out = Body::default();
-    for (_, block) in body.blocks.iter() {
-        m.tick(1)?;
-        let start = InstId::new(u32::try_from(out.insts.len()).map_err(|_| invariant("ids"))?);
-        for i in block.inst_ids() {
-            let inst = body
-                .insts
-                .get(i)
-                .ok_or_else(|| invariant("instruction out of range"))?;
-            let mut kind = inst.kind.clone();
-            let mut failed = None;
-            kind.for_each_value_mut(|v| match map(*v) {
-                Ok(n) => *v = n,
-                Err(e) => {
-                    failed.get_or_insert(e);
-                }
-            });
-            if let Some(e) = failed {
-                return Err(e);
+    expand(
+        body,
+        &mut (),
+        |_, _, inst, _| match byvals(parts, &inst.kind).count() as u64 {
+            0 => Ok(Becomes::Itself),
+            copies => Ok(Becomes::Insts(2 * copies + 1)),
+        },
+        |_, out, (_, inst), renamed, m| {
+            if byvals(parts, &inst.kind).next().is_none() {
+                return Ok(false);
             }
-            let passed: Vec<(usize, TypeId)> = byvals(parts, &inst.kind).collect();
+            let mut kind = renamed.kind(&inst.kind)?;
             if let InstKind::Call(call) = &mut kind {
-                for &(k, t) in &passed {
+                for (k, t) in byvals(parts, &inst.kind) {
                     let copy = shared
                         .copies
                         .get(&t)
@@ -330,21 +296,9 @@ fn copied(parts: &ModuleParts, body: &Body, shared: &Shared, m: &mut Meter) -> R
                     }
                 }
             }
-            let id = out.push_inst(Inst { ty: inst.ty, kind }, m)?;
-            if result.get(i.index()) != Some(&id) {
-                return Err(invariant("a byval call's copies differ from their count"));
-            }
-        }
-        let end = InstId::new(u32::try_from(out.insts.len()).map_err(|_| invariant("ids"))?);
-        out.blocks.push(
-            Block {
-                start,
-                end,
-                name: block.name,
-            },
-            m,
-        )?;
-    }
-    m.release(result.len().saturating_mul(std::mem::size_of::<InstId>()));
-    Ok(out)
+            out.push_inst(Inst { ty: inst.ty, kind }, m)?;
+            Ok(true)
+        },
+        m,
+    )
 }
