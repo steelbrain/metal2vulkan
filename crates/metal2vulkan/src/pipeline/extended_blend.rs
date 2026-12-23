@@ -96,7 +96,7 @@
 
 use crate::device::DeviceProfile;
 use crate::error::{Error, Feature, FormatCause, Unsupported};
-use crate::metal::state::blend_factors;
+use crate::metal::state::{blend_factors, blend_op};
 use crate::metal::{BlendFactor, BlendOperation, PixelFormat};
 use crate::pipeline::artifact::PrecisionNote;
 use crate::pipeline::descriptor::ColorAttachmentDescriptor;
@@ -618,14 +618,7 @@ pub(crate) fn plane_blend(
             | F::Unspecialized => return Err(refused()),
         })
     };
-    let op = match b.alpha_operation {
-        BlendOperation::Add => vk::BlendOp::ADD,
-        BlendOperation::Subtract => vk::BlendOp::SUBTRACT,
-        BlendOperation::ReverseSubtract => vk::BlendOp::REVERSE_SUBTRACT,
-        BlendOperation::Min => vk::BlendOp::MIN,
-        BlendOperation::Max => vk::BlendOp::MAX,
-        BlendOperation::Unspecialized => return Err(refused()),
-    };
+    let op = blend_op(b.alpha_operation)?;
     let (src, dst) = (factor(b.source_alpha)?, factor(b.destination_alpha)?);
     Ok(Some(BlendState {
         src_color: src,

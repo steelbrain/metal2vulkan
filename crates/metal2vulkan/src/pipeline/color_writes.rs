@@ -837,19 +837,7 @@ pub(crate) fn wanted_word_colors(
     alpha_to_coverage: bool,
     p: &DeviceProfile,
 ) -> BTreeMap<u32, metal::format::WordAttachment> {
-    let written: BTreeSet<u32> = fragment
-        .interface
-        .io
-        .outputs
-        .iter()
-        .filter_map(|v| match v.role {
-            IoRole::Color {
-                attachment,
-                index: 0,
-            } => Some(attachment),
-            _ => None,
-        })
-        .collect();
+    let written: BTreeSet<u32> = written(fragment).collect();
     let mut out = word_colors(colors, alpha_to_coverage, p);
     out.retain(|a, _| written.contains(a));
     out
@@ -885,16 +873,7 @@ pub(crate) fn wanted_rotated(
     colors: &[Option<ColorAttachmentDescriptor>],
     p: &DeviceProfile,
 ) -> BTreeSet<u32> {
-    let written: BTreeSet<u32> = fragment
-        .interface
-        .io
-        .outputs
-        .iter()
-        .filter_map(|v| match v.role {
-            IoRole::Color { attachment, .. } => Some(attachment),
-            _ => None,
-        })
-        .collect();
+    let written = written_at_either_index(fragment);
     let mut out = rotated_colors(colors, p);
     out.retain(|a| written.contains(a));
     out
@@ -926,18 +905,9 @@ pub(crate) fn wanted_alpha_in_red(
     colors: &[Option<ColorAttachmentDescriptor>],
     p: &DeviceProfile,
 ) -> BTreeSet<u32> {
-    let written = fragment
-        .interface
-        .io
-        .outputs
-        .iter()
-        .filter_map(|v| match v.role {
-            IoRole::Color { attachment, .. } => Some(attachment),
-            _ => None,
-        });
-    let used: BTreeSet<u32> = written.collect();
+    let written = written_at_either_index(fragment);
     let mut out = alpha_in_red_colors(colors, p);
-    out.retain(|a| used.contains(a));
+    out.retain(|a| written.contains(a));
     out
 }
 
@@ -1018,19 +988,7 @@ pub(crate) fn wanted_rotated_factors(
     colors: &[Option<ColorAttachmentDescriptor>],
     p: &DeviceProfile,
 ) -> BTreeMap<u32, [FactorLane; 4]> {
-    let written: BTreeSet<u32> = fragment
-        .interface
-        .io
-        .outputs
-        .iter()
-        .filter_map(|v| match v.role {
-            IoRole::Color {
-                attachment,
-                index: 0,
-            } => Some(attachment),
-            _ => None,
-        })
-        .collect();
+    let written: BTreeSet<u32> = written(fragment).collect();
     let mut out = rotated_factors(colors, p);
     out.retain(|a, _| written.contains(a));
     out
@@ -1062,19 +1020,7 @@ pub(crate) fn wanted_rotated_blends(
     colors: &[Option<ColorAttachmentDescriptor>],
     p: &DeviceProfile,
 ) -> BTreeSet<u32> {
-    let written: BTreeSet<u32> = fragment
-        .interface
-        .io
-        .outputs
-        .iter()
-        .filter_map(|v| match v.role {
-            IoRole::Color {
-                attachment,
-                index: 0,
-            } => Some(attachment),
-            _ => None,
-        })
-        .collect();
+    let written: BTreeSet<u32> = written(fragment).collect();
     let mut out = rotated_blends(colors, p);
     out.retain(|a| written.contains(a));
     out
@@ -1091,19 +1037,7 @@ pub(crate) fn wanted_extended_range(
     colors: &[Option<ColorAttachmentDescriptor>],
     rounding: TextureWriteRoundingMode,
 ) -> BTreeMap<u32, ExtendedRangeColor> {
-    let interface = &fragment.interface;
-    let written: std::collections::BTreeSet<u32> = interface
-        .io
-        .outputs
-        .iter()
-        .filter_map(|v| match v.role {
-            IoRole::Color {
-                attachment,
-                index: 0,
-            } => Some(attachment),
-            _ => None,
-        })
-        .collect();
+    let written: BTreeSet<u32> = written(fragment).collect();
     let mut out = extended_range_colors(colors, rounding);
     out.retain(|a, _| written.contains(a));
     out
@@ -1125,19 +1059,29 @@ pub(crate) fn wanted(
 /// The color attachments the fragment stage `fragment` writes through output variables of
 /// dual-source index 0.
 fn written(fragment: &FunctionArtifact) -> impl Iterator<Item = u32> + '_ {
-    let outputs = fragment
+    let outputs = fragment.interface.io.outputs.iter();
+    outputs.filter_map(|v| match v.role {
+        IoRole::Color {
+            attachment,
+            index: 0,
+        } => Some(attachment),
+        _ => None,
+    })
+}
+
+/// The color attachments the fragment stage `fragment` writes through output variables of either
+/// dual-source index.
+fn written_at_either_index(fragment: &FunctionArtifact) -> BTreeSet<u32> {
+    fragment
         .interface
         .io
         .outputs
         .iter()
         .filter_map(|v| match v.role {
-            IoRole::Color {
-                attachment,
-                index: 0,
-            } => Some(attachment),
+            IoRole::Color { attachment, .. } => Some(attachment),
             _ => None,
-        });
-    outputs
+        })
+        .collect()
 }
 
 /// Whether the color writes the fragment stage `fragment` compiled under
