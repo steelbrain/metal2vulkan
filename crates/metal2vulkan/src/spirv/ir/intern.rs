@@ -7,7 +7,7 @@
 //! interner needs nothing of, and it costs a round per eight bytes of every lookup.
 //!
 //! [`FxHasher`] is the multiply-xor hash rustc uses for the same job: one rotate, one xor and one
-//! multiply per eight bytes. It is fixed, not seeded per process, so a run's bucket order is the
+//! multiply per eight bytes, and one rotate at the end. It is fixed, not seeded per process, so a run's bucket order is the
 //! same on every host — the standard hasher's is not, which is why no output may depend on either.
 //!
 //! The AIR front end keeps the same hasher for its own interners (`air::ir::intern`); the two
@@ -82,9 +82,13 @@ impl Hasher for FxHasher {
         self.add(v as u64);
     }
 
+    /// The state turned so that its high bits come low. A multiplication carries bits only
+    /// upward, so the state's low bits hold nothing of the last word's high ones, and a table
+    /// takes its bucket from the low bits: keys that end in a `float` constant's bits, whose low
+    /// ones are mostly zero, would share one.
     #[inline]
     fn finish(&self) -> u64 {
-        self.hash
+        self.hash.rotate_left(26)
     }
 }
 
@@ -121,10 +125,10 @@ mod tests {
     fn the_hash_is_fixed() {
         let b: BuildHasherDefault<FxHasher> = BuildHasherDefault::default();
         assert_eq!(b.hash_one(0u64), 0);
-        assert_eq!(b.hash_one(1u64), super::K);
+        assert_eq!(b.hash_one(1u64), super::K.rotate_left(26));
         let mut h = FxHasher::default();
         h.write(b"air.buffer");
-        assert_eq!(h.finish(), 0xa3c5_22f6_ff18_5a7b);
+        assert_eq!(h.finish(), 0xdbfc_6169_ee8f_148b);
     }
 
     /// A power of two apart from its neighbours, a value's low bits are all zero, and a table takes
