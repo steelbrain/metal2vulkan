@@ -5177,8 +5177,10 @@ same colour with the larger mantissas.
   until a later signal; a presenting one is never scheduled and signals nothing, its drawable left
   acquired (see Presenting). Its segments in an earlier submission ran. Where its commands moved
   heap textures from undefined in place, a command buffer of rt's makes those moves in its place,
-  so the next use finds each in its home layout; such a texture's bytes are undefined. Any other
-  failed result, or a failure of that last call of rt's work or of recording its moves, is a loss.
+  so the next use finds each in its home layout; such a texture's bytes are undefined. A texture
+  over a buffer in an image of its own that one was to write whole still holds the buffer's bytes:
+  its next use copies them in. Any other failed result, or a failure of that last call of rt's
+  work or of recording its moves, is a loss.
 - A recording of rt's own command buffers on the submit thread whose `vkCreateCommandPool`,
   `vkAllocateCommandBuffers`, `vkBeginCommandBuffer` or `vkEndCommandBuffer` answers out of host
   or device memory is made again once, from a new begin: the block-maker thread frees every idle

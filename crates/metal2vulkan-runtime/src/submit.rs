@@ -3132,10 +3132,17 @@ impl WorkState {
     /// After a submission that withdrew the command buffers numbered `withdrawn` ([`withdraw`]):
     /// a queue's head among them, whose earlier segments the submission held and whose later ones
     /// are not yet staged, ends `OutOfMemory`, counted, so none of it runs; its staging ends it
-    /// behind its queue's work ([`Fifo::end`]). The others ended in the submission.
-    fn withdrawn(&mut self, core: &Core, withdrawn: &[u64]) {
+    /// behind its queue's work ([`Fifo::end`]). The others ended in the submission. A texture over
+    /// a block no host write reaches whose copy back the group, which wrote `leans`, was to make
+    /// owes its copy in again: that copy back settled it ([`PrivateOvers::wrote`]), and one
+    /// withdrawn never ran. One that did run left the block's bytes the image's, so a copy in is
+    /// one too many there and changes nothing.
+    fn withdrawn(&mut self, core: &Core, withdrawn: &[u64], leans: &Leans) {
         if withdrawn.is_empty() {
             return;
+        }
+        for span in leans.backs() {
+            (self.private_overs).owe(span.block, (span.start, span.end), 0);
         }
         for fifo in &mut self.fifos {
             let Some(entry) = fifo.entries.front_mut() else {
@@ -3502,10 +3509,10 @@ fn pass<'a>(core: &'a Core, mut state: MutexGuard<'a, WorkState>) -> MutexGuard<
         // Scheduled handlers run here, with no lock held, before the submission they are in.
         scheduled(&mut joined);
         core.done.end_all(core, std::mem::take(&mut ended));
-        let withdrawn = submit(core, (earlier, value), alone, uploads, batch);
+        let (withdrawn, leans) = submit(core, (earlier, value), alone, uploads, batch);
         sent = true;
         state = work.lock();
-        state.withdrawn(core, &withdrawn);
+        state.withdrawn(core, &withdrawn, &leans);
     }
     if state.flush > 0 && !sent {
         let (earlier, value) = (state.progress, state.progress + 1);
@@ -3736,15 +3743,16 @@ fn scheduled(joined: &mut Vec<Joined>) {
 /// call fails for want of memory is made again once, from a new begin ([`record::retried`]): an
 /// upload begun for the copies, a hand-over, the moves of a withdrawn command buffer; an upload's
 /// end is not, as earlier calls recorded its commands. Returns the commit numbers of the command
-/// buffers withdrawn.
+/// buffers withdrawn, and what the group wrote ([`WorkState::withdrawn`]).
 fn submit(
     core: &Core,
     (earlier, value): (u64, u64),
     alone: Option<u64>,
     mut uploads: Vec<Upload>,
     batch: Batch,
-) -> Vec<u64> {
+) -> (Vec<u64>, Leans) {
     let Batch {
+        leans,
         mut segments,
         mut finished,
         watch,
@@ -4268,6 +4276,17 @@ fn submit(
             }
         }
     }
+    // A withdrawn command buffer that was to write such a texture whole spared it the copy in it
+    // owed (`WorkState::close`), which it owes again.
+    let wholes = (finished.iter())
+        .filter(|(_, pending, _)| withdrawn.contains(&pending.seq))
+        .flat_map(|(_, pending, _)| &pending.gpu.managed_imaged)
+        .filter(|(_, whole)| *whole);
+    for (texture, _) in wholes {
+        if let Some(buffer) = texture.managed_over() {
+            buffer.over_entries().owe_into(texture.id());
+        }
+    }
     core.done.submitted(
         core,
         complete::Sent { value, held },
@@ -4278,7 +4297,7 @@ fn submit(
     );
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     crate::encoded::at(&core.work.handed_over);
-    withdrawn
+    (withdrawn, leans)
 }
 
 /// The calls of `parts` from the one at `from`, in order ([`call`]), until one fails: that one's

@@ -236,6 +236,11 @@ pub(crate) struct Leans {
 }
 
 impl Leans {
+    /// The bytes the copies back these made of their textures over a buffer wrote.
+    pub(crate) fn backs(&self) -> impl Iterator<Item = Span> + '_ {
+        self.backed.iter().map(|&(span, _)| span)
+    }
+
     /// Whether `later`, an ended segment after these in one submission, leans on the leading copy
     /// for memory these wrote (a texture's own copy back aside): where so, it leads a new group.
     pub(crate) fn conflicts(&self, later: &Overs) -> bool {
@@ -1117,6 +1122,15 @@ impl ManagedOvers {
     pub(crate) fn unpend(&self, texture: u32) {
         if let Some(entry) = lock(&self.entries).iter_mut().find(|e| e.of(texture)) {
             entry.pending = entry.pending.saturating_sub(1);
+        }
+    }
+
+    /// A command buffer that was to write texture `texture` whole, in place of the copy in it owed
+    /// ([`take_into`](Self::take_into)), was withdrawn from its submission: it owes that copy.
+    pub(crate) fn owe_into(&self, texture: u32) {
+        if let Some(entry) = lock(&self.entries).iter_mut().find(|e| e.of(texture)) {
+            entry.into = true;
+            entry.captured = None;
         }
     }
 
