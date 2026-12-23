@@ -9,8 +9,8 @@
 //!   whose memory scope reaches past the simdgroup (the threadgroup's, which MSL before 3.2 gives
 //!   every `simdgroup_barrier`, or the device's) is a threadgroup barrier in every respect here.
 //!   Metal's `mem_flags` order the named memories among the threads of the barrier's memory scope,
-//!   its scope operand in both forms (`Subgroup`, `Workgroup`, compute only, or `Device`, reported
-//!   to the memory-model family as a fence's is; `thread_scope_thread` orders nothing another
+//!   its scope operand in both forms (`Subgroup`, `Workgroup`, a render stage's `Subgroup` too, or
+//!   `Device`, reported to the memory-model family as a fence's is; `thread_scope_thread` orders nothing another
 //!   thread observes, a pure execution barrier). The semantics are the barrier's order with
 //!   `UniformMemory` (`mem_device`), `WorkgroupMemory` (`mem_threadgroup`, and
 //!   `mem_threadgroup_imageblock`: a kernel's explicit imageblock is staged in the threadgroup
@@ -365,7 +365,9 @@ fn select_barrier(
             ThreadScope::Thread => scope,
             ThreadScope::Simdgroup => Scope::Subgroup,
             ThreadScope::Threadgroup if cx.stage.has_workgroup() => Scope::Workgroup,
-            ThreadScope::Threadgroup => return Err(tile_shading()),
+            // A render stage's simdgroup barrier, whose memory scope MSL before 3.2 writes so: the
+            // threads it covers there are its simdgroup's.
+            ThreadScope::Threadgroup => Scope::Subgroup,
             ThreadScope::Device | ThreadScope::AllDevices => {
                 // Under the Vulkan memory model it needs `vulkanMemoryModelDeviceScope`.
                 crate::lower::sync::memory_model::note_device_scope(cx);
