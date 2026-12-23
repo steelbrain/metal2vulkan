@@ -1946,8 +1946,15 @@ exported block, an exported surface in either form, and a Direct3D 11 import.
   accesses of host-coherent memory apart by the byte ("If the device memory was allocated without
   the `VK_MEMORY_PROPERTY_HOST_COHERENT_BIT` set, these guarantees must be made for an extended
   range"), so the loss is the driver's, and since a kernel's plain store has it, no form of the
-  runtime's avoids it. The RTX 2080, RTX 5080, Radeon 780M and lavapipe lost no byte
-  (`tests::line_bytes`). Metal promises the bytes to no program: "Ensure that all changes you
+  runtime's avoids it. The UHD 630 under Windows (Intel's driver 101.2140) does it for a shader's
+  stores alone: in four runs of `tests::line_bytes`, eight command buffers over 64 places at a time,
+  a kernel's stores into a buffer put back 3,690 to 5,656 of the CPU's bytes in each of 16 cases,
+  and a kernel's writes of a texture in place over a buffer 1,333 to 1,763 in each of 8, in Shared
+  memory and host memory's import alike. A blit's copies and fills, a texture copied back over its
+  buffer and a kernel's reads put back none, nor did any write in a line that held none of its
+  bytes. A pass that draws into a texture in place is not measured there, since that driver took
+  none of the test's render targets in place. The RTX 2080, RTX 5080, Radeon 780M and lavapipe lost
+  no byte (`tests::line_bytes`). Metal promises the bytes to no program: "Ensure that all changes you
   schedule on either the CPU or GPU for a resource that uses shared memory complete before
   accessing that resource on the other processor" (`MTLStorageMode.shared`); an Intel UHD Graphics
   630 under macOS 26.7.1 put older values back into the rows' padding of a texture over a buffer
