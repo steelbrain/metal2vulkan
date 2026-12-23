@@ -10,6 +10,9 @@
 //!   Metal's blend of the clamped output over the clear (`PrecisionNote::ExtendedRangeBlend`), its
 //!   two top bits zeros, and in each alpha plane, within one step, Metal's blend of the alpha byte,
 //!   the source read from attachment 1, which holds the varying as the function wrote it;
+//! - a pass that clears a target at colour attachment 6, whose alpha plane is its eighth
+//!   attachment, clears both planes with no draw; one that clears a target at attachment 7 is
+//!   refused as its encoder is made, the alpha plane being the ninth;
 //! - a view of a target in its own format, through no swizzle, at an index of its own, reads the
 //!   target's alpha plane (its bytes through a kernel's read are the target's) and renders it: the
 //!   draw below renders colour 0 through the view, and the target holds the blend; a view through
@@ -208,6 +211,48 @@ mod on_device {
             BlendFactor::OneMinusSourceAlpha,
             over,
         );
+    }
+
+    /// A pass renders the alpha plane of each two-plane target as a colour attachment of its own
+    /// after its colours, up to the last one set. Eight are all a rendering takes on a device
+    /// whose `maxColorAttachments` is 8 (VUID-VkRenderingInfo-colorAttachmentCount-06106), and no
+    /// draw's state is there to refuse the ninth where the pass only clears.
+    #[test]
+    fn every_device_refuses_a_clear_of_a_two_plane_target_past_its_colour_attachments() {
+        let Some(reads) = library(&engine_dir().join("fpv_swizzled_reads.ll")) else {
+            return;
+        };
+        each_device(Label::TwoPlaneCount, |name, _, device| {
+            (device.grant_indices(IndexClass::Texture, 1, 1))
+                .unwrap_or_else(|e| panic!("{name}: {e}"));
+            let target = target(&device, 1);
+            let queue = device.new_command_queue(1).expect("a queue");
+            let clears = |at: usize| {
+                let mut colors = vec![None; at];
+                colors.push(Some(&target));
+                pass(&colors, Some([0.0, 0.0, 0.0, 1.0]))
+            };
+            let command_buffer = queue.command_buffer().expect("a command buffer");
+            let encoder = command_buffer.render_command_encoder(&clears(6));
+            (encoder.unwrap_or_else(|e| panic!("{name}: eight attachments: {e}"))).end_encoding();
+            run(name, &command_buffer);
+            let alpha = plane_bytes(name, &device, &reads, &target);
+            assert_eq!(
+                alpha,
+                vec![255; alpha.len()],
+                "{name}: the eighth attachment"
+            );
+            let command_buffer = queue.command_buffer().expect("a command buffer");
+            match command_buffer.render_command_encoder(&clears(7)) {
+                Err(Error::Unsupported(Gap::RenderPass { .. })) => {}
+                Err(error) => panic!("{name}: nine attachments: {error}"),
+                Ok(encoder) => {
+                    encoder.end_encoding();
+                    panic!("{name}: a pass of nine colour attachments began");
+                }
+            }
+            println!("{name}: a pass of eight colour attachments clears, one of nine is refused");
+        });
     }
 
     #[test]

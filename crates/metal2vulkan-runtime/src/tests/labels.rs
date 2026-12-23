@@ -1505,6 +1505,7 @@ labels! {
     TransientResolveRecorders = "transient_resolve_recorders",
     TransientResolveSecondariesFreed = "transient_resolve_secondaries_freed",
     TransientResolveSecondaryPool = "transient_resolve_secondary_pool",
+    TwoPlaneCount = "two_plane_count",
     TwoPlaneHandleEdge = "two_plane_handle_edge",
     TwoPlaneHeapAlias = "two_plane_heap_alias",
     TwoPlaneHeapTarget = "two_plane_heap_target",
