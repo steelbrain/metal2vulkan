@@ -1,7 +1,7 @@
 //! `vertex-offset-misaligned`: a vertex buffer bound at an offset that is no multiple of its
 //! attribute's alignment.
 //!
-//! One attribute at offset 0 of a layout of stride 4, of each format of [`FETCHES`]: components of
+//! One attribute at offset 0 of a layout of stride 4, of each format of `FETCHES`: components of
 //! 4, 2 and 1 bytes. `setVertexBuffer:offset:atIndex:` binds its buffer at 0 (the control), 1, 2 and
 //! 3. Metal's headers and its feature-set tables give a layout's stride and an attribute's offset an
 //! alignment, and say nothing of the bind's offset; Vulkan forbids a fetch at an address that is no

@@ -12,9 +12,9 @@
 //! texture at slot 0, `icw_held_uint` and `icw_held_int` to the one an argument buffer at buffer 1
 //! holds.
 //!
-//! A texture is 32 texels of one row. Texel `i`'s channel `c` is written [`WORDS`]' word
+//! A texture is 32 texels of one row. Texel `i`'s channel `c` is written `WORDS`' word
 //! `i + 8 c`, wrapping, so each channel takes every word and no two channels of a texel the same.
-//! Every texel holds [`FILL`] before the dispatch, so one the kernel did not reach is recorded.
+//! Every texel holds `FILL` before the dispatch, so one the kernel did not reach is recorded.
 //!
 //! Nothing here can fault a GPU: one compute pass a format, one thread a texel inside it.
 

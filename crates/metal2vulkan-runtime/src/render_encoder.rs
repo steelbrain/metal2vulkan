@@ -442,7 +442,7 @@ impl Facts {
     /// vertex descriptor reads that is not bound; [`Gap::SwizzledReadWrite`];
     /// [`Refusal::TextureUsageAtSlot`];
     /// [`Gap::BicubicTexels`]; [`Gap::StorageElement`];
-    /// [`Limit::LevelElements`](crate::Limit::LevelElements).
+    /// [`Limit::LevelElements`].
     fn find(
         &mut self,
         draws: &Draws,
@@ -3143,9 +3143,9 @@ impl RenderCommandEncoder {
     /// binds.
     ///
     /// Err, binding nothing: as [`set_vertex_sampler_state`](Self::set_vertex_sampler_state);
-    /// [`Limit::DeviceSamplers`](crate::Limit::DeviceSamplers) and [`Error::Vulkan`] as
+    /// [`Limit::DeviceSamplers`] and [`Error::Vulkan`] as
     /// [`Device::new_sampler_state`](crate::Device::new_sampler_state)'s device samplers;
-    /// [`Limit::LodClampVariants`](crate::Limit::LodClampVariants) where every variant
+    /// [`Limit::LodClampVariants`] where every variant
     /// element is held.
     pub fn set_vertex_sampler_state_with_lod_clamps(
         &mut self,

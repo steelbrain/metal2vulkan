@@ -1632,7 +1632,7 @@ fn a_fragment_functions_derivatives_are_fine() {
 /// A derivative of a `half` is a `half`, as Metal's library declares it: the `float` difference a
 /// device computes, which need be no `half`, is read by nothing but its rounding, `fwidth`'s two
 /// among them, on every committed profile. `fwidth`'s sum is the device's 16-bit one, whose
-/// rounding no driver folds, where the device has it.
+/// rounding NVIDIA's driver does not fold, where the device has it.
 #[test]
 fn a_derivative_of_a_half_is_rounded_to_half() {
     const DX_AND_DY: [u32; 2] = [210, 211]; // OpDPdxFine, OpDPdyFine
