@@ -8257,8 +8257,9 @@ cache is answered compile-required on both.
   is of a render pipeline state that, in a stage before the fragments, uses a texture, writes memory
   or reads through something other than its slots, where it starts with an execution of indirect
   commands, and where it writes visibility results. A later draw or execution that
-  needs it ends the rendering once, for a barrier of every stage; the next pass that starts with the
-  same state waits with every stage from its start, for as long as that state lives. The passes that
+  needs it ends the rendering once, for a barrier of every stage, but where a barrier of every stage
+  already stands between the passes before and this one, as after a copy; the next pass that starts
+  with the same state waits with every stage from its start, for as long as that state lives. The passes that
   waited so from their start are counted by cause (`Metrics::early_passes_vertex_texture` and the
   five after it).
   Without unified image layouts it gains nothing: there the end of each pass moves its images home

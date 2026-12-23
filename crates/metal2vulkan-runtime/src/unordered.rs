@@ -113,6 +113,8 @@ pub(crate) struct Unordered {
     /// does, the first `waiting_len`.
     waiting: [(vk::Image, vk::ImageSubresourceRange); INLINE_BARRIERS],
     waiting_len: usize,
+    /// A rendering's writes are among those, and not the moves alone of images it found ordered.
+    behind: bool,
 }
 
 impl Unordered {
@@ -130,12 +132,15 @@ impl Unordered {
     /// visible.
     pub(crate) fn clear(&mut self) {
         (self.memory, self.len, self.waiting_len) = (false, 0, 0);
+        self.behind = false;
     }
 
     /// Whether a stage before the fragments, a kernel or a copy still has to wait for a rendering
-    /// whose images the fragment stages wait for already.
+    /// whose images the fragment stages wait for already. Not for images a barrier before a
+    /// rendering only moved: with nothing unordered then, every earlier command runs before every
+    /// stage already.
     pub(crate) fn waits(&self) -> bool {
-        self.waiting_len > 0
+        self.behind
     }
 
     /// A rendering wrote `range` of `image`, whose memory nothing else reaches. One more image than
@@ -241,6 +246,7 @@ impl Unordered {
             barrier.dst_stage_mask = FRAGMENT_STAGES;
             barrier.dst_access_mask = FRAGMENT_ACCESSES;
         }
+        self.behind |= self.len > 0;
         self.len = 0;
         true
     }
