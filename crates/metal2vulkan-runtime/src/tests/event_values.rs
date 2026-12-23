@@ -188,6 +188,84 @@ fn a_host_wait_is_met_by_a_later_signal_or_by_the_host_value() {
     });
 }
 
+/// While a completed handler of the device's runs and does not return, which holds every round of
+/// the completion side, a host wait on another thread is met by the GPU's signal as it lands: one
+/// begun after the signal was submitted, and one begun before its commit. With the GPU held, a
+/// wait is met by the host's set, and one for a later signal ends false at a loss the consumer
+/// reports. Each ends with the handler still running.
+#[test]
+fn a_host_wait_is_met_while_a_completed_handler_runs() {
+    each_device(Label::EventHostWaitsBesideAHandler, |name, _, device| {
+        let [submitted_first, waited_first, set, never] = [(); 4].map(|()| shared_event(&device));
+        let (parked, signals) = (queue(&device), queue(&device));
+        let (go, goes) = mpsc::channel::<()>();
+        let (runs, running) = mpsc::channel();
+        let holder = parked.command_buffer().expect("a command buffer");
+        (holder.add_completed_handler(move |_| {
+            runs.send(()).expect("the test listens");
+            // Until the test lets it go, or fails.
+            let _ = goes.recv();
+        }))
+        .expect("a handler");
+        holder.commit().expect("a commit");
+        (running.recv_timeout(PATIENCE)).unwrap_or_else(|_| panic!("{name}: the handler runs"));
+        let wait = |event: &SharedEvent| {
+            let (event, (answers, answered)) = (event.clone(), mpsc::channel());
+            std::thread::spawn(move || {
+                let _ = answers.send(event.wait_until_signaled_value(1, PATIENCE));
+            });
+            // Asleep before what ends it comes.
+            std::thread::sleep(Duration::from_millis(50));
+            move |what: &str| match answered.recv_timeout(PATIENCE / 2) {
+                Ok(met) => met.expect("a wait outside a handler"),
+                Err(_) => panic!("{name}: {what}, the handler running"),
+            }
+        };
+
+        let busy = Busy::new(&device);
+        let first = signal(name, &device, &signals, submitted_first.as_event(), 1);
+        let ends = wait(&submitted_first);
+        busy.open();
+        assert!(ends("a signal submitted before the wait"), "{name}");
+
+        let ends = wait(&waited_first);
+        let second = signal(name, &device, &signals, waited_first.as_event(), 1);
+        assert!(ends("a signal committed after the wait began"), "{name}");
+
+        let held = Busy::new(&device);
+        let third = signal(name, &device, &signals, set.as_event(), 1);
+        let ends = wait(&set);
+        set.set_signaled_value(1);
+        assert!(ends("a host's set, the signal held"), "{name}");
+
+        let fourth = signal(name, &device, &signals, never.as_event(), 1);
+        let ends = wait(&never);
+        device.report_loss(crate::DeviceLoss {
+            call: "vkQueuePresentKHR",
+            result: ash::vk::Result::ERROR_DEVICE_LOST,
+            fault: None,
+        });
+        assert!(!ends("a reported loss, the signal held"), "{name}");
+
+        held.open();
+        go.send(()).expect("the handler waits");
+        for command_buffer in [&holder, &first, &second, &third, &fourth] {
+            finished(name, command_buffer);
+        }
+        println!("{name}: four host waits ended beside a handler that ran on");
+        drop((holder, first, second, third, fourth, busy, held));
+        drop((
+            submitted_first,
+            waited_first,
+            set,
+            never,
+            parked,
+            signals,
+            device,
+        ));
+    });
+}
+
 /// Many signals pending at once each stand behind their own submission. One command buffer signals
 /// k · 2^32 for k from 1 to 256, a fill after each so each signal ends a segment of its own, which
 /// the submit thread stages as its queue's room allows: behind the gate the first signals are

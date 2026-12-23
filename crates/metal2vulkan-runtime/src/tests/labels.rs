@@ -531,6 +531,7 @@ labels! {
     EventHostFloor = "event_host_floor",
     EventHostSetBetween = "event_host_set_between",
     EventHostWaits = "event_host_waits",
+    EventHostWaitsBesideAHandler = "event_host_waits_beside_a_handler",
     EventLargestValue = "event_largest_value",
     EventListenerOrder = "event_listener_order",
     EventListeners = "event_listeners",
