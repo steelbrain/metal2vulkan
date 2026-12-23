@@ -464,20 +464,22 @@ fn prelude(
 ) -> Result<Prelude, Error> {
     // The gradients are hoisted only for arms that sample with them: an arm through a nearest
     // pixel sampler fetches and needs none.
-    let hoist = hoist.filter(|_| {
-        arms.iter().any(|(_, s)| {
-            matches!(s, TextureStrategy::Sampling(x) if matches!(
-                x.op,
-                SampleOp::Sample {
-                    lod: Lod::Hoisted,
-                    ..
-                }
-            ))
-        })
+    let device = arms.iter().any(|(_, s)| {
+        matches!(s, TextureStrategy::Sampling(x) if matches!(
+            x.op,
+            SampleOp::Sample {
+                lod: Lod::Hoisted,
+                ..
+            }
+        ))
     });
+    let fetched = arms
+        .iter()
+        .any(|(_, s)| matches!(s, TextureStrategy::ExtendedSample(e) if e.level.implicit()));
+    let hoist = hoist.filter(|_| device || fetched);
     // The hoisted derivatives are the whole bias's, but the device's own sample where the sample
-    // takes no bias, as Metal's sampler takes it.
-    if let Some(h) = &hoist {
+    // takes no bias, as Metal's sampler takes it. An arm the shader filters states its own notes.
+    if let Some(h) = hoist.as_ref().filter(|_| device) {
         if hoist_is_metals(cx, h, ops, samplers)? {
             cx.families.sampler.device_sampling = true;
         } else {
@@ -1097,7 +1099,7 @@ fn select_slot(
     arm: Option<bool>,
 ) -> Result<TextureStrategy, Error> {
     match crate::lower::texture::extended_range(cx, ImageRef::Slot(index))? {
-        Some(form) => select_extended(cx, call, (index, form), sampler),
+        Some(form) => select_extended(cx, call, (index, form), sampler, arm),
         None => select_one(cx, call, ImageRef::Slot(index), sampler, arm)
             .map(|x| TextureStrategy::Sampling(Box::new(x))),
     }
@@ -1133,6 +1135,7 @@ fn select_extended(
     call: Call<'_>,
     (index, form): (u32, crate::metal::format::ExtendedRange),
     sampler: SamplerArg,
+    arm: Option<bool>,
 ) -> Result<TextureStrategy, Error> {
     use super::bicubic::TapAddress;
     use super::extended::{Level, LevelAt, Sample, State};
@@ -1175,6 +1178,7 @@ fn select_extended(
                 _ => None,
             };
             let at = match fragment {
+                true if arm == Some(true) => LevelAt::Hoisted,
                 true => LevelAt::Derived { bias, grad: None },
                 false => LevelAt::Explicit(bias),
             };
@@ -1297,7 +1301,7 @@ fn select_extended(
                         return Err(refused());
                     };
                     // A level from derivatives or gradients is Vulkan's level of detail.
-                    if matches!(at_level, LevelAt::Derived { .. }) {
+                    if at_level.takes_slopes() {
                         cx.precision.insert(PrecisionNote::DeviceSampleLevel);
                     }
                     level = Level::Stated {
@@ -1337,7 +1341,7 @@ fn select_extended(
                 let plane = form.linear_padded_plane() && shape.dim == ImageDim::D2 && !shape.array;
                 if gather.is_none() && plane && !matches!(at_level, LevelAt::Explicit(None)) {
                     level = Level::Filter { at: at_level };
-                    if matches!(at_level, LevelAt::Derived { .. }) {
+                    if at_level.takes_slopes() {
                         cx.precision.insert(PrecisionNote::DeviceSampleLevel);
                     }
                 }
@@ -1350,7 +1354,7 @@ fn select_extended(
                     };
                     // A level from derivatives or gradients is Vulkan's level of detail, where
                     // the word states a mip filter.
-                    if matches!(at_level, LevelAt::Derived { .. }) {
+                    if at_level.takes_slopes() {
                         cx.precision.insert(PrecisionNote::DeviceSampleLevel);
                     }
                 }
@@ -1445,6 +1449,11 @@ fn select_extended(
         half,
         result: cx.lowered_repr(Value::Inst(at), inst.ty)?,
     };
+    if sample.level.implicit() {
+        let value = id(cx, Value::Inst(at))?;
+        cx.tangled.insert(value);
+        cx.derivatives.insert(value);
+    }
     // Its routine, counted once in the module (`routine::Extended`).
     super::routine::note_extended(&mut cx.families.sampler, &sample);
     Ok(TextureStrategy::ExtendedSample(Box::new(sample)))

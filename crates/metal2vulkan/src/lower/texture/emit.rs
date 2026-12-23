@@ -80,7 +80,9 @@ pub(super) fn value(
             slice(cx, fb, sl)?;
             return Ok(None);
         }
-        TextureStrategy::ExtendedSample(e) => crate::lower::sampler::extended::emit(cx, fb, e)?,
+        TextureStrategy::ExtendedSample(e) => {
+            crate::lower::sampler::extended::emit(cx, fb, e, grads)?
+        }
         TextureStrategy::AbsentArgument(a) => {
             return Ok(null_value(cx, fb, &a.value)?.first().copied());
         }

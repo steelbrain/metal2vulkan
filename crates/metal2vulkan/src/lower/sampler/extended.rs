@@ -331,6 +331,36 @@ pub enum LevelAt {
         bias: Option<ValueId>,
         grad: Option<(ValueId, ValueId)>,
     },
+    /// An implicit level in an arm of a switch-at-use, whose bias the gradients the switch hoisted
+    /// (`super::Hoist`) hold: their level of detail.
+    Hoisted,
+}
+
+impl LevelAt {
+    /// Whether the level is Vulkan's level of detail, from derivatives or gradients.
+    pub(super) fn takes_slopes(self) -> bool {
+        matches!(self, LevelAt::Derived { .. } | LevelAt::Hoisted)
+    }
+
+    /// Whether the fragment's implicit derivatives give it, at the sample or before its switch.
+    fn implicit(self) -> bool {
+        matches!(self, LevelAt::Derived { grad: None, .. } | LevelAt::Hoisted)
+    }
+}
+
+impl Level {
+    /// Where the level comes from, `None` for the base level.
+    pub(super) fn at(self) -> Option<LevelAt> {
+        match self {
+            Level::Base => None,
+            Level::Stated { at, .. } | Level::Word { at, .. } | Level::Filter { at } => Some(at),
+        }
+    }
+
+    /// Whether the fragment's implicit derivatives choose the level.
+    pub(super) fn implicit(self) -> bool {
+        self.at().is_some_and(LevelAt::implicit)
+    }
 }
 
 /// The plane axes a 2D texture's sample reads (a 3D texture's read three: [`Sample::axes`]).
@@ -374,12 +404,7 @@ impl Sample {
     /// own words the module counts once, [`body_words`](Self::body_words)), a level from
     /// derivatives or gradients, and the status composite.
     pub(crate) fn words(&self) -> u32 {
-        let derived = match self.level {
-            Level::Stated { at, .. } | Level::Word { at, .. } | Level::Filter { at } => {
-                matches!(at, LevelAt::Derived { .. })
-            }
-            Level::Base => false,
-        };
+        let derived = self.level.at().is_some_and(LevelAt::takes_slopes);
         super::routine::CALL_WORDS + if derived { DERIVED_WORDS } else { 0 } + 16
     }
 
@@ -506,17 +531,16 @@ pub(crate) fn emit(
     cx: &mut EmitCx<'_>,
     fb: &mut FunctionBuilder<'_>,
     e: &Sample,
+    grads: Option<(SValue, SValue)>,
 ) -> BResult<SValue> {
     let coord = cx.operand(fb, e.coord)?;
     let layer = match e.layer {
         Some(l) => Some(cx.operand(fb, l)?),
         None => None,
     };
-    let level = match e.level {
-        Level::Base => None,
-        Level::Stated { at, .. } | Level::Word { at, .. } | Level::Filter { at } => {
-            Some(level_at(cx, fb, e, coord, at)?)
-        }
+    let level = match e.level.at() {
+        None => None,
+        Some(at) => Some(level_at(cx, fb, e, (coord, grads), at)?),
     };
     // A constant texel offset is the call's value, so the samples at every offset call one
     // routine.
@@ -558,7 +582,7 @@ fn level_at(
     cx: &mut EmitCx<'_>,
     fb: &mut FunctionBuilder<'_>,
     e: &Sample,
-    coord: SValue,
+    (coord, grads): (SValue, Option<(SValue, SValue)>),
     at: LevelAt,
 ) -> BResult<SValue> {
     let t = Tys::new(fb)?;
@@ -582,6 +606,13 @@ fn level_at(
                 None => None,
             };
             derived_level(fb, &t, (e.axes() as u8, img), grad, bias)
+        }
+        LevelAt::Hoisted => {
+            let Some(grad) = grads else {
+                return Err(cx.fail("a hoisted level without its switch's gradients"));
+            };
+            let (_, img) = crate::lower::texture::slot_image(cx, fb, e.texture)?;
+            derived_level(fb, &t, (e.axes() as u8, img), grad, None)
         }
     }
 }
