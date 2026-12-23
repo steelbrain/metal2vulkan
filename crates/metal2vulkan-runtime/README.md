@@ -511,22 +511,25 @@ in its memory.
   places in a spilled block is still its second copy, so `did_modify_range` and a GPU write keep
   Metal's two-copy rule.
 - The consumer's host-memory limit, `DeviceOptions::host_memory_limit`, bounds the bytes the
-  runtime holds in host memory for the pool's Shared allocations and for Private memory that
-  spilled out of the Private type, a block's allocation or a texture's own (`Gauges::host_bytes`),
-  on every device. Each call of such an allocation takes its bytes in one atomic step before the
+  runtime holds in host memory (`Gauges::host_bytes`): the pool's Shared allocations and Private
+  memory, a block's allocation or a texture's own, where the device's memory is the host's
+  (`Device::has_unified_memory`: an integrated or CPU device) or where it spilled out of the
+  Private type. Each call of such an allocation takes its bytes in one atomic step before the
   driver is called and gives them back where it fails, and the allocation's free gives them back;
   a call that would take them past the limit is `Limit::HostMemory`, refused before the driver
-  is called. A Shared allocation so refused first has the pool free its idle allocations and is
-  made once more where a free ended, as for want of memory (above); a Private allocation meets
-  the limit only on its spill, once its own type is out of device memory, and a texture block
-  whose spill it refuses is no texture block, so the texture takes memory of its own, which
-  spills under the same limit. A make ahead of need that the limit refuses is not made and does
+  is called. An allocation so refused first has the pool free its idle allocations and is
+  made once more where a free ended, as for want of memory (above); it waits for no work in
+  flight, a texture's no more than a buffer's. On a device without unified memory a Private
+  allocation meets the limit only on its spill, once its own type is out of device memory. A
+  texture block the limit refuses is no texture block, so the texture takes memory of its own,
+  under the same limit. A make ahead of need that the limit refuses is not made and does
   not mark its class failed: the block-maker thread makes it once the charge falls below what it
   met, or after the class's next take or give-back. Outside the limit: the staging regions (16 MiB
   each, at most four) of copies between textures and the CPU (`replace_region` and `get_bytes` have no failure in
-  Metal), the parameter ring's blocks, the zero source, imported and
-  exported memory, and Private memory in the Private type, which is host memory too on an
-  integrated or CPU device.
+  Metal), the parameter ring's blocks, the zero source, indirect commands' preprocess memory,
+  imported and exported memory, a memoryless texture's lazily allocated memory, and Private memory
+  in the Private type of a device without unified memory. On an integrated GPU whose Private type
+  lies in memory set aside for it at boot, that memory counts too.
 - Every `VkDeviceMemory` the runtime holds counts against the device's `maxMemoryAllocationCount`:
   each block (texture blocks among them), each imported block, each texture's own allocation, each
   staging region, the parameter ring's blocks and the zero source. Vulkan leaves an

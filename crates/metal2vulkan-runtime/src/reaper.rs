@@ -247,12 +247,8 @@ impl Reaper {
 /// The image bound to it is destroyed.
 pub(crate) unsafe fn free_backing(core: &Core, backing: Backing) {
     match backing {
-        Backing::Own(memory, bytes, spilled) => {
-            let loose = Loose::Texture {
-                memory,
-                bytes,
-                spilled,
-            };
+        Backing::Own(memory, took) => {
+            let loose = Loose::Texture { memory, took };
             // SAFETY: the caller's contract: no work uses the memory, and its image is destroyed.
             unsafe { core.pool.give_back_loose(loose) };
         }

@@ -975,6 +975,8 @@ struct Allocation {
     mapping: Option<Mapping>,
     device_local: bool,
     spilled: bool,
+    /// The host charge its making took ([`allocate_spilling`]), which its free gives back.
+    charged: u64,
     /// Bytes no block holds.
     free: Ranges,
     /// Its blocks handed out and not yet given back to the pool.
@@ -1349,15 +1351,45 @@ pub(crate) enum Cause {
     OverBound,
 }
 
+/// What an allocation took ([`allocate_spilling`]), kept with it, so its free gives back the same.
+#[derive(Clone, Copy)]
+pub(crate) struct Took {
+    /// Its bytes.
+    pub(crate) bytes: u64,
+    /// They lie in another type than its class's: Private memory that spilled.
+    pub(crate) spilled: bool,
+    /// Its part of the host charge ([`Gauges::host_bytes`](crate::Gauges::host_bytes)): its bytes
+    /// where they are the host's ([`holds_host_memory`]), else 0.
+    pub(crate) charged: u64,
+}
+
+impl Took {
+    /// The gauges of a texture's own allocation rise as it is made; its host charge rose already.
+    pub(crate) fn texture_made(self, counters: &Counters) {
+        counters.rise_by(Gauge::TextureOwnBytes, self.bytes);
+        if self.spilled {
+            counters.rise_by(Gauge::SpilledBytes, self.bytes);
+        }
+    }
+
+    /// The gauges of a texture's own allocation fall once it is freed, its host charge with them.
+    pub(crate) fn texture_freed(self, counters: &Counters) {
+        counters.fall(Gauge::Blocks);
+        counters.fall_by(Gauge::TextureOwnBytes, self.bytes);
+        if self.spilled {
+            counters.fall_by(Gauge::SpilledBytes, self.bytes);
+        }
+        counters.fall_by(Gauge::HostBytes, self.charged);
+    }
+}
+
 /// Memory of its own that an object of another thread held, given back for the block-maker thread
 /// to free in the form of every free it makes ([`free`]), its gauges falling after the free.
 pub(crate) enum Loose {
-    /// A texture's or a shadow's image-dedicated allocation (`crate::texture::Backing::Own`) of
-    /// `bytes`, `spilled` of them in a spill type.
+    /// A texture's or a shadow's image-dedicated allocation (`crate::texture::Backing::Own`).
     Texture {
         memory: vk::DeviceMemory,
-        bytes: u64,
-        spilled: u64,
+        took: Took,
     },
     /// A surface plane's import (`crate::texture::Backing::Import`) of `bytes`.
     SurfaceImport {
@@ -1388,8 +1420,8 @@ impl Loose {
     /// [`Gauges::unfreed_bytes`](crate::Gauges::unfreed_bytes) from its give-back to its free.
     fn bytes(&self) -> u64 {
         match self {
-            Loose::Texture { bytes, .. }
-            | Loose::SurfaceImport { bytes, .. }
+            Loose::Texture { took, .. } => took.bytes,
+            Loose::SurfaceImport { bytes, .. }
             | Loose::Preprocess { bytes, .. }
             | Loose::RingBlock { bytes, .. } => *bytes,
             // Its pages are the dma-buf import's, counted there.
@@ -2476,6 +2508,7 @@ impl Pool {
                 mapping: None,
                 device_local: true,
                 spilled: false,
+                charged: 0,
                 free: Ranges::new(ALLOCATION_LEN),
                 live: 0,
                 placed: 0,
@@ -4090,8 +4123,8 @@ fn make_internal(core: &Arc<Core>, internal: Internal) {
 /// idle allocations gives back: device memory; for a Shared allocation host memory too, its memory
 /// being the host's; room under the device's count of allocations
 /// ([`Limit::MemoryAllocations`]), which an idle allocation counts against; or room under the
-/// consumer's host-memory limit ([`Limit::HostMemory`]), which an idle Shared allocation's bytes
-/// count against.
+/// consumer's host-memory limit ([`Limit::HostMemory`]), which an idle allocation's bytes count
+/// against where they are the host's ([`holds_host_memory`]).
 fn short(class: MemoryClass, error: &Error) -> bool {
     match error {
         Error::Vulkan { result, .. } => {
@@ -4104,6 +4137,16 @@ fn short(class: MemoryClass, error: &Error) -> bool {
         ),
         _ => false,
     }
+}
+
+/// Whether an allocation of `class` in memory type `index`, `spilled` where that is not its class's
+/// own, holds the host's memory, so its bytes count against the consumer's host-memory limit: a
+/// Shared one and a spilled one, and on a device whose memory is the host's
+/// ([`Core::unified_memory`], rule 2's query of Vulkan's device type) every one but a lazily
+/// allocated type's, whose pages the driver commits only where it must.
+fn holds_host_memory(core: &Core, class: MemoryClass, index: u32, spilled: bool) -> bool {
+    let lazy = core.lazily_allocated & (1 << index) != 0;
+    class == MemoryClass::Shared || spilled || (core.unified_memory() && !lazy)
 }
 
 /// Takes `bytes` more of the host charge ([`Gauges::host_bytes`](crate::Gauges::host_bytes)) where
@@ -4128,8 +4171,8 @@ fn charge_host(core: &Core, bytes: u64) -> Result<(), Error> {
 
 /// `call`, one `vkAllocateMemory` of memory that `class` says is the device's or the host's, made
 /// once more where it fails for want of memory (out of device memory, a Shared allocation's out of
-/// host memory too, the device's count of allocations reached, or a Shared allocation's refused by
-/// the consumer's host-memory limit) and a free of the pool's gives some back. The pool's idle
+/// host memory too, the device's count of allocations reached, or the consumer's host-memory limit
+/// refused it) and a free of the pool's gives some back. The pool's idle
 /// allocations whose work completed are freed first, at once, on this thread
 /// ([`free_idle_inline`]), with the memory given back that waits for nothing: each class's reserve
 /// stays, and no work is waited for, so memory that work in flight holds is not given back. Then
@@ -4141,11 +4184,11 @@ fn charge_host(core: &Core, bytes: u64) -> Result<(), Error> {
 /// is the answer. Where none did, no second call is made. The caller holds neither the pool's lock
 /// nor the work lock, nor the lock of the idle preprocess regions or the parameter ring, which that
 /// free takes.
-pub(crate) fn allocate_retried(
+pub(crate) fn allocate_retried<T>(
     core: &Core,
     class: MemoryClass,
-    mut call: impl FnMut() -> Result<vk::DeviceMemory, Error>,
-) -> Result<vk::DeviceMemory, Error> {
+    mut call: impl FnMut() -> Result<T, Error>,
+) -> Result<T, Error> {
     // The frees done before the first call: one that ends after it gives this call its second.
     let done = core.pool.frees_done();
     let result = call();
@@ -4170,14 +4213,13 @@ pub(crate) fn allocate_retried(
 /// [`allocate`] of `info` in its own type, the first, and for Private memory, where that type is
 /// out of device memory, of each other type `bits` allows in the device's order until one is not:
 /// the spill the plan decided, on the allocation's own error and never a budget poll. Returns the
-/// memory and whether it spilled. Each call is counted at `site`, where it names one.
+/// memory and what it took. Each call is counted at `site`, where it names one.
 ///
-/// A call of a Shared allocation, and a spill's call, holds host memory: each such call takes
-/// `bytes`, the allocation's bytes in its gauges, more of the host charge before the driver is
-/// called, where the charge stays within the consumer's limit ([`charge_host`]), and gives them
-/// back where it fails; the allocation's free gives them back once it is made. A Private
-/// allocation in its own type takes none. A spill's call the limit refuses ends the walk, as the
-/// call of every type after it would take the same bytes, and its refusal
+/// A call for the host's memory ([`holds_host_memory`]) takes `bytes`, the allocation's bytes in
+/// its gauges, more of the host charge before the driver is called, where the charge stays within
+/// the consumer's limit ([`charge_host`]), and gives them back where it fails; the allocation's
+/// free gives them back once it is made ([`Took::charged`]). A call the limit refuses ends the
+/// walk, as the call of every type after it would take the same bytes, and its refusal
 /// ([`Limit::HostMemory`]) is the allocation's answer.
 ///
 /// Where the first call fails for want of memory it is made once more after a free of the pool's
@@ -4194,8 +4236,8 @@ pub(crate) unsafe fn allocate_spilling(
     info: &vk::MemoryAllocateInfo<'_>,
     bytes: u64,
     site: Option<Site>,
-) -> Result<(vk::DeviceMemory, bool), Error> {
-    let out = |result: &Result<vk::DeviceMemory, Error>| {
+) -> Result<(vk::DeviceMemory, Took), Error> {
+    let out = |result: &Result<(vk::DeviceMemory, Took), Error>| {
         result.as_ref().is_err_and(Error::is_out_of_device_memory)
     };
     let first = info.memory_type_index;
@@ -4207,11 +4249,11 @@ pub(crate) unsafe fn allocate_spilling(
     // A call of `info`, a spill's or one in the first type: its host charge taken first, and
     // given back where the allocation fails.
     let call = |info: &vk::MemoryAllocateInfo<'_>, spill: bool| {
-        let charge = match class == MemoryClass::Shared || spill {
+        let charged = match holds_host_memory(core, class, info.memory_type_index, spill) {
             true => bytes,
             false => 0,
         };
-        charge_host(core, charge)?;
+        charge_host(core, charged)?;
         // The device tests' full device fails the first type before the driver is called.
         #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
         let failed = (!spill).then(|| core.fails_first(class)).flatten();
@@ -4223,13 +4265,18 @@ pub(crate) unsafe fn allocate_spilling(
             None => unsafe { allocate(&core.device, &core.counters, max, info, site) },
         };
         if made.is_err() {
-            core.counters.fall_by(Gauge::HostBytes, charge);
+            core.counters.fall_by(Gauge::HostBytes, charged);
         }
-        made
+        let took = Took {
+            bytes,
+            spilled: spill,
+            charged,
+        };
+        made.map(|memory| (memory, took))
     };
     let mut result = allocate_retried(core, class, || call(info, false));
     if class == MemoryClass::Shared {
-        return result.map(|memory| (memory, false));
+        return result;
     }
     for index in (0..u32::BITS).filter(|&index| index != first && bits & (1 << index) != 0) {
         if !out(&result) {
@@ -4238,11 +4285,8 @@ pub(crate) unsafe fn allocate_spilling(
         let mut next = *info;
         next.memory_type_index = index;
         result = call(&next, true);
-        if let Ok(memory) = result {
-            return Ok((memory, true));
-        }
     }
-    result.map(|memory| (memory, false))
+    result
 }
 
 /// `vkAllocateMemory`, every allocation the runtime makes: one more live allocation in
@@ -4341,7 +4385,7 @@ fn make_allocation(
     let bits = requirements.memory_type_bits;
     // SAFETY: the floor chose the memory type for buffers of this usage on this device, and
     // `bufferDeviceAddress` is enabled; a spill takes a type the buffer's requirements allow.
-    let (memory, spilled) =
+    let (memory, took) =
         match unsafe { allocate_spilling(core, class, bits, &allocate_info, len, site) } {
             Ok(made) => made,
             Err(error) => {
@@ -4359,8 +4403,9 @@ fn make_allocation(
         opaque: Opaque::default(),
         len,
         mapping: None,
-        device_local: !spilled && core.device_local & (1 << core.memory_type(class)) != 0,
-        spilled,
+        device_local: !took.spilled && core.device_local & (1 << core.memory_type(class)) != 0,
+        spilled: took.spilled,
+        charged: took.charged,
         free: Ranges::new(len),
         live: 0,
         placed: 0,
@@ -4381,7 +4426,7 @@ fn make_allocation(
         (core.counters).remade_after_free(class == MemoryClass::Shared);
     }
     core.counters.rise_by(class.allocation_gauge(), len);
-    if spilled {
+    if took.spilled {
         core.counters.rise_by(Gauge::SpilledBytes, len);
     }
     // SAFETY: the memory is of a type the buffer's requirements allow, at least their size, and
@@ -4958,19 +5003,10 @@ fn bound(_: &Core, _: &Memory) -> bool {
 unsafe fn free_loose(core: &Core, loose: Loose) {
     let counters = &core.counters;
     match loose {
-        Loose::Texture {
-            memory,
-            bytes,
-            spilled,
-        } => {
+        Loose::Texture { memory, took } => {
             // SAFETY: the caller's.
             unsafe { free(&core.device, memory) };
-            counters.fall(Gauge::Blocks);
-            counters.fall_by(Gauge::TextureOwnBytes, bytes);
-            counters.fall_by(Gauge::SpilledBytes, spilled);
-            // The host charge of a spilled one ([`allocate_spilling`]); one in the Private type
-            // took none.
-            counters.fall_by(Gauge::HostBytes, spilled);
+            took.texture_freed(counters);
         }
         Loose::SurfaceImport { memory, bytes } => {
             // SAFETY: the caller's.
@@ -5052,10 +5088,7 @@ fn free_allocation(core: &Core, allocation: Allocation) {
     if allocation.spilled {
         core.counters.fall_by(Gauge::SpilledBytes, allocation.len);
     }
-    // The host charge its making took ([`allocate_spilling`]).
-    if allocation.class == MemoryClass::Shared || allocation.spilled {
-        core.counters.fall_by(Gauge::HostBytes, allocation.len);
-    }
+    (core.counters).fall_by(Gauge::HostBytes, allocation.charged);
 }
 
 /// As the device is quiesced, its threads ended and every command buffer retired: frees the

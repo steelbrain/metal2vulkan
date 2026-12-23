@@ -1,7 +1,8 @@
 //! The consumer's host-memory limit (`DeviceOptions::host_memory_limit`), under a device cfg on
 //! every device of the cfg's kind: the bytes the runtime holds in host memory that count against
-//! it, the pool's Shared allocations and the Private memory spilled out of the Private type
-//! (`Gauges::host_bytes`, their sum once no allocation is being made), stay within it. Each take
+//! it (`Gauges::host_bytes`), the pool's Shared allocations and its Private memory where the
+//! device's memory is the host's (`Device::has_unified_memory`) or where it spilled out of the
+//! Private type, their sum once no allocation is being made, stay within it. Each take
 //! below is longer than a unit, so it makes an allocation of its own on the test's thread, unless
 //! it says otherwise; (a) to (d) hold the block-maker thread's makes ahead of need
 //! (`Pool::hold_ahead`), so the charge moves with the test's takes and frees alone, and every test
@@ -14,24 +15,36 @@
 //! - (b) On the tests' full device (`Stands::fail_private`), a Private take that spills one granule
 //!   past the limit is `Limit::HostMemory`; one that spills to the limit is made, not
 //!   device-local. A device whose buffers take no other memory type (lavapipe's one) spills
-//!   nothing, and the test says so.
+//!   nothing, and the test says so. With unified memory the refusal comes before the Private type
+//!   is asked.
 //! - (c) With no limit, a Shared take one granule past where (a)'s limit stands is made, its bytes
 //!   counted.
 //! - (d) Shared takes until the limit refuses one: a Private take in its own type before them takes
-//!   none of the charge, the charge never passes the limit, the refusal comes at the take the
+//!   its bytes of the charge with unified memory and none without, the charge never passes the limit, the refusal comes at the take the
 //!   limit no longer holds, and once every block is freed the charge is `held` again.
 //! - (e) The block-maker thread's make ahead of need that the limit refuses is not made, nothing
 //!   marks its class failed, and the thread finishes its pass: it does not try again while the
 //!   charge stands. Once the block that held the charge is given back and freed, the thread makes
 //!   it. Where the device spills (the tests' full device), that block is a spilled Private one, so
 //!   the Shared class sees no take or give-back between its refused make and the one that goes.
+//! - (f) In both forms of a device (its own, and the view of a device without unified memory): a
+//!   Private take one granule past the limit is refused as (a)'s where the memory is the host's,
+//!   and made uncharged where it is not.
+//! - (g) In both forms, with 12 MiB left under the limit and no unit of the pool free: a texture of
+//!   8 MiB is made where the memory is the host's, in memory of its own as a texture block would
+//!   pass the limit, and charged; a second is `Limit::HostMemory`; the first's drop gives its
+//!   charge back. Where the memory is not the host's both are made uncharged.
 
 use crate::memory::GRANULE;
 use crate::tests::command::on_device::{
-    each_device, each_device_with, stocked, within, Stocked, PATIENCE,
+    each_device, each_device_in_both_forms_with, each_device_with, stocked, within, Stocked,
+    PATIENCE,
 };
 use crate::tests::labels::Label;
-use crate::{Block, Device, DeviceOptions, Error, Gauges, Limit, MemoryClass};
+use crate::{
+    Block, Device, DeviceOptions, Error, Gauges, Limit, MemoryClass, PixelFormat,
+    TextureDescriptor, TextureType, TextureUsage,
+};
 use std::sync::atomic::Ordering::Relaxed;
 use std::time::Instant;
 
@@ -63,10 +76,15 @@ fn settle<'a>(name: &str, device: &'a Device) -> Stocked<'a> {
 /// The charge, checked against the gauges it is the sum of.
 fn charge(name: &str, device: &Device) -> u64 {
     let gauges = device.counters().gauges();
+    let private = match device.has_unified_memory() {
+        true => gauges.private_allocation_bytes + gauges.texture_own_bytes,
+        false => gauges.spilled_bytes,
+    };
     assert_eq!(
         gauges.host_bytes,
-        gauges.shared_allocation_bytes + gauges.spilled_bytes,
-        "{name}: the charge is the Shared allocations' bytes and the spilled bytes: {gauges:?}"
+        gauges.shared_allocation_bytes + private,
+        "{name}: the charge is the Shared allocations' bytes and the Private ones the host holds: \
+         {gauges:?}"
     );
     gauges.host_bytes
 }
@@ -201,17 +219,27 @@ fn a_spill_past_the_host_limit_is_refused_and_one_to_it_is_made() {
         // Every call of the Private type fails out of device memory from here.
         core.stands.fail_private.store(u32::MAX, Relaxed);
         let past = device.take_block(MemoryClass::Private, room + GRANULE);
-        if matches!(&past, Err(error) if error.is_out_of_device_memory()) {
-            core.stands.fail_private.store(0, Relaxed);
-            moved_nothing(name, &device, &before);
-            println!("host limit: {name}: a Private block spills: false");
-            return;
+        let spills = !matches!(&past, Err(error) if error.is_out_of_device_memory());
+        if spills {
+            let what = "a Private take that spills one granule past the limit";
+            refused(name, &device, what, past, held, room + GRANULE);
         }
-        let what = "a Private take that spills one granule past the limit";
-        refused(name, &device, what, past, held, room + GRANULE);
         moved_nothing(name, &device, &before);
-        let at = take(name, &device, MemoryClass::Private, room);
+        let at = device.take_block(MemoryClass::Private, room);
         core.stands.fail_private.store(0, Relaxed);
+        let at = match at {
+            Ok(at) => at,
+            Err(error) if error.is_out_of_device_memory() => {
+                moved_nothing(name, &device, &before);
+                println!("host limit: {name}: a Private block spills: false");
+                return;
+            }
+            Err(error) => panic!("{name}: a spill to the limit: {error}"),
+        };
+        assert!(
+            spills,
+            "{name}: one length spills and a longer one does not"
+        );
         assert!(!at.device_local, "{name}: the block at the limit spilled");
         assert_eq!(
             charge(name, &device),
@@ -246,23 +274,24 @@ fn with_no_host_limit_a_take_past_where_it_would_stand_is_made() {
 }
 
 /// (d) Shared takes until the limit refuses one: the charge stays within the limit, a Private take
-/// in its own type takes none of it, and every free gives it back.
+/// in its own type takes its bytes of it with unified memory and none without, and every free gives
+/// it back.
 #[test]
 fn the_host_charge_stays_within_the_limit_and_comes_back_once_freed() {
     each_device_with(Label::HostLimitFill, limited, |name, _, device| {
         let _stocked = settle(name, &device);
         let held = charge(name, &device);
         let len = 2 * MemoryClass::Shared.block_len();
-        let holds = room(name, held) / len;
         let private = take(name, &device, MemoryClass::Private, len);
+        let start = charge(name, &device);
         if private.device_local {
             assert_eq!(
-                charge(name, &device),
-                held,
-                "{name}: a Private block in its own type takes no charge"
+                start,
+                held + len * u64::from(device.has_unified_memory()),
+                "{name}: the charge of a Private block in its own type"
             );
         }
-        let start = charge(name, &device);
+        let holds = (LIMIT - start) / len;
         let mut blocks = vec![private];
         let mut shared = 0;
         let refusal = loop {
@@ -374,5 +403,103 @@ fn a_make_ahead_of_need_the_host_limit_refuses_is_made_once_the_charge_falls() {
             held + long
         );
         free_back(name, &device, units, held);
+    });
+}
+
+/// (f) A Private take one granule past the limit is refused before the driver is called where the
+/// device's memory is the host's, and made uncharged where it is not.
+#[test]
+fn a_private_take_past_the_host_limit_is_refused_where_the_memory_is_the_host_s() {
+    let test = Label::HostLimitPrivate;
+    each_device_in_both_forms_with(test, limited, |name, _, device| {
+        let _stocked = settle(name, &device);
+        let held = charge(name, &device);
+        let room = room(name, held);
+        let before = device.counters().gauges();
+        let past = device.take_block(MemoryClass::Private, room + GRANULE);
+        if device.has_unified_memory() {
+            let what = "a Private take one granule past the limit";
+            refused(name, &device, what, past, held, room + GRANULE);
+            moved_nothing(name, &device, &before);
+            let at = take(name, &device, MemoryClass::Private, room);
+            assert_eq!(charge(name, &device), LIMIT, "{name}: the charge");
+            println!("host limit: {name}: a Private take past the limit refused, one to it made");
+            free_back(name, &device, vec![at], held);
+        } else {
+            let past = past.unwrap_or_else(|error| panic!("{name}: a Private take: {error}"));
+            if past.device_local {
+                assert_eq!(charge(name, &device), held, "{name}: no charge");
+            }
+            println!("host limit: {name}: a Private take past the limit made, uncharged");
+            free_back(name, &device, vec![past], held);
+        }
+    });
+}
+
+/// (g) A texture's memory is charged as a block's: with less than a texture block left under the
+/// limit a texture that fits takes memory of its own, the next is refused, and the charge comes
+/// back.
+#[test]
+fn a_texture_past_the_host_limit_is_refused_where_the_memory_is_the_host_s() {
+    const TEXTURE: u64 = 8 << 20;
+    let test = Label::HostLimitTextures;
+    each_device_in_both_forms_with(test, limited, |name, _, device| {
+        let _stocked = settle(name, &device);
+        let held = charge(name, &device);
+        let unified = device.has_unified_memory();
+        // The stocked unit, then all the limit has left but 12 MiB.
+        let unit = MemoryClass::Private.block_len();
+        let left = TEXTURE + TEXTURE / 2;
+        assert!(left < unit, "{name}: a texture block would pass the limit");
+        let mut blocks = vec![take(name, &device, MemoryClass::Private, unit)];
+        assert!(
+            !device.core().pool.stocked(MemoryClass::Private),
+            "{name}: a Private unit left free"
+        );
+        let long = room(name, charge(name, &device)) - left;
+        blocks.push(take(name, &device, MemoryClass::Private, long));
+        let before = device.counters().gauges();
+        let mut d =
+            TextureDescriptor::new(TextureType::Type2D, PixelFormat::RGBA8Unorm, 2048, 1024);
+        d.usage = TextureUsage::RENDER_TARGET;
+        let first = (device.new_texture_for_views(&d))
+            .unwrap_or_else(|error| panic!("{name}: a texture within the limit: {error}"));
+        let after = device.counters().gauges();
+        let second = device.new_texture_for_views(&d);
+        if unified {
+            assert_eq!(
+                before.host_bytes,
+                LIMIT - left,
+                "{name}: the charge left 12 MiB"
+            );
+            let own = after.texture_own_bytes - before.texture_own_bytes;
+            assert!(own >= TEXTURE, "{name}: {own} bytes of the texture's own");
+            assert_eq!(charge(name, &device), before.host_bytes + own, "{name}");
+            match second {
+                Err(Error::Limit(Limit::HostMemory { limit, held, len })) => assert_eq!(
+                    (limit, held, len),
+                    (LIMIT, before.host_bytes + own, own),
+                    "{name}: the refusal's limit, charge and length"
+                ),
+                Err(error) => panic!("{name}: the second texture: {error}"),
+                Ok(_) => panic!("{name}: the second texture went past the limit"),
+            }
+        } else {
+            let second = second.unwrap_or_else(|error| panic!("{name}: a texture: {error}"));
+            let gauges = device.counters().gauges();
+            assert_eq!(
+                gauges.host_bytes - before.host_bytes,
+                gauges.spilled_bytes - before.spilled_bytes,
+                "{name}: the textures' charge"
+            );
+            drop(second);
+        }
+        println!("host limit: {name}: a texture past the limit refused: {unified}");
+        drop(first);
+        // The charge is the last of the gauges a texture's free lowers.
+        within("the textures' memory freed", || {
+            device.counters().gauges().host_bytes == before.host_bytes
+        });
+        free_back(name, &device, blocks, held);
     });
 }

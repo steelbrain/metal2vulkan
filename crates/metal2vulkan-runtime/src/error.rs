@@ -3382,12 +3382,13 @@ pub enum Limit {
     },
     /// An allocation that would take the bytes the runtime holds in host memory past the
     /// consumer's limit, refused before the driver is called: an allocation of the pool's Shared
-    /// memory, or one of Private memory spilling out of the Private memory type, a block's or a
-    /// texture's own ([`Gauges::host_bytes`](crate::Gauges::host_bytes),
+    /// memory, or one of Private memory, a block's or a texture's own, on a device with unified
+    /// memory ([`Device::has_unified_memory`](crate::Device::has_unified_memory)) or spilling out
+    /// of the Private memory type ([`Gauges::host_bytes`](crate::Gauges::host_bytes),
     /// [`DeviceOptions::host_memory_limit`](crate::DeviceOptions::host_memory_limit)). It is
     /// refused only where the limit is still passed once the pool has freed its idle allocations
-    /// whose work completed; a Private allocation meets it only once its own type is out of
-    /// device memory. Metal has no counterpart: its allocations are bounded by memory alone.
+    /// whose work completed; without unified memory a Private allocation meets it only once its
+    /// own type is out of device memory. Metal has no counterpart: its allocations are bounded by memory alone.
     ///
     /// Basis: ours (the consumer's host-memory limit, a contract value it gives the device).
     HostMemory {

@@ -161,8 +161,8 @@ impl Places {
         let taken = core.take_memory(MemoryClass::Private, len.max(BLOCK_LEN), Site::TextureBlock);
         let memory = match taken {
             Ok(memory) => memory,
-            // Its spill, which would hold no place, refused by the consumer's host-memory
-            // limit: no place, as for a block that spilled.
+            // Refused by the consumer's host-memory limit: no place, and the texture's memory of
+            // its own, shorter than a block, may stay within it.
             Err(Error::Limit(Limit::HostMemory { .. })) => {
                 return Err(Error::out_of_device_memory());
             }

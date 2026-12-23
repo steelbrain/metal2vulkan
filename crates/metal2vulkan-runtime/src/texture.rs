@@ -54,7 +54,7 @@ use crate::error::{
 use crate::handed::Aliases;
 use crate::hazard::{Access, HeapId};
 use crate::host_bytes::HostBytes;
-use crate::memory::{self, Block, BlockId, MemoryClass, Own};
+use crate::memory::{self, Block, BlockId, MemoryClass, Own, Took};
 use crate::over::{Reached, Span};
 use crate::pass::moved;
 use crate::places::Place;
@@ -2101,9 +2101,8 @@ impl Drop for Image {
 pub(crate) enum Backing {
     /// A place in a texture block.
     Placed(Place),
-    /// An allocation of its own, its bytes, and its bytes where it spilled out of device-local
-    /// memory (else 0), counted in the textures' own bytes gauge.
-    Own(vk::DeviceMemory, u64, u64),
+    /// An allocation of its own and what it took, counted in the textures' own bytes gauge.
+    Own(vk::DeviceMemory, Took),
     /// A place in a block the image holds: a heap's range ([`Device::new_heap_texture`]), or a
     /// buffer's bytes ([`Buffer::new_texture`]).
     InBlock,
@@ -2327,8 +2326,8 @@ impl Device {
     /// [`Refusal::TextureBufferNotOverBuffer`] for a texture buffer's descriptor;
     /// [`Gap::TextureFormat`];
     /// [`Limit::MemoryAllocations`] where its memory would take the device past its count;
-    /// [`Limit::HostMemory`] where its memory of its own, spilled out of device-local memory,
-    /// would take the runtime's host memory past
+    /// [`Limit::HostMemory`] where its memory of its own, the host's on a device with unified
+    /// memory or spilled out of device-local memory, would take the runtime's host memory past
     /// [`DeviceOptions::host_memory_limit`](crate::DeviceOptions::host_memory_limit);
     /// [`Error::Vulkan`] where the image or its memory cannot be made; [`Error::Quiesced`].
     pub fn new_texture(
@@ -7173,10 +7172,9 @@ impl Made {
                 .memory_type_index(memory_type)
                 .push_next(&mut dedicated);
             // SAFETY: the type, and each a spill takes, is one the image's requirements allow, and
-            // the allocation its own. Its first type is device-local (or lazily allocated for a
-            // transient image, which never spills), so the allocation takes host charge only where
-            // it spills.
-            let (memory, spilled) = unsafe {
+            // the allocation its own. Its first type is device-local, or lazily allocated for a
+            // transient image, which never spills.
+            let (memory, took) = unsafe {
                 memory::allocate_spilling(
                     core,
                     MemoryClass::Private,
@@ -7186,14 +7184,8 @@ impl Made {
                     Some(Site::Texture),
                 )
             }?;
-            let spilled = match !is_transient && spilled {
-                true => requirements.size,
-                false => 0,
-            };
-            core.counters.rise_by(Gauge::SpilledBytes, spilled);
-            core.counters
-                .rise_by(Gauge::TextureOwnBytes, requirements.size);
-            (Backing::Own(memory, requirements.size, spilled), memory, 0)
+            took.texture_made(&core.counters);
+            (Backing::Own(memory, took), memory, 0)
         };
         self.backing = Some(backing);
         // SAFETY: the place or allocation holds the image's size at its alignment, in memory of a
@@ -7269,13 +7261,9 @@ impl Made {
                 device.destroy_image(image, None);
             }
             match self.backing {
-                Some(Backing::Own(memory, bytes, spilled)) => {
+                Some(Backing::Own(memory, took)) => {
                     device.free_memory(memory, None);
-                    core.counters.fall(Gauge::Blocks);
-                    core.counters.fall_by(Gauge::TextureOwnBytes, bytes);
-                    core.counters.fall_by(Gauge::SpilledBytes, spilled);
-                    // The host charge of a spilled one; one in the Private type took none.
-                    core.counters.fall_by(Gauge::HostBytes, spilled);
+                    took.texture_freed(&core.counters);
                 }
                 Some(Backing::Placed(place)) => core.places.release(core, place),
                 Some(Backing::OverImport(memory)) => {

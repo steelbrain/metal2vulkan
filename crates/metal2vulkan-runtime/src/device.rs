@@ -542,8 +542,9 @@ pub struct DeviceOptions {
     /// given 0 every memory breach refuses.
     pub stage_memory_ceiling: u64,
     /// No Metal counterpart: the most bytes the runtime holds in host memory at once for the
-    /// pool's Shared allocations and for Private memory that spilled out of the Private memory
-    /// type, a block's allocation or a texture's own
+    /// pool's Shared allocations and for Private memory, a block's allocation or a texture's own,
+    /// where the device's memory is the host's ([`Device::has_unified_memory`]) or where it
+    /// spilled out of the Private memory type
     /// ([`Gauges::host_bytes`](crate::Gauges::host_bytes)). It is a contract value the consumer
     /// computes from the memory it gives the program; the runtime takes no other path by it, on
     /// any device. An allocation that would take those bytes past it is refused before the
@@ -551,7 +552,9 @@ pub struct DeviceOptions {
     /// once the pool has freed its idle allocations whose work completed; an allocation the
     /// block-maker thread makes ahead of need that it refuses is not made, and is made once the
     /// bytes fall. The staging of copies between textures and the CPU, the parameter ring's
-    /// blocks, imported memory and Private memory in the Private type count against no limit.
+    /// blocks, imported and exported memory, a memoryless texture's lazily allocated memory and,
+    /// on a device without unified memory, Private memory in the Private type count against no
+    /// limit.
     /// `None`, the default, is no limit. Metal's nearest counterpart is
     /// `recommendedMaxWorkingSetSize`, which this does not implement.
     pub host_memory_limit: Option<u64>,
@@ -583,8 +586,8 @@ pub struct DeviceOptions {
     pub(crate) memory: Option<fn(&mut vk::PhysicalDeviceMemoryProperties)>,
     /// For the device tests: the two-copy view. Where true, the device keeps a device copy of
     /// every Managed buffer whatever Vulkan's device type, as a discrete or virtual GPU does, and
-    /// [`Device::has_unified_memory`] answers false; where false, Vulkan's device type decides
-    /// both. The Vulkan device, its memory types and every other answer are the same.
+    /// [`Device::has_unified_memory`] answers false, so Private memory takes no host charge; where
+    /// false, Vulkan's device type decides them. The Vulkan device, its memory types and every other answer are the same.
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     pub(crate) two_copies: bool,
     /// For the device tests: the view of a device that lists none of these extensions. The
@@ -1565,7 +1568,8 @@ impl Device {
     /// [`Limit::MemoryAllocations`](crate::Limit::MemoryAllocations) where the block takes an
     /// allocation past the device's count;
     /// [`Limit::HostMemory`](crate::Limit::HostMemory) where the allocation the block takes, a
-    /// Shared one or a spilled Private one, would take the runtime's host memory past
+    /// Shared one, a spilled Private one or, on a device with unified memory
+    /// ([`Device::has_unified_memory`]), any, would take the runtime's host memory past
     /// [`DeviceOptions::host_memory_limit`];
     /// [`Limit::AllocationNotMapped`](crate::Limit::AllocationNotMapped) where the consumer did not
     /// map the allocation the take made;

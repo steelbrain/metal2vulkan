@@ -5239,12 +5239,14 @@ pub struct Gauges {
     pub managed_spilled_bytes: u64,
     /// Bytes the runtime holds in host memory that count against the consumer's limit
     /// ([`DeviceOptions::host_memory_limit`](crate::DeviceOptions::host_memory_limit)): the
-    /// pool's Shared allocations ([`shared_allocation_bytes`](Self::shared_allocation_bytes)) and
-    /// the Private memory that spilled out of the Private memory type
-    /// ([`spilled_bytes`](Self::spilled_bytes)), their sum once no allocation is being made. The
-    /// staging of copies between textures and the CPU, the parameter ring's blocks, imported
-    /// memory and Private memory in the Private type are not among them. Metal has no
-    /// counterpart.
+    /// pool's Shared allocations ([`shared_allocation_bytes`](Self::shared_allocation_bytes)) and,
+    /// on a device with unified memory
+    /// ([`Device::has_unified_memory`](crate::Device::has_unified_memory)), its Private
+    /// allocations and the textures' allocations of their own, a memoryless texture's lazily
+    /// allocated one excepted; on any other device, the Private memory that spilled out of the
+    /// Private memory type ([`spilled_bytes`](Self::spilled_bytes)). Their sum once no allocation
+    /// is being made. The staging of copies between textures and the CPU, the parameter ring's
+    /// blocks and imported and exported memory are not among them. Metal has no counterpart.
     pub host_bytes: u64,
     /// Bytes of the pool's live Shared allocations: the blocks handed out, the free ranges
     /// between them and the idle allocations, as `VkDeviceMemory` the device holds for the
