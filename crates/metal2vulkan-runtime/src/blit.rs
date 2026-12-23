@@ -328,13 +328,13 @@ impl BlitCommandEncoder {
         // A heap texture it writes that an alias's write left stale moves from undefined first
         // (`crate::alias`).
         if building.aliased() {
-            building.places(
+            building.places(|| {
                 [
                     (source.object().placement(), Access::Read),
                     (destination.object().placement(), Access::Write),
                 ]
-                .into_iter(),
-            )?;
+                .into_iter()
+            })?;
         }
         let overs = [
             (Reached::Texture(source.object()), Access::Read),
@@ -730,12 +730,12 @@ impl BlitCommandEncoder {
         building.wrote_managed(destination);
         // A write of a heap buffer leaves the textures over its bytes stale (`crate::alias`).
         if building.aliased() {
-            building.places(
+            building.places(|| {
                 (source
                     .map(|source| (source.object().placement(), Access::Read))
                     .into_iter())
-                .chain([(destination.object().placement(), Access::Write)]),
-            )?;
+                .chain([(destination.object().placement(), Access::Write)])
+            })?;
         }
         let overs = || {
             (source
@@ -922,13 +922,13 @@ impl BlitCommandEncoder {
             false => (Access::Read, Access::Write),
         };
         if building.aliased() {
-            building.places(
+            building.places(|| {
                 [
                     (texture.object().placement(), into),
                     (buffer.object().placement(), out),
                 ]
-                .into_iter(),
-            )?;
+                .into_iter()
+            })?;
         }
         let overs = match into_image {
             true => [
@@ -1103,7 +1103,7 @@ impl BlitCommandEncoder {
         building.wrote_managed(buffer);
         // A write of a heap buffer leaves the textures over its bytes stale (`crate::alias`).
         if building.aliased() {
-            building.places([(buffer.object().placement(), Access::Write)].into_iter())?;
+            building.places(|| [(buffer.object().placement(), Access::Write)].into_iter())?;
         }
         let overs = [(Reached::Buffer(buffer.span()), Access::Write)];
         building.overs_before(overs, false)?;
@@ -1404,7 +1404,7 @@ impl BlitCommandEncoder {
         // Its levels past the first are written: a heap texture an alias's write left stale
         // moves from undefined first (`crate::alias`).
         if building.aliased() {
-            building.places([(texture.object().placement(), Access::ReadWrite)].into_iter())?;
+            building.places(|| [(texture.object().placement(), Access::ReadWrite)].into_iter())?;
         }
         let overs = [(Reached::Texture(texture.object()), Access::ReadWrite)];
         building.overs_before(overs, false)?;

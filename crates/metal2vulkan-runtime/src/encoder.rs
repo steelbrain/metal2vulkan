@@ -1890,7 +1890,7 @@ impl ComputeCommandEncoder {
             // (`crate::alias`).
             if building.aliased() {
                 building.move_images(&self.away.met())?;
-                building.places(accesses.places(interface))?;
+                building.places(|| accesses.places(interface))?;
             }
             // Textures over a buffer in an image of their own take their copies first
             // (`crate::over`): looked for where one is bound or declared, the kernel reaches
@@ -3103,7 +3103,7 @@ impl Accesses<'_> {
     pub(crate) fn places<'b>(
         &'b self,
         interface: &'b Interface,
-    ) -> impl Iterator<Item = (Option<&'b Arc<Placement>>, Access)> + Clone + 'b {
+    ) -> impl Iterator<Item = (Option<&'b Arc<Placement>>, Access)> + 'b {
         let slots = (interface.buffers.iter()).filter_map(move |&(slot, access)| {
             match self.slots.get(slot as usize) {
                 Some(Slot::Buffer { buffer, .. }) => {

@@ -1207,7 +1207,7 @@ impl Pass {
 
     /// Every attachment's image once, colors first: the stencil attachment's only where there is
     /// no depth attachment, whose image it otherwise is.
-    pub(crate) fn targets(&self) -> impl Iterator<Item = &Target> + Clone {
+    pub(crate) fn targets(&self) -> impl Iterator<Item = &Target> {
         #[cfg(test)]
         TARGET_WALKS.with(|walks| walks.set(walks.get() + 1));
         let stencil = self.stencil.as_ref().filter(|_| self.depth.is_none());
@@ -1287,7 +1287,7 @@ impl Pass {
     /// Every attachment's resolve, colors first: the stencil attachment's only where the depth
     /// attachment does not resolve, whose resolve view it otherwise shares. Walked only where the
     /// pass is [`resolving`](Pass::resolving).
-    pub(crate) fn resolves(&self) -> impl Iterator<Item = &Resolve> + Clone {
+    pub(crate) fn resolves(&self) -> impl Iterator<Item = &Resolve> {
         #[cfg(test)]
         RESOLVE_WALKS.with(|walks| walks.set(walks.get() + 1));
         let depth = self.depth.as_ref().and_then(|t| t.resolve.as_deref());

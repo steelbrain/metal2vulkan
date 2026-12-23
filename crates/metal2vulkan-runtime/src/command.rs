@@ -421,6 +421,9 @@ pub(crate) struct Building {
     /// The number of the current segment's next such command, one number for the commands between
     /// two barriers known to reach every command ([`reached`](Self::reached)); 0 until the first.
     number: u64,
+    /// A command of that number, or of one before it since the last such barrier, writes a heap
+    /// texture.
+    texture_written: bool,
     /// The current segment's command buffer began once heap placements of the device had met, so
     /// each heap placement its commands used kept its number.
     segment_kept: bool,
@@ -917,6 +920,7 @@ impl CommandBuffer {
                         marks: None,
                         segment: 0,
                         number: 0,
+                        texture_written: false,
                         segment_kept: false,
                         uncommitted: None,
                     })),
@@ -2083,6 +2087,7 @@ impl Building {
         self.close(&[], None)?;
         self.shadow_levels = None;
         (self.segment, self.number) = (0, 0);
+        self.texture_written = false;
         self.segment_kept = self.aliased();
         self.gpu.segments.push(Segment::default());
         Ok(())
@@ -2333,6 +2338,31 @@ impl Building {
     pub(crate) fn reached(&mut self) {
         if self.number != 0 {
             self.number = self.device.core().heap_ids.number();
+            self.texture_written = false;
+        }
+    }
+
+    /// Of the next command's uses `uses` of resources, the ones of heap placements with links
+    /// (`crate::alias::uses`), each heap placement among them keeping the command's number.
+    pub(crate) fn heap_uses<'a>(
+        &mut self,
+        uses: impl Iterator<Item = (Option<&'a Arc<Placement>>, Access)>,
+    ) -> Vec<(&'a Arc<Placement>, Use)> {
+        let number = self.number();
+        crate::alias::uses(uses, number, &mut self.texture_written)
+    }
+
+    /// The heap placements among a command's uses `uses` keep the number it takes past a barrier
+    /// or a segment's end found owed after [`heap_uses`](Self::heap_uses).
+    pub(crate) fn heap_uses_moved<'a>(
+        &mut self,
+        uses: impl Iterator<Item = (Option<&'a Arc<Placement>>, Access)>,
+    ) {
+        let number = self.number();
+        for (place, access) in uses {
+            if let Some(place) = place {
+                self.texture_written |= place.used_by(number, access.writes());
+            }
         }
     }
 
@@ -2342,6 +2372,9 @@ impl Building {
     pub(crate) fn takes_over(&mut self, uses: &[(&Arc<Placement>, Use)]) -> bool {
         let number = self.number();
         let since = (self.segment_kept || number > self.segment).then_some(number);
+        if since.is_some() && !self.texture_written {
+            return false;
+        }
         let over = crate::alias::takes_over(uses, since);
         if over {
             self.reached();
@@ -2360,15 +2393,15 @@ impl Building {
     /// [`aliases`](Self::aliases) and [`record_moves`](Self::record_moves) for a command outside a
     /// rendering, of the resources it touches, `uses`: nothing where none is a heap placement
     /// with links.
-    pub(crate) fn places<'a>(
-        &mut self,
-        uses: impl Iterator<Item = (Option<&'a Arc<Placement>>, Access)> + Clone,
-    ) -> Result<(), Error> {
+    pub(crate) fn places<'a, I>(&mut self, uses: impl Fn() -> I) -> Result<(), Error>
+    where
+        I: Iterator<Item = (Option<&'a Arc<Placement>>, Access)>,
+    {
         if self.owed_all {
             self.reached();
         }
         let number = self.number();
-        let linked = crate::alias::uses(uses.clone(), number);
+        let linked = self.heap_uses(uses());
         if linked.is_empty() {
             return Ok(());
         }
@@ -2380,11 +2413,8 @@ impl Building {
             self.owed_all = true;
         }
         // Behind that barrier, or in the next segment, the command's uses take its number there.
-        let next = self.number();
-        if next != number {
-            for (place, access) in uses.filter_map(|(place, access)| Some((place?, access))) {
-                place.used_by(next, access.writes());
-            }
+        if self.number() != number {
+            self.heap_uses_moved(uses());
         }
         self.record_moves(&moves)
     }

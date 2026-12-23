@@ -336,17 +336,20 @@ impl Placement {
     }
 
     /// A command numbered `number` uses it, writing it where `writes` ([`Shared::used`],
-    /// [`Shared::written`]): a load or two where a command of the number did so before.
-    pub(crate) fn used_by(&self, number: u64, writes: bool) {
+    /// [`Shared::written`]): a load or two where a command of the number did so before. True where
+    /// it writes a texture.
+    pub(crate) fn used_by(&self, number: u64, writes: bool) -> bool {
         let keep = |last: &AtomicU64| {
             if last.load(Relaxed) < number {
                 last.fetch_max(number, Relaxed);
             }
         };
         keep(&self.shared.used);
-        if writes && self.moved.is_some() {
+        let texture = writes && self.moved.is_some();
+        if texture {
             keep(&self.shared.written);
         }
+        texture
     }
 
     pub(crate) fn key(&self) -> usize {
@@ -438,13 +441,15 @@ pub(crate) enum Use {
 /// marks and moves look at. Empty, and nothing allocated, where none does. Each heap placement
 /// among them, one that takes no part included, keeps `number`, the command's
 /// (`crate::command::Building::number`): a placement over its bytes later finds the use there.
+/// `wrote` becomes true where one of them is a texture the command writes.
 pub(crate) fn uses<'a>(
     uses: impl Iterator<Item = (Option<&'a Arc<Placement>>, Access)>,
     number: u64,
+    wrote: &mut bool,
 ) -> Vec<(&'a Arc<Placement>, Use)> {
     uses.filter_map(|(place, access)| {
         let place = place?;
-        place.used_by(number, access.writes());
+        *wrote |= place.used_by(number, access.writes());
         let how = match access.writes() {
             true => Use::Write,
             false => Use::Read,

@@ -1896,10 +1896,11 @@ fn begin(
     // Heap textures it renders into that an alias's write left stale move from undefined first
     // (`crate::alias`).
     if building.aliased() {
-        let places = (pass.targets().map(|t| &t.texture))
-            .chain(resolves().map(|r| &r.texture))
-            .map(|texture| (TextureObject::object(texture).placement(), Access::Write));
-        building.places(places)?;
+        building.places(|| {
+            (pass.targets().map(|t| &t.texture))
+                .chain(resolves().map(|r| &r.texture))
+                .map(|texture| (TextureObject::object(texture).placement(), Access::Write))
+        })?;
     }
     // Of the copies in the begin records, those into an image its load writes whole, counted
     // (`Metrics::over_copies_before_clears`): none, `Reached::Whole` taking none.
@@ -3657,7 +3658,7 @@ impl RenderCommandEncoder {
         // stale (`crate::alias`). A buffer moves nothing.
         if building.aliased() {
             let result = std::iter::once((buffer.placement(), self.results_access()));
-            let uses = alias::uses(result, building.number());
+            let uses = building.heap_uses(result);
             if !uses.is_empty() {
                 building.alias_marks(&uses);
             }
@@ -7153,32 +7154,36 @@ impl RenderCommandEncoder {
         };
         let draws = &state.inner.compiled.draws;
         let tables = &self.tables;
-        let bound = (draws.buffers.iter()).map(|&(table, slot, access)| {
-            (
-                tables[table].buffer(slot).and_then(|b| b.placement()),
-                access,
-            )
-        });
-        let textures = (draws.textures.iter()).map(|&(table, slot, access)| {
-            (
-                tables[table].texture(slot).and_then(|t| t.placement()),
-                access,
-            )
-        });
-        let declared =
-            (self.declared.each.iter()).map(|(_, access, .., place)| (place.as_ref(), *access));
+        let declared = &self.declared.each;
         let factors = (self.factors.as_ref())
             .filter(|_| draws.patches && !commands)
             .map(|(buffer, _)| &**buffer);
-        let read = (draws.bindings.iter())
-            .filter_map(|&DrawBinding { index, .. }| tables[VERTEX].buffer(index))
-            .chain(reads.into_iter().flatten().map(BufferObject::object))
-            .chain(factors)
-            .map(|buffer| (buffer.placement(), Access::Read));
+        let all = || {
+            let bound = (draws.buffers.iter()).map(move |&(table, slot, access)| {
+                (
+                    tables[table].buffer(slot).and_then(|b| b.placement()),
+                    access,
+                )
+            });
+            let textures = (draws.textures.iter()).map(move |&(table, slot, access)| {
+                (
+                    tables[table].texture(slot).and_then(|t| t.placement()),
+                    access,
+                )
+            });
+            let declared = declared
+                .iter()
+                .map(|(_, access, .., place)| (place.as_ref(), *access));
+            let read = (draws.bindings.iter())
+                .filter_map(move |&DrawBinding { index, .. }| tables[VERTEX].buffer(index))
+                .chain(reads.into_iter().flatten().map(BufferObject::object))
+                .chain(factors)
+                .map(|buffer| (buffer.placement(), Access::Read));
+            bound.chain(textures).chain(declared).chain(read)
+        };
         let building = (self.building.as_deref_mut())
             .expect("an encoder holds its command buffer's recording until it ends");
-        let all = bound.chain(textures).chain(declared).chain(read);
-        let uses = alias::uses(all.clone(), building.number());
+        let uses = building.heap_uses(all());
         if uses.is_empty() {
             return Ok(());
         }
@@ -7187,15 +7192,9 @@ impl RenderCommandEncoder {
         // every command, interrupts it as a move does (`alias::takes_over`).
         let over = building.takes_over(&uses);
         if over {
-            let number = building.number();
-            for (place, access) in all
-                .clone()
-                .filter_map(|(place, access)| Some((place?, access)))
-            {
-                place.used_by(number, access.writes());
-            }
+            building.heap_uses_moved(all());
         }
-        drop((uses, all));
+        drop(uses);
         // An attachment of the pass is in the layout the pass renders it in, which a move from
         // undefined would leave: it stays as the pass's begin left it.
         let pass = &self.pass;
