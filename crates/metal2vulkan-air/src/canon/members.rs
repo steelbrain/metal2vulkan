@@ -530,11 +530,8 @@ impl Plan {
             m.tick(1)?;
             let i = match v {
                 Value::Const(c) => {
-                    let mut folder = Folder {
-                        types: &parts.types,
-                        consts: &mut parts.consts,
-                        held: 0,
-                    };
+                    let mut folder =
+                        Folder::new((&parts.types, &parts.data_layout), &mut parts.consts);
                     let k = folder.extract_value(c, &path, m)?;
                     return Ok(k.map(|k| Source::Old(Value::Const(k))));
                 }

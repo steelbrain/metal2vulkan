@@ -293,3 +293,108 @@ fn a_load_one_dominating_store_does_not_decide_stays() {
         assert!(text.contains("load i32"), "{shape:?}: {text}");
     }
 }
+
+/// `kernel k(device i64 *out, device i64 *idx)` that stores the address of a constant global of
+/// `space` in a private `{ T* }` and loads it back, then loads a sampler state's address from the
+/// global and stores the `i64` that is there to `out`. The global is a `{ constant i64* }` holding
+/// the address of state 0 (111), or where `table`, a `{ [2 x { constant i64* }] }` of states 0 and
+/// 1 (222) read at `idx[0]`.
+fn stored_global(space: AddrSpace, table: bool) -> Entry {
+    let mut m = ModuleBuilder::new();
+    let void = m.void();
+    let i32t = m.int(32);
+    let i64t = m.int(64);
+    let dev = m.ptr(AddrSpace::Device);
+    let cptr = m.ptr(AddrSpace::Constant);
+    let to = m.ptr(space);
+    let thread = m.ptr(AddrSpace::Thread);
+    let sampler = m.struct_ty(&[cptr]);
+    let elements = [111, 222].map(|state| {
+        let v = m.constant(i64t, Const::Int(state));
+        let g = constant_global(
+            &mut m,
+            &format!("state{state}"),
+            i64t,
+            AddrSpace::Constant,
+            v,
+        );
+        let addr = m.constant(cptr, Const::GlobalAddr(g));
+        m.constant(sampler, Const::Aggregate(Box::new([addr])))
+    });
+    let (ty, init) = match table {
+        true => {
+            let array = m.array(sampler, 2);
+            let all = m.constant(array, Const::Aggregate(Box::new(elements)));
+            let ty = m.struct_ty(&[array]);
+            (ty, m.constant(ty, Const::Aggregate(Box::new([all]))))
+        }
+        false => (sampler, elements[0]),
+    };
+    let global = constant_global(&mut m, "samplers", ty, space, init);
+    let global = m.constant(to, Const::GlobalAddr(global));
+    let closure = m.struct_ty(&[to]);
+    let (one, zero32, zero) = (
+        m.const_int(i32t, 1),
+        m.const_int(i32t, 0),
+        m.const_int(i64t, 0),
+    );
+    let fty = m.fn_ty(void, &[dev, dev]);
+    let mut f = m.define("k", fty);
+    let held = f.push(
+        thread,
+        InstKind::Alloca {
+            ty: closure,
+            count: one,
+            align: None,
+        },
+    );
+    store(&mut f, Value::Const(global), held);
+    let read = load(&mut f, to, held);
+    let indices: Box<[Value]> = match table {
+        true => {
+            let i = load(&mut f, i64t, arg(1));
+            [zero, zero32, i, zero32].into()
+        }
+        false => [zero, zero32].into(),
+    };
+    let field = f.push(
+        to,
+        InstKind::Gep {
+            src_ty: ty,
+            base: read,
+            indices,
+            inbounds: true,
+        },
+    );
+    let state = load(&mut f, cptr, field);
+    let word = load(&mut f, i64t, state);
+    store(&mut f, word, arg(0));
+    f.ret(None);
+    let k = f.finish();
+    let module = m.finish().unwrap();
+    let abi = abi(
+        vec![kernel(k, vec![buffer(0, 0), buffer(1, 1)])],
+        Vec::new(),
+    );
+    specialize(module, &abi, &request(&[]), &mut meter()).unwrap()
+}
+
+/// The address of a constant sampler struct kept in thread memory and loaded back is the struct's
+/// own, and the state's address loaded from its field the field's constant: no allocation and no
+/// load of a pointer is left, whichever space the struct is in. One of a table of them, at an
+/// index the run reads, is the choice between the two states' addresses.
+#[test]
+fn a_constant_struct_reached_through_thread_memory_reads_as_its_fields_constant() {
+    for space in [AddrSpace::Constant, AddrSpace::Thread] {
+        let text = body_text(&stored_global(space, false));
+        for gone in ["alloca", "getelementptr", "load ptr", "222"] {
+            assert!(!text.contains(gone), "{space:?}: {gone}: {text}");
+        }
+        assert!(text.contains("111"), "{space:?}: {text}");
+        let text = body_text(&stored_global(space, true));
+        for gone in ["alloca", "getelementptr", "load ptr"] {
+            assert!(!text.contains(gone), "a table in {space:?}: {gone}: {text}");
+        }
+        assert_eq!(text.matches(" = select ").count(), 1, "{space:?}: {text}");
+    }
+}

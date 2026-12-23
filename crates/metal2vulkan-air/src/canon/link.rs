@@ -944,6 +944,7 @@ fn specialized_copy(
             let id = FuncId::from_index(k).ok_or_else(|| invariant("ids"))?;
             let ModuleParts {
                 types,
+                data_layout,
                 consts,
                 globals,
                 funcs,
@@ -953,11 +954,7 @@ fn specialized_copy(
                 continue;
             };
             let mut cx = sccp::Context {
-                folder: Folder {
-                    types,
-                    consts,
-                    held: 0,
-                },
+                folder: Folder::new((types, data_layout), consts),
                 globals,
                 fcs,
                 name: diag(&f.name),

@@ -1145,11 +1145,7 @@ fn analyze(
         scoped(m, |m, scratch| {
             let facts = {
                 let mut scx = sccp::Context {
-                    folder: Folder {
-                        types: &parts.types,
-                        consts: &mut parts.consts,
-                        held: 0,
-                    },
+                    folder: Folder::new((&parts.types, &parts.data_layout), &mut parts.consts),
                     globals: &parts.globals,
                     fcs: cx.fcs,
                     name: cx.name.clone(),

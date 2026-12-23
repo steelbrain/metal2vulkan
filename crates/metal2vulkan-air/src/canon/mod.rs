@@ -34,9 +34,8 @@
 //!    makes each call through a table a switch over the functions it may call; the direct calls this
 //!    makes are inlined in turn, round after round, until none is made.
 //! 7. **SCCP** over the inlined entry, including `air.is_function_constant_defined`, loads of
-//!    bound constants, loads of the integer fields of a constant-space global whose value is
-//!    its initializer (`const_loads`), a pointer loaded from a constant table at an index only the
-//!    run knows as the `select` chain over its elements (`const_tables`), the integer `llvm.*`
+//!    bound constants, loads of the integer and pointer fields of a constant global whose value is
+//!    its initializer (`const_loads`), the integer `llvm.*`
 //!    operations on constants, and the
 //!    float operations a constant operand decides whatever the others hold (a NaN operand, and a
 //!    product by a zero under `nnan` and `nsz`); unreachable blocks are deleted.
@@ -46,7 +45,9 @@
 //!    is left of, with its stores: a lambda's closure of captured addresses, and a struct passed
 //!    to a function by pointer, leave the captured objects' own addresses, and a pointer's bits
 //!    read back and turned back into its pointer are the pointer (`forward`). It runs over the
-//!    body SCCP specialized, and SCCP runs again where it changed one. **Generic
+//!    body SCCP specialized, and SCCP runs again where it changed one. **Constant tables**: then a
+//!    pointer loaded from a constant table at an index only the run knows is the `select` chain over
+//!    the table's elements, and SCCP runs again where one was (`const_tables`). **Generic
 //!    pointers**: then each pointer of MSL 4.1's generic address space becomes a pointer of the
 //!    one space every pointer it may hold comes from, its space queries answered, and SCCP runs
 //!    again where one was; a generic pointer of two spaces, or of one only the run knows, is
@@ -608,18 +609,6 @@ pub fn specialize_dynamic(
     // SCCP. The body it read is freed as soon as it has run.
     let mut undefined_reads = BTreeSet::new();
     let body = solve(body, &mut parts, (&fcs, &name), &mut undefined_reads, m)?;
-    // A pointer loaded from a field of a constant global is the field's constant: a `constexpr
-    // sampler` that SCCP's folded select picked is its sampler state. SCCP runs again over a body
-    // that changed, to fold what those constants decide.
-    let (body, folded) = const_loads::fold(body, &mut parts, m)?;
-    // A pointer loaded from a constant table at an index only the run knows is the `select` chain
-    // over the table's elements: a `constexpr` sampler table read at a dynamic index.
-    let (body, tabled) = const_tables::fold(body, &mut parts, func, m)?;
-    let body = if folded || tabled {
-        solve(body, &mut parts, (&fcs, &name), &mut undefined_reads, m)?
-    } else {
-        body
-    };
     // Thread-memory fields that one store wrote, read as its value, and the objects no read is
     // left of removed: a closure's captured addresses are the captured objects' own (`forward`).
     // It runs over the body SCCP specialized to the constants, whose size is the variant's, not
@@ -627,7 +616,7 @@ pub fn specialize_dynamic(
     // read decide.
     let params = entry_params(&parts, func)?.to_vec();
     let (forwarded, changed) = forward::forward(body, &parts, &params, m)?;
-    let mut body = if changed {
+    let body = if changed {
         solve(
             forwarded,
             &mut parts,
@@ -637,6 +626,16 @@ pub fn specialize_dynamic(
         )?
     } else {
         forwarded
+    };
+    // A pointer loaded from a constant table at an index only the run knows is the `select` chain
+    // over the table's elements: a `constexpr` sampler table read at a dynamic index, through the
+    // table's own address or one `forward` read back from thread memory. SCCP runs again over a
+    // body that changed, to fold what the elements decide.
+    let (tabled, changed) = const_tables::fold(body, &mut parts, func, m)?;
+    let mut body = if changed {
+        solve(tabled, &mut parts, (&fcs, &name), &mut undefined_reads, m)?
+    } else {
+        tabled
     };
     // MSL 4.1's generic pointers, each a pointer of the one space its pointers come from; SCCP
     // runs again over a body whose space queries that answered.
@@ -889,11 +888,7 @@ fn solve(
     m: &mut Meter,
 ) -> Result<Body, Error> {
     let mut cx = sccp::Context {
-        folder: fold::Folder {
-            types: &parts.types,
-            consts: &mut parts.consts,
-            held: 0,
-        },
+        folder: fold::Folder::new((&parts.types, &parts.data_layout), &mut parts.consts),
         globals: &parts.globals,
         fcs,
         name: name.clone(),

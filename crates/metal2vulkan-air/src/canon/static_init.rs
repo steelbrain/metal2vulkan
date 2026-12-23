@@ -223,11 +223,7 @@ pub(super) fn evaluate(
     let mut ev = Eval {
         types: &parts.types,
         layouts: &layouts,
-        folder: Folder {
-            types: &parts.types,
-            consts: &mut parts.consts,
-            held: 0,
-        },
+        folder: Folder::new((&parts.types, &parts.data_layout), &mut parts.consts),
         globals: &parts.globals,
         funcs: &parts.funcs,
         symbols: &parts.symbols,

@@ -276,11 +276,7 @@ pub(super) fn narrow(
             let copies = found.copies.get(f.index()).copied().unwrap_or(1);
             let args = found.args.get(f.index()).cloned().unwrap_or_default();
             let mut cx = sccp::Context {
-                folder: Folder {
-                    types: &parts.types,
-                    consts: &mut parts.consts,
-                    held: 0,
-                },
+                folder: Folder::new((&parts.types, &parts.data_layout), &mut parts.consts),
                 globals: &parts.globals,
                 fcs,
                 name: name.clone(),

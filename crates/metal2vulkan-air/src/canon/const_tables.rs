@@ -3,7 +3,7 @@
 //! A program-scope `constant constexpr array<sampler, N>` is a constant global whose initializer
 //! holds each element's sampler state address, and a sampling through `table[i]` loads the
 //! element's pointer field through a `getelementptr` whose indices are constants but `i`.
-//! [`super::const_loads`] reads such a load at constant indices only; at an index only the run
+//! SCCP reads such a load at constant indices only ([`super::const_loads`]); at an index only the run
 //! knows, the load stayed, and the memory plan models no pointer read back from memory, so the
 //! module was refused (`Lowering(Access)`).
 //!
@@ -30,7 +30,7 @@ use crate::error::Error;
 use crate::ir::{Body, Const, ConstId, Constant, FastMath, FuncId, GlobalId, Inst, InstId};
 use crate::ir::{InstKind, IntPredicate, ModuleParts, Type, TypeId, Value};
 
-use super::const_loads::{field_address, field_value, index, member_type, numbers_only};
+use super::const_loads::{const_field, field_value, index, member_type, numbers_only};
 use super::rewrite::{expand, invariant, Becomes};
 
 /// The most elements of a table this pass reads a load of: a longer table's load stays, refused
@@ -183,7 +183,7 @@ fn field(
     let constant = loop {
         m.tick(1)?;
         match v {
-            Value::Const(_) => break v,
+            Value::Const(c) => break c,
             Value::Inst(i) => match body.insts.get(i).map(|i| &i.kind) {
                 Some(InstKind::Gep {
                     src_ty,
@@ -199,7 +199,8 @@ fn field(
             Value::Arg(_) => return Ok(None),
         }
     };
-    let Some((global, path)) = field_address(body, parts, constant) else {
+    let (types, consts, globals) = (&parts.types, &parts.consts, &parts.globals);
+    let Some((global, path)) = const_field(types, consts, globals, constant) else {
         return Ok(None);
     };
     Ok(stepped(parts, global, path, &steps))

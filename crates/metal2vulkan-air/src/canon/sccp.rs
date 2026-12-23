@@ -1644,7 +1644,7 @@ impl<'b> Solver<'b> {
                             .and_then(|g| g.init)
                             .map_or(Lat::Bottom, Lat::Const)
                     }
-                    // An integer field of a constant global: the initializer's constant there.
+                    // An integer or pointer field of a constant global: the initializer's constant.
                     _ => const_loads::constant_field_load(&mut cx.folder, cx.globals, k, ty, m)?
                         .map_or(Lat::Bottom, Lat::Const),
                 },

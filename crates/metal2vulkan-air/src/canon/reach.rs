@@ -304,11 +304,7 @@ fn plan(
             let (types, consts, globals) = (&parts.types, &mut parts.consts, &parts.globals);
             let mut bounds = Bounds {
                 cx: &cx,
-                folder: Folder {
-                    types,
-                    consts,
-                    held: 0,
-                },
+                folder: Folder::new((types, &parts.data_layout), consts),
                 globals,
                 state: filled(m, held, n, Range::Unseen)?,
                 counted: filled(m, held, forest.len(), false)?,

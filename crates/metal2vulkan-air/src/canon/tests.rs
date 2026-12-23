@@ -2869,9 +2869,10 @@ fn a_pointer_loaded_from_a_constant_globals_field_is_the_fields_constant() {
             assert!(text.contains(kept) && !text.contains(gone), "{text}");
         }
     }
-    // A field of any other type is left to the memory plan: its load stays.
+    // An integer field is its constant, as the pointer is.
     let text = body_text(&picked_field(Some(1), 1).unwrap());
-    assert!(text.contains("getelementptr"), "{text}");
+    assert!(text.contains("333") && !text.contains("444"), "{text}");
+    assert!(!text.contains("getelementptr"), "{text}");
     // Unsupplied, the select on the undefined constant takes its false arm, as with it false.
     let text = body_text(&picked_field(None, 0).unwrap());
     assert!(text.contains("222") && !text.contains("111"), "{text}");

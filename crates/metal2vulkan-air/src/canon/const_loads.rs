@@ -1,176 +1,42 @@
-//! Pointers loaded from fields of constant globals.
+//! SCCP's reads of a field of a constant global.
 //!
 //! A constant global whose initializer is known once function constants are bound and the static
-//! initializers have run may hold pointers: a program-scope `constexpr sampler` taken by value is
-//! a struct holding the address of its sampler state, and a function that picks one of two such
-//! samplers by a function constant (`select i1 %c, ptr @a, ptr @b`) reads the picked one's field
-//! through a `getelementptr`. SCCP folds the select, and a load of a whole global, but not a load
-//! of a field. The memory plan models no pointer read back from memory and no global outside the
-//! constant and threadgroup spaces, so such a module was refused, under the values that made the
-//! select one global.
+//! initializers have run is never written: it is `constant`, only a static initializer writes it,
+//! and its evaluation folds every store into the global's initializer. So no store or call of the
+//! entry can change a field of it, and every run reads the initializer, whatever path the address
+//! took: a `select` between two globals, or a global and a buffer, that SCCP decided, a copy of a
+//! record's members into a callee's parameters, a place in thread memory that `forward` read back.
 //!
-//! This pass reads such a load as the initializer's constant at the field: a non-volatile,
-//! non-atomic load of a pointer whose address is a field of a constant global at constant indices
-//! (a `getelementptr` instruction or constant expression over the global's own value type, its
-//! first index 0), where the field's type is the load's. A copy LLVM made through an integer (a
-//! load of the field as an integer of the pointer's size, then `inttoptr` to the field's type)
-//! reads the same constant at its `inttoptr`. The global is never written (it is `constant`, and
-//! initialized by no one else), so every run reads that constant: the address of the sampler
-//! state, which the sampler family reads as the sampler it names. Only pointers are read this
-//! way here; SCCP reads the integer fields ([`constant_field_load`]). SCCP then runs again over a
-//! body this pass changed, so what the constants decide (an aggregate of them, a phi of them, a
-//! member of either) folds too.
-//!
-//! **SCCP's reads.** SCCP itself reads a field of a global in the constant address space whose
-//! value is known, at constant indices, as the initializer's constant there, when the load's type
-//! holds only integers (an integer, a vector of integers, or an array or struct of those):
+//! SCCP reads such a field at constant indices as the initializer's constant there:
 //! [`constant_field_address`] makes a `getelementptr` whose base and indices SCCP found constant
-//! the address constant it computes, and [`constant_field_load`] reads the field it names. The
-//! constant address space is read-only to every function an entry runs: only a static initializer
-//! writes it, and its evaluation folds every store into the global's initializer and marks it
-//! `constant`. So no store or call of the entry can change the field, and every run reads the
-//! initializer, whatever path the address took (a `select` between the global and a buffer that
-//! SCCP decided, a copy of a record's members into a callee's parameters). A field holding a
-//! floating-point value is not read: its constant would hand float comparisons to SCCP's folder,
-//! and float answers are the device's. A pointer field is this pass's, as above.
+//! the address constant it computes, and [`constant_field_load`] reads the field it names, a load
+//! that is neither volatile nor atomic, when its type is one of these:
+//!
+//! - only integers: an integer, a vector of integers, or an array or struct of those;
+//! - a pointer. A program-scope `constexpr sampler` taken by value is a struct holding the address
+//!   of its sampler state, in the thread address space where a function takes it by value; the
+//!   constant is that address, which the sampler family reads as the sampler it names. The memory
+//!   plan models no pointer read back from memory and no global outside the constant and threadgroup
+//!   spaces, so a load left there is a refusal.
+//!
+//! An integer as wide as a pointer, read where the field holds a pointer, is the pointer's bits: the
+//! `ptrtoint` of its constant, whose `inttoptr` SCCP folds back to the pointer, as a copy LLVM made
+//! through an integer turns it ([`super::fold::Folder::cast`]).
+//!
+//! A field holding a floating-point value is not read: its constant would hand float comparisons
+//! to SCCP's folder, and float answers are the device's.
 
 use crate::budget::Meter;
 use crate::error::Error;
-use crate::ir::{AddrSpace, Arena, Body, CastOp, Const, ConstExpr, ConstId, ConstTable, Constant};
-use crate::ir::{Global, GlobalId, InstId, InstKind, ModuleParts, Type, TypeId, TypeTable, Value};
+use crate::ir::{Arena, CastOp, Const, ConstExpr, ConstId, ConstTable, Constant};
+use crate::ir::{Global, GlobalId, Type, TypeId, TypeTable, Value};
 
 use super::fold::Folder;
-use super::rewrite::{apply, scoped, BodyEdit};
-
-/// Read every load of a pointer from a field of a constant global in `body`, and every
-/// `inttoptr` of such a field's integer copy, as the field's constant (module docs), and say
-/// whether there was one. Returns `body` itself when there is none.
-pub(super) fn fold(
-    body: Body,
-    parts: &mut ModuleParts,
-    m: &mut Meter,
-) -> Result<(Body, bool), Error> {
-    let mut found = Vec::new();
-    let r = find(&body, parts, &mut found, m).and_then(|()| {
-        if found.is_empty() {
-            return Ok(None);
-        }
-        scoped(m, |m, held| {
-            let mut edit = BodyEdit::keep_all(&body, m, held)?;
-            for &(id, c) in &found {
-                edit.replace(id, Value::Const(c));
-            }
-            apply(&body, &edit, &|c| c, m)
-        })
-        .map(Some)
-    });
-    m.release(found.capacity() * std::mem::size_of::<(InstId, ConstId)>());
-    match r? {
-        Some(rebuilt) => {
-            body.release(m);
-            Ok((rebuilt, true))
-        }
-        None => Ok((body, false)),
-    }
-}
-
-/// Each instruction of `body` that reads a pointer field of a constant global (module docs), with
-/// the field's constant.
-fn find(
-    body: &Body,
-    parts: &mut ModuleParts,
-    found: &mut Vec<(InstId, ConstId)>,
-    m: &mut Meter,
-) -> Result<(), Error> {
-    for (id, inst) in body.insts.iter() {
-        m.tick(1)?;
-        let Some(space) = parts.types.ptr_space(inst.ty) else {
-            continue;
-        };
-        if !matches!(parts.types.get(inst.ty), Some(Type::Ptr { .. })) {
-            continue;
-        }
-        let ptr = match inst.kind {
-            InstKind::Load {
-                ptr,
-                volatile: false,
-                atomic: None,
-                ..
-            } => ptr,
-            // `inttoptr` of an integer load of the pointer's size: a copy through an integer.
-            InstKind::Cast {
-                op: CastOp::IntToPtr,
-                v: Value::Inst(l),
-            } => match body.insts.get(l).map(|l| (&l.kind, l.ty)) {
-                Some((
-                    &InstKind::Load {
-                        ptr,
-                        volatile: false,
-                        atomic: None,
-                        ..
-                    },
-                    ty,
-                )) if parts.types.int_bits(ty).map(u32::from)
-                    == Some(parts.data_layout.pointer(space.raw()).size_bits)
-                    && !matches!(parts.types.get(ty), Some(Type::Vector { .. })) =>
-                {
-                    ptr
-                }
-                _ => continue,
-            },
-            _ => continue,
-        };
-        let Some((g, path)) = field_address(body, parts, ptr) else {
-            continue;
-        };
-        let (types, consts, globals) = (&parts.types, &mut parts.consts, &parts.globals);
-        if let Some(c) = field_value((types, consts, globals), g, &path, inst.ty, m)? {
-            m.reserve(found, 1)?;
-            found.push((id, c));
-        }
-    }
-    Ok(())
-}
-
-/// The constant global `v` addresses a field of, and the member indices of that field below the
-/// global (empty for the global itself): `@g`, a `getelementptr` over the field's type at
-/// constant indices whose first is 0 (an instruction of `body` or a constant expression), through
-/// no-op pointer casts. `None` for any other address.
-pub(super) fn field_address(
-    body: &Body,
-    parts: &ModuleParts,
-    v: Value,
-) -> Option<(GlobalId, Vec<u64>)> {
-    let (types, consts, globals) = (&parts.types, &parts.consts, &parts.globals);
-    match v {
-        Value::Inst(i) => match &body.insts.get(i)?.kind {
-            InstKind::Gep {
-                src_ty,
-                base,
-                indices,
-                ..
-            } => {
-                let outer = field_address(body, parts, *base)?;
-                let mut idx = Vec::with_capacity(indices.len());
-                for x in indices.iter() {
-                    let Value::Const(k) = *x else {
-                        return None;
-                    };
-                    idx.push(k);
-                }
-                stepped(types, consts, globals, outer, *src_ty, &idx)
-            }
-            _ => None,
-        },
-        Value::Const(c) => const_field(types, consts, globals, c),
-        Value::Arg(_) => None,
-    }
-}
 
 /// The global constant address `c` points into, and the member indices of the field it names:
 /// `@g`, a no-op pointer cast of such an address, or a `getelementptr` constant expression over
 /// one ([`stepped`]). `None` for any other constant.
-fn const_field(
+pub(super) fn const_field(
     types: &TypeTable,
     consts: &ConstTable,
     globals: &Arena<GlobalId, Global>,
@@ -241,7 +107,7 @@ pub(super) fn member_type(types: &TypeTable, mut t: TypeId, path: &[u64]) -> Opt
 
 /// SCCP's address of a field ([module docs](self)): the `getelementptr` over `src_ty` whose base
 /// and indices are the constants `ops`, typed `ty`, as a constant expression, when it names a
-/// field of a global SCCP reads ([`sccp_readable`]). `None` for every other address.
+/// field of a global whose value is known ([`known`]). `None` for every other address.
 pub(super) fn constant_field_address(
     folder: &mut Folder<'_>,
     globals: &Arena<GlobalId, Global>,
@@ -256,7 +122,7 @@ pub(super) fn constant_field_address(
     let Some(field) = const_field(types, consts, globals, *base) else {
         return Ok(None);
     };
-    if !globals.get(field.0).is_some_and(sccp_readable) {
+    if !globals.get(field.0).is_some_and(known) {
         return Ok(None);
     }
     if stepped(types, consts, globals, field, src_ty, indices).is_none() {
@@ -273,8 +139,8 @@ pub(super) fn constant_field_address(
 
 /// SCCP's read of a field ([module docs](self)): the load of type `ty` from the constant address
 /// `ptr` as the initializer's constant at the field it names, when that is a field of a global
-/// SCCP reads ([`sccp_readable`]) and `ty` holds only integers ([`integers_only`]). `None` for
-/// every other load.
+/// whose value is known ([`known`]) and `ty` is a pointer or holds only integers
+/// ([`integers_only`]). `None` for every other load.
 pub(super) fn constant_field_load(
     folder: &mut Folder<'_>,
     globals: &Arena<GlobalId, Global>,
@@ -283,33 +149,70 @@ pub(super) fn constant_field_load(
     m: &mut Meter,
 ) -> Result<Option<ConstId>, Error> {
     let types = folder.types;
-    if !integers_only(types, ty) {
+    let pointer = matches!(types.get(ty), Some(Type::Ptr { .. }));
+    if !pointer && !integers_only(types, ty) {
         return Ok(None);
     }
     let Some((g, path)) = const_field(types, folder.consts, globals, ptr) else {
         return Ok(None);
     };
-    if !globals.get(g).is_some_and(sccp_readable) {
-        return Ok(None);
-    }
-    match field_value((types, &mut *folder.consts, globals), g, &path, ty, m)? {
+    // The pointer an integer of its width reads the bits of.
+    let copied = match pointer {
+        true => None,
+        false => pointer_at(folder, globals, g, &path, ty),
+    };
+    let read = copied.unwrap_or(ty);
+    match field_value((types, &mut *folder.consts, globals), g, &path, read, m)? {
         // A member the initializer leaves undefined is no constant: SCCP would refuse a branch on
         // it, where the device reads some value.
-        Some(c) if folder.fully_defined(c, m)? => Ok(Some(c)),
-        _ => Ok(None),
+        Some(c) if !folder.fully_defined(c, m)? => Ok(None),
+        Some(c) if copied.is_some() => {
+            if let Some(bits) = folder.cast(CastOp::PtrToInt, c, ty, m)? {
+                return Ok(Some(bits));
+            }
+            let value = Const::Expr(ConstExpr::Cast {
+                op: CastOp::PtrToInt,
+                ops: [c],
+            });
+            folder.consts.intern(Constant { ty, value }, m).map(Some)
+        }
+        c => Ok(c),
+    }
+}
+
+/// The type of the pointer whose bits an integer of type `ty` reads at the field `path` of `g`:
+/// that of the field, or of its first member, recursively, when `ty` is as wide as it.
+fn pointer_at(
+    folder: &Folder<'_>,
+    globals: &Arena<GlobalId, Global>,
+    g: GlobalId,
+    path: &[u64],
+    ty: TypeId,
+) -> Option<TypeId> {
+    let types = folder.types;
+    let Some(&Type::Int(width)) = types.get(ty) else {
+        return None;
+    };
+    let mut t = member_type(types, globals.get(g)?.value_ty, path)?;
+    while let Type::Struct { .. } | Type::Array { .. } = types.get(t)? {
+        t = member_type(types, t, &[0])?;
+    }
+    match types.get(t)? {
+        Type::Ptr { space } => {
+            let bits = folder.layout.pointer(space.raw()).size_bits;
+            (u32::from(width) == bits).then_some(t)
+        }
+        _ => None,
     }
 }
 
 /// The most member types [`integers_only`] and [`numbers_only`] visit.
 const MEMBERS: u32 = 1 << 12;
 
-/// Whether SCCP reads a field of `global` as its initializer's: a global of the constant address
-/// space, never written (`constant`), initialized by no one else, with an initializer.
-fn sccp_readable(global: &Global) -> bool {
-    global.space == AddrSpace::Constant
-        && global.constant
-        && !global.externally_initialized
-        && global.init.is_some()
+/// Whether `global` holds its initializer in every run: it is `constant`, and initialized by no one
+/// else.
+fn known(global: &Global) -> bool {
+    global.constant && !global.externally_initialized && global.init.is_some()
 }
 
 /// Whether a value of type `ty` holds only integers: an integer, a vector of integers, or an array

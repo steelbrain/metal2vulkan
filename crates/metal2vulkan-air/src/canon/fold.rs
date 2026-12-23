@@ -25,8 +25,8 @@ use crate::bitcode::mask;
 use crate::budget::Meter;
 use crate::error::Error;
 use crate::intrinsics::LlvmIntOp;
-use crate::ir::{BinOp, CastOp, Const, ConstId, ConstTable, Constant, FloatPredicate};
-use crate::ir::{IntPredicate, Type, TypeId, TypeTable, Value};
+use crate::ir::{BinOp, CastOp, Const, ConstExpr, ConstId, ConstTable, Constant, DataLayout};
+use crate::ir::{FloatPredicate, IntPredicate, Type, TypeId, TypeTable, Value};
 
 use super::const_loads;
 
@@ -49,9 +49,25 @@ pub(super) enum Parts {
 /// Folds over one module's types and constants.
 pub(super) struct Folder<'a> {
     pub types: &'a TypeTable,
+    /// The module's data layout: how wide its pointers are.
+    pub layout: &'a DataLayout,
     pub consts: &'a mut ConstTable,
     /// Ledger bytes of the member lists the current fold holds, returned when it ends.
     pub held: usize,
+}
+
+impl<'a> Folder<'a> {
+    pub fn new(
+        (types, layout): (&'a TypeTable, &'a DataLayout),
+        consts: &'a mut ConstTable,
+    ) -> Folder<'a> {
+        Folder {
+            types,
+            layout,
+            consts,
+            held: 0,
+        }
+    }
 }
 
 fn sext(v: u64, bits: u8) -> i64 {
@@ -702,6 +718,17 @@ impl Folder<'_> {
             (CastOp::IntToPtr, Type::Int(_), Type::Ptr { .. }) if self.int(v) == Some(0) => {
                 self.mk(to, Const::Null, m).map(Some)
             }
+            // A pointer turned into an integer at least as wide and back is itself.
+            (CastOp::IntToPtr, Type::Int(w), Type::Ptr { space }) => {
+                let wide = u32::from(*w) >= self.layout.pointer(space.raw()).size_bits;
+                Ok(match self.value(v) {
+                    Some(Const::Expr(ConstExpr::Cast {
+                        op: CastOp::PtrToInt,
+                        ops: [p],
+                    })) if wide && self.ty(*p) == Some(to) => Some(*p),
+                    _ => None,
+                })
+            }
             (CastOp::PtrToInt, Type::Ptr { .. }, Type::Int(_))
                 if matches!(self.value(v), Some(Const::Null)) =>
             {
@@ -1278,6 +1305,7 @@ mod tests {
     fn aggregate_folds_return_their_temporary_ledger_bytes() {
         let mut m = Meter::new(&crate::budget::Budget::default());
         let mut types = TypeTable::new();
+        let layout = DataLayout::default();
         let mut consts = ConstTable::new();
         let i32t = types.intern(Type::Int(32), &mut m).unwrap();
         let v4 = types
@@ -1315,11 +1343,7 @@ mod tests {
             .unwrap();
         let idx = int(&mut consts, &mut m, 2);
         let nine = int(&mut consts, &mut m, 9);
-        let mut f = Folder {
-            types: &types,
-            consts: &mut consts,
-            held: 0,
-        };
+        let mut f = Folder::new((&types, &layout), &mut consts);
         // A fold interns what it builds; run it twice so the second run interns nothing new and
         // must leave the ledger exactly where it found it.
         let fold = |f: &mut Folder<'_>, m: &mut Meter, op: &dyn Fn(&mut Folder<'_>, &mut Meter)| {

@@ -268,11 +268,10 @@ impl Fixture {
 
     fn context(&mut self) -> Context<'_> {
         Context {
-            folder: Folder {
-                types: &self.parts.types,
-                consts: &mut self.parts.consts,
-                held: 0,
-            },
+            folder: Folder::new(
+                (&self.parts.types, &self.parts.data_layout),
+                &mut self.parts.consts,
+            ),
             globals: &self.parts.globals,
             fcs: &self.fcs,
             name: DiagName::new("k"),

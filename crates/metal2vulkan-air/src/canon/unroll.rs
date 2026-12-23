@@ -280,11 +280,7 @@ fn unroll_in(
             continue;
         }
         let (types, consts, globals) = (&parts.types, &mut parts.consts, &parts.globals);
-        let mut folder = Folder {
-            types,
-            consts,
-            held: 0,
-        };
+        let mut folder = Folder::new((types, &parts.data_layout), consts);
         let plan = plan(
             &cx,
             l,
