@@ -738,19 +738,21 @@ mod on_device {
             assert_eq!(device.loss_timing(), None, "{name}: none before the loss");
             // Each a submission of its own behind a gate of its own, in this order on the GPU's
             // queue: the first gate, the command buffer that completes, the second gate, the one
-            // in flight at the loss.
-            let submitted = |command_buffer: &CommandBuffer, what: &str| {
-                let before = device.counters().metrics().submissions;
+            // in flight at the loss. Each is waited for until the completion side counts it in
+            // flight, the count the loss's timing reads: the metric counts a submission before
+            // its `vkQueueSubmit2`, and a first gate opened between the two let the thread see the
+            // one complete with the other not yet counted.
+            let submitted = |command_buffer: &CommandBuffer, in_flight: u64, what: &str| {
                 command_buffer.commit().expect("a commit");
                 waited(name, &device, what, || {
-                    device.counters().metrics().submissions > before
+                    device.core().done.command_buffers_in_flight() == in_flight
                 });
             };
             let first_gate = Busy::new(&device);
             let completed = queue.command_buffer().expect("a command buffer");
             completed.set_tag(0x700);
             fill(&completed, &x, 1);
-            submitted(&completed, "the submission of the one that completes");
+            submitted(&completed, 1, "the submission of the one that completes");
             let completes_at = device.core().work.progress();
             let second_gate = Busy::new(&device);
             let in_flight = other.command_buffer().expect("a command buffer");
@@ -758,6 +760,7 @@ mod on_device {
             fill(&in_flight, &y, 2);
             submitted(
                 &in_flight,
+                2,
                 "the submission of the one in flight at the loss",
             );
             // Held at a wait for a value not yet set.

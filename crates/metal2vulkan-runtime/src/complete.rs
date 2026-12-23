@@ -331,6 +331,16 @@ impl Done {
         })
     }
 
+    /// For the device tests: the command buffers in flight as the completion side counts them:
+    /// each from when the submit thread hands it over ([`Done::submitted`]), after its
+    /// `vkQueueSubmit2` returned, until the completion thread sees it complete.
+    /// [`Metrics::submissions`](crate::Metrics::submissions) counts a submission before that call,
+    /// so a test that needs it known to the completion thread waits for this count.
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    pub(crate) fn command_buffers_in_flight(&self) -> u64 {
+        self.lock().cbs_in_flight
+    }
+
     /// For the device tests: the completion thread enters `step` of its round, which a timed-out
     /// wait names ([`Done::stall`]) where the thread is not in a wait of its own.
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
