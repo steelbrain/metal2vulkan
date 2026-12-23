@@ -15,7 +15,7 @@
 mod on_device {
     use crate::device::lock;
     use crate::floor::DriverBug;
-    use crate::render::Raster;
+    use crate::render::{PipelineCall, Raster};
     use crate::tests::command::on_device::each_device;
     use crate::tests::draw::on_device::{descriptor, examples, state};
     use crate::tests::labels::Label;
@@ -74,14 +74,14 @@ mod on_device {
             );
             let state = state(name, &device, &plain);
             let compiled = &*state.inner.compiled;
-            let finished = lock(&compiled.handed).len();
-            let fragment = |stages: &[vk::ShaderStageFlags]| {
-                (stages.iter())
-                    .filter(|stages| stages.contains(vk::ShaderStageFlags::FRAGMENT))
+            let finished = lock(&compiled.passes).len();
+            let fragment = |calls: &[PipelineCall]| {
+                (calls.iter())
+                    .filter(|call| call.stages & vk::ShaderStageFlags::FRAGMENT.as_raw() != 0)
                     .count()
             };
             assert!(
-                fragment(&lock(&compiled.handed)) > 0,
+                fragment(&lock(&compiled.passes)) > 0,
                 "{name}: the triangle class's make compiled the fragment function"
             );
             (compiled.pipeline(
@@ -91,10 +91,10 @@ mod on_device {
                 true,
             ))
             .unwrap_or_else(|error| panic!("{name}: lines: {error}"));
-            let lines = lock(&compiled.handed)[finished..].to_vec();
-            let raw: Vec<u32> = (lines.iter()).map(|stages| stages.as_raw()).collect();
+            let lines = lock(&compiled.passes)[finished..].to_vec();
+            let raw: Vec<u32> = (lines.iter()).map(|call| call.stages).collect();
             assert!(
-                (lines.iter()).any(|stages| stages.contains(vk::ShaderStageFlags::VERTEX)),
+                (lines.iter()).any(|call| call.stages & vk::ShaderStageFlags::VERTEX.as_raw() != 0),
                 "{name}: the first draw of lines compiled its class's vertex stage: {raw:?}"
             );
             if offered {

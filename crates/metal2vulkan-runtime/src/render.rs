@@ -585,11 +585,6 @@ pub(crate) struct Draws {
     /// where it is the image, first level and layer, format, identity components and 2D type of a
     /// colour the pass renders as its own input (`docs/RESOURCE-ID.md`).
     pub(crate) in_place_textures: Vec<u32>,
-    /// The colours of `fetched` the fragment function reads through an element holding a 2D array
-    /// view, at the fragment's own layer (`LoweringInputs::arrayed_fetches`), bit `i` colour `i`: a
-    /// content's for a pass whose fetched attachments are 2D array textures
-    /// ([`RenderPipelineState::for_pass`]), 0 for every other content.
-    pub(crate) arrays: u8,
     /// Each texture slot a function samples through a bicubic constexpr sampler, with its
     /// function: the slots whose `PushField::BicubicTexels` a draw writes from the bound texture,
     /// and whose texture a draw's checks refuse where the filter's treatment of its format is not
@@ -790,8 +785,6 @@ pub(crate) struct RenderCompiled {
     /// packs them (`metal::format::imageblock_sample_length`); `None` where a color format has no
     /// measured place in Metal's record.
     imageblock_sample: Option<u32>,
-    /// The descriptor's `rasterSampleCount`.
-    samples: u32,
     /// The descriptor's `supportIndirectCommandBuffers`.
     indirect: bool,
     /// A mesh render pipeline state's threadgroups; `None` for a vertex function's content.
@@ -803,10 +796,6 @@ pub(crate) struct RenderCompiled {
     /// ([`RenderCompiled::make_formed`]).
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     pub(crate) meeting: Meeting,
-    /// For the device tests: the shader stages each `vkCreateGraphicsPipelines` call of the
-    /// content handed the driver, in the calls' order.
-    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-    pub(crate) handed: Mutex<Vec<vk::ShaderStageFlags>>,
     /// For the device tests: each `vkCreateGraphicsPipelines` call of the content, in the calls'
     /// order.
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
@@ -1149,7 +1138,7 @@ impl Bare {
         content: &Content,
     ) -> Result<(Vec<Module>, Vec<Module>), Error> {
         let mesh = content.mesh;
-        let (of_bare, _) = draws(bare, window, content.made_for.0, mesh.is_some())?;
+        let (of_bare, _) = draws(bare, window, mesh.is_some())?;
         let agree = !of_bare.inputs
             && of_bare.buffers == own.buffers
             && of_bare.textures == own.textures
@@ -1216,6 +1205,8 @@ pub(crate) struct PipelineCall {
     pub(crate) inputs: bool,
     /// It linked libraries.
     pub(crate) linked: bool,
+    /// The bits of the shader stages it handed the driver (`vk::ShaderStageFlags`), 0 for a link.
+    pub(crate) stages: u32,
     /// The render pass object its create info named, null for dynamic rendering.
     pub(crate) pass: vk::RenderPass,
     /// That render pass object's subpass orders input attachment reads within a draw
@@ -1448,10 +1439,6 @@ pub(crate) fn stage_infos<'a>(
 /// states them.
 struct Fixed {
     bindings: Vec<vk::VertexInputBindingDescription>,
-    /// Whether a binding's stride is set per bind: every binding's stride is dynamic state
-    /// (`VK_DYNAMIC_STATE_VERTEX_INPUT_BINDING_STRIDE`, core in Vulkan 1.3), which each draw binds
-    /// ([`Draws::strides`]).
-    strides: bool,
     /// Each instance-rate binding's divisor other than 1, a per-instance step rate the translator
     /// states only where device creation enabled the step-rate feature.
     divisors: Vec<vk::VertexInputBindingDivisorDescriptionKHR>,
@@ -1859,8 +1846,7 @@ fn constexpr_unstated() -> Error {
 }
 
 /// The samplers a state of `pipeline` numbers and the constexpr samplers its functions sample
-/// through ([`RenderCompiled::numbered`]), and what a draw of it supplies, its fragment function
-/// fetching the colours of `arrays` through elements holding 2D array views ([`Draws::arrays`]).
+/// through ([`RenderCompiled::numbered`]), and what a draw of it supplies.
 /// A mesh render pipeline's (`mesh`) object and mesh stages take their threadgroup facts from the
 /// state's specialization ([`MeshThreads`]) and each draw's region and group counts.
 ///
@@ -1872,7 +1858,6 @@ fn constexpr_unstated() -> Error {
 fn draws(
     pipeline: &RenderPipeline,
     (nonzero_first_instance, window): (bool, u32),
-    arrays: u8,
     mesh: bool,
 ) -> Result<(Draws, Numbering), Error> {
     let translated = &pipeline.interface;
@@ -2255,7 +2240,6 @@ fn draws(
             },
         })
         .collect::<Vec<_>>();
-    let strides = (bindings.iter()).any(|b| matches!(b.stride, BindingStride::PerBind { .. }));
     let divided = (pipeline.vertex_input.bindings.iter()).any(|binding| binding.divisor != 1);
     // Only a fragment stage states them.
     let mut own_pixel: Vec<u32> = (pipeline.stages.iter())
@@ -2316,11 +2300,10 @@ fn draws(
         planes_fetched,
         in_place_colors,
         in_place_textures,
-        arrays,
         bicubic,
         levels,
         bindings,
-        strides,
+        strides: per_bind_strides(pipeline),
         reads_unbound: translated.reads_unbound_resources,
         early,
         copies_commands: (pipeline.dependencies.iter())
@@ -2577,7 +2560,6 @@ impl Fixed {
         };
         Fixed {
             bindings,
-            strides: per_bind_strides(pipeline),
             divisors,
             attributes,
             patch_control_points: g.tessellation.map_or(0, |t| t.patch_control_points),
@@ -2825,7 +2807,7 @@ struct Content {
     indirect: bool,
     /// What the content is made for beside its descriptor ([`RenderCompiled::content`]): the
     /// colours its fragment function fetches through elements holding 2D array views
-    /// ([`Draws::arrays`]), the buffer slots it holds to 4 and the texture slots it declares as
+    /// ([`RenderCompiled::arrays`]), the buffer slots it holds to 4 and the texture slots it declares as
     /// their bound textures' storage aliases; none for a mesh descriptor's.
     made_for: MadeFor,
     /// Whether its fragment function may read `[[position]]`'s z or w
@@ -2848,7 +2830,7 @@ impl RenderCompiled {
     /// The translation of `lowered`, a descriptor whose `Function` stages are lowered
     /// ([`lower_stages`], [`recorded`]) for `content` ([`content`](Self::content)), its fragment
     /// function fetching the colours of its first through elements holding 2D array views
-    /// ([`Draws::arrays`]), with its shader modules and no `VkPipeline` made. On a device without
+    /// ([`RenderCompiled::arrays`]), with its shader modules and no `VkPipeline` made. On a device without
     /// the feedback loop, where its fragment function reads an input attachment, with the
     /// translation of the descriptor `bare` lowers for the no inputs form too ([`Bare`]),
     /// unless it requires an ordered input attachment or reads an alpha plane that needs its own
@@ -2990,14 +2972,12 @@ impl RenderCompiled {
             .supports_non_zero_first_instance;
         let window = translator.profile().push_window();
         let window = (nonzero_first_instance, window);
-        let (draws, (numbered, constexprs)) =
-            draws(pipeline, window, content.made_for.0, mesh.is_some())?;
+        let (draws, (numbered, constexprs)) = draws(pipeline, window, mesh.is_some())?;
         // Set 2 is in a pipeline's layout only on a device that holds its layout, whose profile
         // makes such a texture.
         if draws.planes && core.planes_layout.is_none() {
             return Err(draw_input(DrawInputCause::DescriptorSet));
         }
-        let samples = content.samples;
         let mut stages = Vec::new();
         let mut notes: Vec<_> = constexpr_notes(translator.profile(), &constexprs).collect();
         // Where a stage declares `SpecKey::TexelBufferWords`, whether one reaches a texture buffer
@@ -3009,7 +2989,7 @@ impl RenderCompiled {
                     handles = Some(handles.unwrap_or(false) | h);
                 }
             }
-            match stage_module(core, stage, (samples, mesh), false) {
+            match stage_module(core, stage, (content.samples, mesh), false) {
                 Ok(module) => stages.push(module),
                 Err(error) => {
                     release(core, &stages);
@@ -3024,7 +3004,7 @@ impl RenderCompiled {
                 core.counters.count(Metric::WordContents);
                 let mut twin = Vec::new();
                 for stage in &pipeline.stages {
-                    match stage_module(core, stage, (samples, mesh), true) {
+                    match stage_module(core, stage, (content.samples, mesh), true) {
                         Ok(module) => twin.push(module),
                         Err(error) => {
                             release(core, &stages);
@@ -3134,7 +3114,6 @@ impl RenderCompiled {
             numbered,
             constexprs,
             imageblock_sample,
-            samples,
             indirect: content.indirect,
             mesh,
             id: CONTENT_IDS.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
@@ -3142,8 +3121,6 @@ impl RenderCompiled {
             twins: Default::default(),
             #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
             meeting: Meeting::default(),
-            #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-            handed: Mutex::default(),
             #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
             passes: Mutex::default(),
         })
@@ -3596,6 +3573,14 @@ impl RenderCompiled {
             .fold(0, |bits, &color| bits | 1 << color)
     }
 
+    /// The colours of [`Draws::fetched`] the fragment function reads through an element holding a
+    /// 2D array view, at the fragment's own layer (`LoweringInputs::arrayed_fetches`), bit `i`
+    /// colour `i`: a content's for a pass whose fetched attachments are 2D array textures
+    /// ([`RenderPipelineState::for_pass`]), 0 for every other content.
+    pub(crate) fn arrays(&self) -> u8 {
+        self.content.0
+    }
+
     /// The words twin's `VkPipeline` of `class` under `raster`, counted live and made
     /// ([`Metrics::word_pipelines_created`](crate::Metrics::word_pipelines_created)).
     fn make_twin(
@@ -3742,11 +3727,10 @@ impl RenderCompiled {
             info = info.render_pass(pass.handle()).subpass(0);
         }
         #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-        lock(&self.handed).push(vk::ShaderStageFlags::empty());
-        #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
         lock(&self.passes).push(PipelineCall {
             inputs,
             linked: true,
+            stages: 0,
             pass: info.render_pass,
             ordered: self.form(inputs).0.is_some_and(|pass| pass.ordered),
             ordered_blend: false,
@@ -3924,7 +3908,7 @@ impl RenderCompiled {
                     .then_some(vk::DynamicState::SAMPLE_LOCATIONS_EXT),
             )
             .chain(
-                fixed
+                (self.draws)
                     .strides
                     .then_some(vk::DynamicState::VERTEX_INPUT_BINDING_STRIDE),
             )
@@ -3978,13 +3962,10 @@ impl RenderCompiled {
             info = info.tessellation_state(&tessellation);
         }
         #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-        lock(&self.handed).push(
-            (stages.iter()).fold(vk::ShaderStageFlags::empty(), |all, info| all | info.stage),
-        );
-        #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
         lock(&self.passes).push(PipelineCall {
             inputs,
             linked: false,
+            stages: (stages.iter()).fold(0, |all, info| all | info.stage.as_raw()),
             pass: info.render_pass,
             ordered: pass.is_some_and(|pass| pass.ordered),
             ordered_blend: (blend.flags).contains(
@@ -4369,7 +4350,7 @@ impl RenderPipelineState {
         if (words, aliases.any(), chroma) == (0, false, Chroma::EXTENDED) {
             return self.extended_content(true);
         }
-        let arrays = self.inner.compiled.draws.arrays;
+        let arrays = self.inner.compiled.arrays();
         let found = lock(&self.inner.taken).find(|taken| match taken {
             Taken::Draws((a, w, al, c)) => (*a, *w, *c) == (arrays, words, chroma) && al == aliases,
             Taken::Pass(..) | Taken::Unrasterized(_) => false,
@@ -4426,7 +4407,7 @@ impl RenderPipelineState {
         render_pipeline_state(
             &compiled.core,
             descriptor,
-            (compiled.draws.arrays, words, aliases, chroma),
+            (compiled.arrays(), words, aliases, chroma),
             asked,
             |samplers| match samplers == compiled.numbered.as_slice() {
                 true => Ok(self.inner.numbered.ids.clone()),
@@ -4633,7 +4614,7 @@ impl RenderPipelineState {
         dimensions: [u32; 3],
     ) -> Result<u64, Error> {
         let [width, height, _] = dimensions.map(u64::from);
-        let samples = u64::from(self.inner.compiled.samples);
+        let samples = u64::from(self.inner.compiled.fixed.samples.as_raw());
         let sample = u64::from(self.imageblock_sample_length()?);
         Ok(sample
             .saturating_mul(width)

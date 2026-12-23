@@ -182,7 +182,7 @@ use crate::pipeline::{address_word, FieldValue, WordsRun, PUSH_STAGES};
 use crate::record::{memory_barrier, Reach};
 use crate::render::{
     BindingStride, DrawBinding, DrawPlace, Draws, Fold, OffsetLayout, OffsetUse, Raster,
-    RenderPipelineState, FRAGMENT, MESH, OBJECT, TABLES, VERTEX,
+    RenderCompiled, RenderPipelineState, FRAGMENT, MESH, OBJECT, TABLES, VERTEX,
 };
 use crate::ring::Placed;
 use crate::sampler::SamplerState;
@@ -5802,7 +5802,7 @@ impl RenderCommandEncoder {
             }
         }
         let reads = match self.facts.attachments {
-            true => Some(self.attachment_reads(draws)?),
+            true => Some(self.attachment_reads(compiled)?),
             false => None,
         };
         let still = (reads.as_ref()).map_or(vk::ImageAspectFlags::empty(), |reads| reads.still);
@@ -6833,9 +6833,10 @@ impl RenderCommandEncoder {
         let Some(state) = &self.pipeline else {
             return Ok(false);
         };
-        let draws = &state.inner.compiled.draws;
+        let compiled = &state.inner.compiled;
+        let draws = &compiled.draws;
         let ordered = self.core.tile_image_color_read || self.core.raster_order;
-        let in_place = self.attachment_reads(draws)?.in_place;
+        let in_place = self.attachment_reads(compiled)?.in_place;
         Ok((draws.fetched.iter().chain(&draws.in_place_colors))
             .any(|&color| !(ordered && in_place.reads_color(color))))
     }
@@ -7093,7 +7094,8 @@ impl RenderCommandEncoder {
     /// Err: [`Gap::Draw`] of [`DrawKind::AttachmentRead`] for a read the device cannot make, its
     /// [`AttachmentReadCause`] naming why, and of [`DrawKind::FetchedAttachment`] for a colour
     /// attachment the fragment function cannot read through its texture.
-    fn attachment_reads(&self, draws: &Draws) -> Result<AttachmentReads, Error> {
+    fn attachment_reads(&self, compiled: &RenderCompiled) -> Result<AttachmentReads, Error> {
+        let draws = &compiled.draws;
         let drawn = self.drawn(draws);
         let tables = &self.tables;
         let mut found = AttachmentReads {
@@ -7260,7 +7262,7 @@ impl RenderCommandEncoder {
         // Each colour attachment the fragment function reads (`[[color(n)]]`), through its
         // texture's second element at the fragment's own pixel: a 2D texture (a 2D multisample
         // one in a multisampled pass), or a 2D array texture (a multisampled one) the function
-        // fetches at layer 0 (`Draws::arrays`) where the pass renders one layer, whose first level
+        // fetches at layer 0 (`RenderCompiled::arrays`) where the pass renders one layer, whose first level
         // and layer the pass renders, which a shader reaches and the device reads attachments
         // through, and whose image no other attachment of the pass shares (a surface's planes
         // share one hazard id) but at another level or layer, and without the loop only for a
@@ -7321,7 +7323,7 @@ impl RenderCommandEncoder {
             let planes = (self.pass.planes.iter())
                 .filter(|p| bytes.meet(&p.texture))
                 .count();
-            let arrayed = draws.arrays & 1 << color != 0;
+            let arrayed = compiled.arrays() & 1 << color != 0;
             let shaped = match texture.descriptor().texture_type {
                 crate::TextureType::Type2D | crate::TextureType::Type2DMultisample => !arrayed,
                 // The function reads the layer its fragment renders, counted from the first the
