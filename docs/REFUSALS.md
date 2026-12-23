@@ -32,7 +32,7 @@ Columns:
 | The translation deadline | 1 | 1 | 0 | 0 | 0 | 1 | 0 |
 | Devices below the runtime's floor | 7 | 7 | 0 | 0 | 0 | 0 | 0 |
 | The runtime's `Refusal` | 123 | 123 | 0 | 0 | 0 | 0 | 0 |
-| The runtime's `Limit` | 26 | 26 | 0 | 0 | 0 | 0 | 0 |
+| The runtime's `Limit` | 27 | 27 | 0 | 0 | 0 | 0 | 0 |
 | The runtime's `Gap` | 30 | 30 | 0 | 0 | 0 | 0 | 0 |
 
 ## Totals by basis
@@ -45,7 +45,7 @@ Columns:
 | The translation deadline | 0 | 0 | 0 | 0 | 1 | 0 | 0 | 0 |
 | Devices below the runtime's floor | 0 | 0 | 0 | 7 | 0 | 0 | 0 | 0 |
 | The runtime's `Refusal` | 40 | 30 | 0 | 0 | 53 | 0 | 0 | 0 |
-| The runtime's `Limit` | 0 | 0 | 0 | 20 | 6 | 0 | 0 | 0 |
+| The runtime's `Limit` | 0 | 0 | 0 | 20 | 7 | 0 | 0 | 0 |
 | The runtime's `Gap` | 0 | 0 | 0 | 2 | 28 | 0 | 0 | 0 |
 
 ## 1. Translator and front-end refusals (`Unsupported`: a `Feature` and its `Needs`)
@@ -344,6 +344,7 @@ Columns:
 | `ThreadgroupThreads` | A dispatch whose threadgroup is within Metal's `maxTotalThreadsPerThreadgroup` for the kernel and past the state's on this device | at the device's limit | `device`: the device's compute work-group and shared-memory limits | 1: `crates/metal2vulkan-runtime/src/encoder.rs (size_checked)` | `-` |
 | `MeshThreadgroupThreads` | A mesh draw whose object or mesh threadgroup is within Metal's maximum for its stage and past the mesh render pipeline state's on this device... | at the device's limit | `device`: the device's task and mesh work-group limits | 1: `crates/metal2vulkan-runtime/src/mesh_draw.rs (checked)` | `-` |
 | `MeshOutputLayers` | A mesh draw whose mesh function writes `[[render_target_array_index]]`, in a pass of more layers (`renderTargetArrayLength`) than a mesh function... | at the device's limit | `device`: the device's `maxMeshOutputLayers` | 1: `crates/metal2vulkan-runtime/src/render_encoder.rs (draw_mesh)` | `-` |
+| `DispatchPieces` | A direct dispatch cut into more pieces than one call records | every device (a public call's own check of its arguments) | `ours`: 1,048,576 pieces | 1: `crates/metal2vulkan-runtime/src/encoder.rs (pieces)` | `-` |
 | `ObjectThreadgroups` | A mesh draw of an object function over more object threadgroups than one draw launches on this device | every device (a public call's own check of its arguments) | `ours`: a ring chunk is 64 KiB | 1: `crates/metal2vulkan-runtime/src/mesh_draw.rs (launch)` | `-` |
 | `IndexRange` | A grant of no indices, or one past its class's range (`Device::grant_indices`, [`IndexClass::range`]) | every device (a public call's own check of its arguments) | `ours`: the descriptor arrays are 65,536 sampled and 65,536 storage textures, one index of both a texture's, and 4,000 samplers of each use, and index 0 is nil | 1: `crates/metal2vulkan-runtime/src/arrays.rs (grant)` | `-` |
 | `TextureSize` | A texture whose extent or array layers are past what the device makes of its format, type, usage and sample count | at the device's limit | `device`: the image format query's `maxExtent` and `maxArrayLayers`, an import's with its handle type, and `maxTexelBufferElements` | 2: `crates/metal2vulkan-runtime/src/texture.rs (size_within)`, `crates/metal2vulkan-runtime/src/texture.rs (texel_width)` | `-` |
@@ -667,6 +668,7 @@ Each refusal's sites, with the function that builds it.
 - `rt:Limit::ThreadgroupThreads`: `crates/metal2vulkan-runtime/src/encoder.rs (size_checked)`
 - `rt:Limit::MeshThreadgroupThreads`: `crates/metal2vulkan-runtime/src/mesh_draw.rs (checked)`
 - `rt:Limit::MeshOutputLayers`: `crates/metal2vulkan-runtime/src/render_encoder.rs (draw_mesh)`
+- `rt:Limit::DispatchPieces`: `crates/metal2vulkan-runtime/src/encoder.rs (pieces)`
 - `rt:Limit::ObjectThreadgroups`: `crates/metal2vulkan-runtime/src/mesh_draw.rs (launch)`
 - `rt:Limit::IndexRange`: `crates/metal2vulkan-runtime/src/arrays.rs (grant)`
 - `rt:Limit::TextureSize`: `crates/metal2vulkan-runtime/src/texture.rs (size_within)`; `crates/metal2vulkan-runtime/src/texture.rs (texel_width)`

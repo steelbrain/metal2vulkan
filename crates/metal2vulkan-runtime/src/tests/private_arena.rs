@@ -56,7 +56,7 @@ fn a_split_grid_s_pieces_start_a_limit_apart_along_x_then_y_then_z() {
 #[test]
 fn a_grid_of_more_pieces_than_one_call_records_is_refused() {
     use crate::encoder::pieces;
-    use crate::error::Error;
+    use crate::error::{Error, Limit};
     const WIDE: [u32; 3] = [u32::MAX, 65_535, 65_535];
     for (groups, limit, count) in [
         ([65_535; 3], WIDE, 1),
@@ -71,16 +71,22 @@ fn a_grid_of_more_pieces_than_one_call_records_is_refused() {
             Err(error) => panic!("{groups:?} at {limit:?}: {error}"),
         }
     }
-    for (groups, limit) in [
-        ([1, u32::MAX, u32::MAX], WIDE),
-        ([(1 << 20) + 1, 1, 1], [1; 3]),
-        ([u32::MAX; 3], [1; 3]),
+    for (groups, limit, count) in [
+        ([1, u32::MAX, u32::MAX], WIDE, 65_537 * 65_537),
+        ([(1 << 20) + 1, 1, 1], [1; 3], (1 << 20) + 1),
+        ([u32::MAX; 3], [1; 3], u64::MAX),
     ] {
-        let got = pieces(groups, limit);
-        assert!(
-            matches!(got, Err(Error::Limit(_))),
-            "{groups:?} at {limit:?}: {got:?}"
-        );
+        match pieces(groups, limit) {
+            Err(Error::Limit(limit)) => assert_eq!(
+                limit,
+                Limit::DispatchPieces {
+                    groups,
+                    pieces: count,
+                    max: 1 << 20
+                }
+            ),
+            other => panic!("{groups:?} at {limit:?}: {other:?}"),
+        }
     }
 }
 

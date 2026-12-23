@@ -5572,7 +5572,12 @@ while the driver's exit handler waited on a lock, with every runtime thread alre
 - An indirect dispatch's threadgroup counts are the GPU's to read, so a count above the device's
   `maxComputeWorkGroupCount` is not refused; Vulkan leaves such a dispatch undefined. A direct
   dispatch past it is split into dispatches of at most that many, each told its first
-  threadgroup.
+  threadgroup, all recorded in the call. One of more than 1,048,576 such pieces is
+  `Limit::DispatchPieces`, before anything of it is recorded: without a bound, a grid of 32-bit
+  counts along two axes is 4.3 × 10^9 of them. Any count along one axis is within it (65,537
+  pieces at 65,535 threadgroups each, the least Vulkan lets a device take), and so is a kernel
+  whose private arena leaves one threadgroup a piece (below), up to 1,048,576 threadgroups. Metal
+  states no limit there.
 - `setBytes` data up to 64 KiB is copied into one ring chunk; longer data, which Metal takes at any
   length though it documents the call for data under 4 KB, takes a block of the ring's memory type
   of its own, allocated in the call (`Metrics::ring_block_allocations`) and freed by the

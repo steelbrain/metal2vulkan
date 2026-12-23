@@ -1259,6 +1259,7 @@ impl ComputeCommandEncoder {
     /// the kernel writes or reads at a level other than the constant 0;
     /// [`Limit::ThreadgroupMemory`], the imageblock's cells at the size
     /// [`set_imageblock_size`](Self::set_imageblock_size) set counted with the lengths;
+    /// [`Limit::DispatchPieces`] for a grid cut into more than 1,048,576 on this device;
     /// [`Gap::PartialSimdgroups`] for a threadgroup that is not whole SIMD groups of a kernel
     /// whose tier needs them and that has no emulated module; [`Limit::MemoryAllocations`] where the parameter ring needs a block past the device's
     /// allocation count; [`Error::Vulkan`] where the pipeline's compile, the ring or recording
@@ -2379,15 +2380,31 @@ pub(crate) fn bounds(length: u64, offset: u64) -> [u8; 8] {
     bytes
 }
 
+/// The most pieces one dispatch records. Every count of threadgroups along one axis is within it: at
+/// Vulkan's least `maxComputeWorkGroupCount`, 65,535, the most 32 bits hold is 65,537 pieces. So is
+/// a grid whose slots of the private arena leave one threadgroup a piece, up to 2^20 of them.
+const MOST_PIECES: u64 = 1 << 20;
+
 /// How many pieces of at most `limit` threadgroups along each axis a grid of `groups` runs in, each
 /// a `vkCmdDispatch` its call records.
+///
+/// Err: [`Limit::DispatchPieces`] for more than [`MOST_PIECES`], every one of which the
+/// call would record.
 pub(crate) fn pieces(groups: [u32; 3], limit: [u32; 3]) -> Result<u64, Error> {
     if (0..3).all(|axis| groups[axis] <= limit[axis]) {
         return Ok(1);
     }
     let [x, y, z] = [0, 1, 2].map(|axis| u64::from(groups[axis].div_ceil(limit[axis])));
     // Two 32-bit counts never pass 64 bits.
-    Ok((x * y).saturating_mul(z))
+    let pieces = (x * y).saturating_mul(z);
+    if pieces > MOST_PIECES {
+        return Err(Error::Limit(Limit::DispatchPieces {
+            groups,
+            pieces,
+            max: MOST_PIECES,
+        }));
+    }
+    Ok(pieces)
 }
 
 /// The first threadgroup of the piece after the one at `base` of a grid of `groups` split into

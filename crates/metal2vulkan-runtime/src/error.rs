@@ -3285,6 +3285,21 @@ pub enum Limit {
         /// The device's `maxMeshOutputLayers`.
         max: u32,
     },
+    /// A direct dispatch cut into more pieces than one call records. A grid past the device's
+    /// `maxComputeWorkGroupCount` along an axis, or whose kernel's private memory passes the share
+    /// the runtime gives one dispatch, runs as several Vulkan dispatches, each recorded in the
+    /// call. Refused before anything of the dispatch is recorded. Metal states no limit on a grid.
+    ///
+    /// Basis: ours (1,048,576 pieces).
+    DispatchPieces {
+        /// The threadgroups the dispatch runs, or the workgroups of the runtime's own shape a
+        /// kernel that does not observe its threadgroups runs in.
+        groups: [u32; 3],
+        /// The pieces they are cut into, `u64::MAX` where that passes 64 bits.
+        pieces: u64,
+        /// The most one call records.
+        max: u64,
+    },
     /// A mesh draw of an object function over more object threadgroups than one draw launches on
     /// this device: a grid past the device's task limits (`maxTaskWorkGroupCount`,
     /// `maxTaskWorkGroupTotalCount`) runs in pieces of one multi-draw, whose records lie in one
@@ -4645,6 +4660,15 @@ impl fmt::Display for Limit {
                 f,
                 "a mesh function that chooses its layer draws in a pass of {layers} layers, past \
                  this device's maxMeshOutputLayers of {max}"
+            ),
+            Limit::DispatchPieces {
+                groups,
+                pieces,
+                max,
+            } => write!(
+                f,
+                "a dispatch of {groups:?} threadgroups is cut into {pieces} on this device, past \
+                 the {max} one call records"
             ),
             Limit::ObjectThreadgroups { groups, max } => write!(
                 f,
