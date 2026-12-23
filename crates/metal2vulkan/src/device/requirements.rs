@@ -601,8 +601,7 @@ pub enum VkProperty {
     /// `framebufferNoAttachmentsSampleCounts` has this sample count.
     FramebufferNoAttachmentsSampleCount(u32),
     /// `GLSL.std.450 InterpolateAtOffset` reads at the pixel center plus its offset, as
-    /// GLSL.std.450 states. Every device has it but one whose description reports a MoltenVK
-    /// driver, which reads 1/16 pixel off the center at any release. A module that uses the
+    /// GLSL.std.450 states. No Vulkan query reports it: every device has it. A module that uses the
     /// instruction requires it, but one that requires
     /// [`VkProperty::InterpolateAtOffsetFromSevenSixteenths`] instead.
     InterpolateAtOffsetCentered,

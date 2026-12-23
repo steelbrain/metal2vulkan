@@ -101,18 +101,16 @@
 //!   shading), each within half a pixel of the pixel center Metal reads it at; the compile layer
 //!   notes `PrecisionNote::MultisamplePosition` for them, as for a pixel-rate function's. Link
 //!   refuses a per-sample function's center varying on a device without the varyings' pixel form,
-//!   naming what the device lacks: `VkProperty::InterpolateAtOffsetCentered` (a device whose
-//!   `InterpolateAtOffset` does not read from the pixel center, as MoltenVK's does not, has no such
-//!   form, and has a pixel form only where it reads the varying at the pixel center itself) and
-//!   `shaderSampleRateInterpolationFunctions`; and a function that needs sample shading, or reads
-//!   `[[position]]` or a center varying per sample, on a device without `sampleRateShading`. Such a
-//!   function whose pixel reads all have forms on the device, but which was compiled without
-//!   `multisampled`, is `NeedsInput(Multisampled)`: compiled for the pipeline it links. A function
-//!   compiled for another device's forms is `Unsupported{SampleRateShading, NotImplemented}`. A
-//!   function that runs per pixel, or a pipeline of one sample, has no sample shading:
-//!   `FragCoord`'s x and y are the pixel's center and `SampleMask` the fragment's coverage. The
-//!   sample mask a function returns keeps, under either API, the samples of the invocation whose
-//!   bits it sets (measured with `[[sample_id]]` and with a device atomic).
+//!   naming what the device lacks: `VkProperty::InterpolateAtOffsetCentered` (which every device
+//!   has) and `shaderSampleRateInterpolationFunctions`; and a function that needs sample shading,
+//!   or reads `[[position]]` or a center varying per sample, on a device without
+//!   `sampleRateShading`. Such a function whose pixel reads all have forms on the device, but which
+//!   was compiled without `multisampled`, is `NeedsInput(Multisampled)`: compiled for the pipeline
+//!   it links. A function compiled for another device's forms is `Unsupported{SampleRateShading,
+//!   NotImplemented}`. A function that runs per pixel, or a pipeline of one sample, has no sample
+//!   shading: `FragCoord`'s x and y are the pixel's center and `SampleMask` the fragment's
+//!   coverage. The sample mask a function returns keeps, under either API, the samples of the
+//!   invocation whose bits it sets (measured with `[[sample_id]]` and with a device atomic).
 //! - **Fragment outputs**: a color output to an attachment the descriptor sets must have the
 //!   attachment's numeric class (`float` to a float, normalized, or sRGB format, `uint` to an
 //!   unsigned-integer one, `int` to a signed-integer one); an output of another class is Metal's

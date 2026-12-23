@@ -239,7 +239,6 @@ fn derive_fields(desc: &DeviceDescription) -> ProfileFields {
         ycbcr_in_place: true,
         // The floor: no Vulkan query states how much a thread holds.
         function_storage: FunctionStorage::Assumed(function_storage::FLOOR),
-        // Vulkan's rule, the device's own reading of the gradients handed to it.
     }
 }
 
@@ -292,11 +291,10 @@ fn subgroup_model(desc: &DeviceDescription) -> SubgroupModel {
     }
 }
 
-/// Splits the description's format support into the profile's three usage-class tables. Only
-/// formats with at least one usage in a class appear in that class's table.
 /// The profile's format tables: the description's format properties by usage class, for the
 /// formats whose enum value the description's version or extensions expose (a format property
-/// query answers for extensions a device supports but the consumer did not enable). The
+/// query answers for extensions a device supports but the consumer did not enable). A table holds
+/// only the formats with at least one usage of its class. The
 /// storage-without-format usages follow [`without_format`].
 fn format_tables(desc: &DeviceDescription) -> (FormatTable, FormatTable, FormatTable) {
     let mut vertex = FormatTable::default();

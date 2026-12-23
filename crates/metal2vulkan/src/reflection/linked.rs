@@ -4,13 +4,12 @@
 //!
 //! - **An object function** uses one where its pipeline's reflection says it does: a used binding
 //!   of type texture or sampler ([`Binding::is_used`](super::Binding::is_used)), decided from the
-//!   arguments' roles and use alone (An argument whose reflection Metal's answer has not been
-//!   measured for no longer refuses the answer).
-//! - **A fragment function** (It used the reflection's answer) uses one where an instruction its
-//!   pipeline's linking keeps reads it: what reaches a side effect, a depth, stencil or sample mask
-//!   output, or a color output its attachment writes ([`fragment_output`]), whether or not the
-//!   pipeline rasterizes. A color output to an attachment the pipeline lacks or under a write mask
-//!   of no channel is dropped, as Metal drops it (on an M4 under macOS 27.0.1).
+//!   arguments' roles and use alone.
+//! - **A fragment function** uses one where an instruction its pipeline's linking keeps reads it:
+//!   what reaches a side effect, a depth, stencil or sample mask output, or a color output its
+//!   attachment writes ([`fragment_output`]), whether or not the pipeline rasterizes. A color
+//!   output to an attachment the pipeline lacks or under a write mask of no channel is dropped, as
+//!   Metal drops it (on an M4 under macOS 27.0.1).
 //! - **A vertex or mesh function** uses one where an instruction its pipeline's linking keeps
 //!   reads it (`live.rs`, the measured rule): what reaches the position and the other built-in
 //!   outputs, a varying the fragment function reads, a side effect, or a branch, switch or loop
@@ -550,7 +549,7 @@ impl RenderPipelineDescriptor {
     /// needs deciding and a stage is one the compile layer already compiled
     /// (`StageSource::Compiled`, which kept no AIR): `Unsupported` with `Feature::Reflection`.
     /// An argument whose reflection Metal's answer has not been measured for, which
-    /// [`reflection`](Self::reflection) refuses, decides nothing here (It refused the answer).
+    /// [`reflection`](Self::reflection) refuses, decides nothing here.
     pub fn stages_using_direct_arguments(
         &self,
         budget: &crate::Budget,

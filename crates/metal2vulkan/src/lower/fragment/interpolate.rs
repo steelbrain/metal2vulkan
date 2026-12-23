@@ -11,9 +11,8 @@
 //!   step of a 1/512-pixel sweep is a step; 0.999 reads at 0.999); a NaN or infinite offset reads
 //!   NaN. Vulkan's `InterpolateAtOffset` reads from the pixel's center, within the device's
 //!   `[minInterpolationOffset, maxInterpolationOffset]` and on its `subPixelInterpolationOffsetBits`
-//!   grid: the offset is moved by the device's origin (a half; 7/16 on MoltenVK, whose SPIRV-Cross
-//!   adds 7/16 before Metal reads it) and clamped to that range, which Vulkan requires, and the
-//!   rest is the device's (`PrecisionNote::DeviceInterpolationOffset`).
+//!   grid: the offset is moved by the device's origin, a half, and clamped to that range, which
+//!   Vulkan requires, and the rest is the device's (`PrecisionNote::DeviceInterpolationOffset`).
 //! - `interpolate_at_sample(i)` reads sample `i mod n` of a pipeline of `n` samples, every index
 //!   (`stage_io::InterpolantAt::Sample`); the positions are Vulkan's standard ones.
 //! - A perspective interpolant's read at a sample or an offset is the device's own interpolation,

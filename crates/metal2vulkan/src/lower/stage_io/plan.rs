@@ -432,7 +432,7 @@ fn fragment_input_deco(
 /// `sampleRateShading`, and a portability-subset device `shaderSampleRateInterpolationFunctions`
 /// besides (`VUID-RuntimeSpirv-shaderSampleRateInterpolationFunctions-06325`), and the device must
 /// read the offset from the center as GLSL.std.450 states
-/// (`VkProperty::InterpolateAtOffsetCentered`; MoltenVK does not).
+/// (`VkProperty::InterpolateAtOffsetCentered`, which every device has).
 fn interpolation_functions(cx: &SelectCx<'_>) -> bool {
     cx.profile.interpolation_function_needs().is_empty()
         && cx

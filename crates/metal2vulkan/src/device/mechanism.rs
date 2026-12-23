@@ -64,7 +64,6 @@ pub fn mechanism(fact: &RuntimeFact, profile: &DeviceProfile) -> Mechanism {
         RuntimeFact::AccelerationStructureInstanceCount { .. } => Mechanism::PushConstant,
         // The vote word is fixed in the module; the planner counts it against the limit.
         RuntimeFact::PredicationVote => Mechanism::PlanTimeCheck,
-        // The binder pushes the bound format's class, which selects its conversion.
         // The binder writes the encoder's viewport count per draw.
         RuntimeFact::ViewportCount => Mechanism::PushConstant,
         // A Metal query's answer: nothing on the device reads it.
@@ -121,7 +120,6 @@ pub fn mechanism(fact: &RuntimeFact, profile: &DeviceProfile) -> Mechanism {
         RuntimeFact::RotatedWeights => Mechanism::Variant,
         // The consumer refuses the function's work where a command's state is the consumer's.
         RuntimeFact::CommandCopies => Mechanism::None,
-        // A separate link of the mesh pipeline's synthesized vertex stage.
         // The binder's region flags a draw whose last object threadgroup along an axis is partial.
         RuntimeFact::PartialObjectThreadgroups => Mechanism::RegionSelected,
         // The binder's regions carry the tile as Metal's threadgroup; the tile pipeline checks its
