@@ -919,8 +919,8 @@ struct Apart<'a> {
 
 /// Records a draw of the pipeline bound, a content's plain one, and one of `twin`, its words twin,
 /// one of which its submission leaves to run (`crate::either`): the draw's indirect command
-/// ([`Call::stated`]) with its index buffer where it has one, and the twin's dynamic state: whether
-/// its strides, the feedback loop's enable and the rasterizer's discard are.
+/// ([`Call::stated`]), and whether it reads the index buffer bound, and the twin's dynamic state:
+/// whether its strides, the feedback loop's enable and the rasterizer's discard are.
 ///
 /// # Safety
 ///
@@ -932,7 +932,7 @@ unsafe fn draw_either(
     core: &Core,
     building: &mut Building,
     command: vk::CommandBuffer,
-    ((stated, len), index): (Stated, Option<(vk::Buffer, u64, vk::IndexType)>),
+    ((stated, len), indexed): (Stated, bool),
     (twin, (strides, looped, discards)): (vk::Pipeline, (bool, bool, bool)),
 ) -> Result<(), Error> {
     let device = &core.device;
@@ -940,15 +940,10 @@ unsafe fn draw_either(
     let [plain, words] = either.placed();
     // SAFETY: by the caller; each command's arguments lie in the ring.
     unsafe {
-        if let Some((buffer, offset, ty)) = index {
-            if building.index_needed((buffer, offset, ty)) {
-                device.cmd_bind_index_buffer(command, buffer, offset, ty);
-            }
-        }
-        let stride = indirect_bytes(index.is_some()) as u32;
-        let draw = |at: Placed| match index {
-            Some(_) => device.cmd_draw_indexed_indirect(command, at.buffer, at.offset, 1, stride),
-            None => device.cmd_draw_indirect(command, at.buffer, at.offset, 1, stride),
+        let stride = indirect_bytes(indexed) as u32;
+        let draw = |at: Placed| match indexed {
+            true => device.cmd_draw_indexed_indirect(command, at.buffer, at.offset, 1, stride),
+            false => device.cmd_draw_indirect(command, at.buffer, at.offset, 1, stride),
         };
         draw(plain);
         building.bind_graphics(twin, (strides, looped));
@@ -969,7 +964,17 @@ type Stated = ([u32; 5], usize);
 /// instances.
 const INSTANCES: usize = 1;
 
-impl Call<'_> {
+impl<'a> Call<'a> {
+    /// The index buffers a draw of patches reads, direct or indirect; none for any other call, an
+    /// execution of an indirect command buffer's patch draws, which carry their own, among them.
+    fn patches(self) -> Option<PatchReads<'a>> {
+        match self {
+            Call::Patches { reads, .. } => Some(reads),
+            Call::Indirect { patches, .. } => patches,
+            _ => None,
+        }
+    }
+
     /// The indirect command of a draw that states its counts, drawing `instances`, a count and a
     /// base, and how many words it is: `VkDrawIndexedIndirectCommand`'s 5 for an indexed draw,
     /// `VkDrawIndirectCommand`'s 4 for one of vertices or patches. None for a draw whose counts lie
@@ -5096,19 +5101,12 @@ impl RenderCommandEncoder {
             }
             _ => None,
         };
-        let patch_call = match call {
-            Call::Patches { .. }
-            | Call::Indirect {
-                patches: Some(_), ..
-            } => true,
-            Call::Commands { .. } if !PLAIN => patches,
-            _ => false,
-        };
-        if patches != patch_call {
-            return Err(Error::Refused(Refusal::PatchDraw));
-        }
         // An execution's commands carry their own factors' addresses.
         let executes = !PLAIN && matches!(call, Call::Commands { .. });
+        let reads = call.patches();
+        if patches != (reads.is_some() || executes && patches) {
+            return Err(Error::Refused(Refusal::PatchDraw));
+        }
         // And their own buffers, unless the buffer's commands inherit the encoder's.
         let binds = !PLAIN
             && matches!(call, Call::Commands { buffer, .. } if !buffer.commands().inherits_buffers);
@@ -5123,13 +5121,9 @@ impl RenderCommandEncoder {
         // An execution's commands carry their indices' addresses, and its state's control-point
         // index type was checked against the buffer's kinds as a direct draw's against the call
         // (`CommandDraws::executed`).
-        let patch_reads = match call {
-            Call::Patches { reads, .. }
-            | Call::Indirect {
-                patches: Some(reads),
-                ..
-            } => patch_reads(&self.core, reads, draws.control_point_index_type)?,
-            _ => [None; 2],
+        let patch_reads = match reads {
+            Some(reads) => patch_reads(&self.core, reads, draws.control_point_index_type)?,
+            None => [None; 2],
         };
         let patch_buffers = patch_reads.map(|read| read.map(|(buffer, _)| buffer));
         // Found when the state or the viewports were set (`route`).
@@ -5977,6 +5971,11 @@ impl RenderCommandEncoder {
             }
             building.vertex_bound();
             building.push_draw(core, command, &self.push);
+            if let Some((_, buffer, offset, ty)) = index {
+                if building.index_needed((buffer, offset, ty)) {
+                    device.cmd_bind_index_buffer(command, buffer, offset, ty);
+                }
+            }
             // A draw by bits: each of its draws after its tests, its reference and, past the
             // first, whose bit is the one the push bytes hold, its bit.
             let bit_draws = bits
@@ -6009,97 +6008,55 @@ impl RenderCommandEncoder {
                 }
                 if twin != vk::Pipeline::null() {
                     if let Some(stated) = call.stated([instance_count, base_instance]) {
-                        let index = index.map(|(_, buffer, offset, ty)| (buffer, offset, ty));
+                        let stated = (stated, index.is_some());
                         let state = (strides, core.capabilities.feedback_loop, discards);
-                        draw_either(core, building, command, (stated, index), (twin, state))?;
+                        draw_either(core, building, command, stated, (twin, state))?;
                         continue;
                     }
                 }
-                match (call, index) {
-                    (
-                        Call::Indexed {
-                            index_count,
-                            base_vertex,
-                            ..
-                        },
-                        Some((_, buffer, offset, ty)),
-                    ) => {
-                        if building.index_needed((buffer, offset, ty)) {
-                            device.cmd_bind_index_buffer(command, buffer, offset, ty);
-                        }
-                        device.cmd_draw_indexed(
-                            command,
-                            index_count,
-                            instance_count,
-                            0,
-                            base_vertex,
-                            base_instance,
-                        );
+                match call {
+                    Call::Indexed {
+                        index_count,
+                        base_vertex,
+                        ..
+                    } => device.cmd_draw_indexed(
+                        command,
+                        index_count,
+                        instance_count,
+                        0,
+                        base_vertex,
+                        base_instance,
+                    ),
+                    Call::Direct {
+                        vertex_start: first,
+                        vertex_count: count,
                     }
-                    (
-                        Call::Direct {
-                            vertex_start,
-                            vertex_count,
-                        },
-                        _,
-                    ) => device.cmd_draw(
-                        command,
-                        vertex_count,
-                        instance_count,
-                        vertex_start,
-                        base_instance,
-                    ),
-                    (
-                        Call::Patches {
-                            patch_start,
-                            patch_count,
-                            ..
-                        },
-                        _,
-                    ) => device.cmd_draw(
-                        command,
-                        patch_count,
-                        instance_count,
-                        patch_start,
-                        base_instance,
-                    ),
-                    (
-                        Call::Indirect {
-                            arguments, offset, ..
-                        },
-                        index,
-                    ) => {
+                    | Call::Patches {
+                        patch_start: first,
+                        patch_count: count,
+                        ..
+                    } => device.cmd_draw(command, count, instance_count, first, base_instance),
+                    Call::Indirect {
+                        arguments, offset, ..
+                    } => {
                         let (reached, at) = arguments.device_range();
+                        let at = at + offset;
                         let stride = indirect_bytes(index.is_some()) as u32;
                         match index {
-                            Some((_, buffer, index_offset, ty)) => {
-                                if building.index_needed((buffer, index_offset, ty)) {
-                                    device.cmd_bind_index_buffer(command, buffer, index_offset, ty);
-                                }
-                                device.cmd_draw_indexed_indirect(
-                                    command,
-                                    reached,
-                                    at + offset,
-                                    1,
-                                    stride,
-                                );
+                            Some(_) => {
+                                device.cmd_draw_indexed_indirect(command, reached, at, 1, stride)
                             }
-                            None => {
-                                device.cmd_draw_indirect(command, reached, at + offset, 1, stride)
-                            }
+                            None => device.cmd_draw_indirect(command, reached, at, 1, stride),
                         }
                     }
-                    (
-                        Call::Commands {
-                            buffer,
-                            first,
-                            sequences,
-                            restarts,
-                            counts,
-                            ..
-                        },
-                        _,
-                    ) if !PLAIN => {
+                    Call::Commands {
+                        buffer,
+                        first,
+                        sequences,
+                        restarts,
+                        counts,
+                        ..
+                    } if !PLAIN => {
                         let execution =
                             execution.expect("an execution of commands is found before it records");
                         execution.record(
@@ -6110,7 +6067,7 @@ impl RenderCommandEncoder {
                             part,
                         );
                     }
-                    (Call::Mesh(drawn, _), _) if !PLAIN => {
+                    Call::Mesh(drawn, _) if !PLAIN => {
                         let tasks = (core.mesh.as_ref()).expect(
                             "a mesh state is made only on a device that enabled VK_EXT_mesh_shader",
                         );
@@ -6129,7 +6086,7 @@ impl RenderCommandEncoder {
                             (Launch::Pieces { .. }, None) => {}
                         }
                     }
-                    (Call::Indexed { .. }, None) | (Call::Commands { .. } | Call::Mesh(..), _) => {}
+                    Call::Commands { .. } | Call::Mesh(..) => {}
                 }
                 // Where a mode's query counts the first draw by bits alone, it ends after it, and
                 // the mode's next draw begins the next.
