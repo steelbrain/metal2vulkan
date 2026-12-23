@@ -5205,13 +5205,17 @@ same colour with the larger mantissas.
   later commit ends at once. Idle is the driver's answer: its idle wait returning, a call that
   fails for want of memory made again, never the loss alone, since a loss the runtime only learned
   of leaves the driver running what it was given. A host wait for the runtime's own work, such as
-  a read's copy, ends the same way once the submit thread has ended its work. `CommandBufferError::DeviceLost { in_flight }` tells the command
-  buffers that had passed `vkQueueSubmit2` from the rest. `Device::loss()` names the first loss's
-  cause, a `DeviceLoss` of the Vulkan call that failed and its `VkResult`, from before any command
-  buffer ends `DeviceLost`; a later loss does not change it. A lost device's driver may answer a
-  wait with success and read any value from a semaphore's counter (2^64-1, on one driver): a value
-  above every one rt's submissions were given is a loss too, not progress, so work that never ran
-  ends `DeviceLost`, an event it signals keeps its value, and a host wait for it answers the loss.
+  a read's copy, ends the same way once the submit thread has ended its work: as the loss where
+  that work was dropped or its submission failed, so no call answers bytes no copy wrote.
+  `Device::wait_idle` and `Device::quiesce` end then too, once the completion thread has ended what
+  was in flight, whatever time they were given. `CommandBufferError::DeviceLost { in_flight }`
+  tells the command buffers that had passed `vkQueueSubmit2` from the rest. `Device::loss()` names
+  the first loss's cause, a `DeviceLoss` of the Vulkan call that failed and its `VkResult`, from
+  before any command buffer ends `DeviceLost`; a later loss does not change it. A lost device's
+  driver may answer a wait with success and read any value from a semaphore's counter (2^64-1, on
+  one driver): a value above every one rt's submissions were given is a loss too, not progress, so
+  work that never ran ends `DeviceLost`, an event it signals keeps its value, and a host wait for
+  it answers the loss.
   A loss that the consumer's own Vulkan
   call on the device returns (an acquire, a present or another swapchain call) can come before any
   call of the runtime's meets it: the consumer reports it with `Device::report_loss`, a

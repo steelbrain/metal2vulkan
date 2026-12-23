@@ -328,9 +328,12 @@ pub(crate) struct WorkState {
     closed: bool,
     /// The device's first loss, from which it is lost ([`Work::lose`]).
     loss: Option<DeviceLoss>,
-    /// The submit thread has ended its work at the loss: no submission is made after it
-    /// ([`WorkState::ended_at_loss`]).
+    /// The submit thread has ended its work, at the loss or as it stopped: no submission is made
+    /// after it ([`WorkState::submits_no_more`]).
     ended: bool,
+    /// Uploads that a call recorded into, or that a making waits for, were dropped, never submitted
+    /// ([`drop_uploads`](WorkState::drop_uploads)).
+    dropped: bool,
     /// The command buffers scheduled while held for room so far ([`WorkState::hold`]).
     holds: u64,
     /// The textures over a buffer no host write reaches in an image of their own, and what each
@@ -351,6 +354,14 @@ pub(crate) struct WorkState {
     /// For the device tests: the submit thread waits, paused.
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     parked: bool,
+}
+
+/// Why a progress value may never be signalled ([`WorkState::never_signals`]).
+pub(crate) enum Unsignalled {
+    /// The device is lost: the submission given it may have failed, or never been made.
+    Lost,
+    /// The device stopped, not lost, and no submission was given it.
+    Stopped,
 }
 
 /// The staging regions and the calls that wait on them, under the staging lock
@@ -1063,6 +1074,7 @@ impl Work {
                 closed: false,
                 loss: None,
                 ended: false,
+                dropped: false,
                 holds: 0,
                 private_overs: PrivateOvers::default(),
                 #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
@@ -2240,12 +2252,22 @@ impl WorkState {
         self.loss.is_some()
     }
 
-    /// Whether the submit thread has ended its work at the device's loss: from then on it makes no
-    /// `vkQueueSubmit2`, as no other thread does, so the driver holds no batch of the runtime's
-    /// but those it was given by then. Not at the loss itself, after which a submission already
-    /// on its way may still be made.
-    pub(crate) fn ended_at_loss(&self) -> bool {
+    /// Whether the submit thread has ended its work, at the device's loss or as it stopped: from
+    /// then on it makes no `vkQueueSubmit2`, as no other thread does, so the driver holds no batch
+    /// of the runtime's but those it was given by then. Not at the loss itself, after which a
+    /// submission already on its way may still be made.
+    pub(crate) fn submits_no_more(&self) -> bool {
         self.ended
+    }
+
+    /// Why no submission will signal progress `value`: the device's loss, once nothing more is
+    /// submitted, or a stop that came before one was given it. None while one may, or has.
+    pub(crate) fn never_signals(&self, value: u64) -> Option<Unsignalled> {
+        match (self.ended, self.lost()) {
+            (false, _) => None,
+            (true, true) => Some(Unsignalled::Lost),
+            (true, false) => (value > self.progress).then_some(Unsignalled::Stopped),
+        }
     }
 
     /// The device's first loss, None while it is not lost.
@@ -2271,6 +2293,11 @@ impl WorkState {
         self.queues.iter().filter_map(Weak::upgrade)
     }
 
+    /// The progress value of the last submission.
+    pub(crate) fn last(&self) -> u64 {
+        self.progress
+    }
+
     /// The next place in the commit order.
     pub(crate) fn seq(&mut self) -> u64 {
         self.next_seq += 1;
@@ -2283,8 +2310,9 @@ impl WorkState {
     fn flush(&mut self) -> u64 {
         self.sealed.extend(self.upload.take());
         if self.sealed.is_empty() {
-            // Every upload so far went in a submission already made.
-            return self.progress;
+            // Every upload so far went in a submission already made, or some were dropped, and
+            // no submission is made from then on: nothing signals the next value.
+            return self.progress + u64::from(self.dropped);
         }
         self.flush = self.sealed.len();
         self.dirty = true;
@@ -2449,10 +2477,13 @@ impl WorkState {
 
     /// Takes the uploads not yet submitted where they will never be: their spans of the staging
     /// region are given up, under the staging lock (the lock order, [`Work::staging`]), and the
-    /// textures awaiting their home layout need none.
+    /// textures awaiting their home layout need none. Where a call recorded into one, or a making
+    /// waits for one, a wait for what the uploads carried fails from here on
+    /// ([`flush`](Self::flush)).
     fn drop_uploads(&mut self, core: &Core) -> Vec<Upload> {
         let mut dropped: Vec<Upload> = self.sealed.drain(..).collect();
         dropped.extend(self.upload.take());
+        self.dropped |= (dropped.iter()).any(|upload| upload.entries > 0 || upload.ready.is_some());
         self.flush = 0;
         self.awaited = false;
         let mut staging = core.work.staging();
@@ -3424,6 +3455,7 @@ pub(crate) fn run(core: Arc<Core>) {
                 .collect();
             state.count_unsubmitted(&core.counters);
             let uploads = state.drop_uploads(&core);
+            state.ended = true;
             // The copy-ins not taken hold device copies, which hold the core.
             let captured = state.changes.clear();
             drop(state);

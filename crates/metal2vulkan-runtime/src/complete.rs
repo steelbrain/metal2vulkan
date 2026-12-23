@@ -41,7 +41,7 @@ use crate::event::{self, EventInner, Listener};
 use crate::fault::{self, FaultRange, LossTiming, Timed};
 use crate::queue::QueueInner;
 use crate::record::Recorder;
-use crate::submit::{Ended, Finished, Upload};
+use crate::submit::{Ended, Finished, Unsignalled, Upload};
 use crate::times::{self, Calibration, OwnEnd, Spans, Spent};
 use ash::vk;
 use std::collections::VecDeque;
@@ -211,25 +211,27 @@ impl Done {
     /// been made. A loss the runtime only learned of (a submission's failure for want of memory,
     /// the consumer's report) leaves the driver running what it was given, so the loss alone ends
     /// no wait. Once the submit thread has ended its work at the loss
-    /// ([`WorkState::ended_at_loss`]), nothing more is submitted, and once the device's idle wait
+    /// ([`WorkState::never_signals`]), nothing more is submitted, and once the device's idle wait
     /// returns as its driver answers it ([`Core::wait_idle`], at once on a lost device), nothing
     /// of the batch runs: the wait ends then, as the batch's completion where the semaphore
-    /// reached `value`, else as the loss.
+    /// reached `value`, else as the loss. A batch that a stop came before is never submitted, and
+    /// its wait ends once the submit thread has ended.
     ///
     /// A lost device may answer the wait with success, so the counter is read once behind it: one
     /// that reads as a lost device's ([`Done::read`]) ends the wait as the loss.
     ///
-    /// Err: [`Error::Vulkan`] (`VK_ERROR_DEVICE_LOST`) where the device is lost first.
+    /// Err: [`Error::Vulkan`] (`VK_ERROR_DEVICE_LOST`) where the device is lost first;
+    /// [`Error::Quiesced`] where it stopped first, not lost, and the batch was never submitted.
     ///
     /// [`Work::flush`]: crate::submit::Work::flush
-    /// [`WorkState::ended_at_loss`]: crate::submit::WorkState::ended_at_loss
+    /// [`WorkState::never_signals`]: crate::submit::WorkState::never_signals
     pub(crate) fn wait(&self, core: &Core, value: u64) -> Result<(), Error> {
         let semaphores = [self.progress];
         let values = [value];
         let wait = vk::SemaphoreWaitInfo::default()
             .semaphores(&semaphores)
             .values(&values);
-        let mut reached = false;
+        let (mut reached, mut stopped) = (false, false);
         let answer = |reached: &mut bool, by: bool| {
             *reached = by && self.lost_by_value(core).is_none();
             match *reached {
@@ -244,20 +246,31 @@ impl Done {
                     .wait_semaphores(&wait, LOSS_POLL.as_nanos() as u64)
             } {
                 Ok(()) => return answer(&mut reached, true),
-                // Past a loss, once nothing more is submitted and the device is idle as its
-                // driver answers, nothing of the batch runs.
-                Err(vk::Result::TIMEOUT) if core.work.lock().ended_at_loss() => {
-                    core.wait_idle();
-                    let by = matches!(reached_by_wait(core, self.progress, value), Ok(true));
-                    return answer(&mut reached, by);
+                Err(vk::Result::TIMEOUT) => {
+                    let never = core.work.lock().never_signals(value);
+                    match never {
+                        None => {}
+                        // Nothing more is submitted: once the device is idle as its driver answers,
+                        // nothing of the batch runs.
+                        Some(Unsignalled::Lost) => {
+                            core.wait_idle();
+                            let by =
+                                matches!(reached_by_wait(core, self.progress, value), Ok(true));
+                            return answer(&mut reached, by);
+                        }
+                        Some(Unsignalled::Stopped) => {
+                            stopped = true;
+                            return Ok(());
+                        }
+                    }
                 }
-                Err(vk::Result::TIMEOUT) => {}
                 Err(result) => return Err(result),
             }
         });
-        match reached {
-            true => Ok(()),
-            false => Err(Error::Vulkan {
+        match (reached, stopped) {
+            (true, _) => Ok(()),
+            (false, true) => Err(Error::Quiesced),
+            (false, false) => Err(Error::Vulkan {
                 call: "vkWaitSemaphores",
                 result: vk::Result::ERROR_DEVICE_LOST,
             }),
@@ -1385,7 +1398,13 @@ impl Core {
     }
 
     /// [`wait_progress`](Self::wait_progress), of any timeline of the device's that a submission
-    /// signals.
+    /// signals. The progress semaphore's is asked again each [`LOSS_POLL`]: at a loss the driver
+    /// may know nothing of, a submission that failed signals its value never. Once the submit
+    /// thread has ended its work ([`WorkState::submits_no_more`]), everything it submitted has
+    /// completed once the completion thread, which waits for the device's idle at a loss, has
+    /// raised [`Done::completed`] to it.
+    ///
+    /// [`WorkState::submits_no_more`]: crate::submit::WorkState::submits_no_more
     pub(crate) fn wait_timeline(
         &self,
         timeline: vk::Semaphore,
@@ -1399,21 +1418,39 @@ impl Core {
             .values(&values);
         let mut done = false;
         wait_through(self, || {
-            let left = deadline.map_or(u64::MAX, |deadline| {
-                nanos(deadline.saturating_duration_since(Instant::now()))
-            });
-            // SAFETY: the timeline is the device's.
-            match unsafe { self.device.wait_semaphores(&wait, left) } {
-                Err(vk::Result::TIMEOUT) => Ok(()),
-                Ok(()) | Err(vk::Result::ERROR_DEVICE_LOST) => {
-                    done = true;
-                    Ok(())
+            loop {
+                let left = deadline.map_or(u64::MAX, |deadline| {
+                    nanos(deadline.saturating_duration_since(Instant::now()))
+                });
+                let slice = match timeline == self.done.progress {
+                    true => left.min(nanos(LOSS_POLL)),
+                    false => left,
+                };
+                // SAFETY: the timeline is the device's.
+                match unsafe { self.device.wait_semaphores(&wait, slice) } {
+                    Err(vk::Result::TIMEOUT) => {
+                        done = timeline == self.done.progress && self.ran_all(value);
+                        if done || slice == left {
+                            return Ok(());
+                        }
+                    }
+                    Ok(()) | Err(vk::Result::ERROR_DEVICE_LOST) => {
+                        done = true;
+                        return Ok(());
+                    }
+                    // Past the deadline, no further call.
+                    Err(_) if left == 0 => return Ok(()),
+                    failed => return failed,
                 }
-                // Past the deadline, no further call.
-                Err(_) if left == 0 => Ok(()),
-                failed => failed,
             }
         });
         done
+    }
+
+    /// Whether the submit thread has ended its work and every batch it submitted up to progress
+    /// `value` has completed, or was in flight at a loss and runs no more.
+    fn ran_all(&self, value: u64) -> bool {
+        let work = self.work.lock();
+        work.submits_no_more() && self.done.completed() >= value.min(work.last())
     }
 }
