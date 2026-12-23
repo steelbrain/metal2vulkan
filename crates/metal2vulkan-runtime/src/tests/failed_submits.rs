@@ -18,16 +18,21 @@
 //!   after a fill of the buffer, moving it from undefined in place: the runtime moves it in the
 //!   failed command buffer's place, so a later command buffer's read finds it in its home layout,
 //!   under the layer.
+//! - A texture over a Private buffer, or over a Managed buffer's device copy, in an image of its
+//!   own, which the failed command buffer was to clear whole, still owes its copy in: its next
+//!   read finds the buffer's bytes.
 
 use crate::tests::command::on_device::{
-    behind_busy, each_device, fill, finished, shared_event, within, word, Arena,
+    behind_busy, each_device, each_device_in_both_forms, fill, finished, shared_event, within,
+    word, Arena,
 };
 use crate::tests::labels::Label;
+use crate::texture::TextureObject;
 use crate::{
-    BufferLayout, ClearColor, CommandBuffer, CommandBufferError, CommandBufferStatus, CommandQueue,
-    Device, HeapRange, HostBytes, IndexClass, LoadAction, MemoryClass, Metrics, PixelFormat,
-    Region, RenderPassDescriptor, StorageMode, StoreAction, TextureDescriptor, TexturePlace,
-    TextureType, TextureUsage,
+    Buffer, BufferLayout, ClearColor, CommandBuffer, CommandBufferError, CommandBufferStatus,
+    CommandQueue, Device, HeapRange, HostBytes, IndexClass, LoadAction, MemoryClass, Metrics,
+    PixelFormat, Region, RenderPassDescriptor, StorageMode, StoreAction, TextureDescriptor,
+    TexturePlace, TextureType, TextureUsage,
 };
 use std::sync::atomic::Ordering::Relaxed;
 
@@ -395,5 +400,109 @@ fn a_heap_texture_the_failed_command_buffer_moved_in_place_is_moved_for_its_next
         report(name, &device, &before, &saw);
         drop((failed, later, t, b, source, out, arena, queue));
         (device.release_block(block)).unwrap_or_else(|e| panic!("{name}: {e}"));
+    });
+}
+
+/// The length of a buffer a texture lies over: past its last row at any pitch it takes.
+const OVER_LEN: u64 = 65_536;
+
+/// A texture over `buffer` in an image of its own (its pitch one no linear image takes). Twice: a
+/// fill of the buffer, then a pass that clears the texture whole, whose calls fail: it ends
+/// `OutOfMemory`, and the texture's next read finds the fill's bytes, whose copy in the clear was
+/// to spare.
+fn a_withdrawn_clear_leaves_the_copy_in_owed(name: &str, device: &Device, buffer: &Buffer) {
+    const WIDTH: u32 = 16;
+    const HEIGHT: u32 = 4;
+    const ROW: u64 = WIDTH as u64 * 4;
+    let mut arena = Arena::new(device);
+    let out = arena.buffer();
+    let queue = queue(device);
+    let align = (device.minimum_linear_texture_alignment(PixelFormat::RGBA8Unorm))
+        .unwrap_or_else(|e| panic!("{name}: {e}"));
+    let pitch = ROW.next_multiple_of(align) + align;
+    (device.grant_indices(IndexClass::Texture, 4096, 1)).expect("a grant");
+    let mut d = TextureDescriptor::new(TextureType::Type2D, PixelFormat::RGBA8Unorm, WIDTH, HEIGHT);
+    d.usage = TextureUsage::RENDER_TARGET;
+    let texture = (buffer.new_texture(&d, Some(4096), 0, pitch))
+        .unwrap_or_else(|e| panic!("{name}: a texture over the buffer: {e}"));
+    assert!(
+        texture.copied_over().is_some(),
+        "{name}: an image of its own"
+    );
+    let before = device.counters().metrics();
+    for byte in [0x5a, 0xb7] {
+        let filled = queue.command_buffer().expect("a command buffer");
+        let mut blit = filled.blit_command_encoder().expect("a blit encoder");
+        (blit.fill_buffer(buffer, 0..buffer.length(), byte))
+            .unwrap_or_else(|e| panic!("{name}: a fill: {e}"));
+        blit.end_encoding();
+        assert_eq!(run(name, &filled), None, "{name}: the fill");
+        let failed = queue.command_buffer().expect("a command buffer");
+        let mut pass = RenderPassDescriptor::default();
+        let color = &mut pass.color_attachments[0];
+        color.texture = Some(texture.clone());
+        color.load_action = LoadAction::Clear;
+        color.clear_color = ClearColor::new(1.0, 1.0, 1.0, 1.0);
+        color.store_action = StoreAction::Store;
+        (failed.render_command_encoder(&pass))
+            .unwrap_or_else(|e| panic!("{name}: a pass: {e}"))
+            .end_encoding();
+        device.core().fail_submits.store(2, Relaxed);
+        assert_eq!(
+            run(name, &failed),
+            Some(CommandBufferError::OutOfMemory),
+            "{name}: out of memory"
+        );
+        let read = queue.command_buffer().expect("a command buffer");
+        let mut blit = read.blit_command_encoder().expect("a blit encoder");
+        let layout = BufferLayout {
+            offset: 0,
+            bytes_per_row: ROW,
+            bytes_per_image: 0,
+        };
+        let (place, size) = (TexturePlace::default(), [WIDTH, HEIGHT, 1]);
+        (blit.copy_from_texture_to_buffer(&texture, place, size, &out, layout))
+            .unwrap_or_else(|e| panic!("{name}: a read: {e}"));
+        blit.end_encoding();
+        assert_eq!(run(name, &read), None, "{name}: the read");
+        let contents = out.contents().expect("a Shared buffer");
+        let len = (ROW * u64::from(HEIGHT)) as usize;
+        // SAFETY: the buffer holds the rows, and the copy into it completed.
+        let texels = unsafe { std::slice::from_raw_parts(contents.as_ptr(), len) };
+        assert!(
+            texels.iter().all(|&texel| texel == byte),
+            "{name}: the buffer's {byte:#x}: {texels:x?}"
+        );
+    }
+    assert_eq!(device.loss(), None, "{name}: the device lives");
+    let saw = "a texture over a buffer reads its bytes after a clear withdrawn";
+    report(name, device, &before, saw);
+}
+
+#[test]
+fn a_texture_over_a_private_buffer_a_withdrawn_clear_was_to_write_reads_its_bytes() {
+    each_device(Label::FailedSubmitPrivateOver, |name, _, device| {
+        let block = (device.take_block(MemoryClass::Private, OVER_LEN))
+            .unwrap_or_else(|e| panic!("{name}: {e}"));
+        let buffer = (device.new_buffer(block.id, 0, OVER_LEN, Some(0)))
+            .unwrap_or_else(|e| panic!("{name}: {e}"));
+        a_withdrawn_clear_leaves_the_copy_in_owed(name, &device, &buffer);
+    });
+}
+
+#[test]
+fn a_texture_over_a_managed_buffer_a_withdrawn_clear_was_to_write_reads_its_bytes() {
+    each_device_in_both_forms(Label::FailedSubmitManagedOver, |name, _, device| {
+        if device.has_unified_memory() {
+            println!("{name}: one copy of a Managed buffer: its textures take the Shared rules");
+            return;
+        }
+        let take =
+            |class| (device.take_block(class, OVER_LEN)).unwrap_or_else(|e| panic!("{name}: {e}"));
+        let (shared, private) = (take(MemoryClass::Shared), take(MemoryClass::Private));
+        let copy = Some((private.id, 0));
+        let buffer = (device.new_managed_buffer((shared.id, 0), copy, OVER_LEN, 0))
+            .unwrap_or_else(|e| panic!("{name}: {e}"));
+        a_withdrawn_clear_leaves_the_copy_in_owed(name, &device, &buffer);
     });
 }

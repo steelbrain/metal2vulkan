@@ -253,6 +253,13 @@ pub(crate) struct Work {
     /// lock.
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     pub(crate) asking: AtomicBool,
+    /// For the device tests: called by a commit once it let the work lock go.
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    pub(crate) commit_let_go: Mutex<Option<crate::encoded::Hook>>,
+    /// For the device tests: called by the submit thread once it handed a submission to the
+    /// completion thread ([`Done::submitted`](crate::complete::Done::submitted)).
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    pub(crate) handed_over: Mutex<Option<crate::encoded::Hook>>,
     /// For the device tests: the times the thread was poked to pass again ([`Work::poke`]).
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     pub(crate) pokes: AtomicU64,
@@ -1086,6 +1093,10 @@ impl Work {
             counting: AtomicBool::new(false),
             #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
             asking: AtomicBool::new(false),
+            #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+            commit_let_go: Mutex::new(None),
+            #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+            handed_over: Mutex::new(None),
             #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
             pokes: AtomicU64::new(0),
             #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
@@ -4244,6 +4255,8 @@ fn submit(
         finished,
         watch,
     );
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    crate::encoded::at(&core.work.handed_over);
     // Device work of the submission wrote these Managed buffers: their textures over their device
     // copies owe their copies in from the next submission (`crate::over::ManagedOvers`). A command
     // buffer withdrawn wrote nothing.

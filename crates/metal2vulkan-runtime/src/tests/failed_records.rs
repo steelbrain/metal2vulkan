@@ -17,18 +17,24 @@
 //!   runtime's known gaps): an upload's end, whose commands earlier calls recorded; and the move a
 //!   segment's check found owed as the submit thread staged it, its begin or its end, recorded
 //!   under the work lock, which the block-maker thread's free of idle memory takes.
+//! - After such a loss, which the driver knows nothing of and whose submission's signal never comes,
+//!   the device's waits end once the runtime ended its work: `Device::wait_idle` with the loss,
+//!   `Device::quiesce` true, and a wait for that submission on another thread with the loss, where
+//!   the pass that lost the device was the submit thread's last too.
 
-use crate::tests::command::on_device::{each_device, fill, finished, Arena};
+use crate::tests::command::on_device::{each_device, fill, finished, Arena, PATIENCE};
 use crate::tests::labels::Label;
 use crate::texture::TextureObject;
 use crate::{
-    Block, Buffer, BufferLayout, CommandBuffer, CommandBufferError, CommandQueue, Device,
+    Block, Buffer, BufferLayout, CommandBuffer, CommandBufferError, CommandQueue, Device, Error,
     ExportHandle, HeapRange, HostBytes, IndexClass, MemoryClass, Metrics, PixelFormat, Region,
     StorageMode, Texture, TextureDescriptor, TexturePlace, TextureType, TextureUsage,
 };
 use ash::vk;
 use std::sync::atomic::AtomicU32;
 use std::sync::atomic::Ordering::Relaxed;
+use std::sync::mpsc;
+use std::time::{Duration, Instant};
 
 /// The first texture index a test grants, one more for each run.
 const FIRST: u32 = 4800;
@@ -624,5 +630,97 @@ fn an_upload_whose_end_failed_once_loses_the_device() {
             loss.call
         );
         drop((command_buffer, texture, target, arena, queue));
+    });
+}
+
+/// The time given to a wait that a loss is to end, and the most it may take: far under it, and far
+/// over what the end of the runtime's work takes.
+const GIVEN: Duration = Duration::from_secs(20);
+const AT_ONCE: Duration = Duration::from_secs(5);
+
+/// A new texture, whose making's move is an upload not yet submitted, its end made to fail.
+fn an_upload_whose_end_fails(name: &str, device: &Device) -> Texture {
+    (device.grant_indices(IndexClass::Texture, FIRST, 1)).expect("a grant");
+    let d = TextureDescriptor::new(TextureType::Type2D, PixelFormat::RGBA8Unorm, 4, 4);
+    let texture =
+        (device.new_texture(&d, Some(FIRST))).unwrap_or_else(|error| panic!("{name}: {error}"));
+    arm(device, Some((Call::End, 1)));
+    texture
+}
+
+fn assert_ended(name: &str, device: &Device, began: Instant) {
+    let took = began.elapsed();
+    let loss = device.loss().unwrap_or_else(|| panic!("{name}: no loss"));
+    assert_eq!(loss.call, Call::End.name(), "{name}: the loss");
+    assert!(took < AT_ONCE, "{name}: the wait took {took:?}");
+    println!("failed record: {name}: a loss the driver knows nothing of ended the wait");
+}
+
+#[test]
+fn an_idle_wait_ends_at_a_loss_the_driver_knows_nothing_of() {
+    each_device(Label::FailedRecordUploadEndWaitIdle, |name, _, device| {
+        let texture = an_upload_whose_end_fails(name, &device);
+        let began = Instant::now();
+        let answer = device.wait_idle(GIVEN);
+        assert!(
+            matches!(
+                answer,
+                Err(Error::Vulkan {
+                    call: "vkEndCommandBuffer",
+                    result: vk::Result::ERROR_OUT_OF_DEVICE_MEMORY,
+                })
+            ),
+            "{name}: {answer:?}"
+        );
+        assert_ended(name, &device, began);
+        drop((texture, device));
+    });
+}
+
+#[test]
+fn a_quiesce_ends_at_a_loss_the_driver_knows_nothing_of() {
+    each_device(Label::FailedRecordUploadEndQuiesce, |name, _, device| {
+        let texture = an_upload_whose_end_fails(name, &device);
+        device.core().work.flush();
+        let began = Instant::now();
+        assert!(device.quiesce(GIVEN), "{name}: the GPU is idle");
+        assert_ended(name, &device, began);
+        drop((texture, device));
+    });
+}
+
+/// The submit thread is paused as the upload is flushed, and the stop lets it go: its last pass
+/// loses the device.
+#[test]
+fn a_wait_ends_at_a_loss_the_submit_threads_last_pass_met() {
+    each_device(Label::FailedRecordUploadEndStopping, |name, _, device| {
+        let core = device.core();
+        core.work.pause();
+        let texture = an_upload_whose_end_fails(name, &device);
+        let value = core.work.flush();
+        let began = Instant::now();
+        assert!(device.quiesce(GIVEN), "{name}: the GPU is idle");
+        assert_ended(name, &device, began);
+        let (send, receive) = mpsc::channel();
+        let waiter = {
+            let device = device.clone();
+            std::thread::spawn(move || {
+                let core = device.core();
+                let _ = send.send(core.done.wait(core, value));
+            })
+        };
+        let answer = (receive.recv_timeout(PATIENCE)).expect("the wait ends");
+        waiter.join().expect("the waiter");
+        assert!(
+            matches!(
+                answer,
+                Err(Error::Vulkan {
+                    result: vk::Result::ERROR_DEVICE_LOST,
+                    ..
+                })
+            ),
+            "{name}: {answer:?}"
+        );
+        drop((texture, device));
     });
 }

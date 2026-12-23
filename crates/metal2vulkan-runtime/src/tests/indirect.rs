@@ -1180,6 +1180,140 @@ pub(crate) mod on_device {
         });
     }
 
+    /// The commands the CPU encodes outlive a commit whose upload cannot begin for want of memory:
+    /// the commit is refused, and a commit again draws them. What the CPU sets while that commit
+    /// records, the last of each word, stands over what it was recording; and of a buffer made
+    /// meanwhile over the same bytes of the same block, nothing encoded in the one before is
+    /// written.
+    #[test]
+    fn every_device_draws_the_commands_a_failed_commit_was_writing() {
+        let Some(indexed) = library(&engine_dir().join("icb_merged_indexed.ll")) else {
+            return;
+        };
+        each_form(Label::IcbCpuEncodedFailedCommit, |name, _, device| {
+            let d = descriptor(3, 1);
+            if commands(name, &device, &d, N).is_none() {
+                return;
+            }
+            let functions = ("icb_indexed_vertex", "icb_indexed_fragment");
+            let state = flagged(name, &device, &indexed, functions);
+            let size = ok(name, device.indirect_command_buffer_size_and_align(&d, N)).size;
+            let block = ok(name, device.take_block(MemoryClass::Private, size));
+            let block_id = block.id;
+            let commands = ok(
+                name,
+                device.new_indirect_command_buffer_in(&d, N, block_id, 0),
+            );
+            let mut buffers = Buffers::new(&device);
+            let s = Arc::new(Scene::new(&device, &mut buffers, &commands));
+            let queue = device.new_command_queue(4).expect("a queue");
+            let none = || queue.command_buffer().expect("a command buffer");
+            let encoded = commands.encoded();
+            let at = (&*s, &s.xy, 0);
+            let direct_of = |of: &[u32]| {
+                drawn(name, &device, &state, |e| {
+                    for &i in of {
+                        direct(name, e, at, i, 4 * i as i32);
+                    }
+                })
+            };
+            let executed = |commands: &IndirectCommandBuffer| {
+                drawn(name, &device, &state, |e| {
+                    ok(name, e.execute_commands_in_buffer(commands, 0..N))
+                })
+            };
+            // A commit whose upload's first command buffer cannot begin, then the same again.
+            let again = |what: &str| {
+                let command_buffer = none();
+                let left = &device.core().fail_record_begins;
+                match command_buffer.commit() {
+                    Err(Error::Vulkan {
+                        call: "vkBeginCommandBuffer",
+                        result: vk::Result::ERROR_OUT_OF_DEVICE_MEMORY,
+                    }) => {}
+                    other => panic!("{name}: {what}: the commit: {other:?}"),
+                }
+                assert_eq!(left.load(Ordering::Relaxed), 0, "{name}: {what}");
+                run(name, &command_buffer);
+            };
+            let fail = |device: &Device| {
+                (device.core().fail_record_begins).store(1, Ordering::Relaxed);
+            };
+
+            // What the buffers' making uploads goes first, so the commit begins an upload.
+            run(name, &none());
+            for i in 0..N {
+                encode_on_cpu(name, &commands, &s, i, true);
+            }
+            fail(&device);
+            again("every command encoded");
+            let every: Vec<u32> = (0..N).collect();
+            assert_eq!(
+                executed(&commands),
+                direct_of(&every),
+                "{name}: the commands encoded before the failed commit"
+            );
+
+            // Commands 0 and 1 bound, encoded and taken by the commit; meanwhile 0's draw alone is
+            // set again, 1 is reset, and 2 is bound and encoded.
+            run(name, &none());
+            ok(name, commands.reset(0..N));
+            encode_on_cpu(name, &commands, &s, 0, true);
+            encode_on_cpu(name, &commands, &s, 1, true);
+            let hook = {
+                let (name, s, commands) = (name.to_owned(), Arc::clone(&s), commands.clone());
+                move || {
+                    *lock(&commands.encoded().taken) = None;
+                    encode_on_cpu(&name, &commands, &s, 0, false);
+                    ok(&name, commands.reset(1..2));
+                    encode_on_cpu(&name, &commands, &s, 2, true);
+                }
+            };
+            *lock(&encoded.taken) = Some(Arc::new(hook));
+            fail(&device);
+            again("commands set meanwhile");
+            assert_eq!(
+                executed(&commands),
+                direct_of(&[0, 2]),
+                "{name}: what was set while the failed commit recorded, over what it recorded"
+            );
+
+            // Every command encoded and taken; meanwhile another buffer is made in their place, its
+            // reset submitted.
+            run(name, &none());
+            for i in 0..N {
+                encode_on_cpu(name, &commands, &s, i, true);
+            }
+            let made = Arc::new(Mutex::new(None));
+            let hook = {
+                let (name, device, made) = (name.to_owned(), device.clone(), Arc::clone(&made));
+                let taken = commands.clone();
+                move || {
+                    *lock(&taken.encoded().taken) = None;
+                    let d = descriptor(3, 1);
+                    let other = ok(
+                        &name,
+                        device.new_indirect_command_buffer_in(&d, N, block_id, 0),
+                    );
+                    assert_eq!(other.gpu_resource_id(), taken.gpu_resource_id(), "{name}");
+                    *lock(&made) = Some(other);
+                    let core = device.core();
+                    ok(&name, core.done.wait(core, core.work.flush()));
+                    (core.fail_record_begins).store(1, Ordering::Relaxed);
+                }
+            };
+            *lock(&encoded.taken) = Some(Arc::new(hook));
+            again("another buffer made in the same place");
+            let other = lock(&made).take().expect("the buffer made meanwhile");
+            assert_eq!(
+                executed(&other),
+                direct_of(&[]),
+                "{name}: a new buffer's commands are reset"
+            );
+            println!("{name}: a failed commit keeps what the CPU encoded");
+        });
+    }
+
     /// Indexed commands of either index type, from an index buffer offset that is no multiple of 4
     /// for the 16-bit ones and past their index buffer's first index, at a base vertex below 0 and
     /// one above it, each of two instances from a base instance of its own, draw as their draws

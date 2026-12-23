@@ -8,11 +8,14 @@
 //! while a command buffer is in flight; and [`Device::restore_managed_buffer`] over the bytes
 //! saved, on a fresh device, reads the same through a kernel and through a texture over it, keeps
 //! the consumer's bytes as they were, and takes a range named later alone, the GPU's bytes about
-//! it kept.
+//! it kept. A settle straight after the idle wait makes the copy back of the last submission's
+//! write of a texture, wherever the submit thread is by then: the write owes it before the
+//! completion thread can learn of the submission.
 
 #![cfg(any(m2v_gpu, m2v_cpu_icd))]
 
-use crate::tests::command::on_device::{each_device_in_both_forms, finished};
+use crate::device::lock;
+use crate::tests::command::on_device::{each_device_in_both_forms, finished, PATIENCE};
 use crate::tests::compute::on_device::{add, WORDS};
 use crate::tests::devices_of_the_cfgs_kind;
 use crate::tests::labels::Label;
@@ -22,6 +25,7 @@ use crate::{
     PixelFormat, Refusal, Region, StorageMode, Texture, TextureDescriptor, TexturePlace,
     TextureType, TextureUsage,
 };
+use std::sync::{mpsc, Arc, Mutex};
 use std::time::Duration;
 
 const LEN: u64 = 8192;
@@ -295,5 +299,73 @@ fn every_device_saves_managed_buffers_settled_and_makes_them_again() {
         }
         let differ = (read(&fresh, &restored).iter().zip(&expected)).position(|(a, b)| a != b);
         assert_eq!(differ, None, "{name}: a range named after the restore");
+    });
+}
+
+/// A blit writes a texture over a Managed buffer's device copy, in an image of its own, and the
+/// submit thread is held just after it handed the submission to the completion thread: once
+/// `Device::wait_idle` answered true, the copy back is already owed, and
+/// `Device::settle_managed_copies` makes it.
+#[test]
+fn a_settle_after_the_idle_wait_makes_the_last_writes_copy_back() {
+    each_device_in_both_forms(Label::ManagedSettledAtTheIdleWait, |name, _, device| {
+        if device.has_unified_memory() {
+            println!("{name}: one copy of a Managed buffer: no copy back");
+            return;
+        }
+        (device.grant_indices(IndexClass::Texture, 4096, 1)).expect("a grant");
+        let shared = (device.take_block(MemoryClass::Shared, LEN)).expect("a block");
+        let private = (device.take_block(MemoryClass::Private, LEN)).expect("a block");
+        let start = (device.new_buffer(shared.id, 0, LEN, None)).expect("a buffer");
+        put(&start, 0, &[0x11; LEN as usize]);
+        let copy = Some((private.id, 0));
+        let buffer = (device.new_managed_buffer((shared.id, 0), copy, LEN, LEN))
+            .unwrap_or_else(|error| panic!("{name}: {error}"));
+        let pitch = pitch(&device);
+        let drawn: Vec<u8> = (0..ROW * HEIGHT as usize)
+            .map(|at| (at as u8).wrapping_mul(5) ^ 0x3a)
+            .collect();
+        let from = plain(&device);
+        (from.replace_region(WHOLE, 0, 0, (&drawn[..]).into(), ROW as u64, 0)).expect("texels");
+        let over = (buffer.new_texture(&texels(), Some(4096), TEXTURE, pitch))
+            .unwrap_or_else(|error| panic!("{name}: {error}"));
+        assert!(over.managed_over().is_some(), "{name}: its own image");
+        assert!(device.wait_idle(PATIENCE).expect("a wait"), "{name}");
+
+        let work = &device.core().work;
+        let (handed, reached) = mpsc::channel();
+        let (go, held) = mpsc::channel::<()>();
+        let held = Mutex::new(held);
+        *lock(&work.handed_over) = Some(Arc::new(move || {
+            let _ = handed.send(());
+            // Let go by the test, or as it unwinds.
+            let _ = lock(&held).recv();
+        }));
+        let queue = device.new_command_queue(1).expect("a queue");
+        let command_buffer = queue.command_buffer().expect("a command buffer");
+        let mut encoder = command_buffer.blit_command_encoder().expect("an encoder");
+        let at = TexturePlace::default();
+        (encoder.copy_from_texture(&from, at, WHOLE.size, &over, at)).expect("a copy");
+        encoder.end_encoding();
+        command_buffer.commit().expect("a commit");
+        (reached.recv_timeout(PATIENCE)).expect("the submission handed over");
+        assert!(device.wait_idle(PATIENCE).expect("a wait"), "{name}");
+        let owing = !work.managed_owing().is_empty();
+        *lock(&work.handed_over) = None;
+        assert!(
+            owing,
+            "{name}: the device is idle, and the last write's copy back is owed"
+        );
+        drop(go);
+        (device.settle_managed_copies()).unwrap_or_else(|error| panic!("{name}: {error}"));
+        let mut expected = vec![0x11; LEN as usize];
+        for (row, texels) in drawn.chunks(ROW).enumerate() {
+            let at = TEXTURE as usize + row * pitch as usize;
+            expected[at..at + ROW].copy_from_slice(texels);
+        }
+        let saved = moved(&device, &private, None);
+        let differ = saved.iter().zip(&expected).position(|(a, b)| a != b);
+        assert_eq!(differ, None, "{name}: the device copy's block");
+        println!("{name}: the last write's copy back, owed as the idle wait returned, is made");
     });
 }

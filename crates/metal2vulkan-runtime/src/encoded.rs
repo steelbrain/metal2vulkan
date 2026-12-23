@@ -72,13 +72,14 @@ pub(crate) struct Encoded {
     pub(crate) waited: AtomicBool,
 }
 
-/// What a device test runs at a place of [`Encoded::upload`].
+/// What a device test runs at a place of the runtime's: [`Encoded::upload`], a commit
+/// (`Work::commit_let_go`) or a submission (`Work::handed_over`).
 #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
 pub(crate) type Hook = Arc<dyn Fn() + Send + Sync>;
 
 /// Runs `hook`'s, where a test set one, off its lock.
 #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-fn at(hook: &Mutex<Option<Hook>>) {
+pub(crate) fn at(hook: &Mutex<Option<Hook>>) {
     let hook = lock(hook).clone();
     if let Some(hook) = hook {
         hook();

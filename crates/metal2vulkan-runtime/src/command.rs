@@ -1488,6 +1488,8 @@ impl CommandBuffer {
         let last = device.release();
         if work.lost() {
             drop(work);
+            #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+            crate::encoded::at(&core.work.commit_let_go);
             let error = ended.unwrap_or(CommandBufferError::DeviceLost { in_flight: false });
             core.done
                 .end_all(&core, vec![(Arc::clone(&self.inner), pending, Some(error))]);

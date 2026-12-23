@@ -252,7 +252,9 @@ pub(crate) mod on_device {
     use crate::{
         host_time, AllocationId, AllocationInfo, Block, BlockMappings, Buffer, CommandBuffer,
         CommandBufferError, CommandBufferStatus, CommandQueue, Device, DeviceLoss, DeviceOptions,
-        DispatchType, Error, Fence, Gauges, Instance, MemoryClass, Metrics, Refusal, SharedEvent,
+        DispatchType, Error, Fence, Gauges, Instance, LoadAction, MemoryClass, Metrics,
+        PixelFormat, Refusal, RenderPassDescriptor, SharedEvent, StoreAction, TextureDescriptor,
+        TextureType, TextureUsage,
     };
     use ash::vk;
     use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -868,6 +870,115 @@ pub(crate) mod on_device {
                 started.elapsed()
             );
         });
+    }
+
+    /// With a blit, a compute or a render encoder open, a command buffer takes handlers and an
+    /// enqueue, as plain Metal's does and its debug layer lets it (an Apple M3 Max, macOS 27.0.1,
+    /// job 111457: `addScheduledHandler:` and `addCompletedHandler:` with each kind open ran in
+    /// the order added, ahead of a completed handler added after `endEncoding`, and `enqueue` read
+    /// `Enqueued`, each with the status `Completed` and no error at the end). A commit there stays
+    /// refused, as does a handler after the commit; and a command buffer dropped uncommitted drops
+    /// its handlers uncalled.
+    #[test]
+    fn every_device_takes_handlers_and_an_enqueue_with_an_encoder_open() {
+        each_device(
+            Label::CommandHandlersWithAnEncoderOpen,
+            |name, _, device| {
+                let mut arena = Arena::new(&device);
+                let queue = device.new_command_queue(8).expect("a queue");
+                let mut d =
+                    TextureDescriptor::new(TextureType::Type2D, PixelFormat::RGBA8Unorm, 4, 4);
+                d.usage = TextureUsage::RENDER_TARGET;
+                let color = device.new_texture_for_views(&d).expect("a texture");
+                let mut pass = RenderPassDescriptor::default();
+                pass.color_attachments[0].texture = Some(color);
+                pass.color_attachments[0].load_action = LoadAction::Clear;
+                pass.color_attachments[0].store_action = StoreAction::Store;
+                for kind in ["blit", "compute", "render"] {
+                    let target = arena.buffer();
+                    let log = Log::default();
+                    let command_buffer = queue.command_buffer().expect("a command buffer");
+                    let open = || {
+                        log.handlers("open", &command_buffer);
+                        let submitted = log.clone();
+                        command_buffer
+                            .add_submitted_handler(move |_| submitted.push("open submitted"))
+                            .expect("a submitted handler");
+                        command_buffer.enqueue().expect("an enqueue");
+                        assert_eq!(
+                            command_buffer.status(),
+                            CommandBufferStatus::Enqueued,
+                            "{name}: {kind}"
+                        );
+                        assert!(
+                            matches!(
+                                command_buffer.commit(),
+                                Err(Error::Refused(Refusal::EncoderOpen))
+                            ),
+                            "{name}: {kind}: a commit"
+                        );
+                    };
+                    match kind {
+                        "blit" => {
+                            let mut encoder =
+                                command_buffer.blit_command_encoder().expect("an encoder");
+                            open();
+                            (encoder.fill_buffer(&target, 0..target.length(), 0x5a))
+                                .expect("a fill");
+                            encoder.end_encoding();
+                        }
+                        "compute" => {
+                            let encoder = (command_buffer
+                                .compute_command_encoder(DispatchType::Serial))
+                            .expect("an encoder");
+                            open();
+                            encoder.end_encoding();
+                        }
+                        _ => {
+                            let encoder =
+                                (command_buffer.render_command_encoder(&pass)).expect("a pass");
+                            open();
+                            encoder.end_encoding();
+                        }
+                    }
+                    let ended = log.clone();
+                    command_buffer
+                        .add_completed_handler(move |_| ended.push("ended completed"))
+                        .expect("a completed handler");
+                    command_buffer.commit().expect("a commit");
+                    finished(name, &command_buffer);
+                    assert_eq!(
+                        log.lines(),
+                        [
+                            "open scheduled Scheduled",
+                            "open submitted",
+                            "open completed Completed None",
+                            "ended completed"
+                        ],
+                        "{name}: {kind}"
+                    );
+                    if kind == "blit" {
+                        assert_eq!(word(&target), 0x5a5a_5a5a, "{name}: the fill ran");
+                    }
+                    assert!(
+                        matches!(
+                            command_buffer.add_completed_handler(|_| {}),
+                            Err(Error::Refused(Refusal::Committed))
+                        ),
+                        "{name}: {kind}: a handler after the commit"
+                    );
+                }
+                let log = Log::default();
+                let command_buffer = queue.command_buffer().expect("a command buffer");
+                let encoder = command_buffer.blit_command_encoder().expect("an encoder");
+                log.handlers("dropped", &command_buffer);
+                encoder.end_encoding();
+                drop(command_buffer);
+                assert_eq!(Arc::strong_count(&log.0), 1, "{name}: its handlers dropped");
+                assert_eq!(log.lines(), Vec::<String>::new(), "{name}: uncalled");
+                println!("{name}: handlers and an enqueue taken with each encoder open");
+            },
+        );
     }
 
     /// A command buffer goes through Metal's states, runs its handlers in order (its scheduled

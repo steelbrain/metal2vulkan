@@ -7,23 +7,28 @@
 //! texture's `get_bytes`, returns only once its copy is done; and the hand-overs of memory another
 //! API shares that a submission in flight carries, its acquire and its release, keep that memory
 //! and their recorder until then, as do those of a submission whose own calls lose the device.
+//! A call that records an upload the loss drops answers the loss, never the bytes no copy wrote;
+//! one whose upload a stop drops, that the device stopped; and a command buffer committed on the
+//! lost device beside a quiesce ends as every other does.
 //! (A block over several dma-bufs whose bind waits in the driver is `dma_bufs`'s.)
 //!
 //! The GPU work stays pending while the test looks: a [`Busy`] gate submitted ahead of it holds
 //! every later command of the device's one `VkQueue` until the test opens it.
 
+use crate::device::lock;
 use crate::tests::command::on_device::{
     each_device, fill, finished, shared_event, within, Arena, Busy, PATIENCE,
 };
 use crate::tests::failed_records::exported;
 use crate::tests::labels::Label;
 use crate::{
-    Buffer, CommandBuffer, CommandBufferError, CommandBufferStatus, CommandQueue, Device,
-    DeviceLoss, IndexClass, PixelFormat, Region, StorageMode, TextureDescriptor, TextureType,
+    Buffer, ClearColor, CommandBuffer, CommandBufferError, CommandBufferStatus, CommandQueue,
+    Device, DeviceLoss, Error, IndexClass, Limit, LoadAction, PixelFormat, Region,
+    RenderPassDescriptor, StorageMode, StoreAction, TextureDescriptor, TextureType, TextureUsage,
 };
 use ash::vk;
 use std::sync::atomic::Ordering::Relaxed;
-use std::sync::mpsc;
+use std::sync::{mpsc, Arc, Mutex};
 use std::time::Duration;
 
 /// How long a test watches for a call that is not to return, or a command buffer that is not to
@@ -329,4 +334,134 @@ fn a_submission_that_loses_the_device_gives_back_its_hand_overs() {
         println!("reported loss: {name}: two hand-overs never submitted gave back what they held");
         drop((queue, device));
     });
+}
+
+/// The contents of a multisample texture cleared and waited for, exported before the loss and
+/// after it: the second export's copies are recorded into an upload the submit thread drops, so it
+/// answers the loss, and `into` keeps its bytes.
+#[test]
+fn an_export_after_a_reported_loss_answers_the_loss() {
+    each_device(Label::ReportedLossExport, |name, _, device| {
+        let side = 16;
+        let mut d = TextureDescriptor::new(
+            TextureType::Type2DMultisample,
+            PixelFormat::RGBA8Unorm,
+            side,
+            side,
+        );
+        (d.storage_mode, d.sample_count) = (StorageMode::Private, 4);
+        d.usage = TextureUsage::RENDER_TARGET;
+        let texture =
+            (device.new_texture_for_views(&d)).unwrap_or_else(|error| panic!("{name}: {error}"));
+        let queue = device.new_command_queue(4).expect("a queue");
+        let command_buffer = queue.command_buffer().expect("a command buffer");
+        let mut pass = RenderPassDescriptor::default();
+        let color = &mut pass.color_attachments[0];
+        color.texture = Some(texture.clone());
+        color.load_action = LoadAction::Clear;
+        color.clear_color = ClearColor::new(1.0, 0.0, 1.0, 0.0);
+        color.store_action = StoreAction::Store;
+        (command_buffer.render_command_encoder(&pass))
+            .unwrap_or_else(|error| panic!("{name}: a pass: {error}"))
+            .end_encoding();
+        command_buffer.commit().expect("a commit");
+        finished(name, &command_buffer);
+        assert_eq!(command_buffer.error(), None, "{name}: the clear");
+        let info = match texture.contents_info() {
+            Ok(info) => info.unwrap_or_else(|| panic!("{name}: nothing to save")),
+            Err(Error::Limit(Limit::TextureContentsSamples { .. })) => {
+                println!("SKIPPED: {name}: no contents of 4 samples");
+                return;
+            }
+            Err(error) => panic!("{name}: {error}"),
+        };
+        let mut into = vec![0xa5; info.largest_piece as usize];
+        let len = (texture.export_contents(0, &mut into))
+            .unwrap_or_else(|error| panic!("{name}: before the loss: {error}"));
+        assert!(
+            (into[..len as usize].chunks(4)).all(|texel| texel == [0xff, 0, 0xff, 0]),
+            "{name}: the clear's texels"
+        );
+        device.report_loss(loss());
+        into.fill(0xa5);
+        let answer = texture.export_contents(0, &mut into);
+        assert!(
+            matches!(
+                answer,
+                Err(Error::Vulkan {
+                    result: vk::Result::ERROR_DEVICE_LOST,
+                    ..
+                })
+            ),
+            "{name}: after the loss: {answer:?}"
+        );
+        assert!(into.iter().all(|&byte| byte == 0xa5), "{name}: no byte");
+        println!("reported loss: {name}: an export after it answers {answer:?}");
+        drop((command_buffer, texture, queue, device));
+    });
+}
+
+/// An upload the submit thread drops as the device stops, and the wait for it: the wait answers
+/// that the device stopped, not that the upload's copies ran.
+#[test]
+fn a_wait_for_an_upload_a_stop_dropped_answers_the_stop() {
+    each_device(Label::ReportedStopUploadWait, |name, _, device| {
+        let d = TextureDescriptor::new(TextureType::Type2D, PixelFormat::RGBA8Unorm, 4, 4);
+        let texture =
+            (device.new_texture_for_views(&d)).unwrap_or_else(|error| panic!("{name}: {error}"));
+        let whole = Region {
+            origin: [0; 3],
+            size: [4, 4, 1],
+        };
+        (texture.replace_region(whole, 0, 0, (&[0x5a_u8; 64][..]).into(), 16, 0))
+            .unwrap_or_else(|error| panic!("{name}: a host write: {error}"));
+        let core = device.core();
+        assert!(core.work.pending().0 > 0, "{name}: an upload owed");
+        assert!(device.quiesce(PATIENCE), "{name}: the GPU is idle");
+        assert_eq!(core.work.pending().0, 0, "{name}: the stop dropped it");
+        let answer = core.done.wait(core, core.work.flush());
+        assert!(matches!(answer, Err(Error::Quiesced)), "{name}: {answer:?}");
+        println!("reported loss: {name}: an upload a stop dropped: {answer:?}");
+        drop((texture, device));
+    });
+}
+
+/// A command buffer committed on a lost device, its commit held just after it let the work lock go
+/// while a quiesce on another thread runs to its end: it ends all the same.
+#[test]
+fn a_commit_on_a_lost_device_beside_a_quiesce_ends() {
+    each_device(
+        Label::ReportedLossCommitBesideAQuiesce,
+        |name, _, device| {
+            let queue = device.new_command_queue(4).expect("a queue");
+            let command_buffer = queue.command_buffer().expect("a command buffer");
+            device.report_loss(loss());
+            let work = &device.core().work;
+            let (at, reached) = mpsc::channel();
+            let (go, held) = mpsc::channel::<()>();
+            let held = Mutex::new(held);
+            *lock(&work.commit_let_go) = Some(Arc::new(move || {
+                let _ = at.send(());
+                // Let go by the test, or as it unwinds.
+                let _ = lock(&held).recv();
+            }));
+            std::thread::scope(|threads| {
+                let go = go;
+                let commit = threads.spawn(|| command_buffer.commit());
+                (reached.recv_timeout(PATIENCE)).expect("the commit lets the work lock go");
+                assert!(device.quiesce(PATIENCE), "{name}: the GPU is idle");
+                drop(go);
+                (commit.join().expect("the commit"))
+                    .unwrap_or_else(|error| panic!("{name}: {error}"));
+            });
+            finished(name, &command_buffer);
+            assert_eq!(
+                command_buffer.error(),
+                Some(CommandBufferError::DeviceLost { in_flight: false }),
+                "{name}"
+            );
+            println!("reported loss: {name}: a commit beside a quiesce ended");
+            drop((command_buffer, queue, device));
+        },
+    );
 }
