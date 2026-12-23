@@ -957,15 +957,17 @@ impl ModuleBuilder {
                 Err(BuildError::Global(GlobalRule::BuiltInType(b)))
             };
         }
-        let arrayed = ((dir == IoDir::Output && mesh_arrayed(b))
-            || (dir == IoDir::Input && geometry_per_vertex(b)))
+        let array = mesh_array(b);
+        let arrayed = (array == Some(MeshArray::Vertex)
+            || (dir == IoDir::Output && array.is_some()))
             && match *self.types.get(ty)? {
                 Type::Array {
                     elem, stride: None, ..
                 } => self.builtin_shape_ok(shape, elem)?,
                 _ => false,
             };
-        if !arrayed && (mesh_only(b) || !self.builtin_shape_ok(shape, ty)?) {
+        let mesh_only = array.is_some() && !dirs.contains(&IoDir::Input);
+        if !arrayed && (mesh_only || !self.builtin_shape_ok(shape, ty)?) {
             return Err(BuildError::Global(GlobalRule::BuiltInType(b)));
         }
         let id = self.add_global(
@@ -1374,57 +1376,33 @@ fn builtin_contract(b: crate::spv::BuiltIn) -> Option<(&'static [IoDir], BuiltIn
     })
 }
 
-/// Whether a geometry entry declares builtin input `b` as an array, one element per vertex of its
-/// input primitive (Vulkan's `gl_in`).
-pub(crate) fn geometry_per_vertex(b: crate::spv::BuiltIn) -> bool {
-    use crate::spv::BuiltIn as B;
-    matches!(
-        b,
-        B::Position | B::PointSize | B::ClipDistance | B::CullDistance
-    )
+/// What a mesh entry's builtin output is an array of.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum MeshArray {
+    /// One element per vertex. A geometry entry's input of the builtin is arrayed so too
+    /// (Vulkan's `gl_in`).
+    Vertex,
+    /// One element per primitive, and so decorated `PerPrimitiveEXT`
+    /// (VUID-PrimitiveId-PrimitiveId-07040, VUID-Layer-Layer-07039,
+    /// VUID-ViewportIndex-ViewportIndex-07060, VUID-CullPrimitiveEXT-CullPrimitiveEXT-07038).
+    Primitive,
+    /// The vertices of each primitive, which take no such decoration.
+    Indices,
 }
 
-/// Whether a mesh entry declares builtin output `b` as an array, one element per vertex or
-/// primitive.
-pub(crate) fn mesh_arrayed(b: crate::spv::BuiltIn) -> bool {
+/// What a mesh entry's builtin output `b` is an array of; `None` for a builtin it does not write.
+pub(crate) fn mesh_array(b: crate::spv::BuiltIn) -> Option<MeshArray> {
     use crate::spv::BuiltIn as B;
-    matches!(
-        b,
-        B::Position
-            | B::PointSize
-            | B::ClipDistance
-            | B::CullDistance
-            | B::PrimitiveId
-            | B::Layer
-            | B::ViewportIndex
-            | B::CullPrimitiveEXT
-            | B::PrimitivePointIndicesEXT
-            | B::PrimitiveLineIndicesEXT
-            | B::PrimitiveTriangleIndicesEXT
-    )
-}
-
-/// Whether builtin `b` exists only as a mesh entry's arrayed output.
-fn mesh_only(b: crate::spv::BuiltIn) -> bool {
-    use crate::spv::BuiltIn as B;
-    matches!(
-        b,
-        B::CullPrimitiveEXT
-            | B::PrimitivePointIndicesEXT
-            | B::PrimitiveLineIndicesEXT
-            | B::PrimitiveTriangleIndicesEXT
-    )
-}
-
-/// Whether a mesh entry's builtin output `b` is per primitive, and so decorated
-/// `PerPrimitiveEXT` (VUID-PrimitiveId-PrimitiveId-07040, VUID-Layer-Layer-07039,
-/// VUID-ViewportIndex-ViewportIndex-07060, VUID-CullPrimitiveEXT-CullPrimitiveEXT-07038).
-pub(crate) fn mesh_per_primitive(b: crate::spv::BuiltIn) -> bool {
-    use crate::spv::BuiltIn as B;
-    matches!(
-        b,
-        B::PrimitiveId | B::Layer | B::ViewportIndex | B::CullPrimitiveEXT
-    )
+    match b {
+        B::Position | B::PointSize | B::ClipDistance | B::CullDistance => Some(MeshArray::Vertex),
+        B::PrimitiveId | B::Layer | B::ViewportIndex | B::CullPrimitiveEXT => {
+            Some(MeshArray::Primitive)
+        }
+        B::PrimitivePointIndicesEXT
+        | B::PrimitiveLineIndicesEXT
+        | B::PrimitiveTriangleIndicesEXT => Some(MeshArray::Indices),
+        _ => None,
+    }
 }
 
 /// For an execution mode: its exclusivity group, its float width (if any), and the models that

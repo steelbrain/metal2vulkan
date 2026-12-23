@@ -6,7 +6,7 @@ use crate::device::requirements::{Requirements, VkFeature};
 use crate::device::subgroup::SubgroupRequirement;
 use crate::graph::{Graph, Sccs};
 use crate::pipeline::sym::Stage;
-use crate::spirv::builder::{geometry_per_vertex, mesh_arrayed};
+use crate::spirv::builder::{mesh_array, MeshArray};
 use crate::spirv::error::Dangling;
 use crate::spirv::ids::{BlockId, FuncId, GlobalId, Value};
 use crate::spirv::ir::{
@@ -230,7 +230,7 @@ pub(super) fn check_stage(m: &TypedModule) -> Result<(), VerifyError> {
                 (ExecModel::TessellationEvaluation, IoDir::Input)
                     | (ExecModel::TessellationControl, _)
             );
-            let per_vertex = arrays_vertices && geometry_per_vertex(builtin);
+            let per_vertex = arrays_vertices && mesh_array(builtin) == Some(MeshArray::Vertex);
             let vertex_form = arrays_vertices && element_array(m, builtin, g.pointee)?;
             // A control entry's arrayed outputs are its per-vertex form, checked above.
             let mesh_form = m.entry.model != ExecModel::TessellationControl
@@ -254,7 +254,7 @@ fn mesh_array_form(
     dir: IoDir,
     ty: crate::spirv::ids::TypeId,
 ) -> Result<bool, VerifyError> {
-    if dir != IoDir::Output || !mesh_arrayed(b) {
+    if dir != IoDir::Output || mesh_array(b).is_none() {
         return Ok(false);
     }
     element_array(m, b, ty)
@@ -396,20 +396,7 @@ fn builtin_in_model(b: crate::spv::BuiltIn, dir: IoDir, model: ExecModel) -> boo
                 | B::ViewIndex
         ),
         (ExecModel::TaskEXT, IoDir::Output) => false,
-        (ExecModel::MeshEXT, IoDir::Output) => matches!(
-            b,
-            B::Position
-                | B::PointSize
-                | B::ClipDistance
-                | B::CullDistance
-                | B::PrimitiveId
-                | B::Layer
-                | B::ViewportIndex
-                | B::CullPrimitiveEXT
-                | B::PrimitivePointIndicesEXT
-                | B::PrimitiveLineIndicesEXT
-                | B::PrimitiveTriangleIndicesEXT
-        ),
+        (ExecModel::MeshEXT, IoDir::Output) => mesh_array(b).is_some(),
     }
 }
 

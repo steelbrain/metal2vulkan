@@ -27,7 +27,7 @@ use crate::spv::{Decoration, Op};
 
 use crate::device::requirements::Requirements;
 use crate::pipeline::sym::{ResourceKind, Symbol};
-use crate::spirv::builder::mesh_per_primitive;
+use crate::spirv::builder::{mesh_array, MeshArray};
 use crate::spirv::error::{BResult, BuildError, ControlRule, Dangling, RelocRule};
 use crate::spirv::ids::{BlockId, ConstId, FuncId, TypeId, Value};
 use crate::spirv::ir::{
@@ -1148,7 +1148,7 @@ impl Ser<'_> {
                             // A mesh entry's per-primitive builtin outputs.
                             if m.entry.model == ExecModel::MeshEXT
                                 && *dir == IoDir::Output
-                                && mesh_per_primitive(*builtin)
+                                && mesh_array(*builtin) == Some(MeshArray::Primitive)
                             {
                                 self.decorate(w, id, Decoration::PerPrimitiveEXT, &[])?;
                             }

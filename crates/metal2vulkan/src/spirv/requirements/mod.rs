@@ -60,6 +60,7 @@ use crate::device::requirements::{
 };
 use crate::device::subgroup::SubgroupRequirement;
 use crate::pipeline::sym::Stage;
+use crate::spirv::builder::{mesh_array, MeshArray};
 use crate::spirv::error::{BResult, BuildError, Dangling, GlobalRule, TypeRule};
 use crate::spirv::ids::{FuncId, GlobalId, TypeId, Value};
 use crate::spirv::ir::{
@@ -708,7 +709,7 @@ impl Deriver<'_> {
             (ExecModel::TessellationEvaluation, IoDir::Input) | (ExecModel::TessellationControl, _)
         );
         let arrayed = (self.model == ExecModel::MeshEXT && dir == IoDir::Output)
-            || (arrays_vertices && crate::spirv::builder::geometry_per_vertex(b));
+            || (arrays_vertices && mesh_array(b) == Some(MeshArray::Vertex));
         let array_len = |d: &Self| -> BResult<Option<u32>> {
             let own = match (arrayed, d.ty(ty)?) {
                 (false, _) => ty,
@@ -749,14 +750,8 @@ impl Deriver<'_> {
         if self.model == ExecModel::MeshEXT
             && dir == IoDir::Output
             && matches!(
-                b,
-                B::PrimitiveId
-                    | B::Layer
-                    | B::ViewportIndex
-                    | B::CullPrimitiveEXT
-                    | B::PrimitivePointIndicesEXT
-                    | B::PrimitiveLineIndicesEXT
-                    | B::PrimitiveTriangleIndicesEXT
+                mesh_array(b),
+                Some(MeshArray::Primitive | MeshArray::Indices)
             )
         {
             match b {
