@@ -2252,8 +2252,18 @@ exported block, an exported surface in either form, and a Direct3D 11 import.
   as long per dispatch as a native Vulkan program of the same work (502.0 against 397.0
   microseconds), its output bytes equal to the native program's. Intel's Windows driver on Gen12
   is unaudited. In a probe of constant reads, 32-bit offsets bought 4.3 to 6.6% on AMD cards and
-  more on the RTX 3090, where a 64-bit sum was 8.9% slower on the RX 7900 XTX. A longer buffer is
-  `Refusal::BufferTooLong`.
+  more on the RTX 3090, where a 64-bit sum was 8.9% slower on the RX 7900 XTX. Mesa's compilers do
+  not follow an address whose two words were added apart, so they do not join neighbouring reads
+  made so. A function therefore reads the neighbouring words that one block of it loads at
+  constant offsets of an argument nothing writes from one address (docs/API.md, section 10).
+  Against an address for each load, over recorded frames with the two forms alternated, that takes
+  15.1% off the GPU time of the Iris Xe (4,771 to 4,783 against 5,625 to 5,636 ms), where ANV on
+  Gen12 reads fewer than four words at a uniform address once for each lane and four or more once
+  for all lanes. RADV reads such an address with a scalar load in either form: 1.7% on the
+  Radeon 780M (2,011 to 2,017 against 2,047 to 2,050 ms) and 0.3% on the RX 7900 XTX (5,469 to
+  5,478 against 5,486 to 5,489 ms). On the RTX 2080 the two are inside one another's spread. A load
+  at an offset known only at run time, of an argument something writes, or with no neighbour in its
+  block still makes an address of its own. A longer buffer is `Refusal::BufferTooLong`.
 - A dispatch whose indirect arguments, or an indexed draw whose indices, start at a byte of their
   block that is not a multiple of 4, or of the index size, is refused (`Refusal::ArgumentPlace`).
   Metal's offset rules keep both at that multiple of the buffer's start, so only a buffer that
