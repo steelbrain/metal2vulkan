@@ -256,8 +256,6 @@ pub(crate) struct CbState {
     /// a quiesce or at its copy-in's making: no encoder call records into `building`, and a
     /// commit again submits it as it is.
     sealed: bool,
-    /// From its commit until it retires: its pair of timestamp queries, where it took one.
-    stamps: Option<Pair>,
     /// Threads waiting on each condition, counted under the same lock as the condition.
     /// No notification is needed where no thread waits.
     schedule_waiters: usize,
@@ -836,8 +834,8 @@ pub(crate) struct Pending {
     pub(crate) value: u64,
     pub(crate) gpu: Box<Gpu>,
     pub(crate) handlers: Handlers,
-    /// It took a pair of timestamp queries.
-    pub(crate) timed: bool,
+    /// Its pair of timestamp queries, where it took one.
+    pub(crate) stamps: Option<Pair>,
     /// The first segment its submission withdrew (`submit::withdraw`): it and each after it were
     /// staged, but none of their commands went to the GPU. None where no submission withdrew it.
     pub(crate) withdrawn: Option<usize>,
@@ -890,7 +888,7 @@ impl Pending {
     /// with no wait, only queries of a submission it saw complete (`readback::timestamps`), which
     /// wrote both unless the device cancelled it.
     pub(crate) fn stamps_written(&self) -> u32 {
-        if !self.timed {
+        if self.stamps.is_none() {
             return 0;
         }
         let segments = &self.gpu.segments;
@@ -976,7 +974,6 @@ impl CommandBuffer {
                     times: Times::default(),
                     encoding: false,
                     sealed: false,
-                    stamps: None,
                     schedule_waiters: 0,
                     completion_waiters: 0,
                     recent: 0,
@@ -1528,7 +1525,6 @@ impl CommandBuffer {
         }
         let handlers = (state.handlers.take()).expect("a command buffer not yet committed");
         state.times.kernel_start = times::host_time();
-        state.stamps = stamps;
         // Its drawables are presented: the presentation engine's once it has run.
         for (drawable, _, generation) in &presents {
             drawable.presented(*generation);
@@ -1544,7 +1540,7 @@ impl CommandBuffer {
             value: 0,
             gpu,
             handlers,
-            timed: stamps.is_some(),
+            stamps,
             withdrawn: None,
             error: state.ended,
             held: None,
@@ -3974,15 +3970,6 @@ impl CbInner {
         let times = &lock(&self.state).times;
         (times.kernel_start, times.kernel_end)
     }
-
-    /// Its start and end timestamps, once its submission signalled having recorded both: none
-    /// where it took no pair, or where its pair reads as not available ([`Pair::times`]).
-    pub(crate) fn stamps(&self, core: &Core) -> Option<(u64, u64)> {
-        let pair = lock(&self.state).stamps?;
-        // SAFETY: the pair's pool is the device's, and only this command buffer's retirement
-        // resets its two queries, after this read.
-        unsafe { pair.times(&core.device, &core.counters) }
-    }
 }
 
 thread_local! {
@@ -4039,17 +4026,18 @@ pub(crate) fn run_submit_handlers(
 
 /// On the completion thread: retires a command buffer that completed (`error` None), with its GPU
 /// times where they were read (`completion`), or ended, giving up its blocks and its place in the
-/// queue, then runs its handlers, then gives back its pair of timestamp queries with the `written`
-/// of them reset, its ring chunks, its occlusion queries' pools and its sets; a wait for its
-/// completion returns after that ([`finish`]), before any later command buffer's handlers. Answers
-/// its recorder, which goes back at the round's end (`complete::Recycle`).
+/// queue, then runs its handlers, then gives back its pair of timestamp queries (`stamps`) with
+/// those of them a submission wrote reset, its ring chunks, its occlusion queries' pools and its
+/// sets; a wait for its completion returns after that ([`finish`]), before any later command
+/// buffer's handlers. Answers its recorder, which goes back at the round's end
+/// (`complete::Recycle`).
 pub(crate) fn retire(
     core: &Core,
     inner: Arc<CbInner>,
     mut gpu: Box<Gpu>,
     handlers: Handlers,
     error: Option<CommandBufferError>,
-    written: u32,
+    stamps: Option<(Pair, u32)>,
     completion: Completion<'_>,
 ) -> Option<Recorder> {
     let Completion {
@@ -4083,7 +4071,7 @@ pub(crate) fn retire(
         }
     }
     core.pool.ended();
-    let (stamps, stages) = {
+    let stages = {
         let mut state = lock(&inner.state);
         // One whose timestamps were read has the times they place, as Metal reports the run of a
         // command buffer that ended with an error after the GPU ran it as well as one that
@@ -4123,7 +4111,7 @@ pub(crate) fn retire(
         if !state.scheduled_ran && state.schedule_waiters > 0 {
             state.notify(&inner.scheduled);
         }
-        (state.stamps.take(), stages)
+        stages
     };
     let mut used = gpu.clear();
     inner.queue.release(gpu);
@@ -4164,7 +4152,7 @@ pub(crate) fn retire(
     // would stand behind.
     let recorder = used.recorder.take();
     used.give_back(core);
-    if let Some(pair) = stamps {
+    if let Some((pair, written)) = stamps {
         times::recycle(core, pair, written);
         #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
         {

@@ -55,7 +55,7 @@ use crate::fault::{self, FaultRange, LossTiming, Timed};
 use crate::queue::QueueInner;
 use crate::record::Recorder;
 use crate::submit::{Ended, Finished, Unsignalled, Upload};
-use crate::times::{self, Calibration, Spans};
+use crate::times::{self, Calibration, Pair, Spans};
 use ash::vk;
 use std::collections::VecDeque;
 use std::sync::atomic::{fence, AtomicU64, Ordering};
@@ -199,6 +199,7 @@ impl Retiree {
             error,
             gpu,
             handlers,
+            stamps,
             ..
         } = pending;
         Retiree {
@@ -210,7 +211,7 @@ impl Retiree {
                 gpu,
                 handlers,
                 error,
-                written,
+                stamps: stamps.map(|pair| (pair, written)),
                 reaches,
             },
         }
@@ -244,8 +245,8 @@ enum Item {
         gpu: Box<Gpu>,
         handlers: Handlers,
         error: Option<CommandBufferError>,
-        /// How many of its two queries a submission wrote.
-        written: u32,
+        /// Its pair of timestamp queries, and how many of the two a submission wrote.
+        stamps: Option<(Pair, u32)>,
         /// Its place where it may reach past what it keeps ([`Pending::reaches`]).
         reaches: Option<u64>,
     },
@@ -833,10 +834,10 @@ impl Retiree {
                 gpu,
                 handlers,
                 error,
-                written,
+                stamps,
                 reaches: _,
             } => {
-                let recorder = command::retire(core, cb, gpu, handlers, error, written, completion);
+                let recorder = command::retire(core, cb, gpu, handlers, error, stamps, completion);
                 Recycle { recorder }
             }
             Item::Upload(upload) => upload.answer(),
@@ -856,11 +857,14 @@ impl Retiree {
         }
         match &self.item {
             Item::Command {
-                cb,
                 error: None,
-                written: 2,
+                stamps: Some((pair, 2)),
                 ..
-            } => cb.stamps(core),
+            } => {
+                // SAFETY: the pair's pool is the device's, and only this command buffer's
+                // retirement resets its two queries, after this read.
+                unsafe { pair.times(&core.device, &core.counters) }
+            }
             _ => None,
         }
     }
@@ -887,7 +891,7 @@ impl Retiree {
             self.item,
             Item::Command {
                 error: None,
-                written: 2,
+                stamps: Some((_, 2)),
                 ..
             }
         )
