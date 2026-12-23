@@ -2431,7 +2431,7 @@ impl Fixed {
 fn lower_stages(
     core: &Core,
     descriptor: &RenderPipelineDescriptor,
-    keys: &RenderPipelineKeys,
+    mut keys: RenderPipelineKeys,
     budget: &Budget,
     entries: &StageEntries,
 ) -> Result<(RenderPipelineDescriptor, Lowerings), Error> {
@@ -2450,11 +2450,15 @@ fn lower_stages(
         lowerings.vertex = Some(*function.key().digest());
         lowered.vertex = StageSource::Compiled(function);
     }
-    // The keys' fragment inputs start its push fields at the vertex function's end, in the
-    // floor's one range.
+    // The fragment function's push fields start at the vertex function's end, in the floor's one
+    // range: that of the vertex function as lowered, which may push more for its content (a slot
+    // declared as its texture's storage alias) than the end the keys were made with.
     if let (Some(StageSource::Function(function)), Some(inputs)) =
-        (&descriptor.fragment, &keys.fragment_inputs)
+        (&descriptor.fragment, &mut keys.fragment_inputs)
     {
+        if let StageSource::Compiled(vertex) = &lowered.vertex {
+            inputs.push_base = vertex.fragment_push_base();
+        }
         let of = TranslatorCall::FragmentLowering;
         let function = lower(core, function, inputs, budget, entries, of);
         let function = function.map_err(Error::translation)?;
@@ -2557,7 +2561,7 @@ fn lowered_content(
         inputs.no_extended_slots = !chroma.kinds.maps();
         inputs.no_extended_handles = !chroma.kinds.maps();
     }
-    let lowered = lower_stages(core, descriptor, &keys, budget, entries);
+    let lowered = lower_stages(core, descriptor, keys, budget, entries);
     core.note_entries();
     lowered
 }
