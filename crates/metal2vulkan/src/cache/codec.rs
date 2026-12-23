@@ -46,7 +46,7 @@ use crate::pipeline::interface::{
     AccessSet, BufferForm, BufferKind, BufferSlot, MeshOutputShape, NumberedSampler, PatchDomain,
     PipelineInterface, PlacedField, PushLoc, PushPlacement, SamplerSlot, SlotInterface,
     StageDescriptor, StageInterface, StageSpec, TessellationStage, TextureAccess, TextureSlot,
-    ThreadgroupArgument, Window,
+    Window,
 };
 use crate::pipeline::layout::{
     BindingSource, DescriptorBinding, DescriptorSetLayout, PipelineLayout, PushConstantRange,
@@ -781,7 +781,6 @@ impl Codec for ModuleStats {
             instructions: _,
             constructs: _,
             loops: _,
-            inert: _,
             entry_weight: _,
         } = self;
         Node::ZERO
@@ -794,7 +793,6 @@ impl Codec for ModuleStats {
             instructions,
             constructs,
             loops,
-            inert,
             entry_weight,
         } = self;
         functions.put(w);
@@ -803,7 +801,6 @@ impl Codec for ModuleStats {
         instructions.put(w);
         constructs.put(w);
         loops.put(w);
-        inert.put(w);
         entry_weight.put(w);
     }
     fn get(r: &mut Reader<'_>) -> Result<Self, Malformed> {
@@ -814,7 +811,6 @@ impl Codec for ModuleStats {
             instructions: Codec::get(r)?,
             constructs: Codec::get(r)?,
             loops: Codec::get(r)?,
-            inert: Codec::get(r)?,
             entry_weight: Codec::get(r)?,
         })
     }
@@ -1037,7 +1033,7 @@ codec_enum! {
 
 codec_struct! {
     StageInterface {
-        stage, slots, threadgroup, push, descriptors, spec, io, tessellation, writes_memory, payload, reaches_command_buffers, writes_textures,
+        stage, slots, push, descriptors, spec, io, tessellation, writes_memory, payload, reaches_command_buffers, writes_textures,
         reads_unbound_resources, writes_unbound_resources, unbound_storage_textures,
         reaches_unbound_handles, numbered_samplers, own_pixel_textures,
         private_bytes, handle_float_images, handle_float_writes, in_place_colors,
@@ -1060,7 +1056,6 @@ codec_struct! {
     StageSpec { key, size, default }
     PushPlacement { stage, fields, push_range, argument_table_size, tail_word }
     PlacedField { field, loc, size }
-    ThreadgroupArgument { stage, index, alignment }
     StageIo {
         inputs, outputs, builtins, pulled, stage_in, multisampled, varyings_at_pixel,
         position_depth, coverage_loop, color_writes, rounded_colors, primitive_inputs,
@@ -1178,7 +1173,7 @@ codec_struct! {
     RelocatableModule { words, relocs, requirements }
     FunctionArtifact {
         key, module, interface, facts, subgroup, reconvergence, precision, strategies,
-        requirements, variant_bits, profile, kernel, reflection, stats,
+        requirements, profile, kernel, reflection, stats,
         constant_data,
     }
     StageReflection { bindings, attributes }
@@ -1200,11 +1195,10 @@ codec_struct! {
     StrategyUse { uses, words }
     ComputePipeline {
         key, profile, stage, layout, dependencies, interface, metal_info, requirements,
-        variant_bits,
     }
     RenderPipeline {
         key, profile, stages, layout, vertex_input, graphics, dependencies, interface,
-        requirements, variant_bits,
+        requirements,
     }
     StageModule {
         stage, entry_point, spirv, specialization, required_subgroup_size, stage_flags,
@@ -1220,7 +1214,7 @@ codec_struct! {
         metal_max_total_threads_per_threadgroup,
     }
     PipelineInterface {
-        slots, threadgroup, push,
+        slots, push,
         reaches_command_buffers, texture_writing_stages,
         reads_unbound_resources, unbound_reading_stages, writes_unbound_resources,
         unbound_storage_textures,

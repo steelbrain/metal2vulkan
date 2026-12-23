@@ -107,10 +107,6 @@ const RENDER_PIPELINE: &[(&str, Verdict)] = &[
     ("dependencies", Applied),
     ("interface", Applied),
     ("requirements", Applied),
-    (
-        "variant_bits",
-        Fact("the runtime specializes each stage by its own specialization layout"),
-    ),
 ];
 
 const STAGE_MODULE: &[(&str, Verdict)] = &[
@@ -158,10 +154,6 @@ const COMPUTE_PIPELINE: &[(&str, Verdict)] = &[
     (
         "requirements",
         Fact("the translator's profile is the set device creation enables"),
-    ),
-    (
-        "variant_bits",
-        Fact("the runtime specializes the kernel by its own specialization layout"),
     ),
 ];
 

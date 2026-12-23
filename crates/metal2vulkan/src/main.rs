@@ -616,7 +616,6 @@ struct Meta<'a> {
     vertex_input: Option<&'a VertexInputState>,
     #[serde(skip_serializing_if = "Option::is_none")]
     graphics: Option<&'a GraphicsState>,
-    variant_bits: u32,
 }
 
 #[derive(serde::Serialize)]
@@ -664,7 +663,6 @@ fn write_meta(
             metal_info: Some(&p.metal_info),
             vertex_input: None,
             graphics: None,
-            variant_bits: p.variant_bits,
         },
         Compiled::Render(p) => Meta {
             kind: "render",
@@ -676,7 +674,6 @@ fn write_meta(
             metal_info: None,
             vertex_input: Some(&p.vertex_input),
             graphics: Some(&p.graphics),
-            variant_bits: p.variant_bits,
         },
     };
     let json = serde_json::to_string_pretty(&meta)

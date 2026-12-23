@@ -100,7 +100,6 @@ mod engine_identity_spill;
 mod engine_imageblock;
 mod engine_index_words;
 mod engine_indirect_commands;
-mod engine_inert;
 mod engine_inline_asm;
 mod engine_integer_median3;
 mod engine_interpolate_flow;

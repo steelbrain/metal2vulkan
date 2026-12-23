@@ -4486,8 +4486,8 @@ impl RenderPipelineState {
     /// No Metal counterpart: the translator's content digest of the state's pipeline
     /// ([`RenderPipeline::content_digest`]). It covers each stage's module (its SPIR-V words and
     /// everything else the translator states of it), the layout, the vertex input, the
-    /// fixed-function state, the interface, the runtime dependencies, the requirements and the
-    /// variant bits, and no version of either crate: two builds that translate the state's content
+    /// fixed-function state, the interface, the runtime dependencies and the requirements, and no
+    /// version of either crate: two builds that translate the state's content
     /// to the same pipeline answer one digest, and one SPIR-V word changed answers another. The
     /// states of one content answer one digest; the samplers' numbering, each state's own, is not
     /// in it. The first call for a content translates it again to take the digest, on the calling

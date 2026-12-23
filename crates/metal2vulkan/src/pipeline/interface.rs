@@ -18,8 +18,6 @@ pub struct PipelineInterface {
     /// Every statically used Metal argument slot.
     #[cfg_attr(feature = "serde", serde(with = "crate::pipeline::serde_pairs"))]
     pub slots: BTreeMap<SlotRef, SlotInterface>,
-    /// `[[threadgroup(n)]]` arguments of the kernel.
-    pub threadgroup: Vec<ThreadgroupArgument>,
     /// Each stage's push placement, in stage order: the push bytes and `ArgumentTable` contents the
     /// binder writes.
     pub push: Vec<PushPlacement>,
@@ -327,8 +325,6 @@ pub struct StageInterface {
     /// Every statically used Metal argument slot of the function.
     #[cfg_attr(feature = "serde", serde(with = "crate::pipeline::serde_pairs"))]
     pub slots: BTreeMap<SlotRef, SlotInterface>,
-    /// `[[threadgroup(n)]]` arguments (kernels).
-    pub threadgroup: Vec<ThreadgroupArgument>,
     /// Where each push field lives: the stage's push range and `ArgumentTable` layout.
     pub push: PushPlacement,
     /// Every descriptor binding symbol the module declares, synthetic ones included, with the
@@ -687,15 +683,4 @@ pub enum PushLoc {
     /// At this byte offset of the stage's `ArgumentTable` uniform buffer; under the identity
     /// domains, of the parameter block at `PushField::ArgumentTableAddress`.
     ArgumentTable { offset: u32 },
-}
-
-/// A `[[threadgroup(n)]]` argument of a kernel; its length is a runtime fact.
-#[non_exhaustive]
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
-pub struct ThreadgroupArgument {
-    pub stage: Stage,
-    pub index: u32,
-    /// The alignment the arena gives the argument.
-    pub alignment: u32,
 }

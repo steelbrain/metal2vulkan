@@ -120,7 +120,7 @@ pub use indirect_draws::IndirectDrawLayout;
 pub use interface::{
     AccessSet, AttributeFetch, BufferForm, BufferKind, BufferSlot, NumberedSampler, PatchDomain,
     PipelineInterface, PlacedField, PushLoc, PushPlacement, SamplerSlot, SlotInterface,
-    TextureAccess, TextureSlot, ThreadgroupArgument, Window,
+    TextureAccess, TextureSlot, Window,
 };
 pub use layout::{
     BindingSource, DescriptorBinding, DescriptorSetLayout, PipelineLayout, PushConstantRange,

@@ -313,8 +313,6 @@ pub struct FunctionArtifact {
     /// `StageModule::stats`.
     pub stats: ModuleStats,
     pub requirements: Requirements,
-    /// Specialization and variant bits the function can take.
-    pub variant_bits: u32,
     /// The fingerprint of the profile it was compiled for: a pipeline links it only for that
     /// profile (`DescriptorError::ForeignCompiledFunction`), and a cache load only on a device of
     /// that profile.

@@ -2511,7 +2511,6 @@ field	metal2vulkan::pipeline::ComputePipeline.metal_info	pub metal_info: Compute
 field	metal2vulkan::pipeline::ComputePipeline.profile	pub profile: Hash256
 field	metal2vulkan::pipeline::ComputePipeline.requirements	pub requirements: Requirements
 field	metal2vulkan::pipeline::ComputePipeline.stage	pub stage: StageModule
-field	metal2vulkan::pipeline::ComputePipeline.variant_bits	pub variant_bits: u32
 field	metal2vulkan::pipeline::ComputePipelineDescriptor.buffers	pub buffers: BTreeMap<u32, metal::Mutability>
 field	metal2vulkan::pipeline::ComputePipelineDescriptor.kernel	pub kernel: StageSource
 field	metal2vulkan::pipeline::ComputePipelineDescriptor.max_call_stack_depth	pub max_call_stack_depth: u32
@@ -2689,7 +2688,6 @@ field	metal2vulkan::pipeline::ModuleStats.blocks	pub blocks: u32
 field	metal2vulkan::pipeline::ModuleStats.constructs	pub constructs: u32
 field	metal2vulkan::pipeline::ModuleStats.entry_weight	pub entry_weight: u64
 field	metal2vulkan::pipeline::ModuleStats.functions	pub functions: u32
-field	metal2vulkan::pipeline::ModuleStats.inert	pub inert: bool
 field	metal2vulkan::pipeline::ModuleStats.instructions	pub instructions: u64
 field	metal2vulkan::pipeline::ModuleStats.loops	pub loops: u32
 field	metal2vulkan::pipeline::ModuleStats.reachable_blocks	pub reachable_blocks: u32
@@ -2706,7 +2704,6 @@ field	metal2vulkan::pipeline::PipelineInterface.reads_unbound_resources	pub read
 field	metal2vulkan::pipeline::PipelineInterface.slots	pub slots: BTreeMap<SlotRef, SlotInterface>
 field	metal2vulkan::pipeline::PipelineInterface.stage_in	pub stage_in: Vec<crate::pipeline::stage_io::StageInFetch>
 field	metal2vulkan::pipeline::PipelineInterface.texture_writing_stages	pub texture_writing_stages: Vec<Stage>
-field	metal2vulkan::pipeline::PipelineInterface.threadgroup	pub threadgroup: Vec<ThreadgroupArgument>
 field	metal2vulkan::pipeline::PipelineInterface.unbound_reading_stages	pub unbound_reading_stages: Vec<Stage>
 field	metal2vulkan::pipeline::PipelineInterface.unbound_storage_textures	pub unbound_storage_textures: bool
 field	metal2vulkan::pipeline::PipelineInterface.writes_memory	pub writes_memory: bool
@@ -2758,7 +2755,6 @@ field	metal2vulkan::pipeline::RenderPipeline.layout	pub layout: PipelineLayout
 field	metal2vulkan::pipeline::RenderPipeline.profile	pub profile: Hash256
 field	metal2vulkan::pipeline::RenderPipeline.requirements	pub requirements: Requirements
 field	metal2vulkan::pipeline::RenderPipeline.stages	pub stages: Vec<StageModule>
-field	metal2vulkan::pipeline::RenderPipeline.variant_bits	pub variant_bits: u32
 field	metal2vulkan::pipeline::RenderPipeline.vertex_input	pub vertex_input: VertexInputState
 field	metal2vulkan::pipeline::RenderPipelineDescriptor.alpha_to_coverage	pub alpha_to_coverage: bool
 field	metal2vulkan::pipeline::RenderPipelineDescriptor.alpha_to_one	pub alpha_to_one: bool
@@ -2861,9 +2857,6 @@ field	metal2vulkan::pipeline::TextureSlot.rows	pub rows: bool
 field	metal2vulkan::pipeline::TextureSlot.sampled_type	pub sampled_type: SampledType
 field	metal2vulkan::pipeline::TextureSlot.storage	pub storage: bool
 field	metal2vulkan::pipeline::TextureSlot.texture_type	pub texture_type: metal::TextureType
-field	metal2vulkan::pipeline::ThreadgroupArgument.alignment	pub alignment: u32
-field	metal2vulkan::pipeline::ThreadgroupArgument.index	pub index: u32
-field	metal2vulkan::pipeline::ThreadgroupArgument.stage	pub stage: Stage
 field	metal2vulkan::pipeline::TileRenderPipelineDescriptor.buffers	pub buffers: BTreeMap<u32, metal::Mutability>
 field	metal2vulkan::pipeline::TileRenderPipelineDescriptor.color_attachment_formats	pub color_attachment_formats: [Option<metal::PixelFormat>; 8]
 field	metal2vulkan::pipeline::TileRenderPipelineDescriptor.max_call_stack_depth	pub max_call_stack_depth: u32
@@ -7284,7 +7277,6 @@ struct	metal2vulkan::pipeline::TessellationDescriptor	#[cfg_attr(feature = "serd
 struct	metal2vulkan::pipeline::TessellationState	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] #[non_exhaustive] pub struct TessellationState
 struct	metal2vulkan::pipeline::TextureAccess	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)] #[non_exhaustive] pub struct TextureAccess
 struct	metal2vulkan::pipeline::TextureSlot	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] #[non_exhaustive] pub struct TextureSlot
-struct	metal2vulkan::pipeline::ThreadgroupArgument	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] #[non_exhaustive] pub struct ThreadgroupArgument
 struct	metal2vulkan::pipeline::TileRenderPipelineDescriptor	#[derive(Clone, Debug, PartialEq, Eq)] #[non_exhaustive] pub struct TileRenderPipelineDescriptor
 struct	metal2vulkan::pipeline::VaryingKey	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] pub struct VaryingKey(pub AirUserKey)
 struct	metal2vulkan::pipeline::VertexAttribute	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] #[non_exhaustive] pub struct VertexAttribute

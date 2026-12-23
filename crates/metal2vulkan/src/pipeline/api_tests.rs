@@ -405,11 +405,6 @@ mod serde_round_trips {
         );
         round_trip(&PipelineInterface {
             slots,
-            threadgroup: vec![ThreadgroupArgument {
-                stage: Stage::Kernel,
-                index: 0,
-                alignment: 16,
-            }],
             push: Vec::new(),
             reaches_command_buffers: true,
             texture_writing_stages: vec![Stage::Vertex, Stage::Fragment],

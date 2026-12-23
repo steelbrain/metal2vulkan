@@ -36,8 +36,6 @@ pub struct RenderPipeline {
     pub interface: PipelineInterface,
     /// Everything the modules need from the device (a superset of the enable set).
     pub requirements: Requirements,
-    /// Specialization and variant bits the pipeline can take.
-    pub variant_bits: u32,
 }
 
 impl RenderPipeline {
@@ -100,7 +98,6 @@ pub struct ComputePipeline {
     /// Answers for Metal's per-pipeline compute queries.
     pub metal_info: ComputePipelineMetalInfo,
     pub requirements: Requirements,
-    pub variant_bits: u32,
 }
 
 impl ComputePipeline {
@@ -238,14 +235,6 @@ pub struct ModuleStats {
     pub constructs: u32,
     /// Loops. The structurizer makes none of its own, so this is the input's own loop count.
     pub loops: u32,
-    /// Whether the module is inert: it holds no loop, and no instruction of any of its functions
-    /// writes memory other than an invocation's own and its workgroup's (`Function`, `Private`
-    /// and `Workgroup` storage), writes an image, or emits or drops an output of its stage. So
-    /// every invocation ends, and a dispatch of a kernel of it leaves nothing behind but the time
-    /// it took. An instruction the classification does not
-    /// name as reading or computing alone (an interlock, a ray query) makes it not inert.
-    #[cfg_attr(feature = "serde", serde(default))]
-    pub inert: bool,
     /// The entry's weight as the stage bound weighs it: its instructions with each call counted
     /// as its callee's body, as a driver inlines every call, and each subgroup instruction as 64
     /// instructions, after the repeated regions are rolled. A stage that weighs more

@@ -48,7 +48,7 @@ pub mod vertex;
 #[cfg(test)]
 mod tests;
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 use crate::budget::Meter;
 use crate::cache::VariantKey;
@@ -1137,15 +1137,9 @@ fn specialize(
 /// The union of the stages' interfaces.
 fn pipeline_interface(ifaces: &[&StageInterface]) -> PipelineInterface {
     let mut out = PipelineInterface::default();
-    let mut seen = BTreeSet::new();
     for i in ifaces {
         for (slot, s) in &i.slots {
             out.slots.insert(*slot, *s);
-        }
-        for t in &i.threadgroup {
-            if seen.insert((t.stage, t.index)) {
-                out.threadgroup.push(*t);
-            }
         }
         out.reaches_command_buffers |= i.reaches_command_buffers;
         if i.writes_textures {

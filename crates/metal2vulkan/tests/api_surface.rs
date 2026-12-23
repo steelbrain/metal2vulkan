@@ -387,7 +387,6 @@ surface! {
         enum SlotInterface N;
         struct TextureAccess N;
         struct TextureSlot N;
-        struct ThreadgroupArgument N;
         enum Window N;
         enum BindingSource N;
         struct DescriptorBinding N;

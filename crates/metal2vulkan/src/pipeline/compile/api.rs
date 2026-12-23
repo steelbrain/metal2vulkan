@@ -768,7 +768,6 @@ impl Device {
             dependencies,
             interface: linked.interface,
             requirements,
-            variant_bits: artifacts.iter().fold(0, |bits, a| bits | a.variant_bits),
         })
     }
 
@@ -855,7 +854,6 @@ impl Device {
             interface: linked.interface,
             metal_info,
             requirements: a.requirements.clone(),
-            variant_bits: a.variant_bits,
         })
     }
 
@@ -903,7 +901,6 @@ impl Device {
             interface: linked.interface,
             metal_info,
             requirements: a.requirements.clone(),
-            variant_bits: a.variant_bits,
         })
     }
 
@@ -1110,7 +1107,6 @@ impl Device {
             dependencies,
             interface: linked.interface,
             requirements,
-            variant_bits: artifacts.iter().fold(0, |bits, a| bits | a.variant_bits),
         })
     }
 

@@ -135,7 +135,6 @@ pub(super) fn iface(
     StageInterface {
         stage,
         slots: BTreeMap::new(),
-        threadgroup: Vec::new(),
         push: crate::lower::push::place(stage, 0, MOST, &BTreeSet::new()),
         descriptors,
         spec,
@@ -188,7 +187,6 @@ pub(super) fn artifact(
         strategies: StrategyCensus::default(),
         stats: crate::pipeline::artifact::ModuleStats::default(),
         requirements,
-        variant_bits: 0,
         profile: [0; 32],
         kernel: Default::default(),
         reflection: None,

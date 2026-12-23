@@ -3214,7 +3214,6 @@ fn lower_bounded<K>(
         strategies: census(&plan),
         stats,
         requirements,
-        variant_bits: 0,
         profile: p.fingerprint(),
         kernel,
         reflection,
@@ -3318,7 +3317,6 @@ fn stage_interface(
     StageInterface {
         stage: plan.stage,
         slots,
-        threadgroup: Vec::new(),
         push: plan.push.clone(),
         descriptors: symbols.descriptors,
         spec: symbols.spec,

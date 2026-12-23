@@ -95,7 +95,7 @@ impl ComputePipeline {
     ///
     /// **What it covers.** Every field but the cache identity: the stage's module (its SPIR-V
     /// words and everything else [`StageModule`] states), the layout, the runtime dependencies,
-    /// the interface, the Metal information, the requirements and the variant bits. It excludes
+    /// the interface, the Metal information, and the requirements. It excludes
     /// `key`, which every version bump of the crate moves, and `profile`, the device profile's
     /// fingerprint. So two builds whose pipelines for an input say the same thing give the same
     /// digest, whatever their versions, and a cache of driver objects keyed on it (a built
@@ -124,7 +124,6 @@ impl ComputePipeline {
             interface,
             metal_info,
             requirements,
-            variant_bits,
         } = self;
         Node::fields(&mut [
             ("stage", stage.digest()),
@@ -133,7 +132,6 @@ impl ComputePipeline {
             ("interface", interface.digest()),
             ("metal_info", metal_info.digest()),
             ("requirements", requirements.digest()),
-            ("variant_bits", variant_bits.digest()),
         ])
         .root("compute pipeline")
     }
@@ -143,7 +141,7 @@ impl RenderPipeline {
     /// The pipeline's content digest: [`ComputePipeline::content_digest`]'s definition over a
     /// render pipeline. It covers every field but `key` and `profile`: each stage's module, the
     /// layout, the vertex input, the fixed-function state, the runtime dependencies, the interface,
-    /// the requirements and the variant bits. It is equal across builds whose pipelines for an
+    /// and the requirements. It is equal across builds whose pipelines for an
     /// input say the same thing, changes whenever covered content changes, and authenticates
     /// nothing, as the compute pipeline's.
     pub fn content_digest(&self) -> Hash256 {
@@ -157,7 +155,6 @@ impl RenderPipeline {
             dependencies,
             interface,
             requirements,
-            variant_bits,
         } = self;
         Node::fields(&mut [
             ("stages", stages.digest()),
@@ -167,7 +164,6 @@ impl RenderPipeline {
             ("dependencies", dependencies.digest()),
             ("interface", interface.digest()),
             ("requirements", requirements.digest()),
-            ("variant_bits", variant_bits.digest()),
         ])
         .root("render pipeline")
     }
