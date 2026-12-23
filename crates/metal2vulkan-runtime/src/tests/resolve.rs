@@ -14,7 +14,8 @@
 //!   `Max` where the device's depth resolve modes have them (else `ResolveFilter`): a pixel half
 //!   covered keeps sample 0's depth, the least or the greatest. A stencil resolve by
 //!   `DepthResolvedSample` is `ResolveFilter`. A pass that resolves nothing walks no resolve as
-//!   its encoder begins and ends; one that resolves walks its resolves.
+//!   its encoder begins and ends, nor at a draw past a read declaration of a texture made for no
+//!   shader reads, which moves from home first; one that resolves walks its resolves.
 //! - Under a device cfg, on every device of the cfg's kind and through render pass objects where it
 //!   renders otherwise: a pass that attaches the depth alone, or the stencil alone, of a 4-sample
 //!   `Depth32Float_Stencil8` and resolves it into a texture of the format writes that aspect, and
@@ -118,8 +119,8 @@ pub(crate) mod on_device {
         BlitOption, Buffer, BufferLayout, ClearColor, CullMode, DepthStencilDescriptor, Device,
         Error, Gap, IndexClass, Instance, LoadAction, MemoryClass, MultisampleDepthResolveFilter,
         MultisampleStencilResolveFilter, PixelFormat, PrecisionNote, PrimitiveType, Refusal,
-        Region, RenderPassKind, Resource, StorageMode, StoreAction, Texture, TextureDescriptor,
-        TexturePlace, TextureType, TextureUsage, VisibilityResultMode,
+        Region, RenderPassKind, Resource, ResourceUsage, StorageMode, StoreAction, Texture,
+        TextureDescriptor, TexturePlace, TextureType, TextureUsage, VisibilityResultMode,
     };
     use ash::vk;
 
@@ -241,9 +242,14 @@ pub(crate) mod on_device {
         crate::pass::RESOLVE_WALKS.with(std::cell::Cell::get)
     }
 
-    /// The module's walks: none for a pass that resolves nothing, as its encoder begins and ends.
+    /// The module's walks: none for a pass that resolves nothing, as its encoder begins and ends
+    /// and at its draws.
     #[test]
     fn every_device_walks_no_resolve_for_a_pass_that_resolves_nothing() {
+        let Some(library) = examples() else {
+            return;
+        };
+        let d = descriptor(&library, "colored_fragment", PixelFormat::RGBA8Unorm);
         each_device(Label::ResolveWalks, |name, _, device| {
             let queue = device.new_command_queue(1).expect("a queue");
             let command_buffer = queue.command_buffer().expect("a command buffer");
@@ -277,6 +283,32 @@ pub(crate) mod on_device {
             assert!(
                 encode(&p) > 0,
                 "{name}: a pass that resolves walks its resolve"
+            );
+
+            let state = state(name, &device, &d);
+            let mut buffers = Buffers::new(&device);
+            let zeros = buffers.of(&device, &[0; 48]);
+            let index = 4096;
+            (device.grant_indices(IndexClass::Texture, index, 1)).expect("a grant");
+            let mut unread =
+                TextureDescriptor::new(TextureType::Type2D, PixelFormat::RGBA8Unorm, SIDE, SIDE);
+            unread.usage = TextureUsage::RENDER_TARGET;
+            let unread = (device.new_texture(&unread, Some(index)))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let before = walks();
+            let mut encoder = (command_buffer.render_command_encoder(&pass(&single, None)))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let ok = |result: Result<(), Error>| result.unwrap_or_else(|e| panic!("{name}: {e}"));
+            ok(encoder.set_render_pipeline_state(&state));
+            ok(encoder.set_vertex_buffer(Some(&zeros), 0, 0));
+            ok(encoder.set_vertex_buffer(Some(&zeros), 0, 1));
+            ok(encoder.use_resource(Resource::Texture(&unread), ResourceUsage::READ));
+            ok(encoder.draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0));
+            encoder.end_encoding();
+            assert_eq!(
+                walks() - before,
+                0,
+                "{name}: a draw past a declaration of a texture made for no shader reads"
             );
             run(name, &command_buffer);
         });
