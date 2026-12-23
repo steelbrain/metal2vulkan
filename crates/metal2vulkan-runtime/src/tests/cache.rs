@@ -14,8 +14,8 @@
 
 use crate::cache::{
     blob_name, checksum, frame, prune_blobs, read_record, record_bytes, unframe, usable_header,
-    Caches, Lowerings, Names, Pending, State, Store, Versions, BLOBS_KEPT, LEFT_KEPT, NAMES_KEPT,
-    RECORD_LEN, REFUSALS,
+    Caches, Lowerings, Names, Pending, State, Store, Versions, BLOBS_KEPT, LEFT_KEPT, MADE_IN,
+    NAMES_KEPT, RECORD_LEN, REFUSALS,
 };
 use crate::counters::Counters;
 use std::fs;
@@ -257,6 +257,42 @@ fn a_hit_in_old_moves_into_young_and_outlives_the_next_generation() {
     assert_eq!(state(&store).young, 3);
     assert_eq!(store.get(&name(1), whole), None);
     assert_eq!(store.get(&name(0), whole), Some(vec![0; 100]));
+}
+
+/// A store makes no file in a directory a lookup opens files in, a write that makes the next
+/// generation young among its writes: each comes there by its rename alone, and none stays where it
+/// was made.
+#[test]
+fn a_store_makes_no_file_where_lookups_open_them() {
+    let scratch = Scratch::new("store-new");
+    let store = Store::open(scratch.0.clone(), 2000, Counters::new(), Versions::BUILT);
+    MADE_IN.take();
+    let files: Vec<_> = (0..12)
+        .map(|n| match n % 2 {
+            0 => (name(n), vec![n as u8; RECORD_LEN]),
+            _ => record_of(n),
+        })
+        .collect();
+    for (file, bytes) in &files {
+        assert!(store.put(file, bytes));
+    }
+    let young = state(&store).young;
+    assert!(young > 1, "the store moved on");
+    let made = MADE_IN.take();
+    // A kind's first write in a generation makes its file again once the kind's directory is there.
+    assert!(made.len() >= files.len(), "each write made its file");
+    for dir in &made {
+        for (file, _) in &files {
+            for number in 1..=young {
+                let read = store.generation(number).join(file);
+                assert_ne!(read.parent(), Some(&**dir), "made where lookups read");
+            }
+        }
+    }
+    let last = &files[11];
+    assert_eq!(store.get(&last.0, whole).as_ref(), Some(&last.1));
+    let left = fs::read_dir(store.generation(young).join("new")).expect("the directory");
+    assert_eq!(left.count(), 0, "a temporary file stayed");
 }
 
 /// A file of old that a lookup used, and whose move the store has not made yet, goes into the next

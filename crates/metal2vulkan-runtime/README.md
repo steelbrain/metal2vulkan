@@ -6409,12 +6409,14 @@ bytes (release build, btrfs on Linux / NTFS on Windows): opening the directory 1
 µs / 253-330 µs. The store's own thread removes a dead generation of 49,800 / 499,800 files in
 0.42 / 4.6 s on btrfs and 4.0 / 43 s on NTFS.
 
-Each write is a temporary file renamed over its name, and each file checks itself (the
-translator's self-checking encoding, the blob's checksum), so a file cut short, by a crash or a
-power loss, is a miss and is removed: nothing unchecked reaches the driver. A failed read or
-write, a full disk included, is a miss too, and never fails a call; in a directory the device can
-read and not write, its hits stay where they are and it writes nothing. A `state` that is missing
-or does not check is rebuilt from the generations' names, with young counted full.
+Each write is a temporary file renamed over its name, a lowering's made in a directory of its own
+under its generation (`g<N>/new/`), so a state's lookup never waits for one to be made; the rename
+still changes the directory lookups read. Each file checks itself (the translator's self-checking
+encoding, the blob's checksum), so a file cut short, by a crash or a power loss, is a miss and is
+removed: nothing unchecked reaches the driver. A failed read or write, a full disk included, is a
+miss too, and never fails a call; in a directory the device can read and not write, its hits stay
+where they are and it writes nothing. A `state` that is missing or does not check is rebuilt from
+the generations' names, with young counted full.
 
 ### Kernels past the stage bound
 

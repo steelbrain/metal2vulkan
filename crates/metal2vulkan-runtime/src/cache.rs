@@ -150,13 +150,18 @@
 //! generations misses in them until its next write reads the new young.
 //!
 //! Every write is a temporary file renamed over its name, counted before it is written and given
-//! back where it fails, so the count is never below what young holds. Every file checks itself
-//! (the translator's encoding, the blob's checksum): a file cut short, by a crash or a power loss,
-//! is a miss and is removed, and nothing unchecked reaches the driver. A failed read or write is
-//! a miss too: the caches never fail a call. A state file that does not check, or is missing, is
-//! rebuilt from the generations' names, with young counted full, so the next write moves on and
-//! the removal takes the rest. A removal cut short by the process's end is found by the next
-//! open, which looks for the generation below old.
+//! back where it fails, so the count is never below what young holds. The store's temporaries are
+//! made in a directory of their own under the generation ([`NEW`]), which no lookup opens a file
+//! in: making a file holds its directory's lock in the kernel, for hundreds of milliseconds at
+//! times where the filesystem waits for its journal, and a lookup of a name the kernel does not
+//! hold takes that lock. The rename still takes the lock of the directory lookups read. One a
+//! killed write left goes with its generation. Every file checks itself (the translator's encoding,
+//! the blob's checksum): a file cut short, by a crash or a power loss, is a miss and is removed,
+//! and nothing unchecked reaches the driver. A failed read or write is a miss too: the caches never
+//! fail a call. A state file that does not check, or is missing, is rebuilt from the generations'
+//! names, with young counted full, so the next write moves on and the removal takes the rest. A
+//! removal cut short by the process's end is found by the next open, which looks for the generation
+//! below old.
 //!
 //! [`DeviceOptions::pipeline_cache_dir`]: crate::DeviceOptions::pipeline_cache_dir
 //! [`DeviceOptions::pipeline_cache_cap`]: crate::DeviceOptions::pipeline_cache_cap
@@ -270,6 +275,9 @@ const RECORD: &[u8; 8] = b"m2vrndr2";
 /// The length of a render content's record ([`record_bytes`]): its first bytes, two versions, the
 /// descriptor's key, three stages of a tag and a digest each, and the checksum.
 pub(crate) const RECORD_LEN: usize = 8 + 4 + 4 + 32 + 3 * 33 + 8;
+/// The directory, under a generation, the store writes each file in before it renames it into its
+/// own ([`write_through`]).
+pub(crate) const NEW: &str = "new";
 /// The directory, under a generation, an earlier version kept a file of pipeline data per
 /// `VkPipeline` in: removed where it is found.
 const PIPELINES: &str = "pipelines";
@@ -559,10 +567,9 @@ impl Store {
         let Some(young) = self.reserve(len, None) else {
             return false;
         };
-        if self
-            .place(young, file, |path| write_whole(path, &[bytes]))
-            .is_ok()
-        {
+        let new = self.generation(young).join(NEW);
+        let write = |path: &Path| write_through(&new, path, &[bytes]);
+        if self.place(young, file, write).is_ok() {
             return true;
         }
         self.give_back(young, len);
@@ -876,8 +883,8 @@ impl Store {
     }
 
     /// Runs `op` on `file`'s path in generation `young`, and where a directory is missing, once
-    /// more after making the file's directories under the generation's. Never the generation's
-    /// own: a removal may have taken it, and the write is then a miss.
+    /// more after making the file's directories, and [`NEW`], under the generation's. Never the
+    /// generation's own: a removal may have taken it, and the write is then a miss.
     fn place(
         &self,
         young: u64,
@@ -908,6 +915,7 @@ impl Store {
             dir.push(part);
             make_dir(&dir)?;
         }
+        make_dir(&self.generation(young).join(NEW))?;
         op(&path)
     }
 
@@ -995,6 +1003,13 @@ pub(crate) static REMOVAL_PAUSE: AtomicU64 = AtomicU64::new(0);
 /// test that tears the state once a store is settled.
 #[cfg(test)]
 pub(crate) static LAST_LOOK_PAUSE: AtomicU64 = AtomicU64::new(0);
+
+#[cfg(test)]
+thread_local! {
+    /// The directory of each temporary file this thread made ([`write_through`]).
+    pub(crate) static MADE_IN: std::cell::RefCell<Vec<PathBuf>> =
+        const { std::cell::RefCell::new(Vec::new()) };
+}
 
 /// Makes directory `dir` where it is missing; not its parent.
 fn make_dir(dir: &Path) -> io::Result<()> {
@@ -1179,19 +1194,27 @@ pub(crate) fn is_stale_temp(rest: &str, written: SystemTime) -> bool {
         && (SystemTime::now().duration_since(written)).is_ok_and(|age| age > STALE_TEMP)
 }
 
-/// Writes `parts`, one after another, to `path` through a temporary file beside it, named for this
-/// process and this write, then renamed over it.
+/// [`write_through`] a temporary file beside `path`.
 pub(crate) fn write_whole(path: &Path, parts: &[&[u8]]) -> io::Result<()> {
+    write_through(path.parent().unwrap_or(Path::new("")), path, parts)
+}
+
+/// Writes `parts`, one after another, to `path` through a temporary file in `dir`, named for
+/// `path`, this process and this write, then renamed over it.
+fn write_through(dir: &Path, path: &Path, parts: &[&[u8]]) -> io::Result<()> {
     static WRITES: AtomicU64 = AtomicU64::new(0);
-    let mut temp = path.as_os_str().to_owned();
+    let mut temp = path.file_name().unwrap_or_default().to_owned();
     temp.push(format!(
         ".{}.{}.tmp",
         std::process::id(),
         WRITES.fetch_add(1, Relaxed)
     ));
-    let temp = PathBuf::from(temp);
-    let written = File::create(&temp)
-        .and_then(|mut file| parts.iter().try_for_each(|part| file.write_all(part)));
+    let temp = dir.join(temp);
+    let written = File::create(&temp).and_then(|mut file| {
+        #[cfg(test)]
+        MADE_IN.with_borrow_mut(|made| made.push(dir.to_owned()));
+        parts.iter().try_for_each(|part| file.write_all(part))
+    });
     match written.and_then(|()| fs::rename(&temp, path)) {
         Ok(()) => Ok(()),
         Err(error) => {
