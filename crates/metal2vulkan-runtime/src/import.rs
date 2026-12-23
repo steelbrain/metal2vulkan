@@ -41,7 +41,7 @@ use crate::error::{Error, Limit};
 #[cfg(unix)]
 use crate::error::{Refusal, Unreplayable};
 use crate::floor;
-use crate::memory::{self, ImportFailed, Mapping, Own, Release};
+use crate::memory::{self, Mapping, Own, Release};
 use ash::vk;
 use std::ptr::NonNull;
 #[cfg(unix)]
@@ -837,34 +837,22 @@ impl Device {
         .map_err(Error::Limit)?;
         check_size(handle, len, &needs)?;
         let duplicate = explicit_fd(core, &fd);
-        let lent = Lent::new(fd);
-        let mut import = lent.info();
-        let mut flags = memory::payload_flags();
-        let info = vk::MemoryAllocateInfo::default()
-            .allocation_size(len)
-            .memory_type_index(index)
-            .push_next(&mut import)
-            .push_next(&mut flags);
-        // SAFETY: an import of the dma-buf into a type its query offered and its buffers can use.
         let own = Own::Import {
             handle,
             memory_type: index,
             bytes: len,
             bound: Err(unreplayable),
         };
-        match unsafe { memory::import(core, &info, length, handle.vk(), None, own) } {
-            Ok(memory) => {
-                let info = memory.info();
-                let block = memory::Block::imported(memory, Arc::clone(core), release)
-                    .holding_dma_buf(duplicate);
-                Ok((Block::claim(core, info, block), index))
-            }
-            Err(ImportFailed::Before(error)) => {
-                lent.back();
-                Err(error)
-            }
-            Err(ImportFailed::After(error)) => Err(error),
-        }
+        let max = core.max_allocations;
+        // SAFETY: a type the dma-buf's query offered and its buffers can use.
+        let import = || unsafe { import_fd(core, max, fd, (len, index), None) };
+        // SAFETY: as above.
+        let memory =
+            unsafe { memory::import(core, (len, index), length, handle.vk(), None, own, import) }?;
+        let info = memory.info();
+        let block =
+            memory::Block::imported(memory, Arc::clone(core), release).holding_dma_buf(duplicate);
+        Ok((Block::claim(core, info, block), index))
     }
 
     /// No Metal counterpart: what [`Device::import_dma_bufs`] cuts at. Each dma-buf's length,
@@ -1128,21 +1116,14 @@ impl Device {
         let mut made = Vec::with_capacity(chunks.len());
         let mut rest = chunks.into_iter();
         for (fd, chunk) in rest.by_ref() {
-            let lent = Lent::new(fd);
-            let mut import = lent.info();
-            let mut flags = memory::payload_flags();
-            let info = vk::MemoryAllocateInfo::default()
-                .allocation_size(chunk)
-                .memory_type_index(index)
-                .push_next(&mut import)
-                .push_next(&mut flags);
-            // SAFETY: an import of the dma-buf into a type its query offered and the sparse
-            // buffer takes.
-            match unsafe { memory::import_chunk(core, &info) } {
-                Ok(memory) => made.push((memory, chunk)),
+            // SAFETY: a type the dma-buf's query offered and the sparse buffer takes.
+            match unsafe { import_fd(core, core.max_allocations, fd, (chunk, index), None) } {
+                Ok(memory) => {
+                    core.counters.imported(chunk);
+                    made.push((memory, chunk));
+                }
                 Err(error) => {
                     // The fds after it close as `rest` drops.
-                    lent.back();
                     undo(&made);
                     return Err(error);
                 }
@@ -1289,12 +1270,15 @@ impl Device {
             .memory_type_index(index)
             .push_next(&mut import)
             .push_next(&mut flags);
+        let (device, counters, max) = (&core.device, &core.counters, core.max_allocations);
         // SAFETY: an import of the caller's memory, at the device's alignment, into a type its
         // query offered and its buffers can use.
+        let import = || unsafe { memory::allocate(device, counters, max, &info, None) };
+        // SAFETY: as above.
         let memory = unsafe {
             memory::import(
                 core,
-                &info,
+                (len, index),
                 len,
                 handle.vk(),
                 Some(Mapping::new(pointer)),
@@ -1305,9 +1289,9 @@ impl Device {
                     #[cfg(unix)]
                     bound: Err(Unreplayable::Imported),
                 },
+                import,
             )
-        }
-        .map_err(ImportFailed::error)?;
+        }?;
         Ok((claim(core, memory, release), index))
     }
 }
@@ -1489,75 +1473,71 @@ pub(crate) fn fd_types(
     Ok(properties.memory_type_bits)
 }
 
-/// A dma-buf's fd as an import is given it. An import that succeeds takes the fd, and nothing is
-/// left to do with this. After one that fails, [`Lent::back`] takes the fd again.
+/// The memory type of a dma-buf's import into an image, of `listed`, the types both the fd's query
+/// and the image take: the first of `wanted` among them, else the first; `None` where there is none.
 #[cfg(unix)]
-pub(crate) struct Lent {
-    raw: std::os::fd::RawFd,
-    /// The file it named as it was given.
-    identity: Option<(libc::dev_t, libc::ino_t)>,
+pub(crate) fn image_type(listed: u32, wanted: u32) -> Option<u32> {
+    let taken = match listed & wanted {
+        0 => listed,
+        taken => taken,
+    };
+    (taken != 0).then(|| taken.trailing_zeros())
 }
 
-#[cfg(unix)]
-impl Lent {
-    pub(crate) fn new(fd: std::os::fd::OwnedFd) -> Lent {
-        use std::os::fd::{AsRawFd, IntoRawFd};
-        Lent {
-            identity: identity(fd.as_raw_fd()),
-            raw: fd.into_raw_fd(),
-        }
-    }
-
-    /// The import of it.
-    pub(crate) fn info(&self) -> vk::ImportMemoryFdInfoKHR<'static> {
-        vk::ImportMemoryFdInfoKHR::default()
-            .handle_type(ImportHandle::DmaBuf.vk())
-            .fd(self.raw)
-    }
-
-    /// After an import that failed and took nothing: the fd is closed where its number still names
-    /// the same file. Vulkan leaves it the caller's, but a driver may close it itself, and the
-    /// number may name another file since.
-    pub(crate) fn back(self) {
-        use std::os::fd::{FromRawFd, OwnedFd};
-        if self.identity.is_some() && self.identity == identity(self.raw) {
-            // SAFETY: the number is open and names the dma-buf [`Lent::new`] took, which no one
-            // else owns.
-            drop(unsafe { OwnedFd::from_raw_fd(self.raw) });
-        }
-    }
-}
-
-/// An import of the dma-buf `lent`, `info`, held to `max` live allocations ([`memory::allocate`]);
-/// where it fails, the fd is taken back ([`Lent::back`]). In the device tests, under
-/// `Stands::over_import_refused`, a driver that fails it with `VK_ERROR_INVALID_EXTERNAL_HANDLE`, the
-/// fd left open; under `Stands::over_import_fd_reused`, one that fails it so after closing the fd,
-/// whose number another file, `/dev/null`, then takes.
+/// An import of the dma-buf `fd` names, `bytes` of memory type `index`, dedicated to `image` where
+/// it is given one, with the payload's allocate flags ([`memory::payload_flags`]), held to `max`
+/// live allocations ([`memory::allocate`]). The driver owns the fd once it succeeds. After one that
+/// fails, the fd is closed where its number still names the same file: Vulkan leaves it the
+/// caller's, but a driver may close it itself, and the number may name another file since.
+///
+/// In the device tests, under `Stands::over_import_refused`, a driver that fails it with
+/// `VK_ERROR_INVALID_EXTERNAL_HANDLE`, the fd left open; under `Stands::over_import_fd_reused`, one
+/// that fails it so after closing the fd, whose number another file, `/dev/null`, then takes.
+///
+/// Err: as [`memory::allocate`].
 ///
 /// # Safety
 ///
-/// As [`memory::allocate`]; `info` names [`Lent::info`].
+/// The fd's query lists the type (`VUID-VkMemoryAllocateInfo-memoryTypeIndex-00648`), and `image`
+/// is the device's, unbound, takes the type and at most `bytes`, and is made for a dma-buf.
 #[cfg(unix)]
-pub(crate) unsafe fn import_lent(
+pub(crate) unsafe fn import_fd(
     core: &Core,
     max: u32,
-    info: &vk::MemoryAllocateInfo<'_>,
-    lent: Lent,
+    fd: std::os::fd::OwnedFd,
+    (bytes, index): (u64, u32),
+    image: Option<vk::Image>,
 ) -> Result<vk::DeviceMemory, Error> {
-    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-    if let Err(error) = refused(core, lent.raw) {
-        lent.back();
-        return Err(error);
+    use std::os::fd::{AsRawFd, FromRawFd, IntoRawFd, OwnedFd};
+    let named = identity(fd.as_raw_fd());
+    let raw = fd.into_raw_fd();
+    let mut import = vk::ImportMemoryFdInfoKHR::default()
+        .handle_type(ImportHandle::DmaBuf.vk())
+        .fd(raw);
+    let mut dedicated = vk::MemoryDedicatedAllocateInfo::default().image(image.unwrap_or_default());
+    let mut flags = memory::payload_flags();
+    let mut info = vk::MemoryAllocateInfo::default()
+        .allocation_size(bytes)
+        .memory_type_index(index)
+        .push_next(&mut import)
+        .push_next(&mut flags);
+    if image.is_some() {
+        info = info.push_next(&mut dedicated);
     }
-    // SAFETY: the caller's contract.
-    let made = unsafe { memory::allocate(&core.device, &core.counters, max, info, None) };
-    if made.is_err() {
-        lent.back();
+    // SAFETY: the caller's; the fd is open.
+    let import = || unsafe { memory::allocate(&core.device, &core.counters, max, &info, None) };
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    let made = refused(core, raw).and_then(|()| import());
+    #[cfg(not(all(test, any(m2v_gpu, m2v_cpu_icd))))]
+    let made = import();
+    if made.is_err() && named.is_some() && named == identity(raw) {
+        // SAFETY: the number is open and names the dma-buf the call took, which no one else owns.
+        drop(unsafe { OwnedFd::from_raw_fd(raw) });
     }
     made
 }
 
-/// The device tests' stand-ins of [`import_lent`] for the import of `fd`.
+/// The device tests' stand-ins of [`import_fd`] for the import of `fd`.
 #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd), unix))]
 fn refused(core: &Core, fd: std::os::fd::RawFd) -> Result<(), Error> {
     use std::os::fd::AsRawFd;

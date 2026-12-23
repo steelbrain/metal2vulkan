@@ -23,11 +23,9 @@ use crate::tests::product_sources;
 const CHAIN: &str = "vk::MemoryAllocateInfo::default()";
 
 /// The structures whose push makes an allocation one of a payload that another allocation of the
-/// device may make or import: the imports, a lent dma-buf's by its own call too
-/// (`crate::import::Lent::info`), and the export.
-const PAYLOAD: [&str; 5] = [
+/// device may make or import: the imports, and the export.
+const PAYLOAD: [&str; 4] = [
     "vk::ImportMemoryFdInfoKHR::",
-    "lent.info()",
     "vk::ImportMemoryHostPointerInfoEXT::",
     "vk::ImportMemoryWin32HandleInfoKHR::",
     "vk::ExportMemoryAllocateInfo::",
@@ -193,7 +191,7 @@ fn every_import_and_export_takes_its_allocate_flags_from_the_one_place() {
             .unwrap_or_else(|| panic!("no product source {file}"));
         text
     };
-    for file in ["import.rs", "texture.rs", "surface.rs", "memory.rs"] {
+    for file in ["import.rs", "surface.rs", "memory.rs"] {
         let seen = chains(text(file))
             .iter()
             .any(|chain| !chain.payload.is_empty() && chain.one_place);

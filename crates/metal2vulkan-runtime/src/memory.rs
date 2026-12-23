@@ -4506,72 +4506,45 @@ pub(crate) fn external_requirements(
     needs.memory_requirements
 }
 
-/// Why an import's block was not made.
-pub(crate) enum ImportFailed {
-    /// Nothing was imported: the buffer, or `vkAllocateMemory` (or the count of allocations ahead
-    /// of it), failed. The handle is still the caller's.
-    Before(Error),
-    /// The import was made, then freed, with the handle it took: binding the buffer, or the
-    /// block's numbers, failed.
-    After(Error),
-}
-
-impl ImportFailed {
-    pub(crate) fn error(self) -> Error {
-        match self {
-            ImportFailed::Before(error) | ImportFailed::After(error) => error,
-        }
-    }
-}
-
-/// Makes an import's block of `block_len` bytes: a buffer of `info`'s length, which is that or
-/// more, for `handle`, the import `info` asks
-/// for (counted against the device's allocations, [`allocate`]), bound to the buffer at its first
-/// byte, the buffer's address, and its numbers: the block's, and its allocation's, which no hook
-/// is told of. `mapping` is the host address of its bytes, where the consumer imported them by
-/// address. `own` is the import's [`Own::Import`]: Shared, as Metal's no-copy buffers are, and
-/// counted in the imports gauge.
+/// Makes an import's block of `block_len` bytes: a buffer of `len` bytes, which is that or more,
+/// for `handle`; the import, of `len` bytes of memory type `index`, that `import` then makes; the
+/// buffer bound to it at its first byte; the buffer's address; and its numbers: the block's, and
+/// its allocation's, which no hook is told of. `mapping` is the host address of its bytes, where
+/// the consumer imported them by address. `own` is the import's [`Own::Import`]: Shared, as Metal's
+/// no-copy buffers are, and counted in the imports gauge.
+///
+/// Err: `import`'s; [`Error::Vulkan`] where the buffer or its binding fails, the import then freed
+/// with the handle it took.
 ///
 /// # Safety
 ///
-/// `info` is a valid import of `handle` into a type its buffers can use.
+/// `import` makes a valid import of `handle` into the type, which its buffers can use.
 pub(crate) unsafe fn import(
     core: &Core,
-    info: &vk::MemoryAllocateInfo<'_>,
+    (len, index): (u64, u32),
     block_len: u64,
     handle: vk::ExternalMemoryHandleTypeFlags,
     mapping: Option<Mapping>,
     own: Own,
-) -> Result<Memory, ImportFailed> {
+    import: impl FnOnce() -> Result<vk::DeviceMemory, Error>,
+) -> Result<Memory, Error> {
     let device = &core.device;
-    let len = info.allocation_size;
     let mut external = vk::ExternalMemoryBufferCreateInfo::default().handle_types(handle);
     let buffer = external_buffer(len, &mut external);
     // SAFETY: as for `external_requirements`.
-    let buffer = unsafe { device.create_buffer(&buffer, None) }.map_err(|result| {
-        ImportFailed::Before(Error::Vulkan {
-            call: "vkCreateBuffer",
-            result,
-        })
+    let buffer =
+        unsafe { device.create_buffer(&buffer, None) }.map_err(Error::vulkan("vkCreateBuffer"))?;
+    let memory = import().inspect_err(|_| {
+        // SAFETY: `buffer` is unused.
+        unsafe { device.destroy_buffer(buffer, None) }
     })?;
-    // SAFETY: the caller's.
-    let memory = match unsafe { allocate(device, &core.counters, core.max_allocations, info, None) }
-    {
-        Ok(memory) => memory,
-        Err(error) => {
-            // SAFETY: `buffer` is unused.
-            unsafe { device.destroy_buffer(buffer, None) };
-            return Err(ImportFailed::Before(error));
-        }
-    };
     // SAFETY: the memory is of a type the buffer can use, and at least its size
     // ([`crate::import`] checks both), and no other buffer is bound to it.
-    unsafe { bind_own(core, buffer, memory) }.map_err(ImportFailed::After)?;
+    unsafe { bind_own(core, buffer, memory) }?;
     let numbers = core.pool.own_numbers();
     // SAFETY: the buffer has device-address usage and is bound.
     let address = unsafe { address_of(core, buffer) };
     core.counters.imported(len);
-    let index = info.memory_type_index;
     Ok(Memory {
         memory,
         buffer,
@@ -4667,31 +4640,6 @@ pub(crate) unsafe fn sparse_buffer(
     }
     // SAFETY: the caller's.
     unsafe { device.create_buffer(&info, None) }.map_err(Error::vulkan("vkCreateBuffer"))
-}
-
-/// Imports one dma-buf of an import over several, `info`'s, with no buffer: counted against the
-/// device's allocations ([`allocate`]) and in the imports gauge.
-///
-/// # Safety
-///
-/// `info` is a valid import of a dma-buf.
-#[cfg(unix)]
-pub(crate) unsafe fn import_chunk(
-    core: &Core,
-    info: &vk::MemoryAllocateInfo<'_>,
-) -> Result<vk::DeviceMemory, Error> {
-    // SAFETY: the caller's.
-    let memory = unsafe {
-        allocate(
-            &core.device,
-            &core.counters,
-            core.max_allocations,
-            info,
-            None,
-        )
-    }?;
-    core.counters.imported(info.allocation_size);
-    Ok(memory)
 }
 
 /// Frees a chunk's import that no block holds: an import over several dma-bufs that failed past

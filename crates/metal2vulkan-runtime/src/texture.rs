@@ -6692,12 +6692,11 @@ fn dma_buf_types(core: &Core, fd: i32) -> Result<u32, Error> {
 }
 
 /// The explicit `DRM_FORMAT_MOD_LINEAR` image `image`'s own import of the dma-buf `fd` names, of
-/// the dma-buf import's `len` bytes, dedicated to the image, with the block's import's allocate
-/// flags ([`memory::payload_flags`]), in one of `memory_types` where the fd's query and the image
-/// take it, else the first type both take: the dma-buf's pages, imported once more, counted in the over
+/// the dma-buf import's `len` bytes, dedicated to the image ([`crate::import::import_fd`]), in one
+/// of `memory_types` where the fd's query and the image take it, else the first type both take
+/// ([`crate::import::image_type`]): the dma-buf's pages, imported once more, counted in the over
 /// imports and blocks gauges and in no bytes gauge (the block's import counts them). The import
-/// takes a duplicate of `fd` ([`crate::import::duplicate`]), which Vulkan owns once it succeeds and
-/// the runtime closes where it fails ([`crate::import::Lent::back`]).
+/// takes a duplicate of `fd` ([`crate::import::duplicate`]).
 ///
 /// Err: [`Unmade::Unfit`] of [`OverCause::ImageMemory`] where the image's size passes `len` or no
 /// type both take, and of [`OverCause::Allocations`] where the import would pass the over
@@ -6722,10 +6721,8 @@ unsafe fn explicit_import(
             return Err(Unmade::Unfit(OverCause::ImageMemory));
         }
         let bits = dma_buf_types(core, fd)? & requirements.memory_type_bits;
-        let index = match bits & memory_types {
-            _ if bits == 0 => return Err(Unmade::Unfit(OverCause::ImageMemory)),
-            0 => bits.trailing_zeros(),
-            taken => taken.trailing_zeros(),
+        let Some(index) = crate::import::image_type(bits, memory_types) else {
+            return Err(Unmade::Unfit(OverCause::ImageMemory));
         };
         // The over imports' bound, risen to before the import and fallen again where it fails.
         let counters = &core.counters;
@@ -6738,21 +6735,11 @@ unsafe fn explicit_import(
             counters.fall(Gauge::OverImports);
             return Err(Unmade::Unfit(OverCause::Allocations));
         };
-        let lent = crate::import::Lent::new(duplicate);
-        let mut import = lent.info();
-        let mut dedicated = vk::MemoryDedicatedAllocateInfo::default().image(image);
-        // The block's import's flags: one payload's allocations in one device ask the same.
-        let mut flags = memory::payload_flags();
-        let info = vk::MemoryAllocateInfo::default()
-            .allocation_size(len)
-            .memory_type_index(index)
-            .push_next(&mut import)
-            .push_next(&mut dedicated)
-            .push_next(&mut flags);
         let max = over_import_max(core);
-        // SAFETY: an import of the dma-buf, dedicated to the image, in a type the fd's query and
-        // the image take, at least the image's size (`VUID-VkMemoryDedicatedAllocateInfo-image-02964`).
-        let imported = unsafe { crate::import::import_lent(core, max, &info, lent) };
+        // SAFETY: a type the fd's query and the image take, at least the image's size
+        // (`VUID-VkMemoryDedicatedAllocateInfo-image-02964`).
+        let imported =
+            unsafe { crate::import::import_fd(core, max, duplicate, (len, index), Some(image)) };
         imported.map_err(|error| {
             counters.fall(Gauge::OverImports);
             match error {

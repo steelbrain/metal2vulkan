@@ -138,14 +138,14 @@ pub(crate) struct Stands {
     /// (`import::duplicate`), is refused while it is set.
     #[cfg(unix)]
     pub(crate) dma_buf_dups_refused: AtomicBool,
-    /// A driver that fails a texture's or a surface plane's own import of a dma-buf with
+    /// A driver that fails an import of a dma-buf with
     /// `VK_ERROR_INVALID_EXTERNAL_HANDLE`, the fd it was given left open, while it is set. Read in
-    /// `import::import_lent`.
+    /// `import::import_fd`.
     #[cfg(unix)]
     pub(crate) over_import_refused: AtomicBool,
-    /// A driver that fails a texture's or a surface plane's own import of a dma-buf with
+    /// A driver that fails an import of a dma-buf with
     /// `VK_ERROR_INVALID_EXTERNAL_HANDLE` after closing the fd it was given, whose number another
-    /// file (`/dev/null`) then takes, while it is set. Read in `import::import_lent`.
+    /// file (`/dev/null`) then takes, while it is set. Read in `import::import_fd`.
     #[cfg(unix)]
     pub(crate) over_import_fd_reused: AtomicBool,
     /// The fd of each new dma-buf surface lists no memory type for its planes' own imports, while

@@ -36,7 +36,7 @@ use crate::facts::ImageQuery;
 use crate::handed::{Aliases, Handed};
 use crate::hazard::HeapId;
 #[cfg(unix)]
-use crate::import::{fd_types, import_lent, Lent};
+use crate::import::{fd_types, image_type, import_fd};
 use crate::memory;
 use crate::texture::{Backing, SurfaceImage, Texture, TextureDescriptor};
 use crate::times::host_time;
@@ -1542,25 +1542,14 @@ impl Device {
                     false => types,
                 };
             let bits = types & m.needs.memory_type_bits;
-            let import_type = match bits & (1 << index) {
-                0 if bits == 0 => return Ok(Err(SurfaceCopy::MemoryType)),
-                0 => bits.trailing_zeros(),
-                _ => index,
+            let Some(taken) = image_type(bits, 1 << index) else {
+                return Ok(Err(SurfaceCopy::MemoryType));
             };
-            let lent = Lent::new(fd);
-            let mut import = lent.info();
-            let mut dedicated = vk::MemoryDedicatedAllocateInfo::default().image(image);
-            let mut flags = memory::payload_flags();
-            let info = vk::MemoryAllocateInfo::default()
-                .allocation_size(size)
-                .memory_type_index(import_type)
-                .push_next(&mut import)
-                .push_next(&mut dedicated)
-                .push_next(&mut flags);
-            // SAFETY: an import of the dma-buf, dedicated to the image, of a type both take, at
-            // least the image's requirement and its stated rows, the image alone bound to it.
+            // SAFETY: a type both take, at least the image's requirement and its stated rows, the
+            // image alone bound to it.
             let imported = unsafe {
-                let raw = import_lent(core, core.max_allocations, &info, lent)?;
+                let max = core.max_allocations;
+                let raw = import_fd(core, max, fd, (size, taken), Some(image))?;
                 OwnedMemory::import(core, raw, size)
             };
             let memory = m.import.insert(imported).raw;
