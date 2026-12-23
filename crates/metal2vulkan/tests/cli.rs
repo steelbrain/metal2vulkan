@@ -273,8 +273,8 @@ fn a_refusal_is_a_fallback_with_a_repro_bundle_and_no_output() {
     assert_eq!(scratch.names(), ["repros"]);
 }
 
-/// The built binary runs and prints its help: the usage line, and the `METAL2VULKAN_*` registry
-/// it reads.
+/// The built binary runs and prints its help: the usage line, and the `METAL2VULKAN_*`
+/// variables it reads.
 #[test]
 fn the_binary_prints_its_help() {
     let scratch = Scratch::new();

@@ -738,7 +738,7 @@ fn parse_args(args: &[String]) -> Args {
         match arg.as_str() {
             "-h" | "--help" => {
                 print!("{HELP}");
-                print!("{}", metal2vulkan::env_vars::help_text());
+                print!("{}", metal2vulkan::env_vars::HELP);
                 process::exit(0);
             }
             "-V" | "--version" => {

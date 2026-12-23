@@ -92,7 +92,7 @@ pub fn run_with_stdin<S: AsRef<OsStr>>(
 
 /// The path override of external tool `cmd` (`llvm-as`, `spirv-val`, ...): `METAL2VULKAN_<CMD>`,
 /// uppercased with `-` as `_`. That is the `METAL2VULKAN_<TOOL>` family the product's `env_vars`
-/// registers and reads the same way (its `tool_path_override`); this crate builds from its own
+/// documents and reads the same way (its `tool_path_override`); this crate builds from its own
 /// directory, so it spells the name here, and the product's tests hold the two spellings together.
 pub fn tool_path_override(cmd: &str) -> Option<std::ffi::OsString> {
     std::env::var_os(format!(
