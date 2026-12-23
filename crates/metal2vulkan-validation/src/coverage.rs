@@ -235,7 +235,7 @@ pub struct RateMapPassRun {
 impl ExecutedCensus {
     /// Every note the run recorded, with whether its module is the entry of `case`'s stage, which
     /// writes the output: the pass's notes and other stages' reach every word. Without
-    /// `DeviceColorConversion` where no store of the run converts ([`stores_floats_whole`]).
+    /// `DeviceColorConversion` where no store of the run converts (`stores_floats_whole`).
     pub fn recorded_notes(&self, case: &AuthoredCase) -> Vec<RecordedNote> {
         let mut notes = self
             .modules
