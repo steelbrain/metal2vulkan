@@ -46,7 +46,7 @@ use crate::pipeline::sym::Stage;
 use crate::spirv::builder::FunctionBuilder;
 use crate::spirv::error::BResult;
 use crate::spirv::ids::Value;
-use crate::spirv::ir::{ConstBits, Constant, Type};
+use crate::spirv::ir::Type;
 
 /// Plan output `f` (dual-source `index`) of a fragment function to color attachment `color`: where
 /// `LoweringInputs::extended_range_colors` lists the attachment and the output is `float` or
@@ -217,7 +217,7 @@ fn four_lanes(fb: &mut FunctionBuilder<'_>, f: Form, x: Value) -> BResult<Value>
     Ok(match f.lanes {
         4 => x,
         lanes => {
-            let f32_ = fb.module().ty(Type::Float { width: 32 })?;
+            let f32_ = fb.f32_ty()?;
             let v4 = fb.module().ty(Type::Vector { elem: f32_, len: 4 })?;
             let mut parts = Vec::with_capacity(4);
             for lane in 0..4u8 {
@@ -226,11 +226,7 @@ fn four_lanes(fb: &mut FunctionBuilder<'_>, f: Form, x: Value) -> BResult<Value>
                     true => fb.composite_extract(x, &[u32::from(lane)])?,
                     false => {
                         let fill: f32 = if lane == 3 { 1.0 } else { 0.0 };
-                        let c = fb.module().constant(Constant::Scalar {
-                            ty: f32_,
-                            bits: ConstBits(u64::from(fill.to_bits())),
-                        })?;
-                        fb.module().const_value(c)?
+                        fb.scalar_value(f32_, u64::from(fill.to_bits()))?
                     }
                 });
             }

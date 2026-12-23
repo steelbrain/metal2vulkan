@@ -61,14 +61,12 @@ use crate::budget::Meter;
 use crate::error::{AccessCause, Error, Feature, Unsupported};
 use crate::lower::emit::{EmitCx, SlotMemo};
 use crate::lower::select::SelectCx;
-use crate::memory::leaf::k32;
 use crate::memory::provenance::{gep_displacement, HandleClass, OffsetRange, Repr};
-use crate::memory::roots::k64;
 use crate::pipeline::sym::{PushField, SlotRef};
 use crate::spirv::builder::FunctionBuilder;
 use crate::spirv::error::BResult;
 use crate::spirv::ids::{DemoteTy, Value as SValue};
-use crate::spirv::ir::{BinOp, ConstBits, Constant, ConvOp, Type as SType};
+use crate::spirv::ir::{BinOp, Constant, ConvOp, Type as SType};
 
 use super::dynamic::Source;
 use super::emit::{blob_side, fat_part, side};
@@ -751,7 +749,7 @@ pub fn select(
 /// or `None` for another representation.
 pub fn null_value(fb: &mut FunctionBuilder<'_>, ty: &DemoteTy) -> BResult<Option<SValue>> {
     if *ty == DemoteTy::Address {
-        return super::psb::k64(fb, 0).map(Some);
+        return fb.u64_value(0).map(Some);
     }
     // A fat pointer `(root, offset)`.
     let (width, len) = match ty {
@@ -763,10 +761,7 @@ pub fn null_value(fb: &mut FunctionBuilder<'_>, ty: &DemoteTy) -> BResult<Option
         signed: false,
     })?;
     let vec = fb.module().ty(SType::Vector { elem, len })?;
-    let zero = fb.module().constant(Constant::Scalar {
-        ty: elem,
-        bits: ConstBits(0),
-    })?;
+    let zero = fb.module().scalar_const(elem, 0)?;
     let c = fb.module().constant(Constant::Composite {
         ty: vec,
         parts: vec![zero; len as usize].into(),
@@ -823,7 +818,7 @@ pub fn phi_incoming(
     let ty = phi_ty(cx, phi);
     if let Some(offset) = arena_constant(cx, src) {
         match ty {
-            Some(DemoteTy::ArenaOffset) => return k32(fb, offset),
+            Some(DemoteTy::ArenaOffset) => return fb.u32_value(offset),
             Some(DemoteTy::FatPtr) => {
                 return side(cx, fb, PtrSide::Blob(LocalPtr::Offset(offset)));
             }
@@ -895,7 +890,7 @@ pub(super) fn slot_address(
         return Ok(address);
     }
     let base = direct_base(cx, fb, slot)?;
-    let bias = k32(fb, super::SLOT_ADDRESS_BIAS as u32)?;
+    let bias = fb.u32_value(super::SLOT_ADDRESS_BIAS as u32)?;
     let address = psb::add_slot_offset(fb, base, bias)?;
     cx.remember_slot(fb, key, address);
     Ok(address)
@@ -946,7 +941,7 @@ pub(super) fn emit_address(
     a: &Addr,
 ) -> BResult<SValue> {
     match a {
-        Addr::Null => k64(fb, 0),
+        Addr::Null => fb.u64_value(0),
         // A wide pointer is the address it holds.
         Addr::Wide(p) => cx.operand(fb, *p),
         Addr::Static(s) => {
@@ -986,7 +981,7 @@ pub(super) fn static_address(
         acc = Some(match acc {
             None => here,
             Some(prev) => {
-                let rk = k32(fb, r)?;
+                let rk = fb.u32_value(r)?;
                 let is = fb.binary(BinOp::IEqual, root, rk)?;
                 fb.select(is, here, prev)?
             }
@@ -1031,24 +1026,21 @@ fn truncated(fb: &mut FunctionBuilder<'_>, x: SValue, bits: u8) -> BResult<SValu
         if bits == 64 {
             return Ok(x);
         }
-        let m = k64(fb, (1u64 << bits) - 1)?;
+        let m = fb.u64_value((1u64 << bits) - 1)?;
         return fb.binary(BinOp::BitwiseAnd, x, m);
     }
-    let u32_ = fb.module().ty(SType::Int {
-        width: 32,
-        signed: false,
-    })?;
+    let u32_ = fb.uint_ty(32)?;
     let low = fb.convert(ConvOp::UConvert, x, u32_)?;
     match bits {
         1 => {
-            let one = k32(fb, 1)?;
+            let one = fb.u32_value(1)?;
             let b = fb.binary(BinOp::BitwiseAnd, low, one)?;
-            let z = k32(fb, 0)?;
+            let z = fb.u32_value(0)?;
             fb.binary(BinOp::INotEqual, b, z)
         }
         32 => Ok(low),
         _ => {
-            let m = k32(fb, (1u32 << bits) - 1)?;
+            let m = fb.u32_value((1u32 << bits) - 1)?;
             fb.binary(BinOp::BitwiseAnd, low, m)
         }
     }
@@ -1066,7 +1058,7 @@ pub fn emit(
             let mut x = offset_value(cx, fb, *a)?;
             let mut y = offset_value(cx, fb, *b)?;
             if !matches!(pred, IntPredicate::Eq | IntPredicate::Ne) && *start as u32 != 0 {
-                let k = k32(fb, *start as u32)?;
+                let k = fb.u32_value(*start as u32)?;
                 x = fb.binary(BinOp::ISub, x, k)?;
                 y = fb.binary(BinOp::ISub, y, k)?;
             }

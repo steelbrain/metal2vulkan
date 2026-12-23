@@ -36,9 +36,7 @@ use crate::pipeline::sym::{ResourceKind, ResourceSlot, SlotRef};
 use crate::spirv::builder::{FunctionBuilder, ModuleBuilder};
 use crate::spirv::error::BResult;
 use crate::spirv::ids::{GlobalId, TypeId, Value};
-use crate::spirv::ir::{
-    natural_layout, BinOp, ConstBits, Constant, ConvOp, LayoutRule, MemAccess, StorageClass, Type,
-};
+use crate::spirv::ir::{natural_layout, BinOp, ConvOp, LayoutRule, MemAccess, StorageClass, Type};
 
 /// A declared view.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -63,10 +61,7 @@ pub fn base_alignment(min_offset: u64) -> u64 {
 }
 
 fn u32_type(mb: &mut ModuleBuilder) -> BResult<TypeId> {
-    mb.ty(Type::Int {
-        width: 32,
-        signed: false,
-    })
+    mb.uint_ty(32)
 }
 
 /// The `Buffer` descriptor binding symbol of `slot`, which every view of the slot is declared at.
@@ -102,10 +97,7 @@ pub fn declare_in(mb: &mut ModuleBuilder, slot: SlotRef, words: Option<u32>) -> 
 /// bytes apart.
 fn uniform_block(mb: &mut ModuleBuilder, elem: TypeId, stride: u32, len: u32) -> BResult<TypeId> {
     let u32_ty = u32_type(mb)?;
-    let len = mb.constant(Constant::Scalar {
-        ty: u32_ty,
-        bits: ConstBits(u64::from(len.max(1))),
-    })?;
+    let len = mb.scalar_const(u32_ty, u64::from(len.max(1)))?;
     let member = mb.ty(Type::Array {
         elem,
         len,
@@ -135,22 +127,17 @@ pub fn declare_at(mb: &mut ModuleBuilder, sym: ResourceSlot) -> BResult<View> {
     Ok(View { global, u32_ty })
 }
 
-fn k(fb: &mut FunctionBuilder<'_>, v: u32) -> BResult<Value> {
-    let c = fb.u32_const(v)?;
-    fb.module().const_value(c)
-}
-
 /// A pointer to word `word` (a `u32` index) of `view`.
 pub fn word_ptr(fb: &mut FunctionBuilder<'_>, view: View, word: Value) -> BResult<Value> {
     let base = fb.module().global_value(view.global)?;
-    let zero = k(fb, 0)?;
+    let zero = fb.u32_value(0)?;
     fb.access_chain(base, &[zero, word])
 }
 
 /// Load word `word` (a `u32` index) of `view`.
 pub fn read_word(fb: &mut FunctionBuilder<'_>, view: View, word: Value) -> BResult<Value> {
     let base = fb.module().global_value(view.global)?;
-    let zero = k(fb, 0)?;
+    let zero = fb.u32_value(0)?;
     let p = fb.access_chain(base, &[zero, word])?;
     fb.load(p, MemAccess::default())
 }
@@ -317,7 +304,7 @@ pub fn read_vec(
     ops: MemAccess,
 ) -> BResult<Value> {
     let base = fb.module().global_value(view.global)?;
-    let zero = k(fb, 0)?;
+    let zero = fb.u32_value(0)?;
     let p = fb.access_chain(base, &[zero, index])?;
     fb.load(p, ops)
 }
@@ -331,7 +318,7 @@ pub fn write_vec(
     ops: MemAccess,
 ) -> BResult<()> {
     let base = fb.module().global_value(view.global)?;
-    let zero = k(fb, 0)?;
+    let zero = fb.u32_value(0)?;
     let p = fb.access_chain(base, &[zero, index])?;
     fb.store(p, value, ops)
 }
@@ -374,7 +361,7 @@ pub fn declare_narrow(mb: &mut ModuleBuilder, slot: SlotRef, bytes: u32) -> BRes
 /// A pointer to unit `index` (a `u32` index of `view.bytes`-byte units) of narrow view `view`.
 fn unit_ptr(fb: &mut FunctionBuilder<'_>, view: NarrowView, index: Value) -> BResult<Value> {
     let base = fb.module().global_value(view.global)?;
-    let zero = k(fb, 0)?;
+    let zero = fb.u32_value(0)?;
     fb.access_chain(base, &[zero, index])
 }
 
@@ -416,6 +403,6 @@ pub fn write_unit(
 pub fn storage_bytes(fb: &mut FunctionBuilder<'_>, view: View) -> BResult<Value> {
     let base = fb.module().global_value(view.global)?;
     let len = fb.array_length(base, 0)?;
-    let four = k(fb, 4)?;
+    let four = fb.u32_value(4)?;
     fb.binary(BinOp::IMul, len, four)
 }

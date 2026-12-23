@@ -72,7 +72,7 @@ use crate::lower::arith::texel_round::{self, HalfRounding};
 use crate::spirv::builder::FunctionBuilder;
 use crate::spirv::error::BResult;
 use crate::spirv::ids::Value as SValue;
-use crate::spirv::ir::{BinOp, ConstBits, Constant, GlslOp, Type as SType, UnOp};
+use crate::spirv::ir::{BinOp, GlslOp, UnOp};
 
 #[cfg(test)]
 mod tests;
@@ -135,10 +135,6 @@ pub(super) fn nearest_on_grid(
 
 /// The `f32` constant `v`.
 fn float(fb: &mut FunctionBuilder<'_>, v: f32) -> BResult<SValue> {
-    let ty = fb.module().ty(SType::Float { width: 32 })?;
-    let c = fb.module().constant(Constant::Scalar {
-        ty,
-        bits: ConstBits(u64::from(v.to_bits())),
-    })?;
-    fb.module().const_value(c)
+    let ty = fb.f32_ty()?;
+    fb.scalar_value(ty, u64::from(v.to_bits()))
 }

@@ -1200,8 +1200,7 @@ pub fn param_value(
         Some(_) => 0,
         None => return Err(cx.fail(format!("parameter {} is no texture slot", b.param))),
     };
-    let c = fb.u32_const(v)?;
-    fb.module().const_value(c)
+    fb.u32_value(v)
 }
 
 /// How the `{T, i8}` status word of texture call `at` is observed ([`status::observed`]); `None`

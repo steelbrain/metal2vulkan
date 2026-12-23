@@ -52,7 +52,7 @@ use crate::spirv::ir::{
 
 use super::emit::{
     coordinate, from_image, heap_element_index, identity_id, level_extent, out_of_bounds_texel,
-    saturated, to_image, u32s, vec, with_word, HeapFlags,
+    saturated, to_image, u32s, with_word, HeapFlags,
 };
 use super::{ImageDecl, ImageRef, QueryKind, TexelClass, TexelConv, TextureStrategy};
 
@@ -319,8 +319,8 @@ fn gate(cx: &EmitCx<'_>, fb: &mut FunctionBuilder<'_>) -> BResult<SValue> {
 
 /// The `uvec2` type.
 fn uvec2(fb: &mut FunctionBuilder<'_>) -> BResult<crate::spirv::ids::TypeId> {
-    let u32_ = super::emit::u32_ty(fb)?;
-    vec(fb, u32_, 2)
+    let u32_ = fb.uint_ty(32)?;
+    fb.vec_of(u32_, 2)
 }
 
 /// Element `element` of the rows table at device address `table` (a `u64`): an entry of

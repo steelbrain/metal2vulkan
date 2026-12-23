@@ -114,7 +114,7 @@ use crate::lower::select::SelectCx;
 use crate::lower::sync::{barrier, memory_model};
 use crate::memory::arena::{Arena, ArenaMem};
 use crate::memory::contain::{self, Check};
-use crate::memory::leaf::{k32, WordOps};
+use crate::memory::leaf::WordOps;
 use crate::memory::provenance::{PrivForm, Repr};
 use crate::memory::views;
 use crate::pipeline::sym::{PushField, Stage};
@@ -123,7 +123,7 @@ use crate::spirv::builder::FunctionBuilder;
 use crate::spirv::error::BResult;
 use crate::spirv::ids::{TypeId as STypeId, Value as SValue};
 use crate::spirv::ir::{
-    AtomicOp, BinOp, ConstBits, Constant, ConvOp, GlslOp, MemAccess, MemoryOrder, Scope, Semantics,
+    AtomicOp, BinOp, Constant, ConvOp, GlslOp, MemAccess, MemoryOrder, Scope, Semantics,
     Type as SType, UnOp,
 };
 
@@ -859,7 +859,7 @@ fn on_private(
 ) -> BResult<Option<SValue>> {
     let typed = |fb: &mut FunctionBuilder<'_>, bits: SValue| -> BResult<SValue> {
         if float {
-            let f = f32_ty(fb)?;
+            let f = fb.f32_ty()?;
             fb.convert(ConvOp::Bitcast, bits, f)
         } else {
             Ok(bits)
@@ -915,26 +915,6 @@ impl Op {
     fn yields(&self) -> bool {
         self.kind != AtomicKind::Store
     }
-}
-
-fn u32_ty(fb: &mut FunctionBuilder<'_>) -> BResult<STypeId> {
-    fb.module().ty(SType::Int {
-        width: 32,
-        signed: false,
-    })
-}
-
-fn f32_ty(fb: &mut FunctionBuilder<'_>) -> BResult<STypeId> {
-    fb.module().ty(SType::Float { width: 32 })
-}
-
-/// The constant `v` of integer type `ty`.
-fn konst(fb: &mut FunctionBuilder<'_>, ty: STypeId, v: u64) -> BResult<SValue> {
-    let c = fb.module().constant(Constant::Scalar {
-        ty,
-        bits: ConstBits(v),
-    })?;
-    fb.module().const_value(c)
 }
 
 /// A missing operand: an internal invariant failure, reported as a dangling value.
@@ -1002,7 +982,7 @@ fn cas_new(
     x: SValue,
 ) -> BResult<SValue> {
     if op.is_float() {
-        let f = f32_ty(fb)?;
+        let f = fb.f32_ty()?;
         let a = fb.convert(ConvOp::Bitcast, old, f)?;
         let b = fb.convert(ConvOp::Bitcast, x, f)?;
         let r = match op {
@@ -1013,8 +993,8 @@ fn cas_new(
         };
         return fb.convert(ConvOp::Bitcast, r, word);
     }
-    let zero = konst(fb, word, 0)?;
-    let one = konst(fb, word, 1)?;
+    let zero = fb.scalar_value(word, 0)?;
+    let one = fb.scalar_value(word, 1)?;
     match op {
         CasOp::Nand => {
             let a = fb.binary(BinOp::BitwiseAnd, old, x)?;
@@ -1038,10 +1018,7 @@ fn cas_new(
 /// The compare-and-swap loop of `op` on word pointer `p`: the old value. The loop's exit depends
 /// on its read of the word, which acquires (`Op::reload`).
 fn cas_loop(fb: &mut FunctionBuilder<'_>, p: SValue, op: CasOp, o: Op) -> BResult<SValue> {
-    let zero = fb.module().constant(Constant::Scalar {
-        ty: o.word,
-        bits: ConstBits(0),
-    })?;
+    let zero = fb.module().scalar_const(o.word, 0)?;
     // The old value leaves the loop through a variable.
     let var = fb.local_var(o.word, Some(zero))?;
     let out = fb.var_ptr(var)?;
@@ -1114,21 +1091,21 @@ fn guarded(fb: &mut FunctionBuilder<'_>, inb: SValue, at: At, o: Op) -> BResult<
         return Ok(None);
     }
     let otherwise: ArmFn<'_, ()> =
-        Box::new(move |fb, _| Ok(ArmEnd::FallThrough(vec![konst(fb, o.word, 0)?])));
+        Box::new(move |fb, _| Ok(ArmEnd::FallThrough(vec![fb.scalar_value(o.word, 0)?])));
     let merged = fb.if_(&mut (), inb, then, Some(otherwise))?;
     Ok(merged.0.first().copied())
 }
 
 /// The atomic on one prepared buffer target.
 fn on_target(fb: &mut FunctionBuilder<'_>, p: Prepared, o: Op) -> BResult<Option<SValue>> {
-    let two = k32(fb, 2)?;
+    let two = fb.u32_value(2)?;
     let word = fb.binary(BinOp::ShiftRightLogical, p.off, two)?;
     let ptr = match (p.mem, o.typed) {
         (Mem::View(ViewMem(view, ..)), None) => views::word_ptr(fb, view, word)?,
         (Mem::Psb(m), typed) => {
             let pointee = match typed {
                 Some(t) => t,
-                None => u32_ty(fb)?,
+                None => fb.uint_ty(32)?,
             };
             m.word_place(fb, word, pointee)?
         }
@@ -1170,12 +1147,9 @@ pub fn emit(
     a: &AtomicAccess,
 ) -> BResult<()> {
     let word = if a.wide {
-        fb.module().ty(SType::Int {
-            width: 64,
-            signed: false,
-        })?
+        fb.uint_ty(64)?
     } else {
-        u32_ty(fb)?
+        fb.uint_ty(32)?
     };
     let typed = a.wide.then_some(word);
     let bytes = match (a.wide, a.narrow) {
@@ -1291,14 +1265,14 @@ pub fn emit(
             let decl = local::words_decl(cx, fb)?;
             let off = match ptr {
                 LocalPtr::Value(v) => cx.operand(fb, *v)?,
-                LocalPtr::Offset(c) => k32(fb, *c)?,
+                LocalPtr::Offset(c) => fb.u32_value(*c)?,
             };
             // An unchecked atomic at a constant offset outside the arena lies outside every object
             // in it, where Metal leaves it undefined, and no access chain may index the arena's
             // words with a constant past them: it writes nothing and yields zero, as a contained
             // one out of bounds does (`guarded`).
             if !*contained && local::outside_arena(fb, off, &decl, u64::from(bytes))? {
-                o.yields().then(|| konst(fb, word, 0)).transpose()?
+                o.yields().then(|| fb.scalar_value(word, 0)).transpose()?
             } else {
                 // One the IR does not prove in range meets the arena's sink, and yields 0 past
                 // the end (`local::sunk`).
@@ -1309,7 +1283,7 @@ pub fn emit(
                     },
                     true => (off, None),
                 };
-                let two = k32(fb, 2)?;
+                let two = fb.u32_value(2)?;
                 let w = fb.binary(BinOp::ShiftRightLogical, off, two)?;
                 let at = At {
                     p: ArenaMem(decl, WordOps::default()).ptr(fb, w)?,
@@ -1365,7 +1339,7 @@ pub fn emit(
             }
             match prepared.as_slice() {
                 // Only null: Metal leaves the dereference undefined; nothing is touched.
-                [] => o.yields().then(|| konst(fb, word, 0)).transpose()?,
+                [] => o.yields().then(|| fb.scalar_value(word, 0)).transpose()?,
                 [(_, one)] => on_target(fb, *one, o)?,
                 many => {
                     let root = fb.composite_extract(fat, &[0])?;
@@ -1380,7 +1354,7 @@ pub fn emit(
                     }
                     let default: ArmFn<'_, ()> = Box::new(move |fb, _| {
                         Ok(ArmEnd::FallThrough(if o.yields() {
-                            vec![konst(fb, word, 0)?]
+                            vec![fb.scalar_value(word, 0)?]
                         } else {
                             Vec::new()
                         }))
@@ -1399,7 +1373,7 @@ pub fn emit(
     };
     // The old value as the instruction's type.
     let value = if a.float {
-        let f = f32_ty(fb)?;
+        let f = fb.f32_ty()?;
         fb.convert(ConvOp::Bitcast, old, f)?
     } else {
         old

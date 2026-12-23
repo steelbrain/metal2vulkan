@@ -15,8 +15,8 @@ use crate::spirv::builder::FunctionBuilder;
 use crate::spirv::error::{BResult, BuildError, Dangling};
 use crate::spirv::ids::{BlockId, GlobalId, Value as SValue};
 use crate::spirv::ir::{
-    BinOp, ConstBits, Constant, Contraction, ConvOp, GlslOp, GroupArith, MemAccess, QuadDirection,
-    ShuffleOp, Type, UnOp,
+    BinOp, Constant, Contraction, ConvOp, GlslOp, GroupArith, MemAccess, QuadDirection, ShuffleOp,
+    Type, UnOp,
 };
 
 use super::workgroup::{Emu, Published};
@@ -401,23 +401,14 @@ pub(super) enum Exchange {
     Workgroup(Published),
 }
 
-pub(super) fn k(fb: &mut FunctionBuilder<'_>, n: u32) -> BResult<SValue> {
-    let c = fb.u32_const(n)?;
-    fb.module().const_value(c)
-}
-
 pub(super) fn bin_k(fb: &mut FunctionBuilder<'_>, op: BinOp, a: SValue, n: u32) -> BResult<SValue> {
-    let n = k(fb, n)?;
+    let n = fb.u32_value(n)?;
     fb.binary(op, a, n)
 }
 
 fn true_(fb: &mut FunctionBuilder<'_>) -> BResult<SValue> {
     let b = fb.module().ty(Type::Bool)?;
-    let c = fb.module().constant(Constant::Scalar {
-        ty: b,
-        bits: ConstBits(1),
-    })?;
-    fb.module().const_value(c)
+    fb.scalar_value(b, 1)
 }
 
 pub(super) fn shuffle(fb: &mut FunctionBuilder<'_>, v: SValue, src: SValue) -> BResult<SValue> {
@@ -969,7 +960,7 @@ fn simd_op(
             let d = nth(a, 1)?;
             let m = ln.metal(fb)?;
             let t = fb.binary(BinOp::IAdd, m, d)?;
-            let w = k(fb, SIMD_WIDTH)?;
+            let w = fb.u32_value(SIMD_WIDTH)?;
             let ok = fb.binary(BinOp::ULessThan, t, w)?;
             let from = fb.binary(BinOp::IAdd, ln.l, d)?;
             ln.read_or_own(fb, live, v()?, ok, from)
@@ -1017,7 +1008,7 @@ fn simd_op(
                 let act = ln.active(fb)?;
                 fb.binary(BinOp::IEqual, w, act)
             } else {
-                let zero = k(fb, 0)?;
+                let zero = fb.u32_value(0)?;
                 fb.binary(BinOp::INotEqual, w, zero)
             }
         }
@@ -1105,14 +1096,14 @@ pub(super) fn fill_source(
     modulo: SValue,
 ) -> BResult<(SValue, SValue)> {
     let (modulo, moves) = match g.konst {
-        Some(m) => (k(fb, constant_fill_width(m))?, None),
+        Some(m) => (fb.u32_value(constant_fill_width(m))?, None),
         None => {
             let width = match g.scope {
                 GroupScope::Simdgroup => SIMD_WIDTH,
                 GroupScope::Quad => 4,
             };
-            let zero = k(fb, 0)?;
-            let one = k(fb, 1)?;
+            let zero = fb.u32_value(0)?;
+            let one = fb.u32_value(1)?;
             let below = fb.binary(BinOp::ISub, modulo, one)?;
             let bits = fb.binary(BinOp::BitwiseAnd, modulo, below)?;
             let power = fb.binary(BinOp::IEqual, bits, zero)?;
@@ -1191,10 +1182,10 @@ fn quad_votes(
 
 /// The quad's four bits of a fragment's quad `votes` ([`quad_votes`]): bit `j` is quad lane `j`'s.
 fn quad_word(fb: &mut FunctionBuilder<'_>, votes: &[SValue]) -> BResult<SValue> {
-    let zero = k(fb, 0)?;
+    let zero = fb.u32_value(0)?;
     let mut word = zero;
     for (j, &on) in (0..).zip(votes) {
-        let bit = k(fb, 1 << j)?;
+        let bit = fb.u32_value(1 << j)?;
         let bit = fb.select(on, bit, zero)?;
         word = fb.binary(BinOp::BitwiseOr, word, bit)?;
     }
@@ -1226,7 +1217,7 @@ fn quad_lanes(
         None => {
             let values = (0..4)
                 .map(|j| {
-                    let i = k(fb, j)?;
+                    let i = fb.u32_value(j)?;
                     fb.group_quad_broadcast(x, i)
                 })
                 .collect::<BResult<Vec<_>>>()?;
@@ -1250,7 +1241,7 @@ fn quad_read(fb: &mut FunctionBuilder<'_>, ln: &Lane, x: SValue, src: SValue) ->
     let lanes = quad_lanes(fb, ln, x)?;
     if ln.whole {
         let lane = |j: usize| lanes.get(j).map(|&(y, _)| y).ok_or_else(dangling);
-        let zero = k(fb, 0)?;
+        let zero = fb.u32_value(0)?;
         let odd = bin_k(fb, BinOp::BitwiseAnd, src, 1)?;
         let odd = fb.binary(BinOp::INotEqual, odd, zero)?;
         let low = bin_k(fb, BinOp::BitwiseAnd, src, 2)?;
@@ -1273,9 +1264,9 @@ fn quad_read(fb: &mut FunctionBuilder<'_>, ln: &Lane, x: SValue, src: SValue) ->
 /// instructions, which run over all four lanes.
 fn whole_ballot(fb: &mut FunctionBuilder<'_>, ln: &Lane, pred: SValue) -> BResult<SValue> {
     let q = bin_k(fb, BinOp::BitwiseAnd, ln.l, 3)?;
-    let one = k(fb, 1)?;
+    let one = fb.u32_value(1)?;
     let bit = fb.binary(BinOp::ShiftLeftLogical, one, q)?;
-    let zero = k(fb, 0)?;
+    let zero = fb.u32_value(0)?;
     let own = fb.select(pred, bit, zero)?;
     let across = fb.group_quad_swap(own, QuadDirection::Horizontal)?;
     let pair = fb.binary(BinOp::BitwiseOr, own, across)?;
@@ -1301,7 +1292,7 @@ fn quad_reduce(
         let word = ln.active(fb)?;
         let act = ln.quad_bits(fb, word)?;
         let base = bin_k(fb, BinOp::BitwiseAnd, ln.l, !3)?;
-        let zero = k(fb, 0)?;
+        let zero = fb.u32_value(0)?;
         let mut lanes = Vec::with_capacity(4);
         for j in 0..4 {
             let bit = bin_k(fb, BinOp::ShiftRightLogical, act, j)?;
@@ -1385,7 +1376,7 @@ fn tree_scan(
 ) -> BResult<SValue> {
     let tree = Tree::new(fb, g)?;
     let m = ln.metal(fb)?;
-    let zero = k(fb, 0)?;
+    let zero = fb.u32_value(0)?;
     let active = match live {
         Some(live) => Some(ln.live_word(fb, live)?),
         None => None,
@@ -1400,7 +1391,7 @@ fn tree_scan(
                 (fb.select(some, prev, m)?, some)
             }
             Some(active) => {
-                let one = k(fb, 1)?;
+                let one = fb.u32_value(1)?;
                 let own = fb.binary(BinOp::ShiftLeftLogical, one, m)?;
                 let mask = fb.binary(BinOp::ISub, own, one)?;
                 let lower = fb.binary(BinOp::BitwiseAnd, active, mask)?;
@@ -1469,7 +1460,7 @@ fn other_block(
             1 if g.quad_swaps => fb.group_quad_swap(value, QuadDirection::Horizontal)?,
             2 if g.quad_swaps => fb.group_quad_swap(value, QuadDirection::Vertical)?,
             _ => {
-                let mask = k(fb, d)?;
+                let mask = fb.u32_value(d)?;
                 fb.group_shuffle(ShuffleOp::Xor, value, mask)?
             }
         };
@@ -1479,7 +1470,7 @@ fn other_block(
     let start = bin_k(fb, BinOp::BitwiseAnd, other, !(d - 1))?;
     let bits = fb.binary(BinOp::ShiftRightLogical, active, start)?;
     let bits = bin_k(fb, BinOp::BitwiseAnd, bits, (1 << d) - 1)?;
-    let zero = k(fb, 0)?;
+    let zero = fb.u32_value(0)?;
     let some = fb.binary(BinOp::INotEqual, bits, zero)?;
     let low = fb.glsl(GlslOp::FindILsb, &[bits])?;
     let first = fb.binary(BinOp::IAdd, start, low)?;
@@ -1499,7 +1490,7 @@ fn quad_scan(fb: &mut FunctionBuilder<'_>, ln: &Lane, g: &GroupPlan, v: SValue) 
         None
     };
     let act = match &lanes {
-        Some(_) if ln.whole => k(fb, 0xF)?,
+        Some(_) if ln.whole => fb.u32_value(0xF)?,
         Some(lanes) => {
             let votes: Vec<SValue> = lanes.iter().map(|&(_, on)| on).collect();
             quad_word(fb, &votes)?
@@ -1549,7 +1540,7 @@ fn lane_scan(
         (true, false) => BinOp::IMul,
         (true, true) => BinOp::FMul,
     };
-    let one = k(fb, 1)?;
+    let one = fb.u32_value(1)?;
     let own = fb.binary(BinOp::ShiftLeftLogical, one, span.m)?;
     let below = fb.binary(BinOp::ISub, own, one)?;
     let lanes = if inclusive {
@@ -1558,7 +1549,7 @@ fn lane_scan(
         below
     };
     let include = fb.binary(BinOp::BitwiseAnd, lanes, span.act)?;
-    let zero = k(fb, 0)?;
+    let zero = fb.u32_value(0)?;
     // `-0` is the identity of a float sum (`-0 + x` is `x` for every `x`, `+0` included, but a
     // subnormal the device flushes), and 1 of a product (`1 · x` is `x` but for the same).
     let mut acc = match (product, float) {
@@ -1639,14 +1630,14 @@ fn quad_op(
     // The quad lane a broadcast reads or the mask a shuffle-xor applies: the constant one, or
     // the operand's low two bits.
     let operand = |fb: &mut FunctionBuilder<'_>| match g.konst {
-        Some(c) => k(fb, c),
+        Some(c) => fb.u32_value(c),
         None => bin_k(fb, BinOp::BitwiseAnd, nth(a, 1)?, 3),
     };
     // A whole quad's broadcast or shuffle-xor by a constant lane or mask is its quad instruction.
     let instructions = (g.quad_instructions || ln.whole) && live.is_none();
     match (g.op, g.konst) {
         (G::Broadcast, Some(i)) if instructions => {
-            let i = k(fb, i)?;
+            let i = fb.u32_value(i)?;
             fb.group_quad_broadcast(v()?, i)
         }
         (G::ShuffleXor, Some(0)) => v(),
@@ -1730,7 +1721,7 @@ fn quad_op(
             let d = nth(a, 1)?;
             let q = quad_lane(fb)?;
             let t = fb.binary(BinOp::IAdd, q, d)?;
-            let four = k(fb, 4)?;
+            let four = fb.u32_value(4)?;
             let ok = fb.binary(BinOp::ULessThan, t, four)?;
             let from = fb.binary(BinOp::IAdd, ln.l, d)?;
             ln.read_or_own(fb, live, v()?, ok, from)
@@ -1755,7 +1746,7 @@ fn quad_op(
         (G::ShuffleAndFillUp | G::ShuffleAndFillDown, _) => fill(fb, ln, live, g, a),
         // A whole quad's first lane is its lane 0.
         (G::BroadcastFirst, _) if ln.whole => {
-            let zero = k(fb, 0)?;
+            let zero = fb.u32_value(0)?;
             fb.group_quad_broadcast(v()?, zero)
         }
         // A fragment's quad's first lane that takes part ([`quad_lanes`]), the calling lane at the
@@ -1795,7 +1786,7 @@ fn quad_op(
             let word = ln.word(fb, v()?)?;
             let held = ln.quad_bits(fb, word)?;
             if g.op == G::Any {
-                let zero = k(fb, 0)?;
+                let zero = fb.u32_value(0)?;
                 return fb.binary(BinOp::INotEqual, held, zero);
             }
             let word = ln.active(fb)?;
@@ -1804,7 +1795,7 @@ fn quad_op(
         }
         // A whole quad's lanes all take part: its first is lane 0, and its ballot is its four
         // lanes' bits ([`whole_ballot`]).
-        (G::ActiveThreadsMask, _) if ln.whole => k(fb, 0xF),
+        (G::ActiveThreadsMask, _) if ln.whole => fb.u32_value(0xF),
         (G::IsFirst, _) if ln.whole => {
             let q = quad_lane(fb)?;
             bin_k(fb, BinOp::IEqual, q, 0)

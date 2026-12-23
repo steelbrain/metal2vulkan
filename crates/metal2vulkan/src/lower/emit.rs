@@ -57,8 +57,8 @@ use crate::spirv::dead::{remove_dead_keeping, Offer};
 use crate::spirv::error::{BResult, BuildError, Dangling};
 use crate::spirv::ids::{BlockId as SBlockId, DemoteTy, GlobalId, TypeId, Value as SValue, VarId};
 use crate::spirv::ir::{
-    BinOp, ConstBits, Constant, ConvOp, ExecMode, ExecModel, MemAccess, PushMember, Type,
-    TypedModule, ValueOrigin,
+    BinOp, Constant, ConvOp, ExecMode, ExecModel, MemAccess, PushMember, Type, TypedModule,
+    ValueOrigin,
 };
 use crate::structurize::emit::{CodeEmitter, Poll, StructVars};
 use crate::structurize::promote::promote_single_store;
@@ -94,10 +94,7 @@ pub struct Declared {
 
 /// The words of memory at a device address: a runtime array of `u32`.
 fn device_words(fb: &mut FunctionBuilder<'_>) -> BResult<TypeId> {
-    let elem = fb.module().ty(Type::Int {
-        width: 32,
-        signed: false,
-    })?;
+    let elem = fb.uint_ty(32)?;
     fb.module().ty(Type::RuntimeArray {
         elem,
         stride: Some(4),
@@ -115,10 +112,7 @@ fn declare(mb: &mut ModuleBuilder, plan: &Plan) -> BResult<Declared> {
     let mut d = Declared::default();
     let modes = &mut d.modes;
     d.families.access = access::declare(mb, plan, modes)?;
-    let u32_ = mb.ty(Type::Int {
-        width: 32,
-        signed: false,
-    })?;
+    let u32_ = mb.uint_ty(32)?;
     for f in &plan.push.fields {
         let PushLoc::Push { offset } = f.loc else {
             continue;
@@ -126,17 +120,11 @@ fn declare(mb: &mut ModuleBuilder, plan: &Plan) -> BResult<Declared> {
         let ty = match crate::lower::push::shape(f.field) {
             crate::lower::push::FieldShape::U32 => u32_,
             // Interned only when placed: a 64-bit type requires `shaderInt64`.
-            crate::lower::push::FieldShape::U64 => mb.ty(Type::Int {
-                width: 64,
-                signed: false,
-            })?,
+            crate::lower::push::FieldShape::U64 => mb.uint_ty(64)?,
             crate::lower::push::FieldShape::UVec2 => mb.ty(Type::Vector { elem: u32_, len: 2 })?,
             crate::lower::push::FieldShape::UVec4Array(n) => {
                 let v4 = mb.ty(Type::Vector { elem: u32_, len: 4 })?;
-                let len = mb.constant(Constant::Scalar {
-                    ty: u32_,
-                    bits: ConstBits(u64::from(n)),
-                })?;
+                let len = mb.scalar_const(u32_, u64::from(n))?;
                 mb.ty(Type::Array {
                     elem: v4,
                     len,
@@ -828,8 +816,7 @@ impl<'a> EmitCx<'a> {
     /// Load member `index` of push block `push` in the open block.
     fn load_member(fb: &mut FunctionBuilder<'_>, push: GlobalId, index: u32) -> BResult<SValue> {
         let base = fb.module().global_value(push)?;
-        let index = fb.u32_const(index)?;
-        let index = fb.module().const_value(index)?;
+        let index = fb.u32_value(index)?;
         let ptr = fb.access_chain(base, &[index])?;
         fb.load(ptr, MemAccess::default())
     }
@@ -1601,10 +1588,7 @@ impl CodeEmitter for Emitter<'_> {
         // (`texture::cooperative`); the condition has no other use.
         if self.cx.plan.families.texture.cooperative.contains(&v) {
             let b = fb.module().ty(crate::spirv::ir::Type::Bool)?;
-            let t = fb.module().constant(crate::spirv::ir::Constant::Scalar {
-                ty: b,
-                bits: crate::spirv::ir::ConstBits(1),
-            })?;
+            let t = fb.module().scalar_const(b, 1)?;
             return fb.module().const_value(t);
         }
         if self.predicated() {
@@ -1621,14 +1605,8 @@ impl CodeEmitter for Emitter<'_> {
             self.ensure(fb, v)?;
         }
         let x = self.cx.operand(fb, v)?;
-        let u32_ = fb.module().ty(Type::Int {
-            width: 32,
-            signed: false,
-        })?;
-        let k = |fb: &mut FunctionBuilder<'_>, n: u32| -> BResult<SValue> {
-            let c = fb.u32_const(n)?;
-            fb.module().const_value(c)
-        };
+        let u32_ = fb.uint_ty(32)?;
+        let k = |fb: &mut FunctionBuilder<'_>, n: u32| -> BResult<SValue> { fb.u32_value(n) };
         match form {
             SelectorForm::Direct => Ok(x),
             SelectorForm::Bool => {
@@ -1637,16 +1615,9 @@ impl CodeEmitter for Emitter<'_> {
             }
             SelectorForm::ZeroExtend => fb.convert(ConvOp::UConvert, x, u32_),
             SelectorForm::Narrow64 { miss } => {
-                let u64_ = fb.module().ty(Type::Int {
-                    width: 64,
-                    signed: false,
-                })?;
+                let u64_ = fb.uint_ty(64)?;
                 let wide = |fb: &mut FunctionBuilder<'_>, n: u64| -> BResult<SValue> {
-                    let c = fb.module().constant(Constant::Scalar {
-                        ty: u64_,
-                        bits: ConstBits(n),
-                    })?;
-                    fb.module().const_value(c)
+                    fb.scalar_value(u64_, n)
                 };
                 let shift = wide(fb, 32)?;
                 let high = fb.binary(BinOp::ShiftRightLogical, x, shift)?;

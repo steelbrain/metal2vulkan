@@ -555,10 +555,7 @@ fn pushed_alpha(cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>, color: u32) -
     let p = fb.access_chain(base, &[element])?;
     let img = fb.load(p, MemAccess::default())?;
     let coord = super::fetch::pixel(cx, fb, false)?;
-    let u32_ = fb.module().ty(SType::Int {
-        width: 32,
-        signed: false,
-    })?;
+    let u32_ = fb.uint_ty(32)?;
     let zero = fb.module().constant(Constant::Null { ty: u32_ })?;
     let ops = ImageOperands {
         lod: Some(fb.module().const_value(zero)?),
@@ -628,10 +625,7 @@ fn pushed_texel(
             ..ImageOperands::default()
         },
         None => {
-            let u32_ = fb.module().ty(SType::Int {
-                width: 32,
-                signed: false,
-            })?;
+            let u32_ = fb.uint_ty(32)?;
             let zero = fb.module().constant(Constant::Null { ty: u32_ })?;
             ImageOperands {
                 lod: Some(fb.module().const_value(zero)?),
@@ -643,10 +637,7 @@ fn pushed_texel(
     if class.sampled_type != SampledType::Sint {
         return Ok(texel);
     }
-    let u32_ = fb.module().ty(SType::Int {
-        width: 32,
-        signed: false,
-    })?;
+    let u32_ = fb.uint_ty(32)?;
     let uvec4 = fb.module().ty(SType::Vector { elem: u32_, len: 4 })?;
     fb.convert(ConvOp::Bitcast, texel, uvec4)
 }

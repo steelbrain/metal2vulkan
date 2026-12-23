@@ -66,21 +66,20 @@ use crate::lower::arith::{Form, Held};
 use crate::lower::emit::EmitCx;
 use crate::lower::select::SelectCx;
 use crate::memory::arena::Arena;
-use crate::memory::leaf::{self, k32, u32_op, Leaf, Path};
+use crate::memory::leaf::{self, u32_op, Leaf, Path};
 use crate::memory::plan::ArenaObject;
 use crate::spirv::builder::constructs::{ArmEnd, ArmFn, LoopFn, LoopSpec};
 use crate::spirv::builder::FunctionBuilder;
 use crate::spirv::error::BResult;
 use crate::spirv::ids::Value as SValue;
 use crate::spirv::ids::{DemoteTy, ScalarTy};
-use crate::spirv::ir::{BinOp, ConstBits, Constant, ConvOp, MemAccess, Type as SType};
+use crate::spirv::ir::{BinOp, ConvOp, MemAccess};
 
 use super::blob;
 use super::dynamic::{self, WideAccess, WideBase};
 use super::emit::access_at;
 use super::local::{self, Home, LocalAccess, LocalPtr};
 use super::pointer;
-use super::psb;
 use super::{not_lowered, operand, refuse, Access, AccessPlan, BufferReach, SideReach};
 
 /// The most units a copy or fill unrolls (the proposed threshold); a longer one is a counted loop.
@@ -785,7 +784,7 @@ pub fn base<'a>(
             a,
             off: match a.ptr {
                 LocalPtr::Value(v) => cx.operand(fb, v)?,
-                LocalPtr::Offset(o) => k32(fb, o)?,
+                LocalPtr::Offset(o) => fb.u32_value(o)?,
             },
         },
         Endpoint::Blob { ptr } => Base::Blob {
@@ -805,27 +804,19 @@ pub fn base<'a>(
 fn wide_delta(fb: &mut FunctionBuilder<'_>, d: Delta) -> BResult<Option<SValue>> {
     Ok(match d {
         Delta::Const(0) => None,
-        Delta::Const(c) => Some(psb::k64(fb, u64::from(c))?),
+        Delta::Const(c) => Some(fb.u64_value(u64::from(c))?),
         Delta::Value(v) => {
-            let u64_ = u64_ty(fb)?;
+            let u64_ = fb.uint_ty(64)?;
             Some(fb.convert(ConvOp::UConvert, v, u64_)?)
         }
         Delta::Wide(v) => Some(v),
     })
 }
 
-/// The `u64` type.
-fn u64_ty(fb: &mut FunctionBuilder<'_>) -> BResult<crate::spirv::ids::TypeId> {
-    fb.module().ty(SType::Int {
-        width: 64,
-        signed: false,
-    })
-}
-
 /// `x + d`, known at translation time when both are. A `u64` displacement is a wide base's only.
 fn plus(cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>, x: SValue, d: Delta) -> BResult<SValue> {
     let d = match d {
-        Delta::Const(c) => k32(fb, c)?,
+        Delta::Const(c) => fb.u32_value(c)?,
         Delta::Value(v) => v,
         Delta::Wide(_) => return Err(cx.fail("a 64-bit displacement from a 32-bit endpoint")),
     };
@@ -958,7 +949,7 @@ fn pattern(fb: &mut FunctionBuilder<'_>, byte: SValue, n: u32) -> BResult<SValue
     if n == 1 {
         return Ok(byte);
     }
-    let splat = k32(fb, 0x0101_0101)?;
+    let splat = fb.u32_value(0x0101_0101)?;
     u32_op(fb, BinOp::IMul, byte, splat)
 }
 
@@ -998,7 +989,7 @@ impl Count {
     /// The count and whether it is a `u64`.
     fn value(self, fb: &mut FunctionBuilder<'_>) -> BResult<(SValue, bool)> {
         match self {
-            Count::Const(c) => Ok((k32(fb, c)?, false)),
+            Count::Const(c) => Ok((fb.u32_value(c)?, false)),
             Count::Value(v) => Ok((v, false)),
             Count::Wide(v) => Ok((v, true)),
         }
@@ -1008,9 +999,9 @@ impl Count {
 /// A constant of `wide` (`u64`) or `u32` type.
 fn konst(fb: &mut FunctionBuilder<'_>, wide: bool, v: u32) -> BResult<SValue> {
     if wide {
-        psb::k64(fb, u64::from(v))
+        fb.u64_value(u64::from(v))
     } else {
-        k32(fb, v)
+        fb.u32_value(v)
     }
 }
 
@@ -1026,30 +1017,27 @@ fn span(cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>, op: &MemOp) -> BResul
     if op.unit > 4 {
         return Err(cx.fail("a dynamic length in units wider than a word"));
     }
-    let u32_ = fb.module().ty(SType::Int {
-        width: 32,
-        signed: false,
-    })?;
+    let u32_ = fb.uint_ty(32)?;
     if wide && op.only_wide() {
         // A `u64` length between wide endpoints, counted exactly.
         if op.unit == 1 {
             return Ok((Count::Wide(len), Count::Const(0)));
         }
-        let two = psb::k64(fb, 2)?;
+        let two = fb.u64_value(2)?;
         let units = fb.binary(BinOp::ShiftRightLogical, len, two)?;
         let low = fb.convert(ConvOp::UConvert, len, u32_)?;
-        let three = k32(fb, 3)?;
+        let three = fb.u32_value(3)?;
         let tail = fb.binary(BinOp::BitwiseAnd, low, three)?;
         return Ok((Count::Wide(units), Count::Value(tail)));
     }
     let len = if wide {
         // A `u64`: its low word, or `u32::MAX` where its high word is not zero.
         let low = fb.convert(ConvOp::UConvert, len, u32_)?;
-        let k = psb::k64(fb, 32)?;
+        let k = fb.u64_value(32)?;
         let high = fb.binary(BinOp::ShiftRightLogical, len, k)?;
-        let zero = psb::k64(fb, 0)?;
+        let zero = fb.u64_value(0)?;
         let over = fb.binary(BinOp::INotEqual, high, zero)?;
-        let max = k32(fb, u32::MAX)?;
+        let max = fb.u32_value(u32::MAX)?;
         fb.select(over, max, low)?
     } else {
         len
@@ -1057,9 +1045,9 @@ fn span(cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>, op: &MemOp) -> BResul
     if op.unit == 1 {
         return Ok((Count::Value(len), Count::Const(0)));
     }
-    let two = k32(fb, 2)?;
+    let two = fb.u32_value(2)?;
     let units = fb.binary(BinOp::ShiftRightLogical, len, two)?;
-    let three = k32(fb, 3)?;
+    let three = fb.u32_value(3)?;
     let tail = fb.binary(BinOp::BitwiseAnd, len, three)?;
     Ok((Count::Value(units), Count::Value(tail)))
 }
@@ -1088,17 +1076,11 @@ fn units<'c>(
     // A `u64` count (between wide endpoints) runs a `u64` counter and displacement.
     let (n, wide) = n.value(fb)?;
     let ty = if wide {
-        u64_ty(fb)?
+        fb.uint_ty(64)?
     } else {
-        fb.module().ty(SType::Int {
-            width: 32,
-            signed: false,
-        })?
+        fb.uint_ty(32)?
     };
-    let zero = fb.module().constant(Constant::Scalar {
-        ty,
-        bits: ConstBits(0),
-    })?;
+    let zero = fb.module().scalar_const(ty, 0)?;
     let var = fb.local_var(ty, Some(zero))?;
     let counter = fb.var_ptr(var)?;
     let body: LoopFn<'_, EmitCx<'c>> = Box::new(move |fb, cx, lc| {
@@ -1157,18 +1139,18 @@ fn tail_bytes<'c>(
         let d = match at {
             Count::Const(c) => Delta::Const(c.wrapping_add(b)),
             Count::Value(v) => {
-                let k = k32(fb, b)?;
+                let k = fb.u32_value(b)?;
                 Delta::Value(fb.binary(BinOp::IAdd, v, k)?)
             }
             Count::Wide(v) => {
-                let k = psb::k64(fb, u64::from(b))?;
+                let k = fb.u64_value(u64::from(b))?;
                 Delta::Wide(fb.binary(BinOp::IAdd, v, k)?)
             }
         };
         match tail {
             Count::Const(_) | Count::Wide(_) => unit(cx, fb, e.dst, e.from, d, byte)?,
             Count::Value(t) => {
-                let k = k32(fb, b)?;
+                let k = fb.u32_value(b)?;
                 let some = fb.binary(BinOp::ULessThan, k, t)?;
                 let arm: ArmFn<'_, EmitCx<'c>> = Box::new(move |fb, cx| {
                     unit(cx, fb, e.dst, e.from, d, byte)?;
@@ -1194,11 +1176,11 @@ fn span_copy<'c>(
     let at = match n {
         Count::Const(c) => Count::Const(c.wrapping_mul(step)),
         Count::Value(v) => {
-            let s = k32(fb, step)?;
+            let s = fb.u32_value(step)?;
             Count::Value(fb.binary(BinOp::IMul, v, s)?)
         }
         Count::Wide(v) => {
-            let s = psb::k64(fb, u64::from(step))?;
+            let s = fb.u64_value(u64::from(step))?;
             Count::Wide(fb.binary(BinOp::IMul, v, s)?)
         }
     };
@@ -1250,9 +1232,10 @@ pub fn emit<'c>(
     let (from, overlap) = match &op.src {
         Source::Copy { from, overlap } => (Feed::Base(base(cx, fb, from)?), *overlap),
         Source::Fill { value: Some(v), .. } => (Feed::Fill(cx.operand(fb, *v)?), Overlap::Disjoint),
-        Source::Fill { value: None, konst } => {
-            (Feed::Fill(k32(fb, u32::from(*konst))?), Overlap::Disjoint)
-        }
+        Source::Fill { value: None, konst } => (
+            Feed::Fill(fb.u32_value(u32::from(*konst))?),
+            Overlap::Disjoint,
+        ),
     };
     match overlap {
         Overlap::Disjoint => span_copy(cx, fb, Ends { dst, from }, op.unit, n, tail, false),

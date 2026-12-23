@@ -28,8 +28,6 @@
 //! its builtins are its own.
 
 use crate::lower::emit::{CommandMemo, EmitCx};
-use crate::memory::leaf::k32;
-use crate::memory::roots::k64;
 use crate::pipeline::sym::{PushField, SlotClass, Stage};
 use crate::pipeline::IndirectDrawLayout;
 use crate::spirv::builder::FunctionBuilder;
@@ -79,30 +77,16 @@ fn words() -> MemAccess {
     }
 }
 
-fn u32_ty(fb: &mut FunctionBuilder<'_>) -> BResult<TypeId> {
-    fb.module().ty(SType::Int {
-        width: 32,
-        signed: false,
-    })
-}
-
-fn u64_ty(fb: &mut FunctionBuilder<'_>) -> BResult<TypeId> {
-    fb.module().ty(SType::Int {
-        width: 64,
-        signed: false,
-    })
-}
-
 /// `bits` bits of `word` from bit `at`.
 fn field(fb: &mut FunctionBuilder<'_>, word: SValue, at: u32, bits: u32) -> BResult<SValue> {
     let shifted = match at {
         0 => word,
         _ => {
-            let at = k32(fb, at)?;
+            let at = fb.u32_value(at)?;
             fb.binary(BinOp::ShiftRightLogical, word, at)?
         }
     };
-    let mask = k32(fb, (1 << bits) - 1)?;
+    let mask = fb.u32_value((1 << bits) - 1)?;
     fb.binary(BinOp::BitwiseAnd, shifted, mask)
 }
 
@@ -147,9 +131,9 @@ pub(crate) fn record_address(
     command: SValue,
 ) -> BResult<SValue> {
     let slots = slot_bytes(fb, layout)?;
-    let tail = k64(fb, u64::from(IndirectDrawLayout::TAIL_BYTES))?;
+    let tail = fb.u64_value(u64::from(IndirectDrawLayout::TAIL_BYTES))?;
     let stride = fb.binary(BinOp::IAdd, slots, tail)?;
-    let u64_ = u64_ty(fb)?;
+    let u64_ = fb.uint_ty(64)?;
     let command = fb.convert(ConvOp::UConvert, command, u64_)?;
     let offset = fb.binary(BinOp::IMul, command, stride)?;
     fb.binary(BinOp::IAdd, records, offset)
@@ -158,9 +142,9 @@ pub(crate) fn record_address(
 /// The bytes of a record's slot words, a `u64`: where its fields past them start.
 pub(crate) fn slot_bytes(fb: &mut FunctionBuilder<'_>, layout: SValue) -> BResult<SValue> {
     let slots = field(fb, layout, 0, IndirectDrawLayout::PUSHED_BITS)?;
-    let size = k32(fb, IndirectDrawLayout::SLOT_BYTES)?;
+    let size = fb.u32_value(IndirectDrawLayout::SLOT_BYTES)?;
     let bytes = fb.binary(BinOp::IMul, slots, size)?;
-    let u64_ = u64_ty(fb)?;
+    let u64_ = fb.uint_ty(64)?;
     fb.convert(ConvOp::UConvert, bytes, u64_)
 }
 
@@ -175,7 +159,7 @@ pub(crate) fn load_past_slots(
     let slots = slot_bytes(fb, layout)?;
     let mut place = fb.binary(BinOp::IAdd, record, slots)?;
     if at != 0 {
-        let at = k64(fb, u64::from(at))?;
+        let at = fb.u64_value(u64::from(at))?;
         place = fb.binary(BinOp::IAdd, place, at)?;
     }
     let place = fb.device_place_read_only(place, ty)?;
@@ -203,7 +187,7 @@ pub(crate) fn slot_words(cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>) -> B
         let (count, start) = match own_slots {
             Some(own) => own,
             None => {
-                let zero = k32(fb, 0)?;
+                let zero = fb.u32_value(0)?;
                 let made = match slot.stage {
                     Stage::Vertex => (field(fb, layout, bits, bits)?, zero),
                     _ => {
@@ -215,17 +199,17 @@ pub(crate) fn slot_words(cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>) -> B
                 *own_slots.insert(made)
             }
         };
-        let index = k32(fb, slot.index)?;
+        let index = fb.u32_value(slot.index)?;
         let own = fb.binary(BinOp::ULessThan, index, count)?;
         let at = fb.binary(BinOp::IAdd, start, index)?;
-        let size = k32(fb, IndirectDrawLayout::SLOT_BYTES)?;
+        let size = fb.u32_value(IndirectDrawLayout::SLOT_BYTES)?;
         let at = fb.binary(BinOp::IMul, at, size)?;
-        let zero = k32(fb, 0)?;
+        let zero = fb.u32_value(0)?;
         let at = fb.select(own, at, zero)?;
-        let u64_ = u64_ty(fb)?;
+        let u64_ = fb.uint_ty(64)?;
         let at = fb.convert(ConvOp::UConvert, at, u64_)?;
         let place = fb.binary(BinOp::IAdd, record, at)?;
-        let u32_ = u32_ty(fb)?;
+        let u32_ = fb.uint_ty(32)?;
         let pair = fb.module().ty(SType::Vector { elem: u32_, len: 2 })?;
         let place = fb.device_place_read_only(place, pair)?;
         let held = fb.load(place, words())?;
@@ -268,7 +252,7 @@ pub(super) fn command_builtins(cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>
     let record = address(cx, fb)?;
     let layout = cx.push_field(fb, PushField::IndirectLayout)?;
     let indexed = field(fb, layout, IndirectDrawLayout::INDEXED_BIT, 1)?;
-    let zero = k32(fb, 0)?;
+    let zero = fb.u32_value(0)?;
     let indexed = fb.binary(BinOp::INotEqual, indexed, zero)?;
     // An indexed command's vertex offset lies at the draw's first instance.
     let raw_base = load_raw_builtin(cx, fb, base)?;
@@ -284,7 +268,7 @@ pub(super) fn command_builtins(cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>
         let value = fb.select(indexed, raw_base, own)?;
         cx.remember_command(fb, CommandMemo::Builtin(base_vertex), value);
     }
-    let u32_ = u32_ty(fb)?;
+    let u32_ = fb.uint_ty(32)?;
     let at = IndirectDrawLayout::FIRST_INSTANCE_PAST_SLOTS;
     let first = load_past_slots(fb, record, layout, at, u32_)?;
     let first = fb.select(indexed, first, raw_base)?;
@@ -306,32 +290,32 @@ fn command_index(
     indexed: SValue,
     position: SValue,
 ) -> BResult<SValue> {
-    let (u32_, u64_) = (u32_ty(fb)?, u64_ty(fb)?);
+    let (u32_, u64_) = (fb.uint_ty(32)?, fb.uint_ty(64)?);
     // The index token: the indices' address, their bytes and their `VkIndexType`.
     let token_ty = fb.module().ty(SType::Vector { elem: u32_, len: 4 })?;
     let token = load_past_slots(fb, record, layout, 0, token_ty)?;
     let indices = fb.vector_shuffle(token, token, &[0, 1])?;
     let indices = fb.convert(ConvOp::Bitcast, indices, u64_)?;
     let ty = fb.composite_extract(token, &[3])?;
-    let wide_type = k32(fb, IndirectDrawLayout::INDEX_UINT32)?;
+    let wide_type = fb.u32_value(IndirectDrawLayout::INDEX_UINT32)?;
     let wide = fb.binary(BinOp::IEqual, ty, wide_type)?;
-    let (one, two) = (k32(fb, 1)?, k32(fb, 2)?);
+    let (one, two) = (fb.u32_value(1)?, fb.u32_value(2)?);
     let shift = fb.select(wide, two, one)?;
     let offset = fb.convert(ConvOp::UConvert, position, u64_)?;
     let offset = fb.binary(BinOp::ShiftLeftLogical, offset, shift)?;
     let at = fb.binary(BinOp::IAdd, indices, offset)?;
     let at = fb.select(indexed, at, record)?;
-    let mask = k64(fb, !3)?;
+    let mask = fb.u64_value(!3)?;
     let word_at = fb.binary(BinOp::BitwiseAnd, at, mask)?;
     let place = fb.device_place_read_only(word_at, u32_)?;
     let word = fb.load(place, words())?;
     // Bit 1 of a `u16`'s address selects the word's high half: a shift of 0 or 16.
     let low = fb.convert(ConvOp::UConvert, at, u32_)?;
     let half = fb.binary(BinOp::BitwiseAnd, low, two)?;
-    let three = k32(fb, 3)?;
+    let three = fb.u32_value(3)?;
     let half = fb.binary(BinOp::ShiftLeftLogical, half, three)?;
     let shifted = fb.binary(BinOp::ShiftRightLogical, word, half)?;
-    let bits = k32(fb, 0xffff)?;
+    let bits = fb.u32_value(0xffff)?;
     let narrow = fb.binary(BinOp::BitwiseAnd, shifted, bits)?;
     fb.select(wide, word, narrow)
 }

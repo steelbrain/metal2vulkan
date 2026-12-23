@@ -400,6 +400,54 @@ impl ModuleBuilder {
         Ok(id)
     }
 
+    /// Intern the unsigned integer of `width` bits.
+    pub(crate) fn uint_ty(&mut self, width: u8) -> BResult<TypeId> {
+        self.ty(Type::Int {
+            width,
+            signed: false,
+        })
+    }
+
+    /// Intern the 32-bit float.
+    pub(crate) fn f32_ty(&mut self) -> BResult<TypeId> {
+        self.ty(Type::Float { width: 32 })
+    }
+
+    /// `elem` itself when `n == 1`, else the vector of `n` of it.
+    pub(crate) fn vec_of(&mut self, elem: TypeId, n: u8) -> BResult<TypeId> {
+        if n == 1 {
+            Ok(elem)
+        } else {
+            self.ty(Type::Vector { elem, len: n })
+        }
+    }
+
+    /// Intern the scalar constant of type `ty` with `bits`.
+    pub(crate) fn scalar_const(&mut self, ty: TypeId, bits: u64) -> BResult<ConstId> {
+        self.constant(Constant::Scalar {
+            ty,
+            bits: ConstBits(bits),
+        })
+    }
+
+    /// Intern the unsigned 32-bit constant `v`.
+    pub(crate) fn u32_const(&mut self, v: u32) -> BResult<ConstId> {
+        let ty = self.uint_ty(32)?;
+        self.scalar_const(ty, u64::from(v))
+    }
+
+    /// The value of the scalar constant of type `ty` with `bits`.
+    pub(crate) fn scalar_value(&mut self, ty: TypeId, bits: u64) -> BResult<Value> {
+        let c = self.scalar_const(ty, bits)?;
+        self.const_value(c)
+    }
+
+    /// The value of the unsigned 32-bit constant `v`.
+    pub(crate) fn u32_value(&mut self, v: u32) -> BResult<Value> {
+        let c = self.u32_const(v)?;
+        self.const_value(c)
+    }
+
     /// Declare the specialization constant `key` of scalar type `ty`.
     pub fn spec(&mut self, key: SpecKey, ty: TypeId, default: ConstBits) -> BResult<ConstId> {
         let (id, fresh) = self.consts.spec(key, ty, default, &self.types)?;

@@ -32,8 +32,7 @@ use crate::spirv::builder::ModuleBuilder;
 use crate::spirv::error::BResult;
 use crate::spirv::ids::TypeId;
 use crate::spirv::ir::{
-    ConstBits, Constant, ExecMode, Interpolation as SInterp, IoDecor, IoDir, Sampling as SSampling,
-    Type as SType,
+    ExecMode, Interpolation as SInterp, IoDecor, IoDir, Sampling as SSampling, Type as SType,
 };
 use crate::spirv::requirements::builtin_enablers;
 
@@ -56,16 +55,10 @@ pub enum Shape {
 impl Shape {
     /// The SPIR-V type of the shape.
     pub fn spirv_type(self, mb: &mut ModuleBuilder) -> BResult<TypeId> {
-        let u32_ = mb.ty(SType::Int {
-            width: 32,
-            signed: false,
-        })?;
-        let f32_ = mb.ty(SType::Float { width: 32 })?;
+        let u32_ = mb.uint_ty(32)?;
+        let f32_ = mb.f32_ty()?;
         let array = |mb: &mut ModuleBuilder, elem: TypeId, n: u32| -> BResult<TypeId> {
-            let len = mb.constant(Constant::Scalar {
-                ty: u32_,
-                bits: ConstBits(u64::from(n)),
-            })?;
+            let len = mb.scalar_const(u32_, u64::from(n))?;
             mb.ty(SType::Array {
                 elem,
                 len,

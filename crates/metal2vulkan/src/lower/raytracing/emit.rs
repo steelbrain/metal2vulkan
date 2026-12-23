@@ -80,7 +80,7 @@ use crate::spirv::builder::ops::ray::RayInit;
 use crate::spirv::builder::FunctionBuilder;
 use crate::spirv::error::BResult;
 use crate::spirv::ids::{DemoteTy, TypeId, Value as SValue};
-use crate::spirv::ir::{BinOp, ConstBits, Constant, GlslOp, RayQueryValue, Type as SType, UnOp};
+use crate::spirv::ir::{BinOp, Constant, GlslOp, RayQueryValue, Type as SType, UnOp};
 
 /// `CullBackFacingTrianglesKHR`.
 const CULL_BACK: u32 = 0x10;
@@ -148,26 +148,17 @@ fn operand(cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>, v: Value) -> BResu
 }
 
 fn u32c(fb: &mut FunctionBuilder<'_>, v: u32) -> BResult<SValue> {
-    let c = fb.u32_const(v)?;
-    fb.module().const_value(c)
+    fb.u32_value(v)
 }
 
 fn bool_c(fb: &mut FunctionBuilder<'_>, b: bool) -> BResult<SValue> {
     let ty = fb.module().ty(SType::Bool)?;
-    let c = fb.module().constant(Constant::Scalar {
-        ty,
-        bits: ConstBits(u64::from(b)),
-    })?;
-    fb.module().const_value(c)
+    fb.scalar_value(ty, u64::from(b))
 }
 
 fn f32c(fb: &mut FunctionBuilder<'_>, bits: u32) -> BResult<SValue> {
-    let ty = fb.module().ty(SType::Float { width: 32 })?;
-    let c = fb.module().constant(Constant::Scalar {
-        ty,
-        bits: ConstBits(u64::from(bits)),
-    })?;
-    fb.module().const_value(c)
+    let ty = fb.f32_ty()?;
+    fb.scalar_value(ty, u64::from(bits))
 }
 
 /// `a == k` for a `u32` value `a`.
@@ -247,12 +238,11 @@ fn ray_valid(
     tmin: SValue,
     tmax: SValue,
 ) -> BResult<SValue> {
-    let f32_ = fb.module().ty(SType::Float { width: 32 })?;
+    let f32_ = fb.f32_ty()?;
     let vec3 = fb.module().ty(SType::Vector { elem: f32_, len: 3 })?;
-    let inf = fb.module().constant(Constant::Scalar {
-        ty: f32_,
-        bits: ConstBits(u64::from(f32::INFINITY.to_bits())),
-    })?;
+    let inf = fb
+        .module()
+        .scalar_const(f32_, u64::from(f32::INFINITY.to_bits()))?;
     let inf3 = fb.module().constant(Constant::Composite {
         ty: vec3,
         parts: vec![inf; 3].into(),
@@ -602,13 +592,7 @@ fn committed(
             }
             // A hit traversed the one instance level a Vulkan top-level structure holds; a miss is
             // zero with every other field.
-            ResultField::InstanceCount => {
-                let one = fb.module().constant(Constant::Scalar {
-                    ty: *member,
-                    bits: ConstBits(1),
-                })?;
-                fb.module().const_value(one)?
-            }
+            ResultField::InstanceCount => fb.scalar_value(*member, 1)?,
             ResultField::PrimitiveData | ResultField::CurveParameter => {
                 *fault = Some(*f);
                 let zero = fb.module().constant(Constant::Null { ty: record_ty })?;

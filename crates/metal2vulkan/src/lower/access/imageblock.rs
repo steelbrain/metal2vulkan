@@ -37,13 +37,13 @@ use crate::error::{Error, Feature, ImageblockCause, LowerFamily, Unsupported};
 use crate::lower::emit::EmitCx;
 use crate::lower::select::SelectCx;
 use crate::memory::arena::Arena;
-use crate::memory::leaf::{k32, Leaf};
+use crate::memory::leaf::Leaf;
 use crate::pipeline::facts::RuntimeFact;
 use crate::pipeline::sym::{SpecKey, Stage};
 use crate::spirv::builder::{FunctionBuilder, ModuleBuilder};
 use crate::spirv::error::BResult;
 use crate::spirv::ids::{ConstId, Value as SValue};
-use crate::spirv::ir::{BinOp, ConstBits, SpecOp, Type as SType};
+use crate::spirv::ir::{BinOp, ConstBits, SpecOp};
 
 use super::local::{self, LocalAccess, LocalPtr};
 
@@ -188,10 +188,7 @@ pub fn select(cx: &mut SelectCx<'_>, inst: &Inst) -> Result<Option<ImageblockStr
 /// The imageblock's extent in `u32` specialization constants (default 0 by 0: the binder
 /// always specializes them).
 pub fn extent_constants(mb: &mut ModuleBuilder) -> BResult<(ConstId, ConstId)> {
-    let u32_ = mb.ty(SType::Int {
-        width: 32,
-        signed: false,
-    })?;
+    let u32_ = mb.uint_ty(32)?;
     let w = mb.spec(SpecKey::ImageblockWidth, u32_, ConstBits(0))?;
     let h = mb.spec(SpecKey::ImageblockHeight, u32_, ConstBits(0))?;
     Ok((w, h))
@@ -201,15 +198,9 @@ pub fn extent_constants(mb: &mut ModuleBuilder) -> BResult<(ConstId, ConstId)> {
 /// (`memory::arena::declare_threadgroup` places it after the regions). The binder keeps it within
 /// `maxComputeSharedMemorySize`, so it does not wrap.
 pub fn region_length(mb: &mut ModuleBuilder, cell_bytes: u32) -> BResult<ConstId> {
-    let u32_ = mb.ty(SType::Int {
-        width: 32,
-        signed: false,
-    })?;
+    let u32_ = mb.uint_ty(32)?;
     let (w, h) = extent_constants(mb)?;
-    let cell = mb.constant(crate::spirv::ir::Constant::Scalar {
-        ty: u32_,
-        bits: ConstBits(u64::from(cell_bytes)),
-    })?;
+    let cell = mb.scalar_const(u32_, u64::from(cell_bytes))?;
     let cells = mb.spec_op(SpecOp::IMul, u32_, &[w, h])?;
     mb.spec_op(SpecOp::IMul, u32_, &[cells, cell])
 }
@@ -248,7 +239,7 @@ pub(crate) fn cell_offset(
     let (w, _) = extent(fb)?;
     let row = fb.binary(BinOp::IMul, y, w)?;
     let index = fb.binary(BinOp::IAdd, row, x)?;
-    let size = k32(fb, cell_bytes)?;
+    let size = fb.u32_value(cell_bytes)?;
     let rel = fb.binary(BinOp::IMul, index, size)?;
     fb.binary(BinOp::IAdd, base, rel)
 }

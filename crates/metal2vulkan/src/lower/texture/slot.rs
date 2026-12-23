@@ -123,16 +123,13 @@ impl ImageDecl {
     /// Intern the image type.
     pub fn declare(&self, mb: &mut ModuleBuilder) -> BResult<TypeId> {
         let sampled_type = match self.texel {
-            TexelClass::Float => mb.ty(SType::Float { width: 32 })?,
+            TexelClass::Float => mb.f32_ty()?,
             TexelClass::Sint => mb.ty(SType::Int {
                 width: 32,
                 signed: true,
             })?,
             // A `ulong` slot is an `RG32` unsigned image.
-            TexelClass::Uint | TexelClass::Uint64 => mb.ty(SType::Int {
-                width: 32,
-                signed: false,
-            })?,
+            TexelClass::Uint | TexelClass::Uint64 => mb.uint_ty(32)?,
         };
         mb.ty(SType::Image(ImageType {
             sampled_type,

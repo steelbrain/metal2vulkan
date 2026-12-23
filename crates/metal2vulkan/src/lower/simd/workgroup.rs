@@ -97,15 +97,15 @@ use crate::spirv::builder::{FunctionBuilder, ModuleBuilder};
 use crate::spirv::error::{BResult, BuildError, Dangling};
 use crate::spirv::ids::{ConstId, DemoteTy, GlobalId, TypeId, Value as SValue};
 use crate::spirv::ir::{
-    BinOp, ConstBits, Constant, Contraction, ConvOp, GlslOp, GroupArith, MemAccess, MemoryOrder,
-    Scope, Semantics, SpecOp, StorageClass, Type,
+    BinOp, ConstBits, Contraction, ConvOp, GlslOp, GroupArith, MemAccess, MemoryOrder, Scope,
+    Semantics, SpecOp, StorageClass, Type,
 };
 
 use super::agx::AgxStrategy;
 use super::divergent;
 use super::group::{
-    bin_k, fill_source, k, minus_zero_unless, nth, post, pre, quad_tree, sixteen_bit_half,
-    Exchange, Lane, SIMD_WIDTH,
+    bin_k, fill_source, minus_zero_unless, nth, post, pre, quad_tree, sixteen_bit_half, Exchange,
+    Lane, SIMD_WIDTH,
 };
 use super::matrix::MatrixStrategy;
 use super::uniform::Uniformity;
@@ -368,21 +368,6 @@ pub struct Declared {
     pub several: Option<ConstId>,
 }
 
-fn u32_ty(mb: &mut ModuleBuilder) -> BResult<TypeId> {
-    mb.ty(Type::Int {
-        width: 32,
-        signed: false,
-    })
-}
-
-fn konst(mb: &mut ModuleBuilder, v: u32) -> BResult<ConstId> {
-    let ty = u32_ty(mb)?;
-    mb.constant(Constant::Scalar {
-        ty,
-        bits: ConstBits(u64::from(v)),
-    })
-}
-
 /// Declare the thread count and, for a function that exchanges `words` per lane, the scratch
 /// in `Workgroup` memory: one slot per lane of `(N + 31) & ~31`, a `u32` or, for more than one
 /// word, a `u32[words]`, so a word's pointer is one access chain at the lane and the constant
@@ -390,7 +375,7 @@ fn konst(mb: &mut ModuleBuilder, v: u32) -> BResult<ConstId> {
 /// local-size constants are the dispatch family's for the `stage` (`SpecKey::dispatch_keys`,
 /// default 1).
 pub fn declare(mb: &mut ModuleBuilder, stage: Stage, words: u32) -> BResult<Declared> {
-    let u32_ = u32_ty(mb)?;
+    let u32_ = mb.uint_ty(32)?;
     let [sx, sy, sz] = SpecKey::dispatch_keys(stage)
         .local
         .map(|k| mb.spec(k, u32_, ConstBits(1)));
@@ -403,17 +388,17 @@ pub fn declare(mb: &mut ModuleBuilder, stage: Stage, words: u32) -> BResult<Decl
             several: None,
         });
     }
-    let one = konst(mb, 1)?;
+    let one = mb.u32_const(1)?;
     let bool_ = mb.ty(Type::Bool)?;
     let several = Some(mb.spec_op(SpecOp::ULessThan, bool_, &[one, threads])?);
-    let up = konst(mb, SIMD_WIDTH - 1)?;
-    let mask = konst(mb, !(SIMD_WIDTH - 1))?;
+    let up = mb.u32_const(SIMD_WIDTH - 1)?;
+    let mask = mb.u32_const(!(SIMD_WIDTH - 1))?;
     let padded = mb.spec_op(SpecOp::IAdd, u32_, &[threads, up])?;
     let padded = mb.spec_op(SpecOp::BitwiseAnd, u32_, &[padded, mask])?;
     let slot = if words == 1 {
         u32_
     } else {
-        let w = konst(mb, words)?;
+        let w = mb.u32_const(words)?;
         mb.ty(Type::Array {
             elem: u32_,
             len: w,
@@ -509,14 +494,14 @@ pub fn vote(cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>, live: SValue) -> 
             MemoryOrder::AcquireRelease,
             barrier::memory_model(cx.plan),
         );
-        let zero = k(fb, 0)?;
-        let one = k(fb, 1)?;
+        let zero = fb.u32_value(0)?;
+        let one = fb.u32_value(1)?;
         let p = fb.module().global_value(word)?;
         return vote_at(fb, p, (sem, None), live, (zero, one));
     }
     let e = emu(cx, fb)?;
-    let zero = k(fb, 0)?;
-    let one = k(fb, 1)?;
+    let zero = fb.u32_value(0)?;
+    let one = fb.u32_value(1)?;
     let p = e.word_ptr(fb, zero, 0)?;
     vote_at(fb, p, (e.sem, e.several), live, (zero, one))
 }
@@ -570,23 +555,23 @@ fn guarded_barrier(
 /// entry: `4 · words · ((N + 31) & ~31)`, an `OpSpecConstantOp` of the local-size constants, which
 /// the threadgroup arena's room leaves beside it (`memory::arena::TgShape::scratch`).
 pub fn scratch_bytes(mb: &mut ModuleBuilder, stage: Stage, words: u32) -> BResult<ConstId> {
-    let u32_ = u32_ty(mb)?;
+    let u32_ = mb.uint_ty(32)?;
     let [sx, sy, sz] = SpecKey::dispatch_keys(stage)
         .local
         .map(|k| mb.spec(k, u32_, ConstBits(1)));
     let xy = mb.spec_op(SpecOp::IMul, u32_, &[sx?, sy?])?;
     let threads = mb.spec_op(SpecOp::IMul, u32_, &[xy, sz?])?;
-    let up = konst(mb, SIMD_WIDTH - 1)?;
-    let mask = konst(mb, !(SIMD_WIDTH - 1))?;
+    let up = mb.u32_const(SIMD_WIDTH - 1)?;
+    let mask = mb.u32_const(!(SIMD_WIDTH - 1))?;
     let padded = mb.spec_op(SpecOp::IAdd, u32_, &[threads, up])?;
     let padded = mb.spec_op(SpecOp::BitwiseAnd, u32_, &[padded, mask])?;
-    let per_lane = konst(mb, words.saturating_mul(4))?;
+    let per_lane = mb.u32_const(words.saturating_mul(4))?;
     mb.spec_op(SpecOp::IMul, u32_, &[padded, per_lane])
 }
 
 /// Declare the workgroup word a predicated kernel outside the emulated tier votes in.
 pub fn declare_vote(mb: &mut ModuleBuilder) -> BResult<GlobalId> {
-    let u32_ = u32_ty(mb)?;
+    let u32_ = mb.uint_ty(32)?;
     mb.plain_global(StorageClass::Workgroup, u32_, None)
 }
 
@@ -609,7 +594,7 @@ impl Emu {
         if self.stride == 1 {
             fb.access_chain(base, &[lane])
         } else {
-            let i = k(fb, i)?;
+            let i = fb.u32_value(i)?;
             fb.access_chain(base, &[lane, i])
         }
     }
@@ -654,7 +639,7 @@ impl Emu {
                 at += 1;
             }
         }
-        let zero = k(fb, 0)?;
+        let zero = fb.u32_value(0)?;
         let relaxed = Semantics::RELAXED;
         for c in 0..conds.len() as u32 {
             let p = self.word_ptr(fb, lin, at + c)?;
@@ -662,7 +647,7 @@ impl Emu {
         }
         self.barrier(fb)?;
         let m = ln.metal(fb)?;
-        let one = k(fb, 1)?;
+        let one = fb.u32_value(1)?;
         let bit = fb.binary(BinOp::ShiftLeftLogical, one, m)?;
         let mut ptrs = Vec::with_capacity(conds.len());
         for (c, cond) in conds.iter().enumerate() {
@@ -816,18 +801,11 @@ impl Emu {
 
 fn bool_k(fb: &mut FunctionBuilder<'_>, v: bool) -> BResult<SValue> {
     let ty = fb.module().ty(Type::Bool)?;
-    let c = fb.module().constant(Constant::Scalar {
-        ty,
-        bits: ConstBits(u64::from(v)),
-    })?;
-    fb.module().const_value(c)
+    fb.scalar_value(ty, u64::from(v))
 }
 
 fn u32_value_ty(fb: &mut FunctionBuilder<'_>) -> BResult<TypeId> {
-    fb.module().ty(Type::Int {
-        width: 32,
-        signed: false,
-    })
+    fb.uint_ty(32)
 }
 
 /// The `u32` words of scalar or vector `v` (each component in order, a `bool` as 0 or 1).
@@ -857,7 +835,7 @@ fn scalar_words(fb: &mut FunctionBuilder<'_>, v: SValue, ty: TypeId) -> BResult<
             }
         }
         Type::Bool => {
-            let (one, zero) = (k(fb, 1)?, k(fb, 0)?);
+            let (one, zero) = (fb.u32_value(1)?, fb.u32_value(0)?);
             Ok(vec![fb.select(v, one, zero)?])
         }
         _ => Err(dangling()),
@@ -895,7 +873,7 @@ fn scalar_from_word(fb: &mut FunctionBuilder<'_>, ty: TypeId, x: SValue) -> BRes
             fb.convert(ConvOp::Bitcast, x, ty)
         }
         Type::Bool => {
-            let zero = k(fb, 0)?;
+            let zero = fb.u32_value(0)?;
             fb.binary(BinOp::INotEqual, x, zero)
         }
         _ => Err(dangling()),
@@ -948,7 +926,7 @@ fn quad_scan(
     let mut some = None;
     for j in 0..4 {
         let src = bin_k(fb, BinOp::IAdd, qbase, j)?;
-        let at = k(fb, j)?;
+        let at = fb.u32_value(j)?;
         let below = if inclusive {
             fb.binary(BinOp::ULessThanEqual, at, q)?
         } else {
@@ -1148,7 +1126,7 @@ fn tree_fold(
     let x = pre(fb, g, v)?;
     let ty = fb.value_ty(x)?;
     let ordered = matches!(g.arith, Some(GroupArith::FMin | GroupArith::FMax));
-    let zero = k(fb, 0)?;
+    let zero = fb.u32_value(0)?;
     let mut acc = match e.active {
         Some(a) if ordered => {
             let words = e.gather_bits(fb, ln, base, &[x], &[a])?;
@@ -1242,9 +1220,9 @@ fn tree_scan(
      -> BResult<(SValue, SValue)> {
         e.put(fb, lin, &[acc])?;
         e.barrier(fb)?;
-        let need = k(fb, d + skip)?;
+        let need = fb.u32_value(d + skip)?;
         let ok = fb.binary(BinOp::UGreaterThanEqual, m, need)?;
-        let dv = k(fb, d)?;
+        let dv = fb.u32_value(d)?;
         let from = fb.binary(BinOp::ISub, lin, dv)?;
         let src = fb.select(ok, from, lin)?;
         let y = e.get(fb, src, ty)?;
@@ -1265,12 +1243,12 @@ fn tree_scan(
     }
     if exclusive {
         acc = if shifted {
-            let zero = k(fb, 0)?;
+            let zero = fb.u32_value(0)?;
             let some = match e.active {
                 Some(a) => {
                     let words = e.gather_bits(fb, ln, base, &[], &[a])?;
                     e.barrier(fb)?;
-                    let one = k(fb, 1)?;
+                    let one = fb.u32_value(1)?;
                     let bit = fb.binary(BinOp::ShiftLeftLogical, one, m)?;
                     let lower = fb.binary(BinOp::ISub, bit, one)?;
                     let act = fb.binary(BinOp::BitwiseAnd, nth(&words, 0)?, lower)?;
@@ -1302,12 +1280,12 @@ fn active_bits(
     span: u32,
 ) -> BResult<SValue> {
     let p = published(ex)?;
-    let zero = k(fb, 0)?;
+    let zero = fb.u32_value(0)?;
     let mut a = zero;
     for j in 0..span {
         let src = bin_k(fb, BinOp::IAdd, first, j)?;
         let on = e.on(fb, ln.l, p, src)?;
-        let bit = k(fb, 1 << j)?;
+        let bit = fb.u32_value(1 << j)?;
         let bit = fb.select(on, bit, zero)?;
         a = fb.binary(BinOp::BitwiseOr, a, bit)?;
     }
@@ -1318,21 +1296,18 @@ fn active_bits(
 /// count: `(1 << min(N - first, span)) - 1`.
 fn present(fb: &mut FunctionBuilder<'_>, e: &Emu, first: SValue, span: u32) -> BResult<SValue> {
     let left = fb.binary(BinOp::ISub, e.n, first)?;
-    let span_v = k(fb, span)?;
+    let span_v = fb.u32_value(span)?;
     let full = fb.binary(BinOp::UGreaterThanEqual, left, span_v)?;
-    let zero = k(fb, 0)?;
+    let zero = fb.u32_value(0)?;
     let shift = fb.select(full, zero, left)?;
-    let one = k(fb, 1)?;
+    let one = fb.u32_value(1)?;
     let partial = fb.binary(BinOp::ShiftLeftLogical, one, shift)?;
     let partial = fb.binary(BinOp::ISub, partial, one)?;
-    let all = k(
-        fb,
-        if span >= 32 {
-            u32::MAX
-        } else {
-            (1 << span) - 1
-        },
-    )?;
+    let all = fb.u32_value(if span >= 32 {
+        u32::MAX
+    } else {
+        (1 << span) - 1
+    })?;
     fb.select(full, all, partial)
 }
 
@@ -1350,7 +1325,7 @@ fn move_source(
     let last = width - 1;
     let by = || nth(a, 1);
     let within = |fb: &mut FunctionBuilder<'_>| match g.konst {
-        Some(i) => k(fb, i),
+        Some(i) => fb.u32_value(i),
         None => bin_k(fb, BinOp::BitwiseAnd, by()?, last),
     };
     let at = match g.op {
@@ -1369,7 +1344,7 @@ fn move_source(
         G::ShuffleDown => {
             let d = by()?;
             let t = fb.binary(BinOp::IAdd, lane, d)?;
-            let w = k(fb, width)?;
+            let w = fb.u32_value(width)?;
             let ok = fb.binary(BinOp::ULessThan, t, w)?;
             let from = fb.binary(BinOp::IAdd, lin, d)?;
             return fb.select(ok, from, lin);
@@ -1401,7 +1376,7 @@ pub(super) fn simd_op(
     let last = SIMD_WIDTH - 1;
     let lin = ln.l;
     let m = ln.metal(fb)?;
-    let zero = k(fb, 0)?;
+    let zero = fb.u32_value(0)?;
     let base = ln.absolute(fb, zero)?;
     match g.op {
         G::Broadcast
@@ -1519,7 +1494,7 @@ pub(super) fn quad_op(
                 let act = active_bits(fb, ln, e, &ex, qbase, 4)?;
                 let first = fb.glsl(GlslOp::FindILsb, &[act])?;
                 let at = fb.binary(BinOp::IAdd, qbase, first)?;
-                let zero = k(fb, 0)?;
+                let zero = fb.u32_value(0)?;
                 let some = fb.binary(BinOp::INotEqual, act, zero)?;
                 let src = fb.select(some, at, lin)?;
                 let x = ln.read(fb, &ex, 0, src)?;
@@ -1552,7 +1527,7 @@ pub(super) fn quad_op(
                 };
                 fb.binary(BinOp::IEqual, w, act)
             } else {
-                let zero = k(fb, 0)?;
+                let zero = fb.u32_value(0)?;
                 fb.binary(BinOp::INotEqual, w, zero)
             }
         }
@@ -1572,7 +1547,7 @@ pub(super) fn quad_op(
         // The quad's four bits of the simdgroup's ballot word (inactive and absent lanes give
         // 0): bit `j` is quad lane `j`.
         G::Ballot => {
-            let zero = k(fb, 0)?;
+            let zero = fb.u32_value(0)?;
             let base = ln.absolute(fb, zero)?;
             let (w, _) = word(fb, ln, e, base, v()?, false)?;
             let at = bin_k(fb, BinOp::BitwiseAnd, lin, 28)?;

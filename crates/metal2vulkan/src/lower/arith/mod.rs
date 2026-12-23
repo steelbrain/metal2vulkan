@@ -2602,7 +2602,7 @@ pub fn emit(
         S::IndexExtension => return Ok(()),
         // No SPIR-V value: its extractions resolve through provenance.
         S::PointerAggregate => return Ok(()),
-        S::Handle(k) => crate::memory::leaf::k32(fb, *k)?,
+        S::Handle(k) => fb.u32_value(*k)?,
         S::Forward(v) => cx.operand(fb, *v)?,
         S::Null(d) => aggregate::null_value(cx, fb, d)?,
         S::Member { of, path, bools } => {

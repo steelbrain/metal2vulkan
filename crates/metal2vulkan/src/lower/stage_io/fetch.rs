@@ -87,7 +87,7 @@ use crate::lower::arith::{narrow, ops, FloatFmt, Form, Held};
 use crate::lower::dispatch;
 use crate::lower::emit::EmitCx;
 use crate::lower::select::SelectCx;
-use crate::memory::leaf::{k32, Leaf, Path};
+use crate::memory::leaf::{Leaf, Path};
 use crate::metal::vertex::vk_vertex_format;
 use crate::metal::{VertexFormat, VertexStepFunction};
 use crate::pipeline::facts::RuntimeFact;
@@ -97,9 +97,7 @@ use crate::pipeline::sym::{PushField, SlotClass, SlotRef, Stage};
 use crate::spirv::builder::FunctionBuilder;
 use crate::spirv::error::{BResult, BuildError, Dangling};
 use crate::spirv::ids::Value as SValue;
-use crate::spirv::ir::{
-    BinOp, ConstBits, Constant, Contraction, ConvOp, GlslOp, IoDir, MemAccess, Type,
-};
+use crate::spirv::ir::{BinOp, Contraction, ConvOp, GlslOp, IoDir, MemAccess, Type};
 use crate::vk;
 
 use super::plan::{builtin, draw_bases_enabled, Shape};
@@ -552,7 +550,7 @@ pub fn divided(
     rate: u32,
 ) -> BResult<SValue> {
     let d = fb.binary(BinOp::ISub, instance, base)?;
-    let r = k32(fb, rate)?;
+    let r = fb.u32_value(rate)?;
     let q = fb.binary(BinOp::UDiv, d, r)?;
     fb.binary(BinOp::IAdd, base, q)
 }
@@ -566,12 +564,12 @@ pub fn displacement(
 ) -> BResult<SValue> {
     let at = match element {
         Some((e, stride)) => fb.binary(BinOp::IMul, e, stride)?,
-        None => return k32(fb, offset),
+        None => return fb.u32_value(offset),
     };
     if offset == 0 {
         return Ok(at);
     }
-    let o = k32(fb, offset)?;
+    let o = fb.u32_value(offset)?;
     fb.binary(BinOp::IAdd, at, o)
 }
 
@@ -609,13 +607,13 @@ fn field(fb: &mut FunctionBuilder<'_>, w: SValue, at: u32, width: u32) -> BResul
     let x = if at == 0 {
         w
     } else {
-        let s = k32(fb, at)?;
+        let s = fb.u32_value(at)?;
         fb.binary(BinOp::ShiftRightLogical, w, s)?
     };
     if at + width >= 32 {
         return Ok(x);
     }
-    let m = k32(fb, (1u32 << width) - 1)?;
+    let m = fb.u32_value((1u32 << width) - 1)?;
     fb.binary(BinOp::BitwiseAnd, x, m)
 }
 
@@ -670,7 +668,7 @@ const RECIPROCAL_OF_1023_TIMES_1025: f32 = ((1u32 << 20) + 1) as f32 / (1u64 << 
 /// Intel's Windows driver for the UHD Graphics 630 (101.2140) joins the products into one, whose
 /// rounding is the miss, whatever their `NoContraction`; one product leaves nothing to join.
 fn ten_bit_quotient(fb: &mut FunctionBuilder<'_>, c: SValue) -> BResult<SValue> {
-    let k = k32(fb, 1025)?;
+    let k = fb.u32_value(1025)?;
     let n = fb.binary(BinOp::IMul, c, k)?;
     let ft = ops::ty(fb, f32_scalar())?;
     let f = fb.convert(ConvOp::ConvertUToF, n, ft)?;
@@ -759,7 +757,7 @@ fn components(fb: &mut FunctionBuilder<'_>, e: Encoding, raw: SValue) -> BResult
             // (5): the same exponent field and bias, the mantissa's low bits zero.
             for (at, width, up) in [(0, 11, 4), (11, 11, 4), (22, 10, 5)] {
                 let c = field(fb, raw, at, width)?;
-                let s = k32(fb, up)?;
+                let s = fb.u32_value(up)?;
                 let h = fb.binary(BinOp::ShiftLeftLogical, c, s)?;
                 out.push(half(fb, h)?);
             }
@@ -768,9 +766,9 @@ fn components(fb: &mut FunctionBuilder<'_>, e: Encoding, raw: SValue) -> BResult
             // `2^(e - 24)` is the normal `f32` with biased exponent `e + 103`; the product with
             // a 9-bit mantissa is exact.
             let e = field(fb, raw, 27, 5)?;
-            let k = k32(fb, 103)?;
+            let k = fb.u32_value(103)?;
             let e = fb.binary(BinOp::IAdd, e, k)?;
-            let k = k32(fb, 23)?;
+            let k = fb.u32_value(23)?;
             let e = fb.binary(BinOp::ShiftLeftLogical, e, k)?;
             let ft = ops::ty(fb, f32_scalar())?;
             let scale = fb.convert(ConvOp::Bitcast, e, ft)?;
@@ -877,7 +875,7 @@ pub fn decode(
         } else {
             let v = match comps.get(i) {
                 Some(v) => *v,
-                None => k32(fb, u32::from(i == 3))?,
+                None => fb.u32_value(u32::from(i == 3))?,
             };
             ops::mask(fb, scalar, v)?
         };
@@ -930,7 +928,7 @@ fn stepped_position(
     match rate {
         1 => Ok(at),
         rate => {
-            let r = k32(fb, rate)?;
+            let r = fb.u32_value(rate)?;
             fb.binary(BinOp::UDiv, at, r)
         }
     }
@@ -947,7 +945,7 @@ fn region_axis(
     let region = cx.push_field(fb, PushField::StageInRegion)?;
     let origin = fb.composite_extract(region, &[0, u32::from(axis)])?;
     let size = fb.composite_extract(region, &[1, u32::from(axis)])?;
-    let one = k32(fb, 1)?;
+    let one = fb.u32_value(1)?;
     Ok((origin, fb.binary(BinOp::ISub, size, one)?))
 }
 
@@ -968,7 +966,7 @@ pub(super) fn emit(
             let stepped = stepped_position(cx, fb, axis, rate)?;
             let (origin, last) = region_axis(cx, fb, axis)?;
             let within = fb.glsl(GlslOp::UMin, &[stepped, last])?;
-            let n = k32(fb, index.bytes)?;
+            let n = fb.u32_value(index.bytes)?;
             let m = fb.binary(BinOp::IMul, within, n)?;
             let read = pulled::prepare(cx, fb, index.buffer, m, index.bytes)?;
             let element = read.load(fb, &index.leaf())?;
@@ -991,7 +989,7 @@ pub(super) fn emit(
     };
     let element = match (element, r.stride) {
         (Some(e), Stride::Push(field)) => Some((e, cx.push_field(fb, field)?)),
-        (Some(e), Stride::Static(s)) => Some((e, k32(fb, s)?)),
+        (Some(e), Stride::Static(s)) => Some((e, fb.u32_value(s)?)),
         (None, _) => None,
     };
     let n = r.encoding.bytes();
@@ -1024,10 +1022,7 @@ fn within_reach(
     // `e · s` may take `room` bytes; an offset and size past `2^32` leave none, so no element fits.
     let Some(room) = (1u64 << 32).checked_sub(u64::from(offset) + u64::from(n)) else {
         let ty = fb.module().ty(Type::Bool)?;
-        let c = fb.module().constant(Constant::Scalar {
-            ty,
-            bits: ConstBits(0),
-        })?;
+        let c = fb.module().scalar_const(ty, 0)?;
         return fb.module().const_value(c).map(Some);
     };
     // At most `2^32 - 1`: a format takes at least one byte.
@@ -1036,15 +1031,15 @@ fn within_reach(
         Stride::Static(0) => Ok(None),
         // `e · s <= room` exactly when `e <= floor(room / s)`.
         Stride::Static(s) => {
-            let most = k32(fb, room / s)?;
+            let most = fb.u32_value(room / s)?;
             fb.binary(BinOp::ULessThanEqual, e, most).map(Some)
         }
         Stride::Push(_) => {
-            let zero = k32(fb, 0)?;
-            let one = k32(fb, 1)?;
+            let zero = fb.u32_value(0)?;
+            let one = fb.u32_value(1)?;
             let none = fb.binary(BinOp::IEqual, s, zero)?;
             let by = fb.select(none, one, s)?;
-            let room = k32(fb, room)?;
+            let room = fb.u32_value(room)?;
             let most = fb.binary(BinOp::UDiv, room, by)?;
             let within = fb.binary(BinOp::ULessThanEqual, e, most)?;
             fb.binary(BinOp::LogicalOr, none, within).map(Some)

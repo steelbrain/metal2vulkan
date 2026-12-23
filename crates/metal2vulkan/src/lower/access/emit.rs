@@ -5,7 +5,7 @@ use std::collections::BTreeSet;
 use crate::air::ir::InstId;
 use crate::lower::emit::EmitCx;
 use crate::memory::contain;
-use crate::memory::leaf::{self, k32, u32_op, Leaf, Units, WordMem, WordOps};
+use crate::memory::leaf::{self, u32_op, Leaf, Units, WordMem, WordOps};
 use crate::memory::views::{self, UnitViews, View};
 use crate::pipeline::sym::PushField;
 use crate::spirv::builder::constructs::{ArmEnd, ArmFn};
@@ -125,7 +125,7 @@ impl WordMem for ViewMem {
         off: SValue,
         value: SValue,
     ) -> BResult<()> {
-        let four = k32(fb, 4)?;
+        let four = fb.u32_value(4)?;
         let index = u32_op(fb, BinOp::ShiftRightLogical, off, four)?;
         self.write_vec(fb, 4, index, value)
     }
@@ -449,7 +449,7 @@ fn prepare_access(
     let size = views::storage_bytes(fb, view)?;
     let inb = contain::in_bounds(fb, off, size, u64::from(n))?;
     // Read at a clamped offset (word 0 exists: a bound range is never empty).
-    let zero = k32(fb, 0)?;
+    let zero = fb.u32_value(0)?;
     let off = fb.select(inb, off, zero)?;
     Ok(Prepared {
         mem: Mem::View(ViewMem(view, ops, units)),
@@ -649,18 +649,18 @@ pub(super) fn index_u32(
     match form {
         IndexForm::Word | IndexForm::WordZero => Ok(x),
         IndexForm::Narrow { bits } => {
-            let s = k32(fb, 32 - u32::from(bits))?;
+            let s = fb.u32_value(32 - u32::from(bits))?;
             let up = fb.binary(BinOp::ShiftLeftLogical, x, s)?;
             fb.binary(BinOp::ShiftRightArithmetic, up, s)
         }
         IndexForm::Bool => {
-            let ones = k32(fb, u32::MAX)?;
-            let zero = k32(fb, 0)?;
+            let ones = fb.u32_value(u32::MAX)?;
+            let zero = fb.u32_value(0)?;
             fb.select(x, ones, zero)
         }
         IndexForm::BoolZero => {
-            let one = k32(fb, 1)?;
-            let zero = k32(fb, 0)?;
+            let one = fb.u32_value(1)?;
+            let zero = fb.u32_value(0)?;
             fb.select(x, one, zero)
         }
         // A `u64`.
@@ -672,12 +672,12 @@ fn gep(cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>, g: &Gep) -> BResult<SV
     let p = cx.operand(fb, g.base)?;
     let root = fat_part(fb, p, 0)?;
     let mut off = fat_part(fb, p, 1)?;
-    let c = k32(fb, g.konst)?;
+    let c = fb.u32_value(g.konst)?;
     off = u32_op(fb, BinOp::IAdd, off, c)?;
     for (v, stride, form) in &g.terms {
         let x = cx.operand(fb, *v)?;
         let x = index_u32(fb, x, *form)?;
-        let s = k32(fb, *stride)?;
+        let s = fb.u32_value(*stride)?;
         let x = u32_op(fb, BinOp::IMul, x, s)?;
         off = u32_op(fb, BinOp::IAdd, off, x)?;
     }
@@ -695,12 +695,9 @@ pub(super) fn side(
     match s {
         PtrSide::Fat(v) => cx.operand(fb, v),
         PtrSide::Null => {
-            let u = fb.module().ty(Type::Int {
-                width: 32,
-                signed: false,
-            })?;
+            let u = fb.uint_ty(32)?;
             let v2 = fb.module().ty(Type::Vector { elem: u, len: 2 })?;
-            let zero = k32(fb, 0)?;
+            let zero = fb.u32_value(0)?;
             fat(fb, v2, zero, zero)
         }
         PtrSide::Blob(p) => {
@@ -712,11 +709,8 @@ pub(super) fn side(
 
 /// The fat pointer `(BLOB_ROOT, off)` of blob offset `off`.
 pub(super) fn blob_side(fb: &mut FunctionBuilder<'_>, off: SValue) -> BResult<SValue> {
-    let root = k32(fb, BLOB_ROOT)?;
-    let u = fb.module().ty(Type::Int {
-        width: 32,
-        signed: false,
-    })?;
+    let root = fb.u32_value(BLOB_ROOT)?;
+    let u = fb.uint_ty(32)?;
     let v2 = fb.module().ty(Type::Vector { elem: u, len: 2 })?;
     fat(fb, v2, root, off)
 }

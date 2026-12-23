@@ -30,7 +30,7 @@ fn in_slot() -> ResourceSlot {
 /// Word `index` of `buffer`, a `Block { uint[] }` storage buffer.
 fn word(fb: &mut FunctionBuilder<'_>, buffer: GlobalId, index: Value) -> BResult<Value> {
     let base = fb.module().global_value(buffer)?;
-    let zero = k32(fb, 0)?;
+    let zero = fb.u32_value(0)?;
     let ptr = fb.access_chain(base, &[zero, index])?;
     fb.load(ptr, MemAccess::default())
 }
@@ -58,7 +58,7 @@ fn store(fb: &mut FunctionBuilder<'_>, out: GlobalId, index: Value, v: Value) ->
     let u32_ = uint(fb)?;
     let bits = fb.convert(ConvOp::Bitcast, v, u32_)?;
     let base = fb.module().global_value(out)?;
-    let zero = k32(fb, 0)?;
+    let zero = fb.u32_value(0)?;
     let ptr = fb.access_chain(base, &[zero, index])?;
     fb.store(ptr, bits, MemAccess::default())
 }
@@ -137,15 +137,15 @@ fn every_finite_positive_half_decodes_exactly() {
         Ok(Box::new(move |fb: &mut FunctionBuilder<'_>| {
             let i = global_id(fb, 0)?;
             let w = word(fb, input, i)?;
-            let mask = k32(fb, 0xffff)?;
+            let mask = fb.u32_value(0xffff)?;
             let lo = fb.binary(BinOp::BitwiseAnd, w, mask)?;
-            let sixteen = k32(fb, 16)?;
+            let sixteen = fb.u32_value(16)?;
             let hi = fb.binary(BinOp::ShiftRightLogical, w, sixteen)?;
-            let two = k32(fb, 2)?;
+            let two = fb.u32_value(2)?;
             let at = fb.binary(BinOp::IMul, i, two)?;
             let lo = half_value(fb, lo)?;
             store(fb, out, at, lo)?;
-            let one = k32(fb, 1)?;
+            let one = fb.u32_value(1)?;
             let at = fb.binary(BinOp::IAdd, at, one)?;
             let hi = half_value(fb, hi)?;
             store(fb, out, at, hi)
@@ -269,13 +269,13 @@ fn run_levels(
             let patch = global_id(fb, 0)?;
             let instance = global_id(fb, 1)?;
             let (outer, inner) = levels(fb, &cc, &src, patch, instance)?;
-            let count = k32(fb, patches)?;
+            let count = fb.u32_value(patches)?;
             let row = fb.binary(BinOp::IMul, instance, count)?;
             let row = fb.binary(BinOp::IAdd, row, patch)?;
-            let width = k32(fb, per)?;
+            let width = fb.u32_value(per)?;
             let first = fb.binary(BinOp::IMul, row, width)?;
             for (k, v) in outer.into_iter().chain(inner).enumerate() {
-                let offset = k32(fb, k as u32)?;
+                let offset = fb.u32_value(k as u32)?;
                 let at = fb.binary(BinOp::IAdd, first, offset)?;
                 store(fb, out, at, v)?;
             }
@@ -785,12 +785,12 @@ fn run_addressed_elements(
         let out = out_buffer(mb)?;
         Ok(Box::new(move |fb: &mut FunctionBuilder<'_>| {
             let patch = global_id(fb, 0)?;
-            let count = k32(fb, n)?;
+            let count = fb.u32_value(n)?;
             let first = fb.binary(BinOp::IMul, patch, count)?;
             let base = fb.module().global_value(out)?;
-            let zero = k32(fb, 0)?;
+            let zero = fb.u32_value(0)?;
             for (k, v) in elements(fb, &c, &src, patch)?.into_iter().enumerate() {
-                let k = k32(fb, k as u32)?;
+                let k = fb.u32_value(k as u32)?;
                 let at = fb.binary(BinOp::IAdd, first, k)?;
                 let ptr = fb.access_chain(base, &[zero, at])?;
                 fb.store(ptr, v, MemAccess::default())?;

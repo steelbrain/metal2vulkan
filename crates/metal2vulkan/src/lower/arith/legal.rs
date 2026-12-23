@@ -45,7 +45,7 @@ use crate::error::{
 use crate::spirv::builder::{FunctionBuilder, ModuleBuilder};
 use crate::spirv::error::BResult;
 use crate::spirv::ids::{ConstId as SConstId, DemoteTy, ScalarTy, TypeId, Value as SValue};
-use crate::spirv::ir::{ConstBits, Constant, Type as SType};
+use crate::spirv::ir::{Constant, Type as SType};
 
 /// The most scalar leaves (vector lanes counted singly) an aggregate SSA value may expand to. It
 /// bounds the memory of every [`DemoteTy`], [`LoweredConst`], and SPIR-V type or constant this
@@ -778,10 +778,7 @@ fn scalar_type(mb: &mut ModuleBuilder, s: ScalarTy) -> BResult<Option<TypeId>> {
         ScalarTy::Bool => mb.ty(SType::Bool)?,
         ScalarTy::Int {
             bits: bits @ (32 | 64),
-        } => mb.ty(SType::Int {
-            width: bits,
-            signed: false,
-        })?,
+        } => mb.uint_ty(bits)?,
         ScalarTy::Float {
             bits: bits @ (16 | 32 | 64),
         } => mb.ty(SType::Float { width: bits })?,
@@ -797,10 +794,7 @@ fn const_id(mb: &mut ModuleBuilder, k: &LoweredConst) -> BResult<Option<SConstId
             let Some(t) = scalar_type(mb, *ty)? else {
                 return Ok(None);
             };
-            mb.constant(Constant::Scalar {
-                ty: t,
-                bits: ConstBits(*bits),
-            })?
+            mb.scalar_const(t, *bits)?
         }
         LoweredConst::Vector { elem, lanes } => {
             let Some(e) = scalar_type(mb, *elem)? else {
@@ -810,10 +804,7 @@ fn const_id(mb: &mut ModuleBuilder, k: &LoweredConst) -> BResult<Option<SConstId
             let ty = mb.ty(SType::Vector { elem: e, len })?;
             let mut parts = Vec::with_capacity(lanes.len());
             for b in lanes.iter() {
-                parts.push(mb.constant(Constant::Scalar {
-                    ty: e,
-                    bits: ConstBits(*b),
-                })?);
+                parts.push(mb.scalar_const(e, *b)?);
             }
             mb.constant(Constant::Composite {
                 ty,

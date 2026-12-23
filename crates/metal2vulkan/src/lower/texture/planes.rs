@@ -90,7 +90,7 @@ use crate::spirv::builder::{FunctionBuilder, ModuleBuilder};
 use crate::spirv::error::BResult;
 use crate::spirv::ids::{GlobalId, Value as SValue};
 use crate::spirv::ir::{
-    BinOp, ConstBits, Constant, ConvOp, GlslOp, ImageOperands, ImageQuery, MemAccess, StorageClass,
+    BinOp, Constant, ConvOp, GlslOp, ImageOperands, ImageQuery, MemAccess, StorageClass,
     Type as SType, UnOp,
 };
 
@@ -208,27 +208,11 @@ pub(crate) fn declare(mb: &mut ModuleBuilder, stage: Stage) -> BResult<GlobalId>
     )
 }
 
-fn u32_ty(fb: &mut FunctionBuilder<'_>) -> BResult<crate::spirv::ids::TypeId> {
-    fb.module().ty(SType::Int {
-        width: 32,
-        signed: false,
-    })
-}
-
 fn i32_ty(fb: &mut FunctionBuilder<'_>) -> BResult<crate::spirv::ids::TypeId> {
     fb.module().ty(SType::Int {
         width: 32,
         signed: true,
     })
-}
-
-fn f32_ty(fb: &mut FunctionBuilder<'_>) -> BResult<crate::spirv::ids::TypeId> {
-    fb.module().ty(SType::Float { width: 32 })
-}
-
-fn ku(fb: &mut FunctionBuilder<'_>, v: u32) -> BResult<SValue> {
-    let c = fb.u32_const(v)?;
-    fb.module().const_value(c)
 }
 
 /// A constant of `n` lanes (a scalar for 1) of type `elem`, each lane's bits `bits[lane]`.
@@ -239,10 +223,7 @@ fn lanes(
 ) -> BResult<SValue> {
     let mut parts = Vec::with_capacity(bits.len());
     for &b in bits {
-        parts.push(fb.module().constant(Constant::Scalar {
-            ty: elem,
-            bits: ConstBits(b),
-        })?);
+        parts.push(fb.module().scalar_const(elem, b)?);
     }
     let c = match parts[..] {
         [one] => one,
@@ -432,8 +413,8 @@ pub(crate) fn held(
     fb: &mut FunctionBuilder<'_>,
     bound: Bound,
 ) -> BResult<Option<Held>> {
-    let zero = ku(fb, 0)?;
-    let three = ku(fb, 0b11)?;
+    let zero = fb.u32_value(0)?;
+    let three = fb.u32_value(0b11)?;
     // Each format's test, from the slot's word's format or the handle's marks.
     let (bits, range, matrix_shift) = match bound {
         Bound::Slot(index) => {
@@ -463,7 +444,7 @@ pub(crate) fn held(
     };
     let format = match bound {
         Bound::Slot(_) => {
-            let shift = ku(fb, TextureWord::PIXEL_FORMAT_SHIFT)?;
+            let shift = fb.u32_value(TextureWord::PIXEL_FORMAT_SHIFT)?;
             Some(fb.binary(BinOp::ShiftRightLogical, bits, shift)?)
         }
         Bound::Handle(_) => None,
@@ -473,14 +454,14 @@ pub(crate) fn held(
     for (pf, f) in held_formats() {
         let is = match format {
             Some(format) => {
-                let named = ku(fb, pf.as_raw())?;
+                let named = fb.u32_value(pf.as_raw())?;
                 fb.binary(BinOp::IEqual, format, named)?
             }
             None => {
                 let (mask, marks) = handle_kind(&f);
-                let mask = ku(fb, mask)?;
+                let mask = fb.u32_value(mask)?;
                 let kind = fb.binary(BinOp::BitwiseAnd, bits, mask)?;
-                let marks = ku(fb, marks)?;
+                let marks = fb.u32_value(marks)?;
                 fb.binary(BinOp::IEqual, kind, marks)?
             }
         };
@@ -496,21 +477,21 @@ pub(crate) fn held(
     // `RGB10A8_2P_XR10`: its format, or both its marks (`extended_unorm::handle_marks`).
     let alpha = match format {
         Some(format) => {
-            let named = ku(fb, PixelFormat::RGB10A82PXR10.as_raw())?;
+            let named = fb.u32_value(PixelFormat::RGB10A82PXR10.as_raw())?;
             fb.binary(BinOp::IEqual, format, named)?
         }
         None => {
             let (mask, both) = alpha_reader(cx.plan.families.access.heap_xr_srgb);
-            let mask = ku(fb, mask)?;
+            let mask = fb.u32_value(mask)?;
             let marks = fb.binary(BinOp::BitwiseAnd, bits, mask)?;
-            let both = ku(fb, both)?;
+            let both = fb.u32_value(both)?;
             fb.binary(BinOp::IEqual, marks, both)?
         }
     };
-    let range = ku(fb, range)?;
+    let range = fb.u32_value(range)?;
     let range = fb.binary(BinOp::BitwiseAnd, bits, range)?;
     let full = fb.binary(BinOp::INotEqual, range, zero)?;
-    let shift = ku(fb, matrix_shift)?;
+    let shift = fb.u32_value(matrix_shift)?;
     let matrix = fb.binary(BinOp::ShiftRightLogical, bits, shift)?;
     let matrix = fb.binary(BinOp::BitwiseAnd, matrix, three)?;
     Ok(Some(Held {
@@ -536,28 +517,22 @@ pub(crate) fn marked(
     if !cx.plan.families.access.heap_two_plane {
         return Ok(h);
     }
-    let shift = ku(fb, TextureWord::PIXEL_FORMAT_SHIFT)?;
+    let shift = fb.u32_value(TextureWord::PIXEL_FORMAT_SHIFT)?;
     let format = fb.binary(BinOp::ShiftRightLogical, word, shift)?;
-    let kept = ku(fb, !(HANDLE_WORD << HANDLE_WORD_SHIFT))?;
+    let kept = fb.u32_value(!(HANDLE_WORD << HANDLE_WORD_SHIFT))?;
     let cleared = fb.binary(BinOp::BitwiseAnd, h, kept)?;
     // The word's range and matrix, bits 13 to 15, moved to the handle's bits 16 to 18.
-    let conversion = ku(
-        fb,
-        TextureWord::YCBCR_FULL_RANGE | TextureWord::YCBCR_MATRIX,
-    )?;
+    let conversion = fb.u32_value(TextureWord::YCBCR_FULL_RANGE | TextureWord::YCBCR_MATRIX)?;
     let conversion = fb.binary(BinOp::BitwiseAnd, word, conversion)?;
-    let by = ku(
-        fb,
-        HANDLE_WORD_SHIFT - TextureWord::YCBCR_FULL_RANGE.trailing_zeros(),
-    )?;
+    let by = fb.u32_value(HANDLE_WORD_SHIFT - TextureWord::YCBCR_FULL_RANGE.trailing_zeros())?;
     let conversion = fb.binary(BinOp::ShiftLeftLogical, conversion, by)?;
     let cleared = fb.binary(BinOp::BitwiseOr, cleared, conversion)?;
     let mut out = h;
     for (pf, f) in held_formats() {
-        let named = ku(fb, pf.as_raw())?;
+        let named = fb.u32_value(pf.as_raw())?;
         let named = fb.binary(BinOp::IEqual, format, named)?;
         let (_, marks) = handle_kind(&f);
-        let marks = ku(fb, marks)?;
+        let marks = fb.u32_value(marks)?;
         let marked = fb.binary(BinOp::BitwiseOr, cleared, marks)?;
         out = fb.select(named, marked, out)?;
     }
@@ -617,15 +592,15 @@ fn selected_coefficients(range: YCbCrRange, matrix: YCbCrMatrix, float: bool) ->
 /// Only integer green uses magnitudes (see [`selected_coefficients`]).
 fn weights(fb: &mut FunctionBuilder<'_>, held: &Held, float: bool) -> BResult<[SValue; 2]> {
     let elem = match float {
-        true => f32_ty(fb)?,
+        true => fb.f32_ty()?,
         false => i32_ty(fb)?,
     };
     let bits = |v: i32| match float {
         true => u64::from((v as f32).to_bits()),
         false => u64::from(v as u32),
     };
-    let one = ku(fb, 1)?;
-    let two = ku(fb, 2)?;
+    let one = fb.u32_value(1)?;
+    let two = fb.u32_value(2)?;
     let is709 = fb.binary(BinOp::IEqual, held.matrix, one)?;
     let is2020 = fb.binary(BinOp::IEqual, held.matrix, two)?;
     let is709 = splat(fb, is709, 3)?;
@@ -678,12 +653,12 @@ fn either(
 
 /// The `u32` constant `a` where `flag` holds, else `b`.
 fn pick(fb: &mut FunctionBuilder<'_>, flag: Flag, a: u32, b: u32) -> BResult<SValue> {
-    either(fb, flag, 1, |fb| ku(fb, a), |fb| ku(fb, b))
+    either(fb, flag, 1, |fb| fb.u32_value(a), |fb| fb.u32_value(b))
 }
 
 /// The `f32` constant `a` where `flag` holds, else `b`.
 fn pick_f(fb: &mut FunctionBuilder<'_>, flag: Flag, a: f32, b: f32) -> BResult<SValue> {
-    let f = f32_ty(fb)?;
+    let f = fb.f32_ty()?;
     either(
         fb,
         flag,
@@ -719,7 +694,7 @@ fn converted_codes(
     [y, cb, cr]: [SValue; 3],
 ) -> BResult<SValue> {
     let i = i32_ty(fb)?;
-    let f = f32_ty(fb)?;
+    let f = fb.f32_ty()?;
     let iv3 = fb.module().ty(SType::Vector { elem: i, len: 3 })?;
     let fv3 = fb.module().ty(SType::Vector { elem: f, len: 3 })?;
     let fv4 = fb.module().ty(SType::Vector { elem: f, len: 4 })?;
@@ -730,7 +705,7 @@ fn converted_codes(
     let video = fb.binary(BinOp::ISub, yi, k64)?;
     let k9576 = ki(fb, 9576)?;
     let video = fb.binary(BinOp::IMul, video, k9576)?;
-    let k32768 = ku(fb, 32768)?;
+    let k32768 = fb.u32_value(32768)?;
     let half = pick(fb, eight, 127, 511)?;
     let top = pick(fb, eight, 255, 1023)?;
     let full = fb.binary(BinOp::IMul, y, k32768)?;
@@ -785,11 +760,11 @@ fn codes_texel(
     eight: Flag,
     [y, cb, cr]: [SValue; 3],
 ) -> BResult<SValue> {
-    let u = u32_ty(fb)?;
+    let u = fb.uint_ty(32)?;
     let uv4 = fb.module().ty(SType::Vector { elem: u, len: 4 })?;
     let of = |fb: &mut FunctionBuilder<'_>, bits: u32| -> BResult<SValue> {
         // The alpha lane's code is the top code, whose value is 1.
-        let top = ku(fb, (1 << bits) - 1)?;
+        let top = fb.u32_value((1 << bits) - 1)?;
         let c = fb.composite_construct(uv4, &[cr, y, cb, top])?;
         super::words::unorm_values(fb, c, [bits; 4])
     };
@@ -815,7 +790,7 @@ fn codes_values(
     eight: Flag,
     [y, cb, cr]: [SValue; 3],
 ) -> BResult<SValue> {
-    let f = f32_ty(fb)?;
+    let f = fb.f32_ty()?;
     let fv4 = fb.module().ty(SType::Vector { elem: f, len: 4 })?;
     let one = lanes(fb, f, &[u64::from(1.0f32.to_bits())])?;
     let v = fb.composite_construct(fv4, &[cr, y, cb, one])?;
@@ -849,7 +824,7 @@ fn converted_values(
     eight: Flag,
     ycbcr: [SValue; 3],
 ) -> BResult<SValue> {
-    let f = f32_ty(fb)?;
+    let f = fb.f32_ty()?;
     let fv4 = fb.module().ty(SType::Vector { elem: f, len: 4 })?;
     let v = converted_sum(fb, held, eight, ycbcr)?;
     let half = lanes(fb, f, &[u64::from(2048.0f32.to_bits()); 3])?;
@@ -872,7 +847,7 @@ fn converted_sum(
     eight: Flag,
     [y, cb, cr]: [SValue; 3],
 ) -> BResult<SValue> {
-    let f = f32_ty(fb)?;
+    let f = fb.f32_ty()?;
     let fv3 = fb.module().ty(SType::Vector { elem: f, len: 3 })?;
     let kf = |fb: &mut FunctionBuilder<'_>, v: f32| lanes(fb, f, &[u64::from(v.to_bits())]);
     let code = pick_f(fb, eight, 1020.0, 65535.0 / 64.0)?;
@@ -951,7 +926,7 @@ fn converted_bordered(
     [y, cb, cr]: [SValue; 3],
     ((w, wc), k): ((SValue, SValue), SValue),
 ) -> BResult<SValue> {
-    let f = f32_ty(fb)?;
+    let f = fb.f32_ty()?;
     let fv4 = fb.module().ty(SType::Vector { elem: f, len: 4 })?;
     let one = lanes(fb, f, &[u64::from(1.0f32.to_bits())])?;
     let rest = fb.binary(BinOp::FSub, one, w)?;
@@ -1045,7 +1020,7 @@ fn texel_index(
     i: SValue,
     (n, nf): (SValue, SValue),
 ) -> BResult<(SValue, Flag)> {
-    let f = f32_ty(fb)?;
+    let f = fb.f32_ty()?;
     let kf = |fb: &mut FunctionBuilder<'_>, v: f32| lanes(fb, f, &[u64::from(v.to_bits())]);
     let zero = kf(fb, 0.0)?;
     let one = kf(fb, 1.0)?;
@@ -1055,14 +1030,14 @@ fn texel_index(
     let near = kf(fb, -16_777_216.0)?;
     let within_far = fb.glsl(GlslOp::FClamp, &[i, near, far])?;
     let i32_ = i32_ty(fb)?;
-    let u32_ = u32_ty(fb)?;
+    let u32_ = fb.uint_ty(32)?;
     let k = fb.convert(ConvOp::ConvertFToS, within_far, i32_)?;
     let bits = fb.convert(ConvOp::Bitcast, k, u32_)?;
     // `-1 - k` where `k` is negative.
     let flipped = fb.unary(UnOp::Not, bits)?;
     let none = lanes(fb, i32_, &[0])?;
     let negative = fb.binary(BinOp::SLessThan, k, none)?;
-    let unit = ku(fb, 1)?;
+    let unit = fb.u32_value(1)?;
     let top = fb.binary(BinOp::ISub, n, unit)?;
     // `k mod m`, at least 0, of a period of `m` texels.
     let wrap = |fb: &mut FunctionBuilder<'_>, m: SValue| -> BResult<SValue> {
@@ -1088,7 +1063,7 @@ fn texel_index(
     let back = fb.binary(BinOp::ISub, end, j)?;
     let swung = fb.select(first, j, back)?;
     let is = |fb: &mut FunctionBuilder<'_>, mode: SamplerAddressMode| -> BResult<SValue> {
-        let m = ku(fb, mode.as_raw())?;
+        let m = fb.u32_value(mode.as_raw())?;
         fb.binary(BinOp::IEqual, axis.mode, m)
     };
     let mirror_clamp = is(fb, SamplerAddressMode::MirrorClampToEdge)?;
@@ -1134,7 +1109,7 @@ fn addressed(
     u: SValue,
     (n, nf, nc): (SValue, SValue, SValue),
 ) -> BResult<Addressed> {
-    let f = f32_ty(fb)?;
+    let f = fb.f32_ty()?;
     let kf = |fb: &mut FunctionBuilder<'_>, v: f32| lanes(fb, f, &[u64::from(v.to_bits())]);
     let class = class(fb, axis, (subsampled, codes))?;
     let half = kf(fb, 0.5)?;
@@ -1215,7 +1190,7 @@ fn offset_of(fb: &mut FunctionBuilder<'_>, ops: &ImageOperands) -> BResult<Optio
     match ops.const_offset.or(ops.offset) {
         None => Ok(None),
         Some(offset) => {
-            let f = f32_ty(fb)?;
+            let f = fb.f32_ty()?;
             let fv2 = fb.module().ty(SType::Vector { elem: f, len: 2 })?;
             Ok(Some(fb.convert(ConvOp::ConvertSToF, offset, fv2)?))
         }
@@ -1231,7 +1206,7 @@ fn texel_or_border(
     (at, outside): (SValue, Flag),
     k: SValue,
 ) -> BResult<SValue> {
-    let zero = ku(fb, 0)?;
+    let zero = fb.u32_value(0)?;
     let level = ImageOperands {
         lod: Some(zero),
         ..ImageOperands::default()
@@ -1241,7 +1216,7 @@ fn texel_or_border(
     match outside {
         Flag::Known(false) => Ok(exact),
         _ => {
-            let f = f32_ty(fb)?;
+            let f = fb.f32_ty()?;
             let fv4 = fb.module().ty(SType::Vector { elem: f, len: 4 })?;
             let one = lanes(fb, f, &[u64::from(1.0f32.to_bits())])?;
             let colour = fb.composite_construct(fv4, &[k, k, k, one])?;
@@ -1264,12 +1239,12 @@ pub(crate) fn gathered(
     component: u32,
     flags: SamplerFlags,
 ) -> BResult<SValue> {
-    let f = f32_ty(fb)?;
-    let u = u32_ty(fb)?;
+    let f = fb.f32_ty()?;
+    let u = fb.uint_ty(32)?;
     let fv2 = fb.module().ty(SType::Vector { elem: f, len: 2 })?;
     let fv4 = fb.module().ty(SType::Vector { elem: f, len: 4 })?;
     let uv2 = fb.module().ty(SType::Vector { elem: u, len: 2 })?;
-    let zero = ku(fb, 0)?;
+    let zero = fb.u32_value(0)?;
     let size = fb.query(ImageQuery::SizeLod(zero), planes.luma)?;
     let luma_size = fb.convert(ConvOp::ConvertUToF, size, fv2)?;
     let offset = offset_of(fb, &ops)?;
@@ -1329,11 +1304,11 @@ pub(crate) fn sampled(
     flags: SamplerFlags,
     native: SValue,
 ) -> BResult<SValue> {
-    let f = f32_ty(fb)?;
-    let u = u32_ty(fb)?;
+    let f = fb.f32_ty()?;
+    let u = fb.uint_ty(32)?;
     let fv2 = fb.module().ty(SType::Vector { elem: f, len: 2 })?;
     let uv2 = fb.module().ty(SType::Vector { elem: u, len: 2 })?;
-    let zero = ku(fb, 0)?;
+    let zero = fb.u32_value(0)?;
     let size = fb.query(ImageQuery::SizeLod(zero), planes.luma)?;
     let luma_size = fb.convert(ConvOp::ConvertUToF, size, fv2)?;
     let chroma_size = fb.query(ImageQuery::SizeLod(zero), planes.chroma)?;
@@ -1414,8 +1389,8 @@ pub(crate) fn sampled(
 /// a byte's `floor(255 v + 1/2)` where `eight`, else a 16-bit word's top 10 bits,
 /// `floor(65535 v + 1/2) >> 6`.
 fn codes(fb: &mut FunctionBuilder<'_>, v: SValue, n: u8, eight: Flag) -> BResult<SValue> {
-    let f = f32_ty(fb)?;
-    let u = u32_ty(fb)?;
+    let f = fb.f32_ty()?;
+    let u = fb.uint_ty(32)?;
     let uty = match n {
         1 => u,
         _ => fb.module().ty(SType::Vector { elem: u, len: n })?,
@@ -1453,8 +1428,8 @@ fn chroma_axis(
     halved: Flag,
 ) -> BResult<[SValue; 2]> {
     let halves = |fb: &mut FunctionBuilder<'_>| -> BResult<[SValue; 2]> {
-        let one = ku(fb, 1)?;
-        let zero = ku(fb, 0)?;
+        let one = fb.u32_value(1)?;
+        let zero = fb.u32_value(0)?;
         let c = fb.binary(BinOp::ShiftRightLogical, t, one)?;
         let parity = fb.binary(BinOp::BitwiseAnd, t, one)?;
         let odd = fb.binary(BinOp::INotEqual, parity, zero)?;
@@ -1485,12 +1460,12 @@ pub(crate) fn texel(
     (luma, chroma): (SValue, SValue),
     at: SValue,
 ) -> BResult<SValue> {
-    let u = u32_ty(fb)?;
+    let u = fb.uint_ty(32)?;
     let uv2 = fb.module().ty(SType::Vector { elem: u, len: 2 })?;
     let eight = held.eight(fb, |_| true)?;
     let y = fb.composite_extract(luma, &[0])?;
     let y = codes(fb, y, 1, eight)?;
-    let zero = ku(fb, 0)?;
+    let zero = fb.u32_value(0)?;
     let size = fb.query(ImageQuery::SizeLod(zero), chroma)?;
     let ops = ImageOperands {
         lod: Some(zero),
@@ -1876,7 +1851,7 @@ mod tests {
     /// colour under the two border modes.
     #[test]
     fn each_two_plane_format_addresses_an_axis_past_its_edge_as_metal_does() {
-        use super::{class, ku, reads_codes, Axis, Flag};
+        use super::{class, reads_codes, Axis, Flag};
         use crate::metal::SamplerAddressMode as M;
         use crate::spirv::builder::ModuleBuilder;
         use crate::spirv::ir::Type as SType;
@@ -1915,7 +1890,7 @@ mod tests {
             let shape = (Flag::Known(subsampled), Flag::Known(reads_codes(&f)));
             for mode in MODES {
                 let axis = Axis {
-                    mode: ku(&mut fb, mode.as_raw()).expect("the mode"),
+                    mode: fb.u32_value(mode.as_raw()).expect("the mode"),
                     border: Flag::Known(among(&BORDER, mode)),
                 };
                 let got = class(&mut fb, axis, shape).expect("the class");

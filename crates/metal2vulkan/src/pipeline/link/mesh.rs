@@ -21,7 +21,6 @@ use crate::budget::Meter;
 use crate::device::requirements::Requirements;
 use crate::device::DeviceProfile;
 use crate::error::{Error, Feature, RuntimeInput};
-use crate::memory::leaf::k32;
 use crate::pipeline::artifact::StageModule;
 use crate::pipeline::interface::{PlacedField, PushLoc, PushPlacement, StageInterface};
 use crate::pipeline::layout::PushConstantRange;
@@ -141,14 +140,8 @@ impl Launcher {
     /// within [`limits`](Self::limits) (none past them) and emits them with the payload.
     fn module(&self) -> BResult<TypedModule> {
         let mut mb = ModuleBuilder::new();
-        let u32_ = mb.ty(Type::Int {
-            width: 32,
-            signed: false,
-        })?;
-        let u64_ = mb.ty(Type::Int {
-            width: 64,
-            signed: false,
-        })?;
+        let u32_ = mb.uint_ty(32)?;
+        let u64_ = mb.uint_ty(64)?;
         let field = mb.push_member(PushField::GroupCountsAddress, u64_, self.push_offset)?;
         let push = mb.push_global()?;
         let payload = match self.payload {
@@ -158,7 +151,7 @@ impl Launcher {
         let void = mb.ty(Type::Void)?;
         let mut fb = mb.function(void)?;
         let base = fb.module().global_value(push)?;
-        let member = k32(&mut fb, field.index)?;
+        let member = fb.u32_value(field.index)?;
         let at = fb.access_chain(base, &[member])?;
         let address = fb.load(at, MemAccess::default())?;
         let mut counts = Vec::with_capacity(3);
@@ -166,7 +159,7 @@ impl Launcher {
             let at = match word {
                 0 => address,
                 word => {
-                    let offset = crate::memory::roots::k64(&mut fb, 4 * word)?;
+                    let offset = fb.u64_value(4 * word)?;
                     fb.binary(BinOp::IAdd, address, offset)?
                 }
             };
@@ -194,9 +187,9 @@ impl Launcher {
     /// fails.
     fn bounded(&self, fb: &mut FunctionBuilder<'_>, g: [Value; 3]) -> BResult<[Value; 3]> {
         let (count, total) = self.limits;
-        let one = k32(fb, 1)?;
+        let one = fb.u32_value(1)?;
         let [x, y, z] = g;
-        let total = k32(fb, total)?;
+        let total = fb.u32_value(total)?;
         let ny = fb.glsl(GlslOp::UMax, &[y, one])?;
         let room = fb.binary(BinOp::UDiv, total, ny)?;
         let mut all = fb.binary(BinOp::ULessThanEqual, x, room)?;
@@ -206,11 +199,11 @@ impl Launcher {
         let within = fb.binary(BinOp::ULessThanEqual, xy, room)?;
         all = fb.binary(BinOp::LogicalAnd, all, within)?;
         for (v, max) in g.into_iter().zip(count) {
-            let max = k32(fb, max)?;
+            let max = fb.u32_value(max)?;
             let within = fb.binary(BinOp::ULessThanEqual, v, max)?;
             all = fb.binary(BinOp::LogicalAnd, all, within)?;
         }
-        let zero = k32(fb, 0)?;
+        let zero = fb.u32_value(0)?;
         Ok([
             fb.select(all, x, zero)?,
             fb.select(all, y, zero)?,

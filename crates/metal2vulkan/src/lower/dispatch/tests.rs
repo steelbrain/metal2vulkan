@@ -81,12 +81,7 @@ fn module(dp: &DispatchPlan) -> TypedModule {
         .expect("resource");
     let push = if dp.multi_region {
         let v4 = mb.ty(Type::Vector { elem: u32_, len: 4 }).expect("uvec4");
-        let two = mb
-            .constant(Constant::Scalar {
-                ty: u32_,
-                bits: ConstBits(2),
-            })
-            .expect("2");
+        let two = mb.u32_const(2).expect("2");
         let arr = mb
             .ty(Type::Array {
                 elem: v4,

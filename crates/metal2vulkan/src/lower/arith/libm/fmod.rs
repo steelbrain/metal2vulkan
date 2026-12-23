@@ -25,7 +25,7 @@ use crate::lower::arith::libm::E;
 use crate::spirv::builder::constructs::{ArmEnd, ArmFn, LoopFn, LoopSpec};
 use crate::spirv::error::BResult;
 use crate::spirv::ids::Value;
-use crate::spirv::ir::{BinOp, MemAccess, Type, UnOp};
+use crate::spirv::ir::{BinOp, MemAccess, UnOp};
 
 /// The significand `M` and the biased exponent `E` (at least 1) of the magnitude bits `a` of a
 /// finite `float`.
@@ -117,10 +117,7 @@ pub(crate) fn fmod(e: &mut E<'_, '_>, x: Value, y: Value) -> BResult<Value> {
 
 /// `r 2^(8 steps) mod m` for `r` below `m`: a loop of `steps` iterations of `r = (r << 8) mod m`.
 fn steps_mod(e: &mut E<'_, '_>, r: Value, m: Value, steps: Value) -> BResult<Value> {
-    let ut = e.fb.module().ty(Type::Int {
-        width: 32,
-        signed: false,
-    })?;
+    let ut = e.fb.uint_ty(32)?;
     let rv = e.fb.local_var(ut, None)?;
     let rp = e.fb.var_ptr(rv)?;
     let iv = e.fb.local_var(ut, None)?;

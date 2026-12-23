@@ -88,7 +88,6 @@ use crate::lower::emit::EmitCx;
 use crate::lower::raytracing;
 use crate::lower::select::SelectCx;
 use crate::memory::handles;
-use crate::memory::leaf::k32;
 use crate::memory::provenance::{HandleClass, Repr};
 use crate::spirv::builder::FunctionBuilder;
 use crate::spirv::error::BResult;
@@ -897,8 +896,8 @@ fn zero_value(cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>, d: &DemoteTy) -
                 None => Err(cx.fail("a null fat pointer without a value")),
             }
         }
-        DemoteTy::HandleIndex => k32(fb, handles::NULL_HANDLE),
-        DemoteTy::ArenaOffset => k32(fb, 0),
+        DemoteTy::HandleIndex => fb.u32_value(handles::NULL_HANDLE),
+        DemoteTy::ArenaOffset => fb.u32_value(0),
         DemoteTy::Composite(parts)
             if parts.iter().any(|p| {
                 matches!(

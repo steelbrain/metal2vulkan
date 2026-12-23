@@ -30,7 +30,7 @@
 use crate::error::{Error, StageIoCause, Unsupported};
 use crate::lower::emit::EmitCx;
 use crate::lower::stage_io::fetch;
-use crate::memory::leaf::{self, k32, Leaf, WordMem};
+use crate::memory::leaf::{self, Leaf, WordMem};
 use crate::pipeline::interface::{
     AccessSet, BufferForm, BufferKind, BufferSlot, SlotInterface, Window,
 };
@@ -225,7 +225,7 @@ pub fn prepare_within(
     n: u32,
 ) -> BResult<SourceRead> {
     let Source { address, check } = source(cx, fb, buffer)?;
-    let zero = k32(fb, 0)?;
+    let zero = fb.u32_value(0)?;
     let m = fb.select(fits, m, zero)?;
     let read = address_read(cx, fb, address, m, (n, check))?;
     let inb = match read.inb {

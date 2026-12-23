@@ -464,13 +464,12 @@ pub fn add_to_fence_word(
     sem: Semantics,
 ) -> BResult<()> {
     let zero = cx.push_field(fb, PushField::ZeroAddress)?;
-    let offset = crate::lower::access::psb::k64(fb, SEQ_CST_FENCE_WORD)?;
+    let offset = fb.u64_value(SEQ_CST_FENCE_WORD)?;
     let address = fb.binary(BinOp::IAdd, zero, offset)?;
     let u32_ = fb.uint_ty(32)?;
     let word = fb.device_place(address, u32_)?;
     cx.fence_words.push(word);
-    let one = fb.u32_const(1)?;
-    let one = fb.module().const_value(one)?;
+    let one = fb.u32_value(1)?;
     fb.atomic(AtomicOp::IAdd, word, Scope::Device, sem, one)?;
     Ok(())
 }

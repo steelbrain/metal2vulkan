@@ -19,7 +19,7 @@ use crate::spirv::error::BResult;
 use crate::spirv::ids::Value as SValue;
 use crate::spirv::ir::BinOp;
 
-use super::bicubic::{scalar, value, Tap, Tys};
+use super::bicubic::{Tap, Tys};
 
 /// The census words a runtime sampler's emulation adds once per sample: the word's filter test and
 /// each axis's mode test (`reaches_word`), each axis's mode and the coordinates' extraction, the
@@ -61,7 +61,6 @@ pub(super) fn merged(
         let both = fb.binary(BinOp::LogicalEqual, x, y)?;
         same = fb.binary(BinOp::LogicalAnd, same, both)?;
     }
-    let zero = scalar(fb, t.u32_, 0)?;
-    let zero = value(fb, zero)?;
+    let zero = fb.scalar_value(t.u32_, 0)?;
     fb.select(same, zero, k)
 }

@@ -52,7 +52,7 @@ use crate::spirv::builder::constructs::{ArmEnd, ArmFn, LoopCtx, LoopFn, LoopSpec
 use crate::spirv::builder::FunctionBuilder;
 use crate::spirv::error::{BResult, BuildError, ControlRule};
 use crate::spirv::ids::{Value, VarId};
-use crate::spirv::ir::{BinOp, ConstBits, Constant, MemAccess, Type, UnOp, Unrolling};
+use crate::spirv::ir::{BinOp, MemAccess, Type, UnOp, Unrolling};
 
 use super::super::tree::{Stmt, StmtId, StructTree};
 
@@ -202,11 +202,7 @@ struct W<'f> {
 
 impl W<'_> {
     fn konst(&self, fb: &mut FunctionBuilder<'_>, v: bool) -> BResult<Value> {
-        let c = fb.module().constant(Constant::Scalar {
-            ty: self.bool_ty,
-            bits: ConstBits(u64::from(v)),
-        })?;
-        fb.module().const_value(c)
+        fb.scalar_value(self.bool_ty, u64::from(v))
     }
 
     fn load(&self, fb: &mut FunctionBuilder<'_>, v: VarId) -> BResult<Value> {
@@ -680,11 +676,7 @@ fn matches<E: CodeEmitter>(
         Some(h) => fb.unary(UnOp::LogicalNot, h)?,
         None => {
             let b = fb.module().ty(Type::Bool)?;
-            let c = fb.module().constant(Constant::Scalar {
-                ty: b,
-                bits: ConstBits(1),
-            })?;
-            fb.module().const_value(c)?
+            fb.scalar_value(b, 1)?
         }
     };
     out.push((none, default));

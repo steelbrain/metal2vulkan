@@ -127,7 +127,7 @@ use crate::memory::alloca::{self, DynLevel, Init, Shape, Step, TypedPath, TypedT
 use crate::memory::arena::{self, Arena, ArenaDecl, ArenaMem, TgDecl, TgShape, TgWords};
 use crate::memory::contain;
 use crate::memory::fragment;
-use crate::memory::leaf::{self, k32, Leaf, WordOps};
+use crate::memory::leaf::{self, Leaf, WordOps};
 use crate::memory::plan::{ArenaObject, FlatShared};
 use crate::memory::provenance::{map_entry_bytes, ConstForm, OffsetRange, PrivForm, Repr, Root};
 use crate::pipeline::facts::RuntimeFact;
@@ -1222,7 +1222,7 @@ pub fn param_value(
     b: &ParamBinding,
 ) -> BResult<SValue> {
     if let ParamRole::Payload { .. } = b.role {
-        return k32(fb, 0);
+        return fb.u32_value(0);
     }
     let off = cx
         .decl
@@ -1244,14 +1244,8 @@ pub fn param_value(
 /// where the plan's threadgroup memory is `zeroed`.
 fn declare_typed(mb: &mut ModuleBuilder, o: &TypedObject, zeroed: bool) -> BResult<GlobalId> {
     let (elem, types) = alloca::spirv_types(mb, &o.ty)?;
-    let u32_ = mb.ty(SType::Int {
-        width: 32,
-        signed: false,
-    })?;
-    let len = mb.constant(Constant::Scalar {
-        ty: u32_,
-        bits: ConstBits(u64::from(o.count)),
-    })?;
+    let u32_ = mb.uint_ty(32)?;
+    let len = mb.scalar_const(u32_, u64::from(o.count))?;
     let ty = mb.ty(SType::Array {
         elem,
         len,
@@ -1991,7 +1985,7 @@ pub(super) fn words_decl(cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>) -> B
 fn ptr_value(cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>, p: LocalPtr) -> BResult<SValue> {
     match p {
         LocalPtr::Value(v) => cx.operand(fb, v),
-        LocalPtr::Offset(o) => k32(fb, o),
+        LocalPtr::Offset(o) => fb.u32_value(o),
     }
 }
 
@@ -2073,7 +2067,7 @@ pub(super) fn emit_access_at(
     }
     match stored {
         None => {
-            let zero = k32(fb, 0)?;
+            let zero = fb.u32_value(0)?;
             let at = fb.select(inb, off, zero)?;
             let v = leaf::load(fb, &mut mem, &leaf, at)?;
             leaf::contained(fb, &leaf, inb, v).map(Some)
@@ -2155,7 +2149,7 @@ fn float_words(
     if !leaf.float_words() || a.contained {
         return Err(cx.fail("an access of another shape, or contained, in an arena of float words"));
     }
-    let two = k32(fb, 2)?;
+    let two = fb.u32_value(2)?;
     let first = fb.binary(BinOp::ShiftRightLogical, off, two)?;
     let Some(global) = decl.global else {
         return Err(cx.fail("an arena of float words without its array"));
@@ -2167,7 +2161,7 @@ fn float_words(
         let at = match j {
             0 => first,
             _ => {
-                let j = k32(fb, j)?;
+                let j = fb.u32_value(j)?;
                 fb.binary(BinOp::IAdd, first, j)?
             }
         };
@@ -2201,7 +2195,7 @@ fn flat_leaf(cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>, fi: &FlatIndex) 
         let x = match per {
             1 => x,
             p => {
-                let k = k32(fb, p)?;
+                let k = fb.u32_value(p)?;
                 fb.binary(BinOp::IMul, x, k)?
             }
         };
@@ -2216,7 +2210,7 @@ fn flat_leaf(cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>, fi: &FlatIndex) 
     match fi.leaf {
         0 => Ok(sum),
         c => {
-            let k = k32(fb, c)?;
+            let k = fb.u32_value(c)?;
             fb.binary(BinOp::IAdd, sum, k)
         }
     }
@@ -2249,7 +2243,7 @@ fn chain_indices(
     for step in &a.path.steps {
         let d = match step {
             Step::Const(i) => {
-                out.push(k32(fb, *i)?);
+                out.push(fb.u32_value(*i)?);
                 continue;
             }
             Step::Dyn(d) => *d,
@@ -2275,17 +2269,17 @@ fn chain_indices(
                 let rel = if d.start == 0 {
                     off
                 } else {
-                    let s = k32(fb, d.start)?;
+                    let s = fb.u32_value(d.start)?;
                     fb.binary(BinOp::ISub, off, s)?
                 };
                 let idx = match (d.stride.is_power_of_two(), d.stride.trailing_zeros()) {
                     (true, 0) => rel,
                     (true, sh) => {
-                        let sh = k32(fb, sh)?;
+                        let sh = fb.u32_value(sh)?;
                         fb.binary(BinOp::ShiftRightLogical, rel, sh)?
                     }
                     (false, _) => {
-                        let s = k32(fb, d.stride)?;
+                        let s = fb.u32_value(d.stride)?;
                         fb.binary(BinOp::UDiv, rel, s)?
                     }
                 };
@@ -2293,10 +2287,10 @@ fn chain_indices(
                 rem = if seen == levels {
                     None
                 } else if d.stride.is_power_of_two() {
-                    let m = k32(fb, d.stride - 1)?;
+                    let m = fb.u32_value(d.stride - 1)?;
                     Some(fb.binary(BinOp::BitwiseAnd, rel, m)?)
                 } else {
-                    let s = k32(fb, d.stride)?;
+                    let s = fb.u32_value(d.stride)?;
                     Some(fb.binary(BinOp::UMod, rel, s)?)
                 };
                 idx
@@ -2308,23 +2302,23 @@ fn chain_indices(
         }
         if a.sunk() {
             // The flat object's leaf, or the sink leaf past them, for a load as for a store.
-            let len = k32(fb, d.len)?;
+            let len = fb.u32_value(d.len)?;
             out.push(fb.glsl(GlslOp::UMin, &[idx, len])?);
             continue;
         }
         if !checked {
-            let last = k32(fb, d.len.saturating_sub(1))?;
+            let last = fb.u32_value(d.len.saturating_sub(1))?;
             out.push(fb.glsl(GlslOp::UMin, &[idx, last])?);
             continue;
         }
-        let len = k32(fb, d.len)?;
+        let len = fb.u32_value(d.len)?;
         let in_range = fb.binary(BinOp::ULessThan, idx, len)?;
         ok = Some(match ok {
             None => in_range,
             Some(all) => fb.binary(BinOp::LogicalAnd, all, in_range)?,
         });
         out.push(if load {
-            let zero = k32(fb, 0)?;
+            let zero = fb.u32_value(0)?;
             fb.select(in_range, idx, zero)?
         } else {
             idx
@@ -2357,7 +2351,7 @@ fn emit_typed(
     let (mut idx, ok) = chain_indices(cx, fb, a, stored.is_none())?;
     // One held element of a matrix's fragment is that lane of it.
     if let Some(alloca::FragmentPart::Lane(i)) = a.part {
-        idx.push(k32(fb, i)?);
+        idx.push(fb.u32_value(i)?);
     }
     let base = fb.module().global_value(g)?;
     let plain = MemAccess {
@@ -2469,7 +2463,7 @@ pub fn emit(
     s: &LocalStrategy,
 ) -> BResult<()> {
     let r = match s {
-        LocalStrategy::Alloca { offset, .. } => k32(fb, *offset)?,
+        LocalStrategy::Alloca { offset, .. } => fb.u32_value(*offset)?,
         LocalStrategy::Gep {
             base,
             konst,
@@ -2479,7 +2473,7 @@ pub fn emit(
         } => {
             let mut off = ptr_value(cx, fb, *base)?;
             if *konst != 0 {
-                let c = k32(fb, *konst)?;
+                let c = fb.u32_value(*konst)?;
                 off = fb.binary(BinOp::IAdd, off, c)?;
             }
             let mut inside = None;
@@ -2487,7 +2481,7 @@ pub fn emit(
                 let x = cx.operand(fb, *v)?;
                 let mut x = index_u32(fb, x, *form)?;
                 if let Some(limit) = limits.as_ref().and_then(|l| l.get(k)) {
-                    let l = k32(fb, *limit)?;
+                    let l = fb.u32_value(*limit)?;
                     let fits = fb.binary(BinOp::ULessThanEqual, x, l)?;
                     inside = Some(match inside {
                         None => fits,
@@ -2495,7 +2489,7 @@ pub fn emit(
                     });
                 }
                 if *stride != 1 {
-                    let s = k32(fb, *stride)?;
+                    let s = fb.u32_value(*stride)?;
                     x = fb.binary(BinOp::IMul, x, s)?;
                 }
                 off = fb.binary(BinOp::IAdd, off, x)?;
@@ -2504,7 +2498,7 @@ pub fn emit(
             // containment check makes it a zero load or no store.
             match inside {
                 Some(inside) => {
-                    let sink = k32(fb, u32::MAX)?;
+                    let sink = fb.u32_value(u32::MAX)?;
                     fb.select(inside, off, sink)?
                 }
                 None => off,
@@ -2524,11 +2518,7 @@ pub fn emit(
         }
         LocalStrategy::NullCompare { result, .. } => {
             let ty = fb.module().ty(SType::Bool)?;
-            let c = fb.module().constant(Constant::Scalar {
-                ty,
-                bits: ConstBits(u64::from(*result)),
-            })?;
-            fb.module().const_value(c)?
+            fb.scalar_value(ty, u64::from(*result))?
         }
         LocalStrategy::Load(a) => match emit_access(cx, fb, a, None)? {
             Some(v) => v,

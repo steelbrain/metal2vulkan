@@ -31,7 +31,7 @@ use crate::error::{Error, InternalError, InternalKind};
 use crate::lower::emit::{EmitCx, SlotMemo};
 use crate::lower::select::SelectCx;
 use crate::lower::strategy::Strategy;
-use crate::memory::leaf::{self, k32, u32_op, Path};
+use crate::memory::leaf::{self, u32_op, Path};
 use crate::spirv::builder::FunctionBuilder;
 use crate::spirv::error::BResult;
 use crate::spirv::ids::{TypeId, Value as SValue};
@@ -242,7 +242,7 @@ pub(super) fn emit(
         });
     }
     if let (Path::OneWord, Some(w)) = (a.leaf.path, words.first_mut()) {
-        let shift = k32(fb, 8 * (at % 4))?;
+        let shift = fb.u32_value(8 * (at % 4))?;
         *w = u32_op(fb, BinOp::ShiftRightLogical, *w, shift)?;
     }
     leaf::value_of(fb, &a.leaf, &words)
@@ -296,7 +296,7 @@ fn load(
     let one = g.units.len() == 1;
     // A lone unit lies at its first word's address; more at the first unit's.
     let first = if one { g.extent(0).0 } else { 0 };
-    let off = k32(fb, 4 * (g.first * UNIT + first))?;
+    let off = fb.u32_value(4 * (g.first * UNIT + first))?;
     let bytes = 4 * UNIT * g.units.len() as u32;
     let Mem::Psb(mem) = prepare(cx, fb, t, off, (bytes, true), false)?.mem else {
         return Err(cx.fail("a joined load of a slot's view"));
@@ -334,7 +334,7 @@ fn load(
     for k in 0..g.units.len() {
         let mut read: Vec<(SValue, u32)> = Vec::new();
         for (at, n) in members(g.extent(k)) {
-            let i = k32(fb, member)?;
+            let i = fb.u32_value(member)?;
             let p = fb.access_chain(place, &[i])?;
             read.push((mem.load_place(fb, p, held.min(alignment(at)))?, n));
             member += 1;

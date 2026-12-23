@@ -94,7 +94,7 @@ use crate::metal::SamplerAddressMode;
 use crate::spirv::builder::FunctionBuilder;
 use crate::spirv::error::BResult;
 use crate::spirv::ids::Value as SValue;
-use crate::spirv::ir::{BinOp, ConstBits, Constant, ConvOp, GlslOp, Type as SType};
+use crate::spirv::ir::{BinOp, ConvOp, GlslOp};
 
 use super::bicubic::TapAddress;
 
@@ -103,20 +103,6 @@ use super::bicubic::TapAddress;
 /// product, and the ties' twelve integer instructions, with their constants (186 words on a
 /// mirrored axis). Every estimate that emits a position adds it per axis.
 pub const POSITION_WORDS: u32 = 200;
-
-fn f32_const(fb: &mut FunctionBuilder<'_>, x: f32) -> BResult<SValue> {
-    let ty = fb.module().ty(SType::Float { width: 32 })?;
-    let c = fb.module().constant(Constant::Scalar {
-        ty,
-        bits: ConstBits(u64::from(x.to_bits())),
-    })?;
-    fb.module().const_value(c)
-}
-
-fn u32_const(fb: &mut FunctionBuilder<'_>, x: u32) -> BResult<SValue> {
-    let c = fb.u32_const(x)?;
-    fb.module().const_value(c)
-}
 
 /// The census words of [`offset_dropped`] and of a footprint's placement of the offset by it: the
 /// subtractions, the comparisons, the mask and their conjunction, the select, and their constants,
@@ -134,21 +120,21 @@ pub fn offset_dropped(
     base: Option<SValue>,
 ) -> BResult<SValue> {
     let Some(base) = base else {
-        let three = u32_const(fb, 3)?;
-        let four = u32_const(fb, 4)?;
+        let three = fb.u32_value(3)?;
+        let four = fb.u32_value(4)?;
         let t = fb.binary(BinOp::ISub, n, three)?;
         let small = fb.binary(BinOp::ULessThanEqual, t, four)?;
         let odd_one = fb.binary(BinOp::INotEqual, n, four)?;
         return fb.binary(BinOp::LogicalAnd, small, odd_one);
     };
-    let two = u32_const(fb, 2)?;
-    let five = u32_const(fb, 5)?;
+    let two = fb.u32_value(2)?;
+    let five = fb.u32_value(5)?;
     let t = fb.binary(BinOp::ISub, n, two)?;
     let small = fb.binary(BinOp::ULessThanEqual, t, five)?;
-    let one = u32_const(fb, 1)?;
+    let one = fb.u32_value(1)?;
     let below = fb.binary(BinOp::ISub, base, one)?;
     let mask = fb.binary(BinOp::BitwiseAnd, base, below)?;
-    let zero = u32_const(fb, 0)?;
+    let zero = fb.u32_value(0)?;
     let uneven = fb.binary(BinOp::INotEqual, mask, zero)?;
     fb.binary(BinOp::LogicalAnd, small, uneven)
 }
@@ -161,8 +147,8 @@ pub fn position(
     n: SValue,
     address: TapAddress,
 ) -> BResult<(SValue, SValue)> {
-    let one = u32_const(fb, 1)?;
-    let zero = u32_const(fb, 0)?;
+    let one = fb.u32_value(1)?;
+    let zero = fb.u32_value(0)?;
     // The wrap into one period, in `f32`, its subtraction rounded up, or down at a power-of-two
     // size.
     let u = match address {
@@ -199,13 +185,13 @@ pub fn position_by_mode(
     n: SValue,
     mode: SValue,
 ) -> BResult<(SValue, SValue)> {
-    let one = u32_const(fb, 1)?;
-    let zero = u32_const(fb, 0)?;
+    let one = fb.u32_value(1)?;
+    let zero = fb.u32_value(0)?;
     let fl = fb.glsl(GlslOp::Floor, &[u])?;
     let twice = mirror_start(fb, u)?;
-    let none = f32_const(fb, 0.0)?;
-    let repeat = u32_const(fb, SamplerAddressMode::Repeat.as_raw())?;
-    let mirror = u32_const(fb, SamplerAddressMode::MirrorRepeat.as_raw())?;
+    let none = fb.f32_value(0.0)?;
+    let repeat = fb.u32_value(SamplerAddressMode::Repeat.as_raw())?;
+    let mirror = fb.u32_value(SamplerAddressMode::MirrorRepeat.as_raw())?;
     let repeats = fb.binary(BinOp::IEqual, mode, repeat)?;
     let mirrors = fb.binary(BinOp::IEqual, mode, mirror)?;
     let k = fb.select(mirrors, twice, none)?;
@@ -216,7 +202,7 @@ pub fn position_by_mode(
 
 /// The start `2 floor(u / 2)` of a mirrored axis's period of two around `u` (an `f32`).
 fn mirror_start(fb: &mut FunctionBuilder<'_>, u: SValue) -> BResult<SValue> {
-    let half = f32_const(fb, 0.5)?;
+    let half = fb.f32_value(0.5)?;
     let h = fb.binary(BinOp::FMul, u, half)?;
     let fl = fb.glsl(GlslOp::Floor, &[h])?;
     fb.binary(BinOp::FAdd, fl, fl)
@@ -231,11 +217,8 @@ fn scale(
     n: SValue,
     (one, zero): (SValue, SValue),
 ) -> BResult<(SValue, SValue)> {
-    let f = fb.module().ty(SType::Float { width: 32 })?;
-    let w = fb.module().ty(SType::Int {
-        width: 32,
-        signed: false,
-    })?;
+    let f = fb.f32_ty()?;
+    let w = fb.uint_ty(32)?;
     let nf = fb.convert(ConvOp::ConvertUToF, n, f)?;
     // The product rounded to nearest even, on its own (in the profile's form, never fused into what
     // follows).
@@ -244,14 +227,14 @@ fn scale(
     let bu = fb.convert(ConvOp::Bitcast, u, w)?;
     let bp = fb.convert(ConvOp::Bitcast, p, w)?;
     let lo = fb.binary(BinOp::IMul, bu, n)?;
-    let k23 = u32_const(fb, 23)?;
+    let k23 = fb.u32_value(23)?;
     let eu = fb.binary(BinOp::ShiftRightLogical, bu, k23)?;
     let ep = fb.binary(BinOp::ShiftRightLogical, bp, k23)?;
     let s = fb.binary(BinOp::ISub, ep, eu)?;
-    let k31 = u32_const(fb, 31)?;
+    let k31 = fb.u32_value(31)?;
     let sh = fb.binary(BinOp::ISub, k31, s)?;
     let top = fb.binary(BinOp::ShiftLeftLogical, lo, sh)?;
-    let tie_bits = u32_const(fb, 0x4000_0000)?;
+    let tie_bits = fb.u32_value(0x4000_0000)?;
     let tie = fb.binary(BinOp::IEqual, top, tie_bits)?;
     let up = fb.select(tie, one, zero)?;
     let bx = fb.binary(BinOp::IAdd, bp, up)?;
@@ -275,17 +258,14 @@ fn wrap(
     n: SValue,
     (one, zero): (SValue, SValue),
 ) -> BResult<SValue> {
-    let f = fb.module().ty(SType::Float { width: 32 })?;
-    let w = fb.module().ty(SType::Int {
-        width: 32,
-        signed: false,
-    })?;
+    let f = fb.f32_ty()?;
+    let w = fb.uint_ty(32)?;
     let s = fb.binary_no_contraction(BinOp::FSub, u, k)?;
     let z = fb.binary_no_contraction(BinOp::FAdd, s, k)?;
     let below = fb.binary(BinOp::FOrdLessThan, z, u)?;
     let above = fb.binary(BinOp::FOrdLessThan, u, z)?;
     let up = fb.select(below, one, zero)?;
-    let minus_one = u32_const(fb, u32::MAX)?;
+    let minus_one = fb.u32_value(u32::MAX)?;
     let down = fb.select(above, minus_one, zero)?;
     // A power of two, `n & (n - 1) == 0`, wraps exactly (module docs).
     let m = fb.binary(BinOp::ISub, n, one)?;

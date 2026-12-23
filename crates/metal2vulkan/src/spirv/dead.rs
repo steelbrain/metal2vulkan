@@ -1053,10 +1053,7 @@ mod tests {
     }
 
     fn buffer(b: &mut ModuleBuilder) -> BResult<GlobalId> {
-        let u32_ = b.ty(Type::Int {
-            width: 32,
-            signed: false,
-        })?;
+        let u32_ = b.uint_ty(32)?;
         let rta = b.ty(Type::RuntimeArray {
             elem: u32_,
             stride: Some(4),
@@ -1070,8 +1067,7 @@ mod tests {
     }
 
     fn k(fb: &mut FunctionBuilder<'_>, v: u32) -> BResult<Value> {
-        let c = fb.u32_const(v)?;
-        fb.module().const_value(c)
+        fb.u32_value(v)
     }
 
     fn word(fb: &mut FunctionBuilder<'_>, buf: GlobalId, i: u32) -> BResult<Value> {
@@ -1086,10 +1082,7 @@ mod tests {
         let mut b = ModuleBuilder::new();
         let buf = buffer(&mut b)?;
         let void = b.ty(Type::Void)?;
-        let u32_ = b.ty(Type::Int {
-            width: 32,
-            signed: false,
-        })?;
+        let u32_ = b.uint_ty(32)?;
         let mut fb = b.function(void)?;
         let p0 = word(&mut fb, buf, 0)?;
         let w0 = fb.load(p0, MemAccess::default())?;
@@ -1175,18 +1168,10 @@ mod tests {
         let mut b = ModuleBuilder::new();
         let buf = buffer(&mut b)?;
         let void = b.ty(Type::Void)?;
-        let u32_ = b.ty(Type::Int {
-            width: 32,
-            signed: false,
-        })?;
-        let f32_ = b.ty(Type::Float { width: 32 })?;
+        let u32_ = b.uint_ty(32)?;
+        let f32_ = b.f32_ty()?;
         let v2 = b.ty(Type::Vector { elem: f32_, len: 2 })?;
-        let scalar = |b: &mut ModuleBuilder, x: f32| {
-            b.constant(Constant::Scalar {
-                ty: f32_,
-                bits: crate::spirv::ir::ConstBits(u64::from(x.to_bits())),
-            })
-        };
+        let scalar = |b: &mut ModuleBuilder, x: f32| b.scalar_const(f32_, u64::from(x.to_bits()));
         let (ka, kb, kc) = (
             scalar(&mut b, 1.5)?,
             scalar(&mut b, 2.5)?,
@@ -1201,23 +1186,14 @@ mod tests {
             parts: [kc, kc].into(),
         })?;
         let null = b.constant(Constant::Null { ty: v2 })?;
-        let int = b.constant(Constant::Scalar {
-            ty: u32_,
-            bits: crate::spirv::ir::ConstBits(77),
-        })?;
-        let len = b.constant(Constant::Scalar {
-            ty: u32_,
-            bits: crate::spirv::ir::ConstBits(5),
-        })?;
+        let int = b.scalar_const(u32_, 77)?;
+        let len = b.scalar_const(u32_, 5)?;
         b.ty(Type::Array {
             elem: u32_,
             len,
             stride: None,
         })?;
-        let kept_len = b.constant(Constant::Scalar {
-            ty: u32_,
-            bits: crate::spirv::ir::ConstBits(4),
-        })?;
+        let kept_len = b.scalar_const(u32_, 4)?;
         let kept_array = b.ty(Type::Array {
             elem: u32_,
             len: kept_len,
@@ -1341,10 +1317,7 @@ mod tests {
         let mut b = ModuleBuilder::new();
         let buf = buffer(&mut b)?;
         let void = b.ty(Type::Void)?;
-        let u32_ = b.ty(Type::Int {
-            width: 32,
-            signed: false,
-        })?;
+        let u32_ = b.uint_ty(32)?;
         let mut fb = b.function(void)?;
         let p0 = word(&mut fb, buf, 0)?;
         let w0 = fb.load(p0, MemAccess::default())?;
@@ -1470,12 +1443,8 @@ mod tests {
 
     /// A float constant `x` in the module of `fb`, as a value.
     fn kf(fb: &mut FunctionBuilder<'_>, x: f32) -> BResult<Value> {
-        let f32_ = fb.module().ty(Type::Float { width: 32 })?;
-        let c = fb.module().constant(Constant::Scalar {
-            ty: f32_,
-            bits: crate::spirv::ir::ConstBits(u64::from(x.to_bits())),
-        })?;
-        fb.module().const_value(c)
+        let f32_ = fb.f32_ty()?;
+        fb.scalar_value(f32_, u64::from(x.to_bits()))
     }
 
     /// A kernel over two pure routines, `r(x) = x * 2` and `s(x, y) = r(x) + y + 3`: it calls
@@ -1485,11 +1454,8 @@ mod tests {
         let mut b = ModuleBuilder::new();
         let buf = buffer(&mut b)?;
         let void = b.ty(Type::Void)?;
-        let u32_ = b.ty(Type::Int {
-            width: 32,
-            signed: false,
-        })?;
-        let f32_ = b.ty(Type::Float { width: 32 })?;
+        let u32_ = b.uint_ty(32)?;
+        let f32_ = b.f32_ty()?;
         let mut fb = b.function(f32_)?;
         let x = fb.param(f32_)?;
         let two = kf(&mut fb, 2.0)?;
@@ -1599,14 +1565,8 @@ mod tests {
         let mut b = ModuleBuilder::new();
         let buf = buffer(&mut b)?;
         let void = b.ty(Type::Void)?;
-        let u32_ = b.ty(Type::Int {
-            width: 32,
-            signed: false,
-        })?;
-        let u64_ = b.ty(Type::Int {
-            width: 64,
-            signed: false,
-        })?;
+        let u32_ = b.uint_ty(32)?;
+        let u64_ = b.uint_ty(64)?;
         let pair = b.ty(Type::Struct {
             members: [u32_, u32_].into(),
             layout: None,
@@ -1688,12 +1648,7 @@ mod tests {
         let mut b = ModuleBuilder::new();
         let buf = buffer(&mut b).expect("buffer");
         let void = b.ty(Type::Void).expect("void");
-        let u32_ = b
-            .ty(Type::Int {
-                width: 32,
-                signed: false,
-            })
-            .expect("u32");
+        let u32_ = b.uint_ty(32).expect("u32");
         let build = |b: &mut ModuleBuilder| -> BResult<()> {
             let mut fb = b.function(u32_)?;
             let x = fb.param(u32_)?;

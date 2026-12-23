@@ -125,10 +125,7 @@ pub(super) fn pixel(
     let frag = stage_io::object_global(cx, coord)?;
     let frag = fb.module().global_value(frag)?;
     let frag = fb.load(frag, MemAccess::default())?;
-    let u32_ = fb.module().ty(SType::Int {
-        width: 32,
-        signed: false,
-    })?;
+    let u32_ = fb.uint_ty(32)?;
     let fx = fb.composite_extract(frag, &[0])?;
     let fy = fb.composite_extract(frag, &[1])?;
     let x = fb.convert(ConvOp::ConvertFToU, fx, u32_)?;

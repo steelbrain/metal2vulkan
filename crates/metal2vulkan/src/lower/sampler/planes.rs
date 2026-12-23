@@ -132,10 +132,7 @@ fn sampler_flags(
     const BORDER: [M; 2] = [M::ClampToZero, M::ClampToBorderColor];
     let [s_shift, t_shift, _] = SamplerWord::ADDRESS_SHIFT;
     let white = SamplerBorderColor::OpaqueWhite.as_raw();
-    let k = |fb: &mut FunctionBuilder<'_>, v: u32| -> BResult<SValue> {
-        let c = fb.u32_const(v)?;
-        fb.module().const_value(c)
-    };
+    let k = |fb: &mut FunctionBuilder<'_>, v: u32| -> BResult<SValue> { fb.u32_value(v) };
     match sampler_word(cx, fb, s)? {
         Word::Known(w) => {
             let axis = |fb: &mut FunctionBuilder<'_>, shift: u32| -> BResult<Axis> {
@@ -222,8 +219,7 @@ pub(super) fn fetched(
     // `RGB10A8_2P_XR10`'s alpha: its plane's texel at the fetched one, of the base level.
     let plane = move |cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>| {
         let chroma = planes::chroma_image(cx, fb, bound)?;
-        let zero = fb.u32_const(0)?;
-        let zero = fb.module().const_value(zero)?;
+        let zero = fb.u32_value(0)?;
         let base = ImageOperands {
             lod: Some(zero),
             ..ImageOperands::default()

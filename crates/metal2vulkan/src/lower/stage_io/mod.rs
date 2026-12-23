@@ -150,7 +150,6 @@ use crate::error::{Error, StageIoCause, Unsupported};
 use crate::lower::arith::{narrow, ops, FloatFmt, Form, Held};
 use crate::lower::emit::EmitCx;
 use crate::lower::select::{Plan, SelectCx};
-use crate::memory::leaf::k32;
 use crate::pipeline::stage_io::{IoNumeric, StageIo};
 use crate::pipeline::sym::{PushField, SpecKey, Stage, VaryingKey};
 use crate::spirv::builder::constructs::{ArmEnd, ArmFn, KillForm};
@@ -158,8 +157,7 @@ use crate::spirv::builder::{FunctionBuilder, ModuleBuilder};
 use crate::spirv::error::BResult;
 use crate::spirv::ids::{GlobalId, TypeId, Value as SValue};
 use crate::spirv::ir::{
-    BinOp, ConstBits, Constant, ConvOp, ExecMode, IoDecor, IoDir, MemAccess, StorageClass,
-    Type as SType,
+    BinOp, ConstBits, ConvOp, ExecMode, IoDecor, IoDir, MemAccess, StorageClass, Type as SType,
 };
 
 pub(crate) use plan::{
@@ -885,8 +883,7 @@ fn pointer(cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>, link: &Link) -> BR
     match link.place {
         Place::Whole | Place::Weights { .. } => Ok(base),
         Place::Element0 | Place::Spread(_) => {
-            let zero = fb.u32_const(0)?;
-            let zero = fb.module().const_value(zero)?;
+            let zero = fb.u32_value(0)?;
             fb.access_chain(base, &[zero])
         }
     }
@@ -1000,7 +997,7 @@ fn one_less_sum(fb: &mut FunctionBuilder<'_>, x: SValue, y: SValue) -> BResult<S
 /// first two weights: those, and
 /// `1 - (x + y)` as the third, Metal's (`plan::input_builtin`).
 fn weights(fb: &mut FunctionBuilder<'_>, x: SValue) -> BResult<SValue> {
-    let f32_ty = fb.module().ty(SType::Float { width: 32 })?;
+    let f32_ty = fb.f32_ty()?;
     let ty = fb.module().ty(SType::Vector {
         elem: f32_ty,
         len: 3,
@@ -1084,17 +1081,14 @@ fn indirect_range(
             fb.binary(BinOp::IAdd, sequence, base)?
         }
     };
-    let u32_ = fb.module().ty(SType::Int {
-        width: 32,
-        signed: false,
-    })?;
+    let u32_ = fb.uint_ty(32)?;
     let read = MemAccess {
         aligned: Some(4),
         ..MemAccess::default()
     };
     let at = fb.device_place_read_only(range, u32_)?;
     let location = fb.load(at, read)?;
-    let four = crate::memory::roots::k64(fb, 4)?;
+    let four = fb.u64_value(4)?;
     let next = fb.binary(BinOp::IAdd, range, four)?;
     let at = fb.device_place_read_only(next, u32_)?;
     let length = fb.load(at, read)?;
@@ -1106,13 +1100,10 @@ fn indirect_range(
     };
     let leave: ArmFn<'_, ()> = Box::new(move |fb, _| {
         if let Some(g) = position {
-            let f32_ = fb.module().ty(SType::Float { width: 32 })?;
+            let f32_ = fb.f32_ty()?;
             let mut lanes = [None; 4];
             for (lane, x) in lanes.iter_mut().zip([2.0f32, 2.0, 2.0, 1.0]) {
-                let c = fb.module().constant(Constant::Scalar {
-                    ty: f32_,
-                    bits: ConstBits(u64::from(x.to_bits())),
-                })?;
+                let c = fb.module().scalar_const(f32_, u64::from(x.to_bits()))?;
                 *lane = Some(fb.module().const_value(c)?);
             }
             let vec4 = fb.module().ty(SType::Vector { elem: f32_, len: 4 })?;
@@ -1255,8 +1246,7 @@ pub fn coverage_in(cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>, i: usize) 
     }
     let g = global(cx, i)?;
     let base = fb.module().global_value(g)?;
-    let zero = fb.u32_const(0)?;
-    let zero = fb.module().const_value(zero)?;
+    let zero = fb.u32_value(0)?;
     let word = fb.access_chain(base, &[zero])?;
     fb.load(word, MemAccess::default())
 }
@@ -1397,13 +1387,10 @@ pub fn interpolate(
         }
         InterpolantAt::Sample(index) => {
             let i = cx.operand(fb, index)?;
-            let u32_ = fb.module().ty(SType::Int {
-                width: 32,
-                signed: false,
-            })?;
+            let u32_ = fb.uint_ty(32)?;
             let count = fb.module().spec(SpecKey::SampleCount, u32_, ConstBits(1))?;
             let count = fb.module().const_value(count)?;
-            let one = k32(fb, 1)?;
+            let one = fb.u32_value(1)?;
             let mask = fb.binary(BinOp::ISub, count, one)?;
             let s = fb.binary(BinOp::BitwiseAnd, i, mask)?;
             let p = pointer(cx, fb, &link)?;
@@ -1472,10 +1459,7 @@ fn at_loop_sample(
 
 /// The sample count of the pipeline (`SpecKey::SampleCount`), a `u32`.
 fn sample_count(fb: &mut FunctionBuilder<'_>) -> BResult<SValue> {
-    let u32_ = fb.module().ty(SType::Int {
-        width: 32,
-        signed: false,
-    })?;
+    let u32_ = fb.uint_ty(32)?;
     let count = fb.module().spec(SpecKey::SampleCount, u32_, ConstBits(1))?;
     fb.module().const_value(count)
 }
@@ -1490,7 +1474,7 @@ fn store_every_sample(
     end_first: bool,
 ) -> BResult<()> {
     for k in 0..n {
-        let at = k32(fb, k)?;
+        let at = fb.u32_value(k)?;
         let read = move |fb: &mut FunctionBuilder<'_>| -> BResult<()> {
             let x = fb.glsl(crate::spirv::ir::GlslOp::InterpolateAtSample, &[var, at])?;
             let element = fb.access_chain(array, &[at])?;
@@ -1627,13 +1611,10 @@ pub fn interpolate_at_every_sample(
         )));
     };
     let i = cx.operand(fb, index)?;
-    let u32_ = fb.module().ty(SType::Int {
-        width: 32,
-        signed: false,
-    })?;
+    let u32_ = fb.uint_ty(32)?;
     let count = fb.module().spec(SpecKey::SampleCount, u32_, ConstBits(1))?;
     let count = fb.module().const_value(count)?;
-    let one = k32(fb, 1)?;
+    let one = fb.u32_value(1)?;
     let mask = fb.binary(BinOp::ISub, count, one)?;
     let s = fb.binary(BinOp::BitwiseAnd, i, mask)?;
     let array = fb.module().global_value(array)?;
@@ -1647,10 +1628,7 @@ pub fn interpolate_at_every_sample(
 /// to the encoder's count. The count is at most 8 (Metal's largest), so a `ushort` holds it; the
 /// mask keeps the narrow representation whatever the value.
 pub(crate) fn amplification_count(fb: &mut FunctionBuilder<'_>, form: Form) -> BResult<SValue> {
-    let u32_ = fb.module().ty(SType::Int {
-        width: 32,
-        signed: false,
-    })?;
+    let u32_ = fb.uint_ty(32)?;
     let c = fb
         .module()
         .spec(SpecKey::AmplificationCount, u32_, ConstBits(1))?;
@@ -1661,15 +1639,8 @@ pub(crate) fn amplification_count(fb: &mut FunctionBuilder<'_>, form: Form) -> B
 /// `[[amplification_id]]` of a vertex function that is never drawn amplified: 0, in the 32-bit
 /// container of every amplification id form (no mask needed).
 fn unamplified_id(fb: &mut FunctionBuilder<'_>) -> BResult<SValue> {
-    let u32_ = fb.module().ty(SType::Int {
-        width: 32,
-        signed: false,
-    })?;
-    let c = fb.module().constant(Constant::Scalar {
-        ty: u32_,
-        bits: ConstBits(0),
-    })?;
-    fb.module().const_value(c)
+    let u32_ = fb.uint_ty(32)?;
+    fb.scalar_value(u32_, 0)
 }
 
 /// The render pipeline's private masks a fragment function applies itself
@@ -1694,7 +1665,7 @@ fn private_mask_value(
     m: PrivateMask,
 ) -> BResult<SValue> {
     let Some(coord) = m.coord else {
-        return k32(fb, m.masks[0]);
+        return fb.u32_value(m.masks[0]);
     };
     if m.masks.iter().any(|&mask| mask > 0xff) {
         return Err(cx.fail("a per-pixel private mask past 8 samples"));
@@ -1704,10 +1675,7 @@ fn private_mask_value(
         .iter()
         .enumerate()
         .fold(0u32, |packed, (i, &mask)| packed | mask << (8 * i));
-    let u32_ = fb.module().ty(SType::Int {
-        width: 32,
-        signed: false,
-    })?;
+    let u32_ = fb.uint_ty(32)?;
     let g = global(cx, coord)?;
     let p = fb.module().global_value(g)?;
     let frag = fb.load(p, MemAccess::default())?;
@@ -1717,16 +1685,16 @@ fn private_mask_value(
     let fy = fb.composite_extract(frag, &[1])?;
     let x = fb.convert(ConvOp::ConvertFToU, fx, u32_)?;
     let y = fb.convert(ConvOp::ConvertFToU, fy, u32_)?;
-    let one = k32(fb, 1)?;
+    let one = fb.u32_value(1)?;
     let x = fb.binary(BinOp::BitwiseAnd, x, one)?;
     let y = fb.binary(BinOp::BitwiseAnd, y, one)?;
     let y = fb.binary(BinOp::ShiftLeftLogical, y, one)?;
     let place = fb.binary(BinOp::BitwiseOr, x, y)?;
-    let three = k32(fb, 3)?;
+    let three = fb.u32_value(3)?;
     let shift = fb.binary(BinOp::ShiftLeftLogical, place, three)?;
-    let packed = k32(fb, packed)?;
+    let packed = fb.u32_value(packed)?;
     let mask = fb.binary(BinOp::ShiftRightLogical, packed, shift)?;
-    let byte = k32(fb, 0xff)?;
+    let byte = fb.u32_value(0xff)?;
     fb.binary(BinOp::BitwiseAnd, mask, byte)
 }
 
@@ -1868,12 +1836,8 @@ pub fn emit_return(
     if let Some(i) = point {
         let g = global(cx, i)?;
         let p = fb.module().global_value(g)?;
-        let f32_ = fb.module().ty(SType::Float { width: 32 })?;
-        let one = fb.module().constant(Constant::Scalar {
-            ty: f32_,
-            bits: ConstBits(u64::from(1.0f32.to_bits())),
-        })?;
-        let one = fb.module().const_value(one)?;
+        let f32_ = fb.f32_ty()?;
+        let one = fb.scalar_value(f32_, u64::from(1.0f32.to_bits()))?;
         fb.store(p, one, MemAccess::default())?;
     }
     Ok(())
@@ -1905,14 +1869,9 @@ fn point_size_object(objects: &[IoObject], object: usize) -> bool {
 /// zero"), and 1.0 is the size every device draws, the one a function without `[[point_size]]`
 /// writes. Metal's answer for a zero, a negative or a NaN size is undocumented and unmeasured.
 pub(crate) fn metal_point_size(fb: &mut FunctionBuilder<'_>, size: SValue) -> BResult<SValue> {
-    let f32_ = fb.module().ty(SType::Float { width: 32 })?;
-    let mut float = |value: f32| -> BResult<SValue> {
-        let constant = fb.module().constant(Constant::Scalar {
-            ty: f32_,
-            bits: ConstBits(u64::from(value.to_bits())),
-        })?;
-        fb.module().const_value(constant)
-    };
+    let f32_ = fb.f32_ty()?;
+    let mut float =
+        |value: f32| -> BResult<SValue> { fb.scalar_value(f32_, u64::from(value.to_bits())) };
     let limit = float(METAL_POINT_SIZE_LIMIT)?;
     let zero = float(0.0)?;
     let one = float(1.0)?;
@@ -2090,11 +2049,7 @@ fn alpha_test(
     let fails = match test.function {
         F::Never => {
             let bool_ = fb.module().ty(SType::Bool)?;
-            let k = fb.module().constant(Constant::Scalar {
-                ty: bool_,
-                bits: ConstBits(1),
-            })?;
-            fb.module().const_value(k)?
+            fb.scalar_value(bool_, 1)?
         }
         function => {
             let color = match returned {
@@ -2107,10 +2062,7 @@ fn alpha_test(
                 lanes: 1,
             };
             let code = crate::lower::arith::color_write::unorm8_code(fb, scalar, alpha)?;
-            let u32_ = fb.module().ty(SType::Int {
-                width: 32,
-                signed: false,
-            })?;
+            let u32_ = fb.uint_ty(32)?;
             let code = fb.convert(ConvOp::ConvertFToU, code, u32_)?;
             let reference = cx.push_field(fb, PushField::AlphaTestReference)?;
             let op = match function {
@@ -2158,14 +2110,14 @@ fn stencil_bit(
         Returned::Value | Returned::Void => x,
     };
     let bit = cx.push_field(fb, PushField::StencilBit)?;
-    let low = k32(fb, 7)?;
+    let low = fb.u32_value(7)?;
     let shift = fb.binary(BinOp::BitwiseAnd, bit, low)?;
     let shifted = fb.binary(BinOp::ShiftRightLogical, value, shift)?;
-    let one = k32(fb, 1)?;
+    let one = fb.u32_value(1)?;
     let held = fb.binary(BinOp::BitwiseAnd, shifted, one)?;
-    let zero = k32(fb, 0)?;
+    let zero = fb.u32_value(0)?;
     let lacks = fb.binary(BinOp::IEqual, held, zero)?;
-    let eight = k32(fb, 8)?;
+    let eight = fb.u32_value(8)?;
     let tested = fb.binary(BinOp::ULessThan, bit, eight)?;
     let kill = fb.binary(BinOp::LogicalAnd, tested, lacks)?;
     crate::lower::fragment::kill_if(fb, kill, form)
@@ -2201,13 +2153,10 @@ fn nan_drop(cx: &mut EmitCx<'_>) -> BResult<Option<NanDrop>> {
 /// `depthClampZeroOne`, which no profile enables, keeps a float depth unchanged), and a device
 /// that clamps the depth itself stores a NaN as anything (ANV: 0, its color written).
 fn drop_nan_depth(fb: &mut FunctionBuilder<'_>, depth: SValue, drop: NanDrop) -> BResult<()> {
-    let u32_ = fb.module().ty(SType::Int {
-        width: 32,
-        signed: false,
-    })?;
+    let u32_ = fb.uint_ty(32)?;
     let bits = fb.convert(ConvOp::Bitcast, depth, u32_)?;
-    let sign = k32(fb, 0x8000_0000)?;
-    let inf = k32(fb, f32::INFINITY.to_bits())?;
+    let sign = fb.u32_value(0x8000_0000)?;
+    let inf = fb.u32_value(f32::INFINITY.to_bits())?;
     let past_inf = fb.binary(BinOp::UGreaterThan, bits, inf)?;
     let positive = fb.binary(BinOp::ULessThan, bits, sign)?;
     let nan = fb.binary(BinOp::LogicalAnd, past_inf, positive)?;
@@ -2236,7 +2185,7 @@ fn fold_depth_range(
     position: SValue,
     fold: DepthFold,
 ) -> BResult<SValue> {
-    let f32_ = fb.module().ty(SType::Float { width: 32 })?;
+    let f32_ = fb.f32_ty()?;
     let range = cx.push_field(fb, PushField::DepthRangeFold)?;
     let word = |fb: &mut FunctionBuilder<'_>, i: u32| -> BResult<SValue> {
         let bits = fb.composite_extract(range, &[i])?;
@@ -2252,8 +2201,7 @@ fn fold_depth_range(
     let base = fb.module().global_value(g)?;
     let below_w = fb.binary(BinOp::FSub, w, z)?;
     for (k, distance) in [(fold.first, z), (fold.first + 1, below_w)] {
-        let at = fb.u32_const(k)?;
-        let at = fb.module().const_value(at)?;
+        let at = fb.u32_value(k)?;
         let p = fb.access_chain(base, &[at])?;
         fb.store(p, distance, MemAccess::default())?;
     }
@@ -2269,7 +2217,7 @@ fn fold_viewport(
     fb: &mut FunctionBuilder<'_>,
     position: SValue,
 ) -> BResult<SValue> {
-    let f32_ = fb.module().ty(SType::Float { width: 32 })?;
+    let f32_ = fb.f32_ty()?;
     let map = cx.push_field(fb, PushField::ViewportFold)?;
     let w = fb.composite_extract(position, &[3])?;
     let mut folded = position;
@@ -2306,19 +2254,15 @@ fn below_count(
 ) -> BResult<SValue> {
     let count = cx.push_field(fb, count)?;
     let below = fb.binary(BinOp::ULessThan, index, count)?;
-    let zero = fb.u32_const(0)?;
-    let zero = fb.module().const_value(zero)?;
+    let zero = fb.u32_value(0)?;
     fb.select(below, index, zero)
 }
 
 /// The element type of a user variable of class `numeric`: 32-bit.
 fn io_elem(mb: &mut ModuleBuilder, numeric: IoNumeric) -> BResult<TypeId> {
     match numeric {
-        IoNumeric::Float => mb.ty(SType::Float { width: 32 }),
-        IoNumeric::Uint => mb.ty(SType::Int {
-            width: 32,
-            signed: false,
-        }),
+        IoNumeric::Float => mb.f32_ty(),
+        IoNumeric::Uint => mb.uint_ty(32),
         IoNumeric::Sint => mb.ty(SType::Int {
             width: 32,
             signed: true,
@@ -2377,11 +2321,7 @@ fn store(cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>, link: &Link, x: SVal
     let x = match widened {
         Some((numeric, components)) if components > link.form.lanes => {
             let elem = io_elem(fb.module(), numeric)?;
-            let zero = fb.module().constant(Constant::Scalar {
-                ty: elem,
-                bits: ConstBits(0),
-            })?;
-            let zero = fb.module().const_value(zero)?;
+            let zero = fb.scalar_value(elem, 0)?;
             let ty = fb.module().ty(SType::Vector {
                 elem,
                 len: components,
@@ -2404,8 +2344,7 @@ fn store(cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>, link: &Link, x: SVal
             let base = fb.module().global_value(g)?;
             for k in 0..n {
                 let e = fb.composite_extract(x, &[k])?;
-                let kc = fb.u32_const(k)?;
-                let kc = fb.module().const_value(kc)?;
+                let kc = fb.u32_value(k)?;
                 let p = fb.access_chain(base, &[kc])?;
                 fb.store(p, e, MemAccess::default())?;
             }
@@ -2460,14 +2399,8 @@ pub fn declare(
                     _ => sp.every_sample.get(&i).copied(),
                 };
                 if let Some(n) = at_every_sample {
-                    let u32_ = mb.ty(SType::Int {
-                        width: 32,
-                        signed: false,
-                    })?;
-                    let len = mb.constant(Constant::Scalar {
-                        ty: u32_,
-                        bits: ConstBits(u64::from(n)),
-                    })?;
+                    let u32_ = mb.uint_ty(32)?;
+                    let len = mb.scalar_const(u32_, u64::from(n))?;
                     let array = mb.ty(SType::Array {
                         elem: ty,
                         len,

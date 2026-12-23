@@ -40,7 +40,7 @@ use crate::spirv::builder::constructs::{ArmEnd, ArmFn, LoopCtx, LoopFn, LoopSpec
 use crate::spirv::builder::{FunctionBuilder, ModuleBuilder};
 use crate::spirv::error::{BResult, BuildError, ControlRule};
 use crate::spirv::ids::{DemoteTy, TypeId, Value, VarId};
-use crate::spirv::ir::{BinOp, ConstBits, Constant, MemAccess, Type, Unrolling};
+use crate::spirv::ir::{BinOp, MemAccess, Unrolling};
 
 use super::cfg::SelVar;
 use super::tree::{Stmt, StmtId, StructTree, Structured};
@@ -319,10 +319,7 @@ fn walk<E: CodeEmitter>(
 }
 
 fn u32_type(m: &mut ModuleBuilder) -> BResult<TypeId> {
-    m.ty(Type::Int {
-        width: 32,
-        signed: false,
-    })
+    m.uint_ty(32)
 }
 
 /// Allocate every structurizer variable in the entry block.
@@ -440,11 +437,7 @@ impl<E> Cx<'_, E> {
     }
 
     fn konst(&self, fb: &mut FunctionBuilder<'_>, v: u32) -> BResult<Value> {
-        let c = fb.module().constant(Constant::Scalar {
-            ty: self.u32_ty,
-            bits: ConstBits(u64::from(v)),
-        })?;
-        fb.module().const_value(c)
+        fb.scalar_value(self.u32_ty, u64::from(v))
     }
 
     fn sel_ptr(&self, fb: &FunctionBuilder<'_>, sel: SelVar) -> BResult<Value> {

@@ -76,15 +76,12 @@ pub(crate) fn declare(
     let mut out = BTreeMap::new();
     for (&color, &class) in inputs {
         let sampled_type = match class {
-            SampledType::Float => mb.ty(SType::Float { width: 32 })?,
+            SampledType::Float => mb.f32_ty()?,
             SampledType::Sint => mb.ty(SType::Int {
                 width: 32,
                 signed: true,
             })?,
-            _ => mb.ty(SType::Int {
-                width: 32,
-                signed: false,
-            })?,
+            _ => mb.uint_ty(32)?,
         };
         let dim = if tile_image {
             Dim::TileImageDataEXT
@@ -117,11 +114,9 @@ pub(crate) fn declare(
 
 /// Whether `word`'s bit 31 is set ([`IN_PLACE`]): a `bool`.
 pub(crate) fn in_place(fb: &mut FunctionBuilder<'_>, word: SValue) -> BResult<SValue> {
-    let bit = fb.u32_const(IN_PLACE)?;
-    let bit = fb.module().const_value(bit)?;
+    let bit = fb.u32_value(IN_PLACE)?;
     let set = fb.binary(BinOp::BitwiseAnd, word, bit)?;
-    let zero = fb.u32_const(0)?;
-    let zero = fb.module().const_value(zero)?;
+    let zero = fb.u32_value(0)?;
     fb.binary(BinOp::INotEqual, set, zero)
 }
 
@@ -192,7 +187,7 @@ pub(crate) fn color_texel<'c>(
         };
         let t = match alpha_in_red {
             true => {
-                let f32_ = fb.module().ty(SType::Float { width: 32 })?;
+                let f32_ = fb.f32_ty()?;
                 let zero = fb.module().constant(Constant::Null { ty: f32_ })?;
                 let zero = fb.module().const_value(zero)?;
                 let a = fb.composite_extract(t, &[0])?;
@@ -218,10 +213,8 @@ pub(crate) fn slot_texel<'c>(
     fetch: impl Fn(&mut FunctionBuilder<'_>) -> BResult<SValue> + Copy + 'c,
 ) -> BResult<SValue> {
     let set = in_place(fb, word)?;
-    let shift = fb.u32_const(COLOR_SHIFT)?;
-    let shift = fb.module().const_value(shift)?;
-    let seven = fb.u32_const(7)?;
-    let seven = fb.module().const_value(seven)?;
+    let shift = fb.u32_value(COLOR_SHIFT)?;
+    let seven = fb.u32_value(7)?;
     let color = fb.binary(BinOp::ShiftRightLogical, word, shift)?;
     let color = fb.binary(BinOp::BitwiseAnd, color, seven)?;
     let colors = colors.to_vec();
@@ -246,10 +239,7 @@ pub(crate) fn slot_texel<'c>(
 
 /// `texel`'s bits as a `uvec4`, a signed texel's as the pushed element's read gives them.
 fn uint_bits(fb: &mut FunctionBuilder<'_>, texel: SValue) -> BResult<SValue> {
-    let u32_ = fb.module().ty(SType::Int {
-        width: 32,
-        signed: false,
-    })?;
+    let u32_ = fb.uint_ty(32)?;
     let uvec4 = fb.module().ty(SType::Vector { elem: u32_, len: 4 })?;
     fb.convert(ConvOp::Bitcast, texel, uvec4)
 }

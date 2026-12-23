@@ -1092,7 +1092,7 @@ mod tests {
     /// bits, widened, and its minimum taken so; the last is its output.
     fn halves(steps: usize) -> TypedModule {
         let mut b = ModuleBuilder::new();
-        let f32_ = b.ty(Type::Float { width: 32 }).expect("float");
+        let f32_ = b.f32_ty().expect("float");
         let f16_ = b.ty(Type::Float { width: 16 }).expect("half");
         let vec4 = b.ty(Type::Vector { elem: f32_, len: 4 }).expect("vec4");
         let frag_coord = b

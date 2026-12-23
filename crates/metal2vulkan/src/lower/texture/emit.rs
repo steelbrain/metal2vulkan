@@ -11,8 +11,8 @@ use crate::spirv::builder::FunctionBuilder;
 use crate::spirv::error::BResult;
 use crate::spirv::ids::{ConstId, TypeId, Value as SValue};
 use crate::spirv::ir::{
-    BinOp, ConstBits, Constant, ConvOp, Dim, GlslOp, ImageOperands, ImageQuery, ImageUsage,
-    MemAccess, MemoryOrder, Scope, Semantics, TexelMemory, Type as SType, UnOp,
+    BinOp, Constant, ConvOp, Dim, GlslOp, ImageOperands, ImageQuery, ImageUsage, MemAccess,
+    MemoryOrder, Scope, Semantics, TexelMemory, Type as SType, UnOp,
 };
 
 use super::slice::Slice;
@@ -71,10 +71,7 @@ pub(super) fn value(
             let null = u32s(fb, 1, NEUTRAL_ELEMENT)?;
             fb.binary(BinOp::IEqual, e, null)?
         }
-        TextureStrategy::NullHandle => {
-            let c = fb.u32_const(NULL_HANDLE)?;
-            fb.module().const_value(c)?
-        }
+        TextureStrategy::NullHandle => fb.u32_value(NULL_HANDLE)?,
         TextureStrategy::Switch(sw) => return switch(cx, fb, sw),
         TextureStrategy::ImageblockSlice(sl) => {
             slice(cx, fb, sl)?;
@@ -170,10 +167,7 @@ fn null_value(
         NullArm::Nothing => Vec::new(),
         NullArm::True => {
             let b = fb.module().ty(SType::Bool)?;
-            let t = fb.module().constant(Constant::Scalar {
-                ty: b,
-                bits: ConstBits(1),
-            })?;
+            let t = fb.module().scalar_const(b, 1)?;
             vec![fb.module().const_value(t)?]
         }
         NullArm::Zero(d) => {
@@ -249,31 +243,13 @@ fn define(cx: &mut EmitCx<'_>, at: InstId, x: SValue) -> BResult<()> {
     }
 }
 
-pub(super) fn u32_ty(fb: &mut FunctionBuilder<'_>) -> BResult<TypeId> {
-    fb.module().ty(SType::Int {
-        width: 32,
-        signed: false,
-    })
-}
-
-fn f32_ty(fb: &mut FunctionBuilder<'_>) -> BResult<TypeId> {
-    fb.module().ty(SType::Float { width: 32 })
-}
-
-fn u64_ty(fb: &mut FunctionBuilder<'_>) -> BResult<TypeId> {
-    fb.module().ty(SType::Int {
-        width: 64,
-        signed: false,
-    })
-}
-
 /// Metal's `ulong` texel `(R | G << 32, 0, 0, 1)` of `RG32` image texel `x`: the low word in R and
 /// the high word in G (measured on Apple M3 Max), and Metal's constant lanes past the first, which
 /// out of bounds, where R and G are 0, are the same.
 fn join_words(fb: &mut FunctionBuilder<'_>, x: SValue) -> BResult<SValue> {
     let lo = fb.composite_extract(x, &[0])?;
     let hi = fb.composite_extract(x, &[1])?;
-    let u64_ = u64_ty(fb)?;
+    let u64_ = fb.uint_ty(64)?;
     let lo = fb.convert(ConvOp::UConvert, lo, u64_)?;
     let hi = fb.convert(ConvOp::UConvert, hi, u64_)?;
     let shift = splat(fb, u64_, 1, 32)?;
@@ -281,44 +257,32 @@ fn join_words(fb: &mut FunctionBuilder<'_>, x: SValue) -> BResult<SValue> {
     let v = fb.binary(BinOp::BitwiseOr, lo, hi)?;
     let zero = splat(fb, u64_, 1, 0)?;
     let one = splat(fb, u64_, 1, 1)?;
-    let ty = vec(fb, u64_, 4)?;
+    let ty = fb.vec_of(u64_, 4)?;
     fb.composite_construct(ty, &[v, zero, zero, one])
 }
 
 /// The `RG32` image texel `(low, high, 0, 0)` of lane 0 of held `ulong` texel `v`: Metal's write
 /// stores that lane only, its low word in R and its high word in G.
 fn split_words(fb: &mut FunctionBuilder<'_>, v: SValue) -> BResult<SValue> {
-    let u = u32_ty(fb)?;
-    let u64_ = u64_ty(fb)?;
+    let u = fb.uint_ty(32)?;
+    let u64_ = fb.uint_ty(64)?;
     let x = fb.composite_extract(v, &[0])?;
     let lo = fb.convert(ConvOp::UConvert, x, u)?;
     let shift = splat(fb, u64_, 1, 32)?;
     let hi = fb.binary(BinOp::ShiftRightLogical, x, shift)?;
     let hi = fb.convert(ConvOp::UConvert, hi, u)?;
     let zero = u32s(fb, 1, 0)?;
-    let ty = vec(fb, u, 4)?;
+    let ty = fb.vec_of(u, 4)?;
     fb.composite_construct(ty, &[lo, hi, zero, zero])
-}
-
-/// A vector of `n` elements of `elem`, or `elem` itself for `n = 1`.
-pub(super) fn vec(fb: &mut FunctionBuilder<'_>, elem: TypeId, n: u8) -> BResult<TypeId> {
-    if n == 1 {
-        Ok(elem)
-    } else {
-        fb.module().ty(SType::Vector { elem, len: n })
-    }
 }
 
 /// The constant `bits` of scalar type `elem`, splatted to `n` lanes.
 fn splat(fb: &mut FunctionBuilder<'_>, elem: TypeId, n: u8, bits: u64) -> BResult<SValue> {
-    let s = fb.module().constant(Constant::Scalar {
-        ty: elem,
-        bits: ConstBits(bits),
-    })?;
+    let s = fb.module().scalar_const(elem, bits)?;
     if n == 1 {
         return fb.module().const_value(s);
     }
-    let ty = vec(fb, elem, n)?;
+    let ty = fb.vec_of(elem, n)?;
     let c = fb.module().constant(Constant::Composite {
         ty,
         parts: vec![s; usize::from(n)].into(),
@@ -327,12 +291,12 @@ fn splat(fb: &mut FunctionBuilder<'_>, elem: TypeId, n: u8, bits: u64) -> BResul
 }
 
 pub(super) fn u32s(fb: &mut FunctionBuilder<'_>, n: u8, v: u32) -> BResult<SValue> {
-    let u = u32_ty(fb)?;
+    let u = fb.uint_ty(32)?;
     splat(fb, u, n, u64::from(v))
 }
 
 fn f32s(fb: &mut FunctionBuilder<'_>, n: u8, v: f32) -> BResult<SValue> {
-    let f = f32_ty(fb)?;
+    let f = fb.f32_ty()?;
     splat(fb, f, n, u64::from(v.to_bits()))
 }
 
@@ -437,8 +401,7 @@ pub(crate) fn identity_id(
     // (`fragment::input::INDEX_MASK`), beside the in-place bit and color its texel read tests.
     let low = match cx.plan.families.texture.in_place.contains_key(&index) {
         true => {
-            let mask = fb.u32_const(crate::lower::fragment::input::INDEX_MASK)?;
-            let mask = fb.module().const_value(mask)?;
+            let mask = fb.u32_value(crate::lower::fragment::input::INDEX_MASK)?;
             fb.binary(BinOp::BitwiseAnd, low, mask)?
         }
         false => low,
@@ -864,8 +827,8 @@ fn compose(
     let n = coord_len(decl);
     let coord = match extra {
         Some(e) => {
-            let u = u32_ty(fb)?;
-            let ty = vec(fb, u, n)?;
+            let u = fb.uint_ty(32)?;
+            let ty = fb.vec_of(u, n)?;
             fb.composite_construct(ty, &[plane, e])?
         }
         None => plane,
@@ -932,8 +895,8 @@ fn srgb_codes(fb: &mut FunctionBuilder<'_>, form: TexelForm, x: SValue) -> BResu
         lanes: 4,
     };
     let word = crate::lower::arith::pack::pack(fb, PackFormat::Unorm4x8Srgb, f, x)?;
-    let u = u32_ty(fb)?;
-    let vu = vec(fb, u, 4)?;
+    let u = fb.uint_ty(32)?;
+    let vu = fb.vec_of(u, 4)?;
     let spread = fb.composite_construct(vu, &[word; 4])?;
     let mut shifts = Vec::with_capacity(4);
     for lane in 0..4u32 {
@@ -943,8 +906,8 @@ fn srgb_codes(fb: &mut FunctionBuilder<'_>, form: TexelForm, x: SValue) -> BResu
     let codes = fb.binary(BinOp::ShiftRightLogical, spread, shifts)?;
     let byte = u32s(fb, 4, 0xff)?;
     let codes = fb.binary(BinOp::BitwiseAnd, codes, byte)?;
-    let f32_ = f32_ty(fb)?;
-    let vf = vec(fb, f32_, 4)?;
+    let f32_ = fb.f32_ty()?;
+    let vf = fb.vec_of(f32_, 4)?;
     let c = fb.convert(ConvOp::ConvertUToF, codes, vf)?;
     let scale = f32s(fb, 4, 1.0 / 255.0)?;
     fb.binary(BinOp::FMul, c, scale)
@@ -1047,8 +1010,8 @@ pub fn held_texel(
     x: SValue,
 ) -> BResult<SValue> {
     let n = form.lanes;
-    let u = u32_ty(fb)?;
-    let held = vec(fb, u, n)?;
+    let u = fb.uint_ty(32)?;
+    let held = fb.vec_of(u, n)?;
     match form.conv {
         TexelConv::F32 => Ok(x),
         TexelConv::F16 => narrow::round_texel(fb, form.half(), x),
@@ -1092,7 +1055,7 @@ pub(super) fn saturated(
         width: 32,
         signed: true,
     })?;
-    let u = u32_ty(fb)?;
+    let u = fb.uint_ty(32)?;
     match range {
         IntRange::Full => Ok(x),
         IntRange::Widths(bits) => {
@@ -1128,7 +1091,7 @@ pub(super) fn saturated(
             let words = match n {
                 1 => word,
                 _ => {
-                    let t = vec(fb, u, n)?;
+                    let t = fb.vec_of(u, n)?;
                     fb.composite_construct(t, &vec![word; usize::from(n)])?
                 }
             };
@@ -1140,7 +1103,7 @@ pub(super) fn saturated(
                 let top = u32s(fb, n, 0x7FFF_FFFF)?;
                 let hi = fb.binary(BinOp::ShiftRightLogical, top, shifts)?;
                 let lo = fb.unary(UnOp::Not, hi)?;
-                let ivec = vec(fb, i32_, n)?;
+                let ivec = fb.vec_of(i32_, n)?;
                 let hi = fb.convert(ConvOp::Bitcast, hi, ivec)?;
                 let lo = fb.convert(ConvOp::Bitcast, lo, ivec)?;
                 fb.glsl(GlslOp::SClamp, &[x, lo, hi])
@@ -1157,18 +1120,13 @@ pub(super) fn saturated(
 fn int_lanes(fb: &mut FunctionBuilder<'_>, elem: TypeId, lanes: &[u32]) -> BResult<SValue> {
     let parts = lanes
         .iter()
-        .map(|b| {
-            fb.module().constant(Constant::Scalar {
-                ty: elem,
-                bits: ConstBits(u64::from(*b)),
-            })
-        })
+        .map(|b| fb.module().scalar_const(elem, u64::from(*b)))
         .collect::<BResult<Vec<ConstId>>>()?;
     if let [one] = parts.as_slice() {
         return fb.module().const_value(*one);
     }
     let n = u8::try_from(parts.len()).unwrap_or(4);
-    let ty = vec(fb, elem, n)?;
+    let ty = fb.vec_of(elem, n)?;
     let c = fb.module().constant(Constant::Composite {
         ty,
         parts: parts.into(),
@@ -1190,7 +1148,7 @@ pub(crate) fn to_image(
         width: 32,
         signed: true,
     })?;
-    let ivec = vec(fb, i32_, form.lanes)?;
+    let ivec = fb.vec_of(i32_, form.lanes)?;
     let x = match form.conv {
         TexelConv::F32 | TexelConv::F16 => v,
         TexelConv::I32 if signed => fb.convert(ConvOp::Bitcast, v, ivec)?,
@@ -1261,32 +1219,27 @@ pub(super) fn shared_exponent_texel(
     form: TexelForm,
     x: SValue,
 ) -> BResult<SValue> {
-    let f = f32_ty(fb)?;
+    let f = fb.f32_ty()?;
     let word = fb.composite_extract(x, &[0])?;
-    let twenty_seven = fb.u32_const(27)?;
-    let twenty_seven = fb.module().const_value(twenty_seven)?;
+    let twenty_seven = fb.u32_value(27)?;
     let e = fb.binary(BinOp::ShiftRightLogical, word, twenty_seven)?;
     // `2^(e - 24)`: the `f32` of biased exponent `e + 103`, a normal for every `e` in `[0, 31]`.
-    let bias = fb.u32_const(103)?;
-    let bias = fb.module().const_value(bias)?;
+    let bias = fb.u32_value(103)?;
     let biased = fb.binary(BinOp::IAdd, e, bias)?;
-    let twenty_three = fb.u32_const(23)?;
-    let twenty_three = fb.module().const_value(twenty_three)?;
+    let twenty_three = fb.u32_value(23)?;
     let scale = fb.binary(BinOp::ShiftLeftLogical, biased, twenty_three)?;
     let scale = fb.convert(ConvOp::Bitcast, scale, f)?;
-    let nine_bits = fb.u32_const(0x1ff)?;
-    let nine_bits = fb.module().const_value(nine_bits)?;
+    let nine_bits = fb.u32_value(0x1ff)?;
     let mut lanes = Vec::with_capacity(4);
     for c in 0..3u32 {
-        let shift = fb.u32_const(9 * c)?;
-        let shift = fb.module().const_value(shift)?;
+        let shift = fb.u32_value(9 * c)?;
         let m = fb.binary(BinOp::ShiftRightLogical, word, shift)?;
         let m = fb.binary(BinOp::BitwiseAnd, m, nine_bits)?;
         let m = fb.convert(ConvOp::ConvertUToF, m, f)?;
         lanes.push(fb.binary(BinOp::FMul, m, scale)?);
     }
     lanes.push(f32s(fb, 1, 1.0)?);
-    let v4 = vec(fb, f, 4)?;
+    let v4 = fb.vec_of(f, 4)?;
     let v = fb.composite_construct(v4, &lanes)?;
     match form.lanes {
         1 => fb.composite_extract(v, &[0]),
@@ -1309,11 +1262,10 @@ fn shared_exponent_word(
             crate::spirv::error::TypeRule::FunctionSignature,
         ));
     }
-    let u = u32_ty(fb)?;
+    let u = fb.uint_ty(32)?;
     let word = rgb9e5_word(fb, x, half_up)?;
-    let zero = fb.u32_const(0)?;
-    let zero = fb.module().const_value(zero)?;
-    let v4 = vec(fb, u, 4)?;
+    let zero = fb.u32_value(0)?;
+    let v4 = fb.vec_of(u, 4)?;
     fb.composite_construct(v4, &[word, zero, zero, zero])
 }
 
@@ -1337,12 +1289,9 @@ pub(crate) fn rgb9e5_word(
     x: SValue,
     half_up: bool,
 ) -> BResult<SValue> {
-    let u = u32_ty(fb)?;
-    let f = f32_ty(fb)?;
-    let constant = |fb: &mut FunctionBuilder<'_>, v: u32| -> BResult<SValue> {
-        let c = fb.u32_const(v)?;
-        fb.module().const_value(c)
-    };
+    let u = fb.uint_ty(32)?;
+    let f = fb.f32_ty()?;
+    let constant = |fb: &mut FunctionBuilder<'_>, v: u32| -> BResult<SValue> { fb.u32_value(v) };
     let zero = constant(fb, 0)?;
     let top = constant(fb, 65408.0f32.to_bits())?;
     let magnitude = constant(fb, 0x7fff_ffff)?;
@@ -1457,7 +1406,7 @@ pub(super) fn out_of_bounds_texel(
 ) -> BResult<SValue> {
     // An extended-range slot's out-of-bounds texel is Metal's value, selected after the decode.
     let (elem, one) = match decl.held_class() {
-        TexelClass::Float => (f32_ty(fb)?, u64::from(1.0f32.to_bits())),
+        TexelClass::Float => (fb.f32_ty()?, u64::from(1.0f32.to_bits())),
         TexelClass::Sint => (
             fb.module().ty(SType::Int {
                 width: 32,
@@ -1466,9 +1415,9 @@ pub(super) fn out_of_bounds_texel(
             1,
         ),
         // A `ulong` slot's image is `RG32` unsigned.
-        TexelClass::Uint | TexelClass::Uint64 => (u32_ty(fb)?, 1),
+        TexelClass::Uint | TexelClass::Uint64 => (fb.uint_ty(32)?, 1),
     };
-    let ty = vec(fb, elem, 4)?;
+    let ty = fb.vec_of(elem, 4)?;
     if !alpha {
         let z = fb.module().constant(Constant::Null { ty })?;
         return fb.module().const_value(z);
@@ -1584,8 +1533,8 @@ fn cube_face_texel(
     }
     // The texel's centre on the face: `2x + 1 − w` over `w` (a nil element's extent of 0 divides
     // by 1, its read out of bounds).
-    let f = f32_ty(fb)?;
-    let f2 = vec(fb, f, 2)?;
+    let f = fb.f32_ty()?;
+    let f2 = fb.vec_of(f, 2)?;
     let one = u32s(fb, 2, 1)?;
     let twice = fb.binary(BinOp::IAdd, plane, plane)?;
     let odd = fb.binary(BinOp::IAdd, twice, one)?;
@@ -1607,7 +1556,7 @@ fn cube_face_texel(
     let mtc = fb.binary(BinOp::FMul, m, tc)?;
     let ntc = fb.unary(UnOp::FNegate, tc)?;
     let nmsc = fb.unary(UnOp::FNegate, msc)?;
-    let f3 = vec(fb, f, 3)?;
+    let f3 = fb.vec_of(f, 3)?;
     let x_face = fb.composite_construct(f3, &[m, ntc, nmsc])?;
     let y_face = fb.composite_construct(f3, &[sc, m, mtc])?;
     let z_face = fb.composite_construct(f3, &[msc, ntc, m])?;
@@ -1619,7 +1568,7 @@ fn cube_face_texel(
     let coord = match cube {
         Some(c) => {
             let c = fb.convert(ConvOp::ConvertUToF, c, f)?;
-            let f4 = vec(fb, f, 4)?;
+            let f4 = fb.vec_of(f, 4)?;
             fb.composite_construct(f4, &[direction, c])?
         }
         None => direction,
@@ -2076,11 +2025,11 @@ fn umin(fb: &mut FunctionBuilder<'_>, a: SValue, b: SValue) -> BResult<SValue> {
 /// is `(v, 0, 0, 0)`, a 2-lane one `(x, y, 0, 0)`, a 4-lane one the texel).
 fn slice_texel(fb: &mut FunctionBuilder<'_>, form: TexelForm, v: SValue) -> BResult<SValue> {
     let elem = match form.conv {
-        TexelConv::F32 | TexelConv::F16 => f32_ty(fb)?,
-        TexelConv::I32 | TexelConv::I16 { .. } => u32_ty(fb)?,
-        TexelConv::U64Words => u64_ty(fb)?,
+        TexelConv::F32 | TexelConv::F16 => fb.f32_ty()?,
+        TexelConv::I32 | TexelConv::I16 { .. } => fb.uint_ty(32)?,
+        TexelConv::U64Words => fb.uint_ty(64)?,
     };
-    let ty = vec(fb, elem, 4)?;
+    let ty = fb.vec_of(elem, 4)?;
     let zero = |fb: &mut FunctionBuilder<'_>| -> BResult<SValue> {
         let z = fb.module().constant(Constant::Null { ty: elem })?;
         fb.module().const_value(z)
@@ -2156,7 +2105,7 @@ fn slice_cells<'c>(cx: &mut EmitCx<'c>, fb: &mut FunctionBuilder<'_>, s: &Slice)
         None => (w, h),
     };
     let n = fb.binary(BinOp::IMul, bw, bh)?;
-    let u = u32_ty(fb)?;
+    let u = fb.uint_ty(32)?;
     let (first, step) = match s.cooperative {
         true => shares(cx, fb)?,
         false => (u32s(fb, 1, 0)?, u32s(fb, 1, 1)?),
@@ -2178,7 +2127,7 @@ fn slice_cells<'c>(cx: &mut EmitCx<'c>, fb: &mut FunctionBuilder<'_>, s: &Slice)
         };
         let texel = to_image(fb, &decl, (form, false), held)?;
         let texel = saturated(cx, fb, &decl, (s.saturate, form), texel)?;
-        let ty = vec(fb, u, dims)?;
+        let ty = fb.vec_of(u, dims)?;
         let delta = if dims == 2 {
             fb.composite_construct(ty, &[x, y])?
         } else {

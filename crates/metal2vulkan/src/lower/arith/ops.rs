@@ -11,7 +11,7 @@ use crate::spirv::builder::ops::arith::RemainderSign;
 use crate::spirv::builder::FunctionBuilder;
 use crate::spirv::error::{BResult, BuildError, TypeRule};
 use crate::spirv::ids::{TypeId, Value};
-use crate::spirv::ir::{BinOp, ConstBits, Constant, Contraction, ConvOp, GlslOp, Type, UnOp};
+use crate::spirv::ir::{BinOp, Constant, Contraction, ConvOp, GlslOp, Type, UnOp};
 
 /// The all-ones value of `bits` bits.
 pub fn ones(bits: u8) -> u64 {
@@ -51,10 +51,7 @@ pub fn ty(fb: &mut FunctionBuilder<'_>, f: Form) -> BResult<TypeId> {
 
 /// The low word of 64-bit integer `x` (a GEP's index word).
 pub fn low_word(fb: &mut FunctionBuilder<'_>, x: Value) -> BResult<Value> {
-    let u = fb.module().ty(Type::Int {
-        width: 32,
-        signed: false,
-    })?;
+    let u = fb.uint_ty(32)?;
     fb.convert(ConvOp::UConvert, x, u)
 }
 
@@ -74,10 +71,7 @@ pub fn splat(fb: &mut FunctionBuilder<'_>, f: Form, bits: u64) -> BResult<Value>
         Held::Bool => bits & 1,
         _ => bits & ones(f.container()),
     };
-    let s = fb.module().constant(Constant::Scalar {
-        ty: e,
-        bits: ConstBits(bits),
-    })?;
+    let s = fb.module().scalar_const(e, bits)?;
     let c = if f.lanes == 1 {
         s
     } else {
@@ -337,10 +331,7 @@ pub fn float_ty(fb: &mut FunctionBuilder<'_>, lanes: u8, width: u8) -> BResult<T
 /// The 16-bit float of bits `bits` on each of `lanes` lanes, a constant.
 pub fn f16_splat(fb: &mut FunctionBuilder<'_>, lanes: u8, bits: u16) -> BResult<Value> {
     let e = fb.module().ty(Type::Float { width: 16 })?;
-    let s = fb.module().constant(Constant::Scalar {
-        ty: e,
-        bits: ConstBits(u64::from(bits)),
-    })?;
+    let s = fb.module().scalar_const(e, u64::from(bits))?;
     let k = match lanes {
         1 => s,
         n => {

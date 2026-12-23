@@ -8,7 +8,7 @@ use crate::lower::arith::ops::{elem_ty, ones, splat, ty};
 use crate::spirv::builder::FunctionBuilder;
 use crate::spirv::error::{BResult, BuildError, OperandRule};
 use crate::spirv::ids::Value;
-use crate::spirv::ir::{ConstBits, Constant};
+use crate::spirv::ir::Constant;
 
 /// A constant of form `f` whose lane `i` is `bits[i]`: one value for every lane is a splat
 /// ([`splat`]).
@@ -26,10 +26,7 @@ pub(super) fn per_lane(fb: &mut FunctionBuilder<'_>, f: Form, bits: &[u64]) -> B
     let e = elem_ty(fb, f.held)?;
     let mut parts = Vec::with_capacity(bits.len());
     for b in bits {
-        parts.push(fb.module().constant(Constant::Scalar {
-            ty: e,
-            bits: ConstBits(b & ones(f.container())),
-        })?);
+        parts.push(fb.module().scalar_const(e, b & ones(f.container()))?);
     }
     let t = ty(fb, f)?;
     let c = fb.module().constant(Constant::Composite {

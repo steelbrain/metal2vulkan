@@ -233,11 +233,8 @@ struct Tys {
 }
 
 fn types(mb: &mut ModuleBuilder) -> BResult<Tys> {
-    let f = mb.ty(Type::Float { width: 32 })?;
-    let u = mb.ty(Type::Int {
-        width: 32,
-        signed: false,
-    })?;
+    let f = mb.f32_ty()?;
+    let u = mb.uint_ty(32)?;
     let b = mb.ty(Type::Bool)?;
     let vf = mb.ty(Type::Vector {
         elem: f,

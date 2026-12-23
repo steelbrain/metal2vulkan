@@ -277,7 +277,7 @@ use crate::pipeline::sym::Stage;
 use crate::spirv::builder::{FunctionBuilder, ModuleBuilder};
 use crate::spirv::error::BResult;
 use crate::spirv::ids::{GlobalId, Value as SValue};
-use crate::spirv::ir::{ExecMode, GroupArith, IoDir, Type};
+use crate::spirv::ir::{ExecMode, GroupArith, IoDir};
 
 pub(crate) use group::QuadSeen;
 pub use group::{cluster_ops, direct_ops};
@@ -871,10 +871,7 @@ pub fn declare(
     if !simd.groups && simd.predication.is_none() {
         return Ok(Declared::default());
     }
-    let u32_ = mb.ty(Type::Int {
-        width: 32,
-        signed: false,
-    })?;
+    let u32_ = mb.uint_ty(32)?;
     if plan.simd.1 == Tier::Emulated {
         let lane = mb.builtin(
             crate::spv::BuiltIn::LocalInvocationIndex,
@@ -1213,7 +1210,7 @@ pub fn param_value(
     use crate::air::abi::{Builtin, ParamRole};
     use crate::spirv::ir::{BinOp, ConvOp};
     match b.role {
-        ParamRole::Builtin(Builtin::ThreadsPerSimdgroup) => return group::k(fb, group::SIMD_WIDTH),
+        ParamRole::Builtin(Builtin::ThreadsPerSimdgroup) => return fb.u32_value(group::SIMD_WIDTH),
         ParamRole::Builtin(Builtin::ThreadIndexInSimdgroup) => {
             return group::lane(cx, fb)?.metal(fb);
         }
@@ -1226,10 +1223,7 @@ pub fn param_value(
     let frag = crate::lower::stage_io::object_global(cx, coord)?;
     let frag = fb.module().global_value(frag)?;
     let frag = fb.load(frag, crate::spirv::ir::MemAccess::default())?;
-    let u32_ = fb.module().ty(Type::Int {
-        width: 32,
-        signed: false,
-    })?;
+    let u32_ = fb.uint_ty(32)?;
     // `FragCoord` is the pixel's center, or a sample's position inside the pixel: its integer
     // part is the pixel.
     let fx = fb.composite_extract(frag, &[0])?;

@@ -61,7 +61,7 @@ use crate::spirv::ids::Value as SValue;
 use crate::spirv::ir::BinOp;
 
 use super::check_operands;
-use super::group::{args, bin_k, k, lane, nth};
+use super::group::{args, bin_k, lane, nth};
 use super::matrix::{tile_mad, TileMad};
 
 /// The refusal of an AGX operation without a modeled contract.
@@ -341,7 +341,7 @@ fn edgecheck(
     low: SValue,
     count: SValue,
 ) -> BResult<SValue> {
-    let zero = k(fb, 0)?;
+    let zero = fb.u32_value(0)?;
     let mut acc = zero;
     for i in 0..4u32 {
         let lane = if i == 0 {
@@ -349,12 +349,12 @@ fn edgecheck(
         } else {
             bin_k(fb, BinOp::IAdd, base, i)?
         };
-        let neg = k(fb, 0u32.wrapping_sub(i))?;
+        let neg = fb.u32_value(0u32.wrapping_sub(i))?;
         let nonneg = fb.binary(BinOp::SGreaterThanEqual, base, neg)?;
         let rel = fb.binary(BinOp::ISub, lane, low)?;
         let within = fb.binary(BinOp::ULessThan, rel, count)?;
         let on = fb.binary(BinOp::LogicalAnd, nonneg, within)?;
-        let bit = k(fb, 1 << i)?;
+        let bit = fb.u32_value(1 << i)?;
         let bits = fb.select(on, bit, zero)?;
         acc = if i == 0 {
             bits
@@ -424,7 +424,7 @@ fn emask<'c>(
     };
     let base = copy::base(cx, fb, &e.end)?;
     let zero = ops::splat(fb, e.leaf.form, 0)?;
-    let none = k(fb, 0)?;
+    let none = fb.u32_value(0)?;
     let mut parts = Vec::with_capacity(usize::from(e.form.lanes));
     for i in 0..u32::from(e.form.lanes) {
         let bit = bin_k(fb, BinOp::BitwiseAnd, mask, 1 << i)?;

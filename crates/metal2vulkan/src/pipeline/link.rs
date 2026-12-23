@@ -75,10 +75,7 @@ use crate::pipeline::sym::{
 };
 use crate::pipeline::sym::{Symbol, VaryingKey};
 use crate::pipeline::vertex::VertexInputState;
-use crate::spirv::builder::FunctionBuilder;
-use crate::spirv::error::BResult;
-use crate::spirv::ids::Value;
-use crate::spirv::ir::{ConstBits, Constant, Type, TypedModule};
+use crate::spirv::ir::TypedModule;
 use crate::spirv::serialize::{SymbolTable, ENTRY_NAME};
 use crate::vk;
 
@@ -1060,16 +1057,6 @@ fn synthesized(
         },
         module.requirements,
     ))
-}
-
-/// A `float` constant.
-fn kf(fb: &mut FunctionBuilder<'_>, v: f32) -> BResult<Value> {
-    let ty = fb.module().ty(Type::Float { width: 32 })?;
-    let c = fb.module().constant(Constant::Scalar {
-        ty,
-        bits: ConstBits(u64::from(v.to_bits())),
-    })?;
-    fb.module().const_value(c)
 }
 
 /// Whether set 1's heap arrays are `UPDATE_UNUSED_WHILE_PENDING` on `p`: where the profile has

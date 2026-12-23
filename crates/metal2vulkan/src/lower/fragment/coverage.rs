@@ -75,7 +75,7 @@ use crate::spirv::builder::constructs::{ArmEnd, LoopCtx, LoopSpec};
 use crate::spirv::builder::{FunctionBuilder, ModuleBuilder};
 use crate::spirv::error::BResult;
 use crate::spirv::ids::{FuncId, GlobalId};
-use crate::spirv::ir::{BinOp, ConstBits, Constant, GlslOp, MemAccess, StorageClass, Type};
+use crate::spirv::ir::{BinOp, GlslOp, MemAccess, StorageClass, Type};
 
 /// The fragment family's plan for a function that reads `[[sample_mask]]` and that Metal runs
 /// once per covered sample.
@@ -291,14 +291,8 @@ pub(super) fn declare(mb: &mut ModuleBuilder, plan: &Plan) -> BResult<Option<Glo
     if !super::loops(plan) {
         return Ok(None);
     }
-    let u32_ = mb.ty(Type::Int {
-        width: 32,
-        signed: false,
-    })?;
-    let zero = mb.constant(Constant::Scalar {
-        ty: u32_,
-        bits: ConstBits(0),
-    })?;
+    let u32_ = mb.uint_ty(32)?;
+    let zero = mb.scalar_const(u32_, 0)?;
     mb.plain_global(StorageClass::Private, u32_, Some(zero))
         .map(Some)
 }
@@ -317,10 +311,7 @@ pub(super) fn wrap(
         ));
     };
     let void = mb.ty(Type::Void)?;
-    let u32_ = mb.ty(Type::Int {
-        width: 32,
-        signed: false,
-    })?;
+    let u32_ = mb.uint_ty(32)?;
     let mut fb = mb.function(void)?;
     // The coverage, also stored in the copy the body reads it from.
     let covered = super::load_coverage(&mut fb, plan, decl)?
@@ -350,10 +341,8 @@ fn emit_loop(
     body: FuncId,
     out: Option<GlobalId>,
 ) -> BResult<()> {
-    let zero = fb.u32_const(0)?;
-    let zero = fb.module().const_value(zero)?;
-    let one = fb.u32_const(1)?;
-    let one = fb.module().const_value(one)?;
+    let zero = fb.u32_value(0)?;
+    let one = fb.u32_value(1)?;
     let rest = fb.local_var(u32_, None)?;
     let rest = fb.var_ptr(rest)?;
     fb.store(rest, covered, MemAccess::default())?;

@@ -74,15 +74,13 @@ use crate::error::{AccessCause, Capability, DiagName, Error, Feature, Unsupporte
 use crate::lower::arith::LoweredConst;
 use crate::lower::emit::EmitCx;
 use crate::lower::select::SelectCx;
-use crate::memory::leaf::k32;
-use crate::memory::roots::k64;
 use crate::pipeline::facts::RuntimeFact;
 use crate::pipeline::IndirectDrawLayout as Records;
 use crate::spirv::builder::constructs::{ArmEnd, ArmFn, LoopFn, LoopSpec};
 use crate::spirv::builder::FunctionBuilder;
 use crate::spirv::error::BResult;
 use crate::spirv::ids::Value as SValue;
-use crate::spirv::ir::{BinOp, ConvOp, MemAccess, Type as SType};
+use crate::spirv::ir::{BinOp, ConvOp, MemAccess};
 
 use super::pointer::{emit_address, metal_address, Addr};
 use super::{dynamic, operand, refuse, SLOT_ADDRESS_BIAS};
@@ -390,21 +388,15 @@ pub fn select(cx: &mut SelectCx<'_>, inst: &Inst, m: &mut Meter) -> Result<Optio
 
 /// `x` (a `u32`) as a `u64`.
 fn wide(fb: &mut FunctionBuilder<'_>, x: SValue) -> BResult<SValue> {
-    let u64_ = fb.module().ty(SType::Int {
-        width: 64,
-        signed: false,
-    })?;
+    let u64_ = fb.uint_ty(64)?;
     fb.convert(ConvOp::UConvert, x, u64_)
 }
 
 /// The `u32` of the header at `records` (a `u64`) plus `at`.
 fn header(fb: &mut FunctionBuilder<'_>, records: SValue, at: u32) -> BResult<SValue> {
-    let at = k64(fb, u64::from(at))?;
+    let at = fb.u64_value(u64::from(at))?;
     let p = fb.binary(BinOp::IAdd, records, at)?;
-    let u32_ = fb.module().ty(SType::Int {
-        width: 32,
-        signed: false,
-    })?;
+    let u32_ = fb.uint_ty(32)?;
     let place = fb.device_place_read_only(p, u32_)?;
     fb.load(
         place,
@@ -425,7 +417,7 @@ fn headers(
     records: SValue,
     address: Option<u32>,
 ) -> BResult<Vec<SValue>> {
-    let zero = k64(fb, 0)?;
+    let zero = fb.u64_value(0)?;
     let present = fb.binary(BinOp::INotEqual, records, zero)?;
     let read: ArmFn<'_, ()> = Box::new(move |fb, _| {
         let mut words = Vec::with_capacity(5);
@@ -438,12 +430,9 @@ fn headers(
             words.push(header(fb, records, at)?);
         }
         if let Some(at) = address {
-            let at = k64(fb, u64::from(at))?;
+            let at = fb.u64_value(u64::from(at))?;
             let at = fb.binary(BinOp::IAdd, records, at)?;
-            let u64_ = fb.module().ty(SType::Int {
-                width: 64,
-                signed: false,
-            })?;
+            let u64_ = fb.uint_ty(64)?;
             let place = fb.device_place_read_only(at, u64_)?;
             words.push(fb.load(
                 place,
@@ -456,9 +445,9 @@ fn headers(
         Ok(ArmEnd::FallThrough(words))
     });
     let none: ArmFn<'_, ()> = Box::new(move |fb, _| {
-        let mut words = vec![k32(fb, 0)?; 4];
+        let mut words = vec![fb.u32_value(0)?; 4];
         if address.is_some() {
-            words.push(k64(fb, 0)?);
+            words.push(fb.u64_value(0)?);
         }
         Ok(ArmEnd::FallThrough(words))
     });
@@ -474,13 +463,14 @@ pub fn emit_count(
     c: &Count,
 ) -> BResult<()> {
     let records = cx.operand(fb, c.records)?;
-    let zero = k64(fb, 0)?;
+    let zero = fb.u64_value(0)?;
     let present = fb.binary(BinOp::INotEqual, records, zero)?;
     let read: ArmFn<'_, ()> = Box::new(move |fb, _| {
         let capacity = header(fb, records, Records::CAPACITY_AT)?;
         Ok(ArmEnd::FallThrough(vec![capacity]))
     });
-    let none: ArmFn<'_, ()> = Box::new(move |fb, _| Ok(ArmEnd::FallThrough(vec![k32(fb, 0)?])));
+    let none: ArmFn<'_, ()> =
+        Box::new(move |fb, _| Ok(ArmEnd::FallThrough(vec![fb.u32_value(0)?])));
     let values = fb.if_(&mut (), present, read, Some(none))?.0;
     let &[capacity] = values.as_slice() else {
         return Err(cx.fail("a command buffer's size without its value"));
@@ -492,7 +482,7 @@ pub fn emit_count(
 /// `address` (a `u64`), or `nil` where it is 0: a nil buffer's address of 0 is written as the nil
 /// buffer's, so that no execution reads at address 0.
 fn or_nil(fb: &mut FunctionBuilder<'_>, address: SValue, nil: SValue) -> BResult<SValue> {
-    let zero = k64(fb, 0)?;
+    let zero = fb.u64_value(0)?;
     let null = fb.binary(BinOp::IEqual, address, zero)?;
     fb.select(null, nil, address)
 }
@@ -508,7 +498,7 @@ fn command_at(
     let i = wide(fb, index)?;
     let s = wide(fb, stride)?;
     let scaled = fb.binary(BinOp::IMul, i, s)?;
-    let first = k64(fb, u64::from(Records::HEADER_BYTES))?;
+    let first = fb.u64_value(u64::from(Records::HEADER_BYTES))?;
     let past = fb.binary(BinOp::IAdd, records, first)?;
     fb.binary(BinOp::IAdd, past, scaled)
 }
@@ -537,19 +527,13 @@ fn emit_copy(
         valid = fb.binary(BinOp::LogicalAnd, valid, same)?;
     }
     let copy: ArmFn<'_, ()> = Box::new(move |fb, _| {
-        let u32_ = fb.module().ty(SType::Int {
-            width: 32,
-            signed: false,
-        })?;
-        let u64_ = fb.module().ty(SType::Int {
-            width: 64,
-            signed: false,
-        })?;
+        let u32_ = fb.uint_ty(32)?;
+        let u64_ = fb.uint_ty(64)?;
         let to = command_at(fb, target.0, target.1, stride)?;
         let from = command_at(fb, source.0, source.1, stride)?;
         let at = fb.local_var(u32_, None)?;
         let at = fb.var_ptr(at)?;
-        let zero = k32(fb, 0)?;
+        let zero = fb.u32_value(0)?;
         fb.store(at, zero, MemAccess::default())?;
         let word = MemAccess {
             aligned: Some(8),
@@ -570,7 +554,7 @@ fn emit_copy(
             let write = fb.binary(BinOp::IAdd, to, offset)?;
             let write = fb.device_place(write, u64_)?;
             fb.store(write, bytes, word)?;
-            let eight = k32(fb, 8)?;
+            let eight = fb.u32_value(8)?;
             let next = fb.binary(BinOp::IAdd, byte, eight)?;
             fb.store(at, next, MemAccess::default())
         });
@@ -616,7 +600,7 @@ pub fn emit(cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>, c: &Command) -> B
     let index = cx.operand(fb, c.index)?;
     let mut valid = fb.binary(BinOp::ULessThan, index, capacity)?;
     let command = command_at(fb, records, index, stride)?;
-    let eight = k32(fb, Records::SLOT_BYTES)?;
+    let eight = fb.u32_value(Records::SLOT_BYTES)?;
     let slots = fb.binary(BinOp::IAdd, vertex_slots, fragment_slots)?;
     let index_at = fb.binary(BinOp::IMul, slots, eight)?;
     let index_at = wide(fb, index_at)?;
@@ -646,7 +630,7 @@ pub fn emit(cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>, c: &Command) -> B
             let to = fb.binary(BinOp::IAdd, command, at)?;
             let address = emit_address(cx, fb, address)?;
             let address = or_nil(fb, address, nil(cx)?)?;
-            let bias = k64(fb, SLOT_ADDRESS_BIAS)?;
+            let bias = fb.u64_value(SLOT_ADDRESS_BIAS)?;
             let word = fb.binary(BinOp::ISub, address, bias)?;
             stores.push((to, word, 8));
         }
@@ -666,10 +650,10 @@ pub fn emit(cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>, c: &Command) -> B
                 true => (4, Records::INDEX_UINT32),
                 false => (2, Records::INDEX_UINT16),
             };
-            let unit = k32(fb, unit)?;
+            let unit = fb.u32_value(unit)?;
             let bytes = fb.binary(BinOp::IMul, count, unit)?;
-            let ty = k32(fb, ty)?;
-            let zero = k32(fb, 0)?;
+            let ty = fb.u32_value(ty)?;
+            let zero = fb.u32_value(0)?;
             let draw = [
                 count,
                 cx.operand(fb, *instances)?,
@@ -685,7 +669,7 @@ pub fn emit(cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>, c: &Command) -> B
                 )
                 .chain([(PLAIN_AT, zero)]);
             for (at, x) in words {
-                let at = k64(fb, u64::from(at))?;
+                let at = fb.u64_value(u64::from(at))?;
                 let to = fb.binary(BinOp::IAdd, token, at)?;
                 stores.push((to, x, 4));
             }
@@ -699,7 +683,7 @@ pub fn emit(cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>, c: &Command) -> B
             let draw = [*count, *instances, *start, *base_instance];
             for (word, x) in draw.into_iter().enumerate() {
                 let x = cx.operand(fb, x)?;
-                let at = k64(fb, u64::from(PLAIN_AT + 4 * word as u32))?;
+                let at = fb.u64_value(u64::from(PLAIN_AT + 4 * word as u32))?;
                 let to = fb.binary(BinOp::IAdd, token, at)?;
                 stores.push((to, x, 4));
             }
@@ -708,10 +692,10 @@ pub fn emit(cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>, c: &Command) -> B
                 return Err(cx.fail("a plain draw without its header's reset index address"));
             };
             stores.push((token, reset, 8));
-            let ty = k32(fb, Records::INDEX_UINT32)?;
-            let zero = k32(fb, 0)?;
+            let ty = fb.u32_value(Records::INDEX_UINT32)?;
+            let zero = fb.u32_value(0)?;
             for (at, x) in [(8, zero), (12, ty), (DRAW_AT, zero)] {
-                let at = k64(fb, u64::from(at))?;
+                let at = fb.u64_value(u64::from(at))?;
                 let to = fb.binary(BinOp::IAdd, token, at)?;
                 stores.push((to, x, 4));
             }
@@ -730,26 +714,26 @@ pub fn emit(cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>, c: &Command) -> B
             let factors = or_nil(fb, factors, nil)?;
             stores.push((token, factors, 8));
             let patch_indices = emit_address(cx, fb, patch_indices)?;
-            let at = k64(fb, u64::from(PATCH_INDICES_AT))?;
+            let at = fb.u64_value(u64::from(PATCH_INDICES_AT))?;
             let to = fb.binary(BinOp::IAdd, token, at)?;
             stores.push((to, patch_indices, 8));
             if let Some(control_points) = control_points {
                 let control_points = emit_address(cx, fb, control_points)?;
                 let control_points = or_nil(fb, control_points, nil)?;
-                let at = k64(fb, u64::from(CONTROL_POINTS_AT))?;
+                let at = fb.u64_value(u64::from(CONTROL_POINTS_AT))?;
                 let to = fb.binary(BinOp::IAdd, token, at)?;
                 stores.push((to, control_points, 8));
             }
             let draw = [*count, *instances, *start, *base_instance];
             for (word, x) in draw.into_iter().enumerate() {
                 let x = cx.operand(fb, x)?;
-                let at = k64(fb, u64::from(DRAW_AT + 4 * word as u32))?;
+                let at = fb.u64_value(u64::from(DRAW_AT + 4 * word as u32))?;
                 let to = fb.binary(BinOp::IAdd, token, at)?;
                 stores.push((to, x, 4));
             }
             // The plain draw's vertex count: 0.
-            let zero = k32(fb, 0)?;
-            let at = k64(fb, u64::from(PLAIN_AT))?;
+            let zero = fb.u32_value(0)?;
+            let at = fb.u64_value(u64::from(PLAIN_AT))?;
             let to = fb.binary(BinOp::IAdd, token, at)?;
             stores.push((to, zero, 4));
         }
@@ -758,14 +742,14 @@ pub fn emit(cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>, c: &Command) -> B
                 return Err(cx.fail("a reset without its header's reset index address"));
             };
             stores.push((token, reset, 8));
-            let ty = k32(fb, Records::INDEX_UINT32)?;
-            let zero = k32(fb, 0)?;
+            let ty = fb.u32_value(Records::INDEX_UINT32)?;
+            let zero = fb.u32_value(0)?;
             let words = [(8, zero), (12, ty)]
                 .into_iter()
                 .chain((0..5u32).map(|word| (DRAW_AT + 4 * word, zero)))
                 .chain((0..4u32).map(|word| (PLAIN_AT + 4 * word, zero)));
             for (at, x) in words {
-                let at = k64(fb, u64::from(at))?;
+                let at = fb.u64_value(u64::from(at))?;
                 let to = fb.binary(BinOp::IAdd, token, at)?;
                 stores.push((to, x, 4));
             }
@@ -773,10 +757,7 @@ pub fn emit(cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>, c: &Command) -> B
     }
     let write: ArmFn<'_, ()> = Box::new(move |fb, _| {
         for (to, x, bytes) in stores {
-            let ty = fb.module().ty(SType::Int {
-                width: 8 * bytes,
-                signed: false,
-            })?;
+            let ty = fb.uint_ty(8 * bytes)?;
             let place = fb.device_place(to, ty)?;
             fb.store(
                 place,

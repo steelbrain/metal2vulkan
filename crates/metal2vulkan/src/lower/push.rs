@@ -444,28 +444,22 @@ pub(crate) fn tail_never_pushed(
     value: crate::spirv::ids::Value,
     field: PushField,
 ) -> crate::spirv::error::BResult<Option<crate::spirv::ids::Value>> {
-    use crate::spirv::ir::{BinOp, ConstBits, Constant};
+    use crate::spirv::ir::BinOp;
     let set = match (field, shape(field)) {
         (PushField::TailWord, _) => {
-            let zero = fb.u32_const(0)?;
-            let zero = fb.module().const_value(zero)?;
+            let zero = fb.u32_value(0)?;
             fb.binary(BinOp::INotEqual, value, zero)?
         }
         (_, FieldShape::UVec2) => {
             let low = fb.composite_extract(value, &[0])?;
             let high = fb.composite_extract(value, &[1])?;
             let both = fb.binary(BinOp::BitwiseAnd, low, high)?;
-            let ones = fb.u32_const(u32::MAX)?;
-            let ones = fb.module().const_value(ones)?;
+            let ones = fb.u32_value(u32::MAX)?;
             fb.binary(BinOp::IEqual, both, ones)?
         }
         (_, FieldShape::U64) => {
             let ty = fb.uint_ty(64)?;
-            let ones = fb.module().constant(Constant::Scalar {
-                ty,
-                bits: ConstBits(u64::MAX),
-            })?;
-            let ones = fb.module().const_value(ones)?;
+            let ones = fb.scalar_value(ty, u64::MAX)?;
             fb.binary(BinOp::IEqual, value, ones)?
         }
         (_, FieldShape::U32 | FieldShape::UVec4Array(_)) => return Ok(None),

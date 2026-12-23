@@ -27,7 +27,7 @@ use crate::memory::plan::ConstantBlob;
 use crate::spirv::builder::{FunctionBuilder, ModuleBuilder};
 use crate::spirv::error::{BResult, BuildError, Dangling};
 use crate::spirv::ids::{GlobalId, Value};
-use crate::spirv::ir::{ConstBits, Constant, MemAccess, StorageClass, Type};
+use crate::spirv::ir::{Constant, MemAccess, StorageClass, Type};
 
 /// The bytes the words of a blob of `len` bytes cover: `len` rounded up to 16.
 pub fn padded(len: u64) -> u64 {
@@ -66,14 +66,8 @@ pub fn declare(mb: &mut ModuleBuilder, blob: &ConstantBlob) -> BResult<BlobWords
 /// The module's words of `bytes`: a `Private` array of `words` `u32`s initialized with the bytes'
 /// little-endian words, the padding zero.
 fn declare_module(mb: &mut ModuleBuilder, bytes: &[u8], words: u32) -> BResult<GlobalId> {
-    let u32_ty = mb.ty(Type::Int {
-        width: 32,
-        signed: false,
-    })?;
-    let count = mb.constant(Constant::Scalar {
-        ty: u32_ty,
-        bits: ConstBits(u64::from(words)),
-    })?;
+    let u32_ty = mb.uint_ty(32)?;
+    let count = mb.scalar_const(u32_ty, u64::from(words))?;
     let ty = mb.ty(Type::Array {
         elem: u32_ty,
         len: count,
@@ -85,10 +79,7 @@ fn declare_module(mb: &mut ModuleBuilder, bytes: &[u8], words: u32) -> BResult<G
         for (i, b) in word.iter_mut().enumerate() {
             *b = bytes.get(at * 4 + i).copied().unwrap_or(0);
         }
-        parts.push(mb.constant(Constant::Scalar {
-            ty: u32_ty,
-            bits: ConstBits(u64::from(u32::from_le_bytes(word))),
-        })?);
+        parts.push(mb.scalar_const(u32_ty, u64::from(u32::from_le_bytes(word)))?);
     }
     let init = mb.constant(Constant::Composite {
         ty,

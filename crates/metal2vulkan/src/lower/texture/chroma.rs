@@ -50,10 +50,8 @@ use crate::metal::PixelFormat;
 use crate::spirv::builder::constructs::{ArmEnd, ArmFn, Merged};
 use crate::spirv::builder::FunctionBuilder;
 use crate::spirv::error::BResult;
-use crate::spirv::ids::{TypeId, Value as SValue};
-use crate::spirv::ir::{
-    BinOp, ConstBits, Constant, ConvOp, GlslOp, ImageOperands, ImageQuery, Type as SType,
-};
+use crate::spirv::ids::Value as SValue;
+use crate::spirv::ir::{BinOp, ConvOp, GlslOp, ImageOperands, ImageQuery, Type as SType};
 
 use super::{HANDLE_WORD, HANDLE_WORD_SHIFT};
 
@@ -77,37 +75,12 @@ const _: () = assert!(
 const GBGR422: u32 = PixelFormat::GBGR422.as_raw();
 const _: () = assert!(PixelFormat::BGRG422.as_raw() == GBGR422 + 1);
 
-fn u32_ty(fb: &mut FunctionBuilder<'_>) -> BResult<TypeId> {
-    fb.module().ty(SType::Int {
-        width: 32,
-        signed: false,
-    })
-}
-
-fn f32_ty(fb: &mut FunctionBuilder<'_>) -> BResult<TypeId> {
-    fb.module().ty(SType::Float { width: 32 })
-}
-
-fn ku(fb: &mut FunctionBuilder<'_>, v: u32) -> BResult<SValue> {
-    let c = fb.u32_const(v)?;
-    fb.module().const_value(c)
-}
-
-fn kf(fb: &mut FunctionBuilder<'_>, v: f32) -> BResult<SValue> {
-    let ty = f32_ty(fb)?;
-    let c = fb.module().constant(Constant::Scalar {
-        ty,
-        bits: ConstBits(u64::from(v.to_bits())),
-    })?;
-    fb.module().const_value(c)
-}
-
 /// Whether the word's pixel format (`u32` `format`, `TextureWord::PIXEL_FORMAT` shifted down) is a
 /// 4:2:2 one, and whether it is `BGRG422`.
 fn of_format(fb: &mut FunctionBuilder<'_>, format: SValue) -> BResult<(SValue, SValue)> {
-    let first = ku(fb, GBGR422)?;
+    let first = fb.u32_value(GBGR422)?;
     let past = fb.binary(BinOp::ISub, format, first)?;
-    let one = ku(fb, 1)?;
+    let one = fb.u32_value(1)?;
     let named = fb.binary(BinOp::ULessThanEqual, past, one)?;
     let bgrg = fb.binary(BinOp::IEqual, past, one)?;
     Ok((named, bgrg))
@@ -159,7 +132,7 @@ pub(crate) fn held(
                 return Ok(None);
             }
             let w = super::identity_word(cx, fb, index)?;
-            let shift = ku(fb, TextureWord::PIXEL_FORMAT_SHIFT)?;
+            let shift = fb.u32_value(TextureWord::PIXEL_FORMAT_SHIFT)?;
             let format = fb.binary(BinOp::ShiftRightLogical, w, shift)?;
             let (_, bgrg) = of_format(fb, format)?;
             Ok(Some(Held { test: None, bgrg }))
@@ -169,20 +142,20 @@ pub(crate) fn held(
                 return Ok(None);
             }
             let h = cx.operand(fb, handle)?;
-            let zero = ku(fb, 0)?;
+            let zero = fb.u32_value(0)?;
             let access = &cx.plan.families.access;
             let (mask, marks) = reader(access.heap_two_plane, access.heap_xr_srgb);
-            let kind = ku(fb, mask)?;
+            let kind = fb.u32_value(mask)?;
             let kind = fb.binary(BinOp::BitwiseAnd, h, kind)?;
             // One mark, set or not.
             let named = match mask == marks {
                 true => fb.binary(BinOp::INotEqual, kind, zero)?,
                 false => {
-                    let marks = ku(fb, marks)?;
+                    let marks = fb.u32_value(marks)?;
                     fb.binary(BinOp::IEqual, kind, marks)?
                 }
             };
-            let order = ku(fb, HANDLE_CHROMA_BGRG)?;
+            let order = fb.u32_value(HANDLE_CHROMA_BGRG)?;
             let order = fb.binary(BinOp::BitwiseAnd, h, order)?;
             let bgrg = fb.binary(BinOp::INotEqual, order, zero)?;
             Ok(Some(Held {
@@ -230,13 +203,13 @@ pub(crate) fn marked(
     if !cx.plan.families.access.heap_chroma {
         return Ok(h);
     }
-    let shift = ku(fb, TextureWord::PIXEL_FORMAT_SHIFT)?;
+    let shift = fb.u32_value(TextureWord::PIXEL_FORMAT_SHIFT)?;
     let format = fb.binary(BinOp::ShiftRightLogical, word, shift)?;
     let (named, bgrg) = of_format(fb, format)?;
-    let kept = ku(fb, !(HANDLE_WORD << HANDLE_WORD_SHIFT))?;
+    let kept = fb.u32_value(!(HANDLE_WORD << HANDLE_WORD_SHIFT))?;
     let cleared = fb.binary(BinOp::BitwiseAnd, h, kept)?;
-    let both = ku(fb, HANDLE_CHROMA | HANDLE_CHROMA_BGRG)?;
-    let one = ku(fb, HANDLE_CHROMA)?;
+    let both = fb.u32_value(HANDLE_CHROMA | HANDLE_CHROMA_BGRG)?;
+    let one = fb.u32_value(HANDLE_CHROMA)?;
     let marks = fb.select(bgrg, both, one)?;
     let marked = fb.binary(BinOp::BitwiseOr, cleared, marks)?;
     fb.select(named, marked, h)
@@ -256,10 +229,10 @@ impl Image {
     /// The decode's view of image `img` (whose format is `BGRG422` where `bgrg`), its base level's
     /// size queried in the open block.
     pub(crate) fn new(fb: &mut FunctionBuilder<'_>, img: SValue, bgrg: SValue) -> BResult<Image> {
-        let zero = ku(fb, 0)?;
+        let zero = fb.u32_value(0)?;
         let size = fb.query(ImageQuery::SizeLod(zero), img)?;
         let w = fb.composite_extract(size, &[0])?;
-        let one = ku(fb, 1)?;
+        let one = fb.u32_value(1)?;
         let pairs = fb.binary(BinOp::ShiftRightLogical, w, one)?;
         let last_pair = fb.binary(BinOp::ISub, pairs, one)?;
         Ok(Image {
@@ -274,14 +247,14 @@ impl Image {
 /// The codes `floor(255 v + 1/2)` (a `uvec4`) of the four values `l` (`f32`s) of the device's
 /// texels (module docs).
 fn codes(fb: &mut FunctionBuilder<'_>, l: &[SValue]) -> BResult<SValue> {
-    let u = u32_ty(fb)?;
-    let f = f32_ty(fb)?;
+    let u = fb.uint_ty(32)?;
+    let f = fb.f32_ty()?;
     let uv4 = fb.module().ty(SType::Vector { elem: u, len: 4 })?;
     let fv4 = fb.module().ty(SType::Vector { elem: f, len: 4 })?;
     let v = fb.composite_construct(fv4, l)?;
-    let k255 = kf(fb, 255.0)?;
+    let k255 = fb.f32_value(255.0)?;
     let k255 = fb.composite_construct(fv4, &[k255; 4])?;
-    let half = kf(fb, 0.5)?;
+    let half = fb.f32_value(0.5)?;
     let half = fb.composite_construct(fv4, &[half; 4])?;
     let scaled = fb.binary(BinOp::FMul, v, k255)?;
     let nudged = fb.binary(BinOp::FAdd, scaled, half)?;
@@ -291,12 +264,12 @@ fn codes(fb: &mut FunctionBuilder<'_>, l: &[SValue]) -> BResult<SValue> {
 /// Each lane's chroma `(3c + n + 2) >> 2` of its pair's code `c` and the code `n` of the pair on
 /// its side (`u32`s, or `uvec4`s of each lane's).
 fn mixed(fb: &mut FunctionBuilder<'_>, c: SValue, n: SValue, lanes: usize) -> BResult<SValue> {
-    let three = ku(fb, 3)?;
-    let two = ku(fb, 2)?;
+    let three = fb.u32_value(3)?;
+    let two = fb.u32_value(2)?;
     let (three, two) = match lanes {
         1 => (three, two),
         _ => {
-            let u = u32_ty(fb)?;
+            let u = fb.uint_ty(32)?;
             let uv = fb.module().ty(SType::Vector {
                 elem: u,
                 len: lanes as u8,
@@ -322,13 +295,13 @@ pub(crate) fn texel(
     at: SValue,
     ops: &ImageOperands,
 ) -> BResult<SValue> {
-    let u = u32_ty(fb)?;
+    let u = fb.uint_ty(32)?;
     let uv2 = fb.module().ty(SType::Vector { elem: u, len: 2 })?;
     let uv4 = fb.module().ty(SType::Vector { elem: u, len: 4 })?;
     let x = fb.composite_extract(at, &[0])?;
     let y = fb.composite_extract(at, &[1])?;
-    let one = ku(fb, 1)?;
-    let zero = ku(fb, 0)?;
+    let one = fb.u32_value(1)?;
+    let zero = fb.u32_value(0)?;
     // The texel's pair, and the pair on its side: the left one for an even texel, the right one
     // for an odd texel, the pair itself at the edges.
     let p = fb.binary(BinOp::ShiftRightLogical, x, one)?;
@@ -372,7 +345,7 @@ pub(crate) fn texel(
     let cr_n = lane(fb, chroma, 3)?;
     let red = mixed(fb, cr, cr_n, 1)?;
     let blue = mixed(fb, cb, cb_n, 1)?;
-    let opaque = ku(fb, 255)?;
+    let opaque = fb.u32_value(255)?;
     let codes = fb.composite_construct(uv4, &[red, luma, blue, opaque])?;
     super::words::unorm_values(fb, codes, [8; 4])
 }
@@ -391,11 +364,11 @@ pub(crate) fn row(
     y: SValue,
     ops: &ImageOperands,
 ) -> BResult<[SValue; 2]> {
-    let u = u32_ty(fb)?;
+    let u = fb.uint_ty(32)?;
     let uv2 = fb.module().ty(SType::Vector { elem: u, len: 2 })?;
     let uv4 = fb.module().ty(SType::Vector { elem: u, len: 4 })?;
-    let one = ku(fb, 1)?;
-    let zero = ku(fb, 0)?;
+    let one = fb.u32_value(1)?;
+    let zero = fb.u32_value(0)?;
     // The pair of `x0`, and the pairs on its left and on its right.
     let b = fb.binary(BinOp::ShiftRightLogical, x0, one)?;
     let floor = fb.glsl(GlslOp::UMax, &[b, one])?;
@@ -467,7 +440,7 @@ pub(crate) fn row(
     let own = fb.composite_construct(uv4, &[cr_b, cb_b, cr_own1, cb_own1])?;
     let side = fb.composite_construct(uv4, &[cr_side0, cb_side0, cr_side1, cb_side1])?;
     let m = mixed(fb, own, side, 4)?;
-    let opaque = ku(fb, 255)?;
+    let opaque = fb.u32_value(255)?;
     let texel = |fb: &mut FunctionBuilder<'_>, k: u32, l: SValue| -> BResult<SValue> {
         let red = lane(fb, m, 2 * k)?;
         let blue = lane(fb, m, 2 * k + 1)?;

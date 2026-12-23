@@ -14,7 +14,7 @@ use crate::pipeline::sym::{PushField, Stage};
 use crate::spirv::builder::{FunctionBuilder, ModuleBuilder};
 use crate::spirv::error::{BResult, BuildError, Dangling};
 use crate::spirv::ids::{TypeId, Value};
-use crate::spirv::ir::{BinOp, ConstBits, Constant, ConvOp, MemAccess, Type};
+use crate::spirv::ir::{BinOp, ConvOp, MemAccess, Type};
 
 /// Whether `stage`'s placement of `fields` spills into the `ArgumentTable` (`push::spills`), from
 /// its push base in a device window of `bytes`.
@@ -24,24 +24,15 @@ pub fn spills(stage: Stage, (base, bytes): (u32, u32), fields: &BTreeSet<PushFie
 
 /// The SPIR-V type of a push field of shape `sh` (the same type the push block gives it).
 fn shape_type(mb: &mut ModuleBuilder, sh: FieldShape) -> BResult<TypeId> {
-    let u32_ = mb.ty(Type::Int {
-        width: 32,
-        signed: false,
-    })?;
+    let u32_ = mb.uint_ty(32)?;
     match sh {
         FieldShape::U32 => Ok(u32_),
         // Only address fields are 64-bit.
-        FieldShape::U64 => mb.ty(Type::Int {
-            width: 64,
-            signed: false,
-        }),
+        FieldShape::U64 => mb.uint_ty(64),
         FieldShape::UVec2 => mb.ty(Type::Vector { elem: u32_, len: 2 }),
         FieldShape::UVec4Array(n) => {
             let v4 = mb.ty(Type::Vector { elem: u32_, len: 4 })?;
-            let len = mb.constant(Constant::Scalar {
-                ty: u32_,
-                bits: ConstBits(u64::from(n)),
-            })?;
+            let len = mb.scalar_const(u32_, u64::from(n))?;
             mb.ty(Type::Array {
                 elem: v4,
                 len,
@@ -68,20 +59,10 @@ pub fn lines(offset: u32, field: PushField) -> std::ops::RangeInclusive<u32> {
 /// whose member is `NonWritable`: nothing writes the block while the module runs (its consumer
 /// writes it before the command that reads it), so a device may read it as read-only memory.
 pub fn read_line(fb: &mut FunctionBuilder<'_>, block: Value, line: u32) -> BResult<Value> {
-    let u32_ = fb.module().ty(Type::Int {
-        width: 32,
-        signed: false,
-    })?;
+    let u32_ = fb.uint_ty(32)?;
     let uvec4 = fb.module().ty(Type::Vector { elem: u32_, len: 4 })?;
-    let u64_ = fb.module().ty(Type::Int {
-        width: 64,
-        signed: false,
-    })?;
-    let offset = fb.module().constant(Constant::Scalar {
-        ty: u64_,
-        bits: ConstBits(u64::from(line * LINE)),
-    })?;
-    let offset = fb.module().const_value(offset)?;
+    let u64_ = fb.uint_ty(64)?;
+    let offset = fb.scalar_value(u64_, u64::from(line * LINE))?;
     let at = fb.binary(BinOp::IAdd, block, offset)?;
     let place = fb.device_place_read_only(at, uvec4)?;
     fb.load(

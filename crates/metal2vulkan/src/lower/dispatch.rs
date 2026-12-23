@@ -202,9 +202,7 @@ use crate::spirv::builder::constructs::{ArmEnd, ArmFn};
 use crate::spirv::builder::{FunctionBuilder, ModuleBuilder};
 use crate::spirv::error::BResult;
 use crate::spirv::ids::{ConstId, DemoteTy, GlobalId, ScalarTy, TypeId, Value as SValue};
-use crate::spirv::ir::{
-    BinOp, ConstBits, Constant, ConvOp, ExecMode, GlslOp, IoDir, MemAccess, Type, UnOp,
-};
+use crate::spirv::ir::{BinOp, ConstBits, ConvOp, ExecMode, GlslOp, IoDir, MemAccess, Type, UnOp};
 
 /// The builder's error for a value the declarations do not hold.
 fn dangling_value() -> crate::spirv::error::BuildError {
@@ -946,10 +944,7 @@ pub fn declare(
 /// argument is set by `setThreadgroupMemoryLength` and reaches the module by specialization. The
 /// arena lowering sizes the argument's array from it.
 pub fn threadgroup_length(mb: &mut ModuleBuilder, index: u32, default: u32) -> BResult<ConstId> {
-    let u32_ = mb.ty(Type::Int {
-        width: 32,
-        signed: false,
-    })?;
+    let u32_ = mb.uint_ty(32)?;
     mb.spec(
         SpecKey::TgLength(index),
         u32_,
@@ -1169,10 +1164,7 @@ impl KernelDecl {
         dp: &DispatchPlan,
         defaults: &SpecDefaults,
     ) -> BResult<KernelDecl> {
-        let u32_ = mb.ty(Type::Int {
-            width: 32,
-            signed: false,
-        })?;
+        let u32_ = mb.uint_ty(32)?;
         let uvec3 = mb.ty(Type::Vector { elem: u32_, len: 3 })?;
         let [dx, dy, dz] = defaults.local;
         let keys = dp.keys;
@@ -1201,10 +1193,7 @@ impl KernelDecl {
             LocalSizeForm::Flat => {
                 let n = u64::from(dx) * u64::from(dy) * u64::from(dz);
                 let sn = mb.spec(keys.flat, u32_, ConstBits(n))?;
-                let one = mb.constant(Constant::Scalar {
-                    ty: u32_,
-                    bits: ConstBits(1),
-                })?;
+                let one = mb.scalar_const(u32_, 1)?;
                 mb.workgroup_size(sn, one, one)?
             }
         };
@@ -1295,16 +1284,9 @@ impl KernelDecl {
         let group = fb.binary(BinOp::IAdd, group, wx?)?;
         let first = fb.binary(BinOp::IMul, group, n)?;
         let at = fb.binary(BinOp::IAdd, first, index)?;
-        let u64_ = fb.module().ty(Type::Int {
-            width: 64,
-            signed: false,
-        })?;
+        let u64_ = fb.uint_ty(64)?;
         let at = fb.convert(ConvOp::UConvert, at, u64_)?;
-        let bytes = fb.module().constant(Constant::Scalar {
-            ty: u64_,
-            bits: ConstBits(u64::from(slot_bytes)),
-        })?;
-        let bytes = fb.module().const_value(bytes)?;
+        let bytes = fb.scalar_value(u64_, u64::from(slot_bytes))?;
         let offset = fb.binary(BinOp::IMul, at, bytes)?;
         fb.binary(BinOp::IAdd, arena, offset)
     }
@@ -1317,13 +1299,8 @@ impl KernelDecl {
         fb.load(p, MemAccess::default())
     }
 
-    fn k(fb: &mut FunctionBuilder<'_>, n: u32) -> BResult<SValue> {
-        let c = fb.u32_const(n)?;
-        fb.module().const_value(c)
-    }
-
     fn splat(&self, fb: &mut FunctionBuilder<'_>, n: u32) -> BResult<SValue> {
-        let x = Self::k(fb, n)?;
+        let x = fb.u32_value(n)?;
         fb.composite_construct(self.uvec3, &[x, x, x])
     }
 
@@ -1355,7 +1332,7 @@ impl KernelDecl {
         let (zero, one) = if vector {
             (self.splat(fb, 0)?, self.splat(fb, 1)?)
         } else {
-            (Self::k(fb, 0)?, Self::k(fb, 1)?)
+            (fb.u32_value(0)?, fb.u32_value(1)?)
         };
         let partial = fb.binary(BinOp::INotEqual, r, zero)?;
         let extra = fb.select(partial, one, zero)?;
@@ -1375,7 +1352,7 @@ impl KernelDecl {
                 // The size the pipeline pins, a constant: where a size is pinned the module never
                 // reads `SubgroupSize`.
                 let size = match self.pinned_subgroup_size {
-                    Some(size) => Self::k(fb, size)?,
+                    Some(size) => fb.u32_value(size)?,
                     None => self.load(fb, self.subgroup_size)?,
                 };
                 let lane = self.load(fb, self.subgroup_local)?;
@@ -1445,7 +1422,7 @@ impl KernelDecl {
         lin: SValue,
         size: SValue,
     ) -> BResult<SValue> {
-        let one = Self::k(fb, 1)?;
+        let one = fb.u32_value(1)?;
         let axis = |fb: &mut FunctionBuilder<'_>, i: u32| -> BResult<SValue> {
             let n = fb.composite_extract(size, &[i])?;
             fb.glsl(GlslOp::UMax, &[n, one])
@@ -1476,9 +1453,9 @@ impl KernelDecl {
         let r = region(fb)?;
         let r1 = fb.composite_extract(r, &[1])?;
         let flags = fb.composite_extract(r1, &[3])?;
-        let bit = Self::k(fb, NONUNIFORM)?;
+        let bit = fb.u32_value(NONUNIFORM)?;
         let flag = fb.binary(BinOp::BitwiseAnd, flags, bit)?;
-        let zero = Self::k(fb, 0)?;
+        let zero = fb.u32_value(0)?;
         let flagged = fb.binary(BinOp::INotEqual, flag, zero)?;
         let no = Self::flag(fb, false)?;
         let partial = fb.select(mr, flagged, no)?;
@@ -1555,11 +1532,11 @@ impl KernelDecl {
         let r0 = fb.composite_extract(r, &[0])?;
         let base = fb.vector_shuffle(r0, r0, &[0, 1, 2])?;
         let packed = fb.composite_extract(r0, &[3])?;
-        let axis = Self::k(fb, (1 << NOMINAL_AXIS_BITS) - 1)?;
+        let axis = fb.u32_value((1 << NOMINAL_AXIS_BITS) - 1)?;
         let mask_x = fb.binary(BinOp::BitwiseAnd, packed, axis)?;
         let mut above = [mask_x; 2];
         for (i, mask) in (1..).zip(&mut above) {
-            let sh = Self::k(fb, NOMINAL_AXIS_BITS * i)?;
+            let sh = fb.u32_value(NOMINAL_AXIS_BITS * i)?;
             let bits = fb.binary(BinOp::ShiftRightLogical, packed, sh)?;
             *mask = fb.binary(BinOp::BitwiseAnd, bits, axis)?;
         }
@@ -1598,9 +1575,9 @@ impl KernelDecl {
         let r = region(fb)?;
         let r1 = fb.composite_extract(r, &[1])?;
         let flags = fb.composite_extract(r1, &[3])?;
-        let bit = Self::k(fb, NONUNIFORM)?;
+        let bit = fb.u32_value(NONUNIFORM)?;
         let flag = fb.binary(BinOp::BitwiseAnd, flags, bit)?;
-        let zero = Self::k(fb, 0)?;
+        let zero = fb.u32_value(0)?;
         fb.binary(BinOp::INotEqual, flag, zero)
     }
 
@@ -1619,7 +1596,7 @@ impl KernelDecl {
         let r = region(fb)?;
         let r1 = fb.composite_extract(r, &[1])?;
         let grid = fb.vector_shuffle(r1, r1, &[0, 1, 2])?;
-        let one = Self::k(fb, 1)?;
+        let one = fb.u32_value(1)?;
         let ones = fb.composite_construct(self.uvec3, &[one, one, one])?;
         fb.binary(BinOp::ISub, grid, ones)
     }
@@ -1627,11 +1604,7 @@ impl KernelDecl {
     /// A `bool` constant.
     fn flag(fb: &mut FunctionBuilder<'_>, v: bool) -> BResult<SValue> {
         let ty = fb.module().ty(Type::Bool)?;
-        let c = fb.module().constant(Constant::Scalar {
-            ty,
-            bits: ConstBits(u64::from(v)),
-        })?;
-        fb.module().const_value(c)
+        fb.scalar_value(ty, u64::from(v))
     }
 
     /// A tile function's position of the thread whose `sg · 32 + lane` is `lin`, in a threadgroup
@@ -1645,17 +1618,17 @@ impl KernelDecl {
     /// divide by zero.
     fn tile_pos(&self, fb: &mut FunctionBuilder<'_>, lin: SValue) -> BResult<SValue> {
         let bin = |fb: &mut FunctionBuilder<'_>, op, a, n: u32| -> BResult<SValue> {
-            let n = Self::k(fb, n)?;
+            let n = fb.u32_value(n)?;
             fb.binary(op, a, n)
         };
         let at_most = |fb: &mut FunctionBuilder<'_>, a, n: u32| -> BResult<SValue> {
-            let n = Self::k(fb, n)?;
+            let n = fb.u32_value(n)?;
             let below = fb.binary(BinOp::ULessThan, a, n)?;
             fb.select(below, a, n)
         };
         let at_least_one = |fb: &mut FunctionBuilder<'_>, a| -> BResult<SValue> {
-            let zero = Self::k(fb, 0)?;
-            let one = Self::k(fb, 1)?;
+            let zero = fb.u32_value(0)?;
+            let one = fb.u32_value(1)?;
             let none = fb.binary(BinOp::IEqual, a, zero)?;
             fb.select(none, one, a)
         };
@@ -1663,7 +1636,7 @@ impl KernelDecl {
         let left = |fb: &mut FunctionBuilder<'_>, n, taken, most: u32| -> BResult<SValue> {
             let below = fb.binary(BinOp::ULessThan, taken, n)?;
             let rest = fb.binary(BinOp::ISub, n, taken)?;
-            let zero = Self::k(fb, 0)?;
+            let zero = fb.u32_value(0)?;
             let rest = fb.select(below, rest, zero)?;
             let rest = at_most(fb, rest, most)?;
             at_least_one(fb, rest)
@@ -1706,7 +1679,7 @@ impl KernelDecl {
         let x = fb.binary(BinOp::IAdd, x, rx)?;
         let y = bin(fb, BinOp::ShiftLeftLogical, qy, 1)?;
         let y = fb.binary(BinOp::IAdd, y, ry)?;
-        let z = Self::k(fb, 0)?;
+        let z = fb.u32_value(0)?;
         fb.composite_construct(self.uvec3, &[x, y, z])
     }
 
@@ -1715,7 +1688,7 @@ impl KernelDecl {
     /// plus its place in the quad (row-major).
     fn tile_index(&self, fb: &mut FunctionBuilder<'_>, pos: SValue) -> BResult<SValue> {
         let bin = |fb: &mut FunctionBuilder<'_>, op, a, n: u32| -> BResult<SValue> {
-            let n = Self::k(fb, n)?;
+            let n = fb.u32_value(n)?;
             fb.binary(op, a, n)
         };
         let x = fb.composite_extract(pos, &[0])?;
@@ -1763,11 +1736,11 @@ impl KernelDecl {
         let r0 = fb.composite_extract(r, &[0])?;
         let base = fb.vector_shuffle(r0, r0, &[0, 1, 2])?;
         let packed = fb.composite_extract(r0, &[3])?;
-        let mask = Self::k(fb, (1 << NOMINAL_AXIS_BITS) - 1)?;
-        let one = Self::k(fb, 1)?;
+        let mask = fb.u32_value((1 << NOMINAL_AXIS_BITS) - 1)?;
+        let one = fb.u32_value(1)?;
         let mut axes = Vec::with_capacity(3);
         for i in 0..3u32 {
-            let sh = Self::k(fb, NOMINAL_AXIS_BITS * i)?;
+            let sh = fb.u32_value(NOMINAL_AXIS_BITS * i)?;
             let shifted = fb.binary(BinOp::ShiftRightLogical, packed, sh)?;
             let bits = fb.binary(BinOp::BitwiseAnd, shifted, mask)?;
             axes.push(fb.binary(BinOp::IAdd, bits, one)?);
@@ -1805,7 +1778,7 @@ impl KernelDecl {
         let [x, y, z] = [0, 1, 2].map(|i| fb.composite_extract(r1, &[i]));
         let xy = fb.binary(BinOp::BitwiseOr, x?, y?)?;
         let any = fb.binary(BinOp::BitwiseOr, xy, z?)?;
-        let zero = Self::k(fb, 0)?;
+        let zero = fb.u32_value(0)?;
         fb.binary(BinOp::INotEqual, any, zero)
     }
 
@@ -1824,10 +1797,7 @@ impl KernelDecl {
         fb: &mut FunctionBuilder<'_>,
         region: &mut RegionFn<'_>,
     ) -> BResult<(SValue, SValue)> {
-        let u64_ = fb.module().ty(Type::Int {
-            width: 64,
-            signed: false,
-        })?;
+        let u64_ = fb.uint_ty(64)?;
         let wide = |fb: &mut FunctionBuilder<'_>, v: SValue, axis: u32| -> BResult<SValue> {
             let x = fb.composite_extract(v, &[axis])?;
             fb.convert(ConvOp::UConvert, x, u64_)
@@ -1858,10 +1828,7 @@ impl KernelDecl {
         let y = fb.binary(BinOp::UMod, row, cy)?;
         let z = fb.binary(BinOp::UDiv, row, cy)?;
         let inside = fb.binary(BinOp::ULessThan, z, cz)?;
-        let u32_ = fb.module().ty(Type::Int {
-            width: 32,
-            signed: false,
-        })?;
+        let u32_ = fb.uint_ty(32)?;
         let mut axes = [x, y, z];
         for a in &mut axes {
             *a = fb.convert(ConvOp::UConvert, *a, u32_)?;
@@ -1926,7 +1893,7 @@ impl KernelDecl {
     ) -> BResult<SValue> {
         use KernelBuiltin as K;
         let bin = |fb: &mut FunctionBuilder<'_>, op, a, n: u32| -> BResult<SValue> {
-            let n = Self::k(fb, n)?;
+            let n = fb.u32_value(n)?;
             fb.binary(op, a, n)
         };
         // An object function's: its threadgroup's position unfolded from its workgroup's.
@@ -1976,9 +1943,9 @@ impl KernelDecl {
                 bin(fb, BinOp::ShiftRightLogical, index, 2)
             }
             // The simdgroup width is always 32.
-            K::ThreadsPerSimdgroup => Self::k(fb, 32),
+            K::ThreadsPerSimdgroup => fb.u32_value(32),
             // A tile function's pass is not layered.
-            K::RenderTargetArrayIndex => Self::k(fb, 0),
+            K::RenderTargetArrayIndex => fb.u32_value(0),
             K::SimdgroupsPerThreadgroup | K::QuadgroupsPerThreadgroup => {
                 let s = self.threadgroup_size(fb, region)?;
                 let n = Self::volume(fb, s)?;
@@ -1987,7 +1954,7 @@ impl KernelDecl {
                 } else {
                     4
                 };
-                let w = Self::k(fb, w)?;
+                let w = fb.u32_value(w)?;
                 self.ceil_div(fb, n, w)
             }
             K::ThreadsPerThreadgroup => self.threadgroup_size(fb, region),
@@ -2013,7 +1980,7 @@ impl KernelDecl {
                 } else {
                     4
                 };
-                let w = Self::k(fb, w)?;
+                let w = fb.u32_value(w)?;
                 self.ceil_div(fb, n, w)
             }
             K::ThreadsPerGrid => {

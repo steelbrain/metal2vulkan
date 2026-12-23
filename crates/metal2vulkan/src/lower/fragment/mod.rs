@@ -79,7 +79,7 @@ use crate::spirv::builder::{FunctionBuilder, ModuleBuilder};
 use crate::spirv::error::BResult;
 use crate::spirv::ids::{FuncId, GlobalId, Value as SValue};
 use crate::spirv::ir::{
-    BinOp, ConstBits, Constant, ConvOp, ExecMode, IoDir, MemAccess, QuadDirection, StorageClass,
+    BinOp, ConstBits, ConvOp, ExecMode, IoDir, MemAccess, QuadDirection, StorageClass,
     Type as SType, UnOp,
 };
 
@@ -386,10 +386,7 @@ pub fn declare(
     }
     if fp.records_discards() {
         let bool_ = mb.ty(SType::Bool)?;
-        let no = mb.constant(Constant::Scalar {
-            ty: bool_,
-            bits: ConstBits(0),
-        })?;
+        let no = mb.scalar_const(bool_, 0)?;
         d.discarded = Some(mb.plain_global(StorageClass::Private, bool_, Some(no))?);
     }
     if fp.reads_helper_input() {
@@ -398,14 +395,8 @@ pub fn declare(
     }
     d.loop_sample = coverage::declare(mb, plan)?;
     if wraps_body(fp) && sample_mask_input(plan).is_some() {
-        let u32_ = mb.ty(SType::Int {
-            width: 32,
-            signed: false,
-        })?;
-        let zero = mb.constant(Constant::Scalar {
-            ty: u32_,
-            bits: ConstBits(0),
-        })?;
+        let u32_ = mb.uint_ty(32)?;
+        let zero = mb.scalar_const(u32_, 0)?;
         d.coverage_copy = Some(mb.plain_global(StorageClass::Private, u32_, Some(zero))?);
     }
     Ok(d)
@@ -462,8 +453,7 @@ pub(super) fn load_coverage(
         ));
     };
     let base = fb.module().global_value(g)?;
-    let zero = fb.u32_const(0)?;
-    let zero = fb.module().const_value(zero)?;
+    let zero = fb.u32_value(0)?;
     let word = fb.access_chain(base, &[zero])?;
     let covered = fb.load(word, MemAccess::default())?;
     if let Some(copy) = decls.fragment.coverage_copy {
@@ -571,11 +561,7 @@ pub fn param_value(
 /// A bool constant.
 fn bool_const(fb: &mut FunctionBuilder<'_>, v: bool) -> BResult<SValue> {
     let ty = fb.module().ty(SType::Bool)?;
-    let c = fb.module().constant(Constant::Scalar {
-        ty,
-        bits: ConstBits(u64::from(v)),
-    })?;
-    fb.module().const_value(c)
+    fb.scalar_value(ty, u64::from(v))
 }
 
 /// `if c { kill }` in the open block, which stays open after the construct.
@@ -834,8 +820,8 @@ fn sample_position(
     fb: &mut FunctionBuilder<'_>,
     index: SValue,
 ) -> BResult<SValue> {
-    let k = |fb: &mut FunctionBuilder<'_>, n: u32| crate::memory::leaf::k32(fb, n);
-    let f32_ = fb.module().ty(SType::Float { width: 32 })?;
+    let k = |fb: &mut FunctionBuilder<'_>, n: u32| fb.u32_value(n);
+    let f32_ = fb.f32_ty()?;
     let words = cx.push_field(fb, PushField::SamplePositions)?;
     let words = fb.composite_extract(words, &[0])?;
     let (one, three, seven) = (k(fb, 1)?, k(fb, 3)?, k(fb, 7)?);
@@ -902,10 +888,7 @@ pub fn emit(
             let Some(result) = cx.plan.values.inst(at) else {
                 return Err(cx.fail(format!("{at:?} is out of range")));
             };
-            let u32_ = fb.module().ty(SType::Int {
-                width: 32,
-                signed: false,
-            })?;
+            let u32_ = fb.uint_ty(32)?;
             let c = fb.module().spec(SpecKey::SampleCount, u32_, ConstBits(1))?;
             let x = fb.module().const_value(c)?;
             let x = ops::mask(fb, *form, x)?;

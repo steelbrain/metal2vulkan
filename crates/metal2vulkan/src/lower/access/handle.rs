@@ -81,7 +81,7 @@ use crate::lower::arith::{Form, Held};
 use crate::lower::emit::EmitCx;
 use crate::lower::select::SelectCx;
 use crate::memory::handles::{self, Candidate, Domain, DomainKind, NULL_HANDLE};
-use crate::memory::leaf::{k32, Leaf, Path};
+use crate::memory::leaf::{Leaf, Path};
 use crate::memory::provenance::{HandleClass, OffsetRange, Repr};
 use crate::spirv::builder::{FunctionBuilder, ModuleBuilder};
 use crate::spirv::error::BResult;
@@ -111,8 +111,7 @@ pub fn absent_param_value(
         Some(_) => 0,
         None => handles::ABSENT_HANDLE,
     };
-    let c = fb.u32_const(v)?;
-    fb.module().const_value(c)
+    fb.u32_value(v)
 }
 
 /// A handle operand: an instruction or parameter value, or a constant handle (null).
@@ -131,7 +130,7 @@ impl HandleOperand {
     pub fn emit(self, cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>) -> BResult<SValue> {
         match self {
             HandleOperand::Value(v) => cx.operand(fb, v),
-            HandleOperand::Const(k) => k32(fb, k),
+            HandleOperand::Const(k) => fb.u32_value(k),
             HandleOperand::NullId => {
                 let ty = id_type(fb.module())?;
                 let zero = fb
@@ -146,10 +145,7 @@ impl HandleOperand {
 /// The `uvec2` of a resource ID, low word first.
 fn id_type(mb: &mut ModuleBuilder) -> BResult<crate::spirv::ids::TypeId> {
     use crate::spirv::ir::Type as SType;
-    let u = mb.ty(SType::Int {
-        width: 32,
-        signed: false,
-    })?;
+    let u = mb.uint_ty(32)?;
     mb.ty(SType::Vector { elem: u, len: 2 })
 }
 
@@ -856,7 +852,7 @@ pub fn phi_constant(
         None => return Ok(None),
     };
     match ty {
-        Some(DemoteTy::HandleIndex) => Ok(Some(k32(fb, handle)?)),
+        Some(DemoteTy::HandleIndex) => Ok(Some(fb.u32_value(handle)?)),
         Some(t) if t == IDENTITY_SAMPLER_ID && null => {
             Ok(Some(HandleOperand::NullId.emit(cx, fb)?))
         }
@@ -1192,14 +1188,14 @@ pub fn emit(
         HandleStrategy::ArrayGep { base, konst, terms } => {
             let mut off = cx.operand(fb, *base)?;
             if *konst != 0 {
-                let c = k32(fb, *konst)?;
+                let c = fb.u32_value(*konst)?;
                 off = fb.binary(BinOp::IAdd, off, c)?;
             }
             for (v, stride, form) in terms {
                 let x = cx.operand(fb, *v)?;
                 let mut x = index_u32(fb, x, *form)?;
                 if *stride != 1 {
-                    let s = k32(fb, *stride)?;
+                    let s = fb.u32_value(*stride)?;
                     x = fb.binary(BinOp::IMul, x, s)?;
                 }
                 off = fb.binary(BinOp::IAdd, off, x)?;
@@ -1213,8 +1209,8 @@ pub fn emit(
             let f = f.emit(cx, fb)?;
             fb.select(c, t, f)?
         }
-        HandleStrategy::Load(Element::Handle(h)) => k32(fb, *h)?,
-        HandleStrategy::NullLoad => k32(fb, NULL_HANDLE)?,
+        HandleStrategy::Load(Element::Handle(h)) => fb.u32_value(*h)?,
+        HandleStrategy::NullLoad => fb.u32_value(NULL_HANDLE)?,
         HandleStrategy::Load(Element::Dynamic {
             ptr,
             size,
@@ -1223,16 +1219,16 @@ pub fn emit(
             hi,
         }) => {
             let off = cx.operand(fb, *ptr)?;
-            let size = k32(fb, *size)?;
+            let size = fb.u32_value(*size)?;
             let k = fb.binary(BinOp::UDiv, off, size)?;
-            let (lo, hi) = (k32(fb, *lo)?, k32(fb, *hi)?);
+            let (lo, hi) = (fb.u32_value(*lo)?, fb.u32_value(*hi)?);
             let below = fb.binary(BinOp::ULessThan, k, lo)?;
             let k = fb.select(below, lo, k)?;
             let above = fb.binary(BinOp::ULessThan, hi, k)?;
             let k = fb.select(above, hi, k)?;
             // Element `k` is handle `handle_lo + (k - lo)`.
             let delta = fb.binary(BinOp::ISub, k, lo)?;
-            let base = k32(fb, *handle_lo)?;
+            let base = fb.u32_value(*handle_lo)?;
             fb.binary(BinOp::IAdd, base, delta)?
         }
         HandleStrategy::Lookup(a) | HandleStrategy::SamplerLookup(a) => {
@@ -1281,7 +1277,7 @@ fn emit_identity_handle(
 ) -> BResult<()> {
     use crate::metal::resource_word::TextureWord;
     let low = fb.composite_extract(id, &[0])?;
-    let mask = k32(fb, crate::pipeline::link::IDENTITY_TEXTURES - 1)?;
+    let mask = fb.u32_value(crate::pipeline::link::IDENTITY_TEXTURES - 1)?;
     let index = fb.binary(BinOp::BitwiseAnd, low, mask)?;
     let h = match cx.plan.families.access.lookup() {
         handles::Lookup::Element => index,
@@ -1289,9 +1285,9 @@ fn emit_identity_handle(
             let word = fb.composite_extract(id, &[1])?;
             let shift = handles::HANDLE_ALPHA_ONE.trailing_zeros()
                 - TextureWord::OUT_OF_BOUNDS_ALPHA_ONE.trailing_zeros();
-            let shift = k32(fb, shift)?;
+            let shift = fb.u32_value(shift)?;
             let moved = fb.binary(BinOp::ShiftLeftLogical, word, shift)?;
-            let bit = k32(fb, handles::HANDLE_ALPHA_ONE)?;
+            let bit = fb.u32_value(handles::HANDLE_ALPHA_ONE)?;
             let alpha = fb.binary(BinOp::BitwiseAnd, moved, bit)?;
             fb.binary(BinOp::BitwiseOr, index, alpha)?
         }
@@ -1305,16 +1301,16 @@ fn emit_identity_handle(
         true => {
             use crate::lower::texture::{HANDLE_WORD, HANDLE_WORD_SHIFT};
             let word = fb.composite_extract(id, &[1])?;
-            let bits = k32(fb, HANDLE_WORD)?;
+            let bits = fb.u32_value(HANDLE_WORD)?;
             let low = fb.binary(BinOp::BitwiseAnd, word, bits)?;
-            let shift = k32(fb, HANDLE_WORD_SHIFT)?;
+            let shift = fb.u32_value(HANDLE_WORD_SHIFT)?;
             let carried = fb.binary(BinOp::ShiftLeftLogical, low, shift)?;
             // For the words alone, only where the stage's `SpecKey::TexelBufferWords` holds.
             let carried = match border {
                 true => carried,
                 false => {
                     let gate = crate::lower::texture::words_gate(cx, fb)?;
-                    let none = k32(fb, 0)?;
+                    let none = fb.u32_value(0)?;
                     fb.select(gate, carried, none)?
                 }
             };
@@ -1330,7 +1326,7 @@ fn emit_identity_handle(
         true => {
             use crate::metal::resource_word::TextureWord;
             let word = fb.composite_extract(id, &[1])?;
-            let shift = k32(fb, TextureWord::PIXEL_FORMAT_SHIFT)?;
+            let shift = fb.u32_value(TextureWord::PIXEL_FORMAT_SHIFT)?;
             let format = fb.binary(BinOp::ShiftRightLogical, word, shift)?;
             let marks = crate::lower::texture::extended_unorm::handle_marks(
                 fb,
@@ -1340,12 +1336,12 @@ fn emit_identity_handle(
             let h = fb.binary(BinOp::BitwiseOr, h, marks)?;
             let h = if cx.plan.families.access.heap_padded {
                 use crate::metal::PixelFormat;
-                let one = k32(fb, PixelFormat::R10UnormX6.as_raw())?;
-                let two = k32(fb, PixelFormat::RG10UnormX12.as_raw())?;
+                let one = fb.u32_value(PixelFormat::R10UnormX6.as_raw())?;
+                let two = fb.u32_value(PixelFormat::RG10UnormX12.as_raw())?;
                 let r = fb.binary(BinOp::IEqual, format, one)?;
                 let rg = fb.binary(BinOp::IEqual, format, two)?;
                 let photo = fb.binary(BinOp::LogicalOr, r, rg)?;
-                let mark = k32(fb, crate::lower::texture::PADDED_MARK)?;
+                let mark = fb.u32_value(crate::lower::texture::PADDED_MARK)?;
                 let marked = fb.binary(BinOp::BitwiseOr, h, mark)?;
                 fb.select(photo, marked, h)?
             } else {
@@ -1378,9 +1374,9 @@ fn emit_identity_sampler(
 ) -> BResult<()> {
     let low = fb.composite_extract(id, &[0])?;
     let word = fb.composite_extract(id, &[1])?;
-    let length = k32(fb, crate::pipeline::link::IDENTITY_SAMPLERS)?;
+    let length = fb.u32_value(crate::pipeline::link::IDENTITY_SAMPLERS)?;
     let within = fb.binary(BinOp::ULessThan, low, length)?;
-    let zero = k32(fb, 0)?;
+    let zero = fb.u32_value(0)?;
     let index = fb.select(within, low, zero)?;
     let ty = id_type(fb.module())?;
     let h = fb.composite_construct(ty, &[index, word])?;

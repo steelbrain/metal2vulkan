@@ -35,7 +35,7 @@ use crate::metal::format::ExtendedRange;
 use crate::spirv::builder::FunctionBuilder;
 use crate::spirv::error::BResult;
 use crate::spirv::ids::Value;
-use crate::spirv::ir::{BinOp, ConstBits, Constant, ConvOp, GlslOp, Type, UnOp};
+use crate::spirv::ir::{BinOp, Constant, ConvOp, GlslOp, Type, UnOp};
 
 /// An upper estimate of the SPIR-V words of one texel's [`decode`]: the codes, the conversion
 /// and product, an `_sRGB` form's transfer (its steps and constants) and sign, and the `half`
@@ -88,17 +88,14 @@ pub(crate) fn codes(
             let w = fb.composite_extract(raw, &[0])?;
             let mut lanes = Vec::with_capacity(4);
             for shift in [20u32, 10, 0] {
-                let s = fb.u32_const(shift)?;
-                let s = fb.module().const_value(s)?;
+                let s = fb.u32_value(shift)?;
                 let x = fb.binary(BinOp::ShiftRightLogical, w, s)?;
-                let m = fb.u32_const(0x3FF)?;
-                let m = fb.module().const_value(m)?;
+                let m = fb.u32_value(0x3FF)?;
                 lanes.push(fb.binary(BinOp::BitwiseAnd, x, m)?);
             }
             if let ExtendedRange::Planes { .. } = form {
                 let a = fb.composite_extract(raw, &[1])?;
-                let m = fb.u32_const(0xFF)?;
-                let m = fb.module().const_value(m)?;
+                let m = fb.u32_value(0xFF)?;
                 lanes.push(fb.binary(BinOp::BitwiseAnd, a, m)?);
             } else {
                 let one = fb.u32_const(894)?;
@@ -164,10 +161,7 @@ fn four_lanes(fb: &mut FunctionBuilder<'_>, f: Form, v: [u32; 4]) -> BResult<Val
     let e = elem_ty(fb, f.held)?;
     let mut parts = Vec::with_capacity(4);
     for x in v {
-        parts.push(fb.module().constant(Constant::Scalar {
-            ty: e,
-            bits: ConstBits(u64::from(x)),
-        })?);
+        parts.push(fb.module().scalar_const(e, u64::from(x))?);
     }
     let c = fb.module().constant(Constant::Composite {
         ty: t,
@@ -601,13 +595,11 @@ pub(crate) fn pack(
             let mut w = fb.module().const_value(top)?;
             for (lane, shift) in [(0u32, 20u32), (1, 10), (2, 0)] {
                 let c = fb.composite_extract(code, &[lane])?;
-                let s = fb.u32_const(shift)?;
-                let s = fb.module().const_value(s)?;
+                let s = fb.u32_value(shift)?;
                 let c = fb.binary(BinOp::ShiftLeftLogical, c, s)?;
                 w = fb.binary(BinOp::BitwiseOr, w, c)?;
             }
-            let z = fb.u32_const(0)?;
-            let z = fb.module().const_value(z)?;
+            let z = fb.u32_value(0)?;
             let alpha = match planes {
                 true => fb.composite_extract(code, &[3])?,
                 false => z,
@@ -629,8 +621,7 @@ pub(crate) fn pack(
                 let x = fb.composite_extract(k, &[lane])?;
                 w = fb.binary(BinOp::BitwiseOr, w, x)?;
             }
-            let z = fb.u32_const(0)?;
-            let z = fb.module().const_value(z)?;
+            let z = fb.u32_value(0)?;
             fb.composite_construct(ut, &[w, z, z, z])
         }
         // Another padded form's words: each code in its word's top 10 bits, the low 6 bits zero.

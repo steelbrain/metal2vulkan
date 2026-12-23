@@ -29,7 +29,7 @@ use crate::lower::arith::ops::{splat, ty};
 use crate::spirv::builder::{FunctionBuilder, ModuleBuilder};
 use crate::spirv::error::{BResult, BuildError, TypeRule};
 use crate::spirv::ids::{FuncId, Value};
-use crate::spirv::ir::{BinOp, Contraction, ConvOp, Type};
+use crate::spirv::ir::{BinOp, Contraction, ConvOp};
 
 /// The quiet NaN Metal answers at precise `fmod`'s domain errors ([`E::metal_nan`]).
 pub(crate) const METAL_NAN: u32 = 0x7FC0_0000;
@@ -190,7 +190,7 @@ fn per_lane(fb: &mut FunctionBuilder<'_>, func: FuncId, f: Form, args: &[Value])
 /// Define precise `fmod`'s routine: a function of two `float` values returning Metal's exact
 /// remainder ([`fmod::fmod`]).
 pub fn define_fmod(mb: &mut ModuleBuilder) -> BResult<FuncId> {
-    let t = mb.ty(Type::Float { width: 32 })?;
+    let t = mb.f32_ty()?;
     let mut fb = mb.function(t)?;
     let (x, y) = (fb.param(t)?, fb.param(t)?);
     let mut e = E { fb: &mut fb };

@@ -107,19 +107,13 @@ pub fn own_kernel(kernel: OwnKernel, profile: &DeviceProfile) -> Result<Vec<u32>
     samples::verified(module, profile)
 }
 
-/// A `u32` constant.
-fn k32(fb: &mut FunctionBuilder<'_>, v: u32) -> BResult<Value> {
-    let c = fb.u32_const(v)?;
-    fb.module().const_value(c)
-}
-
 /// The `u32` at `offset` bytes past device address `address`, which nothing writes while the
 /// kernel runs.
 fn word(fb: &mut FunctionBuilder<'_>, u32_: TypeId, address: Value, offset: u32) -> BResult<Value> {
     let at = match offset {
         0 => address,
         offset => {
-            let offset = crate::memory::roots::k64(fb, u64::from(offset))?;
+            let offset = fb.u64_value(u64::from(offset))?;
             fb.binary(BinOp::IAdd, address, offset)?
         }
     };
@@ -140,14 +134,8 @@ fn umin(fb: &mut FunctionBuilder<'_>, a: Value, b: Value) -> BResult<Value> {
 /// [`OwnKernel::ExecutionCounts`].
 fn execution_counts() -> BResult<TypedModule> {
     let mut mb = ModuleBuilder::new();
-    let u32_ = mb.ty(Type::Int {
-        width: 32,
-        signed: false,
-    })?;
-    let u64_ = mb.ty(Type::Int {
-        width: 64,
-        signed: false,
-    })?;
+    let u32_ = mb.uint_ty(32)?;
+    let u64_ = mb.uint_ty(64)?;
     let uvec3 = mb.ty(Type::Vector { elem: u32_, len: 3 })?;
     let void = mb.ty(Type::Void)?;
     let field = mb.push_member(PushField::ArgumentTableAddress, u64_, 0)?;
@@ -155,7 +143,7 @@ fn execution_counts() -> BResult<TypedModule> {
     let group = mb.builtin(crate::spv::BuiltIn::WorkgroupId, IoDir::Input, uvec3)?;
     let mut fb = mb.function(void)?;
     let base = fb.module().global_value(push)?;
-    let member = k32(&mut fb, field.index)?;
+    let member = fb.u32_value(field.index)?;
     let at = fb.access_chain(base, &[member])?;
     let block = fb.load(at, MemAccess::default())?;
     let range_at = fb.device_place_read_only(block, u64_)?;
@@ -187,11 +175,11 @@ fn execution_counts() -> BResult<TypedModule> {
     let holds = fb.binary(BinOp::LogicalAnd, before_stop, after_start)?;
     let through = umin(&mut fb, end, stop)?;
     let runs = fb.binary(BinOp::ISub, through, start)?;
-    let none = k32(&mut fb, 0)?;
+    let none = fb.u32_value(0)?;
     let count = fb.select(holds, runs, none)?;
-    let four = k32(&mut fb, 4)?;
+    let four = fb.u32_value(4)?;
     let offset = fb.binary(BinOp::IMul, p, four)?;
-    let counts = k32(&mut fb, ExecutionCounts::COUNTS_AT)?;
+    let counts = fb.u32_value(ExecutionCounts::COUNTS_AT)?;
     let offset = fb.binary(BinOp::IAdd, offset, counts)?;
     let offset = fb.convert(ConvOp::UConvert, offset, u64_)?;
     let to = fb.binary(BinOp::IAdd, block, offset)?;

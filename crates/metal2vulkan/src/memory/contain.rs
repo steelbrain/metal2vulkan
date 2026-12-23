@@ -19,7 +19,7 @@ use crate::device::DeviceProfile;
 use crate::spirv::builder::FunctionBuilder;
 use crate::spirv::error::BResult;
 use crate::spirv::ids::Value;
-use crate::spirv::ir::{BinOp, ConstBits, Constant};
+use crate::spirv::ir::BinOp;
 
 /// How one leaf access is contained.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -51,11 +51,7 @@ pub fn device_drops_texel_writes(p: &DeviceProfile, buffer: bool) -> bool {
 /// An integer constant of the type of `like` (a 32- or 64-bit unsigned scalar).
 pub fn int_like(fb: &mut FunctionBuilder<'_>, like: Value, v: u64) -> BResult<Value> {
     let ty = fb.value_ty(like)?;
-    let c = fb.module().constant(Constant::Scalar {
-        ty,
-        bits: ConstBits(v),
-    })?;
-    fb.module().const_value(c)
+    fb.scalar_value(ty, v)
 }
 
 /// The normative check `(size >= n) && (off <= size - n)` for an `n`-byte access at `off` of a
@@ -74,7 +70,7 @@ mod tests {
     use crate::spirv::interp::harness::{
         address, check_containment, int_const, AccessArgs, ACCESS_SIZES,
     };
-    use crate::spirv::ir::MemAccess;
+    use crate::spirv::ir::{Constant, MemAccess};
 
     use super::*;
 

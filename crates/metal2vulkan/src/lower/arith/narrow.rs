@@ -74,7 +74,7 @@ use crate::spirv::builder::{FunctionBuilder, NarrowFmt, QuantizeForm};
 use crate::spirv::error::{BResult, BuildError, TypeRule};
 use crate::spirv::ids::Value;
 use crate::spirv::ir::{
-    BinOp, ConstBits, ConstKind, Constant, ConvOp, ExecMode, GlslOp, Inst, Type, TypedModule, UnOp,
+    BinOp, ConstKind, Constant, ConvOp, ExecMode, GlslOp, Inst, Type, TypedModule, UnOp,
     ValueOrigin,
 };
 
@@ -1154,10 +1154,7 @@ fn materialize(fb: &mut FunctionBuilder<'_>, f: Form, lanes: &[u64]) -> BResult<
     let e = ty(fb, Form { lanes: 1, ..u })?;
     let mut parts = Vec::with_capacity(lanes.len());
     for b in lanes {
-        parts.push(fb.module().constant(Constant::Scalar {
-            ty: e,
-            bits: ConstBits(*b),
-        })?);
+        parts.push(fb.module().scalar_const(e, *b)?);
     }
     let t = ty(fb, u)?;
     let k = fb.module().constant(Constant::Composite {

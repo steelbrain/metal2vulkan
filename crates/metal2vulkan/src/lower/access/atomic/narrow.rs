@@ -22,14 +22,11 @@
 //! The field's new value is computed at its width: `add` and `sub` wrap, signed `min`/`max`
 //! compare the sign-extended fields, and the result is masked to the field.
 
-use crate::memory::leaf::k32;
 use crate::spirv::builder::constructs::{ArmEnd, ArmFn, LoopFn, LoopSpec};
 use crate::spirv::builder::FunctionBuilder;
 use crate::spirv::error::BResult;
 use crate::spirv::ids::Value as SValue;
-use crate::spirv::ir::{
-    AtomicOp, BinOp, ConstBits, Constant, GlslOp, MemAccess, MemoryOrder, Semantics, UnOp,
-};
+use crate::spirv::ir::{AtomicOp, BinOp, GlslOp, MemAccess, MemoryOrder, Semantics, UnOp};
 
 use super::{cas_new, dangling, load_sem, store_sem, AtomicKind, Op};
 
@@ -63,7 +60,7 @@ impl Field {
 
     /// `v` sign-extended from the field's width to 32 bits.
     fn sext(self, fb: &mut FunctionBuilder<'_>, v: SValue) -> BResult<SValue> {
-        let up = k32(fb, 32 - u32::from(self.bits))?;
+        let up = fb.u32_value(32 - u32::from(self.bits))?;
         let hi = fb.binary(BinOp::ShiftLeftLogical, v, up)?;
         fb.binary(BinOp::ShiftRightArithmetic, hi, up)
     }
@@ -72,9 +69,9 @@ impl Field {
 /// The bit offset (a `u32`) of the field at byte offset `off` (a `u32`) in its word:
 /// `(off & 3) * 8`.
 pub(super) fn shift(fb: &mut FunctionBuilder<'_>, off: SValue) -> BResult<SValue> {
-    let three = k32(fb, 3)?;
+    let three = fb.u32_value(3)?;
     let byte = fb.binary(BinOp::BitwiseAnd, off, three)?;
-    let k = k32(fb, 3)?;
+    let k = fb.u32_value(3)?;
     fb.binary(BinOp::ShiftLeftLogical, byte, k)
 }
 
@@ -95,7 +92,7 @@ pub(super) fn apply(
     bits: u8,
     o: Op,
 ) -> BResult<Option<SValue>> {
-    let lane = k32(fb, (1u32 << bits) - 1)?;
+    let lane = fb.u32_value((1u32 << bits) - 1)?;
     let mask = fb.binary(BinOp::ShiftLeftLogical, lane, shift)?;
     let value = match o.value {
         Some(x) => Some(fb.binary(BinOp::BitwiseAnd, x, lane)?),
@@ -162,10 +159,7 @@ fn next(fb: &mut FunctionBuilder<'_>, f: Field, o: Op, cur: SValue) -> BResult<S
 
 /// The compare-and-swap loop of `o` on field `f` of word pointer `p`: the field's old value.
 fn cas(fb: &mut FunctionBuilder<'_>, p: SValue, f: Field, o: Op) -> BResult<SValue> {
-    let zero = fb.module().constant(Constant::Scalar {
-        ty: o.word,
-        bits: ConstBits(0),
-    })?;
+    let zero = fb.module().scalar_const(o.word, 0)?;
     // The old field leaves the loop through a variable.
     let var = fb.local_var(o.word, Some(zero))?;
     let out = fb.var_ptr(var)?;

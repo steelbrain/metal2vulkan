@@ -64,7 +64,7 @@ fn module_from(
     let mut f = mb.function(void).expect("function");
     let fb = &mut f;
     let p = |fb: &mut FunctionBuilder<'_>, i: u32| -> SValue {
-        let w = k32(fb, i).expect("k");
+        let w = fb.u32_value(i).expect("k");
         views::read_word(fb, params, w).expect("param")
     };
     let (index, base, stride, bind) = (p(fb, 0), p(fb, 1), p(fb, 2), p(fb, 3));
@@ -124,7 +124,7 @@ fn module_from(
         } else {
             x
         };
-        let w = k32(fb, i).expect("k");
+        let w = fb.u32_value(i).expect("k");
         let ptr = views::word_ptr(fb, out, w).expect("ptr");
         fb.store(ptr, x, MemAccess::default()).expect("store");
     }

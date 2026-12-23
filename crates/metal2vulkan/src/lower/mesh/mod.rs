@@ -120,8 +120,8 @@ use crate::spirv::builder::{FunctionBuilder, ModuleBuilder};
 use crate::spirv::error::BResult;
 use crate::spirv::ids::{FuncId, GlobalId, TypeId, Value as SValue};
 use crate::spirv::ir::{
-    BinOp, ConstBits, Constant, ExecMode, GlslOp, IoDecor, IoDir, MemAccess, MemoryOrder, Scope,
-    StorageClass, Type,
+    BinOp, Constant, ExecMode, GlslOp, IoDecor, IoDir, MemAccess, MemoryOrder, Scope, StorageClass,
+    Type,
 };
 use crate::spv::BuiltIn as B;
 use std::borrow::Cow;
@@ -169,15 +169,12 @@ impl Element {
     fn spirv_type(self, mb: &mut ModuleBuilder) -> BResult<TypeId> {
         let scalar = |mb: &mut ModuleBuilder, n: IoNumeric| -> BResult<TypeId> {
             match n {
-                IoNumeric::Float => mb.ty(Type::Float { width: 32 }),
+                IoNumeric::Float => mb.f32_ty(),
                 IoNumeric::Sint => mb.ty(Type::Int {
                     width: 32,
                     signed: true,
                 }),
-                _ => mb.ty(Type::Int {
-                    width: 32,
-                    signed: false,
-                }),
+                _ => mb.uint_ty(32),
             }
         };
         match self {
@@ -188,7 +185,7 @@ impl Element {
             }
             Element::Bool => mb.ty(Type::Bool),
             Element::Floats(n) => {
-                let elem = mb.ty(Type::Float { width: 32 })?;
+                let elem = mb.f32_ty()?;
                 array(mb, elem, n)
             }
         }
@@ -950,20 +947,10 @@ pub struct Declared {
     pub staged: Option<GlobalId>,
 }
 
-fn u32_ty(mb: &mut ModuleBuilder) -> BResult<TypeId> {
-    mb.ty(Type::Int {
-        width: 32,
-        signed: false,
-    })
-}
-
 /// `[elem; n]`, unstrided.
 fn array(mb: &mut ModuleBuilder, elem: TypeId, n: u32) -> BResult<TypeId> {
-    let u32_ = u32_ty(mb)?;
-    let len = mb.constant(Constant::Scalar {
-        ty: u32_,
-        bits: ConstBits(u64::from(n)),
-    })?;
+    let u32_ = mb.uint_ty(32)?;
+    let len = mb.scalar_const(u32_, u64::from(n))?;
     mb.ty(Type::Array {
         elem,
         len,
@@ -980,7 +967,7 @@ pub fn declare(
     let mp = &plan.families.mesh;
     let mut d = Declared::default();
     if mp.object {
-        let u32_ = u32_ty(mb)?;
+        let u32_ = mb.uint_ty(32)?;
         let uvec3 = mb.ty(Type::Vector { elem: u32_, len: 3 })?;
         d.grid = Some(mb.plain_global(StorageClass::Workgroup, uvec3, None)?);
     }
@@ -1031,7 +1018,7 @@ pub fn declare(
             mb.invariant(*g)?;
         }
     }
-    let u32_ = u32_ty(mb)?;
+    let u32_ = mb.uint_ty(32)?;
     let (index, b) = match shape.topology {
         MeshTopology::Point => (u32_, B::PrimitivePointIndicesEXT),
         MeshTopology::Line => (
@@ -1079,11 +1066,6 @@ fn arg(
     cx.operand(fb, id)
 }
 
-fn k32(fb: &mut FunctionBuilder<'_>, n: u32) -> BResult<SValue> {
-    let c = fb.u32_const(n)?;
-    fb.module().const_value(c)
-}
-
 /// The memory operands of a load or (`store`) a store of one of the wrapper's workgroup words
 /// (the grid, the count, the staged indices), which other invocations read after a barrier: the
 /// function's coherence of shared memory (`NonPrivatePointer` under the Vulkan model).
@@ -1121,7 +1103,7 @@ fn store_element(
     inner: Option<SValue>,
     value: SValue,
 ) -> BResult<()> {
-    let n = k32(fb, len)?;
+    let n = fb.u32_value(len)?;
     let inside = fb.binary(BinOp::ULessThan, at, n)?;
     when(fb, cx, inside, move |fb, _| {
         let base = fb.module().global_value(g)?;
@@ -1186,7 +1168,7 @@ fn store_index(
     };
     // The index's own workgroup word, which the wrapper writes to the indices whole.
     let coherence = coherence(cx.plan);
-    let n = k32(fb, len)?;
+    let n = fb.u32_value(len)?;
     let inside = fb.binary(BinOp::ULessThan, at, n)?;
     when(fb, cx, inside, move |fb, _| {
         let base = fb.module().global_value(w)?;
@@ -1247,7 +1229,7 @@ pub fn emit(
             let at = arg(cx, fb, args, 1)?;
             let index = arg(cx, fb, args, 2)?;
             let value = arg(cx, fb, args, 3)?;
-            let n = k32(fb, count)?;
+            let n = fb.u32_value(count)?;
             let inside = fb.binary(BinOp::ULessThan, index, n)?;
             when(fb, cx, inside, move |fb, cx| {
                 store_output(cx, fb, output, at, Some(index), value)
@@ -1259,7 +1241,7 @@ pub fn emit(
             let value = arg(cx, fb, args, 2)?;
             let n = cx.push_field(fb, count)?;
             let below = fb.binary(BinOp::ULessThan, value, n)?;
-            let zero = k32(fb, 0)?;
+            let zero = fb.u32_value(0)?;
             let selected = fb.select(below, value, zero)?;
             store_output(cx, fb, output, at, None, selected)?;
             store_output(cx, fb, raw, at, None, value)
@@ -1271,11 +1253,11 @@ pub fn emit(
                 return store_index(cx, fb, at, value);
             }
             // `set_indices` writes at the index rounded down to a multiple of its length.
-            let mask = k32(fb, !(lanes - 1))?;
+            let mask = fb.u32_value(!(lanes - 1))?;
             let first = fb.binary(BinOp::BitwiseAnd, at, mask)?;
             for j in 0..lanes {
                 let lane = fb.composite_extract(value, &[j])?;
-                let off = k32(fb, j)?;
+                let off = fb.u32_value(j)?;
                 let at = fb.binary(BinOp::IAdd, first, off)?;
                 store_index(cx, fb, at, lane)?;
             }
@@ -1310,11 +1292,11 @@ fn bounded_grid(
     let Some((count, total)) = cx.plan.families.mesh.grid_limits else {
         return Err(cx.fail("an object wrapper without its grid limits"));
     };
-    let one = k32(fb, 1)?;
+    let one = fb.u32_value(1)?;
     let [x, y, z] = g;
     // `x·y ≤ total` as `x ≤ total / max(y, 1)`, then `x·y·z ≤ total` as `x·y ≤ total / max(z,
     // 1)`: the product compared wraps only where the first test fails.
-    let total = k32(fb, total)?;
+    let total = fb.u32_value(total)?;
     let ny = fb.glsl(GlslOp::UMax, &[y, one])?;
     let room = fb.binary(BinOp::UDiv, total, ny)?;
     let mut all = fb.binary(BinOp::ULessThanEqual, x, room)?;
@@ -1324,11 +1306,11 @@ fn bounded_grid(
     let c = fb.binary(BinOp::ULessThanEqual, xy, room)?;
     all = fb.binary(BinOp::LogicalAnd, all, c)?;
     for (v, max) in g.into_iter().zip(count) {
-        let max = k32(fb, max)?;
+        let max = fb.u32_value(max)?;
         let c = fb.binary(BinOp::ULessThanEqual, v, max)?;
         all = fb.binary(BinOp::LogicalAnd, all, c)?;
     }
-    let zero = k32(fb, 0)?;
+    let zero = fb.u32_value(0)?;
     Ok([
         fb.select(all, x, zero)?,
         fb.select(all, y, zero)?,
@@ -1356,15 +1338,6 @@ pub fn wraps(plan: &MeshPlan) -> bool {
     plan.object || plan.mesh.is_some()
 }
 
-/// A constant of `ty` with `bits`, as a value.
-fn konst(fb: &mut FunctionBuilder<'_>, ty: TypeId, bits: u64) -> BResult<SValue> {
-    let c = fb.module().constant(Constant::Scalar {
-        ty,
-        bits: ConstBits(bits),
-    })?;
-    fb.module().const_value(c)
-}
-
 /// The entry-wrapper hook: an object function's body between zeroing its grid and launching the
 /// grid it stored, a mesh function's between initializing its outputs and culling the slots past
 /// its count (the module docs); any other function's body is its entry.
@@ -1377,14 +1350,14 @@ pub fn wrap_entry(cx: &mut EmitCx<'_>, mb: &mut ModuleBuilder, body: FuncId) -> 
     let void = mb.ty(Type::Void)?;
     let mut fb = mb.function(void)?;
     let lin = builtin(cx, &mut fb, KernelBuiltin::ThreadIndexInThreadgroup)?;
-    let zero = k32(&mut fb, 0)?;
+    let zero = fb.u32_value(0)?;
     let first = fb.binary(BinOp::IEqual, lin, zero)?;
     let coherence = coherence(cx.plan);
     if object {
         let Some(g) = cx.decl.families.mesh.grid else {
             return Err(cx.fail("an object wrapper without its grid"));
         };
-        let u32_ = u32_ty(fb.module())?;
+        let u32_ = fb.uint_ty(32)?;
         let uvec3 = fb.module().ty(Type::Vector { elem: u32_, len: 3 })?;
         let none = fb.composite_construct(uvec3, &[zero, zero, zero])?;
         when(&mut fb, cx, first, move |fb, _| {
@@ -1434,15 +1407,15 @@ pub fn wrap_entry(cx: &mut EmitCx<'_>, mb: &mut ModuleBuilder, body: FuncId) -> 
     let [tx, ty, tz] = [0, 1, 2].map(|i| fb.composite_extract(threads, &[i]));
     let txy = fb.binary(BinOp::IMul, tx?, ty?)?;
     let n = fb.binary(BinOp::IMul, txy, tz?)?;
-    let nv = k32(&mut fb, shape.vertices)?;
-    let np = k32(&mut fb, shape.primitives)?;
+    let nv = fb.u32_value(shape.vertices)?;
+    let np = fb.u32_value(shape.primitives)?;
     fb.set_mesh_outputs(nv, np)?;
     let bool_ = fb.module().ty(Type::Bool)?;
-    let (no, yes) = (konst(&mut fb, bool_, 0)?, konst(&mut fb, bool_, 1)?);
+    let (no, yes) = (fb.scalar_value(bool_, 0)?, fb.scalar_value(bool_, 1)?);
     let index_ty = match shape.per_primitive() {
-        1 => u32_ty(fb.module())?,
+        1 => fb.uint_ty(32)?,
         k => {
-            let u32_ = u32_ty(fb.module())?;
+            let u32_ = fb.uint_ty(32)?;
             fb.module().ty(Type::Vector {
                 elem: u32_,
                 len: k as u8,
@@ -1455,7 +1428,7 @@ pub fn wrap_entry(cx: &mut EmitCx<'_>, mb: &mut ModuleBuilder, body: FuncId) -> 
     // point mesh's are zeroed in place.
     let staged = d.staged;
     let k = shape.per_primitive();
-    let kk = k32(&mut fb, k)?;
+    let kk = fb.u32_value(k)?;
     fb.strided(cx, (lin, n), np, move |fb, _, p| {
         let unstaged = staged.is_none().then_some((indices, none));
         for (g, v) in unstaged.into_iter().chain([(culled, no), (ids, p)]) {
@@ -1466,7 +1439,7 @@ pub fn wrap_entry(cx: &mut EmitCx<'_>, mb: &mut ModuleBuilder, body: FuncId) -> 
         if let Some(w) = staged {
             let at = fb.binary(BinOp::IMul, p, kk)?;
             for j in 0..k {
-                let off = k32(fb, j)?;
+                let off = fb.u32_value(j)?;
                 let at = fb.binary(BinOp::IAdd, at, off)?;
                 let base = fb.module().global_value(w)?;
                 let ptr = fb.access_chain(base, &[at])?;
@@ -1477,8 +1450,8 @@ pub fn wrap_entry(cx: &mut EmitCx<'_>, mb: &mut ModuleBuilder, body: FuncId) -> 
         Ok(())
     })?;
     if let Some(g) = sizes {
-        let f32_ = fb.module().ty(Type::Float { width: 32 })?;
-        let one = konst(&mut fb, f32_, u64::from(1f32.to_bits()))?;
+        let f32_ = fb.f32_ty()?;
+        let one = fb.scalar_value(f32_, u64::from(1f32.to_bits()))?;
         fb.strided(cx, (lin, n), nv, move |fb, _, v| {
             let base = fb.module().global_value(g)?;
             let ptr = fb.access_chain(base, &[v])?;
@@ -1507,7 +1480,7 @@ pub fn wrap_entry(cx: &mut EmitCx<'_>, mb: &mut ModuleBuilder, body: FuncId) -> 
             let at = fb.binary(BinOp::IMul, p, kk)?;
             let mut words = Vec::new();
             for j in 0..k {
-                let off = k32(fb, j)?;
+                let off = fb.u32_value(j)?;
                 let at = fb.binary(BinOp::IAdd, at, off)?;
                 let base = fb.module().global_value(w)?;
                 let ptr = fb.access_chain(base, &[at])?;

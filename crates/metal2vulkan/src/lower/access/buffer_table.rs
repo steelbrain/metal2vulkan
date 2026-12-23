@@ -37,7 +37,6 @@ use crate::air::ir::{CastOp, Inst, InstId, InstKind, Value, ValueId};
 use crate::error::{AccessCause, Error};
 use crate::lower::emit::EmitCx;
 use crate::lower::select::SelectCx;
-use crate::memory::leaf::k32;
 use crate::memory::provenance::{self, Repr};
 use crate::spirv::builder::FunctionBuilder;
 use crate::spirv::error::BResult;
@@ -137,7 +136,7 @@ pub fn is_table_param(e: &crate::air::Entry, b: &ParamBinding) -> bool {
 
 /// The value of a buffer-table parameter: offset 0 into its table.
 pub fn param_value(fb: &mut FunctionBuilder<'_>) -> BResult<SValue> {
-    k32(fb, 0)
+    fb.u32_value(0)
 }
 
 /// The element pointer that load `at` through table pointer `ptr` into table `param` yields.
@@ -301,14 +300,14 @@ pub fn emit(
         TableStrategy::Gep { base, konst, terms } => {
             let mut off = cx.operand(fb, *base)?;
             if *konst != 0 {
-                let c = k32(fb, *konst)?;
+                let c = fb.u32_value(*konst)?;
                 off = fb.binary(BinOp::IAdd, off, c)?;
             }
             for (v, stride, form) in terms {
                 let x = cx.operand(fb, *v)?;
                 let mut x = index_u32(fb, x, *form)?;
                 if *stride != 1 {
-                    let s = k32(fb, *stride)?;
+                    let s = fb.u32_value(*stride)?;
                     x = fb.binary(BinOp::IMul, x, s)?;
                 }
                 off = fb.binary(BinOp::IAdd, off, x)?;
@@ -324,7 +323,7 @@ pub fn emit(
         }
         TableStrategy::Load(e) => {
             let root = match e {
-                Element::Root(r) => k32(fb, *r)?,
+                Element::Root(r) => fb.u32_value(*r)?,
                 Element::Dynamic {
                     ptr,
                     size,
@@ -333,24 +332,21 @@ pub fn emit(
                     hi,
                 } => {
                     let off = cx.operand(fb, *ptr)?;
-                    let size = k32(fb, *size)?;
+                    let size = fb.u32_value(*size)?;
                     let k = fb.binary(BinOp::UDiv, off, size)?;
-                    let (lo, hi) = (k32(fb, *lo)?, k32(fb, *hi)?);
+                    let (lo, hi) = (fb.u32_value(*lo)?, fb.u32_value(*hi)?);
                     let below = fb.binary(BinOp::ULessThan, k, lo)?;
                     let k = fb.select(below, lo, k)?;
                     let above = fb.binary(BinOp::ULessThan, hi, k)?;
                     let k = fb.select(above, hi, k)?;
                     // Element `k` is root `root_lo + (k - lo)`.
                     let delta = fb.binary(BinOp::ISub, k, lo)?;
-                    let base = k32(fb, *root_lo)?;
+                    let base = fb.u32_value(*root_lo)?;
                     fb.binary(BinOp::IAdd, base, delta)?
                 }
             };
-            let zero = k32(fb, 0)?;
-            let u = fb.module().ty(SType::Int {
-                width: 32,
-                signed: false,
-            })?;
+            let zero = fb.u32_value(0)?;
+            let u = fb.uint_ty(32)?;
             let v2 = fb.module().ty(SType::Vector { elem: u, len: 2 })?;
             fb.composite_construct(v2, &[root, zero])?
         }

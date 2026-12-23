@@ -165,7 +165,7 @@ fn narrow_members_move_as_bits_through_structs() {
                 "construct",
                 &|fb, x| {
                     let st = pair(fb, x[0])?;
-                    let k = k32(fb, 7)?;
+                    let k = fb.u32_value(7)?;
                     let s = fb.composite_construct(st, &[x[0], k])?;
                     fb.composite_extract(s, &[0])
                 },
@@ -176,7 +176,7 @@ fn narrow_members_move_as_bits_through_structs() {
                 &|fb, x| {
                     let st = pair(fb, x[0])?;
                     let u = fb.undef(st)?;
-                    let k = k32(fb, 7)?;
+                    let k = fb.u32_value(7)?;
                     let s = fb.composite_insert(x[0], u, &[0])?;
                     let s = fb.composite_insert(k, s, &[1])?;
                     fb.composite_extract(s, &[0])
@@ -187,7 +187,7 @@ fn narrow_members_move_as_bits_through_structs() {
                 "nested",
                 &|fb, x| {
                     let st = pair(fb, x[0])?;
-                    let k = k32(fb, 7)?;
+                    let k = fb.u32_value(7)?;
                     let inner = fb.composite_construct(st, &[x[0], k])?;
                     let outer_ty = fb.module().ty(Type::Struct {
                         members: vec![st, st].into(),
@@ -204,7 +204,7 @@ fn narrow_members_move_as_bits_through_structs() {
                 "replaced",
                 &|fb, x| {
                     let st = pair(fb, x[0])?;
-                    let k = k32(fb, 7)?;
+                    let k = fb.u32_value(7)?;
                     let s = fb.composite_construct(st, &[x[0], k])?;
                     let s = fb.composite_insert(x[1], s, &[0])?;
                     fb.composite_extract(s, &[0])

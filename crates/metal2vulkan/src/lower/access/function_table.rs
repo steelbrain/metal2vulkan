@@ -21,13 +21,13 @@ use crate::air::ir::{Callee, Inst, InstKind, ValueId};
 use crate::error::Error;
 use crate::lower::emit::EmitCx;
 use crate::lower::select::SelectCx;
-use crate::memory::leaf::{self, k32, WordMem};
+use crate::memory::leaf::{self, WordMem};
 use crate::pipeline::sym::PushField;
 use crate::spirv::builder::FunctionBuilder;
 use crate::spirv::error::BResult;
 use crate::spirv::ir::BinOp;
 
-use super::psb::{k64, PsbMem};
+use super::psb::PsbMem;
 
 /// Word `word` of the table whose resource ID is `id` ([`FunctionTable::Word`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -84,16 +84,16 @@ pub fn emit(
     let id = cx.operand(fb, s.id)?;
     let word = cx.operand(fb, s.word)?;
     let zero = cx.push_field(fb, PushField::ZeroAddress)?;
-    let null = k64(fb, 0)?;
+    let null = fb.u64_value(0)?;
     let live = fb.binary(BinOp::INotEqual, id, null)?;
     // Nothing writes a table's words while a dispatch or draw runs.
     let table = PsbMem::at(id).read_only(true);
-    let first = k32(fb, FIRST_ENTRY_WORD)?;
+    let first = fb.u32_value(FIRST_ENTRY_WORD)?;
     // The two words before the entries are every table's.
     let readable = match leaf::known(fb, word)? {
         Some(w) if w < FIRST_ENTRY_WORD => live,
         _ => {
-            let at = k32(fb, SIZE_WORD)?;
+            let at = fb.u32_value(SIZE_WORD)?;
             let size = table.outside(live, zero).read(fb, at)?;
             let header = fb.binary(BinOp::ULessThan, word, first)?;
             let entry = fb.binary(BinOp::ISub, word, first)?;

@@ -41,20 +41,11 @@
 
 use super::SLOT_ADDRESS_BIAS;
 use crate::device::DeviceProfile;
-use crate::memory::leaf::{k32, u32_op, Units, WordMem, WordOps};
+use crate::memory::leaf::{u32_op, Units, WordMem, WordOps};
 use crate::spirv::builder::FunctionBuilder;
 use crate::spirv::error::BResult;
 use crate::spirv::ids::{TypeId, Value};
-use crate::spirv::ir::{
-    AtomicOp, BinOp, ConstBits, Constant, ConvOp, GlslOp, MemAccess, Scope, Semantics, Type, UnOp,
-};
-
-fn u64_ty(fb: &mut FunctionBuilder<'_>) -> BResult<TypeId> {
-    fb.module().ty(Type::Int {
-        width: 64,
-        signed: false,
-    })
-}
+use crate::spirv::ir::{AtomicOp, BinOp, ConvOp, GlslOp, MemAccess, Scope, Semantics, Type, UnOp};
 
 /// A `u64` as its two `u32` words, low word first.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -83,13 +74,10 @@ pub(super) fn add_slot_offset(
     let lo = fb.composite_extract(sum, &[0])?;
     let carry = fb.composite_extract(sum, &[1])?;
     let hi = fb.binary(BinOp::IAdd, base.hi, carry)?;
-    let u32_ = fb.module().ty(Type::Int {
-        width: 32,
-        signed: false,
-    })?;
+    let u32_ = fb.uint_ty(32)?;
     let uvec2 = fb.module().ty(Type::Vector { elem: u32_, len: 2 })?;
     let words = fb.composite_construct(uvec2, &[lo, hi])?;
-    let address = u64_ty(fb)?;
+    let address = fb.uint_ty(64)?;
     fb.convert(ConvOp::Bitcast, words, address)
 }
 
@@ -99,28 +87,15 @@ pub(super) fn add_slot_offset(
 pub(crate) const ZERO_RANGE_READ: u64 = 16;
 const _: () = assert!(ZERO_RANGE_READ <= crate::pipeline::SEQ_CST_FENCE_WORD);
 
-/// A `u64` constant.
-pub fn k64(fb: &mut FunctionBuilder<'_>, v: u64) -> BResult<Value> {
-    let ty = u64_ty(fb)?;
-    let c = fb.module().constant(Constant::Scalar {
-        ty,
-        bits: ConstBits(v),
-    })?;
-    fb.module().const_value(c)
-}
-
 /// `x` (a `u64`) rounded down to a multiple of 4, and its remainder (0 to 3) as a `u32`: the word
 /// below a byte and the byte's offset in it. A leaf of whole words reads only the word, and the
 /// remainder's instructions are then removed as dead.
 pub fn split_word(fb: &mut FunctionBuilder<'_>, x: Value) -> BResult<(Value, Value)> {
-    let mask = k64(fb, !3)?;
+    let mask = fb.u64_value(!3)?;
     let word = fb.binary(BinOp::BitwiseAnd, x, mask)?;
-    let three = k64(fb, 3)?;
+    let three = fb.u64_value(3)?;
     let low = fb.binary(BinOp::BitwiseAnd, x, three)?;
-    let u32_ = fb.module().ty(Type::Int {
-        width: 32,
-        signed: false,
-    })?;
+    let u32_ = fb.uint_ty(32)?;
     Ok((word, fb.convert(ConvOp::UConvert, low, u32_)?))
 }
 
@@ -128,16 +103,15 @@ pub fn split_word(fb: &mut FunctionBuilder<'_>, x: Value) -> BResult<(Value, Val
 /// static-root fat pointer stands for, in a slot whose window starts at `start` (module doc:
 /// `start + zext((m − start) mod 2³²)`, wrapping).
 pub fn displacement(fb: &mut FunctionBuilder<'_>, m: Value, start: i64) -> BResult<Value> {
-    let u64_ = u64_ty(fb)?;
+    let u64_ = fb.uint_ty(64)?;
     if start == 0 {
         return fb.convert(ConvOp::UConvert, m, u64_);
     }
     // The two's-complement bits of `start` are its value modulo 2^32 and 2^64.
-    let low = fb.u32_const(start as u32)?;
-    let low = fb.module().const_value(low)?;
+    let low = fb.u32_value(start as u32)?;
     let rel = fb.binary(BinOp::ISub, m, low)?;
     let rel = fb.convert(ConvOp::UConvert, rel, u64_)?;
-    let start = k64(fb, start as u64)?;
+    let start = fb.u64_value(start as u64)?;
     fb.binary(BinOp::IAdd, start, rel)
 }
 
@@ -187,7 +161,7 @@ enum Reach {
 /// 4-aligned: the word below the access and the byte offset in it come from the sum. The check,
 /// where the access takes one, is `emit::prepare`'s ([`in_buffer`]).
 pub fn prepare_at(fb: &mut FunctionBuilder<'_>, address: Value, m: Value) -> BResult<PsbAccess> {
-    let u64_ = u64_ty(fb)?;
+    let u64_ = fb.uint_ty(64)?;
     let disp = fb.convert(ConvOp::SConvert, m, u64_)?;
     let at = fb.binary(BinOp::IAdd, address, disp)?;
     let (base, low) = split_word(fb, at)?;
@@ -339,12 +313,12 @@ impl PsbMem {
     ) -> BResult<Value> {
         match self.reach {
             Reach::Rounded => {
-                let u64_ = u64_ty(fb)?;
+                let u64_ = fb.uint_ty(64)?;
                 let i = fb.convert(ConvOp::UConvert, index, u64_)?;
                 let d = match bytes {
                     1 => i,
                     _ => {
-                        let size = k64(fb, u64::from(bytes))?;
+                        let size = fb.u64_value(u64::from(bytes))?;
                         fb.binary(BinOp::IMul, i, size)?
                     }
                 };
@@ -352,9 +326,9 @@ impl PsbMem {
                 self.place(fb, addr, ty, load)
             }
             Reach::Below => {
-                let shift = k32(fb, bytes.trailing_zeros())?;
+                let shift = fb.u32_value(bytes.trailing_zeros())?;
                 let at = u32_op(fb, BinOp::ShiftLeftLogical, index, shift)?;
-                let u64_ = u64_ty(fb)?;
+                let u64_ = fb.uint_ty(64)?;
                 let d = fb.convert(ConvOp::UConvert, at, u64_)?;
                 let addr = fb.binary(BinOp::IAdd, self.base, d)?;
                 self.place(fb, addr, ty, load)
@@ -362,10 +336,10 @@ impl PsbMem {
             Reach::Direct(_, base) => {
                 let shift = bytes.trailing_zeros();
                 let (x, c) = fb.sum_of(index).unwrap_or((index, 0));
-                let s = k32(fb, shift)?;
+                let s = fb.u32_value(shift)?;
                 let at = u32_op(fb, BinOp::ShiftLeftLogical, x, s)?;
                 let bias = (c << shift).wrapping_add(SLOT_ADDRESS_BIAS as u32);
-                let bias = k32(fb, bias)?;
+                let bias = fb.u32_value(bias)?;
                 let at = u32_op(fb, BinOp::IAdd, at, bias)?;
                 let addr = add_slot_offset(fb, base, at)?;
                 self.place(fb, addr, ty, load)
@@ -392,10 +366,7 @@ impl PsbMem {
     /// A `PhysicalStorageBuffer` place of word `word` (a `u32` index) of the memory, to load from
     /// where `load`.
     fn word_ptr(&self, fb: &mut FunctionBuilder<'_>, word: Value, load: bool) -> BResult<Value> {
-        let u32_ = fb.module().ty(Type::Int {
-            width: 32,
-            signed: false,
-        })?;
+        let u32_ = fb.uint_ty(32)?;
         self.place_of(fb, 4, word, u32_, load)
     }
 
@@ -441,7 +412,7 @@ impl PsbMem {
                 let addr = match at {
                     0 => self.base,
                     at => {
-                        let d = k64(fb, u64::from(at))?;
+                        let d = fb.u64_value(u64::from(at))?;
                         fb.binary(BinOp::IAdd, self.base, d)?
                     }
                 };
@@ -451,13 +422,13 @@ impl PsbMem {
                 let (off, align) = match align {
                     8 | 16 => (off, align.min(held)),
                     _ => {
-                        let mask = k32(fb, !3)?;
+                        let mask = fb.u32_value(!3)?;
                         (u32_op(fb, BinOp::BitwiseAnd, off, mask)?, 4)
                     }
                 };
                 let (x, c) = fb.sum_of(off).unwrap_or((off, 0));
                 let bias = c.wrapping_add(at).wrapping_add(SLOT_ADDRESS_BIAS as u32);
-                let bias = k32(fb, bias)?;
+                let bias = fb.u32_value(bias)?;
                 let biased = u32_op(fb, BinOp::IAdd, x, bias)?;
                 let addr = add_slot_offset(fb, base, biased)?;
                 Ok((self.place(fb, addr, pointee, load)?, align))
@@ -577,10 +548,7 @@ impl WordMem for PsbMem {
         let (p, _) = self.unit_ptr(fb, bytes, index, true)?;
         let access = self.ops.access(fb, unit_access(bytes), false)?;
         let x = fb.load(p, access)?;
-        let u32_ = fb.module().ty(Type::Int {
-            width: 32,
-            signed: false,
-        })?;
+        let u32_ = fb.uint_ty(32)?;
         let y = fb.convert(ConvOp::UConvert, x, u32_)?;
         if bytes == 2 {
             fb.note_widened16(y, x);
@@ -608,10 +576,7 @@ impl WordMem for PsbMem {
         let low = match self.reach {
             Reach::Direct(_, base) => u32_op(fb, BinOp::IAdd, base.lo, off)?,
             Reach::Rounded | Reach::Below => {
-                let u32_ = fb.module().ty(Type::Int {
-                    width: 32,
-                    signed: false,
-                })?;
+                let u32_ = fb.uint_ty(32)?;
                 let lo = fb.convert(ConvOp::UConvert, self.base, u32_)?;
                 u32_op(fb, BinOp::IAdd, lo, off)?
             }
@@ -630,12 +595,12 @@ impl WordMem for PsbMem {
         let addr = match self.reach {
             Reach::Direct(_, base) => {
                 let (x, c) = fb.sum_of(off).unwrap_or((off, 0));
-                let bias = k32(fb, c.wrapping_add(SLOT_ADDRESS_BIAS as u32))?;
+                let bias = fb.u32_value(c.wrapping_add(SLOT_ADDRESS_BIAS as u32))?;
                 let biased = u32_op(fb, BinOp::IAdd, x, bias)?;
                 add_slot_offset(fb, base, biased)?
             }
             Reach::Rounded | Reach::Below => {
-                let u64_ = u64_ty(fb)?;
+                let u64_ = fb.uint_ty(64)?;
                 let d = fb.convert(ConvOp::UConvert, off, u64_)?;
                 fb.binary(BinOp::IAdd, self.base, d)?
             }

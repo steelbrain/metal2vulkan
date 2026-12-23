@@ -51,7 +51,7 @@ use crate::lower::arith::{Form, Held};
 use crate::lower::emit::EmitCx;
 use crate::lower::select::SelectCx;
 use crate::memory::arena::Arena;
-use crate::memory::leaf::{self, k32, Leaf, Path};
+use crate::memory::leaf::{self, Leaf, Path};
 use crate::memory::provenance::{PrivForm, Repr, Root};
 use crate::spirv::builder::FunctionBuilder;
 use crate::spirv::error::BResult;
@@ -506,7 +506,7 @@ pub fn emit(
         CellStrategy::Store(a) => {
             let v = match a.value {
                 Some(CellValue::Value(x)) => cx.operand(fb, x)?,
-                Some(CellValue::Offset(o)) => k32(fb, o)?,
+                Some(CellValue::Offset(o)) => fb.u32_value(o)?,
                 Some(CellValue::Blob(p)) => side(cx, fb, PtrSide::Blob(p))?,
                 Some(CellValue::Zero) => leaf::zero(fb, &a.access.leaf)?,
                 None => return Err(cx.fail("a cell store without a value")),

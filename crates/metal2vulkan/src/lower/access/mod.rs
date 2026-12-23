@@ -143,7 +143,7 @@ use crate::pipeline::sym::{PushField, SlotRef, Stage};
 use crate::spirv::builder::{FunctionBuilder, ModuleBuilder};
 use crate::spirv::error::BResult;
 use crate::spirv::ids::{DemoteTy, TypeId, Value as SValue};
-use crate::spirv::ir::{ConstBits, Constant, ExecMode, Type as SType};
+use crate::spirv::ir::{Constant, ExecMode, Type as SType};
 
 /// The root number of the null pointer.
 pub const NULL_ROOT: u32 = 0;
@@ -680,19 +680,10 @@ pub fn lowered_pointer(cx: &SelectCx<'_>, v: Value) -> Result<DemoteTy, Error> {
 /// offset or a handle index, `u64` for a device address, `None` for the others.
 pub fn spirv_type(mb: &mut ModuleBuilder, ty: &DemoteTy) -> BResult<Option<TypeId>> {
     match ty {
-        DemoteTy::Address => Ok(Some(mb.ty(SType::Int {
-            width: 64,
-            signed: false,
-        })?)),
-        DemoteTy::ArenaOffset | DemoteTy::HandleIndex => Ok(Some(mb.ty(SType::Int {
-            width: 32,
-            signed: false,
-        })?)),
+        DemoteTy::Address => Ok(Some(mb.uint_ty(64)?)),
+        DemoteTy::ArenaOffset | DemoteTy::HandleIndex => Ok(Some(mb.uint_ty(32)?)),
         DemoteTy::FatPtr => {
-            let u = mb.ty(SType::Int {
-                width: 32,
-                signed: false,
-            })?;
+            let u = mb.uint_ty(32)?;
             Ok(Some(mb.ty(SType::Vector { elem: u, len: 2 })?))
         }
         _ => Ok(None),
@@ -1010,19 +1001,10 @@ pub fn param_value(
     let Some(index) = index else {
         return Err(cx.fail(format!("parameter {} is no buffer slot", b.param)));
     };
-    let u = fb.module().ty(SType::Int {
-        width: 32,
-        signed: false,
-    })?;
+    let u = fb.uint_ty(32)?;
     let v2 = fb.module().ty(SType::Vector { elem: u, len: 2 })?;
-    let root = fb.module().constant(Constant::Scalar {
-        ty: u,
-        bits: ConstBits(u64::from(slot_root(index))),
-    })?;
-    let zero = fb.module().constant(Constant::Scalar {
-        ty: u,
-        bits: ConstBits(0),
-    })?;
+    let root = fb.module().scalar_const(u, u64::from(slot_root(index)))?;
+    let zero = fb.module().scalar_const(u, 0)?;
     let c = fb.module().constant(Constant::Composite {
         ty: v2,
         parts: [root, zero].into(),
@@ -1482,16 +1464,13 @@ fn plan_regions(cx: &mut SelectCx<'_>, sources: &[SlotRef]) -> Result<(), Error>
 pub fn object_region(cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>) -> BResult<SValue> {
     let pushed = cx.held_push_field(fb, PushField::DispatchRegion)?;
     let address = cx.push_field(fb, PushField::GroupCountsAddress)?;
-    let u32_ = fb.module().ty(SType::Int {
-        width: 32,
-        signed: false,
-    })?;
+    let u32_ = fb.uint_ty(32)?;
     let mut words = Vec::with_capacity(4);
     for at in 0..3u64 {
         let at = match at {
             0 => address,
             at => {
-                let offset = crate::memory::roots::k64(fb, 4 * at)?;
+                let offset = fb.u64_value(4 * at)?;
                 fb.binary(crate::spirv::ir::BinOp::IAdd, address, offset)?
             }
         };
@@ -1507,10 +1486,7 @@ pub fn object_region(cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>) -> BResu
     let uvec4 = fb.module().ty(SType::Vector { elem: u32_, len: 4 })?;
     let first = fb.composite_construct(uvec4, &words)?;
     let second = fb.composite_extract(pushed, &[1])?;
-    let two = fb.module().constant(Constant::Scalar {
-        ty: u32_,
-        bits: ConstBits(2),
-    })?;
+    let two = fb.module().scalar_const(u32_, 2)?;
     let region = fb.module().ty(SType::Array {
         elem: uvec4,
         len: two,

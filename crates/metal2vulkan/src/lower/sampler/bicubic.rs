@@ -95,7 +95,7 @@ use crate::spirv::builder::FunctionBuilder;
 use crate::spirv::error::{BResult, BuildError, OperandRule};
 use crate::spirv::ids::{ConstId, TypeId, Value as SValue};
 use crate::spirv::ir::{
-    BinOp, ConstBits, Constant, ConvOp, GlslOp, ImageOperands, ImageQuery, Type as SType, UnOp,
+    BinOp, Constant, ConvOp, GlslOp, ImageOperands, ImageQuery, Type as SType, UnOp,
 };
 
 use super::{CombinedImage, Sampling};
@@ -286,15 +286,12 @@ pub(super) struct Tys {
 impl Tys {
     pub(super) fn new(fb: &mut FunctionBuilder<'_>) -> BResult<Tys> {
         let m = fb.module();
-        let f32_ = m.ty(SType::Float { width: 32 })?;
+        let f32_ = m.f32_ty()?;
         let i32_ = m.ty(SType::Int {
             width: 32,
             signed: true,
         })?;
-        let u32_ = m.ty(SType::Int {
-            width: 32,
-            signed: false,
-        })?;
+        let u32_ = m.uint_ty(32)?;
         // Declared here, so the module keeps the order of its type declarations.
         m.ty(SType::Bool)?;
         let vec4 = m.ty(SType::Vector { elem: f32_, len: 4 })?;
@@ -307,25 +304,12 @@ impl Tys {
     }
 }
 
-pub(super) fn scalar(fb: &mut FunctionBuilder<'_>, ty: TypeId, bits: u64) -> BResult<ConstId> {
-    fb.module().constant(Constant::Scalar {
-        ty,
-        bits: ConstBits(bits),
-    })
-}
-
 pub(super) fn value(fb: &mut FunctionBuilder<'_>, c: ConstId) -> BResult<SValue> {
     fb.module().const_value(c)
 }
 
-fn f32_value(fb: &mut FunctionBuilder<'_>, t: &Tys, x: f32) -> BResult<SValue> {
-    let c = scalar(fb, t.f32_, u64::from(x.to_bits()))?;
-    value(fb, c)
-}
-
 pub(super) fn i32_value(fb: &mut FunctionBuilder<'_>, t: &Tys, x: i32) -> BResult<SValue> {
-    let c = scalar(fb, t.i32_, u64::from(x as u32))?;
-    value(fb, c)
+    fb.scalar_value(t.i32_, u64::from(x as u32))
 }
 
 /// A texture slot's format bits as an emulation reads them: the slot's pushed field
@@ -342,10 +326,8 @@ impl Bits {
 
     /// Whether any bit of `bit` is set: `0 < (bits & bit)`, tested in the function.
     pub(super) fn test(self, fb: &mut FunctionBuilder<'_>, t: &Tys, bit: u32) -> BResult<SValue> {
-        let mask = scalar(fb, t.u32_, u64::from(bit))?;
-        let mask = value(fb, mask)?;
-        let zero = scalar(fb, t.u32_, 0)?;
-        let zero = value(fb, zero)?;
+        let mask = fb.scalar_value(t.u32_, u64::from(bit))?;
+        let zero = fb.scalar_value(t.u32_, 0)?;
         let and = fb.binary(BinOp::BitwiseAnd, self.0, mask)?;
         fb.binary(BinOp::ULessThan, zero, and)
     }
@@ -412,7 +394,7 @@ fn axis(
     let (base, k) = match from {
         TapBase::Quantized => quantize(fb, t, x, offset)?,
         TapBase::Floor => {
-            let zero = scalar(fb, t.u32_, 0)?;
+            let zero = fb.module().scalar_const(t.u32_, 0)?;
             (floor_index(fb, t, x, offset)?, value(fb, zero)?)
         }
     };
@@ -456,12 +438,9 @@ fn placed_offset(
 /// Whether an axis of address mode `mode` (a `u32`, `MTLSamplerAddressMode`'s value) repeats or
 /// mirrors, once or again, so its sizes may drop an offset (a `bool`).
 fn word_wraps(fb: &mut FunctionBuilder<'_>, t: &Tys, mode: SValue) -> BResult<SValue> {
-    let repeat = scalar(fb, t.u32_, u64::from(SamplerAddressMode::Repeat.as_raw()))?;
-    let repeat = value(fb, repeat)?;
-    let mirror = scalar(fb, t.u32_, MIRROR_REPEAT)?;
-    let mirror = value(fb, mirror)?;
-    let mirror_clamp = scalar(fb, t.u32_, MIRROR_CLAMP_TO_EDGE)?;
-    let mirror_clamp = value(fb, mirror_clamp)?;
+    let repeat = fb.scalar_value(t.u32_, u64::from(SamplerAddressMode::Repeat.as_raw()))?;
+    let mirror = fb.scalar_value(t.u32_, MIRROR_REPEAT)?;
+    let mirror_clamp = fb.scalar_value(t.u32_, MIRROR_CLAMP_TO_EDGE)?;
     let repeats = fb.binary(BinOp::IEqual, mode, repeat)?;
     let mirrors = fb.binary(BinOp::IEqual, mode, mirror)?;
     let clamps_once = fb.binary(BinOp::IEqual, mode, mirror_clamp)?;
@@ -494,8 +473,8 @@ pub(super) fn floor_index(
     offset: Option<SValue>,
 ) -> BResult<SValue> {
     let fl = fb.glsl(GlslOp::Floor, &[x])?;
-    let lo = f32_value(fb, t, -2_147_483_520.0)?;
-    let hi = f32_value(fb, t, 2_147_483_520.0)?;
+    let lo = fb.f32_value(-2_147_483_520.0)?;
+    let hi = fb.f32_value(2_147_483_520.0)?;
     let fl = fb.glsl(GlslOp::NClamp, &[fl, lo, hi])?;
     let mut i = fb.convert(ConvOp::ConvertFToS, fl, t.i32_)?;
     if let Some(o) = offset {
@@ -513,15 +492,15 @@ pub(super) fn quantize(
     x: SValue,
     offset: Option<SValue>,
 ) -> BResult<(SValue, SValue)> {
-    let k256 = f32_value(fb, t, 256.0)?;
+    let k256 = fb.f32_value(256.0)?;
     let y = fb.binary_no_contraction(BinOp::FMul, x, k256)?;
     let fl = fb.glsl(GlslOp::Floor, &[y])?;
     let r = fb.binary_no_contraction(BinOp::FSub, y, fl)?;
-    let half = f32_value(fb, t, 0.5)?;
+    let half = fb.f32_value(0.5)?;
     let up = fb.binary(BinOp::FOrdGreaterThanEqual, r, half)?;
     // `2^31 - 128`, the largest `f32` below `2^31`.
-    let lo = f32_value(fb, t, -2_147_483_520.0)?;
-    let hi = f32_value(fb, t, 2_147_483_520.0)?;
+    let lo = fb.f32_value(-2_147_483_520.0)?;
+    let hi = fb.f32_value(2_147_483_520.0)?;
     let over = fb.binary(BinOp::FOrdGreaterThan, fl, hi)?;
     let fl = fb.glsl(GlslOp::NClamp, &[fl, lo, hi])?;
     let fl = fb.convert(ConvOp::ConvertFToS, fl, t.i32_)?;
@@ -607,14 +586,10 @@ fn tap(
             let m = reflected_once(fb, t, i)?;
             let reflected = mirrored(fb, t, m, axis.extent)?;
             let once = fb.glsl(GlslOp::SMin, &[m, last])?;
-            let repeat = scalar(fb, t.u32_, u64::from(SamplerAddressMode::Repeat.as_raw()))?;
-            let repeat = value(fb, repeat)?;
-            let mirror = scalar(fb, t.u32_, MIRROR_REPEAT)?;
-            let mirror = value(fb, mirror)?;
-            let mirror_clamp = scalar(fb, t.u32_, MIRROR_CLAMP_TO_EDGE)?;
-            let mirror_clamp = value(fb, mirror_clamp)?;
-            let border = scalar(fb, t.u32_, CLAMP_TO_ZERO)?;
-            let border = value(fb, border)?;
+            let repeat = fb.scalar_value(t.u32_, u64::from(SamplerAddressMode::Repeat.as_raw()))?;
+            let mirror = fb.scalar_value(t.u32_, MIRROR_REPEAT)?;
+            let mirror_clamp = fb.scalar_value(t.u32_, MIRROR_CLAMP_TO_EDGE)?;
+            let border = fb.scalar_value(t.u32_, CLAMP_TO_ZERO)?;
             let repeats = fb.binary(BinOp::IEqual, mode, repeat)?;
             let mirrors = fb.binary(BinOp::IEqual, mode, mirror)?;
             let clamps_once = fb.binary(BinOp::IEqual, mode, mirror_clamp)?;
@@ -637,14 +612,14 @@ pub(super) fn word_tap(
     i: SValue,
     (mode, n): (SValue, SValue),
 ) -> BResult<Tap> {
-    let zero = scalar(fb, t.u32_, 0)?;
+    let zero = fb.module().scalar_const(t.u32_, 0)?;
     let axis = Axis {
         base: floor_index(fb, t, i, None)?,
         k: value(fb, zero)?,
         extent: fb.convert(ConvOp::Bitcast, n, t.i32_)?,
     };
     let bool_ = fb.module().ty(SType::Bool)?;
-    let no = scalar(fb, bool_, 0)?;
+    let no = fb.module().scalar_const(bool_, 0)?;
     let pixel = value(fb, no)?;
     tap(fb, t, &axis, 0, AxisAddress::Word { mode, pixel })
 }
@@ -690,8 +665,8 @@ fn border_texel(
     b: BorderColor,
 ) -> BResult<SValue> {
     let column = border_column(b);
-    let one = f32_value(fb, t, 1.0)?;
-    let zero = f32_value(fb, t, 0.0)?;
+    let one = fb.f32_value(1.0)?;
+    let zero = fb.f32_value(0.0)?;
     let mut parts = Vec::with_capacity(4);
     for c in 0..4 {
         let set = bits.test(fb, t, 1 << (BicubicTexels::BORDER + 3 * c + column))?;
@@ -728,14 +703,12 @@ pub(super) fn word_border_texel(
         SamplerWord::BORDER >> SamplerWord::BORDER_SHIFT,
     )?;
     let all = bits.value();
-    let low = scalar(fb, t.u32_, 1)?;
-    let low = value(fb, low)?;
-    let one = f32_value(fb, t, 1.0)?;
-    let nil = f32_value(fb, t, 0.0)?;
+    let low = fb.scalar_value(t.u32_, 1)?;
+    let one = fb.f32_value(1.0)?;
+    let nil = fb.f32_value(0.0)?;
     let mut parts = Vec::with_capacity(4);
     for c in 0..4 {
-        let first = scalar(fb, t.u32_, u64::from(BicubicTexels::BORDER + 3 * c))?;
-        let first = value(fb, first)?;
+        let first = fb.scalar_value(t.u32_, u64::from(BicubicTexels::BORDER + 3 * c))?;
         let shift = fb.binary(BinOp::IAdd, first, column)?;
         let bit = fb.binary(BinOp::ShiftRightLogical, all, shift)?;
         let bit = fb.binary(BinOp::BitwiseAnd, bit, low)?;
@@ -1017,8 +990,7 @@ pub(super) fn footprint_of_image(
         layer,
         offset,
     };
-    let zero_u = fb.u32_const(0)?;
-    let zero_u = value(fb, zero_u)?;
+    let zero_u = fb.u32_value(0)?;
     let size = fb.query(ImageQuery::SizeLod(taps.level.unwrap_or(zero_u)), img)?;
     let offset = at.offset.is_some() || taps.offset.is_some_and(|o| o.iter().any(|o| *o != 0));
     let base = match (taps.level, offset) {
@@ -1055,8 +1027,7 @@ fn footprint_at(
     bits: Bits,
     taps: &Taps<'_>,
 ) -> BResult<Footprint> {
-    let zero_u = fb.u32_const(0)?;
-    let zero_u = value(fb, zero_u)?;
+    let zero_u = fb.u32_value(0)?;
     let size_lanes = image.plane + u8::from(image.arrayed);
     let coord = at.coord;
     let axes = taps.addressing.axes();
@@ -1068,8 +1039,7 @@ fn footprint_at(
             for shift in SamplerWord::ADDRESS_SHIFT.into_iter().take(axes) {
                 modes.push(word_field(fb, t, word, shift, 0b111)?);
             }
-            let bit = scalar(fb, t.u32_, u64::from(SamplerWord::PIXEL_COORDINATES))?;
-            let bit = value(fb, bit)?;
+            let bit = fb.scalar_value(t.u32_, u64::from(SamplerWord::PIXEL_COORDINATES))?;
             let p = fb.binary(BinOp::BitwiseAnd, word, bit)?;
             (Some(fb.binary(BinOp::INotEqual, p, zero_u)?), modes)
         }
@@ -1122,8 +1092,7 @@ fn footprint_at(
     let layer = match at.layer {
         Some(l) => {
             let layers = fb.composite_extract(size, &[axes as u32])?;
-            let one = fb.u32_const(1)?;
-            let one = value(fb, one)?;
+            let one = fb.u32_value(1)?;
             let last = fb.binary(BinOp::ISub, layers, one)?;
             Some(fb.glsl(GlslOp::UMin, &[l, last])?)
         }
@@ -1175,10 +1144,8 @@ pub(super) fn word_field(
     shift: u32,
     mask: u32,
 ) -> BResult<SValue> {
-    let sh = scalar(fb, t.u32_, u64::from(shift))?;
-    let sh = value(fb, sh)?;
-    let m = scalar(fb, t.u32_, u64::from(mask))?;
-    let m = value(fb, m)?;
+    let sh = fb.scalar_value(t.u32_, u64::from(shift))?;
+    let m = fb.scalar_value(t.u32_, u64::from(mask))?;
     let f = fb.binary(BinOp::ShiftRightLogical, word, sh)?;
     fb.binary(BinOp::BitwiseAnd, f, m)
 }
@@ -1214,8 +1181,7 @@ pub(super) fn emit(
     let span = b.span();
     let taps = b.taps(span);
     let img = fb.image(si)?;
-    let zero_u = fb.u32_const(0)?;
-    let zero_u = value(fb, zero_u)?;
+    let zero_u = fb.u32_value(0)?;
     let size = fb.query(ImageQuery::SizeLod(zero_u), img)?;
     let fp = footprint_on(cx, fb, &t, s, (size, image), bits, &taps)?;
     let x = filter(cx, fb, (&t, &fp, size), b, bits, Texels::Own(img))?;
@@ -1337,8 +1303,7 @@ pub(super) fn filter(
     let w = fb.composite_extract(size, &[0])?;
     let h = fb.composite_extract(size, &[1])?;
     let least = fb.glsl(GlslOp::UMin, &[w, h])?;
-    let four = scalar(fb, t.u32_, 4)?;
-    let four = value(fb, four)?;
+    let four = fb.scalar_value(t.u32_, 4)?;
     let small = fb.binary(BinOp::ULessThan, least, four)?;
     let is_linear = bits.test(fb, t, BicubicTexels::LINEAR)?;
     let bilinear = fb.binary(BinOp::LogicalOr, small, is_linear)?;
@@ -1354,13 +1319,11 @@ pub(super) fn filter(
         let (Some(p), Some(TapAddress::Mirror)) = (pinned, b.address.get(axis)) else {
             return Ok((k, taps));
         };
-        let zero = scalar(fb, t.u32_, 0)?;
-        let zero = value(fb, zero)?;
+        let zero = fb.scalar_value(t.u32_, 0)?;
         let k = fb.select(p, zero, k)?;
         let mut out = taps;
         for (index, tap) in (0u64..).zip(out.iter_mut()) {
-            let at = scalar(fb, t.u32_, index)?;
-            let at = value(fb, at)?;
+            let at = fb.scalar_value(t.u32_, index)?;
             tap.0 = fb.select(p, at, tap.0)?;
         }
         BResult::Ok((k, out))

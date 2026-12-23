@@ -73,7 +73,7 @@ use crate::lower::arith::narrow::{self, Fp8Layout};
 use crate::lower::arith::{self, ops};
 use crate::lower::emit::EmitCx;
 use crate::lower::select::SelectCx;
-use crate::memory::leaf::{k32, Leaf, Path};
+use crate::memory::leaf::{Leaf, Path};
 use crate::memory::provenance::Reach;
 use crate::pipeline::artifact::PrecisionNote;
 use crate::pipeline::sym::Stage;
@@ -749,7 +749,7 @@ fn paired_steps(
     }
     let iv = fb.local_var(u, None)?;
     let ip = fb.var_ptr(iv)?;
-    let zero = super::group::k(fb, 0)?;
+    let zero = fb.u32_value(0)?;
     fb.store(ip, zero, MemAccess::default())?;
     let trips = how.dim / 2;
     let body: LoopFn<'_, ()> = Box::new(move |fb, cx, lc| {
@@ -913,7 +913,7 @@ fn component(
     j: u32,
 ) -> BResult<SValue> {
     match d {
-        Desc::Const([x, y]) => k32(fb, if j == 0 { x } else { y } as u32),
+        Desc::Const([x, y]) => fb.u32_value(if j == 0 { x } else { y } as u32),
         Desc::Value { id } => {
             let x = cx.operand(fb, id)?;
             let l = fb.composite_extract(x, &[j])?;

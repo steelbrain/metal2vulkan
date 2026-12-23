@@ -54,8 +54,8 @@ use crate::spirv::builder::FunctionBuilder;
 use crate::spirv::error::BResult;
 use crate::spirv::ids::{DemoteTy, Value as SValue};
 use crate::spirv::ir::{
-    AtomicOp, BinOp, ConstBits, Constant, ConvOp, ImageQuery, MemAccess, MemoryOrder, Scope,
-    Semantics, Type as SType, UnOp,
+    AtomicOp, BinOp, Constant, ConvOp, ImageQuery, MemAccess, MemoryOrder, Scope, Semantics,
+    Type as SType, UnOp,
 };
 
 use super::{
@@ -241,10 +241,7 @@ pub(super) fn emit(
         }
     };
     let coord = super::emit::coordinate(cx, fb, &decl, &a.at)?;
-    let u32_ = fb.module().ty(SType::Int {
-        width: 32,
-        signed: false,
-    })?;
+    let u32_ = fb.uint_ty(32)?;
     let sampled = fb.module().ty(SType::Int {
         width: 32,
         signed: a.signed,
@@ -299,8 +296,7 @@ pub(super) fn emit(
         ..order
     };
     let access = move |fb: &mut FunctionBuilder<'_>| -> BResult<Vec<SValue>> {
-        let zero = fb.u32_const(0)?;
-        let sample = fb.module().const_value(zero)?;
+        let sample = fb.u32_value(0)?;
         let p = fb.image_texel_pointer(ptr, coord, sample)?;
         Ok(match (op, x, comparator) {
             (AirOp::Load, _, _) => vec![fb.atomic_load(p, Scope::Device, sem)?],
@@ -347,10 +343,7 @@ pub(super) fn emit(
                 _ if !returns && comparator.is_none() => Vec::new(),
                 (AirOp::CmpXchgWeak, Some(c)) => {
                     let b = fb.module().ty(SType::Bool)?;
-                    let f = fb.module().constant(Constant::Scalar {
-                        ty: b,
-                        bits: ConstBits(0),
-                    })?;
+                    let f = fb.module().scalar_const(b, 0)?;
                     vec![c, fb.module().const_value(f)?]
                 }
                 _ => {
@@ -392,10 +385,8 @@ pub(super) fn emit(
     if !matches!(fb.module().types().get(ty)?, SType::Vector { len: 4, .. }) {
         return Err(cx.fail("a texture atomic result that is no four-lane vector"));
     }
-    let zero = fb.u32_const(0)?;
-    let zero = fb.module().const_value(zero)?;
-    let one = fb.u32_const(1)?;
-    let one = fb.module().const_value(one)?;
+    let zero = fb.u32_value(0)?;
+    let one = fb.u32_value(1)?;
     fb.composite_construct(ty, &[old, zero, zero, one])
         .map(Some)
 }

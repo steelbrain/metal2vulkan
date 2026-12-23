@@ -84,7 +84,7 @@ use crate::spirv::builder::constructs::{ArmEnd, ArmFn};
 use crate::spirv::builder::FunctionBuilder;
 use crate::spirv::error::BResult;
 use crate::spirv::ids::{TypeId, Value as SValue};
-use crate::spirv::ir::{BinOp, ConstBits, Constant, ConvOp, GlslOp, Type as SType, UnOp};
+use crate::spirv::ir::{BinOp, Constant, ConvOp, GlslOp, Type as SType, UnOp};
 
 use crate::metal::resource_word::TextureWord;
 
@@ -250,47 +250,17 @@ impl Lanes {
     }
 }
 
-fn u32_ty(fb: &mut FunctionBuilder<'_>) -> BResult<TypeId> {
-    fb.module().ty(SType::Int {
-        width: 32,
-        signed: false,
-    })
-}
-
-fn f32_ty(fb: &mut FunctionBuilder<'_>) -> BResult<TypeId> {
-    fb.module().ty(SType::Float { width: 32 })
-}
-
-fn vec(fb: &mut FunctionBuilder<'_>, elem: TypeId, n: u8) -> BResult<TypeId> {
-    match n {
-        1 => Ok(elem),
-        _ => fb.module().ty(SType::Vector { elem, len: n }),
-    }
-}
-
-/// The scalar constant `bits` of `elem`.
-fn scalar(fb: &mut FunctionBuilder<'_>, elem: TypeId, bits: u64) -> BResult<SValue> {
-    let c = fb.module().constant(Constant::Scalar {
-        ty: elem,
-        bits: ConstBits(bits),
-    })?;
-    fb.module().const_value(c)
-}
-
 /// `lanes` scalar constants of `elem`, as a vector of `lanes.len()` (a scalar for one).
 fn lanes_of(fb: &mut FunctionBuilder<'_>, elem: TypeId, lanes: &[u64]) -> BResult<SValue> {
     let mut parts = Vec::with_capacity(lanes.len());
     for &bits in lanes {
-        parts.push(fb.module().constant(Constant::Scalar {
-            ty: elem,
-            bits: ConstBits(bits),
-        })?);
+        parts.push(fb.module().scalar_const(elem, bits)?);
     }
     let n = u8::try_from(lanes.len()).unwrap_or(4);
     if let [only] = parts[..] {
         return fb.module().const_value(only);
     }
-    let ty = vec(fb, elem, n)?;
+    let ty = fb.vec_of(elem, n)?;
     let c = fb.module().constant(Constant::Composite {
         ty,
         parts: parts.into(),
@@ -299,12 +269,12 @@ fn lanes_of(fb: &mut FunctionBuilder<'_>, elem: TypeId, lanes: &[u64]) -> BResul
 }
 
 fn splat_u32(fb: &mut FunctionBuilder<'_>, n: u8, v: u32) -> BResult<SValue> {
-    let u = u32_ty(fb)?;
+    let u = fb.uint_ty(32)?;
     lanes_of(fb, u, &vec![u64::from(v); usize::from(n)])
 }
 
 fn splat_f32(fb: &mut FunctionBuilder<'_>, n: u8, v: f32) -> BResult<SValue> {
-    let f = f32_ty(fb)?;
+    let f = fb.f32_ty()?;
     lanes_of(fb, f, &vec![u64::from(v.to_bits()); usize::from(n)])
 }
 
@@ -313,8 +283,8 @@ fn spread(fb: &mut FunctionBuilder<'_>, x: SValue, n: u8) -> BResult<SValue> {
     if n == 1 {
         return Ok(x);
     }
-    let u = u32_ty(fb)?;
-    let ty = vec(fb, u, n)?;
+    let u = fb.uint_ty(32)?;
+    let ty = fb.vec_of(u, n)?;
     fb.composite_construct(ty, &vec![x; usize::from(n)])
 }
 
@@ -323,8 +293,8 @@ fn spread_f32(fb: &mut FunctionBuilder<'_>, x: SValue, n: u8) -> BResult<SValue>
     if n == 1 {
         return Ok(x);
     }
-    let f = f32_ty(fb)?;
-    let ty = vec(fb, f, n)?;
+    let f = fb.f32_ty()?;
+    let ty = fb.vec_of(f, n)?;
     fb.composite_construct(ty, &vec![x; usize::from(n)])
 }
 
@@ -363,10 +333,10 @@ struct Named {
 /// [`FIRST`], and whether it is `RGB10A8_2P_XR10`, the range's first: three instructions. Where
 /// `srgb`, the range ends at `BGR10_XR_sRGB`, and a fourth tells whether the format is it.
 fn named(fb: &mut FunctionBuilder<'_>, format: SValue, srgb: bool) -> BResult<Named> {
-    let u = u32_ty(fb)?;
-    let first = scalar(fb, u, u64::from(FIRST))?;
+    let u = fb.uint_ty(32)?;
+    let first = fb.scalar_value(u, u64::from(FIRST))?;
     let past = fb.binary(BinOp::ISub, format, first)?;
-    let span = scalar(fb, u, u64::from(if srgb { SRGB } else { SPAN }))?;
+    let span = fb.scalar_value(u, u64::from(if srgb { SRGB } else { SPAN }))?;
     let named = fb.binary(BinOp::ULessThanEqual, past, span)?;
     let planes = fb.binary(BinOp::IEqual, format, first)?;
     let srgb = match srgb {
@@ -390,24 +360,20 @@ pub(crate) fn handle_marks(
     format: SValue,
     srgb: bool,
 ) -> BResult<SValue> {
-    let u = u32_ty(fb)?;
+    let u = fb.uint_ty(32)?;
     let Named {
         named,
         planes,
         srgb,
     } = named(fb, format, srgb)?;
-    let extended = scalar(fb, u, u64::from(HANDLE_EXTENDED))?;
-    let both = scalar(
-        fb,
-        u,
-        u64::from(HANDLE_EXTENDED | super::planes::HANDLE_PLANES),
-    )?;
-    let none = scalar(fb, u, 0)?;
+    let extended = fb.scalar_value(u, u64::from(HANDLE_EXTENDED))?;
+    let both = fb.scalar_value(u, u64::from(HANDLE_EXTENDED | super::planes::HANDLE_PLANES))?;
+    let none = fb.scalar_value(u, 0)?;
     let marks = fb.select(named, extended, none)?;
     let marks = fb.select(planes, both, marks)?;
     match srgb {
         Some(srgb) => {
-            let all = scalar(fb, u, u64::from(HANDLE_SRGB))?;
+            let all = fb.scalar_value(u, u64::from(HANDLE_SRGB))?;
             fb.select(srgb, all, marks)
         }
         None => Ok(marks),
@@ -416,8 +382,8 @@ pub(crate) fn handle_marks(
 
 /// A slot's word `w`'s test, at a slot `LoweringInputs::xr_srgb_slots` names where `srgb`.
 fn slot_test(fb: &mut FunctionBuilder<'_>, w: SValue, srgb: bool) -> BResult<Tested> {
-    let u = u32_ty(fb)?;
-    let shift = scalar(fb, u, u64::from(TextureWord::PIXEL_FORMAT_SHIFT))?;
+    let u = fb.uint_ty(32)?;
+    let shift = fb.scalar_value(u, u64::from(TextureWord::PIXEL_FORMAT_SHIFT))?;
     let format = fb.binary(BinOp::ShiftRightLogical, w, shift)?;
     let Named {
         named,
@@ -436,24 +402,24 @@ fn slot_test(fb: &mut FunctionBuilder<'_>, w: SValue, srgb: bool) -> BResult<Tes
 /// whether its marks are `RGB10A8_2P_XR10`'s (`planes::alpha_reader`) and, in a function lowered
 /// under `LoweringInputs::xr_srgb_handles` (`srgb`), [`HANDLE_SRGB`] ([`handle_marks`]).
 fn heap_test(fb: &mut FunctionBuilder<'_>, h: SValue, srgb: bool) -> BResult<Tested> {
-    let u = u32_ty(fb)?;
-    let zero = scalar(fb, u, 0)?;
-    let bit = scalar(fb, u, u64::from(HANDLE_EXTENDED))?;
+    let u = fb.uint_ty(32)?;
+    let zero = fb.scalar_value(u, 0)?;
+    let bit = fb.scalar_value(u, u64::from(HANDLE_EXTENDED))?;
     let set = fb.binary(BinOp::BitwiseAnd, h, bit)?;
     let named = fb.binary(BinOp::INotEqual, set, zero)?;
     let (mask, both) = super::planes::alpha_reader(srgb);
-    let mask = scalar(fb, u, u64::from(mask))?;
+    let mask = fb.scalar_value(u, u64::from(mask))?;
     let marks = fb.binary(BinOp::BitwiseAnd, h, mask)?;
-    let both = scalar(fb, u, u64::from(both))?;
+    let both = fb.scalar_value(u, u64::from(both))?;
     let planes = fb.binary(BinOp::IEqual, marks, both)?;
     let srgb = match srgb {
         true => {
-            let all = scalar(fb, u, u64::from(HANDLE_SRGB))?;
+            let all = fb.scalar_value(u, u64::from(HANDLE_SRGB))?;
             Some(fb.binary(BinOp::IEqual, marks, all)?)
         }
         false => None,
     };
-    let shift = scalar(fb, u, u64::from(super::HANDLE_WORD_SHIFT))?;
+    let shift = fb.scalar_value(u, u64::from(super::HANDLE_WORD_SHIFT))?;
     let bits = fb.binary(BinOp::ShiftRightLogical, h, shift)?;
     Ok(Tested {
         named,
@@ -542,10 +508,10 @@ pub(crate) fn names_srgb(
 ) -> BResult<SValue> {
     let parts = cx.extended_decode(fb, (index, NAMES_SRGB, 1, 1), |cx, fb| {
         let w = super::identity_word(cx, fb, index)?;
-        let u = u32_ty(fb)?;
-        let shift = scalar(fb, u, u64::from(TextureWord::PIXEL_FORMAT_SHIFT))?;
+        let u = fb.uint_ty(32)?;
+        let shift = fb.scalar_value(u, u64::from(TextureWord::PIXEL_FORMAT_SHIFT))?;
         let format = fb.binary(BinOp::ShiftRightLogical, w, shift)?;
-        let srgb = scalar(fb, u, u64::from(FIRST + SRGB))?;
+        let srgb = fb.scalar_value(u, u64::from(FIRST + SRGB))?;
         Ok(vec![fb.binary(BinOp::IEqual, format, srgb)?])
     })?;
     match parts[..] {
@@ -681,7 +647,7 @@ pub(crate) fn spread_bool(fb: &mut FunctionBuilder<'_>, x: SValue, n: u8) -> BRe
         return Ok(x);
     }
     let b = fb.module().ty(SType::Bool)?;
-    let ty = vec(fb, b, n)?;
+    let ty = fb.vec_of(b, n)?;
     fb.composite_construct(ty, &vec![x; usize::from(n)])
 }
 
@@ -693,7 +659,7 @@ fn flags(
     lanes: Lanes,
     n: u8,
 ) -> BResult<(SValue, SValue)> {
-    let u = u32_ty(fb)?;
+    let u = fb.uint_ty(32)?;
     // Each lane's three border bits: transparent black, opaque black, opaque white.
     let t = match lanes {
         Lanes::Texel => {
@@ -703,7 +669,7 @@ fn flags(
             fb.binary(BinOp::ShiftRightLogical, spread, shifts)?
         }
         Lanes::Gather(c) => {
-            let shift = scalar(fb, u, u64::from(3 * c))?;
+            let shift = fb.scalar_value(u, u64::from(3 * c))?;
             let t = fb.binary(BinOp::ShiftRightLogical, bits, shift)?;
             spread(fb, t, n)?
         }
@@ -732,10 +698,10 @@ const ALPHA_LANE: u32 = 0b111 << 9;
 /// plane's fields are read as `BGR10_XR`'s 10-bit ones. Elsewhere `bits`. Three instructions on
 /// the decode's own scalar; the texture's word is not changed.
 fn planes_bits(fb: &mut FunctionBuilder<'_>, planes: SValue, bits: SValue) -> BResult<SValue> {
-    let u = u32_ty(fb)?;
-    let keep = scalar(fb, u, u64::from(!ALPHA_LANE))?;
+    let u = fb.uint_ty(32)?;
+    let keep = fb.scalar_value(u, u64::from(!ALPHA_LANE))?;
     let cleared = fb.binary(BinOp::BitwiseAnd, bits, keep)?;
-    let one = scalar(fb, u, u64::from(TextureWord::OUT_OF_BOUNDS_ALPHA_ONE))?;
+    let one = fb.scalar_value(u, u64::from(TextureWord::OUT_OF_BOUNDS_ALPHA_ONE))?;
     let rewritten = fb.binary(BinOp::BitwiseOr, cleared, one)?;
     fb.select(planes, rewritten, bits)
 }
@@ -750,25 +716,25 @@ fn decode(
     (lanes, source): (Lanes, Source),
     n: u8,
 ) -> BResult<Decode> {
-    let u = u32_ty(fb)?;
-    let f = f32_ty(fb)?;
-    let zero = scalar(fb, u, 0)?;
+    let u = fb.uint_ty(32)?;
+    let f = fb.f32_ty()?;
+    let zero = fb.scalar_value(u, 0)?;
     let bits = fb.select(tested.named, tested.bits, zero)?;
     let bits = planes_bits(fb, tested.planes, bits)?;
     // The field's maximum over the code's step, and a texel's nudge: 10-bit fields for
     // `BGR10_XR`, which has no alpha, and `RGB10A8_2P_XR10`'s color plane.
-    let alpha_one = scalar(fb, u, u64::from(TextureWord::OUT_OF_BOUNDS_ALPHA_ONE))?;
+    let alpha_one = fb.scalar_value(u, u64::from(TextureWord::OUT_OF_BOUNDS_ALPHA_ONE))?;
     let alpha_one = fb.binary(BinOp::BitwiseAnd, bits, alpha_one)?;
     let ten = fb.binary(BinOp::INotEqual, alpha_one, zero)?;
-    let m10 = scalar(fb, f, u64::from(1023.0f32.to_bits()))?;
-    let m16 = scalar(fb, f, u64::from((65535.0f32 / 64.0).to_bits()))?;
+    let m10 = fb.scalar_value(f, u64::from(1023.0f32.to_bits()))?;
+    let m16 = fb.scalar_value(f, u64::from((65535.0f32 / 64.0).to_bits()))?;
     let m = fb.select(ten, m10, m16)?;
     let scale = spread_f32(fb, m, n)?;
     let nudge = match source {
         Source::Filtered => None,
         Source::Texel => {
-            let half = scalar(fb, f, u64::from((texel_nudge(true) - 384.0).to_bits()))?;
-            let past = scalar(fb, f, u64::from((texel_nudge(false) - 384.0).to_bits()))?;
+            let half = fb.scalar_value(f, u64::from((texel_nudge(true) - 384.0).to_bits()))?;
+            let past = fb.scalar_value(f, u64::from((texel_nudge(false) - 384.0).to_bits()))?;
             let nudge = fb.select(ten, half, past)?;
             Some(spread_f32(fb, nudge, n)?)
         }
@@ -874,7 +840,7 @@ fn transfer(
         }
     };
     let b = fb.module().ty(SType::Bool)?;
-    let half = scalar(fb, b, u64::from(half))?;
+    let half = fb.scalar_value(b, u64::from(half))?;
     fb.call(routine, &[srgb, value, half])?
         .ok_or_else(|| cx.fail("a void sRGB transfer"))
 }
@@ -888,8 +854,8 @@ fn transfer(
 pub(crate) fn steps_as_half(fb: &mut FunctionBuilder<'_>, x: SValue) -> BResult<SValue> {
     let n = width(fb, x)?;
     let f = fb.value_ty(x)?;
-    let u = u32_ty(fb)?;
-    let words = vec(fb, u, n)?;
+    let u = fb.uint_ty(32)?;
+    let words = fb.vec_of(u, n)?;
     let bits = fb.convert(ConvOp::Bitcast, x, words)?;
     let place = splat_u32(fb, n, 1 << 12)?;
     let keep = splat_u32(fb, n, !((1 << 13) - 1))?;
@@ -957,7 +923,7 @@ impl Fields {
 /// linear-light values of codes 0 and 1022, then rounded to
 /// `half` by the device's narrowing (`narrow::round`).
 pub(crate) fn fetched(fb: &mut FunctionBuilder<'_>, fields: Fields, x: SValue) -> BResult<SValue> {
-    let f = f32_ty(fb)?;
+    let f = fb.f32_ty()?;
     let scale = match fields.ten() {
         true => 1023.0f32,
         false => 65535.0 / 64.0,
@@ -1316,11 +1282,7 @@ mod tests {
         use crate::spirv::ir::{ExecMode, ExecModel, Inst, MemAccess, Type};
         let mut b = ModuleBuilder::new();
         let void = b.ty(Type::Void).expect("void");
-        let u = (b.ty(Type::Int {
-            width: 32,
-            signed: false,
-        }))
-        .expect("u32");
+        let u = (b.uint_ty(32)).expect("u32");
         let mut f = b.function(void).expect("function");
         let zero = f.u32_const(0).expect("zero");
         let var = f.local_var(u, Some(zero)).expect("the word's variable");

@@ -84,15 +84,14 @@ use crate::error::{AccessCause, Error, LowerFamily};
 use crate::lower::arith::{Form, Held};
 use crate::lower::emit::EmitCx;
 use crate::lower::select::SelectCx;
-use crate::memory::leaf::{self, k32, Coherence, Leaf, Path, Units, WordOps};
+use crate::memory::leaf::{self, Coherence, Leaf, Path, Units, WordOps};
 use crate::memory::provenance::{Repr, RootSetId};
-use crate::memory::roots::k64;
 use crate::pipeline::sym::{PushField, SlotClass, SlotRef, Stage};
 use crate::spirv::builder::constructs::{ArmEnd, ArmFn};
 use crate::spirv::builder::FunctionBuilder;
 use crate::spirv::error::BResult;
-use crate::spirv::ids::{DemoteTy, TypeId, Value as SValue};
-use crate::spirv::ir::{BinOp, ConvOp, Type as SType};
+use crate::spirv::ids::{DemoteTy, Value as SValue};
+use crate::spirv::ir::{BinOp, ConvOp};
 
 use super::local::{self, Home, LocalAccess};
 use super::psb::PsbMem;
@@ -416,7 +415,7 @@ pub fn table_operand(
     if offset == 0 {
         return Ok(Some(data));
     }
-    let offset = k64(fb, offset.cast_unsigned())?;
+    let offset = fb.u64_value(offset.cast_unsigned())?;
     fb.binary(BinOp::IAdd, data, offset).map(Some)
 }
 
@@ -1003,34 +1002,27 @@ fn align_of(a: Option<Align>) -> u64 {
 
 // ---- Emission ----
 
-fn u64_ty(fb: &mut FunctionBuilder<'_>) -> BResult<TypeId> {
-    fb.module().ty(SType::Int {
-        width: 64,
-        signed: false,
-    })
-}
-
 /// The index operand `x` (held in `form`) as its 64-bit value.
 fn index_u64(fb: &mut FunctionBuilder<'_>, x: SValue, form: IndexForm) -> BResult<SValue> {
-    let u64_ = u64_ty(fb)?;
+    let u64_ = fb.uint_ty(64)?;
     match form {
         IndexForm::Wide => Ok(x),
         IndexForm::WordZero => fb.convert(ConvOp::UConvert, x, u64_),
         IndexForm::Word => fb.convert(ConvOp::SConvert, x, u64_),
         IndexForm::Narrow { bits } => {
-            let s = k32(fb, 32 - u32::from(bits))?;
+            let s = fb.u32_value(32 - u32::from(bits))?;
             let up = fb.binary(BinOp::ShiftLeftLogical, x, s)?;
             let v = fb.binary(BinOp::ShiftRightArithmetic, up, s)?;
             fb.convert(ConvOp::SConvert, v, u64_)
         }
         IndexForm::Bool => {
-            let ones = k64(fb, u64::MAX)?;
-            let zero = k64(fb, 0)?;
+            let ones = fb.u64_value(u64::MAX)?;
+            let zero = fb.u64_value(0)?;
             fb.select(x, ones, zero)
         }
         IndexForm::BoolZero => {
-            let one = k64(fb, 1)?;
-            let zero = k64(fb, 0)?;
+            let one = fb.u64_value(1)?;
+            let zero = fb.u64_value(0)?;
             fb.select(x, one, zero)
         }
     }
@@ -1111,7 +1103,7 @@ pub(super) fn wide_at(
     // Under the null floor a load reads each unit at the zero range, and a store runs nothing.
     let live = match b.zero {
         Some(zero) => {
-            let floor = k64(fb, NULL_FLOOR)?;
+            let floor = fb.u64_value(NULL_FLOOR)?;
             let live = fb.binary(BinOp::UGreaterThanEqual, at, floor)?;
             if stored.is_none() {
                 mem = mem.outside(live, zero);
@@ -1165,15 +1157,12 @@ pub(super) fn atomic_address(
 ) -> BResult<AtomicAddress> {
     let at = cx.operand(fb, ptr)?;
     let word = u64::from(n.max(4));
-    let mask = k64(fb, !(word - 1))?;
+    let mask = fb.u64_value(!(word - 1))?;
     let addr = fb.binary(BinOp::BitwiseAnd, at, mask)?;
     let byte = if n < 4 {
-        let three = k64(fb, 3)?;
+        let three = fb.u64_value(3)?;
         let low = fb.binary(BinOp::BitwiseAnd, at, three)?;
-        let u32_ = fb.module().ty(SType::Int {
-            width: 32,
-            signed: false,
-        })?;
+        let u32_ = fb.uint_ty(32)?;
         Some(fb.convert(ConvOp::UConvert, low, u32_)?)
     } else {
         None
@@ -1181,7 +1170,7 @@ pub(super) fn atomic_address(
     // Under the null floor an atomic runs nothing.
     let inb = match cx.plan.families.access.dynamic.derefs {
         true => {
-            let floor = k64(fb, NULL_FLOOR)?;
+            let floor = fb.u64_value(NULL_FLOOR)?;
             Some(fb.binary(BinOp::UGreaterThanEqual, at, floor)?)
         }
         false => None,
@@ -1195,26 +1184,23 @@ pub(super) fn atomic_address(
 fn truncated(fb: &mut FunctionBuilder<'_>, a: SValue, bits: u8) -> BResult<SValue> {
     match bits {
         1 => {
-            let one = k64(fb, 1)?;
+            let one = fb.u64_value(1)?;
             let low = fb.binary(BinOp::BitwiseAnd, a, one)?;
-            let zero = k64(fb, 0)?;
+            let zero = fb.u64_value(0)?;
             fb.binary(BinOp::INotEqual, low, zero)
         }
         64 => Ok(a),
         33..=63 => {
-            let m = k64(fb, (1u64 << bits) - 1)?;
+            let m = fb.u64_value((1u64 << bits) - 1)?;
             fb.binary(BinOp::BitwiseAnd, a, m)
         }
         _ => {
-            let u32_ = fb.module().ty(SType::Int {
-                width: 32,
-                signed: false,
-            })?;
+            let u32_ = fb.uint_ty(32)?;
             let w = fb.convert(ConvOp::UConvert, a, u32_)?;
             if bits == 32 {
                 return Ok(w);
             }
-            let m = k32(fb, (1u32 << bits) - 1)?;
+            let m = fb.u32_value((1u32 << bits) - 1)?;
             fb.binary(BinOp::BitwiseAnd, w, m)
         }
     }
@@ -1223,7 +1209,7 @@ fn truncated(fb: &mut FunctionBuilder<'_>, a: SValue, bits: u8) -> BResult<SValu
 /// The Metal address of wide pointer `side`, the address it holds (0 for the null constant).
 fn metal_address(cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>, side: Side) -> BResult<SValue> {
     match side {
-        Side::Null => k64(fb, 0),
+        Side::Null => fb.u64_value(0),
         Side::Ptr(p) => cx.operand(fb, p),
     }
 }
@@ -1239,14 +1225,14 @@ pub fn emit(
         DynStrategy::Gep { base, konst, terms } => {
             let mut at = cx.operand(fb, *base)?;
             if *konst != 0 {
-                let c = k64(fb, *konst)?;
+                let c = fb.u64_value(*konst)?;
                 at = fb.binary(BinOp::IAdd, at, c)?;
             }
             for (v, stride, form) in terms {
                 let x = cx.operand(fb, *v)?;
                 let mut x = index_u64(fb, x, *form)?;
                 if *stride != 1 {
-                    let s = k64(fb, *stride)?;
+                    let s = fb.u64_value(*stride)?;
                     x = fb.binary(BinOp::IMul, x, s)?;
                 }
                 at = fb.binary(BinOp::IAdd, at, x)?;
@@ -1300,7 +1286,7 @@ pub fn emit(
             // One candidate slot and no blob: the access reads no part of the pointer's value,
             // only its slot's address and bounds at offset `at`.
             let p = cx.operand(fb, access.ptr)?;
-            let m = k32(fb, *at)?;
+            let m = fb.u32_value(*at)?;
             match super::emit::access_at(cx, fb, access, p, m, None)? {
                 Some(v) => v,
                 None => return Err(cx.fail("a load without a value")),

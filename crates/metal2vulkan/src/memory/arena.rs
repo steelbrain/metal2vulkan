@@ -318,20 +318,10 @@ pub struct TgDecl {
     pub imageblock: Option<ConstId>,
 }
 
-fn u32_ty(mb: &mut ModuleBuilder) -> BResult<TypeId> {
-    mb.ty(Type::Int {
-        width: 32,
-        signed: false,
-    })
-}
-
 /// A plain `u32` constant (the arena's sizes fit 32 bits: the limit check comes first).
 fn konst(mb: &mut ModuleBuilder, v: u64) -> BResult<ConstId> {
-    let ty = u32_ty(mb)?;
-    mb.constant(Constant::Scalar {
-        ty,
-        bits: ConstBits(v.min(u64::from(u32::MAX))),
-    })
+    let ty = mb.uint_ty(32)?;
+    mb.scalar_const(ty, v.min(u64::from(u32::MAX)))
 }
 
 /// The `class` variable of type `ty`, with a null initializer where it is `zeroed`: a
@@ -357,7 +347,7 @@ fn array(
     words: ConstId,
     zeroed: bool,
 ) -> BResult<GlobalId> {
-    let elem = u32_ty(mb)?;
+    let elem = mb.uint_ty(32)?;
     let ty = mb.ty(Type::Array {
         elem,
         len: words,
@@ -369,7 +359,7 @@ fn array(
 /// The `Workgroup` `float` array of `len` (a constant) words: an arena of `float` words,
 /// null-initialized where it is `zeroed`.
 fn float_array(mb: &mut ModuleBuilder, len: ConstId, zeroed: bool) -> BResult<GlobalId> {
-    let elem = mb.ty(Type::Float { width: 32 })?;
+    let elem = mb.f32_ty()?;
     let ty = mb.ty(Type::Array {
         elem,
         len,
@@ -410,7 +400,7 @@ impl Word {
         if let (Word::Plain(a), Word::Plain(b)) = (self, v) {
             return Ok(Word::Plain(fold(a, b)));
         }
-        let u32_ = u32_ty(mb)?;
+        let u32_ = mb.uint_ty(32)?;
         let (a, b) = (self.id(mb)?, v.id(mb)?);
         Ok(Word::Spec(mb.spec_op(op, u32_, &[a, b])?))
     }
@@ -447,7 +437,7 @@ impl Word {
         if let (Word::Plain(a), Word::Plain(b)) = (self, v) {
             return Ok(Word::Plain(a.min(b)));
         }
-        let (u32_, bool_) = (u32_ty(mb)?, mb.ty(Type::Bool)?);
+        let (u32_, bool_) = (mb.uint_ty(32)?, mb.ty(Type::Bool)?);
         let (a, b) = (self.id(mb)?, v.id(mb)?);
         let less = mb.spec_op(SpecOp::ULessThan, bool_, &[a, b])?;
         Ok(Word::Spec(mb.spec_op(
@@ -515,7 +505,7 @@ pub fn declare_threadgroup(
     shape: &TgShape,
     zeroed: bool,
 ) -> BResult<TgDecl> {
-    let u32_ = u32_ty(mb)?;
+    let u32_ = mb.uint_ty(32)?;
     let mut regions = Vec::with_capacity(shape.regions.len());
     let mut imageblock = None;
     let size = if shape.regions.is_empty() && shape.imageblock.is_none() {

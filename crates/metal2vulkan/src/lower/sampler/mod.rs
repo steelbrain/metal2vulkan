@@ -1363,8 +1363,7 @@ pub fn param_value(
         Some(_) => 0,
         None => return Err(cx.fail(format!("parameter {} is no sampler slot", b.param))),
     };
-    let c = fb.u32_const(v)?;
-    fb.module().const_value(c)
+    fb.u32_value(v)
 }
 
 /// Select the strategy of instruction `inst` of this family.

@@ -17,10 +17,6 @@ use super::provenance::{map_entry_bytes, Root};
 use super::union_find::UnionFind;
 use crate::budget::Meter;
 use crate::error::{invariant, Error};
-use crate::spirv::builder::FunctionBuilder;
-use crate::spirv::error::BResult;
-use crate::spirv::ids::{TypeId, Value};
-use crate::spirv::ir::{ConstBits, Constant, Type};
 
 /// The wide roots (the module docs' rule): every root of a component, over the given buffer
 /// pointer root sets, that holds `Dynamic`.
@@ -97,23 +93,6 @@ impl Components {
         self.index.insert(r, i);
         Ok(i)
     }
-}
-
-fn u64_ty(fb: &mut FunctionBuilder<'_>) -> BResult<TypeId> {
-    fb.module().ty(Type::Int {
-        width: 64,
-        signed: false,
-    })
-}
-
-/// A `u64` constant.
-pub fn k64(fb: &mut FunctionBuilder<'_>, v: u64) -> BResult<Value> {
-    let ty = u64_ty(fb)?;
-    let c = fb.module().constant(Constant::Scalar {
-        ty,
-        bits: ConstBits(v),
-    })?;
-    fb.module().const_value(c)
 }
 
 #[cfg(test)]

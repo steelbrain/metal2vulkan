@@ -50,9 +50,7 @@ use crate::spirv::error::BResult;
 use crate::spirv::ids::Value as SValue;
 use crate::spirv::ir::{BinOp, ConvOp, GlslOp, ImageOperands, ImageQuery, Type as SType};
 
-use super::bicubic::{
-    footprint_on, scalar, value, Bicubic, Footprint, Tap, TapAddress, Texels, Tys,
-};
+use super::bicubic::{footprint_on, Bicubic, Footprint, Tap, TapAddress, Texels, Tys};
 use super::{BindingKey, CombinedImage, HeapKey, Offset, Pixel, SampleOp, Sampling, Source};
 
 /// Whether sampling `s` of image `image` may read a 4:2:2 texture: a `float` 2D sampled image (not
@@ -131,11 +129,9 @@ impl Word {
         Ok(match self {
             Word::Known(w) => Flag::Known(w & bit != 0),
             Word::Read(word) => {
-                let b = scalar(fb, t.u32_, u64::from(bit))?;
-                let b = value(fb, b)?;
+                let b = fb.scalar_value(t.u32_, u64::from(bit))?;
                 let set = fb.binary(BinOp::BitwiseAnd, word, b)?;
-                let zero = scalar(fb, t.u32_, 0)?;
-                let zero = value(fb, zero)?;
+                let zero = fb.scalar_value(t.u32_, 0)?;
                 Flag::Read(fb.binary(BinOp::INotEqual, set, zero)?)
             }
         })
@@ -182,13 +178,11 @@ pub(super) fn sampler_word(
             let (element, _) = super::emit::array_element(cx, fb, sampler, key)?;
             let mut word = None;
             for (k, words) in (0u32..).zip(samplers) {
-                let w = fb.u32_const(known(cx, words)?)?;
-                let w = fb.module().const_value(w)?;
+                let w = fb.u32_value(known(cx, words)?)?;
                 word = Some(match word {
                     None => w,
                     Some(v) => {
-                        let k = fb.u32_const(k)?;
-                        let k = fb.module().const_value(k)?;
+                        let k = fb.u32_value(k)?;
                         let is = fb.binary(BinOp::IEqual, element, k)?;
                         fb.select(is, w, v)?
                     }
@@ -202,8 +196,7 @@ pub(super) fn sampler_word(
 
 /// The base level's operands of a decode's fetches.
 fn base_level(fb: &mut FunctionBuilder<'_>) -> BResult<ImageOperands> {
-    let zero = fb.u32_const(0)?;
-    let zero = fb.module().const_value(zero)?;
+    let zero = fb.u32_value(0)?;
     Ok(ImageOperands {
         lod: Some(zero),
         ..ImageOperands::default()
@@ -376,8 +369,7 @@ fn decoded(
         let half = super::bicubic::half_result(cx, s)?;
         let span = b.span();
         let taps = b.taps(span);
-        let zero = fb.u32_const(0)?;
-        let zero = value(fb, zero)?;
+        let zero = fb.u32_value(0)?;
         let size = fb.query(ImageQuery::SizeLod(zero), img)?;
         let fp = footprint_on(cx, fb, &t, s, (size, image), bits, &taps)?;
         let x = super::bicubic::filter(cx, fb, (&t, &fp, size), b, bits, Texels::Chroma(&im))?;

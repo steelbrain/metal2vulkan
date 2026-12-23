@@ -71,16 +71,14 @@ use crate::error::{invariant, Error};
 use crate::lower::emit::EmitCx;
 use crate::lower::select::SelectCx;
 use crate::lower::strategy::Strategy;
-use crate::memory::leaf::{self, k32, Path, Units, WordMem, WordOps};
+use crate::memory::leaf::{self, Path, Units, WordMem, WordOps};
 use crate::memory::provenance::Root;
 use crate::pipeline::sym::Stage;
 use crate::spirv::builder::constructs::{ArmEnd, ArmFn};
 use crate::spirv::builder::FunctionBuilder;
 use crate::spirv::error::BResult;
 use crate::spirv::ids::Value as SValue;
-use crate::spirv::ir::{
-    BinOp as SBinOp, ConstBits, Constant, IoDir, MemAccess, ShuffleOp, Type as SType, UnOp,
-};
+use crate::spirv::ir::{BinOp as SBinOp, IoDir, MemAccess, ShuffleOp, Type as SType, UnOp};
 
 use super::emit::{access, fat_part, prepare, Mem, Prepared};
 use super::{Access, AccessStrategy};
@@ -954,10 +952,7 @@ pub(super) fn emit<'c>(cx: &mut EmitCx<'c>, fb: &mut FunctionBuilder<'_>, q: &Qu
         Some(inb) => fb.binary(SBinOp::LogicalAnd, aligned, inb)?,
         None => aligned,
     };
-    let u32_ = fb.module().ty(SType::Int {
-        width: 32,
-        signed: false,
-    })?;
+    let u32_ = fb.uint_ty(32)?;
     let uvec4 = fb.module().ty(SType::Vector { elem: u32_, len: 4 })?;
     let x = fb.composite_construct(uvec4, &words)?;
     let then: ArmFn<'_, EmitCx<'c>> = Box::new(move |fb, _| {
@@ -1003,17 +998,14 @@ fn exchanged<'c>(
     let [w0, w1, w2, w3] = words else {
         return Err(cx.fail("a quad's store of other than four words"));
     };
-    let u32_ = fb.module().ty(SType::Int {
-        width: 32,
-        signed: false,
-    })?;
+    let u32_ = fb.uint_ty(32)?;
     let uvec4 = fb.module().ty(SType::Vector { elem: u32_, len: 4 })?;
     let lane = subgroup_builtin(fb, crate::spv::BuiltIn::SubgroupLocalInvocationId, u32_)?;
     let size = subgroup_builtin(fb, crate::spv::BuiltIn::SubgroupSize, u32_)?;
     let t = true_(fb)?;
     let ballot = fb.group_ballot(t)?;
-    let one = k32(fb, 1)?;
-    let zero = k32(fb, 0)?;
+    let one = fb.u32_value(1)?;
+    let zero = fb.u32_value(0)?;
     // The neighbour above where it is in the subgroup and executes this, else the lane itself.
     let up = leaf::u32_op(fb, SBinOp::IAdd, lane, one)?;
     let inside = fb.binary(SBinOp::ULessThan, up, size)?;
@@ -1036,13 +1028,13 @@ fn exchanged<'c>(
     let mine = fb.composite_construct(uvec4, &[key, *w0, *w1, *w2])?;
     let theirs = fb.group_shuffle(ShuffleOp::Shuffle, mine, above)?;
     let their_key = fb.composite_extract(theirs, &[0])?;
-    let k16 = k32(fb, 16)?;
+    let k16 = fb.u32_value(16)?;
     let next = leaf::u32_op(fb, SBinOp::IAdd, at.off, k16)?;
     let follows = fb.binary(SBinOp::IEqual, their_key, next)?;
-    let k15 = k32(fb, 15)?;
+    let k15 = fb.u32_value(15)?;
     let within = leaf::u32_op(fb, SBinOp::BitwiseAnd, at.off, k15)?;
     let past = fb.binary(SBinOp::INotEqual, within, zero)?;
-    let k3 = k32(fb, 3)?;
+    let k3 = fb.u32_value(3)?;
     let low = leaf::u32_op(fb, SBinOp::BitwiseAnd, at.off, k3)?;
     let words_at = fb.binary(SBinOp::IEqual, low, zero)?;
     let mut joins = up_live;
@@ -1057,7 +1049,7 @@ fn exchanged<'c>(
     let stored_below = fb.binary(SBinOp::INotEqual, from_below, zero)?;
     let covered = fb.binary(SBinOp::LogicalAnd, down_live, stored_below)?;
     // `s`, and the unit the lane stores: its last `s` words, then its neighbour's first `4 - s`.
-    let k2 = k32(fb, 2)?;
+    let k2 = fb.u32_value(2)?;
     let shifted = leaf::u32_op(fb, SBinOp::ShiftRightLogical, at.off, k2)?;
     let s = leaf::u32_op(fb, SBinOp::BitwiseAnd, shifted, k3)?;
     let mut n = Vec::with_capacity(3);
@@ -1069,8 +1061,8 @@ fn exchanged<'c>(
     };
     let unit = [(*w3, *w2, *w1), (n0, *w3, *w2), (n1, n0, *w3), (n2, n1, n0)];
     let store: ArmFn<'_, EmitCx<'c>> = Box::new(move |fb, _| {
-        let one = k32(fb, 1)?;
-        let two = k32(fb, 2)?;
+        let one = fb.u32_value(1)?;
+        let two = fb.u32_value(2)?;
         let s1 = fb.binary(SBinOp::IEqual, s, one)?;
         let s2 = fb.binary(SBinOp::IEqual, s, two)?;
         let mut parts = Vec::with_capacity(4);
@@ -1078,15 +1070,12 @@ fn exchanged<'c>(
             let other = fb.select(s2, at2, at3)?;
             parts.push(fb.select(s1, at1, other)?);
         }
-        let u32_ = fb.module().ty(SType::Int {
-            width: 32,
-            signed: false,
-        })?;
+        let u32_ = fb.uint_ty(32)?;
         let uvec4 = fb.module().ty(SType::Vector { elem: u32_, len: 4 })?;
         let x = fb.composite_construct(uvec4, &parts)?;
-        let keep = k32(fb, !15)?;
+        let keep = fb.u32_value(!15)?;
         let start = leaf::u32_op(fb, SBinOp::BitwiseAnd, at.off, keep)?;
-        let k16 = k32(fb, 16)?;
+        let k16 = fb.u32_value(16)?;
         let base = leaf::u32_op(fb, SBinOp::IAdd, start, k16)?;
         let mut mem = at.mem;
         mem.write_sixteen(fb, base, x)?;
@@ -1096,7 +1085,7 @@ fn exchanged<'c>(
     // Word `i` is its unit's last where `s + i < 4`, stored by the lane below where it joined, and
     // the next unit's first otherwise, stored by this lane where it joined.
     for (i, (a, v)) in q.stores.iter().zip(values).enumerate() {
-        let left = k32(fb, 4 - i as u32)?;
+        let left = fb.u32_value(4 - i as u32)?;
         let head = fb.binary(SBinOp::ULessThan, s, left)?;
         let held = fb.select(head, covered, joins)?;
         let free = fb.unary(UnOp::LogicalNot, held)?;
@@ -1124,26 +1113,22 @@ fn subgroup_builtin(
 /// Whether subgroup lane `lane` has its bit in `ballot` (a `uvec4` ballot): word `lane >> 5`'s bit
 /// `lane & 31`.
 fn live(fb: &mut FunctionBuilder<'_>, ballot: SValue, lane: SValue) -> BResult<SValue> {
-    let k5 = k32(fb, 5)?;
-    let k31 = k32(fb, 31)?;
+    let k5 = fb.u32_value(5)?;
+    let k31 = fb.u32_value(31)?;
     let at = leaf::u32_op(fb, SBinOp::ShiftRightLogical, lane, k5)?;
     let word = fb.vector_extract_dynamic(ballot, at)?;
     let bit = leaf::u32_op(fb, SBinOp::BitwiseAnd, lane, k31)?;
     let moved = leaf::u32_op(fb, SBinOp::ShiftRightLogical, word, bit)?;
-    let one = k32(fb, 1)?;
+    let one = fb.u32_value(1)?;
     let set = leaf::u32_op(fb, SBinOp::BitwiseAnd, moved, one)?;
-    let zero = k32(fb, 0)?;
+    let zero = fb.u32_value(0)?;
     fb.binary(SBinOp::INotEqual, set, zero)
 }
 
 /// The `bool` constant `true`.
 fn true_(fb: &mut FunctionBuilder<'_>) -> BResult<SValue> {
     let b = fb.module().ty(SType::Bool)?;
-    let c = fb.module().constant(Constant::Scalar {
-        ty: b,
-        bits: ConstBits(1),
-    })?;
-    fb.module().const_value(c)
+    fb.scalar_value(b, 1)
 }
 
 /// The four stores of `q` as selected, of `values`.
@@ -1161,8 +1146,8 @@ fn four(
 
 /// The test of a 16-byte unit at byte offset `off`: `(off & 15) == 0`.
 pub(super) fn multiple_of_16(fb: &mut FunctionBuilder<'_>, off: SValue) -> BResult<SValue> {
-    let k = k32(fb, 15)?;
+    let k = fb.u32_value(15)?;
     let low = leaf::u32_op(fb, SBinOp::BitwiseAnd, off, k)?;
-    let zero = k32(fb, 0)?;
+    let zero = fb.u32_value(0)?;
     fb.binary(SBinOp::IEqual, low, zero)
 }

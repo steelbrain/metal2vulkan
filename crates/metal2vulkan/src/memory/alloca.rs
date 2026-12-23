@@ -55,7 +55,7 @@ use crate::lower::arith::{self, LoweredConst};
 use crate::spirv::builder::ModuleBuilder;
 use crate::spirv::error::{BResult, BuildError, Dangling};
 use crate::spirv::ids::{ConstId, DemoteTy, ScalarTy, TypeId};
-use crate::spirv::ir::{ConstBits, Constant, Type as SType};
+use crate::spirv::ir::{Constant, Type as SType};
 
 /// The access family's refusal of the structure `cause` names.
 fn not_lowered(cause: AccessCause) -> Error {
@@ -382,17 +382,6 @@ fn missing() -> BuildError {
     BuildError::Dangling(Dangling::Value(crate::spirv::ids::Value::new(u32::MAX)))
 }
 
-fn u32_const(mb: &mut ModuleBuilder, v: u32) -> BResult<ConstId> {
-    let ty = mb.ty(SType::Int {
-        width: 32,
-        signed: false,
-    })?;
-    mb.constant(Constant::Scalar {
-        ty,
-        bits: ConstBits(u64::from(v)),
-    })
-}
-
 /// The SPIR-V type of `t`, and of each of its nodes in their order (no explicit layout: the
 /// variables are `Private`). Each node is declared once, after its members.
 pub fn spirv_types(mb: &mut ModuleBuilder, t: &TypedTy) -> BResult<(TypeId, Vec<TypeId>)> {
@@ -404,7 +393,7 @@ pub fn spirv_types(mb: &mut ModuleBuilder, t: &TypedTy) -> BResult<(TypeId, Vec<
             }
             TypedNode::Array { elem, len } => {
                 let elem = *ids.get(*elem as usize).ok_or_else(missing)?;
-                let len = u32_const(mb, *len)?;
+                let len = mb.u32_const(*len)?;
                 mb.ty(SType::Array {
                     elem,
                     len,
@@ -594,19 +583,14 @@ pub fn declare_init(
         let ty = *types.get(*node as usize).ok_or_else(missing)?;
         let id = match (part, t.nodes.get(*node as usize)) {
             (InitNode::Zero, _) => mb.constant(Constant::Null { ty })?,
-            (InitNode::Leaf(LoweredConst::Scalar { bits, .. }), Some(TypedNode::Leaf(_))) => mb
-                .constant(Constant::Scalar {
-                    ty,
-                    bits: ConstBits(*bits),
-                })?,
+            (InitNode::Leaf(LoweredConst::Scalar { bits, .. }), Some(TypedNode::Leaf(_))) => {
+                mb.scalar_const(ty, *bits)?
+            }
             (InitNode::Leaf(LoweredConst::Vector { elem, lanes }), Some(TypedNode::Leaf(_))) => {
                 let et = arith::spirv_type(mb, &DemoteTy::Scalar(*elem))?.ok_or_else(missing)?;
                 let mut parts = Vec::with_capacity(lanes.len());
                 for b in lanes.iter() {
-                    parts.push(mb.constant(Constant::Scalar {
-                        ty: et,
-                        bits: ConstBits(*b),
-                    })?);
+                    parts.push(mb.scalar_const(et, *b)?);
                 }
                 mb.constant(Constant::Composite {
                     ty,

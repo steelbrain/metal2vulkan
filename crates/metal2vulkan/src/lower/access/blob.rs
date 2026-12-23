@@ -20,7 +20,7 @@ use crate::lower::emit::EmitCx;
 use crate::lower::select::SelectCx;
 use crate::memory::blob::{BlobPlace, BlobWords};
 use crate::memory::contain;
-use crate::memory::leaf::{self, k32, Leaf, WordMem};
+use crate::memory::leaf::{self, Leaf, WordMem};
 use crate::memory::plan::{ConstGlobalForm, MemoryPlan};
 use crate::memory::provenance::Repr;
 use crate::pipeline::sym::PushField;
@@ -274,7 +274,7 @@ pub fn ptr_value(
 ) -> BResult<SValue> {
     match p {
         LocalPtr::Value(v) => cx.operand(fb, v),
-        LocalPtr::Offset(o) => k32(fb, o),
+        LocalPtr::Offset(o) => fb.u32_value(o),
     }
 }
 
@@ -309,7 +309,7 @@ pub fn load_decl(
     off: SValue,
 ) -> BResult<SValue> {
     // The blob is read-only: its words are the same on every load, which stay plain.
-    let size = k32(fb, words.words.saturating_mul(4))?;
+    let size = fb.u32_value(words.words.saturating_mul(4))?;
     contained(fb, &mut words, leaf, off, size)
 }
 
@@ -323,7 +323,7 @@ fn contained(
     size: SValue,
 ) -> BResult<SValue> {
     let inb = contain::in_bounds(fb, off, size, u64::from(leaf.bytes))?;
-    let zero = k32(fb, 0)?;
+    let zero = fb.u32_value(0)?;
     let at = fb.select(inb, off, zero)?;
     let v = leaf::load(fb, mem, leaf, at)?;
     leaf::contained(fb, leaf, inb, v)
@@ -340,14 +340,14 @@ pub fn emit(
         BlobStrategy::Gep { base, konst, terms } => {
             let mut off = ptr_value(cx, fb, *base)?;
             if *konst != 0 {
-                let c = k32(fb, *konst)?;
+                let c = fb.u32_value(*konst)?;
                 off = fb.binary(BinOp::IAdd, off, c)?;
             }
             for (v, stride, form) in terms {
                 let x = cx.operand(fb, *v)?;
                 let mut x = index_u32(fb, x, *form)?;
                 if *stride != 1 {
-                    let s = k32(fb, *stride)?;
+                    let s = fb.u32_value(*stride)?;
                     x = fb.binary(BinOp::IMul, x, s)?;
                 }
                 off = fb.binary(BinOp::IAdd, off, x)?;

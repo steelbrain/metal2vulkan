@@ -635,15 +635,9 @@ pub trait WordMem {
     }
 }
 
-/// A `u32` constant.
-pub fn k32(fb: &mut FunctionBuilder<'_>, v: u32) -> BResult<Value> {
-    let c = fb.u32_const(v)?;
-    fb.module().const_value(c)
-}
-
 /// A `uvecN` constant of `lanes` (2 to 4 of them).
 fn kvec(fb: &mut FunctionBuilder<'_>, lanes: &[u32]) -> BResult<Value> {
-    let u = u32_ty(fb)?;
+    let u = fb.uint_ty(32)?;
     let len = u8::try_from(lanes.len()).map_err(|_| dangling())?;
     let ty = fb.module().ty(SType::Vector { elem: u, len })?;
     let mut parts = Vec::with_capacity(lanes.len());
@@ -700,7 +694,7 @@ pub fn u32_op(fb: &mut FunctionBuilder<'_>, op: BinOp, a: Value, b: Value) -> BR
     let (x, y) = (known(fb, a)?, known(fb, b)?);
     if let (Some(x), Some(y)) = (x, y) {
         if let Some(r) = fold(op, x, y) {
-            return k32(fb, r);
+            return fb.u32_value(r);
         }
     }
     let shift = matches!(op, BinOp::ShiftLeftLogical | BinOp::ShiftRightLogical);
@@ -712,7 +706,7 @@ pub fn u32_op(fb: &mut FunctionBuilder<'_>, op: BinOp, a: Value, b: Value) -> BR
         (BinOp::IMul, _, Some(1)) | (BinOp::BitwiseAnd, _, Some(u32::MAX)) => Ok(a),
         (BinOp::IMul, Some(1), _) | (BinOp::BitwiseAnd, Some(u32::MAX), _) => Ok(b),
         (BinOp::IMul | BinOp::BitwiseAnd, Some(0), _)
-        | (BinOp::IMul | BinOp::BitwiseAnd, _, Some(0)) => k32(fb, 0),
+        | (BinOp::IMul | BinOp::BitwiseAnd, _, Some(0)) => fb.u32_value(0),
         // A sum of a value and a constant is noted, for a consumer that folds the constant
         // (`psb`'s biased offsets).
         (BinOp::IAdd, None, Some(c)) | (BinOp::IAdd, Some(c), None) => {
@@ -725,32 +719,25 @@ pub fn u32_op(fb: &mut FunctionBuilder<'_>, op: BinOp, a: Value, b: Value) -> BR
     }
 }
 
-fn u32_ty(fb: &mut FunctionBuilder<'_>) -> BResult<TypeId> {
-    fb.module().ty(SType::Int {
-        width: 32,
-        signed: false,
-    })
-}
-
 fn uvec_ty(fb: &mut FunctionBuilder<'_>, len: u8) -> BResult<TypeId> {
-    let u = u32_ty(fb)?;
+    let u = fb.uint_ty(32)?;
     fb.module().ty(SType::Vector { elem: u, len })
 }
 
 /// `x >> by` (logical), omitted for 0.
 fn shr(fb: &mut FunctionBuilder<'_>, x: Value, by: u32) -> BResult<Value> {
-    let s = k32(fb, by)?;
+    let s = fb.u32_value(by)?;
     u32_op(fb, BinOp::ShiftRightLogical, x, s)
 }
 
 /// `x << by`, omitted for 0.
 fn shl(fb: &mut FunctionBuilder<'_>, x: Value, by: u32) -> BResult<Value> {
-    let s = k32(fb, by)?;
+    let s = fb.u32_value(by)?;
     u32_op(fb, BinOp::ShiftLeftLogical, x, s)
 }
 
 fn and(fb: &mut FunctionBuilder<'_>, x: Value, m: u32) -> BResult<Value> {
-    let m = k32(fb, m)?;
+    let m = fb.u32_value(m)?;
     u32_op(fb, BinOp::BitwiseAnd, x, m)
 }
 
@@ -838,7 +825,7 @@ pub fn value_of(fb: &mut FunctionBuilder<'_>, leaf: &Leaf, words: &[Value]) -> B
         match form.held {
             Held::Bool => {
                 let b = and(fb, word(words, 0)?, 0xFF)?;
-                let zero = k32(fb, 0)?;
+                let zero = fb.u32_value(0)?;
                 fb.binary(BinOp::INotEqual, b, zero)
             }
             Held::Int {
@@ -865,7 +852,7 @@ pub fn value_of(fb: &mut FunctionBuilder<'_>, leaf: &Leaf, words: &[Value]) -> B
                 let lo = word(words, at)?;
                 let hi = match words.get(at + 1) {
                     Some(h) => *h,
-                    None => k32(fb, 0)?,
+                    None => fb.u32_value(0)?,
                 };
                 let hi_bits = u32::from(bits.saturating_sub(32));
                 let hi = if hi_bits >= 32 {
@@ -1010,8 +997,8 @@ pub fn words_of(fb: &mut FunctionBuilder<'_>, leaf: &Leaf, v: Value) -> BResult<
         let x = lane_of(fb, i)?;
         match form.held {
             Held::Bool => {
-                let one = k32(fb, 1)?;
-                let zero = k32(fb, 0)?;
+                let one = fb.u32_value(1)?;
+                let zero = fb.u32_value(0)?;
                 let b = fb.select(x, one, zero)?;
                 put(fb, &mut out, 0, b)?;
             }
@@ -1042,7 +1029,7 @@ pub fn words_of(fb: &mut FunctionBuilder<'_>, leaf: &Leaf, v: Value) -> BResult<
                 put(fb, &mut out, 2 * i, w)?;
             }
             Held::Float(FloatFmt::F32) => {
-                let u = u32_ty(fb)?;
+                let u = fb.uint_ty(32)?;
                 let w = fb.convert(ConvOp::Bitcast, x, u)?;
                 put(fb, &mut out, 4 * i, w)?;
             }
@@ -1071,7 +1058,7 @@ fn filled(fb: &mut FunctionBuilder<'_>, out: Vec<Option<Value>>) -> BResult<Vec<
     for w in out {
         words.push(match w {
             Some(w) => w,
-            None => k32(fb, 0)?,
+            None => fb.u32_value(0)?,
         });
     }
     Ok(words)
@@ -1200,7 +1187,7 @@ fn vec_of(fb: &mut FunctionBuilder<'_>, leaf: &Leaf, v: Value) -> BResult<Value>
 
 /// `off + c` in `u32`, omitted for 0.
 fn add(fb: &mut FunctionBuilder<'_>, off: Value, c: u32) -> BResult<Value> {
-    let c = k32(fb, c)?;
+    let c = fb.u32_value(c)?;
     u32_op(fb, BinOp::IAdd, off, c)
 }
 
@@ -1211,8 +1198,8 @@ fn unit_index(fb: &mut FunctionBuilder<'_>, off: Value, bytes: u32) -> BResult<V
 
 /// `(word index, bit shift)` of byte offset `off`.
 fn locate(fb: &mut FunctionBuilder<'_>, off: Value) -> BResult<(Value, Value)> {
-    let two = k32(fb, 2)?;
-    let three = k32(fb, 3)?;
+    let two = fb.u32_value(2)?;
+    let three = fb.u32_value(3)?;
     let w = u32_op(fb, BinOp::ShiftRightLogical, off, two)?;
     let b = u32_op(fb, BinOp::BitwiseAnd, off, three)?;
     let s = u32_op(fb, BinOp::ShiftLeftLogical, b, three)?;
@@ -1245,7 +1232,7 @@ fn reaches(fb: &mut FunctionBuilder<'_>, leaf: &Leaf, sh: Value) -> BResult<Reac
             Reach::Never
         });
     }
-    let limit = k32(fb, 8 * slack)?;
+    let limit = fb.u32_value(8 * slack)?;
     Ok(Reach::When(fb.binary(BinOp::UGreaterThan, sh, limit)?))
 }
 
@@ -1262,7 +1249,7 @@ fn funnel_down(fb: &mut FunctionBuilder<'_>, lo: Value, hi: Value, sh: Value) ->
     }
     let x = u32_op(fb, BinOp::ShiftRightLogical, lo, sh)?;
     let y = shl(fb, hi, 1)?;
-    let k31 = k32(fb, 31)?;
+    let k31 = fb.u32_value(31)?;
     let back = fb.binary(BinOp::ISub, k31, sh)?;
     let y = u32_op(fb, BinOp::ShiftLeftLogical, y, back)?;
     or(fb, x, y)
@@ -1281,7 +1268,7 @@ fn funnel_up(fb: &mut FunctionBuilder<'_>, prev: Value, cur: Value, sh: Value) -
     }
     let x = u32_op(fb, BinOp::ShiftLeftLogical, cur, sh)?;
     let y = shr(fb, prev, 1)?;
-    let k31 = k32(fb, 31)?;
+    let k31 = fb.u32_value(31)?;
     let back = fb.binary(BinOp::ISub, k31, sh)?;
     let y = u32_op(fb, BinOp::ShiftRightLogical, y, back)?;
     or(fb, x, y)
@@ -1313,7 +1300,7 @@ fn pieces(words: u32) -> impl Iterator<Item = (u32, u32)> {
 /// The type of a piece of `n` words (1 to 4): `u32` or `uvecN`.
 fn piece_ty(fb: &mut FunctionBuilder<'_>, n: u32) -> BResult<TypeId> {
     match n {
-        1 => u32_ty(fb),
+        1 => fb.uint_ty(32),
         n => uvec_ty(fb, u8::try_from(n).map_err(|_| dangling())?),
     }
 }
@@ -1404,7 +1391,7 @@ pub fn load(
             return value_of_vec(fb, leaf, v);
         }
         Path::Vec4 | Path::Vec2 | Path::Aligned => {
-            let two = k32(fb, 2)?;
+            let two = fb.u32_value(2)?;
             let w = u32_op(fb, BinOp::ShiftRightLogical, off, two)?;
             let mut words = Vec::with_capacity(leaf.words() as usize);
             for j in 0..leaf.words() {
@@ -1435,14 +1422,14 @@ pub fn load(
             }
             let at = add(fb, w0, k)?;
             let last = match reaches(fb, leaf, sh)? {
-                Reach::Never => k32(fb, 0)?,
+                Reach::Never => fb.u32_value(0)?,
                 Reach::Always => mem.read(fb, at)?,
                 Reach::When(c) => {
                     let then: ArmFn<'_, Mem<'_>> = Box::new(move |fb, mem| {
                         Ok(ArmEnd::FallThrough(vec![mem.0.read(fb, at)?]))
                     });
                     let otherwise: ArmFn<'_, Mem<'_>> =
-                        Box::new(|fb, _| Ok(ArmEnd::FallThrough(vec![k32(fb, 0)?])));
+                        Box::new(|fb, _| Ok(ArmEnd::FallThrough(vec![fb.u32_value(0)?])));
                     let merged = fb.if_(&mut Mem(mem), c, then, Some(otherwise))?;
                     merged.0.first().copied().ok_or_else(dangling)?
                 }
@@ -1488,7 +1475,7 @@ pub fn store(
     let words = words_of(fb, leaf, v)?;
     match leaf.path {
         Path::Vec4 | Path::Vec2 | Path::Aligned => {
-            let two = k32(fb, 2)?;
+            let two = fb.u32_value(2)?;
             let w = u32_op(fb, BinOp::ShiftRightLogical, off, two)?;
             let units = mem.units().intersect(leaf_units(leaf, true));
             for j in 0..leaf.words() {
@@ -1511,7 +1498,7 @@ pub fn store(
                         }
                     }
                 } else {
-                    let m = k32(fb, byte_mask(covered))?;
+                    let m = fb.u32_value(byte_mask(covered))?;
                     mem.write_bits(fb, at, m, x)?;
                     merged = true;
                 }
@@ -1524,7 +1511,7 @@ pub fn store(
         }
         Path::OneWord => {
             let (w, s) = locate(fb, off)?;
-            let m = k32(fb, byte_mask(leaf.bytes))?;
+            let m = fb.u32_value(byte_mask(leaf.bytes))?;
             let x = word(&words, 0)?;
             let x = u32_op(fb, BinOp::BitwiseAnd, x, m)?;
             let mask = u32_op(fb, BinOp::ShiftLeftLogical, m, s)?;
@@ -1539,12 +1526,12 @@ pub fn store(
             let (w0, sh) = locate(fb, off)?;
             let k = leaf.words();
             let reach = reaches(fb, leaf, sh)?;
-            let zero = k32(fb, 0)?;
+            let zero = fb.u32_value(0)?;
             let part = |fb: &mut FunctionBuilder<'_>, j: u32| -> BResult<(Value, Value)> {
                 if j >= k {
                     return Ok((zero, zero));
                 }
-                let m = k32(fb, byte_mask(leaf.bytes - 4 * j))?;
+                let m = fb.u32_value(byte_mask(leaf.bytes - 4 * j))?;
                 Ok((word(&words, j as usize)?, m))
             };
             for j in 0..=k {

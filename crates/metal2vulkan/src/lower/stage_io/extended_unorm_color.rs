@@ -347,7 +347,7 @@ fn clamped(
 
 /// The `vec4` of `f32` type.
 fn vec4(fb: &mut FunctionBuilder<'_>) -> BResult<crate::spirv::ids::TypeId> {
-    let f32_ = fb.module().ty(Type::Float { width: 32 })?;
+    let f32_ = fb.f32_ty()?;
     fb.module().ty(Type::Vector { elem: f32_, len: 4 })
 }
 

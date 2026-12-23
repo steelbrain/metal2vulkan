@@ -96,7 +96,6 @@ use crate::lower::select::{FamilyPlans, Plan, SelectCx};
 use crate::lower::stage_io;
 use crate::lower::stage_io::fetch::{self, Encoding, PulledRead, Step, Stride};
 use crate::lower::strategy::FamilyStrategy;
-use crate::memory::leaf::k32;
 use crate::metal::VertexStepFunction;
 use crate::pipeline::facts::RuntimeFact;
 use crate::pipeline::interface::{PatchDomain, TessellationStage};
@@ -106,9 +105,7 @@ use crate::pipeline::sym::{PushField, Stage};
 use crate::spirv::builder::{FunctionBuilder, ModuleBuilder};
 use crate::spirv::error::BResult;
 use crate::spirv::ids::{DemoteTy, GlobalId, TypeId, Value as SValue};
-use crate::spirv::ir::{
-    BinOp, ConstBits, Constant, ExecMode, GlslOp, IoDir, MemAccess, Type as SType,
-};
+use crate::spirv::ir::{BinOp, Constant, ExecMode, GlslOp, IoDir, MemAccess, Type as SType};
 
 pub mod factors;
 
@@ -815,12 +812,9 @@ pub fn declare(
         PatchDomain::Triangle => ExecMode::Triangles,
         PatchDomain::Quad => ExecMode::Quads,
     });
-    let u32_ = mb.ty(SType::Int {
-        width: 32,
-        signed: false,
-    })?;
+    let u32_ = mb.uint_ty(32)?;
     if e.coord {
-        let f32_ = mb.ty(SType::Float { width: 32 })?;
+        let f32_ = mb.f32_ty()?;
         let v3 = mb.ty(SType::Vector { elem: f32_, len: 3 })?;
         d.coord = Some(mb.builtin(crate::spv::BuiltIn::TessCoord, IoDir::Input, v3)?);
     }
@@ -858,15 +852,9 @@ pub fn declare(
 /// The `uvec4[ceil(n / 4)]` that holds `n` control points' elements
 /// (`TessellationStage::CONTROL_POINT_LOCATION`).
 pub fn element_array(mb: &mut ModuleBuilder, n: u32) -> BResult<TypeId> {
-    let u32_ = mb.ty(SType::Int {
-        width: 32,
-        signed: false,
-    })?;
+    let u32_ = mb.uint_ty(32)?;
     let v4 = mb.ty(SType::Vector { elem: u32_, len: 4 })?;
-    let len = mb.constant(Constant::Scalar {
-        ty: u32_,
-        bits: ConstBits(u64::from(n.div_ceil(4))),
-    })?;
+    let len = mb.scalar_const(u32_, u64::from(n.div_ceil(4)))?;
     mb.ty(SType::Array {
         elem: v4,
         len,
@@ -1041,11 +1029,11 @@ pub fn emit(
         .any(|r| r.element == Element::ControlPoint);
     let element = if per_point {
         let k = cx.operand(fb, index)?;
-        let last = k32(fb, n.saturating_sub(1))?;
+        let last = fb.u32_value(n.saturating_sub(1))?;
         let k = fb.glsl(GlslOp::UMin, &[k, last])?;
-        let two = k32(fb, 2)?;
+        let two = fb.u32_value(2)?;
         let quad = fb.binary(BinOp::ShiftRightLogical, k, two)?;
-        let three = k32(fb, 3)?;
+        let three = fb.u32_value(3)?;
         let lane = fb.binary(BinOp::BitwiseAnd, k, three)?;
         let Some(elements) = cx.decl.families.tessellation.elements else {
             return Err(cx.fail("a control-point read without the elements input"));

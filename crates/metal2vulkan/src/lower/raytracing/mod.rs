@@ -516,8 +516,7 @@ fn table(cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>, slot: u32) -> BResul
         fb,
         PushField::SlotBindOffset(table_slot(cx.plan.stage, slot)),
     )?;
-    let two = fb.u32_const(2)?;
-    let two = fb.module().const_value(two)?;
+    let two = fb.u32_value(2)?;
     let base = fb.binary(crate::spirv::ir::BinOp::ShiftRightLogical, residual, two)?;
     Ok((view, base))
 }
