@@ -234,6 +234,34 @@ fn each_kind_of_member_is_bounded_in_its_direction() {
         found[0].starts_with("limits.robust_storage_buffer_access_size_alignment"),
         "{found:?}"
     );
+    // The granularity a mesh function's outputs are allocated with: the device pads their count to
+    // a multiple of it, so a profile's is a multiple of the device's, or 0, which states none. A
+    // larger one that is no multiple would count less than the device takes.
+    let padded = |device: u32, profile: u32| {
+        let at = |granularity| {
+            let mut description = committed("gate-lavapipe");
+            let mesh = &mut description.limits.mesh;
+            mesh.mesh_output_per_vertex_granularity = granularity;
+            mesh.mesh_output_per_primitive_granularity = granularity;
+            description
+        };
+        exceeds(&at(profile), &at(device))
+    };
+    for (device, profile) in [(32, 32), (32, 64), (32, 0), (1, 32), (0, 0)] {
+        let found = padded(device, profile);
+        assert!(found.is_empty(), "{profile} on {device}: {found:?}");
+    }
+    for (device, profile) in [(32, 1), (32, 48), (0, 32)] {
+        let found = padded(device, profile);
+        assert_eq!(found.len(), 2, "{profile} on {device}: {found:?}");
+        for member in ["per_vertex", "per_primitive"] {
+            let expected = format!("limits.mesh.mesh_output_{member}_granularity {profile} ");
+            assert!(
+                found.iter().any(|gap| gap.starts_with(&expected)),
+                "{expected}: {found:?}"
+            );
+        }
+    }
     one(
         &|p| p.subgroup.supported_operations |= vk::SubgroupFeatureFlags::from_raw(1 << 30),
         "subgroup.supported_operations",

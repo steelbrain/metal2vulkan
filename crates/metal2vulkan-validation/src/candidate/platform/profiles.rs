@@ -935,6 +935,10 @@ enum Bound {
     /// robust buffer access 2's storage-buffer granule. A profile's 0 states none; its value needs
     /// the device's, and at least it.
     OptionalMinimum,
+    /// What a count is padded to a multiple of, 0 where the extension reporting it is absent (no
+    /// value): a multiple of the device's, so what the profile pads to is no less than what the
+    /// device does. A profile's 0 states none; its value needs the device's.
+    Granularity,
 }
 
 /// The [`Bound`] of the capability member at `path` (the description's serialized member names),
@@ -942,8 +946,9 @@ enum Bound {
 fn bound(path: &[String]) -> Option<Bound> {
     let path: Vec<&str> = path.iter().map(String::as_str).collect();
     Some(match path.as_slice() {
-        // `VK_EXT_mesh_shader`'s limits, all maxima.
+        // `VK_EXT_mesh_shader`'s limits: maxima, and the granularities of the outputs' allocation.
         ["limits", "mesh", name, ..] if name.starts_with("max_") => Bound::AtMost,
+        ["limits", "mesh", name] if name.ends_with("_granularity") => Bound::Granularity,
         ["limits", name, ..] => return limit_bound(name),
         // The allocation sizes: no translation reads them, but a restricted run presents them to
         // the runtime, so a profile's must be within the device's.
@@ -1168,6 +1173,11 @@ fn within(rule: Bound, profile: &Value, device: &Value) -> bool {
         Bound::OptionalMinimum => match (integer(profile), integer(device)) {
             (Some(0), _) => true,
             (Some(p), Some(d)) => d != 0 && p >= d,
+            _ => false,
+        },
+        Bound::Granularity => match (integer(profile), integer(device)) {
+            (Some(0), _) => true,
+            (Some(p), Some(d)) => d != 0 && p % d == 0,
             _ => false,
         },
     }
