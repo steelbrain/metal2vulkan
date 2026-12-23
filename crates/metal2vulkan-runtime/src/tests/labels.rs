@@ -1426,6 +1426,7 @@ labels! {
     YcbcrConvertedStore = "ycbcr_converted_store",
     YcbcrConvertedUnstored = "ycbcr_converted_unstored",
     YcbcrCodes10 = "ycbcr_codes_10",
+    YcbcrCodes10LowBits = "ycbcr_codes_10_low_bits",
     YcbcrIntegerGreen = "ycbcr_integer_green",
     YcbcrPlanesHalves = "ycbcr_planes_halves",
     YcbcrPlanesLoadStore = "ycbcr_planes_load_store",

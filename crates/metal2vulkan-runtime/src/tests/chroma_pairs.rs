@@ -57,7 +57,7 @@ pub(crate) mod on_device {
     }
 
     /// The owned fixture `stem`'s library, or None where `llvm-as` is missing.
-    fn library_of(stem: &str) -> Option<Library> {
+    pub(crate) fn library_of(stem: &str) -> Option<Library> {
         let path = engine_dir().join(format!("{stem}.ll"));
         match llvm_assemble(&path) {
             Ok(bitcode) => Some(Library::from_air(&bitcode).expect("the library")),

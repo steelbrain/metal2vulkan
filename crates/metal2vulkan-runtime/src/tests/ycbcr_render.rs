@@ -1237,12 +1237,13 @@ pub(crate) mod on_device {
         });
     }
 
-    /// An `RGB8_420_2P` texture held as its planes of an odd width or height is refused where it
-    /// may render, of `RenderTarget` usage or of Metal's unknown usage, as Metal makes neither
-    /// (the conformance case `ycbcr-plane-targets-odd-makes`), and made for `ShaderRead` alone; an
-    /// `RGB8_444_2P` render target of an odd size is made.
+    /// An `RGB8_420_2P` or `RGB10_420_2P` texture held as its planes of an odd width or height is
+    /// refused where it may render, of `RenderTarget` usage or of Metal's unknown usage, as Metal
+    /// makes neither (the conformance cases `ycbcr-plane-targets-odd-makes` and
+    /// `ycbcr-plane-targets-odd-makes-codes10`), and made for `ShaderRead` alone; an `RGB8_444_2P`
+    /// render target of an odd size is made.
     #[test]
-    fn every_device_refuses_an_rgb8_420_2p_render_target_of_an_odd_size() {
+    fn every_device_refuses_a_four_two_zero_code_render_target_of_an_odd_size() {
         each_device(Label::YcbcrPlanesOddTarget, |name, _, device| {
             if !device.core().translator.profile().second_planes() {
                 println!("{name}: no second-plane array, no texture held as its planes");
@@ -1260,31 +1261,30 @@ pub(crate) mod on_device {
                 surface.new_ycbcr_texture(&d, Some(first), planes, conversion)
             };
             let renders = TextureUsage::SHADER_READ | TextureUsage::RENDER_TARGET;
-            let pf = PixelFormat::RGB84202P;
-            for size in [[7, 5], [7, 4], [8, 5]] {
-                let [width, height] = size;
-                for usage in [renders, TextureUsage::empty()] {
-                    let made = make(pf, size, usage);
-                    assert!(
-                        matches!(
-                            made,
-                            Err(Error::Refused(Refusal::YCbCrTargetExtent {
-                                pixel_format: PixelFormat::RGB84202P,
-                                width: w,
-                                height: h,
-                            })) if [w, h] == size
-                        ),
-                        "{name}: a {width}x{height} RGB8_420_2P texture of {usage:?}: {:?}",
-                        made.err()
-                    );
+            for pf in [PixelFormat::RGB84202P, PixelFormat::RGB104202P] {
+                for size in [[7, 5], [7, 4], [8, 5]] {
+                    let [width, height] = size;
+                    for usage in [renders, TextureUsage::empty()] {
+                        let made = make(pf, size, usage);
+                        let refusal = Refusal::YCbCrTargetExtent {
+                            pixel_format: pf,
+                            width,
+                            height,
+                        };
+                        assert!(
+                            matches!(&made, Err(Error::Refused(r)) if *r == refusal),
+                            "{name}: a {width}x{height} {pf:?} texture of {usage:?}: {:?}",
+                            made.err()
+                        );
+                    }
+                    (make(pf, size, TextureUsage::SHADER_READ)).unwrap_or_else(|error| {
+                        panic!("{name}: a {width}x{height} {pf:?} texture to read: {error}")
+                    });
                 }
-                (make(pf, size, TextureUsage::SHADER_READ)).unwrap_or_else(|error| {
-                    panic!("{name}: a {width}x{height} RGB8_420_2P texture to read: {error}")
-                });
             }
             (make(PixelFormat::RGB84442P, [7, 5], renders))
                 .unwrap_or_else(|error| panic!("{name}: a 7x5 RGB8_444_2P target: {error}"));
-            println!("{name}: odd-size RGB8_420_2P render targets refused, read-only ones made");
+            println!("{name}: odd-size 4:2:0 code render targets refused, read-only ones made");
         });
     }
 
