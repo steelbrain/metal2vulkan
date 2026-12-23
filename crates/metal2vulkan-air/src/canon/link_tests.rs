@@ -539,12 +539,16 @@ fn constant_callee() -> LinkedCode {
         section: None,
     });
     let (c, copy) = (m.global_addr(c), m.global_addr(copy));
+    let v2 = m.vector(i32t, 2);
+    let zeros = m.constant(v2, Const::Null);
+    let pair = m.simple_global("pair", v2, AddrSpace::Constant, Some(zeros));
+    let pair = m.global_addr(pair);
     let is_def_ty = m.fn_ty(i1, &[cptr]);
     let is_def = m.declare("air.is_function_constant_defined", is_def_ty);
     let (one, five) = (m.const_int(i32t, 1), m.const_int(i32t, 5));
-    let load = |f: &mut FunctionBuilder<'_>, ptr: Value| {
+    let load_of = |f: &mut FunctionBuilder<'_>, ty: TypeId, ptr: Value| {
         f.push(
-            i32t,
+            ty,
             InstKind::Load {
                 ptr,
                 align: Align::from_bytes(4),
@@ -555,11 +559,25 @@ fn constant_callee() -> LinkedCode {
             },
         )
     };
+    let load = |f: &mut FunctionBuilder<'_>, ptr: Value| load_of(f, i32t, ptr);
     let void = m.void();
     let init_ty = m.fn_ty(void, &[]);
     let mut init = m.define("init", init_ty);
     let v = load(&mut init, c);
     store(&mut init, v, copy);
+    let mut lanes = Value::Const(zeros);
+    for (elt, idx) in [(v, 0), (five, 1)] {
+        let idx = init.module().const_int(i32t, idx);
+        lanes = init.push(
+            v2,
+            InstKind::InsertElement {
+                vec: lanes,
+                elt,
+                idx,
+            },
+        );
+    }
+    store(&mut init, lanes, pair);
     init.ret(None);
     let init = init.finish();
     let init = m.func_mut(init).unwrap();
@@ -604,6 +622,19 @@ fn constant_callee() -> LinkedCode {
     guarded.ret(Some(r));
     let guarded = guarded.finish();
 
+    let mut beside = m.define("beside", fty);
+    let lanes = load_of(&mut beside, v2, pair);
+    let v = beside.push(
+        i32t,
+        InstKind::ExtractElement {
+            vec: lanes,
+            idx: one,
+        },
+    );
+    let r = beside.bin(BinOp::Mul, arg(0), v);
+    beside.ret(Some(r));
+    let beside = beside.finish();
+
     let mut free = m.define("free", fty);
     let r = free.bin(BinOp::Add, arg(0), five);
     free.ret(Some(r));
@@ -614,6 +645,7 @@ fn constant_callee() -> LinkedCode {
     abi.visible_functions = vec![
         visible(reads, "reads"),
         visible(guarded, "guarded"),
+        visible(beside, "beside"),
         visible(free, "free"),
     ];
     abi.function_constants = vec![super::tests::fc_decl(0, GlobalId::new(0), i32t)];
@@ -674,6 +706,8 @@ fn a_specialized_linked_function_without_a_value_reads_its_constant_as_undefined
     let guarded = text(&constant_link("guarded", true, None).unwrap_or_else(|e| panic!("{e}")));
     assert!(guarded.contains("add i32 %a1, i32 1"), "{guarded}");
     assert!(!guarded.contains("mul i32"), "{guarded}");
+    let beside = text(&constant_link("beside", true, None).unwrap_or_else(|e| panic!("{e}")));
+    assert!(beside.contains("mul i32 %a1, i32 5"), "{beside}");
 }
 
 /// An unspecialized linked function (`newFunctionWithName:`) that reaches a function constant
@@ -686,7 +720,7 @@ fn an_unspecialized_linked_function_that_reaches_a_constant_is_refused() {
         name: DiagName::new("f"),
         problem: LinkProblem::UnresolvedConstant { index: 0 },
     });
-    for function in ["reads", "guarded"] {
+    for function in ["reads", "guarded", "beside"] {
         assert_eq!(
             constant_link(function, false, None).map(|_| ()),
             Err(unresolved.clone()),

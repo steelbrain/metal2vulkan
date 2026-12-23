@@ -257,3 +257,123 @@ fn a_loop_whose_branches_the_run_decides_stays() {
     let text = body_text(&counted(Bound::Trips(3), Ops::Run, None).unwrap());
     assert!(text.contains("switch"), "{text}");
 }
+
+/// Two nested loops where one block, `both`, is the inner loop's latch and the outer loop's:
+///
+/// ```text
+/// head:  i = phi [0, entry], [i + 1, both]     i < 3 ? body : exit
+/// body:                                        br inner
+/// inner: j = phi [0, body], [j + 1, both]      switch i (0: add, 1: mul, else: other)
+/// both:  the arm's accumulator                 j + 1 < 4 ? inner : head
+/// ```
+///
+/// Each arm applies one operation to the accumulator, so 12 run in all. The accumulator starts
+/// from parameter 1's first word and is stored to parameter 0.
+fn shared_latch() -> Entry {
+    let mut m = ModuleBuilder::new();
+    let void = m.void();
+    let i1 = m.int(1);
+    let i32t = m.int(32);
+    let dev = m.ptr(AddrSpace::Device);
+    let [zero, one, three, four, five, seven] = [0, 1, 3, 4, 5, 7].map(|v| m.const_int(i32t, v));
+    let fty = m.fn_ty(void, &[dev, dev]);
+    let mut f = m.define("k", fty);
+    let [head, body, inner, add, mul, other, both, exit] = [(); 8].map(|()| f.block());
+    let entry = BlockId::new(0);
+    let start = load(&mut f, i32t, arg(1));
+    f.br(head);
+    // Each PHI's entry from `both` is filled in once `both`'s values exist.
+    let phi = |f: &mut FunctionBuilder<'_>, v: Value, from: BlockId| {
+        f.push(
+            i32t,
+            InstKind::Phi {
+                incoming: Box::new([(v, from)]),
+                fmf: FastMath::NONE,
+            },
+        )
+    };
+    let below = |f: &mut FunctionBuilder<'_>, a: Value, b: Value| {
+        f.push(
+            i1,
+            InstKind::ICmp {
+                pred: IntPredicate::Ult,
+                a,
+                b,
+            },
+        )
+    };
+    f.switch_to(head);
+    let i = phi(&mut f, zero, entry);
+    let outer = phi(&mut f, start, entry);
+    let more = below(&mut f, i, three);
+    f.cond_br(more, body, exit);
+    f.switch_to(body);
+    let i_next = f.bin(BinOp::Add, i, one);
+    f.br(inner);
+    f.switch_to(inner);
+    let j = phi(&mut f, zero, body);
+    let acc = phi(&mut f, outer, body);
+    f.push_void(InstKind::Switch {
+        v: i,
+        default: other,
+        cases: Box::new([(0, add), (1, mul)]),
+        hints: None,
+    });
+    let arms = [
+        (add, BinOp::Add, three),
+        (mul, BinOp::Mul, five),
+        (other, BinOp::Xor, seven),
+    ];
+    let arms = arms.map(|(b, op, k)| {
+        f.switch_to(b);
+        let v = f.bin(op, acc, k);
+        f.br(both);
+        (v, b)
+    });
+    f.switch_to(both);
+    let next = f.push(
+        i32t,
+        InstKind::Phi {
+            incoming: Box::new(arms),
+            fmf: FastMath::NONE,
+        },
+    );
+    let j_next = f.bin(BinOp::Add, j, one);
+    let again = below(&mut f, j_next, four);
+    f.cond_br(again, inner, head);
+    f.switch_to(exit);
+    store(&mut f, outer, arg(0));
+    f.ret(None);
+    let k = f.finish();
+    let insts = &mut m.func_mut(k).unwrap().body.as_mut().unwrap().insts;
+    for (phi, back) in [(i, i_next), (outer, next), (j, j_next), (acc, next)] {
+        let Value::Inst(phi) = phi else {
+            unreachable!()
+        };
+        let InstKind::Phi { incoming, .. } = &mut insts.get_mut(phi).unwrap().kind else {
+            unreachable!()
+        };
+        let mut entries = incoming.to_vec();
+        entries.push((back, both));
+        *incoming = entries.into_boxed_slice();
+    }
+    let module = m.finish().unwrap();
+    let abi = abi(vec![kernel(k, vec![buffer(0, 0), buffer(1, 1)])], vec![]);
+    specialize(module, &abi, &request(&[]), &mut meter()).unwrap()
+}
+
+/// The outer loop's one back edge is a way of the inner loop's own branch: a copy of the outer
+/// loop's body in sequence has no place for the inner loop's turns, so the loop stays.
+#[test]
+fn a_loop_whose_latch_is_also_a_nested_loops_stays() {
+    let e = shared_latch();
+    let text = body_text(&e);
+    let conditional = |l: &&str| l.trim_start().starts_with("br ") && l.contains(',');
+    assert!(text.contains("switch"), "{text}");
+    assert_eq!(text.lines().filter(conditional).count(), 2, "{text}");
+    assert_eq!(
+        ops_of(&text).iter().filter(|op| **op == "xor").count(),
+        1,
+        "{text}"
+    );
+}
