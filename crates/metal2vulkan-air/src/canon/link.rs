@@ -66,8 +66,8 @@ use crate::bitcode::Decoded;
 use crate::budget::{vec_bytes, Meter};
 use crate::error::{DiagName, Limit, Location};
 use crate::error::{Error, Feature, LinkProblem, MissingInput, RequestError, Unsupported};
-use crate::ir::{Arena, Callee, Const, ConstId, ConstTable, DataLayout, FuncId, Function, Global};
-use crate::ir::{GlobalId, Idx, InstKind, Linkage, Module, ModuleParts, Section, Sym, Symbols};
+use crate::ir::{Arena, Callee, Const, ConstId, DataLayout, FuncId, Function, Global};
+use crate::ir::{GlobalId, Idx, InstKind, Linkage, Module, ModuleParts, Section, Sym};
 use crate::ir::{Type, TypeId, TypeTable, Visibility};
 
 use super::adapt;
@@ -452,81 +452,50 @@ pub(super) fn link(
     })
 }
 
-/// The destination tables an import moves through.
-struct Tables {
-    symbols: Symbols,
-    types: TypeTable,
-    consts: ConstTable,
-    /// The destination's identified structs by body, built at the first import.
-    bodies: Option<Bodies>,
-}
-
 fn link_in(
-    parts: ModuleParts,
-    mut queue: VecDeque<(FuncId, VisibleSymbol)>,
+    mut parts: ModuleParts,
+    queue: VecDeque<(FuncId, VisibleSymbol)>,
     (linked, dynamic): (&[LinkedModule], &DynamicLinks),
     (mut candidates_left, client): (bool, Vec<Item>),
     m: &mut Meter,
     held: &mut usize,
 ) -> Result<Linked, Error> {
-    let ModuleParts {
-        symbols,
-        types,
-        consts,
-        mut globals,
-        mut funcs,
-        metadata,
-        named_md,
-        triple,
-        source_filename,
-        data_layout,
-    } = parts;
-    let mut tables = Tables {
-        symbols,
-        types,
-        consts,
+    let mut brought = Brought {
+        samplers: Vec::new(),
+        queue,
+        libs: Libraries::new(dynamic, m, held)?,
+        stubs: Stubs {
+            unloaded: dynamic.unloaded.clone(),
+            ..Stubs::default()
+        },
         bodies: None,
     };
-    let mut stubs = Stubs {
-        unloaded: dynamic.unloaded.clone(),
-        ..Stubs::default()
-    };
-    let mut libs = Libraries::new(dynamic, m, held)?;
     for item in client {
         let sym = match item {
-            Item::Func(f) => funcs.get(f).map(|f| f.name),
-            Item::Global(g) => globals.get(g).map(|g| g.name),
+            Item::Func(f) => parts.funcs.get(f).map(|f| f.name),
+            Item::Global(g) => parts.globals.get(g).map(|g| g.name),
         };
         let name = sym
-            .and_then(|s| tables.symbols.get(s))
+            .and_then(|s| parts.symbols.get(s))
             .ok_or_else(|| invariant("an import without its name"))?;
-        libs.declare(item, name, &mut stubs, m, held)?;
+        let Brought { libs, stubs, .. } = &mut brought;
+        libs.declare(item, name, stubs, m, held)?;
     }
-    // The constexpr samplers of the imported globals, in the module's ids, one group per import.
-    let mut samplers = Vec::new();
     // Per linked function (module, function): its imported definition, or why it cannot be
     // imported.
     let mut imported: BTreeMap<(usize, usize), Result<FuncId, Error>> = BTreeMap::new();
     let mut candidates = Vec::new();
     loop {
-        let Some((stub, symbol)) = queue.pop_front() else {
+        let Some((stub, symbol)) = brought.queue.pop_front() else {
             // The stubs are resolved: import the table candidates (once, after the stubs, so a
             // function a stub also names is imported at the stub's type), then resolve the stubs
             // they bring. Then search the dynamic libraries for each import, which can bring
             // stubs and imports in turn.
             if !candidates_left {
-                let Some(item) = libs.queue.pop_front() else {
+                let Some(item) = brought.libs.queue.pop_front() else {
                     break;
                 };
-                let brought = Brought {
-                    layout: &data_layout,
-                    samplers: &mut samplers,
-                    queue: &mut queue,
-                    libs: &mut libs,
-                    stubs: &mut stubs,
-                    table: false,
-                };
-                tables = resolve(item, tables, (&mut globals, &mut funcs), brought, m, held)?;
+                resolve(item, &mut parts, &mut brought, m, held)?;
                 continue;
             }
             candidates_left = false;
@@ -539,23 +508,8 @@ fn link_in(
                     let def = match imported.get(&(i, j)).cloned() {
                         Some(done) => done,
                         None => {
-                            let brought = Brought {
-                                layout: &data_layout,
-                                samplers: &mut samplers,
-                                queue: &mut queue,
-                                libs: &mut libs,
-                                stubs: &mut stubs,
-                                table: true,
-                            };
-                            let (done, t) = import_linked(
-                                (l, f, None),
-                                tables,
-                                (&mut globals, &mut funcs),
-                                brought,
-                                m,
-                                held,
-                            )?;
-                            tables = t;
+                            let from = (l, f, None, SamplerOrigin::Table);
+                            let done = import_linked(from, &mut parts, &mut brought, m, held)?;
                             m.charge(
                                 std::mem::size_of::<((usize, usize), Result<FuncId, Error>)>(),
                             )?;
@@ -581,7 +535,7 @@ fn link_in(
             continue;
         };
         m.tick(1)?;
-        if stubs.of.contains_key(&stub) {
+        if brought.stubs.of.contains_key(&stub) {
             continue;
         }
         let mut named = linked.iter().enumerate().flat_map(|(i, l)| {
@@ -598,27 +552,17 @@ fn link_in(
                 let def = match imported.get(&at).cloned() {
                     Some(done) => done,
                     None => {
-                        let want = funcs
+                        let want = parts
+                            .funcs
                             .get(stub)
                             .map(|f| f.ty)
                             .ok_or_else(|| invariant("a stub out of range"))?;
-                        let brought = Brought {
-                            layout: &data_layout,
-                            samplers: &mut samplers,
-                            queue: &mut queue,
-                            libs: &mut libs,
-                            stubs: &mut stubs,
-                            table: f.handle.is_some(),
+                        let origin = match f.handle {
+                            Some(_) => SamplerOrigin::Table,
+                            None => SamplerOrigin::Private,
                         };
-                        let (done, t) = import_linked(
-                            (l, f, Some(want)),
-                            tables,
-                            (&mut globals, &mut funcs),
-                            brought,
-                            m,
-                            held,
-                        )?;
-                        tables = t;
+                        let from = (l, f, Some(want), origin);
+                        let done = import_linked(from, &mut parts, &mut brought, m, held)?;
                         m.charge(std::mem::size_of::<((usize, usize), Result<FuncId, Error>)>())?;
                         imported.insert(at, done.clone());
                         done
@@ -628,7 +572,8 @@ fn link_in(
                     Err(refusal) => Stub::Refused(refusal),
                     Ok(def) => {
                         let decl = |f: FuncId| {
-                            funcs
+                            parts
+                                .funcs
                                 .get(f)
                                 .map(|f| (f.name, f.ty))
                                 .ok_or_else(|| invariant("a linked function out of range"))
@@ -641,11 +586,11 @@ fn link_in(
                             // A difference no adapter passes (a pointer for a value, another
                             // address space, an aggregate of another type, two identified
                             // structs of one body) is not implemented.
-                            let interned = (&mut tables.types, &mut tables.consts);
+                            let interned = (&mut parts.types, &mut parts.consts);
                             match adapt::adapter((name, want), (def, got), interned, m)? {
                                 Some(adapter) => Stub::Resolved {
                                     def,
-                                    call: funcs.push(adapter, m)?,
+                                    call: parts.funcs.push(adapter, m)?,
                                 },
                                 None => Stub::Refused(not_implemented(&symbol.0, "type")),
                             }
@@ -655,35 +600,21 @@ fn link_in(
             }
         };
         m.charge(std::mem::size_of::<(FuncId, Stub)>())?;
-        stubs.of.insert(stub, state);
+        brought.stubs.of.insert(stub, state);
     }
-    redirect(&mut funcs, &stubs, m)?;
+    let Brought {
+        samplers, stubs, ..
+    } = brought;
+    redirect(&mut parts.funcs, &stubs, m)?;
     let (unimported, unknown) = unimported_samplers(
         linked,
         |at| imported.contains_key(&at),
-        &data_layout,
+        &parts.data_layout,
         m,
         held,
     )?;
-    let Tables {
-        symbols,
-        types,
-        consts,
-        ..
-    } = tables;
     Ok((
-        ModuleParts {
-            symbols,
-            types,
-            consts,
-            globals,
-            funcs,
-            metadata,
-            named_md,
-            triple,
-            source_filename,
-            data_layout,
-        },
+        parts,
         stubs,
         LinkedSamplers {
             groups: samplers,
@@ -767,56 +698,46 @@ fn source_type(l: &LinkedModule, name: &[u8], m: &mut Meter) -> Result<Option<Ty
     Ok(None)
 }
 
-/// Where an import records what it brings besides the definition.
-struct Brought<'s, 'a> {
-    /// The destination's data layout, which a linked module must share.
-    layout: &'s DataLayout,
-    /// The constexpr samplers of the imported globals, one group per import that brought any
-    /// (and what brought it).
-    samplers: &'s mut Vec<(Vec<StaticSampler>, SamplerOrigin)>,
+/// What the imports bring besides the definitions.
+struct Brought<'a> {
+    /// The constexpr samplers of the imported globals, in the module's ids, one group per import
+    /// that brought any (and what brought it).
+    samplers: Vec<(Vec<StaticSampler>, SamplerOrigin)>,
     /// The stubs still to resolve.
-    queue: &'s mut VecDeque<(FuncId, VisibleSymbol)>,
+    queue: VecDeque<(FuncId, VisibleSymbol)>,
     /// The dynamic libraries' search, and the imports still to search for.
-    libs: &'s mut Libraries<'a>,
+    libs: Libraries<'a>,
     /// The stubs' and the imports' states.
-    stubs: &'s mut Stubs,
-    /// The import is of a linked function the pipeline can place in a table.
-    table: bool,
+    stubs: Stubs,
+    /// The destination's identified structs by body, built at the first import.
+    bodies: Option<Bodies>,
 }
 
 /// Import the linked function `f` of `l` (at the type `want` a stub references it with, if any)
-/// with what it reaches, queueing its own stubs and imports: its definition, or why it cannot be
-/// imported.
+/// into `into` with what it reaches, queueing its own stubs and imports: its definition, or why it
+/// cannot be imported. Its samplers are of `origin`.
 fn import_linked(
-    (l, f, want): (&LinkedModule, &LinkedName, Option<TypeId>),
-    tables: Tables,
-    dest: (&mut Arena<GlobalId, Global>, &mut Arena<FuncId, Function>),
-    brought: Brought<'_, '_>,
+    (l, f, want, origin): (&LinkedModule, &LinkedName, Option<TypeId>, SamplerOrigin),
+    into: &mut ModuleParts,
+    brought: &mut Brought<'_>,
     m: &mut Meter,
     held: &mut usize,
-) -> Result<(Result<FuncId, Error>, Tables), Error> {
+) -> Result<Result<FuncId, Error>, Error> {
     let code = match &l.code {
-        Err(e) => return Ok((Err(e.clone()), tables)),
+        Err(e) => return Ok(Err(e.clone())),
         Ok(code) => code,
     };
     let src_imports = imports(code.module.parts(), m)?;
     *held += src_imports.len() * std::mem::size_of::<Item>();
-    let (source, plan) = match plan(code, f, &src_imports, brought.layout, m, held)? {
-        Err(refusal) => return Ok((Err(refusal), tables)),
+    let (source, plan) = match plan(code, f, &src_imports, &into.data_layout, m, held)? {
+        Err(refusal) => return Ok(Err(refusal)),
         Ok(planned) => planned,
     };
-    let brought = bring(
-        (source.code(), &plan, want, None, &src_imports),
-        tables,
-        dest,
-        brought,
-        m,
-        held,
-    );
+    let from = (source.code(), &plan, want, &*src_imports);
+    let root = bring(from, (None, origin), into, brought, m, held);
     source.release(m);
-    let (root, t) = brought?;
-    match root {
-        Item::Func(def) => Ok((Ok(def), t)),
+    match root? {
+        Item::Func(def) => Ok(Ok(def)),
         Item::Global(_) => Err(invariant("a linked function imported as a variable")),
     }
 }
@@ -1373,30 +1294,30 @@ fn places(
     })
 }
 
-/// Import `plan` of `code` (from the dynamic library `library`, when it is one, whose imports are
-/// `imports`), its root at the type `want` a reference has: the root's copy. The imports it
-/// brings are recorded and searched for in turn, and a linked function's stubs are queued.
+/// Import `plan` of `code` (from the dynamic library `library`, when it is one), whose imports are
+/// `imports`, into `into`, its root at the type `want` a reference has: the root's copy. The
+/// imports it brings are recorded and searched for in turn, and a linked function's stubs are
+/// queued. Its samplers are of `origin`.
 fn bring(
-    (code, plan, want, library, imports): (&Decoded, &Plan, Option<TypeId>, Option<usize>, &[Item]),
-    tables: Tables,
-    (globals, funcs): (&mut Arena<GlobalId, Global>, &mut Arena<FuncId, Function>),
-    brought: Brought<'_, '_>,
+    (code, plan, want, imports): (&Decoded, &Plan, Option<TypeId>, &[Item]),
+    (library, origin): (Option<usize>, SamplerOrigin),
+    into: &mut ModuleParts,
+    brought: &mut Brought<'_>,
     m: &mut Meter,
     held: &mut usize,
-) -> Result<(Item, Tables), Error> {
+) -> Result<Item, Error> {
     let Brought {
-        layout,
         samplers,
         queue,
         libs,
         stubs,
-        table,
+        bodies,
     } = brought;
     let places = places(
         (code, plan, library, imports),
-        (globals, &tables.types),
+        (&into.globals, &into.types),
         libs,
-        layout,
+        &into.data_layout,
         m,
         held,
     )?;
@@ -1413,7 +1334,7 @@ fn bring(
             Item::Global(g) => parts.globals.get(g).map(|g| g.value_ty),
         };
         let root = root.ok_or_else(|| invariant("the root out of range"))?;
-        match (parts.types.get(root), tables.types.get(want)) {
+        match (parts.types.get(root), into.types.get(want)) {
             (
                 Some(Type::Function { ret, params, .. }),
                 Some(Type::Function {
@@ -1434,7 +1355,7 @@ fn bring(
         if let Place::Into(d) = place {
             let g = GlobalId::from_index(k).ok_or_else(|| invariant("ids"))?;
             let src = parts.globals.get(g).map(|g| g.value_ty);
-            let dst = globals.get(*d).map(|g| g.value_ty);
+            let dst = into.globals.get(*d).map(|g| g.value_ty);
             let (Some(src), Some(dst)) = (src, dst) else {
                 return Err(invariant("a placed variable out of range"));
             };
@@ -1442,21 +1363,10 @@ fn bring(
             pairs.push((src, dst));
         }
     }
-    let (t, gmap, fmap, imported_samplers) = import(
-        (code, plan, &pairs),
-        &places,
-        tables,
-        (globals, funcs),
-        m,
-        held,
-    )?;
-    if !imported_samplers.is_empty() {
-        let origin = match (library, table) {
-            (Some(_), _) => SamplerOrigin::Library,
-            (None, true) => SamplerOrigin::Table,
-            (None, false) => SamplerOrigin::Private,
-        };
-        samplers.push((imported_samplers, origin));
+    let from = (code, plan, &*pairs);
+    let (gmap, fmap, imported) = import(from, &places, into, bodies, m, held)?;
+    if !imported.is_empty() {
+        samplers.push((imported, origin));
     }
     let is_new = |place: Option<&Place<GlobalId>>| !matches!(place, Some(Place::Existing(_)));
     if let Some(i) = library {
@@ -1528,10 +1438,7 @@ fn bring(
         Item::Func(f) => fmap.get(f.index()).copied().flatten().map(Item::Func),
         Item::Global(g) => gmap.get(g.index()).copied().flatten().map(Item::Global),
     };
-    Ok((
-        root.ok_or_else(|| invariant("the root was not imported"))?,
-        t,
-    ))
+    root.ok_or_else(|| invariant("the root was not imported"))
 }
 
 /// Dense ids from `base` for the kept entries of `keep` that `places` appends, in order; the
@@ -1563,24 +1470,32 @@ type Maps = (Vec<Option<GlobalId>>, Vec<Option<FuncId>>);
 /// Import what `plan` marks of `l` into the destination, each item where `places` puts it: the
 /// appended globals and functions in their linked-module order. `pairs` maps source types to the
 /// destination types they take (a reference's, a declaration's) before anything is renumbered.
-/// Returns the tables, the destination id of each global and function of `l` that the import
-/// kept, and the constexpr samplers of the globals it brought.
+/// `known` is the destination's identified structs by body, built at the first import. Returns the
+/// destination id of each global and function of `l` that the import kept, and the constexpr
+/// samplers of the globals it brought.
 fn import(
     (l, plan, pairs): (&Decoded, &Plan, &[(TypeId, TypeId)]),
     places: &Places,
-    tables: Tables,
-    (globals, funcs): (&mut Arena<GlobalId, Global>, &mut Arena<FuncId, Function>),
+    into: &mut ModuleParts,
+    known: &mut Option<Bodies>,
     m: &mut Meter,
     held: &mut usize,
 ) -> Result<
     (
-        Tables,
         Vec<Option<GlobalId>>,
         Vec<Option<FuncId>>,
         Vec<StaticSampler>,
     ),
     Error,
 > {
+    let ModuleParts {
+        symbols,
+        types,
+        consts,
+        globals,
+        funcs,
+        ..
+    } = into;
     hold(
         m,
         held,
@@ -1612,15 +1527,9 @@ fn import(
         }
     }
     let parts = l.module.parts();
-    let Tables {
-        symbols,
-        types,
-        consts,
-        bodies: known,
-    } = tables;
     let known = match known {
         Some(known) => known,
-        None => bodies(&types, m, held)?,
+        None => known.insert(bodies(types, m, held)?),
     };
     let syms = Syms::import(&parts.symbols, symbols, m, held)?;
     let mut r = Renumber::new(
@@ -1675,27 +1584,7 @@ fn import(
             }
         }
     }
-    let Renumber {
-        types,
-        consts,
-        syms,
-        bodies,
-        ..
-    } = r;
-    let Syms::Import { into: symbols, .. } = syms else {
-        return Err(invariant("an import without its symbol table"));
-    };
-    Ok((
-        Tables {
-            symbols,
-            types,
-            consts,
-            bodies,
-        },
-        gmap,
-        fmap,
-        samplers,
-    ))
+    Ok((gmap, fmap, samplers))
 }
 
 /// Whether a definition of linkage `linkage` is exported: a library supplies it to an import.
@@ -1890,149 +1779,97 @@ fn exports<'a>(
 /// nothing leaves no state.
 fn resolve(
     item: Item,
-    tables: Tables,
-    (globals, funcs): (&mut Arena<GlobalId, Global>, &mut Arena<FuncId, Function>),
-    brought: Brought<'_, '_>,
+    into: &mut ModuleParts,
+    brought: &mut Brought<'_>,
     m: &mut Meter,
     held: &mut usize,
-) -> Result<Tables, Error> {
-    let Brought {
-        layout,
-        samplers,
-        queue,
-        libs,
-        stubs,
-        ..
-    } = brought;
+) -> Result<(), Error> {
     // The declaration's symbol and type; a variable its definition already replaced is done.
     let declared = match item {
-        Item::Func(d) => funcs.get(d).map(|f| (f.name, f.ty)),
-        Item::Global(d) => match globals.get(d) {
-            Some(g) if g.init.is_some() => return Ok(tables),
+        Item::Func(d) => into.funcs.get(d).map(|f| (f.name, f.ty)),
+        Item::Global(d) => match into.globals.get(d) {
+            Some(g) if g.init.is_some() => return Ok(()),
             g => g.map(|g| (g.name, g.value_ty)),
         },
     };
     let (sym, ty) = declared.ok_or_else(|| invariant("an import out of range"))?;
-    let name: Box<[u8]> = tables
+    let name: Box<[u8]> = into
         .symbols
         .get(sym)
         .ok_or_else(|| invariant("an import without its name"))?
         .into();
     hold(m, held, name.len())?;
-    let (i, def) = match libs.search(&name, layout, m, held)? {
-        Found::Nowhere => return Ok(tables),
-        Found::Refused(e) => return refuse_import(stubs, item, e, tables, m),
+    let (i, def) = match brought.libs.search(&name, &into.data_layout, m, held)? {
+        Found::Nowhere => return Ok(()),
+        Found::Refused(e) => return refuse_import(&mut brought.stubs, item, e, m),
         Found::At(i, def) => (i, def),
     };
-    let copied = libs.copies.get(&(i, def)).copied();
-    match (item, def) {
-        (Item::Func(d), Item::Func(_)) => {
-            let (copy, tables) = match copied {
-                Some(Item::Func(copy)) => (copy, tables),
-                Some(Item::Global(_)) => return Err(invariant("a function's copy is a variable")),
-                None => {
-                    let code = libs.code(i)?;
-                    let src_imports = imports(code.module.parts(), m)?;
-                    *held += src_imports.len() * std::mem::size_of::<Item>();
-                    let plan = match reach(code.module.parts(), def, &src_imports, m, held)? {
-                        Ok(plan) => plan,
-                        Err(e) => return refuse_import(stubs, item, e, tables, m),
-                    };
-                    let brought = Brought {
-                        layout,
-                        samplers: &mut *samplers,
-                        queue: &mut *queue,
-                        libs: &mut *libs,
-                        stubs: &mut *stubs,
-                        table: false,
-                    };
-                    let (root, t) = bring(
-                        (code, &plan, Some(ty), Some(i), &src_imports),
-                        tables,
-                        (&mut *globals, &mut *funcs),
-                        brought,
-                        m,
-                        held,
-                    )?;
-                    match root {
-                        Item::Func(copy) => (copy, t),
-                        Item::Global(_) => {
-                            return Err(invariant("a function imported as a variable"))
-                        }
+    let mistyped = || not_implemented(&name, "type");
+    let copied = brought.libs.copies.get(&(i, def)).copied();
+    match (item, def, copied) {
+        (Item::Func(_), Item::Func(_), _) | (Item::Global(_), Item::Global(_), None) => {}
+        // A definition of another kind, or one imported already for a declaration of another type
+        // (`places`).
+        _ => return refuse_import(&mut brought.stubs, item, mistyped(), m),
+    }
+    let copy = match copied {
+        Some(copy) => copy,
+        None => {
+            let code = brought.libs.code(i)?;
+            let parts = code.module.parts();
+            // A function is imported at its reference's type, which its own is compared with
+            // after. A variable takes its declaration's, so the two are compared before.
+            let want = match def {
+                Item::Func(_) => Some(ty),
+                Item::Global(g) => {
+                    let def_ty = parts
+                        .globals
+                        .get(g)
+                        .map(|g| g.value_ty)
+                        .ok_or_else(|| invariant("a found variable out of range"))?;
+                    let types = (&parts.types, &into.types);
+                    if isomorphism(types, (def_ty, ty), |_| None, m)?.is_none() {
+                        return refuse_import(&mut brought.stubs, item, mistyped(), m);
                     }
+                    None
                 }
             };
-            let got = funcs
+            let src_imports = imports(parts, m)?;
+            *held += src_imports.len() * std::mem::size_of::<Item>();
+            let plan = match reach(parts, def, &src_imports, m, held)? {
+                Ok(plan) => plan,
+                Err(e) => return refuse_import(&mut brought.stubs, item, e, m),
+            };
+            let from = (code, &plan, want, &*src_imports);
+            let library = (Some(i), SamplerOrigin::Library);
+            bring(from, library, into, brought, m, held)?
+        }
+    };
+    match (item, copy) {
+        (Item::Func(d), Item::Func(copy)) => {
+            let got = into
+                .funcs
                 .get(copy)
                 .map(|f| f.ty)
                 .ok_or_else(|| invariant("an imported function out of range"))?;
             if got != ty {
-                return refuse_import(stubs, item, not_implemented(&name, "type"), tables, m);
+                return refuse_import(&mut brought.stubs, item, mistyped(), m);
             }
             m.charge(std::mem::size_of::<(FuncId, FuncId)>() * 2)?;
-            stubs.dynamic.insert(d, copy);
-            Ok(tables)
+            brought.stubs.dynamic.insert(d, copy);
+            Ok(())
         }
-        (Item::Global(d), Item::Global(g)) => {
-            // Imported already for a declaration of another type (`places`).
-            if copied.is_some() {
-                return refuse_import(stubs, item, not_implemented(&name, "type"), tables, m);
-            }
-            let code = libs.code(i)?;
-            let parts = code.module.parts();
-            let def_ty = parts
-                .globals
-                .get(g)
-                .map(|g| g.value_ty)
-                .ok_or_else(|| invariant("a found variable out of range"))?;
-            let types = (&parts.types, &tables.types);
-            if isomorphism(types, (def_ty, ty), |_| None, m)?.is_none() {
-                return refuse_import(stubs, item, not_implemented(&name, "type"), tables, m);
-            }
-            let src_imports = imports(parts, m)?;
-            *held += src_imports.len() * std::mem::size_of::<Item>();
-            let plan = match reach(code.module.parts(), def, &src_imports, m, held)? {
-                Ok(plan) => plan,
-                Err(e) => return refuse_import(stubs, item, e, tables, m),
-            };
-            let brought = Brought {
-                layout,
-                samplers,
-                queue,
-                libs,
-                stubs,
-                table: false,
-            };
-            let (root, t) = bring(
-                (code, &plan, None, Some(i), &src_imports),
-                tables,
-                (globals, funcs),
-                brought,
-                m,
-                held,
-            )?;
-            if root != Item::Global(d) {
-                return Err(invariant(
-                    "a variable's definition did not replace its declaration",
-                ));
-            }
-            Ok(t)
-        }
-        _ => refuse_import(stubs, item, not_implemented(&name, "type"), tables, m),
+        // A variable's definition replaces its declaration.
+        (Item::Global(d), Item::Global(copy)) if d == copy => Ok(()),
+        _ => Err(invariant("an import resolved to another item")),
     }
 }
 
 /// Record `e` as the refusal of a surviving use of the import `item`.
-fn refuse_import(
-    stubs: &mut Stubs,
-    item: Item,
-    e: Error,
-    tables: Tables,
-    m: &mut Meter,
-) -> Result<Tables, Error> {
+fn refuse_import(stubs: &mut Stubs, item: Item, e: Error, m: &mut Meter) -> Result<(), Error> {
     m.charge(std::mem::size_of::<(Item, Error)>())?;
     stubs.refused.insert(item, e);
-    Ok(tables)
+    Ok(())
 }
 
 /// Redirect every direct call to a resolved stub or function import to its definition.

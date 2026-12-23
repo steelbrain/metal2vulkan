@@ -73,7 +73,7 @@ pub(super) enum Syms<'a> {
     /// Every symbol is interned into `into` on first use (linking a module into another).
     Import {
         from: &'a Symbols,
-        into: Symbols,
+        into: &'a mut Symbols,
         map: Vec<Option<Sym>>,
     },
 }
@@ -82,7 +82,7 @@ impl<'a> Syms<'a> {
     /// Symbols of `from` interned into `into`, with the map charged to `held`.
     pub fn import(
         from: &'a Symbols,
-        into: Symbols,
+        into: &'a mut Symbols,
         m: &mut Meter,
         held: &mut usize,
     ) -> Result<Syms<'a>, Error> {
@@ -220,15 +220,15 @@ pub(super) struct Renumber<'a> {
     old_types: &'a TypeTable,
     old_consts: &'a ConstTable,
     /// The destination tables.
-    pub types: TypeTable,
-    pub consts: ConstTable,
+    types: &'a mut TypeTable,
+    consts: &'a mut ConstTable,
     tmap: Vec<Option<TypeId>>,
     cmap: Vec<Option<ConstId>>,
     gmap: &'a [Option<GlobalId>],
     fmap: &'a [Option<FuncId>],
-    pub syms: Syms<'a>,
+    syms: Syms<'a>,
     /// When merging (linking), the destination's identified structs by body.
-    pub bodies: Option<Bodies>,
+    bodies: Option<&'a mut Bodies>,
 }
 
 impl<'a> Renumber<'a> {
@@ -237,7 +237,7 @@ impl<'a> Renumber<'a> {
     /// `syms`. The memo tables are charged to `held`.
     pub fn new(
         (old_types, old_consts): (&'a TypeTable, &'a ConstTable),
-        (types, consts): (TypeTable, ConstTable),
+        (types, consts): (&'a mut TypeTable, &'a mut ConstTable),
         (gmap, fmap): (&'a [Option<GlobalId>], &'a [Option<FuncId>]),
         syms: Syms<'a>,
         m: &mut Meter,
@@ -260,7 +260,7 @@ impl<'a> Renumber<'a> {
     /// This renumbering, making each identified struct of the source the destination's struct
     /// of `bodies` with the same body when there is one (LLVM's IR linker does so), and adding
     /// the structs it interns to `bodies`.
-    pub fn merging(self, bodies: Bodies) -> Renumber<'a> {
+    pub fn merging(self, bodies: &'a mut Bodies) -> Renumber<'a> {
         Renumber {
             bodies: Some(bodies),
             ..self
@@ -275,7 +275,7 @@ impl<'a> Renumber<'a> {
     pub fn pair(&mut self, src: TypeId, dst: TypeId, m: &mut Meter) -> Result<bool, Error> {
         let tmap = &self.tmap;
         let known = |t: TypeId| tmap.get(t.index()).copied().flatten();
-        let Some(pairs) = isomorphism((self.old_types, &self.types), (src, dst), known, m)? else {
+        let Some(pairs) = isomorphism((self.old_types, &*self.types), (src, dst), known, m)? else {
             return Ok(false);
         };
         for (s, d) in pairs {

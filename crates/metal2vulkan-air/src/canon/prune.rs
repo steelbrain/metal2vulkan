@@ -143,9 +143,10 @@ fn prune_in(
         }
     }
 
+    let (mut new_types, mut new_consts) = (TypeTable::new(), ConstTable::new());
     let mut r = Renumber::new(
         (&types, &consts),
-        (TypeTable::new(), ConstTable::new()),
+        (&mut new_types, &mut new_consts),
         (&gmap, &fmap),
         Syms::Same,
         m,
@@ -170,11 +171,6 @@ fn prune_in(
         let out = r.global(global, m)?;
         new_globals.push(out, m)?;
     }
-    let Renumber {
-        types: new_types,
-        consts: new_consts,
-        ..
-    } = r;
     // The old functions' bodies are freed here, the kept ones renumbered.
     for func in funcs.into_vec() {
         if let Some(body) = func.body {
