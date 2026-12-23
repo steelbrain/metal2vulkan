@@ -9307,11 +9307,13 @@ of its command buffer reads: a render pass's end orders its writes before every 
   draws alone and plain Metal for any) draws after the encoder's `memory_barrier`. All three lie
   beside the records as the states do, and split an execution into runs as they do, of a buffer whose
   commands inherit the encoder's state too; a buffer of triangles without strides or barriers keeps
-  nothing. An indexed strip restarts at the all-ones index of its own index type. Vulkan names the
-  restart index by the type of the index buffer bound, and says nothing of one a command's index token
-  names, so neighbouring strips of 16-bit and of 32-bit indices are runs of their own too, and before
-  each execution of indexed strips the indirect command buffer's own records are bound as an index
-  buffer of the run's type. No index is read there: each command's token names its own buffer.
+  nothing. An indexed strip restarts at the all-ones index of its own index type. In Vulkan a
+  command's index token binds its buffer with the type the token holds, which names the restart index;
+  RADV (Mesa 26.3.2) takes the restart index from the last index buffer bound outside the commands
+  instead. So neighbouring strips of 16-bit and of 32-bit indices are runs of their own too, and
+  before each execution of indexed strips the indirect command buffer's own records are bound as an
+  index buffer of the run's type, on every device. No index is read there: each command's token names
+  its own buffer.
 - `BlitCommandEncoder::copy_indirect_commands_to_buffer` copies the records of a range of commands
   into a buffer of the program's, and the `CommandRecords` it answers reads them there once the
   command buffer completed: each command's draw, the device addresses of its buffers, its strides,

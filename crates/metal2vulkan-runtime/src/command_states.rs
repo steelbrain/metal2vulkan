@@ -47,9 +47,10 @@ pub(crate) struct Primitives {
     pub(crate) primitive_type: PrimitiveType,
     /// The type of an indexed strip's indices, whose all-ones index restarts it; none for any other
     /// draw. Vulkan names that index by the type `vkCmdBindIndexBuffer` was given
-    /// (`VkPipelineInputAssemblyStateCreateInfo::primitiveRestartEnable`), and says nothing of an
-    /// index buffer token's, so the commands of an execution have one such type, which an index
-    /// buffer bound before it has.
+    /// (`VkPipelineInputAssemblyStateCreateInfo::primitiveRestartEnable`), and an index buffer
+    /// token is that call with the type the token holds ("Tokenized Command Processing"). RADV
+    /// (Mesa 26.3.2) keeps the index of the last call outside the commands, so the commands of an
+    /// execution have one such type, which an index buffer bound before it has.
     pub(crate) restarts: Option<IndexType>,
 }
 

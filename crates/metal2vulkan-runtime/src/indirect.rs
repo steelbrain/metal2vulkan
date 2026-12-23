@@ -1507,10 +1507,11 @@ impl Execution {
             // the base field before every execution but the first (an execution leaves the push
             // bytes undefined). An execution of two kinds runs each command as a part, through
             // each kind's layout, of which only the command's own kind draws. A strip restarts at the
-            // index `vkCmdBindIndexBuffer`'s type names, so a buffer is bound with the commands'
-            // before each execution (which leaves the binding undefined too): the records', which
-            // lives as long as the command buffer and of which no index is read, as each command's
-            // token names its own buffer. Nothing keeps a command's own buffer.
+            // index its token's type names, but on RADV at the one the last
+            // `vkCmdBindIndexBuffer`'s does (`Primitives::restarts`), so a buffer is bound with
+            // the commands' type before each execution (which leaves the binding undefined too):
+            // the records', which lives as long as the command buffer and of which no index is
+            // read, as each command's token names its own buffer. Nothing keeps a command's own buffer.
             Execution::Generated(shapes, _, preprocess) => {
                 let indirect =
                     (core.indirect.as_ref()).expect("a generated execution has its form");
