@@ -6180,7 +6180,6 @@ impl RenderCommandEncoder {
         }
         self.wrote |= writes_memory;
         (self.drew, self.pass_drew) = (true, true);
-        let (bind, first) = building.bind_graphics(pipeline, (strides, self.core.feedback_loop));
         // Set 2 before the first draw of the command buffer whose pipeline reads it.
         if planes {
             let point = vk::PipelineBindPoint::GRAPHICS;
@@ -6288,6 +6287,8 @@ impl RenderCommandEncoder {
         }
         let core = &*self.core;
         let command = self.command;
+        // Marked bound only here: nothing past this can fail before both are recorded.
+        let (bind, first) = building.bind_graphics(pipeline, (strides, core.feedback_loop));
         // SAFETY: the command buffer is inside the pass's rendering, which the pipeline renders
         // into (its formats are the attachments'), and keeps the pipeline state, every bound
         // resource and set 1 until it retires; the layout and set 1 are the device's, set 1 of
