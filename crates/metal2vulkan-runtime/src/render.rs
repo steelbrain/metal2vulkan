@@ -1962,8 +1962,8 @@ const FUNCTIONS: [(metal2vulkan::vk::ShaderStage, usize); 5] = {
 /// Err: [`Gap::RenderPipeline`] of [`RenderPipelineKind::DrawInput`] for a pipeline that reads
 /// what a draw does not supply, its [`DrawInputCause`] naming what: a function table, a parameter
 /// block longer than a ring chunk, push bytes past the
-/// device's push `window` (`DeviceProfile::push_window`), a push field or bind-time fact the
-/// encoder does not fill, or an unnormalized constexpr sampler.
+/// device's push `window` (`DeviceProfile::push_window`), or a push field or bind-time fact the
+/// encoder does not fill.
 fn draws(
     pipeline: &RenderPipeline,
     (nonzero_first_instance, window): (bool, u32),

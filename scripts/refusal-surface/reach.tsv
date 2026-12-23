@@ -86,7 +86,7 @@ feature	SyncScope	none	synchronization scopes AIR does not use
 feature	SubgroupOperations	app	simdgroup functions in a stage a device's subgroups do not support
 feature	DirectCall	rare	variadic or byval calls the inliner cannot take
 feature	WideSwitchLiteral	rare	64-bit switch literals
-feature	Lowering	system	the catch-all of lowering families not landed: any shader can meet one
+feature	Lowering	system	the catch-all of the lowering families: an operation no other feature names
 feature	SamplerAddressMode	app	mirror-clamp-to-edge on a device without it
 feature	AlphaToOne	rare	alphaToOneEnabled on a device without alphaToOne
 feature	StageStoresAndAtomics	app	stores or atomics in vertex or fragment functions on a device without the feature

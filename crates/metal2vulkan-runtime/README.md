@@ -7264,6 +7264,11 @@ cache is answered compile-required on both.
   `setImageblockWidth:height:`. One recording, the M3's, makes 10 states of explicit-imageblock
   kernels and dispatches none. The conformance case `compute-imageblock-sizes` holds one encoder's
   dispatches before any size and at two sizes equal to Metal's.
+- A kernel that writes an integer slice of an explicit imageblock to a texture slot no other
+  operation of the kernel gives a type is refused at its state's creation
+  (`NeedsInput(StorageTextureFormat)`): Metal compiles it for whichever integer format is bound,
+  and the runtime states a slot's format for a texture's storage alias alone. Metal gives
+  imageblocks from the Apple4 family, which no device of the consumer's guests answers.
 - An image-only kernel's first dispatch over a grid more than one deep at a tile no state of its
   content has run makes that tile's `VkPipeline` on the calling thread, which waits for it
   (`Metrics::first_use_waits`), through the device's pipeline cache. In each of the two recorded
@@ -7784,8 +7789,8 @@ cache is answered compile-required on both.
   stride where a layout's stride is set per bind), a feature or extension device creation does not enable, and a function
   that reads what a draw does not supply (`DrawInput`, its `DrawInputCause` naming what: an intersection function table, a visible function table at an object or mesh
   function's index or in a state made for indirect command buffers (no command binds one), a pointer or handle translation table,
-  a parameter block past the push range, a push field or bind-time fact the encoder does not fill,
-  an unnormalized constexpr sampler). Of the replay streams' contents that translate, every one
+  a parameter block past the push range, a push field or bind-time fact the encoder does not
+  fill). Of the replay streams' contents that translate, every one
   reads only its slots' addresses, resource IDs and constexpr sampler indices. The
   `completionHandler:` forms are not built.
 - A post-tessellation vertex function's state of a control-point index type with a per-instance

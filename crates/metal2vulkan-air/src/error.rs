@@ -978,8 +978,8 @@ pub enum Feature {
     /// A switch case literal wider than 32 bits: the structurizer emits 32-bit `OpSwitch`
     /// selectors.
     WideSwitchLiteral,
-    /// An instruction, intrinsic, or interface element of a lowering family whose lowering has
-    /// not landed yet (each family narrows its refusals as it lands).
+    /// An instruction, intrinsic, or interface element of a lowering family that the family does
+    /// not lower, where no other feature names it.
     Lowering(LowerFamily),
     /// A sampler address mode the device lacks (`MirrorClampToEdge`).
     SamplerAddressMode,

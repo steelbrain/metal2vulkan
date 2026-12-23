@@ -1696,11 +1696,12 @@ pub enum Refusal {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Gap {
     /// An indirect command buffer or its execution, of what the runtime does not build, `kind`
-    /// naming it. Built: GPU-encoded indexed triangle draws with
-    /// the executing encoder's pipeline state, on a device with `VK_EXT_device_generated_commands`
-    /// (`floor::INDIRECT_COMMANDS`).
+    /// naming it. Built: draws, indexed draws and patch draws, encoded by the CPU or, of
+    /// triangles, by a function, with the executing encoder's pipeline state or states of their
+    /// own, on a device with `VK_EXT_device_generated_commands` (`floor::INDIRECT_COMMANDS`) or as
+    /// indirect draws over the commands' records.
     ///
-    /// Basis: ours (the first cut of indirect command buffers builds that alone).
+    /// Basis: ours (each other kind is built when a replay stream makes one).
     IndirectCommandBuffers {
         /// What is not built.
         kind: IndirectCommandsKind,
@@ -1762,15 +1763,14 @@ pub enum Gap {
     /// a kernel that observes its threadgroup partition and whose partial-threadgroups variant the
     /// translator refused, or at a threadgroup that is not whole subgroups of a kernel whose tier
     /// runs only whole ones: Metal runs the last threadgroup of such an axis with the threads
-    /// left. The translator refuses the variant of a kernel whose SIMD groups it emulates
-    /// (SIMD-group operations where the device's compute subgroups are neither 32 lanes nor 64 or
-    /// 128 split into 32-lane clusters), and of one whose barriers in a loop need a vote
-    /// word its workgroup memory cannot hold. Refused at the dispatch; the state's whole grids
-    /// run. Any other failure of the variant's lowering is reported as itself
+    /// left. `site` names why: a vote word, which a kernel's barriers in a loop need, that its
+    /// workgroup memory cannot hold; a structure the variant does not take; or a threadgroup that
+    /// is not whole SIMD groups where the variant on emulated SIMD groups, which runs one, was
+    /// refused too. Refused at the dispatch; the state's whole grids run. Any other failure of the variant's lowering is reported as itself
     /// ([`Error::Translation`], or [`Gap::KernelInput`] for an input the encoder does not supply).
     ///
-    /// Basis: ours (the translator's partial-threadgroups variant does not take the emulated
-    /// SIMD-group tier, nor a vote word past the workgroup memory).
+    /// Basis: ours (the translator's partial-threadgroups variant does not take those kernels, nor
+    /// a vote word past the workgroup memory).
     PartialThreadgroups {
         /// The grid asked for.
         threads_per_grid: [u32; 3],
@@ -1912,7 +1912,7 @@ pub enum Gap {
     /// 8 x 4), which plain Metal copies whole and one command's one extent cannot stop at one
     /// image's edge alone.
     ///
-    /// Basis: ours (Vulkan 1.3 copies none of these with one command; each is built when a
+    /// Basis: ours (no one command of Vulkan 1.3 makes these copies right; each is built when a
     /// replay stream makes one).
     TextureCopy {
         /// The source texture's pixel format.
@@ -2042,9 +2042,7 @@ pub enum Gap {
     },
     /// A render pipeline state of something the runtime does not build yet: what `kind` names.
     ///
-    /// Basis: ours (the replay streams' render pipelines draw into colour, depth and stencil
-    /// attachments of one sample, with no tessellation and no framebuffer fetch; each other kind
-    /// is built when a replay stream makes one).
+    /// Basis: ours (each kind is built when a replay stream makes one).
     RenderPipeline {
         /// What the pipeline asks for.
         kind: RenderPipelineKind,
@@ -2447,8 +2445,8 @@ pub enum RenderPipelineKind {
     DeviceFeature,
     /// A function that reads what a draw does not supply yet, `cause` naming what: a function
     /// table, a table the binder builds, a parameter block longer than a parameter ring chunk
-    /// (64 KiB), a push field or bind-time fact the render encoder does not fill, or an
-    /// unnormalized constexpr sampler, among the rest [`DrawInputCause`] lists.
+    /// (64 KiB), or a push field or bind-time fact the render encoder does not fill, among the rest
+    /// [`DrawInputCause`] lists.
     DrawInput {
         /// What the function reads, named where the runtime found it.
         cause: DrawInputCause,
@@ -2540,9 +2538,8 @@ pub enum KernelInputKind {
     /// does not name, or one of another stage. Metal's counterpart is the dispatch's state the
     /// parameter stands for.
     PushField,
-    /// A `constexpr sampler` the state does not hold: one of unnormalized coordinates
-    /// (`coord::pixel`), one Metal's numbering of the kernel's samplers does not list, or one a
-    /// variant of the kernel samples that its module does not. Metal's counterpart is the
+    /// A `constexpr sampler` the state does not hold: one Metal's numbering of the kernel's
+    /// samplers does not list, or one a variant of the kernel samples that its module does not. Metal's counterpart is the
     /// sampler the kernel's source declares.
     ConstexprSampler,
     /// Arguments whose parameter block is past one chunk of the runtime's ring, or that have no
