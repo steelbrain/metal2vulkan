@@ -1079,6 +1079,7 @@ labels! {
     PagePlacesSoak = "page_places_soak",
     PartialCopies = "partial_copies",
     EarlyStagesCopies = "early_stages_copies",
+    EarlyStagesExecutions = "early_stages_executions",
     EarlyStagesFences = "early_stages_fences",
     EarlyStagesLate = "early_stages_late",
     EarlyStagesMemory = "early_stages_memory",

@@ -1,27 +1,27 @@
 //! What a pass's stages before its fragments see of the passes before it (`crate::unordered`).
 //!
 //! Between two passes that wrote their images alone the fragment stages wait and the others run
-//! ahead, unless a render pipeline state is alive a stage of which could tell: then every stage
-//! waits. Each kind of thing such a stage can tell is read back here behind a pass long enough that
-//! a stage that did not wait reads what was there before: an image the pass before renders, read
-//! through a texture; a buffer its fragment function writes, read as vertices and as an indirect
-//! draw's arguments; and the reverse, a buffer its fragments read that a vertex function writes.
-//! The states alive decide it as the pass begins, so a state made since, by any thread, is the case
-//! of a draw that finds the pass too far ahead: the rendering ends for it once. A copy after such
-//! passes waits for all of them, and nothing is left waiting past a command buffer's end; so does a
-//! resolve with no rendering, which is a transfer. Without unified image layouts the barrier that
-//! moves a pass's images home at its end has every stage wait, so nothing runs ahead there and the
-//! values alone are held.
+//! ahead, unless the pass's first draw is of a render pipeline state a stage of which could tell:
+//! then every stage waits. Each kind of thing such a stage can tell is read back here behind a pass
+//! long enough that a stage that did not wait reads what was there before: an image the pass before
+//! renders, read through a texture; a buffer its fragment function writes, read as vertices and as
+//! an indirect draw's arguments; and the reverse, a buffer its fragments read that a vertex function
+//! writes. Such a state's later draw finds the pass too far ahead: the rendering ends for it once,
+//! and the next pass that begins with the same state waits with every stage from its start. A copy
+//! after such passes waits for all of them, and nothing is left waiting past a command buffer's end;
+//! so does a resolve with no rendering, which is a transfer. Without unified image layouts the
+//! barrier that moves a pass's images home at its end has every stage wait, so nothing runs ahead
+//! there and the values alone are held.
 //!
 //! `llvm-as` assembles the shaders; without it the tests skip visibly.
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
-    use crate::counters::Gauge;
     use crate::tests::command::on_device::{each_device, each_device_with};
     use crate::tests::draw::on_device::{
-        examples, floats, library, run, state, Buffers, BLUE, GREEN,
+        self as draw, examples, floats, library, run, state, Buffers, BLUE, GREEN,
     };
+    use crate::tests::indirect::on_device as indirect;
     use crate::tests::labels::Label;
     use crate::tests::layouts::{fragment_barriers, Recording};
     use crate::{
@@ -172,9 +172,9 @@ mod on_device {
         }
     }
 
-    /// The states alive a stage before the fragments of which waits.
-    fn early(device: &Device) -> u64 {
-        device.core().counters.live(Gauge::EarlyStates)
+    /// Whether a pass waits for the passes before it with every stage where it draws with `state`.
+    fn early(state: &RenderPipelineState) -> bool {
+        state.inner.compiled.draws.early
     }
 
     /// The draw whose vertex function reads the long pass's last texel through a texture and whose
@@ -197,8 +197,9 @@ mod on_device {
         );
     }
 
-    /// A vertex function samples what the last pass drew: a state that reads so is alive, so no
-    /// barrier leaves its stage out, in this pass or any; once it is gone, they do again.
+    /// A vertex function samples what the last pass drew: the barrier before a pass that starts
+    /// with a state that reads so has its stage wait. That state is alive as the passes before it
+    /// begin, which draw with another: their vertex stages run ahead.
     #[test]
     fn every_device_reads_the_last_pass_s_image_from_a_vertex_function() {
         let Some(library) = library(&engine_dir().join("var_reads.ll")) else {
@@ -211,14 +212,14 @@ mod on_device {
             let handle = device.core().device.handle();
             done(name, device.grant_indices(IndexClass::Texture, 4096, 1));
             let solid = state(name, &device, &solid);
-            assert_eq!(early(&device), 0, "{name}: before the state");
             let reading = state(name, &device, &reading);
-            assert!(early(&device) > 0, "{name}: the state alive");
-            let fresh = target(&device, LONG, Some(4096));
+            assert!(early(&reading), "{name}: the state reads early");
+            let (fresh, first) = (target(&device, LONG, Some(4096)), target(&device, 8, None));
             let seen = [0; 2].map(|_: i32| target(&device, 8, None));
             let queue = device.new_command_queue(4).expect("a queue");
             let before = fragment_barriers(handle);
             let cb = queue.command_buffer().expect("a command buffer");
+            long(name, &cb, &first, &solid, None);
             long(name, &cb, &fresh, &solid, None);
             let mut encoder = done(name, cb.render_command_encoder(&blue(&seen)));
             read_last(name, &mut encoder, &reading, &fresh);
@@ -231,17 +232,20 @@ mod on_device {
                 GREEN8,
                 "{name}: what the vertex function read"
             );
-            assert_eq!(ahead, 0, "{name}: barriers of the fragment stages alone");
-            drop(reading);
-            assert_eq!(early(&device), 0, "{name}: the state gone");
+            assert_eq!(
+                ahead,
+                ahead_of(&device, 2),
+                "{name}: barriers of the fragment stages alone, the passes before's"
+            );
         });
     }
 
-    /// The same read by a state made once the pass began, behind a draw of it: the pass began
-    /// with its vertex stage ahead, so its rendering ends once for the draw, in one of plain
-    /// attachments and in a multisampled memoryless one that resolves.
+    /// The same read behind a draw of another state: the pass began with its vertex stage ahead, so
+    /// its rendering ends once for the draw, in one of plain attachments and in a multisampled
+    /// memoryless one that resolves. The next pass that starts with the same state begins with
+    /// every stage waiting, and its rendering ends for nothing.
     #[test]
-    fn every_device_ends_a_rendering_for_a_state_made_since_that_reads_before_the_fragments() {
+    fn every_device_ends_a_rendering_once_for_a_later_draw_that_reads_before_the_fragments() {
         let Some(library) = library(&engine_dir().join("var_reads.ll")) else {
             return;
         };
@@ -256,6 +260,7 @@ mod on_device {
             for samples in [1, 4] {
                 let of = |names, writes| pipeline(&library, names, (2, samples), writes);
                 let solid = state(name, &device, &of(["var_rect", "var_solid"], false));
+                let reading = state(name, &device, &of(["var_probe_read", "var_seen"], true));
                 let seen = [0; 2].map(|_: i32| target(&device, 8, None));
                 let mut d = blue(&seen);
                 if samples > 1 {
@@ -270,53 +275,41 @@ mod on_device {
                         c.store_action = StoreAction::MultisampleResolve;
                     }
                 }
-                let before = fragment_barriers(handle);
                 let interrupts = || device.counters().metrics().rendering_interrupts;
-                let cb = queue.command_buffer().expect("a command buffer");
-                long(name, &cb, &fresh, &long_state, None);
-                assert_eq!(early(&device), 0, "{name}: as the pass begins");
-                let mut encoder = done(name, cb.render_command_encoder(&d));
-                done(name, encoder.set_render_pipeline_state(&solid));
-                done(name, encoder.set_vertex_bytes(&floats(&WHOLE), 0));
-                done(name, encoder.set_fragment_bytes(&floats(&BLUE), 0));
-                let triangle = PrimitiveType::Triangle;
-                done(name, encoder.draw_primitives(triangle, 0, 6, 1, 0));
-                let ahead = fragment_barriers(handle) - before;
-                // Another thread makes the state.
-                let reading = std::thread::scope(|scope| {
-                    let made = scope
-                        .spawn(|| state(name, &device, &of(["var_probe_read", "var_seen"], true)));
-                    made.join().expect("the state's thread")
-                });
-                done(name, encoder.memory_barrier());
-                let interrupted = interrupts();
-                read_last(name, &mut encoder, &reading, &fresh);
-                read_last(name, &mut encoder, &reading, &fresh);
-                encoder.end_encoding();
-                run(name, &cb);
-                drop(cb);
-                let interrupted = interrupts() - interrupted;
-                assert_eq!(
-                    texel(name, &device, &seen[1], 0),
-                    GREEN8,
-                    "{name}: {samples} samples: what the vertex function read"
-                );
-                assert_eq!(
-                    texel(name, &device, &seen[0], 0),
-                    GREEN8,
-                    "{name}: {samples} samples: the pass's first colour"
-                );
-                assert_eq!(
-                    ahead,
-                    ahead_of(&device, 2),
-                    "{name}: {samples} samples: the pass's first barrier"
-                );
-                assert_eq!(
-                    interrupted, 1,
-                    "{name}: {samples} samples: renderings ended for the two draws"
-                );
-                drop(reading);
-                assert_eq!(early(&device), 0, "{name}: the state gone");
+                for (time, ahead_expected, ended) in [
+                    ("first", ahead_of(&device, 2), 1),
+                    ("next", ahead_of(&device, 1), 0),
+                ] {
+                    let what = format!("{name}: {samples} samples: the {time} pass");
+                    let (before, interrupted) = (fragment_barriers(handle), interrupts());
+                    let cb = queue.command_buffer().expect("a command buffer");
+                    long(name, &cb, &fresh, &long_state, None);
+                    let mut encoder = done(name, cb.render_command_encoder(&d));
+                    done(name, encoder.set_render_pipeline_state(&solid));
+                    done(name, encoder.set_vertex_bytes(&floats(&WHOLE), 0));
+                    done(name, encoder.set_fragment_bytes(&floats(&BLUE), 0));
+                    let triangle = PrimitiveType::Triangle;
+                    done(name, encoder.draw_primitives(triangle, 0, 6, 1, 0));
+                    let ahead = fragment_barriers(handle) - before;
+                    read_last(name, &mut encoder, &reading, &fresh);
+                    read_last(name, &mut encoder, &reading, &fresh);
+                    encoder.end_encoding();
+                    run(name, &cb);
+                    drop(cb);
+                    let interrupted = interrupts() - interrupted;
+                    assert_eq!(
+                        texel(name, &device, &seen[1], 0),
+                        GREEN8,
+                        "{what}: what the vertex function read"
+                    );
+                    assert_eq!(
+                        texel(name, &device, &seen[0], 0),
+                        GREEN8,
+                        "{what}: its first colour"
+                    );
+                    assert_eq!(ahead, ahead_expected, "{what}: its first barrier");
+                    assert_eq!(interrupted, ended, "{what}: renderings ended for its draws");
+                }
             }
         });
     }
@@ -439,7 +432,7 @@ mod on_device {
         each_device(Label::EarlyStagesWrites, |name, _, device| {
             let solid = state(name, &device, &solid);
             let writing = state(name, &device, &writing);
-            assert!(early(&device) > 0, "{name}: the writing state alive");
+            assert!(early(&writing), "{name}: the state writes early");
             let (drawn, other) = (target(&device, LONG, None), target(&device, 8, None));
             let mut buffers = Buffers::new(&device);
             let color = buffers.of(&device, &floats(&[GREEN; 32].concat()));
@@ -471,13 +464,17 @@ mod on_device {
                 );
             }
             let ahead = fragment_barriers(handle) - before;
-            assert_eq!(ahead, 0, "{name}: barriers of the fragment stages alone");
+            assert_eq!(
+                ahead,
+                ahead_of(&device, 1),
+                "{name}: barriers of the fragment stages alone, the pass before's"
+            );
         });
     }
 
-    /// Two long passes with nothing alive that reads before the fragments: the second's vertex
-    /// stage does not wait. The copies after them wait for both, whose images a barrier of every
-    /// stage names, and the next command buffer has nothing left to wait for.
+    /// Long passes that read nothing before the fragments: the vertex stage of each after the first
+    /// does not wait. The copies after them wait for all, whose images a barrier of every stage
+    /// names, and the next command buffer has nothing left to wait for.
     #[test]
     fn every_device_copies_the_images_of_two_passes_whose_vertex_stages_ran_ahead() {
         let Some(library) = library(&engine_dir().join("var_reads.ll")) else {
@@ -488,7 +485,6 @@ mod on_device {
         each_device(Label::EarlyStagesCopies, |name, _, device| {
             let handle = device.core().device.handle();
             let solid = state(name, &device, &solid);
-            assert_eq!(early(&device), 0, "{name}: no state reads early");
             let colors = [0; 3].map(|_: i32| target(&device, LONG, None));
             let mut buffers = Buffers::new(&device);
             let into = [0; 3].map(|_: i32| buffers.of(&device, &[7; 256]));
@@ -551,7 +547,6 @@ mod on_device {
         each_device_with(Label::EarlyStagesResolve, direct, |name, _, device| {
             let handle = device.core().device.handle();
             let solid = state(name, &device, &solid);
-            assert_eq!(early(&device), 0, "{name}: no state reads early");
             let mut d = TextureDescriptor::new(TextureType::Type2DMultisample, FORMAT, LONG, LONG);
             d.sample_count = 4;
             d.usage = TextureUsage::RENDER_TARGET;
@@ -585,10 +580,10 @@ mod on_device {
     /// The states that have every stage wait, by what their stages before the fragments do: one
     /// whose vertex function reads its slots of bytes alone does not, nor one of patches or of a
     /// mesh function that only draws; one that reads a texture there does, one that writes a
-    /// buffer there, after tessellation and in a mesh function too, and one that indirect commands
-    /// may draw. Each no more once it is gone.
+    /// buffer there, after tessellation and in a mesh function too. One that indirect commands may
+    /// draw does not for that: their execution does.
     #[test]
-    fn every_device_counts_the_states_that_have_every_stage_wait() {
+    fn every_device_tells_the_states_that_have_every_stage_wait() {
         let files = ["var_reads", "rvc_draw_bases", "tess_primitive_ids"];
         let more = ["tess_draw_bases", "mesh_barrier"];
         let open = |file| library(&engine_dir().join(format!("{file}.ll")));
@@ -614,31 +609,33 @@ mod on_device {
         drawn_patches.color_attachments[0] = Some(ColorAttachmentDescriptor::new(wide));
         drawn_patches.tessellation = Some(TessellationDescriptor::default());
         let rows = [
-            ("a vertex function of bytes", plain(), 0),
-            ("patches", drawn_patches, 0),
+            ("a vertex function of bytes", plain(), false),
+            ("patches", drawn_patches, false),
             (
                 "a vertex function that reads a texture",
                 pipeline(&reads, ["var_probe_read", "var_seen"], (2, 1), true),
-                1,
+                true,
             ),
             (
                 "a vertex function that writes",
                 alone(&bases, "draw_bases_in_a_vertex_function"),
-                1,
+                true,
             ),
-            ("a function after tessellation that writes", writes_after, 1),
-            ("indirect commands", commands, 1),
+            (
+                "a function after tessellation that writes",
+                writes_after,
+                true,
+            ),
+            ("indirect commands", commands, false),
         ];
         each_device(Label::EarlyStagesStates, |name, _, device| {
             for (what, d, waits) in &rows {
                 let made = state(name, &device, d);
-                assert_eq!(early(&device), *waits, "{name}: {what}");
-                drop(made);
-                assert_eq!(early(&device), 0, "{name}: {what}, gone");
+                assert_eq!(early(&made), *waits, "{name}: {what}");
             }
             let listed = (device.extensions().iter())
                 .any(|enabled| enabled.as_c_str() == ash::ext::mesh_shader::NAME);
-            for (mesh, waits) in [("mesh_barrier_cover", 0), ("mesh_barrier_writer", 1)] {
+            for (mesh, waits) in [("mesh_barrier_cover", false), ("mesh_barrier_writer", true)] {
                 let mut d = MeshPipelineDescriptor::new(function(&meshes, mesh));
                 d.fragment = Some(function(&meshes, "mesh_barrier_fragment"));
                 d.color_attachments[0] = Some(ColorAttachmentDescriptor::new(wide));
@@ -648,9 +645,75 @@ mod on_device {
                 }
                 let samplers = crate::tests::no_constexpr_samplers;
                 let made = done(name, device.new_mesh_render_pipeline_state(&d, samplers));
-                assert_eq!(early(&device), waits, "{name}: {mesh}");
-                drop(made);
-                assert_eq!(early(&device), 0, "{name}: {mesh}, gone");
+                assert_eq!(early(&made), waits, "{name}: {mesh}");
+            }
+        });
+    }
+
+    /// An execution of indirect commands, by a range the CPU gave and by one a buffer holds, which a
+    /// kernel reads ahead of the pass's rendering: its pass waits with every stage. Its state,
+    /// alive all along and made for such commands, holds back no pass that draws with another.
+    #[test]
+    fn every_device_has_every_stage_wait_before_an_execution_alone() {
+        let (Some(reads), Some(indexed)) = (
+            library(&engine_dir().join("var_reads.ll")),
+            library(&engine_dir().join("icb_merged_indexed.ll")),
+        ) else {
+            return;
+        };
+        let solid = pipeline(&reads, ["var_rect", "var_solid"], (1, 1), true);
+        let _recording = Recording::start();
+        indirect::each_form(Label::EarlyStagesExecutions, |name, _, device| {
+            let d = indirect::descriptor(3, 1);
+            let Some(commands) = indirect::commands(name, &device, &d, indirect::N) else {
+                return;
+            };
+            let handle = device.core().device.handle();
+            let solid = state(name, &device, &solid);
+            let entries = ("icb_indexed_vertex", "icb_indexed_fragment");
+            let executed = indirect::flagged(name, &device, &indexed, entries);
+            let mut buffers = Buffers::new(&device);
+            let scene = indirect::Scene::new(&device, &mut buffers, &commands);
+            for i in 0..indirect::N {
+                indirect::encode_on_cpu(name, &commands, &scene, i, true);
+            }
+            let range = buffers.of(&device, &indirect::words(&[0, indirect::N]));
+            let colors = [0; 2].map(|_: i32| target(&device, 8, None));
+            let (wide, usage) = (PixelFormat::RGBA32Uint, TextureUsage::RENDER_TARGET);
+            let queue = device.new_command_queue(4).expect("a queue");
+            for held in [false, true] {
+                let drawn = draw::target(&device, wide, usage);
+                let before = fragment_barriers(handle);
+                let cb = queue.command_buffer().expect("a command buffer");
+                for color in &colors {
+                    long(name, &cb, color, &solid, None);
+                }
+                let mut encoder = done(name, cb.render_command_encoder(&draw::pass(&drawn, None)));
+                encoder.set_cull_mode(CullMode::None);
+                done(name, encoder.set_render_pipeline_state(&executed));
+                match held {
+                    true => done(
+                        name,
+                        encoder.execute_commands_in_buffer_with_range(&commands, &range, 0),
+                    ),
+                    false => done(
+                        name,
+                        encoder.execute_commands_in_buffer(&commands, 0..indirect::N),
+                    ),
+                }
+                encoder.end_encoding();
+                run(name, &cb);
+                let ahead = fragment_barriers(handle) - before;
+                assert_eq!(
+                    indirect::marks(name, &draw::read(&drawn, 16)),
+                    indirect::want(&[0, 1, 2, 3]),
+                    "{name}: the commands drawn, the range held {held}"
+                );
+                assert_eq!(
+                    ahead,
+                    ahead_of(&device, 2),
+                    "{name}: barriers of the fragment stages alone, the range held {held}"
+                );
             }
         });
     }
@@ -671,6 +734,7 @@ mod on_device {
             let handle = device.core().device.handle();
             done(name, device.grant_indices(IndexClass::Texture, 4096, 1));
             let solid = state(name, &device, &solid);
+            let reading = state(name, &device, &reading);
             let fresh = target(&device, LONG, Some(4096));
             let between = target(&device, 8, None);
             let seen = [0; 2].map(|_: i32| target(&device, 8, None));
@@ -678,7 +742,6 @@ mod on_device {
             let into = buffers.of(&device, &[7; 256]);
             let queue = device.new_command_queue(4).expect("a queue");
             for copies in [true, false] {
-                let reading = (!copies).then(|| state(name, &device, &reading));
                 let fences = [0; 2].map(|_: i32| device.new_fence());
                 let before = fragment_barriers(handle);
                 let cb = queue.command_buffer().expect("a command buffer");
@@ -701,17 +764,17 @@ mod on_device {
                 done(name, encoder.update_fence(&fences[1]));
                 encoder.end_encoding();
                 let ahead = fragment_barriers(handle) - before;
-                match &reading {
-                    None => {
+                match copies {
+                    true => {
                         let mut blit = done(name, cb.blit_command_encoder());
                         done(name, blit.wait_for_fence(&fences[1]));
                         blit.end_encoding();
                         copy(name, &cb, &fresh, LONG - 1, &into);
                     }
-                    Some(reading) => {
+                    false => {
                         let mut encoder = done(name, cb.render_command_encoder(&blue(&seen)));
                         done(name, encoder.wait_for_fence(&fences[1]));
-                        read_last(name, &mut encoder, reading, &fresh);
+                        read_last(name, &mut encoder, &reading, &fresh);
                         encoder.end_encoding();
                     }
                 }
@@ -724,9 +787,11 @@ mod on_device {
                     got, GREEN8,
                     "{name}: the long pass's last texel, copied {copies}"
                 );
-                // The state that reads early is alive as the second kind's passes begin.
-                let expected = if copies { ahead_of(&device, 2) } else { 0 };
-                assert_eq!(ahead, expected, "{name}: ahead, copied {copies}");
+                assert_eq!(
+                    ahead,
+                    ahead_of(&device, 2),
+                    "{name}: ahead, copied {copies}"
+                );
             }
         });
     }
