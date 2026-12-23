@@ -2677,7 +2677,7 @@ fn reads_records(core: &Core, descriptor: &RenderPipelineDescriptor) -> bool {
 /// else not, for the no inputs form ([`Bare`]); on a device with coherent tile-image reads
 /// (`Core::tile_image_color_read`), every content's fragment function reading the colours it
 /// fetches in place through their tile images (`VariantKey::tile_image_attachments`).
-fn lowered_content(
+pub(crate) fn lowered_content(
     core: &Core,
     descriptor: &RenderPipelineDescriptor,
     (arrays, words, aliases, chroma): &MadeFor,

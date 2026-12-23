@@ -620,6 +620,181 @@ pub(crate) mod on_device {
         }
     }
 
+    /// On a device without the feedback loop a content that fetches a colour has its fragment
+    /// function lowered twice, to read an input attachment and without one, and its vertex function
+    /// once for both forms (`crate::render::Bare`): under every fold and every kind of override a
+    /// content is made for, the vertex function's lowering for the one form is that for the other,
+    /// by its key, while the fragment function's are two.
+    ///
+    /// Then a content made at a draw for its bindings, `colored_vertex`'s buffers bound at a
+    /// multiple of 4 below their alignment, counts four over a target of its own image, in place,
+    /// and over one laid in a buffer whose image takes no input attachment usage, through copies,
+    /// after three lowerings: the vertex function's and the fragment function's two.
+    #[test]
+    fn every_device_without_the_loop_lowers_one_vertex_function_for_both_forms() {
+        use crate::kernel_map::{Aliases, Chroma, Kinds};
+        use crate::render::{lowered_content, Fold, MadeFor};
+        use crate::texture::AliasForm;
+        use metal2vulkan::metal::format::ExtendedRange;
+
+        let fragment = "exf_fetch_count";
+        let format = PixelFormat::RGBA32Uint;
+        let (Some(d), Some(sampling), Some(storing)) = (
+            fetching(fragment, fragment, format),
+            library(&engine_dir().join("var_reads.ll")),
+            library(&engine_dir().join("fpv_srgb_draw_storage.ll")),
+        ) else {
+            return;
+        };
+        let behind = |library: &Library, vertex| {
+            let mut d = d.clone();
+            d.vertex = StageSource::Function(FunctionDescriptor::new(
+                library.function(vertex).expect("the function"),
+            ));
+            d
+        };
+        let sampled = behind(&sampling, "var_probe_sample");
+        let stored = behind(&storing, "fpv_srgb_vertex_write");
+        let plain = || (0, 0, Aliases::default(), Chroma::default());
+        let slot = |slots, planes| Chroma {
+            slots,
+            planes,
+            ..Chroma::default()
+        };
+        let handles = |a, b, c, d| Chroma {
+            kinds: Kinds::of(a, b, c, d),
+            ..Chroma::default()
+        };
+        let mut alias = Aliases::default();
+        alias.slots[0] = vec![(0, AliasForm::Codes(ExtendedRange::Rg10X12))];
+        let cases: [(&str, &RenderPipelineDescriptor, MadeFor); 10] = [
+            ("its own", &d, plain()),
+            (
+                "words",
+                &d,
+                (0, 0b11, Aliases::default(), Chroma::default()),
+            ),
+            ("its own, a texture", &sampled, plain()),
+            ("an alias", &stored, (0, 0, alias, Chroma::default())),
+            (
+                "4:2:2",
+                &sampled,
+                (0, 0, Aliases::default(), slot([1, 0], [0; 2])),
+            ),
+            (
+                "two planes",
+                &sampled,
+                (0, 0, Aliases::default(), slot([0; 2], [1, 0])),
+            ),
+            (
+                "pairs",
+                &sampled,
+                (0, 0, Aliases::default(), handles(true, false, false, false)),
+            ),
+            (
+                "planes",
+                &sampled,
+                (0, 0, Aliases::default(), handles(false, true, false, false)),
+            ),
+            (
+                "sRGB",
+                &sampled,
+                (0, 0, Aliases::default(), handles(false, false, true, false)),
+            ),
+            (
+                "padded",
+                &sampled,
+                (0, 0, Aliases::default(), handles(false, false, false, true)),
+            ),
+        ];
+        let options = || DeviceOptions {
+            without: ATTACHMENT_READ_EXTENSIONS,
+            ..DeviceOptions::default()
+        };
+        each_device_with(Label::FetchVertexOnce, options, |name, _, device| {
+            let core = device.core();
+            assert!(!core.feedback_loop, "{name}: the view without the loop");
+            let key = |stage: &StageSource| match stage {
+                StageSource::Compiled(function) => *function.key().digest(),
+                other => panic!("{name}: a stage not lowered: {other:?}"),
+            };
+            for (what, d, made_for) in &cases {
+                for bits in 0..4u8 {
+                    let fold = Fold::new(bits & 1 != 0, bits & 2 != 0, false);
+                    let [own, bare] = [true, false].map(|inputs| {
+                        let (lowered, _) = lowered_content(core, d, made_for, (fold, inputs))
+                            .unwrap_or_else(|error| panic!("{name}: {what}, {fold:?}: {error}"));
+                        let fragment = lowered.fragment.as_ref().expect("a fragment function");
+                        (key(&lowered.vertex), key(fragment))
+                    });
+                    assert_eq!(
+                        own.0, bare.0,
+                        "{name}: {what}, {fold:?}: the vertex function"
+                    );
+                    assert_ne!(own.1, bare.1, "{name}: {what}, {fold:?}: the fragment's");
+                }
+            }
+
+            let state = state(name, &device, &d);
+            let mut buffers = Buffers::new(&device);
+            // `values` `at` bytes into a buffer of their own.
+            let mut placed = |at: usize, values: &[f32]| {
+                let mut bytes = vec![0; at];
+                bytes.extend(floats(values));
+                buffers.of(&device, &bytes)
+            };
+            let positions = placed(20, &[-1.0, -1.0, 3.0, -1.0, -1.0, 3.0]);
+            let colors = placed(24, &[0.0; 12]);
+            let queue = device.new_command_queue(4).expect("a queue");
+            // `laid` grants 4096.
+            ok(name, device.grant_indices(IndexClass::Texture, 4097, 1));
+            let own = readable(&device, format, 1, 4097);
+            let refused = &core.linear_inputs_refused;
+            refused.store(true, std::sync::atomic::Ordering::Relaxed);
+            let laid = laid(name, &device);
+            let lowerings = || device.counters().metrics().translations;
+            for (color, made) in std::iter::once((own, 3)).chain(laid.map(|laid| (laid, 0))) {
+                let in_place = color.takes_input();
+                assert!(
+                    in_place || made == 0,
+                    "{name}: an image of its own takes inputs"
+                );
+                let (start, before) = (lowerings(), device.counters().metrics());
+                let mut p = RenderPassDescriptor::default();
+                let c = &mut p.color_attachments[0];
+                c.texture = Some(color.clone());
+                c.load_action = LoadAction::Clear;
+                c.clear_color = ClearColor {
+                    red: 0.0,
+                    green: 0.0,
+                    blue: 0.0,
+                    alpha: 1.0,
+                };
+                let command_buffer = queue.command_buffer().expect("a command buffer");
+                let mut e = ok(name, command_buffer.render_command_encoder(&p));
+                ok(name, e.set_vertex_buffer(Some(&positions), 20, 0));
+                ok(name, e.set_vertex_buffer(Some(&colors), 24, 1));
+                ok(name, e.set_render_pipeline_state(&state));
+                for _ in 0..4 {
+                    ok(name, e.draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0));
+                }
+                e.end_encoding();
+                assert_eq!(lowerings() - start, made, "{name}: lowerings at the draws");
+                run(name, &command_buffer);
+                let after = device.counters().metrics();
+                let copies = after.attachment_read_copies - before.attachment_read_copies;
+                let reads = after.attachment_in_place_reads - before.attachment_in_place_reads;
+                assert_eq!(
+                    (copies == 0, reads != 0),
+                    (in_place, in_place),
+                    "{name}: its form"
+                );
+                assert_eq!(read(&color, 16), counted_texels(4), "{name}: the texels");
+                println!("fetch-vertex-once: {name}: in place {in_place}: {copies} copies, {reads} reads in place");
+            }
+        });
+    }
+
     /// The draws of a pass of [`check_commands`].
     #[derive(Clone, Copy, Debug, PartialEq, Eq)]
     enum Drawing {

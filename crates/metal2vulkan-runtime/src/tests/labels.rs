@@ -627,6 +627,7 @@ labels! {
     FetchRenderTarget = "fetch_render_target",
     FetchStorage = "fetch_storage",
     FetchSurface = "fetch_surface",
+    FetchVertexOnce = "fetch_vertex_once",
     FilterNest = "filter_nest",
     FilterNestPixel = "filter_nest_pixel",
     FilterNestPixelSwitched = "filter_nest_pixel_switched",
