@@ -771,12 +771,6 @@ pub fn graphics_state(
         // A band variant's pipeline states its band (`link`).
         line_band: None,
         writes_point_size: vs.writes_point_size(),
-        writes_depth: fs.is_some_and(|fs| {
-            fs.io
-                .builtins
-                .iter()
-                .any(|b| matches!(b, StageBuiltin::FragDepth(_)))
-        }),
         reads_barycentric_coord: fs.is_some_and(|fs| reads_barycentric_coord(&fs.io)),
         reads_primitive_id: fs.is_some_and(|fs| reads_primitive_id(&fs.io)),
         // Read from the fragment module's words once it is made (`link::render_state`).

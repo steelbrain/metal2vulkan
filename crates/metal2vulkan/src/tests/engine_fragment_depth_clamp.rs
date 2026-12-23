@@ -1,4 +1,4 @@
-//! A fragment function's depth output stored as Metal stores it (`StageIoPlan::depth_clamp`), over
+//! A fragment function's depth output stored as Metal stores it (`StageIoPlan::depth`), over
 //! the owned fixture `engine/rfb_viewports` (`rfb_depth` writes a depth; `rfb_full` and
 //! `rfb_position` write none):
 //!
@@ -6,12 +6,6 @@
 //!   depth test: one `if` whose arm kills. Vulkan clamps the depth to `[0, 1]` itself, as no
 //!   runtime enables `VK_EXT_depth_range_unrestricted`.
 //! - Every module passes L3 (`spirv-val` and requirements within the profile).
-//!
-//! - Under `LoweringInputs::depth_clamp_range` `rfb_depth` states `RuntimeFact::DepthClampRange`,
-//!   reads `PushField::DepthClampRange` (8 bytes of the push window) and clamps the depth to it
-//!   after selecting +0 or 1 by the depth's bits: one ordered less-than and one ordered
-//!   greater-than more than without the input, and its kill. The functions that write no depth
-//!   are the same module under it.
 //!
 //! What the depth stores is Metal probes 3 and 3b's. `llvm-as` assembles the fixture; a missing
 //! tool skips visibly. No GPU is used.

@@ -442,9 +442,9 @@ pub struct StageIoPlan {
     /// The word attachments whose `float` or `half` output each return stores as the word Metal
     /// stores (`word_color::encode`), with each word's layout.
     pub words_written: BTreeMap<u32, crate::metal::format::WordAttachment>,
-    /// A fragment function's depth output, which each return gives Metal's answer
-    /// (`clamp_depth`).
-    pub depth_clamp: Option<DepthClamp>,
+    /// A fragment function's depth output, its `FragDepth` object: each return drops a positive
+    /// NaN stored there, as Metal's depth test does (`drop_nan_depth`).
+    pub depth: Option<usize>,
     /// A vertex function compiled under `LoweringInputs::depth_range_fold` that stores its
     /// position: the fold each return applies to it (`fold_depth_range`).
     pub depth_fold: Option<DepthFold>,
@@ -569,17 +569,6 @@ pub struct AlphaPlane {
     pub form: crate::lower::arith::Form,
     pub link: Link,
     pub e: crate::pipeline::lower_inputs::ExtendedUnormColor,
-}
-
-/// How a fragment function's returns store its depth output as Metal does (`clamp_depth`): its
-/// `FragDepth` object. Every return kills a positive NaN where it can; Vulkan clamps the value to
-/// `[0, 1]` itself, as no runtime enables `VK_EXT_depth_range_unrestricted`. Under `range`
-/// (`LoweringInputs::depth_clamp_range`) they clamp it to `[0, 1]` and then to the draw's range,
-/// a negative NaN storing 0.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub struct DepthClamp {
-    pub object: usize,
-    pub range: bool,
 }
 
 /// How a vertex function compiled under `LoweringInputs::depth_range_fold` stores its position
@@ -1934,7 +1923,7 @@ pub fn emit_return(
     let (outputs, returned, point) = (plan.outputs.clone(), plan.returned, plan.point_size_default);
     let seconds = plan.rotated_seconds.clone();
     let planes = plan.alpha_planes.clone();
-    let depth_clamp = plan.depth_clamp;
+    let depth = plan.depth;
     let depth_fold = plan.depth_fold;
     let viewport_fold = plan.viewport_fold;
     let stencil_bits = plan.stencil_bits;
@@ -1971,17 +1960,11 @@ pub fn emit_return(
                         true => metal_point_size(fb, part)?,
                         false => part,
                     };
-                let part = match depth_clamp.filter(|d| d.object == o.link.object) {
-                    Some(d) => {
-                        let kill = nan_drop(cx)?;
-                        let range = match d.range {
-                            true => Some(cx.push_field(fb, PushField::DepthClampRange)?),
-                            false => None,
-                        };
-                        clamp_depth(fb, part, kill, range)?
+                if depth == Some(o.link.object) {
+                    if let Some(drop) = nan_drop(cx)? {
+                        drop_nan_depth(fb, part, drop)?;
                     }
-                    None => part,
-                };
+                }
                 let part = match depth_fold.filter(|f| f.position == o.link.object) {
                     Some(f) => fold_depth_range(cx, fb, part, f)?,
                     None => part,
@@ -2459,7 +2442,7 @@ fn rotated_second(
     fb.vector_shuffle(first, constants, &lanes)
 }
 
-/// How a return drops a positive NaN depth, which fails Metal's depth test (`clamp_depth`).
+/// How a return drops a positive NaN depth, which fails Metal's depth test (`drop_nan_depth`).
 #[derive(Clone, Copy, Debug)]
 enum NanDrop {
     /// Kill the invocation there (`FragmentPlan::return_kill`).
@@ -2591,90 +2574,39 @@ fn nan_drop(cx: &mut EmitCx<'_>) -> BResult<Option<NanDrop>> {
     }
 }
 
-/// `depth`, a fragment function's depth output, as Metal stores it through any viewport (Metal
-/// probes, an M3 Max and an M4 alike): a value with the sign bit set (a negative value, -0, a
-/// negative denormal, -inf, a negative NaN) as +0, one past 1 up to +inf as 1, and any other (`[0,
-/// 1]`'s values, a positive denormal kept) unchanged. Compared by its bits, so a device that
-/// flushes denormals keeps a positive one and makes -0 and a negative one +0 alike. A positive NaN
-/// fails Metal's depth test, `Always` included: neither depth nor color is written and no sample
-/// counts; the invocation is dropped by `kill` ([`nan_drop`]), which drops the same, though Metal
+/// Drop the invocation where `depth`, a fragment function's depth output, is a positive NaN, by
+/// `drop` ([`nan_drop`]). Metal stores a depth through any viewport by its bits (Metal probes, an
+/// M3 Max and an M4 alike): a value with the sign bit set (a negative value, -0, a negative
+/// denormal, -inf, a negative NaN) as +0, one past 1 up to +inf as 1, and any other unchanged,
+/// which Vulkan's own clamp to `[0, 1]` gives, as no runtime enables
+/// `VK_EXT_depth_range_unrestricted`. A positive NaN fails Metal's depth test, `Always` included:
+/// neither depth nor color is written and no sample counts, which the drop gives too, though Metal
 /// also runs the stencil's depth-fail operation. The drop is capability on every profile: no device
 /// has a defined form, since Vulkan leaves a NaN depth undefined after its clamp and range step,
 /// with or without depth clamp ("Depth Clamping and Range Adjustment": "If zf is not in the range
 /// [zmin, zmax], then zf is undefined following this step", and a NaN lies in no range; only
 /// `depthClampZeroOne`, which no profile enables, keeps a float depth unchanged), and a device
-/// that clamps the depth itself stores a NaN as anything (ANV: 0, its color written). In a
-/// function looping over its covered samples the value passes unchanged. Without `range` the
-/// device's own clamp to `[0, 1]` gives Metal's answers, so only the kill runs.
-///
-/// Under `range`, `PushField::DepthClampRange`'s `[low, high]`, the value is then clamped to the
-/// draw's depth clamp range, as Metal's clamp mode stores it, but a negative NaN stores 0 (a Metal
-/// probe, an M3 Max and an M4 alike: 0 through a range of `[0.25, 0.5]`), which the draw's Vulkan
-/// clamp, holding 0, keeps.
-fn clamp_depth(
-    fb: &mut FunctionBuilder<'_>,
-    depth: SValue,
-    kill: Option<NanDrop>,
-    range: Option<SValue>,
-) -> BResult<SValue> {
+/// that clamps the depth itself stores a NaN as anything (ANV: 0, its color written).
+fn drop_nan_depth(fb: &mut FunctionBuilder<'_>, depth: SValue, drop: NanDrop) -> BResult<()> {
     let u32_ = fb.module().ty(SType::Int {
         width: 32,
         signed: false,
     })?;
-    let f32_ = fb.module().ty(SType::Float { width: 32 })?;
-    let u = |fb: &mut FunctionBuilder<'_>, v: u32| -> BResult<SValue> {
-        let k = fb.u32_const(v)?;
-        fb.module().const_value(k)
-    };
-    let f = |fb: &mut FunctionBuilder<'_>, v: f32| -> BResult<SValue> {
-        let k = fb.module().constant(Constant::Scalar {
-            ty: f32_,
-            bits: ConstBits(u64::from(v.to_bits())),
-        })?;
-        fb.module().const_value(k)
-    };
     let bits = fb.convert(ConvOp::Bitcast, depth, u32_)?;
-    let sign = u(fb, 0x8000_0000)?;
-    let one_bits = u(fb, 1.0f32.to_bits())?;
-    let inf_bits = u(fb, f32::INFINITY.to_bits())?;
-    if let Some(drop) = kill {
-        let past_inf = fb.binary(BinOp::UGreaterThan, bits, inf_bits)?;
-        let positive = fb.binary(BinOp::ULessThan, bits, sign)?;
-        let nan = fb.binary(BinOp::LogicalAnd, past_inf, positive)?;
-        match drop {
-            NanDrop::Kill(form) => crate::lower::fragment::kill_if(fb, nan, form)?,
-            NanDrop::Record(discarded) => {
-                let p = fb.module().global_value(discarded)?;
-                let was = fb.load(p, MemAccess::default())?;
-                let now = fb.binary(BinOp::LogicalOr, was, nan)?;
-                fb.store(p, now, MemAccess::default())?;
-            }
+    let sign = k32(fb, 0x8000_0000)?;
+    let inf = k32(fb, f32::INFINITY.to_bits())?;
+    let past_inf = fb.binary(BinOp::UGreaterThan, bits, inf)?;
+    let positive = fb.binary(BinOp::ULessThan, bits, sign)?;
+    let nan = fb.binary(BinOp::LogicalAnd, past_inf, positive)?;
+    match drop {
+        NanDrop::Kill(form) => crate::lower::fragment::kill_if(fb, nan, form),
+        NanDrop::Record(discarded) => {
+            let p = fb.module().global_value(discarded)?;
+            let was = fb.load(p, MemAccess::default())?;
+            let now = fb.binary(BinOp::LogicalOr, was, nan)?;
+            fb.store(p, now, MemAccess::default())
         }
     }
-    let Some(range) = range else {
-        return Ok(depth);
-    };
-    let negative = fb.binary(BinOp::UGreaterThanEqual, bits, sign)?;
-    let past_one = fb.binary(BinOp::UGreaterThan, bits, one_bits)?;
-    let at_most_inf = fb.binary(BinOp::ULessThanEqual, bits, inf_bits)?;
-    let over = fb.binary(BinOp::LogicalAnd, past_one, at_most_inf)?;
-    let zero = f(fb, 0.0)?;
-    let one = f(fb, 1.0)?;
-    let high = fb.select(over, one, depth)?;
-    let clamped = fb.select(negative, zero, high)?;
-    let bound = |fb: &mut FunctionBuilder<'_>, i: u32| -> BResult<SValue> {
-        let bits = fb.composite_extract(range, &[i])?;
-        fb.convert(ConvOp::Bitcast, bits, f32_)
-    };
-    let (low, high) = (bound(fb, 0)?, bound(fb, 1)?);
-    let below = fb.binary(BinOp::FOrdLessThan, clamped, low)?;
-    let raised = fb.select(below, low, clamped)?;
-    let above = fb.binary(BinOp::FOrdGreaterThan, raised, high)?;
-    let ranged = fb.select(above, high, raised)?;
-    // A negative NaN's bits lie above -inf's.
-    let negative_inf = u(fb, f32::NEG_INFINITY.to_bits())?;
-    let negative_nan = fb.binary(BinOp::UGreaterThan, bits, negative_inf)?;
-    fb.select(negative_nan, zero, ranged)
 }
 
 /// The position `position` (a `float4`) of a vertex function compiled under

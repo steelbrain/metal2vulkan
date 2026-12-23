@@ -181,8 +181,6 @@ pub const fn shape(f: PushField) -> FieldShape {
         // Region base `xyz` and grid `xyz`, one 4-vector each (`w` unused); a stage-in region's
         // origin and size the same way.
         PushField::DispatchRegion | PushField::StageInRegion => FieldShape::UVec4Array(2),
-        // A draw's depth clamp range, two `f32`s' bits.
-        PushField::DepthClampRange => FieldShape::UVec2,
         // A draw's depth range fold, two `f32`s' bits.
         PushField::DepthRangeFold => FieldShape::UVec2,
         // The map of a draw's viewport, four `f32`s' bits.

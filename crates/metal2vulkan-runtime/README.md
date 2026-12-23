@@ -7059,7 +7059,7 @@ cache is answered compile-required on both.
     encoder value the function reads as F", `F` the `PushField`): a descriptor-form slot's residual
     bind offset on a device whose kernels do not bind their buffers, `SlotBindOffset`; a bound
     instance acceleration structure's `InstanceCount`; the draw's `BaseVertexInstance`; a
-    stage-in stride, `StageInStride`; a fragment function's depth clamp range, `DepthClampRange`;
+    stage-in stride, `StageInStride`;
     a vertex amplification's `AmplificationId`, `AmplificationLayerOffset` and
     `AmplificationViewportOffset`; the primitive ID's `VerticesPerPrimitive`,
     `CaptureIndexAddress` and `CaptureLayout`; and the others the translator pushes beside
@@ -7852,8 +7852,7 @@ cache is answered compile-required on both.
   makes, which Metal does not: that draw waits for it (`Metrics::first_use_raster_waits`).
 - Under the depth clip mode `Clamp`, the depth a fragment function writes is the device's depth
   clamp's, clamped to the viewport's range. Metal stores a negative NaN there as 0, below a range
-  above 0; the translator's `LoweringInputs::depth_clamp_range` variant, which stores it as Metal
-  does, is not drawn.
+  above 0.
 - On a device without graphics pipeline libraries (Pipeline libraries, under Floor), a render
   pipeline state's first draw in a second topology class makes that class's `VkPipeline` whole.
   Where the driver keeps the topology class in a pipeline (`dynamicPrimitiveTopologyUnrestricted`

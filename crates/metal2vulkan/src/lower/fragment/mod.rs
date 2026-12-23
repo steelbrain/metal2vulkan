@@ -229,7 +229,7 @@ pub struct FragmentPlan {
     /// The function reads `[[sample_mask]]` and runs once per covered sample on Metal: its loop
     /// over the covered samples, or why it has none (`coverage`).
     pub coverage: Option<CoveragePlan>,
-    /// The function returns a `[[depth(...)]]` output (`StageIoPlan::depth_clamp`). Inside an
+    /// The function returns a `[[depth(...)]]` output (`StageIoPlan::depth`). Inside an
     /// interlocked body each return records a positive NaN depth as discarded.
     pub depth_output: bool,
     /// Each return runs the pipeline's private alpha test (`StageIoPlan::alpha_test`). Inside an

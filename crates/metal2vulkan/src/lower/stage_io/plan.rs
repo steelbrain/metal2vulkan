@@ -18,8 +18,8 @@ use crate::lower::arith::legal::{form_on, refuse_bfloat_color, refuse_int64_inte
 use crate::lower::arith::{FloatFmt, Form, Held};
 use crate::lower::select::SelectCx;
 use crate::lower::stage_io::{
-    fetch, refuse, AlphaPlane, AmplifiedOutput, DepthClamp, IoObject, PlannedOutput, PlannedParam,
-    Returned, RotatedSecond, Source, StageIoPlan,
+    fetch, refuse, AlphaPlane, AmplifiedOutput, IoObject, PlannedOutput, PlannedParam, Returned,
+    RotatedSecond, Source, StageIoPlan,
 };
 use crate::pipeline::artifact::PrecisionNote;
 use crate::pipeline::facts::RuntimeFact;
@@ -2985,15 +2985,7 @@ fn output(cx: &mut SelectCx<'_>, o: &OutputBinding, ty: AirTypeId) -> Result<Lin
                 f,
                 StageBuiltin::FragDepth(mode),
             );
-            let range = cx.inputs.depth_clamp_range;
-            if range {
-                cx.facts.insert(RuntimeFact::DepthClampRange);
-                cx.push.insert(PushField::DepthClampRange);
-            }
-            cx.families.stage_io.depth_clamp = Some(DepthClamp {
-                object: link.object,
-                range,
-            });
+            cx.families.stage_io.depth = Some(link.object);
             cx.families.fragment.depth_output = true;
             link
         }

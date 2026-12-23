@@ -67,10 +67,6 @@ const GRAPHICS_STATE: &[(&str, Verdict)] = &[
     ("line_band", Applied),
     ("writes_point_size", Applied),
     (
-        "writes_depth",
-        Fact("it matters only in depth clamp mode, which the encoder refuses"),
-    ),
-    (
         "reads_barycentric_coord",
         Fact("the runtime draws every primitive's vertices in the guest's order"),
     ),

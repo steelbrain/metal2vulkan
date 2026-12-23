@@ -583,11 +583,6 @@ pub enum PushField {
     /// `[[stage_in]]` layout of `MTLBufferLayoutStrideDynamic` fetches at
     /// (`RuntimeFact::StageInStride`).
     StageInStride(u32),
-    /// The draw's depth clamp range for a fragment function compiled under
-    /// `LoweringInputs::depth_clamp_range` (`RuntimeFact::DepthClampRange`): one `uvec2` holding
-    /// the bits of two `f32`s, `[low, high]`, which the function clamps the depth it writes to
-    /// after Metal's `[0, 1]`.
-    DepthClampRange,
     /// The draw's depth range fold for a vertex function compiled under
     /// `LoweringInputs::depth_range_fold` (`RuntimeFact::DepthRangeFold`): one `uvec2` holding
     /// the bits of two `f32`s, `[znear, zfar - znear]` of the draw's viewport 0, the position's z

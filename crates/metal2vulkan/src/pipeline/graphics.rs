@@ -101,11 +101,6 @@ pub struct GraphicsState {
     /// through empty scissors).
     #[cfg_attr(feature = "serde", serde(default))]
     pub writes_point_size: bool,
-    /// Whether the fragment function writes its depth (`[[depth(...)]]`). A draw in depth clamp
-    /// mode through a range above 0 runs such a function's `LoweringInputs::depth_clamp_range`
-    /// variant where it can, as Metal stores a negative NaN depth as 0 past the range.
-    #[cfg_attr(feature = "serde", serde(default))]
-    pub writes_depth: bool,
     /// Whether the fragment function reads `[[barycentric_coord]]`, perspective-correct or not
     /// and of any width (`float`, `float2`, `float3`), from the translated fragment stage's
     /// builtins (`BaryCoordKHR`, `BaryCoordNoPerspKHR`). Metal reads the weights at the pixel center (MSL 5.2.3.4), under a `centroid` or
@@ -342,7 +337,6 @@ impl GraphicsState {
             writes_viewport_index: false,
             line_band: None,
             writes_point_size: false,
-            writes_depth: false,
             reads_barycentric_coord: false,
             reads_primitive_id: false,
             interpolates_at_sample: false,

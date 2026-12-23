@@ -463,17 +463,6 @@ pub struct LoweringInputs {
     /// subpass. Any other function compiles as without it.
     #[cfg_attr(feature = "serde", serde(default))]
     pub dropped_colors: BTreeSet<u32>,
-    /// The fragment function clamps the depth it writes to the draw's depth clamp range itself
-    /// (`VariantKey::depth_clamp_range`): it reads the range's `[low, high]` from
-    /// `PushField::DepthClampRange` (two `f32`s' bits) and stores its depth output as Metal does in
-    /// depth clamp mode through that range, whatever the device's own clamp: a value with the sign
-    /// bit set as +0 and one past 1 up to +inf as 1, then clamped to the range, but a negative NaN
-    /// as 0 (a Metal probe, an M3 Max and an M4 alike). It states `RuntimeFact::DepthClampRange`.
-    /// The variant a draw in depth clamp mode through a range above 0 runs, whose Vulkan depth
-    /// clamp holds 0; a function that writes no depth, or any other function, compiles as without
-    /// it.
-    #[cfg_attr(feature = "serde", serde(default))]
-    pub depth_clamp_range: bool,
     /// The fragment function's triangles are drawn with Metal's last vertex first
     /// (`VariantKey::rotated_weights`): a triangle Metal draws as `(a, b, c)` is drawn as
     /// `(c, a, b)`, so that a first-vertex device takes its flat inputs from Metal's provoking

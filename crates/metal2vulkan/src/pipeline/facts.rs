@@ -155,11 +155,6 @@ pub enum RuntimeFact {
     /// whose writes plain Metal drops. A draw whose pass has the attachment takes the variant
     /// without it.
     DroppedColor { color: u32 },
-    /// The fragment function was compiled under `VariantKey::depth_clamp_range`
-    /// (`LoweringInputs::depth_clamp_range`) and writes its depth: it clamps that depth to the
-    /// draw's depth clamp range itself, read from `PushField::DepthClampRange`, which the consumer
-    /// writes, a negative NaN storing 0 as Metal's does.
-    DepthClampRange,
     /// The fragment function was compiled under `VariantKey::rotated_weights`
     /// (`LoweringInputs::rotated_weights`) and reads `[[barycentric_coord]]`: it takes Metal's
     /// weights back from a triangle drawn with Metal's last vertex first.
@@ -328,7 +323,6 @@ impl RuntimeFact {
             RuntimeFact::FoldedGroups => "FoldedGroups",
             RuntimeFact::ZeroedColor { .. } => "ZeroedColor",
             RuntimeFact::DroppedColor { .. } => "DroppedColor",
-            RuntimeFact::DepthClampRange => "DepthClampRange",
             RuntimeFact::RotatedWeights => "RotatedWeights",
             RuntimeFact::TileThreadgroup { .. } => "TileThreadgroup",
             RuntimeFact::ObjectThreadgroupArena { .. } => "ObjectThreadgroupArena",

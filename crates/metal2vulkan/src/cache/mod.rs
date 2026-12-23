@@ -184,12 +184,6 @@ pub struct VariantKey {
     /// (`LoweringInputs::dropped_colors`).
     #[cfg_attr(feature = "serde", serde(default))]
     pub dropped_colors: BTreeSet<u32>,
-    /// The fragment function clamps the depth it writes to the draw's depth clamp range itself
-    /// (`LoweringInputs::depth_clamp_range`): the variant a draw
-    /// in depth clamp mode through a range above 0 runs, where Metal stores a negative NaN as 0.
-    ///
-    #[cfg_attr(feature = "serde", serde(default))]
-    pub depth_clamp_range: bool,
     /// The fragment function's triangles are drawn with Metal's last vertex first
     /// (`LoweringInputs::rotated_weights`): the variant a listed
     /// triangle draw under Apple's last provoking vertex runs, whose `[[barycentric_coord]]` reads
@@ -286,7 +280,6 @@ impl VariantKey {
             && self.extended_range.is_empty()
             && self.zeroed_colors.is_empty()
             && self.dropped_colors.is_empty()
-            && !self.depth_clamp_range
             && !self.rotated_weights
             && self.line_band.is_none()
             && self.primitive_id_indices.is_none()
@@ -302,13 +295,12 @@ impl VariantKey {
     }
 
     /// The lowering inputs of the function of `stage` under this key. For every function: its
-    /// storage-image choices and its slots of an extended-range format. For a kernel, a tile
-    /// function among them: the emulated simdgroups, the partial threadgroups and the imageblock
-    /// bytes its pass keeps. For the vertex and fragment functions: the draws of one amplification
+    /// storage-image choices and its slots of an extended-range format. For a kernel: the
+    /// emulated simdgroups and the partial threadgroups. For the vertex and fragment functions: the draws of one amplification
     /// each. For the vertex function: the region viewports, the folds of the depth range and of the
     /// viewport, its commands' records, the index type of its de-indexed form and the pulled list.
-    /// For the fragment function: the colors it writes zero to and those it drops, its depth's
-    /// clamp range, the rotated weights and the quads' primitive IDs. The key's other fields are
+    /// For the fragment function: the colors it writes zero to and those it drops, the
+    /// rotated weights and the quads' primitive IDs. The key's other fields are
     /// not copied here: the line band is the pipeline's link's, and the render pipeline's compile
     /// reads the pulled attributes and the two forms of attachment reads (a vertex function's
     /// projection is derived from the vertex descriptor there too,
@@ -349,7 +341,6 @@ impl VariantKey {
         if stage == crate::pipeline::sym::Stage::Fragment {
             out.zeroed_colors = self.zeroed_colors.clone();
             out.dropped_colors = self.dropped_colors.clone();
-            out.depth_clamp_range = self.depth_clamp_range;
             out.rotated_weights = self.rotated_weights;
         }
         out.primitive_id_indices = self

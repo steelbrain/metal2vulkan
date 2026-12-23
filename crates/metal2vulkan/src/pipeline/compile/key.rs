@@ -324,10 +324,6 @@ pub fn function_key(
             .bytes(format!("{:?}", inputs.dropped_colors).as_bytes());
     }
     // Appended only when set.
-    if inputs.depth_clamp_range {
-        h.bytes(b"depth-clamp-range");
-    }
-    // Appended only when set.
     if inputs.rotated_weights {
         h.bytes(b"rotated-weights");
     }
