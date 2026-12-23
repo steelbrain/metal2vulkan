@@ -707,9 +707,11 @@ pub(crate) struct Core {
     /// [`DeviceOptions::host_memory_limit`], which each allocation that holds host memory is
     /// compared with ([`memory::allocate_spilling`]); the most a `u64` holds where it is `None`.
     pub(crate) host_memory_limit: u64,
-    /// This device life's id, kept with a time breach and compared at a make
+    /// This device life's id, kept with a time or an ended breach and compared at a make
     /// (`crate::stage::life`).
     pub(crate) stage_life: u64,
+    /// The data of the last fills of heavy kernels whose entry the cache directory did not take.
+    pub(crate) unwritten: crate::stage::Unwritten,
     /// The compiled kernels by content, which every compute pipeline state of a content shares.
     pub(crate) kernels: KernelMap,
     /// Whether a texture or view was made on the device that a function reads right only under the
@@ -1537,6 +1539,7 @@ impl Device {
             stage_memory_ceiling: options.stage_memory_ceiling,
             host_memory_limit: options.host_memory_limit.unwrap_or(u64::MAX),
             stage_life: crate::stage::life(),
+            unwritten: crate::stage::Unwritten::default(),
             kernels: KernelMap::new(),
             extended_textures: AtomicBool::new(false),
             own: crate::own::OwnKernels::default(),

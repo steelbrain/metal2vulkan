@@ -6726,8 +6726,12 @@ heaviest such stage's weight.
   with each change to what `serve_stage` does. Under a later version its entry is a miss and is
   removed, and the make is refused with `Error::StageUnfilled` again, so a fix of rt's helper asks
   the helper again; a driver's fix asks again through the driver's header in the key.
-- The entries are files of the cache directory only: nothing of an entry stays in memory past
-  the call that reads or writes it. Each holds its key again under a magic, its length and its
+- The entries are files of the cache directory: nothing of an entry stays in memory past the call
+  that reads or writes it. A fill whose entry the directory does not take (a full disk, or a
+  directory another user owns) still holds, on its device alone: the device keeps the data of the
+  last 4 such fills in memory (about 30 MB at the largest entry measured), each make from one
+  tries the directory again and lets the memory go once it takes the entry, and a later device
+  asks the helper again. `Metrics::stage_fills_unwritten` counts them. Each entry holds its key again under a magic, its length and its
   checksum; one that does not check, names another key or holds data that does not begin with the
   device's header is a miss and is removed. A hit marks its file used. `stages/` holds at most
   256 MiB and 32 entries; each write removes the entries past that, the least recently used first,

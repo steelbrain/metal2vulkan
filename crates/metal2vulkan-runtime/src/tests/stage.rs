@@ -10,7 +10,8 @@
 //! its own life alone at 1 and in every life at 2, a fill clearing it and a time breach of the old
 //! format dropped; an ended breach counts the same lives, a time breach before it among them; a
 //! compile that ended out of memory or with the device lost keeps nothing, and a compile breach
-//! kept while every result was is dropped; a helper killed mid-reply ends its fill at once, and the memory or time breach
+//! kept while every result was is dropped; a fill the directory does not take is made from memory
+//! on its device, at most four held; a helper killed mid-reply ends its fill at once, and the memory or time breach
 //! kept for the kill refuses every make at once, on threads at once, a time breach in a later life
 //! only once kept there too; and a device that enables the presenting extensions takes the
 //! entries a device without them kept.
@@ -568,6 +569,24 @@ fn an_ended_breach_holds_to_its_helper_version_and_is_a_miss_below_it() {
     );
 }
 
+/// A device holds the data of its last four fills whose entry the directory did not take, one for
+/// each key, and lets one go when asked.
+#[test]
+fn the_unwritten_fills_are_bounded() {
+    let held = crate::stage::Unwritten::default();
+    for at in 0..6 {
+        held.hold(&key(at), data(64));
+    }
+    held.hold(&key(3), data(65));
+    let lens = |held: &crate::stage::Unwritten| {
+        [0, 1, 2, 3, 4, 5].map(|at| held.get(&key(at)).map(|data| data.len()))
+    };
+    let (none, len) = (None, Some(64));
+    assert_eq!(lens(&held), [none, none, len, Some(65), len, len]);
+    held.forget(&key(4));
+    assert_eq!(lens(&held), [none, none, len, Some(65), none, len]);
+}
+
 /// A frame reads back whole; one of another wire version is refused as such; one cut short or
 /// changed in one byte reads as cut.
 #[test]
@@ -1101,6 +1120,86 @@ mod on_device {
             println!(
                 "{name}: a time breach refused its own life, was asked past once by the next, \
                  cleared by its fill; kept again, asked past once, then refused in every life"
+            );
+        }
+    }
+
+    /// A cache directory that takes no entry, as one on a full disk, throws no compile away: the fill
+    /// holds, counted as unwritten, its device makes the pipeline from memory, a second make too,
+    /// and once the directory takes entries again a make writes the entry, from which a later device
+    /// makes the pipeline with no helper asked.
+    #[test]
+    fn a_fill_the_cache_directory_does_not_take_is_made_from_memory() {
+        let Some(descriptor) = tiled() else {
+            return;
+        };
+        let instance = crate::tests::validation::instance(&[]);
+        let devices = devices_of_the_cfgs_kind(&instance);
+        assert!(!devices.is_empty(), "no device of this cfg's kind");
+        let make = |device: &Device| {
+            device.new_compute_pipeline_state(&descriptor, crate::tests::no_constexpr_samplers)
+        };
+        // Whether each driver keeps a creation in its pipeline cache, asked while the kernel is
+        // within the bound and compiles in this process.
+        let keeps = (devices.iter())
+            .map(|(name, physical)| {
+                keeps_creations(name, physical, |device| {
+                    let state = make(device).unwrap_or_else(|error| panic!("{name}: {error}"));
+                    (state.finish_pipeline())
+                        .unwrap_or_else(|error| panic!("{name}: finished: {error}"));
+                })
+            })
+            .collect::<Vec<_>>();
+        crate::stage::TEST_BOUND.store(1, Relaxed);
+        let helpers: &crate::Instance = &instance;
+        for ((name, physical), keeps) in devices.iter().zip(keeps) {
+            let scratch = Scratch::new("stage-unwritten");
+            let device = on(name, physical, Some(&scratch.0), 0);
+            if !keeps || !crate::tests::keeps_a_blob(name, &device) {
+                continue;
+            }
+            // A file where the directory of the entries would be, so no entry is written.
+            std::fs::create_dir_all(&scratch.0).expect("the cache directory");
+            let stages = scratch.0.join("stages");
+            std::fs::write(&stages, b"in the way").expect("a file");
+            let request = match make(&device) {
+                Err(Error::StageUnfilled(request)) => request,
+                other => panic!("{name}: {:?}", other.err()),
+            };
+            let (helper_in, to_helper) = std::io::pipe().expect("a pipe");
+            let (from_helper, helper_out) = std::io::pipe().expect("a pipe");
+            let filled = std::thread::scope(|scope| {
+                let helper = scope.spawn(move || {
+                    serve_stage(helpers, DeviceOptions::default(), helper_in, helper_out)
+                });
+                let filled = device.fill_stage(&request, to_helper, from_helper);
+                (helper.join().expect("the helper's thread")).expect("the helper's pipes");
+                filled
+            });
+            filled.unwrap_or_else(|fill| panic!("{name}: the fill: {fill}"));
+            let counters = device.counters();
+            assert_eq!(counters.metrics().stage_fills, 1, "{name}");
+            assert_eq!(counters.metrics().stage_fills_unwritten, 1, "{name}");
+            // Each make is of a content the device has forgotten, so each creates the pipeline.
+            for what in ["the first make", "a make once the first was forgotten"] {
+                make(&device).unwrap_or_else(|error| panic!("{name}: {what}: {error}"));
+                assert_eq!(
+                    device.forget_idle_contents(std::time::Duration::ZERO),
+                    1,
+                    "{name}"
+                );
+            }
+            assert_eq!(counters.metrics().pipelines_from_stage_fills, 2, "{name}");
+            // The directory takes entries again: the next make writes the one it is made from.
+            std::fs::remove_file(&stages).expect("the file goes");
+            make(&device).unwrap_or_else(|error| panic!("{name}: with room again: {error}"));
+            drop((counters, device));
+            let device = on(name, physical, Some(&scratch.0), 0);
+            make(&device).unwrap_or_else(|error| panic!("{name}: a later device: {error}"));
+            assert_eq!(device.counters().metrics().stage_fills, 0, "{name}");
+            println!(
+                "{name}: a fill the directory did not take made its pipeline from memory twice, \
+                 was written by the next make, and made it on a later device"
             );
         }
     }

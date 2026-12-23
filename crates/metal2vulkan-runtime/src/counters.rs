@@ -442,6 +442,8 @@ pub(crate) enum Metric {
     PreprocessRegionsRemade,
     /// [`Metrics::stage_fills`].
     StageFills,
+    /// [`Metrics::stage_fills_unwritten`].
+    StageFillsUnwritten,
     /// [`Metrics::pipelines_from_stage_fills`].
     PipelinesFromStageFills,
     /// [`Metrics::visibility_queries_split`].
@@ -621,6 +623,7 @@ const METRIC_ORDER: [Metric; METRICS] = [
     Metric::Resolves,
     Metric::PreprocessRegionsRemade,
     Metric::StageFills,
+    Metric::StageFillsUnwritten,
     Metric::PipelinesFromStageFills,
     Metric::VisibilityQueriesSplit,
     Metric::VisibilityResultsSummed,
@@ -1388,6 +1391,7 @@ struct Atomics {
     resolves: AtomicU64,
     preprocess_regions_remade: AtomicU64,
     stage_fills: AtomicU64,
+    stage_fills_unwritten: AtomicU64,
     pipelines_from_stage_fills: AtomicU64,
     render_makes_past_kernel_bound: AtomicU64,
     render_weight_past_kernel_bound_max: AtomicU64,
@@ -1713,6 +1717,7 @@ impl Counters {
             Metric::Resolves => &a.resolves,
             Metric::PreprocessRegionsRemade => &a.preprocess_regions_remade,
             Metric::StageFills => &a.stage_fills,
+            Metric::StageFillsUnwritten => &a.stage_fills_unwritten,
             Metric::PipelinesFromStageFills => &a.pipelines_from_stage_fills,
             Metric::VisibilityQueriesSplit => &a.visibility_queries_split,
             Metric::VisibilityResultsSummed => &a.visibility_results_summed,
@@ -3316,6 +3321,7 @@ impl Counters {
             resolves: a.resolves.load(Relaxed),
             preprocess_regions_remade: a.preprocess_regions_remade.load(Relaxed),
             stage_fills: a.stage_fills.load(Relaxed),
+            stage_fills_unwritten: a.stage_fills_unwritten.load(Relaxed),
             pipelines_from_stage_fills: a.pipelines_from_stage_fills.load(Relaxed),
             render_makes_past_kernel_bound: a.render_makes_past_kernel_bound.load(Relaxed),
             render_weight_past_kernel_bound_max: a
@@ -5260,8 +5266,14 @@ pub struct Metrics {
     pub preprocess_regions_remade: u64,
     /// No Metal counterpart: cache data of kernels past the stage bound that
     /// [`Device::fill_stage`](crate::Device::fill_stage) took from the consumer's helper and kept
-    /// in the cache directory, one entry each.
+    /// for the pipeline's makes: in the cache directory, one entry each, or in memory
+    /// ([`stage_fills_unwritten`](Self::stage_fills_unwritten)).
     pub stage_fills: u64,
+    /// No Metal counterpart: of [`stage_fills`](Self::stage_fills), those whose entry the cache
+    /// directory did not take (a full disk, or a directory another user owns). The device holds
+    /// the data of the last 4 in memory for its own makes, and a later device asks the helper for
+    /// a compile already made.
+    pub stage_fills_unwritten: u64,
     /// No Metal counterpart: `VkPipeline`s of kernels past the stage bound made from their
     /// entries' cache data alone, with `VK_PIPELINE_CREATE_FAIL_ON_PIPELINE_COMPILE_REQUIRED_BIT`,
     /// so the driver compiled nothing for them in this process. Each is counted in

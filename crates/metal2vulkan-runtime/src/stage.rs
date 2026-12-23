@@ -30,7 +30,9 @@
 //! or holds data that does not begin with the device's header is a miss and is removed. A hit
 //! touches the file's modification time; each write removes the entries past [`STAGE_BOUNDS`],
 //! oldest use first, and the temporary files over a minute old that writes cut short left. Nothing
-//! of an entry stays in memory past the call that reads or writes it.
+//! of an entry stays in memory past the call that reads or writes it, but for a fill's data the
+//! directory did not take, as on a full disk: the device holds the last [`UNWRITTEN`] of those
+//! ([`Unwritten`]), and each make from one tries the directory again.
 //!
 //! **A breach is final for its driver.** An entry that holds a breach refuses the pipeline
 //! ([`Gap::StageSize`]) with no helper asked again, and so does one whose cache data the driver
@@ -71,7 +73,7 @@ use std::fmt;
 use std::fs::{self, File};
 use std::io::{self, ErrorKind, Read, Write};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::SystemTime;
 
 /// The bytes and the entries the `stages/` directory holds at most: 256 MiB and 32 entries,
@@ -81,6 +83,39 @@ pub(crate) const STAGE_BOUNDS: StageBounds = StageBounds {
     bytes: 256 << 20,
     entries: 32,
 };
+
+/// The fills' data a device holds that its cache directory did not take: 4, about 30 MB at the
+/// largest entry measured ([`STAGE_BOUNDS`]).
+pub(crate) const UNWRITTEN: usize = 4;
+
+/// The data of a device's last [`UNWRITTEN`] fills whose entry its cache directory did not take,
+/// by stage key, the oldest first: a compile that took minutes is not thrown away for a full disk.
+#[derive(Default)]
+pub(crate) struct Unwritten(Mutex<Vec<([u8; 32], Vec<u8>)>>);
+
+impl Unwritten {
+    /// Holds `data` as key `key`'s, in the place of one held before, and drops the oldest past the
+    /// bound.
+    pub(crate) fn hold(&self, key: &[u8; 32], data: Vec<u8>) {
+        let mut held = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        held.retain(|(of, _)| of != key);
+        held.push((*key, data));
+        let past = held.len().saturating_sub(UNWRITTEN);
+        held.drain(..past);
+    }
+
+    /// Key `key`'s data, where it is held.
+    pub(crate) fn get(&self, key: &[u8; 32]) -> Option<Vec<u8>> {
+        let held = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        (held.iter().find(|(of, _)| of == key)).map(|(_, data)| data.clone())
+    }
+
+    /// Lets go of key `key`'s data: the directory took it, or it makes no pipeline.
+    pub(crate) fn forget(&self, key: &[u8; 32]) {
+        let mut held = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        held.retain(|(of, _)| of != key);
+    }
+}
 
 /// The bounds of the `stages/` directory.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -240,7 +275,9 @@ pub enum StageFill {
     /// nothing is kept, and the pipeline's next make asks for a fill again
     /// ([`Error::StageUnfilled`]). A consumer that asks at most once in its run bounds the asks.
     Compile(vk::Result),
-    /// The cache directory took no entry: it is read-only, or the write failed.
+    /// The device has no cache directory, so its makes of the pipeline are refused
+    /// ([`StageGap::NoCacheDirectory`]). A directory that takes no entry is not this:
+    /// the fill holds, on this device alone (`Metrics::stage_fills_unwritten`).
     Unkept,
 }
 
@@ -252,7 +289,7 @@ impl fmt::Display for StageFill {
             StageFill::NoDevice => f.write_str("the helper opened no device of the request's"),
             StageFill::Enables => f.write_str("the helper's device enabled other features"),
             StageFill::Compile(result) => write!(f, "the helper's compile failed: {result}"),
-            StageFill::Unkept => f.write_str("the cache directory took no entry"),
+            StageFill::Unkept => f.write_str("the device has no cache directory"),
         }
     }
 }
@@ -475,6 +512,14 @@ pub(crate) fn made(
         core.stage_memory_ceiling,
         core.stage_life,
     );
+    // A fill's data the directory did not take, which it is tried with again.
+    let read = read.or_else(|| {
+        let entry = Entry::Data(core.unwritten.get(&key)?);
+        if keep_entry(&dir, &key, &entry, STAGE_BOUNDS) {
+            core.unwritten.forget(&key);
+        }
+        Some(entry)
+    });
     let data = match read {
         None => {
             let (instance, physical) = (core.instance.raw().1, core.physical);
@@ -536,6 +581,7 @@ pub(crate) fn made(
         }
         Err((_, vk::Result::PIPELINE_COMPILE_REQUIRED)) => {
             let breach = StageBreach::CompileRequired;
+            core.unwritten.forget(&key);
             keep_entry(&dir, &key, &Entry::Breach(breach, 0), STAGE_BOUNDS);
             Err(gap(weight, StageGap::Breach(breach)))
         }
@@ -553,7 +599,10 @@ impl Device {
     /// `to_helper`, closes it, and reads the helper's reply ([`serve_stage`]) from `from_helper`,
     /// on the calling thread, until the reply is whole or the helper's end closes the pipe: a
     /// consumer that kills the helper (its cap, its time limit, a cancel) ends the call at once.
-    /// Ok: the helper's device creation and compile times ([`StageSpans`]).
+    /// Ok: the helper's device creation and compile times ([`StageSpans`]). Where the directory took
+    /// no entry, as on a full disk, this device holds the data in memory for its own makes, with
+    /// that of the 3 such fills before it, and a later device asks the helper again: counted,
+    /// `Metrics::stage_fills_unwritten`.
     ///
     /// Err: [`StageFill`] for each reply that keeps no cache data; a failed compile is kept as
     /// [`StageBreach::Compile`], but for a result the host caused ([`StageFill::Compile`]).
@@ -581,9 +630,7 @@ impl Device {
         }
         let core = self.core();
         let dir = core.caches.dir().map(|dir| dir.join(STAGES));
-        let keep = |entry: &Entry| {
-            (dir.as_deref()).is_some_and(|dir| keep_entry(dir, &request.key, entry, STAGE_BOUNDS))
-        };
+        let keep = |dir: &Path, entry: &Entry| keep_entry(dir, &request.key, entry, STAGE_BOUNDS);
         match status {
             DONE => {
                 let (Some(device_nanos), Some(compile_nanos), Some(data)) =
@@ -594,8 +641,15 @@ impl Device {
                 if !data.starts_with(&request.header) {
                     return Err(StageFill::NoDevice);
                 }
-                if !keep(&Entry::Data(data.to_vec())) {
-                    return Err(StageFill::Unkept);
+                let dir = dir.ok_or(StageFill::Unkept)?;
+                let entry = Entry::Data(data.to_vec());
+                let written = keep(&dir, &entry);
+                match entry {
+                    Entry::Data(data) if !written => {
+                        core.counters.count(Metric::StageFillsUnwritten);
+                        core.unwritten.hold(&request.key, data);
+                    }
+                    _ => core.unwritten.forget(&request.key),
                 }
                 core.counters.count(Metric::StageFills);
                 Ok(StageSpans {
@@ -606,8 +660,8 @@ impl Device {
             COMPILE => {
                 let raw = reply.u32().ok_or(StageFill::Ended)?;
                 let result = vk::Result::from_raw(raw as i32);
-                if !of_the_host(result) {
-                    keep(&Entry::Breach(StageBreach::Compile, 0));
+                if let Some(dir) = dir.filter(|_| !of_the_host(result)) {
+                    keep(&dir, &Entry::Breach(StageBreach::Compile, 0));
                 }
                 Err(StageFill::Compile(result))
             }
@@ -632,6 +686,7 @@ impl Device {
         if let Some(dir) = core.caches.dir() {
             let dir = dir.join(STAGES);
             let key = &request.0.key;
+            core.unwritten.forget(key);
             let entry = match breach {
                 StageBreach::Memory => Entry::Breach(breach, core.stage_memory_ceiling),
                 _ if breach.counts_lives() => Entry::Met(breach, met(&dir, key, core.stage_life)),
