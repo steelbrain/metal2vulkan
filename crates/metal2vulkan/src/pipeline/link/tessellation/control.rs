@@ -139,6 +139,8 @@
 use crate::lower::stage_io::record;
 use crate::lower::tessellation::element_array;
 use crate::lower::tessellation::factors;
+use crate::memory::leaf::k32;
+use crate::memory::roots::k64;
 use crate::metal::{
     TessellationControlPointIndexType as IndexType, TessellationFactorStepFunction as Step,
     TessellationPartitionMode as Partition, Winding,
@@ -154,6 +156,8 @@ use crate::spirv::ir::{
     BinOp, ConstBits, Constant, ConvOp, ExecMode, ExecModel, GlslOp, IoDir, MemAccess, Type,
     TypedModule,
 };
+
+use super::super::kf;
 
 /// Bytes of the control stage's push range.
 pub const PUSH_BYTES: u32 = 24;
@@ -394,39 +398,12 @@ fn float(fb: &mut FunctionBuilder<'_>) -> BResult<TypeId> {
     fb.module().ty(Type::Float { width: 32 })
 }
 
-fn ku(fb: &mut FunctionBuilder<'_>, v: u32) -> BResult<Value> {
-    let c = fb.u32_const(v)?;
-    fb.module().const_value(c)
-}
-
-fn kf(fb: &mut FunctionBuilder<'_>, v: f32) -> BResult<Value> {
-    let ty = float(fb)?;
-    let c = fb.module().constant(Constant::Scalar {
-        ty,
-        bits: ConstBits(u64::from(v.to_bits())),
-    })?;
-    fb.module().const_value(c)
-}
-
 /// Push member `member` of the block `push`, loaded.
 fn push_word(fb: &mut FunctionBuilder<'_>, push: GlobalId, member: u32) -> BResult<Value> {
     let base = fb.module().global_value(push)?;
-    let index = ku(fb, member)?;
+    let index = k32(fb, member)?;
     let ptr = fb.access_chain(base, &[index])?;
     fb.load(ptr, MemAccess::default())
-}
-
-/// A `u64` constant.
-fn k64(fb: &mut FunctionBuilder<'_>, v: u64) -> BResult<Value> {
-    let u64_ = fb.module().ty(Type::Int {
-        width: 64,
-        signed: false,
-    })?;
-    let c = fb.module().constant(Constant::Scalar {
-        ty: u64_,
-        bits: ConstBits(v),
-    })?;
-    fb.module().const_value(c)
 }
 
 /// The device address `base + size · index` (`base` a `u64`, `index` a `uint`), in `u64`.
@@ -467,16 +444,16 @@ fn address_word(fb: &mut FunctionBuilder<'_>, at: Value) -> BResult<Value> {
 /// `2047 · 2^6`), so no operation here can produce a NaN or an infinity.
 fn half_value(fb: &mut FunctionBuilder<'_>, h: Value) -> BResult<Value> {
     let f32_ = float(fb)?;
-    let ten = ku(fb, 10)?;
+    let ten = k32(fb, 10)?;
     let exp = fb.binary(BinOp::ShiftRightLogical, h, ten)?;
-    let mask = ku(fb, 0x3ff)?;
+    let mask = k32(fb, 0x3ff)?;
     let mant = fb.binary(BinOp::BitwiseAnd, h, mask)?;
-    let zero = ku(fb, 0)?;
+    let zero = k32(fb, 0)?;
     let subnormal = fb.binary(BinOp::IEqual, exp, zero)?;
-    let implicit = ku(fb, 0x400)?;
+    let implicit = k32(fb, 0x400)?;
     let normal = fb.binary(BinOp::BitwiseOr, mant, implicit)?;
     let significand = fb.select(subnormal, mant, normal)?;
-    let one = ku(fb, 1)?;
+    let one = k32(fb, 1)?;
     let exp = fb.select(subnormal, one, exp)?;
     let m = fb.convert(ConvOp::ConvertUToF, significand, f32_)?;
     let scaled = fb.glsl(GlslOp::Ldexp, &[m, exp])?;
@@ -497,9 +474,9 @@ fn clamp(fb: &mut FunctionBuilder<'_>, x: Value, lo: f32, hi: f32) -> BResult<Va
 /// Whether the `half` bits `h` (a `uint` below `2^16`) are in `[first, last]`, decided on the
 /// bits: `h - first <= last - first` without sign.
 fn bits_in(fb: &mut FunctionBuilder<'_>, h: Value, first: u32, last: u32) -> BResult<Value> {
-    let first_ = ku(fb, first)?;
+    let first_ = k32(fb, first)?;
     let from = fb.binary(BinOp::ISub, h, first_)?;
-    let span = ku(fb, last - first)?;
+    let span = k32(fb, last - first)?;
     fb.binary(BinOp::ULessThanEqual, from, span)
 }
 
@@ -510,7 +487,7 @@ fn pow2(fb: &mut FunctionBuilder<'_>, x: Value) -> BResult<Value> {
     let f32_ = float(fb)?;
     let up = fb.glsl(GlslOp::Ceil, &[x])?;
     let n = fb.convert(ConvOp::ConvertFToU, up, u32_)?;
-    let one = ku(fb, 1)?;
+    let one = k32(fb, 1)?;
     let below = fb.binary(BinOp::ISub, n, one)?;
     let msb = fb.glsl(GlslOp::FindUMsb, &[below])?;
     let shift = fb.binary(BinOp::IAdd, msb, one)?;
@@ -544,7 +521,7 @@ pub fn elements(
     src: &Sources,
     patch: Value,
 ) -> BResult<Vec<Value>> {
-    let n = ku(fb, c.control_points)?;
+    let n = k32(fb, c.control_points)?;
     let first = fb.binary(BinOp::IMul, patch, n)?;
     if c.index_type != IndexType::None {
         let base = source_address(fb, src, 5, 16)?;
@@ -554,7 +531,7 @@ pub fn elements(
         };
         let mut out = Vec::with_capacity(c.control_points as usize);
         for k in 0..c.control_points {
-            let k = ku(fb, k)?;
+            let k = k32(fb, k)?;
             let e = fb.binary(BinOp::IAdd, first, k)?;
             let at = scaled_address(fb, base, e, size)?;
             if size == 4 {
@@ -567,19 +544,19 @@ pub fn elements(
             let w = address_word(fb, word_at)?;
             let u32_ = uint(fb)?;
             let low = fb.convert(ConvOp::UConvert, at, u32_)?;
-            let two = ku(fb, 2)?;
+            let two = k32(fb, 2)?;
             let half = fb.binary(BinOp::BitwiseAnd, low, two)?;
-            let three = ku(fb, 3)?;
+            let three = k32(fb, 3)?;
             let shift = fb.binary(BinOp::ShiftLeftLogical, half, three)?;
             let w = fb.binary(BinOp::ShiftRightLogical, w, shift)?;
-            let mask = ku(fb, 0xffff)?;
+            let mask = k32(fb, 0xffff)?;
             out.push(fb.binary(BinOp::BitwiseAnd, w, mask)?);
         }
         return Ok(out);
     }
     let mut out = Vec::with_capacity(c.control_points as usize);
     for k in 0..c.control_points {
-        let k = ku(fb, k)?;
+        let k = k32(fb, k)?;
         out.push(fb.binary(BinOp::IAdd, first, k)?);
     }
     Ok(out)
@@ -604,9 +581,9 @@ pub fn levels(
     //    `[0x0001, 0x7c00]`) culls the patch.
     let mut culled = None;
     for &h in halves.iter().take(edges) {
-        let one = ku(fb, 1)?;
+        let one = k32(fb, 1)?;
         let from = fb.binary(BinOp::ISub, h, one)?;
-        let span = ku(fb, 0x7c00 - 1)?;
+        let span = k32(fb, 0x7c00 - 1)?;
         let not_above = fb.binary(BinOp::UGreaterThan, from, span)?;
         culled = Some(match culled {
             None => not_above,
@@ -621,8 +598,8 @@ pub fn levels(
     let (lo, hi) = c.range();
     let low = kf(fb, c.level(lo))?;
     let high = kf(fb, c.level(hi))?;
-    let one_bits = ku(fb, 0x3c00)?;
-    let infinity = ku(fb, 0x7c00)?;
+    let one_bits = k32(fb, 0x3c00)?;
+    let infinity = k32(fb, 0x7c00)?;
     let mut out = Vec::with_capacity(edges + insides);
     for h in halves.into_iter().take(edges + insides) {
         let finite = bits_in(fb, h, 0x0001, 0x7bff)?;
@@ -674,7 +651,7 @@ fn factor_address(
     let base = source_address(fb, src, 0, 0)?;
     let mut offset = None;
     if matches!(c.step, Step::PerPatch | Step::PerPatchAndPerInstance) {
-        let size = ku(fb, Control::factor_bytes(c.domain))?;
+        let size = k32(fb, Control::factor_bytes(c.domain))?;
         offset = Some(fb.binary(BinOp::IMul, position, size)?);
     }
     if per_instance(c.step) {
@@ -707,26 +684,15 @@ fn address_halves(
     count: usize,
 ) -> BResult<Vec<Value>> {
     let u32_ = uint(fb)?;
-    let u64_ = fb.module().ty(Type::Int {
-        width: 64,
-        signed: false,
-    })?;
-    let k64 = |fb: &mut FunctionBuilder<'_>, v: u64| -> BResult<Value> {
-        let c = fb.module().constant(Constant::Scalar {
-            ty: u64_,
-            bits: ConstBits(v),
-        })?;
-        fb.module().const_value(c)
-    };
     let aligned = k64(fb, !3)?;
     let first = fb.binary(BinOp::BitwiseAnd, address, aligned)?;
     let low = fb.convert(ConvOp::UConvert, address, u32_)?;
-    let two = ku(fb, 2)?;
+    let two = k32(fb, 2)?;
     let high = fb.binary(BinOp::BitwiseAnd, low, two)?;
-    let zero = ku(fb, 0)?;
+    let zero = k32(fb, 0)?;
     let shifted = fb.binary(BinOp::INotEqual, high, zero)?;
-    let mask = ku(fb, 0xffff)?;
-    let sixteen = ku(fb, 16)?;
+    let mask = k32(fb, 0xffff)?;
+    let sixteen = k32(fb, 16)?;
     let words = (count + 1).div_ceil(2);
     let mut unpacked = Vec::with_capacity(count + 2);
     for k in 0..words {
@@ -905,7 +871,7 @@ pub fn control_module(c: &Control) -> BResult<TypedModule> {
     // instance.
     let mut read = |from: GlobalId| -> BResult<Value> {
         let base = fb.module().global_value(from)?;
-        let zero = ku(&mut fb, 0)?;
+        let zero = k32(&mut fb, 0)?;
         let ptr = fb.access_chain(base, &[zero])?;
         fb.load(ptr, MemAccess::default())
     };
@@ -946,8 +912,8 @@ pub fn control_module(c: &Control) -> BResult<TypedModule> {
     if let Some(to) = elements_out {
         let base = fb.module().global_value(to)?;
         for (k, v) in elements(&mut fb, c, &src, patch)?.into_iter().enumerate() {
-            let quad = ku(&mut fb, k as u32 / 4)?;
-            let lane = ku(&mut fb, k as u32 % 4)?;
+            let quad = k32(&mut fb, k as u32 / 4)?;
+            let lane = k32(&mut fb, k as u32 % 4)?;
             let ptr = fb.access_chain(base, &[quad, lane])?;
             fb.store(ptr, v, MemAccess::default())?;
         }
@@ -956,7 +922,7 @@ pub fn control_module(c: &Control) -> BResult<TypedModule> {
     for (array, values) in [(outer, outer_levels), (inner, inner_levels)] {
         let base = fb.module().global_value(array)?;
         for (k, v) in values.into_iter().enumerate() {
-            let index = ku(&mut fb, k as u32)?;
+            let index = k32(&mut fb, k as u32)?;
             let ptr = fb.access_chain(base, &[index])?;
             fb.store(ptr, v, MemAccess::default())?;
         }

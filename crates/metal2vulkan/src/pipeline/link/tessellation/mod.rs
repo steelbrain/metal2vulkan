@@ -63,9 +63,7 @@ use crate::error::{
 };
 use crate::lower::stage_io::fetch::{class_match, encoding};
 use crate::metal::TessellationPartitionMode as Partition;
-use crate::pipeline::artifact::{
-    PrecisionNote, Reconvergence, SpecializationLayout, StageModule, StrategyCensus,
-};
+use crate::pipeline::artifact::{PrecisionNote, StageModule};
 use crate::pipeline::descriptor::{TessellationDescriptor, VertexDescriptor};
 use crate::pipeline::graphics::TessellationState;
 use crate::pipeline::interface::{
@@ -76,7 +74,7 @@ use crate::pipeline::lower_inputs::{VertexFetch, VertexFetchProjection};
 use crate::pipeline::stage_io::{IoNumeric, StageBuiltin};
 use crate::pipeline::sym::Stage;
 use crate::pipeline::vertex::{PulledAttribute, VertexInputState, VertexStride};
-use crate::spirv::serialize::{SymbolTable, ENTRY_NAME};
+use crate::spirv::serialize::SymbolTable;
 use crate::vk;
 
 use control::Control;
@@ -202,14 +200,14 @@ impl ControlPlan {
 
     /// The control stage's push fields at `push_offset`, as the pipeline interface's placement of
     /// a vertex-stage range (the control stage belongs to Metal's vertex stage).
-    pub fn placement(&self, push_offset: u32) -> Option<PushPlacement> {
+    pub fn placement(&self, push_offset: u32) -> PushPlacement {
         let fields = control::address_fields(
             self.desc.factor_step_function,
             self.desc.factor_scale_enabled,
             self.desc.control_point_index_type,
             self.records,
         );
-        Some(PushPlacement {
+        PushPlacement {
             stage: Stage::Vertex,
             fields: (fields.into_iter())
                 .map(|(field, at)| PlacedField {
@@ -223,7 +221,7 @@ impl ControlPlan {
             push_range: Some((push_offset, self.push_bytes().0)),
             argument_table_size: 0,
             tail_word: None,
-        })
+        }
     }
 
     /// The pipeline's `TessellationState` with the control stage's push fields at `push_offset`.
@@ -398,29 +396,7 @@ pub fn synthesized_stages(
     ];
     let mut out = Vec::with_capacity(modules.len());
     for (module, stage) in modules {
-        let stats = crate::spirv::verify::verify(&module, p, m)?;
-        let module = crate::spirv::serialize::serialize(module)?;
-        let words = crate::spirv::serialize::relocate(&module, table)?;
-        out.push((
-            StageModule {
-                stage,
-                entry_point: ENTRY_NAME.to_owned(),
-                spirv: words.into(),
-                specialization: SpecializationLayout::default(),
-                required_subgroup_size: None,
-                stage_flags: vk::PipelineShaderStageCreateFlags::empty(),
-                reconvergence: Reconvergence::Guaranteed,
-                precision_notes: Vec::new(),
-                strategies: StrategyCensus::default(),
-                rounded_colors: Vec::new(),
-                own_pixel_textures: Vec::new(),
-                in_place_colors: Vec::new(),
-                in_place_textures: Vec::new(),
-                private_bytes: 0,
-                stats,
-            },
-            module.requirements,
-        ));
+        out.push(super::synthesized(module, stage, table, p, m)?);
     }
     Ok(out)
 }

@@ -21,7 +21,8 @@ use crate::budget::Meter;
 use crate::device::requirements::Requirements;
 use crate::device::DeviceProfile;
 use crate::error::{Error, Feature, RuntimeInput};
-use crate::pipeline::artifact::{Reconvergence, SpecializationLayout, StageModule, StrategyCensus};
+use crate::memory::leaf::k32;
+use crate::pipeline::artifact::StageModule;
 use crate::pipeline::interface::{PlacedField, PushLoc, PushPlacement, StageInterface};
 use crate::pipeline::layout::PushConstantRange;
 use crate::pipeline::sym::{PushField, Stage};
@@ -29,7 +30,7 @@ use crate::spirv::builder::{FunctionBuilder, ModuleBuilder};
 use crate::spirv::error::BResult;
 use crate::spirv::ids::Value;
 use crate::spirv::ir::{BinOp, ExecMode, ExecModel, GlslOp, MemAccess, Type, TypedModule};
-use crate::spirv::serialize::{SymbolTable, ENTRY_NAME};
+use crate::spirv::serialize::SymbolTable;
 use crate::vk;
 
 /// The payload check of the mesh render pipeline of stages `ifaces`: its mesh function's payload
@@ -133,30 +134,7 @@ impl Launcher {
         p: &DeviceProfile,
         m: &mut Meter,
     ) -> Result<(StageModule, Requirements), Error> {
-        let module = self.module()?;
-        let stats = crate::spirv::verify::verify(&module, p, m)?;
-        let module = crate::spirv::serialize::serialize(module)?;
-        let words = crate::spirv::serialize::relocate(&module, table)?;
-        Ok((
-            StageModule {
-                stage: vk::ShaderStage::TASK_EXT,
-                entry_point: ENTRY_NAME.to_owned(),
-                spirv: words.into(),
-                specialization: SpecializationLayout::default(),
-                required_subgroup_size: None,
-                stage_flags: vk::PipelineShaderStageCreateFlags::empty(),
-                reconvergence: Reconvergence::Guaranteed,
-                precision_notes: Vec::new(),
-                strategies: StrategyCensus::default(),
-                rounded_colors: Vec::new(),
-                own_pixel_textures: Vec::new(),
-                in_place_colors: Vec::new(),
-                in_place_textures: Vec::new(),
-                private_bytes: 0,
-                stats,
-            },
-            module.requirements,
-        ))
+        super::synthesized(self.module()?, vk::ShaderStage::TASK_EXT, table, p, m)
     }
 
     /// Its `TaskEXT` entry: one invocation that loads the counts at the pushed address, holds them
@@ -239,10 +217,4 @@ impl Launcher {
             fb.select(all, z, zero)?,
         ])
     }
-}
-
-/// A `u32` constant.
-fn k32(fb: &mut FunctionBuilder<'_>, v: u32) -> BResult<Value> {
-    let c = fb.u32_const(v)?;
-    fb.module().const_value(c)
 }

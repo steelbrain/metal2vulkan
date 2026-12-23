@@ -92,7 +92,8 @@ use crate::budget::Meter;
 use crate::device::requirements::{Requirements, VkFeature, VkLimit};
 use crate::device::DeviceProfile;
 use crate::error::{Capability, Error, Feature, Unsupported};
-use crate::pipeline::artifact::{Reconvergence, SpecializationLayout, StageModule, StrategyCensus};
+use crate::memory::leaf::k32;
+use crate::pipeline::artifact::StageModule;
 use crate::pipeline::graphics::BandPrimitive;
 use crate::pipeline::interface::StageInterface;
 use crate::pipeline::stage_io::{Interpolation, IoNumeric, IoRole, IoType, StageBuiltin};
@@ -104,9 +105,11 @@ use crate::spirv::ir::{
     BinOp, ConstBits, Constant, ConvOp, ExecMode, ExecModel, GlslOp, IoDecor, IoDir, MemAccess,
     Type, TypedModule, UnOp,
 };
-use crate::spirv::serialize::{SymbolTable, ENTRY_NAME};
+use crate::spirv::serialize::SymbolTable;
 use crate::spv::BuiltIn as B;
 use crate::vk;
+
+use super::kf;
 
 #[cfg(test)]
 mod tests;
@@ -366,29 +369,7 @@ impl LineBand {
                 self.evaluation_module()?,
             ),
         ] {
-            let stats = crate::spirv::verify::verify(&module, p, m)?;
-            let module = crate::spirv::serialize::serialize(module)?;
-            let words = crate::spirv::serialize::relocate(&module, table)?;
-            out.push((
-                StageModule {
-                    stage,
-                    entry_point: ENTRY_NAME.to_owned(),
-                    spirv: words.into(),
-                    specialization: SpecializationLayout::default(),
-                    required_subgroup_size: None,
-                    stage_flags: vk::PipelineShaderStageCreateFlags::empty(),
-                    reconvergence: Reconvergence::Guaranteed,
-                    precision_notes: Vec::new(),
-                    strategies: StrategyCensus::default(),
-                    rounded_colors: Vec::new(),
-                    own_pixel_textures: Vec::new(),
-                    in_place_colors: Vec::new(),
-                    in_place_textures: Vec::new(),
-                    private_bytes: 0,
-                    stats,
-                },
-                module.requirements,
-            ));
+            out.push(super::synthesized(module, stage, table, p, m)?);
         }
         Ok(out)
     }
@@ -499,7 +480,7 @@ impl LineBand {
             let base = fb.module().global_value(levels)?;
             for (k, &level) in (0..).zip(values) {
                 let value = kf(&mut fb, level as f32)?;
-                let index = ku(&mut fb, k)?;
+                let index = k32(&mut fb, k)?;
                 let ptr = fb.access_chain(base, &[index])?;
                 fb.store(ptr, value, MemAccess::default())?;
             }
@@ -531,7 +512,7 @@ impl LineBand {
         let u = fb.composite_extract(coord, &[0])?;
         let v = fb.composite_extract(coord, &[1])?;
         let base = fb.module().global_value(push)?;
-        let index = ku(&mut fb, member)?;
+        let index = k32(&mut fb, member)?;
         let ptr = fb.access_chain(base, &[index])?;
         let band = fb.load(ptr, MemAccess::default())?;
         let (positions, _) = carried.position;
@@ -554,7 +535,7 @@ impl LineBand {
         for (v, &(input, output)) in self.varyings.iter().zip(&carried.varyings) {
             values.push((input, output, v.flat, None));
         }
-        let zero = ku(&mut fb, 0)?;
+        let zero = k32(&mut fb, 0)?;
         for (input, output, flat, elements) in values {
             let value = match flat {
                 true => load_at(&mut fb, input, zero)?,
@@ -649,7 +630,7 @@ fn line_corner(
     // The corner's endpoint (`u`), and the other.
     let half = kf(fb, 0.5)?;
     let second = fb.binary(BinOp::FOrdGreaterThan, u, half)?;
-    let (zero, one) = (ku(fb, 0)?, ku(fb, 1)?);
+    let (zero, one) = (k32(fb, 0)?, k32(fb, 1)?);
     let end = fb.select(second, one, zero)?;
     let other = fb.select(second, zero, one)?;
     let first = load_at(fb, positions, zero)?;
@@ -698,7 +679,7 @@ fn edge_corner(
     let front = fb.composite_extract(band, &[3])?;
     let u32_ = scalar(fb.module(), IoNumeric::Uint)?;
     let f32_ = scalar(fb.module(), IoNumeric::Float)?;
-    let (zero, one, two, three) = (ku(fb, 0)?, ku(fb, 1)?, ku(fb, 2)?, ku(fb, 3)?);
+    let (zero, one, two, three) = (k32(fb, 0)?, k32(fb, 1)?, k32(fb, 2)?, k32(fb, 3)?);
     let corners = [
         load_at(fb, positions, zero)?,
         load_at(fb, positions, one)?,
@@ -834,22 +815,22 @@ fn edge_corner(
     };
     let k_left = step(fb, LEFT.len() - 1)?;
     let k_right = step(fb, RIGHT.len() - 1)?;
-    let right_first = ku(fb, LEFT.len() as u32)?;
+    let right_first = k32(fb, LEFT.len() as u32)?;
     let k_right = fb.binary(BinOp::IAdd, k_right, right_first)?;
-    let b_at = ku(fb, (LEFT.len() - 1) as u32)?;
+    let b_at = k32(fb, (LEFT.len() - 1) as u32)?;
     let inner_first = fb.binary(BinOp::FOrdLessThan, u, half)?;
     let inner = fb.select(inner_first, zero, b_at)?;
     let at = fb.select(right, k_right, inner)?;
     let at = fb.select(left, k_left, at)?;
     debug_assert_eq!((LEFT[0], LEFT[LEFT.len() - 1]), (A, B));
-    let mut code = ku(fb, LEFT[0].code())?;
+    let mut code = k32(fb, LEFT[0].code())?;
     for (k, point) in (0..).zip(LEFT.iter().chain(&RIGHT)).skip(1) {
-        let k = ku(fb, k)?;
+        let k = k32(fb, k)?;
         let is = fb.binary(BinOp::IEqual, at, k)?;
-        let point = ku(fb, point.code())?;
+        let point = k32(fb, point.code())?;
         code = fb.select(is, point, code)?;
     }
-    let six = ku(fb, 6)?;
+    let six = k32(fb, 6)?;
     let edge = fb.binary(BinOp::UDiv, code, six)?;
     let rest = fb.binary(BinOp::UMod, code, six)?;
     let second = fb.binary(BinOp::UGreaterThanEqual, rest, three)?;
@@ -975,22 +956,6 @@ fn array(mb: &mut ModuleBuilder, elem: TypeId, n: u32) -> BResult<TypeId> {
         len,
         stride: None,
     })
-}
-
-/// The `uint` constant `v`.
-fn ku(fb: &mut FunctionBuilder<'_>, v: u32) -> BResult<Value> {
-    let c = fb.u32_const(v)?;
-    fb.module().const_value(c)
-}
-
-/// The `float` constant `v`.
-fn kf(fb: &mut FunctionBuilder<'_>, v: f32) -> BResult<Value> {
-    let ty = fb.module().ty(Type::Float { width: 32 })?;
-    let c = fb.module().constant(Constant::Scalar {
-        ty,
-        bits: ConstBits(u64::from(v.to_bits())),
-    })?;
-    fb.module().const_value(c)
 }
 
 /// The scalar type of `numeric`.

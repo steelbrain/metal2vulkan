@@ -8,9 +8,7 @@
 //!   [`ResourceSlot`] order (stage, kind, index), so the layout has no hole and no two Metal
 //!   argument tables collide. Each binding lists exactly the Vulkan stage of the stage that
 //!   declares it (`StageInterface::vk_stage`: a post-tessellation vertex function's is the
-//!   evaluation stage), as does each push constant range. A combined image sampler's, a heap
-//!   sampler's, or a separate sampler's constexpr sampler is its binding's immutable sampler, made
-//!   for its use.
+//!   evaluation stage), as does each push constant range.
 //! - **The heap**. Set 1 exists exactly when some stage declares a heap array
 //!   (`ResourceKind::Heap`): the same layout for every pipeline ([`identity_set`]), the sampled-
 //!   and storage-image arrays, the three sampler arrays and the two texel-buffer arrays, each
@@ -53,9 +51,9 @@ mod tests;
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use crate::budget::Meter;
 use crate::cache::VariantKey;
-use crate::device::requirements::VkFeature;
-use crate::device::requirements::VkLimit;
+use crate::device::requirements::{Requirements, VkLimit};
 use crate::device::DeviceProfile;
 use crate::error::{
     Capability, DescriptorError, Error, Feature, IdentityCause, InternalError, InternalKind,
@@ -63,7 +61,9 @@ use crate::error::{
 };
 use crate::library::FunctionArtifact;
 use crate::metal;
-use crate::pipeline::artifact::{PrecisionNote, SpecConstant, SpecializationLayout};
+use crate::pipeline::artifact::{
+    PrecisionNote, Reconvergence, SpecConstant, SpecializationLayout, StageModule, StrategyCensus,
+};
 use crate::pipeline::descriptor::{
     ColorAttachmentDescriptor, MeshPipelineDescriptor, RenderPipelineDescriptor,
     TessellationDescriptor, VertexDescriptor,
@@ -79,7 +79,11 @@ use crate::pipeline::sym::{
 };
 use crate::pipeline::sym::{Symbol, VaryingKey};
 use crate::pipeline::vertex::VertexInputState;
-use crate::spirv::serialize::SymbolTable;
+use crate::spirv::builder::FunctionBuilder;
+use crate::spirv::error::BResult;
+use crate::spirv::ids::Value;
+use crate::spirv::ir::{ConstBits, Constant, Type, TypedModule};
+use crate::spirv::serialize::{SymbolTable, ENTRY_NAME};
 use crate::vk;
 
 /// What link assigned.
@@ -412,7 +416,8 @@ pub fn link(
     table.locations = varyings::assign(stages, p)?;
     let mut interface = pipeline_interface(&ifaces);
     // The address form's control stage states its push fields as the vertex stage's.
-    if let Some(placement) = control.and_then(|(plan, offset)| plan.placement(offset)) {
+    if let Some((plan, offset)) = control {
+        let placement = plan.placement(offset);
         interface.push.push(placement);
     }
     // The launcher states its field as the object stage's, first.
@@ -752,10 +757,9 @@ fn entry_interface(words: &[u32]) -> BTreeSet<u32> {
     BTreeSet::new()
 }
 
-/// The stages declaring one heap class, and its descriptor type.
+/// One heap class's descriptor type and the slots that declare it.
 struct HeapDecl {
     ty: vk::DescriptorType,
-    stages: vk::ShaderStageFlags,
     slots: Vec<ResourceSlot>,
 }
 
@@ -779,12 +783,6 @@ fn layout(
                     format!("{:?} declares a binding of {:?}", i.stage, d.slot.stage),
                 )));
             }
-            if d.ty == vk::DescriptorType::COMBINED_IMAGE_SAMPLER {
-                return Err(Error::Internal(InternalError::new(
-                    InternalKind::Invariant,
-                    format!("binding {:?} declared as {:?}", d.slot, d.ty),
-                )));
-            }
             if let ResourceKind::Heap(class) = d.slot.kind {
                 // A heap array's count is link's (the contract states 0).
                 if d.count != 0 {
@@ -795,7 +793,6 @@ fn layout(
                 }
                 let e = heap.entry(class).or_insert(HeapDecl {
                     ty: d.ty,
-                    stages: vk::ShaderStageFlags::empty(),
                     slots: Vec::new(),
                 });
                 if e.ty != d.ty || e.slots.contains(&d.slot) {
@@ -804,7 +801,6 @@ fn layout(
                         format!("heap binding {:?} declared twice or as {:?}", d.slot, d.ty),
                     )));
                 }
-                e.stages |= i.vk_stage().flags();
                 e.slots.push(d.slot);
                 continue;
             }
@@ -1165,6 +1161,51 @@ fn second_plane_set(
     }))
 }
 
+/// A synthesized stage as a final module under link table `table`, with the requirements of its
+/// module `module`: verified by the owned verifier, serialized and relocated, as a compiled
+/// function's module is.
+fn synthesized(
+    module: TypedModule,
+    stage: vk::ShaderStage,
+    table: &impl SymbolTable,
+    p: &DeviceProfile,
+    m: &mut Meter,
+) -> Result<(StageModule, Requirements), Error> {
+    let stats = crate::spirv::verify::verify(&module, p, m)?;
+    let module = crate::spirv::serialize::serialize(module)?;
+    let words = crate::spirv::serialize::relocate(&module, table)?;
+    Ok((
+        StageModule {
+            stage,
+            entry_point: ENTRY_NAME.to_owned(),
+            spirv: words.into(),
+            specialization: SpecializationLayout::default(),
+            required_subgroup_size: None,
+            stage_flags: vk::PipelineShaderStageCreateFlags::empty(),
+            reconvergence: Reconvergence::Guaranteed,
+            precision_notes: Vec::new(),
+            strategies: StrategyCensus::default(),
+            rounded_colors: Vec::new(),
+            own_pixel_textures: Vec::new(),
+            in_place_colors: Vec::new(),
+            in_place_textures: Vec::new(),
+            private_bytes: 0,
+            stats,
+        },
+        module.requirements,
+    ))
+}
+
+/// A `float` constant.
+fn kf(fb: &mut FunctionBuilder<'_>, v: f32) -> BResult<Value> {
+    let ty = fb.module().ty(Type::Float { width: 32 })?;
+    let c = fb.module().constant(Constant::Scalar {
+        ty,
+        bits: ConstBits(u64::from(v.to_bits())),
+    })?;
+    fb.module().const_value(c)
+}
+
 /// Whether set 1's heap arrays are `UPDATE_UNUSED_WHILE_PENDING` on `p`: where the profile has
 /// `descriptorBindingUpdateUnusedWhilePending`, so a consumer keeping one heap set for every
 /// command buffer can write an element no pending command buffer reads. A function that declares
@@ -1192,8 +1233,7 @@ const SAMPLED: usize = 3;
 const IMAGES: usize = 4;
 
 /// The descriptors of `bindings` per kind (samplers, uniform buffers, storage buffers, sampled
-/// images, storage images), counted as Vulkan counts them: combined image
-/// samplers count as samplers and sampled images, uniform texel buffers as sampled images,
+/// images, storage images), counted as Vulkan counts them: uniform texel buffers as sampled images,
 /// storage texel buffers as storage images.
 fn kind_counts<'a>(
     bindings: impl Iterator<Item = &'a DescriptorBinding>,
@@ -1203,7 +1243,6 @@ fn kind_counts<'a>(
         let c = u64::from(b.count);
         let kinds: &[usize] = match b.ty {
             vk::DescriptorType::SAMPLER => &[SAMPLERS],
-            vk::DescriptorType::COMBINED_IMAGE_SAMPLER => &[SAMPLERS, SAMPLED],
             vk::DescriptorType::SAMPLED_IMAGE | vk::DescriptorType::UNIFORM_TEXEL_BUFFER => {
                 &[SAMPLED]
             }

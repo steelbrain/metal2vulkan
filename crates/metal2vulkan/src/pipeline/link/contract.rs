@@ -185,7 +185,6 @@ fn descriptor(
         StorageClass::UniformConstant => match types.get(elem)? {
             Type::Sampler => vk::DescriptorType::SAMPLER,
             Type::AccelerationStructure => vk::DescriptorType::ACCELERATION_STRUCTURE_KHR,
-            Type::SampledImage { .. } => vk::DescriptorType::COMBINED_IMAGE_SAMPLER,
             Type::Image(img) => match (img.dim, img.usage) {
                 (Dim::SubpassData, _) => vk::DescriptorType::INPUT_ATTACHMENT,
                 (Dim::Buffer, ImageUsage::Sampled) => vk::DescriptorType::UNIFORM_TEXEL_BUFFER,
