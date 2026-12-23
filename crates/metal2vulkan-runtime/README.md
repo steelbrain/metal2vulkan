@@ -3944,8 +3944,9 @@ same colour with the larger mantissas.
   form; neither is built.
 - A view of a texture buffer (`newTextureViewWithPixelFormat:` and its kin) as a texture buffer is
   a second texture buffer over the same bytes, in the form the view's format takes, with its own
-  buffer view and index and nothing copied. One of another texture type is `Gap::TextureView` of
-  `TextureViewKind::TextureBuffer`.
+  buffer view and index and nothing copied, whatever the texture buffer's usage: Metal makes one
+  without `PixelFormatView` too, though its validation layer stops it. One of another texture type
+  is `Gap::TextureView` of `TextureViewKind::TextureBuffer`; Metal makes no 1D one either.
 - A texture buffer's answer, a heap's size and alignment of one included, follows the format's
   texel-buffer features, so devices differ by that query, not by form: `BGRA4Unorm`
   (`A4R4G4B4_UNORM_PACK16`), which has no word layout, is one on the Iris Xe's ANV, whose buffer

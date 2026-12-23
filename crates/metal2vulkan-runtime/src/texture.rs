@@ -8374,17 +8374,21 @@ impl Texture {
     ///
     /// Of a texture buffer (`MTLTextureTypeTextureBuffer`, [`Buffer::new_texture`]), Metal makes a
     /// view as a texture buffer, its one level and slice, of its own pixel format or another of the
-    /// same bytes a texel (an Apple M3 Max under macOS 27.0.1), and so does this: a second texture
-    /// buffer over the same bytes, in the form the view's format takes (its own buffer view, or
-    /// words where the device holds the format so), its own buffer view at `index`; nothing is
+    /// same bytes a texel, whatever its usage, though its validation layer asks for
+    /// `PixelFormatView` there (an Apple M3 Max, macOS 27.0.1, probe `texture_buffer_view_rules.m`
+    /// in the conformance crate), and so does this: a second texture buffer over the same bytes, in
+    /// the form the view's format takes (its own buffer view, or words where the device holds the
+    /// format so), its own buffer view at `index`; nothing is
     /// copied, and its uses take the bytes' buffer in the encoders' hazard sets as the texture
-    /// buffer's do. Apple documents no other cast of a texture buffer.
+    /// buffer's do. Apple documents no other cast of a texture buffer, and Metal ends the process at
+    /// a 1D view of one, the other type that probe asks for.
     ///
     /// Err: [`Refusal::MemorylessView`] for a texture of `Memoryless` storage, of which Metal
     /// makes no view; [`Refusal::TextureViewRange`] for an empty range of levels or slices or one
     /// past the texture's, [`Refusal::TextureViewSlices`] for a slice count the view's type does not take,
-    /// and [`Refusal::TextureViewFormat`] for another pixel format of a texture made with a usage
-    /// that is not empty and lacks `PixelFormatView`, as Metal's validation stops them, but one
+    /// and [`Refusal::TextureViewFormat`] for a pixel format of other bytes a texel, and, but of a
+    /// texture buffer, for another pixel format of a texture made with a usage that is not empty
+    /// and lacks `PixelFormatView`, as Metal's validation stops them, but one
     /// held in the texture image's own Vulkan format, its component mapping alone another (an
     /// `A8Unorm` view of an `R8Unorm` texture), which Metal's validation stops and is made, as
     /// plain Metal makes it;

@@ -26,6 +26,19 @@
 //       1d-usage; do
 //     MTL_DEBUG_LAYER=1 ./texture_buffer_view_rules $c; ./texture_buffer_view_rules $c
 //   done
+//
+// **What it answered** (an Apple M3 Max under macOS 27.0.1, 26A434; one run):
+//
+//   * Each view of the same texel size is made, a texture buffer of the view's format, with and
+//     without `PixelFormatView`. The validation layer stops those without it but `same`: "texture
+//     usage (0x01) doesn't specify MTLTextureUsagePixelFormatView (0x10)".
+//   * Each reads the buffer's bytes as its own format does: `bgra` the first and third byte
+//     swapped, `word` the four bytes as one little-endian word, then 0, 0 and 1, `float` the word's
+//     bits, then 0, 0 and 1.0.
+//   * `narrow-usage` and `1d-usage` end the process, with the layer and without it: "source
+//     texture pixelFormat (MTLPixelFormatRGBA8Unorm) not compatible with texture view pixelFormat
+//     (MTLPixelFormatR8Uint)", "source texture textureType (MTLTextureTypeTextureBuffer) not
+//     compatible with texture view textureType (MTLTextureType1D)".
 
 #import <Foundation/Foundation.h>
 #import <Metal/Metal.h>

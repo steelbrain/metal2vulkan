@@ -2944,8 +2944,10 @@ pub enum TextureViewKind {
     /// its format and usage. A non-square array's image is not
     /// (`VUID-VkImageCreateInfo-flags-08865`).
     CubeOfArray,
-    /// A view of a texture buffer as another texture type: its texels are its buffer's bytes, read
-    /// through a buffer view. A view as a texture buffer is built
+    /// A view of a texture buffer as another texture type, which Apple documents no cast of and
+    /// Metal ends the process at for a 1D one (probe `texture_buffer_view_rules.m` in the
+    /// conformance crate): its texels are its buffer's bytes, read through a buffer view. A view as
+    /// a texture buffer is built
     /// ([`Texture::new_texture_view`](crate::Texture::new_texture_view)).
     TextureBuffer,
     /// A view shaders read or a pass renders, of a format Metal holds in two planes

@@ -22,7 +22,8 @@
 //!   `TextureViewKind::TextureBuffer`; one in a format Metal does not view it in
 //!   `Refusal::TextureViewFormat`; one past its one level or slice `Refusal::TextureViewRange`;
 //! - a view in another format of the same bytes a texel, `RGBA8Unorm` and `R32Uint` texture buffers
-//!   viewed as `RGBA8Sint`, `RG16Sint` and `R32Sint`: each reads the bytes as the view's format does.
+//!   viewed as `RGBA8Sint`, `RG16Sint` and `R32Sint`, the second without `PixelFormatView`: each
+//!   reads the bytes as the view's format does.
 //!
 //! The device's gauges read zero once each test's device is gone (`each_device`), every view's
 //! buffer view freed with it. `llvm-as` assembles the fixture; without it the tests skip visibly.
@@ -373,8 +374,13 @@ mod on_device {
         ];
         let kind = TextureType::TextureBuffer;
         let mut index = first;
-        for parent_format in [PixelFormat::RGBA8Unorm, PixelFormat::R32Uint] {
-            let d = descriptor(parent_format, TEXELS as u32, USAGE);
+        // Metal makes the views without `PixelFormatView` too; its validation layer asks for it.
+        let plain = USAGE.difference(TextureUsage::PIXEL_FORMAT_VIEW);
+        for (parent_format, usage) in [
+            (PixelFormat::RGBA8Unorm, USAGE),
+            (PixelFormat::R32Uint, plain),
+        ] {
+            let d = descriptor(parent_format, TEXELS as u32, usage);
             let parent = (data.new_texture(&d, Some(index), 0, 4 * TEXELS as u64))
                 .unwrap_or_else(|error| panic!("{name}: {parent_format:?}: {error}"));
             index += 1;
