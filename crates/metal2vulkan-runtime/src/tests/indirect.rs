@@ -317,14 +317,15 @@ fn an_executions_tokens_are_a_token_per_slot_word() {
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 pub(crate) mod on_device {
+    use crate::device::lock;
     use crate::indirect::{
         CommandDraw, Commands, Tokens, IDLE_BYTES, LAYOUTS, PART_BYTES, SHAPES, TEMPLATES,
     };
     use crate::memory::{IDLE_AGE_NANOS, IDLE_EVENTS};
     use crate::render::Raster;
     use crate::tests::command::on_device::{
-        each_device, each_device_and_without, each_device_with, open_each_device, pass_events,
-        push_window_128, Options, Without,
+        each_device, each_device_and_without, each_device_with, finished, open_each_device,
+        pass_events, push_window_128, within, Options, Without,
     };
     use crate::tests::compute::on_device::{step, WORDS};
     use crate::tests::draw::on_device::{library, pass, read, run, state, target, Buffers};
@@ -347,6 +348,8 @@ pub(crate) mod on_device {
         VertexBufferLayoutDescriptor, VertexDescriptor,
     };
     use metal2vulkan_devtools::{engine_dir, fixtures_dir};
+    use std::sync::atomic::Ordering;
+    use std::sync::{Arc, Mutex};
     use std::time::{Duration, Instant};
 
     /// The commands the scene's kernel encodes.
@@ -1076,6 +1079,91 @@ pub(crate) mod on_device {
                 "{name}: encoded after the execution"
             );
             println!("{name}: {MANY} commands the CPU encodes draw as their draws direct");
+        });
+    }
+
+    /// The commands the CPU encodes before a command buffer's commit are in their records ahead of
+    /// it, whatever commit on another thread is writing them there: one that took them off the
+    /// device's list and is held before it records them, of a command buffer that uses none of
+    /// them, while the command buffer that executes them is committed. It is held until that second
+    /// commit returned, or waits for it.
+    #[test]
+    fn every_device_draws_the_commands_another_thread_s_commit_is_writing() {
+        let Some(indexed) = library(&engine_dir().join("icb_merged_indexed.ll")) else {
+            return;
+        };
+        each_device(Label::IcbTwoCommits, |name, _, device| {
+            let Some(commands) = commands(name, &device, &descriptor(3, 1), N) else {
+                return;
+            };
+            let functions = ("icb_indexed_vertex", "icb_indexed_fragment");
+            let state = flagged(name, &device, &indexed, functions);
+            let mut buffers = Buffers::new(&device);
+            let s = Scene::new(&device, &mut buffers, &commands);
+            let queue = device.new_command_queue(4).expect("a queue");
+            let none = || queue.command_buffer().expect("a command buffer");
+            // What making the buffer and the scene uploads goes first.
+            run(name, &none());
+            let color = target(
+                &device,
+                PixelFormat::RGBA32Uint,
+                TextureUsage::RENDER_TARGET,
+            );
+            let executes = none();
+            let mut e = ok(name, executes.render_command_encoder(&pass(&color, None)));
+            ok(name, e.set_render_pipeline_state(&state));
+            e.set_cull_mode(CullMode::None);
+            ok(name, e.execute_commands_in_buffer(&commands, 0..N));
+            e.end_encoding();
+            for i in 0..N {
+                encode_on_cpu(name, &commands, &s, i, true);
+            }
+            let encoded = commands.encoded();
+            let (took, taken) = std::sync::mpsc::channel();
+            let (go, held) = std::sync::mpsc::channel::<()>();
+            let held = Mutex::new(held);
+            *lock(&encoded.taken) = Some(Arc::new(move || {
+                took.send(()).expect("the test waits for it");
+                // Let go too by the test's end, a failed one's.
+                let _ = lock(&held).recv();
+            }));
+            let other = none();
+            std::thread::scope(|threads| {
+                let go = go;
+                let first = threads.spawn(|| other.commit());
+                taken.recv().expect("the first commit takes the commands");
+                *lock(&encoded.taken) = None;
+                let (done, second) = std::sync::mpsc::channel();
+                let executes = &executes;
+                threads.spawn(move || {
+                    let committed = executes.commit();
+                    done.send(committed).expect("the test waits for it");
+                });
+                let mut committed = None;
+                within("the second commit, or its wait for the first", || {
+                    committed = second.try_recv().ok();
+                    committed.is_some() || encoded.waited.load(Ordering::SeqCst)
+                });
+                go.send(()).expect("the first commit is held");
+                ok(name, first.join().expect("the first commit"));
+                let second = || second.recv().expect("the second commit");
+                ok(name, committed.unwrap_or_else(second));
+            });
+            for command_buffer in [&other, &executes] {
+                finished(name, command_buffer);
+                assert_eq!(command_buffer.error(), None, "{name}");
+            }
+            let at = (&s, &s.xy, 0);
+            let direct = drawn(name, &device, &state, |e| {
+                for i in 0..N {
+                    direct(name, e, at, i, 4 * i as i32);
+                }
+            });
+            assert_eq!(
+                read(&color, 16),
+                direct,
+                "{name}: the commands encoded before"
+            );
         });
     }
 

@@ -18,14 +18,16 @@ pub(crate) mod on_device {
     use crate::tests::draw::on_device::{
         descriptor, examples, floats, library, read, readable, run, state, Buffers, SIDE,
     };
+    use crate::tests::indirect::on_device::{commands, ok};
     use crate::tests::labels::Label;
     use crate::texture::TextureObject;
     use crate::{
         BufferLayout, ClearColor, CommandQueue, Device, DeviceOptions, DrawKind, Error,
-        ExportHandle, FunctionDescriptor, Gap, IndexClass, Instance, Library, LoadAction,
-        MemoryClass, PixelFormat, PlaneSpec, PrimitiveType, Region, RenderPassDescriptor,
-        RenderPipelineDescriptor, StageSource, SurfaceForm, SurfaceSpec, Texture,
-        TextureDescriptor, TexturePlace, TextureType, TextureUsage,
+        ExportHandle, FunctionDescriptor, Gap, IndexClass, IndirectCommandBufferDescriptor,
+        IndirectCommandType, Instance, Library, LoadAction, MemoryClass, PixelFormat, PlaneSpec,
+        PrimitiveType, Refusal, Region, RenderPassDescriptor, RenderPipelineDescriptor,
+        StageSource, SurfaceForm, SurfaceSpec, Texture, TextureDescriptor, TexturePlace,
+        TextureType, TextureUsage,
     };
     use metal2vulkan_devtools::engine_dir;
 
@@ -509,6 +511,102 @@ pub(crate) mod on_device {
                 );
                 println!("{name}: {draws} draws of {instances} instances exact, {counted:?}");
             }
+        });
+    }
+
+    /// An execution of indirect commands over a range a buffer holds fetches the colour as the draws
+    /// before it left it, as the same commands over a range the CPU gives do, and as Metal orders a
+    /// colour's read after every earlier fragment of the pass: a draw, an execution of one command
+    /// and a draw, each a fetch of the whole target, count three. In the view of a device without
+    /// the attachment feedback loop's extensions, over a target laid in a buffer whose image takes
+    /// no input attachment usage (`Core::linear_inputs_refused`), each fetch reads a copy of the
+    /// colour, which the execution's own draw has to make again: the kernel that counts its
+    /// commands runs between the draw before it and it.
+    #[test]
+    fn an_execution_of_a_held_range_fetches_what_the_draw_before_it_drew() {
+        let fragment = "exf_fetch_count";
+        let Some(mut d) = fetching(fragment, fragment, PixelFormat::RGBA32Uint) else {
+            return;
+        };
+        d.support_indirect_command_buffers = true;
+        let options = || DeviceOptions {
+            without: ATTACHMENT_READ_EXTENSIONS,
+            ..DeviceOptions::default()
+        };
+        each_device_with(Label::FetchHeldRange, options, |name, _, device| {
+            let mut one = IndirectCommandBufferDescriptor::new();
+            one.command_types = IndirectCommandType::DRAW;
+            one.inherit_pipeline_state = true;
+            one.inherit_buffers = true;
+            let Some(commands) = commands(name, &device, &one, 1) else {
+                return;
+            };
+            let command = ok(name, commands.indirect_render_command(0));
+            ok(
+                name,
+                command.draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0),
+            );
+            let state = state(name, &device, &d);
+            let mut buffers = Buffers::new(&device);
+            let whole = [-1.0, -1.0, 3.0, -1.0, -1.0, 3.0];
+            let positions = buffers.of(&device, &floats(&whole));
+            let colors = buffers.of(&device, &floats(&[0.0; 12]));
+            let range = buffers.of(&device, &[0, 1u32].map(u32::to_le_bytes).concat());
+            let format = PixelFormat::RGBA32Uint;
+            let answer = ok(name, device.minimum_linear_texture_alignment(format));
+            let pitch = (u64::from(SIDE) * 16).next_multiple_of(answer.max(1));
+            let (at, bytes) = (65_536, u64::from(SIDE) * pitch + 65_536);
+            let block = ok(name, device.take_block(MemoryClass::Shared, at + bytes));
+            let laid = ok(name, device.new_buffer(block.id, at, bytes, None));
+            let mut t = TextureDescriptor::new(TextureType::Type2D, format, SIDE, SIDE);
+            t.usage = TextureUsage::RENDER_TARGET | TextureUsage::SHADER_READ;
+            t.storage_mode = crate::StorageMode::Shared;
+            ok(name, device.grant_indices(IndexClass::Texture, 4096, 1));
+            let refused = &device.core().linear_inputs_refused;
+            refused.store(true, std::sync::atomic::Ordering::Relaxed);
+            let color = match laid.new_texture_in_place(&t, Some(4096), 0, pitch) {
+                Err(Error::Refused(Refusal::TextureNotInPlace { .. })) => {
+                    println!("SKIPPED: {name}: renders no RGBA32Uint texture in a buffer");
+                    return;
+                }
+                color => ok(name, color),
+            };
+            assert!(!color.takes_input(), "{name}: the input usage was refused");
+            let queue = device.new_command_queue(4).expect("a queue");
+            let counted = |held: bool| {
+                let before = device.counters().metrics().attachment_read_copies;
+                let mut p = RenderPassDescriptor::default();
+                let c = &mut p.color_attachments[0];
+                c.texture = Some(color.clone());
+                c.load_action = LoadAction::Clear;
+                c.clear_color = ClearColor {
+                    red: 0.0,
+                    green: 0.0,
+                    blue: 0.0,
+                    alpha: 1.0,
+                };
+                let command_buffer = queue.command_buffer().expect("a command buffer");
+                let mut e = ok(name, command_buffer.render_command_encoder(&p));
+                ok(name, e.set_vertex_buffer(Some(&positions), 0, 0));
+                ok(name, e.set_vertex_buffer(Some(&colors), 0, 1));
+                ok(name, e.set_render_pipeline_state(&state));
+                ok(name, e.draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0));
+                ok(
+                    name,
+                    match held {
+                        true => e.execute_commands_in_buffer_with_range(&commands, &range, 0),
+                        false => e.execute_commands_in_buffer(&commands, 0..1),
+                    },
+                );
+                ok(name, e.draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0));
+                e.end_encoding();
+                run(name, &command_buffer);
+                let copies = device.counters().metrics().attachment_read_copies - before;
+                assert!(copies > 0, "{name}: no fetch read a copy");
+                read(&color, 16)
+            };
+            assert_eq!(counted(false), counted_texels(3), "{name}: the CPU's range");
+            assert_eq!(counted(true), counted_texels(3), "{name}: a held range");
         });
     }
 

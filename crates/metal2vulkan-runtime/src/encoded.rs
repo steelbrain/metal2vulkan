@@ -58,6 +58,26 @@ pub(crate) struct Encoded {
     /// Whether `buffers` holds one, which a commit looks at without the lock.
     any: AtomicBool,
     buffers: Mutex<BTreeMap<u64, Pending>>,
+    /// For the device tests: called by a commit that took what was set of a buffer, before it
+    /// records it.
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    pub(crate) taken: Mutex<Option<Hook>>,
+    /// For the device tests: a commit waited for another that was writing commands.
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    pub(crate) waited: AtomicBool,
+}
+
+/// What a device test runs at a place of [`Encoded::upload`].
+#[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+pub(crate) type Hook = Arc<dyn Fn() + Send + Sync>;
+
+/// Runs `hook`'s, where a test set one, off its lock.
+#[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+fn at(hook: &Mutex<Option<Hook>>) {
+    let hook = lock(hook).clone();
+    if let Some(hook) = hook {
+        hook();
+    }
 }
 
 impl Encoded {
@@ -115,6 +135,8 @@ impl Encoded {
                 };
                 pending
             };
+            #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+            at(&self.taken);
             pending.record(core)?;
         }
     }
