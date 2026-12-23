@@ -43,7 +43,7 @@ Its limits, measured rather than asserted:
 | committed recordings | 1673 |
 | distinct SDK items the Metal leg reaches, of any status | 817 |
 | of those, reached only where this cannot name the family | 3 |
-| ledger rows (a case whose gap is recorded) | 9775 |
+| ledger rows (a case whose gap is recorded) | 9786 |
 | declared crossings of the option space (pairs put to Metal at once) | 26 |
 | declared crossings that are no pair of it (a boolean or numeric field, or one type in two slots) | 31 |
 
@@ -2165,6 +2165,8 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | case | waiting on |
 |---|---|
 | `a2c-on-1-alpha-50` | The device's own answer (rule 1): alpha-to-coverage at one sample. Metal's covers the pixel only above an alpha of 1/2, so the draw's 0.5 covers nothing and the… |
+| `attached-slices-read` | Known gap of the runtime (`AttachmentReadCause::SharedImage`), on a device without the attachment feedback loop alone: a whole array read beside two of its slic… |
+| `attached-slices-read` | Known gap of the runtime (`AttachmentReadCause::SharedImage`), on a device without the attachment feedback loop alone: a whole array read beside two of its slic… |
 | `border-swizzles-a8unorm` | The device's own answer (rule 1), a known gap of the runtime (its README, Known gaps of textures): a runtime sampler of an opaque-black border, clamp to border … |
 | `border-swizzles-a8unorm` | The device's own answer (rule 1), a known gap of the runtime (its README, Known gaps of textures): a runtime sampler of an opaque-black border, clamp to border … |
 | `border-swizzles-a8unorm` | The device's own answer (rule 1), a known gap of the runtime (its README, Known gaps of textures): a runtime sampler of an opaque-black border, clamp to zero on… |
@@ -11914,6 +11916,15 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `layered-read-beside-fetch` | Known gap of the runtime (`DrawKind::FetchedAttachment`): a fragment function's `[[color(0)]]` in a pass that renders more than one layer. The function reads th… |
 | `layered-read-beside-fetch` | Known gap of the runtime (`DrawKind::FetchedAttachment`): a fragment function's `[[color(0)]]` in a pass that renders more than one layer. The function reads th… |
 | `layered-read-beside-fetch` | Known gap of the runtime (`DrawKind::FetchedAttachment`): a fragment function's `[[color(0)]]` in a pass that renders more than one layer. The function reads th… |
+| `layered-read-whole-images` | Known gap of the runtime (`AttachmentReadCause::LayeredShadow`), on a device without the attachment feedback loop alone: a whole array, cube or 3D texture read … |
+| `layered-read-whole-images` | Known gap of the runtime (`AttachmentReadCause::LayeredShadow`), on a device without the attachment feedback loop alone: a whole array, cube or 3D texture read … |
+| `layered-read-whole-images` | Known gap of the runtime (`AttachmentReadCause::LayeredShadow`), on a device without the attachment feedback loop alone: a whole array, cube or 3D texture read … |
+| `layered-read-whole-images` | Known gap of the runtime (`AttachmentReadCause::LayeredShadow`), on a device without the attachment feedback loop alone: a whole array, cube or 3D texture read … |
+| `layered-read-whole-images` | Known gap of the runtime (`AttachmentReadCause::LayeredShadow`), on a device without the attachment feedback loop alone: a whole array, cube or 3D texture read … |
+| `layered-read-whole-images` | Known gap of the runtime (`AttachmentReadCause::LayeredShadow`), on a device without the attachment feedback loop alone: a whole array, cube or 3D texture read … |
+| `layered-read-whole-images` | Known gap of the runtime (`AttachmentReadCause::LayeredShadow`), on a device without the attachment feedback loop alone: a whole array, cube or 3D texture read … |
+| `layered-read-whole-images` | Known gap of the runtime (`AttachmentReadCause::LayeredShadow`), on a device without the attachment feedback loop alone: a whole array, cube or 3D texture read … |
+| `layered-read-whole-images` | Known gap of the runtime (`AttachmentReadCause::LayeredShadow`), on a device without the attachment feedback loop alone: a whole array, cube or 3D texture read … |
 | `layered-volume-past-depth` | Refusal::AttachmentPlace (its basis, metal-measured): a layered pass whose layers run past a 3D texture's depth, two layers from the last of four planes. Metal'… |
 | `two-plane-usage-rgb8-420-read-write-target` | Metal's API validation refuses the call, and a known gap of the runtime (its README, Known gaps of textures): a texture of a two-plane YCbCr format held as its … |
 | `two-plane-usage-rgb8-420-write-target` | Metal's API validation refuses the call, and a known gap of the runtime (its README, Known gaps of textures): a texture of a two-plane YCbCr format held as its … |
