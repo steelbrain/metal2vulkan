@@ -839,8 +839,10 @@ through buffer arguments it reads at any index.
 
 ### Other compute features
 
-- **Visible functions and recursion.** Linked visible functions, function tables and
-  intersection function tables compile; recursion through visible functions runs on a stack of
+- **Visible functions and recursion.** Linked visible functions and function tables compile. An
+  intersection function table compiles in a stage that links no intersection function, where its
+  entries are empty or Metal's opaque triangle function; an intersection through one in a stage
+  that links an intersection function is refused, `IntersectionFunctionTable`. Recursion through visible functions runs on a stack of
   frames sized by `max_call_stack_depth`. A call that finds the stack full returns zero.
 - **Linked functions: names and constants.** A visible-function reference resolves to the linked
   function whose `LinkedFunction::name` it names: its specialized name where it was made with one
