@@ -3084,3 +3084,106 @@ fn a_swizzle_reads_unchanged_where_each_channel_reads_its_own_value() {
     }
     assert!(checked > PixelFormat::ALL.len(), "{checked}");
 }
+
+/// What Metal reads of each format, by the channels it holds: the formats below red, red and green,
+/// and red, green and blue, `A8Unorm` alpha, a two-plane YCbCr format this crate holds red, green
+/// and blue, and every other one this crate holds for more than copies all four.
+#[test]
+fn a_format_reads_the_channels_it_holds() {
+    use PixelFormat as P;
+    let red = [
+        P::Depth16Unorm,
+        P::Depth32Float,
+        P::Stencil8,
+        P::Depth24UnormStencil8,
+        P::Depth32FloatStencil8,
+        P::X32Stencil8,
+        P::X24Stencil8,
+        P::R8Unorm,
+        P::R8UnormSRGB,
+        P::R8Snorm,
+        P::R8Uint,
+        P::R8Sint,
+        P::R16Unorm,
+        P::R16Snorm,
+        P::R16Uint,
+        P::R16Sint,
+        P::R16Float,
+        P::R32Uint,
+        P::R32Sint,
+        P::R32Float,
+        P::BC4RUnorm,
+        P::BC4RSnorm,
+        P::EACR11Unorm,
+        P::EACR11Snorm,
+        P::R10UnormX6,
+        P::R10UnormX6SRGB,
+        P::R16Bfloat,
+    ];
+    let red_green = [
+        P::RG8Unorm,
+        P::RG8UnormSRGB,
+        P::RG8Snorm,
+        P::RG8Uint,
+        P::RG8Sint,
+        P::RG16Unorm,
+        P::RG16Snorm,
+        P::RG16Uint,
+        P::RG16Sint,
+        P::RG16Float,
+        P::RG32Uint,
+        P::RG32Sint,
+        P::RG32Float,
+        P::BC5RGUnorm,
+        P::BC5RGSnorm,
+        P::EACRG11Unorm,
+        P::EACRG11Snorm,
+        P::RG10UnormX12,
+        P::RG10UnormX12SRGB,
+        P::RG16Bfloat,
+    ];
+    let three = [
+        P::B5G6R5Unorm,
+        P::RG11B10Float,
+        P::RGB9E5Float,
+        P::BGR10XR,
+        P::BGR10XRSRGB,
+        P::BC6HRGBFloat,
+        P::BC6HRGBUfloat,
+        P::PVRTCRGB2BPP,
+        P::PVRTCRGB2BPPSRGB,
+        P::PVRTCRGB4BPP,
+        P::PVRTCRGB4BPPSRGB,
+        P::ETC2RGB8,
+        P::ETC2RGB8SRGB,
+        P::GBGR422,
+        P::BGRG422,
+        P::RGBX8Unorm,
+        P::RGBX8UnormSRGB,
+        P::RGBX8Snorm,
+        P::RGBX8Uint,
+        P::RGBX8Sint,
+        P::RGBX16Uint,
+        P::RGBX16Sint,
+        P::RGBX16Float,
+        P::RGBX32Uint,
+        P::RGBX32Sint,
+        P::RGBX32Float,
+    ];
+    for &pf in PixelFormat::ALL {
+        let held = !matches!(repr(pf), Repr::NotAFormat | Repr::NotImplemented) && !copies_only(pf);
+        let count = match pf {
+            _ if !held => None,
+            P::A8Unorm => {
+                assert_eq!(read_channels(pf), Some([false, false, false, true]));
+                continue;
+            }
+            _ if red.contains(&pf) => Some(1),
+            _ if red_green.contains(&pf) => Some(2),
+            _ if three.contains(&pf) || ycbcr(pf) => Some(3),
+            _ => Some(4),
+        };
+        let want = count.map(|n| std::array::from_fn(|i| i < n));
+        assert_eq!(read_channels(pf), want, "{pf:?}");
+    }
+}

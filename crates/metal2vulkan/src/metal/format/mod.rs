@@ -2339,196 +2339,39 @@ pub fn clear_converted(pf: PixelFormat) -> bool {
 /// The channels Metal reads from a texel of `pf`, `[red, green, blue, alpha]`: those the format
 /// holds, and at every texel, mapped, unmapped, out of bounds or the border, the constant 0 (red,
 /// green, blue) or 1 (alpha) for each it lacks (MSL 4.1 sections 2.9.1 and 6.13). A depth or
-/// stencil format states red alone. `None` for the placeholders `Invalid` and `Unspecialized`, and
-/// for a format this crate holds no texture a function reads of. The match names every format, so a
-/// new one must state its answer.
+/// stencil format states red alone: its missing components are undefined in Metal. `None` for the
+/// placeholders `Invalid` and `Unspecialized`, and for a format this crate holds no texture a
+/// function reads of.
+///
+/// They are the components of the Vulkan format that holds the texels, but where that format holds
+/// more or others: an extended-range format's are its own ([`ExtendedRange::channels`]); an RGBX
+/// and a 4:2:2 format reads alpha 1 everywhere, and so does a two-plane YCbCr one inside its
+/// planes (outside them unmeasured); and Vulkan's PVRTC formats do not tell the three-channel form
+/// apart.
 fn read_channels(pf: PixelFormat) -> Option<[bool; 4]> {
+    use crate::metal::ColorWriteMask as M;
+    use vk::ColorComponentFlags as C;
+    use FormatEmulation as E;
     use PixelFormat as P;
-    const R: [bool; 4] = [true, false, false, false];
-    const RG: [bool; 4] = [true, true, false, false];
     const RGB: [bool; 4] = [true, true, true, false];
-    const RGBA: [bool; 4] = [true; 4];
-    const A: [bool; 4] = [false, false, false, true];
-    Some(match pf {
-        P::Invalid | P::Unspecialized => return None,
-        // Formats of which this crate holds no texture (`repr`'s `NotImplemented`).
-        P::RGBA16FloatXR | P::AnyDepth | P::AnyStencil => return None,
-        formats_named_not_held!() => return None,
-        // Nothing reads one (`copies_only`).
-        formats_held_for_copies!() => return None,
-        // A two-plane YCbCr texture's texels read as RGB with alpha 1; outside them unmeasured.
-        // `None` for the ones of which this crate holds no texture.
-        two_plane_ycbcr!() => return ycbcr(pf).then_some(RGB),
-        P::A8Unorm => A,
-        // A depth or stencil format's missing components are undefined in Metal.
-        P::Depth16Unorm
-        | P::Depth32Float
-        | P::Stencil8
-        | P::Depth24UnormStencil8
-        | P::Depth32FloatStencil8
-        | P::X32Stencil8
-        | P::X24Stencil8 => R,
-        P::R8Unorm
-        | P::R8UnormSRGB
-        | P::R8Snorm
-        | P::R8Uint
-        | P::R8Sint
-        | P::R16Unorm
-        | P::R16Snorm
-        | P::R16Uint
-        | P::R16Sint
-        | P::R16Float
-        | P::R32Uint
-        | P::R32Sint
-        | P::R32Float
-        | P::BC4RUnorm
-        | P::BC4RSnorm
-        | P::EACR11Unorm
-        | P::EACR11Snorm
-        | P::R10UnormX6
-        | P::R10UnormX6SRGB
-        | P::R16Bfloat => R,
-        P::RG8Unorm
-        | P::RG8UnormSRGB
-        | P::RG8Snorm
-        | P::RG8Uint
-        | P::RG8Sint
-        | P::RG16Unorm
-        | P::RG16Snorm
-        | P::RG16Uint
-        | P::RG16Sint
-        | P::RG16Float
-        | P::RG32Uint
-        | P::RG32Sint
-        | P::RG32Float
-        | P::BC5RGUnorm
-        | P::BC5RGSnorm
-        | P::EACRG11Unorm
-        | P::EACRG11Snorm
-        | P::RG10UnormX12
-        | P::RG10UnormX12SRGB
-        | P::RG16Bfloat => RG,
-        // The RGBX formats and the 4:2:2 ones read alpha 1 everywhere.
-        P::B5G6R5Unorm
-        | P::RG11B10Float
-        | P::RGB9E5Float
-        | P::BGR10XR
-        | P::BGR10XRSRGB
-        | P::BC6HRGBFloat
-        | P::BC6HRGBUfloat
-        | P::PVRTCRGB2BPP
-        | P::PVRTCRGB2BPPSRGB
-        | P::PVRTCRGB4BPP
-        | P::PVRTCRGB4BPPSRGB
-        | P::ETC2RGB8
-        | P::ETC2RGB8SRGB
-        | P::GBGR422
-        | P::BGRG422
-        | P::RGBX8Unorm
-        | P::RGBX8UnormSRGB
-        | P::RGBX8Snorm
-        | P::RGBX8Uint
-        | P::RGBX8Sint
-        | P::RGBX16Uint
-        | P::RGBX16Sint
-        | P::RGBX16Float
-        | P::RGBX32Uint
-        | P::RGBX32Sint
-        | P::RGBX32Float => RGB,
-        P::A1BGR5Unorm
-        | P::ABGR4Unorm
-        | P::BGRA4Unorm
-        | P::BGR5A1Unorm
-        | P::RGBA8Unorm
-        | P::RGBA8UnormSRGB
-        | P::RGBA8Snorm
-        | P::RGBA8Uint
-        | P::RGBA8Sint
-        | P::BGRA8Unorm
-        | P::BGRA8UnormSRGB
-        | P::RGB10A2Unorm
-        | P::RGB10A2Uint
-        | P::BGR10A2Unorm
-        | P::RGBA16Unorm
-        | P::RGBA16Snorm
-        | P::RGBA16Uint
-        | P::RGBA16Sint
-        | P::RGBA16Float
-        | P::BGRA10XR
-        | P::BGRA10XRSRGB
-        | P::ARGB8Unorm
-        | P::RGB10A82PXR10
-        | P::RGB10A82PXR10SRGB
-        | P::RGB10A2UnormSRGB
-        | P::RGBA32Uint
-        | P::RGBA32Sint
-        | P::RGBA32Float
-        | P::BC1RGBA
-        | P::BC1RGBASRGB
-        | P::BC2RGBA
-        | P::BC2RGBASRGB
-        | P::BC3RGBA
-        | P::BC3RGBASRGB
-        | P::BC7RGBAUnorm
-        | P::BC7RGBAUnormSRGB
-        | P::PVRTCRGBA2BPP
-        | P::PVRTCRGBA2BPPSRGB
-        | P::PVRTCRGBA4BPP
-        | P::PVRTCRGBA4BPPSRGB
-        | P::EACRGBA8
-        | P::EACRGBA8SRGB
-        | P::ETC2RGB8A1
-        | P::ETC2RGB8A1SRGB
-        | P::ASTC4x2SRGB
-        | P::ASTC8x4SRGB
-        | P::ASTC4x2LDR
-        | P::ASTC8x4LDR
-        | P::ASTC4x2HDR
-        | P::ASTC8x4HDR
-        | P::ASTC4x4SRGB
-        | P::ASTC5x4SRGB
-        | P::ASTC5x5SRGB
-        | P::ASTC6x5SRGB
-        | P::ASTC6x6SRGB
-        | P::ASTC8x5SRGB
-        | P::ASTC8x6SRGB
-        | P::ASTC8x8SRGB
-        | P::ASTC10x5SRGB
-        | P::ASTC10x6SRGB
-        | P::ASTC10x8SRGB
-        | P::ASTC10x10SRGB
-        | P::ASTC12x10SRGB
-        | P::ASTC12x12SRGB
-        | P::ASTC4x4LDR
-        | P::ASTC5x4LDR
-        | P::ASTC5x5LDR
-        | P::ASTC6x5LDR
-        | P::ASTC6x6LDR
-        | P::ASTC8x5LDR
-        | P::ASTC8x6LDR
-        | P::ASTC8x8LDR
-        | P::ASTC10x5LDR
-        | P::ASTC10x6LDR
-        | P::ASTC10x8LDR
-        | P::ASTC10x10LDR
-        | P::ASTC12x10LDR
-        | P::ASTC12x12LDR
-        | P::ASTC4x4HDR
-        | P::ASTC5x4HDR
-        | P::ASTC5x5HDR
-        | P::ASTC6x5HDR
-        | P::ASTC6x6HDR
-        | P::ASTC8x5HDR
-        | P::ASTC8x6HDR
-        | P::ASTC8x8HDR
-        | P::ASTC10x5HDR
-        | P::ASTC10x6HDR
-        | P::ASTC10x8HDR
-        | P::ASTC10x10HDR
-        | P::ASTC12x10HDR
-        | P::ASTC12x12HDR
-        | P::RGBA16Bfloat => RGBA,
-    })
+    if let Some(form) = ExtendedRange::of(pf).or(ExtendedRange::of_codes(pf)) {
+        let held = form.channels();
+        return Some([M::RED, M::GREEN, M::BLUE, M::ALPHA].map(|c| held.contains(c)));
+    }
+    let Repr::Candidates(_, candidates) = repr(pf) else {
+        return None;
+    };
+    let first = candidates.first()?;
+    let held = first.format.block()?.color_components;
+    match (first.emulation, pf) {
+        (E::CopiesOnly, _) => None,
+        (E::XChannel | E::ChromaPairs | E::YCbCr, _)
+        | (_, P::PVRTCRGB2BPP | P::PVRTCRGB2BPPSRGB | P::PVRTCRGB4BPP | P::PVRTCRGB4BPPSRGB) => {
+            Some(RGB)
+        }
+        _ if held.is_empty() => Some([true, false, false, false]),
+        _ => Some([C::R, C::G, C::B, C::A].map(|c| held.contains(c))),
+    }
 }
 
 /// Whether an out-of-bounds `read` of a texture (or texture buffer) of `pf` reads alpha 1 rather
