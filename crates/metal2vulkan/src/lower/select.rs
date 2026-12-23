@@ -67,7 +67,7 @@ use crate::pipeline::artifact::PrecisionNote;
 use crate::pipeline::facts::RuntimeFact;
 use crate::pipeline::interface::{AccessSet, BufferForm, PushLoc, PushPlacement, Window};
 use crate::pipeline::lower_inputs::LoweringInputs;
-use crate::pipeline::sym::{PushField, SlotRef, Stage};
+use crate::pipeline::sym::{PushField, SlotRef, Stage, VaryingKey};
 use crate::spirv::ids::{DemoteTy, ScalarTy};
 
 /// The per-function lowering inputs: exactly the public projection that is part of the compile key.
@@ -1079,7 +1079,7 @@ pub fn select(
     e: &Entry,
     mp: &MemoryPlan,
     p: &DeviceProfile,
-    (inputs, widest_pin): (&LowerInputs, simd::WidestPin),
+    (inputs, uniform, widest_pin): (&LowerInputs, &BTreeSet<VaryingKey>, simd::WidestPin),
     m: &mut Meter,
 ) -> Result<Plan, Error> {
     let func = e
@@ -1102,6 +1102,10 @@ pub fn select(
         }
     };
     let root_bytes = root_sets.charged();
+    // The user varyings a vertex function writes the same at every vertex of a primitive, which
+    // a fragment function of its pipeline reads flat where it interpolates them.
+    let mut families = FamilyPlans::default();
+    families.stage_io.interface.uniform_outputs = uniform.iter().cloned().collect();
     let cx = SelectCx {
         entry: e,
         body,
@@ -1132,7 +1136,7 @@ pub fn select(
         simd: SimdClass::None,
         tangled: BTreeSet::new(),
         derivatives: BTreeSet::new(),
-        families: FamilyPlans::default(),
+        families,
         shapes: access::local::Shapes::default(),
         root_sets,
         phis: access::phis::PhiFacts::default(),
@@ -1152,14 +1156,6 @@ fn select_entry(
     widest_pin: simd::WidestPin,
     m: &mut Meter,
 ) -> Result<Plan, Error> {
-    // The user varyings a vertex function writes the same at every vertex of a primitive, which
-    // a fragment function of its pipeline reads flat where it interpolates them.
-    if cx.stage == Stage::Vertex {
-        cx.families.stage_io.interface.uniform_outputs =
-            stage_io::uniform_varyings(cx.entry, cx.inputs, m)?
-                .into_iter()
-                .collect();
-    }
     // A vertex or mesh function of a module stating `agx.allow_mismatched_component_counts` as 1,
     // which link reads when a fragment input's component count differs from its output's.
     cx.families.stage_io.interface.mismatched_component_counts =

@@ -409,7 +409,8 @@ fn typed_module_of(
         specialized_bitcode_entry(bitcode, EntryRef::Name(entry), (consts, linked, inputs), m)?;
     let memory = crate::memory::static_root::analyze_memory(&spec, p, m)?;
     let widest = crate::lower::simd::WidestPin::Weighed;
-    let plan = crate::lower::select::select(&spec, &memory, p, (inputs, widest), m)?;
+    let uniform = crate::lower::stage_io::uniform_varyings(&spec, inputs, m)?;
+    let plan = crate::lower::select::select(&spec, &memory, p, (inputs, &uniform, widest), m)?;
     let crate::lower::emit::Emitted { mut module, .. } =
         crate::lower::emit::emit_module(&spec, &plan, m)?;
     crate::spirv::roll::roll_entry(&mut module, m)?;

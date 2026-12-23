@@ -485,6 +485,12 @@ impl State<'_> {
     }
 }
 
+#[cfg(test)]
+thread_local! {
+    /// Tests only: the analyses among a primitive's vertices this thread has run.
+    pub(crate) static PRIMITIVES: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
 impl Uniformity {
     /// The uniformity of the blocks of `e`'s entry body. The returned structure stays charged to
     /// `m` ([`Uniformity::ledger_bytes`]); the analysis' own tables are released.
@@ -502,6 +508,8 @@ impl Uniformity {
         uniform: &[u32],
         m: &mut Meter,
     ) -> Result<Uniformity, Error> {
+        #[cfg(test)]
+        PRIMITIVES.set(PRIMITIVES.get() + 1);
         Uniformity::analyze(e, body, Among::Primitive, None, uniform, m)
     }
 

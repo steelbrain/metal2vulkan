@@ -843,21 +843,54 @@ fn a_lowering_reads_the_ordered_entry_its_object_holds() {
     );
 }
 
+/// The bitcode of the owned `runtime_examples` fixture; `None` where `llvm-as` is missing.
+fn examples() -> Option<Vec<u8>> {
+    let path = metal2vulkan_devtools::fixtures_dir().join("examples/runtime_examples.ll");
+    match llvm_assemble(&path) {
+        Ok(b) => Some(b),
+        Err(AssembleError::Missing(why)) => {
+            eprintln!("SKIPPED: {why}");
+            None
+        }
+        Err(AssembleError::Rejected(why)) => panic!("llvm-as rejected runtime_examples: {why}"),
+    }
+}
+
+/// A creation finds the varyings its vertex function writes alike at every vertex of a primitive
+/// once: its key reads them for the fragment function, and the compile of the vertex function
+/// states them in its interface, from one analysis.
+#[test]
+fn a_creation_finds_its_vertex_functions_uniform_varyings_once() {
+    use crate::lower::simd::uniform::PRIMITIVES;
+    use crate::pipeline::compile::StageEntries;
+    let Some(bc) = examples() else {
+        return;
+    };
+    let lib = Library::from_air(&bc).expect("library");
+    let vertex = FunctionDescriptor::new(lib.function("colored_vertex").expect("vertex"));
+    let fragment = FunctionDescriptor::new(lib.function("sampled_fragment").expect("fragment"));
+    let dev = device("runtime-floor");
+    let mut d = RenderPipelineDescriptor::new(StageSource::Function(vertex.clone()));
+    d.fragment = Some(StageSource::Function(fragment));
+    let color = ColorAttachmentDescriptor::new(metal::PixelFormat::RGBA8Unorm);
+    d.color_attachments[0] = Some(color);
+    let (budget, entries) = (Budget::standard(), StageEntries::new());
+    let before = PRIMITIVES.get();
+    let keys = dev
+        .render_variant_key(&d, &crate::cache::VariantKey::new(), &budget, &entries)
+        .expect("keys");
+    let inputs = keys.vertex_inputs.as_ref().expect("vertex inputs");
+    dev.compile_function_from_entries(&vertex, inputs, &budget, &entries)
+        .expect("the vertex function");
+    assert_eq!(PRIMITIVES.get() - before, 1);
+}
+
 /// The stage words of the owned `runtime_examples` fixture's `colored_vertex` and
 /// `sampled_fragment` (a `half` sample: a texel format class constant) to an RGBA8 and a BGRA8
 /// target on two profiles, each compiled on a fresh device, labelled by profile, format and
 /// stage; `None` where `llvm-as` is missing.
 fn determinism_stage_words() -> Option<Vec<(String, Vec<u32>)>> {
-    let path = metal2vulkan_devtools::fixtures_dir().join("examples/runtime_examples.ll");
-    let bc = match llvm_assemble(&path) {
-        Ok(b) => b,
-        Err(AssembleError::Missing(why)) => {
-            eprintln!("SKIPPED: {why}");
-            return None;
-        }
-        Err(AssembleError::Rejected(why)) => panic!("llvm-as rejected runtime_examples: {why}"),
-    };
-    let lib = Library::from_air(&bc).expect("library");
+    let lib = Library::from_air(&examples()?).expect("library");
     let vertex = lib.function("colored_vertex").expect("vertex");
     let fragment = lib.function("sampled_fragment").expect("fragment");
     let mut out = Vec::new();
