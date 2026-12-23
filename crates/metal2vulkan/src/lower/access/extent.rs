@@ -824,7 +824,8 @@ fn stepped(
         // The counter goes up in steps from its start and stops where it equals the limit.
         IntPredicate::Ne if alone => match (first, literal(cx, b, 0)) {
             (Some(s), Some(e)) => {
-                let s = s + if a == next { by } else { 0 };
+                // A step down is a step up by its two's complement, which wraps.
+                let s = if a == next { s.wrapping_add(by) } else { s };
                 match e.checked_sub(s) {
                     // The first test already leaves the loop.
                     Some(0) => Extent::plain(0),

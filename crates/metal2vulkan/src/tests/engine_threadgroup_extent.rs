@@ -332,6 +332,43 @@ fn an_index_the_ir_does_not_bound_keeps_its_clamp() {
     }
 }
 
+/// Over a region of 256 `float`s: a store at each value of a 64-bit counter down from 10 to 1.
+const DOWN: &str = r#"entry:
+  %o = getelementptr inbounds i32, ptr addrspace(1) %out, i32 %t
+  store i32 %t, ptr addrspace(1) %o, align 4
+  br label %down
+
+down:
+  %i = phi i64 [ 10, %entry ], [ %i1, %down ]
+  %p = getelementptr inbounds float, ptr addrspace(3) %a, i64 %i
+  store float 1.0, ptr addrspace(3) %p, align 4
+  %i1 = add i64 %i, -1
+  %low = icmp eq i64 %i1, 0
+  br i1 %low, label %done, label %down
+
+done:
+  ret void
+"#;
+
+/// A 64-bit counter's step down is 2^64 - 1 as an unsigned word, whose sum with the start wraps:
+/// the kernel translates on every profile, and its store keeps its clamp.
+#[test]
+fn a_64_bit_counter_that_counts_down_keeps_its_clamp() {
+    let kernel = one_region("tg_down", "float", DOWN, "");
+    let Some(bc) = assemble("tg_down", &kernel) else {
+        return;
+    };
+    for stem in PROFILES {
+        let got = at_lengths(&bc, "tg_down", stem, &[(SpecKey::TgLength(0), 1024)], 0);
+        let want = Held {
+            chains: 1,
+            clamped: 1,
+            selected: 0,
+        };
+        assert_eq!(got, want, "{stem}");
+    }
+}
+
 /// Over a region of 256 `float`s, `%z` word 255 of the output and `%w` its low byte: a store at each
 /// of `t - (z & 15)` where `t` is no less, `z` where it is below 256, `z` where that and another
 /// test hold, and `w - 1` where `w` is not 0; then one at `z` where it is not below 256, one at
