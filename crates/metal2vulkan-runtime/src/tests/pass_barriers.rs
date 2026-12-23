@@ -7,10 +7,11 @@
 //! copies records one barrier between two.
 //!
 //! Every function that records a write outside a pass's rendering is a row of a table that says how
-//! the next barrier learns of it, held against the sources, so a new one cannot be left out. Each
-//! kind whose write no barrier of its own closes is held where it is made too
-//! (`CommandBuffer::orders_memory`): visibility results here, a resolve into a buffer's bytes in
-//! `resolve`, a surface's planes in `linear_planes` and `ycbcr_render`, an execution in `indirect`.
+//! the next barrier learns of it, held against the sources, so a new one cannot be left out; so is
+//! every function that ends a pass's rendering. Each kind whose write no barrier of its own closes
+//! is held where it is made too (`CommandBuffer::orders_memory`): visibility results here, a
+//! resolve into a buffer's bytes in `resolve`, a surface's planes in `linear_planes` and
+//! `ycbcr_render`, an execution in `indirect`.
 //!
 //! The values each order needs are read back on every device: a fresh target read by the next
 //! pass's vertex function, at its first draw and at a later one; a target's bytes read through the
@@ -128,7 +129,7 @@ const WRITES: &[(&str, &str, Ordered)] = &[
     ("render_encoder.rs", "shadow_copies", Ordered::Closed),
     ("render_encoder.rs", "store_converted", Ordered::Marked),
     ("visibility.rs", "write", Ordered::Marked),
-    // The pass's own rendering, which `render_encoder::rendered` notes at its end.
+    // The pass's own rendering: each function that ends one is a row of `ENDS`.
     ("pass.rs", "begin", Ordered::Caller),
     // Copies of textures over buffers, between two barriers of `over::record`.
     ("over.rs", "record_side", Ordered::Caller),
@@ -143,6 +144,22 @@ const WRITES: &[(&str, &str, Ordered)] = &[
     ("contents.rs", "import_samples", Ordered::Caller),
     ("contents.rs", "record_contents", Ordered::Caller),
     ("tiled.rs", "record", Ordered::Caller),
+];
+
+/// Every function of the runtime that ends a pass's rendering, by its file, and what its body
+/// notes the rendering's writes with, for the next barrier: its attachments' and resolves' images,
+/// and memory where a draw wrote some.
+const ENDS: &[(&str, &str, &[&str])] = &[
+    ("render_encoder.rs", "interrupt", &["rendered(building,"]),
+    (
+        "render_encoder.rs",
+        "end",
+        &[
+            "rendered_into(building.unordered(),",
+            "resolved_into(building.unordered(),",
+            "if begun && (self.wrote || !any)",
+        ],
+    ),
 ];
 
 /// The function a source line declares.
@@ -174,10 +191,12 @@ fn writes(line: &str) -> bool {
 }
 
 /// Each function that records a write outside a pass's rendering is one of [`WRITES`], ordered as
-/// its row says: one more, or one whose mark went, fails here.
+/// its row says, and each that ends a pass's rendering one of [`ENDS`], with its notes: one more,
+/// or one whose mark went, fails here.
 #[test]
 fn every_write_outside_a_rendering_is_noted_for_the_next_barrier() {
     let mut found = Vec::new();
+    let mut ends = Vec::new();
     let mut wrong = Vec::new();
     for (path, text) in crate::tests::product_sources() {
         // Windows parts a path's names with a backslash.
@@ -193,6 +212,20 @@ fn every_write_outside_a_rendering_is_noted_for_the_next_barrier() {
         for (n, &(start, name)) in starts.iter().enumerate() {
             let end = starts.get(n + 1).map_or(lines.len(), |next| next.0);
             let body = &lines[start..end];
+            if body.iter().any(|line| line.contains(".pass.end(")) {
+                ends.push((file.clone(), name.to_owned()));
+                let row = (ENDS.iter()).find(|(of, function, _)| *of == file && *function == name);
+                match row {
+                    None => wrong.push(format!("{file}: {name} ends a rendering and is no row")),
+                    Some((.., notes)) => {
+                        for note in *notes {
+                            if !body.iter().any(|line| line.contains(note)) {
+                                wrong.push(format!("{file}: {name} has no `{note}`"));
+                            }
+                        }
+                    }
+                }
+            }
             let at: Vec<usize> = (0..body.len()).filter(|&at| writes(body[at])).collect();
             let (Some(&first), Some(&last)) = (at.first(), at.last()) else {
                 continue;
@@ -224,6 +257,11 @@ fn every_write_outside_a_rendering_is_noted_for_the_next_barrier() {
     for (file, name, _) in WRITES {
         if !found.iter().any(|(f, n)| f == file && n == name) {
             wrong.push(format!("{file}: {name} records no write"));
+        }
+    }
+    for (file, name, _) in ENDS {
+        if !ends.iter().any(|(f, n)| f == file && n == name) {
+            wrong.push(format!("{file}: {name} ends no rendering"));
         }
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));

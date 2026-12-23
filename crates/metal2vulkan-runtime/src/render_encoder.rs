@@ -175,8 +175,8 @@ use crate::memory::BlockId;
 use crate::mesh_draw::{self, Launch, MeshCall, MeshGrid};
 use crate::over::{self, Reached};
 use crate::pass::{
-    layout_barrier, ops, resolving, LoadAction, Pass, RenderPassDescriptor, StandIn, StoreAction,
-    Target, VisibilityResultType, YCbCrTarget,
+    layout_barrier, ops, resolving, LoadAction, Pass, RenderPassDescriptor, Resolve, StandIn,
+    StoreAction, Target, VisibilityResultType, YCbCrTarget,
 };
 use crate::pipeline::{address_word, FieldValue, WordsRun, PUSH_STAGES};
 use crate::record::{memory_barrier, Reach};
@@ -190,6 +190,7 @@ use crate::shadow::{self, Area, Copied, Held, Planned};
 use crate::texture::{
     live_padded_plane, StorageGap, TexelBytes, Texture, TextureInner, TextureObject,
 };
+use crate::unordered::Unordered;
 use crate::visibility::Results;
 use ash::vk;
 use metal2vulkan::bind::{alpha_test_code, tessellation_factor_scale};
@@ -2234,20 +2235,30 @@ fn rendered(building: &mut Building, pass: &Pass, wrote: bool) {
     let mut any = false;
     for t in pass.targets() {
         any = true;
-        if t.stand_in.is_some() || t.ycbcr.is_some() || !t.texture.memory_alone() {
-            return unordered.memory();
-        }
-        unordered.image(t.attachment.image, t.range());
+        rendered_into(unordered, t);
     }
     let resolves = pass.resolving.then(|| pass.resolves());
     for r in resolves.into_iter().flatten() {
-        if r.stand_in.is_some() || r.copy.is_some() || !r.texture.memory_alone() {
-            return unordered.memory();
-        }
-        unordered.image(r.attachment.image, crate::pass::range(&r.attachment));
+        resolved_into(unordered, r);
     }
     if wrote || !any {
         unordered.memory();
+    }
+}
+
+/// [`rendered`]'s note of one attachment.
+fn rendered_into(unordered: &mut Unordered, t: &Target) {
+    match t.stand_in.is_some() || t.ycbcr.is_some() || !t.texture.memory_alone() {
+        true => unordered.memory(),
+        false => unordered.image(t.attachment.image, t.range()),
+    }
+}
+
+/// [`rendered`]'s note of one resolve.
+fn resolved_into(unordered: &mut Unordered, r: &Resolve) {
+    match r.stand_in.is_some() || r.copy.is_some() || !r.texture.memory_alone() {
+        true => unordered.memory(),
+        false => unordered.image(r.attachment.image, crate::pass::range(&r.attachment)),
     }
 }
 
@@ -8253,9 +8264,11 @@ impl RenderCommandEncoder {
         if self.building.is_none() {
             return;
         }
-        let owes = self.pass.clears_any() || self.pass.resolving || self.results.open();
-        if !self.begun && owes && !self.resolve_loaded() {
-            self.rendering();
+        if !self.begun {
+            let owes = self.pass.clears_any() || self.pass.resolving || self.results.open();
+            if owes && !self.resolve_loaded() {
+                self.rendering();
+            }
         }
         // Ending the rendering or resolving the images writes the resolve textures.
         if self.pass.resolving {
@@ -8278,25 +8291,36 @@ impl RenderCommandEncoder {
         let begun = self.begun;
         let stored = |t: &Target| begun && t.ycbcr.as_deref().is_some_and(|y| y.store);
         let mut back = InlineBarriers::new();
-        back.extend(
-            (self.pass.targets())
-                .filter(|t| !t.at_home && (t.moves() || stored(t)))
-                // By image: a two-plane attachment's alpha plane shares its hazard id.
-                .filter(|t| !moved.iter().any(|m| m.image == t.attachment.image))
-                .map(|t| t.barrier(t.layout, t.attachment.home))
-                .chain(
-                    moved
-                        .iter()
-                        .map(|m| layout_barrier(m.image, m.whole, looped, m.home)),
-                )
-                .chain(self.away.back()),
-        );
+        // The same walk notes what the rendering wrote, as `rendered` does. It ends below, and no
+        // barrier is recorded before it does.
+        let mut any = false;
+        for t in self.pass.targets() {
+            any = true;
+            if begun {
+                rendered_into(building.unordered(), t);
+            }
+            // By image: a two-plane attachment's alpha plane shares its hazard id.
+            if !t.at_home
+                && (t.moves() || stored(t))
+                && !moved.iter().any(|m| m.image == t.attachment.image)
+            {
+                back.push(t.barrier(t.layout, t.attachment.home));
+            }
+        }
+        let loops = (moved.iter()).map(|m| layout_barrier(m.image, m.whole, looped, m.home));
+        back.extend(loops.chain(self.away.back()));
         if self.pass.resolving {
-            back.extend(
-                (self.pass.resolves())
-                    .filter(|r| !r.at_home && r.moves())
-                    .map(|r| r.barrier(r.layout, r.attachment.home)),
-            );
+            for r in self.pass.resolves() {
+                if begun {
+                    resolved_into(building.unordered(), r);
+                }
+                if !r.at_home && r.moves() {
+                    back.push(r.barrier(r.layout, r.attachment.home));
+                }
+            }
+        }
+        if begun && (self.wrote || !any) {
+            building.wrote_memory();
         }
         // Each stand-in the pass stores from moves to the transfer source layout, for its copy
         // into the plane: a barrier of the general layout alone under unified image layouts.
@@ -8316,7 +8340,6 @@ impl RenderCommandEncoder {
                 loop_ends(core, &mut building, self.command);
                 self.pass.end(device, self.command);
             }
-            rendered(&mut building, &self.pass, self.wrote);
         }
         self.copy_results(&mut building);
         if self.pass.resolving {
