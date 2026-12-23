@@ -5114,7 +5114,7 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `rotated-planes-store-3-64x16` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, every texture descriptor with framebufferOnly an… |
 | `rotated-planes-store-4-32x32` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, every texture descriptor with framebufferOnly an… |
 | `rotated-planes-store-4-64x16` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, every texture descriptor with framebufferOnly an… |
-| `sample-fills-array-4` | Known gap (rt README, Known gaps of textures): a texture view of another texture type than the casts rt builds is Gap::TextureView, not built. |
+| `sample-fills-array-4` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite a… |
 | `sample-fills-d32-2` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite a… |
 | `sample-fills-rgba16f-2` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite a… |
 | `sample-fills-rgba32f-2` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite a… |
