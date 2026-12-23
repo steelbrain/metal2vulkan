@@ -21,15 +21,26 @@ fn indexes_offset_uses_by_stage_and_slot() {
             binding,
             index,
             stride: BindingStride::Static(16),
+            mask: u64::from(binding) & 3,
         }),
         &[(FRAGMENT, 3, Access::Read), (VERTEX, 4, Access::Write)],
     );
-    assert!(matches!(layout.uses(VERTEX, 4), [OffsetUse::Vertex(0)]));
+    assert!(matches!(
+        layout.uses(VERTEX, 4),
+        [OffsetUse::Vertex {
+            binding: 0,
+            mask: 3
+        }]
+    ));
     let vertex = layout.uses(VERTEX, 3);
     assert_eq!(vertex.len(), 2);
-    assert!(vertex
-        .iter()
-        .any(|used| matches!(used, OffsetUse::Vertex(1))));
+    assert!(vertex.iter().any(|used| matches!(
+        used,
+        OffsetUse::Vertex {
+            binding: 1,
+            mask: 1
+        }
+    )));
     assert!(vertex
         .iter()
         .any(|used| matches!(used, OffsetUse::Bounds(12))));

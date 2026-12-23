@@ -467,10 +467,13 @@ impl Facts {
             binding,
             index,
             stride,
+            mask,
         } in &draws.bindings
         {
             let (buffer, offset) = match tables[VERTEX].buffers.get(index as usize) {
-                Some(Bound::Buffer { buffer, offset, .. }) => vertex_range(index, buffer, *offset)?,
+                Some(Bound::Buffer { buffer, offset, .. }) => {
+                    vertex_range(index, buffer, (*offset, mask))?
+                }
                 Some(Bound::Bytes(placed, ..)) => (placed.buffer, placed.offset),
                 Some(Bound::Empty) | None => {
                     return Err(Error::Refused(Refusal::NoBufferAtIndex { index }))
@@ -735,10 +738,12 @@ impl ShadowRead {
     }
 }
 
+/// The Vulkan buffer and offset fixed-function vertex input fetches vertex buffer `index` at:
+/// `buffer` from `offset`, rounded down to the binding's alignment (`mask`, [`DrawBinding::mask`]).
 fn vertex_range(
     index: u32,
     buffer: &Arc<BufferInner>,
-    offset: u64,
+    (offset, mask): (u64, u64),
 ) -> Result<(vk::Buffer, u64), Error> {
     if offset >= buffer.length() {
         return Err(Error::Refused(Refusal::VertexBufferOffset {
@@ -748,7 +753,7 @@ fn vertex_range(
         }));
     }
     let (reached, at) = buffer.device_range();
-    Ok((reached, at + offset))
+    Ok((reached, (at + offset) & !mask))
 }
 
 fn update_offset(bound: &mut u64, offset: u64, dirty: &mut u32, slot: usize) {
@@ -1069,10 +1074,10 @@ fn update_offsets(
                         push[at..at + 8].copy_from_slice(&table.bounds(slot));
                         last.pushes(at, 8);
                     }
-                    OffsetUse::Vertex(binding) => {
+                    OffsetUse::Vertex { binding, mask } => {
                         let (buffer, at) = match held {
                             Bound::Buffer { buffer, offset, .. } => {
-                                match vertex_range(slot, buffer, *offset) {
+                                match vertex_range(slot, buffer, (*offset, mask)) {
                                     Ok(range) => range,
                                     Err(_) => return false,
                                 }

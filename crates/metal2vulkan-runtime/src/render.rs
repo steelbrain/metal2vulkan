@@ -267,9 +267,16 @@ pub(crate) enum DrawPlace {
 /// The push fields and fixed-function bindings that depend on a buffer slot's offset.
 #[derive(Clone, Copy)]
 pub(crate) enum OffsetUse {
-    Address { at: usize, mask: u64 },
+    Address {
+        at: usize,
+        mask: u64,
+    },
     Bounds(usize),
-    Vertex(usize),
+    /// The vertex binding of this place in the content's, and its [`DrawBinding::mask`].
+    Vertex {
+        binding: usize,
+        mask: u64,
+    },
 }
 
 const OFFSET_SLOTS: usize = TABLES * BUFFER_SLOTS as usize;
@@ -306,12 +313,13 @@ impl OffsetLayout {
                 };
                 (slot < BUFFER_SLOTS).then_some((Self::index(table, slot), used))
             })
-            .chain(bindings.iter().enumerate().filter_map(
-                |(binding, &DrawBinding { index: slot, .. })| {
-                    (slot < BUFFER_SLOTS)
-                        .then_some((Self::index(VERTEX, slot), OffsetUse::Vertex(binding)))
-                },
-            ))
+            .chain(bindings.iter().enumerate().filter_map(|(binding, bound)| {
+                let mask = bound.mask;
+                (bound.index < BUFFER_SLOTS).then_some((
+                    Self::index(VERTEX, bound.index),
+                    OffsetUse::Vertex { binding, mask },
+                ))
+            }))
             .collect();
         uses.sort_unstable_by_key(|&(slot, _)| slot);
         let mut starts = [0; OFFSET_SLOTS + 1];
@@ -464,6 +472,11 @@ pub(crate) struct DrawBinding {
     pub(crate) index: u32,
     /// Its stride.
     pub(crate) stride: BindingStride,
+    /// The largest component size of an attribute it holds (of the whole format for a packed one),
+    /// less 1: Vulkan's vertex input fetches at no address off it, and a draw rounds the bind's
+    /// address down to it, as an Apple M3 Max does (the conformance suite's
+    /// `vertex-offset-misaligned`).
+    pub(crate) mask: u64,
 }
 
 /// Where a fixed-function vertex binding's stride comes from.
@@ -2293,13 +2306,17 @@ fn draws(
         return Err(draw_input(DrawInputCause::PushBytes));
     }
     let bindings = (pipeline.vertex_input.bindings.iter())
-        .map(|binding| DrawBinding {
-            binding: binding.binding,
-            index: binding.buffer_index,
-            stride: match binding.stride {
-                VertexStride::Static(stride) => BindingStride::Static(stride),
-                VertexStride::PerBind => per_bind(pipeline, binding.binding),
-            },
+        .map(|binding| {
+            let (alignment, end) = attributes(pipeline, binding.binding);
+            DrawBinding {
+                binding: binding.binding,
+                index: binding.buffer_index,
+                stride: match binding.stride {
+                    VertexStride::Static(stride) => BindingStride::Static(stride),
+                    VertexStride::PerBind => BindingStride::PerBind { alignment, end },
+                },
+                mask: u64::from(alignment) - 1,
+            }
         })
         .collect::<Vec<_>>();
     let divided = (pipeline.vertex_input.bindings.iter()).any(|binding| binding.divisor != 1);
@@ -2401,9 +2418,9 @@ fn draws(
     Ok((draws, (numbered, constexprs)))
 }
 
-/// The stride source of `pipeline`'s fixed-function vertex binding `binding`, whose stride is set
-/// per bind: the largest vertex alignment of the attributes it holds, and where they end.
-fn per_bind(pipeline: &RenderPipeline, binding: u32) -> BindingStride {
+/// The largest vertex alignment, 1 at least, of the attributes `pipeline`'s fixed-function vertex
+/// binding `binding` holds, and where they end.
+fn attributes(pipeline: &RenderPipeline, binding: u32) -> (u32, u32) {
     let (mut alignment, mut end) = (1, 0);
     for attribute in (pipeline.vertex_input.attributes.iter()).filter(|a| a.binding == binding) {
         // Every fixed-function format has a block and a vertex alignment: link takes no other.
@@ -2415,7 +2432,7 @@ fn per_bind(pipeline: &RenderPipeline, binding: u32) -> BindingStride {
         alignment = alignment.max(aligned);
         end = end.max(attribute.offset.saturating_add(size));
     }
-    BindingStride::PerBind { alignment, end }
+    (alignment, end)
 }
 
 /// What the descriptor asks that the runtime does not build. Its tessellation state is not

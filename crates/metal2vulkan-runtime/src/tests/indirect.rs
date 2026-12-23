@@ -302,6 +302,7 @@ fn an_executions_tokens_are_a_token_per_slot_word() {
         binding: 0,
         index: 0,
         stride: BindingStride::Static(4),
+        mask: 3,
     });
     assert_eq!(
         tokens(&bound, bind(layout), CommandDraw::Indexed).err(),

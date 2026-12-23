@@ -7592,7 +7592,12 @@ cache is answered compile-required on both.
     buffers): Metal reads the bytes such a stride reaches (`vertex-stride-*-misaligned`: strides
     1, 2 and 6 of a `uint`), and at `MTLAttributeStrideStatic` the element at the bind offset and
     zeros past it (`vertex-stride-*-static`). The first such draw of a content makes its twin at
-    encode; every other draw takes none and pays nothing.
+    encode; every other draw takes none and pays nothing. A bind offset that is not a multiple of a
+    component's size, which Vulkan's vertex input does not fetch at either and on which Metal's
+    documents are silent, is rounded down to one, as an M3 Max rounds it for each attribute
+    (`vertex-offset-misaligned`: components of 4, 2 and 1 bytes at a stride of 4); a layout of
+    several component sizes is rounded to its largest, and a fetch in the shader reads the bytes
+    at the offset itself.
 - The translator refuses these at creation, with `Error::Translation` naming what it needs:
   - a per-instance step rate above 1 on a device without the step rates, or past its
     `maxVertexAttribDivisor` (`VertexStepRate`, naming `vertexAttributeInstanceRateDivisor` or

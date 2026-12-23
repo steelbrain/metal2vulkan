@@ -117,7 +117,7 @@ pub(crate) fn vk_scaled_vertex_format(format: VertexFormat) -> Option<vk::Format
 /// in `format` ("Vertex Input Address Calculation", `VUID-vkCmdDraw-format-10389`/`-10390`): the
 /// [`vk::FormatBlock::vertex_alignment`] of its Vulkan format, the component size or the whole
 /// word of a packed format. It is the one alignment table: link pulls a static layout it does not
-/// divide, and the binder checks bind offsets and per-bind strides against the same blocks.
+/// divide, and the binder rounds a bind's offset and checks per-bind strides by the same blocks.
 pub fn vertex_alignment(format: VertexFormat) -> Result<u32, Error> {
     let f = vk_vertex_format(format)?;
     f.block().and_then(|b| b.vertex_alignment()).ok_or_else(|| {
