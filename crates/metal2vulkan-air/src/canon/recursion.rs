@@ -101,6 +101,7 @@ use crate::graph::{Graph, Sccs};
 use super::devirt::{declare, FunctionWords};
 use super::inline;
 use super::link::{Candidate, Stubs};
+use super::live::Named;
 use super::rewrite::{filled, hold, invariant, scoped};
 
 /// The frames of a stack at `maxCallStackDepth` `k`, the activations it holds: Metal's stack, `k`
@@ -291,40 +292,6 @@ fn graph_node(
     Ok(n)
 }
 
-/// Push to `found` each defined function whose address constant `c` holds, itself or among its
-/// elements and operands (for a stub's or a dynamic-library import's, what a call to it calls:
-/// [`Stubs::target`]), and each stub declaration no linked function resolves whose address it holds (its address has a word too), reading each
-/// constant once (`seen`). Each push is charged to `held`.
-fn addressed(
-    parts: &ModuleParts,
-    stubs: &Stubs,
-    c: ConstId,
-    (seen, found): (&mut BTreeSet<ConstId>, &mut Vec<FuncId>),
-    m: &mut Meter,
-    held: &mut usize,
-) -> Result<(), Error> {
-    let mut work = vec![c];
-    while let Some(c) = work.pop() {
-        m.tick(1)?;
-        if !seen.insert(c) {
-            continue;
-        }
-        hold(m, held, std::mem::size_of::<ConstId>() * 3)?;
-        let Some(k) = parts.consts.get(c) else {
-            continue;
-        };
-        if let Const::FuncAddr(f) = k.value {
-            let def = stubs.target(f);
-            if parts.funcs.get(def).is_some_and(|d| d.body.is_some()) || stubs.get(def).is_some() {
-                hold(m, held, std::mem::size_of::<FuncId>())?;
-                found.push(def);
-            }
-        }
-        work.extend(k.value.children().iter().copied());
-    }
-    Ok(())
-}
-
 /// What [`prepare`] found: the recursion, if any, and the words of the functions whose address
 /// is taken.
 pub(super) struct Prepared {
@@ -394,13 +361,12 @@ fn prepare_in(
     let mut taken_stubs: BTreeSet<FuncId> = BTreeSet::new();
     let mut indirect: BTreeSet<TypeId> = BTreeSet::new();
     let mut through: Vec<(u32, TypeId)> = Vec::new();
-    let mut seen_consts: BTreeSet<ConstId> = BTreeSet::new();
+    // The functions whose address a body takes as a value (a call's callee is no value).
+    let mut named = Named::new(parts, m, held)?;
     let mut next = 0usize;
     while let Some(&f) = g.funcs.get(next) {
         let at = u32::try_from(next).map_err(|_| invariant("call graph"))?;
         let mut out = Vec::new();
-        // The functions whose address the body takes as a value (a call's callee is no value).
-        let mut found = Vec::new();
         // The taken functions a call through a pointer may now reach, nodes with no edge yet.
         let mut targets = Vec::new();
         let body = parts
@@ -410,22 +376,18 @@ fn prepare_in(
             .ok_or_else(|| invariant("a reached function without a body"))?;
         for inst in body.insts.values() {
             m.tick(1)?;
-            let mut failed = None;
+            let mut read = Ok(());
             let mut operand = |v: Value| {
-                if let (Value::Const(c), None) = (v, &failed) {
-                    let at = (&mut seen_consts, &mut found);
-                    if let Err(e) = addressed(parts, stubs, c, at, m, held) {
-                        failed = Some(e);
-                    }
+                if let (Value::Const(c), true) = (v, read.is_ok()) {
+                    named.name(c);
+                    read = named.read(parts, stubs, m);
                 }
             };
             match &inst.kind {
                 InstKind::Call(call) => call.args.iter().copied().for_each(&mut operand),
                 kind => kind.for_each_value(&mut operand),
             }
-            if let Some(e) = failed {
-                return Err(e);
-            }
+            read?;
             let InstKind::Call(call) = &inst.kind else {
                 continue;
             };
@@ -451,10 +413,12 @@ fn prepare_in(
                 _ => {}
             }
         }
-        for h in found {
+        for h in named.funcs.drain(..) {
             if parts.funcs.get(h).is_none_or(|f| f.body.is_none()) {
-                hold(m, held, std::mem::size_of::<FuncId>() * 2)?;
-                taken_stubs.insert(h);
+                if stubs.get(h).is_some() {
+                    hold(m, held, std::mem::size_of::<FuncId>() * 2)?;
+                    taken_stubs.insert(h);
+                }
                 continue;
             }
             if !taken_any.insert(h) {
@@ -480,6 +444,7 @@ fn prepare_in(
         }
         next += 1;
     }
+    named.charge(m, held)?;
     // Each call through a pointer that is no constant may call each function of its type whose
     // address is taken.
     for (at, ty) in through {

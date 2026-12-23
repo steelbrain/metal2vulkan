@@ -1388,3 +1388,28 @@ fn a_difference_no_adapter_passes_is_not_implemented() {
         assert_eq!(u.symbol, Some(DiagName::new("f")), "{what}: {u}");
     }
 }
+
+/// The search for the functions whose address a body takes reads a constant once, however many
+/// instructions name it: a thousand uses of one constant are one more work unit than a thousand
+/// of a parameter.
+#[test]
+fn a_constant_named_again_is_not_read_again() {
+    let work = |constant: bool| {
+        let mut m = ModuleBuilder::new();
+        let i32t = m.int(32);
+        let fty = m.fn_ty(i32t, &[i32t]);
+        let three = m.const_int(i32t, 3);
+        let mut f = m.define("k", fty);
+        let mut v = arg(0);
+        for _ in 0..1000 {
+            v = f.bin(BinOp::Add, v, if constant { three } else { arg(0) });
+        }
+        f.ret(Some(v));
+        let func = f.finish();
+        let mut parts = m.finish().unwrap().into_parts();
+        let m = &mut meter();
+        super::recursion::prepare(&mut parts, &Stubs::default(), func, (&[], 1), 1, m).unwrap();
+        m.work()
+    };
+    assert_eq!(work(true) - work(false), 1);
+}

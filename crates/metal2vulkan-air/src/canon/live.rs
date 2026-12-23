@@ -54,11 +54,8 @@ impl Calls {
             start: Vec::new(),
             to: Vec::new(),
         };
-        let mut named = Named {
-            seen: filled(m, held, parts.consts.len(), false)?,
-            work: Vec::new(),
-            funcs: roots,
-        };
+        let mut named = Named::new(parts, m, held)?;
+        named.funcs = roots;
         for g in parts.globals.values() {
             m.tick(1)?;
             g.init.iter().for_each(|&c| named.name(c));
@@ -80,7 +77,9 @@ impl Calls {
             }
         }
         calls.start.push(ids(calls.to.len())?);
-        let roots = named.functions(parts, stubs, m, held)?;
+        named.read(parts, stubs, m)?;
+        named.charge(m, held)?;
+        let roots = named.funcs;
         m.grow(&mut calls.to, roots.len())?;
         calls.to.extend(roots);
         calls.start.push(ids(calls.to.len())?);
@@ -97,30 +96,36 @@ impl Calls {
 }
 
 /// The functions constants name.
-struct Named {
+pub(super) struct Named {
     /// Per constant: whether it was named.
     seen: Vec<bool>,
     /// The named constants not read yet.
     work: Vec<ConstId>,
-    funcs: Vec<FuncId>,
+    /// The functions the constants read so far hold the address of: of a stub's or a
+    /// dynamic-library import's, what a call to it calls ([`Stubs::target`]).
+    pub funcs: Vec<FuncId>,
 }
 
 impl Named {
-    fn name(&mut self, c: ConstId) {
+    pub fn new(parts: &ModuleParts, m: &mut Meter, held: &mut usize) -> Result<Named, Error> {
+        Ok(Named {
+            seen: filled(m, held, parts.consts.len(), false)?,
+            work: Vec::new(),
+            funcs: Vec::new(),
+        })
+    }
+
+    /// Name constant `c`: read once, however often it is named.
+    pub fn name(&mut self, c: ConstId) {
         if let Some(slot) = self.seen.get_mut(c.index()).filter(|s| !**s) {
             *slot = true;
             self.work.push(c);
         }
     }
 
-    /// Every function the named constants hold the address of, and those named from the start.
-    fn functions(
-        mut self,
-        parts: &ModuleParts,
-        stubs: &Stubs,
-        m: &mut Meter,
-        held: &mut usize,
-    ) -> Result<Vec<FuncId>, Error> {
+    /// Read the constants named since the last read, with their elements and operands: each
+    /// function one holds the address of joins `funcs`.
+    pub fn read(&mut self, parts: &ModuleParts, stubs: &Stubs, m: &mut Meter) -> Result<(), Error> {
         while let Some(c) = self.work.pop() {
             m.tick(1)?;
             let Some(k) = parts.consts.get(c) else {
@@ -131,14 +136,18 @@ impl Named {
             }
             k.value.children().iter().for_each(|&c| self.name(c));
         }
-        // Each constant is listed once at most, each function by one constant.
+        Ok(())
+    }
+
+    /// Charge what the lists take: each constant is listed once at most, each function by one
+    /// constant.
+    pub fn charge(&self, m: &mut Meter, held: &mut usize) -> Result<(), Error> {
         hold(
             m,
             held,
             self.work.capacity() * std::mem::size_of::<ConstId>()
                 + self.funcs.capacity() * std::mem::size_of::<FuncId>(),
-        )?;
-        Ok(self.funcs)
+        )
     }
 }
 
