@@ -305,7 +305,7 @@ pub(super) fn constant_field_load(
     }
 }
 
-/// The most member types [`integers_only`] visits.
+/// The most member types [`integers_only`] and [`numbers_only`] visit.
 const MEMBERS: u32 = 1 << 12;
 
 /// Whether SCCP reads a field of `global` as its initializer's: a global of the constant address
@@ -321,6 +321,17 @@ fn sccp_readable(global: &Global) -> bool {
 /// or struct of such (no float, pointer or opaque member). A type of more than [`MEMBERS`] members
 /// to visit is taken as not, which only leaves its loads unread.
 pub(super) fn integers_only(types: &TypeTable, ty: TypeId) -> bool {
+    every_scalar(types, ty, |t| matches!(t, Type::Int(_)))
+}
+
+/// Whether a value of type `ty` holds only integers and floats: no pointer or opaque member. A type
+/// of more than [`MEMBERS`] members to visit is taken as not.
+pub(super) fn numbers_only(types: &TypeTable, ty: TypeId) -> bool {
+    every_scalar(types, ty, |t| matches!(t, Type::Int(_)) || t.is_float())
+}
+
+/// Whether `ty` is a type `scalar` accepts, or a vector, array or struct of such.
+fn every_scalar(types: &TypeTable, ty: TypeId, scalar: impl Fn(&Type) -> bool) -> bool {
     // A walk with its own stack: nothing caps how deeply aggregate types nest, and a struct's
     // fields may share a type, so the visits are counted.
     let mut stack = vec![ty];
@@ -331,9 +342,9 @@ pub(super) fn integers_only(types: &TypeTable, ty: TypeId) -> bool {
             return false;
         }
         match types.get(t) {
-            Some(Type::Int(_)) => {}
             Some(Type::Vector { elem, .. } | Type::Array { elem, .. }) => stack.push(*elem),
             Some(Type::Struct { fields, .. }) => stack.extend_from_slice(fields),
+            Some(t) if scalar(t) => {}
             _ => return false,
         }
     }

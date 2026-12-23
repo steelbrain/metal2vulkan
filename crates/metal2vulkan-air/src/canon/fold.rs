@@ -27,9 +27,23 @@ use crate::intrinsics::LlvmIntOp;
 use crate::ir::{BinOp, CastOp, Const, ConstId, ConstTable, Constant, FloatPredicate};
 use crate::ir::{IntPredicate, Type, TypeId, TypeTable};
 
+use super::const_loads;
+
 /// The most elements a fold expands a `zeroinitializer`/`undef` aggregate into. Larger aggregates
 /// are left unfolded (a precision limit, never a semantic one).
 const EXPAND_LIMIT: u64 = 4096;
+
+/// What an operation that only places parts (`insertelement`, `insertvalue`, `shufflevector`) makes
+/// of constants and undefined values ([`Folder::parts`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Parts {
+    /// No part of the result has a value.
+    Undefined,
+    /// The result, each part of an undefined operand in it zero.
+    Known(ConstId),
+    /// Not folded.
+    Unfolded,
+}
 
 /// Folds over one module's types and constants.
 pub(super) struct Folder<'a> {
@@ -736,16 +750,33 @@ impl Folder<'_> {
         }
     }
 
-    /// Whether no part of `c` is `undef` or `poison`. The worklist and visited set are charged
-    /// as they grow and released on return.
+    /// Whether no part of `c` is `undef` or `poison`.
     pub fn fully_defined(&self, c: ConstId, m: &mut Meter) -> Result<bool, Error> {
+        let undefined = |v: &Const| matches!(v, Const::Undef | Const::Poison);
+        self.has(c, undefined, m).map(|found| !found)
+    }
+
+    /// Whether `c` or a constant it is made of is one `wanted` names. The worklist and visited set
+    /// are charged as they grow and released on return.
+    fn has(
+        &self,
+        c: ConstId,
+        wanted: impl Fn(&Const) -> bool,
+        m: &mut Meter,
+    ) -> Result<bool, Error> {
         let mut held = 0usize;
-        let r = self.walk_defined(c, m, &mut held);
+        let r = self.walk(c, wanted, m, &mut held);
         m.release(held);
         r
     }
 
-    fn walk_defined(&self, c: ConstId, m: &mut Meter, held: &mut usize) -> Result<bool, Error> {
+    fn walk(
+        &self,
+        c: ConstId,
+        wanted: impl Fn(&Const) -> bool,
+        m: &mut Meter,
+        held: &mut usize,
+    ) -> Result<bool, Error> {
         let mut stack = vec![c];
         let mut seen = std::collections::HashSet::new();
         // Each constant is pushed per parent edge and remembered once.
@@ -755,18 +786,52 @@ impl Folder<'_> {
             if !seen.insert(k) {
                 continue;
             }
-            match self.value(k) {
-                Some(Const::Undef | Const::Poison) | None => return Ok(false),
-                Some(v) => {
-                    let children = v.children();
-                    let bytes = entry.saturating_mul(children.len().max(1));
-                    m.charge(bytes)?;
-                    *held = held.saturating_add(bytes);
-                    stack.extend_from_slice(children);
-                }
+            let Some(v) = self.value(k).filter(|v| !wanted(v)) else {
+                return Ok(true);
+            };
+            let children = v.children();
+            let bytes = entry.saturating_mul(children.len().max(1));
+            m.charge(bytes)?;
+            *held = held.saturating_add(bytes);
+            stack.extend_from_slice(children);
+        }
+        Ok(false)
+    }
+
+    /// `fold` of the operands `ops` of an operation that only places parts, each its constant, or
+    /// its type where it is undefined. An undefined operand leaves only the parts it fills
+    /// undefined, and those are zero where another part has a value; where none has, the result is
+    /// undefined whole. So is one an undefined operand of a type that holds a pointer goes into:
+    /// an undefined value is no address, and a null one would be read through.
+    pub fn parts(
+        &mut self,
+        ops: &[Result<ConstId, TypeId>],
+        m: &mut Meter,
+        fold: impl Fn(&mut Self, &[ConstId], &mut Meter) -> Result<Option<ConstId>, Error>,
+    ) -> Result<Parts, Error> {
+        for &op in ops {
+            if op.is_err_and(|ty| !const_loads::numbers_only(self.types, ty)) {
+                return Ok(Parts::Undefined);
             }
         }
-        Ok(true)
+        let filled = |f: &mut Self, value: Const, m: &mut Meter| {
+            let mut consts = Vec::with_capacity(ops.len());
+            for &op in ops {
+                consts.push(match op {
+                    Ok(c) => c,
+                    Err(ty) => f.mk(ty, value.clone(), m)?,
+                });
+            }
+            fold(f, &consts, m)
+        };
+        let Some(marked) = filled(self, Const::Undef, m)? else {
+            return Ok(Parts::Unfolded);
+        };
+        let defined = |v: &Const| !matches!(v, Const::Undef | Const::Poison | Const::Aggregate(_));
+        if !self.has(marked, defined, m)? {
+            return Ok(Parts::Undefined);
+        }
+        Ok(filled(self, Const::Null, m)?.map_or(Parts::Unfolded, Parts::Known))
     }
 
     /// Run one fold, then return the ledger bytes its temporary lists held.
