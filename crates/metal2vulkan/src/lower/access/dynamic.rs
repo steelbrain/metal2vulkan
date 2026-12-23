@@ -486,8 +486,8 @@ fn pointer_leaf(
 }
 
 /// A static-root load (or, `write`, store) of `leaf` through `ptr` (the access family's
-/// `Access`), a speculative load where `speculative`: checked as at an offset that is not a
-/// translation-time constant.
+/// `Access`), a speculative load where `speculative`: placed as every static-root access is
+/// (`access::place_targets`).
 fn static_access(
     cx: &mut SelectCx<'_>,
     ptr: Value,
@@ -496,21 +496,9 @@ fn static_access(
     m: &mut Meter,
 ) -> Result<Access, Error> {
     let (targets, null) = static_roots(cx, ptr, m)?;
-    let constant = super::fixed_offset(cx, ptr);
-    let fixed = constant && !speculative;
-    for t in &targets {
-        let plan = cx
-            .memory
-            .slots
-            .get(t.slot)
-            .ok_or_else(|| cx.invariant("a target names a missing slot"))?;
-        let slot = plan.slot;
-        cx.push.insert(PushField::SlotBindOffset(slot));
-        super::note_variable(cx, slot, fixed, !write);
-        if !constant {
-            super::note_indexed(cx, slot);
-        }
-    }
+    let at = super::constant_offset(cx, ptr);
+    let reach = super::leaf_reach(cx.profile, &leaf);
+    super::place_targets(cx, &targets, (write, at, speculative), reach)?;
     Ok(Access {
         ptr: operand(cx, ptr)?,
         value: None,
