@@ -17,13 +17,14 @@
 mod on_device {
     use crate::memory::{IDLE_AGE_NANOS, IDLE_EVENTS, QUIET_NANOS};
     use crate::tests::command::on_device::{
-        each_device, finished, pass_events, shared_event, within, PATIENCE,
+        each_device, finished, pass_events, shared_event, stocked, within, Stocked, PATIENCE,
     };
     use crate::tests::labels::Label;
     use crate::{
         Block, BlockId, Device, Gauges, HostBytes, MemoryClass, Metrics, PixelFormat, Region,
         StorageMode, Texture, TextureDescriptor, TextureType, TextureUsage,
     };
+    use std::sync::atomic::Ordering;
     use std::sync::mpsc;
     use std::thread;
     use std::time::Instant;
@@ -468,6 +469,55 @@ mod on_device {
         });
     }
 
+    /// The tests' own hold of the pool with a wholly free unit of each class ([`stocked`]) finds
+    /// both where a wait for them with the clock running finds neither: on a device gone quiet
+    /// with no block held, whose units the block-maker thread gave back, and after a make of the
+    /// next Shared unit that failed.
+    #[test]
+    fn every_device_is_stocked_again_once_quiet_and_past_a_failed_make() {
+        each_device(Label::IdleStocked, |name, _, device| {
+            let core = device.core();
+            let pool = &core.pool;
+            let clock = pool.hold_idle_clock();
+            clock.advance(QUIET_NANOS);
+            assert_eq!(
+                CLASSES.map(|class| pool.stocked(class)),
+                [false; 2],
+                "{name}: quiet, with no block held"
+            );
+            drop(clock);
+            let held = stocked(core);
+            assert_eq!(
+                CLASSES.map(|class| pool.stocked(class)),
+                [true; 2],
+                "{name}: stocked past the quiet"
+            );
+            core.fail_shared.store(u32::MAX, Ordering::Relaxed);
+            drop(held);
+            let unit = take(
+                name,
+                &device,
+                MemoryClass::Shared,
+                MemoryClass::Shared.block_len(),
+            );
+            pool.await_pass();
+            assert!(
+                pool.failed(MemoryClass::Shared) && !pool.stocked(MemoryClass::Shared),
+                "{name}: the next Shared unit's make failed"
+            );
+            core.fail_shared.store(0, Ordering::Relaxed);
+            let held = stocked(core);
+            assert_eq!(
+                CLASSES.map(|class| pool.stocked(class)),
+                [true; 2],
+                "{name}: stocked past the failed make"
+            );
+            drop(held);
+            device.release_block(unit).expect("a release");
+            println!("idle: {name}: stocked again once quiet, and past a failed make");
+        });
+    }
+
     /// The quiet time runs from the device's last event, however late the block-maker thread
     /// first looks at it: a pass of the thread is held at the test gate in the idle rule's window
     /// (`crate::memory::Pool::gate_window`), as a free ask has it weigh a long Private allocation
@@ -482,12 +532,10 @@ mod on_device {
             let core = device.core();
             let pool = &core.pool;
             let queue = device.new_command_queue(1).expect("a queue");
-            pool.await_internals();
-            within("a wholly free unit in each class", || {
-                pool.stocked(MemoryClass::Private) && pool.stocked(MemoryClass::Shared)
-            });
-            let _ahead = pool.hold_ahead();
-            let clock = pool.hold_idle_clock();
+            let Stocked {
+                clock,
+                ahead: _ahead,
+            } = stocked(core);
             let held = clock.at();
             take_and_give_back(name, &device, LONG);
             let (arrived, at_gate) = mpsc::channel();
@@ -611,13 +659,8 @@ mod on_device {
             let pool = &core.pool;
             let counters = device.counters();
             let unit = MemoryClass::Shared.block_len();
-            pool.await_internals();
             let held = CLASSES.map(|class| take(name, &device, class, MIB));
-            within("a wholly free unit in each class", || {
-                CLASSES.iter().all(|&class| pool.stocked(class))
-            });
-            let ahead = pool.hold_ahead();
-            let clock = pool.hold_idle_clock();
+            let Stocked { clock, ahead } = stocked(core);
             clock.advance(QUIET_NANOS);
             assert!(pool.is_quiet(), "{name}: quiet at the quiet time");
             let quiet = counters.gauges();

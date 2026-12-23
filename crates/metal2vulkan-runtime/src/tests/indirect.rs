@@ -325,10 +325,10 @@ pub(crate) mod on_device {
     };
     use crate::memory::{IDLE_AGE_NANOS, IDLE_EVENTS};
     use crate::render::Raster;
-    use crate::tests::allocation_retries::{holds, idle, settle};
+    use crate::tests::allocation_retries::{holds, idle};
     use crate::tests::command::on_device::{
         each_device, each_device_and_without, each_device_with, finished, open_each_device,
-        pass_events, push_window_128, within, Options, Without,
+        pass_events, push_window_128, stocked, within, Options, Without,
     };
     use crate::tests::compute::on_device::{step, WORDS};
     use crate::tests::draw::on_device::{library, pass, read, run, state, target, Buffers};
@@ -3902,11 +3902,9 @@ pub(crate) mod on_device {
                 }
             });
             let core = device.core();
-            settle(&device);
             // The makes ahead of need held: the execution alone meets the stand-in. The idle clock
             // held: the idle allocation stays idle until then.
-            let _ahead = core.pool.hold_ahead();
-            let _clock = core.pool.hold_idle_clock();
+            let _stocked = stocked(core);
             let unit = MemoryClass::Private.block_len();
             let allocation = idle(name, &device, MemoryClass::Private, 2 * unit);
             let counters = device.counters();

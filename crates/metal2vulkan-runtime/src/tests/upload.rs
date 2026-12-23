@@ -42,8 +42,8 @@ mod on_device {
     use crate::staging::{At, BAND_LEN, REGIONS, REGION_LEN};
     use crate::submit::{HOMES_PRUNE, UPLOAD_BYTES, UPLOAD_ENTRIES};
     use crate::tests::command::on_device::{
-        behind_busy, each_device, each_device_in_both_forms, finished, within, Busy, Resume,
-        PATIENCE,
+        behind_busy, each_device, each_device_in_both_forms, finished, stocked, within, Busy,
+        Resume, PATIENCE,
     };
     use crate::tests::devices_of_the_cfgs_kind;
     use crate::tests::labels::Label;
@@ -92,9 +92,7 @@ mod on_device {
             let core = device.core();
             let counters = device.counters();
             // The pool's first allocations, which the device's making makes.
-            wait_until("a wholly free unit in each class", || {
-                core.pool.stocked(MemoryClass::Private) && core.pool.stocked(MemoryClass::Shared)
-            });
+            let clock = stocked(core).clock;
             device
                 .grant_indices(IndexClass::Texture, 4096, 8)
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
@@ -108,6 +106,7 @@ mod on_device {
             wait_until("the next Private allocation", || {
                 core.pool.stocked(MemoryClass::Private) && counters.gauges().textures == 0
             });
+            drop(clock);
             // The allocations in use: the idle ones are the pool's, kept for its window. A texture
             // made while earlier ones are still being freed can take a second texture block, which
             // goes back to the pool once empty and stays there idle. Counted in the pool, not from

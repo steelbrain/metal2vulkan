@@ -56,10 +56,9 @@ fn the_granule_is_the_sparse_alignment_where_the_sparse_buffer_takes_every_coher
 #[cfg(all(target_os = "linux", any(m2v_gpu, m2v_cpu_icd)))]
 mod on_device {
     use crate::buffer::BufferObject;
-    use crate::tests::allocation_retries::settle;
     use crate::tests::argument_tier::on_device::{library, read_texture_through, state};
     use crate::tests::command::on_device::{
-        each_device, finished, on_each_device, shared_event, PATIENCE,
+        each_device, finished, on_each_device, shared_event, stocked, PATIENCE,
     };
     use crate::tests::compute::on_device::{add, WORDS};
     use crate::tests::import::on_device::{import_whole, memfd, releasing, udmabuf, wait_until};
@@ -348,7 +347,7 @@ mod on_device {
             let core = device.core();
             let (pool, counters) = (&core.pool, device.counters());
             let sparse = (core.imports.sparse.as_ref()).expect("the sparse binding of the granule");
-            settle(&device);
+            drop(stocked(core));
             let _grant = (device.grant_indices(IndexClass::Texture, 1, 1))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             let mut d = TextureDescriptor::new(TextureType::Type2D, PixelFormat::RGBA32Float, 1, 1);
@@ -461,7 +460,7 @@ mod on_device {
             };
             let core = device.core();
             let sparse = (core.imports.sparse.as_ref()).expect("the sparse binding of the granule");
-            settle(&device);
+            drop(stocked(core));
             let third = parts.split_off(4);
             let second = parts.split_off(2);
             let counters = device.counters();

@@ -55,7 +55,7 @@
 
 use crate::memory::{Internal, Pool, IDLE_AGE_NANOS};
 use crate::submit_calls::SubmitCalls;
-use crate::tests::command::on_device::{each_device, finished, within, PATIENCE};
+use crate::tests::command::on_device::{each_device, finished, stocked, within, PATIENCE};
 use crate::tests::labels::Label;
 use crate::{
     AllocationId, Block, CommandBuffer, CommandBufferStatus, Device, Error, Limit, MemoryClass,
@@ -67,16 +67,6 @@ use std::sync::atomic::Ordering::{Relaxed, SeqCst};
 use std::sync::mpsc;
 use std::thread;
 use std::time::{Duration, Instant};
-
-/// Waits until the device made its internals and holds a wholly free unit of each class, so the
-/// block-maker thread makes nothing while the test runs.
-pub(crate) fn settle(device: &Device) {
-    let core = device.core();
-    core.pool.await_internals();
-    within("a wholly free unit in each class", || {
-        core.pool.stocked(MemoryClass::Private) && core.pool.stocked(MemoryClass::Shared)
-    });
-}
 
 /// Takes a block of `class` and `len` bytes, longer than a unit, so an allocation of its own, and
 /// gives it back: the allocation is idle, and the idle rule weighs it. Its number.
@@ -159,12 +149,10 @@ fn release(name: &str, device: &Device, block: Block) {
 fn a_private_allocation_out_of_memory_frees_an_idle_one_and_goes_on_its_retry() {
     each_device(Label::AllocationRetryPrivate, |name, _, device| {
         let core = device.core();
-        settle(&device);
-        let unit = MemoryClass::Private.block_len();
         // The makes ahead of need held: the take alone meets the stand-in.
-        let _ahead = core.pool.hold_ahead();
+        let _stocked = stocked(core);
+        let unit = MemoryClass::Private.block_len();
         // The idle clock held: the idle allocation stays idle until the take, however late.
-        let _clock = core.pool.hold_idle_clock();
         let allocation = idle(name, &device, MemoryClass::Private, 2 * unit);
         let before = device.counters().metrics();
         core.fail_private.store(1, Relaxed);
@@ -210,9 +198,8 @@ fn a_private_allocation_out_of_memory_frees_an_idle_one_and_goes_on_its_retry() 
 fn an_allocation_out_of_memory_with_nothing_idle_spills_or_fails_as_before() {
     each_device(Label::AllocationRetryNoneIdle, |name, _, device| {
         let core = device.core();
-        settle(&device);
         // The makes ahead of need held: the takes alone meet the stand-ins.
-        let _ahead = core.pool.hold_ahead();
+        let _stocked = stocked(core);
         let before = device.counters().metrics();
         core.fail_shared.store(1, Relaxed);
         let shared = device.take_block(MemoryClass::Shared, 2 * MemoryClass::Shared.block_len());
@@ -267,12 +254,10 @@ fn an_allocation_out_of_memory_with_nothing_idle_spills_or_fails_as_before() {
 fn a_shared_allocation_out_of_memory_frees_an_idle_one_and_goes_on_its_retry() {
     each_device(Label::AllocationRetryShared, |name, _, device| {
         let core = device.core();
-        settle(&device);
-        let unit = MemoryClass::Shared.block_len();
         // The makes ahead of need held: the take alone meets the stand-in.
-        let _ahead = core.pool.hold_ahead();
+        let _stocked = stocked(core);
+        let unit = MemoryClass::Shared.block_len();
         // The idle clock held: the idle allocation stays idle until the take, however late.
-        let _clock = core.pool.hold_idle_clock();
         let allocation = idle(name, &device, MemoryClass::Shared, 2 * unit);
         late();
         let age = device.counters().gauges().shared_idle_age_nanos;
@@ -321,12 +306,10 @@ fn a_shared_allocation_out_of_memory_frees_an_idle_one_and_goes_on_its_retry() {
 fn a_fill_past_capacity_ends_in_the_allocations_error() {
     each_device(Label::AllocationRetryFill, |name, _, device| {
         let core = device.core();
-        settle(&device);
-        let unit = MemoryClass::Shared.block_len();
         // The makes ahead of need held: the fill alone meets the stand-in.
-        let _ahead = core.pool.hold_ahead();
+        let _stocked = stocked(core);
+        let unit = MemoryClass::Shared.block_len();
         // The idle clock held: both idle allocations stay idle until the fill, however late.
-        let _clock = core.pool.hold_idle_clock();
         idle(name, &device, MemoryClass::Shared, 4 * unit);
         let fit = idle(name, &device, MemoryClass::Shared, 2 * unit);
         let before = device.counters().metrics();
@@ -374,16 +357,14 @@ fn a_fill_past_capacity_ends_in_the_allocations_error() {
 fn an_allocation_at_the_device_s_count_goes_once_an_idle_one_is_freed() {
     each_device(Label::AllocationRetryCount, |name, _, device| {
         let core = device.core();
-        settle(&device);
+        // The makes ahead of need held: the take alone meets the count.
+        let _stocked = stocked(core);
         let unit = MemoryClass::Private.block_len();
         let live = || {
             let blocks = device.counters().gauges().blocks;
             u32::try_from(blocks).expect("a count of allocations")
         };
-        // The makes ahead of need held: the take alone meets the count.
-        let _ahead = core.pool.hold_ahead();
         // The idle clock held: the idle allocation stays idle until the take, however late.
-        let _clock = core.pool.hold_idle_clock();
         let allocation = idle(name, &device, MemoryClass::Private, 2 * unit);
         let before = device.counters().metrics();
         core.allocation_cap.store(live(), Relaxed);
@@ -439,7 +420,7 @@ fn an_allocation_at_the_device_s_count_goes_once_an_idle_one_is_freed() {
 fn the_block_maker_s_make_out_of_memory_frees_an_idle_one_in_its_own_pass() {
     each_device(Label::AllocationRetryMaker, |name, _, device| {
         let core = device.core();
-        settle(&device);
+        let _clock = stocked(core).clock;
         let unit = MemoryClass::Private.block_len();
         let reserve: Vec<AllocationId> = (core.pool.allocations(MemoryClass::Private).iter())
             .filter(|&&(_, len, live, _)| len == unit && live == 0)
@@ -447,7 +428,6 @@ fn the_block_maker_s_make_out_of_memory_frees_an_idle_one_in_its_own_pass() {
             .collect();
         // The idle clock held: the idle allocation stays idle until the block-maker thread's make,
         // however late.
-        let _clock = core.pool.hold_idle_clock();
         let allocation = idle(name, &device, MemoryClass::Private, 2 * unit);
         let before = device.counters().metrics();
         core.fail_private.store(1, Relaxed);
@@ -525,12 +505,10 @@ impl Drop for HeldFrees<'_> {
 fn a_shared_allocation_out_of_memory_goes_on_its_retry_while_the_block_maker_is_late() {
     each_device(Label::AllocationRetryLateMaker, |name, _, device| {
         let core = device.core();
-        settle(&device);
-        let unit = MemoryClass::Shared.block_len();
         // The makes ahead of need held: the take alone meets the stand-in.
-        let _ahead = core.pool.hold_ahead();
+        let _stocked = stocked(core);
+        let unit = MemoryClass::Shared.block_len();
         // The idle clock held: the idle allocation stays idle until the take, however late.
-        let _clock = core.pool.hold_idle_clock();
         let allocation = idle(name, &device, MemoryClass::Shared, 2 * unit);
         let before = device.counters().metrics();
         let frees = HeldFrees::new(&core.submit_calls);
@@ -582,12 +560,10 @@ fn an_ask_made_while_the_block_maker_s_pass_has_the_lock_dropped_is_answered_at_
     each_device(Label::AllocationRetryAskInWindow, |name, _, device| {
         let core = device.core();
         let pool = &core.pool;
-        settle(&device);
-        let unit = MemoryClass::Shared.block_len();
         // The makes ahead of need held: nothing but the asks and the take moves the pool.
-        let _ahead = pool.hold_ahead();
+        let _stocked = stocked(core);
+        let unit = MemoryClass::Shared.block_len();
         // The idle clock held: the idle allocation is due only to an ask.
-        let _clock = pool.hold_idle_clock();
         let allocation = idle(name, &device, MemoryClass::Shared, 2 * unit);
         let (arrived, at_gate) = mpsc::channel();
         let (go, gate) = mpsc::channel::<()>();
@@ -642,12 +618,10 @@ fn a_shared_allocation_out_of_memory_waits_for_a_free_in_flight_and_goes_on_its_
     each_device(Label::AllocationRetryFreeInFlight, |name, _, device| {
         let core = device.core();
         let pool = &core.pool;
-        settle(&device);
-        let unit = MemoryClass::Shared.block_len();
         // The makes ahead of need held: the take alone meets the stand-in.
-        let _ahead = pool.hold_ahead();
+        let _stocked = stocked(core);
+        let unit = MemoryClass::Shared.block_len();
         // The idle clock held: the idle allocation is due only to the ask.
-        let _clock = pool.hold_idle_clock();
         let allocation = idle(name, &device, MemoryClass::Shared, 2 * unit);
         let before = device.counters().metrics();
         let frees = HeldFrees::new(&core.submit_calls);
@@ -714,10 +688,9 @@ fn a_shared_allocation_out_of_memory_waits_for_a_given_back_free_in_flight() {
         |name, _, device| {
             let core = device.core();
             let pool = &core.pool;
-            settle(&device);
-            let unit = MemoryClass::Shared.block_len();
             // The makes ahead of need held: the take alone meets the stand-in.
-            let _ahead = pool.hold_ahead();
+            let _stocked = stocked(core);
+            let unit = MemoryClass::Shared.block_len();
             let before = device.counters().metrics();
             let frees = HeldFrees::new(&core.submit_calls);
             let vk_device = &core.device;
@@ -811,12 +784,10 @@ fn a_shared_allocation_out_of_memory_retries_after_a_free_ended_before_its_pass(
     each_device(Label::AllocationRetryFreeBeforePass, |name, _, device| {
         let core = device.core();
         let pool = &core.pool;
-        settle(&device);
-        let unit = MemoryClass::Shared.block_len();
         // The makes ahead of need held: the take alone meets the stand-in.
-        let _ahead = pool.hold_ahead();
+        let _stocked = stocked(core);
+        let unit = MemoryClass::Shared.block_len();
         // The idle clock held: the idle allocation is due only to the ask.
-        let _clock = pool.hold_idle_clock();
         let allocation = idle(name, &device, MemoryClass::Shared, 2 * unit);
         let before = device.counters().metrics();
         let frees = HeldFrees::new(&core.submit_calls);
@@ -906,10 +877,8 @@ fn a_stop_made_while_the_block_maker_s_pass_has_the_lock_dropped_ends_the_thread
     each_device(Label::MakerStopInWindow, |name, _, device| {
         let core = device.core();
         let pool = &core.pool;
-        settle(&device);
+        let _stocked = stocked(core);
         let unit = MemoryClass::Shared.block_len();
-        let _ahead = pool.hold_ahead();
-        let _clock = pool.hold_idle_clock();
         let allocation = idle(name, &device, MemoryClass::Shared, 2 * unit);
         let event = device.new_shared_event().expect("a shared event");
         let command_buffer = held(name, &device, &event);
@@ -968,10 +937,8 @@ fn an_internal_asked_while_the_block_maker_s_pass_has_the_lock_dropped_is_made()
         let core = device.core();
         let pool = &core.pool;
         let counters = device.counters();
-        settle(&device);
+        let _stocked = stocked(core);
         let unit = MemoryClass::Shared.block_len();
-        let _ahead = pool.hold_ahead();
-        let _clock = pool.hold_idle_clock();
         let allocation = idle(name, &device, MemoryClass::Shared, 2 * unit);
         let event = device.new_shared_event().expect("a shared event");
         let command_buffer = held(name, &device, &event);
@@ -1022,7 +989,7 @@ fn an_internal_asked_while_the_block_maker_s_pass_has_the_lock_dropped_is_made()
 fn a_quiet_device_s_block_maker_thread_sleeps() {
     each_device(Label::MakerSleepsQuiet, |name, _, device| {
         let pool = &device.core().pool;
-        settle(&device);
+        drop(stocked(device.core()));
         within("the device quiet", || pool.is_quiet());
         pool.await_pass();
         let before = pool.passes_begun();
@@ -1040,11 +1007,9 @@ fn a_quiet_device_s_block_maker_thread_sleeps() {
 /// allocation number. A texture takes an entire long block or an aligned unit.
 fn at_miss(test: Label, class: MemoryClass, site: crate::counters::Site, len: u64, stop: bool) {
     each_device(test, |name, _, device| {
-        settle(&device);
         let core = device.core();
         let pool = &core.pool;
-        let _ahead = pool.hold_ahead();
-        let _clock = pool.hold_idle_clock();
+        let _stocked = stocked(core);
         let take = || pool.take(core, class, len, u64::MAX, site);
         let first = take().expect("the block to give back");
         let before = device.counters().metrics();

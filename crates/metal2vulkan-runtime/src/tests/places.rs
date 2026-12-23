@@ -91,7 +91,7 @@ fn ranges_under_load_never_overlap_and_end_whole() {
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
     use crate::memory::{IDLE_AGE_NANOS, IDLE_EVENTS};
-    use crate::tests::command::on_device::{pass_events, PATIENCE};
+    use crate::tests::command::on_device::{pass_events, stocked, PATIENCE};
     use crate::tests::devices_of_the_cfgs_kind;
     use crate::texture::TextureObject;
     use crate::{
@@ -120,10 +120,8 @@ mod on_device {
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             let core = device.core();
             let counters = device.counters();
-            core.pool.await_internals();
-            wait_until("a wholly free unit in each class", || {
-                core.pool.stocked(MemoryClass::Private) && core.pool.stocked(MemoryClass::Shared)
-            });
+            // The idle clock held until the test moves it on: nothing idle is freed before.
+            let clock = stocked(core).clock;
             let base = counters.gauges().blocks;
             let made = counters.metrics().blocks_made;
             let most = 2 * MemoryClass::Private.block_len() / MIB;
@@ -160,7 +158,6 @@ mod on_device {
 
             // Released: both blocks back to the pool, free ranges of their allocations at once,
             // kept idle while the idle clock is held.
-            let clock = core.pool.hold_idle_clock();
             drop(textures);
             wait_until("the textures freed", || {
                 counters.gauges().textures == 0 && core.places.blocks() == 0

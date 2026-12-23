@@ -169,7 +169,7 @@ fn a_thread_that_makes_nothing_ahead_waits_for_nothing() {
 mod on_device {
     use super::HOLD;
     use crate::memory::{IDLE_AGE_NANOS, IDLE_EVENTS};
-    use crate::tests::command::on_device::{each_device, pass_events, within};
+    use crate::tests::command::on_device::{each_device, pass_events, stocked, within};
     use crate::tests::labels::Label;
     use crate::MemoryClass;
     use std::thread;
@@ -184,12 +184,9 @@ mod on_device {
         each_device(Label::MakerYield, |name, _, device| {
             let core = device.core();
             let counters = device.counters();
-            within("both classes stocked", || {
-                core.pool.stocked(MemoryClass::Shared) && core.pool.stocked(MemoryClass::Private)
-            });
             // The idle clock held: nothing is passed over before the test moves it on, and the
             // device is never quiet, however late this thread runs.
-            let clock = core.pool.hold_idle_clock();
+            let clock = stocked(core).clock;
             let made = counters.metrics();
             // Each class's first unit in the device's making, and the zero source and the ring's
             // first block on the block-maker thread.

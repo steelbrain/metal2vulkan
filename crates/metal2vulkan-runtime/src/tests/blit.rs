@@ -1416,7 +1416,7 @@ fn a_fill_takes_any_range_inside_the_buffer() {
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 pub(crate) mod on_device {
     use crate::tests::command::on_device::{
-        each_device, each_device_in_both_forms, finished, within,
+        each_device, each_device_in_both_forms, finished, stocked, within,
     };
     use crate::tests::labels::Label;
     use crate::{
@@ -3590,10 +3590,7 @@ pub(crate) mod on_device {
     /// class that holds no wholly free unit, which a count of a test's own work must not take
     /// in), and the reaper has made the pipeline cache, which sets its gauge.
     pub(crate) fn settled(device: &Device) {
-        within("a wholly free unit in each class", || {
-            let pool = &device.core().pool;
-            pool.stocked(MemoryClass::Private) && pool.stocked(MemoryClass::Shared)
-        });
+        drop(stocked(device.core()));
         within("the pipeline cache", || device.core().caches.is_seeded());
     }
 

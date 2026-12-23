@@ -27,7 +27,9 @@
 //!   the Shared class sees no take or give-back between its refused make and the one that goes.
 
 use crate::memory::GRANULE;
-use crate::tests::command::on_device::{each_device, each_device_with, within, PATIENCE};
+use crate::tests::command::on_device::{
+    each_device, each_device_with, stocked, within, Stocked, PATIENCE,
+};
 use crate::tests::labels::Label;
 use crate::{Block, Device, DeviceOptions, Error, Gauges, Limit, MemoryClass};
 use std::sync::atomic::Ordering::Relaxed;
@@ -45,19 +47,17 @@ fn limited() -> DeviceOptions {
     }
 }
 
-/// Waits until the device made its internals and holds a wholly free unit of each class, then
-/// has the block-maker thread free every idle allocation but the reserves, so a refused call's own
-/// free of idle memory finds none of the charge to give back.
-fn settle(name: &str, device: &Device) {
+/// Holds the pool with a wholly free unit of each class ([`stocked`]), then has the block-maker
+/// thread free every idle allocation but the reserves, so a refused call's own free of idle memory
+/// finds none of the charge to give back.
+fn settle<'a>(name: &str, device: &'a Device) -> Stocked<'a> {
     let core = device.core();
-    core.pool.await_internals();
-    within("a wholly free unit in each class", || {
-        core.pool.stocked(MemoryClass::Private) && core.pool.stocked(MemoryClass::Shared)
-    });
+    let stocked = stocked(core);
     assert!(
         core.pool.free_idle_now(Instant::now() + PATIENCE),
         "{name}: the block-maker thread's answer"
     );
+    stocked
 }
 
 /// The charge, checked against the gauges it is the sum of.
@@ -165,10 +165,7 @@ fn free_back(name: &str, device: &Device, blocks: Vec<Block>, held: u64) {
 #[test]
 fn a_shared_take_past_the_host_limit_is_refused_and_one_to_it_is_made() {
     each_device_with(Label::HostLimitShared, limited, |name, _, device| {
-        let core = device.core();
-        settle(name, &device);
-        let _ahead = core.pool.hold_ahead();
-        let _clock = core.pool.hold_idle_clock();
+        let _stocked = settle(name, &device);
         let held = charge(name, &device);
         let room = room(name, held);
         let before = device.counters().gauges();
@@ -197,9 +194,7 @@ fn a_shared_take_past_the_host_limit_is_refused_and_one_to_it_is_made() {
 fn a_spill_past_the_host_limit_is_refused_and_one_to_it_is_made() {
     each_device_with(Label::HostLimitSpill, limited, |name, _, device| {
         let core = device.core();
-        settle(name, &device);
-        let _ahead = core.pool.hold_ahead();
-        let _clock = core.pool.hold_idle_clock();
+        let _stocked = settle(name, &device);
         let held = charge(name, &device);
         let room = room(name, held);
         let before = device.counters().gauges();
@@ -236,10 +231,7 @@ fn a_spill_past_the_host_limit_is_refused_and_one_to_it_is_made() {
 #[test]
 fn with_no_host_limit_a_take_past_where_it_would_stand_is_made() {
     each_device(Label::HostLimitNone, |name, _, device| {
-        let core = device.core();
-        settle(name, &device);
-        let _ahead = core.pool.hold_ahead();
-        let _clock = core.pool.hold_idle_clock();
+        let _stocked = settle(name, &device);
         let held = charge(name, &device);
         let len = room(name, held) + GRANULE;
         let block = take(name, &device, MemoryClass::Shared, len);
@@ -258,10 +250,7 @@ fn with_no_host_limit_a_take_past_where_it_would_stand_is_made() {
 #[test]
 fn the_host_charge_stays_within_the_limit_and_comes_back_once_freed() {
     each_device_with(Label::HostLimitFill, limited, |name, _, device| {
-        let core = device.core();
-        settle(name, &device);
-        let _ahead = core.pool.hold_ahead();
-        let _clock = core.pool.hold_idle_clock();
+        let _stocked = settle(name, &device);
         let held = charge(name, &device);
         let len = 2 * MemoryClass::Shared.block_len();
         let holds = room(name, held) / len;
@@ -319,8 +308,7 @@ fn the_host_charge_stays_within_the_limit_and_comes_back_once_freed() {
 fn a_make_ahead_of_need_the_host_limit_refuses_is_made_once_the_charge_falls() {
     each_device_with(Label::HostLimitAhead, limited, |name, _, device| {
         let core = device.core();
-        settle(name, &device);
-        let _clock = core.pool.hold_idle_clock();
+        let _clock = settle(name, &device).clock;
         let unit = MemoryClass::Shared.block_len();
         let held = charge(name, &device);
         // A block that leaves half a unit under the limit: a spilled Private one on the tests'

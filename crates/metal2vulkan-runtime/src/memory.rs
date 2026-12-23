@@ -2078,6 +2078,15 @@ impl Pool {
         self.lock().failed[class.index()]
     }
 
+    /// For the device tests: has the block-maker thread try again the makes ahead of need that
+    /// failed ([`State::failed`]), as each class's next take or give-back has it do.
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    pub(crate) fn retry_failed(&self) {
+        let mut state = self.lock();
+        state.failed = [false; 2];
+        self.wake(&mut state);
+    }
+
     /// For the device tests: the allocations of both classes with a block in use, counted where
     /// the pool keeps them. An allocation the block-maker thread is making or freeing is not
     /// among them, where the `Blocks` gauge counts it: the gauge rises before the allocation joins

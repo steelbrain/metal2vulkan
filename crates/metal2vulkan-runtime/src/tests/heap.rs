@@ -13,7 +13,7 @@
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
-    use crate::tests::command::on_device::each_device;
+    use crate::tests::command::on_device::{each_device, stocked};
     use crate::tests::labels::Label;
     use crate::texture::TextureObject;
     use crate::{
@@ -42,10 +42,7 @@ mod on_device {
             let counters = device.counters();
             let block = (device.take_block(MemoryClass::Private, MemoryClass::Private.block_len()))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
-            core.pool.await_internals();
-            wait_until("a wholly free unit in each class", || {
-                core.pool.stocked(MemoryClass::Private) && core.pool.stocked(MemoryClass::Shared)
-            });
+            let _stocked = stocked(core);
             let blocks = counters.gauges().blocks;
             let heap = HeapRange {
                 block: block.id,
@@ -172,10 +169,7 @@ mod on_device {
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             // The take left the class no wholly free unit: the block-maker thread makes the next,
             // which the gauge read below must not count.
-            core.pool.await_internals();
-            wait_until("a wholly free unit in each class", || {
-                core.pool.stocked(MemoryClass::Private) && core.pool.stocked(MemoryClass::Shared)
-            });
+            let _stocked = stocked(core);
             let heap = HeapRange {
                 block: block.id,
                 offset: MIB,

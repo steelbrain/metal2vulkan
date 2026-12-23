@@ -243,8 +243,9 @@ fn draws_push_only_words_between_the_first_and_last_change() {
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 pub(crate) mod on_device {
     use crate::buffer::BufferObject;
-    use crate::device::lock;
+    use crate::device::{lock, Core};
     use crate::floor::{buffer_memory_bits, choose, BelowFloor};
+    use crate::memory::{AheadHold, IdleClockHold};
     use crate::submit::{GROUP_RUN, IN_FLIGHT, UNSEEN_JOINS};
     use crate::tests::devices_of_the_cfgs_kind;
     use crate::tests::labels::Label;
@@ -315,6 +316,36 @@ pub(crate) mod on_device {
             assert!(Instant::now() < deadline, "timed out waiting for {what}");
             thread::sleep(Duration::from_millis(1));
         }
+    }
+
+    /// The pool held with a wholly free unit in each class ([`stocked`]), until its holds drop.
+    /// A test that needs the makes ahead of need to go on keeps its `clock` alone.
+    pub(crate) struct Stocked<'a> {
+        /// The idle clock: the device is never quiet, and what becomes idle stays.
+        pub(crate) clock: IdleClockHold<'a>,
+        /// The block-maker thread's makes ahead of need.
+        pub(crate) ahead: AheadHold<'a>,
+    }
+
+    /// Waits until the device made its internals and holds a wholly free unit of each class, and
+    /// holds the pool there, so its allocations move only with the test's own calls.
+    ///
+    /// The idle clock is held first. A device quiet for a second gives back the unit of a class
+    /// that holds no block and makes no other before its next event, so a wait for the units with
+    /// the clock running never ends on a host that runs the test or the block-maker thread a
+    /// second late. A class whose make failed (a card whose memory others hold) gets none before
+    /// its next take, so a failed make is tried again.
+    pub(crate) fn stocked(core: &Core) -> Stocked<'_> {
+        let pool = &core.pool;
+        pool.await_internals();
+        let clock = pool.hold_idle_clock();
+        within("a wholly free unit in each class", || {
+            pool.retry_failed();
+            pool.await_pass();
+            pool.stocked(MemoryClass::Private) && pool.stocked(MemoryClass::Shared)
+        });
+        let ahead = pool.hold_ahead();
+        Stocked { clock, ahead }
     }
 
     /// The matrix's leak records: each kind's live count once the device is gone.

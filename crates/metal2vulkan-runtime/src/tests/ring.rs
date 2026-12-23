@@ -59,7 +59,7 @@ mod on_device {
     use crate::memory::{IDLE_AGE_NANOS, IDLE_EVENTS, QUIET_NANOS};
     use crate::ring::{Writes, CHUNK, SPARE};
     use crate::tests::command::on_device::{
-        each_device, each_device_with, pass_events, within, Release, PATIENCE,
+        each_device, each_device_with, pass_events, stocked, within, Release, PATIENCE,
     };
     use crate::tests::labels::Label;
     use crate::DeviceOptions;
@@ -431,15 +431,14 @@ mod on_device {
     /// (`Metrics::maker_waits`). Without the claim it waits until the free is let go.
     #[test]
     fn a_ring_take_makes_the_block_the_block_maker_thread_has_not_taken_up() {
-        use crate::tests::allocation_retries::{holds, idle, settle, HeldFrees};
+        use crate::tests::allocation_retries::{holds, idle, HeldFrees};
         use crate::MemoryClass;
         use std::time::Instant;
         each_device(Label::RingClaim, |name, _, device| {
             let core = device.core();
             let pool = &core.pool;
             let counters = device.counters();
-            settle(&device);
-            let clock = pool.hold_idle_clock();
+            let clock = stocked(core).clock;
             let unit = MemoryClass::Shared.block_len();
             let allocation = idle(name, &device, MemoryClass::Shared, 2 * unit);
             let (_, free) = chunks(core);

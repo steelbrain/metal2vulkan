@@ -140,7 +140,7 @@ mod on_device {
     use crate::memory::Internal;
     use crate::memory::{IDLE_AGE_NANOS, IDLE_EVENTS};
     use crate::ring::{Writes, CHUNK, SPARE};
-    use crate::tests::command::on_device::{finished, pass_events, PATIENCE};
+    use crate::tests::command::on_device::{finished, pass_events, stocked, Stocked, PATIENCE};
     use crate::tests::compute::on_device::{add, WORDS};
     use crate::tests::devices_of_the_cfgs_kind;
     use crate::tests::labels::Label;
@@ -1666,12 +1666,7 @@ mod on_device {
             let hook = Arc::new(Hook::default());
             let device = device_with(&hook, physical, name);
             let (core, counters) = (device.core(), device.counters());
-            core.pool.await_internals();
-            wait_until("a wholly free unit in each class", || {
-                core.pool.stocked(MemoryClass::Private) && core.pool.stocked(MemoryClass::Shared)
-            });
-            let ahead = core.pool.hold_ahead();
-            let clock = core.pool.hold_idle_clock();
+            let Stocked { clock, ahead } = stocked(core);
             let len = MemoryClass::Shared.block_len() + 1;
             let block = (device.take_block(MemoryClass::Shared, len))
                 .unwrap_or_else(|error| panic!("{name}: a long Shared block: {error}"));

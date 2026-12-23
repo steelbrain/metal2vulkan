@@ -711,6 +711,7 @@ labels! {
     IdleQuietKeepsReserve = "idle_quiet_keeps_reserve",
     IdleQuietReserveBound = "idle_quiet_reserve_bound",
     IdleQuietSeenLate = "idle_quiet_seen_late",
+    IdleStocked = "idle_stocked",
     ImageReadsOutOfRange = "image_reads_out_of_range",
     ImageblockNeverSized = "imageblock_never_sized",
     ImageblockRefusals = "imageblock_refusals",

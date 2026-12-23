@@ -10,7 +10,9 @@ mod on_device {
     use crate::fill::ZEROS;
     use crate::memory::MakerTest;
     use crate::ring::{Writes, CHUNK};
-    use crate::tests::command::on_device::{each_device_in_both_forms_with, within, Resume};
+    use crate::tests::command::on_device::{
+        each_device_in_both_forms_with, stocked, within, Resume,
+    };
     use crate::tests::labels::Label;
     use crate::{
         Device, DeviceOptions, HostBytes, MemoryClass, Metrics, PixelFormat, Region,
@@ -153,10 +155,9 @@ mod on_device {
         // A texture of 24 MiB, past every allocation of the pool, whose texture block's
         // device-local allocation fails: an allocation of its own. A spill of the block into
         // another type the device offers is the texture block's. The failure is set once the
-        // block-maker thread holds a wholly free unit of each class, so no unit it makes takes it.
-        within("a wholly free unit in each class", || {
-            core.pool.stocked(MemoryClass::Private) && core.pool.stocked(MemoryClass::Shared)
-        });
+        // block-maker thread holds a wholly free unit of each class and its makes are held, so no
+        // unit it makes takes it.
+        let still = stocked(core);
         core.fail_private.store(1, Relaxed);
         let before = device.counters().metrics();
         let own = texture(name, device, 2048, 3072);
@@ -166,6 +167,7 @@ mod on_device {
             "{name}: the failure ran"
         );
         let moved = moved(&before, &device.counters().metrics());
+        drop(still);
         let texture_moved = moved.iter().find(|&&(site, ..)| site == "texture");
         assert!(
             texture_moved.is_some_and(|&(_, count, bytes, longest)| count == 1

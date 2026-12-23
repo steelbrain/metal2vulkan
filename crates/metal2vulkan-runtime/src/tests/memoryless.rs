@@ -889,15 +889,14 @@ define <{ <4 x i32> }> @fold_c4(<4 x i32> noundef %0) local_unnamed_addr {
             }
 
             if scratch_is_tr {
-                use crate::tests::allocation_retries::{holds, idle, settle};
+                use crate::tests::allocation_retries::{holds, idle};
+                use crate::tests::command::on_device::stocked;
                 // Fail the transient image's allocation, its first call and its retry, so transient
                 // creation falls back to the pooled path.
-                settle(&device);
-                let _ahead = core.pool.hold_ahead();
+                let _stocked = stocked(core);
                 // An idle Private allocation present, with the idle clock held so it stays idle
                 // until the take: the failed first call frees it inline, so its retry always comes,
                 // whether or not another free lands between the first call and the retry.
-                let _clock = core.pool.hold_idle_clock();
                 let unit = MemoryClass::Private.block_len();
                 let allocation = idle(name, &device, MemoryClass::Private, 2 * unit);
                 let before = device.counters().metrics();

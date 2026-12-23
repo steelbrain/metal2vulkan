@@ -20,7 +20,9 @@
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
     use crate::device::Core;
-    use crate::tests::command::on_device::{each_device, each_device_in_both_forms, finished};
+    use crate::tests::command::on_device::{
+        each_device, each_device_in_both_forms, finished, stocked,
+    };
     use crate::tests::labels::Label;
     use crate::texture::TextureObject;
     use crate::{
@@ -28,8 +30,6 @@ mod on_device {
         PixelFormat, Refusal, Region, RenderPassDescriptor, StorageMode, StoreAction, Texture,
         TextureDescriptor, TexturePlace, TextureType, TextureUsage,
     };
-    use std::thread;
-    use std::time::{Duration, Instant};
 
     const WIDTH: u32 = 100;
     const HEIGHT: u32 = 10;
@@ -83,15 +83,8 @@ mod on_device {
 
     /// The device's live allocations once the block-maker thread has nothing to make (a wholly
     /// free unit in each class), and the texture blocks among them.
-    fn settled(name: &str, core: &Core) -> (u64, usize) {
-        let deadline = Instant::now() + Duration::from_secs(120);
-        while !core.pool.stocked(MemoryClass::Private) || !core.pool.stocked(MemoryClass::Shared) {
-            assert!(
-                Instant::now() < deadline,
-                "{name}: a wholly free unit in each class"
-            );
-            thread::sleep(Duration::from_millis(1));
-        }
+    fn settled(core: &Core) -> (u64, usize) {
+        let _stocked = stocked(core);
         (core.counters.gauges().blocks, core.places.blocks())
     }
 
@@ -168,13 +161,13 @@ mod on_device {
             // Counted with the block-maker thread settled on both sides, so a refill of the
             // ready block the take above used is not the texture's, and a block the texture took
             // from the pool shows as the refill it causes.
-            let (blocks, copied) = (settled(name, core), counters.metrics().bytes_copied);
+            let (blocks, copied) = (settled(core), counters.metrics().bytes_copied);
             assert_eq!(blocks.1, 0, "{name}: no texture block yet");
             let texture = (buffer.new_texture(&d, Some(1), offset, pitch))
                 .unwrap_or_else(|error| panic!("{name}: at {offset}, pitch {pitch}: {error}"));
             assert_eq!(texture.descriptor().storage_mode, StorageMode::Shared);
             assert_eq!(
-                settled(name, core),
+                settled(core),
                 blocks,
                 "{name}: a texture over a buffer allocates nothing"
             );
@@ -225,11 +218,7 @@ mod on_device {
             let plain = (device.new_texture_for_views(&plain_d))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             // The count sees a texture's allocation: a plain texture's.
-            assert_ne!(
-                settled(name, core),
-                blocks,
-                "{name}: a plain texture allocates"
-            );
+            assert_ne!(settled(core), blocks, "{name}: a plain texture allocates");
             let source: Vec<u8> = (0..ROW * u64::from(HEIGHT))
                 .map(|i| (i % 241) as u8 ^ 0x3C)
                 .collect();

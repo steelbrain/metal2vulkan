@@ -30,9 +30,11 @@
 //! `llvm-as` assembles the fixtures; without it the tests skip visibly.
 
 use crate::reaper::Free;
-use crate::tests::allocation_retries::{holds, idle, settle, Nudge};
+use crate::tests::allocation_retries::{holds, idle, Nudge};
 use crate::tests::argument_tier::on_device::{library, read_texture_through, read_through, state};
-use crate::tests::command::on_device::{each_device, finished, shared_event, within, PATIENCE};
+use crate::tests::command::on_device::{
+    each_device, finished, shared_event, stocked, within, PATIENCE,
+};
 use crate::tests::labels::Label;
 use crate::{
     AllocationId, CommandBuffer, CommandQueue, ComputePipelineState, Device, IndexClass,
@@ -138,11 +140,9 @@ fn every_device_keeps_an_allocation_a_take_came_and_went_in_while_its_free_was_w
     each_device(Label::FreeWindowTake, |name, _, device| {
         let read = state(name, &device, &library, "ab_address");
         let pool = &device.core().pool;
-        settle(&device);
+        let _stocked = stocked(device.core());
         let class = MemoryClass::Private;
         let len = 2 * class.block_len();
-        let _ahead = pool.hold_ahead();
-        let _clock = pool.hold_idle_clock();
         let allocation = idle(name, &device, class, len);
         // The class weighed first holds no idle allocation but this one and its reserve, so the
         // pass's step at the gate weighs this one.
@@ -209,11 +209,9 @@ fn every_device_keeps_an_allocation_whose_two_blocks_came_back_at_once_under_rea
     each_device(Label::FreeWindowGiveBacks, |name, _, device| {
         let read = state(name, &device, &library, "ab_address");
         let pool = &device.core().pool;
-        settle(&device);
+        let _stocked = stocked(device.core());
         let class = MemoryClass::Private;
         let unit = class.block_len();
-        let _ahead = pool.hold_ahead();
-        let _clock = pool.hold_idle_clock();
         let take = |len: u64| {
             (device.take_block(class, len)).unwrap_or_else(|error| panic!("{name}: {error}"))
         };
@@ -286,7 +284,7 @@ fn every_device_keeps_an_image_whose_views_mark_crossed_a_commit_under_reaching_
     each_device(Label::FreeWindowMark, |name, _, device| {
         let read = state(name, &device, &library, "ab_read");
         let pool = &device.core().pool;
-        settle(&device);
+        drop(stocked(device.core()));
         let (texture, view, queue) = texture_and_view(name, &device);
         let id = texture.gpu_resource_id().to_bits();
         let event = shared_event(&device);
@@ -366,9 +364,7 @@ fn every_device_returns_a_late_image_before_a_later_commit_finishes() {
         let read = state(name, &device, &library, "ab_address");
         let pool = &device.core().pool;
         let counters = device.counters();
-        settle(&device);
-        let _ahead = pool.hold_ahead();
-        let _clock = pool.hold_idle_clock();
+        let _stocked = stocked(device.core());
         let _textures = device.grant_indices(IndexClass::Texture, 4096, 2).unwrap();
         let _samplers = device.grant_indices(IndexClass::Sampler, 1, 2).unwrap();
         let first = device
@@ -440,7 +436,7 @@ fn every_device_releases_views_after_the_index_taken_from_the_queue() {
     each_device(Label::FreeWindowViews, |name, _, device| {
         let read = state(name, &device, &library, "ab_read");
         let pool = &device.core().pool;
-        settle(&device);
+        drop(stocked(device.core()));
         let (_texture, view, queue) = texture_and_view(name, &device);
         let event = shared_event(&device);
         let _abandon = Abandon(&queue);
