@@ -4391,6 +4391,10 @@ same colour with the larger mantissas.
   reaches one only through that declaration (an argument buffer, with no slot or `use_resource`
   of it) takes no fill. Noting a heap's tiled textures at `use_heap` is not built; Metal's answer
   for such a use is not measured.
+- A texture over a buffer placed in a heap, in an image of its own, takes its copies in a command
+  buffer that names it: a slot, a blit, a render pass or `use_resource`. `use_heap` of its heap names
+  none of them, so a function that reaches such a texture through an argument buffer with that
+  declaration alone reads the texels of its last copy, or undefined ones before the first.
 - A texture over a buffer that shaders write through a view of another format the device stores,
   whose own format it does not store (`PixelFormatView` with `ShaderWrite`, or an 8-bit sRGB
   texture with `ShaderWrite` through its unorm sibling), is copied between the buffer and an image

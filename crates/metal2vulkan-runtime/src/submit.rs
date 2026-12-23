@@ -3026,19 +3026,20 @@ impl WorkState {
                 item.keep(&mut group.handed[part]);
             }
         }
-        // The moves its checks find owed lead it, in its submit info (`crate::alias`).
-        if let Some(part) = &segment.aliased {
-            group.lead(alias::stage(core, &mut pending.gpu.recorder, part));
-        }
-        // So do the fills its tiled textures owe, of those no submission took first: taken now,
-        // after every wait its commands follow, as a segment is staged only once each is met
-        // ([`ready`]), and ahead of its commands (`crate::tiled`).
+        // The fills its tiled textures owe lead it, in its submit info, of those no submission took
+        // first: taken now, after every wait its commands follow, as a segment is staged only once
+        // each is met ([`ready`]), and ahead of its commands (`crate::tiled`).
         if !segment.fills.is_empty() {
             group.lead(tiled::stage(
                 core,
                 &mut pending.gpu.recorder,
                 &segment.fills,
             ));
+        }
+        // So do the moves its checks find owed (`crate::alias`), behind the fills: a move from
+        // undefined may write a heap texture's bytes, and a fill reads a buffer that may share them.
+        if let Some(part) = &segment.aliased {
+            group.lead(alias::stage(core, &mut pending.gpu.recorder, part));
         }
         // Each call recorded with two pipelines is left the one to run, as late as this for a
         // texture made while the segment waited (`crate::either`).
