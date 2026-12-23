@@ -29,6 +29,7 @@
 use crate::device::lock;
 use crate::kept::Uncounted;
 use crate::memory::Block;
+use crate::over::Span;
 use crate::submit::Held;
 use crate::texture::Image;
 use ash::vk;
@@ -116,6 +117,10 @@ pub(crate) struct Aliases {
     /// ([`Surface::wait_for_release`](crate::Surface::wait_for_release)).
     #[cfg(target_os = "linux")]
     pub(crate) release: crate::release::Pending,
+    /// Of a surface in place, the memory its planes lie in, as the copies over buffers track it
+    /// (`crate::over`): its buffer's block, numbered at the surface's make, whole. `None` for the
+    /// copy form and for a surface with no buffer.
+    pub(crate) memory: Option<Span>,
     /// For the device tests: the takes of the set whole under its lock ([`living`](Self::living)).
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     pub(crate) takes: AtomicU64,

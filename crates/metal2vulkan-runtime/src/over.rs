@@ -139,7 +139,8 @@ impl Written {
 /// lives in an image of its own over a buffer, or a buffer, by the memory it lies in.
 #[derive(Clone, Copy)]
 pub(crate) enum Reached<'a> {
-    /// A texture: one in place over a buffer reaches the buffer.
+    /// A texture: one in place over a buffer reaches the buffer, and an exported surface's plane
+    /// in place the surface's.
     Texture(&'a Arc<TextureInner>),
     /// A texture a draw reaches only at slots its rows would serve as they serve a kernel's
     /// (`crate::render_encoder`'s `rows_slots`): as `Texture`, but a copy in it takes at the

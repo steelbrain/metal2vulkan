@@ -1761,6 +1761,8 @@ imports of one payload, which an fd's import allows. The section names aliases t
 import across instances and APIs, and rt takes imports in one instance as those aliases. The
 planes already do so, each on an import of its own. The surface, its planes and their views, and
 its buffer are one resource in rt's ordering of reads and writes, as a heap's resources are. A
+texture the consumer made over the buffer in an image of its own takes its copies in and back
+around a plane's uses as around the buffer's. A
 kernel's write through the buffer is ordered before the next kernel's read through a plane, by
 the global memory barrier rt records between them. A blit copy between the buffer and a plane
 takes the plane's rows at their place in the buffer, and copies as from the source before the

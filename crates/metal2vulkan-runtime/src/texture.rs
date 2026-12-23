@@ -10461,12 +10461,15 @@ pub(crate) trait TextureObject {
         }
     }
 
-    /// Of a texture in place over a buffer, the memory a command reaches through it, as the
-    /// copies over buffers track it (`crate::over`): its buffer's, whole, as for
-    /// [`hazard_id`](Self::hazard_id); `None` for any other texture.
+    /// Of a texture in place over a buffer, or of an exported surface's plane in place, the memory
+    /// a command reaches through it, as the copies over buffers track it (`crate::over`): its
+    /// buffer's, whole, as for [`hazard_id`](Self::hazard_id), or the surface's
+    /// ([`crate::Surface::buffer`]); `None` for any other texture.
     fn in_place_span(&self) -> Option<Span> {
-        let named = self.object().named.as_ref()?;
-        (named.form == Form::InPlace).then(|| named.buffer.span())
+        match &self.object().named {
+            Some(named) => (named.form == Form::InPlace).then(|| named.buffer.span()),
+            None => self.object().image_of()?.aliases()?.memory,
+        }
     }
 
     /// Its id in the compute encoders' hazard sets: its heap's where the consumer placed it in a

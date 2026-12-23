@@ -38,6 +38,7 @@ use crate::export::{Export, ExportHandle};
 use crate::handed::{Aliases, Handed};
 use crate::hazard::HeapId;
 use crate::memory;
+use crate::over::Span;
 use crate::texture::{Backing, SurfaceImage, Texture, TextureDescriptor};
 use crate::times::host_time;
 use ash::vk;
@@ -1249,7 +1250,18 @@ impl Device {
             Err(reason) => return self.copy_form(spec, &plans, multiple, reason),
         };
         let unit = HeapId::unit(core);
-        let aliases = Arc::new(Aliases::default());
+        // The buffer's block takes its number here, so that a write of a plane before the buffer's
+        // making is known as one of its bytes.
+        let tiled = (made.modifier).is_some_and(|modifier| modifier != MOD_LINEAR);
+        let memory = (!tiled).then(|| Span {
+            block: core.pool.own_numbers().0,
+            start: 0,
+            end: made.export.size,
+        });
+        let aliases = Arc::new(Aliases {
+            memory,
+            ..Aliases::default()
+        });
         let mut planes = Vec::with_capacity(count);
         let mut images = made.images.into_iter();
         for (plane, image) in spec.planes.iter().zip(images.by_ref()) {
@@ -2086,6 +2098,10 @@ impl Surface {
         };
         // The buffer aliases the planes' memory: a part hands them over together.
         block.aliases = Some(Arc::clone(&view.aliases));
+        // The planes know its bytes by the number the surface's make took for it.
+        if let Some(memory) = view.aliases.memory {
+            block.memory.id = memory.block;
+        }
         let block = Arc::new(block);
         view.aliases.join(&Handed::Block(Arc::clone(&block)));
         let unit = Some(Arc::clone(&view.unit));
