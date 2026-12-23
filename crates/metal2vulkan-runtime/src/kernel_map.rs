@@ -454,21 +454,22 @@ impl Content {
 /// The device's map of compiled contents.
 pub(crate) struct KernelMap {
     /// Each entry stamped with the host time of its last lookup or keep, which
-    /// [`forget_idle`](Self::forget_idle) reads.
-    map: Mutex<Lru<KernelKey, Content, Instant>>,
+    /// [`forget_idle`](Self::forget_idle) reads. None once the device is torn down
+    /// ([`close`](Self::close)).
+    map: Mutex<Option<Lru<KernelKey, Content, Instant>>>,
 }
 
 impl KernelMap {
     /// An empty map of [`KERNEL_ENTRIES`] entries.
     pub(crate) fn new() -> KernelMap {
         KernelMap {
-            map: Mutex::new(Lru::new(KERNEL_ENTRIES)),
+            map: Mutex::new(Some(Lru::new(KERNEL_ENTRIES))),
         }
     }
 
     /// The compiled kernel of `key`, where the map holds it.
     pub(crate) fn find(&self, key: &KernelKey) -> Option<Arc<Compiled>> {
-        match lock(&self.map).get(key, Instant::now())? {
+        match lock(&self.map).as_mut()?.get(key, Instant::now())? {
             Content::Kernel(compiled) => Some(compiled),
             Content::Render(_) => None,
         }
@@ -476,7 +477,7 @@ impl KernelMap {
 
     /// The compiled render pipeline of `key`, where the map holds it.
     pub(crate) fn find_render(&self, key: &KernelKey) -> Option<Arc<RenderCompiled>> {
-        match lock(&self.map).get(key, Instant::now())? {
+        match lock(&self.map).as_mut()?.get(key, Instant::now())? {
             Content::Render(compiled) => Some(compiled),
             Content::Kernel(_) => None,
         }
@@ -510,11 +511,17 @@ impl KernelMap {
         }
     }
 
+    /// The content the map holds under `key`, `content` kept now where it holds none. Once the
+    /// device is torn down it keeps nothing and `content` is its state's alone: a state holds no
+    /// handle of the device, so the device may be torn down while its `finish_pipeline` makes one.
     fn keep_content(&self, key: KernelKey, content: Content, counters: &Counters) -> Content {
         // What the map lets go is dropped after its lock, as a content's end gives the reaper
         // work.
         let ours = content.at();
-        let (kept, gone) = lock(&self.map).keep(key, content, Instant::now());
+        let (kept, gone) = match &mut *lock(&self.map) {
+            Some(map) => map.keep(key, content, Instant::now()),
+            None => return content,
+        };
         if kept.at() != ours {
             counters.count(Metric::KernelMakesDropped);
         }
@@ -527,9 +534,11 @@ impl KernelMap {
         kept
     }
 
-    /// Forgets every entry, at the device's end.
-    pub(crate) fn clear(&self, counters: &Counters) {
-        let held = lock(&self.map).clear();
+    /// Forgets every entry, at the device's teardown, and keeps none from then on: each holds the
+    /// core, which holds the map, so one kept later would hold both for ever.
+    pub(crate) fn close(&self, counters: &Counters) {
+        let map = lock(&self.map).take();
+        let held = map.map_or_else(Vec::new, |mut map| map.clear());
         for _ in &held {
             counters.fall(Gauge::KernelEntries);
         }
@@ -554,7 +563,10 @@ impl KernelMap {
             Content::Kernel(compiled) => Arc::strong_count(compiled) == 1,
             Content::Render(compiled) => Arc::strong_count(compiled) == 1,
         };
-        let gone = lock(&self.map).forget_unused_since(since, unheld);
+        let gone = match &mut *lock(&self.map) {
+            Some(map) => map.forget_unused_since(since, unheld),
+            None => return 0,
+        };
         for _ in &gone {
             counters.fall(Gauge::KernelEntries);
         }
@@ -566,7 +578,9 @@ impl KernelMap {
     /// For the tests: a map of `cap` entries in place of [`KERNEL_ENTRIES`], set before any state.
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     pub(crate) fn set_cap(&self, cap: usize) {
-        lock(&self.map).cap = cap;
+        if let Some(map) = &mut *lock(&self.map) {
+            map.cap = cap;
+        }
     }
 }
 

@@ -568,6 +568,7 @@ labels! {
     ExtendedContentsAtOnce = "extended_contents_at_once",
     ExtendedContentsFinished = "extended_contents_finished",
     ExtendedContentsRoutes = "extended_contents_routes",
+    ExtendedContentsTornDown = "extended_contents_torn_down",
     ExtendedRangeArgumentBuffer = "extended_range_argument_buffer",
     ExtendedRangeBgrDestination = "extended_range_bgr_destination",
     ExtendedRangeBgraBlend = "extended_range_bgra_blend",

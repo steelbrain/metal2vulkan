@@ -10,6 +10,8 @@
 //!   at a slot, or that may reach one through a handle while one lives, or in a `finish_pipeline`
 //!   after the texture's making, once, whichever thread comes first, and one made while one lives
 //!   takes none;
+//! - one a `finish_pipeline` still makes as the device's last handle goes is its state's alone, so
+//!   the device ends with the state;
 //! - every route reads Metal's values: a kernel's slot, a fragment and a vertex function's, a
 //!   texture bound between two draws of an encoder, an argument buffer, functions the consumer
 //!   compiled, a state for indirect command buffers and a pass that lacks one of the state's
@@ -20,7 +22,7 @@
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
     use crate::counters::Gauge;
-    use crate::tests::command::on_device::each_device;
+    use crate::tests::command::on_device::{each_device, PATIENCE};
     use crate::tests::draw::on_device::{
         descriptor, examples, library, pass, read, run, state, target, Buffers, SIDE,
     };
@@ -29,9 +31,9 @@ mod on_device {
     };
     use crate::tests::labels::Label;
     use crate::{
-        ColorAttachmentDescriptor, Device, DeviceOptions, FunctionDescriptor, IndexClass, Metrics,
-        PixelFormat, PrimitiveType, RenderPipelineDescriptor, RenderPipelineState, ScissorRect,
-        StageSource, Texture, TextureDescriptor, TextureType, TextureUsage,
+        ColorAttachmentDescriptor, Device, DeviceOptions, FunctionDescriptor, Gauges, IndexClass,
+        Metrics, PixelFormat, PrimitiveType, RenderPipelineDescriptor, RenderPipelineState,
+        ScissorRect, StageSource, Texture, TextureDescriptor, TextureType, TextureUsage,
     };
     use metal2vulkan_devtools::fixtures_dir;
     use std::sync::Barrier;
@@ -240,6 +242,51 @@ mod on_device {
                 "{name}: the reads made and waited for no pipeline"
             );
             println!("{name}: 4 second contents, {encoded} of them at a read before the finish");
+        });
+    }
+
+    /// States outlive every handle of the device while a `finish_pipeline` of each, which found a
+    /// `BGR10_XR` texture alive, still makes the state's second content. The test gives that order
+    /// by the count of such textures, raised once the device is torn down: the device's map keeps
+    /// none of the contents, and the device goes with the last state.
+    #[test]
+    fn contents_made_after_the_teardown_go_with_their_states() {
+        let Some(libraries) = Readers::libraries() else {
+            return;
+        };
+        each_device(Label::ExtendedContentsTornDown, |name, instance, device| {
+            let counters = device.counters();
+            let (kernels, draws) = {
+                let _textures = device.grant_indices(IndexClass::Texture, 1, 1).unwrap();
+                let _samplers = device.grant_indices(IndexClass::Sampler, 1, 2).unwrap();
+                let readers = Readers::new(name, &device, &libraries, false);
+                let Readers { kernels, draws, .. } = readers;
+                (kernels, draws)
+            };
+            assert_eq!(device.handles(), 1, "{name}: the test's");
+            let before = counters.metrics();
+            drop(device);
+            counters.rise(Gauge::CodedTextures);
+            for kernel in &kernels {
+                kernel.finish_pipeline().expect("finished");
+            }
+            for draw in &draws {
+                draw.finish_pipeline().expect("finished");
+            }
+            counters.fall(Gauge::CodedTextures);
+            let after = counters.metrics();
+            assert_eq!(made(&before, &after), [4, 0], "{name}: one a state");
+            assert_eq!(
+                counters.gauges().kernel_entries,
+                0,
+                "{name}: kept past the teardown, each holding the device"
+            );
+            drop((kernels, draws));
+            assert!(
+                instance.wait_until_devices_torn_down(PATIENCE),
+                "{name}: gone with its last state"
+            );
+            assert_eq!(counters.gauges(), Gauges::default(), "{name}");
         });
     }
 

@@ -2468,8 +2468,8 @@ impl Drop for Shared {
                 .collect();
             drop(blocks);
             // The map's kernels hold the core: a kernel no state holds goes now, its modules and
-            // pipelines freed with the core.
-            core.kernels.clear(&core.counters);
+            // pipelines freed with the core, and the map keeps none a state makes from here on.
+            core.kernels.close(&core.counters);
             // The kept answers of texture plans go with it.
             core.facts.clear(&core.counters);
             // So do the render pass objects it keeps.
