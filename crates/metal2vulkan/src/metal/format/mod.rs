@@ -2254,74 +2254,21 @@ pub fn sampled_type(pf: PixelFormat) -> Option<SampledType> {
 /// too: 3, red, green and blue (not measured). `None` for a format that is no color attachment
 /// (depth, stencil, compressed, and the placeholders).
 pub(crate) fn color_output_components(pf: PixelFormat) -> Option<u8> {
-    use PixelFormat as P;
-    Some(match pf {
-        P::R8Unorm
-        | P::R8UnormSRGB
-        | P::R8Snorm
-        | P::R8Uint
-        | P::R8Sint
-        | P::R16Unorm
-        | P::R16Snorm
-        | P::R16Uint
-        | P::R16Sint
-        | P::R16Float
-        | P::R32Uint
-        | P::R32Sint
-        | P::R32Float
-        | P::R10UnormX6
-        | P::R10UnormX6SRGB
-        | P::R16Bfloat => 1,
-        P::RG10UnormX12 | P::RG10UnormX12SRGB | P::RG16Bfloat => 2,
-        P::RG8Unorm
-        | P::RG8UnormSRGB
-        | P::RG8Snorm
-        | P::RG8Uint
-        | P::RG8Sint
-        | P::RG16Unorm
-        | P::RG16Snorm
-        | P::RG16Uint
-        | P::RG16Sint
-        | P::RG16Float
-        | P::RG32Uint
-        | P::RG32Sint
-        | P::RG32Float => 2,
-        P::B5G6R5Unorm | P::RG11B10Float | P::RGB9E5Float | P::BGR10XR | P::BGR10XRSRGB => 3,
-        P::A8Unorm
-        | P::A1BGR5Unorm
-        | P::ABGR4Unorm
-        | P::BGRA4Unorm
-        | P::BGR5A1Unorm
-        | P::RGBA8Unorm
-        | P::RGBA8UnormSRGB
-        | P::RGBA8Snorm
-        | P::RGBA8Uint
-        | P::RGBA8Sint
-        | P::ARGB8Unorm
-        | P::BGRA8Unorm
-        | P::BGRA8UnormSRGB
-        | P::RGB10A2Unorm
-        | P::RGB10A2Uint
-        | P::BGR10A2Unorm
-        | P::RGBA16Unorm
-        | P::RGBA16Snorm
-        | P::RGBA16Uint
-        | P::RGBA16Sint
-        | P::RGBA16Float
-        | P::BGRA10XR
-        | P::BGRA10XRSRGB
-        | P::RGB10A82PXR10
-        | P::RGB10A82PXR10SRGB
-        | P::RGB10A2UnormSRGB
-        | P::RGBA16Bfloat
-        | P::RGBA32Uint
-        | P::RGBA32Sint
-        | P::RGBA32Float => 4,
-        // A two-plane YCbCr format a pipeline renders follows its channels, red, green and
-        // blue (alpha reads 1; `ycbcr_renders`, `ycbcr_pass_refused`).
-        _ if ycbcr_renders(pf) || ycbcr_pass_refused(pf) => 3,
-        _ => return None,
-    })
+    // A two-plane YCbCr format a pipeline renders follows its channels, red, green and
+    // blue (alpha reads 1; `ycbcr_renders`, `ycbcr_pass_refused`).
+    if ycbcr_format(pf).is_some() {
+        return (ycbcr_renders(pf) || ycbcr_pass_refused(pf)).then_some(3);
+    }
+    // No pass renders a depth, stencil or compressed format as color, an RGBX one or a 4:2:2 one.
+    if is_depth_stencil(pf)
+        || x_channel(pf)
+        || block_extent(pf).is_some()
+        || matches!(pf, PixelFormat::GBGR422 | PixelFormat::BGRG422)
+    {
+        return None;
+    }
+    let last = read_channels(pf)?.iter().rposition(|&held| held)?;
+    u8::try_from(last + 1).ok()
 }
 
 /// How a color attachment of a pixel format takes a fragment function's float output
@@ -2481,18 +2428,19 @@ pub fn clear_converted(pf: PixelFormat) -> bool {
     }
 }
 
-/// Whether an out-of-bounds `read` of a texture (or texture buffer) of `pf` reads alpha 1 rather
-/// than 0: whether `pf` has no alpha component. Metal reads a zero texel out of bounds, each
-/// component the format has 0 and each it lacks at its default, 0 for red, green, and blue and 1
-/// for alpha (MSL 4.1 sections 2.9.1 and 6.13; measured on an Apple M3 Max, macOS 26.7, for 2D
-/// textures of 30 color formats including `A8Unorm`, `B5G6R5Unorm`, `RG11B10Float`, `RGB9E5Float`,
-/// `RGB10A2Uint`, `BC1_RGBA`, and `BC4_RUnorm`, every texture kind, and texture buffers). A depth
-/// or stencil format's missing components are undefined in Metal; Vulkan's component substitution
-/// reads their alpha as 1, which this keeps. `None` for the placeholders `Invalid` and
-/// `Unspecialized`, which are no format. The match names every format, so a new one must state its
-/// answer.
-pub(crate) fn out_of_bounds_alpha_one(pf: PixelFormat) -> Option<bool> {
+/// The channels Metal reads from a texel of `pf`, `[red, green, blue, alpha]`: those the format
+/// holds, and at every texel, mapped, unmapped, out of bounds or the border, the constant 0 (red,
+/// green, blue) or 1 (alpha) for each it lacks (MSL 4.1 sections 2.9.1 and 6.13). A depth or
+/// stencil format states red alone. `None` for the placeholders `Invalid` and `Unspecialized`, and
+/// for a format this crate holds no texture a function reads of. The match names every format, so a
+/// new one must state its answer.
+fn read_channels(pf: PixelFormat) -> Option<[bool; 4]> {
     use PixelFormat as P;
+    const R: [bool; 4] = [true, false, false, false];
+    const RG: [bool; 4] = [true, true, false, false];
+    const RGB: [bool; 4] = [true, true, true, false];
+    const RGBA: [bool; 4] = [true; 4];
+    const A: [bool; 4] = [false, false, false, true];
     Some(match pf {
         P::Invalid | P::Unspecialized => return None,
         // Formats of which this crate holds no texture (`repr`'s `NotImplemented`).
@@ -2500,15 +2448,18 @@ pub(crate) fn out_of_bounds_alpha_one(pf: PixelFormat) -> Option<bool> {
         formats_named_not_held!() => return None,
         // Nothing reads one (`copies_only`).
         formats_held_for_copies!() => return None,
-        // No alpha: a missing alpha reads 1.
-        P::R10UnormX6 | P::RG10UnormX12 | P::R10UnormX6SRGB | P::RG10UnormX12SRGB => true,
-        // The bfloat formats, by their channels.
-        P::R16Bfloat | P::RG16Bfloat => true,
-        P::RGBA16Bfloat => false,
-        // A two-plane YCbCr texture's texels read alpha 1; outside them
-        // unmeasured. `None` for the ones of which this crate holds no texture.
-        two_plane_ycbcr!() => return ycbcr(pf).then_some(true),
-        // No alpha component.
+        // A two-plane YCbCr texture's texels read as RGB with alpha 1; outside them unmeasured.
+        // `None` for the ones of which this crate holds no texture.
+        two_plane_ycbcr!() => return ycbcr(pf).then_some(RGB),
+        P::A8Unorm => A,
+        // A depth or stencil format's missing components are undefined in Metal.
+        P::Depth16Unorm
+        | P::Depth32Float
+        | P::Stencil8
+        | P::Depth24UnormStencil8
+        | P::Depth32FloatStencil8
+        | P::X32Stencil8
+        | P::X24Stencil8 => R,
         P::R8Unorm
         | P::R8UnormSRGB
         | P::R8Snorm
@@ -2519,54 +2470,53 @@ pub(crate) fn out_of_bounds_alpha_one(pf: PixelFormat) -> Option<bool> {
         | P::R16Uint
         | P::R16Sint
         | P::R16Float
-        | P::RG8Unorm
+        | P::R32Uint
+        | P::R32Sint
+        | P::R32Float
+        | P::BC4RUnorm
+        | P::BC4RSnorm
+        | P::EACR11Unorm
+        | P::EACR11Snorm
+        | P::R10UnormX6
+        | P::R10UnormX6SRGB
+        | P::R16Bfloat => R,
+        P::RG8Unorm
         | P::RG8UnormSRGB
         | P::RG8Snorm
         | P::RG8Uint
         | P::RG8Sint
-        | P::B5G6R5Unorm
-        | P::R32Uint
-        | P::R32Sint
-        | P::R32Float
         | P::RG16Unorm
         | P::RG16Snorm
         | P::RG16Uint
         | P::RG16Sint
         | P::RG16Float
+        | P::RG32Uint
+        | P::RG32Sint
+        | P::RG32Float
+        | P::BC5RGUnorm
+        | P::BC5RGSnorm
+        | P::EACRG11Unorm
+        | P::EACRG11Snorm
+        | P::RG10UnormX12
+        | P::RG10UnormX12SRGB
+        | P::RG16Bfloat => RG,
+        // The RGBX formats and the 4:2:2 ones read alpha 1 everywhere.
+        P::B5G6R5Unorm
         | P::RG11B10Float
         | P::RGB9E5Float
         | P::BGR10XR
         | P::BGR10XRSRGB
-        | P::RG32Uint
-        | P::RG32Sint
-        | P::RG32Float
-        | P::BC4RUnorm
-        | P::BC4RSnorm
-        | P::BC5RGUnorm
-        | P::BC5RGSnorm
         | P::BC6HRGBFloat
         | P::BC6HRGBUfloat
         | P::PVRTCRGB2BPP
         | P::PVRTCRGB2BPPSRGB
         | P::PVRTCRGB4BPP
         | P::PVRTCRGB4BPPSRGB
-        | P::EACR11Unorm
-        | P::EACR11Snorm
-        | P::EACRG11Unorm
-        | P::EACRG11Snorm
         | P::ETC2RGB8
         | P::ETC2RGB8SRGB
         | P::GBGR422
         | P::BGRG422
-        | P::Depth16Unorm
-        | P::Depth32Float
-        | P::Stencil8
-        | P::Depth24UnormStencil8
-        | P::Depth32FloatStencil8
-        | P::X32Stencil8
-        | P::X24Stencil8 => true,
-        // The RGBX formats read alpha 1 everywhere, out of bounds too.
-        P::RGBX8Unorm
+        | P::RGBX8Unorm
         | P::RGBX8UnormSRGB
         | P::RGBX8Snorm
         | P::RGBX8Uint
@@ -2576,10 +2526,8 @@ pub(crate) fn out_of_bounds_alpha_one(pf: PixelFormat) -> Option<bool> {
         | P::RGBX16Float
         | P::RGBX32Uint
         | P::RGBX32Sint
-        | P::RGBX32Float => true,
-        // An alpha component.
-        P::A8Unorm
-        | P::A1BGR5Unorm
+        | P::RGBX32Float => RGB,
+        P::A1BGR5Unorm
         | P::ABGR4Unorm
         | P::BGRA4Unorm
         | P::BGR5A1Unorm
@@ -2670,43 +2618,36 @@ pub(crate) fn out_of_bounds_alpha_one(pf: PixelFormat) -> Option<bool> {
         | P::ASTC10x8HDR
         | P::ASTC10x10HDR
         | P::ASTC12x10HDR
-        | P::ASTC12x12HDR => false,
+        | P::ASTC12x12HDR
+        | P::RGBA16Bfloat => RGBA,
     })
+}
+
+/// Whether an out-of-bounds `read` of a texture (or texture buffer) of `pf` reads alpha 1 rather
+/// than 0: whether `pf` has no alpha component. Metal reads a zero texel out of bounds, each
+/// component the format has 0 and each it lacks at its default, 0 for red, green, and blue and 1
+/// for alpha (MSL 4.1 sections 2.9.1 and 6.13; measured on an Apple M3 Max, macOS 26.7, for 2D
+/// textures of 30 color formats including `A8Unorm`, `B5G6R5Unorm`, `RG11B10Float`, `RGB9E5Float`,
+/// `RGB10A2Uint`, `BC1_RGBA`, and `BC4_RUnorm`, every texture kind, and texture buffers). A depth
+/// or stencil format's missing components are undefined in Metal; Vulkan's component substitution
+/// reads their alpha as 1, which this keeps. `None` for a format of no stated channels
+/// ([`read_channels`]).
+pub(crate) fn out_of_bounds_alpha_one(pf: PixelFormat) -> Option<bool> {
+    read_channels(pf).map(|[.., alpha]| !alpha)
 }
 
 /// The channels a color texture of `pf` holds, `[red, green, blue, alpha]`: those its texels
 /// carry, which Metal reads from them, where it reads each channel the format lacks as the
 /// constant 0 (red, green, blue) or 1 (alpha) at every texel, mapped, unmapped or the border
 /// (MSL 4.1 sections 2.9.1 and 6.13). `A8Unorm` holds alpha alone; a format without alpha holds
-/// red, then green, then blue, as many as it has ([`color_output_components`], and the compressed
-/// formats by their names). `None` for a depth or stencil format, whose missing components Metal
-/// leaves undefined, for a format of no stated channels, and for the placeholders.
+/// red, then green, then blue, as many as it has ([`read_channels`]). `None` for a depth or stencil
+/// format, whose missing components Metal leaves undefined, for a format of no stated channels, and
+/// for the placeholders.
 pub(crate) fn channels(pf: PixelFormat) -> Option<[bool; 4]> {
-    use PixelFormat as P;
-    if is_depth_stencil(pf) {
-        return None;
+    match is_depth_stencil(pf) {
+        true => None,
+        false => read_channels(pf),
     }
-    let alpha = !out_of_bounds_alpha_one(pf)?;
-    let color = match pf {
-        P::A8Unorm => 0,
-        _ if alpha => 3,
-        P::BC4RUnorm | P::BC4RSnorm | P::EACR11Unorm | P::EACR11Snorm => 1,
-        P::BC5RGUnorm | P::BC5RGSnorm | P::EACRG11Unorm | P::EACRG11Snorm => 2,
-        P::BC6HRGBFloat
-        | P::BC6HRGBUfloat
-        | P::PVRTCRGB2BPP
-        | P::PVRTCRGB2BPPSRGB
-        | P::PVRTCRGB4BPP
-        | P::PVRTCRGB4BPPSRGB
-        | P::ETC2RGB8
-        | P::ETC2RGB8SRGB
-        | P::GBGR422
-        | P::BGRG422 => 3,
-        two_plane_ycbcr!() => 3,
-        _ if x_channel(pf) => 3,
-        _ => color_output_components(pf)?,
-    };
-    Some([color >= 1, color >= 2, color >= 3, alpha])
 }
 
 /// Whether a read of a colour texture of `pf` through `swizzle` reads what a read through each
