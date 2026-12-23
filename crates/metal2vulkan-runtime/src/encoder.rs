@@ -1393,9 +1393,10 @@ impl ComputeCommandEncoder {
             }
         }
         // Every module of a state is the same function, with the same arguments and alignments,
-        // so the whole module answers this check and the next, once after each change; a buffer
-        // bound at a multiple of 4 below its argument's alignment is the variant's below. Where
-        // buffers moved to another offset alone, the facts may hold as they are.
+        // so the whole module answers this check and the next, once after each change, and the
+        // module that runs answers for itself below, where it is another; a buffer bound at a
+        // multiple of 4 below its argument's alignment is the variant's below. Where buffers moved
+        // to another offset alone, the facts may hold as they are.
         if !self.facts.aligned
             && !self
                 .facts
@@ -1684,11 +1685,6 @@ impl ComputeCommandEncoder {
         if inner.whole.interface.stage_in_region && self.stage_in_region.is_none() {
             return Err(Error::Unsupported(Gap::NoStageInRegion));
         }
-        // A private arena is sized and split by the dispatch's counts, which an indirect
-        // dispatch's GPU reads alone (`crate::arena`).
-        if inner.whole.interface.private_arena.is_some() && matches!(grid, Grid::Indirect(..)) {
-            return Err(Error::Unsupported(Gap::IndirectPrivateArena));
-        }
         if let Grid::Indirect(buffer, _) = &grid {
             recording(&mut self.building).keep(buffer);
         }
@@ -1707,6 +1703,11 @@ impl ComputeCommandEncoder {
             limits.max_shared_memory,
             Need::Dispatch(state.descriptor()),
         )?;
+        // A private arena is sized and split by the dispatch's counts, which an indirect
+        // dispatch's GPU reads alone (`crate::arena`).
+        if kernel.interface.private_arena.is_some() && direct.is_none() {
+            return Err(Error::Unsupported(Gap::IndirectPrivateArena));
+        }
         let Choice {
             local,
             nominal,
@@ -1778,6 +1779,13 @@ impl ComputeCommandEncoder {
             // The data of the module that runs, each module's being its own (`crate::constants`).
             if let Some(constants) = &interface.constant_data {
                 constants.hold(core)?;
+            }
+            // The nil buffer and the zero range where the module that runs reads them, which the
+            // facts hold for the state's own module: each is one address, whichever asked.
+            if !std::ptr::eq(interface, &state.compiled.whole.interface) {
+                let ((nil, zero), _) = check_alignments(core, &self.slots, interface, false)?;
+                let held = &mut self.facts.nil;
+                *held = (held.0.max(nil), held.1.max(zero));
             }
             // Looked at by each dispatch of such a kernel, which never holds its facts.
             if let (true, Some(indirect)) = (interface.copies_commands, &core.indirect) {
