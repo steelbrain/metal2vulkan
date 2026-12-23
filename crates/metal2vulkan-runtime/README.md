@@ -5585,29 +5585,32 @@ while the driver's exit handler waited on a lock, with every runtime thread alre
   against its buffer, from the buffer's start to its end, as Metal's domain is the buffer: a
   dispatch or draw pushes, beside the argument's address, the bind offset and the buffer's length
   (a draw's `set_bytes` copy: 0 and its length; a kernel's: 0 and its bound, Bound kernel buffers;
-  nil: 0 and 0). An offset before the bind offset reads and writes the buffer's bytes there.
-  Outside the buffer, a load reads zero, from 16 bytes of zeros the device keeps in a ring chunk
-  of their own, taken at the first dispatch or draw that checks a load, which nothing is bound to
-  and nothing writes; a store or an atomic does nothing, and an
-  atomic answers 0. This holds on every device. So is a load the translator makes where the
-  program did not run it, at any offset: a kernel's load of a `constant T&` argument's object
-  made in its entry block, ahead of the branch it stood behind, and a load of a branch's arm that
-  Metal's backend speculates, each of which a thread may run where the guest bound the argument
-  short or not at all. Any other access at a constant offset is not checked,
-  before the bind offset or past it: a draw or dispatch that binds a buffer shorter than the
-  function's constant-offset accesses to it meets the device's own out-of-bounds behaviour, and
+  nil, and a bind offset past `MAX_BUFFER_LENGTH`: 0 and 0). An offset before the bind offset reads
+  and writes the buffer's bytes there. Outside the buffer, a load reads zero, from 16 bytes of zeros
+  the device keeps in a ring chunk of their own, taken at the first dispatch or draw that checks a
+  load, which nothing is bound to and nothing writes; a store or an atomic does nothing, and an
+  atomic answers 0. The offset checked and reached is the access's low 32 bits, read as signed, so
+  one that does not fit them may reach another byte of the buffer, and none outside it. This holds
+  on every device, but not for the buffer slots an indirect command holds of its own, whose accesses
+  are checked against nothing, as those through a pointer loaded from memory are (below). A load the
+  translator makes where the program did not run it is checked too, at any offset: a kernel's load
+  of a `constant T&` argument's object made in its entry block, ahead of the branch it stood behind,
+  and a load of a branch's arm that Metal's backend speculates, each of which a thread may run where
+  the guest bound the argument short or not at all. Any other access at a constant offset is not
+  checked, before the bind offset or past it: a draw or dispatch that binds a buffer shorter than
+  the function's constant-offset accesses to it meets the device's own out-of-bounds behaviour, and
   where nothing maps there that is a fault, which loses the device on NVIDIA's driver and on RADV
   (above). An access through a pointer loaded from memory or made from an integer is not checked
   against a binding either: no binding bounds it, and only the null floor (above) holds it. The
   check's measured cost, in GPU time and in cold pipeline makes, is in docs/API.md, section 5
-  (`PushField::SlotBounds`). A kernel on a device that binds
-  its buffers (Bound kernel buffers) carries no such check on its views, which its pipeline's
-  robust buffer access 2 contains; the check stays, by structure and not by device, on four kinds
-  of its slots, which keep their addresses: one a wide pointer may reach, one a typed atomic
-  reaches, one the stage-in fetch reads, and one the dispatch binds at a multiple of 4 below its
-  argument's alignment, and on its views' atomics. Every render stage pays it, and so does every
-  kernel on a device without the form: lavapipe, MoltenVK, the UHD 630's Windows driver and the
-  780M under AMDVLK 2025.Q2.1 among the lab's.
+  (`PushField::SlotBounds`). A kernel on a device that binds its buffers (Bound kernel buffers)
+  carries no such check on its views, which its pipeline's robust buffer access 2 contains; the
+  check stays, by structure and not by device, on four kinds of its slots, which keep their
+  addresses: one a wide pointer may reach, one a typed atomic reaches, one the stage-in fetch reads,
+  and one the dispatch binds at a multiple of 4 below its argument's alignment, and on its views'
+  atomics. Every render stage pays it, and so does every kernel on a device without the form:
+  lavapipe, MoltenVK, the UHD 630's Windows driver and the 780M under AMDVLK 2025.Q2.1 among the
+  lab's.
 - A dispatch's threadgroup memory, the kernel's own and the lengths set, each rounded up to 16
   bytes, is at most the device's `maxComputeSharedMemorySize` (`Limit::ThreadgroupMemory`), where
   Metal's is its `maxThreadgroupMemoryLength`, which `Device::max_threadgroup_memory_length`

@@ -2366,8 +2366,13 @@ pub(crate) fn bytes_length(bytes: &[u8]) -> Result<u32, Error> {
 
 /// A slot's [`FieldValue::BufferBounds`] for a buffer of `length` bytes bound at `offset`: the
 /// bytes before the bind offset, then the length, each a `u32`. No buffer is longer than
-/// `MAX_BUFFER_LENGTH`, 2 GiB, so both fit.
+/// [`MAX_BUFFER_LENGTH`](crate::MAX_BUFFER_LENGTH), 2 GiB, so the length fits. An offset past it is
+/// past every buffer, and the shader's check, a sum in `u32`, is exact for none: 0 and 0, as where
+/// nothing is bound, which no checked access passes.
 pub(crate) fn bounds(length: u64, offset: u64) -> [u8; 8] {
+    if offset > crate::MAX_BUFFER_LENGTH {
+        return [0; 8];
+    }
     let word = |v: u64| u32::try_from(v).unwrap_or(u32::MAX).to_le_bytes();
     let mut bytes = [0; 8];
     bytes[..4].copy_from_slice(&word(offset));

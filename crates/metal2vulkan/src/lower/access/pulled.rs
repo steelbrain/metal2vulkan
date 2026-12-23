@@ -22,10 +22,11 @@
 //! - **Own.** Otherwise the source buffer is a read-only `Whole` slot of its own.
 //!
 //! Either way every source buffer is its device address, which the fetch reads from the slot's own
-//! pushed address (`SlotGuestBase`) plus its displacement, read as signed, checked against the
-//! slot's buffer (`SlotBounds`): outside its buffer a fetch reads zero at the zero range
-//! (`ZeroAddress`). Reads are plain:
-//! a vertex function has no barrier a coherence could order them with.
+//! pushed address (`SlotGuestBase`) plus its displacement, read as signed. One at a run-time
+//! displacement is checked against the slot's buffer (`SlotBounds`): outside it a fetch reads zero
+//! at the zero range (`ZeroAddress`). One at a constant displacement, of an attribute whose step is
+//! `Constant`, is not, as no access at a constant offset is. Reads are plain: a vertex function has
+//! no barrier a coherence could order them with.
 
 use crate::error::{Error, StageIoCause, Unsupported};
 use crate::lower::emit::EmitCx;

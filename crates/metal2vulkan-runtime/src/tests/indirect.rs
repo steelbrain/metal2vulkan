@@ -2,6 +2,7 @@
 //!
 //! - The bounds an execution pushes for a command's slot are the widest a checked access passes,
 //!   and not the all-ones pair of a slot bound to nothing.
+//! - A bind offset past every buffer pushes the bounds of nothing bound.
 //! - An execution's tokens: one push constant token for each run of slot words a content pushes
 //!   at consecutive offsets for consecutive places of a command, none for a slot past the
 //!   command's count; a content that reads no execution range, a slot word outside its push bytes
@@ -218,6 +219,20 @@ fn a_commands_slots_are_pushed_with_the_widest_bounds() {
         crate::encoder::bounds(u64::from(u32::MAX), 0x7fff_ffff)
     );
     assert_ne!(UNCHECKED_BOUNDS, [0xff; 8], "not a slot bound to nothing");
+}
+
+/// A bind offset past every buffer pushes the bounds of nothing bound: pushed as it is, or as
+/// `u32::MAX`, an access past the buffer's end would sum with it past 32 bits and pass the
+/// shader's check (`in_buffer`). The largest offset a buffer has is pushed as it is.
+#[test]
+fn a_bind_offset_past_every_buffer_pushes_bounds_no_access_passes() {
+    let most = crate::MAX_BUFFER_LENGTH;
+    for offset in [most + 1, 0xffff_f000, 1 << 32, u64::MAX - 15] {
+        assert_eq!(crate::encoder::bounds(4096, offset), [0; 8], "{offset:#x}");
+    }
+    let held = crate::encoder::bounds(4096, most);
+    assert_eq!(held[..4], (most as u32).to_le_bytes());
+    assert_eq!(held[4..], 4096_u32.to_le_bytes());
 }
 
 #[test]

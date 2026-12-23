@@ -63,13 +63,13 @@ driver's identity. Three ways to get one:
   `with_enabled(&enabled)` so the description states what is enabled. `with_enabled` refuses a set
   that breaks one of Vulkan's co-enable rules, naming its VUID. The recommendation keeps those
   rules itself. It names neither `robustBufferAccess` nor `robustBufferAccess2`: the translator
-  checks every buffer access in the shader and reads neither. If you enable `robustBufferAccess`
-  yourself on a device that does not report `robustBufferAccessUpdateAfterBind`, leave out the
-  buffer update-after-bind features the recommendation holds
-  (VUID-VkDeviceCreateInfo-robustBufferAccess-10247); a device made without the texel-buffer ones
-  refuses every texture buffer, naming the feature it lacks. `VkFeature::exposure()` and
-  `VkExtension::requires(version)` say where each feature lives at the device's version, to chain
-  the create info.
+  reads neither, and checks a buffer access at a run-time offset in the shader ("The forms" below).
+  If you enable `robustBufferAccess` yourself on a device that does not report
+  `robustBufferAccessUpdateAfterBind`, leave out the buffer update-after-bind features the
+  recommendation holds (VUID-VkDeviceCreateInfo-robustBufferAccess-10247); a device made without the
+  texel-buffer ones refuses every texture buffer, naming the feature it lacks.
+  `VkFeature::exposure()` and `VkExtension::requires(version)` say where each feature lives at the
+  device's version, to chain the create info.
 - Build one field by field.
 
 ```rust
@@ -1568,7 +1568,8 @@ for dependency in &pipeline.dependencies {
   or `memset`, a pulled fetch), or that a load reaches where the program did not run it (section
   1, "The forms"), also reads `PushField::SlotBounds`: a `uvec2`, the bound buffer's bytes before
   the bind offset (the bind offset), then the buffer's length; 0 and the length of its `setBytes`
-  copy (the runtime pushes a kernel's copy's bound, section 10); 0 and 0 where nothing is bound.
+  copy (the runtime pushes a kernel's copy's bound, section 10); 0 and 0 where nothing is bound,
+  and for a bind offset past 2^31, for which the check below is not exact.
   Each such access whose offset the module does not hold as a constant, and each such load, is
   checked against the buffer: for an `n`-byte access at its
   32-bit byte offset `m` from the bind offset, read as signed, the normative check `(len >= n) &&
