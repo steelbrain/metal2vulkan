@@ -1,11 +1,17 @@
-//! What a fragment function's `short4` output stores in signed-integer attachments: the values
-//! themselves in one of 16-bit channels, and sign-extended in one of 32-bit channels.
+//! What a fragment function's integer colour outputs store in integer attachments: one case an
+//! output, a site a format, one pass and one pipeline each.
 //!
-//! The owned fixture `signed_color`: `signed_color_v`'s full-screen triangle and
-//! `narrow_signed_color_f`, which returns `short4(-1, 2, -3, x)` at the pixel's column `x`. One
-//! case, a site a format, one pass and one pipeline each.
+//! - `integer-color-outputs-short`: a `short4` in signed-integer attachments, the values
+//!   themselves in one of 16-bit channels, and sign-extended in one of 32-bit channels. The owned
+//!   fixture `signed_color`: `signed_color_v`'s full-screen triangle and `narrow_signed_color_f`,
+//!   which returns `short4(-1, 2, -3, x)` at the pixel's column `x`.
+//! - `integer-color-outputs-wide`: a `uint4` or `int4` past the range of its attachment's
+//!   channels, the words and the formats of [`super::integer_storage_writes`], whose fixture's
+//!   `icw_color_uint` and `icw_color_int` return buffer 0's element at the pixel's column. The
+//!   Metal shading language states no conversion for it; Vulkan leaves such a texel undefined.
 //!
-//! Nothing here can fault a GPU: a target of 32 texels, one triangle, no buffer read.
+//! Nothing here can fault a GPU: targets of 32 texels, one triangle a pass, every fetch inside its
+//! buffer.
 
 use crate::case::{call, made, Abort, Case, Input, MetalSource, Side};
 use crate::recording::ShaderRef;
@@ -13,87 +19,50 @@ use crate::render::{
     ColorState, PassColor, Plane, ReadAt, RenderPass, RenderPipelineSpec, RenderStep, RenderWork,
     TargetSpec,
 };
-use crate::transcript::{Aspect, ByteLayout, Element, Gaps, Node, Observed, Region, Sites, Value};
+use crate::transcript::{Element, Node, Observed, Sites, Value};
 use metal2vulkan::metal::PixelFormat;
 
 use super::extended_range_targets::{fixture, fixture_inputs, not_read, program, shader_refs};
+use super::integer_storage_writes::{format, value_bytes, Format, FIXTURE, NARROW, WIDTH};
 
-/// The texels of a target's one row.
-const WIDTH: u32 = 32;
+/// A `short4`'s targets.
+const SIGNED: [Format; 2] = [
+    format("rgba16i", PixelFormat::RGBA16Sint, true, Element::I16, 4),
+    format("rgba32i", PixelFormat::RGBA32Sint, true, Element::I32, 4),
+];
 
-/// A target's format: its site's name, and its channels.
-struct Format {
-    name: &'static str,
-    format: PixelFormat,
-    element: Element,
-    channels: u32,
-}
-
-impl Format {
-    /// The bytes of a target's row.
-    fn pitch(&self) -> u32 {
-        WIDTH * self.texel_bytes()
-    }
-
-    fn texel_bytes(&self) -> u32 {
-        self.element.size() * self.channels
-    }
-
-    /// The layout the stored texels are compared under: a row a texel, so the element a diff names
-    /// is the texel and the channel in it.
-    fn layout(&self) -> ByteLayout {
-        ByteLayout {
-            region: Region::Texture {
-                level: 0,
-                slice: 0,
-                aspect: Aspect::Color,
-                sample: 0,
-                origin: [0, 0, 0],
-                size: [WIDTH, 1, 1],
-            },
-            element: self.element,
-            row_offset: 0,
-            row_elements: self.channels,
-            row_pitch: self.texel_bytes(),
-            rows: WIDTH,
-            image_pitch: self.pitch(),
-            images: 1,
-            gaps: Gaps::Ignored,
-        }
-    }
-}
-
-/// A case: one fragment function drawn into a target of each format.
+/// A case: a fragment function drawn into a target of each format.
 pub struct IntegerColorOutputs {
     name: &'static str,
     fixture: &'static str,
     vertex: &'static str,
-    fragment: &'static str,
+    /// The functions of unsigned and signed formats.
+    fragments: [&'static str; 2],
+    /// Buffer 0's bytes, where the functions read it.
+    values: Option<Vec<u8>>,
     formats: &'static [Format],
 }
 
 /// Every case of the family.
 pub fn all() -> Vec<IntegerColorOutputs> {
-    vec![IntegerColorOutputs {
-        name: "integer-color-outputs-short",
-        fixture: "signed_color",
-        vertex: "signed_color_v",
-        fragment: "narrow_signed_color_f",
-        formats: &[
-            Format {
-                name: "rgba16i",
-                format: PixelFormat::RGBA16Sint,
-                element: Element::I16,
-                channels: 4,
-            },
-            Format {
-                name: "rgba32i",
-                format: PixelFormat::RGBA32Sint,
-                element: Element::I32,
-                channels: 4,
-            },
-        ],
-    }]
+    vec![
+        IntegerColorOutputs {
+            name: "integer-color-outputs-short",
+            fixture: "signed_color",
+            vertex: "signed_color_v",
+            fragments: ["narrow_signed_color_f"; 2],
+            values: None,
+            formats: &SIGNED,
+        },
+        IntegerColorOutputs {
+            name: "integer-color-outputs-wide",
+            fixture: FIXTURE,
+            vertex: "icw_vertex",
+            fragments: ["icw_color_uint", "icw_color_int"],
+            values: Some(value_bytes()),
+            formats: &NARROW,
+        },
+    ]
 }
 
 impl Case for IntegerColorOutputs {
@@ -106,11 +75,17 @@ impl Case for IntegerColorOutputs {
     }
 
     fn shaders(&self) -> Result<Vec<ShaderRef>, String> {
-        shader_refs(self.fixture, &[self.vertex, self.fragment])
+        let [unsigned, signed] = self.fragments;
+        let mut entries = vec![self.vertex, unsigned, signed];
+        entries.dedup();
+        shader_refs(self.fixture, &entries)
     }
 
     fn inputs(&self) -> Result<Vec<Input>, String> {
         let mut inputs = fixture_inputs("colors", self.fixture)?;
+        if let Some(values) = &self.values {
+            inputs.push(Input::bytes("buffer:0", values));
+        }
         for format in self.formats {
             let target = TargetSpec::read(format.format, [WIDTH, 1]);
             inputs.push(Input::bytes(
@@ -126,6 +101,10 @@ impl Case for IntegerColorOutputs {
             .loaded()
             .map_err(|why| not_read("library", why))?;
         let library = made(sites, "library", side.library(&loaded.source()))?;
+        let values = match &self.values {
+            Some(values) => Some(made(sites, "buffer/0", side.buffer(values))?),
+            None => None,
+        };
         let mut work = Vec::new();
         let mut reads = Vec::new();
         for format in self.formats {
@@ -135,7 +114,11 @@ impl Case for IntegerColorOutputs {
                 &format!("pipeline/{}", format.name),
                 side.render_pipeline(
                     library,
-                    &RenderPipelineSpec::new(self.vertex, self.fragment, &colors),
+                    &RenderPipelineSpec::new(
+                        self.vertex,
+                        self.fragments[usize::from(format.signed)],
+                        &colors,
+                    ),
                 ),
             )?;
             let target = made(
@@ -148,9 +131,15 @@ impl Case for IntegerColorOutputs {
                 &format!("buffer/texels/{}", format.name),
                 side.zeroed_buffer(format.pitch() as usize),
             )?;
+            let mut steps = vec![RenderStep::Pipeline(pipeline)];
+            steps.extend(values.map(|buffer| RenderStep::FragmentBuffer {
+                buffer,
+                offset: 0,
+                index: 0,
+            }));
+            steps.push(RenderStep::triangle());
             work.push(RenderWork::Pass(
-                RenderPass::clearing(vec![PassColor::cleared(target, [0.0; 4])])
-                    .drawing(vec![RenderStep::Pipeline(pipeline), RenderStep::triangle()]),
+                RenderPass::clearing(vec![PassColor::cleared(target, [0.0; 4])]).drawing(steps),
             ));
             work.push(RenderWork::ReadTexture {
                 texture: target,
