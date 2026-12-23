@@ -6053,11 +6053,14 @@ impl RenderCommandEncoder {
         }
         // The push bytes hold the patch draw's index buffers' addresses: other ones fill them
         // again.
-        let addresses = patch_reads.map(|read| {
-            read.map_or(0, |(buffer, offset)| {
-                buffer.gpu_address().wrapping_add(offset)
-            })
-        });
+        let addresses = match patches {
+            true => patch_reads.map(|read| {
+                read.map_or(0, |(buffer, offset)| {
+                    buffer.gpu_address().wrapping_add(offset)
+                })
+            }),
+            false => [0; 2],
+        };
         if addresses != self.patch_indices {
             self.patch_indices = addresses;
             self.push_filled = false;
