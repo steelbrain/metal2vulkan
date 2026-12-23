@@ -1526,8 +1526,6 @@ struct State {
     /// ([`push`](Self::push), [`fit`](Self::fit), [`take_out`](Self::take_out),
     /// [`Pool::give_back`]).
     shares: [Share; 2],
-    /// Per class, the idle allocations' bytes the class's gauge shows.
-    idle_bytes: [u64; 2],
     /// Of [`held`](Self::held) and [`owned`](Self::owned), in that order, the entries waiting
     /// behind a command buffer committed and not yet submitted as the block-maker thread last
     /// looked ([`ripe`]), which
@@ -1736,7 +1734,6 @@ impl Pool {
                 mapped: HashSet::new(),
                 unmapped: false,
                 shares: [Share::default(); 2],
-                idle_bytes: [0, 0],
                 behind: [0, 0],
                 unit_take_bytes: 0,
                 #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
@@ -2735,13 +2732,7 @@ impl Pool {
     fn settle(&self, state: &mut State, class: MemoryClass) {
         let index = class.index();
         let share = state.shares[index];
-        let was = state.idle_bytes[index];
-        if share.idle > was {
-            self.counters.rise_by(class.idle_gauge(), share.idle - was);
-        } else {
-            self.counters.fall_by(class.idle_gauge(), was - share.idle);
-        }
-        state.idle_bytes[index] = share.idle;
+        self.counters.set(class.idle_gauge(), share.idle);
         let in_use = state.shares.iter().map(|share| share.in_use).sum();
         (self.counters).set(Gauge::AllocationsInUse, in_use);
         let shared = class == MemoryClass::Shared;
@@ -5438,7 +5429,6 @@ pub(crate) fn free_given_back(core: &Core, deadline: Option<Instant>) {
 /// consumer's unmap of it where it is mapped.
 pub(crate) fn free_all(core: &mut Core) {
     let mut allocations = Vec::new();
-    let mut idle = [0; 2];
     // The GPU completed everything submitted: no wait holds. What was held goes first, as its
     // memory and places come back here.
     let held: Vec<Free> = {
@@ -5478,36 +5468,22 @@ pub(crate) fn free_all(core: &mut Core) {
         core.counters.fall(Gauge::ReleasesWaiting);
         core.counters.fall_by(Gauge::UnfreedBytes, bytes);
     }
+    // The pool's gauges follow its allocations, of which none is left.
     {
-        let state = (core.pool.state.get_mut()).unwrap_or_else(PoisonError::into_inner);
+        let mut state = core.pool.lock();
         for class in MemoryClass::ALL {
             let index = class.index();
             allocations.append(&mut state.allocations[index]);
-            idle[index] = state.idle_bytes[index];
-            state.idle_bytes[index] = 0;
             state.shares[index] = Share::default();
+            core.pool.settle(&mut state, class);
         }
-        state.unit_take_bytes = 0;
-    }
-    for class in MemoryClass::ALL {
-        let shared = class == MemoryClass::Shared;
-        core.counters
-            .fall_by(class.idle_gauge(), idle[class.index()]);
-        // The blocks still taken go with their allocations.
-        core.counters.set(class.placed_gauge(), 0);
-        (core.counters).idle_since(shared, 0);
-        (core.counters).reserve_bytes(shared, 0);
-        (core.counters).long_reused_bytes(shared, 0);
+        core.pool.age(&state);
     }
     // The blocks still taken, texture blocks among them, go with their allocations.
     for gauge in [
-        Gauge::AllocationsInUse,
+        MemoryClass::Shared.placed_gauge(),
+        MemoryClass::Private.placed_gauge(),
         Gauge::TextureBlockHeldBytes,
-        Gauge::PrivateTakeHeldBytes,
-        Gauge::PrivateTakeBytes,
-        Gauge::PrivateTakeSparseBytes,
-        Gauge::PrivateTakeSparseAllocations,
-        Gauge::PrivateUnits,
         Gauge::PrivateUnitUsedBytes,
     ] {
         core.counters.set(gauge, 0);
