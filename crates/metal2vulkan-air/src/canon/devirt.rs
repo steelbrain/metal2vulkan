@@ -68,7 +68,7 @@ use super::function_table::{FIRST_ENTRY_WORD, SIZE_WORD};
 use super::link::{self, Candidate, Stub, Stubs};
 use super::out::Blocks;
 use super::renumber::isomorphism;
-use super::rewrite::{filled, hold, invariant, scoped};
+use super::rewrite::{hold, invariant, scoped, Renamed, UNBUILT};
 use super::sccp::{self, Fact, FcState};
 
 /// An entry parameter that is a visible-function table.
@@ -1801,116 +1801,6 @@ fn site(
     Ok(Err(decl))
 }
 
-/// How many output instructions and blocks `plan` takes in place of one instruction of type
-/// `ty` (a call's switch opens `blocks` new blocks after its own).
-fn size_of(plan: Option<&Plan>, sites: &[Site], void: bool) -> Result<(u32, u32), Error> {
-    Ok(match plan {
-        None
-        | Some(
-            Plan::Retype
-            | Plan::Cmp
-            | Plan::Word(_)
-            | Plan::Direct(_)
-            | Plan::IdLoad
-            | Plan::IdRetype
-            | Plan::IdStore
-            | Plan::FromInt(_)
-            | Plan::Unfolded(_),
-        ) => (1, 0),
-        Some(Plan::Forward(_)) => (0, 0),
-        // The 8 bytes' load and the word's truncation; the word's extension and the store.
-        Some(Plan::WordLoad | Plan::WordStore) => (2, 0),
-        // Through the parameter: the word's address and load. By the id: the word's read.
-        Some(Plan::Size(TableRef::Param(_))) => (2, 0),
-        Some(Plan::Size(TableRef::Id(_))) => (1, 0),
-        Some(Plan::IsNull(_)) => (2, 0),
-        Some(Plan::Lookup {
-            table: TableRef::Param(_),
-            ..
-        }) => (4, 0),
-        Some(Plan::Lookup {
-            table: TableRef::Id(_),
-            ..
-        }) => (2, 0),
-        Some(Plan::Site(s)) => {
-            let n = u32::try_from(sites.get(*s).map_or(0, |s| s.arms.len()))
-                .map_err(|_| invariant("cases"))?;
-            // The switch, two per arm, the default's branch, and the continuation's phi.
-            (1 + 2 * n + 1 + u32::from(!void), n + 2)
-        }
-    })
-}
-
-/// Where the output puts each instruction's result and each block.
-struct Layout {
-    /// Per instruction: its result's output id (`u32::MAX` for none).
-    result: Vec<u32>,
-    /// Per block: its first output block and the one holding its terminator.
-    first: Vec<u32>,
-    last: Vec<u32>,
-}
-
-fn layout(
-    body: &Body,
-    parts: &ModuleParts,
-    a: &Analysis,
-    m: &mut Meter,
-    held: &mut usize,
-) -> Result<Layout, Error> {
-    let mut result = filled(m, held, body.insts.len(), u32::MAX)?;
-    let mut first = filled(m, held, body.blocks.len(), 0u32)?;
-    let mut last = filled(m, held, body.blocks.len(), 0u32)?;
-    let (mut ni, mut nb) = (0u32, 0u32);
-    let bump = |x: u32, by: u32| x.checked_add(by).ok_or_else(|| invariant("ids"));
-    for (b, block) in body.blocks.iter() {
-        m.tick(1)?;
-        if let Some(f) = first.get_mut(b.index()) {
-            *f = nb;
-        }
-        for i in block.inst_ids() {
-            let inst = body
-                .insts
-                .get(i)
-                .ok_or_else(|| invariant("instruction out of range"))?;
-            let void = matches!(parts.types.get(inst.ty), Some(Type::Void));
-            if let Some(decls) = a.escapes.markers.get(&i) {
-                // The refused calls before it.
-                let n = u32::try_from(decls.len()).map_err(|_| invariant("markers"))?;
-                ni = bump(ni, n)?;
-            }
-            if let Some(passed) = a.passed.get(&i) {
-                // The pointers it takes, made before it.
-                let n = u32::try_from(passed.len()).map_err(|_| invariant("arguments"))?;
-                ni = bump(ni, n)?;
-            }
-            let plan = a.plans.get(&i);
-            let (insts, blocks) = size_of(plan, &a.sites, void)?;
-            let at = match plan {
-                Some(Plan::Forward(_)) => None,
-                Some(Plan::Site(_)) => (!void).then(|| ni + insts - 1),
-                Some(Plan::Size(_) | Plan::IsNull(_) | Plan::Lookup { .. } | Plan::WordLoad) => {
-                    Some(ni + insts - 1)
-                }
-                _ => Some(ni),
-            };
-            if let (Some(at), Some(slot)) = (at, result.get_mut(i.index())) {
-                *slot = at;
-            }
-            ni = bump(ni, insts)?;
-            nb = bump(nb, blocks)?;
-        }
-        if let Some(l) = last.get_mut(b.index()) {
-            *l = nb;
-        }
-        nb = bump(nb, 1)?;
-    }
-    Ok(Layout {
-        result,
-        first,
-        last,
-    })
-}
-
 /// The constants and types the rewrite uses.
 struct Words {
     i32t: TypeId,
@@ -1954,12 +1844,12 @@ impl Words {
 struct Emit<'a> {
     body: &'a Body,
     a: &'a Analysis,
-    lay: &'a Layout,
     words: Words,
     out: Blocks,
     /// The words and tables the instruction being emitted takes as arguments, each with the pointer
     /// made of it ([`Passed`]).
     given: Vec<(InstId, Value)>,
+    renamed: Renamed,
 }
 
 impl Emit<'_> {
@@ -1970,16 +1860,7 @@ impl Emit<'_> {
             match v {
                 Value::Inst(i) => match self.a.plans.get(&i) {
                     Some(Plan::Forward(next)) => v = *next,
-                    _ => {
-                        let id = self
-                            .lay
-                            .result
-                            .get(i.index())
-                            .copied()
-                            .filter(|&r| r != u32::MAX)
-                            .ok_or_else(|| invariant("a use of a value without a result"))?;
-                        return Ok(Value::Inst(InstId::new(id)));
-                    }
+                    _ => return Ok(self.renamed.value(v)),
                 },
                 Value::Const(c) => {
                     return Ok(Value::Const(self.a.consts.get(&c).copied().unwrap_or(c)));
@@ -2079,23 +1960,8 @@ impl Emit<'_> {
         self.out.push(self.words.i32t, call, m)
     }
 
-    fn first(&self, b: BlockId) -> Result<BlockId, Error> {
-        self.lay
-            .first
-            .get(b.index())
-            .map(|&x| BlockId::new(x))
-            .ok_or_else(|| invariant("block out of range"))
-    }
-
-    fn last(&self, b: BlockId) -> Result<BlockId, Error> {
-        self.lay
-            .last
-            .get(b.index())
-            .map(|&x| BlockId::new(x))
-            .ok_or_else(|| invariant("block out of range"))
-    }
-
-    /// `kind` with its operands mapped by `f` and its block operands to their output blocks.
+    /// `kind` with its operands mapped by `f`, and its block operands marked as old ones
+    /// ([`UNBUILT`]), which [`emit`] replaces once every block is built.
     fn rewrite(
         &self,
         kind: &InstKind,
@@ -2103,10 +1969,11 @@ impl Emit<'_> {
     ) -> Result<InstKind, Error> {
         let mut kind = kind.clone();
         kind.try_map_values(|v| f(self, v))?;
-        kind.try_map_successors(|b| self.first(b))?;
+        let old = |b: BlockId| BlockId::new(b.raw() | UNBUILT);
+        kind.try_map_successors(|b| Ok::<_, Error>(old(b)))?;
         if let InstKind::Phi { incoming, .. } = &mut kind {
             for (_, p) in incoming.iter_mut() {
-                *p = self.last(*p)?;
+                *p = old(*p);
             }
         }
         Ok(kind)
@@ -2121,7 +1988,10 @@ fn emit(
     m: &mut Meter,
     held: &mut usize,
 ) -> Result<Body, Error> {
-    let lay = layout(body, parts, a, m, held)?;
+    // Per old block: its first output block and the one that holds its terminator.
+    let mut ends = Vec::new();
+    m.reserve(&mut ends, body.blocks.len())?;
+    *held = held.saturating_add(std::mem::size_of::<(BlockId, BlockId)>() * body.blocks.len());
     let words = Words::new(parts, m)?;
     let void = parts
         .types
@@ -2132,10 +2002,10 @@ fn emit(
     let mut e = Emit {
         body,
         a,
-        lay: &lay,
         words,
         out: Blocks::default(),
         given: Vec::new(),
+        renamed: Renamed::new(body, m, held)?,
     };
     let table_ty = |table: Value| -> Result<TypeId, Error> {
         match table {
@@ -2147,11 +2017,9 @@ fn emit(
             _ => Err(invariant("a table that is not a parameter")),
         }
     };
-    for (b, block) in body.blocks.iter() {
+    for (_, block) in body.blocks.iter() {
         m.tick(1)?;
-        if e.out.open(block.name)? != e.first(b)? {
-            return Err(invariant("devirtualized block offsets disagree"));
-        }
+        let first = e.out.open(block.name)?;
         for i in block.inst_ids() {
             m.tick(1)?;
             let inst = body
@@ -2181,34 +2049,34 @@ fn emit(
                 let pointer = e.out.push(ty, cast, m)?;
                 e.given.push((p.value, pointer));
             }
-            match a.plans.get(&i).copied() {
+            let value = match a.plans.get(&i).copied() {
                 None => {
                     let kind = e.rewrite(&inst.kind, &|e, v| e.plain(v))?;
-                    e.out.push(inst.ty, kind, m)?;
+                    e.out.push(inst.ty, kind, m)?
                 }
-                Some(Plan::Forward(_)) => {}
+                Some(Plan::Forward(_)) => continue,
                 Some(Plan::Retype) => {
                     let kind = e.rewrite(&inst.kind, &|e, v| match (&inst.kind, v) {
                         // A `select`'s condition is no word.
                         (InstKind::Select { c, .. }, v) if v == *c => e.map(v),
                         _ => e.word(parts, v),
                     })?;
-                    e.out.push(e.words.i32t, kind, m)?;
+                    e.out.push(e.words.i32t, kind, m)?
                 }
                 Some(Plan::Cmp) => {
                     let kind = e.rewrite(&inst.kind, &|e, v| e.word(parts, v))?;
-                    e.out.push(inst.ty, kind, m)?;
+                    e.out.push(inst.ty, kind, m)?
                 }
                 Some(Plan::Word(op)) => {
                     let InstKind::Cast { v, .. } = inst.kind else {
                         return Err(invariant("a pointer word that is no cast"));
                     };
                     let v = e.map(v)?;
-                    e.out.push(inst.ty, InstKind::Cast { op, v }, m)?;
+                    e.out.push(inst.ty, InstKind::Cast { op, v }, m)?
                 }
                 Some(Plan::Size(TableRef::Id(table))) => {
                     let id = e.id(parts, table)?;
-                    e.table_word(id, Value::Const(e.words.size_word32), m)?;
+                    e.table_word(id, Value::Const(e.words.size_word32), m)?
                 }
                 Some(Plan::IsNull(TableRef::Id(table))) => {
                     let id = e.id(parts, table)?;
@@ -2218,7 +2086,7 @@ fn emit(
                         a: w,
                         b: Value::Const(e.words.zero),
                     };
-                    e.out.push(inst.ty, cmp, m)?;
+                    e.out.push(inst.ty, cmp, m)?
                 }
                 Some(Plan::Lookup {
                     table: TableRef::Id(table),
@@ -2231,14 +2099,14 @@ fn emit(
                         Value::Const(e.words.first_entry32),
                     );
                     let k = e.out.push(e.words.i32t, k, m)?;
-                    e.table_word(id, k, m)?;
+                    e.table_word(id, k, m)?
                 }
                 Some(Plan::IdLoad) => {
                     let InstKind::Load { ptr, align, .. } = inst.kind else {
                         return Err(invariant("a table load that is no load"));
                     };
                     let kind = InstKind::load(e.plain(ptr)?, align);
-                    e.out.push(e.words.i64t, kind, m)?;
+                    e.out.push(e.words.i64t, kind, m)?
                 }
                 Some(Plan::IdRetype) => {
                     let kind = e.rewrite(&inst.kind, &|e, v| match (&inst.kind, v) {
@@ -2246,7 +2114,7 @@ fn emit(
                         (InstKind::Select { c, .. }, v) if v == *c => e.map(v),
                         _ => e.id(parts, v),
                     })?;
-                    e.out.push(e.words.i64t, kind, m)?;
+                    e.out.push(e.words.i64t, kind, m)?
                 }
                 Some(Plan::WordLoad) => {
                     let InstKind::Load { ptr, align, .. } = inst.kind else {
@@ -2258,14 +2126,14 @@ fn emit(
                         op: CastOp::Trunc,
                         v: wide,
                     };
-                    e.out.push(e.words.i32t, cast, m)?;
+                    e.out.push(e.words.i32t, cast, m)?
                 }
                 Some(Plan::FromInt(op)) => {
                     let InstKind::Cast { v, .. } = inst.kind else {
                         return Err(invariant("an integer's pointer that is no cast"));
                     };
                     let v = e.map(v)?;
-                    e.out.push(e.words.i32t, InstKind::Cast { op, v }, m)?;
+                    e.out.push(e.words.i32t, InstKind::Cast { op, v }, m)?
                 }
                 Some(Plan::WordStore) => {
                     let InstKind::Store {
@@ -2290,7 +2158,7 @@ fn emit(
                         volatile,
                         atomic,
                     };
-                    e.out.push(inst.ty, kind, m)?;
+                    e.out.push(inst.ty, kind, m)?
                 }
                 Some(Plan::IdStore) => {
                     let InstKind::Store {
@@ -2310,7 +2178,7 @@ fn emit(
                         volatile,
                         atomic,
                     };
-                    e.out.push(inst.ty, kind, m)?;
+                    e.out.push(inst.ty, kind, m)?
                 }
                 Some(Plan::Size(TableRef::Param(table))) => {
                     let ptr = table_ty(table)?;
@@ -2321,7 +2189,7 @@ fn emit(
                         inbounds: true,
                     };
                     let at = e.out.push(ptr, gep, m)?;
-                    e.out.push(inst.ty, load(at), m)?;
+                    e.out.push(inst.ty, load(at), m)?
                 }
                 Some(Plan::IsNull(TableRef::Param(table))) => {
                     let w = e.out.push(e.words.i32t, load(e.map(table)?), m)?;
@@ -2330,7 +2198,7 @@ fn emit(
                         a: w,
                         b: Value::Const(e.words.zero),
                     };
-                    e.out.push(inst.ty, cmp, m)?;
+                    e.out.push(inst.ty, cmp, m)?
                 }
                 Some(Plan::Lookup {
                     table: TableRef::Param(table),
@@ -2351,7 +2219,7 @@ fn emit(
                         inbounds: true,
                     };
                     let at = e.out.push(ptr, gep, m)?;
-                    e.out.push(e.words.i32t, load(at), m)?;
+                    e.out.push(e.words.i32t, load(at), m)?
                 }
                 Some(Plan::Direct(f)) => {
                     let InstKind::Call(call) = &inst.kind else {
@@ -2360,7 +2228,7 @@ fn emit(
                     let mut call = call.clone();
                     call.callee = Callee::Direct(f);
                     let kind = e.rewrite(&InstKind::Call(call), &|e, v| e.plain(v))?;
-                    e.out.push(inst.ty, kind, m)?;
+                    e.out.push(inst.ty, kind, m)?
                 }
                 Some(Plan::Unfolded(decl)) => {
                     let InstKind::Call(call) = &inst.kind else {
@@ -2370,7 +2238,7 @@ fn emit(
                         return Err(invariant("a settled call that is not indirect"));
                     };
                     let kind = InstKind::call(Callee::Direct(decl), [e.map(callee)?]);
-                    e.out.push(inst.ty, kind, m)?;
+                    e.out.push(inst.ty, kind, m)?
                 }
                 Some(Plan::Site(s)) => {
                     let InstKind::Call(call) = &inst.kind else {
@@ -2449,29 +2317,39 @@ fn emit(
                     )?;
                     e.out.close(m)?;
                     e.out.open(None)?;
-                    if returns {
-                        // The default calls nothing: its result is zero.
-                        let zero = site
-                            .zero
-                            .ok_or_else(|| invariant("a call without a zero"))?;
-                        incoming.push((Value::Const(zero), default));
-                        let phi = InstKind::Phi {
-                            incoming: incoming.into_boxed_slice(),
-                            fmf: FastMath::NONE,
-                        };
-                        e.out.push(inst.ty, phi, m)?;
+                    if !returns {
+                        continue;
                     }
+                    // The default calls nothing: its result is zero.
+                    let zero = site
+                        .zero
+                        .ok_or_else(|| invariant("a call without a zero"))?;
+                    incoming.push((Value::Const(zero), default));
+                    let phi = InstKind::Phi {
+                        incoming: incoming.into_boxed_slice(),
+                        fmf: FastMath::NONE,
+                    };
+                    e.out.push(inst.ty, phi, m)?
                 }
+            };
+            e.renamed.set(i, value);
+        }
+        ends.push((first, e.out.close(m)?));
+    }
+    let end = |b: BlockId| match b.raw() & UNBUILT {
+        0 => Ok((b, b)),
+        _ => (ends.get(BlockId::new(b.raw() ^ UNBUILT).index()).copied())
+            .ok_or_else(|| invariant("block out of range")),
+    };
+    let blocks = |kind: &mut InstKind| {
+        kind.try_map_successors(|b| end(b).map(|(first, _)| first))?;
+        if let InstKind::Phi { incoming, .. } = kind {
+            for (_, p) in incoming.iter_mut() {
+                *p = end(*p)?.1;
             }
         }
-        if e.out.close(m)? != e.last(b)? {
-            return Err(invariant("devirtualized block offsets disagree"));
-        }
-    }
-    for (i, &r) in lay.result.iter().enumerate() {
-        if r != u32::MAX && r as usize >= e.out.body.insts.len() {
-            return Err(invariant(format!("result {i} past the body")));
-        }
-    }
+        Ok(())
+    };
+    e.renamed.fill(&mut e.out.body, blocks, m)?;
     Ok(e.out.body)
 }

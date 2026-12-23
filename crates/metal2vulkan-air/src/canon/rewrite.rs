@@ -388,18 +388,30 @@ pub(super) enum Becomes {
     Nothing,
 }
 
-/// The bit that marks the id of an old instruction in an operand of the new body: the instruction
-/// was not built yet when the operand was.
-const UNBUILT: u32 = 1 << 31;
+/// The bit that marks an old id in the new body: what it names was not built yet when the
+/// instruction that names it was. No body is long enough for an id of its own to have it.
+pub(super) const UNBUILT: u32 = 1 << 31;
 
 /// The value each instruction of the old body has in the new one, `None` of one that is not built
 /// yet or became nothing.
 pub(super) struct Renamed(Vec<Option<Value>>);
 
 impl Renamed {
+    /// Of `body`, before any instruction is built. Its table is charged to `held`.
+    pub fn new(body: &Body, m: &mut Meter, held: &mut usize) -> Result<Renamed, Error> {
+        Ok(Renamed(filled(m, held, body.insts.len(), None)?))
+    }
+
+    /// Old instruction `i` is built, with value `v`.
+    pub fn set(&mut self, i: InstId, v: Value) {
+        if let Some(slot) = self.0.get_mut(i.index()) {
+            *slot = Some(v);
+        }
+    }
+
     /// Old operand `v` in the new body. One that is not built yet (a PHI's entry, or the operand
     /// of a block laid before the one that defines it) is named by its old id, marked, which
-    /// [`expand`] replaces once every instruction is built.
+    /// [`Renamed::fill`] replaces.
     pub fn value(&self, v: Value) -> Value {
         match v {
             Value::Inst(i) => (self.0.get(i.index()).copied().flatten())
@@ -415,17 +427,31 @@ impl Renamed {
         kind
     }
 
-    /// Operand `v` of the new body, its mark replaced by the value the old instruction got.
-    fn built(&self, v: Value) -> Result<Value, Error> {
-        match v {
-            Value::Inst(i) if i.raw() & UNBUILT != 0 => {
-                let old = InstId::new(i.raw() ^ UNBUILT);
-                (self.0.get(old.index()).copied().flatten())
-                    .filter(|v| !matches!(v, Value::Inst(i) if i.raw() & UNBUILT != 0))
-                    .ok_or_else(|| invariant("a use of an instruction that has no value"))
-            }
-            other => Ok(other),
+    /// Replace each marked operand of the finished body `out` by the value the old instruction got,
+    /// and each instruction's marked blocks by `blocks`.
+    pub fn fill(
+        &self,
+        out: &mut Body,
+        blocks: impl Fn(&mut InstKind) -> Result<(), Error>,
+        m: &mut Meter,
+    ) -> Result<(), Error> {
+        if self.0.len().max(out.insts.len()) > UNBUILT as usize {
+            return Err(invariant("instruction ids"));
         }
+        for inst in out.insts.values_mut() {
+            m.tick(1)?;
+            blocks(&mut inst.kind)?;
+            inst.kind.try_map_values(|v| match v {
+                Value::Inst(i) if i.raw() & UNBUILT != 0 => {
+                    let old = InstId::new(i.raw() ^ UNBUILT);
+                    (self.0.get(old.index()).copied().flatten())
+                        .filter(|v| !matches!(v, Value::Inst(i) if i.raw() & UNBUILT != 0))
+                        .ok_or_else(|| invariant("a use of an instruction that has no value"))
+                }
+                other => Ok(other),
+            })?;
+        }
+        Ok(())
     }
 }
 
@@ -440,42 +466,33 @@ pub(super) fn expand<C: ?Sized>(
     emit: impl Fn(&mut C, &mut Body, (InstId, &Inst), &Renamed, &mut Meter) -> Result<Becomes, Error>,
     m: &mut Meter,
 ) -> Result<Body, Error> {
-    let mut renamed = Renamed(Vec::new());
-    m.reserve(&mut renamed.0, body.insts.len())?;
-    renamed.0.resize(body.insts.len(), None);
-    let mut out = Body::default();
-    for (_, block) in body.blocks.iter() {
-        m.tick(1)?;
-        let start = out.next_inst()?;
-        for i in block.inst_ids() {
+    scoped(m, |m, held| {
+        let mut renamed = Renamed::new(body, m, held)?;
+        let mut out = Body::default();
+        for (_, block) in body.blocks.iter() {
             m.tick(1)?;
-            let inst = body
-                .insts
-                .get(i)
-                .ok_or_else(|| invariant("instruction out of range"))?;
-            let value = match emit(cx, &mut out, (i, inst), &renamed, m)? {
-                Becomes::Itself => {
-                    let (ty, kind) = (inst.ty, renamed.kind(&inst.kind));
-                    Some(Value::Inst(out.push_inst(Inst { ty, kind }, m)?))
+            let start = out.next_inst()?;
+            for i in block.inst_ids() {
+                m.tick(1)?;
+                let inst = body
+                    .insts
+                    .get(i)
+                    .ok_or_else(|| invariant("instruction out of range"))?;
+                match emit(cx, &mut out, (i, inst), &renamed, m)? {
+                    Becomes::Itself => {
+                        let (ty, kind) = (inst.ty, renamed.kind(&inst.kind));
+                        let same = out.push_inst(Inst { ty, kind }, m)?;
+                        renamed.set(i, Value::Inst(same));
+                    }
+                    Becomes::Value(v) => renamed.set(i, v),
+                    Becomes::Nothing => {}
                 }
-                Becomes::Value(v) => Some(v),
-                Becomes::Nothing => None,
-            };
-            if let Some(slot) = renamed.0.get_mut(i.index()) {
-                *slot = value;
             }
+            out.push_block(start, block.name, m)?;
         }
-        out.push_block(start, block.name, m)?;
-    }
-    if body.insts.len().max(out.insts.len()) > UNBUILT as usize {
-        return Err(invariant("instruction ids"));
-    }
-    for inst in out.insts.values_mut() {
-        m.tick(1)?;
-        inst.kind.try_map_values(|v| renamed.built(v))?;
-    }
-    m.release(renamed.0.len() * std::mem::size_of::<Option<Value>>());
-    Ok(out)
+        renamed.fill(&mut out, |_| Ok(()), m)?;
+        Ok(out)
+    })
 }
 
 /// The instructions block `b` (`block`) holds after `edit`'s moves, in order: its PHIs, the
