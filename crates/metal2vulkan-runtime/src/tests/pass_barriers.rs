@@ -186,18 +186,21 @@ enum Ordered {
     Taken,
     /// The function's own barrier after it orders it, and `Unordered::clear` says so.
     Closed,
+    /// It ends its writes with blit.rs's `close`, whose barrier orders them and which says so: the
+    /// test holds `close` to its `Unordered::clear` once.
+    Ended,
     /// Its caller's: named beside it.
     Caller,
 }
 
 /// Every function of the runtime that records a write outside a pass's rendering, by its file.
 const WRITES: &[(&str, &str, Ordered)] = &[
-    ("blit.rs", "record_texture_copies", Ordered::Closed),
-    ("blit.rs", "copy_into", Ordered::Closed),
-    ("blit.rs", "record_buffer_copies", Ordered::Closed),
-    ("blit.rs", "write_commands", Ordered::Closed),
-    ("blit.rs", "generate_mipmaps", Ordered::Closed),
-    ("blit.rs", "read_back_range", Ordered::Closed),
+    ("blit.rs", "record_texture_copies", Ordered::Ended),
+    ("blit.rs", "copy_into", Ordered::Ended),
+    ("blit.rs", "record_buffer_copies", Ordered::Ended),
+    ("blit.rs", "write_commands", Ordered::Ended),
+    ("blit.rs", "generate_mipmaps", Ordered::Ended),
+    ("blit.rs", "read_back_range", Ordered::Ended),
     ("samples.rs", "sample_copy", Ordered::Taken),
     // A run of fills: the blit encoder notes it as it opens and closes it with its barrier.
     ("fill.rs", "record", Ordered::Caller),
@@ -284,6 +287,7 @@ fn every_write_outside_a_rendering_is_noted_for_the_next_barrier() {
     let mut found = Vec::new();
     let mut ends = Vec::new();
     let mut wrong = Vec::new();
+    let mut closes = false;
     for (path, text) in crate::tests::product_sources() {
         // Windows parts a path's names with a backslash.
         let file = (path.rsplit(['/', '\\']).next())
@@ -312,6 +316,11 @@ fn every_write_outside_a_rendering_is_noted_for_the_next_barrier() {
                     }
                 }
             }
+            if (file.as_str(), name) == ("blit.rs", "close") {
+                closes = body
+                    .iter()
+                    .any(|line| line.contains(".unordered().clear()"));
+            }
             let at: Vec<usize> = (0..body.len()).filter(|&at| writes(body[at])).collect();
             let (Some(&first), Some(&last)) = (at.first(), at.last()) else {
                 continue;
@@ -334,12 +343,16 @@ fn every_write_outside_a_rendering_is_noted_for_the_next_barrier() {
                     calls.iter().any(|call| has(&body[..first], call))
                 }
                 Ordered::Closed => has(&body[last..], ".unordered().clear()"),
+                Ordered::Ended => has(&body[last..], " close("),
                 Ordered::Caller => true,
             };
             if !holds {
                 wrong.push(format!("{file}: {name} is not {ordered:?}"));
             }
         }
+    }
+    if !closes {
+        wrong.push("blit.rs: close leaves the writes before it unordered".to_owned());
     }
     for (file, name, _) in WRITES {
         if !found.iter().any(|(f, n)| f == file && n == name) {
