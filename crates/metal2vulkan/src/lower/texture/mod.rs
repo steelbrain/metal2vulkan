@@ -245,7 +245,7 @@ pub(crate) use words::{gate as words_gate, HANDLE_WORD, HANDLE_WORD_SHIFT};
 use crate::lower::access::handle::HandleTarget;
 use crate::memory::handles::{Candidate, HeapGroups};
 use crate::memory::leaf::Coherence;
-use crate::pipeline::lower_inputs::StorageImageClass;
+use crate::pipeline::lower_inputs::{LoweringInputs, StorageImageClass};
 use crate::pipeline::sym::{ImageAccess, ImageHandleClass};
 #[cfg(test)]
 pub use slot::max_levels;
@@ -362,8 +362,8 @@ impl ImageRef {
 
 /// Whether a `float` access of shape `shape` through a handle may reach a padded plane, a
 /// single-level 2D texture, in a function lowered for them (`LoweringInputs::padded_handles`).
-pub(crate) fn padded_shape(cx: &SelectCx<'_>, shape: ImageShape) -> bool {
-    cx.inputs.padded_handles && plain_2d(shape)
+pub(crate) fn padded_shape(inputs: &LoweringInputs, shape: ImageShape) -> bool {
+    inputs.padded_handles && plain_2d(shape)
 }
 
 /// Whether `shape` is a plain 2D texture's.
@@ -2113,7 +2113,7 @@ fn select_read(
     // device's robustness.
     let cube_element =
         matches!(image, ImageRef::Slot(_)) && slot::samples_cube_element(storage, shape);
-    let padded = image.heap() && float && padded_shape(cx, shape);
+    let padded = image.heap() && float && padded_shape(cx.inputs, shape);
     let check = match slot::read_check(cx, shape.dim == ImageDim::Buffer) {
         ReadCheck::Device if extended.is_some() || cube_element => ReadCheck::Shader,
         c => c,

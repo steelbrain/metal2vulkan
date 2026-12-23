@@ -83,6 +83,28 @@ pub struct Uses {
     pub slice: bool,
 }
 
+impl Uses {
+    /// These uses and `o`'s.
+    fn or(self, o: Uses) -> Uses {
+        Uses {
+            read: self.read || o.read,
+            write: self.write || o.write,
+            query: self.query || o.query,
+            sample: self.sample || o.sample,
+            compare: self.compare || o.compare,
+            atomic: self.atomic || o.atomic,
+            level_views: self.level_views || o.level_views,
+            dynamic_level: self.dynamic_level || o.dynamic_level,
+            top_level: self.top_level.max(o.top_level),
+            levels: self.levels || o.levels,
+            faces: self.faces || o.faces,
+            int_channels: self.int_channels || o.int_channels,
+            through: self.through || o.through,
+            slice: self.slice || o.slice,
+        }
+    }
+}
+
 /// The `OpTypeImage` a slot is declared as, and the conversion a storage image's class needs.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct ImageDecl {
@@ -154,6 +176,10 @@ pub struct SlotPlan {
     /// The texel class its reads and writes spell; `None` when only queries use it.
     pub texel: Option<TexelClass>,
     pub uses: Uses,
+    /// What the function does with the slot's texture through the heap groups whose merges take it
+    /// beside an argument buffer's (`access::handle::plan_sides`), set by [`finish`]: the groups'
+    /// classes reach it, not the slot's declaration.
+    pub merged: Uses,
     /// A read whose out-of-bounds texel the shader selects observes its alpha, which the slot's
     /// resource ID's word gives (`TextureWord::OUT_OF_BOUNDS_ALPHA_ONE`): a read the shader checks,
     /// or a level-view read under any check, past the bound level count.
@@ -199,6 +225,7 @@ impl SlotPlan {
             shape: None,
             texel: None,
             uses: Uses::default(),
+            merged: Uses::default(),
             oob_alpha: false,
             volatile: false,
             offset_base: false,
@@ -234,7 +261,7 @@ impl SlotPlan {
     /// The slot's interface entry, once an operation used it.
     pub fn interface(&self) -> Option<TextureSlot> {
         let shape = self.shape?;
-        let u = &self.uses;
+        let u = self.uses.or(self.merged);
         if !(u.read || u.write || u.query || u.sample || u.atomic) {
             return None;
         }
@@ -254,7 +281,7 @@ impl SlotPlan {
         Some(TextureSlot {
             texture_type,
             sampled_type,
-            depth_compare: self.uses.compare,
+            depth_compare: u.compare,
             access: TextureAccess::new(u.sample, u.read || u.atomic, u.write || u.atomic),
             storage: self.storage(),
             declared_format: (self.decl.as_ref()).is_some_and(|d| {
@@ -1216,9 +1243,44 @@ pub(crate) fn depth_comparison(cx: &mut SelectCx<'_>) {
     cx.precision.insert(PrecisionNote::RestrictedDepthRange);
 }
 
+/// Give each slot whose texture a heap group's merges take beside an argument buffer's
+/// (`HeapGroups::slots`) what the group's operations do with it: its shape, numeric type and uses.
+/// `StaticAndHeap` where the slot holds its texture through its storage alias ([`aliased`]): the
+/// group reaches the texture by its resource ID, whose element holds none of the alias's views. A
+/// padded plane's element holds the plane, whose codes the group's operations take themselves in a
+/// function lowered for them (`super::padded_shape`).
+fn merged_uses(cx: &mut SelectCx<'_>) -> Result<(), Error> {
+    let inputs = cx.inputs;
+    let t = &mut cx.families.texture;
+    let Some(groups) = &t.heap_groups else {
+        return Ok(());
+    };
+    for (group, h) in &t.heap {
+        let Some(shape) = h.shape else {
+            continue;
+        };
+        for index in groups.slots(*group) {
+            let s = (t.slots.get_mut(&index))
+                .ok_or_else(|| crate::error::invariant("a merged texture slot is not planned"))?;
+            let padded = (inputs.extended_range.get(&s.slot))
+                .is_some_and(|form| form.linear_padded_plane())
+                && super::padded_shape(inputs, shape);
+            if aliased(inputs, s) && !padded {
+                return Err(
+                    Unsupported::argument_buffer(ArgumentBufferCause::StaticAndHeap).into(),
+                );
+            }
+            s.observe(shape, h.texel)?;
+            s.merged = s.merged.or(h.uses);
+        }
+    }
+    Ok(())
+}
+
 /// Complete the texture family's plan: declare every slot the function reads, writes, or
 /// queries, or whose faces it fetches, and contribute its descriptors and runtime facts.
 pub fn finish(cx: &mut SelectCx<'_>) -> Result<(), Error> {
+    merged_uses(cx)?;
     let mut facts = Vec::new();
     let mut push = Vec::new();
     let mut decls = Vec::new();
@@ -1264,7 +1326,8 @@ pub fn finish(cx: &mut SelectCx<'_>) -> Result<(), Error> {
             }
             false => None,
         };
-        let padded = if super::padded_shape(cx, shape) && h.texel == Some(TexelClass::Float) {
+        let padded = if super::padded_shape(cx.inputs, shape) && h.texel == Some(TexelClass::Float)
+        {
             let mut raw = h.clone();
             raw.texel = Some(TexelClass::Uint);
             // Metal lists neither plane among its `read_write` formats, so a storage read of one
@@ -1390,6 +1453,7 @@ pub fn finish(cx: &mut SelectCx<'_>) -> Result<(), Error> {
 /// Whether slot `s` (at `index`), its uses and declaration whole, is rows-capable
 /// (`TextureSlot::rows`): a plain 2D slot that is read, written or queried, never sampled,
 /// gathered, compared, updated by an atomic, read through a sampler, offset by a sampler's rule,
+/// merged with an argument buffer's texture,
 /// or accessed at a level other than the constant 0 through level views, whose texels keep their
 /// own form (its declaration's class `Identity`, with no extended range, RGBX channel, level
 /// views, 4:2:2 decode, two planes or in-place read), of a `float`, `int` or `uint` texel class
@@ -1419,9 +1483,11 @@ fn rows_capable(cx: &SelectCx<'_>, index: u32, s: &SlotPlan) -> bool {
     }) && !s.chroma
         && !s.two_plane
         && !cx.families.texture.in_place.contains_key(&index);
+    // A merge with an argument buffer's texture reaches the slot's image.
+    let merged = s.merged != Uses::default();
     let texel = !matches!(s.texel, Some(TexelClass::Uint64));
     let arrays = super::rows::arrays_held(cx.profile, (s.storage(), false), (u.read, u.write));
-    plain && accessed && !image_only && own_form && texel && arrays
+    plain && accessed && !image_only && !merged && own_form && texel && arrays
 }
 
 impl SlotPlan {

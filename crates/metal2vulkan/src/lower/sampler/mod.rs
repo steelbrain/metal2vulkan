@@ -146,6 +146,7 @@ pub(crate) mod xr_srgb;
 pub use constexpr::{constexpr_desc, state_of, state_words};
 pub(crate) use emit::sampler_word;
 pub use emit::{hoisted_gradients, sampling_value};
+pub(crate) use select::argument_form;
 pub use select::{select_heap_sampling, select_sampling};
 pub(crate) use shared::{shared_value, Candidates};
 
@@ -953,6 +954,12 @@ pub struct SamplerPlan {
     /// Under the identity domains, the set-1 sampler array's use each one reads, set by
     /// [`finish`] in place of its binding, each candidate's index pushed.
     pub heap_array_identity: BTreeMap<HeapArrayKey, SamplerUse>,
+    /// The runtime sampler slots merged with argument buffers' samplers
+    /// (`access::handle::plan_sides`).
+    pub merged_slots: BTreeSet<u32>,
+    /// The constexpr samplers so merged, by their state words, each with a use whose pushed index
+    /// is the sampler's, set by [`finish`].
+    pub merged_constexprs: BTreeMap<[u64; 2], Option<CombinedSampler>>,
     /// The texture slots a bicubic sample reads, each with its `PushField::BicubicTexels` field.
     pub bicubic: BTreeSet<u32>,
     /// The bicubic routines the samples call, by dimension.
@@ -1139,6 +1146,37 @@ pub fn finish(cx: &mut SelectCx<'_>) -> Result<(), Error> {
             *key,
             SamplerUse::new(key.compare, texel != TexelClass::Float),
         );
+    }
+    // A slot's sampler or a constexpr one merged with an argument buffer's is read through the
+    // sampler arrays of every use the function makes of one: each holds a constexpr sampler at the
+    // one index pushed for it.
+    let mut uses: Vec<SamplerUse> = (heap_sampler_decls.values().copied())
+        .chain(slot_sampler_identity.values().map(|s| s.use_))
+        .collect();
+    uses.sort_unstable();
+    uses.dedup();
+    if uses.is_empty() {
+        uses.push(SamplerUse::new(false, false));
+    }
+    let compare = uses.iter().any(|u| u.compare);
+    let sampler = &mut cx.families.sampler;
+    for index in &sampler.merged_slots {
+        let r = (sampler.slots.get_mut(index))
+            .ok_or_else(|| invariant("a merged sampler slot is not planned"))?;
+        r.compare |= compare;
+    }
+    for (words, pushed) in &mut sampler.merged_constexprs {
+        for use_ in &uses {
+            constexpr_desc(*words, *use_, cx.profile)?;
+            let c = CombinedSampler::new(
+                SamplerRef::Constexpr(*words),
+                use_.compare,
+                use_.integer_texture,
+            );
+            cx.push
+                .insert(crate::pipeline::sym::PushField::ConstexprSampler(c));
+            pushed.get_or_insert(c);
+        }
     }
     // The bound format's treatment under the bicubic filter: a push field the consumer writes from
     // the bound texture, as for any slot's push field.

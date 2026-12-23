@@ -5,8 +5,8 @@
 //! it, each compiled for moltenvk-m3 (for the device's lack, moltenvk-m3's device without one
 //! storage feature at a time):
 //!
-//! - the owned fixture `engine/gmm_gated_members_merged`'s `gmm_textures` with `has_scene` true (a
-//!   bound texture merged with an argument buffer's texture);
+//! - the owned fixture `engine/argument_buffer_or_bound`'s `aob_biased_sampler` (a sampler the
+//!   source states with a level bias merged with an argument buffer's sampler);
 //! - kernels of our own in LLVM text below, over the argument buffer `R` of a sampled texture
 //!   `t`, a written texture `w`, a sampler `s` and a read cube `c` (and, merged with it, `Q` of a
 //!   sampler or `D` of plain data at the same offset), one kernel per structure (two for
@@ -28,16 +28,11 @@
 
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use crate::budget::SPIRV_WORDS;
 use crate::device::profile::DeviceProfile;
 use crate::device::{Device, DeviceDescription, VkFeature};
 use crate::error::{ArgumentBufferCause, Error, Feature, Needs};
-use crate::library::{FunctionConstantValue, FunctionConstantValues};
-use crate::metal::DataType;
-use crate::pipeline::compile::{compile_bitcode, EntryRef};
-use crate::pipeline::lower_inputs::LoweringInputs;
 use crate::pipeline::testing::{
-    compile, engine_dir, link_and_validate, llvm_assemble, meter, profile, AssembleError,
+    compile, engine_dir, link_and_validate, llvm_assemble, profile, AssembleError,
 };
 
 use super::engine_layoutless_handles::image_accesses;
@@ -322,29 +317,21 @@ const UNREACHED: [(ArgumentBufferCause, &str); 1] = [(
 /// one does).
 #[test]
 fn each_argument_buffer_refusal_names_its_cause() {
-    let (Some(text), Some(no_layout), Some(gmm), Some(ubt)) = (
+    let (Some(text), Some(no_layout), Some(aob), Some(ubt)) = (
         assemble_text("abc_causes", &kernels()),
         assemble_text("abc_no_layout", &no_layout()),
-        assemble_fixture("gmm_gated_members_merged"),
+        assemble_fixture("argument_buffer_or_bound"),
         assemble_fixture("ubt_untyped_buffer_texture"),
     ) else {
         return;
     };
     let m3: DeviceProfile = profile("moltenvk-m3").expect("profile");
-    let has_scene = FunctionConstantValues::defaults()
-        .with_index(0, FunctionConstantValue::new(DataType::Bool, [1u8]));
-    let gmm_textures = compile_bitcode(
-        &gmm,
-        EntryRef::Name("gmm_textures"),
-        &has_scene,
-        &m3,
-        &LoweringInputs::new(),
-        &mut meter(),
-        SPIRV_WORDS,
-    )
-    .map(|_| ());
     let mut outcomes: Vec<(&str, &str, Result<(), Error>)> = vec![
-        ("StaticAndHeap", "gmm_textures", gmm_textures),
+        (
+            "StaticAndHeap",
+            "aob_biased_sampler",
+            compile(&aob, "aob_biased_sampler", &m3).map(|_| ()),
+        ),
         (
             "NoLayout",
             "k_no_layout",

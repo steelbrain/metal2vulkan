@@ -1171,8 +1171,13 @@ impl fmt::Display for Cause {
 #[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum ArgumentBufferCause {
-    /// A texture or sampler value that merges a handle loaded from an argument buffer with a
-    /// static one: a bound texture or sampler, an element of a handle array, a constexpr sampler.
+    /// A texture or sampler value that merges a handle loaded from an argument buffer with one
+    /// that has no resource ID to be chosen by: a constexpr sampler with a level bias or Metal's
+    /// bicubic filter, or the handle of an argument the function's constants remove; or a merge of
+    /// a bound handle with an argument buffer's in a form other than a `select` or a `phi`; or a
+    /// merge with an argument buffer's of a written texture whose slot holds it through its storage
+    /// alias (`StorageImageChoice::through_alias`, `LoweringInputs::extended_range`), whose views
+    /// its resource ID does not reach.
     StaticAndHeap,
     /// The member a handle load reads, or one of the members a merge of members' addresses may
     /// read, holds no handle of the kind its use takes: a sampler member used as a texture or the

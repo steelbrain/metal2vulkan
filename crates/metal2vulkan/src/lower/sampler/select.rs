@@ -200,6 +200,24 @@ fn sampler_of(cx: &SelectCx<'_>, c: Candidate) -> Result<SamplerArg, Error> {
     }
 }
 
+/// The state words of constexpr sampler candidate `c` and the
+/// [`SamplerWord`](crate::metal::sampler::SamplerWord) an argument buffer's sampler of its state
+/// has: `None` where the word does not hold the state, which has a level bias of its own or Metal's
+/// bicubic filter.
+pub(crate) fn argument_form(
+    cx: &SelectCx<'_>,
+    c: Candidate,
+) -> Result<Option<([u64; 2], crate::metal::sampler::SamplerWord)>, Error> {
+    let sampler = sampler_of(cx, c)?;
+    let SamplerArg::Static(r @ SamplerRef::Constexpr(words), _) = sampler else {
+        return Err(cx.invariant("a constexpr sampler candidate of another kind"));
+    };
+    if own_bias(sampler)? != 0.0 || super::bicubic::state(r)?.is_some() {
+        return Ok(None);
+    }
+    Ok(Some((words, super::constexpr::word(words)?)))
+}
+
 /// Refuse an LOD query outside a fragment function where Metal's answer was not measured: in a
 /// stage other than a kernel or a vertex function, or of a texture other than a 2D, 2D-array, 3D,
 /// or cube one of `float` texels.
@@ -1887,10 +1905,11 @@ fn select_one(
     }
     // A padded plane a handle may name: its texels by the sampler's filters, in the routine its
     // sites call (`extended`).
-    let padded = match image.heap() && !integer && crate::lower::texture::padded_shape(cx, shape) {
-        true => plane_taps(&op, sampler)?,
-        false => None,
-    };
+    let padded =
+        match image.heap() && !integer && crate::lower::texture::padded_shape(cx.inputs, shape) {
+            true => plane_taps(&op, sampler)?,
+            false => None,
+        };
     if let Some(taps) = padded {
         note_plane(cx, &op, form, taps);
     }

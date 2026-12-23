@@ -44,7 +44,7 @@
 //! two words through the argument buffer's slot, an ordinary leaf access
 //! ([`HandleStrategy::Lookup`], `access.handle.lookup`), and the handle is the ID's index masked
 //! below the arrays' length (`pipeline::link::IDENTITY_TEXTURES`), no table searched
-//! (`emit_identity_handle`). Where a shader-checked heap read observes its alpha, the handle also
+//! (`identity_handle`). Where a shader-checked heap read observes its alpha, the handle also
 //! carries the texture word's out-of-bounds-alpha flag in `HANDLE_ALPHA_ONE` (bit 31,
 //! `memory::handles::Lookup::Flagged`), and where the function reaches an argument buffer's
 //! texture buffer held as words, the word's low bits above the index while the stage's
@@ -57,13 +57,23 @@
 //! `access.handle.sampler_lookup`): its index replaced by 0, the default sampler, where it is not
 //! below the set-1 sampler arrays' length (`pipeline::link::IDENTITY_SAMPLERS`), and its word, the
 //! sampler's state (`metal::sampler::SamplerWord`), as the program wrote it
-//! (`emit_identity_sampler`).
+//! (`identity_sampler_id`).
+//!
+//! **Bound handles merged with an argument buffer's** ([`plan_sides`]). A `select` or `phi` that
+//! takes a slot's texture or sampler, or a constexpr sampler, beside an argument buffer's is a heap
+//! handle: a slot's `gpuResourceID` is pushed for it, so the side is made the heap handle of that
+//! ID as a loaded one is ([`emit_side`]), where the `select` is or on the `phi`'s incoming edge. A
+//! constexpr sampler's ID is its pushed index and the word of its state. A side that is itself
+//! several candidates is chosen by its handle index. A constexpr sampler with a level bias of its
+//! own or Metal's bicubic filter, which no word states, and a removed argument's absent handle are
+//! refused there.
 //!
 //! Every other use of a handle value here (a store, a compare, `ptrtoint`, a load through a handle)
 //! is refused. A static handle parked in a forwarding private cell is its index there, and a heap
 //! handle parked in a slot no load reads writes nothing (`access::cell`); one loaded from any other
 //! thread or threadgroup memory stays `Lowering(Access)`, and a heap handle merged with static
-//! candidates, or one loaded from a buffer whose member is not known, is `ArgumentBufferTextures`
+//! candidates in any other way, or one loaded from a buffer whose member is not known, is
+//! `ArgumentBufferTextures`
 //! with the structure it met as its cause (`memory::handles::domain`, `member_access`); one an
 //! atomic load reads from an argument buffer is its `MemoryLoadForm`.
 //!
@@ -83,6 +93,7 @@ use crate::lower::select::SelectCx;
 use crate::memory::handles::{self, Candidate, Domain, DomainKind, NULL_HANDLE};
 use crate::memory::leaf::{Leaf, Path};
 use crate::memory::provenance::{HandleClass, OffsetRange, Repr};
+use crate::pipeline::sym::{PushField, SlotClass, SlotRef};
 use crate::spirv::builder::{FunctionBuilder, ModuleBuilder};
 use crate::spirv::error::BResult;
 use crate::spirv::ids::{DemoteTy, Value as SValue};
@@ -120,15 +131,40 @@ pub enum HandleOperand {
     Value(ValueId),
     Const(u32),
     /// The null handle of an argument buffer's sampler under the identity domains: the nil
-    /// resource ID, a `uvec2` of zeros ([`emit_identity_sampler`]).
+    /// resource ID, a `uvec2` of zeros ([`identity_sampler_id`]).
     NullId,
+    /// A handle of static candidates (their count beside it) that a merge takes as a heap handle
+    /// ([`plan_sides`]).
+    Side(ValueId, u32),
+}
+
+/// The heap handle a static handle is where a merge takes it beside an argument buffer's
+/// ([`plan_sides`]).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct HeapSide {
+    class: HandleClass,
+    /// Each candidate's handle index and what its heap handle is made of.
+    ids: Vec<(u32, SideId)>,
+}
+
+/// What the heap handle of a static candidate is made of.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum SideId {
+    /// The null handle.
+    Null,
+    /// A slot's pushed `gpuResourceID`.
+    Slot(SlotRef),
+    /// The constexpr sampler of these state words: its pushed index, and its state's
+    /// [`SamplerWord`](crate::metal::sampler::SamplerWord).
+    Constexpr { words: [u64; 2], word: u32 },
 }
 
 impl HandleOperand {
     /// The handle in the open block: a `u32` handle index, or for [`HandleOperand::NullId`] the
-    /// `uvec2` nil resource ID.
+    /// `uvec2` nil resource ID, and for [`HandleOperand::Side`] a heap handle.
     pub fn emit(self, cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>) -> BResult<SValue> {
         match self {
+            HandleOperand::Side(v, _) => emit_side(cx, fb, v),
             HandleOperand::Value(v) => cx.operand(fb, v),
             HandleOperand::Const(k) => fb.u32_value(k),
             HandleOperand::NullId => {
@@ -150,7 +186,7 @@ fn id_type(mb: &mut ModuleBuilder) -> BResult<crate::spirv::ids::TypeId> {
 }
 
 /// The representation of an argument buffer's sampler handle: its resource ID, a `uvec2`
-/// ([`emit_identity_sampler`]).
+/// ([`identity_sampler_id`]).
 const IDENTITY_SAMPLER_ID: DemoteTy = DemoteTy::Vector {
     elem: crate::spirv::ids::ScalarTy::Int { bits: 32 },
     len: 2,
@@ -299,7 +335,13 @@ impl HandleStrategy {
                 12u32.saturating_add(16u32.saturating_mul(terms.len() as u32))
             }
             HandleStrategy::Copy { .. } => 2,
-            HandleStrategy::Select { .. } => 6,
+            HandleStrategy::Select { t, f, .. } => {
+                let side = |o: &HandleOperand| match o {
+                    HandleOperand::Side(_, n) => LOOKUP_CALL_WORDS.saturating_mul(*n),
+                    _ => 0,
+                };
+                6u32.saturating_add(side(t)).saturating_add(side(f))
+            }
             HandleStrategy::Load(Element::Handle(_)) => 4,
             HandleStrategy::Load(Element::Dynamic { .. }) => 40,
             // The id's load, its two words, and their handle's arithmetic.
@@ -616,7 +658,171 @@ pub fn plan_words(cx: &mut SelectCx<'_>, m: &mut Meter) -> Result<(), Error> {
     m.release(charged);
     cx.families.access.handle_words = planned?;
     plan_webs(cx, m)?;
+    plan_sides(cx, m)?;
     plan_phi_constants(cx, m)
+}
+
+/// Plan the merges that take static handles beside an argument buffer's
+/// (`memory::handles::mixed_handle`): each `select` and `phi` of them, in `AccessPlan::heap_merges`,
+/// and each static operand with what its heap handle is made of, in `AccessPlan::heap_sides`. A
+/// `freeze` or cast of such a merge is a copy of it. Any other instruction that defines such a
+/// handle (an `extractvalue`, or the `inttoptr` of merged integers), and an operand whose candidate
+/// has no heap handle ([`side_id`]), is `StaticAndHeap`. One pass over the body, and one work unit
+/// per operand beside the candidates' walk.
+fn plan_sides(cx: &mut SelectCx<'_>, m: &mut Meter) -> Result<(), Error> {
+    let body = cx.body;
+    let merge = tree_bytes(1, std::mem::size_of::<InstId>());
+    let side = tree_bytes(1, std::mem::size_of::<(ValueId, HeapSide)>());
+    for (id, inst) in body.insts.iter() {
+        m.tick(1)?;
+        let Some(class) = handles::mixed_handle(cx.memory, Value::Inst(id)) else {
+            continue;
+        };
+        let operands: Vec<Value> = match &inst.kind {
+            InstKind::Select { t, f, .. } => vec![*t, *f],
+            InstKind::Phi { incoming, .. } => incoming.iter().map(|(v, _)| *v).collect(),
+            InstKind::Freeze(_)
+            | InstKind::Cast {
+                op: CastOp::Bitcast | CastOp::AddrSpaceCast,
+                ..
+            } => continue,
+            _ => return Err(static_and_heap()),
+        };
+        for v in operands {
+            m.tick(1)?;
+            if null_constant(cx, v)
+                || handles::heap_handle(cx.memory, v).is_some()
+                || super::pointer::null_load(cx, v)
+            {
+                continue;
+            }
+            let key = operand(cx, v)?;
+            if cx.families.access.heap_sides.contains_key(&key) {
+                continue;
+            }
+            let cands = handles::candidates(cx.entry, cx.memory, v, class, m)?;
+            m.charge(side + cands.len() * std::mem::size_of::<(u32, SideId)>())?;
+            let ids = (cands.into_iter())
+                .map(|c| Ok((c.handle(), side_id(cx, c)?)))
+                .collect::<Result<Vec<_>, Error>>()?;
+            (cx.families.access.heap_sides).insert(key, HeapSide { class, ids });
+        }
+        m.charge(merge)?;
+        cx.families.access.heap_merges.insert(id);
+    }
+    Ok(())
+}
+
+/// The refusal of a static candidate merged with an argument buffer's handle where none is made one
+/// ([`plan_sides`]).
+fn static_and_heap() -> Error {
+    Unsupported::argument_buffer(ArgumentBufferCause::StaticAndHeap).into()
+}
+
+/// What the heap handle of static candidate `c` is made of. A sampler's is noted for
+/// `lower::sampler::finish`, which pushes a constexpr one's index for the uses the function makes of
+/// argument buffers' samplers. The absent handle has none, nor has a constexpr sampler whose state
+/// no [`SamplerWord`](crate::metal::sampler::SamplerWord) holds.
+fn side_id(cx: &mut SelectCx<'_>, c: Candidate) -> Result<SideId, Error> {
+    Ok(match c {
+        Candidate::Null => SideId::Null,
+        Candidate::Texture(index) => SideId::Slot(SlotRef {
+            stage: cx.stage,
+            class: SlotClass::Texture,
+            index,
+        }),
+        Candidate::Sampler(index) => {
+            cx.families.sampler.merged_slots.insert(index);
+            SideId::Slot(SlotRef {
+                stage: cx.stage,
+                class: SlotClass::Sampler,
+                index,
+            })
+        }
+        Candidate::Constexpr { .. } => {
+            let (words, word) =
+                crate::lower::sampler::argument_form(cx, c)?.ok_or_else(static_and_heap)?;
+            cx.families.sampler.merged_constexprs.insert(words, None);
+            SideId::Constexpr {
+                words,
+                word: word.0,
+            }
+        }
+        Candidate::Absent => return Err(static_and_heap()),
+    })
+}
+
+/// Operand `v` of merge `at` of handles of class `class`: a static handle a mixed merge takes is
+/// made a heap one ([`plan_sides`]).
+fn merge_operand(
+    cx: &SelectCx<'_>,
+    at: InstId,
+    v: Value,
+    class: HandleClass,
+) -> Result<HandleOperand, Error> {
+    let access = &cx.families.access;
+    if access.heap_merges.contains(&at) && !null_constant(cx, v) {
+        let id = operand(cx, v)?;
+        if let Some(side) = access.heap_sides.get(&id) {
+            return Ok(HandleOperand::Side(id, side.ids.len() as u32));
+        }
+    }
+    handle_operand(cx, v, class)
+}
+
+/// The heap handle of static handle `v` in the open block ([`plan_sides`]): its one candidate's, or
+/// the one its handle index names.
+fn emit_side(cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>, v: ValueId) -> BResult<SValue> {
+    let Some(side) = cx.plan.families.access.heap_sides.get(&v).cloned() else {
+        return Err(cx.fail("a merged handle's side is not planned"));
+    };
+    let mut made = None;
+    for (handle, id) in side.ids {
+        let one = emit_side_id(cx, fb, side.class, id)?;
+        made = Some(match made {
+            // The handle is one of the candidates', so the first is every other value's.
+            None => one,
+            Some(other) => {
+                let h = cx.operand(fb, v)?;
+                let k = fb.u32_value(handle)?;
+                let is = fb.binary(BinOp::IEqual, h, k)?;
+                fb.select(is, one, other)?
+            }
+        });
+    }
+    made.ok_or_else(|| cx.fail("a merged handle's side without a candidate"))
+}
+
+/// The heap handle of class `class` made of `id`, as one loaded from an argument buffer is made of
+/// the ID it holds.
+fn emit_side_id(
+    cx: &mut EmitCx<'_>,
+    fb: &mut FunctionBuilder<'_>,
+    class: HandleClass,
+    id: SideId,
+) -> BResult<SValue> {
+    let texture = class == HandleClass::Texture;
+    match id {
+        SideId::Null if texture => fb.u32_value(NULL_HANDLE),
+        SideId::Null => HandleOperand::NullId.emit(cx, fb),
+        SideId::Slot(slot) => {
+            let id = cx.push_field(fb, PushField::SlotGuestBase(slot))?;
+            match texture {
+                true => identity_handle(cx, fb, id),
+                false => identity_sampler_id(fb, id),
+            }
+        }
+        SideId::Constexpr { words, word } => {
+            let pushed = (cx.plan.families.sampler.merged_constexprs.get(&words)).copied();
+            let Some(pushed) = pushed.flatten() else {
+                return Err(cx.fail("a merged constexpr sampler without its pushed index"));
+            };
+            let index = cx.push_field(fb, PushField::ConstexprSampler(pushed))?;
+            let word = fb.u32_value(word)?;
+            let ty = id_type(fb.module())?;
+            fb.composite_construct(ty, &[index, word])
+        }
+    }
 }
 
 /// Plan the word webs (`memory::provenance::WordWebs`, handles copied as integers and merged as
@@ -754,7 +960,8 @@ fn plan_webs(cx: &mut SelectCx<'_>, m: &mut Meter) -> Result<(), Error> {
 /// Plan the constant incoming values of the function's handle phis: a handle phi takes a constant
 /// in only when the constant has exactly one candidate of the phi's class (`memory::handles`'
 /// `value_candidates`), the null handle or a constexpr sampler's; under the identity domains an
-/// argument buffer's sampler, held as its resource ID, takes only the null one, the nil ID. A
+/// argument buffer's sampler, held as its resource ID, takes the null one, the nil ID, and a
+/// constexpr one as [`plan_sides`] planned it. A
 /// phi whose every constant is one is in `AccessPlan::constant_phis`, each non-null constant's
 /// handle index in `AccessPlan::handle_constants`, and the phi's incoming edge materializes it
 /// ([`phi_constant`]); any other phi with a constant incoming value is refused
@@ -781,6 +988,10 @@ fn plan_phi_constants(cx: &mut SelectCx<'_>, m: &mut Meter) -> Result<(), Error>
             m.tick(1)?;
             let Value::Const(c) = v else { continue };
             if null_constant(cx, *v) {
+                continue;
+            }
+            // A constexpr sampler beside an argument buffer's ([`plan_sides`]).
+            if cx.families.access.heap_merges.contains(&id) {
                 continue;
             }
             let one = match handles::value_candidates(cx.entry, &cx.memory.abi, *v, class) {
@@ -812,8 +1023,9 @@ fn plan_phi_constants(cx: &mut SelectCx<'_>, m: &mut Meter) -> Result<(), Error>
 /// `src`, as [`plan_phi_constants`] and [`plan_webs`] planned it: the null handle (the nil
 /// resource ID for an argument buffer's sampler under the identity domains), or a constant
 /// handle's index; and from a sampler loaded through the null pointer
-/// ([`HandleStrategy::NullLoad`]) into an argument buffer's sampler's phi, the nil ID. `None` for
-/// any other phi or incoming value.
+/// ([`HandleStrategy::NullLoad`]) into an argument buffer's sampler's phi, the nil ID; and from a
+/// static handle into a phi of argument buffers' handles, its heap handle ([`plan_sides`]). `None`
+/// for any other phi or incoming value.
 pub fn phi_constant(
     cx: &mut EmitCx<'_>,
     fb: &mut FunctionBuilder<'_>,
@@ -821,6 +1033,12 @@ pub fn phi_constant(
     src: ValueId,
 ) -> BResult<Option<SValue>> {
     use crate::air::ir::Const;
+    let access = &cx.plan.families.access;
+    if matches!(cx.plan.values.value(phi), Some(Value::Inst(p)) if access.heap_merges.contains(&p))
+        && access.heap_sides.contains_key(&src)
+    {
+        return emit_side(cx, fb, src).map(Some);
+    }
     let ty = cx
         .plan
         .phis
@@ -981,7 +1199,7 @@ pub fn select(
                 // An argument buffer's sampler under the identity domains is its resource ID, so
                 // its null operand is the nil ID.
                 (Some(class), _) if identity_sampler(cx, here) => {
-                    let id = |v: Value| match handle_operand(cx, v, class)? {
+                    let id = |v: Value| match merge_operand(cx, at, v, class)? {
                         // A sampler loaded through the null pointer: the nil ID.
                         _ if super::pointer::null_load(cx, v) => Ok(HandleOperand::NullId),
                         HandleOperand::Const(NULL_HANDLE) => Ok(HandleOperand::NullId),
@@ -991,8 +1209,8 @@ pub fn select(
                     (id(*t)?, id(*f)?)
                 }
                 (Some(class), _) => (
-                    handle_operand(cx, *t, class)?,
-                    handle_operand(cx, *f, class)?,
+                    merge_operand(cx, at, *t, class)?,
+                    merge_operand(cx, at, *f, class)?,
                 ),
                 (None, class) if array_class(cx, *t) == class && array_class(cx, *f) == class => (
                     HandleOperand::Value(operand(cx, *t)?),
@@ -1124,7 +1342,7 @@ enum Table {
 /// The resource-id load of a heap texture or sampler handle through buffer pointer `ptr` (the
 /// argument buffer's member, a texture's or a sampler's by `table`): two words, contained like any
 /// leaf access of the slot. A texture's or a sampler's resource ID is its handle: its index is the
-/// element of the set-1 arrays (`emit_identity_handle`, `emit_identity_sampler`), and no table is
+/// element of the set-1 arrays (`identity_handle`, `identity_sampler_id`), and no table is
 /// searched.
 fn lookup(
     cx: &mut SelectCx<'_>,
@@ -1243,10 +1461,10 @@ pub fn emit(
             let Some(id) = id else {
                 return Err(cx.fail("a resource-id load without a value"));
             };
-            return match s {
-                HandleStrategy::SamplerLookup(_) => emit_identity_sampler(cx, fb, vid, id),
-                _ => emit_identity_handle(cx, fb, vid, id),
-            };
+            match s {
+                HandleStrategy::SamplerLookup(_) => identity_sampler_id(fb, id)?,
+                _ => identity_handle(cx, fb, id)?,
+            }
         }
     };
     cx.define(vid, r);
@@ -1254,7 +1472,7 @@ pub fn emit(
 }
 
 /// The handle of a texture whose resource ID `id` (`uvec2`, low word
-/// first) an argument buffer holds (`docs/RESOURCE-ID.md`), defining `vid`: the id's index masked
+/// first) an argument buffer holds (`docs/RESOURCE-ID.md`): the id's index masked
 /// below the set-1 image arrays' length (`pipeline::link::IDENTITY_TEXTURES`, a power of two), the
 /// element of those arrays (0, nil, the null descriptor), with the word's missing-alpha bit
 /// (`TextureWord::OUT_OF_BOUNDS_ALPHA_ONE`) moved to `HANDLE_ALPHA_ONE` where the function's
@@ -1269,12 +1487,11 @@ pub fn emit(
 /// (`lower::texture::HANDLE_WORD`). The program writes the ID, so
 /// the mask keeps any value it holds inside the arrays: a bad ID reads the element at its masked
 /// index. The admission allows no other form (`select::identity_admits`).
-fn emit_identity_handle(
+fn identity_handle(
     cx: &mut EmitCx<'_>,
     fb: &mut FunctionBuilder<'_>,
-    vid: ValueId,
     id: SValue,
-) -> BResult<()> {
+) -> BResult<SValue> {
     use crate::metal::resource_word::TextureWord;
     let low = fb.composite_extract(id, &[0])?;
     let mask = fb.u32_value(crate::pipeline::link::IDENTITY_TEXTURES - 1)?;
@@ -1356,22 +1573,16 @@ fn emit_identity_handle(
         }
         false => h,
     };
-    cx.define(vid, h);
-    Ok(())
+    Ok(h)
 }
 
 /// The handle of a sampler whose resource ID `id` (`uvec2`, low word
-/// first) an argument buffer holds (`docs/RESOURCE-ID.md`), defining `vid`: the ID itself, its index
+/// first) an argument buffer holds (`docs/RESOURCE-ID.md`): the ID itself, its index
 /// replaced by 0 (the default sampler) where it is not below the set-1 sampler arrays' length
 /// (`pipeline::link::IDENTITY_SAMPLERS`), and its word as the program wrote it. The program writes
 /// the ID, so the guard keeps any index it holds inside the arrays: a bad ID samples through
 /// element 0 by its word's fields.
-fn emit_identity_sampler(
-    cx: &mut EmitCx<'_>,
-    fb: &mut FunctionBuilder<'_>,
-    vid: ValueId,
-    id: SValue,
-) -> BResult<()> {
+fn identity_sampler_id(fb: &mut FunctionBuilder<'_>, id: SValue) -> BResult<SValue> {
     let low = fb.composite_extract(id, &[0])?;
     let word = fb.composite_extract(id, &[1])?;
     let length = fb.u32_value(crate::pipeline::link::IDENTITY_SAMPLERS)?;
@@ -1379,9 +1590,7 @@ fn emit_identity_sampler(
     let zero = fb.u32_value(0)?;
     let index = fb.select(within, low, zero)?;
     let ty = id_type(fb.module())?;
-    let h = fb.composite_construct(ty, &[index, word])?;
-    cx.define(vid, h);
-    Ok(())
+    fb.composite_construct(ty, &[index, word])
 }
 
 /// How an operation reaches its texture or sampler.

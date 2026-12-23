@@ -4156,7 +4156,11 @@ same colour with the larger mantissas.
 - A draw or dispatch whose function writes a texture with no storage element and no storage alias
   (above) bound to a slot, or reads it there through its storage image (`access::read_write`), is
   `Gap::StorageElement`, and so is one whose function the consumer compiled, which has no
-  variant, at a slot bound to a texture written through its alias. So is, with no slot, a
+  variant, at a slot bound to a texture written through its alias. A function that chooses at run
+  time between a slot's texture and an argument buffer's, and writes the choice or reads it there,
+  reaches either by its resource ID, so a dispatch or draw with a texture written through its alias
+  bound at that slot is refused, whichever texture the choice takes: `Error::Translation`, its
+  cause `ArgumentBufferCause::StaticAndHeap`. `Gap::StorageElement` is also, with no slot, a
   dispatch whose kernel, or a draw whose vertex or fragment function, may reach a texture through
   its storage image beyond its slots (an argument buffer's `access::write` or `access::read_write`
   texture, a resource ID) after the compute or render encoder's `use_resource` declared a write of

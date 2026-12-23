@@ -30,10 +30,14 @@
 //! (`pipeline::link::IDENTITY_TEXTURES`) and yields it (`access::handle::emit_identity_handle`),
 //! and each use indexes its class's array by it, `NonUniform`. Element [`NEUTRAL_ELEMENT`] (0)
 //! holds each class's neutral, the null descriptor, and is the value of a null handle, so the heap
-//! domain has the static domain's null handle and needs no switch. A value whose roots are
-//! `Dynamic` and possibly null is a heap handle ([`Domain::Heap`]); mixing static candidates with
-//! heap handles is `Unsupported{ArgumentBufferTextures, NotImplemented}`, its cause
-//! `StaticAndHeap`. [`HeapGroups`] joins the
+//! domain has the static domain's null handle and needs no switch. A value with a `Dynamic` root is
+//! a heap handle ([`Domain::Heap`]). A slot's texture is an element of the same arrays, and its
+//! resource ID is pushed for it, so a `phi` or `select` that takes one beside an argument buffer's
+//! texture is a heap handle too, the slot's side made one where the merge takes it
+//! (`access::handle::plan_sides`); any other mix of static candidates with heap handles is
+//! `Unsupported{ArgumentBufferTextures, NotImplemented}`, its cause `StaticAndHeap`, as is a written
+//! slot that holds its texture through its storage alias (`texture::slot::merged_uses`).
+//! [`HeapGroups`] joins the
 //! heap handles that `phi`, `select`, `freeze`, and casts merge, so the texture family declares one
 //! heap class per group from all of its uses, as it declares one image per slot.
 //!
@@ -400,18 +404,30 @@ impl Domain {
     }
 }
 
-/// Whether every root of `roots` is `Dynamic` or null, with at least one `Dynamic`.
+/// Whether `roots` holds a `Dynamic` root, and beside it nothing but null, slots' roots and
+/// constexpr samplers'.
 fn heap_roots(roots: &[Root]) -> bool {
     // Sets are interned sorted.
     roots.binary_search(&Root::Dynamic).is_ok()
-        && roots
-            .iter()
-            .all(|r| matches!(r, Root::Dynamic | Root::Null))
+        && roots.iter().all(|r| {
+            matches!(
+                r,
+                Root::Dynamic | Root::Null | Root::Param(_) | Root::Global(_)
+            )
+        })
+}
+
+/// Whether some root of `roots` is a static candidate's: a slot's, or a constexpr sampler's.
+fn static_roots(roots: &[Root]) -> bool {
+    roots
+        .iter()
+        .any(|r| matches!(r, Root::Param(_) | Root::Global(_)))
 }
 
 /// The domain of texture or sampler handle `v` of class `class`: a heap handle, or the static
 /// candidates of [`candidates`] (whose refusals it keeps). A handle that mixes static candidates
-/// with a heap handle is not implemented.
+/// with a heap handle is a heap handle; one that mixes roots of another kind with one is not
+/// implemented.
 ///
 /// Metered as [`candidates`]: a work unit for the search for a dynamic root (the set is sorted),
 /// then [`candidates`]' walk.
@@ -438,8 +454,43 @@ pub fn domain(
     candidates(e, mp, v, class, m).map(Domain::Static)
 }
 
+/// The class of `v` when it is a heap handle ([`heap_handle`]) that may hold a static candidate:
+/// a slot's texture or sampler, or a constexpr sampler.
+pub fn mixed_handle(mp: &MemoryPlan, v: Value) -> Option<HandleClass> {
+    let Some(Repr::Handle { cands, .. }) = mp.repr(v) else {
+        return None;
+    };
+    heap_handle(mp, v).filter(|_| static_roots(mp.roots(cands)))
+}
+
+/// Whether `v` is a handle of static candidates alone: a parameter's, or an instruction's of no
+/// `Dynamic` root.
+fn is_static(mp: &MemoryPlan, v: Value) -> bool {
+    match (v, mp.repr(v)) {
+        (Value::Arg(_), _) => true,
+        (Value::Inst(_), Some(Repr::Handle { cands, .. })) => {
+            let roots = mp.roots(cands);
+            static_roots(roots) && roots.binary_search(&Root::Dynamic).is_err()
+        }
+        _ => false,
+    }
+}
+
+/// The access parameter entry `e` declares of texture slot `n`: its heap array access, and whether
+/// it is `write` alone.
+fn slot_access(e: &Entry, n: u32) -> Option<(ImageAccess, bool)> {
+    e.ep.params.iter().find_map(|b| {
+        let ParamRole::Texture(t) = &b.role else {
+            return None;
+        };
+        let (_, first, count) = binding_slots(b)?;
+        let k = n.checked_sub(first)?;
+        (k < count).then_some((image_access(t.access), t.access == AbiAccess::Write))
+    })
+}
+
 /// The class of `v` when it is a heap texture or sampler handle (the value of an instruction
-/// whose every root is `Dynamic` or null, with a `Dynamic` one).
+/// with a `Dynamic` root, beside it nothing but null, slots and constexpr samplers).
 pub fn heap_handle(mp: &MemoryPlan, v: Value) -> Option<HandleClass> {
     match (v, mp.repr(v)?) {
         (Value::Inst(_), Repr::Handle { class, cands })
@@ -1053,15 +1104,18 @@ fn nested_address(
     None
 }
 
+/// The heap array access of a texture declared `access`.
+fn image_access(access: AbiAccess) -> ImageAccess {
+    match access {
+        AbiAccess::Sample | AbiAccess::Read => ImageAccess::Sampled,
+        AbiAccess::Write | AbiAccess::ReadWrite => ImageAccess::Storage,
+    }
+}
+
 /// What argument-buffer member `m` holds, if it is a texture or a sampler handle.
 fn handle_of(m: &crate::air::abi::Member) -> Option<MemberHandle> {
     match m.handle()? {
-        AbiHandle::Texture(AbiAccess::Sample | AbiAccess::Read) => {
-            Some(MemberHandle::Texture(ImageAccess::Sampled))
-        }
-        AbiHandle::Texture(AbiAccess::Write | AbiAccess::ReadWrite) => {
-            Some(MemberHandle::Texture(ImageAccess::Storage))
-        }
+        AbiHandle::Texture(access) => Some(MemberHandle::Texture(image_access(access))),
         AbiHandle::Sampler => Some(MemberHandle::Sampler),
         _ => None,
     }
@@ -1203,12 +1257,20 @@ pub struct HeapGroups {
     access: Vec<ImageAccess>,
     /// Whether some member of each group is declared `write` alone.
     write_only: Vec<bool>,
+    /// The texture slots each group's merges take beside its heap handles, as `(group, slot)`.
+    slots: BTreeSet<(u32, u32)>,
 }
 
 impl HeapGroups {
+    /// The texture slots whose textures handles of `group` may hold.
+    pub fn slots(&self, group: u32) -> impl Iterator<Item = u32> + '_ {
+        (self.slots.range((group, 0)..=(group, u32::MAX))).map(|(_, slot)| *slot)
+    }
+
     /// Group the heap texture handles of `body`. A load (or the integer round trip of one,
     /// `member_load`) whose member access is not known, a merge
-    /// of a heap handle with anything but heap and null handles (an `extractvalue` merges the
+    /// of a heap handle with anything but heap and null handles and, in a `phi` or `select`, slots'
+    /// textures (an `extractvalue` merges the
     /// values inserted along its member's path, `provenance::resolve_member`), an `extractvalue`
     /// whose member a load of an aggregate may supply, another instruction defining a heap
     /// handle, and a group whose
@@ -1273,6 +1335,8 @@ struct Working {
     stated: Vec<Stated>,
     /// The pairs of handles a merge or a load of one member joins.
     links: Vec<(u32, u32)>,
+    /// The texture slots each merge takes, as `(merge, slot)`.
+    sides: Vec<(u32, u32)>,
     /// The first load of each place, which every later load of it joins.
     first_load: BTreeMap<LoadKey, u32>,
     /// Each group's number, by its representative.
@@ -1380,12 +1444,12 @@ impl Working {
                 }
                 (None, InstKind::Phi { incoming, .. }) => {
                     for (v, _) in incoming.iter() {
-                        self.link(e, mp, me, *v, m)?;
+                        self.merge(e, mp, me, *v, m)?;
                     }
                 }
                 (None, InstKind::Select { t, f, .. }) => {
-                    self.link(e, mp, me, *t, m)?;
-                    self.link(e, mp, me, *f, m)?;
+                    self.merge(e, mp, me, *t, m)?;
+                    self.merge(e, mp, me, *f, m)?;
                 }
                 (None, InstKind::Freeze(v) | InstKind::Cast { v, .. }) => {
                     self.link(e, mp, me, *v, m)?
@@ -1490,6 +1554,19 @@ impl Working {
                 *w |= s.write && !s.read_write && !s.sampled;
             }
         }
+        let mut slots = BTreeSet::new();
+        let mut k = 0;
+        while let Some(&(me, slot)) = self.sides.get(k) {
+            m.tick(1)?;
+            k += 1;
+            let root = self.uf.find(me, m)?;
+            let g = *(self.number.get(&root)).ok_or_else(|| invariant("a merge in no group"))?;
+            m.charge(crate::budget::tree_bytes(
+                1,
+                std::mem::size_of::<(u32, u32)>(),
+            ))?;
+            slots.insert((g, slot));
+        }
         // A group with no load merges only null handles, which the domain calls static.
         let access = access
             .into_iter()
@@ -1499,7 +1576,44 @@ impl Working {
             group,
             access,
             write_only,
+            slots,
         })
+    }
+
+    /// Join heap handle `me` with operand `v` of its `phi` or `select`: the textures of slots,
+    /// whose declared access its group must share, or an operand of [`link`](Self::link).
+    fn merge(
+        &mut self,
+        e: &Entry,
+        mp: &MemoryPlan,
+        me: u32,
+        v: Value,
+        m: &mut Meter,
+    ) -> Result<(), Error> {
+        if !is_static(mp, v) {
+            return self.link(e, mp, me, v, m);
+        }
+        for c in candidates(e, mp, v, HandleClass::Texture, m)? {
+            let slot = match c {
+                Candidate::Null => continue,
+                Candidate::Texture(slot) => slot,
+                _ => return Err(refused(Abc::StaticAndHeap)),
+            };
+            let (access, write_only) =
+                slot_access(e, slot).ok_or_else(|| invariant("a texture slot of no parameter"))?;
+            if let (Some(s), Some(w)) = (
+                self.seed.get_mut(me as usize),
+                self.seed_write_only.get_mut(me as usize),
+            ) {
+                if s.is_some_and(|s| s != access) {
+                    return Err(refused(Abc::MixedAccess));
+                }
+                *s = Some(access);
+                *w |= write_only;
+            }
+            push_working(&mut self.sides, (me, slot), &mut self.charged, m)?;
+        }
+        Ok(())
     }
 
     /// Join heap handle `me` with operand `v` of its merge: another heap handle, or a null handle

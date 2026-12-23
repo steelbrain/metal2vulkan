@@ -14,12 +14,16 @@
 //! - `k_load_wide`: a pack loaded through a pointer loaded from `raw` (a wide pointer, which the
 //!   dynamic access takes), refused at the same leaf;
 //! - `k_freeze`: a `freeze` of a pack, another instruction, refused at the `freeze`;
-//! - `k_phi_select` and `k_phi_load`: a member-wise phi of a pack built in the entry and a pack a
-//!   `select` (or a load from `raw`) makes in a block laid out after the phi's, so the selection
-//!   meets the phi first: the phi has no composite type, and its refusal names the supplier its
-//!   planning met;
+//! - `k_phi_select` and `k_phi_load`: a member-wise phi of a pack built in the entry (or loaded
+//!   there from `raw`) and a pack a `select` (or a load from `raw`) makes in a block laid out after
+//!   the phi's, so the selection meets the phi first: the phi has no composite type, and its
+//!   refusal names the supplier its planning met;
 //! - `k_phi_late`: `k_phi_select`'s phi, with the extraction that reads it in a block laid out
 //!   before the phi's, so the selection meets the extraction first.
+//!
+//! `k_phi_mixed`, a phi of a pack of `t0` and one loaded from `raw`, merges a bound texture with an
+//! argument buffer's in a form no heap handle is made for, which is refused before its supplier is
+//! asked for.
 //!
 //! A parameter that is such an aggregate has no input: no IR is known to reach it (`UNREACHED`).
 //! Each outcome is printed before any is judged, so one run names every cause.
@@ -27,7 +31,7 @@
 //! `llvm-as` assembles the module; without it the test skips visibly. No GPU is used.
 
 use crate::device::profile::DeviceProfile;
-use crate::error::{Error, Feature, LowerFamily, Needs};
+use crate::error::{ArgumentBufferCause, Cause, Error, Feature, LowerFamily, Needs};
 use crate::pipeline::testing::{compile, llvm_assemble_text, profile, AssembleError};
 
 /// A read of texture `%t` at `(gid, 0)` into `out[0]`, then `ret`.
@@ -104,6 +108,19 @@ join:
 
 define void @k_phi_load(ptr addrspace(1) %t0, ptr addrspace(1) %t1, ptr addrspace(1) %out, i32 %gid, ptr addrspace(2) %raw) {
 entry:
+  %odd = trunc i32 %gid to i1
+  %first = load { ptr addrspace(1), i32 }, ptr addrspace(2) %raw, align 8
+  br i1 %odd, label %make, label %join
+join:
+  %m = phi { ptr addrspace(1), i32 } [ %pl, %make ], [ %first, %entry ]
+  %t = extractvalue { ptr addrspace(1), i32 } %m, 0
+{read}make:
+  %pl = load { ptr addrspace(1), i32 }, ptr addrspace(2) %raw, align 8
+  br label %join
+}
+
+define void @k_phi_mixed(ptr addrspace(1) %t0, ptr addrspace(1) %t1, ptr addrspace(1) %out, i32 %gid, ptr addrspace(2) %raw) {
+entry:
 {entry}  br i1 %odd, label %make, label %join
 join:
   %m = phi { ptr addrspace(1), i32 } [ %pl, %make ], [ %a, %entry ]
@@ -131,7 +148,7 @@ make:
 declare ptr addrspace(2) @air.get_read_sampler()
 declare { <4 x float>, i8 } @air.read_texture_2d.v4f32(ptr addrspace(1), ptr addrspace(2), <2 x i32>, <2 x i32>, i32, i32)
 
-!air.kernel = !{!0, !1, !2, !3, !13, !14, !15, !16}
+!air.kernel = !{!0, !1, !2, !3, !13, !14, !15, !16, !17}
 !air.version = !{!9}
 !air.language_version = !{!10}
 !0 = !{ptr @k_select, !4, !5}
@@ -151,6 +168,7 @@ declare { <4 x float>, i8 } @air.read_texture_2d.v4f32(ptr addrspace(1), ptr add
 !14 = !{ptr @k_phi_select, !4, !5}
 !15 = !{ptr @k_phi_load, !4, !5}
 !16 = !{ptr @k_phi_late, !4, !5}
+!17 = !{ptr @k_phi_mixed, !4, !5}
 "#;
 
 /// The causes no IR is known to reach, each with why it has no input. An input that reaches one
@@ -224,6 +242,13 @@ fn each_pointer_aggregate_refusal_names_its_supplier() {
         if named.contains(&reached) {
             failed.push(format!("{cause}: reached"));
         }
+    }
+    // The bound texture's pack beside the loaded one: the handle merge is refused before the
+    // aggregate's supplier is asked for.
+    match compile(&bitcode, "k_phi_mixed", &m3) {
+        Err(Error::Unsupported(u))
+            if u.cause == Some(Cause::ArgumentBuffer(ArgumentBufferCause::StaticAndHeap)) => {}
+        other => failed.push(format!("k_phi_mixed: {:?}", other.err())),
     }
     assert!(failed.is_empty(), "{}", failed.join("\n"));
 }

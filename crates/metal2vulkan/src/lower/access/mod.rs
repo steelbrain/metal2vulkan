@@ -776,6 +776,11 @@ pub struct AccessPlan {
     /// The handle phis whose every constant incoming value is a handle: null, or one of
     /// `handle_constants` ([`handle`]).
     pub constant_phis: BTreeSet<InstId>,
+    /// The `select`s and `phi`s that take a static handle beside an argument buffer's
+    /// ([`handle`]).
+    pub heap_merges: BTreeSet<InstId>,
+    /// The static handles those merges take, each with its heap handle's parts.
+    pub heap_sides: BTreeMap<ValueId, handle::HeapSide>,
     /// The encodings the loads of each pointer-cell slot group read ([`cell`]), by group: planned
     /// before any store is selected ([`cell::plan_reads`]).
     pub cell_reads: BTreeMap<InstId, cell::Reads>,
