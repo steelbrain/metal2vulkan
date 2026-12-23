@@ -1301,7 +1301,9 @@ impl ComputeCommandEncoder {
         let unmoved = crate::alias::unmoved(building.device.core(), heap);
         if !unmoved.is_empty() {
             let uses: Vec<_> = unmoved.iter().map(|place| (place, Use::Heap)).collect();
-            // A declaration moves nothing in place: its checks lead the segment.
+            // A declaration moves nothing in place: its checks lead the segment, a new one past
+            // a signal.
+            building.open()?;
             building.aliases(&uses, false)?;
         }
         self.heaps = true;

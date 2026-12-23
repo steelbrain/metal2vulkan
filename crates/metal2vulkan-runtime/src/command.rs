@@ -449,7 +449,7 @@ pub(crate) struct Building {
     texture_written: bool,
     /// A look (`crate::hazard::HeapIds::look`) the device's commands were in at the current
     /// segment's first command, or before it: while they are in it still, each heap placement the
-    /// segment's commands used kept their number ([`opens_look`](Self::opens_look)).
+    /// segment's commands used kept their number ([`open`](Self::open)).
     segment_look: Option<u32>,
     /// So of the commands since the last barrier known to reach every command
     /// ([`reached`](Self::reached)).
@@ -2331,21 +2331,29 @@ impl Building {
     /// [`wrote_texture_managed`]: Self::wrote_texture_managed
     pub(crate) fn open_segment(&mut self) -> Result<(), Error> {
         if self.opens_command_buffer() {
-            self.opens_look();
+            self.open()?;
             self.current()?;
         }
         Ok(())
     }
 
-    /// Before a command asks whether it looks at the heap placements it uses
-    /// ([`aliased`](Self::aliased)), and once it looks and ended a segment for it: where it opens a
-    /// command buffer, the look the device's commands are in is its segment's. Read later, it may
+    /// Makes the current segment the next command's, a new one where the last signals, with no
+    /// command buffer begun: before the command asks whether it looks at the heap placements it
+    /// uses ([`aliased`](Self::aliased)) and marks them, so they keep the number of the segment
+    /// that runs it, and once it looks and ended a segment for it. Where the command opens a
+    /// command buffer, the look the device's commands are in is its segment's: read later, it may
     /// be one that began on another thread behind the command's own question.
-    pub(crate) fn opens_look(&mut self) {
+    ///
+    /// Err: [`Error::Vulkan`] where the segment that signals cannot end.
+    pub(crate) fn open(&mut self) -> Result<(), Error> {
         if self.opens_command_buffer() {
             self.segment_look = self.device.core().heap_ids.look();
             self.number_look = self.segment_look;
+            if !self.last().signals.is_empty() {
+                self.split()?;
+            }
         }
+        Ok(())
     }
 
     /// The current segment's command buffer, begun where it has none. Commands after a signal go
@@ -2478,16 +2486,13 @@ impl Building {
     /// a check would go ahead of a use of one of the placement's links in it, and the moves owed
     /// in place, which the caller records before the command ([`record_moves`](Self::record_moves),
     /// or inside a rendering between its end and its new beginning). Inside a rendering
-    /// (`rendering`) nothing ends: the check goes at the head of the segment the pass is in.
+    /// (`rendering`) nothing ends: the check goes at the head of the segment the pass is in. The
+    /// caller opened the command's segment ([`open`](Self::open)).
     pub(crate) fn aliases(
         &mut self,
         uses: &[(&Arc<Placement>, Use)],
         rendering: bool,
     ) -> Result<Vec<vk::ImageMemoryBarrier2<'static>>, Error> {
-        if !rendering && !self.last().signals.is_empty() {
-            self.opens_look();
-            self.split()?;
-        }
         self.number();
         let kept = self.looked(self.segment_look).then_some(self.segment);
         let marks = self.marks.get_or_insert_with(Box::default);
@@ -2497,7 +2502,7 @@ impl Building {
         {
             self.split()?;
             self.last().continues = true;
-            self.opens_look();
+            self.open()?;
         }
         Ok(self.alias_marks(uses))
     }
@@ -3535,8 +3540,8 @@ impl Building {
 
     /// Before a command that reaches `reached`, `unbound` where it reaches memory through an
     /// address outside its resources: records the copies its textures over a buffer in an image
-    /// of their own need first (`crate::over`), in the segment the command goes in, ordered as a
-    /// blit's copy is.
+    /// of their own need first (`crate::over`), in the segment the command goes in, which the
+    /// caller opened ([`open`](Self::open)), ordered as a blit's copy is.
     ///
     /// Err: [`Error::Vulkan`] where the command buffer cannot record.
     pub(crate) fn overs_before<'a>(
@@ -3544,12 +3549,6 @@ impl Building {
         reached: impl IntoIterator<Item = (Reached<'a>, Access)>,
         unbound: bool,
     ) -> Result<(), Error> {
-        if !self.copies_over() {
-            return Ok(());
-        }
-        if !self.last().signals.is_empty() {
-            self.split()?;
-        }
         let copies = self.overs_owed(reached, unbound);
         self.record_overs(copies)
     }
@@ -3566,12 +3565,6 @@ impl Building {
         reached: impl IntoIterator<Item = (Reached<'a>, Access)>,
         whole: impl Fn(vk::Image) -> bool,
     ) -> Result<(), Error> {
-        if !self.copies_over() {
-            return Ok(());
-        }
-        if !self.last().signals.is_empty() {
-            self.split()?;
-        }
         let copies = self.overs_owed(reached, false);
         for copy in copies.into.iter().filter(|copy| whole(copy.image)) {
             self.tally.count(Metric::OverCopiesBeforeClears);

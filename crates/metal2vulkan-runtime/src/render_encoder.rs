@@ -2034,8 +2034,8 @@ fn begin(
         building.keep_render_pass(objects.held());
     }
     // Heap textures it renders into that an alias's write left stale move from undefined first
-    // (`crate::alias`).
-    building.opens_look();
+    // (`crate::alias`), in the pass's own segment, a new one past a signal.
+    building.open()?;
     if building.aliased() {
         building.places(|| {
             (pass.targets().map(|t| &t.texture))
@@ -2064,8 +2064,7 @@ fn begin(
         // SAFETY: `command` is the current segment's, recording outside any rendering.
         unsafe { building.bind_planes(core, command, vk::PipelineBindPoint::GRAPHICS) }?;
     }
-    // The attachments and resolve textures the pass writes, marked after `paying_command`, which
-    // may have split the recording at a signal: the marks are the pass's own segment's
+    // The attachments and resolve textures the pass writes, marked in the pass's own segment
     // (`crate::over::ManagedOvers`, but for YCbCr planes, marked in `end()` after the store
     // draws). Each in Shared memory, a chroma plane too, is the pass's to write
     // (`crate::coherence`), and the host reads one in place over a Shared buffer in the buffer.

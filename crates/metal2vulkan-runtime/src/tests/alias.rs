@@ -31,6 +31,9 @@
 //!   ends before the texture's check all the same.
 //! - So where the last placements that met were released before the read; and a pair placed in a
 //!   command buffer under way ends at most one segment of it.
+//! - So behind a render pass that follows an event signal: its attachment keeps the number of the
+//!   segment that runs the pass, not of the one the signal ended.
+//! - A `useHeap:` that follows an event signal: its checks lead the segment behind the signal.
 //! - A `useHeap:` of a heap whose texture lies over a buffer written since: no texture moves.
 //! - T written, then a buffer over its bytes: the buffer's write asks for one barrier that reaches
 //!   every write of memory, however the two are encoded, and the buffer holds what was written.
@@ -494,6 +497,97 @@ mod on_device {
             }
             println!("heap checks: {name}: a read before the placement ends its segment");
             drop((b, b_in, out, buffers, queue));
+            (device.release_block(block)).unwrap_or_else(|error| panic!("{name}: {error}"));
+        });
+    }
+
+    /// A render pass right after an event signal, then a texture placed over its attachment's
+    /// bytes, in one command buffer: the signal ends a segment, the pass goes in the next, and
+    /// that one ends before the texture's check, whose move from undefined then runs after the
+    /// pass. Two placements that meet elsewhere keep the device's commands looking all the while,
+    /// so what tells the pass's use is the number the attachment kept.
+    #[test]
+    fn every_device_ends_a_segment_before_a_heap_check_behind_a_pass_after_a_signal() {
+        let Some(libraries) = libraries() else {
+            return;
+        };
+        each_device(Label::AliasAfterSignal, |name, _, device| {
+            let kernels = kernels(name, &device, &libraries);
+            let _grant = (device.grant_indices(IndexClass::Texture, FIRST, 7))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let (block, heap_a) = heap(name, &device);
+            let (apart, elsewhere) = heap(name, &device);
+            let held_pair = [FIRST + 2, FIRST + 4]
+                .map(|id| place(name, &device, elsewhere, (0, F32, 64, 64), id));
+            let mut d =
+                TextureDescriptor::new(TextureType::Type2D, PixelFormat::RGBA16Float, 64, 64);
+            d.usage = TextureUsage::RENDER_TARGET;
+            d.storage_mode = StorageMode::Private;
+            let a = (device.new_heap_texture(&d, Some(FIRST + 6), heap_a, 0))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let mut buffers = Buffers::new(name, &device, 2);
+            let queue = device.new_command_queue(4).expect("a queue");
+            let event = device.new_event().expect("an event");
+            let before = moves(&device);
+            let cb = queue.command_buffer().expect("a command buffer");
+            done(name, cb.encode_signal_event(&event, 1));
+            let encoder = cb.render_command_encoder(&pass(&a, None));
+            (encoder.unwrap_or_else(|error| panic!("{name}: {error}"))).end_encoding();
+            let b = place(name, &device, heap_a, (1, F32, 64, 64), FIRST);
+            let b_in = buffers.of(name, &device, &input(&b));
+            let out = buffers.of(name, &device, &vec![0.0; input(&b).len()]);
+            write(name, &cb, &kernels, &b, &b_in);
+            read(name, &cb, &kernels, &b, &out);
+            let checks = cb.alias_checks_for_test();
+            run(name, &cb);
+            println!("heap checks: {name}: behind a pass after a signal: checks {checks:?}");
+            assert_eq!(
+                checks,
+                [0, 0, 1],
+                "{name}: the signal's, the pass's and B's segments"
+            );
+            assert_eq!(moves(&device) - before, 1, "{name}: B's move");
+            assert_eq!(floats(&out), input(&b), "{name}: B's texels");
+            drop((a, b, b_in, out, held_pair, buffers, queue));
+            for block in [block, apart] {
+                (device.release_block(block)).unwrap_or_else(|error| panic!("{name}: {error}"));
+            }
+        });
+    }
+
+    /// A `useHeap:` right after an event signal, of a heap whose texture lies over another's bytes
+    /// and is not yet moved: its check leads the segment behind the signal, as the dispatch that
+    /// may then reach the texture goes there.
+    #[test]
+    fn every_device_checks_a_heap_declared_after_a_signal_behind_the_signal() {
+        let Some(libraries) = libraries() else {
+            return;
+        };
+        each_device(Label::AliasHeapAfterSignal, |name, _, device| {
+            let kernels = kernels(name, &device, &libraries);
+            let _grant = (device.grant_indices(IndexClass::Texture, FIRST, 4))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let (block, heap) = heap(name, &device);
+            let Pair { p, q, inputs, .. } = pair(name, &device, heap);
+            let queue = device.new_command_queue(4).expect("a queue");
+            let event = device.new_event().expect("an event");
+            let cb = queue.command_buffer().expect("a command buffer");
+            done(name, cb.encode_signal_event(&event, 1));
+            let mut e = (cb.compute_command_encoder(DispatchType::Serial)).expect("an encoder");
+            done(name, e.use_heap(block.id));
+            e.end_encoding();
+            let checks = cb.alias_checks_for_test();
+            println!("heap checks: {name}: a declaration after a signal: checks {checks:?}");
+            assert_eq!(
+                checks.len(),
+                2,
+                "{name}: {checks:?}: the signal ends a segment"
+            );
+            assert_eq!(checks[0], 0, "{name}: {checks:?}: none ahead of the signal");
+            assert!(checks[1] > 0, "{name}: {checks:?}: the declaration's");
+            write(name, &cb, &kernels, &p, &inputs[0]);
+            run(name, &cb);
+            drop((p, q, inputs, queue));
             (device.release_block(block)).unwrap_or_else(|error| panic!("{name}: {error}"));
         });
     }
