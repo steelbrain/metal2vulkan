@@ -1412,7 +1412,6 @@ labels! {
     TextureFactsPastCap = "texture_facts_past_cap",
     TextureFactsSweep = "texture_facts_sweep",
     TextureRows = "texture_rows",
-    TextureRowsDrawCopies = "texture_rows_draw_copies",
     TextureRowsWithoutFormatlessTexelBuffers = "texture_rows_without_formatless_texel_buffers",
     TextureViews = "texture_views",
     TextureViewsOfCubes = "texture_views_of_cubes",

@@ -1122,78 +1122,6 @@ fn slots<'a>(
         .chain(declared)
 }
 
-/// The texture slots of each table (bit `i` slot `i`) at which a draw of `draws` with `tables`
-/// bound reaches a texture only where its rows would serve the use as they serve a kernel's
-/// slot (`crate::texture::TexelRows`): a rows-capable slot ([`Draws::rows`]) whose texture has
-/// rows that take the slot's use, the texture reached by the draw at no slot that does not take
-/// them, not an attachment of `pass` and not declared through `use_resource` (`declared`). Its
-/// copies in count in `Metrics::over_copies_draw_rows` ([`Reached::Rows`]).
-fn rows_slots(
-    draws: &Draws,
-    tables: &[Tables; TABLES],
-    pass: &Pass,
-    declared: &[Declared],
-) -> [u128; TABLES] {
-    let mut taken = [0u128; TABLES];
-    for &(table, slot, access, storage) in &draws.rows {
-        let takes = (tables[table]
-            .texture(slot)
-            .and_then(|texture| texture.texel_rows()))
-        .is_some_and(|(rows, _)| rows.takes(access, storage));
-        taken[table] |= u128::from(takes) << slot;
-    }
-    if taken == [0; TABLES] {
-        return taken;
-    }
-    // A texture the draw also reaches through its image keeps it for the draw: none of its
-    // slots count.
-    let imaged = |id: u32| {
-        (draws.textures.iter()).any(|&(table, slot, _)| {
-            !holds(taken[table], slot)
-                && (tables[table].texture(slot)).is_some_and(|texture| texture.id() == id)
-        }) || pass.targets().any(|target| target.texture.id() == id)
-            || (declared.iter()).any(|(_, _, texture, ..)| {
-                texture.as_deref().is_some_and(|texture| texture.id() == id)
-            })
-    };
-    let mut rows = taken;
-    for &(table, slot, ..) in &draws.rows {
-        let texture = tables[table].texture(slot);
-        if holds(taken[table], slot) && texture.is_some_and(|texture| imaged(texture.id())) {
-            rows[table] &= !(1u128 << slot);
-        }
-    }
-    rows
-}
-
-/// Whether bit `slot` of `slots` is set: none past its 128.
-fn holds(slots: u128, slot: u32) -> bool {
-    slots.checked_shr(slot).is_some_and(|bits| bits & 1 == 1)
-}
-
-/// `reached`, of a draw of `draws` with `tables` bound, as [`Reached::Rows`] where it is a texture
-/// bound at a slot of `rows` ([`rows_slots`]), which leaves out any texture the draw also reaches
-/// through its image: every slot of such a texture is one of `rows`.
-fn rows_reached<'a>(
-    reached: Reached<'a>,
-    draws: &Draws,
-    tables: &[Tables; TABLES],
-    rows: &[u128; TABLES],
-) -> Reached<'a> {
-    let Reached::Texture(texture) = reached else {
-        return reached;
-    };
-    let id = texture.id();
-    let at_rows = (draws.rows.iter()).any(|&(table, slot, ..)| {
-        holds(rows[table], slot)
-            && (tables[table].texture(slot)).is_some_and(|bound| bound.id() == id)
-    });
-    match at_rows {
-        true => Reached::Rows(texture),
-        false => reached,
-    }
-}
-
 /// What a draw draws.
 #[derive(Clone, Copy)]
 enum Call<'a> {
@@ -7559,20 +7487,7 @@ impl RenderCommandEncoder {
                     .filter(|_| buffers)
                     .map(|buffer| (Reached::Buffer(buffer.span()), Access::Read));
                 let reached = slots(draws, tables, &self.declared.each, buffers, false);
-                // Its textures at the slots whose copies in count in
-                // `Metrics::over_copies_draw_rows`, worked out only while a texture over a buffer
-                // in an image of its own is bound; any other draw's reach is as it was.
-                let copied = tables.iter().any(|tables| tables.copied > 0);
-                match !commands && copied && !draws.rows.is_empty() {
-                    true => {
-                        let rows = rows_slots(draws, tables, &self.pass, &self.declared.each);
-                        let reached = reached.map(|(reached, access)| {
-                            (rows_reached(reached, draws, tables, &rows), access)
-                        });
-                        building.overs_owed(reached.chain(vertex), outside)
-                    }
-                    false => building.overs_owed(reached.chain(vertex), outside),
-                }
+                building.overs_owed(reached.chain(vertex), outside)
             }
         };
         let mut backs = Vec::new();

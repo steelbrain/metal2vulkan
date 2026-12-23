@@ -4456,12 +4456,7 @@ same colour with the larger mantissas.
   a driver bug. What keeps the copy:
   - a use that samples, gathers or compares, a draw's use of any kind, and a texture a dispatch
     reaches both at a slot that takes the rows and through its image (Textures): the rows are
-    built for kernels' slots alone, and a render pipeline's functions are not lowered for them.
-    Of `Metrics::over_copies`, `Metrics::over_copies_draw_rows` counts the copies in that draws
-    take where they reach the texture only at slots whose functions read, write or size it as
-    a plain 2D texture and never sample it, for a use its rows would take at a kernel's slot:
-    a copy at such a draw, and a leading copy where every use of the texture in the command
-    buffers that lean on it was such a draw's;
+    built for kernels' slots alone, and a render pipeline's functions are not lowered for them;
   - a read over a Shared buffer in host memory on a device without unified memory, where the
     texel-buffer read of host memory measured slower than the copy and the image read;
   - on a device that gives a Managed buffer a device copy (one without unified memory), a slot

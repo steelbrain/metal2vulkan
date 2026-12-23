@@ -3767,7 +3767,6 @@ impl Backend for NewRuntime {
             ("commit_lock_wait_nanos", metrics.commit_lock_wait_nanos),
             ("managed_bytes_captured", metrics.managed_bytes_captured),
             ("over_copies_captured", metrics.over_copies_captured),
-            ("over_copies_draw_rows", metrics.over_copies_draw_rows),
             ("held_releases", metrics.held_releases),
             ("held_release_bytes", metrics.held_release_bytes),
             ("held_release_starts", metrics.held_release_starts),

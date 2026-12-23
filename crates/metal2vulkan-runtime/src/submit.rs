@@ -2998,14 +2998,12 @@ impl WorkState {
                 group.reached.push(buffer.clone());
             }
         }
-        // A copy two segments lean on counts as a draw's at rows slots where both used it so
-        // alone (`OverCopy::draw_rows`). Into an image an earlier segment writes whole first, none:
-        // the image holds that segment's texels, which the leading copy would go ahead of.
+        // None into an image an earlier segment writes whole first: the image holds that segment's
+        // texels, which the leading copy would go ahead of.
         let leaning = segment.overs.leaning();
         for copy in leaning.filter(|copy| !group.leans.writes_first(copy.image)) {
-            match group.overs.iter_mut().find(|kept| kept.image == copy.image) {
-                Some(kept) => kept.draw_rows &= copy.draw_rows,
-                None => group.overs.push(copy),
+            if !(group.overs.iter()).any(|kept| kept.image == copy.image) {
+                group.overs.push(copy);
             }
         }
         if !segment.handed.is_empty() {

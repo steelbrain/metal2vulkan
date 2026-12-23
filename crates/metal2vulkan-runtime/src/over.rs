@@ -43,9 +43,7 @@
 //!
 //! Each copy is counted (`Metrics::over_copies`, and its bytes in `Metrics::over_copy_bytes`
 //! and `Metrics::bytes_copied`; a copy over a buffer in an imported block in
-//! `Metrics::over_copies_imported` and `Metrics::over_copy_bytes_imported` too; a copy in that
-//! draws alone take at slots the texture's rows would serve, [`Reached::Rows`], in
-//! `Metrics::over_copies_draw_rows` too). What a command
+//! `Metrics::over_copies_imported` and `Metrics::over_copy_bytes_imported` too). What a command
 //! reaches is tracked by the memory it lies in ([`Span`]): a block and the bytes of it, never a
 //! buffer's id, so textures over two buffers over the same bytes of a block alias as textures
 //! over one buffer do, and a write of a buffer makes stale every such texture whose bytes meet
@@ -142,11 +140,6 @@ pub(crate) enum Reached<'a> {
     /// A texture: one in place over a buffer reaches the buffer, and an exported surface's plane
     /// in place the surface's.
     Texture(&'a Arc<TextureInner>),
-    /// A texture a draw reaches only at slots its rows would serve as they serve a kernel's
-    /// (`crate::render_encoder`'s `rows_slots`): as `Texture`, but a copy in it takes at the
-    /// draw counts in `Metrics::over_copies_draw_rows`, and so does its leading copy where every
-    /// use of it in the segment is such a draw's ([`OverCopy`]'s `draw_rows`).
-    Rows(&'a Arc<TextureInner>),
     /// A texture a render pass's load writes whole before anything reads it (`Clear` or
     /// `DontCare` over its level, the one level and slice of a texture over a buffer), or a blit
     /// from another texture or a buffer does (`TextureObject::copied_into`): as `Texture`, but
@@ -214,9 +207,6 @@ struct Used {
     /// Its first use in the segment came before any write of the buffer in it: the image holds
     /// the bytes of the submission's leading copy.
     leans: bool,
-    /// Every use of it in the segment was a draw's at slots its rows would serve
-    /// ([`Reached::Rows`]): its leading copy counts in `Metrics::over_copies_draw_rows`.
-    draw_rows: bool,
     /// A command wrote memory its texels lie in, or another such texture's image over bytes this
     /// one holds, after the image last took its bytes.
     image_stale: bool,
@@ -323,16 +313,11 @@ impl Overs {
         let mut copies = Copies::default();
         for (reached, _) in reached {
             let spans = match reached {
-                Reached::Texture(texture) | Reached::Whole(texture) | Reached::Rows(texture) => {
+                Reached::Texture(texture) | Reached::Whole(texture) => {
                     let whole = matches!(reached, Reached::Whole(_));
-                    let rows = matches!(reached, Reached::Rows(_));
-                    [
-                        (Some(texture), whole, rows),
-                        (texture.plane_texture(), whole, false),
-                    ]
-                    .map(|(plane, whole, rows)| {
+                    [Some(texture), texture.plane_texture()].map(|plane| {
                         let plane = plane?;
-                        match self.uses(plane, whole, rows, &mut copies) {
+                        match self.uses(plane, whole, &mut copies) {
                             true => None,
                             false => plane.in_place_span(),
                         }
@@ -360,16 +345,8 @@ impl Overs {
     /// first use in the segment, where a command of the segment wrote memory its texels lie in;
     /// false for any other texture. Where the command writes its image `whole` before reading it,
     /// no copy in: the image is up to date once written, and a first use leans on no leading
-    /// copy. Where it is a draw's use at slots its rows would serve (`rows`, [`Reached::Rows`]),
-    /// its copy in is marked so (`OverCopy::draw_rows`); any other use leaves its leading copy
-    /// unmarked.
-    fn uses(
-        &mut self,
-        texture: &Arc<TextureInner>,
-        whole: bool,
-        rows: bool,
-        copies: &mut Copies,
-    ) -> bool {
+    /// copy.
+    fn uses(&mut self, texture: &Arc<TextureInner>, whole: bool, copies: &mut Copies) -> bool {
         if !texture.copied_shared() {
             return false;
         }
@@ -391,13 +368,9 @@ impl Overs {
         }
         if let Some(at) = found {
             let used = &mut self.used[at];
-            used.draw_rows &= rows;
             if used.image_stale {
                 if !whole {
-                    copies.into.push(OverCopy {
-                        draw_rows: rows,
-                        ..used.copy
-                    });
+                    copies.into.push(used.copy);
                 }
                 used.image_stale = false;
             }
@@ -410,10 +383,7 @@ impl Overs {
             || self.wrote.meets(copy.memory)
             || (self.backed.iter()).any(|&(span, _)| span.meets(copy.memory));
         if wrote && !whole {
-            copies.into.push(OverCopy {
-                draw_rows: rows,
-                ..copy
-            });
+            copies.into.push(copy);
         }
         if whole {
             self.whole_first.push(copy.image);
@@ -423,7 +393,6 @@ impl Overs {
             texture: id,
             copy,
             leans: !wrote && !whole,
-            draw_rows: rows,
             image_stale: false,
             buffer_stale: false,
             attached: false,
@@ -491,7 +460,7 @@ impl Overs {
                 continue;
             }
             let span = match reached {
-                Reached::Texture(texture) | Reached::Whole(texture) | Reached::Rows(texture) => {
+                Reached::Texture(texture) | Reached::Whole(texture) => {
                     let id = texture.id();
                     if texture.copied_shared() {
                         if let Some(at) = self.used.iter().rposition(|used| used.texture == id) {
@@ -571,7 +540,7 @@ impl Overs {
             let span = match reached {
                 _ if !access.writes() => None,
                 Reached::Buffer(span) => Some(span),
-                Reached::Texture(texture) | Reached::Whole(texture) | Reached::Rows(texture) => {
+                Reached::Texture(texture) | Reached::Whole(texture) => {
                     if texture.copied_shared() {
                         let used = self.used.iter().rfind(|used| used.texture == texture.id());
                         return used.is_none_or(|used| {
@@ -605,14 +574,9 @@ impl Overs {
         back
     }
 
-    /// Of an ended segment: the copies of the textures whose images the leading copy fills, each
-    /// marked where every use of its texture in the segment was a draw's at slots its rows would
-    /// serve (`OverCopy::draw_rows`).
+    /// Of an ended segment: the copies of the textures whose images the leading copy fills.
     pub(crate) fn leaning(&self) -> impl Iterator<Item = OverCopy> + '_ {
-        (self.used.iter()).map(|used| OverCopy {
-            draw_rows: used.draw_rows,
-            ..used.copy
-        })
+        self.used.iter().map(|used| used.copy)
     }
 }
 
@@ -642,14 +606,12 @@ pub(crate) unsafe fn record(
 }
 
 /// Records `copies` into `command`: each buffer's bytes into its image (`into`), or back, between
-/// one pair of barriers, counted in `cause`, one of the barrier causes; each copy counted, one
-/// marked as a draw's at slots its rows would serve (`OverCopy::draw_rows`) in
-/// `Metrics::over_copies_draw_rows` too. A copy into an image moves it from the undefined layout,
-/// discarding what it held: its one region writes the image's whole level and slice, of its only
-/// aspect, the colour one (`texture::over_texel` refuses any other texture over a buffer). A copy
-/// back moves it from the layout it is in (`OverCopy::layout`), which keeps its texels; both leave
-/// it in that layout. Answers how many barriers it recorded: none where `copies` is empty, else the
-/// two.
+/// one pair of barriers, counted in `cause`, one of the barrier causes; each copy counted. A copy
+/// into an image moves it from the undefined layout, discarding what it held: its one region writes
+/// the image's whole level and slice, of its only aspect, the colour one (`texture::over_texel`
+/// refuses any other texture over a buffer). A copy back moves it from the layout it is in
+/// (`OverCopy::layout`), which keeps its texels; both leave it in that layout. Answers how many
+/// barriers it recorded: none where `copies` is empty, else the two.
 ///
 /// # Safety
 ///
@@ -757,9 +719,6 @@ pub(crate) unsafe fn record_side(
                 copy.class,
                 copy.kind,
             );
-            if copy.draw_rows {
-                counters.over_copied_draw_rows();
-            }
         }
         device.cmd_pipeline_barrier2(
             command,

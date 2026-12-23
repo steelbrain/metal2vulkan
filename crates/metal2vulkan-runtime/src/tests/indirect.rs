@@ -122,7 +122,6 @@ fn draws(fields: Vec<(DrawPlace, usize, FieldValue)>) -> Draws {
         stored: Vec::new(),
         extended_slots: [0; 4],
         storage_reads: Vec::new(),
-        rows: Vec::new(),
         formatless: Vec::new(),
         own_pixel: Vec::new(),
         fetched: Vec::new(),

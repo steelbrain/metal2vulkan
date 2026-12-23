@@ -29,17 +29,6 @@
 //! texel buffer without a format answers, as the UHD Graphics 630's Windows driver does: a use
 //! that writes takes the copies there.
 //!
-//! Under the same runs, draws of the owned fixture `examples/icb_direct_arguments.ll`'s functions,
-//! each a triangle over its target of a texture over a buffer of each class, with the buffer's
-//! bytes as the host wrote them (the submission's leading copy) and then after a fill of the
-//! buffer in the same command buffer (a copy at the draw): the copies into the texture's image
-//! that `Metrics::over_copies_draw_rows` counts, of `Metrics::over_copies`. A draw that reads
-//! the texture at `texture_fragment`'s slot alone, which may take rows, counts its copy where
-//! the texture is under the Shared rules and its rows would take the read; none where the draw
-//! samples it (`sampler_fragment`), reaches it at a slot that may take rows and at one that
-//! samples it (`texture_vertex` with `sampler_fragment`), renders it as its pass's attachment,
-//! or declares it through `use_resource` too.
-//!
 //! `llvm-as` assembles the fixtures; without it the tests skip visibly.
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
@@ -47,17 +36,15 @@ mod on_device {
     use crate::buffer::BufferObject;
     use crate::counters::{OverCause, PlaneLayoutCause};
     use crate::tests::command::on_device::{each_device_in_both_forms_with, finished};
-    use crate::tests::draw::on_device as draw;
     use crate::tests::labels::Label;
     use crate::tests::managed::on_device::new_managed;
     use crate::tests::texture_buffers::on_device::{described, no_formatless_texel_buffers};
     use crate::texture::TextureObject;
     use crate::{
-        Block, Buffer, ColorAttachmentDescriptor, CommandQueue, ComputePipelineDescriptor,
-        ComputePipelineState, Device, DeviceOptions, DispatchType, FunctionDescriptor, IndexClass,
-        Library, LoadAction, MemoryClass, PixelFormat, PrimitiveType, RenderPassDescriptor,
-        RenderPipelineDescriptor, RenderPipelineState, Resource, ResourceUsage, SamplerDescriptor,
-        SamplerState, StageSource, Texture, TextureDescriptor, TextureType, TextureUsage,
+        Block, Buffer, CommandQueue, ComputePipelineDescriptor, ComputePipelineState, Device,
+        DeviceOptions, DispatchType, FunctionDescriptor, IndexClass, Library, MemoryClass,
+        PixelFormat, Resource, ResourceUsage, SamplerDescriptor, SamplerState, StageSource,
+        Texture, TextureDescriptor, TextureType, TextureUsage,
     };
     use metal2vulkan::device::FormatUsage;
     use metal2vulkan::metal::format::{texel_buffer_form, TexelBufferForm};
@@ -649,162 +636,6 @@ mod on_device {
             described(no_formatless_texel_buffers),
             setup,
             |run, (states, (sampler, _))| uses(run, states, sampler),
-        );
-    }
-
-    /// How a draw reaches a texture at slot 0.
-    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-    enum Reach {
-        /// At `texture_fragment`'s slot alone, which may take rows.
-        Rows,
-        /// At `sampler_fragment`'s, which samples it.
-        Sampled,
-        /// At `texture_vertex`'s, which may take rows, and at `sampler_fragment`'s.
-        ImageSlot,
-        /// At `texture_fragment`'s, the texture the pass's colour attachment.
-        PassTarget,
-        /// At `texture_fragment`'s, declared through `use_resource` too.
-        Declared,
-    }
-
-    /// The draws' states, each of one triangle over its target: `plain_vertex` with
-    /// `texture_fragment` (`reads`) and with `sampler_fragment` (`samples`), and
-    /// `texture_vertex` with `sampler_fragment` (`both`).
-    struct DrawStates {
-        reads: RenderPipelineState,
-        samples: RenderPipelineState,
-        both: RenderPipelineState,
-    }
-
-    impl DrawStates {
-        fn of(name: &str, device: &Device, library: &Library) -> DrawStates {
-            let function = |entry| {
-                StageSource::Function(FunctionDescriptor::new(
-                    library.function(entry).expect("the function"),
-                ))
-            };
-            let state = |vertex, fragment| {
-                let mut d = RenderPipelineDescriptor::new(function(vertex));
-                d.fragment = Some(function(fragment));
-                d.color_attachments[0] =
-                    Some(ColorAttachmentDescriptor::new(PixelFormat::RGBA8Unorm));
-                draw::state(&format!("{name}: {vertex}, {fragment}"), device, &d)
-            };
-            DrawStates {
-                reads: state("plain_vertex", "texture_fragment"),
-                samples: state("plain_vertex", "sampler_fragment"),
-                both: state("texture_vertex", "sampler_fragment"),
-            }
-        }
-    }
-
-    /// Each reach's draw of a texture over a buffer of the run's class, in a command buffer of its
-    /// own: of the bytes the host wrote, then after a fill of the buffer that leads the draw in the
-    /// command buffer. Each takes one copy into the texture's image (at the submission's leading
-    /// copy, at the draw after the fill, or at the capture over a Managed buffer's device copy),
-    /// but a pass that renders the texture, which takes its copy back too; of them,
-    /// `Metrics::over_copies_draw_rows` counts the reach at a slot that may take rows alone,
-    /// where the texture is under the Shared rules and its rows would take the read.
-    fn draw_copies(run: &Run<'_>, states: &DrawStates, sampler: &SamplerState) {
-        let (name, device) = (&run.name, run.device);
-        let counters = device.counters();
-        let packed = laid(run.pitch, texel);
-        for fill in [false, true] {
-            for reach in [
-                Reach::Rows,
-                Reach::Sampled,
-                Reach::ImageSlot,
-                Reach::PassTarget,
-                Reach::Declared,
-            ] {
-                let what = match fill {
-                    false => format!("{reach:?}, the leading copy"),
-                    true => format!("{reach:?}, after a fill"),
-                };
-                let buffer = run.buffer(&packed);
-                let usage = match reach {
-                    Reach::PassTarget => TextureUsage::SHADER_READ | TextureUsage::RENDER_TARGET,
-                    _ => TextureUsage::SHADER_READ,
-                };
-                let texture = run.over(&buffer, PixelFormat::RGBA8Unorm, usage);
-                let color = match reach {
-                    Reach::PassTarget => texture.clone(),
-                    _ => draw::target(device, PixelFormat::RGBA8Unorm, TextureUsage::RENDER_TARGET),
-                };
-                let before = counters.metrics();
-                let command_buffer = run.queue.command_buffer().expect("a command buffer");
-                if fill {
-                    let mut blit = command_buffer.blit_command_encoder().expect("an encoder");
-                    (blit.fill_buffer(&buffer, 0..REGION, SENTINEL))
-                        .unwrap_or_else(|error| panic!("{name}: {what}: a fill: {error}"));
-                    blit.end_encoding();
-                }
-                let mut pass = RenderPassDescriptor::default();
-                pass.color_attachments[0].texture = Some(color);
-                pass.color_attachments[0].load_action = LoadAction::Load;
-                let mut encoder = (command_buffer.render_command_encoder(&pass))
-                    .unwrap_or_else(|error| panic!("{name}: {what}: {error}"));
-                let ok = |result: Result<(), crate::Error>| {
-                    result.unwrap_or_else(|error| panic!("{name}: {what}: {error}"))
-                };
-                let state = match reach {
-                    Reach::Sampled => &states.samples,
-                    Reach::ImageSlot => &states.both,
-                    _ => &states.reads,
-                };
-                ok(encoder.set_render_pipeline_state(state));
-                ok(encoder.set_fragment_texture(Some(&texture), 0));
-                if matches!(reach, Reach::Sampled | Reach::ImageSlot) {
-                    ok(encoder.set_fragment_sampler_state(Some(sampler), 0));
-                }
-                if reach == Reach::ImageSlot {
-                    ok(encoder.set_vertex_texture(Some(&texture), 0));
-                }
-                if reach == Reach::Declared {
-                    ok(encoder.use_resource(Resource::Texture(&texture), ResourceUsage::READ));
-                }
-                ok(encoder.draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0));
-                encoder.end_encoding();
-                draw::run(&format!("{name}: {what}"), &command_buffer);
-                let after = counters.metrics();
-                if reach != Reach::PassTarget {
-                    assert_eq!(
-                        after.over_copies - before.over_copies,
-                        1,
-                        "{name}: {what}: the copies"
-                    );
-                }
-                let shared_rules = texture.managed_over().is_none();
-                let counted =
-                    reach == Reach::Rows && shared_rules && run.rows(&texture, (true, false));
-                assert_eq!(
-                    after.over_copies_draw_rows - before.over_copies_draw_rows,
-                    u64::from(counted),
-                    "{name}: {what}: the copies a draw at rows slots takes"
-                );
-            }
-        }
-    }
-
-    #[test]
-    fn every_device_counts_the_copies_draws_take_at_slots_rows_would_serve() {
-        let path = fixtures_dir().join("examples/icb_direct_arguments.ll");
-        let Some(library) = draw::library(&path) else {
-            return;
-        };
-        let setup = |name: &str, device: &Device| {
-            (
-                DrawStates::of(name, device, &library),
-                sampler(name, device),
-            )
-        };
-        each_class(
-            Label::TextureRowsDrawCopies,
-            DeviceOptions::default,
-            setup,
-            |run, (states, (sampler, _))| {
-                draw_copies(run, states, sampler);
-            },
         );
     }
 }
