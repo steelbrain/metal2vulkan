@@ -19,9 +19,11 @@
 //! selects the in-shader ones. Buffers are checked in the shader on both legs.
 
 use crate::candidate::engine::artifact::ExecutedArtifact;
-use crate::case::{AuthoredCase, Stage};
+use crate::case::{AuthoredCase, OutputSelection, ResourceRole, Stage};
 use crate::observation_contract::words::{judge, Judgement, OutputWords, RecordedNote};
-use crate::observation_contract::{allowance, reduction_table, Allowance, ComparisonClass};
+use crate::observation_contract::{
+    allowance, reduction_table, Allowance, ComparisonClass, FloatLane, ObservationLanes,
+};
 use metal2vulkan::device::DeviceDescription;
 use metal2vulkan::device::VkFeature;
 use metal2vulkan::pipeline::PrecisionNote;
@@ -232,7 +234,8 @@ pub struct RateMapPassRun {
 
 impl ExecutedCensus {
     /// Every note the run recorded, with whether its module is the entry of `case`'s stage, which
-    /// writes the output: the pass's notes and other stages' reach every word.
+    /// writes the output: the pass's notes and other stages' reach every word. Without
+    /// `DeviceColorConversion` where no store of the run converts ([`stores_floats_whole`]).
     pub fn recorded_notes(&self, case: &AuthoredCase) -> Vec<RecordedNote> {
         let mut notes = self
             .modules
@@ -251,6 +254,9 @@ impl ExecutedCensus {
                 })
             }))
             .collect::<Vec<_>>();
+        if stores_floats_whole(case) {
+            notes.retain(|recorded| recorded.note != PrecisionNote::DeviceColorConversion);
+        }
         notes.sort();
         notes.dedup();
         notes
@@ -325,6 +331,24 @@ impl ExecutedCensus {
                 .flat_map(|module| module.strategies.iter().map(String::as_str)),
         )
     }
+}
+
+/// Whether `case` is a kernel whose only written texture is its output, of 32-bit `float` channels:
+/// each value it writes is stored as it is, so no word of the output is a device's conversion of a
+/// color. The translator records the conversion's note at every write, as AIR states no format.
+fn stores_floats_whole(case: &AuthoredCase) -> bool {
+    let written = |role: ResourceRole| role != ResourceRole::Input;
+    let arguments = (case.argument_buffer_textures.iter()).any(|texture| written(texture.role));
+    let arrays = (case.texture_arrays.iter()).any(|array| written(array.role));
+    case.stage == Stage::Kernel
+        && matches!(case.output, OutputSelection::Texture { .. })
+        && ObservationLanes::of(case) == ObservationLanes::Float(FloatLane::Float)
+        && (case.textures.iter())
+            .filter(|texture| written(texture.role))
+            .count()
+            == 1
+        && !arguments
+        && !arrays
 }
 
 /// Which robustness a tier-table entry compiles a committed profile under.

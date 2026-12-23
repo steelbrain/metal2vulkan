@@ -950,7 +950,9 @@ cargo run -p metal2vulkan-validation --release --bin corpus-vulkan -- \
   its difference a mismatch for review reaches the word too, which leaves the word unexcused
   (`UnorderedFetchWithinDraw` beside a `half` conversion's `NativeHalfConversion`, for one; each
   note only recorded answers in the derivation table whether it holds a word so, and
-  `DeviceNanEncoding`, whose documentation keeps no difference a mismatch, holds none). A
+  `DeviceNanEncoding`, whose documentation keeps no difference a mismatch, holds none).
+  `DeviceColorConversion` is left out where a kernel's only written texture is its output, of
+  32-bit `float` channels: the texture holds each written value as it is. A
   row whose differing words are all within bounds is a `Match`; one with a noted word and no
   unexcused word is a `NotedDifference`, counted in its own `noted_difference` column; a word no
   reaching note excuses makes it a `Mismatch`. A difference of a case the C3 reviewed list holds under an answer gap its structure meets, noted

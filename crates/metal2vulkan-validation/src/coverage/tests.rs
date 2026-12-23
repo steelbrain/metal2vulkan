@@ -6,6 +6,7 @@ use super::*;
 use crate::case::out_of_bounds::{ContainmentForm, OutOfBoundsResource, OutOfBoundsTarget};
 use crate::case::AuthoredCase;
 use crate::executor_contract::out_of_bounds::tests::Label as _;
+use crate::observation_contract::words::Verdict;
 use metal2vulkan::device::DeviceProfile;
 use std::collections::BTreeMap;
 
@@ -62,6 +63,64 @@ fn executed_census_round_trips() {
         serde_json::from_value::<ExecutedCensus>(json).unwrap(),
         census
     );
+}
+
+/// A word of a texture of 32-bit `float` channels that a kernel stores is no color conversion's: a
+/// difference the device's maths explains is a noted one there, and a mismatch for review where the
+/// format converts, or where the kernel writes another texture that may.
+#[test]
+fn a_conversion_note_holds_no_word_of_floats_stored_whole() {
+    use serde_json::json;
+    let texture = |binding: u32, role: &str, format: &str| {
+        let bytes = if role == "input" {
+            "bytes_b64"
+        } else {
+            "initial_bytes_b64"
+        };
+        json!({"binding": binding, "role": role, "format": format, "texture_type": "d2",
+               "dimensions": [1, 1, 1], bytes: ""})
+    };
+    let judged = |textures: Vec<serde_json::Value>| {
+        let case: AuthoredCase = serde_json::from_value(json!({
+            "air_sha256": "00".repeat(32),
+            "case_id": "11".repeat(32),
+            "name": "stored-floats",
+            "entry": "stored_floats",
+            "stage": "kernel",
+            "compare": {"kind": "exact"},
+            "execution_safety": "loop_free",
+            "dispatch": {"grid": [1, 1, 1], "threads_per_threadgroup": [1, 1, 1]},
+            "textures": textures,
+            "output": {"kind": "texture", "binding": 1, "origin": [0, 0, 0],
+                       "dimensions": [1, 1, 1]},
+        }))
+        .unwrap();
+        let census = ExecutedCensus {
+            modules: vec![ModuleCensus {
+                precision: BTreeSet::from([
+                    PrecisionNote::DeviceColorConversion,
+                    PrecisionNote::NativeTranscendentals,
+                ]),
+                ..module(Stage::Kernel, FREE, &[])
+            }],
+            out_of_bounds: None,
+            rate_map_pass: None,
+            device: Some(ExecutionClass::Host(RADV)),
+            product: "p".into(),
+            restricted_to: None,
+            artifact: None,
+            output_words: None,
+        };
+        let (metal, device) = (0.5f32.to_le_bytes(), 0.0f32.to_le_bytes());
+        census.judge(&case, &metal, &device).verdict()
+    };
+    let whole = texture(1, "output", "rgba32_float");
+    let source = texture(0, "input", "rgba8_unorm");
+    assert_eq!(judged(vec![source, whole.clone()]), Verdict::Noted);
+    let half = texture(1, "output", "rgba16_float");
+    assert_eq!(judged(vec![half]), Verdict::Mismatch);
+    let beside = texture(2, "output", "rgba8_unorm");
+    assert_eq!(judged(vec![whole, beside]), Verdict::Mismatch);
 }
 
 /// A rate-mapped pass drawn region by region records its region count and leaves the comparison
