@@ -72,7 +72,8 @@
 //!     `set_vertex_bytes`' copy, fetched in fixed function; an unnormalized signed-integer
 //!     attribute (the owned fixture `engine/icb_merged_attributes.ll`'s `short` mark) is
 //!     sign-extended into a variable declared `int`, and a layout stepped per instance at rate 2
-//!     is the translator's refusal; a layout at Metal's constant step reads its first element
+//!     reads one element for two instances, by a divisor where the device has it and in the shader
+//!     of a state made for indirect command buffers; a layout at Metal's constant step reads its first element
 //!     for every vertex and instance, from a base instance of 1.
 //!   - a draw whose vertex buffer is bound off its argument's alignment is refused before
 //!     anything is recorded, and the same buffers bound aligned draw.
@@ -3343,6 +3344,10 @@ define internal void @_GLOBAL__sub_I_() section "air.static_init" {
     }
 
     /// `[[stage_in]]` attributes come from a vertex buffer, and from `set_vertex_bytes`' copy.
+    ///
+    /// A state made for indirect command buffers fetches them all in the shader, from the bytes: its
+    /// colour is a `FloatRGB9E5`, which no device's vertex input fetches for this runtime, so the
+    /// same descriptor without that support is the translator's refusal (`Format`).
     #[test]
     fn every_device_fetches_vertex_attributes_from_vertex_buffers_and_bytes() {
         let Some(library) = library(&engine_dir().join("fca_vertex_unread_attribute.ll")) else {
@@ -3367,44 +3372,76 @@ define internal void @_GLOBAL__sub_I_() section "air.static_init" {
         let layout = VertexBufferLayoutDescriptor::new(Some(32));
         vertex.layouts.insert(0, layout);
         d.vertex_descriptor = Some(vertex);
+        let mut packed = d.clone();
+        let color = VertexAttributeDescriptor::new(VertexFormat::FloatRGB9E5, 16, 0);
+        (packed
+            .vertex_descriptor
+            .as_mut()
+            .expect("the vertices")
+            .attributes)
+            .insert(1, color);
+        let mut indirect = packed.clone();
+        indirect.support_indirect_command_buffers = true;
         // Three `{ position, color }` vertices that cover the target, `color` (1, 0, 0, 1),
         // which the vertex function scales by 0.5 and biases by 0.25.
-        let red = [1.0, 0.0, 0.0, 1.0];
-        let records: Vec<f32> = [[-1.0, -1.0], [3.0, -1.0], [-1.0, 3.0]]
-            .iter()
-            .flat_map(|[x, y]| [[*x, *y, 0.0, 1.0], red].concat())
-            .collect();
-        let records = floats(&records);
+        let records = |red: [u8; 16]| -> Vec<u8> {
+            [[-1.0, -1.0], [3.0, -1.0], [-1.0, 3.0]]
+                .iter()
+                .flat_map(|[x, y]| [floats(&[*x, *y, 0.0, 1.0]), red.to_vec()].concat())
+                .collect()
+        };
+        let red = [1.0f32, 0.0, 0.0, 1.0].map(f32::to_bits);
+        // Red's mantissa 256 of 512 at the exponent 16, biased by 15; the words after it are not
+        // the attribute's.
+        let shared = [256 | 16 << 27, u32::MAX, u32::MAX, u32::MAX];
+        let [red, shared] = [red, shared].map(|words| {
+            let mut bytes = [0; 16];
+            for (to, word) in bytes.as_chunks_mut::<4>().0.iter_mut().zip(words) {
+                *to = word.to_le_bytes();
+            }
+            records(bytes)
+        });
         each_device(Label::DrawStageIn, |name, _, device| {
-            let state = state(name, &device, &d);
+            match device.new_render_pipeline_state(&packed, crate::tests::no_constexpr_samplers) {
+                Err(Error::Translation {
+                    error: metal2vulkan::error::Error::Unsupported(u),
+                    ..
+                }) => assert_eq!(u.feature, Feature::Format, "{name}: {u:?}"),
+                other => panic!("{name}: a FloatRGB9E5 vertex input: {:?}", other.err()),
+            }
             let mut buffers = Buffers::new(&device);
-            let vertices = buffers.of(&device, &records);
             let color = target(
                 &device,
                 PixelFormat::RGBA8Unorm,
                 TextureUsage::RENDER_TARGET,
             );
             let queue = device.new_command_queue(4).expect("a queue");
-            for bytes in [false, true] {
-                let command_buffer = queue.command_buffer().expect("a command buffer");
-                let mut encoder = (command_buffer.render_command_encoder(&pass(&color, None)))
-                    .unwrap_or_else(|error| panic!("{name}: {error}"));
-                let draw =
-                    |result: Result<(), Error>| result.unwrap_or_else(|e| panic!("{name}: {e}"));
-                draw(encoder.set_render_pipeline_state(&state));
-                draw(match bytes {
-                    false => encoder.set_vertex_buffer(Some(&vertices), 0, 0),
-                    true => encoder.set_vertex_bytes(&records, 0),
-                });
-                draw(encoder.draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0));
-                encoder.end_encoding();
-                run(name, &command_buffer);
-                // Metal's (191, 64, 64, 191), each channel within one code: near a tie the
-                // device may store the other code nearest it.
-                for texel in read(&color, 4).chunks(4) {
-                    let near = (texel.iter().zip([191u8, 64, 64, 191]))
-                        .all(|(&got, want)| got.abs_diff(want) <= 1);
-                    assert!(near, "{name}: bytes {bytes}: {texel:?}");
+            for (format, d, records) in [("Float4", &d, &red), ("FloatRGB9E5", &indirect, &shared)]
+            {
+                let state = state(name, &device, d);
+                let vertices = buffers.of(&device, records);
+                for bytes in [false, true] {
+                    let command_buffer = queue.command_buffer().expect("a command buffer");
+                    let mut encoder = (command_buffer.render_command_encoder(&pass(&color, None)))
+                        .unwrap_or_else(|error| panic!("{name}: {error}"));
+                    let draw = |result: Result<(), Error>| {
+                        result.unwrap_or_else(|e| panic!("{name}: {e}"))
+                    };
+                    draw(encoder.set_render_pipeline_state(&state));
+                    draw(match bytes {
+                        false => encoder.set_vertex_buffer(Some(&vertices), 0, 0),
+                        true => encoder.set_vertex_bytes(records, 0),
+                    });
+                    draw(encoder.draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0));
+                    encoder.end_encoding();
+                    run(name, &command_buffer);
+                    // Metal's (191, 64, 64, 191), each channel within one code: near a tie the
+                    // device may store the other code nearest it.
+                    for texel in read(&color, 4).chunks(4) {
+                        let near = (texel.iter().zip([191u8, 64, 64, 191]))
+                            .all(|(&got, want)| got.abs_diff(want) <= 1);
+                        assert!(near, "{name}: {format}: bytes {bytes}: {texel:?}");
+                    }
                 }
             }
             println!("{name}: attributes from a vertex buffer and from bytes");
@@ -3750,19 +3787,36 @@ define internal void @_GLOBAL__sub_I_() section "air.static_init" {
     ///   Where the device does not, that draw is refused (`DrawKind::DividedBaseInstance`) and
     ///   records nothing.
     ///
-    /// Without the step rates the state is the translator's refusal (`VertexStepRate`).
+    /// Without the step rates the state is the translator's refusal (`VertexStepRate`). The same
+    /// state made for indirect command buffers divides the index in its shader, so every device
+    /// makes it and draws the same marks from both base instances.
     #[test]
-    fn every_device_with_the_step_rates_fetches_per_instance_at_rate_2_from_the_base_instance() {
+    fn every_device_fetches_per_instance_at_rate_2_from_the_base_instance() {
         let Some(library) = library(&engine_dir().join("icb_merged_attributes.ll")) else {
             return;
         };
         let d = marked(&library, VertexStepFunction::PerInstance, 2);
+        let mut indirect = d.clone();
+        indirect.support_indirect_command_buffers = true;
         each_device(Label::DrawStepRate, |name, _, device| {
             let core = device.core();
             let profile = core.translator.profile();
             let divides = profile.fragment().vertex_attribute_divisor
                 && profile.limits().max_vertex_attrib_divisor >= 2;
             let nonzero = profile.limits().supports_non_zero_first_instance;
+            let pulled = state(name, &device, &indirect);
+            for (base, mark) in [(0, 0xA0), (1, 0xA1)] {
+                let texels = two_instances(name, &device, &pulled, base, Drawn::Direct)
+                    .unwrap_or_else(|error| panic!("{name}: pulled, from {base}: {error}"));
+                for (at, words) in texels.iter().enumerate() {
+                    let instance = [1, upper_or_lower(at)][base as usize];
+                    assert_eq!(
+                        *words,
+                        [mark, 1, instance, 1],
+                        "{name}: pulled, from {base}: texel {at}"
+                    );
+                }
+            }
             let state =
                 match device.new_render_pipeline_state(&d, crate::tests::no_constexpr_samplers) {
                     Ok(state) => state,

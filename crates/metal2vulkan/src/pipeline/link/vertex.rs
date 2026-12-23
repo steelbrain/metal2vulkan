@@ -49,9 +49,10 @@
 //!    refused;
 //! 7. the **pulled variant** (`VariantKey::pulled_attributes`) and a pipeline made for indirect
 //!    command buffers (`supportIndirectCommandBuffers`), whose commands bind their vertex buffers
-//!    by address alone, pull every remaining fixed-function attribute in the projection their
-//!    compile takes, and link resolves their vertex input the same way
-//!    (`RenderLinkInputs::pull_every`).
+//!    by address alone, pull every attribute in the projection their compile takes, and link
+//!    resolves their vertex input the same way (`RenderLinkInputs::pull_every`). They have no
+//!    fixed-function attribute, so the device's vertex formats, its divisor and items 5 and 6
+//!    refuse nothing there (`metal::vertex::pulled_as`).
 //!
 //! Items 5 and 6 refuse as `Feature::VertexInputLayout`. What items 2, 3, 4 and 7 pull is read
 //! through the source buffer's device address at the layout's pushed stride
@@ -77,7 +78,8 @@ use crate::device::DeviceProfile;
 use crate::error::{DescriptorError, Error, Feature, Unsupported};
 use crate::lower::stage_io::fetch::{class_match, encoding, ClassMatch, Encoding};
 use crate::metal::vertex::{
-    fetch_as, vertex_alignment, vk_scaled_vertex_format, vk_vertex_format, AttributeFetch,
+    fetch_as, pulled_as, vertex_alignment, vk_scaled_vertex_format, vk_vertex_format,
+    AttributeFetch,
 };
 use crate::metal::{VertexFormat, VertexStepFunction};
 use crate::pipeline::artifact::PrecisionNote;
@@ -222,7 +224,11 @@ fn resolve<'a>(
     for (&a, &numeric) in attributes {
         let (attr, layout) = stated(desc, a)?;
         let (vk_format, signed) = class_format(attr.format, numeric, a)?;
-        let fetch = fetch_as(vk_format, layout.step_function, layout.step_rate, p)?;
+        // The pulled variant and a pipeline made for indirect command buffers (item 7).
+        let fetch = match pull_every {
+            true => pulled_as(layout.step_function, layout.step_rate)?,
+            false => fetch_as(vk_format, layout.step_function, layout.step_rate, p)?,
+        };
         let emitted = binding_stride(fetch, layout);
         let beyond_stride = match (fetch, emitted) {
             (AttributeFetch::FixedFunction { format, .. }, Some(stride)) => {
@@ -281,12 +287,6 @@ fn resolve<'a>(
                     return Err(Unsupported::not_implemented(Feature::VertexInputLayout).into());
                 }
             }
-        }
-    }
-    // The pulled variant and a pipeline made for indirect command buffers (item 7).
-    if pull_every {
-        for r in out.values_mut() {
-            r.fetch = AttributeFetch::Pulled;
         }
     }
     Ok(out)

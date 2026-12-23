@@ -7686,7 +7686,10 @@ cache is answered compile-required on both.
     (`vertex-offset-misaligned`: components of 4, 2 and 1 bytes at a stride of 4); a layout of
     several component sizes is rounded to its largest, and a fetch in the shader reads the bytes
     at the offset itself.
-- The translator refuses these at creation, with `Error::Translation` naming what it needs:
+- The translator refuses these at creation, with `Error::Translation` naming what it needs. The
+  first three are limits of the device's vertex input, so a state made for indirect command
+  buffers (`supportIndirectCommandBuffers`), which fetches every attribute in the shader, is
+  refused for none of them:
   - a per-instance step rate above 1 on a device without the step rates, or past its
     `maxVertexAttribDivisor` (`VertexStepRate`, naming `vertexAttributeInstanceRateDivisor` or
     the limit): Vulkan divides the instance index only with that feature and a rate within that
@@ -10337,9 +10340,10 @@ its form without it.
 Metal's per-instance step at a rate above 1 has one form, a vertex binding's divisor. Where the
 device lists `VK_KHR_vertex_attribute_divisor` or `VK_EXT_vertex_attribute_divisor` and reports
 the feature below, device creation enables them, and the translator builds the step where the rate is within
-`maxVertexAttribDivisor`. Elsewhere it refuses the step at creation (`VertexStepRate`). Where
+`maxVertexAttribDivisor`. Elsewhere it refuses the step at creation (`VertexStepRate`), but for
+a state made for indirect command buffers, whose shader divides the instance index itself. Where
 the device does not report `supportsNonZeroFirstInstance` (the EXT has no such property, and
-its devices take `firstInstance` 0 alone), a draw through such a state at a base
+its devices take `firstInstance` 0 alone), a draw through a state with such a divisor at a base
 instance other than 0 is refused (render encoders' known gaps); no other feature or answer
 changes.
 

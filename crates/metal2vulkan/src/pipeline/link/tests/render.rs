@@ -986,6 +986,83 @@ fn portability_stride_alignment_pulls_static_strides() {
     assert_eq!(fetch(&lavapipe, 6), fixed);
 }
 
+/// The device's attribute limit counts fixed-function attributes alone: Metal's 31, past the 29
+/// Intel's driver takes, are refused where fixed-function input fetches them, and a form that pulls
+/// every attribute (a pipeline made for indirect command buffers) projects and links them.
+#[test]
+fn pulled_attributes_are_not_held_to_the_attribute_limit() {
+    let p = profile("intel-irisxe-anv");
+    assert_eq!(p.fields().limits.max_vertex_input_attributes, 29);
+    let mut d = VertexDescriptor::new();
+    d.layouts
+        .insert(0, VertexBufferLayoutDescriptor::new(Some(4 * 31)));
+    for a in 0..31 {
+        let attribute = VertexAttributeDescriptor::new(VertexFormat::Float, 4 * a, 0);
+        d.attributes.insert(a, attribute);
+    }
+    let read: Vec<u32> = (0..31).collect();
+    let fixed = vertex::vertex_fetch_projection(Some(&d), &floats(&read), &p);
+    assert!(layout_refused(&fixed), "{fixed:?}");
+    assert!(
+        format!("{fixed:?}").contains("MaxVertexInputAttributes"),
+        "{fixed:?}"
+    );
+    let va = artifact(vertex_stage_for(&p, &d, &read, true), None);
+    let l = link(&[&va], &render_pulled(d), &p).expect("link");
+    let pulled: Vec<u32> = (l.vertex_input.pulled.iter())
+        .map(|a| a.attribute)
+        .collect();
+    assert_eq!(pulled, read);
+    assert!(l.vertex_input.bindings.is_empty());
+}
+
+/// A form that pulls every attribute is refused neither for the device's vertex formats nor for
+/// its divisor, which its fetch does not use: a format fixed-function input refuses
+/// (`FloatRGB9E5`) and a per-instance rate past `maxVertexAttribDivisor` are pulled there. A rate
+/// of 0 is an invalid descriptor and a per-patch step refused, under both forms.
+#[test]
+fn pulled_attributes_are_not_held_to_vertex_formats_or_the_divisor() {
+    let p = profile("intel-irisxe-anv");
+    let past = p.fields().limits.max_vertex_attrib_divisor.checked_add(1);
+    let of = |format, step, rate, pull_every| {
+        let mut layout = VertexBufferLayoutDescriptor::new(Some(16));
+        (layout.step_function, layout.step_rate) = (step, rate);
+        let mut d = VertexDescriptor::new();
+        d.layouts.insert(0, layout);
+        d.attributes
+            .insert(0, VertexAttributeDescriptor::new(format, 0, 0));
+        vertex::vertex_fetch_projection_for(Some(&d), &floats(&[0]), &p, pull_every)
+            .map(|proj| proj.attributes[&0])
+    };
+    use VertexStepFunction as S;
+    let float = VertexFormat::Float4;
+    let rate = past.expect("a divisor limit below the largest rate");
+    for (format, step, rate, feature) in [
+        (VertexFormat::FloatRGB9E5, S::PerVertex, 1, Feature::Format),
+        (float, S::PerInstance, rate, Feature::VertexStepRate),
+    ] {
+        let fixed = of(format, step, rate, false);
+        assert!(
+            matches!(&fixed, Err(Error::Unsupported(u)) if u.feature == feature),
+            "{format:?} at rate {rate}: {fixed:?}"
+        );
+        let pulled = of(format, step, rate, true);
+        assert!(
+            matches!(pulled, Ok(VertexFetch::Pulled { .. })),
+            "{format:?} at rate {rate}: {pulled:?}"
+        );
+    }
+    for pull_every in [false, true] {
+        let zero = of(float, S::PerInstance, 0, pull_every);
+        assert!(matches!(zero, Err(Error::InvalidDescriptor(_))), "{zero:?}");
+        let patch = of(float, S::PerPatch, 1, pull_every);
+        assert!(
+            matches!(&patch, Err(Error::Unsupported(u)) if u.feature == Feature::Tessellation),
+            "{patch:?}"
+        );
+    }
+}
+
 /// On a portability-subset device without `vertexAttributeAccessBeyondStride` an attribute must
 /// end within its binding's stride
 /// (`VUID-VkVertexInputAttributeDescription-vertexAttributeAccessBeyondStride-04457`): one whose

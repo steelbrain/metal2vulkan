@@ -178,42 +178,37 @@ pub enum AttributeFetch {
 /// the profile cannot fetch as `VERTEX_BUFFER` ([`Feature::Format`], with that format usage), and
 /// `FloatRGB9E5`, whose fixed-function fetch a conformant device's answer differs from
 /// (`FormatCause::SharedExponentVertex`).
+///
+/// What the pulled fetch refuses too ([`pulled_as`]) is refused first.
 pub(crate) fn fetch_as(
     vk_format: vk::Format,
     step: VertexStepFunction,
     step_rate: u32,
     profile: &DeviceProfile,
 ) -> Result<AttributeFetch, Error> {
+    pulled_as(step, step_rate)?;
     let f = profile.fields();
     let (input_rate, divisor) = match step {
-        VertexStepFunction::PerVertex => (vk::VertexInputRate::VERTEX, 1),
-        VertexStepFunction::PerInstance => match step_rate {
-            0 => {
-                return Err(Error::InvalidDescriptor(DescriptorError::VertexStepRate {
-                    step_rate,
-                }))
-            }
-            1 => (vk::VertexInputRate::INSTANCE, 1),
-            // A Metal draw may have a nonzero base instance, and a divisor other than 1 takes a
-            // nonzero `firstInstance` only where the device reports `supportsNonZeroFirstInstance`
-            // (VUID-vkCmdDraw-pNext-09461). Where it does not, the divisor still: the consumer
-            // refuses each draw through it at a base instance other than 0.
-            n if f.fragment.vertex_attribute_divisor && n <= f.limits.max_vertex_attrib_divisor => {
-                (vk::VertexInputRate::INSTANCE, n)
-            }
-            n => return Err(divided(profile, n).into()),
-        },
-        // A vertex-rate binding that link emits with a stride of 0:
+        VertexStepFunction::PerInstance if step_rate <= 1 => (vk::VertexInputRate::INSTANCE, 1),
+        // A Metal draw may have a nonzero base instance, and a divisor other than 1 takes a
+        // nonzero `firstInstance` only where the device reports `supportsNonZeroFirstInstance`
+        // (VUID-vkCmdDraw-pNext-09461). Where it does not, the divisor still: the consumer
+        // refuses each draw through it at a base instance other than 0.
+        VertexStepFunction::PerInstance
+            if f.fragment.vertex_attribute_divisor
+                && step_rate <= f.limits.max_vertex_attrib_divisor =>
+        {
+            (vk::VertexInputRate::INSTANCE, step_rate)
+        }
+        VertexStepFunction::PerInstance => return Err(divided(profile, step_rate).into()),
+        // The constant step is a vertex-rate binding that link emits with a stride of 0:
         // its address is `bufferBindingAddress + vertexIndex * 0 + attribDesc.offset` for every
         // vertex and instance (the Vulkan specification's "Vertex Input Address Calculation"),
         // the layout's first element, which is what Metal's constant step reads. A stride of 0 is
         // legal on any binding outside the portability subset: its only other rule,
         // VUID-VkVertexInputBindingDescription-stride-00619, bounds it above, and
         // VUID-vkCmdBindVertexBuffers2-pStrides-06209 names 0 among the strides a bind may set.
-        VertexStepFunction::Constant => (vk::VertexInputRate::VERTEX, 1),
-        VertexStepFunction::PerPatch | VertexStepFunction::PerPatchControlPoint => {
-            return Err(Unsupported::tessellation(TessellationCause::PatchStep).into())
-        }
+        _ => (vk::VertexInputRate::VERTEX, 1),
     };
     // No buffer robustness is enabled, so nothing bounds fixed-function input
     // (VUID-vkCmdDraw-None-02721): the device's own bounds stand.
@@ -243,6 +238,26 @@ pub(crate) fn fetch_as(
         input_rate,
         divisor,
     })
+}
+
+/// The fetch of an attribute the shader pulls whatever the device's fixed-function input offers.
+///
+/// It decodes every vertex format from the buffer's bytes and divides the instance index itself,
+/// from the draw's base instance (`lower::stage_io::fetch`), so no format and no per-instance rate
+/// is refused for what `VERTEX_BUFFER` or the divisor lacks. A per-instance step at rate 0 is an
+/// invalid descriptor, and the per-patch steps are refused as [`fetch_as`] refuses them.
+pub(crate) fn pulled_as(step: VertexStepFunction, step_rate: u32) -> Result<AttributeFetch, Error> {
+    match step {
+        VertexStepFunction::PerInstance if step_rate == 0 => {
+            Err(Error::InvalidDescriptor(DescriptorError::VertexStepRate {
+                step_rate,
+            }))
+        }
+        VertexStepFunction::PerPatch | VertexStepFunction::PerPatchControlPoint => {
+            Err(Unsupported::tessellation(TessellationCause::PatchStep).into())
+        }
+        _ => Ok(AttributeFetch::Pulled),
+    }
 }
 
 /// The refusal of Metal's per-instance step at rate `n` above 1 where fixed-function input cannot

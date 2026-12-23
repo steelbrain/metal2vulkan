@@ -1103,7 +1103,8 @@ A `RenderPipeline` holds:
   or breaks the format's alignment or a portability rule, the shader reads it from the buffer's
   device address. It also reads an unnormalized 8- or 16-bit integer attribute consumed as a
   float where the device lacks its `USCALED` or `SSCALED` vertex format. A state made for indirect
-  command buffers pulls every attribute. Link can refuse
+  command buffers pulls every attribute, and is refused for none of the device's vertex formats, divisors or
+  attribute limits. For the rest link can refuse
   `Unsupported{VertexStepRate}` (a per-instance rate above 1, naming the missing
   `vertexAttributeInstanceRateDivisor` or the `maxVertexAttribDivisor` it passes; a device that
   lacks only `supportsNonZeroFirstInstance` takes the divisor, and the consumer refuses each draw

@@ -20,9 +20,9 @@
 //! - **one module per pulled format.** Where a pipeline pulls every attribute (the pulled variant
 //!   and a pipeline made for indirect command buffers,
 //!   `pipeline::link::vertex::vertex_fetch_projection_for`) each attribute is decoded in the
-//!   shader, and each decode is its own code: the 44 formats fixed function fetches are 44
-//!   modules on the measured profile. A missing scaled vertex format also pulls that attribute.
-//!   Both forms refuse `FloatRGB9E5` on every device (`metal::vertex::fetch_as`).
+//!   shader, and each decode is its own code: the 45 formats are 45 modules. A missing scaled
+//!   vertex format also pulls that attribute. Fixed function alone refuses `FloatRGB9E5`, on every
+//!   device (`metal::vertex::fetch_as`).
 //! - **the step function: nothing, where the device fetches it.** Metal's constant step is a Vulkan
 //!   vertex-rate binding of stride 0 (`metal::vertex::fetch_as`,
 //!   `link::vertex::binding_stride`), which is `VertexAttribute` and `VertexBinding` state and
@@ -245,9 +245,8 @@ fn count(
 
 /// `vertex-format-float4`'s own sweep: the device fetches 44 of the 45 formats in fixed function,
 /// which share **one** module of one translation, and `FloatRGB9E5`, which no fixed-function input
-/// fetches, is refused, as on every device. Where every attribute is pulled every format fixed
-/// function takes is decoded in the shader, one module a creation, and `FloatRGB9E5` is refused
-/// there too: such a form pulls only what fixed function takes.
+/// fetches, is refused, as on every device. Where every attribute is pulled each of the 45 is decoded
+/// in the shader, one module a creation.
 #[test]
 fn a_float_read_compiles_one_module_for_the_fetched_formats() {
     let Some(bc) = fixture() else { return };
@@ -273,13 +272,13 @@ fn a_float_read_compiles_one_module_for_the_fetched_formats() {
     let got = count(&bc, &prof(), TO_FLOAT4, VertexStepFunction::PerVertex, true);
     assert_eq!(
         (got.pulled.len(), got.projections, got.modules, got.refused),
-        (44, 44, 44, vec!["MTLVertexFormatFloatRGB9E5"]),
+        (45, 45, 45, vec![]),
         "pulled formats, projections, modules and refusals where every attribute is pulled"
     );
 }
 
-/// The same sweep read as a `half4`: one module of one translation too, and one a creation of the
-/// 44 fetched formats where every attribute is pulled.
+/// The same sweep read as a `half4`: one module of one translation too, and one a creation where
+/// every attribute is pulled.
 #[test]
 fn a_half_read_compiles_one_module_for_the_fetched_formats() {
     let Some(bc) = fixture() else { return };
@@ -294,7 +293,7 @@ fn a_half_read_compiles_one_module_for_the_fetched_formats() {
     let got = count(&bc, &prof(), TO_HALF4, VertexStepFunction::PerVertex, true);
     assert_eq!(
         (got.refused.len(), got.projections, got.modules),
-        (1, 44, 44),
+        (0, 45, 45),
         "refusals, projections and modules where every attribute is pulled"
     );
 }
