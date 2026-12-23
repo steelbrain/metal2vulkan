@@ -13,6 +13,9 @@
 //!   the upload of its commit runs (a host write into a texture before the commit reads back),
 //!   its fill of a buffer does not, its event keeps its value, and a later command buffer's fill
 //!   and signal land.
+//! - Two failed calls of a command buffer's second part, its first having run, or of its first, its
+//!   second not yet submitted: its retirement resets the timestamp query the first part wrote, or
+//!   none.
 //! - A group sent member by member whose second part's calls fail: the first member completes,
 //!   the second and the third end `OutOfMemory`.
 //! - A new texture the failed command buffer alone was to write reads zero: its move home and its
@@ -392,6 +395,68 @@ fn a_group_sent_apart_ends_the_members_from_its_failed_part() {
         );
         drop((members, queue, targets, arena, device));
     });
+}
+
+/// A command buffer of a fill, a wait for an event and a second fill, its two parts submitted
+/// apart, of which one is withdrawn: the first where `first`, the event never set, else the second,
+/// once the first ran. It ends `OutOfMemory`, and its retirement resets the queries of its pair
+/// that a submission wrote: none, or the start, which the first part wrote. One written and not
+/// reset would be written again by the next command buffer that takes the pair
+/// (`VUID-vkCmdWriteTimestamp2-None-03864`).
+fn a_part_withdrawn(label: Label, first: bool) {
+    each_device(label, |name, _, device| {
+        let mut arena = Arena::new(&device);
+        let (a, b) = (arena.buffer(), arena.buffer());
+        let (queue, event) = (queue(&device), shared_event(&device));
+        let core = device.core();
+        let command_buffer = queue.command_buffer().expect("a command buffer");
+        fill(&command_buffer, &a, 1);
+        (command_buffer.encode_wait_for_event(event.as_event(), 1)).expect("a wait");
+        fill(&command_buffer, &b, 2);
+        if first {
+            core.stands.fail_submits.store(2, Relaxed);
+        }
+        command_buffer.commit().expect("a commit");
+        if !first {
+            within("the first part's fill", || word(&a) == 1);
+            core.stands.fail_submits.store(2, Relaxed);
+            event.set_signaled_value(1);
+        }
+        finished(name, &command_buffer);
+        assert_eq!(
+            (
+                command_buffer.error(),
+                core.stands.fail_submits.load(Relaxed),
+                word(&a),
+                word(&b)
+            ),
+            (
+                Some(CommandBufferError::OutOfMemory),
+                0,
+                u32::from(!first),
+                0
+            ),
+            "{name}: (its error, calls still to fail, the first fill, the second)"
+        );
+        let reset = command_buffer.queries_reset();
+        println!("{label}: {name}: its retirement reset {reset:?} of its queries");
+        assert_eq!(
+            reset,
+            Some(u32::from(!first)),
+            "{name}: the queries its retirement reset"
+        );
+        drop((command_buffer, event, queue, a, b, arena, device));
+    });
+}
+
+#[test]
+fn a_withdrawn_last_part_leaves_its_first_part_s_query_to_reset() {
+    a_part_withdrawn(Label::FailedSubmitWithdrawnLast, false);
+}
+
+#[test]
+fn a_withdrawn_first_part_leaves_no_query_to_reset() {
+    a_part_withdrawn(Label::FailedSubmitWithdrawnFirst, true);
 }
 
 /// A new texture whose only write is the failed command buffer's pass reads zero after it: the

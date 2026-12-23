@@ -997,7 +997,8 @@ struct Flushes {
 
 /// One part of a submit info: a segment's or an upload's commands, waits and signals, and for a
 /// submission's first, the wait for a sparse bind (`submit`). A segment of a command buffer of the
-/// guest's also names that command buffer (`seq`, its commit number; None for the runtime's own),
+/// guest's also names that command buffer and itself (`segment`, the command buffer's commit number
+/// and the segment's index in it; None for the runtime's own),
 /// any command buffer and its `acquire_drawable` binary semaphore waits it carries
 /// (`binary_waits`), the events whose signals it counted, each with the value its event had
 /// submitted before ([`stage`]), and the moves of heap textures its commands record in place
@@ -1008,7 +1009,7 @@ pub(crate) struct Staged {
     pub(crate) waits: Vec<vk::SemaphoreSubmitInfo<'static>>,
     pub(crate) command: Option<vk::CommandBufferSubmitInfo<'static>>,
     pub(crate) signals: Vec<vk::SemaphoreSubmitInfo<'static>>,
-    pub(crate) seq: Option<u64>,
+    pub(crate) segment: Option<(u64, usize)>,
     pub(crate) counted: Vec<(Arc<EventInner>, u64)>,
     pub(crate) moves: Vec<vk::ImageMemoryBarrier2<'static>>,
     /// Command buffer and its
@@ -3153,7 +3154,11 @@ impl WorkState {
         // Each call recorded with two pipelines is left the one to run, as late as this for a
         // texture made while the segment waited (`crate::either`).
         either::settle(counters, &segment.either);
-        let mut staged = stage(segment, (seq, pending.committed), &mut group.watch);
+        let mut staged = stage(
+            segment,
+            ((seq, pending.next), pending.committed),
+            &mut group.watch,
+        );
         if !segment.binary_waits.is_empty() {
             let waits = segment.binary_waits.iter().map(|&(wait, _)| wait).collect();
             staged.binary_waits = Some((Arc::clone(cb), waits));
@@ -3401,15 +3406,15 @@ impl WorkState {
         Some((value, alone.then_some(uploaded), uploads, batch))
     }
 
-    /// After a submission that withdrew the command buffers numbered `withdrawn` ([`withdraw`]):
-    /// a queue's head among them, whose earlier segments the submission held and whose later ones
-    /// are not yet staged, ends `OutOfMemory`, counted, so none of it runs; its staging ends it
-    /// behind its queue's work ([`Fifo::end`]). The others ended in the submission. A texture over
-    /// a block no host write reaches whose copy back the group, which wrote `leans`, was to make
-    /// owes its copy in again: that copy back settled it ([`PrivateOvers::wrote`]), and one
-    /// withdrawn never ran. One that did run left the block's bytes the image's, so a copy in is
-    /// one too many there and changes nothing.
-    fn withdrawn(&mut self, core: &Core, withdrawn: &[u64], leans: &Leans) {
+    /// After a submission that withdrew `withdrawn` ([`withdraw`]): a queue's head among them,
+    /// whose earlier segments the submission held and whose later ones are not yet staged, ends
+    /// `OutOfMemory`, counted, so none of it runs; its staging ends it behind its queue's work
+    /// ([`Fifo::end`]). The others ended in the submission. A texture over a block no host write
+    /// reaches whose copy back the group, which wrote `leans`, was to make owes its copy in again:
+    /// that copy back settled it ([`PrivateOvers::wrote`]), and one withdrawn never ran. One that
+    /// did run left the block's bytes the image's, so a copy in is one too many there and changes
+    /// nothing.
+    fn withdrawn(&mut self, core: &Core, withdrawn: &[Withdrawn], leans: &Leans) {
         if withdrawn.is_empty() {
             return;
         }
@@ -3420,8 +3425,14 @@ impl WorkState {
             let Some(entry) = fifo.entries.front_mut() else {
                 continue;
             };
-            let named = entry.pending().is_some_and(|p| withdrawn.contains(&p.seq));
-            if named && entry.error.is_none() {
+            let Some((_, pending)) = &mut entry.committed else {
+                continue;
+            };
+            let first = first_withdrawn(withdrawn, pending.seq);
+            if first.is_some() {
+                pending.withdrawn = first;
+            }
+            if first.is_some() && entry.error.is_none() {
                 entry.error = Some(CommandBufferError::OutOfMemory);
                 core.counters.count(Metric::CommandBuffersOutOfMemory);
             }
@@ -3591,20 +3602,20 @@ fn unmet(segment: &Segment) -> Option<usize> {
 /// signal not above the highest value submitted or set is left out; each other is the submission's
 /// that carries it, whose progress value tells it (`crate::event`), and names no semaphore.
 /// The consumer's binary semaphores of a presenting command buffer's last segment are signalled
-/// with it. It names its command buffer, numbered `seq` and committed at the host time
-/// `committed`, each event whose signal it counted with
-/// the value that event had submitted before, and its moves in place (`crate::alias`), for a
+/// with it. It names where it lies, `at` (its command buffer's commit number and its index there),
+/// each event whose signal it counted, its command buffer committed at the host time `committed`,
+/// with the value that event had submitted before, and its moves in place (`crate::alias`), for a
 /// withdrawal ([`withdraw`]).
 pub(crate) fn stage(
     segment: &Segment,
-    (seq, committed): (u64, u64),
+    (at, committed): ((u64, usize), u64),
     watch: &mut Vec<Arc<EventInner>>,
 ) -> Staged {
     let mut staged = Staged {
         command: segment
             .command
             .map(|command| vk::CommandBufferSubmitInfo::default().command_buffer(command)),
-        seq: Some(seq),
+        segment: Some(at),
         ..Staged::default()
     };
     staged
@@ -4083,7 +4094,7 @@ fn scheduled(joined: &mut Vec<Joined>) {
 /// recording what goes in it, is taken as a loss. A recording of the runtime's own here whose
 /// call fails for want of memory is made again once, from a new begin ([`record::retried`]): an
 /// upload begun for the copies, a hand-over, the moves of a withdrawn command buffer; an upload's
-/// end is not, as earlier calls recorded its commands. Returns the commit numbers of the command
+/// end is not, as earlier calls recorded its commands. Returns the command
 /// buffers withdrawn, and what the group wrote ([`WorkState::withdrawn`]), with what the thread
 /// was busy with ([`Gone`]).
 fn submit(
@@ -4154,7 +4165,7 @@ fn submit(
     let mut uploads = kept;
     order_fills(core, &uploads);
     // The command buffers withdrawn from the submission ([`withdraw`]).
-    let mut withdrawn: Vec<u64> = Vec::new();
+    let mut withdrawn: Vec<Withdrawn> = Vec::new();
     // For the device tests: the group's first segment waits for the test's semaphore
     // (`Work::hold_next`).
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
@@ -4476,7 +4487,7 @@ fn submit(
                             drop(queue);
                             let mut settles = Vec::new();
                             match withdraw(core, &mut parts[from..], &mut settles) {
-                                Ok(seqs) => withdrawn = seqs,
+                                Ok(took) => withdrawn = took,
                                 Err(loss) => ok = Err(loss),
                             }
                             (core.counters).runtime_command_buffers(settles.len() as u64);
@@ -4494,10 +4505,10 @@ fn submit(
             }
         }
     }
-    // A command buffer withdrawn from the submission sent none of its commands, so its pair of
+    // A command buffer withdrawn from the submission sent none of the segments it held, so their
     // timestamps wrote no query (`Pending::stamps_written`), at a loss too.
     for (_, pending, _) in &mut finished {
-        pending.withdrawn = withdrawn.contains(&pending.seq);
+        pending.withdrawn = first_withdrawn(&withdrawn, pending.seq);
     }
     match ok {
         Ok(()) => {
@@ -4514,7 +4525,7 @@ fn submit(
                 spent.add(by, called.saturating_sub(from));
             }
             for (cb, pending, error) in &mut finished {
-                if error.is_none() && withdrawn.contains(&pending.seq) {
+                if error.is_none() && pending.withdrawn.is_some() {
                     *error = Some(CommandBufferError::OutOfMemory);
                     core.counters.count(Metric::CommandBuffersOutOfMemory);
                 }
@@ -4548,7 +4559,7 @@ fn submit(
     // copies owe their copies in from the next submission (`crate::over::ManagedOvers`). A command
     // buffer withdrawn wrote nothing.
     for (buffer, seq) in written {
-        if !withdrawn.contains(&seq) {
+        if first_withdrawn(&withdrawn, seq).is_none() {
             buffer.over_entries().written();
         }
     }
@@ -4559,16 +4570,16 @@ fn submit(
     // (`Device::settle_managed_copies`).
     for (texture, owes, seq) in wrote {
         if let Some(buffer) = texture.managed_over() {
-            match withdrawn.contains(&seq) {
-                true => buffer.over_entries().unpend(texture.id()),
-                false => buffer.over_entries().settle(texture.id(), owes),
+            match first_withdrawn(&withdrawn, seq) {
+                Some(_) => buffer.over_entries().unpend(texture.id()),
+                None => buffer.over_entries().settle(texture.id(), owes),
             }
         }
     }
     // A withdrawn command buffer that was to write such a texture whole spared it the copy in it
     // owed (`WorkState::close`), which it owes again.
     let wholes = (finished.iter())
-        .filter(|(_, pending, _)| withdrawn.contains(&pending.seq))
+        .filter(|(_, pending, _)| first_withdrawn(&withdrawn, pending.seq).is_some())
         .flat_map(|(_, pending, _)| &pending.gpu.managed_imaged)
         .filter(|(_, whole)| *whole);
     for (texture, _) in wholes {
@@ -4593,10 +4604,23 @@ fn submit(
     }
 }
 
+/// A command buffer withdrawn from a submission ([`withdraw`]): its commit number, and the first of
+/// its segments the submission held, which with each after it never ran.
+struct Withdrawn {
+    seq: u64,
+    first: usize,
+}
+
+/// The first segment `withdrawn` took of the command buffer numbered `seq`; None where it took none.
+fn first_withdrawn(withdrawn: &[Withdrawn], seq: u64) -> Option<usize> {
+    let took = withdrawn.iter().find(|took| took.seq == seq);
+    took.map(|took| took.first)
+}
+
 /// What a submission that went leaves its pass ([`submit`]).
 struct Gone {
-    /// The commit numbers of the command buffers withdrawn from it.
-    withdrawn: Vec<u64>,
+    /// The command buffers withdrawn from it.
+    withdrawn: Vec<Withdrawn>,
     /// What its group wrote.
     leans: Leans,
     /// The host time just before its calls, and what the thread was busy with from there.
@@ -4762,8 +4786,7 @@ fn last_work(core: &Core, infos: &[Info<'_>]) -> Option<u64> {
 /// textures moved (`crate::alias`). Each event signal withdrawn is undone, the last first: its
 /// pending entry goes, and its event's submitted value is the one before. That is sound
 /// because a signal ends its group ([`WorkState::step`]), which goes before anything more is
-/// staged, so no signal of the event was staged after it. Returns the commit numbers of the
-/// command buffers withdrawn.
+/// staged, so no signal of the event was staged after it. Returns the command buffers withdrawn.
 ///
 /// Err: the Vulkan call that failed recording a command buffer of moves, twice for want of memory
 /// ([`record::retried`]) or once otherwise, which loses the device.
@@ -4771,20 +4794,21 @@ fn withdraw(
     core: &Core,
     parts: &mut [(u64, Vec<Staged>)],
     settles: &mut Vec<Upload>,
-) -> Result<Vec<u64>, DeviceLoss> {
+) -> Result<Vec<Withdrawn>, DeviceLoss> {
     let device = &core.device;
-    let mut withdrawn: Vec<u64> = Vec::new();
+    let mut withdrawn: Vec<Withdrawn> = Vec::new();
     let mut counted = Vec::new();
     let mut ok = Ok(());
     for staged in parts.iter_mut().flat_map(|(_, part)| part) {
         staged
             .signals
             .retain(|signal| signal.semaphore == core.done.progress);
-        let Some(seq) = staged.seq else {
+        let Some((seq, first)) = staged.segment else {
             continue;
         };
-        if !withdrawn.contains(&seq) {
-            withdrawn.push(seq);
+        // Its segments lie in the parts in their order.
+        if first_withdrawn(&withdrawn, seq).is_none() {
+            withdrawn.push(Withdrawn { seq, first });
         }
         counted.append(&mut staged.counted);
         staged.command = None;

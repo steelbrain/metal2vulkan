@@ -618,6 +618,8 @@ labels! {
     FailedSubmitStop = "failed_submit_stop",
     FailedSubmitTwice = "failed_submit_twice",
     FailedSubmitUnmapPanic = "failed_submit_unmap_panic",
+    FailedSubmitWithdrawnFirst = "failed_submit_withdrawn_first",
+    FailedSubmitWithdrawnLast = "failed_submit_withdrawn_last",
     FailedSubmitZero = "failed_submit_zero",
     FaultLossTiming = "fault_loss_timing",
     FaultLossTrail = "fault_loss_trail",

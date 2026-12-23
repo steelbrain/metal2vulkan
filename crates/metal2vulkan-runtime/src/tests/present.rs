@@ -2310,7 +2310,7 @@ fn segment_binary_waits_lower_into_staged_waits_and_split_submit_infos() {
     let mk = |raw: Option<u64>, waits, seq| {
         let mut seg = crate::command::Segment::default();
         (seg.command, seg.binary_waits) = (raw.map(vk::CommandBuffer::from_raw), waits);
-        crate::submit::stage(&seg, (seq, 0), &mut Vec::new())
+        crate::submit::stage(&seg, ((seq, 0), 0), &mut Vec::new())
     };
     let parts = [
         mk(Some(0x1111), Vec::new(), 0),
