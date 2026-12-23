@@ -3211,8 +3211,9 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
     command buffers committed at or after the capture; one committed before it takes its own. Both copy
     from the device copy. Back, where device work
     wrote the texture, before the next reader of the device copy (a binding that reaches the
-    buffer, a blit from or into it, a copy into another texture over a range that meets its, a
-    `synchronize_resource`, a capture of a range over it, ahead of its copies): a reader in the
+    buffer, an indirect dispatch whose arguments lie in it, a blit from or into it, a copy into
+    another texture over a range that meets its, a `synchronize_resource`, a capture of a range
+    over it, ahead of its copies): a reader in the
     write's own command buffer, recorded after the write, makes it in its own commands; any other
     reader, whichever was encoded first, takes it in the upload that leads its submission, which
     runs before the submission's commands, only once the write's segment was submitted, so a

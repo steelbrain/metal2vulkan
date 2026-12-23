@@ -1877,6 +1877,15 @@ impl ComputeCommandEncoder {
                 let reached = accesses.overs(interface, unbound || ahead, false);
                 building.overs_before(reached, unbound)?;
             }
+            // An indirect dispatch's arguments are read from a Managed buffer's device copy, so
+            // they take the copies back of textures over it first, as a binding of it does.
+            if let Grid::Indirect(buffer, _) = &grid {
+                if buffer.managed_overs().is_some() {
+                    let mut backs = Vec::new();
+                    building.managed_reach(*buffer, &mut backs);
+                    building.managed_backs(backs)?;
+                }
+            }
             if self.facts.managed {
                 // A binding of a Managed buffer with textures over its device copy takes their
                 // copies back first, and one whose compiled interface writes it owes them their
