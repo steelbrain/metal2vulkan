@@ -14,10 +14,9 @@ use base64::Engine as _;
 
 /// Whether the 32-bit float depth `bits` lies in `[0, 1]`: `-0.0` and the positive denormals do,
 /// a NaN of either sign, a negative value (a negative denormal included) and a value above 1.0
-/// (`+inf` included) do not, as `metal2vulkan::bind::clamped_depth` leaves exactly the values in
-/// the range as they are.
+/// (`+inf` included) do not.
 pub fn in_unit_range(bits: u32) -> bool {
-    metal2vulkan::bind::clamped_depth(bits) == bits
+    bits <= 1.0f32.to_bits() || bits == (-0.0f32).to_bits()
 }
 
 /// Whether `depths`, the little-endian 32-bit float words a case gives a depth image (a
@@ -76,11 +75,11 @@ mod tests {
             .collect()
     }
 
-    /// The range is Metal's texel's `[0, 1]` read as Vulkan's copy check reads it: `-0.0`, zero,
+    /// The range is `[0, 1]` read as Vulkan's copy check reads it: `-0.0`, zero,
     /// the denormals of the positive sign, one half and one lie in it; a NaN of either sign, the
     /// infinities, a negative value of any size and a value past one do not.
     #[test]
-    fn a_depth_lies_in_the_unit_range_exactly_as_the_clamp_leaves_it() {
+    fn a_depth_lies_in_the_unit_range_by_its_bits() {
         for bits in [
             0x0000_0000,
             0x8000_0000,

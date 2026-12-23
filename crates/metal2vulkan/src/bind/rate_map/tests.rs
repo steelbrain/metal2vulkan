@@ -669,21 +669,21 @@ fn malformed_maps_are_refused() {
     for granularity in [24, 16, 64] {
         assert_eq!(
             RateMapAxis::from_tiles(granularity, &[(16, 16)]),
-            Err(RateMapError::Granularity { granularity })
+            Err(TileError::Granularity { granularity })
         );
     }
     assert_eq!(
         RateMapAxis::from_tiles(32, &[]),
-        Err(RateMapError::Tile { tile: 0 })
+        Err(TileError::Tile { tile: 0 })
     );
     assert_eq!(
         RateMapAxis::from_tiles(32, &[(40, 16), (8, 8)]),
-        Err(RateMapError::Tile { tile: 0 }),
+        Err(TileError::Tile { tile: 0 }),
         "a tile before the last is the granularity wide"
     );
     assert_eq!(
         RateMapAxis::from_tiles(32, &[(32, 32), (8, 9)]),
-        Err(RateMapError::Tile { tile: 1 }),
+        Err(TileError::Tile { tile: 1 }),
         "quality above 1:1"
     );
     // 16384 screen pixels fit the tables; one more does not.
@@ -692,18 +692,18 @@ fn malformed_maps_are_refused() {
     let wider = [wide.as_slice(), &[(1, 1)]].concat();
     assert_eq!(
         RateMapAxis::from_tiles(32, &wider),
-        Err(RateMapError::ScreenExtent { extent: 16385 })
+        Err(TileError::ScreenExtent { extent: 16385 })
     );
     let x = RateMapAxis::from_tiles(32, &[(32, 32)]).expect("tiles");
     let y = RateMapAxis::from_tiles(32, &[(16, 16)]).expect("tiles");
     let y2 = RateMapAxis::from_tiles(32, &[(16, 8)]).expect("tiles");
     assert_eq!(
         RasterizationRateMap::from_layers([33, 16], vec![[x.clone(), y.clone()]]),
-        Err(RateMapError::ExtentMismatch { layer: 0, axis: 0 })
+        Err(TileError::ExtentMismatch { layer: 0, axis: 0 })
     );
     assert_eq!(
         RasterizationRateMap::from_layers([32, 16], vec![[x.clone(), y], [x, y2]]),
-        Err(RateMapError::VerticalAxis { layer: 1 })
+        Err(TileError::VerticalAxis { layer: 1 })
     );
 }
 
@@ -723,7 +723,7 @@ fn an_offset_tie_is_refused() {
     assert!(format::offset_tie(33, 32, 1024, 2));
     assert_eq!(
         RateMapAxis::from_tiles(32, &[(33, 32), (1024, 2)]),
-        Err(RateMapError::OffsetTie { tile: 1 })
+        Err(TileError::OffsetTie { tile: 1 })
     );
 }
 

@@ -475,7 +475,6 @@ surface! {
         enum RateMapError N;
         const MAX_SCREEN_EXTENT;
         enum UnpinnedCompile N;
-        fn clamped_depth;
         struct AstcDecode N;
         struct PvrtcDecode N;
         enum EtcDecode N;

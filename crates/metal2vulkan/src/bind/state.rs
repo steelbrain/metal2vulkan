@@ -22,10 +22,9 @@ impl StageInRegion {
 }
 
 impl SamplerDescriptor {
-    /// The facts of this descriptor that decide whether a sampler use takes it: the reduction
-    /// mode and comparison, whether each value the Vulkan sampler cannot take as is is present,
-    /// whether its border is opaque black, and whether it filters linearly
-    /// (`metal::sampler::check_sampler` reads them).
+    /// The facts of this descriptor that decide whether a sampler use takes it: whether each value
+    /// the Vulkan sampler cannot take as is is present (`metal::sampler::check_sampler` reads
+    /// them), and whether its border is opaque black.
     pub fn shape(&self) -> SamplerShape {
         use metal::{SamplerAddressMode as A, SamplerBorderColor as B};
         let modes = [
@@ -39,15 +38,10 @@ impl SamplerDescriptor {
             .any(|m| matches!(m, A::ClampToZero | A::ClampToBorderColor));
         let (lo, hi) = (self.lod_min_clamp, self.lod_max_clamp);
         SamplerShape {
-            reduction: self.reduction_mode,
-            compare: self.compare_function != metal::CompareFunction::Never,
             anisotropic: self.max_anisotropy > 1,
             mirror_clamp_to_edge: modes.contains(&A::MirrorClampToEdge),
             valid_lod_clamps: !(lo.is_nan() || hi.is_nan() || lo > hi),
             opaque_black_border: bordered && self.border_color == B::OpaqueBlack,
-            linear: self.min_filter == metal::SamplerMinMagFilter::Linear
-                || self.mag_filter == metal::SamplerMinMagFilter::Linear
-                || self.mip_filter == metal::SamplerMipFilter::Linear,
         }
     }
 }
@@ -121,15 +115,12 @@ impl Default for SamplerDescriptor {
     }
 }
 
-/// The shape of a sampler: the modes that are runtime facts, and the descriptor values that decide
-/// whether Vulkan can express it (checked by `metal::sampler::check_sampler` when
-/// `metal::sampler::vk_sampler` makes it).
+/// The shape of a sampler: the descriptor values that decide whether Vulkan can express it
+/// (checked by `metal::sampler::check_sampler` when `metal::sampler::vk_sampler` makes it).
 #[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct SamplerShape {
-    pub reduction: metal::SamplerReductionMode,
-    pub compare: bool,
     /// `max_anisotropy > 1` (`samplerAnisotropy`).
     pub anisotropic: bool,
     /// Some axis uses `MirrorClampToEdge` (`samplerMirrorClampToEdge`).
@@ -139,9 +130,4 @@ pub struct SamplerShape {
     /// The border the sampler replaces texels with is opaque black: whether it reads exactly
     /// through a texture's view depends on the view (`metal::sampler::check_border_view`).
     pub opaque_black_border: bool,
-    /// Some filter (minification, magnification, or mip) is linear: whether the sampler needs
-    /// the view format's filter features depends on its use and the view
-    /// (`metal::sampler::vk_filtering`), which the binder checks where the sampler meets textures
-    /// through separate descriptors.
-    pub linear: bool,
 }

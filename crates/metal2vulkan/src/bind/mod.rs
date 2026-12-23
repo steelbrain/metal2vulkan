@@ -10,8 +10,6 @@
 //! - Metal's decode of the blocks of an ASTC ([`AstcDecode`]), a PVRTC ([`PvrtcDecode`]) and an
 //!   ETC2 or EAC texture ([`EtcDecode`]), for a consumer that reads one through a decoded twin on a
 //!   device without its format.
-//! - [`clamped_depth`] is a 32-bit float depth clamped into `[0, 1]`, as a copy into a depth image
-//!   of a device without `VK_EXT_depth_range_unrestricted` needs it.
 //! - [`alpha_test_code`] is the code a pipeline's private alpha test compares with
 //!   (`PushField::AlphaTestReference`), and [`tessellation_factor_scale`] the scale a pipeline's
 //!   tessellation factors are multiplied by (`PushField::TessellationFactorScale`).
@@ -28,7 +26,6 @@
 
 pub(crate) mod argument_buffer;
 pub(crate) mod astc_decode;
-pub(crate) mod depth_clamp;
 pub(crate) mod dispatch;
 pub(crate) mod etc_decode;
 pub(crate) mod graphics;
@@ -47,7 +44,6 @@ pub use argument_buffer::{
     ARGUMENT_HANDLE_BYTES,
 };
 pub use astc_decode::AstcDecode;
-pub use depth_clamp::clamped_depth;
 pub use dispatch::Dispatch;
 pub use etc_decode::EtcDecode;
 pub use graphics::{alpha_test_code, tessellation_factor_scale, DrawCall, IndexBufferRef};

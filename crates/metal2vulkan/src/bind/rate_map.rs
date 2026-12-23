@@ -73,7 +73,7 @@ pub const PHYSICAL_GRANULARITY: u32 = format::GRANULARITY;
 /// The largest screen width or height a compiled rasterization rate map takes
 /// ([`RasterizationRateMap::new`] refuses a larger one, `RateMapError::ScreenExtent`; an extent of
 /// 0 it compiles, as plain Metal does). Metal's own API validation stops a descriptor past 32,768
-/// and one of 0, of which the runtime holds to the upper bound alone.
+/// and one of 0.
 pub const MAX_SCREEN_EXTENT: u32 = 1 << 16;
 
 /// Apple's compile adds 1/256 to every quality sample before it clamps it.
@@ -107,8 +107,8 @@ pub struct RateMapDescriptor {
     /// `label`: the name the map keeps. The compile ignores it.
     pub label: Option<String>,
     /// `mutability` (Apple's private `setMutability:`): `Immutable` until set, as Metal's
-    /// descriptor answers. A map made of a `Mutable` descriptor is compiled only at its reset
-    /// (the runtime's `RasterizationRateMap::reset_using_descriptor`). The compile ignores it.
+    /// descriptor answers. Metal compiles a map made of a `Mutable` descriptor only at its reset
+    /// (`resetUsingDescriptor:`). The compile ignores it.
     pub mutability: Mutability,
 }
 
@@ -157,11 +157,22 @@ impl RateMapLayerDescriptor {
 #[non_exhaustive]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum RateMapError {
-    /// A screen extent is 0 or above [`MAX_SCREEN_EXTENT`], or explicit tiles cover more than
-    /// 16384 screen pixels, the most Metal's parameter data holds.
+    /// A screen extent is above [`MAX_SCREEN_EXTENT`].
     ScreenExtent { extent: u32 },
     /// A layer's axis has no quality sample.
     NoSamples { layer: usize, axis: usize },
+    /// [`RasterizationRateMap::new`] does not compile the descriptor: it is outside the bounds
+    /// where the compile is measured to be Apple's.
+    Unpinned { reason: UnpinnedCompile },
+}
+
+/// Why explicit tiles ([`RateMapAxis::from_tiles`], [`RasterizationRateMap::from_layers`]), which
+/// only tests state, make no map.
+#[cfg(test)]
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum TileError {
+    /// The tiles cover more than 16384 screen pixels, the most Metal's parameter data holds.
+    ScreenExtent { extent: u32 },
     /// A granularity other than 32: Metal's parameter data holds a line per 32 pixels.
     Granularity { granularity: u32 },
     /// An axis has no tile, or tile `tile` is malformed: an empty extent, a physical extent above
@@ -169,9 +180,6 @@ pub enum RateMapError {
     Tile { tile: usize },
     /// A layer's axis covers another screen extent than the map's.
     ExtentMismatch { layer: usize, axis: usize },
-    /// [`RasterizationRateMap::new`] does not compile the descriptor: it is outside the bounds
-    /// where the compile is measured to be Apple's.
-    Unpinned { reason: UnpinnedCompile },
     /// Layer `layer`'s vertical axis is not layer 0's: Metal's parameter data holds one vertical
     /// axis, every layer's.
     VerticalAxis { layer: usize },
@@ -270,29 +278,9 @@ impl fmt::Display for RateMapError {
             RateMapError::NoSamples { layer, axis } => {
                 write!(f, "layer {layer} axis {axis} has no quality sample")
             }
-            RateMapError::Granularity { granularity } => write!(
-                f,
-                "granularity {granularity} is not {PHYSICAL_GRANULARITY}, Metal's parameter \
-                 data's"
-            ),
-            RateMapError::Tile { tile } => write!(f, "tile {tile} is malformed"),
-            RateMapError::ExtentMismatch { layer, axis } => write!(
-                f,
-                "layer {layer} axis {axis} does not cover the map's screen extent"
-            ),
             RateMapError::Unpinned { reason } => {
                 write!(f, "not compiled as Apple compiles it: {reason}")
             }
-            RateMapError::OffsetTie { tile } => write!(
-                f,
-                "tile {tile}'s offset lies halfway between two 1/256-pixel steps, whose rounding \
-                 is not measured"
-            ),
-            RateMapError::VerticalAxis { layer } => write!(
-                f,
-                "layer {layer}'s vertical axis is not layer 0's, where Metal's parameter data \
-                 holds one"
-            ),
         }
     }
 }
@@ -363,18 +351,18 @@ impl RateMapAxis {
     /// The granularity is 32, Metal's; every tile spans at least as many
     /// screen pixels as physical ones (quality at most 1:1); every tile but the last is
     /// `granularity` physical pixels wide, and the last at most that; the tiles cover at most
-    /// 16384 screen pixels; and no tile's offset ties ([`RateMapError::OffsetTie`]). Those are
+    /// 16384 screen pixels; and no tile's offset ties ([`TileError::OffsetTie`]). Those are
     /// the axes Metal's parameter data holds.
     #[cfg(test)]
     pub(crate) fn from_tiles(
         granularity: u32,
         tiles: &[(u32, u32)],
-    ) -> Result<RateMapAxis, RateMapError> {
+    ) -> Result<RateMapAxis, TileError> {
         if granularity != PHYSICAL_GRANULARITY {
-            return Err(RateMapError::Granularity { granularity });
+            return Err(TileError::Granularity { granularity });
         }
         if tiles.is_empty() {
-            return Err(RateMapError::Tile { tile: 0 });
+            return Err(TileError::Tile { tile: 0 });
         }
         let last = tiles.len() - 1;
         let (mut screen, mut physical) = (0u32, 0u32);
@@ -385,16 +373,16 @@ impl RateMapAxis {
                 p == granularity
             };
             if s == 0 || p == 0 || p > s || !wide {
-                return Err(RateMapError::Tile { tile: i });
+                return Err(TileError::Tile { tile: i });
             }
             if format::offset_tie(screen, physical, s, p) {
-                return Err(RateMapError::OffsetTie { tile: i });
+                return Err(TileError::OffsetTie { tile: i });
             }
             physical += p;
             screen = screen
                 .checked_add(s)
                 .filter(|&w| w <= MAX_COMPILED_EXTENT)
-                .ok_or(RateMapError::ScreenExtent {
+                .ok_or(TileError::ScreenExtent {
                     extent: screen.saturating_add(s),
                 })?;
         }
@@ -657,7 +645,7 @@ impl RasterizationRateMap {
     pub(crate) fn from_layers(
         screen_size: [u32; 2],
         layers: Vec<[RateMapAxis; 2]>,
-    ) -> Result<RasterizationRateMap, RateMapError> {
+    ) -> Result<RasterizationRateMap, TileError> {
         let [_, vertical] = layers.first().expect("a map of explicit tiles has a layer");
         assert!(
             layers.len() <= MAX_COMPILED_LAYERS,
@@ -667,11 +655,11 @@ impl RasterizationRateMap {
         for (l, layer) in layers.iter().enumerate() {
             for (a, (axis, extent)) in layer.iter().zip(screen_size).enumerate() {
                 if axis.screen_extent() != extent {
-                    return Err(RateMapError::ExtentMismatch { layer: l, axis: a });
+                    return Err(TileError::ExtentMismatch { layer: l, axis: a });
                 }
             }
             if layer[1] != *vertical {
-                return Err(RateMapError::VerticalAxis { layer: l });
+                return Err(TileError::VerticalAxis { layer: l });
             }
         }
         let vertical = vertical.clone();

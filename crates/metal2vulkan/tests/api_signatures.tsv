@@ -3195,7 +3195,6 @@ fn	metal2vulkan-runtime::host_time	pub fn host_time() -> u64
 fn	metal2vulkan-runtime::serve_stage	pub fn serve_stage(instance: &Instance, mut options: DeviceOptions, mut from_parent: impl Read, mut to_parent: impl Write) -> io::Result<()>
 fn	metal2vulkan::ash_interop::sampler_create_info	pub fn sampler_create_info<'a>(desc: &vk::SamplerDesc, reduction: &'a mut ash::vk::SamplerReductionModeCreateInfo<'static>, border: &'a mut ash::vk::SamplerBorderColorComponentMappingCreateInfoEXT<'static>) -> ash::vk::SamplerCreateInfo<'a>
 fn	metal2vulkan::bind::alpha_test_code	pub fn alpha_test_code(reference: f32) -> u32
-fn	metal2vulkan::bind::clamped_depth	pub const fn clamped_depth(bits: u32) -> u32
 fn	metal2vulkan::bind::function_table_entry_offset	pub fn function_table_entry_offset(index: u32) -> u64
 fn	metal2vulkan::bind::function_table_header	pub fn function_table_header(size: u32) -> [u32; 2]
 fn	metal2vulkan::bind::tessellation_factor_scale	pub fn tessellation_factor_scale(scale: f32) -> Option<f32>
@@ -9532,7 +9531,6 @@ variant	metal2vulkan::bind::ArgumentType::Sampler	Sampler
 variant	metal2vulkan::bind::ArgumentType::Struct	Struct
 variant	metal2vulkan::bind::ArgumentType::Texture	Texture
 variant	metal2vulkan::bind::ArgumentType::VisibleFunctionTable	VisibleFunctionTable
-variant	metal2vulkan::bind::Dispatch::ThreadgroupRange	ThreadgroupRange { groups: [u32; 3], first: [u32; 3], count: [u32; 3], threads_per_group: [u32; 3] }
 variant	metal2vulkan::bind::Dispatch::Threadgroups	Threadgroups { groups: [u32; 3], threads_per_group: [u32; 3] }
 variant	metal2vulkan::bind::Dispatch::Threads	Threads { threads: [u32; 3], threads_per_group: [u32; 3] }
 variant	metal2vulkan::bind::DrawCall::Indexed	Indexed { index_type: vk::IndexType, index_buffer: IndexBufferRef, index_count: u32, index_offset: u64, instance_count: u32, base_vertex: i32, base_instance: u32 }
@@ -9547,14 +9545,9 @@ variant	metal2vulkan::bind::EtcDecode::Rg11Unorm	Rg11Unorm
 variant	metal2vulkan::bind::EtcDecode::Rgb8	Rgb8
 variant	metal2vulkan::bind::EtcDecode::Rgb8A1	Rgb8A1
 variant	metal2vulkan::bind::EtcDecode::Rgba8	Rgba8
-variant	metal2vulkan::bind::RateMapError::ExtentMismatch	ExtentMismatch { layer: usize, axis: usize }
-variant	metal2vulkan::bind::RateMapError::Granularity	Granularity { granularity: u32 }
 variant	metal2vulkan::bind::RateMapError::NoSamples	NoSamples { layer: usize, axis: usize }
-variant	metal2vulkan::bind::RateMapError::OffsetTie	OffsetTie { tile: usize }
 variant	metal2vulkan::bind::RateMapError::ScreenExtent	ScreenExtent { extent: u32 }
-variant	metal2vulkan::bind::RateMapError::Tile	Tile { tile: usize }
 variant	metal2vulkan::bind::RateMapError::Unpinned	Unpinned { reason: UnpinnedCompile }
-variant	metal2vulkan::bind::RateMapError::VerticalAxis	VerticalAxis { layer: usize }
 variant	metal2vulkan::bind::UnpinnedCompile::DenseSamples	DenseSamples { layer: usize, axis: usize, samples: usize, extent: u32 }
 variant	metal2vulkan::bind::UnpinnedCompile::LayerCount	LayerCount { count: usize }
 variant	metal2vulkan::bind::UnpinnedCompile::SampleCount	SampleCount { layer: usize, axis: usize, samples: usize, max: usize }

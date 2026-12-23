@@ -18,18 +18,6 @@ pub enum Dispatch {
         threads: [u32; 3],
         threads_per_group: [u32; 3],
     },
-    /// The threadgroups `first .. first + count` of `dispatchThreadgroups:` of `groups`, each
-    /// axis's range cut to the grid: each runs as in the whole dispatch (its
-    /// `threadgroup_position_in_grid`, and the grid of `groups * threads_per_group` threads),
-    /// and no other runs. A tile dispatch over a region (`dispatchThreadsPerTile:inRegion:`)
-    /// runs the tiles the region touches so. Its regions take their first threadgroup and the
-    /// grid from the `DispatchRegion` push field (`MultiRegion` 1).
-    ThreadgroupRange {
-        groups: [u32; 3],
-        first: [u32; 3],
-        count: [u32; 3],
-        threads_per_group: [u32; 3],
-    },
 }
 
 impl Dispatch {
@@ -40,9 +28,6 @@ impl Dispatch {
                 threads_per_group, ..
             }
             | Dispatch::Threads {
-                threads_per_group, ..
-            }
-            | Dispatch::ThreadgroupRange {
                 threads_per_group, ..
             } => threads_per_group,
         }

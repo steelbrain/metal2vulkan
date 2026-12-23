@@ -455,9 +455,8 @@ pub fn check_border_swizzle(
     )
 }
 
-/// Whether a sampler whose replaced border is opaque black (`opaque_black`; the plan knows it
-/// from the shape, `SamplerShape::opaque_black_border`), reading a texture of `pf` made with
-/// `swizzle` through its `mapping`, returns Metal's border texel on `profile`.
+/// Whether a sampler whose replaced border is opaque black (`opaque_black`), reading a texture of
+/// `pf` made with `swizzle` through its `mapping`, returns Metal's border texel on `profile`.
 ///
 /// Metal's texel is the color in the format's channels (`A8Unorm`'s alpha is the color's red), a
 /// missing red, green or blue 0 and a missing alpha 1, then the swizzle (`border_texel`). Vulkan
