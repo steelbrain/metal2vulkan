@@ -153,12 +153,13 @@ use crate::buffer::{Buffer, BufferInner, BufferObject};
 use crate::command::{Building, CommandBuffer, LastDraw, Unbound};
 use crate::command_states::Run;
 use crate::counters::{home_moves, Gauge, Metric};
+use crate::declared::{Declared, DeclaredResources};
 use crate::depth_stencil::{BitDraws, DepthStencilState, Face, Tests, EVERY_FRAGMENT};
 use crate::device::Core;
 use crate::dynamic::{needed, MAX_VIEWPORTS};
 use crate::encoder::{
-    check_alignment, check_arguments, check_usage, merge, recording, Declared, Resource,
-    ResourceUsage, BUFFER_SLOTS, SAMPLER_SLOTS, TEXTURE_SLOTS,
+    check_alignment, check_arguments, check_usage, recording, Resource, ResourceUsage,
+    BUFFER_SLOTS, SAMPLER_SLOTS, TEXTURE_SLOTS,
 };
 use crate::error::{
     AttachmentReadCause, ChromaPairsGap, DrawKind, Error, Gap, IndirectCommandsKind, Limit,
@@ -188,9 +189,7 @@ use crate::render::{
 use crate::ring::Placed;
 use crate::sampler::SamplerState;
 use crate::shadow::{self, Area, Copied, Held, Planned};
-use crate::texture::{
-    live_padded_plane, StorageGap, TexelBytes, Texture, TextureInner, TextureObject,
-};
+use crate::texture::{live_padded_plane, TexelBytes, Texture, TextureInner, TextureObject};
 use crate::unordered::Unordered;
 use crate::visibility::Results;
 use ash::vk;
@@ -546,7 +545,7 @@ impl Facts {
         }
         // A texture declared written with no storage element, which a function may reach through
         // its storage image beyond its slots.
-        if let (true, Some(gap)) = (draws.unbound_storage, declared.unstored_write) {
+        if let (true, Some(gap)) = (draws.unbound_storage, declared.all.unstored_write) {
             return Err(Error::Unsupported(Gap::StorageElement {
                 slot: None,
                 pixel_format: gap.pixel_format,
@@ -582,7 +581,7 @@ impl Facts {
                         .is_some_and(copied)
             });
         self.host = draws.writes_unbound
-            || declared.host_write
+            || declared.all.host_write
             || (draws.buffers.iter()).any(|&(table, slot, access)| {
                 access.writes() && tables[table].buffer(slot).is_some_and(|b| b.is_shared())
             })
@@ -1290,22 +1289,15 @@ fn indirect_bytes(indexed: bool) -> u64 {
     }
 }
 
-/// A render encoder's `use_resource` declarations.
+/// A render encoder's `use_resource` and `use_heap` declarations.
 #[derive(Default)]
 struct Declarations {
-    /// Each resource declared, once, with the union of its declared accesses.
-    each: Vec<Declared>,
+    all: DeclaredResources,
     /// The textures declared that are over a buffer in an image of their own (`crate::over`).
     copied: u32,
     /// The textures declared whose images a draw that samples them moves from home first
     /// (`crate::away`).
     samples_away: u32,
-    /// A declaration writes a Shared buffer or a texture the host reads through a copy of its own
-    /// making (`Texture::host_reads`).
-    host_write: bool,
-    /// What the first texture a declaration writes lacks for it: no storage element, or one the
-    /// device cannot write without a format ([`TextureObject::storage_gap`]).
-    unstored_write: Option<StorageGap>,
     /// The heaps' blocks `use_heap` declared, each once.
     heaps: Vec<BlockId>,
     /// A read declaration covers an attachment the pass holds out of its home layout
@@ -1322,7 +1314,7 @@ impl Declarations {
     /// that shares its image, or a `use_heap` of the heap its image lies in.
     fn reads(&self, texture: &Texture) -> bool {
         let hazard = texture.hazard_id();
-        (self.each.iter()).any(|&([id, _], access, ..)| id == hazard && access.reads())
+        (self.all.each.iter()).any(|&([id, _], access, ..)| id == hazard && access.reads())
             || (TextureObject::object(texture).heap_block())
                 .is_some_and(|b| self.heaps.contains(&b))
     }
@@ -4797,107 +4789,24 @@ impl RenderCommandEncoder {
         resource: Resource<'_>,
         usage: ResourceUsage,
     ) -> Result<(), Error> {
-        let building = self.building();
-        let (id, host, unstored, texture, span, place) = match resource {
-            Resource::Buffer(buffer) => {
-                if !buffer.is_of(building.device.core()) {
-                    return Err(Error::Refused(Refusal::OtherDevice));
-                }
-                building.keep(buffer);
-                let id = [buffer.id(), buffer.tracked_id()];
-                let place = BufferObject::object(buffer).placement().cloned();
-                (
-                    id,
-                    buffer.is_shared(),
-                    None,
-                    None,
-                    Some(buffer.span()),
-                    place,
-                )
-            }
-            Resource::Texture(texture) => {
-                if !texture.is_of(building.device.core()) {
-                    return Err(Error::Refused(Refusal::OtherDevice));
-                }
-                // A texture of `Memoryless` storage: plain Metal fails the command buffer.
-                if texture.memoryless() {
-                    building.invalid_resource();
-                    return Ok(());
-                }
-                // SAFETY: the encoder's declarations hold the borrow, and they end before its
-                // command buffer commits.
-                let lent = unsafe { building.lend_texture(texture) };
-                let id = [texture.hazard_id(), texture.tracked_id()];
-                (
-                    id,
-                    texture.host_reads(),
-                    texture.handle_write_gap(),
-                    Some(lent),
-                    None,
-                    TextureObject::object(texture).placement().cloned(),
-                )
-            }
-            Resource::IndirectCommandBuffer(commands) => {
-                if !commands.is_of(building.device.core()) {
-                    return Err(Error::Refused(Refusal::OtherDevice));
-                }
-                if usage.access().is_some_and(|access| access.writes()) {
-                    commands.states().write(building.uncommitted())?;
-                }
-                building.keep_commands(commands);
-                return Ok(());
-            }
-        };
-        let Some(access) = usage.access() else {
+        let building = recording(&mut self.building);
+        let declared = &mut self.declared;
+        // SAFETY: the encoder's declarations hold the borrow, and they end before its command
+        // buffer commits.
+        let Some(added) = (unsafe { declared.all.add(building, resource, usage) })? else {
             return Ok(());
         };
-        if let Resource::Texture(texture) = resource {
-            texture.declared(access);
-            if texture.declared_unread(access) {
-                self.building().count(Metric::UnreadTextureDeclarations);
-            }
-        }
-        // What it writes of Shared memory is settled before the host sees its progress, where
-        // the Shared type is not host-coherent (`crate::coherence`).
-        if access.writes() {
-            match resource {
-                Resource::Buffer(buffer) => self.building().wrote_buffer(buffer),
-                Resource::Texture(texture) => self.building().wrote_texture(texture),
-                Resource::IndirectCommandBuffer(_) => {}
-            }
-        }
+        declared.copied += added.counts[0];
+        declared.samples_away += added.counts[1];
         // A read of an attachment the pass holds out of its home layout: of it, of a view of its
         // image or of the buffer it lies over in place, all of which name its hazard id.
-        let held =
-            access.reads() && (self.pass.held()).any(|attachment| attachment.hazard_id() == id[0]);
-        let declared = &mut self.declared;
-        declared.held |= held;
+        let (id, access) = added.resource;
+        declared.held |=
+            access.reads() && (self.pass.held()).any(|attachment| attachment.hazard_id() == id);
         // The facts a draw holds take the declared writes alone (`Facts::find`, `overs_after`), and
         // one that adds nothing to those made leaves them as they are; each draw looks at the
         // declared reads itself.
-        let mut changed = false;
-        if access.writes() {
-            changed |= host && !declared.host_write;
-            declared.host_write |= host;
-            if declared.unstored_write.is_none() {
-                changed |= unstored.is_some();
-                declared.unstored_write = unstored;
-            }
-        }
-        match (declared.each.iter_mut()).find(|(each, ..)| *each == id) {
-            Some((_, each, ..)) => {
-                let merged = merge(*each, access);
-                changed |= access.writes() && *each != merged;
-                *each = merged;
-            }
-            None => {
-                changed |= access.writes();
-                declared.copied += over::copied(texture.as_deref());
-                declared.samples_away += away::moves(texture.as_deref());
-                declared.each.push((id, access, texture, span, place));
-            }
-        }
-        if changed {
+        if added.changed && access.writes() {
             self.changed();
         }
         Ok(())
@@ -5918,11 +5827,11 @@ impl RenderCommandEncoder {
         assert!(
             overs
                 || !building.copies_over()
-                || (slots(draws, &self.tables, &self.declared.each, true, false)).all(
+                || (slots(draws, &self.tables, &self.declared.all.each, true, false)).all(
                     |(reached, _)| match reached {
                         Reached::Texture(texture) => over::copied(Some(texture)) == 0,
                         _ => true,
-                    }
+                    },
                 ),
             "a texture over a buffer the draw's encoder did not count"
         );
@@ -7474,7 +7383,7 @@ impl RenderCommandEncoder {
                 let vertex = (vertex_reads.clone())
                     .filter(|_| buffers)
                     .map(|buffer| (Reached::Buffer(buffer.span()), Access::Read));
-                let reached = slots(draws, tables, &self.declared.each, buffers, false);
+                let reached = slots(draws, tables, &self.declared.all.each, buffers, false);
                 building.overs_owed(reached.chain(vertex), outside)
             }
         };
@@ -7514,7 +7423,7 @@ impl RenderCommandEncoder {
         let slots = (state.inner.compiled.draws.textures.iter())
             .filter(|(.., access)| access.reads())
             .filter_map(|&(table, slot, _)| tables[table].texture(slot));
-        let declared = (self.declared.each.iter())
+        let declared = (self.declared.all.each.iter())
             .filter(|(_, access, ..)| access.reads())
             .filter_map(|(_, _, texture, ..)| texture.as_deref());
         let pass = &self.pass;
@@ -7579,7 +7488,7 @@ impl RenderCommandEncoder {
         };
         let draws = &state.inner.compiled.draws;
         let tables = &self.tables;
-        let declared = &self.declared.each;
+        let declared = &self.declared.all.each;
         let factors = (self.factors.as_ref())
             .filter(|_| draws.patches && !commands)
             .map(|(buffer, _)| &**buffer);
@@ -7657,7 +7566,7 @@ impl RenderCommandEncoder {
             return building.overs_untracked();
         }
         let draws = &state.inner.compiled.draws;
-        let written = || slots(draws, &self.tables, &self.declared.each, true, true);
+        let written = || slots(draws, &self.tables, &self.declared.all.each, true, true);
         match commands {
             true => building.overs_after(written(), draws.writes_unbound || draws.writes_memory),
             false => building.overs_after_again(written, draws.writes_unbound),

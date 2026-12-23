@@ -27,6 +27,7 @@ mod copy_out;
 mod counters;
 #[cfg(windows)]
 mod d3d11;
+mod declared;
 mod depth_stencil;
 mod device;
 mod dgc;

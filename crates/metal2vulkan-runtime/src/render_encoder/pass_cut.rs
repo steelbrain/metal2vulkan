@@ -8,6 +8,7 @@
 use super::{Declarations, RenderCommandEncoder, Source};
 use crate::buffer::BufferObject;
 use crate::command::{Building, CommandBuffer};
+use crate::declared::DeclaredResources;
 use crate::error::{Error, Refusal};
 use crate::texture::TextureObject;
 use std::collections::HashMap;
@@ -187,9 +188,9 @@ impl RenderCommandEncoder {
 
 /// The declarations `from` of an encoder of `before`, made again for one of `building`.
 fn carried(from: &Declarations, building: &mut Building, before: &mut Building) -> Declarations {
-    let mut each = Vec::with_capacity(from.each.len());
+    let mut each = Vec::with_capacity(from.all.each.len());
     let mut buffers = HashMap::new();
-    for (id, access, texture, span, place) in &from.each {
+    for (id, access, texture, span, place) in &from.all.each {
         let texture = texture.as_ref().map(|texture| {
             if access.writes() {
                 building.wrote_texture(&**texture);
@@ -214,11 +215,9 @@ fn carried(from: &Declarations, building: &mut Building, before: &mut Building) 
         }
     }
     Declarations {
-        each,
+        all: DeclaredResources { each, ..from.all },
         copied: from.copied,
         samples_away: from.samples_away,
-        host_write: from.host_write,
-        unstored_write: from.unstored_write,
         heaps: from.heaps.clone(),
         held: from.held,
     }

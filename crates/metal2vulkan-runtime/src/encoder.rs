@@ -7,6 +7,7 @@ use crate::bound::{null, Descriptor};
 use crate::buffer::{Buffer, BufferInner, BufferObject};
 use crate::command::{Again, Building, CommandBuffer, Owed, Unbound};
 use crate::counters::Metric;
+use crate::declared::{Declared, DeclaredResources};
 use crate::device::Core;
 use crate::error::{
     ChromaPairsGap, Error, Gap, Limit, PartialThreadgroupsSite, Refusal, StageInKind, TwoPlaneGap,
@@ -314,13 +315,7 @@ pub struct ComputeCommandEncoder {
     /// call sets one, the size Metal's dispatches of an encoder that never sets one run.
     imageblock: [u32; 2],
     /// `use_resource` declarations.
-    declared: Vec<Declared>,
-    /// A `use_resource` declaration writes a Shared buffer.
-    declared_shared_write: bool,
-    /// What the first texture a `use_resource` declaration writes lacks for it: no storage
-    /// element, or one the device cannot write without a format
-    /// ([`TextureObject::handle_write_gap`]).
-    declared_unstored_write: Option<StorageGap>,
+    declared: DeclaredResources,
     /// A heap was declared ([`ComputeCommandEncoder::use_heap`]): a handle a dispatch reads may
     /// name a texture made in it after the dispatch is encoded (`Kernel::binds_words`).
     heaps: bool,
@@ -638,9 +633,7 @@ impl CommandBuffer {
             samplers: vec![None; SAMPLER_SLOTS as usize],
             threadgroup_lengths: Vec::new(),
             imageblock: [1, 1],
-            declared: Vec::new(),
-            declared_shared_write: false,
-            declared_unstored_write: None,
+            declared: DeclaredResources::default(),
             heaps: false,
             last: None,
             twin: vk::Pipeline::null(),
@@ -1177,103 +1170,17 @@ impl ComputeCommandEncoder {
         resource: Resource<'_>,
         usage: ResourceUsage,
     ) -> Result<(), Error> {
-        let building = self.building();
-        let (id, shared, unstored, texture, span, place) = match resource {
-            Resource::Buffer(buffer) => {
-                if !buffer.is_of(building.device.core()) {
-                    return Err(Error::Refused(Refusal::OtherDevice));
-                }
-                building.keep(buffer);
-                (
-                    [buffer.id(), buffer.tracked_id()],
-                    buffer.is_shared(),
-                    None,
-                    None,
-                    Some(buffer.span()),
-                    BufferObject::object(buffer).placement().cloned(),
-                )
-            }
-            Resource::Texture(texture) => {
-                if !texture.is_of(building.device.core()) {
-                    return Err(Error::Refused(Refusal::OtherDevice));
-                }
-                // A texture of `Memoryless` storage: plain Metal fails the command buffer.
-                if texture.memoryless() {
-                    building.invalid_resource();
-                    return Ok(());
-                }
-                // SAFETY: the encoder's declarations hold the borrow, and they end before its
-                // command buffer commits.
-                let lent = unsafe { building.lend_texture(texture) };
-                // The host reads a texture's bytes through a copy that makes them visible to it
-                // itself (`Texture::get_bytes`), but for a texture over a Shared buffer.
-                (
-                    [texture.hazard_id(), texture.tracked_id()],
-                    texture.host_reads(),
-                    texture.handle_write_gap(),
-                    Some(lent),
-                    None,
-                    TextureObject::object(texture).placement().cloned(),
-                )
-            }
-            Resource::IndirectCommandBuffer(commands) => {
-                if !commands.is_of(building.device.core()) {
-                    return Err(Error::Refused(Refusal::OtherDevice));
-                }
-                if usage.access().is_some_and(|access| access.writes()) {
-                    commands.states().write(building.uncommitted())?;
-                }
-                building.keep_commands(commands);
-                return Ok(());
-            }
-        };
-        let Some(access) = usage.access() else {
+        let building = recording(&mut self.building);
+        // SAFETY: the encoder's declarations hold the borrow, and they end before its command
+        // buffer commits.
+        let Some(added) = (unsafe { self.declared.add(building, resource, usage) })? else {
             return Ok(());
         };
-        if let Resource::Texture(texture) = resource {
-            texture.declared(access);
-            if texture.declared_unread(access) {
-                self.building().count(Metric::UnreadTextureDeclarations);
-            }
-        }
-        // What it writes of Shared memory is settled before the host sees its progress, where
-        // the Shared type is not host-coherent (`crate::coherence`).
-        if access.writes() {
-            match resource {
-                Resource::Buffer(buffer) => self.building().wrote_buffer(buffer),
-                Resource::Texture(texture) => self.building().wrote_texture(texture),
-                Resource::IndirectCommandBuffer(_) => {}
-            }
-        }
+        self.copied += added.counts[0];
+        self.samples_away += added.counts[1];
         // A declaration that adds nothing to those made leaves the next dispatch's facts as they
         // are.
-        let mut changed = false;
-        if access.writes() {
-            changed |= shared && !self.declared_shared_write;
-            self.declared_shared_write |= shared;
-            if self.declared_unstored_write.is_none() {
-                changed |= unstored.is_some();
-                self.declared_unstored_write = unstored;
-            }
-        }
-        match self
-            .declared
-            .iter_mut()
-            .find(|(declared, ..)| *declared == id)
-        {
-            Some((_, declared, ..)) => {
-                let merged = merge(*declared, access);
-                changed |= *declared != merged;
-                *declared = merged;
-            }
-            None => {
-                changed = true;
-                self.copied += over::copied(texture.as_deref());
-                self.samples_away += away::moves(texture.as_deref());
-                self.declared.push((id, access, texture, span, place));
-            }
-        }
-        if changed {
+        if added.changed {
             self.changed();
         }
         Ok(())
@@ -1687,7 +1594,7 @@ impl ComputeCommandEncoder {
             };
             // A texture declared written with no storage element, which the kernel may reach
             // through its storage image beyond its slots.
-            if let (true, Some(gap)) = (interface.unbound_storage, self.declared_unstored_write) {
+            if let (true, Some(gap)) = (interface.unbound_storage, self.declared.unstored_write) {
                 return Err(Error::Unsupported(Gap::StorageElement {
                     slot: None,
                     pixel_format: gap.pixel_format,
@@ -1909,7 +1816,7 @@ impl ComputeCommandEncoder {
         let accesses = Accesses {
             slots: &self.slots,
             textures: &self.textures,
-            declared: &self.declared,
+            declared: &self.declared.each,
             rows: self.facts.rows,
             indirect: match grid {
                 Grid::Indirect(buffer, _) => Some((
@@ -2186,7 +2093,7 @@ impl ComputeCommandEncoder {
         let imaged = |id: u32| {
             (interface.textures.iter()).any(|&(slot, _)| {
                 taken >> slot & 1 == 0 && texture(slot).is_some_and(|t| t.id() == id)
-            }) || (self.declared.iter())
+            }) || (self.declared.each.iter())
                 .any(|(_, _, declared, ..)| declared.as_deref().is_some_and(|t| t.id() == id))
         };
         let mut rows = taken;
@@ -2223,7 +2130,7 @@ impl ComputeCommandEncoder {
     /// memory through an address outside the dispatch's resources.
     fn writes_host(&self, interface: &Interface) -> bool {
         interface.writes_unbound
-            || self.declared_shared_write
+            || self.declared.host_write
             || (interface.buffers.iter()).any(|&(slot, access)| {
                 access.writes()
                     && matches!(
@@ -3091,26 +2998,6 @@ impl Drop for ComputeCommandEncoder {
         self.end();
     }
 }
-
-/// The union of two declared accesses.
-pub(crate) fn merge(a: Access, b: Access) -> Access {
-    match (a.reads() || b.reads(), a.writes() || b.writes()) {
-        (true, true) => Access::ReadWrite,
-        (false, true) => Access::Write,
-        _ => Access::Read,
-    }
-}
-
-/// A `use_resource` declaration, by resource id: its own and its id in the hazard sets; its
-/// access; the texture, where the resource is one; and the memory of the buffer, where it is one,
-/// as the copies over buffers track it (`crate::over`).
-pub(crate) type Declared = (
-    [u32; 2],
-    Access,
-    Option<Lent<Texture>>,
-    Option<Span>,
-    Option<Arc<Placement>>,
-);
 
 /// An indirect dispatch's buffer, which it reads its counts from: its own id and its id in the
 /// hazard sets, its memory, and its placement where it lies in a heap.
