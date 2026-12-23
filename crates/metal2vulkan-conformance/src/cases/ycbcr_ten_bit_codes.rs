@@ -292,9 +292,8 @@ mod tests {
     fn the_luma_plane_holds_every_code_and_every_low_bit_pattern() {
         let bytes = surface();
         assert_eq!(bytes.len(), LENGTH);
-        let words: Vec<u16> = (bytes[..CHROMA_AT as usize].chunks_exact(2))
-            .map(|b| u16::from_le_bytes([b[0], b[1]]))
-            .collect();
+        let (words, _) = bytes[..CHROMA_AT as usize].as_chunks::<2>();
+        let words: Vec<u16> = words.iter().map(|&w| u16::from_le_bytes(w)).collect();
         let codes: std::collections::BTreeSet<_> = words.iter().map(|w| w >> 6).collect();
         let low: std::collections::BTreeSet<_> = words.iter().map(|w| w & 0x3f).collect();
         assert_eq!((codes.len(), low.len()), (1024, 64));
