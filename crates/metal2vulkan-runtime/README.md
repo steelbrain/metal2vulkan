@@ -10208,6 +10208,7 @@ extension offers each of them by Vulkan's definition and is not asked.
 | Portability feature | Structure | Used for |
 |---|---|---|
 | `imageViewFormatSwizzle` | `VkPhysicalDevicePortabilitySubsetFeaturesKHR` | a texture view's component mapping: its format's and Metal's swizzle |
+| `imageViewFormatReinterpretation` | `VkPhysicalDevicePortabilitySubsetFeaturesKHR` | a texture view (`newTextureViewWithPixelFormat:`) in a format of other components, or of other bits in each, than its image's |
 | `mutableComparisonSamplers` | `VkPhysicalDevicePortabilitySubsetFeaturesKHR` | the comparison sampler array, which takes each sampler state's sampler as it is made |
 | `multisampleArrayImage` | `VkPhysicalDevicePortabilitySubsetFeaturesKHR` | `MTLTextureType2DMultisampleArray` |
 | `imageView2DOn3DImage` | `VkPhysicalDevicePortabilitySubsetFeaturesKHR` | a 3D texture's depth plane as a colour attachment: a 2D view of a 2D-array-compatible 3D image |

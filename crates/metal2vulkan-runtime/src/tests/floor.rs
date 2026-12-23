@@ -1449,6 +1449,7 @@ fn a_device_that_lists_the_portability_subset_is_asked_for_its_features() {
         below.missing,
         [
             feature(PORTABILITY_FEATURES, "imageViewFormatSwizzle"),
+            feature(PORTABILITY_FEATURES, "imageViewFormatReinterpretation"),
             feature(PORTABILITY_FEATURES, "mutableComparisonSamplers"),
             feature(PORTABILITY_FEATURES, "multisampleArrayImage"),
             feature(PORTABILITY_FEATURES, "imageView2DOn3DImage"),
@@ -1463,6 +1464,7 @@ fn a_device_that_lists_the_portability_subset_is_asked_for_its_features() {
     reported.constant_alpha_color_blend_factors = vk::TRUE;
     reported.events = vk::TRUE;
     reported.image_view_format_swizzle = vk::TRUE;
+    reported.image_view_format_reinterpretation = vk::TRUE;
     reported.mutable_comparison_samplers = vk::TRUE;
     reported.multisample_array_image = vk::TRUE;
     reported.image_view2_d_on3_d_image = vk::TRUE;
@@ -1472,13 +1474,22 @@ fn a_device_that_lists_the_portability_subset_is_asked_for_its_features() {
     assert_eq!(
         (
             enabled.image_view_format_swizzle,
+            enabled.image_view_format_reinterpretation,
             enabled.mutable_comparison_samplers,
             enabled.multisample_array_image,
             enabled.image_view2_d_on3_d_image,
             enabled.constant_alpha_color_blend_factors,
             enabled.events,
         ),
-        (vk::TRUE, vk::TRUE, vk::TRUE, vk::TRUE, vk::TRUE, vk::FALSE)
+        (
+            vk::TRUE,
+            vk::TRUE,
+            vk::TRUE,
+            vk::TRUE,
+            vk::TRUE,
+            vk::TRUE,
+            vk::FALSE
+        )
     );
 }
 

@@ -1062,6 +1062,9 @@ pub(crate) const REQUIRED: &[Feature] = &[
 pub(crate) const PORTABILITY: &[Feature] = &[
     // A texture's view maps its format's components and Metal's swizzle.
     feature!(portability.image_view_format_swizzle => ImageViewFormatSwizzle),
+    // A `PixelFormatView` texture's view in a format of other components than its image's
+    // (`VUID-VkImageViewCreateInfo-imageViewFormatReinterpretation-04466`).
+    feature!(portability.image_view_format_reinterpretation),
     // The comparison sampler array takes each sampler state's sampler as it is made.
     feature!(portability.mutable_comparison_samplers => MutableComparisonSamplers),
     // `MTLTextureType2DMultisampleArray`.
