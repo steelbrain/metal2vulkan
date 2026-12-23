@@ -2,11 +2,10 @@
 //!
 //! Each lowered call becomes a call to a function built here, whose parameters are the call's
 //! arguments followed, when the body reads them ([`needs_lanes`]), by the lane's index in its
-//! simdgroup and the simdgroup's index in the threadgroup. An argument the call site knows (a
-//! constant) is that constant in the body. The inliner then
-//! takes the function like any other callee. What a body decides from the call's constant
-//! arguments (the descriptor, the operand, the element types, the scope) is decided by
-//! [`Helper::of_call`] and [`Run::of_call`], from the caller's values.
+//! simdgroup and the simdgroup's index in the threadgroup. The inliner then takes the function
+//! like any other callee. What a body decides from the call's constant arguments (the descriptor,
+//! the operand, the element types, the scope) is decided by [`Helper::of_call`] and
+//! [`Run::of_call`], from the caller's values.
 
 use crate::budget::Meter;
 use crate::error::DiagName;
@@ -20,6 +19,7 @@ use crate::tensor_ops::{
     RunForm, DYNAMIC_EXTENT, NO_SCALE, RESERVED_INDEX,
 };
 
+use super::super::inline::declared;
 use super::super::out::Out;
 use super::super::rewrite::invariant;
 use super::layout::{lane_place, Arith, Holds, Layout};
@@ -384,11 +384,8 @@ impl Run {
 /// How one call is lowered.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(super) enum Lowered {
-    /// The call answers a constant of `bits` bits (a size).
-    Const {
-        value: u64,
-        bits: u8,
-    },
+    /// The call answers a constant (a size).
+    Const(u64),
     /// The call does nothing (a copy nothing reads).
     Nothing,
     Helper(Helper),
@@ -405,42 +402,36 @@ pub(super) fn needs_lanes(l: &Lowered) -> bool {
     match l {
         Lowered::Run(_) => true,
         Lowered::Helper(h) => h.f == MatMul2dFn::TensorGetCoordinate,
-        Lowered::Const { .. } | Lowered::Nothing | Lowered::Tensor { .. } => false,
+        Lowered::Const(_) | Lowered::Nothing | Lowered::Tensor { .. } => false,
     }
 }
 
-/// Build `l`'s function, of parameters `params` (the call's argument types, then two `i32` lane
-/// parameters when [`needs_lanes`]) returning `ret`. The body reads each parameter as the
-/// constant `params` gives it, where it gives one.
+/// Build `l`'s function for the calls of the declaration `decl`: its parameters are the
+/// declaration's, then two `i32` lane parameters when [`needs_lanes`].
 pub(super) fn function(
     parts: &mut ModuleParts,
     l: &Lowered,
-    params: &[(TypeId, Option<Value>)],
-    ret: TypeId,
+    decl: FuncId,
     m: &mut Meter,
 ) -> Result<FuncId, Error> {
-    let n = params.len();
-    let mut types = Vec::new();
-    let mut args = Vec::new();
-    m.reserve(&mut types, n)?;
-    m.reserve(&mut args, n)?;
-    for (i, &(ty, known)) in params.iter().enumerate() {
-        let arg = u32::try_from(i)
-            .map(|i| Value::Arg(ArgIdx::new(i)))
-            .map_err(|_| invariant("parameters"))?;
-        types.push(ty);
-        args.push(known.unwrap_or(arg));
+    let (_, _, ret, mut params) = declared(parts, decl)?;
+    if needs_lanes(l) {
+        let i32t = parts.types.intern(Type::Int(32), m)?;
+        params.extend([i32t, i32t]);
     }
+    let n = params.len();
+    let args = (0..n)
+        .map(|i| u32::try_from(i).map(|i| Value::Arg(ArgIdx::new(i))))
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|_| invariant("parameters"))?;
     let fn_ty = parts.types.intern(
         Type::Function {
             ret,
-            params: types.as_slice().into(),
+            params: params.into(),
             vararg: false,
         },
         m,
     )?;
-    m.release(types.capacity() * std::mem::size_of::<TypeId>());
-    drop(types);
     let lanes = match (needs_lanes(l), n.checked_sub(2)) {
         (true, Some(at)) => Some(Lanes {
             lane: arg_at(&args, at)?,
@@ -452,7 +443,7 @@ pub(super) fn function(
     let mut out = Out::new(parts);
     out.blocks.open(None)?;
     let result = match l {
-        Lowered::Const { value, bits } => Some(out.int(*bits, *value, m)?),
+        Lowered::Const(value) => Some(out.constant(ret, Const::Int(*value), m)?),
         Lowered::Nothing => None,
         Lowered::Helper(h) => helper(&mut out, h, &args, lanes, m)?,
         Lowered::Run(r) => {
@@ -463,7 +454,6 @@ pub(super) fn function(
         Lowered::Tensor { op, rank } => tensor_op(&mut out, *op, *rank, &args, m)?,
     };
     out.ret(result, m)?;
-    m.release(args.capacity() * std::mem::size_of::<Value>());
     out.define("matmul2d", (fn_ty, n), m)
 }
 

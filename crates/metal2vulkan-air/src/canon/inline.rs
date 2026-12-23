@@ -138,62 +138,49 @@ pub(super) fn inline_built<K: Copy + PartialEq>(
             calls.push((id, key));
         }
     }
+    inline_keyed(body, parts, func, calls, |_| [].as_slice(), build, m)
+}
+
+/// The entry `func`'s `body` with each of `calls`, a call and its key, made a call of the function
+/// `build` makes for the key, then inlined. Calls of one key share a function, whose parameters are
+/// the call's operands and then those `more` gives for the key; the functions are built in the
+/// order of `calls`, which was charged to `m` by its capacity.
+pub(super) fn inline_keyed<'a, K: Copy + PartialEq>(
+    mut body: Body,
+    parts: &mut ModuleParts,
+    func: FuncId,
+    calls: Vec<(InstId, K)>,
+    more: impl Fn(K) -> &'a [Value],
+    build: impl Fn(&mut ModuleParts, K, &Call, &mut Meter) -> Result<FuncId, Error>,
+    m: &mut Meter,
+) -> Result<Body, Error> {
     if calls.is_empty() {
         return Ok(body);
     }
     let mut made: Vec<(K, FuncId)> = Vec::new();
-    let mut direct = Vec::new();
-    m.reserve(&mut direct, calls.len())?;
     for &(id, key) in &calls {
+        m.tick(1)?;
+        let Some(InstKind::Call(call)) = body.insts.get_mut(id).map(|i| &mut i.kind) else {
+            return Err(invariant("a planned call is not a call"));
+        };
         let f = match made.iter().find(|(k, _)| *k == key) {
             Some(&(_, f)) => f,
             None => {
-                let Some(InstKind::Call(call)) = body.insts.get(id).map(|i| &i.kind) else {
-                    return Err(invariant("a planned call is not a call"));
-                };
                 let f = build(parts, key, call, m)?;
                 m.grow(&mut made, 1)?;
                 made.push((key, f));
                 f
             }
         };
-        direct.push((id, f, [].as_slice()));
-    }
-    m.release(made.capacity() * std::mem::size_of::<(K, FuncId)>());
-    drop(made);
-    m.release(calls.capacity() * std::mem::size_of::<(InstId, K)>());
-    drop(calls);
-    inline_calls(body, parts, func, direct, m)
-}
-
-/// The entry `func`'s `body` with each call of `calls` (its instruction, the function built for
-/// it, and the operands that function takes after the call's own) made a direct call of that
-/// function, then inlined: the entry's new body. `calls` was charged to `m` by its capacity.
-pub(super) fn inline_calls(
-    mut body: Body,
-    parts: &mut ModuleParts,
-    func: FuncId,
-    calls: Vec<(InstId, FuncId, &[Value])>,
-    m: &mut Meter,
-) -> Result<Body, Error> {
-    for &(id, f, more) in &calls {
-        m.tick(1)?;
-        let inst = body
-            .insts
-            .get_mut(id)
-            .ok_or_else(|| invariant("a planned call out of range"))?;
-        let InstKind::Call(call) = &mut inst.kind else {
-            return Err(invariant("a planned call is not a call"));
-        };
-        let direct = Call::plain(
-            Callee::Direct(f),
-            call.args.iter().chain(more).copied().collect::<Vec<_>>(),
-        );
+        let args: Vec<Value> = call.args.iter().chain(more(key)).copied().collect();
+        let direct = Call::plain(Callee::Direct(f), args);
         m.charge(direct.heap_bytes())?;
         m.release(call.heap_bytes());
         **call = direct;
     }
-    m.release(calls.capacity() * std::mem::size_of::<(InstId, FuncId, &[Value])>());
+    m.release(made.capacity() * std::mem::size_of::<(K, FuncId)>());
+    drop(made);
+    m.release(calls.capacity() * std::mem::size_of::<(InstId, K)>());
     drop(calls);
     parts
         .funcs

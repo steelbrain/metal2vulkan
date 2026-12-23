@@ -10,10 +10,9 @@
 //! - **Cooperative tensors** follow Metal's measured layouts ([`layout`]): a thread's storage holds
 //!   its elements contiguously, construction zeroes them (`+0` over floats, a destination's, a
 //!   right input's and a left input's alike), the size helpers answer constants (so the
-//!   storage allocas are static once SCCP has run again), and the coordinate helper computes an element's place from the
-//!   lane's index in its
-//!   simdgroup and the simdgroup's index in the threadgroup, which the expansion adds to the kernel
-//!   as two builtin parameters ([`Lanes`]).
+//!   storage allocas are static once SCCP has run again), and the coordinate helper computes an
+//!   element's place from the lane's index in its simdgroup and the simdgroup's index in the
+//!   threadgroup, which the expansion adds to the kernel as two builtin parameters ([`Lanes`]).
 //! - **`run`** computes each destination element the thread holds as Metal was measured to:
 //!   `acc = C` in `multiply_accumulate` mode and zero (`+0` over floats)
 //!   in `multiply` mode, then for `k` ascending below the descriptor's `k`, over integers
@@ -26,9 +25,9 @@
 //!   e5m2 NaN reads as the quiet NaN `0x7FC00000`. The body widens it by an `air.convert` of the
 //!   tensor's format (`Fp8::TensorE4M3`, `Fp8::TensorE5M2`).
 //!
-//! A call this does not model stays a call. If one is left in the solved body, [`refuse_left`] refuses the
-//! kernel as `Unsupported{Tensors, NotImplemented}`, naming what is not modeled: a shape or
-//! simdgroup count no probe measured, a transposed cooperative left input, a tensor destination,
+//! A call this does not model stays a call. If one is left in the solved body, [`refuse_left`]
+//! refuses the kernel as `Unsupported{Tensors, NotImplemented}`, naming what is not modeled: a
+//! shape or simdgroup count no probe measured, a transposed cooperative left input, a tensor destination,
 //! a dynamic `k`, a tensor other than `tensor_inline`, an element type outside the measured ones,
 //! a product of 8-bit floats over another descriptor, relaxed precision, more simdgroups, or a
 //! cooperative input,
@@ -48,14 +47,13 @@ use crate::error::Error;
 use crate::error::{DiagName, Location};
 use crate::intrinsics::{AirIntrinsic, LlvmIntrinsic, Tensor};
 use crate::ir::{
-    ArgIdx, Body, Call, Callee, Const, FuncId, Idx, InstId, InstKind, ModuleParts, Section, Type,
-    TypeId, Value,
+    ArgIdx, Body, Call, Callee, Const, FuncId, InstId, InstKind, ModuleParts, Section, Type, Value,
 };
 use crate::tensor_ops::{Descriptor, MatMul2dFn, DESCRIPTOR_BYTES, RESERVED_INDEX};
 
 use super::inline;
 use super::pieces::literal;
-use super::rewrite::{append_params, entry_params, invariant};
+use super::rewrite::{append_params, invariant};
 use synth::{Helper, Lowered, Run};
 
 /// The two builtin parameters [`expand`] added to the kernel: the lane's index in its simdgroup
@@ -255,9 +253,6 @@ fn descriptor_copies(body: &Body, parts: &ModuleParts, m: &mut Meter) -> Result<
     Ok(copies)
 }
 
-/// The bytes [`expand`] charges per parameter of a function's key.
-const KEY_BYTES: usize = std::mem::size_of::<(TypeId, Option<Value>)>();
-
 /// What [`descriptor_copies`] has seen of one object.
 #[derive(Default)]
 struct Object {
@@ -276,14 +271,6 @@ const OBJECT_BYTES: usize = std::mem::size_of::<(InstId, Object)>();
 /// (`engine_metering`).
 type Copies = BTreeMap<InstId, Option<(Value, InstId)>>;
 
-/// How [`expand`] lowers one call.
-enum Plan {
-    /// Leave it a call ([`refuse_left`] refuses it if it is left).
-    Leave,
-    /// Call a function built for it.
-    Lower(Lowered),
-}
-
 /// What a call is, read from `body`: its lowering, or why it has none.
 fn classify(
     body: &Body,
@@ -301,10 +288,7 @@ fn classify(
                 synth::refuse(format!("a tensor operation {t:?} of an unmodeled form"))
             })?;
             match t {
-                Tensor::DescriptorSize => Lowered::Const {
-                    value: tensor::object_bytes(rank),
-                    bits: 16,
-                },
+                Tensor::DescriptorSize => Lowered::Const(tensor::object_bytes(rank)),
                 op => Lowered::Tensor { op, rank },
             }
         }
@@ -335,14 +319,7 @@ fn classify(
         Site::MatMul(f) => {
             let h = Helper::of_call(f, &call.args, &ev)?;
             match h.size()? {
-                Some(value) => Lowered::Const {
-                    value,
-                    bits: if f == MatMul2dFn::TensorDataSize {
-                        64
-                    } else {
-                        16
-                    },
-                },
+                Some(value) => Lowered::Const(value),
                 None => Lowered::Helper(h),
             }
         }
@@ -363,50 +340,45 @@ pub(super) fn expand(
     ep: &EntryPoint,
     m: &mut Meter,
 ) -> Result<(Body, Option<Lanes>), Error> {
-    let mut any = false;
-    for inst in body.insts.values() {
-        m.tick(1)?;
-        any |= site(parts, &inst.kind).is_some();
-    }
-    if !any {
-        return Ok((body, None));
-    }
     let kernel = matches!(ep.stage, Stage::Kernel { .. });
     let copies = descriptor_copies(&body, parts, m)?;
-    let mut plans = Vec::new();
+    let declaration = |id: InstId| {
+        let func = match body.insts.get(id).map(|i| &i.kind) {
+            Some(InstKind::Call(call)) => call.callee.func(),
+            _ => None,
+        };
+        func.ok_or_else(|| invariant("a planned call names no function"))
+    };
+    // Each call modeled, by its lowering and its declaration, and the object the first operand of
+    // each one left names ([`refuse_left`] refuses it if it is left).
+    let mut calls: Vec<(InstId, (Lowered, FuncId))> = Vec::new();
+    let mut read_left = Vec::new();
     for (id, inst) in body.insts.iter() {
         m.tick(1)?;
         let Some((s, call)) = site(parts, &inst.kind) else {
             continue;
         };
-        let plan = match classify(&body, parts, s, call, kernel, &copies) {
-            Ok(l) => Plan::Lower(l),
-            Err(Error::Unsupported(_)) => Plan::Leave,
+        match classify(&body, parts, s, call, kernel, &copies) {
+            Ok(l) => {
+                m.grow(&mut calls, 1)?;
+                calls.push((id, (l, declaration(id)?)));
+            }
+            Err(Error::Unsupported(_)) => {
+                if let Some(Value::Inst(object)) = call.args.first() {
+                    m.grow(&mut read_left, 1)?;
+                    read_left.push(*object);
+                }
+            }
             Err(e) => return Err(e),
-        };
-        m.reserve(&mut plans, 1)?;
-        plans.push((id, plan));
+        }
     }
     // A descriptor's copy every `run` reading it was lowered for is read by nothing: it becomes
     // nothing, and its source global goes with it (a constant in thread memory, which memory has
     // no model of).
-    let mut read_left = Vec::new();
-    for (id, plan) in &plans {
-        if let (Plan::Leave, Some(InstKind::Call(call))) =
-            (plan, body.insts.get(*id).map(|i| &i.kind))
-        {
-            if let Some(Value::Inst(object)) = call.args.first() {
-                m.reserve(&mut read_left, 1)?;
-                read_left.push(*object);
-            }
-        }
-    }
     for (object, copy) in &copies {
-        if let Some((_, at)) = copy {
-            if !read_left.contains(object) {
-                m.reserve(&mut plans, 1)?;
-                plans.push((*at, Plan::Lower(Lowered::Nothing)));
-            }
+        if let Some((_, at)) = copy.filter(|_| !read_left.contains(object)) {
+            m.grow(&mut calls, 1)?;
+            calls.push((at, (Lowered::Nothing, declaration(at)?)));
         }
     }
     m.release(read_left.capacity() * std::mem::size_of::<InstId>());
@@ -414,83 +386,20 @@ pub(super) fn expand(
     m.release(copies.len() * OBJECT_BYTES);
     drop(copies);
 
-    // The lane parameters, appended to the entry's.
-    let func = ep.func;
-    let lanes = if plans
-        .iter()
-        .any(|(_, p)| matches!(p, Plan::Lower(l) if synth::needs_lanes(l)))
-    {
-        Some(add_lanes(parts, func, m)?)
-    } else {
-        None
+    // The lane parameters, appended to the entry's, which the calls that read them pass on.
+    let lanes = match calls.iter().any(|(_, (l, _))| synth::needs_lanes(l)) {
+        true => Some(add_lanes(parts, ep.func, m)?),
+        false => None,
     };
-
     let hidden = lanes.map(|l| [l.lane, l.simdgroup].map(|a| Value::Arg(ArgIdx::new(a))));
-
-    // One function per distinct lowering and the constants its body reads its parameters as.
-    let entry_params = entry_params(parts, func)?.to_vec();
-    // Each function's key: its lowering, and per parameter its type and the constant the body
-    // reads it as.
-    let mut made: HashMap<(Lowered, Vec<(TypeId, Option<Value>)>), FuncId> = HashMap::new();
-    let mut made_bytes = 0usize;
-    let mut calls = Vec::new();
-    m.reserve(&mut calls, plans.len())?;
-    for (id, plan) in &plans {
-        let Plan::Lower(lowered) = plan else {
-            continue;
-        };
-        let inst = body
-            .insts
-            .get(*id)
-            .ok_or_else(|| invariant("a planned call out of range"))?;
-        let InstKind::Call(call) = &inst.kind else {
-            return Err(invariant("a planned call is not a call"));
-        };
-        let more = match (&hidden, synth::needs_lanes(lowered)) {
-            (Some(hidden), true) => hidden.as_slice(),
-            (None, true) => return Err(invariant("lanes not added")),
-            (_, false) => &[],
-        };
-        let mut params = Vec::new();
-        m.reserve(&mut params, call.args.len() + 2)?;
-        for &v in call.args.iter() {
-            let ty = match v {
-                Value::Arg(a) => entry_params.get(a.index()).copied(),
-                v => body.value_ty(&parts.consts, &[], v),
-            }
-            .ok_or_else(|| invariant("an untyped argument"))?;
-            params.push((ty, matches!(v, Value::Const(_)).then_some(v)));
-        }
-        if !more.is_empty() {
-            let i32t = parts.types.intern(Type::Int(32), m)?;
-            params.extend(more.iter().map(|_| (i32t, None)));
-        }
-        let bytes = params.capacity() * KEY_BYTES;
-        let key = (*lowered, params);
-        let f = match made.get(&key) {
-            Some(&f) => {
-                m.release(bytes);
-                f
-            }
-            None => {
-                let f = synth::function(parts, lowered, &key.1, inst.ty, m)?;
-                made_bytes += bytes;
-                made.insert(key, f);
-                f
-            }
-        };
-        calls.push((*id, f, more));
-    }
-    drop(made);
-    m.release(made_bytes);
-    m.release(plans.capacity() * std::mem::size_of::<(InstId, Plan)>());
-    drop(plans);
-    if calls.is_empty() {
-        m.release(calls.capacity() * std::mem::size_of::<(InstId, FuncId, &[Value])>());
-        return Ok((body, lanes));
-    }
-
-    let inlined = inline::inline_calls(body, parts, func, calls, m)?;
+    let more = |(l, _): (Lowered, FuncId)| match &hidden {
+        Some(hidden) if synth::needs_lanes(&l) => hidden.as_slice(),
+        _ => &[],
+    };
+    let build = |parts: &mut ModuleParts, (l, decl): (Lowered, FuncId), _: &Call, m: &mut Meter| {
+        synth::function(parts, &l, decl, m)
+    };
+    let inlined = inline::inline_keyed(body, parts, ep.func, calls, more, build, m)?;
     Ok((inlined, lanes))
 }
 
