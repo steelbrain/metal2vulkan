@@ -82,11 +82,11 @@ use std::ops::Range;
 
 use crate::budget::Meter;
 use crate::error::{invariant, Error};
-use crate::spirv::ids::{BlockId, FuncId, GlobalId, TypeId, Value, VarId};
+use crate::spirv::ids::{BlockId, ConstId, FuncId, GlobalId, TypeId, Value, VarId};
 use crate::spirv::ir::{
-    BinOp, Block, ConstBits, Constant, Contraction, GlobalKind, Inst, InstNode, LocalVar, LoopMeta,
-    MemAccess, Merge, Phi, Shape, StorageClass, Terminator, Type, TypedModule, Unrolling,
-    ValueOrigin,
+    BinOp, Block, ConstBits, Constant, Contraction, GlobalKind, GlobalVar, Inst, InstNode,
+    LocalVar, LoopMeta, MemAccess, Merge, Phi, Shape, StorageClass, Terminator, Type, TypedModule,
+    Unrolling, ValueOrigin,
 };
 
 /// The entry's inlined size, in instructions ([`weights`]), above which runs are rolled:
@@ -1214,13 +1214,15 @@ struct Compare<'m> {
     switched: Vec<(Site, Vec<Value>)>,
     switched_at: HashMap<Site, usize>,
     /// Each other region's variable and the first region's that replaces it.
-    var_to: HashMap<VarId, VarId>,
-    var_from: HashMap<(usize, VarId), VarId>,
-    global_to: HashMap<GlobalId, GlobalId>,
-    global_from: HashMap<(usize, GlobalId), GlobalId>,
+    held_to: HashMap<Value, Value>,
+    held_from: HashMap<(usize, Value), Value>,
     reinit: Vec<(Value, Value)>,
     reinit_seen: HashSet<Value>,
 }
+
+/// A `Function` or `Private` variable of a region: its pointer's value, what it holds and its first
+/// value.
+type Held = (Value, TypeId, Option<ConstId>);
 
 impl Compare<'_> {
     fn canon(&self, v: Value) -> Value {
@@ -1277,18 +1279,20 @@ impl Compare<'_> {
             return true;
         }
         match (self.origin(v), self.origin(w)) {
-            (Some(ValueOrigin::Var(a)), Some(ValueOrigin::Var(b))) => self.pair_var(j, a, b),
+            (Some(ValueOrigin::Var(a)), Some(ValueOrigin::Var(b))) => {
+                self.pair(j, self.local(a), self.local(b))
+            }
             (Some(ValueOrigin::Global(a)), Some(ValueOrigin::Global(b))) => {
                 let (Some(ga), Some(gb)) =
                     (self.m.globals.get(a.index()), self.m.globals.get(b.index()))
                 else {
                     return false;
                 };
-                let private = |g: &crate::spirv::ir::GlobalVar| {
-                    g.class == StorageClass::Private && g.kind == GlobalKind::Plain
-                };
+                let private =
+                    |g: &GlobalVar| g.class == StorageClass::Private && g.kind == GlobalKind::Plain;
                 if private(ga) && private(gb) {
-                    self.pair_global(j, a, b)
+                    let held = |g: &GlobalVar| (g.value, g.pointee, g.init);
+                    self.pair(j, Some(held(ga)), Some(held(gb)))
                 } else if handle_ok
                     && ga.class == StorageClass::UniformConstant
                     && gb.class == StorageClass::UniformConstant
@@ -1473,55 +1477,28 @@ impl Compare<'_> {
         self.home.get(&v) == Some(&j)
     }
 
-    /// Variable `a` of region `j` stands for the first region's `b`.
-    fn pair_var(&mut self, j: usize, a: VarId, b: VarId) -> bool {
-        let (Some(va), Some(vb)) = (self.m.vars.get(a.index()), self.m.vars.get(b.index())) else {
-            return false;
-        };
-        if va.pointee != vb.pointee
-            || va.init != vb.init
-            || !self.homed(va.value, j)
-            || !self.homed(vb.value, 0)
-        {
-            return false;
-        }
-        if *self.var_to.entry(a).or_insert(b) != b || *self.var_from.entry((j, b)).or_insert(a) != a
-        {
-            return false;
-        }
-        if let Some(c) = vb.init {
-            if self.reinit_seen.insert(vb.value) {
-                match self.m.const_value(c) {
-                    Ok(cv) => self.reinit.push((vb.value, cv)),
-                    Err(_) => return false,
-                }
-            }
-        }
-        true
+    /// `Function` variable `v`.
+    fn local(&self, v: VarId) -> Option<Held> {
+        (self.m.vars.get(v.index())).map(|v| (v.value, v.pointee, v.init))
     }
 
-    /// `Private` variable `a` of region `j` stands for the first region's `b`.
-    fn pair_global(&mut self, j: usize, a: GlobalId, b: GlobalId) -> bool {
-        let (Some(ga), Some(gb)) = (self.m.globals.get(a.index()), self.m.globals.get(b.index()))
-        else {
+    /// Variable `a` of region `j` stands for the first region's `b`.
+    fn pair(&mut self, j: usize, a: Option<Held>, b: Option<Held>) -> bool {
+        let (Some((a, a_ty, a_init)), Some((b, b_ty, b_init))) = (a, b) else {
             return false;
         };
-        if ga.pointee != gb.pointee
-            || ga.init != gb.init
-            || !self.homed(ga.value, j)
-            || !self.homed(gb.value, 0)
+        if (a_ty, a_init) != (b_ty, b_init) || !self.homed(a, j) || !self.homed(b, 0) {
+            return false;
+        }
+        if *self.held_to.entry(a).or_insert(b) != b
+            || *self.held_from.entry((j, b)).or_insert(a) != a
         {
             return false;
         }
-        if *self.global_to.entry(a).or_insert(b) != b
-            || *self.global_from.entry((j, b)).or_insert(a) != a
-        {
-            return false;
-        }
-        if let Some(c) = gb.init {
-            if self.reinit_seen.insert(gb.value) {
+        if let Some(c) = b_init {
+            if self.reinit_seen.insert(b) {
                 match self.m.const_value(c) {
-                    Ok(cv) => self.reinit.push((gb.value, cv)),
+                    Ok(cv) => self.reinit.push((b, cv)),
                     Err(_) => return false,
                 }
             }
@@ -1757,10 +1734,8 @@ fn verify(
         handle_at: HashMap::default(),
         switched: Vec::new(),
         switched_at: HashMap::default(),
-        var_to: HashMap::default(),
-        var_from: HashMap::default(),
-        global_to: HashMap::default(),
-        global_from: HashMap::default(),
+        held_to: HashMap::default(),
+        held_from: HashMap::default(),
         reinit: Vec::new(),
         reinit_seen: HashSet::default(),
     };
@@ -1938,7 +1913,7 @@ fn verify(
                     match (lx.exit_sel, ly.exit_sel) {
                         (None, None) => {}
                         (Some(sx), Some(sy)) => {
-                            if sx != sy && !cmp.pair_var(j, sx, sy) {
+                            if sx != sy && !cmp.pair(j, cmp.local(sx), cmp.local(sy)) {
                                 return Ok(None);
                             }
                         }
@@ -2125,7 +2100,12 @@ fn verify(
     {
         return Ok(None);
     }
-    let mut drop_vars: Vec<VarId> = cmp.var_to.keys().copied().collect();
+    let mut drop_vars: Vec<VarId> = (cmp.held_to.keys())
+        .filter_map(|v| match cmp.origin(*v) {
+            Some(ValueOrigin::Var(v)) => Some(v),
+            _ => None,
+        })
+        .collect();
     drop_vars.sort_unstable();
     let (s, e, u) = (sp.at(fst(0))?, sp.at(fst(1))?, sp.at(fst(k))?);
     Ok(Some(Plan {
