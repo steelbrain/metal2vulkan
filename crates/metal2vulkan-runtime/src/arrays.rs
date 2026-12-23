@@ -588,7 +588,7 @@ impl Arrays {
                 Some(_) => unsafe { self.plane_set_made(device, counters) }?,
                 None => None,
             };
-            let mut grants = counters.time(Part::TexturePlaceLock, 0, || lock(&self.grants));
+            let mut grants = lock(&self.grants);
             let Placed { owner, displaced } = grants.place(IndexClass::Texture, index)?;
             if !displaced {
                 counters.rise(Gauge::DescriptorSlots);

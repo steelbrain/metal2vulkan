@@ -1390,11 +1390,11 @@ impl Device {
         let raw = memory.device_memory();
         let block = Arc::new(memory::Block::new(memory, Arc::clone(core)));
         for at in 0..made.len() {
-            let (image, start, size) = (made[at].image, starts[at], made[at].needs.size);
+            let (image, start) = (made[at].image, starts[at]);
             // SAFETY: the allocation holds the image's size from its start, at its alignment, in a
             // type its requirements list, exportable as a handle the image was made for.
             let bind = || unsafe { device.bind_image_memory(image, raw, start) };
-            if let Err(result) = core.counters.time(Part::ImageBind, size, bind) {
+            if let Err(result) = bind() {
                 destroy(device, made);
                 return Err(Error::Vulkan {
                     call: "vkBindImageMemory",
@@ -1402,11 +1402,7 @@ impl Device {
                 });
             }
         }
-        let bytes = block.memory.len;
-        let exported = core.counters.time(Part::SurfaceHandle, bytes, || {
-            core.exports.handle(raw, spec.handle)
-        });
-        let fd = match exported {
+        let fd = match core.exports.handle(raw, spec.handle) {
             Ok(fd) => fd,
             Err(error) => {
                 destroy(device, made);
@@ -1586,7 +1582,6 @@ impl Device {
             .memory_type_index(index)
             .push_next(&mut export)
             .push_next(&mut flags);
-        let started = host_time();
         // SAFETY: an exportable allocation of a type every image takes, bound to nothing.
         let block = match unsafe {
             memory::allocate(device, &core.counters, core.max_allocations, &info, None)
@@ -1597,11 +1592,7 @@ impl Device {
                 return Err(error);
             }
         };
-        (core.counters).timed(Part::SurfaceAllocation, len, host_time() - started, true);
-        let exported = || {
-            let handle = || core.exports.handle(block, spec.handle);
-            core.counters.time(Part::SurfaceHandle, len, handle)
-        };
+        let exported = || core.exports.handle(block, spec.handle);
         let free_block = || {
             // SAFETY: nothing is bound to the allocation; the imports and the handles hold the
             // payload ("freeing ... releases that memory object's reference" alone).
@@ -1679,8 +1670,7 @@ impl Device {
             imported.push(memory);
             // SAFETY: the memory is the image's dedicated import, of its size and a type it lists.
             let bind = || unsafe { device.bind_image_memory(image, memory, 0) };
-            let bound = (core.counters).time(Part::ImageBind, made[at].needs.size, bind);
-            if let Err(result) = bound {
+            if let Err(result) = bind() {
                 return undo(imported, made, vulkan("vkBindImageMemory")(result));
             }
         }
@@ -1818,15 +1808,11 @@ impl Device {
         let block = Arc::new(memory::Block::new(memory, Arc::clone(core)));
         // SAFETY: the allocation is the image's dedicated one, of its size and a type it lists.
         let bind = || unsafe { device.bind_image_memory(image, raw, 0) };
-        if let Err(result) = core.counters.time(Part::ImageBind, size, bind) {
+        if let Err(result) = bind() {
             destroy(device, vec![made]);
             return Err(Error::vulkan("vkBindImageMemory")(result));
         }
-        let bytes = block.memory.len;
-        let exported = || {
-            let handle = || core.exports.handle(raw, spec.handle);
-            core.counters.time(Part::SurfaceHandle, bytes, handle)
-        };
+        let exported = || core.exports.handle(raw, spec.handle);
         // A linear plane's buffer imports the runtime's own fd ([`Surface::buffer`]).
         let handles = exported().and_then(|handle| match modifier {
             MOD_LINEAR => Ok((handle, Source::DmaBuf(exported()?, index))),
@@ -1839,6 +1825,7 @@ impl Device {
                 return Err(error);
             }
         };
+        let bytes = block.memory.len;
         let image = SurfaceImage {
             image,
             backing: Backing::InBlock,

@@ -7187,10 +7187,8 @@ impl Made {
         self.backing = Some(backing);
         // SAFETY: the place or allocation holds the image's size at its alignment, in memory of a
         // type its requirements allow.
-        let bound = (core.counters).time(Part::ImageBind, requirements.size, || unsafe {
-            device.bind_image_memory(image, memory, offset)
-        });
-        bound.map_err(Error::vulkan("vkBindImageMemory"))?;
+        unsafe { device.bind_image_memory(image, memory, offset) }
+            .map_err(Error::vulkan("vkBindImageMemory"))?;
         // SAFETY: the image is bound, of the plan's format, and has `usage`.
         let (sampled, storage) = unsafe { self.views(core, image, shape, plan, usage) }?;
         Ok((image, backing, requirements.size, usage, sampled, storage))

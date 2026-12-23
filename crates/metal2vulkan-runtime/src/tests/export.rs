@@ -1,16 +1,14 @@
 //! Exports, under a device cfg, on every device of the cfg's kind: each handle the device exports
 //! gives a Private block of its own, counted live in `Gauges::exports` and its allocation's bytes
-//! in `Gauges::export_bytes` until its memory is freed, its make timed whole and by step (`Metrics::export_makes`, `export_allocations`,
-//! `export_handles`, `export_claims`: one call each, of the allocation's bytes, the steps within
-//! the whole), released to the other API once at its making (`Block::wait_until_ready`), which rt
-//! writes twice, each submission acquiring and releasing it, and whose handle a second device of
-//! the same physical device imports, reading rt's second bytes through it and writing the whole
-//! block, which rt's next submission acquires and reads (`Block::external_writes_done` records
-//! nothing); the mark and the wait of a block that is not exported are refused; each handle the
-//! device does not export is
-//! refused typed; an exported block holds no image (a texture
-//! over a buffer in it is the counted copy, and a heap texture in it is refused); and submissions
-//! beside 64 live exports, whose cost the harness's own row `export_submit_cost` times.
+//! in `Gauges::export_bytes` until its memory is freed, released to the other API once at its
+//! making (`Block::wait_until_ready`), which rt writes twice, each submission acquiring and
+//! releasing it, and whose handle a second device of the same physical device imports, reading rt's
+//! second bytes through it and writing the whole block, which rt's next submission acquires and
+//! reads (`Block::external_writes_done` records nothing); the mark and the wait of a block that is
+//! not exported are refused; each handle the device does not export is refused typed; an exported
+//! block holds no image (a texture over a buffer in it is the counted copy, and a heap texture in
+//! it is refused); and submissions beside 64 live exports, whose cost the harness's own row
+//! `export_submit_cost` times.
 //!
 //! The second device stands in for the other API (a video decoder): a device of another instance
 //! cannot run under the validation layer, whose log is one file per test process
@@ -26,7 +24,7 @@ mod on_device {
     use crate::{
         BufferLayout, Device, Error, Export, ExportHandle, Gap, HeapRange, IndexClass, Limit,
         MemoryClass, Metrics, PixelFormat, Refusal, TextureDescriptor, TexturePlace, TextureType,
-        TextureUsage, Timed,
+        TextureUsage,
     };
     use ash::vk;
 
@@ -217,50 +215,10 @@ mod on_device {
                     println!("export: {name}: {handle:?} not exported, refused typed");
                     continue;
                 }
-                let before = counters.gauges();
-                // The make whole, its allocation, its handle's export and its claim.
-                let timed = |m: &Metrics| {
-                    [
-                        m.export_makes,
-                        m.export_allocations,
-                        m.export_handles,
-                        m.export_claims,
-                    ]
-                };
-                let made_metrics = counters.metrics();
-                let made = timed(&made_metrics);
+                let handed = |m: &Metrics| [m.external_acquires, m.external_releases];
+                let (before, start) = (counters.gauges(), handed(&counters.metrics()));
                 let (block, export) = (device.new_exported_block(handle, LEN))
                     .unwrap_or_else(|error| panic!("{name}: {handle:?}: {error}"));
-                let steps: Vec<Timed> = (timed(&counters.metrics()).iter().zip(made))
-                    .map(|(after, before)| {
-                        assert_eq!(
-                            (after.count - before.count, after.bytes - before.bytes),
-                            (1, export.size),
-                            "{name}: {handle:?}: one timed call of the allocation's bytes"
-                        );
-                        assert!(after.longest_nanos >= after.total_nanos - before.total_nanos);
-                        Timed {
-                            total_nanos: after.total_nanos - before.total_nanos,
-                            ..*after
-                        }
-                    })
-                    .collect();
-                let nanos = |at: usize| steps[at].total_nanos;
-                assert!(
-                    nanos(1) + nanos(2) + nanos(3) <= nanos(0),
-                    "{name}: {handle:?}: the steps within the make: {steps:?}"
-                );
-                println!(
-                    "export: {name}: {handle:?}: make {} ns of {} bytes: allocation {} ns, handle {} ns, claim {} ns; longest make {} ns of {} bytes, made {}",
-                    nanos(0),
-                    export.size,
-                    nanos(1),
-                    nanos(2),
-                    nanos(3),
-                    steps[0].longest_nanos,
-                    steps[0].longest_bytes,
-                    steps[0].longest_made,
-                );
                 assert_eq!(
                     (block.class, block.len, block.offset, block.contents),
                     (MemoryClass::Private, LEN, 0, None),
@@ -276,12 +234,11 @@ mod on_device {
 
                 // The block's making releases it to the other API once, with no command buffer
                 // committed: the wait has its submission go.
-                let handed = |m: &Metrics| [m.external_acquires, m.external_releases];
                 let delta = |before: [u64; 2]| {
                     let after = handed(&counters.metrics());
                     [after[0] - before[0], after[1] - before[1]]
                 };
-                let (waits, start) = (counters.metrics().surface_waits, handed(&made_metrics));
+                let waits = counters.metrics().surface_waits;
                 (block.wait_until_ready())
                     .unwrap_or_else(|error| panic!("{name}: {handle:?}: the wait: {error}"));
                 assert_eq!(

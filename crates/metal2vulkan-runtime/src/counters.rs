@@ -80,8 +80,7 @@ pub(crate) enum Stage {
     GpuEndToHandler,
 }
 
-/// A part of the consumer's takes, buffer makes, exported block makes, texture makes and exported
-/// surface makes the runtime times, counted on its own in [`Metrics`].
+/// A part of the consumer's takes, buffer makes and texture makes the runtime times, counted on its own in [`Metrics`].
 #[derive(Clone, Copy)]
 pub(crate) enum Part {
     /// [`Metrics::takes`].
@@ -100,28 +99,10 @@ pub(crate) enum Part {
     ZeroWrite,
     /// [`Metrics::long_take_zero_writes`].
     LongTakeZeroWrite,
-    /// [`Metrics::export_makes`].
-    ExportMake,
-    /// [`Metrics::export_allocations`].
-    ExportAllocation,
-    /// [`Metrics::export_handles`].
-    ExportHandle,
-    /// [`Metrics::export_claims`].
-    ExportClaim,
-    /// [`Metrics::texture_place_lock_waits`].
-    TexturePlaceLock,
-    /// [`Metrics::home_lock_waits`].
-    HomeLock,
     /// [`Metrics::image_creates`].
     ImageCreate,
-    /// [`Metrics::image_binds`].
-    ImageBind,
     /// [`Metrics::image_view_creates`].
     ImageViewCreate,
-    /// [`Metrics::surface_allocations`].
-    SurfaceAllocation,
-    /// [`Metrics::surface_handles`].
-    SurfaceHandle,
     /// [`Metrics::texture_plans`].
     TexturePlan,
     /// [`Metrics::texture_elements`].
@@ -3582,17 +3563,8 @@ impl Counters {
             maker_makes: part(Part::MakerMake),
             zero_writes: part(Part::ZeroWrite),
             long_take_zero_writes: part(Part::LongTakeZeroWrite),
-            export_makes: part(Part::ExportMake),
-            export_allocations: part(Part::ExportAllocation),
-            export_handles: part(Part::ExportHandle),
-            export_claims: part(Part::ExportClaim),
-            texture_place_lock_waits: part(Part::TexturePlaceLock),
-            home_lock_waits: part(Part::HomeLock),
             image_creates: part(Part::ImageCreate),
-            image_binds: part(Part::ImageBind),
             image_view_creates: part(Part::ImageViewCreate),
-            surface_allocations: part(Part::SurfaceAllocation),
-            surface_handles: part(Part::SurfaceHandle),
             texture_plans: part(Part::TexturePlan),
             texture_elements: part(Part::TextureElements),
         }
@@ -5745,47 +5717,12 @@ pub struct Metrics {
     /// which made its allocation on the consumer's thread
     /// ([`take_makes`](Self::take_makes)), zeroed through its mapping; their bytes the zeros.
     pub long_take_zero_writes: Timed,
-    /// [`Device::new_exported_block`](crate::Device::new_exported_block) calls that made their
-    /// block, each whole, on the consumer's thread; their bytes the allocations'. Its steps are
-    /// timed apart: [`export_allocations`](Self::export_allocations),
-    /// [`export_handles`](Self::export_handles) and [`export_claims`](Self::export_claims); the
-    /// rest of a make is its buffer's creation, its memory's binding and its address.
-    pub export_makes: Timed,
-    /// Of those makes, each `vkAllocateMemory` of the block's allocation, dedicated to its buffer
-    /// and exportable as its handle (`VkExportMemoryAllocateInfo`); their bytes the allocations'.
-    pub export_allocations: Timed,
-    /// Of those makes, each export of the allocation's handle (`vkGetMemoryFdKHR`,
-    /// `vkGetMemoryWin32HandleKHR`); their bytes the allocations'.
-    pub export_handles: Timed,
-    /// Of those makes, each claim of the made block, which enters it in the device's map of
-    /// claims; their bytes the allocations'.
-    pub export_claims: Timed,
-    /// Each wait of a texture's placement at its index for the arrays' lock, which every
-    /// placement and vacating of an index takes; no bytes.
-    pub texture_place_lock_waits: Timed,
-    /// Each wait for the submit side's work lock of a new texture's or shadow's entry, or an
-    /// acquired drawable's, in the next commit's upload, which moves it to its home layout, and
-    /// of an exported block's or surface's, which owes its making there
-    /// ([`Device::new_exported_block`](crate::Device::new_exported_block),
-    /// [`Device::new_exported_surface`](crate::Device::new_exported_surface): one a make); no
-    /// bytes.
-    pub home_lock_waits: Timed,
     /// Each `vkCreateImage` of a texture's or a shadow's make and of an exported surface's
     /// planes; their bytes the images' memory requirements'.
     pub image_creates: Timed,
-    /// Each `vkBindImageMemory` of those images; their bytes the images' memory requirements'.
-    pub image_binds: Timed,
     /// Each `vkCreateImageView`: a texture's own views (a drawable's and a surface plane's among
     /// them), a texture view's, a shadow's and a render target's attachment views; no bytes.
     pub image_view_creates: Timed,
-    /// Of the in-place makes of
-    /// [`Device::new_exported_surface`](crate::Device::new_exported_surface), each
-    /// `vkAllocateMemory` of the surface's exportable memory; their bytes the allocations'.
-    pub surface_allocations: Timed,
-    /// Of those makes, each export of the memory's handle (`vkGetMemoryFdKHR`,
-    /// `vkGetMemoryWin32HandleKHR`): one for an opaque handle, and for a dma-buf one for each
-    /// plane's import and two more; their bytes the allocation's.
-    pub surface_handles: Timed,
     /// Each plan of a texture's make (a plane's stand-in's included), and of the heap's size and
     /// alignment answer
     /// ([`Device::heap_texture_size_and_align`](crate::Device::heap_texture_size_and_align)), so a
@@ -5795,14 +5732,14 @@ pub struct Metrics {
     /// where the texture is extended for its views' storage); no bytes.
     pub texture_plans: Timed,
     /// Each placement of a texture's elements at its index in set 1: its wait for the arrays' lock
-    /// ([`texture_place_lock_waits`](Self::texture_place_lock_waits)) and its sampled, storage,
-    /// feedback and second-plane elements' writes (`vkUpdateDescriptorSets`), with set 2's make
-    /// where its first second plane makes it; no bytes.
+    /// and its sampled, storage, feedback and second-plane elements' writes
+    /// (`vkUpdateDescriptorSets`), with set 2's make where its first second plane makes it; no
+    /// bytes.
     pub texture_elements: Timed,
 }
 
-/// No Metal counterpart: the calls of one part of the consumer's takes, buffer makes, exported
-/// block makes, texture makes and exported surface makes ([`Metrics::takes`] and the others'),
+/// No Metal counterpart: the calls of one part of the consumer's takes, buffer makes and texture
+/// makes ([`Metrics::takes`] and the others'),
 /// each timed alone with [`host_time`](crate::host_time).
 #[non_exhaustive]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -5820,10 +5757,8 @@ pub struct Timed {
     /// [`longest_nanos`](Self::longest_nanos), from the same call.
     pub longest_bytes: u64,
     /// Whether the longest call made an allocation of its own: for
-    /// [`Metrics::takes`], a take no free range fit; every take make, maker make, export make,
-    /// export allocation and surface allocation is one ([`Metrics::take_makes`],
-    /// [`Metrics::maker_makes`], [`Metrics::export_makes`], [`Metrics::export_allocations`],
-    /// [`Metrics::surface_allocations`]); false for the other parts.
+    /// [`Metrics::takes`], a take no free range fit; every take make and maker make is one
+    /// ([`Metrics::take_makes`], [`Metrics::maker_makes`]); false for the other parts.
     /// From the same call as [`longest_nanos`](Self::longest_nanos).
     pub longest_made: bool,
     /// Those longer than 1 ms.

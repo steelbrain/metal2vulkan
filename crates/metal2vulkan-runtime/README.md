@@ -403,35 +403,25 @@ in its memory.
   it), `take_unit_waits` (a take's wait for the unit the block-maker thread was making) and
   `maker_makes` (the allocations made ahead of need, off every take); `zero_writes` times
   `Device::new_buffer`'s host writes of zeros (`memset` through the block's mapping), and
-  `long_take_zero_writes` those of them into a take past the 16 MiB unit. An exported block's make
-  is timed the same way, whole and by step: `export_makes` (each `Device::new_exported_block` that
-  made its block), `export_allocations` (its `vkAllocateMemory`, exportable and dedicated to its
-  buffer), `export_handles` (the handle's export, `vkGetMemoryFdKHR` or
-  `vkGetMemoryWin32HandleKHR`) and `export_claims` (the block's claim, which enters the device's
-  map of claims); the rest of a make is the buffer's creation, the binding and the address. A
-  texture's make is timed by step: `texture_plans` (its plan: its formats and usage from the
-  device's profile and its `vkGetPhysicalDeviceImageFormatProperties2` queries, up to seven, twice
-  that for a texture extended for its views' storage, each answered from what the device keeps
-  where it was asked before (below); a heap's size and alignment answer plans too),
-  `image_creates` (`vkCreateImage`, a surface plane's too), `image_binds` (`vkBindImageMemory`),
-  `image_view_creates` (every `vkCreateImageView`), `texture_elements` (its placement at an index:
-  the wait for the arrays' lock and its elements' writes),
-  `texture_place_lock_waits` (that wait alone) and `home_lock_waits` (its entry's wait for the
-  work lock in the next commit's upload, which moves it to its home layout). A texture block it takes is among the `takes`; its place in a block,
-  found under the texture blocks' lock, is not timed. What a plan asks the device is kept for the
-  device's life, in two maps that each forget the least recently used entry past their capacity:
-  the image format query's answer, by everything the query reads (format, image type, tiling,
-  usage, flags and the formats the image lists; at most 4,096), and the part of a plan the device's
-  profile alone decides, by pixel format, texture type, usage, swizzle and sample count (at most
-  1,024; a refusal is asked again). So a descriptor of a class made before asks the device
-  nothing; its extent, levels and layers are compared at each plan against the kept limits, and its
-  memory requirements are asked per image. `Gauges::texture_facts` counts both maps' entries, and
-  they go with the device. A lookup holds its map's lock for a hash lookup and a copy of the entry,
-  and a miss asks with no lock held. Vulkan states no sentence that the query's answer is constant
-  for a physical device; the runtime takes it so, as it already took the answer to hold between a
-  plan and the `vkCreateImage` that follows it. An exported surface's in-place make adds
-  `surface_allocations` (its exportable `vkAllocateMemory`) and `surface_handles` (each export of
-  its handle).
+  `long_take_zero_writes` those of them into a take past the 16 MiB unit. A texture's make is timed
+  by step: `texture_plans` (its plan: its formats and usage from the device's profile and its
+  `vkGetPhysicalDeviceImageFormatProperties2` queries, up to seven, twice that for a texture
+  extended for its views' storage, each answered from what the device keeps where it was asked
+  before (below); a heap's size and alignment answer plans too), `image_creates` (`vkCreateImage`, a
+  surface plane's too), `image_view_creates` (every `vkCreateImageView`) and `texture_elements` (its
+  placement at an index: the wait for the arrays' lock and its elements' writes). A texture block it
+  takes is among the `takes`; its place in a block, found under the texture blocks' lock, is not
+  timed. What a plan asks the device is kept for the device's life, in two maps that each forget the
+  least recently used entry past their capacity: the image format query's answer, by everything the
+  query reads (format, image type, tiling, usage, flags and the formats the image lists; at most
+  4,096), and the part of a plan the device's profile alone decides, by pixel format, texture type,
+  usage, swizzle and sample count (at most 1,024; a refusal is asked again). So a descriptor of a
+  class made before asks the device nothing; its extent, levels and layers are compared at each plan
+  against the kept limits, and its memory requirements are asked per image. `Gauges::texture_facts`
+  counts both maps' entries, and they go with the device. A lookup holds its map's lock for a hash
+  lookup and a copy of the entry, and a miss asks with no lock held. Vulkan states no sentence that
+  the query's answer is constant for a physical device; the runtime takes it so, as it already took
+  the answer to hold between a plan and the `vkCreateImage` that follows it.
 - The runtime's fixed-size internals but the staging regions are made by the block-maker thread,
   never on a caller's thread and never inside `Device::new`: its first work once `Device::new`
   starts it is the zero source (64 KiB of zeros, then 8 bytes of each other byte value, which a fill

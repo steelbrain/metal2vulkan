@@ -76,7 +76,7 @@ use crate::capture::{self, Changes, CopyIn, Modified};
 use crate::coherence::{self, Point, Range, Ranges};
 use crate::command::{self, CbInner, CommandBufferError, DeviceLoss, Handler, Pending, Segment};
 use crate::complete;
-use crate::counters::{home_moves, Counters, Gauge, Metric, Part, Site};
+use crate::counters::{home_moves, Counters, Gauge, Metric, Site};
 use crate::device::{lock, Core};
 use crate::either;
 use crate::error::Error;
@@ -1875,7 +1875,7 @@ impl Work {
         if image.copies_zeros() {
             fill::zeros(core)?;
         }
-        let mut state = (core.counters).time(Part::HomeLock, 0, || self.lock());
+        let mut state = self.lock();
         if state.closed {
             return Err(Error::Quiesced);
         }
@@ -2169,7 +2169,7 @@ impl Work {
     ///
     /// Err: [`Error::Quiesced`]; [`Error::Vulkan`] where a command pool or buffer cannot be made.
     pub(crate) fn create(&self, core: &Core, made: &[Handed]) -> Result<Arc<AtomicU64>, Error> {
-        let mut state = (core.counters).time(Part::HomeLock, 0, || self.lock());
+        let mut state = self.lock();
         if state.closed {
             return Err(Error::Quiesced);
         }

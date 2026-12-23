@@ -10,7 +10,6 @@
 //! buffers export it (`vkGetPhysicalDeviceExternalBufferProperties`), and refused elsewhere.
 
 use crate::block::Block;
-use crate::counters::Part;
 use crate::device::Device;
 use crate::error::{Error, Limit, Refusal};
 use crate::floor;
@@ -237,7 +236,6 @@ impl Device {
         handle: ExportHandle,
         len: u64,
     ) -> Result<(Block, Export), Error> {
-        let started = crate::host_time();
         let core = self.core();
         if core.closed() {
             return Err(Error::Quiesced);
@@ -255,24 +253,18 @@ impl Device {
         let (memory, size) = unsafe { memory::export(core, len, handle) }?;
         let info = memory.info();
         let raw = memory.device_memory();
-        let claiming = crate::host_time();
         let block = Block::claim(core, info, memory::Block::new(memory, Arc::clone(core)));
         // Its buffer goes to the other API in the next commit's submission, which the make does
         // not wait for: the consumer waits for it on its own thread (`Block::wait_until_ready`).
         let (_, made) = block.held()?;
         block.set_ready(core.work.create(core, &[Handed::Block(made)])?);
-        let exporting = crate::host_time();
-        (core.counters).timed(Part::ExportClaim, size, exporting - claiming, false);
         // A failure here gives the block back with its memory as `block` drops.
         let handle = core.exports.handle(raw, handle)?;
-        let exported = crate::host_time();
-        (core.counters).timed(Part::ExportHandle, size, exported - exporting, false);
         let export = Export {
             handle,
             size,
             memory_type: core.memory_type(crate::MemoryClass::Private),
         };
-        (core.counters).timed(Part::ExportMake, size, exported - started, true);
         Ok((block, export))
     }
 }

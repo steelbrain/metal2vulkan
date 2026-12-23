@@ -1654,10 +1654,6 @@ field	metal2vulkan-runtime::Metrics.dispatch_write_after_read_barriers	pub dispa
 field	metal2vulkan-runtime::Metrics.dispatches_without_effects	pub dispatches_without_effects: u64
 field	metal2vulkan-runtime::Metrics.emulated_simdgroup_dispatches	pub emulated_simdgroup_dispatches: u64
 field	metal2vulkan-runtime::Metrics.event_holds	pub event_holds: [u64; STAGE_BUCKETS]
-field	metal2vulkan-runtime::Metrics.export_allocations	pub export_allocations: Timed
-field	metal2vulkan-runtime::Metrics.export_claims	pub export_claims: Timed
-field	metal2vulkan-runtime::Metrics.export_handles	pub export_handles: Timed
-field	metal2vulkan-runtime::Metrics.export_makes	pub export_makes: Timed
 field	metal2vulkan-runtime::Metrics.exported_blocks_addressed	pub exported_blocks_addressed: u64
 field	metal2vulkan-runtime::Metrics.extended_content_nanos	pub extended_content_nanos: u64
 field	metal2vulkan-runtime::Metrics.extended_contents	pub extended_contents: u64
@@ -1709,12 +1705,10 @@ field	metal2vulkan-runtime::Metrics.held_release_starts	pub held_release_starts:
 field	metal2vulkan-runtime::Metrics.held_releases	pub held_releases: u64
 field	metal2vulkan-runtime::Metrics.held_start_gap_nanos	pub held_start_gap_nanos: u64
 field	metal2vulkan-runtime::Metrics.held_starts	pub held_starts: u64
-field	metal2vulkan-runtime::Metrics.home_lock_waits	pub home_lock_waits: Timed
 field	metal2vulkan-runtime::Metrics.home_moves	pub home_moves: u64
 field	metal2vulkan-runtime::Metrics.idle_frees_by_age	pub idle_frees_by_age: [u64; 6]
 field	metal2vulkan-runtime::Metrics.idle_frees_by_cause	pub idle_frees_by_cause: IdleFrees
 field	metal2vulkan-runtime::Metrics.idle_reuses_by_age	pub idle_reuses_by_age: [u64; 7]
-field	metal2vulkan-runtime::Metrics.image_binds	pub image_binds: Timed
 field	metal2vulkan-runtime::Metrics.image_creates	pub image_creates: Timed
 field	metal2vulkan-runtime::Metrics.image_view_creates	pub image_view_creates: Timed
 field	metal2vulkan-runtime::Metrics.import_settles	pub import_settles: u64
@@ -1917,8 +1911,6 @@ field	metal2vulkan-runtime::Metrics.submit_call_nanos_during_frees	pub submit_ca
 field	metal2vulkan-runtime::Metrics.submit_calls_over_100_ms	pub submit_calls_over_100_ms: u64
 field	metal2vulkan-runtime::Metrics.submit_infos	pub submit_infos: u64
 field	metal2vulkan-runtime::Metrics.submit_retries	pub submit_retries: u64
-field	metal2vulkan-runtime::Metrics.surface_allocations	pub surface_allocations: Timed
-field	metal2vulkan-runtime::Metrics.surface_handles	pub surface_handles: Timed
 field	metal2vulkan-runtime::Metrics.surface_wait_max_nanos	pub surface_wait_max_nanos: u64
 field	metal2vulkan-runtime::Metrics.surface_wait_nanos	pub surface_wait_nanos: u64
 field	metal2vulkan-runtime::Metrics.surface_wait_submissions	pub surface_wait_submissions: u64
@@ -1939,7 +1931,6 @@ field	metal2vulkan-runtime::Metrics.texture_clear_barriers	pub texture_clear_bar
 field	metal2vulkan-runtime::Metrics.texture_clear_bytes	pub texture_clear_bytes: u64
 field	metal2vulkan-runtime::Metrics.texture_clears	pub texture_clears: u64
 field	metal2vulkan-runtime::Metrics.texture_elements	pub texture_elements: Timed
-field	metal2vulkan-runtime::Metrics.texture_place_lock_waits	pub texture_place_lock_waits: Timed
 field	metal2vulkan-runtime::Metrics.texture_plans	pub texture_plans: Timed
 field	metal2vulkan-runtime::Metrics.textures_copied_over_gone_copied_2_to_10	pub textures_copied_over_gone_copied_2_to_10: u64
 field	metal2vulkan-runtime::Metrics.textures_copied_over_gone_copied_at_most_once	pub textures_copied_over_gone_copied_at_most_once: u64

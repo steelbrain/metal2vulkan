@@ -5056,7 +5056,6 @@ pub(crate) unsafe fn export(
         .push_next(&mut export)
         .push_next(&mut dedicated)
         .push_next(&mut flags);
-    let started = crate::host_time();
     // SAFETY: a dedicated allocation of the buffer's size in a type it lists, exportable as a
     // handle its buffers export.
     let memory =
@@ -5067,8 +5066,6 @@ pub(crate) unsafe fn export(
                 return Err(error);
             }
         };
-    let nanos = crate::host_time() - started;
-    (core.counters).timed(Part::ExportAllocation, needs.size, nanos, true);
     // SAFETY: the memory is the buffer's dedicated allocation, of its size and a type it lists.
     unsafe { bind_own(core, buffer, memory) }?;
     let numbers = core.pool.own_numbers();
@@ -5093,8 +5090,7 @@ pub(crate) unsafe fn export(
 /// dma-buf's of the consumer's modifiers, dedicated to that one image
 /// (`VkMemoryDedicatedAllocateInfo`). It holds no buffer: its block's buffer is null and its
 /// address 0. An opaque surface's buffer, where the consumer asks for one, is bound in it later
-/// ([`surface_view`]). Counted as an export; its `vkAllocateMemory` timed in
-/// [`Metrics::surface_allocations`](crate::Metrics::surface_allocations).
+/// ([`surface_view`]). Counted as an export.
 ///
 /// Err: [`Limit::BlockLen`] past the device's longest allocation; [`Limit::MemoryAllocations`];
 /// [`Error::Vulkan`] where the allocation fails.
@@ -5126,11 +5122,8 @@ pub(crate) unsafe fn export_surface(
         image = image.image(dedicated);
         info = info.push_next(&mut image);
     }
-    let started = crate::host_time();
     // SAFETY: the caller's; the type is the images'.
     let memory = unsafe { allocate(device, &core.counters, core.max_allocations, &info, None) }?;
-    let nanos = crate::host_time() - started;
-    (core.counters).timed(Part::SurfaceAllocation, len, nanos, true);
     let numbers = core.pool.own_numbers();
     core.counters.exported(len);
     let own = Own::Export { handle, bytes: len };
