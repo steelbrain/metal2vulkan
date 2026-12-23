@@ -731,6 +731,8 @@ labels! {
     IcbEncoderCount = "icb_encoder_count",
     IcbExecutionInstructions = "icb_execution_instructions",
     IcbIdleRegionsInstructions = "icb_idle_regions_instructions",
+    IcbHeldRangeKept = "icb_held_range_kept",
+    IcbHeldRangeOver = "icb_held_range_over",
     IcbHeldThenDispatch = "icb_held_then_dispatch",
     IcbIndexTypes = "icb_index_types",
     IcbInheritedAttributes = "icb_inherited_attributes",

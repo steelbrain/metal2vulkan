@@ -158,8 +158,8 @@ use crate::depth_stencil::{BitDraws, DepthStencilState, Face, Tests, EVERY_FRAGM
 use crate::device::Core;
 use crate::dynamic::{needed, MAX_VIEWPORTS};
 use crate::encoder::{
-    check_alignment, check_arguments, check_usage, recording, Resource, ResourceUsage,
-    BUFFER_SLOTS, SAMPLER_SLOTS, TEXTURE_SLOTS,
+    check_alignment, check_argument_place, check_arguments, check_usage, recording, Resource,
+    ResourceUsage, BUFFER_SLOTS, SAMPLER_SLOTS, TEXTURE_SLOTS,
 };
 use crate::error::{
     AttachmentReadCause, ChromaPairsGap, DrawKind, Error, Gap, IndirectCommandsKind, Limit,
@@ -3800,15 +3800,25 @@ impl RenderCommandEncoder {
     ///
     /// Err: [`Error::Vulkan`] where the command buffer cannot record.
     fn results_owed(&mut self) -> Result<(), Error> {
-        let access = self.results_access();
-        let (Some(buffer), Some(building)) = (&self.visibility, self.building.as_deref_mut())
-        else {
+        match self.visibility.clone() {
+            Some(buffer) => self.buffer_owed(&*buffer, self.results_access()),
+            None => Ok(()),
+        }
+    }
+
+    /// Before a command of the pass that is no draw reaches `buffer`: the copies it needs first, of
+    /// textures over the buffer in images of their own and over its device copy
+    /// ([`overs_between`](Self::overs_between)); nothing where none is owed.
+    ///
+    /// Err: [`Error::Vulkan`] where the command buffer cannot record.
+    fn buffer_owed(&mut self, buffer: &impl BufferObject, access: Access) -> Result<(), Error> {
+        let Some(building) = self.building.as_deref_mut() else {
             return Ok(());
         };
-        let written = [(Reached::Buffer(buffer.span()), access)];
-        let copies = building.overs_owed(written, Outside::Nothing);
+        let reached = [(Reached::Buffer(buffer.span()), access)];
+        let copies = building.overs_owed(reached, Outside::Nothing);
         let mut backs = Vec::new();
-        building.managed_reach(&**buffer, &mut backs);
+        building.managed_reach(buffer, &mut backs);
         self.overs_between(copies, backs)
     }
 
@@ -6621,6 +6631,7 @@ impl RenderCommandEncoder {
     /// Err: as [`execute_commands_in_buffer`](Self::execute_commands_in_buffer);
     /// [`Refusal::OtherDevice`] for another device's range buffer; [`Refusal::CommandRange`]
     /// for an offset that is not a multiple of 4 or a range whose 8 bytes leave the buffer;
+    /// [`Refusal::ArgumentPlace`] for a range at a byte of its block that is no multiple of 4;
     /// [`Error::Translation`] or [`Error::Vulkan`] where the count kernel, or the visibility
     /// results' sum kernel for a visibility result's query the count kernel splits, cannot be
     /// made.
@@ -6641,6 +6652,7 @@ impl RenderCommandEncoder {
         {
             return Err(Error::Refused(Refusal::CommandRange));
         }
+        check_argument_place(range_buffer, offset)?;
         let range = BufferObject::gpu_address(range_buffer).wrapping_add(offset);
         // The parts of every run first, so that the rendering ends once for all their counts.
         let runs = (buffer.states()).runs(self.building().uncommitted(), 0..buffer.size());
@@ -6654,6 +6666,9 @@ impl RenderCommandEncoder {
             Ok(())
         })?;
         if !counted.is_empty() {
+            // The count kernel reads the range ahead of every draw, and is recorded though none is.
+            self.building().keep(range_buffer);
+            self.buffer_owed(range_buffer, Access::Read)?;
             self.execution_counts(range, &mut counted)?;
         }
         self.each_run(&runs, |encoder, at, run| {

@@ -1618,23 +1618,24 @@ pub enum Refusal {
         /// The index size in bytes: 2 for `UInt16`, 4 for `UInt32`.
         index_size: u64,
     },
-    /// An indirect dispatch's arguments, an indexed draw's indices, a patch draw's patch or
-    /// control-point indices, or a visibility result, at a byte of the allocation the buffer's
-    /// block lies in (its device copy's, for a Managed buffer with one) that is not a multiple of
-    /// 4, of the index size, or of 8.
+    /// An indirect dispatch's arguments, the range of an execution of indirect commands, an indexed
+    /// draw's indices, a patch draw's patch or control-point indices, or a visibility result, at a
+    /// byte of the allocation the buffer's block lies in (its device copy's, for a Managed buffer
+    /// with one) that is not a multiple of 4, of the index size, or of 8.
     ///
     /// Metal's offset rules keep each at such a multiple of the buffer's start, so only a buffer
     /// that starts off it meets this: a no-copy buffer
     /// (`newBufferWithBytesNoCopy:length:options:deallocator:`) over a pointer that is not such a
     /// multiple, which documented Metal does not allow, its pointer being page-aligned. The
     /// consumer places every other buffer at an aligned byte. Such a buffer is still made, and
-    /// every other use of it runs: only the dispatch or draw that reads its arguments or indices,
-    /// or the visibility result mode set at the offset, is refused.
+    /// every other use of it runs: only the dispatch, execution or draw that reads its arguments,
+    /// range or indices, or the visibility result mode set at the offset, is refused.
     ///
     /// Basis: ours (`vkCmdDispatchIndirect` reads its arguments at a multiple of 4 in the
-    /// `VkBuffer`, `vkCmdBindIndexBuffer` takes indices at a multiple of their size in the
-    /// memory, a patch draw's control stage loads its indices through their address at that
-    /// alignment, and `vkCmdCopyQueryPoolResults` writes 64-bit results at a multiple of 8,
+    /// `VkBuffer`, a kernel loads the range's words through its address at that alignment,
+    /// `vkCmdBindIndexBuffer` takes indices at a multiple of their size in the memory, a patch
+    /// draw's control stage loads its indices through their address at that alignment, and
+    /// `vkCmdCopyQueryPoolResults` writes 64-bit results at a multiple of 8,
     /// `VUID-vkCmdCopyQueryPoolResults-flags-00823`; a Metal buffer starts at an aligned address,
     /// so Metal's offset rules alone keep each aligned there).
     ArgumentPlace {

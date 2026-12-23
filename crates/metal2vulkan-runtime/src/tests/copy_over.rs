@@ -93,7 +93,7 @@ pub(crate) mod on_device {
     const HEIGHT: u32 = 4;
     const ROW: u64 = WIDTH as u64 * 4;
     const LEN: u64 = 8192;
-    const TEXELS: usize = (ROW * HEIGHT as u64) as usize;
+    pub(crate) const TEXELS: usize = (ROW * HEIGHT as u64) as usize;
 
     fn whole() -> Region {
         Region {
@@ -162,7 +162,7 @@ pub(crate) mod on_device {
     }
 
     /// A plain Shared texture holding `texels`.
-    fn plain(name: &str, device: &Device, texels: &[u8]) -> Texture {
+    pub(crate) fn plain(name: &str, device: &Device, texels: &[u8]) -> Texture {
         let mut d = descriptor();
         d.storage_mode = StorageMode::Shared;
         let texture = (device.new_texture_for_views(&d)).unwrap_or_else(|e| panic!("{name}: {e}"));
@@ -188,7 +188,7 @@ pub(crate) mod on_device {
     }
 
     /// A blit of `from` into `to`, whole.
-    fn blit(command_buffer: &CommandBuffer, from: &Texture, to: &Texture) {
+    pub(crate) fn blit(command_buffer: &CommandBuffer, from: &Texture, to: &Texture) {
         let mut encoder = command_buffer.blit_command_encoder().expect("an encoder");
         let at = TexturePlace::default();
         (encoder.copy_from_texture(from, at, [WIDTH, HEIGHT, 1], to, at)).expect("a copy");

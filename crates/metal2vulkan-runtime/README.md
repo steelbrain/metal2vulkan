@@ -2220,8 +2220,9 @@ exported block, an exported surface in either form, and a Direct3D 11 import.
   5,478 against 5,486 to 5,489 ms). On the RTX 2080 the two are inside one another's spread. A load
   at an offset known only at run time, of an argument something writes, or with no neighbour in its
   block still makes an address of its own. A longer buffer is `Refusal::BufferTooLong`.
-- A dispatch whose indirect arguments, or an indexed draw whose indices, start at a byte of their
-  block that is not a multiple of 4, or of the index size, is refused (`Refusal::ArgumentPlace`).
+- A dispatch whose indirect arguments, an execution of indirect commands whose range, or an indexed
+  draw whose indices, start at a byte of their block that is not a multiple of 4, or of the index
+  size, is refused (`Refusal::ArgumentPlace`).
   Metal's offset rules keep both at that multiple of the buffer's start, so only a buffer that
   starts off it meets this: a no-copy buffer over a pointer that is not a multiple of 4 (indirect
   arguments) or of the index size (indexed draws), which documented Metal does not allow, its

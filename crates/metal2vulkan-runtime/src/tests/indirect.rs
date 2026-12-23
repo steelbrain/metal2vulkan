@@ -20,8 +20,8 @@
 //!     direct draw: an execution of all four; of commands 1 and 2, a range the CPU gives from a
 //!     non-zero location; of commands 2 and 3, the range a buffer holds at an offset; and of
 //!     commands 0 and 1, then a direct draw of command 2, then command 3, the direct draw drawing
-//!     after an execution as it does alone. A range past the commands and a range buffer's offset
-//!     off a multiple of 4 are refused.
+//!     after an execution as it does alone. A range past the commands, and a range buffer's
+//!     offset or place in its block off a multiple of 4, are refused.
 //!   - the same four commands in a buffer that inherits the encoder's buffers draw as the draws
 //!     direct through the buffers the encoder binds, and not through those their encoding bound:
 //!     a mark bound again between two executions; a frame bound at a multiple of 4 below its
@@ -69,6 +69,10 @@
 //!   - an execution over a range a dispatch of the same command buffer wrote, as its pass's first
 //!     command, draws the commands that range names, with a barrier recorded between the writing
 //!     dispatch and the count kernel's.
+//!   - an execution over a range written through a texture over its buffer, in an image of its
+//!     own, reads that range: the copy back goes before the count kernel's dispatch.
+//!   - an execution at a tessellation factor scale of 0, which draws nothing, keeps the buffer
+//!     of its range: its count kernel reads it.
 //!   - a dispatch after executions over ranges a buffer holds (all four commands, none, and the
 //!     first record again), in the same command buffer, reads its texture through set 1, texel
 //!     for texel: the count kernel, the command buffer's first compute pipeline, leaves set 1
@@ -815,6 +819,16 @@ pub(crate) mod on_device {
                         })) => {}
                         other => panic!("{name}: triangles' edges at width 2: {other:?}"),
                     }
+                }
+                // A buffer 2 bytes past a multiple of 256 in its block: the count kernel would load
+                // its words off a multiple of 4.
+                let skewed = buffers.at(&device, &words(&[0, N]), 2);
+                match e.execute_commands_in_buffer_with_range(&commands, &skewed, 0) {
+                    Err(Error::Refused(Refusal::ArgumentPlace {
+                        place,
+                        alignment: 4,
+                    })) if place % 4 == 2 => {}
+                    other => panic!("{name}: a range at byte 2 of its block: {other:?}"),
                 }
             });
             counted(before, (0, 0), "the refused executions");
@@ -2430,6 +2444,127 @@ pub(crate) mod on_device {
                 "{name}: no barrier between the range's write and its read: {order:?}"
             );
             assert_eq!(drawn, want(&[1, 2, 3]), "{name}");
+        });
+    }
+
+    /// An execution over a range that a texture over its buffer wrote, in an image of its own,
+    /// reads the texture's texels: the copy back goes before the count kernel. The buffer's own
+    /// bytes name no command, the texels a blit wrote before the pass name all four.
+    #[test]
+    fn every_device_counts_a_range_that_a_texture_over_its_buffer_wrote() {
+        use crate::tests::copy_over::on_device as over;
+        let Some(indexed) = library(&engine_dir().join("icb_merged_indexed.ll")) else {
+            return;
+        };
+        each_form(Label::IcbHeldRangeOver, |name, _, device| {
+            let Some(commands) = commands(name, &device, &descriptor(3, 1), N) else {
+                return;
+            };
+            let state = flagged(
+                name,
+                &device,
+                &indexed,
+                ("icb_indexed_vertex", "icb_indexed_fragment"),
+            );
+            let kernel = kernel(name, &device, &indexed, "icb_indexed_16");
+            let mut buffers = Buffers::new(&device);
+            let s = Scene::new(&device, &mut buffers, &commands);
+            encode(name, &device, &kernel, &commands, (&s, &s.xy, 0), N);
+            let (block, range, texture) = over::copied(name, &device, TextureUsage::SHADER_READ);
+            let mut texels = words(&[0, N]);
+            texels.resize(over::TEXELS, 0);
+            let source = over::plain(name, &device, &texels);
+            let color = target(
+                &device,
+                PixelFormat::RGBA32Uint,
+                TextureUsage::RENDER_TARGET,
+            );
+            let queue = device.new_command_queue(4).expect("a queue");
+            let command_buffer = queue.command_buffer().expect("a command buffer");
+            over::blit(&command_buffer, &source, &texture);
+            let mut e = ok(
+                name,
+                command_buffer.render_command_encoder(&pass(&color, None)),
+            );
+            ok(name, e.set_render_pipeline_state(&state));
+            e.set_cull_mode(CullMode::None);
+            let copies = || device.counters().metrics().over_copies;
+            let before = copies();
+            ok(
+                name,
+                e.execute_commands_in_buffer_with_range(&commands, &range, 0),
+            );
+            assert_eq!(copies() - before, 1, "{name}: the texture's copy back");
+            e.end_encoding();
+            run(name, &command_buffer);
+            assert_eq!(
+                marks(name, &read(&color, 16)),
+                want(&[0, 1, 2, 3]),
+                "{name}: the commands the texels name"
+            );
+            println!("{name}: an execution's range written through a texture names its commands");
+            drop((texture, range, source, queue));
+            ok(name, device.release_block(block));
+        });
+    }
+
+    /// An execution of patch commands over a range a buffer holds, at a tessellation factor scale
+    /// of 0, draws nothing, and its count kernel reads the range all the same: the command buffer
+    /// keeps the buffer, whose last handle is dropped before the commit, until it retires.
+    #[test]
+    fn every_device_keeps_the_range_of_an_execution_that_draws_nothing() {
+        let Some(patches) = library(&engine_dir().join("icb_merged_patches.ll")) else {
+            return;
+        };
+        each_form(Label::IcbHeldRangeKept, |name, _, device| {
+            let mut d = descriptor(3, 0);
+            d.command_types = IndirectCommandType::DRAW_PATCHES;
+            let indirect = device.core().indirect.as_ref();
+            if indirect.is_some_and(|i| !i.limits.tessellation_stages) {
+                println!("SKIPPED: {name}: executions run no tessellation stage");
+                return;
+            }
+            let Some(commands) = commands(name, &device, &d, N) else {
+                return;
+            };
+            let mut scaled =
+                RenderPipelineDescriptor::new(function(&patches, "icb_merged_patch_vertex"));
+            scaled.fragment = Some(function(&patches, "icb_merged_patch_fragment"));
+            scaled.color_attachments[0] =
+                Some(ColorAttachmentDescriptor::new(PixelFormat::RGBA32Uint));
+            scaled.support_indirect_command_buffers = true;
+            let mut t = TessellationDescriptor::default();
+            t.factor_scale_enabled = true;
+            scaled.tessellation = Some(t);
+            let state = state(name, &device, &scaled);
+            let range = Buffers::new(&device).of(&device, &words(&[0, N]));
+            let object = Arc::downgrade(crate::buffer::BufferObject::object(&range));
+            let color = target(
+                &device,
+                PixelFormat::RGBA32Uint,
+                TextureUsage::RENDER_TARGET,
+            );
+            let queue = device.new_command_queue(4).expect("a queue");
+            let command_buffer = queue.command_buffer().expect("a command buffer");
+            let mut e = ok(
+                name,
+                command_buffer.render_command_encoder(&pass(&color, None)),
+            );
+            ok(name, e.set_render_pipeline_state(&state));
+            e.set_tessellation_factor_scale(0.0);
+            ok(
+                name,
+                e.execute_commands_in_buffer_with_range(&commands, &range, 0),
+            );
+            e.end_encoding();
+            drop(range);
+            assert!(
+                object.upgrade().is_some(),
+                "{name}: the command buffer keeps the range its count kernel reads"
+            );
+            run(name, &command_buffer);
+            assert_eq!(marks(name, &read(&color, 16)), want(&[]), "{name}");
+            println!("{name}: an execution that draws nothing keeps the buffer of its range");
         });
     }
 
