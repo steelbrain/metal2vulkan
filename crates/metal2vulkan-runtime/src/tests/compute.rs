@@ -2708,10 +2708,20 @@ entry:
         });
     }
 
+    /// What a program states between a dispatch and the next.
+    #[derive(Clone, Copy)]
+    enum Then {
+        Nothing,
+        MemoryBarrier,
+        EncoderEnd,
+    }
+
     /// An indirect dispatch whose arguments no dispatch names as written waits for them all the
     /// same, in a serial encoder whose barrier since the write reached a direct dispatch alone:
     /// where a kernel wrote them through an address outside its slots, and where a kernel wrote
-    /// another buffer of their heap, which Metal tracks as one with them.
+    /// another buffer of their heap, which Metal tracks as one with them; and where the write went
+    /// through another buffer over the arguments' own bytes, and the program's memory barrier, or
+    /// the end of the encoder that wrote them, is paid by the direct dispatch.
     #[test]
     fn every_device_orders_an_indirect_dispatch_after_a_write_that_names_no_arguments() {
         each_device(Label::ComputeIndirectUnnamed, |name, _, device| {
@@ -2752,15 +2762,28 @@ entry:
                          (writer, into): (&ComputePipelineState, &Buffer),
                          read: &Buffer,
                          arguments: &Buffer,
-                         cause: usize| {
+                         (after_write, cause): (Then, usize)| {
                 for buffer in [&c, &o] {
                     write_words(buffer, |_| 0);
                 }
                 let before = device.counters().metrics();
                 let command_buffer = queue.command_buffer().expect("a command buffer");
-                let mut encoder = (command_buffer.compute_command_encoder(DispatchType::Serial))
-                    .expect("an encoder");
+                let kind = match after_write {
+                    Then::MemoryBarrier => DispatchType::Concurrent,
+                    _ => DispatchType::Serial,
+                };
+                let begin =
+                    |kind| (command_buffer.compute_command_encoder(kind)).expect("an encoder");
+                let mut encoder = begin(kind);
                 dispatch(&mut encoder, writer, &[&a, &b, into]);
+                match after_write {
+                    Then::Nothing => {}
+                    Then::MemoryBarrier => encoder.memory_barrier(),
+                    Then::EncoderEnd => {
+                        encoder.end_encoding();
+                        encoder = begin(kind);
+                    }
+                }
                 dispatch(&mut encoder, &state, &[read, &b, &c]);
                 encoder.set_buffer(Some(&a), 0, 0).expect("a buffer");
                 encoder.set_buffer(Some(&o), 0, 2).expect("a buffer");
@@ -2775,7 +2798,13 @@ entry:
                 assert_eq!(sources(&after, &before), split, "{name}: {what}");
             };
             write_words(&unheaped, |_| 0);
-            check("an unnamed write", (&unnamed, &unheaped), &a, &unheaped, 5);
+            check(
+                "an unnamed write",
+                (&unnamed, &unheaped),
+                &a,
+                &unheaped,
+                (Then::Nothing, 5),
+            );
             // The heap's arguments, as the host writes them, and a write of the buffer beside.
             write_words(&heaped, |index| sum[index as usize]);
             write_words(&beside, |_| 0);
@@ -2784,9 +2813,27 @@ entry:
                 (&state, &beside),
                 &beside,
                 &heaped,
-                0,
+                (Then::Nothing, 0),
             );
-            drop((heaped, beside));
+            // Two buffers over the same bytes, each a resource of its own.
+            let [written, read] = [(); 2].map(|()| {
+                (device.new_buffer(block.id, 1 << 14, 256, None))
+                    .unwrap_or_else(|error| panic!("{name}: a buffer: {error}"))
+            });
+            for (what, then) in [
+                (
+                    "another buffer's write, a memory barrier",
+                    (Then::MemoryBarrier, 8),
+                ),
+                (
+                    "another buffer's write, its encoder's end",
+                    (Then::EncoderEnd, 2),
+                ),
+            ] {
+                write_words(&written, |_| 0);
+                check(what, (&state, &written), &a, &read, then);
+            }
+            drop((heaped, beside, written, read));
             (device.release_block(block)).unwrap_or_else(|error| panic!("{name}: {error}"));
         });
     }
