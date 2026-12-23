@@ -1318,7 +1318,10 @@ pub enum PrecisionNote {
     /// `shaderFloat16`, is the device's `GLSL.std.450 Fma`
     /// (on the `half` operands held in `float`, its result rounded to `half`), where Metal's rounds
     /// once. On a device with `shaderFloat16` a `half` one is the device's 16-bit `Fma` on the
-    /// `half` operands.
+    /// `half` operands, decorated `NoContraction` so that no compiler splits it into a multiply and
+    /// an add: Vulkan's table of precision still gives it theirs ("Inherited from OpFMul followed
+    /// by OpFAdd"), each rounded, and a driver that has the fused instruction rounds once, as
+    /// Metal.
     /// **Recorded bound:** a `half` result held in `float` within one unit in its last place of
     /// Metal's (the product of two `half` values is exact in `float`, so only the two roundings
     /// differ); a `float` one, and a 16-bit one, within half a unit in the last place of the

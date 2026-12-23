@@ -88,6 +88,7 @@ mod frame_counts;
 mod free_windows;
 mod function_tables;
 mod gpu_span;
+mod half_fma;
 mod half_simd_reductions;
 mod hazard;
 mod heap;

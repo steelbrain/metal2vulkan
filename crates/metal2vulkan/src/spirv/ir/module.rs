@@ -387,7 +387,8 @@ pub enum Inst {
     /// A `GroupNonUniform*` operation at `Subgroup` scope.
     Group { scope: ScopeId, op: GroupInst },
     /// A `GLSL.std.450` instruction. `contract` is [`Contraction::Forbidden`] only for an `Fma`
-    /// the serializer decorates `NoContraction`: a multiply rounded on its own.
+    /// the serializer decorates `NoContraction`: a multiply rounded on its own, or a `half` fused
+    /// multiply-add no device splits.
     Glsl {
         op: GlslOp,
         args: Box<[Value]>,
