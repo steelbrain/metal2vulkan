@@ -279,8 +279,9 @@ mod on_device {
                 assert_eq!(addressed, [1, 0], "{name}: a write through an address");
             }
 
-            // A second texture over the same bytes, written by a blit: its image goes back to the
-            // buffer at its command buffer's end, which owes the first its copy in.
+            // A second texture over the same bytes, written whole by a blit, which takes no copy
+            // in: its image goes back to the buffer at its command buffer's end, which owes the
+            // first its copy in.
             let second = over(name, &buffer, first + 1, pitch);
             let source = plain(name, &device, &texels(0x3c));
             let before = copies(&device);
@@ -297,7 +298,7 @@ mod on_device {
                 "private overs: {name}: a second texture written: {written} copies; the first's \
                  reads {first_reads:?}, the second's {second_reads:?}"
             );
-            assert_eq!(written, 2, "{name}: the second's copy in and back");
+            assert_eq!(written, 1, "{name}: the second's copy back alone");
             assert_eq!(
                 first_reads,
                 [1, 0],
