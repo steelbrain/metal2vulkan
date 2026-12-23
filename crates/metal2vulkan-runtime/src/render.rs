@@ -1446,9 +1446,6 @@ impl Main {
 /// The Vulkan call that makes a content's `VkPipeline`s and libraries.
 const CREATE: &str = "vkCreateGraphicsPipelines";
 
-/// The next content's [`RenderCompiled::id`].
-static CONTENT_IDS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-
 /// One stage's shader module and what a `VkPipeline` of it takes.
 pub(crate) struct Module {
     pub(crate) module: vk::ShaderModule,
@@ -3177,7 +3174,7 @@ impl RenderCompiled {
             imageblock_sample,
             indirect: content.indirect,
             mesh,
-            id: CONTENT_IDS.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
+            id: crate::pipeline::CONTENTS.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
             content: content.made_for,
             #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
             meeting: Meeting::default(),

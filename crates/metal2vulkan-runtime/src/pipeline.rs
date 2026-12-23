@@ -179,9 +179,10 @@ const METAL_MAX_THREADS: u32 = 1024;
 /// room for.
 pub(crate) const VOTE_BYTES: u32 = 4;
 
-/// The number the next [`Compiled`] takes: each content made has its own, never reused in the
-/// process, which a [`DispatchVariant`] names it by.
-static CONTENTS: AtomicU64 = AtomicU64::new(0);
+/// The number the next content takes, a [`Compiled`] or a [`crate::render::RenderCompiled`]: each
+/// content made has its own, never reused in the process, which a [`DispatchVariant`] and an
+/// execution's shape (`crate::indirect`) name it by.
+pub(crate) static CONTENTS: AtomicU64 = AtomicU64::new(0);
 
 pub(crate) struct PipelineInner {
     /// What the state's content compiles to, shared with every state of that content.

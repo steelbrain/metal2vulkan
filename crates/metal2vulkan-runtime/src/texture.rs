@@ -545,7 +545,7 @@ impl Drop for Planes {
     fn drop(&mut self) {
         let core = &self.plane.core;
         if let Some(element) = self.element {
-            (core.pool).release(core, Free::PlaneView(element));
+            (core.pool).release(core, Free::SideView(element));
         }
         let fetched = (self.fetch.as_mut()).and_then(|fetch| fetch.placed.take());
         if let Some((element, view)) = fetched {
@@ -2238,7 +2238,7 @@ impl Drop for TextureInner {
             }
         }
         if let Some(view) = stencil {
-            core.pool.release(core, Free::ShadowView(view));
+            core.pool.release(core, Free::SideView(view));
         }
         // Its element is null, or another texture's: its view of the shadow goes before the
         // shadow, which its image holds.
@@ -2248,7 +2248,7 @@ impl Drop for TextureInner {
                 .take()
         });
         if let Some(view) = shadow {
-            core.pool.release(core, Free::ShadowView(view));
+            core.pool.release(core, Free::SideView(view));
         }
         let fetched = (self.shadow.as_mut())
             .and_then(|s| s.fetch.as_mut())

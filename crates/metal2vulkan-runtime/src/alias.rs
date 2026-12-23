@@ -774,17 +774,8 @@ pub(crate) unsafe fn host_write(core: &Core, command: vk::CommandBuffer, place: 
         return;
     }
     if let Some(moved) = place.moved.filter(|_| place.owes_move()) {
-        let counters = &core.counters;
         // SAFETY: the caller's contract.
-        unsafe {
-            record(
-                &core.device,
-                command,
-                &moved.barriers().collect::<Vec<_>>(),
-                Metric::UploadBarriers,
-                &mut |m| counters.count(m),
-            )
-        };
+        unsafe { host_move(core, command, moved) };
     }
     place.written();
 }
@@ -803,18 +794,21 @@ pub(crate) unsafe fn host_read(core: &Core, command: vk::CommandBuffer, place: &
     let Some(moved) = place.moved.filter(|_| place.unmoved()) else {
         return;
     };
-    let counters = &core.counters;
     // SAFETY: the caller's contract.
-    unsafe {
-        record(
-            &core.device,
-            command,
-            &moved.barriers().collect::<Vec<_>>(),
-            Metric::UploadBarriers,
-            &mut |m| counters.count(m),
-        )
-    };
+    unsafe { host_move(core, command, moved) };
     place.left_undefined();
+}
+
+/// Records `moved`'s move from undefined into `command`, an upload's, as [`record`] records it.
+///
+/// # Safety
+///
+/// As [`host_write`].
+unsafe fn host_move(core: &Core, command: vk::CommandBuffer, moved: Moved) {
+    let moves: Vec<_> = moved.barriers().collect();
+    let count = &mut |m| core.counters.count(m);
+    // SAFETY: the caller's contract.
+    unsafe { record(&core.device, command, &moves, Metric::UploadBarriers, count) };
 }
 
 /// The unmoved textures of the heaps in `block` (a `useHeap:`'s), each of which a command may read
