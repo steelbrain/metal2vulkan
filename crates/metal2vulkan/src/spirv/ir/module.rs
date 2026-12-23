@@ -494,6 +494,27 @@ impl Inst {
         }
     }
 
+    /// Whether the instruction computes its result from its operands alone, reading no memory and
+    /// with no effect, and is defined for every operand value (a division by zero gives an undefined
+    /// value, not undefined behavior). GLSL's functions are not among them: some interpolate.
+    pub fn is_computation(&self) -> bool {
+        matches!(
+            self,
+            Inst::Unary { .. }
+                | Inst::Binary { .. }
+                | Inst::Select { .. }
+                | Inst::Convert { .. }
+                | Inst::BitFieldInsert { .. }
+                | Inst::BitFieldExtract { .. }
+                | Inst::CompositeConstruct { .. }
+                | Inst::CompositeExtract { .. }
+                | Inst::CompositeInsert { .. }
+                | Inst::VectorExtractDynamic { .. }
+                | Inst::VectorInsertDynamic { .. }
+                | Inst::VectorShuffle { .. }
+        )
+    }
+
     /// Whether the instruction is tangled: its result depends on which invocations execute it
     /// together (implicit-LOD sampling, `OpImageQueryLod`, derivatives, subgroup operations), so
     /// the structurizer may not duplicate it or move it into divergent control flow.

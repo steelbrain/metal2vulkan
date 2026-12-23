@@ -20,8 +20,8 @@
 //!   `Uniform` block. The load is neither volatile nor `MakePointerVisible`.
 //! - **The same address on every trip.** Every operand of its address is defined outside the loop,
 //!   or by an instruction inside it that computes its value from its operands alone (arithmetic,
-//!   conversions, selects, composites; [`pure`]), or by another such load, whose operands are in
-//!   turn the same on every trip. Those instructions move with it, in their order.
+//!   conversions, selects, composites; [`Inst::is_computation`]), or by another such load, whose
+//!   operands are in turn the same on every trip. Those instructions move with it, in their order.
 //! - **No write that could change the bytes.** No block from which the loop's header can be
 //!   reached (its body, the code before it, and the rest of an enclosing loop through that loop's
 //!   back edge) writes buffer or image memory: a store or atomic through a `StorageBuffer`,
@@ -439,7 +439,8 @@ fn invariant(m: &TypedModule, v: Value, s: &mut Scratch, depth: u32) -> bool {
 }
 
 /// Whether the body instruction defining `v` may move to the preheader: a load of a uniform view,
-/// or an instruction [`pure`] admits, whose operands are all [`invariant`]. Memoized per loop.
+/// or an instruction that [computes](Inst::is_computation), whose operands are all [`invariant`].
+/// Memoized per loop.
 fn movable(m: &TypedModule, v: Value, s: &mut Scratch, depth: u32) -> bool {
     let stamp = s.stamp;
     if s.seen.get(v.index()).is_some_and(|&x| x == stamp) {
@@ -471,7 +472,7 @@ fn movable(m: &TypedModule, v: Value, s: &mut Scratch, depth: u32) -> bool {
             non_uniform: false,
             ..
         } if uniform_view(m, s, *base) => operands_invariant(m, &node.inst, s, depth),
-        inst if pure(inst) => operands_invariant(m, inst, s, depth),
+        inst if inst.is_computation() => operands_invariant(m, inst, s, depth),
         _ => false,
     };
     if let Some(x) = s.movable.get_mut(v.index()) {
@@ -484,27 +485,6 @@ fn operands_invariant(m: &TypedModule, inst: &Inst, s: &mut Scratch, depth: u32)
     let mut ops = Vec::new();
     inst.for_each_value(|o| ops.push(o));
     ops.into_iter().all(|o| invariant(m, o, s, depth + 1))
-}
-
-/// Whether `inst` computes its result from its operands alone, reading no memory and with no
-/// effect, and is defined for every operand value (a division by zero gives an undefined value, not
-/// undefined behavior), so computing it early changes nothing.
-fn pure(inst: &Inst) -> bool {
-    matches!(
-        inst,
-        Inst::Unary { .. }
-            | Inst::Binary { .. }
-            | Inst::Select { .. }
-            | Inst::Convert { .. }
-            | Inst::BitFieldInsert { .. }
-            | Inst::BitFieldExtract { .. }
-            | Inst::CompositeConstruct { .. }
-            | Inst::CompositeExtract { .. }
-            | Inst::CompositeInsert { .. }
-            | Inst::VectorExtractDynamic { .. }
-            | Inst::VectorInsertDynamic { .. }
-            | Inst::VectorShuffle { .. }
-    )
 }
 
 /// Whether `g` is a uniform view: a `Uniform` descriptor resource whose type is a `Block`

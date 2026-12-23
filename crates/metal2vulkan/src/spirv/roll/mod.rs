@@ -1145,23 +1145,10 @@ fn region_insts(b: &Block, range: Range<usize>) -> Vec<(usize, &InstNode)> {
 fn varying_ok(inst: &Inst, operand: usize) -> bool {
     match inst {
         Inst::Store { .. } => operand == 1,
-        Inst::Unary { .. }
-        | Inst::Binary { .. }
-        | Inst::Select { .. }
-        | Inst::Convert { .. }
-        | Inst::CompositeConstruct { .. }
-        | Inst::CompositeExtract { .. }
-        | Inst::CompositeInsert { .. }
-        | Inst::VectorExtractDynamic { .. }
-        | Inst::VectorInsertDynamic { .. }
-        | Inst::VectorShuffle { .. }
-        | Inst::BitFieldInsert { .. }
-        | Inst::BitFieldExtract { .. }
-        | Inst::Glsl { .. }
-        | Inst::Call { .. } => true,
+        Inst::Glsl { .. } | Inst::Call { .. } => true,
         Inst::ImageWrite { .. } => operand == 1 || operand == 2,
         Inst::ImageRead { .. } | Inst::ImageFetch { .. } => operand == 1,
-        _ => false,
+        _ => inst.is_computation(),
     }
 }
 

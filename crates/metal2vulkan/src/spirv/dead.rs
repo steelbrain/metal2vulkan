@@ -47,21 +47,7 @@ use crate::spirv::ir::{
 /// operands and has no other effect.
 pub fn removable(inst: &Inst) -> bool {
     match inst {
-        Inst::Unary { .. }
-        | Inst::Binary { .. }
-        | Inst::Select { .. }
-        | Inst::BitFieldInsert { .. }
-        | Inst::BitFieldExtract { .. }
-        | Inst::Convert { .. }
-        | Inst::CompositeConstruct { .. }
-        | Inst::CompositeExtract { .. }
-        | Inst::CompositeInsert { .. }
-        | Inst::VectorExtractDynamic { .. }
-        | Inst::VectorInsertDynamic { .. }
-        | Inst::VectorShuffle { .. }
-        | Inst::Undef
-        | Inst::AccessChain { .. }
-        | Inst::ArrayLength { .. } => true,
+        Inst::Undef | Inst::AccessChain { .. } | Inst::ArrayLength { .. } => true,
         Inst::Glsl { op, .. } => !matches!(
             op,
             GlslOp::InterpolateAtCentroid
@@ -69,7 +55,7 @@ pub fn removable(inst: &Inst) -> bool {
                 | GlslOp::InterpolateAtOffset
         ),
         Inst::Load { access, .. } => !access.volatile && access.make_visible.is_none(),
-        _ => false,
+        _ => inst.is_computation(),
     }
 }
 
