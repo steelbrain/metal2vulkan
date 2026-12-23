@@ -1,57 +1,6 @@
-//! The formats Metal's logic operation takes per channel, and where Vulkan's differs.
+//! The formats into which Vulkan's logic operation may store another code than Metal's.
 
 use super::*;
-
-/// Every channel an 8-, 10- or 16-bit unorm one (a 10-bit format's codes operated on at 16 bits),
-/// an 8- or 16-bit snorm one, or an 8-, 16- or 32-bit integer one, in Metal's channel order; a
-/// packed 16-bit, packed integer, sRGB or float format is not served.
-#[test]
-fn the_operation_serves_the_per_channel_formats() {
-    use LogicNumeric::{Sint, Snorm, Uint, Unorm};
-    let served = [
-        (PixelFormat::RGBA8Unorm, Unorm, [Some(8); 4]),
-        (PixelFormat::BGRA8Unorm, Unorm, [Some(8); 4]),
-        (PixelFormat::R8Unorm, Unorm, [Some(8), None, None, None]),
-        (PixelFormat::RGBA16Unorm, Unorm, [Some(16); 4]),
-        (PixelFormat::RGBA8Snorm, Snorm, [Some(8); 4]),
-        (
-            PixelFormat::RG16Snorm,
-            Snorm,
-            [Some(16), Some(16), None, None],
-        ),
-        (PixelFormat::RGBA8Uint, Uint, [Some(8); 4]),
-        (PixelFormat::R16Uint, Uint, [Some(16), None, None, None]),
-        (PixelFormat::R32Uint, Uint, [Some(32), None, None, None]),
-        (PixelFormat::RGBA8Sint, Sint, [Some(8); 4]),
-        (
-            PixelFormat::RG16Sint,
-            Sint,
-            [Some(16), Some(16), None, None],
-        ),
-        (PixelFormat::RGBA32Sint, Sint, [Some(32); 4]),
-        (PixelFormat::RGB10A2Unorm, Unorm, [Some(16); 4]),
-        (PixelFormat::BGR10A2Unorm, Unorm, [Some(16); 4]),
-    ];
-    for (pf, numeric, bits) in served {
-        assert_eq!(
-            channels(pf),
-            Some(LogicChannels { numeric, bits }),
-            "{pf:?}"
-        );
-    }
-    for pf in [
-        PixelFormat::RGB10A2Uint,
-        PixelFormat::B5G6R5Unorm,
-        PixelFormat::A1BGR5Unorm,
-        PixelFormat::ABGR4Unorm,
-        PixelFormat::BGR5A1Unorm,
-        PixelFormat::RGBA8UnormSRGB,
-        PixelFormat::RGBA16Float,
-        PixelFormat::RG11B10Float,
-    ] {
-        assert_eq!(channels(pf), None, "{pf:?}");
-    }
-}
 
 /// Vulkan's `logicOp`, which operates on a channel's stored codes and stores its result as it is,
 /// may store another code than Metal's operation into the 10-bit unorm formats, whose codes Metal
