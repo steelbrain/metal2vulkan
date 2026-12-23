@@ -1000,6 +1000,7 @@ labels! {
     PlaneCensus = "plane_census",
     PlaneHandleGather = "plane_handle_gather",
     PlaneSegmentBindLocks = "plane_segment_bind_locks",
+    PlannedCopyCause = "planned_copy_cause",
     PointSizeNote = "point_size_note",
     PoolReach = "pool_reach",
     Present = "present",

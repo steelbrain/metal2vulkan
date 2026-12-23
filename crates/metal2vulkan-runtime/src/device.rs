@@ -491,6 +491,10 @@ pub(crate) struct Core {
     /// exists in device test builds alone, and so does its read (`texture::linear_refused`).
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     pub(crate) linear_samples_refused: AtomicBool,
+    /// For the device tests: the linear images `Buffer::texture_copy_cause` and
+    /// `Device::texture_copy_cause` made to read the device's layout (`crate::texture`).
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    pub(crate) fit_images: std::sync::atomic::AtomicU64,
     /// For the device tests: the linear tiling of `R32_UINT` and `R32_SINT` lacks
     /// `VK_FORMAT_FEATURE_2_STORAGE_IMAGE_ATOMIC_BIT`, as a device's may where its optimal tiling
     /// has it. It exists in device test builds alone, and so does its read
@@ -1416,6 +1420,8 @@ impl Device {
             linear_inputs_refused: AtomicBool::new(false),
             #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
             linear_samples_refused: AtomicBool::new(false),
+            #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+            fit_images: std::sync::atomic::AtomicU64::new(0),
             #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
             linear_atomics_dropped: AtomicBool::new(false),
             #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]

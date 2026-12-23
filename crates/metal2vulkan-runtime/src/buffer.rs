@@ -304,15 +304,7 @@ impl Device {
         zero_from: Option<u64>,
         heap: Option<Arc<HeapId>>,
     ) -> Result<Buffer, Error> {
-        if length == 0 {
-            return Err(Error::Refused(Refusal::EmptyBuffer));
-        }
-        if length > MAX_BUFFER_LENGTH {
-            return Err(Error::Refused(Refusal::BufferTooLong {
-                length,
-                max: MAX_BUFFER_LENGTH,
-            }));
-        }
+        check_length(length)?;
         let block = self.core().placed(block, offset, length)?;
         // A block the host does not map (Private, or an imported dma-buf) is zeroed by a GPU fill.
         if block.memory.mapping.is_none() && zero_from.is_some_and(|from| from < length) {
@@ -671,16 +663,38 @@ impl Core {
     /// Err: [`Error::NoSuchBlock`]; [`Refusal::BufferPastBlock`].
     fn placed(&self, block: BlockId, offset: u64, length: u64) -> Result<Arc<Block>, Error> {
         let block = self.claimed(block)?;
-        let block_len = block.memory.len;
-        offset
-            .checked_add(length)
-            .filter(|&end| end <= block_len)
-            .ok_or(Error::Refused(Refusal::BufferPastBlock {
-                offset,
-                length,
-                block_len,
-            }))?;
+        check_place(block.memory.len, offset, length)?;
         Ok(block)
+    }
+}
+
+/// Whether Metal makes a buffer of `length` bytes.
+///
+/// Err: [`Refusal::EmptyBuffer`]; [`Refusal::BufferTooLong`].
+pub(crate) fn check_length(length: u64) -> Result<(), Error> {
+    if length == 0 {
+        return Err(Error::Refused(Refusal::EmptyBuffer));
+    }
+    if length > MAX_BUFFER_LENGTH {
+        return Err(Error::Refused(Refusal::BufferTooLong {
+            length,
+            max: MAX_BUFFER_LENGTH,
+        }));
+    }
+    Ok(())
+}
+
+/// Whether `length` bytes at `offset` lie in a block of `block_len` bytes.
+///
+/// Err: [`Refusal::BufferPastBlock`].
+pub(crate) fn check_place(block_len: u64, offset: u64, length: u64) -> Result<(), Error> {
+    match offset.checked_add(length) {
+        Some(end) if end <= block_len => Ok(()),
+        _ => Err(Error::Refused(Refusal::BufferPastBlock {
+            offset,
+            length,
+            block_len,
+        })),
     }
 }
 

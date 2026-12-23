@@ -198,7 +198,7 @@ pub use surface::{
     PlaneLayout, PlaneSpec, Surface, SurfaceCopy, SurfaceExport, SurfaceForm, SurfaceSpec,
 };
 pub use texture::{
-    HeapRange, Region, RestoreFence, SizeAndAlign, StorageMode, Texture, TextureContentsInfo,
-    TextureDescriptor,
+    HeapRange, PlannedBuffer, PlannedMemory, Region, RestoreFence, SizeAndAlign, StorageMode,
+    Texture, TextureContentsInfo, TextureDescriptor,
 };
 pub use times::{host_time, HOST_DOMAIN};

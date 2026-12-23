@@ -39,7 +39,7 @@
 
 use crate::alias::{Homed, Moved, Placement};
 use crate::arrays::{Owner, ResourceId};
-use crate::buffer::{Buffer, BufferInner, BufferObject};
+use crate::buffer::{check_length, check_place, Buffer, BufferInner, BufferObject};
 use crate::coherence::Point;
 use crate::copy_out;
 use crate::counters::{
@@ -2423,6 +2423,65 @@ impl Device {
         Ok(answer.unwrap_or(16))
     }
 
+    /// No Metal counterpart, as Metal makes every texture over a buffer in place:
+    /// [`Buffer::texture_copy_cause`] of a buffer that is not made, over memory the runtime does not
+    /// hold (`buffer`): whether [`Buffer::new_texture`] of `descriptor` at `offset`, rows
+    /// `bytes_per_row` apart, over that buffer would make the texture in place, `None`, or the
+    /// cause its copies would count under and [`Buffer::new_texture_in_place`] refuse it for. So a
+    /// caller asks before it imports memory for a texture. One code decides both calls' answers. It
+    /// imports, binds and records nothing; it makes and destroys unbound linear images, one, or up
+    /// to two more while none lies in place, and none where the kind of memory or a query decides.
+    ///
+    /// The one kind of memory it answers for is an import of host memory
+    /// ([`PlannedMemory::HostMemory`]). The buffer is a Shared one ([`Device::new_buffer`]), or a
+    /// Managed one where [`Device::has_unified_memory`] is true; a Managed buffer with a device copy
+    /// lies in the runtime's own memory, which the call does not answer for. The descriptor's
+    /// storage mode is not read, as the texture takes its buffer's.
+    ///
+    /// What each cause depends on, so that a caller may keep an answer; the descriptor is its pixel
+    /// format, usage, width, height and swizzle:
+    /// - [`OverCause::HostMemory`], [`OverCause::LinearFeatures`] and [`OverCause::ViewStorage`]:
+    ///   the descriptor alone; on a device without unified memory every descriptor is `HostMemory`.
+    /// - [`OverCause::Pitch`]: the descriptor and `bytes_per_row`; no offset and no length. Where the
+    ///   device lays the image at another pitch without an optional usage of the runtime's own than
+    ///   with it, another place may still take the image with it.
+    /// - [`OverCause::RenderReach`]: the descriptor, `bytes_per_row` and the buffer's length less
+    ///   `offset`; neither the buffer's offset in its block nor the block's length. It is a render
+    ///   target's alone (Metal's unknown usage included), whose image's bytes pass its height of
+    ///   rows or the buffer's bytes from `offset` on: from a height of rows on, more bytes change
+    ///   nothing, and a refusal holds for every fewer.
+    /// - [`OverCause::Alignment`]: the descriptor and the buffer's offset plus `offset`, modulo the
+    ///   image's memory alignment; no length.
+    /// - [`OverCause::ImageMemory`]: the descriptor, the buffer's offset plus `offset`, and the
+    ///   block's length.
+    ///
+    /// The first that holds, in that order, is the answer. No other cause comes back.
+    ///
+    /// After `None`, [`Buffer::new_texture_in_place`] over the import still refuses for one cause,
+    /// [`OverCause::ImageMemory`], where the driver offers that pointer no memory type the image
+    /// takes though it may offer another pointer one: the answer takes every type an import of that
+    /// length may have. The import itself may fail (its pointer's alignment, or the driver's
+    /// refusal of those pages), and so may the make, for want of memory or as
+    /// [`Buffer::new_texture_in_place_fenced`] says of its restore.
+    ///
+    /// Err: as [`Device::import_host_memory`] of the length; as [`Device::new_buffer`] of the
+    /// buffer's range; as [`Buffer::new_texture`] of the descriptor and the rows, but for its
+    /// index's refusals.
+    pub fn texture_copy_cause(
+        &self,
+        buffer: PlannedBuffer,
+        descriptor: &TextureDescriptor,
+        offset: u64,
+        bytes_per_row: u64,
+    ) -> Result<Option<OverCause>, Error> {
+        let ground = Ground::planned(self.core(), buffer)?;
+        let d = TextureDescriptor {
+            storage_mode: StorageMode::Shared,
+            ..*descriptor
+        };
+        self.over_cause(&d, &ground, (offset, bytes_per_row))
+    }
+
     /// For the device tests: the memory alignment of the device's linear image of `d`, `None`
     /// where it makes none.
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
@@ -2867,35 +2926,31 @@ impl Device {
         })
     }
 
-    /// The cause a texture of `d` over `buffer` at `offset`, rows `bytes_per_row` apart, would
-    /// count its copies under, as [`texture`](Self::texture) decides it: its checks
-    /// ([`check_over`]), then its linear image's fit, of the plan with the feedback usage and, where
-    /// that does not fit, without it ([`in_place_fit`]); `None` where it lies in place.
+    /// The cause a texture of `d` over the buffer of `ground` at `offset`, rows `bytes_per_row`
+    /// apart, would count its copies under, as [`texture`](Self::texture) decides it: its checks
+    /// ([`check_over`]), then its linear image's fit, of the plan with its optional usages and,
+    /// where that does not fit, without them ([`fit_linear`], [`in_place_fit`]); `None` where it
+    /// lies in place, and for a texture buffer, its descriptor unchecked but for its format.
     fn over_cause(
         &self,
         d: &TextureDescriptor,
-        buffer: &Buffer,
-        offset: u64,
-        bytes_per_row: u64,
+        ground: &Ground,
+        rows: (u64, u64),
     ) -> Result<Option<OverCause>, Error> {
+        over_format(d)?;
+        if d.texture_type == TextureType::TextureBuffer {
+            return Ok(None);
+        }
         let (shape, mut plan, usage) = self.prepare(d)?;
         let core = self.core();
-        let laid = match check_over(core, d, &shape, &mut plan, buffer, offset, bytes_per_row)? {
+        let laid = match check_over(core, d, &shape, &mut plan, ground, rows)? {
             Ok(laid) => laid,
             Err(cause) => return Ok(Some(cause)),
         };
-        let over = over_bind(
-            core,
-            d,
-            usage,
-            &plan,
-            buffer,
-            (offset, bytes_per_row),
-            Some(laid),
-        );
+        let over = over_bind(d, usage, &plan, ground, rows, laid);
         let fit = fit_linear(&mut plan, over.bind, |plan, bind| {
             // SAFETY: the device is live, and `plan` was checked against its image format query;
-            // the buffer's block is the device's.
+            // no image is bound.
             unsafe { in_place_fit(core, d, &shape, plan, bind) }
         });
         match fit {
@@ -3012,15 +3067,16 @@ impl Device {
                             mipmap_level_count: 1,
                             ..d
                         };
-                        over_rows(&first, &plan, buffer, *offset, *bytes_per_row)?;
+                        let ground = Ground::of(core, buffer);
+                        over_rows(&first, &plan, &ground, (*offset, *bytes_per_row))?;
                         if d.mipmap_level_count > 1 {
                             tiled_levels(core, &d, &plan)?;
                         }
                         Form::Tiled
                     }
                     Unplaced::Copy | Unplaced::Refuse => {
-                        let (at, pitch) = (*offset, *bytes_per_row);
-                        let checked = check_over(core, &d, &shape, &mut plan, buffer, at, pitch)?;
+                        let (ground, rows) = (Ground::of(core, buffer), (*offset, *bytes_per_row));
+                        let checked = check_over(core, &d, &shape, &mut plan, &ground, rows)?;
                         if let (Err(cause), Unplaced::Refuse) = (checked, unplaced) {
                             return Err(Error::Refused(Refusal::TextureNotInPlace { cause }));
                         }
@@ -3052,9 +3108,9 @@ impl Device {
         // explicit `DRM_FORMAT_MOD_LINEAR` image, the bytes from there its move home acquires.
         let mut acquired = None;
         let mut span = None;
-        let (bind, mut block) = match source {
-            Source::Plain => (Bind::Pooled, None),
-            Source::Heap(block, heap, offset) => {
+        let (bind, mut block) = match (source, laid) {
+            (Source::Plain, _) => (Bind::Pooled, None),
+            (Source::Heap(block, heap, offset), _) => {
                 // Its writes change the block's bytes unseen by the copies over buffers
                 // (`crate::over::PrivateOvers`).
                 block.unseen_writers.store(true, Ordering::Relaxed);
@@ -3078,24 +3134,12 @@ impl Device {
             // An image of its own in device memory (`heap_source`): a Shared heap's on a device
             // without unified memory, a memoryless one's in any heap; the texture holds the heap's
             // block, as one in it does.
-            Source::HeapOwn(block, _) => (Bind::Pooled, Some(Under::Heap { block, at: None })),
-            Source::Over(..)
-                if named
-                    .as_ref()
-                    .is_some_and(|n| matches!(n.form, Form::Copied(_) | Form::Tiled)) =>
-            {
-                (Bind::Pooled, None)
-            }
-            Source::Over(buffer, offset, bytes_per_row, _) => {
-                let over = over_bind(
-                    core,
-                    &d,
-                    usage,
-                    &plan,
-                    buffer,
-                    (offset, bytes_per_row),
-                    laid,
-                );
+            (Source::HeapOwn(block, _), _) => (Bind::Pooled, Some(Under::Heap { block, at: None })),
+            // The counted copy, or a tiled texture.
+            (Source::Over(..), None) => (Bind::Pooled, None),
+            (Source::Over(buffer, offset, bytes_per_row, _), Some(laid)) => {
+                let ground = Ground::of(core, buffer);
+                let over = over_bind(&d, usage, &plan, &ground, (offset, bytes_per_row), laid);
                 // The host reaches the image's memory too: general, from preinitialized, the
                 // layout of bytes the host wrote. Over an import the image is made with the
                 // import's handle, so undefined (`VUID-VkImageCreateInfo-pNext-01443`), and its
@@ -3163,7 +3207,7 @@ impl Device {
             offset,
             size: span.unwrap_or(bytes),
             keep: match (laid, &named) {
-                (Some(Laid::HostMemory { .. }), Some(named)) => Keep::Restore {
+                (Some(Laid::HostMemory), Some(named)) => Keep::Restore {
                     scratch: Mutex::new(None),
                     kind: OverCopyKind {
                         cause: OverCause::HostMemoryRestore,
@@ -4081,9 +4125,9 @@ fn slices(d: &TextureDescriptor) -> u32 {
     }
 }
 
-/// Checks a texture over `buffer` at `offset`, rows `bytes_per_row` apart: rows a whole number of
-/// texels apart and at least a row, an offset a whole number of texels in, and every texel
-/// inside the buffer; and that the runtime makes it: 2D of one level, sample and slice, of a color
+/// Checks a texture over the buffer of `ground` at `rows`, its offset and the bytes its rows lie
+/// apart: rows a whole number of texels apart and at least a row, an offset a whole number of
+/// texels in, and every texel inside the buffer; and that the runtime makes it: 2D of one level, sample and slice, of a color
 /// format of one texel an element, its first texel a whole number of texels into the bytes
 /// shaders reach. Where the device's linear image may hold it in place, the memory it lies in is
 /// the answer: memory that did not spill, of a block of the runtime's own or a dma-buf's one
@@ -4099,53 +4143,15 @@ fn check_over(
     d: &TextureDescriptor,
     shape: &Shape,
     plan: &mut Plan,
-    buffer: &Buffer,
-    offset: u64,
-    bytes_per_row: u64,
+    ground: &Ground,
+    rows: (u64, u64),
 ) -> Result<Result<Laid, OverCause>, Error> {
-    over_rows(d, plan, buffer, offset, bytes_per_row)?;
-    let (block, copy) = buffer.held();
-    // An image bound in imported memory is made for the import's handle
-    // (VUID-vkBindImageMemory-memory-02989), so in the undefined layout
-    // (VUID-VkImageCreateInfo-pNext-01443), whose move keeps no bytes. Over a dma-buf's one
-    // import, in place: the move home acquires the bytes from the foreign queue family, which
-    // Vulkan's external resource sharing keeps ("To make the contents of the underlying memory
-    // accessible in the destination instance or API, applications must ... Acquire exclusive
-    // ownership"). Over host memory, in place too on an integrated or CPU device (rule 2's
-    // unified-memory query, Vulkan's device type), restored: Vulkan shares that memory's ownership
-    // with the host ("Importing memory from a host pointer shares ownership of the memory between
-    // the host and the Vulkan implementation"), whose accesses are host accesses, never a release
-    // that an acquire could match, so the move home comes between a save of the bytes and their
-    // write-back, one counted pair in the texture's life, run inside the make (`Image::homing`,
-    // `Device::texture`). On a discrete or virtual device, the copy at each use: its shaders would
-    // read the host's memory across the device's link at each use, slower than the copy (the
-    // crate's README, known gaps of memory blocks). Over several dma-bufs, the copy: the block's
-    // buffer is sparse, bound to many imports. Over an exported block, the copy too: its memory is
-    // dedicated to its buffer, and no image is bound in it (VUID-vkBindImageMemory-memory-10926).
-    let base = match (copy, block.memory.own) {
-        (Some(_), _) | (None, None) => Laid::Own,
-        (
-            None,
-            Some(Own::Import {
-                handle: ImportHandle::DmaBuf,
-                memory_type,
-                ..
-            }),
-        ) if core.exports.foreign => Laid::DmaBuf {
-            memory_type,
-            explicit: false,
-        },
-        (
-            None,
-            Some(Own::Import {
-                handle: ImportHandle::HostMemory,
-                memory_type,
-                ..
-            }),
-        ) if core.unified_memory() => Laid::HostMemory { memory_type },
-        (None, Some(own)) => return Ok(Err(memory_cause(own))),
+    over_rows(d, plan, ground, rows)?;
+    let base = match ground.kind {
+        Ok(laid) => laid,
+        Err(cause) => return Ok(Err(cause)),
     };
-    let spilled = copy.is_none() && block.memory.spilled();
+    let spilled = ground.spilled;
     let fits = |max: Option<vk::Extent3D>| {
         max.is_some_and(|max| d.width <= max.width && d.height <= max.height)
     };
@@ -4170,15 +4176,8 @@ fn check_over(
     // before the copy, for the plan and for its plain form alike.
     let route = |plan: &Plan| {
         let (extent, features) = held(plan, base);
-        if let Laid::DmaBuf {
-            memory_type,
-            explicit: false,
-        } = base
-        {
-            let explicit = Laid::DmaBuf {
-                memory_type,
-                explicit: true,
-            };
+        if let Laid::DmaBuf { explicit: false } = base {
+            let explicit = Laid::DmaBuf { explicit: true };
             let modifiers = core.exports.modifiers;
             if !(extent && features) && modifiers && held(plan, explicit) == (true, true) {
                 return (explicit, true, true);
@@ -4190,7 +4189,7 @@ fn check_over(
     // (`memory::Block::dma_buf`), which a block whose import found no fd to spare holds none of
     // ([`OverCause::Allocations`]).
     let spent =
-        |laid: Laid| matches!(laid, Laid::DmaBuf { explicit: true, .. }) && !holds_dma_buf(block);
+        |laid: Laid| matches!(laid, Laid::DmaBuf { explicit: true }) && ground.dma_buf.is_none();
     let (laid, extent, features) = route(plan);
     let (linear, _) = tiling_features(core, laid, plan.format);
     // An extended plan whose in-place image the device makes plain but not extended (its linear
@@ -4249,7 +4248,7 @@ fn check_over(
         // An import's linear image is asked of its external query for the handle.
         Err(match laid {
             Laid::DmaBuf { .. } => OverCause::DmaBuf,
-            Laid::HostMemory { .. } => OverCause::HostMemory,
+            Laid::HostMemory => OverCause::HostMemory,
             Laid::Own => OverCause::Linear,
         })
     } else if !features {
@@ -4306,9 +4305,8 @@ fn tiled_levels(core: &Core, d: &TextureDescriptor, plan: &Plan) -> Result<(), E
 fn over_rows(
     d: &TextureDescriptor,
     plan: &Plan,
-    buffer: &Buffer,
-    offset: u64,
-    bytes_per_row: u64,
+    ground: &Ground,
+    (offset, bytes_per_row): (u64, u64),
 ) -> Result<u64, Error> {
     let gap = || {
         Error::Unsupported(Gap::TextureOverBuffer {
@@ -4324,16 +4322,16 @@ fn over_rows(
     let laid = bytes_per_row.is_multiple_of(texel)
         && bytes_per_row >= row
         && offset.is_multiple_of(texel)
-        && end.is_some_and(|end| end <= buffer.length());
+        && end.is_some_and(|end| end <= ground.length);
     if !laid {
         return Err(Error::Refused(Refusal::BufferTextureLayout {
             offset,
             bytes_per_row,
-            len: buffer.length(),
+            len: ground.length,
         }));
     }
     // The copy's offset in the bytes shaders reach is a whole number of texels.
-    if !(buffer.device_range().1 + offset).is_multiple_of(texel) {
+    if !(ground.base + ground.at + offset).is_multiple_of(texel) {
         return Err(gap());
     }
     Ok(texel)
@@ -4399,49 +4397,166 @@ pub(crate) fn over_imported(texture: &Texture) -> bool {
     matches!(texture.object().imaged().backing, Backing::OverImport(_))
 }
 
-/// Why a texture over a buffer in `own`'s memory, which no in-place image takes
-/// ([`check_over`]), is the counted copy: the import's or export's kind.
-fn memory_cause(own: Own) -> OverCause {
+/// The memory a texture lies in place in over an import by `handle`, or why it does not.
+///
+/// An image bound in imported memory is made for the import's handle
+/// (VUID-vkBindImageMemory-memory-02989), so in the undefined layout
+/// (VUID-VkImageCreateInfo-pNext-01443), whose move keeps no bytes. Over a dma-buf's one
+/// import, in place: the move home acquires the bytes from the foreign queue family, which
+/// Vulkan's external resource sharing keeps ("To make the contents of the underlying memory
+/// accessible in the destination instance or API, applications must ... Acquire exclusive
+/// ownership"). Over host memory, in place too on an integrated or CPU device (rule 2's
+/// unified-memory query, Vulkan's device type), restored: Vulkan shares that memory's ownership
+/// with the host ("Importing memory from a host pointer shares ownership of the memory between
+/// the host and the Vulkan implementation"), whose accesses are host accesses, never a release
+/// that an acquire could match, so the move home comes between a save of the bytes and their
+/// write-back, one counted pair in the texture's life, run inside the make ([`Image::homing`],
+/// [`Device::texture`]). On a discrete or virtual device, the copy at each use: its shaders would
+/// read the host's memory across the device's link at each use, slower than the copy (the
+/// crate's README, known gaps of memory blocks). Over several dma-bufs, the copy: the block's
+/// buffer is sparse, bound to many imports.
+fn import_laid(core: &Core, handle: ImportHandle) -> Result<Laid, OverCause> {
+    match handle {
+        ImportHandle::HostMemory if core.unified_memory() => Ok(Laid::HostMemory),
+        ImportHandle::HostMemory => Err(OverCause::HostMemory),
+        ImportHandle::DmaBuf if core.exports.foreign => Ok(Laid::DmaBuf { explicit: false }),
+        // On a device without the foreign queue family.
+        ImportHandle::DmaBuf => Err(OverCause::DmaBuf),
+        ImportHandle::DmaBufs => Err(OverCause::DmaBufs),
+        // A Direct3D 11 texture's import is dedicated to its image.
+        ImportHandle::D3d11Texture => Err(OverCause::Dedicated),
+    }
+}
+
+/// The memory a texture lies in place in over a buffer in `own`'s memory, or why it is the counted
+/// copy there: an import's ([`import_laid`]), or the export's kind.
+fn own_laid(core: &Core, own: Own) -> Result<Laid, OverCause> {
     match own {
-        Own::Import { handle, .. } => match handle {
-            // On a discrete or virtual device: in place only on an integrated or CPU one
-            // (`check_over`).
-            ImportHandle::HostMemory => OverCause::HostMemory,
-            // On a device without the foreign queue family.
-            ImportHandle::DmaBuf => OverCause::DmaBuf,
-            ImportHandle::DmaBufs => OverCause::DmaBufs,
-            // A Direct3D 11 texture's import is dedicated to its image.
-            ImportHandle::D3d11Texture => OverCause::Dedicated,
-        },
+        Own::Import { handle, .. } => import_laid(core, handle),
         #[cfg(unix)]
-        Own::Sparse { .. } | Own::Chunk => OverCause::DmaBufs,
-        Own::Export { .. } => OverCause::Dedicated,
-        Own::Surface { .. } => OverCause::Surface,
+        Own::Sparse { .. } | Own::Chunk => Err(OverCause::DmaBufs),
+        // Its memory is dedicated to its buffer, and no image is bound in it
+        // (VUID-vkBindImageMemory-memory-10926).
+        Own::Export { .. } => Err(OverCause::Dedicated),
+        Own::Surface { .. } => Err(OverCause::Surface),
     }
 }
 
-/// Whether `block` holds its dma-buf's fd, from which a texture over it as an explicit
-/// `DRM_FORMAT_MOD_LINEAR` image makes its own import (`memory::Block::dma_buf`).
-fn holds_dma_buf(block: &memory::Block) -> bool {
-    #[cfg(unix)]
-    return block.dma_buf.is_some();
-    #[cfg(not(unix))]
-    {
-        let _ = block;
-        false
-    }
-}
-
-/// The raw fd `buffer`'s block holds of its dma-buf ([`holds_dma_buf`]); `None` where it holds
-/// none.
-fn dma_buf_fd(buffer: &Buffer) -> Option<i32> {
-    let (block, _) = buffer.held();
+/// The raw fd `block` holds of its dma-buf, from which a texture over it as an explicit
+/// `DRM_FORMAT_MOD_LINEAR` image makes its own import (`memory::Block::dma_buf`); `None` where it
+/// holds none.
+fn dma_buf_fd(block: &memory::Block) -> Option<i32> {
     #[cfg(unix)]
     return (block.dma_buf.as_ref()).map(std::os::fd::AsRawFd::as_raw_fd);
     #[cfg(not(unix))]
     {
         let _ = block;
         None
+    }
+}
+
+/// No Metal counterpart, as Metal makes every texture over a buffer in place: a buffer that is not
+/// made, over memory the runtime does not hold, for [`Device::texture_copy_cause`]: `length` bytes
+/// at `offset` in the block `memory` would be, as [`Device::new_buffer`] takes both.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PlannedBuffer {
+    /// The memory its block would be.
+    pub memory: PlannedMemory,
+    /// Its offset in that block, in bytes.
+    pub offset: u64,
+    /// Its length, in bytes.
+    pub length: u64,
+}
+
+/// No Metal counterpart: the memory of a [`PlannedBuffer`]'s block, by its kind. A kind is here
+/// where the answer needs nothing of the memory but its length. A block of the runtime's own is
+/// not: its place in its allocation is known once it is taken. Nor is a dma-buf: its memory type
+/// comes from its fd.
+#[non_exhaustive]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PlannedMemory {
+    /// An import of host memory ([`Device::import_host_memory`]).
+    HostMemory {
+        /// The bytes imported, as that call takes them.
+        len: u64,
+    },
+}
+
+/// What the decision whether a texture over a buffer lies in place reads of the buffer
+/// ([`check_over`], [`over_bind`]): a made one's ([`Ground::of`]), or a planned one's
+/// ([`Ground::planned`]).
+#[derive(Clone, Copy)]
+struct Ground {
+    /// The buffer's length.
+    length: u64,
+    /// The memory a texture over the buffer lies in place in, or why that memory takes none.
+    kind: Result<Laid, OverCause>,
+    /// Whether the bytes shaders reach are a block that spilled.
+    spilled: bool,
+    /// The allocation of the bytes shaders reach, and its buffer: null for a planned buffer.
+    memory: vk::DeviceMemory,
+    buffer: vk::Buffer,
+    /// The block's offset in the allocation, and the bytes' offset in the block.
+    base: u64,
+    at: u64,
+    /// The block's bytes.
+    bytes: u64,
+    /// The allocation's memory type, as one bit; for a planned buffer, each it may take.
+    memory_types: u32,
+    /// The fd the block holds of its dma-buf ([`dma_buf_fd`]).
+    dma_buf: Option<i32>,
+}
+
+impl Ground {
+    /// Of `buffer`, in the bytes shaders reach: a Managed buffer's device copy where it has one.
+    fn of(core: &Core, buffer: &Buffer) -> Ground {
+        let (block, copy) = buffer.held();
+        let (memory, class, at) = match copy {
+            Some(copy) => (copy.memory(), MemoryClass::Private, copy.offset()),
+            None => (&block.memory, block.memory.class, buffer.offset()),
+        };
+        let own = block.memory.own.filter(|_| copy.is_none());
+        let memory_type = match own {
+            Some(Own::Import { memory_type, .. }) => memory_type,
+            _ => core.memory_type(class),
+        };
+        let (range, _) = memory.range(at);
+        Ground {
+            length: buffer.length(),
+            kind: own.map_or(Ok(Laid::Own), |own| own_laid(core, own)),
+            spilled: copy.is_none() && memory.spilled(),
+            memory: memory.device_memory(),
+            buffer: range,
+            base: memory.base(),
+            at,
+            bytes: memory.bytes(),
+            memory_types: 1 << memory_type,
+            dma_buf: dma_buf_fd(block),
+        }
+    }
+
+    /// Of `planned`, as [`Ground::of`] of the buffer once it is made, but that its memory type is
+    /// each one its import may take ([`crate::import::host_types`]): an import's block starts at
+    /// its allocation's first byte, and never spills.
+    ///
+    /// Err: the import's of its length, and [`Device::new_buffer`]'s of the range.
+    fn planned(core: &Core, planned: PlannedBuffer) -> Result<Ground, Error> {
+        let PlannedMemory::HostMemory { len } = planned.memory;
+        let memory_types = crate::import::host_types(core, len)?;
+        check_length(planned.length)?;
+        check_place(len, planned.offset, planned.length)?;
+        Ok(Ground {
+            length: planned.length,
+            kind: import_laid(core, ImportHandle::HostMemory),
+            spilled: false,
+            memory: vk::DeviceMemory::null(),
+            buffer: vk::Buffer::null(),
+            base: 0,
+            at: planned.offset,
+            bytes: len,
+            memory_types,
+            dma_buf: None,
+        })
     }
 }
 
@@ -4457,7 +4572,7 @@ fn tiling_features(
 ) -> (vk::FormatFeatureFlags2, vk::FormatFeatureFlags2) {
     let (linear, optimal) = core.format_features(format);
     match laid {
-        Laid::DmaBuf { explicit: true, .. } => (
+        Laid::DmaBuf { explicit: true } => (
             crate::surface::mod_linear_features(core, format).unwrap_or_default(),
             optimal,
         ),
@@ -4472,7 +4587,7 @@ fn tiling_features(
 /// is always bound in an import of its own, dedicated to it, so an answer of dedicated only is no
 /// bar.
 fn laid_extent(core: &Core, shape: &Shape, plan: &Plan, laid: Laid) -> Option<vk::Extent3D> {
-    let Laid::DmaBuf { explicit: true, .. } = laid else {
+    let Laid::DmaBuf { explicit: true } = laid else {
         return linear_extent(core, shape, plan, laid.handle());
     };
     // The device tests' stand-ins, as for the linear image ([`linear_extent`]).
@@ -4524,18 +4639,17 @@ enum Laid {
     /// A block of the runtime's own, or a Managed buffer's device copy: the image is made
     /// preinitialized, and its move home keeps the bytes.
     Own,
-    /// A dma-buf's one import (`Device::import_dma_buf`, on Unix), in its memory type: the image
-    /// is made for the dma-buf, undefined, and its move home acquires the bytes from the foreign
-    /// queue family, from the general layout ([`Image::homing`]). `explicit`: the image is an
+    /// A dma-buf's one import (`Device::import_dma_buf`, on Unix): the image is made for the
+    /// dma-buf, undefined, and its move home acquires the bytes from the foreign queue family, from the general layout ([`Image::homing`]). `explicit`: the image is an
     /// explicit `DRM_FORMAT_MOD_LINEAR` one, its one plane at the texture's place in the dma-buf
     /// at its pitch, bound at the start of the texture's own import of the dma-buf, where the
     /// device makes no linear image for the dma-buf that binds in its import
     /// ([`check_over`]); else a linear image bound in the import.
-    DmaBuf { memory_type: u32, explicit: bool },
-    /// Host memory's import (`Device::import_host_memory`), in its memory type: the image is made
-    /// for host memory's handle, undefined, and its move home comes between a save of the bytes
+    DmaBuf { explicit: bool },
+    /// Host memory's import (`Device::import_host_memory`): the image is made for host memory's
+    /// handle, undefined, and its move home comes between a save of the bytes
     /// under it and their write-back ([`Image::homing`]).
-    HostMemory { memory_type: u32 },
+    HostMemory,
 }
 
 impl Laid {
@@ -4544,7 +4658,7 @@ impl Laid {
         match self {
             Laid::Own => None,
             Laid::DmaBuf { .. } => Some(vk::ExternalMemoryHandleTypeFlags::DMA_BUF_EXT),
-            Laid::HostMemory { .. } => Some(vk::ExternalMemoryHandleTypeFlags::HOST_ALLOCATION_EXT),
+            Laid::HostMemory => Some(vk::ExternalMemoryHandleTypeFlags::HOST_ALLOCATION_EXT),
         }
     }
 }
@@ -6252,7 +6366,7 @@ unsafe fn unfit(
 ) -> Option<OverCause> {
     let Bind::InPlace {
         base,
-        memory_type,
+        memory_types,
         block_len,
         at,
         bytes_per_row,
@@ -6270,7 +6384,7 @@ unsafe fn unfit(
     // SAFETY: the caller's contract.
     let layout = unsafe { device.get_image_subresource_layout(image, color) };
     let memory_fits = !own
-        && requirements.memory_type_bits & (1 << memory_type) != 0
+        && requirements.memory_type_bits & memory_types != 0
         && at
             .checked_add(requirements.size)
             .is_some_and(|end| end <= block_len);
@@ -6320,6 +6434,8 @@ unsafe fn in_place_fit(
         handle,
         &mut external,
     );
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    core.fit_images.fetch_add(1, Ordering::Relaxed);
     // SAFETY: the caller's contract: the device makes such an image.
     let image =
         unsafe { device.create_image(&info, None) }.map_err(Error::vulkan("vkCreateImage"))?;
@@ -6667,8 +6783,8 @@ fn dma_buf_types(core: &Core, fd: i32) -> Result<u32, Error> {
 
 /// The explicit `DRM_FORMAT_MOD_LINEAR` image `image`'s own import of the dma-buf `fd` names, of
 /// the dma-buf import's `len` bytes, dedicated to the image, with the block's import's allocate
-/// flags ([`memory::payload_flags`]), in `memory_type` where the fd's query and the image take it,
-/// else the first type both take: the dma-buf's pages, imported once more, counted in the over
+/// flags ([`memory::payload_flags`]), in one of `memory_types` where the fd's query and the image
+/// take it, else the first type both take: the dma-buf's pages, imported once more, counted in the over
 /// imports and blocks gauges and in no bytes gauge (the block's import counts them). The import
 /// takes a duplicate of `fd` ([`crate::import::duplicate`]), which Vulkan owns once it succeeds;
 /// where it fails, the duplicate is closed where its number still names the dma-buf, as
@@ -6689,7 +6805,7 @@ unsafe fn explicit_import(
     image: vk::Image,
     fd: i32,
     len: u64,
-    memory_type: u32,
+    memory_types: u32,
     requirements: &vk::MemoryRequirements,
 ) -> Result<vk::DeviceMemory, Unmade> {
     #[cfg(unix)]
@@ -6699,10 +6815,10 @@ unsafe fn explicit_import(
             return Err(Unmade::Unfit(OverCause::ImageMemory));
         }
         let bits = dma_buf_types(core, fd)? & requirements.memory_type_bits;
-        let index = match bits & (1 << memory_type) {
+        let index = match bits & memory_types {
             _ if bits == 0 => return Err(Unmade::Unfit(OverCause::ImageMemory)),
             0 => bits.trailing_zeros(),
-            _ => memory_type,
+            taken => taken.trailing_zeros(),
         };
         // The over imports' bound, risen to before the import and fallen again where it fails.
         let counters = &core.counters;
@@ -6756,7 +6872,7 @@ unsafe fn explicit_import(
     }
     #[cfg(not(unix))]
     {
-        let _ = (core, image, fd, len, memory_type, requirements);
+        let _ = (core, image, fd, len, memory_types, requirements);
         Err(Unmade::Unfit(OverCause::DmaBuf))
     }
 }
@@ -6812,49 +6928,35 @@ struct OverBind {
     span: Option<u64>,
 }
 
-/// Where a texture of `d` and `usage` over `buffer` at `offset`, rows `bytes_per_row` apart, lies
-/// in place in the memory `laid` names ([`check_over`]): its linear image's [`Bind::InPlace`] in
-/// the bytes shaders reach, a Managed buffer's device copy where it has one, in the memory type
-/// of their memory, or the import's type and for its handle over a dma-buf's import.
+/// Where a texture of `d` and `usage` over the buffer of `ground` at `offset`, rows
+/// `bytes_per_row` apart, lies in place in the memory `laid` names ([`check_over`]): its linear
+/// image's [`Bind::InPlace`] in the bytes shaders reach, for the import's handle over an import.
 fn over_bind(
-    core: &Core,
     d: &TextureDescriptor,
     usage: TextureUsage,
     plan: &Plan,
-    buffer: &Buffer,
+    ground: &Ground,
     (offset, bytes_per_row): (u64, u64),
-    laid: Option<Laid>,
+    laid: Laid,
 ) -> OverBind {
-    let (memory, class, at) = match buffer.held() {
-        (_, Some(copy)) => (copy.memory(), MemoryClass::Private, copy.offset()),
-        (block, None) => (&block.memory, block.memory.class, buffer.offset()),
-    };
-    let (memory_type, handle, acquired) = match laid {
-        Some(laid @ (Laid::DmaBuf { memory_type, .. } | Laid::HostMemory { memory_type })) => {
-            (memory_type, laid.handle(), Some(memory.range(at + offset)))
-        }
-        _ => (core.memory_type(class), None, None),
-    };
+    let at = ground.at + offset;
     let rows = u64::from(d.height) * bytes_per_row;
-    let reach = render_reach(rows, buffer.length() - offset);
-    let dma_buf = match laid {
-        Some(Laid::DmaBuf { explicit: true, .. }) => dma_buf_fd(buffer),
-        _ => None,
-    };
+    let reach = render_reach(rows, ground.length - offset);
+    let dma_buf = (ground.dma_buf).filter(|_| matches!(laid, Laid::DmaBuf { explicit: true }));
     OverBind {
         bind: Bind::InPlace {
-            memory: memory.device_memory(),
-            base: memory.base(),
-            memory_type,
-            handle,
-            block_len: memory.bytes(),
-            at: at + offset,
+            memory: ground.memory,
+            base: ground.base,
+            memory_types: ground.memory_types,
+            handle: laid.handle(),
+            block_len: ground.bytes,
+            at,
             bytes_per_row,
             reach: (usage.contains(TextureUsage::RENDER_TARGET) || plan.linear_resolves)
                 .then_some(reach),
             dma_buf,
         },
-        acquired,
+        acquired: (laid.handle()).map(|_| (ground.buffer, ground.base + at)),
         span: dma_buf.map(|_| reach),
     }
 }
@@ -6905,9 +7007,9 @@ enum Bind {
     /// Dedicated `LAZILY_ALLOCATED` allocation for a transient `Memoryless` attachment.
     Transient,
     /// A linear image, made preinitialized (made undefined for the import `handle`, where the
-    /// memory is an import's), at `at` in a block at `base` in the allocation `memory`, of type
-    /// `memory_type` and of `block_len` bytes, where the device lays its rows `bytes_per_row`
-    /// apart from there. An attachment's backing must end within `reach` bytes of
+    /// memory is an import's), at `at` in a block at `base` in the allocation `memory`, of a type
+    /// of `memory_types`, one bit each, and of `block_len` bytes, where the device lays its rows
+    /// `bytes_per_row` apart from there. An attachment's backing must end within `reach` bytes of
     /// there ([`in_reach`]). Over a dma-buf's one import, where `dma_buf` names the fd its block
     /// holds of the dma-buf (`memory::Block::dma_buf`), an explicit `DRM_FORMAT_MOD_LINEAR` image
     /// instead, its one plane at `base + at` at `bytes_per_row`, bound at the start of an import
@@ -6915,7 +7017,7 @@ enum Bind {
     InPlace {
         memory: vk::DeviceMemory,
         base: u64,
-        memory_type: u32,
+        memory_types: u32,
         handle: Option<vk::ExternalMemoryHandleTypeFlags>,
         block_len: u64,
         at: u64,
@@ -7124,7 +7226,7 @@ impl Made {
         let (backing, memory, offset) = if let Bind::InPlace {
             dma_buf: Some(fd),
             block_len,
-            memory_type,
+            memory_types,
             ..
         } = bind
         {
@@ -7133,8 +7235,9 @@ impl Made {
             }
             // SAFETY: the image is the device's, unbound, made for the dma-buf's handle; the
             // block that holds `fd` lives while the texture is made (its buffer holds it).
-            let memory =
-                unsafe { explicit_import(core, image, fd, block_len, memory_type, &requirements) }?;
+            let memory = unsafe {
+                explicit_import(core, image, fd, block_len, memory_types, &requirements)
+            }?;
             (Backing::OverImport(memory), memory, 0)
         } else if let Bind::InPlace {
             memory, base, at, ..
@@ -11351,7 +11454,8 @@ impl Buffer {
     /// (`MTLTextureTypeTextureBuffer`), a view of the buffer's bytes, is never copied, and is
     /// made as `new_texture` makes it. Metal makes every texture over a buffer in place; a
     /// consumer that keeps a texture of its own where the runtime would copy asks with this call,
-    /// and asks [`Buffer::texture_copy_cause`] for the same answer without making a texture.
+    /// and asks [`Buffer::texture_copy_cause`] for the same answer without making a texture, or
+    /// [`Device::texture_copy_cause`] before it imports the buffer's memory.
     ///
     /// `index` is the texture's own, given exactly where shaders reach it, as `new_texture` takes
     /// it; or `None`, for any usage, where shaders reach the texture through its views alone, as
@@ -11811,31 +11915,51 @@ impl Buffer {
     /// buffer makes the texture in place, answered as `new_texture` decides it: `None` where it
     /// does, else the cause its copies count under ([`OverCause`], one of
     /// [`Metrics::over_copies`](crate::Metrics::over_copies)'s causes), from the device's queries
-    /// and its layout. The call makes and destroys one unbound linear image to read the device's
-    /// layout (two, where the first, made for a draw's reads through the attachment feedback loop,
-    /// does not lie in place), the image `new_texture` would bind, or over a dma-buf's import the
-    /// explicit `DRM_FORMAT_MOD_LINEAR` image it would bind; it makes no texture, binds nothing
+    /// and its layout. The call makes and destroys unbound linear images to read the device's
+    /// layout: the image `new_texture` would bind, one, or up to three more, each without an
+    /// optional usage of the runtime's own, while none lies in place; or over a dma-buf's import
+    /// the explicit `DRM_FORMAT_MOD_LINEAR` image it would bind; it makes no texture, binds nothing
     /// and records nothing. The answer is a prediction that holds for the life of the buffer's
     /// block, [`OverCause::Allocations`] excepted: the same call over the same buffer answers the
     /// same, `new_texture` makes the form it answers, and [`Buffer::new_texture_in_place`] makes
     /// the texture where it answers `None` and refuses for the cause it answers elsewhere. A
     /// texture buffer (`MTLTextureTypeTextureBuffer`), a view of the buffer's bytes, is never
-    /// copied: `None`, its descriptor unchecked.
+    /// copied: `None`, its descriptor unchecked. [`Device::texture_copy_cause`] answers the same
+    /// for a buffer over an import of host memory before the import is made.
     ///
-    /// Most causes come from the device's queries of the descriptor alone (its pixel format, usage
-    /// and size) and the kind of memory the buffer's bytes lie in (an import's or export's kind,
-    /// or a block of the runtime's own), never from the buffer or its place:
-    /// [`OverCause::HostMemory`], [`OverCause::DmaBuf`], [`OverCause::DmaBufs`],
-    /// [`OverCause::Dedicated`], [`OverCause::Surface`], [`OverCause::Linear`],
-    /// [`OverCause::LinearFeatures`] and [`OverCause::ViewStorage`]. Where one of them is the
-    /// answer, a texture of that descriptor over any buffer of that kind of memory is copied, so a
-    /// caller may keep the answer per descriptor and kind of memory and import no further buffer
-    /// to ask it again. [`OverCause::Spilled`], [`OverCause::Pitch`], [`OverCause::Alignment`],
-    /// [`OverCause::RenderReach`], [`OverCause::ImageMemory`] and [`OverCause::PlaneLayout`]
-    /// depend on the buffer and its place, and [`OverCause::Allocations`] on the device's live
-    /// allocations and the textures' own imports of dma-bufs live when it is asked, and on the
-    /// process's spare fds when it is asked or when the buffer's block was imported: the call
-    /// makes and closes one duplicate of the dma-buf's fd to ask it.
+    /// What each cause depends on, so that a caller may keep an answer; the descriptor is its pixel
+    /// format, usage, width, height and swizzle:
+    /// - [`OverCause::HostMemory`], [`OverCause::DmaBuf`], [`OverCause::DmaBufs`],
+    ///   [`OverCause::Dedicated`], [`OverCause::Surface`], [`OverCause::Linear`],
+    ///   [`OverCause::LinearFeatures`] and [`OverCause::ViewStorage`]: the descriptor and the kind
+    ///   of memory the buffer's bytes lie in (an import's or export's kind, or a block of the
+    ///   runtime's own), never the buffer or its place. Such a texture over any buffer of that kind
+    ///   of memory is copied, so a caller may keep the answer per descriptor and kind of memory and
+    ///   import no further buffer to ask it again.
+    /// - [`OverCause::Pitch`]: the descriptor, the kind of memory and `bytes_per_row`, never a place
+    ///   or a length. Where the device lays the image at another pitch without an optional usage
+    ///   than with it, another place may still take the image with it.
+    /// - [`OverCause::RenderReach`]: the descriptor, the kind of memory, `bytes_per_row` and the
+    ///   buffer's bytes from `offset` on (its length less `offset`), never the buffer's place in its
+    ///   block. It is a render target's alone (Metal's unknown usage included), whose image's bytes
+    ///   pass its height of rows or the bytes from `offset` on: from a height of rows on, more bytes
+    ///   change nothing, and a refusal holds for every fewer.
+    /// - [`OverCause::Alignment`]: the descriptor, the kind of memory, and the texture's place in the
+    ///   block's allocation, which the buffer's offset in its block plus `offset` moves, modulo the
+    ///   image's memory alignment; never a length.
+    /// - [`OverCause::ImageMemory`]: the descriptor, the memory's type, that place and the block's
+    ///   length.
+    /// - [`OverCause::Spilled`]: the block. [`OverCause::PlaneLayout`], over a dma-buf: the
+    ///   descriptor, `bytes_per_row`, that place and the dma-buf's length, on which `RenderReach`
+    ///   depends there too.
+    /// - [`OverCause::Allocations`]: the device's live allocations and the textures' own imports of
+    ///   dma-bufs live when it is asked, and the process's spare fds when it is asked or when the
+    ///   buffer's block was imported: the call makes and closes one duplicate of the dma-buf's fd to
+    ///   ask it.
+    ///
+    /// The first that holds is the answer: the first item's causes, [`OverCause::Spilled`], then
+    /// `Pitch` (or `PlaneLayout`), `RenderReach`, `Alignment` and `ImageMemory`, each only where
+    /// those before it do not hold.
     ///
     /// Err: as [`Buffer::new_texture`], but for its index's refusals.
     pub fn texture_copy_cause(
@@ -11844,12 +11968,10 @@ impl Buffer {
         offset: u64,
         bytes_per_row: u64,
     ) -> Result<Option<OverCause>, Error> {
-        over_format(descriptor)?;
+        let device = self.device();
+        let ground = Ground::of(device.core(), self);
         let d = self.over_descriptor(descriptor);
-        if d.texture_type == TextureType::TextureBuffer {
-            return Ok(None);
-        }
-        self.device().over_cause(&d, self, offset, bytes_per_row)
+        device.over_cause(&d, &ground, (offset, bytes_per_row))
     }
 
     /// A surface plane's texture over this buffer, as [`Buffer::new_texture`] makes it, but that

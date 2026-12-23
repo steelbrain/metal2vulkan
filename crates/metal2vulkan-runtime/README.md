@@ -3309,10 +3309,14 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
   `LinearFeatures` and `ViewStorage` come from the device's queries of the descriptor alone (pixel
   format, usage and size) and the kind of memory the buffer's bytes lie in: each holds for every
   buffer of that kind of memory at every place, so a caller may keep it per descriptor and kind of
-  memory and import no further buffer to ask. `Spilled`, `Pitch`, `Alignment`, `RenderReach`,
-  `ImageMemory` and `PlaneLayout` depend on the buffer and its place, and `Allocations` on the
-  device's live allocations and textures' own imports of dma-bufs when it is asked, and on the
-  process's spare fds when it is asked or when the buffer's block was imported. A texture at offset 32 with rows 3648 bytes
+  memory and import no further buffer to ask. `Pitch` depends on those and the pitch, on no place
+  and no length; `RenderReach` on those, the pitch and the buffer's length less the texture's
+  offset; `Alignment` on those and the texture's place in its allocation, modulo the image's memory
+  alignment. `ImageMemory` depends on the memory's type, that place and the block's length too,
+  `PlaneLayout` on the pitch, that place and the dma-buf's length, `Spilled` on the block, and
+  `Allocations` on the device's live allocations and textures' own imports of dma-bufs when it is
+  asked, and on the process's spare fds when it is asked or when the buffer's block was imported. A
+  texture at offset 32 with rows 3648 bytes
   apart (`R8Unorm` 3648 wide, or `RGBA8Unorm`, `BGRA8Unorm` or `R32Uint` 912 wide) is in place on
   the Iris Xe (ANV, Mesa 26.2.6), which lays those rows at 3648 and aligns their memory to the
   texel. The RTX 3090 (NVIDIA 620.70.06) and the RX 7900 XTX (RADV, Mesa 26.2.6) lay them at 3712
@@ -3322,6 +3326,19 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
   device's alignment was the same for every width from 1 to 4096, height of 1, 2038 and 2048 and
   usage `minimum_linear_texture_alignment` asks (probes on the RTX 3090, the Iris Xe, lavapipe and
   the RX 7900 XTX, over a Shared buffer).
+- `Device::texture_copy_cause(buffer, descriptor, offset, bytes_per_row)` answers the same before
+  the buffer or its memory exists, by the same code: `buffer` is a `PlannedBuffer`, its offset and
+  length in a block and the `PlannedMemory` that block would be. A caller that would import a
+  surface's pages for one texture asks first, and imports nothing where the answer is a cause. The
+  one kind of memory it answers for is an import of host memory
+  (`PlannedMemory::HostMemory { len }`), whose block starts at its allocation's first byte. A block
+  of the runtime's own has its place only once it is taken, and a dma-buf its memory type only from
+  its fd, so neither is a kind. After `None`, `new_texture_in_place` over the import refuses for
+  `ImageMemory` alone, where the driver offers that very pointer no memory type the image takes.
+  Each cause depends there on what it depends on above, the block's place being its first byte. The
+  row pitch, which `Pitch` compares, is the driver's alone to say, and the floor has no query of it
+  without an image, so a `Pitch` answer makes and destroys an unbound image too, up to three where
+  the runtime asks again without an optional usage of its own.
 - `Buffer::new_texture_in_place(descriptor, index, offset, bytes_per_row)` makes the texture
   `Buffer::new_texture` makes where that texture is in place, and makes none where `new_texture`
   would make the counted copy: there it refuses with `Refusal::TextureNotInPlace`, naming the
@@ -4306,8 +4323,8 @@ same colour with the larger mantissas.
   `Metrics::over_copy_bytes_view_storage` (and in `Metrics::over_copies`). In place, plain, the
   write through the view would have no storage element and would not land; the copy's optimal
   image is extended, and the write lands. `Buffer::new_texture_in_place` refuses such a texture
-  (`Refusal::TextureNotInPlace`, `ViewStorage`), and `Buffer::texture_copy_cause` answers the
-  same. No card the runtime's tests ran on answers so for a 2 by 2 `RGBA8Unorm_sRGB` texture
+  (`Refusal::TextureNotInPlace`, `ViewStorage`), and `Buffer::texture_copy_cause` and
+  `Device::texture_copy_cause` answer the same. No card the runtime's tests ran on answers so for a 2 by 2 `RGBA8Unorm_sRGB` texture
   written through its `RGBA8Unorm` view, of `PixelFormatView` usage or not: the RTX 3090 and the
   RTX 2080 (NVIDIA 620.70.06), the RX 7900 XTX, the RX 550 and the Radeon 780M, Phoenix and Hawk
   Point (RADV, Mesa 26.2.6), the Iris Xe (ANV, Mesa 26.2.6) and lavapipe (Mesa 26.2.6) make its extended linear image

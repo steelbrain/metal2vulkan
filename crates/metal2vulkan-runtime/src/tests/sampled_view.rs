@@ -135,7 +135,7 @@ fn a_linear_render_target_stays_in_place_without_the_sampled_usage_where_it_woul
     let bind = || Bind::InPlace {
         memory: DeviceMemory::null(),
         base: 0,
-        memory_type: 0,
+        memory_types: 1,
         handle: None,
         block_len: 4096,
         at: 0,

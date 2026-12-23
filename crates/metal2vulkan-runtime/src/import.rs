@@ -1309,13 +1309,8 @@ impl Device {
         if core.closed() {
             return Err(Error::Quiesced);
         }
-        check_len(core, handle, len)?;
-        let Some((host, alignment)) = &core.imports.host else {
-            return Err(Error::Limit(Limit::NoImport { handle }));
-        };
-        let alignment = *alignment;
-        let address = pointer.addr().get() as u64;
-        if !address.is_multiple_of(alignment) || !len.is_multiple_of(alignment) {
+        let (host, alignment) = host_import(core, len)?;
+        if !(pointer.addr().get() as u64).is_multiple_of(alignment) {
             return Err(Error::Limit(Limit::ImportAlignment {
                 handle,
                 len,
@@ -1334,7 +1329,7 @@ impl Device {
         }
         .result()
         .map_err(Error::vulkan("vkGetMemoryHostPointerPropertiesEXT"))?;
-        let needs = memory::import_requirements(core, len, handle.vk());
+        let needs = host_requirements(core, len);
         let offered = properties.memory_type_bits;
         let index = host_type(offered, needs.memory_type_bits, core.imports.coherent).ok_or(
             Error::Limit(Limit::ImportType {
@@ -1443,6 +1438,46 @@ pub(crate) fn surface_import(
         }
         Err(ImportFailed::After(error)) => Err(error),
     }
+}
+
+/// The entry points of host memory's import and its alignment, for an import of `len` bytes.
+///
+/// Err: [`Device::import_host_memory`]'s of the device and the length alone.
+fn host_import(
+    core: &Core,
+    len: u64,
+) -> Result<(&ash::ext::external_memory_host::Device, u64), Error> {
+    let handle = ImportHandle::HostMemory;
+    check_len(core, handle, len)?;
+    let Some((host, alignment)) = &core.imports.host else {
+        return Err(Error::Limit(Limit::NoImport { handle }));
+    };
+    if !len.is_multiple_of(*alignment) {
+        return Err(Error::Limit(Limit::ImportAlignment {
+            handle,
+            len,
+            alignment: *alignment,
+        }));
+    }
+    Ok((host, *alignment))
+}
+
+/// The memory requirements of the buffer over host memory's import of `len` bytes, a length
+/// [`host_import`] takes.
+fn host_requirements(core: &Core, len: u64) -> vk::MemoryRequirements {
+    memory::import_requirements(core, len, ImportHandle::HostMemory.vk())
+}
+
+/// The memory types an import of `len` bytes of host memory may take, one bit each, asked with no
+/// memory: those the host-memory rule takes ([`host_type`]) of a pointer whose query offers every
+/// type. The import of a pointer takes one of them, the first that pointer's query offers.
+///
+/// Err: as [`Device::import_host_memory`]'s of the device and the length alone.
+pub(crate) fn host_types(core: &Core, len: u64) -> Result<u32, Error> {
+    host_import(core, len)?;
+    let needs = host_requirements(core, len);
+    check_size(ImportHandle::HostMemory, len, &needs)?;
+    Ok(needs.memory_type_bits & core.imports.coherent)
 }
 
 /// A length the device holds in one block: Err for 0 and past its longest.
