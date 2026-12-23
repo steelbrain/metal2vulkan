@@ -29,7 +29,7 @@
 use crate::error::{DrawKind, Error, Gap, Limit, Refusal};
 use crate::render::MeshThreads;
 use crate::ring::CHUNK;
-use metal2vulkan::pipeline::{nonuniform_region_bytes, region_bytes, Stage};
+use metal2vulkan::pipeline::{nonuniform_region_bytes, region_bytes, total_count, Stage};
 
 /// The bytes of one record of `vkCmdDrawMeshTasksIndirectEXT`
 /// (`VkDrawMeshTasksIndirectCommandEXT`: three group counts), its records' stride.
@@ -151,7 +151,7 @@ pub(crate) fn checked(threads: &MeshThreads, stage: Stage, size: [u32; 3]) -> Re
         Stage::Object => threads.object.unwrap_or(0),
         _ => threads.mesh,
     };
-    let total = size.iter().map(|&axis| u64::from(axis)).product::<u64>();
+    let total = total_count(size);
     if total == 0 || total > u64::from(threads.metal[at]) {
         return Err(Error::Refused(Refusal::ThreadgroupSize { size, max }));
     }
@@ -175,7 +175,7 @@ pub(crate) fn checked(threads: &MeshThreads, stage: Stage, size: [u32; 3]) -> Re
 ///
 /// Err: [`Limit::ObjectThreadgroups`] where the pieces are more than [`MOST_PIECES`].
 pub(crate) fn launch(groups: [u32; 3], (count, total): ([u32; 3], u32)) -> Result<Launch, Error> {
-    let all = groups.iter().map(|&axis| u64::from(axis)).product::<u64>();
+    let all = total_count(groups);
     if (0..3).all(|axis| groups[axis] <= count[axis]) && all <= u64::from(total) {
         return Ok(Launch::Direct(groups));
     }

@@ -1105,6 +1105,14 @@ pub fn nonuniform_region_bytes(base: [u32; 3], threads: [u32; 3], l: [u32; 3]) -
     Some(out)
 }
 
+/// How many threads a threadgroup of `axes` holds, or threadgroups a grid of them: `u64::MAX`
+/// where three 32-bit axes multiply past 64 bits, which is past every limit.
+#[inline]
+pub fn total_count([x, y, z]: [u32; 3]) -> u64 {
+    // Two 32-bit axes never pass 64 bits.
+    (u64::from(x) * u64::from(y)).saturating_mul(u64::from(z))
+}
+
 /// A source of the `DispatchRegion` push field's value (`array<uvec4, 2>`).
 pub type RegionFn<'a> = dyn FnMut(&mut FunctionBuilder<'_>) -> BResult<SValue> + 'a;
 

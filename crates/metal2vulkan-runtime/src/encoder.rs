@@ -36,8 +36,8 @@ use ash::vk;
 use metal2vulkan::device::DeviceProfile;
 use metal2vulkan::metal::TextureUsage;
 use metal2vulkan::pipeline::{
-    grid_tile, nonuniform_region_bytes, region_bytes, Stage, XrSrgbState, DEEP_THREADGROUP,
-    GRID_TILE_THREADS,
+    grid_tile, nonuniform_region_bytes, region_bytes, total_count, Stage, XrSrgbState,
+    DEEP_THREADGROUP, GRID_TILE_THREADS,
 };
 use std::ops::BitOr;
 use std::sync::atomic::Ordering::Relaxed;
@@ -2031,7 +2031,7 @@ impl ComputeCommandEncoder {
 /// then the device's.
 pub(crate) fn size_checked(interface: &Interface, size: [u32; 3]) -> Result<(), Error> {
     let max = interface.max_total_threads;
-    let total = size.iter().map(|&axis| u64::from(axis)).product::<u64>();
+    let total = total_count(size);
     if total == 0 || total > u64::from(interface.metal_max_total_threads) {
         return Err(Error::Refused(Refusal::ThreadgroupSize { size, max }));
     }
@@ -2363,9 +2363,7 @@ pub(crate) fn pieces(groups: [u32; 3], limit: [u32; 3]) -> Result<u64, Error> {
     if (0..3).all(|axis| groups[axis] <= limit[axis]) {
         return Ok(1);
     }
-    let [x, y, z] = [0, 1, 2].map(|axis| u64::from(groups[axis].div_ceil(limit[axis])));
-    // Two 32-bit counts never pass 64 bits.
-    let pieces = (x * y).saturating_mul(z);
+    let pieces = total_count([0, 1, 2].map(|axis| groups[axis].div_ceil(limit[axis])));
     if pieces > MOST_PIECES {
         return Err(Error::Limit(Limit::DispatchPieces {
             groups,

@@ -305,6 +305,7 @@ surface! {
         fn arena_bytes;
         fn region_bytes;
         fn nonuniform_region_bytes;
+        fn total_count;
         const NONUNIFORM;
         fn grid_tile;
         const GRID_TILE_THREADS;
