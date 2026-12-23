@@ -874,7 +874,6 @@ fn mesh_limits(p: &Props<'_>) -> Result<MeshLimits, Error> {
         max_mesh_output_vertices: p.u32("maxMeshOutputVertices")?,
         max_mesh_output_primitives: p.u32("maxMeshOutputPrimitives")?,
         max_mesh_output_layers: p.u32("maxMeshOutputLayers")?,
-        max_mesh_multiview_view_count: p.u32("maxMeshMultiviewViewCount")?,
     })
 }
 

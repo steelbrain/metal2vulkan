@@ -394,8 +394,8 @@ fn reads_through_constexpr_samplers_address_by_their_state() {
     }
 }
 
-/// Reads through a runtime `[[sampler(n)]]` address by its word (`SamplerWord::READ_STATE`'s
-/// fields, the slot's `SamplerState` specialization), one module for every word: its address
+/// Reads through a runtime `[[sampler(n)]]` address by its word (the slot's
+/// `SamplerState` specialization), one module for every word: its address
 /// modes per axis (`mirror_clamp_to_edge` reads the edge), its border color under
 /// `clamp_to_zero` too, and its mip filter. A texture buffer's index outside clamps under its
 /// `clamp_to_edge` and reads the first texel under the other edge modes.

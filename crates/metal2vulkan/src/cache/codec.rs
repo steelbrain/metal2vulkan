@@ -1110,7 +1110,7 @@ codec_struct! {
         texture_type, sampled_type, depth_compare, access, storage, declared_format, rows,
     }
     TextureAccess { sample, read, write }
-    SamplerSlot { compare, coordinate_sensitive }
+    SamplerSlot { compare }
     AccessSet { read, write }
     StageDescriptor { slot, ty, count }
     StageSpec { key, size, default }

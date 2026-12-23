@@ -42,8 +42,6 @@ use crate::metal::PixelFormat;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct PvrtcDecode {
-    /// 2 bits a pixel (8 x 4 blocks), else 4 (4 x 4 blocks).
-    pub two_bits: bool,
     /// An RGBA format, whose alpha is decoded; an RGB format's is 255.
     pub alpha: bool,
     /// An sRGB format, whose color channels Metal reads through its twelve-bit table.
@@ -54,22 +52,14 @@ impl PvrtcDecode {
     /// The decode of `pf`'s blocks: the eight PVRTC formats; `None` for every other format.
     pub fn of(pf: PixelFormat) -> Option<PvrtcDecode> {
         use PixelFormat as P;
-        let (two_bits, alpha, srgb) = match pf {
-            P::PVRTCRGB2BPP => (true, false, false),
-            P::PVRTCRGB2BPPSRGB => (true, false, true),
-            P::PVRTCRGB4BPP => (false, false, false),
-            P::PVRTCRGB4BPPSRGB => (false, false, true),
-            P::PVRTCRGBA2BPP => (true, true, false),
-            P::PVRTCRGBA2BPPSRGB => (true, true, true),
-            P::PVRTCRGBA4BPP => (false, true, false),
-            P::PVRTCRGBA4BPPSRGB => (false, true, true),
+        let (alpha, srgb) = match pf {
+            P::PVRTCRGB2BPP | P::PVRTCRGB4BPP => (false, false),
+            P::PVRTCRGB2BPPSRGB | P::PVRTCRGB4BPPSRGB => (false, true),
+            P::PVRTCRGBA2BPP | P::PVRTCRGBA4BPP => (true, false),
+            P::PVRTCRGBA2BPPSRGB | P::PVRTCRGBA4BPPSRGB => (true, true),
             _ => return None,
         };
-        Some(PvrtcDecode {
-            two_bits,
-            alpha,
-            srgb,
-        })
+        Some(PvrtcDecode { alpha, srgb })
     }
 
     /// The `float` Metal reads of channel `ch` (red, green, blue, alpha) of code `c`.

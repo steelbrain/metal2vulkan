@@ -17,8 +17,7 @@
 //!   is a cache miss: compile again and replace the entry.
 //!
 //! [`VariantKey`] names a variant of a pipeline, the lowering inputs each of its functions
-//! compiles under ([`VariantKey::lowering_inputs`]), and
-//! [`SpecializationKey`] is the data of one `VkSpecializationInfo`.
+//! compiles under ([`VariantKey::lowering_inputs`]).
 //!
 //! Three versions move independently: the crate's (the API), [`SEMANTICS_VERSION`] (the output:
 //! every key includes it, so a bump misses every cached artifact), and [`ARTIFACT_FORMAT_VERSION`]
@@ -37,7 +36,6 @@ pub use crate::air::container::Hash256;
 use crate::device::Device;
 use crate::pipeline::lower_inputs::StorageImageChoice;
 use crate::pipeline::sym::SlotRef;
-use crate::vk;
 
 mod artifacts;
 mod checksum;
@@ -269,23 +267,6 @@ impl VariantKey {
             .map(|(s, x)| (*s, *x))
             .collect();
         out
-    }
-}
-
-/// Specialization data for one Vulkan pipeline, ready for `VkSpecializationInfo`: the packed
-/// constant bytes and the map entries into them.
-#[non_exhaustive]
-#[derive(Clone, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
-#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
-pub struct SpecializationKey {
-    pub data: Vec<u8>,
-    pub entries: Vec<vk::SpecializationMapEntry>,
-}
-
-impl SpecializationKey {
-    /// The key with no specialization constants.
-    pub fn new() -> SpecializationKey {
-        SpecializationKey::default()
     }
 }
 

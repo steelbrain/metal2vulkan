@@ -985,7 +985,6 @@ fn wrapper_and_raw_modules() {
             version: 0,
             offset: 20,
             size: stream.len() as u32,
-            cputype: u32::MAX
         })
     );
     assert_eq!(walk(m.stream).unwrap(), 3);

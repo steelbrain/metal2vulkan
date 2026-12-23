@@ -22,9 +22,9 @@
 //!   `pipeline::link::vertex::vertex_fetch_projection_for`) each attribute is decoded in the
 //!   shader, and each decode is its own code: the 44 formats fixed function fetches are 44
 //!   modules on the measured profile. A missing scaled vertex format also pulls that attribute.
-//!   Both forms refuse `FloatRGB9E5` on every device (`metal::vertex::attribute_fetch`).
+//!   Both forms refuse `FloatRGB9E5` on every device (`metal::vertex::fetch_as`).
 //! - **the step function: nothing, where the device fetches it.** Metal's constant step is a Vulkan
-//!   vertex-rate binding of stride 0 (`metal::vertex::attribute_fetch`,
+//!   vertex-rate binding of stride 0 (`metal::vertex::fetch_as`,
 //!   `link::vertex::binding_stride`), which is `VertexAttribute` and `VertexBinding` state and
 //!   names no instruction, so a constant-step sweep of the integer formats costs exactly what the
 //!   per-vertex sweep costs. The portability subset's stride rule pulls that binding's
@@ -584,7 +584,7 @@ fn the_integer_attribute_sweep_compiles_two_modules_where_the_constant_step_is_f
 /// recordings' portability venue too, where link pulls the attribute for the stride of 0.
 #[test]
 fn a_constant_step_is_a_zero_stride_vertex_binding() {
-    use crate::metal::vertex::{attribute_fetch, AttributeFetch};
+    use crate::metal::vertex::{tests::attribute_fetch, AttributeFetch};
     let format = VertexFormat::Float4;
     let fetch = |p: &DeviceProfile| attribute_fetch(format, VertexStepFunction::Constant, 0, p);
     let binding = AttributeFetch::FixedFunction {

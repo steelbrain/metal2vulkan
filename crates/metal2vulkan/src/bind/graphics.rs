@@ -64,23 +64,6 @@ pub enum DrawCall {
         base_instance: u32,
         control_point_index: Option<(IndexBufferRef, u64)>,
     },
-    /// `drawMeshThreadgroups:threadsPerObjectThreadgroup:threadsPerMeshThreadgroup:` of a mesh
-    /// render pipeline: `groups` object threadgroups of `threads_per_object_group` threads, each
-    /// launching the mesh grid it sets, or, without an object function, `groups` mesh
-    /// threadgroups of `threads_per_mesh_group` threads.
-    MeshThreadgroups {
-        groups: [u32; 3],
-        threads_per_object_group: [u32; 3],
-        threads_per_mesh_group: [u32; 3],
-    },
-    /// `drawMeshThreads:threadsPerObjectThreadgroup:threadsPerMeshThreadgroup:`: without an object
-    /// function, `threads / threads_per_mesh_group` mesh threadgroups along each axis, rounded
-    /// down (Metal's measured answer).
-    MeshThreads {
-        threads: [u32; 3],
-        threads_per_object_group: [u32; 3],
-        threads_per_mesh_group: [u32; 3],
-    },
 }
 
 /// The 8-bit unorm code Metal's private alpha test compares the reference `reference` as

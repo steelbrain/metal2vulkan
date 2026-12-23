@@ -117,8 +117,6 @@ pub struct WrapperHeader {
     pub offset: u32,
     /// The bitcode stream's size in bytes.
     pub size: u32,
-    /// The wrapper's target CPU type field, as read.
-    pub cputype: u32,
 }
 
 /// The pipeline stage a metallib `TYPE` tag names. Values not observed in Apple output are kept as
@@ -233,7 +231,6 @@ pub fn bitcode_stream(bytes: &[u8]) -> Result<(Option<WrapperHeader>, &[u8]), Er
                 version: word(4),
                 offset: word(8),
                 size: word(12),
-                cputype: word(16),
             };
             let start = u64::from(wrapper.offset);
             let end = start + u64::from(wrapper.size);

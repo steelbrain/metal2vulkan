@@ -476,7 +476,6 @@ surface! {
         const RUNTIME_VERSION;
         struct PipelineKey N;
         struct VariantKey N;
-        struct SpecializationKey N;
         enum ArtifactError N;
         trait PipelineArtifact;
     }
@@ -631,9 +630,7 @@ surface! {
     "metal::vertex" => metal2vulkan::metal::vertex {
         fn vk_vertex_format;
         fn vertex_alignment;
-        const MAX_VERTEX_ALIGNMENT;
         enum AttributeFetch N;
-        fn attribute_fetch;
     }
     "vk" => metal2vulkan::vk {
         struct AccessFlags O;

@@ -51,7 +51,7 @@ mod serde_round_trips {
     use super::*;
     use std::collections::{BTreeMap, BTreeSet};
 
-    use crate::cache::{ArtifactError, SpecializationKey};
+    use crate::cache::ArtifactError;
     use crate::pipeline::facts::RuntimeFact;
     use crate::pipeline::sym::{SampledType, SlotClass, SlotRef, SpecKey, Stage};
 
@@ -109,14 +109,6 @@ mod serde_round_trips {
             pulled_attributes: true,
             input_attachments: true,
             tile_image_attachments: true,
-        });
-        round_trip(&SpecializationKey {
-            data: vec![1, 0, 0, 0],
-            entries: vec![vk::SpecializationMapEntry {
-                constant_id: 3,
-                offset: 0,
-                size: 4,
-            }],
         });
         round_trip(&ArtifactError::WrongDevice);
     }
@@ -409,10 +401,7 @@ mod serde_round_trips {
         );
         slots.insert(
             slot(Stage::Fragment, SlotClass::Sampler, 0),
-            SlotInterface::Sampler(SamplerSlot {
-                compare: true,
-                coordinate_sensitive: true,
-            }),
+            SlotInterface::Sampler(SamplerSlot { compare: true }),
         );
         round_trip(&PipelineInterface {
             slots,
@@ -597,7 +586,6 @@ fn descriptor_and_library_serde_round_trips() {
         name: "use_fog".into(),
         index: Some(3),
         ty: Some(metal::DataType::Bool),
-        raw_flag: Some(1),
     });
     round_trip(&FunctionCompileKey::new([9; 32]));
 }

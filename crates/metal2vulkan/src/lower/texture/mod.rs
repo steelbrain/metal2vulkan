@@ -67,7 +67,7 @@
 //!
 //! **Reads through a sampler** (MSL 4.1 §6.13, [`Through`]). Metal 4.1's `read(sampler s, coord
 //! [, offset][, lod])` is addressed by `s`'s state: a constexpr sampler's fields, a runtime
-//! `[[sampler(n)]]`'s word (its pushed resource ID's, `SamplerWord::READ_STATE`'s fields), or an
+//! `[[sampler(n)]]`'s word (its pushed resource ID's), or an
 //! argument buffer's sampler's. Measured on an Apple M3 Max (macOS 27.0.1, Apple metal
 //! 32023.922, `-std=metal4.1`), each texel naming itself, over 2D (`RGBA32Float`, `RG32Float`,
 //! `R32Float`, `R32Uint`, `RGBA32Uint`, `RGBA32Sint`, `R8Unorm`, `A8Unorm`, `BGRA8Unorm`,

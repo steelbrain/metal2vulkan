@@ -62,9 +62,8 @@
 //! into a [`RenderPipeline`] whose stages are its object (`TASK_EXT`), mesh (`MESH_EXT`) and
 //! fragment stages, with no vertex input, a pipeline without an object function drawing through a
 //! task stage link adds (`link::mesh::Launcher`); its fragment function reads the mesh function's primitive
-//! outputs per primitive (`LoweringInputs::primitive_varyings`). It draws mesh draws
-//! (`DrawCall::MeshThreadgroups` and its siblings), each with the specialization of its mesh
-//! threadgroup's size.
+//! outputs per primitive (`LoweringInputs::primitive_varyings`). It draws mesh draws, each with the
+//! specialization of its mesh threadgroup's size.
 //!
 //! **Not implemented yet.** The plan of a mesh pipeline with an object function, an object
 //! function's payload, and a patch draw with a patch index buffer are refused, each as

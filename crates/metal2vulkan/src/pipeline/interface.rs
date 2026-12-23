@@ -220,8 +220,6 @@ impl TextureAccess {
 pub struct SamplerSlot {
     /// The shader samples with depth comparison.
     pub compare: bool,
-    /// A coordinate-sensitive sampling op uses it, so its coordinate mode is a runtime fact.
-    pub coordinate_sensitive: bool,
 }
 
 /// A sampler a pipeline state numbers for one of its functions, as Metal's does: each takes a plain

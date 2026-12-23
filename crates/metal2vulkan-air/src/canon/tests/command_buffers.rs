@@ -346,7 +346,6 @@ fn each_operation_writes_its_bit() {
     assert_eq!(writes.primitive_types, 0b1);
     assert!(!writes.may(CommandWrites::PIPELINE | CommandWrites::DRAW));
     assert_eq!(writes.kinds, CommandWrites::RENDER_COMMANDS);
-    assert!(!writes.writes_kinds(CommandWrites::COMPUTE_COMMANDS));
 }
 
 /// Each operation writes commands of its intrinsic family's kind: a compute command's operations
@@ -382,7 +381,6 @@ fn each_operation_writes_its_family_s_kind() {
         CommandWrites::RESET | CommandWrites::BARRIER | CommandWrites::BUFFER
     );
     assert_eq!(writes.kinds, CommandWrites::COMPUTE_COMMANDS);
-    assert!(!writes.writes_kinds(CommandWrites::RENDER_COMMANDS));
     let both = specialized(|f| {
         let i32t = f.module().int(32);
         let zero = f.module().const_int(i32t, 0);

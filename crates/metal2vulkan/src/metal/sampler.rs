@@ -44,12 +44,6 @@ impl SamplerUse {
             lod_bias: false,
         }
     }
-
-    /// This use, adding the descriptor's `lodBias` to every sample's level where `lod_bias`
-    /// holds ([`SamplerUse::lod_bias`]).
-    pub fn with_lod_bias(self, lod_bias: bool) -> SamplerUse {
-        SamplerUse { lod_bias, ..self }
-    }
 }
 
 /// The LOD bias a device's sampler adds to every sample's level for a sampler descriptor's
@@ -637,23 +631,6 @@ impl SamplerWord {
         Self::MIN_LINEAR | Self::MAG_LINEAR | Self::MIP_FILTER | Self::ANISOTROPIC;
     /// The measured linear filter's [`LINEAR_FILTER`](Self::LINEAR_FILTER) bits.
     pub const LINEAR: u32 = Self::MIN_LINEAR | Self::MAG_LINEAR;
-    /// The fields an emulated linear sample reads of a runtime sampler: its filter, its
-    /// coordinates, its address modes, and its border color; not its comparison, which a sample the
-    /// emulation reaches never makes, nor its reduction, which reads the weighted average.
-    pub const LINEAR_STATE: u32 = Self::LINEAR_FILTER
-        | Self::PIXEL_COORDINATES
-        | Self::ADDRESS[0]
-        | Self::ADDRESS[1]
-        | Self::ADDRESS[2]
-        | Self::BORDER;
-    /// The fields a Metal 4.1 read through a runtime sampler reads of its word
-    /// (`lower::texture::Through`): the address modes, which decide whether an index outside the
-    /// level reads the edge or the border texel; the border color; and the mip filter, which decides
-    /// whether the read reads at its level or the base level. The filters, coordinates,
-    /// comparison, reduction and anisotropy change nothing the read hands back (measured on an Apple
-    /// M3 Max), so samplers that differ only there share its pipeline.
-    pub const READ_STATE: u32 =
-        Self::MIP_FILTER | Self::ADDRESS[0] | Self::ADDRESS[1] | Self::ADDRESS[2] | Self::BORDER;
     /// The word of `desc`.
     pub fn of(desc: &SamplerDescriptor) -> SamplerWord {
         let mut w = 0;
@@ -935,7 +912,13 @@ mod tests {
                 for bias in biases {
                     let mut d = unbiased;
                     d.lod_bias = bias;
-                    for use_ in [plain, plain.with_lod_bias(true)] {
+                    for use_ in [
+                        plain,
+                        SamplerUse {
+                            lod_bias: true,
+                            ..plain
+                        },
+                    ] {
                         let added = match use_.lod_bias {
                             true => device_lod_bias(bias, p).bias(),
                             false => 0.0,
@@ -1476,9 +1459,7 @@ mod tests {
 
     /// The word's linear predicate (`SamplerWord::LINEAR_FILTER` masked to `SamplerWord::LINEAR`)
     /// holds for linear minification and magnification filters of one isotropic level, whatever
-    /// the coordinates, addressing, border, comparison and reduction; the state an emulated
-    /// sample reads (`SamplerWord::LINEAR_STATE`) is every field but the comparison, the
-    /// reduction and the level clamps.
+    /// the coordinates, addressing, border, comparison and reduction.
     #[test]
     fn a_sampler_word_answers_the_linear_predicate() {
         use SamplerMinMagFilter as F;
@@ -1512,16 +1493,6 @@ mod tests {
         let mut e = d;
         e.max_anisotropy = 2;
         assert!(!linear(&e));
-        // The state an emulated sample reads is every field but the comparison and the
-        // reduction.
-        assert_eq!(
-            SamplerWord::LINEAR_STATE,
-            SamplerWord::FIELDS
-                & !SamplerWord::COMPARE
-                & !SamplerWord::REDUCTION
-                & !SamplerWord::LEVEL_MIN
-                & !SamplerWord::LEVEL_MAX
-        );
     }
 
     /// A sampler's word holds the levels a nearest mip filter reads at its clamp on Metal's grid

@@ -115,12 +115,6 @@ impl CommandWrites {
         self.operations == 0 && self.primitive_types == 0 && self.kinds == 0
     }
 
-    /// Whether its operations may write commands of any of `kinds` (the `*_COMMANDS` bits): the
-    /// records of a buffer of those kinds.
-    pub const fn writes_kinds(self, kinds: u8) -> bool {
-        self.kinds & kinds != 0
-    }
-
     /// Whether it may call an operation of any of `bits`.
     pub const fn may(self, bits: u32) -> bool {
         self.operations & bits != 0

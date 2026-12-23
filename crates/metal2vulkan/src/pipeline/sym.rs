@@ -211,19 +211,6 @@ pub enum SamplerRef {
     Constexpr([u64; 2]),
 }
 
-impl SamplerRef {
-    /// A constexpr sampler's address modes on its `s`, `t` and `r` coordinates, as Metal names
-    /// them (`MTLSamplerAddressMode`; `address::clamp_to_zero` is `ClampToZero`, a border color's
-    /// `ClampToBorderColor`). `None` for a runtime sampler's slot, whose modes its bound state
-    /// holds, and for words that state no sampler.
-    pub fn constexpr_address_modes(self) -> Option<[crate::metal::SamplerAddressMode; 3]> {
-        match self {
-            SamplerRef::Constexpr(words) => crate::lower::sampler::address_modes(words),
-            SamplerRef::Slot(_) => None,
-        }
-    }
-}
-
 /// How a combined image sampler samples: its sampler, and the use facts that change or check the
 /// `VkSampler` (`metal::sampler::SamplerUse`): depth comparison, which is static in AIR, and
 /// whether the texture is an integer one (integer border colors).

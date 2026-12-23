@@ -1960,7 +1960,6 @@ fn select_one(
             return Err(crate::error::invariant("an unplanned sampler slot"));
         };
         s.compare |= compare;
-        s.coordinates |= pixel != Pixel::None;
     }
     if let SampleOp::Bicubic(b) = &op {
         cx.families.sampler.bicubic.insert(b.texture);

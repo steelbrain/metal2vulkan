@@ -58,7 +58,7 @@ pub(in crate::lower::texture) struct State {
 }
 
 /// The state of `s` in the function: a constexpr sampler's as constants, a runtime one's read from
-/// its word (`SamplerWord::READ_STATE`'s fields), a slot's pushed resource ID's or an argument
+/// its word, a slot's pushed resource ID's or an argument
 /// buffer's sampler's.
 pub(in crate::lower::texture) fn state(
     cx: &mut EmitCx<'_>,

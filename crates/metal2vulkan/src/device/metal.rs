@@ -25,9 +25,11 @@ pub struct MetalDeviceProperties {
     /// `maxComputeWorkGroupInvocations` (pipelines report a flattened-tier cap of their own),
     /// capped by an Apple GPU's 1024.
     pub max_total_threads_per_threadgroup: u32,
-    /// `maxComputeSharedMemorySize`: threadgroup arenas are exactly the Metal allocations. A kernel
-    /// whose simdgroups are emulated takes scratch beside them, which its pipeline's
-    /// `max_total_threads_per_threadgroup` accounts for. Capped by an Apple GPU's 32 KiB.
+    /// `maxComputeSharedMemorySize` less the 4-byte vote word a kernel's partial-threadgroups
+    /// variant may take beside its threadgroup memory, rounded down to 16, and at most an Apple
+    /// GPU's 32 KiB: 32,752 on a device of 32,768 bytes, where a Mac answers 32,768. Threadgroup
+    /// arenas are exactly the Metal allocations. A kernel whose simdgroups are emulated takes
+    /// scratch beside them, which its pipeline's `max_total_threads_per_threadgroup` accounts for.
     pub max_threadgroup_memory_length: u32,
     /// `Tier2` when texture and sampler handles (descriptor indexing) are available; `Tier1`
     /// (inline constants and statically rooted buffers) otherwise.
@@ -218,8 +220,9 @@ impl MetalDeviceProperties {
             thread_execution_width: 32,
             max_threads_per_threadgroup: per_axis,
             max_total_threads_per_threadgroup: threads,
-            max_threadgroup_memory_length: l
-                .max_compute_shared_memory_size
+            max_threadgroup_memory_length: (l.max_compute_shared_memory_size.saturating_sub(4)
+                / 16
+                * 16)
                 .min(apple_gpu::MAX_THREADGROUP_MEMORY_LENGTH),
             argument_buffers_tier,
             read_write_texture_tier,

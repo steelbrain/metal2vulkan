@@ -143,7 +143,7 @@ mod select;
 mod shared;
 pub(crate) mod xr_srgb;
 
-pub use constexpr::{address_modes, constexpr_desc, state_of, state_words};
+pub use constexpr::{constexpr_desc, state_of, state_words};
 pub(crate) use emit::sampler_word;
 pub use emit::{hoisted_gradients, sampling_value};
 pub use select::{select_heap_sampling, select_sampling};
@@ -912,9 +912,6 @@ pub struct RuntimeSlot {
     pub slot: SlotRef,
     /// It samples with depth comparison.
     pub compare: bool,
-    /// A coordinate-sensitive operation uses it (`SamplerCoordinates`): the function reads its
-    /// word's pixel coordinates.
-    pub coordinates: bool,
 }
 
 impl RuntimeSlot {
@@ -922,7 +919,6 @@ impl RuntimeSlot {
     pub fn interface(&self) -> SamplerSlot {
         SamplerSlot {
             compare: self.compare,
-            coordinate_sensitive: self.coordinates,
         }
     }
 }
@@ -1345,7 +1341,6 @@ pub fn select_param(cx: &mut SelectCx<'_>, b: &ParamBinding) -> Result<(), Error
             .or_insert(RuntimeSlot {
                 slot,
                 compare: false,
-                coordinates: false,
             });
     }
     Ok(())

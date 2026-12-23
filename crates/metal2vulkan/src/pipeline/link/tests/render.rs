@@ -869,7 +869,12 @@ fn unaligned_attributes_are_pulled() {
         // Aligned, the format's own fetch decides (some formats are not vertex-buffer formats
         // on the profile); the plain float formats are.
         let base = matches!(
-            crate::metal::vertex::attribute_fetch(format, VertexStepFunction::PerVertex, 1, &p),
+            crate::metal::vertex::tests::attribute_fetch(
+                format,
+                VertexStepFunction::PerVertex,
+                1,
+                &p
+            ),
             Ok(crate::metal::vertex::AttributeFetch::FixedFunction { .. })
         );
         if matches!(

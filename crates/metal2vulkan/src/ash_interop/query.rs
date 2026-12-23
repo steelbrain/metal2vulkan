@@ -1226,7 +1226,6 @@ fn mesh_limits(m: &avk::PhysicalDeviceMeshShaderPropertiesEXT<'_>) -> MeshLimits
         max_mesh_output_vertices: m.max_mesh_output_vertices,
         max_mesh_output_primitives: m.max_mesh_output_primitives,
         max_mesh_output_layers: m.max_mesh_output_layers,
-        max_mesh_multiview_view_count: m.max_mesh_multiview_view_count,
     }
 }
 

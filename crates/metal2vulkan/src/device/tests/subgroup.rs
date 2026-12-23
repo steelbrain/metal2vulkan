@@ -687,7 +687,9 @@ fn no_profile_answers_more_than_an_apple_gpu() {
                 .all(|&axis| axis <= 1024),
             "{stem}"
         );
-        assert_eq!(m.max_threadgroup_memory_length, 32 * 1024, "{stem}");
+        // The device's limit less a predicated walk's vote word.
+        let told = ((l.max_compute_shared_memory_size - 4) / 16 * 16).min(32 * 1024);
+        assert_eq!(m.max_threadgroup_memory_length, told, "{stem}");
         let renders = both & l.framebuffer_stencil_sample_counts;
         assert_eq!(m.raster_sample_counts, renders & metal, "{stem}");
         assert_eq!(m.max_texture_dimension_2d, 16_384, "{stem}");
@@ -758,7 +760,7 @@ fn metal_properties_report_d3_d4_values() {
         assert_eq!(m.max_threads_per_threadgroup, [threads; 3], "{stem}");
         assert_eq!(
             m.max_threadgroup_memory_length,
-            l.max_compute_shared_memory_size.min(32 * 1024),
+            ((l.max_compute_shared_memory_size - 4) / 16 * 16).min(32 * 1024),
             "{stem}"
         );
         assert_eq!(

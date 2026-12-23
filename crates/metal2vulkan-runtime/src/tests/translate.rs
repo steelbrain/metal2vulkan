@@ -7633,6 +7633,8 @@ declare void @air.wg.barrier(i32, i32)
             let limit = device.core().limits.max_shared_memory;
             let length = limit.min(32 * 1024);
             let answer = device.max_threadgroup_memory_length();
+            let told = device.core().translator.metal_properties();
+            assert_eq!(told.max_threadgroup_memory_length, answer, "{name}");
             let state = state(name, &device, &descriptor);
             let compiled = &state.inner.compiled;
             let partial = (compiled.variant_kernel(Module::Partial, |why| {

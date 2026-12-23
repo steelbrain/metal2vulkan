@@ -491,7 +491,6 @@ fn from_metallib(ml: &container::Metallib<'_>, whole: Option<Hash256>) -> Result
                     // A value outside the known set stays unknown: compile's container
                     // cross-check refuses that function, not the whole library.
                     ty: metal::DataType::try_from(u32::from(c.data_type)).ok(),
-                    raw_flag: Some(c.flags),
                 })
                 .collect(),
             // Placed by `Library::split`.
@@ -558,7 +557,6 @@ fn from_module(bytes: &[u8], hash: Hash256) -> Result<Library, Error> {
             name: c.name.to_string(),
             index: Some(c.index),
             ty: c.data_type,
-            raw_flag: c.flag.map(u8::from),
         })
         .collect();
     let mut functions = Vec::with_capacity(abi.entries.len() + abi.visible_functions.len());
@@ -945,11 +943,6 @@ pub struct FunctionConstant {
     /// or raw module, whose AIR metadata spells the type only as an MSL name, and for a `CNST`
     /// value outside the known set.
     pub ty: Option<metal::DataType>,
-    /// The raw flag byte of the `CNST` entry, which states Metal's `MTLFunctionConstant.required`
-    /// (1 true, 0 false, as measured: [`Function::function_constants_dictionary`]), or the
-    /// optional fifth operand of the AIR metadata entry (0 or 1), whose meaning is open: recorded,
-    /// never interpreted.
-    pub raw_flag: Option<u8>,
 }
 
 /// Function-constant values supplied with a function (`MTLFunctionConstantValues`), by index or by

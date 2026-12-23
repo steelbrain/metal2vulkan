@@ -155,18 +155,6 @@ fn address(m: AddressMode) -> SamplerAddressMode {
     }
 }
 
-/// The address modes on the `s`, `t` and `r` coordinates that constexpr sampler words `words`
-/// state, as Metal names them (`address::clamp_to_zero` is `ClampToZero`, a border color's code 0
-/// `ClampToBorderColor`); `None` for words that state no sampler.
-pub fn address_modes(words: [u64; 2]) -> Option<[SamplerAddressMode; 3]> {
-    let s = SamplerState::from_words(words)?;
-    Some([
-        address(s.address_s),
-        address(s.address_t),
-        address(s.address_r),
-    ])
-}
-
 /// The runtime sampler word (`metal::sampler::SamplerWord`) of constexpr sampler words `words`:
 /// the word Metal's runtime descriptor of the same state would carry, which a 4:2:2 texture's
 /// decode reads as it reads a runtime sampler's (`super::chroma`).
@@ -319,13 +307,11 @@ mod tests {
         assert!(decoded > 30, "only {decoded} states decoded");
     }
 
-    /// A constexpr sampler's address modes read back per axis as Metal names them (the runtime's
-    /// address-mode map compares them): code 0 is `ClampToZero` under a transparent-black border
-    /// and `ClampToBorderColor` under an opaque one. A runtime sampler's slot and undecodable words
-    /// state none.
+    /// A constexpr sampler's descriptor names its address modes per axis as Metal does: code 0 is
+    /// `ClampToZero` under a transparent-black border and `ClampToBorderColor` under an opaque one.
+    /// Words of an unknown code state no sampler.
     #[test]
     fn a_constexpr_samplers_modes_read_as_metal_names_them() {
-        use crate::pipeline::SamplerRef;
         let base = FIXTURE_WORDS[0] & !(0x1ff | 0x3 << 56);
         for border in 0..3u64 {
             let metal = |code: u64| match code {
@@ -336,19 +322,20 @@ mod tests {
                 _ => SamplerAddressMode::MirrorRepeat,
             };
             for (s, t, r) in [(0, 1, 2), (1, 1, 1), (2, 3, 0), (3, 0, 1), (1, 2, 3)] {
-                let words = [base | s | t << 3 | r << 6 | border << 56, 0];
+                let words = base | s | t << 3 | r << 6 | border << 56;
+                let named = descriptor(&state(words)).expect("a descriptor");
                 assert_eq!(
-                    SamplerRef::Constexpr(words).constexpr_address_modes(),
-                    Some([metal(s), metal(t), metal(r)]),
+                    [
+                        named.s_address_mode,
+                        named.t_address_mode,
+                        named.r_address_mode
+                    ],
+                    [metal(s), metal(t), metal(r)],
                     "{words:x?}"
                 );
             }
         }
-        assert_eq!(SamplerRef::Slot(0).constexpr_address_modes(), None);
-        assert_eq!(
-            SamplerRef::Constexpr([base | 7, 0]).constexpr_address_modes(),
-            None
-        );
+        assert_eq!(SamplerState::from_words([base | 7, 0]), None);
     }
 
     fn state(words: u64) -> SamplerState {

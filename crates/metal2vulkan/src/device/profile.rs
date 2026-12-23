@@ -948,7 +948,6 @@ pub struct MeshLimits {
     pub max_mesh_output_vertices: u32,
     pub max_mesh_output_primitives: u32,
     pub max_mesh_output_layers: u32,
-    pub max_mesh_multiview_view_count: u32,
 }
 
 impl Limits {

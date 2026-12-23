@@ -232,7 +232,7 @@ pub struct TessellationState {
     /// from this offset.
     pub push_offset: u32,
     /// The descriptor's `tessellationControlPointIndexType`: other than `None`, the pipeline
-    /// draws indexed patches only (`DrawCall::IndexedPatches`), whose control-point index buffer
+    /// draws indexed patches only (`drawIndexedPatches`), whose control-point index buffer
     /// (`PushField::ControlPointIndexAddress`) its control stage reads; `None`, plain patches
     /// only.
     pub control_point_index_type: metal::TessellationControlPointIndexType,
