@@ -743,8 +743,8 @@ MTLArgumentEncoder.h	MTLArgumentEncoder	method	setRenderPipelineState:atIndex:		
 MTLArgumentEncoder.h	MTLArgumentEncoder	method	setRenderPipelineStates:withRange:		M			argument encoders	M	argument-encoders
 MTLArgumentEncoder.h	MTLArgumentEncoder	method	setComputePipelineState:atIndex:		M			argument encoders	M	argument-encoders
 MTLArgumentEncoder.h	MTLArgumentEncoder	method	setComputePipelineStates:withRange:		M			argument encoders	M	argument-encoders
-MTLArgumentEncoder.h	MTLArgumentEncoder	method	setIndirectCommandBuffer:atIndex:		M			indirect command buffers past plain or indexed triangle or patch draws (`Gap::IndirectCommandBuffers`)	L	icb
-MTLArgumentEncoder.h	MTLArgumentEncoder	method	setIndirectCommandBuffers:withRange:		M			indirect command buffers past plain or indexed triangle or patch draws (`Gap::IndirectCommandBuffers`)	L	icb
+MTLArgumentEncoder.h	MTLArgumentEncoder	method	setIndirectCommandBuffer:atIndex:		M			indirect command buffers past plain, indexed and patch draws (`Gap::IndirectCommandBuffers`)	L	icb
+MTLArgumentEncoder.h	MTLArgumentEncoder	method	setIndirectCommandBuffers:withRange:		M			indirect command buffers past plain, indexed and patch draws (`Gap::IndirectCommandBuffers`)	L	icb
 MTLArgumentEncoder.h	MTLArgumentEncoder	method	setAccelerationStructure:atIndex:		O			ray tracing		
 MTLArgumentEncoder.h	MTLArgumentEncoder	method	newArgumentEncoderForBufferAtIndex:		M			argument encoders	M	argument-encoders
 MTLArgumentEncoder.h	MTLArgumentEncoder	method	setVisibleFunctionTable:atIndex:		M			argument encoders	M	argument-encoders
@@ -872,7 +872,7 @@ MTLCommandBuffer.h	MTLCommandBuffer	property	status		I	runtime	CommandBuffer::st
 MTLCommandBuffer.h	MTLCommandBuffer	property	error		I	runtime	CommandBuffer::error			
 MTLCommandBuffer.h	MTLCommandBuffer	method	blitCommandEncoder		I	runtime	CommandBuffer::blit_command_encoder			
 MTLCommandBuffer.h	MTLCommandBuffer	method	renderCommandEncoderWithDescriptor:		I	runtime	CommandBuffer::render_command_encoder			
-MTLCommandBuffer.h	MTLCommandBuffer	method	computeCommandEncoderWithDescriptor:		M			the pass descriptor's dispatch type (`compute_command_encoder_with_dispatch_type` takes it); its sample buffer attachments are counters'	S	passdesc
+MTLCommandBuffer.h	MTLCommandBuffer	method	computeCommandEncoderWithDescriptor:		I	runtime	CommandBuffer::compute_command_encoder	the descriptor's `dispatchType` is its argument; the descriptor's sample buffers are counters'		
 MTLCommandBuffer.h	MTLCommandBuffer	method	blitCommandEncoderWithDescriptor:		M			a blit pass descriptor holds only counter sample attachments	S	passdesc
 MTLCommandBuffer.h	MTLCommandBuffer	method	computeCommandEncoder		I	runtime	CommandBuffer::compute_command_encoder			
 MTLCommandBuffer.h	MTLCommandBuffer	method	computeCommandEncoderWithDispatchType:		I	runtime	CommandBuffer::compute_command_encoder			
@@ -906,8 +906,8 @@ MTLCommandQueue.h	MTLCommandQueue	method	addResidencySet:		M			residency sets	M	
 MTLCommandQueue.h	MTLCommandQueue	method	addResidencySets:count:		M			residency sets	M	residency
 MTLCommandQueue.h	MTLCommandQueue	method	removeResidencySet:		M			residency sets	M	residency
 MTLCommandQueue.h	MTLCommandQueue	method	removeResidencySets:count:		M			residency sets	M	residency
-MTLCommandQueue.h	MTLCommandQueueDescriptor	class	MTLCommandQueueDescriptor		M			the descriptor of `newCommandQueueWithDescriptor:`	S	queue
-MTLCommandQueue.h	MTLCommandQueueDescriptor	property	maxCommandBufferCount		M			as `new_command_queue_with_max_command_buffer_count` takes it	S	queue
+MTLCommandQueue.h	MTLCommandQueueDescriptor	class	MTLCommandQueueDescriptor		I	runtime	Device::new_command_queue	its one plain value is an argument		
+MTLCommandQueue.h	MTLCommandQueueDescriptor	property	maxCommandBufferCount		I	runtime	Device::new_command_queue	its argument		
 MTLCommandQueue.h	MTLCommandQueueDescriptor	property	logState		M			shader logging	M	logging
 MTLComputeCommandEncoder.h	MTLComputeCommandEncoder	protocol	MTLComputeCommandEncoder		I	runtime	ComputeCommandEncoder			
 MTLComputeCommandEncoder.h	MTLComputeCommandEncoder	property	dispatchType		O			the consumer's (metal2vulkan-runtime's README, What the consumer implements)		
@@ -944,8 +944,8 @@ MTLComputeCommandEncoder.h	MTLComputeCommandEncoder	method	useResource:usage:		I
 MTLComputeCommandEncoder.h	MTLComputeCommandEncoder	method	useResources:count:usage:		I	runtime	ComputeCommandEncoder::use_resource	a loop of it		
 MTLComputeCommandEncoder.h	MTLComputeCommandEncoder	method	useHeap:		I	runtime	ComputeCommandEncoder::use_heap			
 MTLComputeCommandEncoder.h	MTLComputeCommandEncoder	method	useHeaps:count:		I	runtime	ComputeCommandEncoder::use_heap	a loop of it		
-MTLComputeCommandEncoder.h	MTLComputeCommandEncoder	method	executeCommandsInBuffer:withRange:		M			indirect command buffers past plain or indexed triangle or patch draws (`Gap::IndirectCommandBuffers`)	L	icb
-MTLComputeCommandEncoder.h	MTLComputeCommandEncoder	method	executeCommandsInBuffer:indirectBuffer:indirectBufferOffset:		M			indirect command buffers past plain or indexed triangle or patch draws (`Gap::IndirectCommandBuffers`)	L	icb
+MTLComputeCommandEncoder.h	MTLComputeCommandEncoder	method	executeCommandsInBuffer:withRange:		M			indirect command buffers past plain, indexed and patch draws (`Gap::IndirectCommandBuffers`)	L	icb
+MTLComputeCommandEncoder.h	MTLComputeCommandEncoder	method	executeCommandsInBuffer:indirectBuffer:indirectBufferOffset:		M			indirect command buffers past plain, indexed and patch draws (`Gap::IndirectCommandBuffers`)	L	icb
 MTLComputeCommandEncoder.h	MTLComputeCommandEncoder	method	memoryBarrierWithScope:		I	runtime	ComputeCommandEncoder::memory_barrier	one global memory barrier		
 MTLComputeCommandEncoder.h	MTLComputeCommandEncoder	method	memoryBarrierWithResources:count:		I	runtime	ComputeCommandEncoder::memory_barrier	one global memory barrier		
 MTLComputeCommandEncoder.h	MTLComputeCommandEncoder	method	sampleCountersInBuffer:atSampleIndex:withBarrier:		M			counter sample buffers	M	counters
@@ -956,9 +956,9 @@ MTLComputePass.h	MTLComputePassSampleBufferAttachmentDescriptor	property	endOfEn
 MTLComputePass.h	MTLComputePassSampleBufferAttachmentDescriptorArray	class	MTLComputePassSampleBufferAttachmentDescriptorArray		M			counter sample buffers	M	counters
 MTLComputePass.h	MTLComputePassSampleBufferAttachmentDescriptorArray	method	objectAtIndexedSubscript:		M			counter sample buffers	M	counters
 MTLComputePass.h	MTLComputePassSampleBufferAttachmentDescriptorArray	method	setObject:atIndexedSubscript:		M			counter sample buffers	M	counters
-MTLComputePass.h	MTLComputePassDescriptor	class	MTLComputePassDescriptor		M			see `computeCommandEncoderWithDescriptor:`	S	passdesc
-MTLComputePass.h	MTLComputePassDescriptor	class method	computePassDescriptor		M			see `computeCommandEncoderWithDescriptor:`	S	passdesc
-MTLComputePass.h	MTLComputePassDescriptor	property	dispatchType		M			see `computeCommandEncoderWithDescriptor:`	S	passdesc
+MTLComputePass.h	MTLComputePassDescriptor	class	MTLComputePassDescriptor		I	runtime	CommandBuffer::compute_command_encoder	its one plain value is an argument		
+MTLComputePass.h	MTLComputePassDescriptor	class method	computePassDescriptor		I	runtime	CommandBuffer::compute_command_encoder			
+MTLComputePass.h	MTLComputePassDescriptor	property	dispatchType		I	runtime	CommandBuffer::compute_command_encoder	its argument		
 MTLComputePass.h	MTLComputePassDescriptor	property	sampleBufferAttachments		M			counter sample buffers	M	counters
 MTLComputePipeline.h	MTLComputePipelineReflection	class	MTLComputePipelineReflection		I	translator	ComputePipelineReflection			
 MTLComputePipeline.h	MTLComputePipelineReflection	property	bindings		I	translator	ComputePipelineReflection::bindings			
@@ -1074,7 +1074,7 @@ MTLDevice.h	MTLDevice	property	currentAllocatedSize		M			the runtime's sub-alloc
 MTLDevice.h	MTLDevice	method	newLogStateWithDescriptor:error:		M			shader logging	M	logging
 MTLDevice.h	MTLDevice	method	newCommandQueue		I	runtime	Device::new_command_queue			
 MTLDevice.h	MTLDevice	method	newCommandQueueWithMaxCommandBufferCount:		I	runtime	Device::new_command_queue			
-MTLDevice.h	MTLDevice	method	newCommandQueueWithDescriptor:		M			the descriptor form of `new_command_queue_with_max_command_buffer_count`	S	queue
+MTLDevice.h	MTLDevice	method	newCommandQueueWithDescriptor:		I	runtime	Device::new_command_queue	the descriptor's `maxCommandBufferCount` is its argument		
 MTLDevice.h	MTLDevice	method	heapTextureSizeAndAlignWithDescriptor:		I	runtime	Device::heap_texture_size_and_align			
 MTLDevice.h	MTLDevice	method	heapBufferSizeAndAlignWithLength:options:		I	runtime	Device::heap_buffer_size_and_align			
 MTLDevice.h	MTLDevice	method	newHeapWithDescriptor:		O			the consumer's (metal2vulkan-runtime's README, What the consumer implements)		
@@ -1087,7 +1087,7 @@ MTLDevice.h	MTLDevice	method	newTextureWithDescriptor:iosurface:plane:		O			IOSu
 MTLDevice.h	MTLDevice	method	newSharedTextureWithDescriptor:		M			texture and event handles shared across processes	M	sharing
 MTLDevice.h	MTLDevice	method	newSharedTextureWithHandle:		M			texture and event handles shared across processes	M	sharing
 MTLDevice.h	MTLDevice	method	newSamplerStateWithDescriptor:		I	runtime	Device::new_sampler_state			
-MTLDevice.h	MTLDevice	method	newDefaultLibrary		O			an app bundle's `default.metallib`: bundles are macOS's; read the metallib and call `new_library_with_data`		
+MTLDevice.h	MTLDevice	method	newDefaultLibrary		O			an app bundle's `default.metallib`: bundles are macOS's; read the metallib and call `Library::from_metallib`		
 MTLDevice.h	MTLDevice	method	newDefaultLibraryWithBundle:error:		O			an `NSBundle`'s `default.metallib`: bundles are macOS's		
 MTLDevice.h	MTLDevice	method	newLibraryWithFile:error:	yes	M			a metallib read from a path	S	library
 MTLDevice.h	MTLDevice	method	newLibraryWithURL:error:		M			a metallib read from a file URL	S	library
@@ -1122,7 +1122,7 @@ MTLDevice.h	MTLDevice	property	programmableSamplePositionsSupported		I	runtime	D
 MTLDevice.h	MTLDevice	method	getDefaultSamplePositions:count:		I	runtime	Device::default_sample_positions			
 MTLDevice.h	MTLDevice	method	newArgumentEncoderWithArguments:		M			argument encoders	M	argument-encoders
 MTLDevice.h	MTLDevice	method	supportsRasterizationRateMapWithLayerCount:		M			rasterization rate maps; the render pass descriptor has no field for one	L	rasterization
-MTLDevice.h	MTLDevice	method	newRasterizationRateMapWithDescriptor:		M			rasterization rate maps; the render pass descriptor has no field for one	L	rasterization
+MTLDevice.h	MTLDevice	method	newRasterizationRateMapWithDescriptor:		I	translator	RasterizationRateMap::new	the map and its parameter data; no render pass draws through one		
 MTLDevice.h	MTLDevice	method	newIndirectCommandBufferWithDescriptor:maxCommandCount:options:		I	runtime	Device::new_indirect_command_buffer	plain or indexed triangle or patch draws (one kind a buffer) with an inherited pipeline state		
 MTLDevice.h	MTLDevice	method	newEvent		I	runtime	Device::new_event			
 MTLDevice.h	MTLDevice	method	newSharedEvent		I	runtime	Device::new_shared_event			
@@ -1150,8 +1150,8 @@ MTLDevice.h	MTLDevice	method	supportsCounterSampling:		M			the runtime samples n
 MTLDevice.h	MTLDevice	method	supportsVertexAmplificationCount:		M			a query or call metal2vulkan-runtime does not answer	S	queries
 MTLDevice.h	MTLDevice	property	supportsDynamicLibraries		M			capability query	S	queries
 MTLDevice.h	MTLDevice	property	supportsRenderDynamicLibraries		M			capability query	S	queries
-MTLDevice.h	MTLDevice	method	newDynamicLibrary:error:		M			tile functions' function tables, binary functions and dynamic libraries	L	function-tables
-MTLDevice.h	MTLDevice	method	newDynamicLibraryWithURL:error:		M			tile functions' function tables, binary functions and dynamic libraries	L	function-tables
+MTLDevice.h	MTLDevice	method	newDynamicLibrary:error:		I	translator	DynamicLibrary::new			
+MTLDevice.h	MTLDevice	method	newDynamicLibraryWithURL:error:		M			the bytes read from a file URL; `DynamicLibrary::new` takes their library	S	library
 MTLDevice.h	MTLDevice	method	newBinaryArchiveWithDescriptor:error:		O			the consumer's (metal2vulkan-runtime's README, What the consumer implements)		
 MTLDevice.h	MTLDevice	property	supportsPlacementSparse		M			capability query; the runtime makes no placement-sparse buffers, so NO	S	queries
 MTLDevice.h	MTLDevice	property	supportsRaytracing		M			capability query: the runtime builds no ray tracing, so NO is its answer (the query, not ray tracing)	S	queries
@@ -1200,11 +1200,11 @@ MTLDrawable.h	MTLDrawable	method	presentAfterMinimumDuration:		O			presentation:
 MTLDrawable.h	MTLDrawable	method	addPresentedHandler:		O			presentation: no `CAMetalLayer` or drawables; the consumer presents the Vulkan image		
 MTLDrawable.h	MTLDrawable	property	presentedTime		O			presentation: no `CAMetalLayer` or drawables; the consumer presents the Vulkan image		
 MTLDrawable.h	MTLDrawable	property	drawableID		O			presentation: no `CAMetalLayer` or drawables; the consumer presents the Vulkan image		
-MTLDynamicLibrary.h	MTLDynamicLibrary	protocol	MTLDynamicLibrary		M			tile functions' function tables, binary functions and dynamic libraries	L	function-tables
+MTLDynamicLibrary.h	MTLDynamicLibrary	protocol	MTLDynamicLibrary		I	translator	DynamicLibrary			
 MTLDynamicLibrary.h	MTLDynamicLibrary	property	label		O			the consumer's (metal2vulkan-runtime's README, What the consumer implements)		
-MTLDynamicLibrary.h	MTLDynamicLibrary	property	device		M			tile functions' function tables, binary functions and dynamic libraries	L	function-tables
-MTLDynamicLibrary.h	MTLDynamicLibrary	property	installName		M			tile functions' function tables, binary functions and dynamic libraries	L	function-tables
-MTLDynamicLibrary.h	MTLDynamicLibrary	method	serializeToURL:error:		M			tile functions' function tables, binary functions and dynamic libraries	L	function-tables
+MTLDynamicLibrary.h	MTLDynamicLibrary	property	device		M			the device it was made on, which the translator's value has none of	S	queries
+MTLDynamicLibrary.h	MTLDynamicLibrary	property	installName		I	translator	DynamicLibrary::install_name			
+MTLDynamicLibrary.h	MTLDynamicLibrary	method	serializeToURL:error:		M			the bytes of `DynamicLibrary::library` written to a file URL	S	library
 MTLEvent.h	MTLEvent	protocol	MTLEvent		I	runtime	Event			
 MTLEvent.h	MTLEvent	property	device		I	runtime	Event::device			
 MTLEvent.h	MTLEvent	property	label		O			the consumer's (metal2vulkan-runtime's README, What the consumer implements)		
@@ -1234,7 +1234,7 @@ MTLFunctionDescriptor.h	MTLFunctionDescriptor	property	name		I	translator	Librar
 MTLFunctionDescriptor.h	MTLFunctionDescriptor	property	specializedName		M			a specialized function's own name	S	functions
 MTLFunctionDescriptor.h	MTLFunctionDescriptor	property	constantValues		I	translator	FunctionDescriptor.constants			
 MTLFunctionDescriptor.h	MTLFunctionDescriptor	property	options		M			a function's options (`MTLFunctionOptions`)	S	library-objects
-MTLFunctionDescriptor.h	MTLFunctionDescriptor	property	binaryArchives		M			binary archives searched for one function's compile (`PipelineOptions.binary_archives` serves pipelines)	S	archive
+MTLFunctionDescriptor.h	MTLFunctionDescriptor	property	binaryArchives		M			binary archives searched for one function's compile; a pipeline's are the consumer's	S	archive
 MTLFunctionDescriptor.h	MTLIntersectionFunctionDescriptor	class	MTLIntersectionFunctionDescriptor		O			ray tracing		
 MTLFunctionHandle.h	MTLFunctionHandle	protocol	MTLFunctionHandle		I	translator	FunctionHandle			
 MTLFunctionHandle.h	MTLFunctionHandle	property	functionType		M			a handle's function type (the runtime's `FunctionHandle` names its function)	S	function-handles
@@ -1347,64 +1347,64 @@ MTLIndirectCommandBuffer.h	MTLIndirectCommandBufferDescriptor	class	MTLIndirectC
 MTLIndirectCommandBuffer.h	MTLIndirectCommandBufferDescriptor	property	commandTypes		I	runtime	IndirectCommandBufferDescriptor.command_types			
 MTLIndirectCommandBuffer.h	MTLIndirectCommandBufferDescriptor	property	inheritPipelineState		I	runtime	IndirectCommandBufferDescriptor.inherit_pipeline_state			
 MTLIndirectCommandBuffer.h	MTLIndirectCommandBufferDescriptor	property	inheritBuffers		I	runtime	IndirectCommandBufferDescriptor.inherit_buffers			
-MTLIndirectCommandBuffer.h	MTLIndirectCommandBufferDescriptor	property	inheritDepthStencilState		M			indirect command buffers past plain or indexed triangle or patch draws (`Gap::IndirectCommandBuffers`)	L	icb
-MTLIndirectCommandBuffer.h	MTLIndirectCommandBufferDescriptor	property	inheritDepthBias		M			indirect command buffers past plain or indexed triangle or patch draws (`Gap::IndirectCommandBuffers`)	L	icb
-MTLIndirectCommandBuffer.h	MTLIndirectCommandBufferDescriptor	property	inheritDepthClipMode		M			indirect command buffers past plain or indexed triangle or patch draws (`Gap::IndirectCommandBuffers`)	L	icb
-MTLIndirectCommandBuffer.h	MTLIndirectCommandBufferDescriptor	property	inheritCullMode		M			indirect command buffers past plain or indexed triangle or patch draws (`Gap::IndirectCommandBuffers`)	L	icb
-MTLIndirectCommandBuffer.h	MTLIndirectCommandBufferDescriptor	property	inheritFrontFacingWinding		M			indirect command buffers past plain or indexed triangle or patch draws (`Gap::IndirectCommandBuffers`)	L	icb
-MTLIndirectCommandBuffer.h	MTLIndirectCommandBufferDescriptor	property	inheritTriangleFillMode		M			indirect command buffers past plain or indexed triangle or patch draws (`Gap::IndirectCommandBuffers`)	L	icb
+MTLIndirectCommandBuffer.h	MTLIndirectCommandBufferDescriptor	property	inheritDepthStencilState		M			indirect command buffers past plain, indexed and patch draws (`Gap::IndirectCommandBuffers`)	L	icb
+MTLIndirectCommandBuffer.h	MTLIndirectCommandBufferDescriptor	property	inheritDepthBias		M			indirect command buffers past plain, indexed and patch draws (`Gap::IndirectCommandBuffers`)	L	icb
+MTLIndirectCommandBuffer.h	MTLIndirectCommandBufferDescriptor	property	inheritDepthClipMode		M			indirect command buffers past plain, indexed and patch draws (`Gap::IndirectCommandBuffers`)	L	icb
+MTLIndirectCommandBuffer.h	MTLIndirectCommandBufferDescriptor	property	inheritCullMode		M			indirect command buffers past plain, indexed and patch draws (`Gap::IndirectCommandBuffers`)	L	icb
+MTLIndirectCommandBuffer.h	MTLIndirectCommandBufferDescriptor	property	inheritFrontFacingWinding		M			indirect command buffers past plain, indexed and patch draws (`Gap::IndirectCommandBuffers`)	L	icb
+MTLIndirectCommandBuffer.h	MTLIndirectCommandBufferDescriptor	property	inheritTriangleFillMode		M			indirect command buffers past plain, indexed and patch draws (`Gap::IndirectCommandBuffers`)	L	icb
 MTLIndirectCommandBuffer.h	MTLIndirectCommandBufferDescriptor	property	maxVertexBufferBindCount		I	runtime	IndirectCommandBufferDescriptor.max_vertex_buffer_bind_count			
 MTLIndirectCommandBuffer.h	MTLIndirectCommandBufferDescriptor	property	maxFragmentBufferBindCount		I	runtime	IndirectCommandBufferDescriptor.max_fragment_buffer_bind_count			
 MTLIndirectCommandBuffer.h	MTLIndirectCommandBufferDescriptor	property	maxKernelBufferBindCount		I	runtime	IndirectCommandBufferDescriptor.max_kernel_buffer_bind_count	read by no render command		
-MTLIndirectCommandBuffer.h	MTLIndirectCommandBufferDescriptor	property	maxKernelThreadgroupMemoryBindCount		M			indirect command buffers past plain or indexed triangle or patch draws (`Gap::IndirectCommandBuffers`)	L	icb
-MTLIndirectCommandBuffer.h	MTLIndirectCommandBufferDescriptor	property	maxObjectBufferBindCount		M			indirect command buffers past plain or indexed triangle or patch draws (`Gap::IndirectCommandBuffers`)	L	icb
-MTLIndirectCommandBuffer.h	MTLIndirectCommandBufferDescriptor	property	maxMeshBufferBindCount		M			indirect command buffers past plain or indexed triangle or patch draws (`Gap::IndirectCommandBuffers`)	L	icb
-MTLIndirectCommandBuffer.h	MTLIndirectCommandBufferDescriptor	property	maxObjectThreadgroupMemoryBindCount		M			indirect command buffers past plain or indexed triangle or patch draws (`Gap::IndirectCommandBuffers`)	L	icb
+MTLIndirectCommandBuffer.h	MTLIndirectCommandBufferDescriptor	property	maxKernelThreadgroupMemoryBindCount		M			indirect command buffers past plain, indexed and patch draws (`Gap::IndirectCommandBuffers`)	L	icb
+MTLIndirectCommandBuffer.h	MTLIndirectCommandBufferDescriptor	property	maxObjectBufferBindCount		M			indirect command buffers past plain, indexed and patch draws (`Gap::IndirectCommandBuffers`)	L	icb
+MTLIndirectCommandBuffer.h	MTLIndirectCommandBufferDescriptor	property	maxMeshBufferBindCount		M			indirect command buffers past plain, indexed and patch draws (`Gap::IndirectCommandBuffers`)	L	icb
+MTLIndirectCommandBuffer.h	MTLIndirectCommandBufferDescriptor	property	maxObjectThreadgroupMemoryBindCount		M			indirect command buffers past plain, indexed and patch draws (`Gap::IndirectCommandBuffers`)	L	icb
 MTLIndirectCommandBuffer.h	MTLIndirectCommandBufferDescriptor	property	supportRayTracing		O			ray tracing		
-MTLIndirectCommandBuffer.h	MTLIndirectCommandBufferDescriptor	property	supportDynamicAttributeStride		M			indirect command buffers past plain or indexed triangle or patch draws (`Gap::IndirectCommandBuffers`)	L	icb
-MTLIndirectCommandBuffer.h	MTLIndirectCommandBufferDescriptor	property	supportColorAttachmentMapping		M			indirect command buffers past plain or indexed triangle or patch draws (`Gap::IndirectCommandBuffers`)	L	icb
+MTLIndirectCommandBuffer.h	MTLIndirectCommandBufferDescriptor	property	supportDynamicAttributeStride		I	runtime	IndirectCommandBufferDescriptor.support_dynamic_attribute_stride			
+MTLIndirectCommandBuffer.h	MTLIndirectCommandBufferDescriptor	property	supportColorAttachmentMapping		M			indirect command buffers past plain, indexed and patch draws (`Gap::IndirectCommandBuffers`)	L	icb
 MTLIndirectCommandBuffer.h	MTLIndirectCommandBuffer	protocol	MTLIndirectCommandBuffer		I	runtime	IndirectCommandBuffer			
 MTLIndirectCommandBuffer.h	MTLIndirectCommandBuffer	property	size		I	runtime	IndirectCommandBuffer::size			
 MTLIndirectCommandBuffer.h	MTLIndirectCommandBuffer	property	gpuResourceID		I	runtime	IndirectCommandBuffer::gpu_resource_id	the records' device address		
 MTLIndirectCommandBuffer.h	MTLIndirectCommandBuffer	method	resetWithRange:		I	runtime	IndirectCommandBuffer::reset			
 MTLIndirectCommandBuffer.h	MTLIndirectCommandBuffer	method	indirectRenderCommandAtIndex:		I	runtime	IndirectCommandBuffer::indirect_render_command			
-MTLIndirectCommandBuffer.h	MTLIndirectCommandBuffer	method	indirectComputeCommandAtIndex:		M			indirect command buffers past plain or indexed triangle or patch draws (`Gap::IndirectCommandBuffers`)	L	icb
-MTLIndirectCommandBuffer.h		function	MTLIndirectCommandBufferExecutionRangeMake		M			indirect command buffers past plain or indexed triangle or patch draws (`Gap::IndirectCommandBuffers`)	L	icb
+MTLIndirectCommandBuffer.h	MTLIndirectCommandBuffer	method	indirectComputeCommandAtIndex:		M			indirect command buffers past plain, indexed and patch draws (`Gap::IndirectCommandBuffers`)	L	icb
+MTLIndirectCommandBuffer.h		function	MTLIndirectCommandBufferExecutionRangeMake		M			indirect command buffers past plain, indexed and patch draws (`Gap::IndirectCommandBuffers`)	L	icb
 MTLIndirectCommandEncoder.h	MTLIndirectRenderCommand	protocol	MTLIndirectRenderCommand		I	runtime	IndirectRenderCommand			
 MTLIndirectCommandEncoder.h	MTLIndirectRenderCommand	method	setRenderPipelineState:		I	runtime	IndirectRenderCommand::set_render_pipeline_state			
 MTLIndirectCommandEncoder.h	MTLIndirectRenderCommand	method	setVertexBuffer:offset:atIndex:		I	runtime	IndirectRenderCommand::set_vertex_buffer			
 MTLIndirectCommandEncoder.h	MTLIndirectRenderCommand	method	setFragmentBuffer:offset:atIndex:		I	runtime	IndirectRenderCommand::set_fragment_buffer			
-MTLIndirectCommandEncoder.h	MTLIndirectRenderCommand	method	setVertexBuffer:offset:attributeStride:atIndex:		M			indirect command buffers past plain or indexed triangle or patch draws (`Gap::IndirectCommandBuffers`)	L	icb
+MTLIndirectCommandEncoder.h	MTLIndirectRenderCommand	method	setVertexBuffer:offset:attributeStride:atIndex:		I	runtime	IndirectRenderCommand::set_vertex_buffer_with_attribute_stride			
 MTLIndirectCommandEncoder.h	MTLIndirectRenderCommand	method	drawPatches:patchStart:patchCount:patchIndexBuffer:patchIndexBufferOffset:instanceCount:baseInstance:tessellationFactorBuffer:tessellationFactorBufferOffset:tessellationFactorBufferInstanceStride:		I	runtime	IndirectRenderCommand::draw_patches			
 MTLIndirectCommandEncoder.h	MTLIndirectRenderCommand	method	drawIndexedPatches:patchStart:patchCount:patchIndexBuffer:patchIndexBufferOffset:controlPointIndexBuffer:controlPointIndexBufferOffset:instanceCount:baseInstance:tessellationFactorBuffer:tessellationFactorBufferOffset:tessellationFactorBufferInstanceStride:		I	runtime	IndirectRenderCommand::draw_indexed_patches			
 MTLIndirectCommandEncoder.h	MTLIndirectRenderCommand	method	drawPrimitives:vertexStart:vertexCount:instanceCount:baseInstance:		I	runtime	IndirectRenderCommand::draw_primitives	triangles alone		
 MTLIndirectCommandEncoder.h	MTLIndirectRenderCommand	method	drawIndexedPrimitives:indexCount:indexType:indexBuffer:indexBufferOffset:instanceCount:baseVertex:baseInstance:		I	runtime	IndirectRenderCommand::draw_indexed_primitives	triangles alone		
-MTLIndirectCommandEncoder.h	MTLIndirectRenderCommand	method	setObjectThreadgroupMemoryLength:atIndex:		M			indirect command buffers past plain or indexed triangle or patch draws (`Gap::IndirectCommandBuffers`)	L	icb
-MTLIndirectCommandEncoder.h	MTLIndirectRenderCommand	method	setObjectBuffer:offset:atIndex:		M			indirect command buffers past plain or indexed triangle or patch draws (`Gap::IndirectCommandBuffers`)	L	icb
-MTLIndirectCommandEncoder.h	MTLIndirectRenderCommand	method	setMeshBuffer:offset:atIndex:		M			indirect command buffers past plain or indexed triangle or patch draws (`Gap::IndirectCommandBuffers`)	L	icb
-MTLIndirectCommandEncoder.h	MTLIndirectRenderCommand	method	drawMeshThreadgroups:threadsPerObjectThreadgroup:threadsPerMeshThreadgroup:		M			indirect command buffers past plain or indexed triangle or patch draws (`Gap::IndirectCommandBuffers`)	L	icb
-MTLIndirectCommandEncoder.h	MTLIndirectRenderCommand	method	drawMeshThreads:threadsPerObjectThreadgroup:threadsPerMeshThreadgroup:		M			indirect command buffers past plain or indexed triangle or patch draws (`Gap::IndirectCommandBuffers`)	L	icb
-MTLIndirectCommandEncoder.h	MTLIndirectRenderCommand	method	setBarrier		M			indirect command buffers past plain or indexed triangle or patch draws (`Gap::IndirectCommandBuffers`)	L	icb
-MTLIndirectCommandEncoder.h	MTLIndirectRenderCommand	method	clearBarrier		M			indirect command buffers past plain or indexed triangle or patch draws (`Gap::IndirectCommandBuffers`)	L	icb
-MTLIndirectCommandEncoder.h	MTLIndirectRenderCommand	method	setDepthStencilState:		M			indirect command buffers past plain or indexed triangle or patch draws (`Gap::IndirectCommandBuffers`)	L	icb
-MTLIndirectCommandEncoder.h	MTLIndirectRenderCommand	method	setDepthBias:slopeScale:clamp:		M			indirect command buffers past plain or indexed triangle or patch draws (`Gap::IndirectCommandBuffers`)	L	icb
-MTLIndirectCommandEncoder.h	MTLIndirectRenderCommand	method	setDepthClipMode:		M			indirect command buffers past plain or indexed triangle or patch draws (`Gap::IndirectCommandBuffers`)	L	icb
-MTLIndirectCommandEncoder.h	MTLIndirectRenderCommand	method	setCullMode:		M			indirect command buffers past plain or indexed triangle or patch draws (`Gap::IndirectCommandBuffers`)	L	icb
-MTLIndirectCommandEncoder.h	MTLIndirectRenderCommand	method	setFrontFacingWinding:		M			indirect command buffers past plain or indexed triangle or patch draws (`Gap::IndirectCommandBuffers`)	L	icb
-MTLIndirectCommandEncoder.h	MTLIndirectRenderCommand	method	setTriangleFillMode:		M			indirect command buffers past plain or indexed triangle or patch draws (`Gap::IndirectCommandBuffers`)	L	icb
+MTLIndirectCommandEncoder.h	MTLIndirectRenderCommand	method	setObjectThreadgroupMemoryLength:atIndex:		M			indirect command buffers past plain, indexed and patch draws (`Gap::IndirectCommandBuffers`)	L	icb
+MTLIndirectCommandEncoder.h	MTLIndirectRenderCommand	method	setObjectBuffer:offset:atIndex:		M			indirect command buffers past plain, indexed and patch draws (`Gap::IndirectCommandBuffers`)	L	icb
+MTLIndirectCommandEncoder.h	MTLIndirectRenderCommand	method	setMeshBuffer:offset:atIndex:		M			indirect command buffers past plain, indexed and patch draws (`Gap::IndirectCommandBuffers`)	L	icb
+MTLIndirectCommandEncoder.h	MTLIndirectRenderCommand	method	drawMeshThreadgroups:threadsPerObjectThreadgroup:threadsPerMeshThreadgroup:		M			indirect command buffers past plain, indexed and patch draws (`Gap::IndirectCommandBuffers`)	L	icb
+MTLIndirectCommandEncoder.h	MTLIndirectRenderCommand	method	drawMeshThreads:threadsPerObjectThreadgroup:threadsPerMeshThreadgroup:		M			indirect command buffers past plain, indexed and patch draws (`Gap::IndirectCommandBuffers`)	L	icb
+MTLIndirectCommandEncoder.h	MTLIndirectRenderCommand	method	setBarrier		I	runtime	IndirectRenderCommand::set_barrier			
+MTLIndirectCommandEncoder.h	MTLIndirectRenderCommand	method	clearBarrier		I	runtime	IndirectRenderCommand::clear_barrier			
+MTLIndirectCommandEncoder.h	MTLIndirectRenderCommand	method	setDepthStencilState:		M			indirect command buffers past plain, indexed and patch draws (`Gap::IndirectCommandBuffers`)	L	icb
+MTLIndirectCommandEncoder.h	MTLIndirectRenderCommand	method	setDepthBias:slopeScale:clamp:		M			indirect command buffers past plain, indexed and patch draws (`Gap::IndirectCommandBuffers`)	L	icb
+MTLIndirectCommandEncoder.h	MTLIndirectRenderCommand	method	setDepthClipMode:		M			indirect command buffers past plain, indexed and patch draws (`Gap::IndirectCommandBuffers`)	L	icb
+MTLIndirectCommandEncoder.h	MTLIndirectRenderCommand	method	setCullMode:		M			indirect command buffers past plain, indexed and patch draws (`Gap::IndirectCommandBuffers`)	L	icb
+MTLIndirectCommandEncoder.h	MTLIndirectRenderCommand	method	setFrontFacingWinding:		M			indirect command buffers past plain, indexed and patch draws (`Gap::IndirectCommandBuffers`)	L	icb
+MTLIndirectCommandEncoder.h	MTLIndirectRenderCommand	method	setTriangleFillMode:		M			indirect command buffers past plain, indexed and patch draws (`Gap::IndirectCommandBuffers`)	L	icb
 MTLIndirectCommandEncoder.h	MTLIndirectRenderCommand	method	reset		I	runtime	IndirectRenderCommand::reset			
-MTLIndirectCommandEncoder.h	MTLIndirectComputeCommand	protocol	MTLIndirectComputeCommand		M			indirect command buffers past plain or indexed triangle or patch draws (`Gap::IndirectCommandBuffers`)	L	icb
-MTLIndirectCommandEncoder.h	MTLIndirectComputeCommand	method	setComputePipelineState:		M			indirect command buffers past plain or indexed triangle or patch draws (`Gap::IndirectCommandBuffers`)	L	icb
-MTLIndirectCommandEncoder.h	MTLIndirectComputeCommand	method	setKernelBuffer:offset:atIndex:		M			indirect command buffers past plain or indexed triangle or patch draws (`Gap::IndirectCommandBuffers`)	L	icb
-MTLIndirectCommandEncoder.h	MTLIndirectComputeCommand	method	setKernelBuffer:offset:attributeStride:atIndex:		M			indirect command buffers past plain or indexed triangle or patch draws (`Gap::IndirectCommandBuffers`)	L	icb
-MTLIndirectCommandEncoder.h	MTLIndirectComputeCommand	method	concurrentDispatchThreadgroups:threadsPerThreadgroup:		M			indirect command buffers past plain or indexed triangle or patch draws (`Gap::IndirectCommandBuffers`)	L	icb
-MTLIndirectCommandEncoder.h	MTLIndirectComputeCommand	method	concurrentDispatchThreads:threadsPerThreadgroup:		M			indirect command buffers past plain or indexed triangle or patch draws (`Gap::IndirectCommandBuffers`)	L	icb
-MTLIndirectCommandEncoder.h	MTLIndirectComputeCommand	method	setBarrier		M			indirect command buffers past plain or indexed triangle or patch draws (`Gap::IndirectCommandBuffers`)	L	icb
-MTLIndirectCommandEncoder.h	MTLIndirectComputeCommand	method	clearBarrier		M			indirect command buffers past plain or indexed triangle or patch draws (`Gap::IndirectCommandBuffers`)	L	icb
-MTLIndirectCommandEncoder.h	MTLIndirectComputeCommand	method	setImageblockWidth:height:		M			indirect command buffers past plain or indexed triangle or patch draws (`Gap::IndirectCommandBuffers`)	L	icb
-MTLIndirectCommandEncoder.h	MTLIndirectComputeCommand	method	reset		M			indirect command buffers past plain or indexed triangle or patch draws (`Gap::IndirectCommandBuffers`)	L	icb
-MTLIndirectCommandEncoder.h	MTLIndirectComputeCommand	method	setThreadgroupMemoryLength:atIndex:		M			indirect command buffers past plain or indexed triangle or patch draws (`Gap::IndirectCommandBuffers`)	L	icb
-MTLIndirectCommandEncoder.h	MTLIndirectComputeCommand	method	setStageInRegion:		M			indirect command buffers past plain or indexed triangle or patch draws (`Gap::IndirectCommandBuffers`)	L	icb
+MTLIndirectCommandEncoder.h	MTLIndirectComputeCommand	protocol	MTLIndirectComputeCommand		M			indirect command buffers past plain, indexed and patch draws (`Gap::IndirectCommandBuffers`)	L	icb
+MTLIndirectCommandEncoder.h	MTLIndirectComputeCommand	method	setComputePipelineState:		M			indirect command buffers past plain, indexed and patch draws (`Gap::IndirectCommandBuffers`)	L	icb
+MTLIndirectCommandEncoder.h	MTLIndirectComputeCommand	method	setKernelBuffer:offset:atIndex:		M			indirect command buffers past plain, indexed and patch draws (`Gap::IndirectCommandBuffers`)	L	icb
+MTLIndirectCommandEncoder.h	MTLIndirectComputeCommand	method	setKernelBuffer:offset:attributeStride:atIndex:		M			indirect command buffers past plain, indexed and patch draws (`Gap::IndirectCommandBuffers`)	L	icb
+MTLIndirectCommandEncoder.h	MTLIndirectComputeCommand	method	concurrentDispatchThreadgroups:threadsPerThreadgroup:		M			indirect command buffers past plain, indexed and patch draws (`Gap::IndirectCommandBuffers`)	L	icb
+MTLIndirectCommandEncoder.h	MTLIndirectComputeCommand	method	concurrentDispatchThreads:threadsPerThreadgroup:		M			indirect command buffers past plain, indexed and patch draws (`Gap::IndirectCommandBuffers`)	L	icb
+MTLIndirectCommandEncoder.h	MTLIndirectComputeCommand	method	setBarrier		M			indirect command buffers past plain, indexed and patch draws (`Gap::IndirectCommandBuffers`)	L	icb
+MTLIndirectCommandEncoder.h	MTLIndirectComputeCommand	method	clearBarrier		M			indirect command buffers past plain, indexed and patch draws (`Gap::IndirectCommandBuffers`)	L	icb
+MTLIndirectCommandEncoder.h	MTLIndirectComputeCommand	method	setImageblockWidth:height:		M			indirect command buffers past plain, indexed and patch draws (`Gap::IndirectCommandBuffers`)	L	icb
+MTLIndirectCommandEncoder.h	MTLIndirectComputeCommand	method	reset		M			indirect command buffers past plain, indexed and patch draws (`Gap::IndirectCommandBuffers`)	L	icb
+MTLIndirectCommandEncoder.h	MTLIndirectComputeCommand	method	setThreadgroupMemoryLength:atIndex:		M			indirect command buffers past plain, indexed and patch draws (`Gap::IndirectCommandBuffers`)	L	icb
+MTLIndirectCommandEncoder.h	MTLIndirectComputeCommand	method	setStageInRegion:		M			indirect command buffers past plain, indexed and patch draws (`Gap::IndirectCommandBuffers`)	L	icb
 MTLIntersectionFunctionTable.h	MTLIntersectionFunctionTableDescriptor	class	MTLIntersectionFunctionTableDescriptor		O			ray tracing		
 MTLIntersectionFunctionTable.h	MTLIntersectionFunctionTableDescriptor	class method	intersectionFunctionTableDescriptor		O			ray tracing		
 MTLIntersectionFunctionTable.h	MTLIntersectionFunctionTableDescriptor	property	functionCount		O			ray tracing		
@@ -1537,17 +1537,17 @@ MTLRasterizationRate.h	MTLRasterizationRateMapDescriptor	property	layers		I	tran
 MTLRasterizationRate.h	MTLRasterizationRateMapDescriptor	property	screenSize		I	translator	RateMapDescriptor.screen_size			
 MTLRasterizationRate.h	MTLRasterizationRateMapDescriptor	property	label		I	translator	RateMapDescriptor.label			
 MTLRasterizationRate.h	MTLRasterizationRateMapDescriptor	property	layerCount		I	translator	RateMapDescriptor.layers			
-MTLRasterizationRate.h	MTLRasterizationRateMap	protocol	MTLRasterizationRateMap		M			rasterization rate maps; the render pass descriptor has no field for one	L	rasterization
-MTLRasterizationRate.h	MTLRasterizationRateMap	property	device		M			rasterization rate maps; the render pass descriptor has no field for one	L	rasterization
+MTLRasterizationRate.h	MTLRasterizationRateMap	protocol	MTLRasterizationRateMap		I	translator	RasterizationRateMap	its values; no render pass draws through one		
+MTLRasterizationRate.h	MTLRasterizationRateMap	property	device		M			the device it was made on, which the translator's value has none of	S	queries
 MTLRasterizationRate.h	MTLRasterizationRateMap	property	label		O			the consumer's (metal2vulkan-runtime's README, What the consumer implements)		
-MTLRasterizationRate.h	MTLRasterizationRateMap	property	screenSize		M			rasterization rate maps; the render pass descriptor has no field for one	L	rasterization
-MTLRasterizationRate.h	MTLRasterizationRateMap	property	physicalGranularity		M			rasterization rate maps; the render pass descriptor has no field for one	L	rasterization
-MTLRasterizationRate.h	MTLRasterizationRateMap	property	layerCount		M			rasterization rate maps; the render pass descriptor has no field for one	L	rasterization
-MTLRasterizationRate.h	MTLRasterizationRateMap	property	parameterBufferSizeAndAlign		M			rasterization rate maps; the render pass descriptor has no field for one	L	rasterization
-MTLRasterizationRate.h	MTLRasterizationRateMap	method	copyParameterDataToBuffer:offset:		M			rasterization rate maps; the render pass descriptor has no field for one	L	rasterization
-MTLRasterizationRate.h	MTLRasterizationRateMap	method	physicalSizeForLayer:		M			rasterization rate maps; the render pass descriptor has no field for one	L	rasterization
-MTLRasterizationRate.h	MTLRasterizationRateMap	method	mapScreenToPhysicalCoordinates:forLayer:		M			rasterization rate maps; the render pass descriptor has no field for one	L	rasterization
-MTLRasterizationRate.h	MTLRasterizationRateMap	method	mapPhysicalToScreenCoordinates:forLayer:		M			rasterization rate maps; the render pass descriptor has no field for one	L	rasterization
+MTLRasterizationRate.h	MTLRasterizationRateMap	property	screenSize		I	translator	RasterizationRateMap::screen_size			
+MTLRasterizationRate.h	MTLRasterizationRateMap	property	physicalGranularity		M			32 by 32 for every map; no item gives it	S	rate-map-queries
+MTLRasterizationRate.h	MTLRasterizationRateMap	property	layerCount		I	translator	RasterizationRateMap::layer_count			
+MTLRasterizationRate.h	MTLRasterizationRateMap	property	parameterBufferSizeAndAlign		M			the size is the length of `RasterizationRateMap::to_bytes`; no item gives the alignment	S	rate-map-queries
+MTLRasterizationRate.h	MTLRasterizationRateMap	method	copyParameterDataToBuffer:offset:		I	translator	RasterizationRateMap::to_bytes	the bytes; the caller writes them		
+MTLRasterizationRate.h	MTLRasterizationRateMap	method	physicalSizeForLayer:		I	translator	RasterizationRateMap::physical_size			
+MTLRasterizationRate.h	MTLRasterizationRateMap	method	mapScreenToPhysicalCoordinates:forLayer:		I	translator	RasterizationRateMap::screen_to_physical			
+MTLRasterizationRate.h	MTLRasterizationRateMap	method	mapPhysicalToScreenCoordinates:forLayer:		M			the inverse of `RasterizationRateMap::screen_to_physical`, which the translator keeps to its own tests	S	rate-map-queries
 MTLRenderCommandEncoder.h	MTLRenderCommandEncoder	protocol	MTLRenderCommandEncoder		I	runtime	RenderCommandEncoder			
 MTLRenderCommandEncoder.h	MTLRenderCommandEncoder	method	setRenderPipelineState:		I	runtime	RenderCommandEncoder::set_render_pipeline_state			
 MTLRenderCommandEncoder.h	MTLRenderCommandEncoder	method	setVertexBytes:length:atIndex:		I	runtime	RenderCommandEncoder::set_vertex_bytes	copied at the call; more than 4096 bytes refused		
@@ -1723,7 +1723,7 @@ MTLRenderPass.h	MTLRenderPassDescriptor	property	imageblockSampleLength		M			a p
 MTLRenderPass.h	MTLRenderPassDescriptor	property	threadgroupMemoryLength		M			a pass's threadgroup memory, which tile functions use	M	render-pass
 MTLRenderPass.h	MTLRenderPassDescriptor	property	tileWidth		M			tile render pipelines; metal2vulkan-runtime makes none	L	tile
 MTLRenderPass.h	MTLRenderPassDescriptor	property	tileHeight		M			tile render pipelines; metal2vulkan-runtime makes none	L	tile
-MTLRenderPass.h	MTLRenderPassDescriptor	property	defaultRasterSampleCount		M			a pass with no attachment, which is refused (`RenderPassKind::NoAttachment`)	M	render-pass
+MTLRenderPass.h	MTLRenderPassDescriptor	property	defaultRasterSampleCount		I	runtime	RenderPassDescriptor.default_raster_sample_count			
 MTLRenderPass.h	MTLRenderPassDescriptor	property	renderTargetWidth		I	runtime	RenderPassDescriptor.render_target_width			
 MTLRenderPass.h	MTLRenderPassDescriptor	property	renderTargetHeight		I	runtime	RenderPassDescriptor.render_target_height			
 MTLRenderPass.h	MTLRenderPassDescriptor	method	setSamplePositions:count:		I	runtime	RenderPassDescriptor.sample_positions			

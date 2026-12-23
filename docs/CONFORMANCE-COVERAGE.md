@@ -19,7 +19,7 @@ Its limits, measured rather than asserted:
 - **4 call sites send a selector by hand that `objc2-metal` binds no name for**, which is why they are sent with `msg_send!` rather than called. The crate names no container for such a selector, so no receiver typing can reach one and no item here is credited: `detachBacking`, `fillTexture:level:slice:region:bytes:length:`, `setFramebufferOnly:`, `setRotation:`. None of them is an implemented row of the coverage map — the generator fails rather than writing this document if one is, because that would be an item the suite exercises and nothing counts.
 - **10 call sites resolve to no item although some Metal type binds the selector**: an instance send whose receiver this could not type, a message to a class that does not bind the name sent to it, or a selector sent by hand to a receiver whose Rust type is a **supertype** of the one that binds it — which is often why it is sent by hand, since `objc2` casts between two protocol objects nowhere. Each sent its selector to exactly one receiver, so each exercised one item; which one is what the typing could not say. **Every one of their selectors is bound by at least one item some other call site credits**, so none of these sites proves an item is missing from the count. That is not a proof that the count is complete: such a site may have sent its selector to a type other than the credited one, and this cannot tell. To rule it out, spell the receiver's type at the call site — a `let` with a type, rather than a `let` with none — and this re-derives with the item credited to the case that calls it. A pattern binding is not one of the shapes that costs a site: a tuple, a `for`, a `match` arm and a closure parameter are each typed from what made them.
 - **0 call sites typed to a receiver that does not bind the selector sent to it.** The generator fails rather than writing this document if any does, which is what keeps the typing from quietly counting the wrong item.
-- **83 of the map's implemented rows are a container's own**: the `class`, `protocol` and `category` rows, whose name is the container's and not a selector's. No call site can resolve to one, because `objc2-metal` binds no selector by that name, so these are credited by the suite **messaging** the type instead — a call whose receiver is the container or a subtype of it — under the same gate and the same family attribution as the selector it sends.
+- **87 of the map's implemented rows are a container's own**: the `class`, `protocol` and `category` rows, whose name is the container's and not a selector's. No call site can resolve to one, because `objc2-metal` binds no selector by that name, so these are credited by the suite **messaging** the type instead — a call whose receiver is the container or a subtype of it — under the same gate and the same family attribution as the selector it sends.
 - **5 are the header's free functions**, which no container declares. `objc2-metal` binds these as Rust functions, so the receiver typing never sees one; the leg calls such a function by its own C name and the walk reads it as an edge of the call graph.
 - **2 implemented items `objc2-metal` binds no name for at all**, so no case can call them whatever it is authored to do. They are counted apart from the gap below rather than folded into it, because a gap is work and these are not:
   - `MTLDevice`'s `programmableSamplePositionsSupported`
@@ -31,17 +31,17 @@ Its limits, measured rather than asserted:
 
 | | |
 |---|---|
-| implemented Metal items | 676 |
+| implemented Metal items | 698 |
 | of those, unreachable: `objc2-metal` binds no name for them | 2 |
-| so reachable by some case | 674 |
-| of the reachable, exercised by the suite's Metal leg | 590 |
-| of the reachable, not exercised | 84 |
-| share of the reachable exercised | 88% |
-| of those exercised, no case reaching it loosens anything | 365 |
-| of those exercised, a case reaching it loosens some site | 225 |
+| so reachable by some case | 696 |
+| of the reachable, exercised by the suite's Metal leg | 605 |
+| of the reachable, not exercised | 91 |
+| share of the reachable exercised | 87% |
+| of those exercised, no case reaching it loosens anything | 379 |
+| of those exercised, a case reaching it loosens some site | 226 |
 | case modules | 240 |
 | committed recordings | 1694 |
-| distinct SDK items the Metal leg reaches, of any status | 818 |
+| distinct SDK items the Metal leg reaches, of any status | 820 |
 | of those, reached only where this cannot name the family | 3 |
 | ledger rows (a case whose gap is recorded) | 9901 |
 | declared crossings of the option space (pairs put to Metal at once) | 26 |
@@ -365,19 +365,22 @@ Every container with an implemented item, by how much of it the suite reaches. *
 |---|---|---|---|---|---|
 | `MTLArgument` | 17 | 0 | 0 | 17 |  |
 | `MTLRenderCommandEncoder` | 75 | 0 | 66 | 9 | `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`… |
-| `MTLDevice` | 30 | 1 | 22 | 7 | `alpha_coverage_pairs`, `alpha_to_one_formats`, `argument_encoder_crossings`, `argument_encoders`… |
+| `MTLDevice` | 33 | 1 | 24 | 8 | `alpha_coverage_pairs`, `alpha_to_one_formats`, `argument_encoder_crossings`, `argument_encoders`… |
 | `MTLRasterizationRateLayerDescriptor` | 9 | 0 | 2 | 7 | `rate_map_degenerate_forms`, `rate_map_sweeps`, `rate_maps` |
 | the header's free functions | 5 | 0 | 0 | 5 |  |
 | `MTLComputeCommandEncoder` | 33 | 0 | 30 | 3 | `alpha_to_one_formats`, `argument_encoders`, `astc_textures`, `attribute_formats`… |
+| `MTLComputePassDescriptor` | 3 | 0 | 0 | 3 |  |
 | `MTLFunctionConstantValues` | 5 | 0 | 2 | 3 | `function_constants_half3`, `function_facts`, `library_facts` |
 | `MTLLibrary` | 10 | 0 | 7 | 3 | `alpha_coverage_pairs`, `alpha_to_one_formats`, `argument_encoder_crossings`, `argument_encoders`… |
 | `MTLRasterizationRateSampleArray` | 3 | 0 | 0 | 3 |  |
 | `MTLRenderPipelineReflection` | 9 | 0 | 6 | 3 | `fragment_imageblock_reflection`, `mesh_pipeline_reflection`, `pipeline_options`, `texture_accesses`… |
 | `MTLBuffer` | 6 | 0 | 4 | 2 | `alpha_coverage_pairs`, `alpha_to_one_formats`, `argument_encoder_crossings`, `argument_encoders`… |
+| `MTLCommandQueueDescriptor` | 2 | 0 | 0 | 2 |  |
 | `MTLFunctionReflection` | 3 | 1 | 0 | 2 |  |
 | `MTLRasterizationRateMapDescriptor` | 10 | 0 | 8 | 2 | `rate_map_degenerate_forms`, `rate_map_sweeps`, `rate_maps` |
 | `MTLAttributeDescriptorArray` | 3 | 0 | 2 | 1 | `attribute_formats`, `attribute_strides`, `blit_indirect_commands`, `indirect_command_depth`… |
 | `MTLBufferLayoutDescriptorArray` | 3 | 0 | 2 | 1 | `attribute_formats`, `attribute_strides`, `blit_indirect_commands`, `indirect_command_depth`… |
+| `MTLCommandBuffer` | 20 | 0 | 19 | 1 | `alpha_coverage_pairs`, `alpha_to_one_formats`, `argument_encoders`, `astc_textures`… |
 | `MTLCommandEncoder` | 3 | 0 | 2 | 1 | `alpha_coverage_pairs`, `alpha_to_one_formats`, `argument_encoders`, `astc_textures`… |
 | `MTLCommandQueue` | 4 | 0 | 3 | 1 | `alpha_coverage_pairs`, `alpha_to_one_formats`, `argument_encoders`, `astc_textures`… |
 | `MTLComputePipelineReflection` | 3 | 0 | 2 | 1 | `function_bindings`, `pipeline_option_reflection`, `pipeline_options` |
@@ -403,9 +406,9 @@ Every container with an implemented item, by how much of it the suite reaches. *
 | `MTLBlitCommandEncoder` | 17 | 0 | 17 | 0 | `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`, `blend_sweeps`… |
 | `MTLBufferBinding` | 6 | 0 | 6 | 0 | `fragment_imageblock_reflection`, `function_bindings`, `mesh_pipeline_reflection`, `pipeline_option_reflection`… |
 | `MTLBufferLayoutDescriptor` | 4 | 0 | 4 | 0 | `attribute_formats`, `attribute_strides`, `blit_indirect_commands`, `indirect_command_depth`… |
-| `MTLCommandBuffer` | 19 | 0 | 19 | 0 | `alpha_coverage_pairs`, `alpha_to_one_formats`, `argument_encoders`, `astc_textures`… |
 | `MTLComputePipelineDescriptor` | 14 | 0 | 14 | 0 | `attribute_formats`, `attribute_strides`, `binary_archives`, `blit_indirect_commands`… |
 | `MTLDepthStencilDescriptor` | 5 | 0 | 5 | 0 | `attached_depth_reads`, `depth_resolve_pairs`, `depth_stencil_space`, `layered_targets`… |
+| `MTLDynamicLibrary` | 2 | 0 | 2 | 0 | `dynamic_libraries` |
 | `MTLEvent` | 2 | 0 | 2 | 0 | `command_buffer_errors`, `event_orders`, `fence_orders`, `host_writes`… |
 | `MTLFunction` | 8 | 0 | 8 | 0 | `argument_encoder_crossings`, `argument_encoders`, `compute_pipeline_descriptors`, `function_facts`… |
 | `MTLFunctionConstant` | 5 | 0 | 5 | 0 | `function_facts`, `library_facts` |
@@ -413,18 +416,19 @@ Every container with an implemented item, by how much of it the suite reaches. *
 | `MTLFunctionHandle` | 1 | 0 | 1 | 0 | `visible_tables` |
 | `MTLHeap` | 2 | 0 | 2 | 0 | `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`… |
 | `MTLIndirectCommandBuffer` | 5 | 0 | 5 | 0 | `blit_indirect_commands`, `fetch_commands`, `host_writes`, `indirect_command_depth`… |
-| `MTLIndirectCommandBufferDescriptor` | 7 | 0 | 7 | 0 | `blit_indirect_commands`, `fetch_commands`, `host_writes`, `indirect_command_depth`… |
-| `MTLIndirectRenderCommand` | 9 | 0 | 9 | 0 | `fetch_commands`, `host_writes`, `indirect_command_depth`, `indirect_commands`… |
+| `MTLIndirectCommandBufferDescriptor` | 8 | 0 | 8 | 0 | `blit_indirect_commands`, `fetch_commands`, `host_writes`, `indirect_command_depth`… |
+| `MTLIndirectRenderCommand` | 12 | 0 | 12 | 0 | `fetch_commands`, `host_writes`, `indirect_command_depth`, `indirect_commands`… |
 | `MTLLinkedFunctions` | 6 | 0 | 6 | 0 | `mesh_pipeline_descriptors`, `pipeline_descriptors`, `tile_pipeline_descriptors`, `visible_tables` |
 | `MTLMeshRenderPipelineDescriptor` | 25 | 0 | 25 | 0 | `binary_archives`, `indirect_commands`, `mesh_barriers`, `mesh_commands`… |
 | `MTLObjectPayloadBinding` | 3 | 0 | 3 | 0 | `fragment_imageblock_reflection`, `function_bindings`, `mesh_pipeline_reflection`, `pipeline_option_reflection`… |
 | `MTLPipelineBufferDescriptor` | 2 | 0 | 2 | 0 | `compute_pipeline_descriptors`, `pipeline_descriptors`, `tile_pipeline_descriptors` |
 | `MTLPointerType` | 8 | 0 | 8 | 0 | `fragment_imageblock_reflection`, `function_bindings`, `mesh_pipeline_reflection`, `pipeline_option_reflection`… |
+| `MTLRasterizationRateMap` | 6 | 0 | 6 | 0 | `rate_map_degenerate_forms`, `rate_map_sweeps`, `rate_maps` |
 | `MTLRenderPassAttachmentDescriptor` | 11 | 0 | 11 | 0 | `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`… |
 | `MTLRenderPassColorAttachmentDescriptor` | 2 | 0 | 2 | 0 | `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`… |
 | `MTLRenderPassColorAttachmentDescriptorArray` | 3 | 0 | 3 | 0 | `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`… |
 | `MTLRenderPassDepthAttachmentDescriptor` | 3 | 0 | 3 | 0 | `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`… |
-| `MTLRenderPassDescriptor` | 12 | 0 | 12 | 0 | `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`… |
+| `MTLRenderPassDescriptor` | 13 | 0 | 13 | 0 | `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`… |
 | `MTLRenderPassStencilAttachmentDescriptor` | 3 | 0 | 3 | 0 | `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`… |
 | `MTLRenderPipelineColorAttachmentDescriptor` | 10 | 0 | 10 | 0 | `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `binary_archives`… |
 | `MTLRenderPipelineDescriptor` | 33 | 0 | 33 | 0 | `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `binary_archives`… |
@@ -456,40 +460,42 @@ A container is one Objective-C type; the SDK header it sits in is the family of 
 | header | implemented | exercised | unexercised |
 |---|---|---|---|
 | `MTLArgument.h` | 77 | 59 | 18 |
-| `MTLRasterizationRate.h` | 25 | 12 | 13 |
-| `MTLDevice.h` | 40 | 31 | 9 |
+| `MTLRasterizationRate.h` | 31 | 18 | 13 |
+| `MTLDevice.h` | 43 | 33 | 10 |
 | `MTLRenderCommandEncoder.h` | 75 | 66 | 9 |
 | `MTLLibrary.h` | 40 | 35 | 5 |
 | `MTLRenderPipeline.h` | 104 | 99 | 5 |
+| `MTLCommandQueue.h` | 6 | 3 | 3 |
 | `MTLComputeCommandEncoder.h` | 33 | 30 | 3 |
+| `MTLComputePass.h` | 3 | 0 | 3 |
 | `MTLFunctionConstantValues.h` | 5 | 2 | 3 |
 | `MTLStageInputOutputDescriptor.h` | 21 | 18 | 3 |
 | `MTLVertexDescriptor.h` | 19 | 16 | 3 |
 | `MTLBuffer.h` | 6 | 4 | 2 |
 | `MTLComputePipeline.h` | 26 | 24 | 2 |
+| `MTLCommandBuffer.h` | 20 | 19 | 1 |
 | `MTLCommandEncoder.h` | 3 | 2 | 1 |
-| `MTLCommandQueue.h` | 4 | 3 | 1 |
 | `MTLDepthStencil.h` | 13 | 12 | 1 |
 | `MTLEvent.h` | 6 | 5 | 1 |
 | `MTLFence.h` | 1 | 0 | 1 |
 | `MTLPipeline.h` | 5 | 4 | 1 |
-| `MTLRenderPass.h` | 35 | 34 | 1 |
+| `MTLRenderPass.h` | 36 | 35 | 1 |
 | `MTLTexture.h` | 39 | 38 | 1 |
 | `MTLTypes.h` | 1 | 0 | 1 |
 | `MTLAllocation.h` | 1 | 1 | 0 |
 | `MTLBlitCommandEncoder.h` | 17 | 17 | 0 |
-| `MTLCommandBuffer.h` | 19 | 19 | 0 |
+| `MTLDynamicLibrary.h` | 2 | 2 | 0 |
 | `MTLFunctionDescriptor.h` | 4 | 4 | 0 |
 | `MTLFunctionHandle.h` | 1 | 1 | 0 |
 | `MTLHeap.h` | 2 | 2 | 0 |
-| `MTLIndirectCommandBuffer.h` | 12 | 12 | 0 |
-| `MTLIndirectCommandEncoder.h` | 9 | 9 | 0 |
+| `MTLIndirectCommandBuffer.h` | 13 | 13 | 0 |
+| `MTLIndirectCommandEncoder.h` | 12 | 12 | 0 |
 | `MTLLinkedFunctions.h` | 6 | 6 | 0 |
 | `MTLResource.h` | 2 | 2 | 0 |
 | `MTLSampler.h` | 18 | 18 | 0 |
 | `MTLVisibleFunctionTable.h` | 7 | 7 | 0 |
 
-2 of 33 headers have no exercised item at all, 2 implemented items between them: `MTLFence.h`, `MTLTypes.h`.
+3 of 35 headers have no exercised item at all, 5 implemented items between them: `MTLComputePass.h`, `MTLFence.h`, `MTLTypes.h`.
 
 ## Containers with no case at all
 
@@ -499,12 +505,14 @@ An implemented container no case's Metal leg touches. These are the families of 
 |---|---|---|
 | the header's free functions | 5 | `MTLDevice.h` |
 | `MTLArgument` | 17 | `MTLArgument.h` |
+| `MTLCommandQueueDescriptor` | 2 | `MTLCommandQueue.h` |
+| `MTLComputePassDescriptor` | 3 | `MTLComputePass.h` |
 | `MTLDepthStencilState` | 1 | `MTLDepthStencil.h` |
 | `MTLFence` | 1 | `MTLFence.h` |
 | `MTLFunctionReflection` | 3 | `MTLLibrary.h` |
 | `MTLRasterizationRateSampleArray` | 3 | `MTLRasterizationRate.h` |
 
-6 containers, 30 implemented items.
+8 containers, 35 implemented items.
 
 ## The suite's shape
 
@@ -540,32 +548,32 @@ Each case module: the cases it holds, the `Side` methods it calls, and how many 
 
 | family | cases | Metal ran | compared | items reached |
 |---|---|---|---|---|
-| `alpha_coverage_pairs` | 17 | 17 | 1 tolerance(s): `Degradation` | 118 |
-| `alpha_to_one_formats` | 11 | 11 | every field | 126 |
+| `alpha_coverage_pairs` | 17 | 17 | 1 tolerance(s): `Degradation` | 119 |
+| `alpha_to_one_formats` | 11 | 11 | every field | 127 |
 | `argument_encoder_crossings` | 4 | 4 | every field | 41 |
 | `argument_encoders` | 5 | 5 | every field | 57 |
 | `astc_textures` | 42 | 42 | 1 tolerance(s): `Degradation` | 39 |
-| `attached_depth_reads` | 5 | 5 | every field | 140 |
+| `attached_depth_reads` | 5 | 5 | every field | 141 |
 | `attribute_formats` | 2 | 2 | every field | 48 |
 | `attribute_strides` | 4 | 4 | every field | 50 |
 | `bicubic_texel_classes` | 1 | 1 | every field | 31 |
 | `binary_archives` | 6 | 6 | every field | 27 |
-| `blend_interactions` | 4 | 4 | every field | 122 |
-| `blend_sweeps` | 12 | 12 | every field | 122 |
+| `blend_interactions` | 4 | 4 | every field | 123 |
+| `blend_sweeps` | 12 | 12 | every field | 123 |
 | `blit_encoder_commands` | 12 | 12 | every field | 51 |
-| `blit_indirect_commands` | 3 | 3 | every field | 100 |
+| `blit_indirect_commands` | 3 | 3 | every field | 102 |
 | `block_writes_only` | 1 | 1 | every field | 39 |
 | `border_swizzles` | 8 | 8 | every field | 56 |
 | `buffer_bind_off_alignment` | 1 | 1 | every field | 22 |
 | `buffer_blits` | 4 | 4 | every field | 24 |
 | `buffer_depth_samples` | 5 | 5 | every field | 60 |
-| `buffer_sibling_reads` | 4 | 4 | every field | 119 |
+| `buffer_sibling_reads` | 4 | 4 | every field | 120 |
 | `buffer_tails` | 2 | 2 | every field | 52 |
-| `buffer_target_clears` | 6 | 6 | 1 tolerance(s): `AcceptedDifference` | 63 |
+| `buffer_target_clears` | 6 | 6 | 1 tolerance(s): `AcceptedDifference` | 64 |
 | `buffer_texture_blits` | 2 | 2 | every field | 40 |
 | `buffer_textures` | 3 | 2 | every field | 46 |
 | `chroma_pairs` | 10 | 10 | every field | 67 |
-| `color_write_masks` | 5 | 5 | every field | 119 |
+| `color_write_masks` | 5 | 5 | every field | 120 |
 | `command_buffer_errors` | 2 | 2 | every field | 44 |
 | `command_buffer_facts` | 1 | 1 | every field | 23 |
 | `command_queues` | 1 | 1 | every field | 5 |
@@ -578,45 +586,45 @@ Each case module: the cases it holds, the `Side` methods it calls, and how many 
 | `compute_encoder_commands` | 8 | 8 | every field | 62 |
 | `compute_heap_residency` | 1 | 1 | every field | 48 |
 | `compute_pipeline_descriptors` | 3 | 3 | 1 tolerance(s): `AcceptedDifference` | 22 |
-| `compute_render_chains` | 3 | 3 | every field | 146 |
+| `compute_render_chains` | 3 | 3 | every field | 147 |
 | `compute_threadgroups` | 2 | 1 | every field | 27 |
 | `copy_out_strides` | 1 | 1 | every field | 39 |
 | `denormal_word_fetches` | 1 | 1 | every field | 39 |
 | `depth_colour_reads` | 1 | 1 | 1 tolerance(s): `AcceptedDifference` | 56 |
-| `depth_resolve_pairs` | 2 | 2 | every field | 136 |
+| `depth_resolve_pairs` | 2 | 2 | every field | 137 |
 | `depth_stencil_copies` | 1 | 1 | every field | 40 |
-| `depth_stencil_space` | 8 | 8 | every field | 139 |
+| `depth_stencil_space` | 8 | 8 | every field | 140 |
 | `depth_texel_reads` | 1 | 1 | every field | 48 |
 | `device_queries` | 5 | 5 | every field | 3 |
-| `discard_hoist` | 1 | 1 | 1 tolerance(s): `Degradation` | 140 |
-| `draw_state_changes` | 1 | 1 | every field | 142 |
-| `dynamic_libraries` | 3 | 3 | every field | 6 |
+| `discard_hoist` | 1 | 1 | 1 tolerance(s): `Degradation` | 141 |
+| `draw_state_changes` | 1 | 1 | every field | 143 |
+| `dynamic_libraries` | 3 | 3 | every field | 9 |
 | `empty_command_buffers` | 1 | 1 | every field | 20 |
 | `etc_textures` | 10 | 10 | every field | 39 |
 | `event_orders` | 5 | 5 | 5 tolerance(s): `AcceptedDifference` | 27 |
-| `extended_range_blends` | 35 | 35 | every field | 129 |
-| `extended_range_fetch` | 23 | 23 | every field | 121 |
-| `extended_range_gamut` | 39 | 39 | every field | 120 |
-| `extended_range_gradients` | 8 | 8 | every field | 121 |
-| `extended_range_multiply` | 5 | 5 | every field | 126 |
-| `extended_range_plane_pair` | 1 | 1 | every field | 127 |
+| `extended_range_blends` | 35 | 35 | every field | 130 |
+| `extended_range_fetch` | 23 | 23 | every field | 122 |
+| `extended_range_gamut` | 39 | 39 | every field | 121 |
+| `extended_range_gradients` | 8 | 8 | every field | 122 |
+| `extended_range_multiply` | 5 | 5 | every field | 127 |
+| `extended_range_plane_pair` | 1 | 1 | every field | 128 |
 | `extended_range_planes` | 4 | 4 | every field | 28 |
-| `extended_range_targets` | 22 | 22 | every field | 126 |
+| `extended_range_targets` | 22 | 22 | every field | 127 |
 | `extended_range_two_planes` | 2 | 2 | every field | 32 |
 | `extended_swizzles` | 15 | 15 | every field | 56 |
 | `fence_orders` | 6 | 6 | 1 tolerance(s): `AcceptedDifference` | 27 |
-| `fetch_commands` | 1 | 1 | every field | 133 |
-| `fetch_ordered` | 6 | 6 | every field | 121 |
+| `fetch_commands` | 1 | 1 | every field | 135 |
+| `fetch_ordered` | 6 | 6 | every field | 122 |
 | `format_copies` | 16 | 16 | every field | 40 |
 | `format_footprints` | 6 | 6 | 1 tolerance(s): `AcceptedDifference` | 19 |
 | `fragment_imageblock_reflection` | 1 | 1 | every field | 74 |
-| `frame_chains` | 1 | 1 | every field | 143 |
+| `frame_chains` | 1 | 1 | every field | 144 |
 | `fresh_contents` | 87 | 87 | every field | 43 |
 | `function_bindings` | 15 | 15 | every field | 64 |
 | `function_constants_half3` | 1 | 1 | every field | 27 |
 | `function_facts` | 15 | 15 | every field | 32 |
-| `half_derivatives` | 1 | 1 | every field | 120 |
-| `half_output_blends` | 6 | 6 | every field | 122 |
+| `half_derivatives` | 1 | 1 | every field | 121 |
+| `half_output_blends` | 6 | 6 | every field | 123 |
 | `half_read_nans` | 6 | 6 | every field | 48 |
 | `half_storage_writes` | 9 | 9 | every field | 32 |
 | `half_texel_nans` | 8 | 8 | every field | 31 |
@@ -624,30 +632,30 @@ Each case module: the cases it holds, the `Side` methods it calls, and how many 
 | `handler_waits` | 3 | 0 | every field | 0 |
 | `heap_facts` | 5 | 5 | every field | 5 |
 | `heap_metal_sizes` | 7 | 7 | 1 tolerance(s): `AcceptedDifference` | 14 |
-| `heap_plane_targets` | 1 | 1 | every field | 120 |
+| `heap_plane_targets` | 1 | 1 | every field | 121 |
 | `host_detach` | 1 | 1 | every field | 18 |
-| `host_page_writes` | 4 | 4 | every field | 128 |
-| `host_writes` | 1 | 1 | every field | 111 |
+| `host_page_writes` | 4 | 4 | every field | 129 |
+| `host_writes` | 1 | 1 | every field | 112 |
 | `imageblock_sizes` | 1 | 1 | every field | 24 |
 | `imageblock_slice_past_grid` | 1 | 1 | every field | 27 |
-| `indirect_command_depth` | 6 | 6 | every field | 176 |
-| `indirect_commands` | 9 | 9 | every field | 178 |
+| `indirect_command_depth` | 6 | 6 | every field | 178 |
+| `indirect_commands` | 9 | 9 | every field | 183 |
 | `indirect_private_types` | 1 | 0 | every field | 0 |
 | `indirect_ranges` | 28 | 28 | every field | 105 |
-| `int_attributes` | 1 | 1 | every field | 106 |
-| `integer_color_outputs` | 2 | 2 | every field | 120 |
+| `int_attributes` | 1 | 1 | every field | 107 |
+| `integer_color_outputs` | 2 | 2 | every field | 121 |
 | `integer_storage_writes` | 2 | 2 | every field | 32 |
-| `layered_attachment_reads` | 4 | 4 | every field | 124 |
-| `layered_targets` | 8 | 8 | every field | 136 |
+| `layered_attachment_reads` | 4 | 4 | every field | 125 |
+| `layered_targets` | 8 | 8 | every field | 137 |
 | `level_sizes` | 2 | 2 | every field | 39 |
 | `library_facts` | 9 | 9 | every field | 38 |
-| `line_multisample_coverage` | 1 | 1 | every field | 121 |
+| `line_multisample_coverage` | 1 | 1 | every field | 122 |
 | `managed_naming` | 5 | 0 | every field | 0 |
 | `math_routines` | 2 | 2 | every field | 25 |
 | `mesh_barriers` | 2 | 2 | every field | 50 |
 | `mesh_commands` | 2 | 2 | every field | 59 |
 | `mesh_draws` | 6 | 6 | every field | 46 |
-| `mesh_lines` | 1 | 1 | every field | 115 |
+| `mesh_lines` | 1 | 1 | every field | 116 |
 | `mesh_partial_barriers` | 4 | 4 | every field | 45 |
 | `mesh_pipeline_descriptors` | 3 | 3 | every field | 47 |
 | `mesh_pipeline_reflection` | 2 | 2 | every field | 77 |
@@ -655,15 +663,15 @@ Each case module: the cases it holds, the `Side` methods it calls, and how many 
 | `nearest_positions` | 1 | 1 | every field | 48 |
 | `norm_storage_writes` | 7 | 7 | every field | 41 |
 | `one_level_filters` | 2 | 2 | every field | 56 |
-| `padded_blends` | 17 | 17 | every field | 121 |
-| `padded_plane_handles` | 3 | 3 | every field | 155 |
-| `pass_attachment_pairs` | 2 | 2 | every field | 121 |
-| `pass_bound_pairs` | 1 | 1 | every field | 122 |
+| `padded_blends` | 17 | 17 | every field | 122 |
+| `padded_plane_handles` | 3 | 3 | every field | 156 |
+| `pass_attachment_pairs` | 2 | 2 | every field | 122 |
+| `pass_bound_pairs` | 1 | 1 | every field | 123 |
 | `pass_bytes` | 4 | 4 | every field | 25 |
-| `pass_sequence_actions` | 2 | 2 | 1 tolerance(s): `AcceptedDifference` | 137 |
-| `pass_start_reads` | 14 | 14 | 2 tolerance(s): `AcceptedDifference` | 127 |
-| `pass_unattached_between` | 1 | 1 | every field | 116 |
-| `pass_unattached_colors` | 1 | 1 | every field | 119 |
+| `pass_sequence_actions` | 2 | 2 | 1 tolerance(s): `AcceptedDifference` | 138 |
+| `pass_start_reads` | 14 | 14 | 2 tolerance(s): `AcceptedDifference` | 128 |
+| `pass_unattached_between` | 1 | 1 | every field | 117 |
+| `pass_unattached_colors` | 1 | 1 | every field | 120 |
 | `pipeline_descriptors` | 3 | 3 | every field | 75 |
 | `pipeline_facts` | 9 | 9 | every field | 67 |
 | `pipeline_functions` | 8 | 8 | every field | 5 |
@@ -673,65 +681,65 @@ Each case module: the cases it holds, the `Side` methods it calls, and how many 
 | `pipeline_options` | 21 | 21 | every field | 76 |
 | `pixel_downscales` | 7 | 7 | every field | 51 |
 | `pixel_samplers` | 20 | 20 | every field | 51 |
-| `primitive_type_crossings` | 1 | 1 | every field | 120 |
+| `primitive_type_crossings` | 1 | 1 | every field | 121 |
 | `pvrtc_cpu_order` | 6 | 6 | every field | 40 |
 | `pvrtc_rows` | 8 | 8 | every field | 40 |
-| `quad_helpers` | 1 | 1 | 1 tolerance(s): `Degradation` | 120 |
-| `rate_map_degenerate_forms` | 3 | 3 | every field | 19 |
-| `rate_map_sweeps` | 9 | 9 | every field | 19 |
-| `rate_maps` | 2 | 2 | every field | 14 |
+| `quad_helpers` | 1 | 1 | 1 tolerance(s): `Degradation` | 121 |
+| `rate_map_degenerate_forms` | 3 | 3 | every field | 25 |
+| `rate_map_sweeps` | 9 | 9 | every field | 26 |
+| `rate_maps` | 2 | 2 | every field | 20 |
 | `read_through` | 13 | 13 | every field | 59 |
 | `read_write_tiers` | 7 | 7 | every field | 45 |
-| `reconvergence` | 2 | 2 | every field | 126 |
-| `render_chains` | 3 | 3 | every field | 140 |
-| `render_depth_stencil_state` | 3 | 3 | every field | 140 |
-| `render_draw_forms` | 4 | 4 | every field | 127 |
-| `render_pass_descriptors` | 12 | 12 | every field | 33 |
-| `render_residency` | 2 | 2 | every field | 134 |
-| `render_state` | 3 | 3 | every field | 160 |
-| `resolve_one_aspect` | 1 | 1 | every field | 66 |
-| `resolve_read_only` | 1 | 1 | every field | 122 |
-| `resolve_then_load` | 1 | 1 | every field | 128 |
+| `reconvergence` | 2 | 2 | every field | 127 |
+| `render_chains` | 3 | 3 | every field | 141 |
+| `render_depth_stencil_state` | 3 | 3 | every field | 141 |
+| `render_draw_forms` | 4 | 4 | every field | 128 |
+| `render_pass_descriptors` | 12 | 12 | every field | 34 |
+| `render_residency` | 2 | 2 | every field | 135 |
+| `render_state` | 3 | 3 | every field | 161 |
+| `resolve_one_aspect` | 1 | 1 | every field | 67 |
+| `resolve_read_only` | 1 | 1 | every field | 123 |
+| `resolve_then_load` | 1 | 1 | every field | 129 |
 | `resource_facts` | 4 | 4 | every field | 21 |
 | `rgb10a2_srgb` | 8 | 8 | every field | 76 |
-| `rotated_planes` | 20 | 20 | every field | 119 |
-| `rotated_targets` | 14 | 14 | every field | 122 |
+| `rotated_planes` | 20 | 20 | every field | 120 |
+| `rotated_targets` | 14 | 14 | every field | 123 |
 | `sample_fills` | 17 | 0 | every field | 0 |
-| `sample_position_reads` | 3 | 3 | every field | 117 |
-| `sample_positions` | 22 | 16 | every field | 120 |
-| `sampler_bind_clamps` | 2 | 2 | every field | 154 |
+| `sample_position_reads` | 3 | 3 | every field | 118 |
+| `sample_positions` | 22 | 16 | every field | 121 |
+| `sampler_bind_clamps` | 2 | 2 | every field | 155 |
 | `sampler_crossings` | 8 | 8 | every field | 57 |
 | `sampler_filtering` | 15 | 15 | 1 tolerance(s): `AcceptedDifference` | 57 |
-| `scheduled_handlers` | 2 | 2 | every field | 25 |
-| `shader_stencil` | 3 | 3 | 1 tolerance(s): `AcceptedDifference` | 137 |
+| `scheduled_handlers` | 2 | 2 | every field | 26 |
+| `shader_stencil` | 3 | 3 | 1 tolerance(s): `AcceptedDifference` | 138 |
 | `shared_creator_formats` | 2 | 2 | every field | 23 |
 | `shared_events` | 2 | 2 | every field | 13 |
-| `shared_exponent_draws` | 5 | 5 | every field | 120 |
+| `shared_exponent_draws` | 5 | 5 | every field | 121 |
 | `shared_exponent_storage` | 5 | 5 | every field | 40 |
 | `signed_remainders` | 1 | 1 | every field | 25 |
 | `simdgroup_lockstep` | 2 | 2 | every field | 25 |
 | `slot_argument_samplers` | 1 | 1 | every field | 58 |
-| `snorm_tile_store` | 7 | 7 | 1 tolerance(s): `Degradation` | 119 |
+| `snorm_tile_store` | 7 | 7 | 1 tolerance(s): `Degradation` | 120 |
 | `sparse_heaps` | 6 | 6 | every field | 15 |
 | `sparse_mappings` | 14 | 14 | every field | 31 |
 | `sparse_read_through` | 1 | 1 | every field | 39 |
 | `sparse_status` | 1 | 1 | every field | 39 |
 | `sparse_tiles` | 4 | 4 | every field | 1 |
-| `srgb_fetch` | 2 | 2 | every field | 135 |
-| `srgb_storage_fragment_writes` | 1 | 1 | every field | 124 |
+| `srgb_fetch` | 2 | 2 | every field | 136 |
+| `srgb_storage_fragment_writes` | 1 | 1 | every field | 125 |
 | `srgb_storage_writes` | 1 | 1 | every field | 39 |
 | `stage_in_regions` | 1 | 1 | every field | 49 |
 | `stage_in_unread` | 1 | 1 | every field | 48 |
 | `stencil_beside_depth_samples` | 1 | 1 | every field | 54 |
-| `stencil_resolve_pairs` | 2 | 2 | every field | 137 |
-| `stencil_resolved_sample` | 1 | 1 | every field | 137 |
-| `storage_alias_writes` | 1 | 1 | every field | 132 |
+| `stencil_resolve_pairs` | 2 | 2 | every field | 138 |
+| `stencil_resolved_sample` | 1 | 1 | every field | 138 |
+| `storage_alias_writes` | 1 | 1 | every field | 133 |
 | `surface_fills` | 1 | 0 | every field | 0 |
 | `surface_textures` | 10 | 10 | every field | 29 |
 | `swizzled_storage` | 6 | 6 | every field | 41 |
-| `tessellation_crossings` | 6 | 6 | every field | 107 |
-| `tessellation_rendered` | 1 | 1 | every field | 123 |
-| `tessellation_sweeps` | 7 | 7 | every field | 109 |
+| `tessellation_crossings` | 6 | 6 | every field | 108 |
+| `tessellation_rendered` | 1 | 1 | every field | 124 |
+| `tessellation_sweeps` | 7 | 7 | every field | 110 |
 | `texel_swizzles` | 6 | 6 | every field | 39 |
 | `texel_views` | 2 | 2 | every field | 39 |
 | `texture_accesses` | 1 | 1 | every field | 20 |
@@ -739,7 +747,7 @@ Each case module: the cases it holds, the `Side` methods it calls, and how many 
 | `texture_buffer_tails` | 1 | 1 | every field | 51 |
 | `texture_descriptor_pairs` | 5 | 5 | 1 tolerance(s): `AcceptedDifference` | 27 |
 | `texture_fills` | 54 | 2 | every field | 43 |
-| `texture_view_casts` | 5 | 5 | every field | 79 |
+| `texture_view_casts` | 5 | 5 | every field | 80 |
 | `texture_views` | 4 | 4 | every field | 35 |
 | `textures` | 77 | 77 | every field | 10 |
 | `threadgroup_start` | 1 | 1 | every field | 24 |
@@ -747,37 +755,37 @@ Each case module: the cases it holds, the `Side` methods it calls, and how many 
 | `tile_pipeline_reflection` | 1 | 1 | every field | 77 |
 | `tile_threadgroups` | 8 | 8 | every field | 49 |
 | `tiled_textures` | 21 | 0 | every field | 0 |
-| `topology_classes` | 2 | 2 | every field | 118 |
+| `topology_classes` | 2 | 2 | every field | 119 |
 | `two_plane_copies` | 3 | 1 | every field | 43 |
 | `two_plane_heap_blits` | 1 | 1 | every field | 41 |
 | `two_plane_samples` | 16 | 16 | every field | 48 |
-| `two_plane_usages` | 8 | 8 | 1 tolerance(s): `metal_validation` | 123 |
-| `unmatched_varyings` | 1 | 1 | every field | 119 |
-| `usage_flags` | 5 | 5 | every field | 153 |
+| `two_plane_usages` | 8 | 8 | 1 tolerance(s): `metal_validation` | 124 |
+| `unmatched_varyings` | 1 | 1 | every field | 120 |
+| `usage_flags` | 5 | 5 | every field | 154 |
 | `ushort_grid` | 1 | 1 | every field | 25 |
 | `vector_word_phases` | 5 | 5 | every field | 23 |
-| `vertex_attachment_reads` | 10 | 10 | 1 tolerance(s): `AcceptedDifference` | 126 |
-| `vertex_attribute_strides` | 2 | 2 | every field | 108 |
-| `vertex_constant_step` | 1 | 1 | every field | 107 |
-| `vertex_fetch_reach` | 1 | 1 | every field | 107 |
-| `vertex_formats` | 4 | 4 | every field | 106 |
-| `vertex_offset_misaligned` | 1 | 1 | every field | 106 |
-| `vertex_step_rate` | 1 | 1 | every field | 106 |
-| `vertex_stride_binds` | 15 | 15 | every field | 113 |
-| `viewport_cuts` | 2 | 2 | every field | 123 |
+| `vertex_attachment_reads` | 10 | 10 | 1 tolerance(s): `AcceptedDifference` | 127 |
+| `vertex_attribute_strides` | 2 | 2 | every field | 109 |
+| `vertex_constant_step` | 1 | 1 | every field | 108 |
+| `vertex_fetch_reach` | 1 | 1 | every field | 108 |
+| `vertex_formats` | 4 | 4 | every field | 107 |
+| `vertex_offset_misaligned` | 1 | 1 | every field | 107 |
+| `vertex_step_rate` | 1 | 1 | every field | 107 |
+| `vertex_stride_binds` | 15 | 15 | every field | 114 |
+| `viewport_cuts` | 2 | 2 | every field | 124 |
 | `viewport_maps` | 2 | 2 | every field | 69 |
-| `visibility` | 16 | 16 | 1 tolerance(s): `AcceptedDifference` | 133 |
-| `visibility_fetches` | 1 | 1 | 1 tolerance(s): `AcceptedDifference` | 118 |
+| `visibility` | 16 | 16 | 1 tolerance(s): `AcceptedDifference` | 134 |
+| `visibility_fetches` | 1 | 1 | 1 tolerance(s): `AcceptedDifference` | 119 |
 | `visible_tables` | 24 | 24 | every field | 81 |
-| `wide_int_attributes` | 2 | 2 | every field | 106 |
-| `wide_points` | 1 | 1 | every field | 121 |
-| `write_after_read` | 6 | 6 | every field | 123 |
+| `wide_int_attributes` | 2 | 2 | every field | 107 |
+| `wide_points` | 1 | 1 | every field | 122 |
+| `write_after_read` | 6 | 6 | every field | 124 |
 | `xr10_surface_planes` | 2 | 2 | every field | 50 |
-| `ycbcr_converted_targets` | 33 | 33 | 1 tolerance(s): `AcceptedDifference` | 127 |
+| `ycbcr_converted_targets` | 33 | 33 | 1 tolerance(s): `AcceptedDifference` | 128 |
 | `ycbcr_gathers` | 4 | 4 | every field | 50 |
 | `ycbcr_minify` | 2 | 2 | every field | 50 |
 | `ycbcr_plane_samples` | 86 | 86 | every field | 56 |
-| `ycbcr_plane_targets` | 13 | 13 | every field | 122 |
+| `ycbcr_plane_targets` | 13 | 13 | every field | 123 |
 | `ycbcr_ten_bit_codes` | 2 | 2 | every field | 50 |
 | `ycbcr_textures` | 2 | 2 | 1 tolerance(s): `AcceptedDifference` | 39 |
 
@@ -971,6 +979,7 @@ One row per implemented item of the SDK, in the coverage map's order. *exercised
 | `error` | yes | `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `attribute_strides`, `blend_interactions`, `blend_sweeps`, `blit_encoder_commands`, `blit_indirect_commands`, `buffer_bind_off_alignment`, `buffer_blits`, `buffer_depth_samples`, `buffer_sibling_reads`, `buffer_tails`, `buffer_target_clears`, `buffer_texture_blits`, `buffer_textures`, `chroma_pairs`, `color_write_masks`, `command_buffer_errors`, `compressed_blits`, `compressed_moves`, `compressed_small_levels`, `compressed_views`, `compute_encoder_commands`, `compute_heap_residency`, `compute_render_chains`, `copy_out_strides`, `depth_resolve_pairs`, `depth_stencil_copies`, `depth_stencil_space`, `discard_hoist`, `draw_state_changes`, `extended_range_blends`, `extended_range_fetch`, `extended_range_gamut`, `extended_range_gradients`, `extended_range_multiply`, `extended_range_plane_pair`, `extended_range_targets`, `fetch_commands`, `fetch_ordered`, `format_copies`, `frame_chains`, `fresh_contents`, `half_derivatives`, `half_output_blends`, `heap_plane_targets`, `host_page_writes`, `imageblock_sizes`, `imageblock_slice_past_grid`, `indirect_command_depth`, `indirect_commands`, `int_attributes`, `integer_color_outputs`, `layered_attachment_reads`, `layered_targets`, `line_multisample_coverage`, `mesh_barriers`, `mesh_commands`, `mesh_draws`, `mesh_lines`, `mesh_partial_barriers`, `padded_blends`, `padded_plane_handles`, `pass_attachment_pairs`, `pass_bound_pairs`, `pass_sequence_actions`, `pass_start_reads`, `pass_unattached_between`, `pass_unattached_colors`, `primitive_type_crossings`, `pvrtc_cpu_order`, `pvrtc_rows`, `quad_helpers`, `reconvergence`, `render_chains`, `render_depth_stencil_state`, `render_draw_forms`, `render_residency`, `render_state`, `resolve_one_aspect`, `resolve_read_only`, `resolve_then_load`, `rotated_planes`, `rotated_targets`, `sample_position_reads`, `sample_positions`, `sampler_bind_clamps`, `shader_stencil`, `shared_exponent_draws`, `snorm_tile_store`, `srgb_fetch`, `srgb_storage_fragment_writes`, `stencil_beside_depth_samples`, `stencil_resolve_pairs`, `stencil_resolved_sample`, `storage_alias_writes`, `surface_textures`, `tessellation_crossings`, `tessellation_rendered`, `tessellation_sweeps`, `texture_buffer_tails`, `texture_fills`, `texture_view_casts`, `threadgroup_start`, `tile_threadgroups`, `topology_classes`, `two_plane_copies`, `two_plane_heap_blits`, `two_plane_usages`, `unmatched_varyings`, `usage_flags`, `vector_word_phases`, `vertex_attachment_reads`, `vertex_attribute_strides`, `vertex_constant_step`, `vertex_fetch_reach`, `vertex_formats`, `vertex_offset_misaligned`, `vertex_step_rate`, `vertex_stride_binds`, `viewport_cuts`, `visibility`, `visibility_fetches`, `wide_int_attributes`, `wide_points`, `write_after_read`, `ycbcr_converted_targets`, `ycbcr_plane_targets` | 803 |
 | `blitCommandEncoder` | yes | `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`, `blend_sweeps`, `blit_encoder_commands`, `blit_indirect_commands`, `buffer_blits`, `buffer_depth_samples`, `buffer_tails`, `buffer_texture_blits`, `chroma_pairs`, `command_buffer_errors`, `command_buffer_facts`, `compressed_blits`, `compressed_small_levels`, `compressed_views`, `compute_render_chains`, `copy_out_strides`, `depth_resolve_pairs`, `depth_stencil_copies`, `depth_stencil_space`, `discard_hoist`, `draw_state_changes`, `empty_command_buffers`, `event_orders`, `extended_range_blends`, `extended_range_fetch`, `extended_range_gamut`, `extended_range_gradients`, `extended_range_multiply`, `extended_range_plane_pair`, `extended_range_targets`, `fence_orders`, `fetch_commands`, `fetch_ordered`, `format_copies`, `fresh_contents`, `half_derivatives`, `half_output_blends`, `heap_plane_targets`, `host_detach`, `host_page_writes`, `host_writes`, `indirect_command_depth`, `indirect_commands`, `indirect_ranges`, `integer_color_outputs`, `layered_attachment_reads`, `layered_targets`, `line_multisample_coverage`, `nan_integer_conversions`, `padded_blends`, `padded_plane_handles`, `pass_attachment_pairs`, `pass_bound_pairs`, `pass_sequence_actions`, `pass_start_reads`, `primitive_type_crossings`, `pvrtc_cpu_order`, `pvrtc_rows`, `quad_helpers`, `reconvergence`, `render_chains`, `render_depth_stencil_state`, `render_draw_forms`, `render_residency`, `render_state`, `resolve_one_aspect`, `resolve_read_only`, `resolve_then_load`, `rgb10a2_srgb`, `rotated_targets`, `sample_positions`, `sampler_bind_clamps`, `scheduled_handlers`, `shader_stencil`, `shared_exponent_draws`, `sparse_mappings`, `srgb_fetch`, `stencil_beside_depth_samples`, `stencil_resolve_pairs`, `stencil_resolved_sample`, `surface_textures`, `tessellation_rendered`, `texture_buffer_tails`, `texture_fills`, `two_plane_copies`, `two_plane_heap_blits`, `unmatched_varyings`, `usage_flags`, `vertex_attachment_reads`, `viewport_cuts`, `wide_points`, `write_after_read`, `ycbcr_converted_targets` | 657 |
 | `renderCommandEncoderWithDescriptor:` | yes | `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`, `blend_sweeps`, `blit_indirect_commands`, `buffer_depth_samples`, `buffer_sibling_reads`, `buffer_target_clears`, `color_write_masks`, `compute_render_chains`, `depth_resolve_pairs`, `depth_stencil_space`, `discard_hoist`, `draw_state_changes`, `extended_range_blends`, `extended_range_fetch`, `extended_range_gamut`, `extended_range_gradients`, `extended_range_multiply`, `extended_range_plane_pair`, `extended_range_targets`, `fetch_commands`, `fetch_ordered`, `frame_chains`, `half_derivatives`, `half_output_blends`, `heap_plane_targets`, `host_page_writes`, `host_writes`, `indirect_command_depth`, `indirect_commands`, `indirect_ranges`, `int_attributes`, `integer_color_outputs`, `layered_attachment_reads`, `layered_targets`, `line_multisample_coverage`, `mesh_barriers`, `mesh_commands`, `mesh_draws`, `mesh_lines`, `mesh_partial_barriers`, `nan_integer_conversions`, `padded_blends`, `padded_plane_handles`, `pass_attachment_pairs`, `pass_bound_pairs`, `pass_sequence_actions`, `pass_start_reads`, `pass_unattached_between`, `pass_unattached_colors`, `primitive_type_crossings`, `quad_helpers`, `reconvergence`, `render_chains`, `render_depth_stencil_state`, `render_draw_forms`, `render_residency`, `render_state`, `resolve_one_aspect`, `resolve_read_only`, `resolve_then_load`, `rgb10a2_srgb`, `rotated_planes`, `rotated_targets`, `sample_position_reads`, `sample_positions`, `sampler_bind_clamps`, `scheduled_handlers`, `shader_stencil`, `shared_exponent_draws`, `snorm_tile_store`, `srgb_fetch`, `srgb_storage_fragment_writes`, `stencil_beside_depth_samples`, `stencil_resolve_pairs`, `stencil_resolved_sample`, `storage_alias_writes`, `tessellation_crossings`, `tessellation_rendered`, `tessellation_sweeps`, `texture_view_casts`, `tile_threadgroups`, `topology_classes`, `two_plane_usages`, `unmatched_varyings`, `usage_flags`, `vertex_attachment_reads`, `vertex_attribute_strides`, `vertex_constant_step`, `vertex_fetch_reach`, `vertex_formats`, `vertex_offset_misaligned`, `vertex_step_rate`, `vertex_stride_binds`, `viewport_cuts`, `visibility`, `visibility_fetches`, `visible_tables`, `wide_int_attributes`, `wide_points`, `write_after_read`, `ycbcr_converted_targets`, `ycbcr_plane_targets` | 643 |
+| `computeCommandEncoderWithDescriptor:` | no | — | — |
 | `computeCommandEncoder` | yes | `alpha_to_one_formats`, `argument_encoders`, `astc_textures`, `attribute_formats`, `attribute_strides`, `bicubic_texel_classes`, `blit_indirect_commands`, `block_writes_only`, `border_swizzles`, `buffer_bind_off_alignment`, `buffer_depth_samples`, `buffer_tails`, `chroma_pairs`, `compressed_decode`, `compressed_render_targets`, `compute_encoder_commands`, `compute_heap_residency`, `compute_render_chains`, `compute_threadgroups`, `denormal_word_fetches`, `depth_colour_reads`, `depth_texel_reads`, `etc_textures`, `extended_range_blends`, `extended_range_multiply`, `extended_range_plane_pair`, `extended_range_planes`, `extended_range_targets`, `extended_range_two_planes`, `extended_swizzles`, `frame_chains`, `function_constants_half3`, `half_read_nans`, `half_storage_writes`, `half_texel_nans`, `half_write_nans`, `host_page_writes`, `host_writes`, `imageblock_sizes`, `imageblock_slice_past_grid`, `indirect_command_depth`, `indirect_commands`, `indirect_ranges`, `integer_storage_writes`, `level_sizes`, `math_routines`, `nan_integer_conversions`, `nearest_positions`, `norm_storage_writes`, `one_level_filters`, `padded_plane_handles`, `pass_bytes`, `pixel_downscales`, `pixel_samplers`, `read_through`, `read_write_tiers`, `resolve_then_load`, `rgb10a2_srgb`, `sampler_bind_clamps`, `sampler_crossings`, `sampler_filtering`, `scheduled_handlers`, `shared_exponent_storage`, `signed_remainders`, `simdgroup_lockstep`, `slot_argument_samplers`, `sparse_read_through`, `sparse_status`, `srgb_storage_writes`, `stage_in_regions`, `stage_in_unread`, `storage_alias_writes`, `swizzled_storage`, `texel_swizzles`, `texel_views`, `texture_buffer_tails`, `texture_view_casts`, `threadgroup_start`, `two_plane_samples`, `two_plane_usages`, `usage_flags`, `ushort_grid`, `vector_word_phases`, `visible_tables`, `xr10_surface_planes`, `ycbcr_gathers`, `ycbcr_minify`, `ycbcr_plane_samples`, `ycbcr_ten_bit_codes`, `ycbcr_textures` | 598 |
 | `computeCommandEncoderWithDispatchType:` | yes | `compute_encoder_commands` | 8 |
 | `encodeWaitForEvent:value:` | yes | `event_orders`, `fence_orders`, `host_writes` | 12 |
@@ -992,6 +1001,13 @@ One row per implemented item of the SDK, in the coverage map's order. *exercised
 | `device` | yes | `command_buffer_facts` | 1 |
 | `commandBuffer` | yes | `alpha_coverage_pairs`, `alpha_to_one_formats`, `argument_encoders`, `astc_textures`, `attached_depth_reads`, `attribute_formats`, `attribute_strides`, `bicubic_texel_classes`, `blend_interactions`, `blend_sweeps`, `blit_encoder_commands`, `blit_indirect_commands`, `block_writes_only`, `border_swizzles`, `buffer_bind_off_alignment`, `buffer_blits`, `buffer_depth_samples`, `buffer_sibling_reads`, `buffer_tails`, `buffer_target_clears`, `buffer_texture_blits`, `chroma_pairs`, `color_write_masks`, `command_buffer_errors`, `command_buffer_facts`, `command_queues`, `compressed_blits`, `compressed_decode`, `compressed_render_targets`, `compressed_small_levels`, `compressed_views`, `compute_encoder_commands`, `compute_heap_residency`, `compute_render_chains`, `compute_threadgroups`, `copy_out_strides`, `denormal_word_fetches`, `depth_colour_reads`, `depth_resolve_pairs`, `depth_stencil_copies`, `depth_stencil_space`, `depth_texel_reads`, `discard_hoist`, `draw_state_changes`, `empty_command_buffers`, `etc_textures`, `event_orders`, `extended_range_blends`, `extended_range_fetch`, `extended_range_gamut`, `extended_range_gradients`, `extended_range_multiply`, `extended_range_plane_pair`, `extended_range_planes`, `extended_range_targets`, `extended_range_two_planes`, `extended_swizzles`, `fence_orders`, `fetch_commands`, `fetch_ordered`, `format_copies`, `frame_chains`, `fresh_contents`, `function_constants_half3`, `half_derivatives`, `half_output_blends`, `half_read_nans`, `half_storage_writes`, `half_texel_nans`, `half_write_nans`, `heap_plane_targets`, `host_detach`, `host_page_writes`, `host_writes`, `imageblock_sizes`, `imageblock_slice_past_grid`, `indirect_command_depth`, `indirect_commands`, `indirect_ranges`, `int_attributes`, `integer_color_outputs`, `integer_storage_writes`, `layered_attachment_reads`, `layered_targets`, `level_sizes`, `line_multisample_coverage`, `math_routines`, `mesh_barriers`, `mesh_commands`, `mesh_draws`, `mesh_lines`, `mesh_partial_barriers`, `nan_integer_conversions`, `nearest_positions`, `norm_storage_writes`, `one_level_filters`, `padded_blends`, `padded_plane_handles`, `pass_attachment_pairs`, `pass_bound_pairs`, `pass_bytes`, `pass_sequence_actions`, `pass_start_reads`, `pass_unattached_between`, `pass_unattached_colors`, `pixel_downscales`, `pixel_samplers`, `primitive_type_crossings`, `pvrtc_cpu_order`, `pvrtc_rows`, `quad_helpers`, `read_through`, `read_write_tiers`, `reconvergence`, `render_chains`, `render_depth_stencil_state`, `render_draw_forms`, `render_residency`, `render_state`, `resolve_one_aspect`, `resolve_read_only`, `resolve_then_load`, `rgb10a2_srgb`, `rotated_planes`, `rotated_targets`, `sample_position_reads`, `sample_positions`, `sampler_bind_clamps`, `sampler_crossings`, `sampler_filtering`, `scheduled_handlers`, `shader_stencil`, `shared_events`, `shared_exponent_draws`, `shared_exponent_storage`, `signed_remainders`, `simdgroup_lockstep`, `slot_argument_samplers`, `snorm_tile_store`, `sparse_mappings`, `sparse_read_through`, `sparse_status`, `srgb_fetch`, `srgb_storage_fragment_writes`, `srgb_storage_writes`, `stage_in_regions`, `stage_in_unread`, `stencil_beside_depth_samples`, `stencil_resolve_pairs`, `stencil_resolved_sample`, `storage_alias_writes`, `surface_textures`, `swizzled_storage`, `tessellation_crossings`, `tessellation_rendered`, `tessellation_sweeps`, `texel_swizzles`, `texel_views`, `texture_buffer_tails`, `texture_fills`, `texture_view_casts`, `threadgroup_start`, `tile_threadgroups`, `topology_classes`, `two_plane_copies`, `two_plane_heap_blits`, `two_plane_samples`, `two_plane_usages`, `unmatched_varyings`, `usage_flags`, `ushort_grid`, `vector_word_phases`, `vertex_attachment_reads`, `vertex_attribute_strides`, `vertex_constant_step`, `vertex_fetch_reach`, `vertex_formats`, `vertex_offset_misaligned`, `vertex_step_rate`, `vertex_stride_binds`, `viewport_cuts`, `visibility`, `visibility_fetches`, `visible_tables`, `wide_int_attributes`, `wide_points`, `write_after_read`, `xr10_surface_planes`, `ycbcr_converted_targets`, `ycbcr_gathers`, `ycbcr_minify`, `ycbcr_plane_samples`, `ycbcr_plane_targets`, `ycbcr_ten_bit_codes`, `ycbcr_textures` | 1251 |
 | `commandBufferWithUnretainedReferences` | no | — | — |
+
+### `MTLCommandQueueDescriptor`
+
+| item | exercised | families | cases Metal ran |
+|---|---|---|---|
+| `MTLCommandQueueDescriptor` | no | — | — |
+| `maxCommandBufferCount` | no | — | — |
 
 ### `MTLComputeCommandEncoder`
 
@@ -1030,6 +1046,14 @@ One row per implemented item of the SDK, in the coverage map's order. *exercised
 | `useHeaps:count:` | yes | `compute_heap_residency` | 1 |
 | `memoryBarrierWithScope:` | yes | `compute_encoder_commands`, `compute_heap_residency` | 9 |
 | `memoryBarrierWithResources:count:` | yes | `compute_encoder_commands`, `compute_heap_residency` | 9 |
+
+### `MTLComputePassDescriptor`
+
+| item | exercised | families | cases Metal ran |
+|---|---|---|---|
+| `MTLComputePassDescriptor` | no | — | — |
+| `computePassDescriptor` | no | — | — |
+| `dispatchType` | no | — | — |
 
 ### `MTLComputePipelineDescriptor`
 
@@ -1098,6 +1122,7 @@ One row per implemented item of the SDK, in the coverage map's order. *exercised
 | `argumentBuffersSupport` | yes | `read_write_tiers` | 7 |
 | `newCommandQueue` | yes | `command_buffer_facts`, `command_queues`, `empty_command_buffers`, `event_orders`, `fence_orders`, `host_detach`, `host_writes`, `scheduled_handlers` | 18 |
 | `newCommandQueueWithMaxCommandBufferCount:` | yes | `command_queues` | 1 |
+| `newCommandQueueWithDescriptor:` | no | — | — |
 | `heapTextureSizeAndAlignWithDescriptor:` | yes | `compressed_moves`, `format_footprints`, `heap_metal_sizes`, `host_writes`, `texture_descriptor_pairs`, `two_plane_copies`, `ycbcr_textures` | 36 |
 | `heapBufferSizeAndAlignWithLength:options:` | yes | `device_queries` | 5 |
 | `newBufferWithLength:options:` | yes | `alpha_coverage_pairs`, `alpha_to_one_formats`, `argument_encoder_crossings`, `argument_encoders`, `astc_textures`, `attached_depth_reads`, `attribute_formats`, `attribute_strides`, `bicubic_texel_classes`, `blend_interactions`, `blend_sweeps`, `blit_encoder_commands`, `blit_indirect_commands`, `block_writes_only`, `border_swizzles`, `buffer_bind_off_alignment`, `buffer_blits`, `buffer_depth_samples`, `buffer_sibling_reads`, `buffer_tails`, `buffer_target_clears`, `buffer_texture_blits`, `buffer_textures`, `chroma_pairs`, `color_write_masks`, `command_buffer_errors`, `command_buffer_facts`, `compressed_blits`, `compressed_decode`, `compressed_moves`, `compressed_render_targets`, `compressed_small_levels`, `compressed_views`, `compute_encoder_commands`, `compute_heap_residency`, `compute_render_chains`, `compute_threadgroups`, `copy_out_strides`, `denormal_word_fetches`, `depth_colour_reads`, `depth_resolve_pairs`, `depth_stencil_copies`, `depth_stencil_space`, `depth_texel_reads`, `discard_hoist`, `draw_state_changes`, `empty_command_buffers`, `etc_textures`, `event_orders`, `extended_range_blends`, `extended_range_fetch`, `extended_range_gamut`, `extended_range_gradients`, `extended_range_multiply`, `extended_range_plane_pair`, `extended_range_targets`, `extended_range_two_planes`, `extended_swizzles`, `fence_orders`, `fetch_commands`, `fetch_ordered`, `format_copies`, `frame_chains`, `fresh_contents`, `function_constants_half3`, `half_derivatives`, `half_output_blends`, `half_read_nans`, `half_storage_writes`, `half_texel_nans`, `half_write_nans`, `heap_plane_targets`, `host_page_writes`, `host_writes`, `imageblock_sizes`, `indirect_command_depth`, `indirect_commands`, `indirect_ranges`, `int_attributes`, `integer_color_outputs`, `integer_storage_writes`, `layered_attachment_reads`, `layered_targets`, `level_sizes`, `line_multisample_coverage`, `math_routines`, `mesh_barriers`, `mesh_commands`, `mesh_draws`, `mesh_lines`, `mesh_partial_barriers`, `nan_integer_conversions`, `nearest_positions`, `norm_storage_writes`, `one_level_filters`, `padded_blends`, `padded_plane_handles`, `pass_attachment_pairs`, `pass_bound_pairs`, `pass_bytes`, `pass_sequence_actions`, `pass_start_reads`, `pass_unattached_colors`, `pixel_downscales`, `pixel_samplers`, `primitive_type_crossings`, `pvrtc_cpu_order`, `pvrtc_rows`, `quad_helpers`, `rate_map_degenerate_forms`, `rate_map_sweeps`, `rate_maps`, `read_through`, `read_write_tiers`, `reconvergence`, `render_chains`, `render_depth_stencil_state`, `render_draw_forms`, `render_residency`, `render_state`, `resolve_one_aspect`, `resolve_read_only`, `resolve_then_load`, `resource_facts`, `rgb10a2_srgb`, `rotated_planes`, `rotated_targets`, `sample_position_reads`, `sample_positions`, `sampler_bind_clamps`, `sampler_crossings`, `sampler_filtering`, `scheduled_handlers`, `shader_stencil`, `shared_exponent_draws`, `shared_exponent_storage`, `signed_remainders`, `simdgroup_lockstep`, `slot_argument_samplers`, `snorm_tile_store`, `sparse_mappings`, `sparse_read_through`, `sparse_status`, `srgb_fetch`, `srgb_storage_fragment_writes`, `srgb_storage_writes`, `stage_in_regions`, `stage_in_unread`, `stencil_beside_depth_samples`, `stencil_resolve_pairs`, `stencil_resolved_sample`, `storage_alias_writes`, `surface_textures`, `swizzled_storage`, `tessellation_crossings`, `tessellation_rendered`, `tessellation_sweeps`, `texel_swizzles`, `texel_views`, `texture_buffer_tails`, `texture_fills`, `texture_view_casts`, `threadgroup_start`, `tile_threadgroups`, `topology_classes`, `two_plane_copies`, `two_plane_heap_blits`, `two_plane_samples`, `two_plane_usages`, `unmatched_varyings`, `usage_flags`, `ushort_grid`, `vector_word_phases`, `vertex_attachment_reads`, `vertex_attribute_strides`, `vertex_constant_step`, `vertex_fetch_reach`, `vertex_formats`, `vertex_offset_misaligned`, `vertex_step_rate`, `vertex_stride_binds`, `viewport_cuts`, `viewport_maps`, `visibility`, `visibility_fetches`, `visible_tables`, `wide_int_attributes`, `wide_points`, `write_after_read`, `xr10_surface_planes`, `ycbcr_converted_targets`, `ycbcr_gathers`, `ycbcr_minify`, `ycbcr_plane_samples`, `ycbcr_plane_targets`, `ycbcr_ten_bit_codes`, `ycbcr_textures` | 1281 |
@@ -1117,11 +1142,20 @@ One row per implemented item of the SDK, in the coverage map's order. *exercised
 | `maxThreadgroupMemoryLength` | no | — | — |
 | `programmableSamplePositionsSupported` | no | — | — |
 | `getDefaultSamplePositions:count:` | no | — | — |
+| `newRasterizationRateMapWithDescriptor:` | yes | `rate_map_degenerate_forms`, `rate_map_sweeps`, `rate_maps` | 14 |
 | `newIndirectCommandBufferWithDescriptor:maxCommandCount:options:` | yes | `blit_indirect_commands`, `fetch_commands`, `host_writes`, `indirect_command_depth`, `indirect_commands`, `indirect_ranges`, `mesh_commands` | 50 |
 | `newEvent` | yes | `event_orders` | 5 |
 | `newSharedEvent` | yes | `command_buffer_errors`, `event_orders`, `fence_orders`, `host_writes`, `shared_events` | 16 |
+| `newDynamicLibrary:error:` | yes | `dynamic_libraries` | 3 |
 | `supportsFunctionPointers` | no | — | — |
 | `supportsFunctionPointersFromRender` | no | — | — |
+
+### `MTLDynamicLibrary`
+
+| item | exercised | families | cases Metal ran |
+|---|---|---|---|
+| `MTLDynamicLibrary` | yes | `dynamic_libraries` | 3 |
+| `installName` | yes | `dynamic_libraries` | 3 |
 
 ### `MTLEvent`
 
@@ -1220,6 +1254,7 @@ One row per implemented item of the SDK, in the coverage map's order. *exercised
 | `maxVertexBufferBindCount` | yes | `blit_indirect_commands`, `fetch_commands`, `indirect_command_depth`, `indirect_commands`, `indirect_ranges` | 47 |
 | `maxFragmentBufferBindCount` | yes | `blit_indirect_commands`, `fetch_commands`, `indirect_command_depth`, `indirect_commands`, `indirect_ranges` | 47 |
 | `maxKernelBufferBindCount` | yes | `blit_indirect_commands`, `fetch_commands`, `indirect_command_depth`, `indirect_commands` | 19 |
+| `supportDynamicAttributeStride` | yes | `blit_indirect_commands`, `fetch_commands`, `indirect_command_depth`, `indirect_commands` | 19 |
 
 ### `MTLIndirectRenderCommand`
 
@@ -1229,10 +1264,13 @@ One row per implemented item of the SDK, in the coverage map's order. *exercised
 | `setRenderPipelineState:` | yes | `indirect_command_depth`, `indirect_commands`, `mesh_commands` | 17 |
 | `setVertexBuffer:offset:atIndex:` | yes | `indirect_command_depth`, `indirect_commands`, `indirect_ranges` | 43 |
 | `setFragmentBuffer:offset:atIndex:` | yes | `indirect_command_depth`, `indirect_commands`, `indirect_ranges` | 43 |
+| `setVertexBuffer:offset:attributeStride:atIndex:` | yes | `indirect_commands` | 9 |
 | `drawPatches:patchStart:patchCount:patchIndexBuffer:patchIndexBufferOffset:instanceCount:baseInstance:tessellationFactorBuffer:tessellationFactorBufferOffset:tessellationFactorBufferInstanceStride:` | yes | `indirect_command_depth`, `indirect_ranges` | 34 |
 | `drawIndexedPatches:patchStart:patchCount:patchIndexBuffer:patchIndexBufferOffset:controlPointIndexBuffer:controlPointIndexBufferOffset:instanceCount:baseInstance:tessellationFactorBuffer:tessellationFactorBufferOffset:tessellationFactorBufferInstanceStride:` | yes | `indirect_command_depth`, `indirect_ranges` | 34 |
 | `drawPrimitives:vertexStart:vertexCount:instanceCount:baseInstance:` | yes | `fetch_commands`, `host_writes`, `indirect_command_depth`, `indirect_commands`, `indirect_ranges` | 45 |
 | `drawIndexedPrimitives:indexCount:indexType:indexBuffer:indexBufferOffset:instanceCount:baseVertex:baseInstance:` | yes | `indirect_commands`, `indirect_ranges` | 37 |
+| `setBarrier` | yes | `indirect_commands` | 9 |
+| `clearBarrier` | yes | `indirect_commands` | 9 |
 | `reset` | yes | `indirect_commands`, `indirect_ranges` | 37 |
 
 ### `MTLLibrary`
@@ -1348,6 +1386,17 @@ One row per implemented item of the SDK, in the coverage map's order. *exercised
 | `verticalSampleStorage` | no | — | — |
 | `horizontal` | no | — | — |
 | `vertical` | no | — | — |
+
+### `MTLRasterizationRateMap`
+
+| item | exercised | families | cases Metal ran |
+|---|---|---|---|
+| `MTLRasterizationRateMap` | yes | `rate_map_degenerate_forms`, `rate_map_sweeps`, `rate_maps` | 14 |
+| `screenSize` | yes | `rate_map_degenerate_forms`, `rate_map_sweeps`, `rate_maps` | 14 |
+| `layerCount` | yes | `rate_map_degenerate_forms`, `rate_map_sweeps`, `rate_maps` | 14 |
+| `copyParameterDataToBuffer:offset:` | yes | `rate_map_degenerate_forms`, `rate_map_sweeps`, `rate_maps` | 14 |
+| `physicalSizeForLayer:` | yes | `rate_map_degenerate_forms`, `rate_map_sweeps`, `rate_maps` | 14 |
+| `mapScreenToPhysicalCoordinates:forLayer:` | yes | `rate_map_sweeps` | 9 |
 
 ### `MTLRasterizationRateMapDescriptor`
 
@@ -1502,6 +1551,7 @@ One row per implemented item of the SDK, in the coverage map's order. *exercised
 | `stencilAttachment` | yes | `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`, `blend_sweeps`, `blit_indirect_commands`, `buffer_depth_samples`, `buffer_sibling_reads`, `buffer_target_clears`, `color_write_masks`, `compute_render_chains`, `depth_resolve_pairs`, `depth_stencil_space`, `discard_hoist`, `draw_state_changes`, `extended_range_blends`, `extended_range_fetch`, `extended_range_gamut`, `extended_range_gradients`, `extended_range_multiply`, `extended_range_plane_pair`, `extended_range_targets`, `fetch_commands`, `fetch_ordered`, `frame_chains`, `half_derivatives`, `half_output_blends`, `heap_plane_targets`, `host_page_writes`, `indirect_command_depth`, `indirect_commands`, `int_attributes`, `integer_color_outputs`, `layered_attachment_reads`, `layered_targets`, `line_multisample_coverage`, `mesh_lines`, `padded_blends`, `padded_plane_handles`, `pass_attachment_pairs`, `pass_bound_pairs`, `pass_sequence_actions`, `pass_start_reads`, `pass_unattached_between`, `pass_unattached_colors`, `primitive_type_crossings`, `quad_helpers`, `reconvergence`, `render_chains`, `render_depth_stencil_state`, `render_draw_forms`, `render_pass_descriptors`, `render_residency`, `render_state`, `resolve_one_aspect`, `resolve_read_only`, `resolve_then_load`, `rotated_planes`, `rotated_targets`, `sample_position_reads`, `sample_positions`, `sampler_bind_clamps`, `shader_stencil`, `shared_exponent_draws`, `snorm_tile_store`, `srgb_fetch`, `srgb_storage_fragment_writes`, `stencil_beside_depth_samples`, `stencil_resolve_pairs`, `stencil_resolved_sample`, `storage_alias_writes`, `tessellation_crossings`, `tessellation_rendered`, `tessellation_sweeps`, `texture_view_casts`, `topology_classes`, `two_plane_usages`, `unmatched_varyings`, `usage_flags`, `vertex_attachment_reads`, `vertex_attribute_strides`, `vertex_constant_step`, `vertex_fetch_reach`, `vertex_formats`, `vertex_offset_misaligned`, `vertex_step_rate`, `vertex_stride_binds`, `viewport_cuts`, `visibility`, `visibility_fetches`, `wide_int_attributes`, `wide_points`, `write_after_read`, `ycbcr_converted_targets`, `ycbcr_plane_targets` | 569 |
 | `visibilityResultBuffer` | yes | `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`, `blend_sweeps`, `blit_indirect_commands`, `buffer_sibling_reads`, `buffer_target_clears`, `color_write_masks`, `compute_render_chains`, `depth_resolve_pairs`, `depth_stencil_space`, `discard_hoist`, `draw_state_changes`, `extended_range_blends`, `extended_range_fetch`, `extended_range_gamut`, `extended_range_gradients`, `extended_range_multiply`, `extended_range_plane_pair`, `extended_range_targets`, `fetch_commands`, `fetch_ordered`, `frame_chains`, `half_derivatives`, `half_output_blends`, `heap_plane_targets`, `host_page_writes`, `indirect_command_depth`, `indirect_commands`, `int_attributes`, `integer_color_outputs`, `layered_attachment_reads`, `layered_targets`, `line_multisample_coverage`, `mesh_lines`, `padded_blends`, `padded_plane_handles`, `pass_attachment_pairs`, `pass_bound_pairs`, `pass_sequence_actions`, `pass_start_reads`, `pass_unattached_between`, `pass_unattached_colors`, `primitive_type_crossings`, `quad_helpers`, `reconvergence`, `render_chains`, `render_depth_stencil_state`, `render_draw_forms`, `render_pass_descriptors`, `render_residency`, `render_state`, `resolve_one_aspect`, `resolve_read_only`, `resolve_then_load`, `rotated_planes`, `rotated_targets`, `sample_position_reads`, `sample_positions`, `sampler_bind_clamps`, `shader_stencil`, `shared_exponent_draws`, `snorm_tile_store`, `srgb_fetch`, `srgb_storage_fragment_writes`, `stencil_resolve_pairs`, `stencil_resolved_sample`, `storage_alias_writes`, `tessellation_crossings`, `tessellation_rendered`, `tessellation_sweeps`, `texture_view_casts`, `topology_classes`, `two_plane_usages`, `unmatched_varyings`, `usage_flags`, `vertex_attachment_reads`, `vertex_attribute_strides`, `vertex_constant_step`, `vertex_fetch_reach`, `vertex_formats`, `vertex_offset_misaligned`, `vertex_step_rate`, `vertex_stride_binds`, `viewport_cuts`, `visibility`, `visibility_fetches`, `wide_int_attributes`, `wide_points`, `write_after_read`, `ycbcr_converted_targets`, `ycbcr_plane_targets` | 563 |
 | `renderTargetArrayLength` | yes | `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`, `blend_sweeps`, `blit_indirect_commands`, `buffer_sibling_reads`, `buffer_target_clears`, `color_write_masks`, `compute_render_chains`, `depth_resolve_pairs`, `depth_stencil_space`, `discard_hoist`, `draw_state_changes`, `extended_range_blends`, `extended_range_fetch`, `extended_range_gamut`, `extended_range_gradients`, `extended_range_multiply`, `extended_range_plane_pair`, `extended_range_targets`, `fetch_commands`, `fetch_ordered`, `frame_chains`, `half_derivatives`, `half_output_blends`, `heap_plane_targets`, `host_page_writes`, `indirect_command_depth`, `indirect_commands`, `int_attributes`, `integer_color_outputs`, `layered_attachment_reads`, `layered_targets`, `line_multisample_coverage`, `mesh_lines`, `padded_blends`, `padded_plane_handles`, `pass_attachment_pairs`, `pass_bound_pairs`, `pass_sequence_actions`, `pass_start_reads`, `pass_unattached_between`, `pass_unattached_colors`, `primitive_type_crossings`, `quad_helpers`, `reconvergence`, `render_chains`, `render_depth_stencil_state`, `render_draw_forms`, `render_pass_descriptors`, `render_residency`, `render_state`, `resolve_one_aspect`, `resolve_read_only`, `resolve_then_load`, `rotated_planes`, `rotated_targets`, `sample_position_reads`, `sample_positions`, `sampler_bind_clamps`, `shader_stencil`, `shared_exponent_draws`, `snorm_tile_store`, `srgb_fetch`, `srgb_storage_fragment_writes`, `stencil_resolve_pairs`, `stencil_resolved_sample`, `storage_alias_writes`, `tessellation_crossings`, `tessellation_rendered`, `tessellation_sweeps`, `texture_view_casts`, `topology_classes`, `two_plane_usages`, `unmatched_varyings`, `usage_flags`, `vertex_attachment_reads`, `vertex_attribute_strides`, `vertex_constant_step`, `vertex_fetch_reach`, `vertex_formats`, `vertex_offset_misaligned`, `vertex_step_rate`, `vertex_stride_binds`, `viewport_cuts`, `visibility`, `visibility_fetches`, `wide_int_attributes`, `wide_points`, `write_after_read`, `ycbcr_converted_targets`, `ycbcr_plane_targets` | 563 |
+| `defaultRasterSampleCount` | yes | `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`, `blend_sweeps`, `blit_indirect_commands`, `buffer_sibling_reads`, `buffer_target_clears`, `color_write_masks`, `compute_render_chains`, `depth_resolve_pairs`, `depth_stencil_space`, `discard_hoist`, `draw_state_changes`, `extended_range_blends`, `extended_range_fetch`, `extended_range_gamut`, `extended_range_gradients`, `extended_range_multiply`, `extended_range_plane_pair`, `extended_range_targets`, `fetch_commands`, `fetch_ordered`, `frame_chains`, `half_derivatives`, `half_output_blends`, `heap_plane_targets`, `host_page_writes`, `host_writes`, `indirect_command_depth`, `indirect_commands`, `int_attributes`, `integer_color_outputs`, `layered_attachment_reads`, `layered_targets`, `line_multisample_coverage`, `mesh_lines`, `padded_blends`, `padded_plane_handles`, `pass_attachment_pairs`, `pass_bound_pairs`, `pass_sequence_actions`, `pass_start_reads`, `pass_unattached_between`, `pass_unattached_colors`, `primitive_type_crossings`, `quad_helpers`, `reconvergence`, `render_chains`, `render_depth_stencil_state`, `render_draw_forms`, `render_pass_descriptors`, `render_residency`, `render_state`, `resolve_one_aspect`, `resolve_read_only`, `resolve_then_load`, `rotated_planes`, `rotated_targets`, `sample_position_reads`, `sample_positions`, `sampler_bind_clamps`, `scheduled_handlers`, `shader_stencil`, `shared_exponent_draws`, `snorm_tile_store`, `srgb_fetch`, `srgb_storage_fragment_writes`, `stencil_resolve_pairs`, `stencil_resolved_sample`, `storage_alias_writes`, `tessellation_crossings`, `tessellation_rendered`, `tessellation_sweeps`, `texture_view_casts`, `topology_classes`, `two_plane_usages`, `unmatched_varyings`, `usage_flags`, `vertex_attachment_reads`, `vertex_attribute_strides`, `vertex_constant_step`, `vertex_fetch_reach`, `vertex_formats`, `vertex_offset_misaligned`, `vertex_step_rate`, `vertex_stride_binds`, `viewport_cuts`, `visibility`, `visibility_fetches`, `wide_int_attributes`, `wide_points`, `write_after_read`, `ycbcr_converted_targets`, `ycbcr_plane_targets` | 566 |
 | `renderTargetWidth` | yes | `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`, `blend_sweeps`, `blit_indirect_commands`, `buffer_sibling_reads`, `buffer_target_clears`, `color_write_masks`, `compute_render_chains`, `depth_resolve_pairs`, `depth_stencil_space`, `discard_hoist`, `draw_state_changes`, `extended_range_blends`, `extended_range_fetch`, `extended_range_gamut`, `extended_range_gradients`, `extended_range_multiply`, `extended_range_plane_pair`, `extended_range_targets`, `fetch_commands`, `fetch_ordered`, `frame_chains`, `half_derivatives`, `half_output_blends`, `heap_plane_targets`, `host_page_writes`, `host_writes`, `indirect_command_depth`, `indirect_commands`, `int_attributes`, `integer_color_outputs`, `layered_attachment_reads`, `layered_targets`, `line_multisample_coverage`, `mesh_lines`, `padded_blends`, `padded_plane_handles`, `pass_attachment_pairs`, `pass_bound_pairs`, `pass_sequence_actions`, `pass_start_reads`, `pass_unattached_between`, `pass_unattached_colors`, `primitive_type_crossings`, `quad_helpers`, `reconvergence`, `render_chains`, `render_depth_stencil_state`, `render_draw_forms`, `render_pass_descriptors`, `render_residency`, `render_state`, `resolve_one_aspect`, `resolve_read_only`, `resolve_then_load`, `rotated_planes`, `rotated_targets`, `sample_position_reads`, `sample_positions`, `sampler_bind_clamps`, `scheduled_handlers`, `shader_stencil`, `shared_exponent_draws`, `snorm_tile_store`, `srgb_fetch`, `srgb_storage_fragment_writes`, `stencil_resolve_pairs`, `stencil_resolved_sample`, `storage_alias_writes`, `tessellation_crossings`, `tessellation_rendered`, `tessellation_sweeps`, `texture_view_casts`, `topology_classes`, `two_plane_usages`, `unmatched_varyings`, `usage_flags`, `vertex_attachment_reads`, `vertex_attribute_strides`, `vertex_constant_step`, `vertex_fetch_reach`, `vertex_formats`, `vertex_offset_misaligned`, `vertex_step_rate`, `vertex_stride_binds`, `viewport_cuts`, `visibility`, `visibility_fetches`, `wide_int_attributes`, `wide_points`, `write_after_read`, `ycbcr_converted_targets`, `ycbcr_plane_targets` | 566 |
 | `renderTargetHeight` | yes | `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`, `blend_sweeps`, `blit_indirect_commands`, `buffer_sibling_reads`, `buffer_target_clears`, `color_write_masks`, `compute_render_chains`, `depth_resolve_pairs`, `depth_stencil_space`, `discard_hoist`, `draw_state_changes`, `extended_range_blends`, `extended_range_fetch`, `extended_range_gamut`, `extended_range_gradients`, `extended_range_multiply`, `extended_range_plane_pair`, `extended_range_targets`, `fetch_commands`, `fetch_ordered`, `frame_chains`, `half_derivatives`, `half_output_blends`, `heap_plane_targets`, `host_page_writes`, `host_writes`, `indirect_command_depth`, `indirect_commands`, `int_attributes`, `integer_color_outputs`, `layered_attachment_reads`, `layered_targets`, `line_multisample_coverage`, `mesh_lines`, `padded_blends`, `padded_plane_handles`, `pass_attachment_pairs`, `pass_bound_pairs`, `pass_sequence_actions`, `pass_start_reads`, `pass_unattached_between`, `pass_unattached_colors`, `primitive_type_crossings`, `quad_helpers`, `reconvergence`, `render_chains`, `render_depth_stencil_state`, `render_draw_forms`, `render_pass_descriptors`, `render_residency`, `render_state`, `resolve_one_aspect`, `resolve_read_only`, `resolve_then_load`, `rotated_planes`, `rotated_targets`, `sample_position_reads`, `sample_positions`, `sampler_bind_clamps`, `scheduled_handlers`, `shader_stencil`, `shared_exponent_draws`, `snorm_tile_store`, `srgb_fetch`, `srgb_storage_fragment_writes`, `stencil_resolve_pairs`, `stencil_resolved_sample`, `storage_alias_writes`, `tessellation_crossings`, `tessellation_rendered`, `tessellation_sweeps`, `texture_view_casts`, `topology_classes`, `two_plane_usages`, `unmatched_varyings`, `usage_flags`, `vertex_attachment_reads`, `vertex_attribute_strides`, `vertex_constant_step`, `vertex_fetch_reach`, `vertex_formats`, `vertex_offset_misaligned`, `vertex_step_rate`, `vertex_stride_binds`, `viewport_cuts`, `visibility`, `visibility_fetches`, `wide_int_attributes`, `wide_points`, `write_after_read`, `ycbcr_converted_targets`, `ycbcr_plane_targets` | 566 |
 | `setSamplePositions:count:` | yes | `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`, `blend_sweeps`, `blit_indirect_commands`, `buffer_sibling_reads`, `buffer_target_clears`, `color_write_masks`, `compute_render_chains`, `depth_resolve_pairs`, `depth_stencil_space`, `discard_hoist`, `draw_state_changes`, `extended_range_blends`, `extended_range_fetch`, `extended_range_gamut`, `extended_range_gradients`, `extended_range_multiply`, `extended_range_plane_pair`, `extended_range_targets`, `fetch_commands`, `fetch_ordered`, `frame_chains`, `half_derivatives`, `half_output_blends`, `heap_plane_targets`, `host_page_writes`, `indirect_command_depth`, `indirect_commands`, `int_attributes`, `integer_color_outputs`, `layered_attachment_reads`, `layered_targets`, `line_multisample_coverage`, `mesh_lines`, `padded_blends`, `padded_plane_handles`, `pass_attachment_pairs`, `pass_bound_pairs`, `pass_sequence_actions`, `pass_start_reads`, `pass_unattached_between`, `pass_unattached_colors`, `primitive_type_crossings`, `quad_helpers`, `reconvergence`, `render_chains`, `render_depth_stencil_state`, `render_draw_forms`, `render_pass_descriptors`, `render_residency`, `render_state`, `resolve_one_aspect`, `resolve_read_only`, `resolve_then_load`, `rotated_planes`, `rotated_targets`, `sample_position_reads`, `sample_positions`, `sampler_bind_clamps`, `shader_stencil`, `shared_exponent_draws`, `snorm_tile_store`, `srgb_fetch`, `srgb_storage_fragment_writes`, `stencil_resolve_pairs`, `stencil_resolved_sample`, `storage_alias_writes`, `tessellation_crossings`, `tessellation_rendered`, `tessellation_sweeps`, `texture_view_casts`, `topology_classes`, `two_plane_usages`, `unmatched_varyings`, `usage_flags`, `vertex_attachment_reads`, `vertex_attribute_strides`, `vertex_constant_step`, `vertex_fetch_reach`, `vertex_formats`, `vertex_offset_misaligned`, `vertex_step_rate`, `vertex_stride_binds`, `viewport_cuts`, `visibility`, `visibility_fetches`, `wide_int_attributes`, `wide_points`, `write_after_read`, `ycbcr_converted_targets`, `ycbcr_plane_targets` | 563 |
@@ -1906,8 +1956,8 @@ An item the suite's Metal leg calls whose coverage-map status is not implemented
 | `MTLArgumentEncoder` `setBuffers:offsets:withRange:` | missing | argument encoders | `argument_encoders` |
 | `MTLArgumentEncoder` `setComputePipelineState:atIndex:` | missing | argument encoders | `argument_encoders` |
 | `MTLArgumentEncoder` `setComputePipelineStates:withRange:` | missing | argument encoders | `argument_encoders` |
-| `MTLArgumentEncoder` `setIndirectCommandBuffer:atIndex:` | missing | indirect command buffers past plain or indexed triangle or patch draws (`Gap::IndirectCommandBuffers`) | `argument_encoders` |
-| `MTLArgumentEncoder` `setIndirectCommandBuffers:withRange:` | missing | indirect command buffers past plain or indexed triangle or patch draws (`Gap::IndirectCommandBuffers`) | `argument_encoders` |
+| `MTLArgumentEncoder` `setIndirectCommandBuffer:atIndex:` | missing | indirect command buffers past plain, indexed and patch draws (`Gap::IndirectCommandBuffers`) | `argument_encoders` |
+| `MTLArgumentEncoder` `setIndirectCommandBuffers:withRange:` | missing | indirect command buffers past plain, indexed and patch draws (`Gap::IndirectCommandBuffers`) | `argument_encoders` |
 | `MTLArgumentEncoder` `setRenderPipelineState:atIndex:` | missing | argument encoders | `argument_encoders` |
 | `MTLArgumentEncoder` `setRenderPipelineStates:withRange:` | missing | argument encoders | `argument_encoders` |
 | `MTLArgumentEncoder` `setSamplerState:atIndex:` | missing | argument encoders | `argument_encoder_crossings`, `argument_encoders` |
@@ -1934,7 +1984,7 @@ An item the suite's Metal leg calls whose coverage-map status is not implemented
 | `MTLCommandBuffer` `resourceStateCommandEncoder` | missing | the resource state encoder (sparse textures' mappings) | `command_buffer_facts`, `sparse_mappings` |
 | `MTLCommandQueue` `label` | out of scope | the consumer's (metal2vulkan-runtime's README, What the consumer implements) | `command_buffer_facts` |
 | `MTLComputeCommandEncoder` `dispatchType` | out of scope | the consumer's (metal2vulkan-runtime's README, What the consumer implements) | `attribute_strides`, `buffer_bind_off_alignment`, `compute_encoder_commands`, `compute_heap_residency`, `imageblock_sizes`, `imageblock_slice_past_grid`, `sampler_bind_clamps`, `threadgroup_start`, `vector_word_phases` |
-| `MTLComputeCommandEncoder` `executeCommandsInBuffer:withRange:` | missing | indirect command buffers past plain or indexed triangle or patch draws (`Gap::IndirectCommandBuffers`) | `blit_indirect_commands`, `indirect_command_depth`, `indirect_commands` |
+| `MTLComputeCommandEncoder` `executeCommandsInBuffer:withRange:` | missing | indirect command buffers past plain, indexed and patch draws (`Gap::IndirectCommandBuffers`) | `blit_indirect_commands`, `indirect_command_depth`, `indirect_commands` |
 | `MTLComputePipelineDescriptor` `binaryArchives` | out of scope | the consumer's (metal2vulkan-runtime's README, What the consumer implements) | `binary_archives`, `compute_pipeline_descriptors` |
 | `MTLComputePipelineDescriptor` `label` | out of scope | the consumer's (metal2vulkan-runtime's README, What the consumer implements) | `compute_pipeline_descriptors`, `pipeline_facts`, `pipeline_handlers` |
 | `MTLComputePipelineState` `device` | missing | a query or call metal2vulkan-runtime does not answer | `pipeline_facts`, `pipeline_handlers` |
@@ -1950,11 +2000,9 @@ An item the suite's Metal leg calls whose coverage-map status is not implemented
 | `MTLDevice` `newComputePipelineStateWithFunction:error:` | missing | a pipeline creation form metal2vulkan-runtime does not take | `alpha_to_one_formats`, `argument_encoders`, `astc_textures`, `bicubic_texel_classes`, `blit_encoder_commands`, `block_writes_only`, `border_swizzles`, `buffer_bind_off_alignment`, `buffer_blits`, `buffer_depth_samples`, `buffer_tails`, `buffer_texture_blits`, `buffer_textures`, `chroma_pairs`, `command_buffer_errors`, `compressed_blits`, `compressed_decode`, `compressed_moves`, `compressed_render_targets`, `compressed_small_levels`, `compressed_views`, `compute_encoder_commands`, `compute_heap_residency`, `compute_render_chains`, `compute_threadgroups`, `copy_out_strides`, `denormal_word_fetches`, `depth_colour_reads`, `depth_stencil_copies`, `depth_texel_reads`, `etc_textures`, `extended_range_blends`, `extended_range_multiply`, `extended_range_plane_pair`, `extended_range_planes`, `extended_range_targets`, `extended_range_two_planes`, `extended_swizzles`, `format_copies`, `frame_chains`, `fresh_contents`, `function_constants_half3`, `half_read_nans`, `half_storage_writes`, `half_texel_nans`, `half_write_nans`, `host_page_writes`, `host_writes`, `imageblock_sizes`, `imageblock_slice_past_grid`, `indirect_ranges`, `integer_storage_writes`, `level_sizes`, `math_routines`, `nan_integer_conversions`, `nearest_positions`, `norm_storage_writes`, `one_level_filters`, `padded_plane_handles`, `pass_bytes`, `pipeline_handlers`, `pixel_downscales`, `pixel_samplers`, `pvrtc_cpu_order`, `pvrtc_rows`, `read_through`, `read_write_tiers`, `resolve_then_load`, `rgb10a2_srgb`, `sampler_bind_clamps`, `sampler_crossings`, `sampler_filtering`, `shared_exponent_storage`, `signed_remainders`, `simdgroup_lockstep`, `slot_argument_samplers`, `sparse_read_through`, `sparse_status`, `srgb_storage_writes`, `stencil_beside_depth_samples`, `storage_alias_writes`, `swizzled_storage`, `texel_swizzles`, `texel_views`, `texture_buffer_tails`, `texture_fills`, `texture_view_casts`, `threadgroup_start`, `two_plane_copies`, `two_plane_heap_blits`, `two_plane_samples`, `two_plane_usages`, `usage_flags`, `ushort_grid`, `vector_word_phases`, `xr10_surface_planes`, `ycbcr_gathers`, `ycbcr_minify`, `ycbcr_plane_samples`, `ycbcr_ten_bit_codes`, `ycbcr_textures` |
 | `MTLDevice` `newComputePipelineStateWithFunction:options:completionHandler:` | missing | a pipeline creation form metal2vulkan-runtime does not take | `pipeline_handlers` |
 | `MTLDevice` `newComputePipelineStateWithFunction:options:reflection:error:` | missing | a pipeline creation form metal2vulkan-runtime does not take | `function_bindings`, `pipeline_handlers`, `pipeline_option_reflection`, `pipeline_options` |
-| `MTLDevice` `newDynamicLibrary:error:` | missing | tile functions' function tables, binary functions and dynamic libraries | `dynamic_libraries` |
-| `MTLDevice` `newDynamicLibraryWithURL:error:` | missing | tile functions' function tables, binary functions and dynamic libraries | `dynamic_libraries` |
+| `MTLDevice` `newDynamicLibraryWithURL:error:` | missing | the bytes read from a file URL; `DynamicLibrary::new` takes their library | `dynamic_libraries` |
 | `MTLDevice` `newHeapWithDescriptor:` | out of scope | the consumer's (metal2vulkan-runtime's README, What the consumer implements) | `blit_encoder_commands`, `buffer_blits`, `buffer_depth_samples`, `buffer_tails`, `buffer_texture_blits`, `buffer_textures`, `chroma_pairs`, `command_buffer_errors`, `compressed_blits`, `compressed_moves`, `compressed_small_levels`, `compressed_views`, `compute_heap_residency`, `copy_out_strides`, `depth_stencil_copies`, `format_copies`, `fresh_contents`, `heap_facts`, `heap_plane_targets`, `host_writes`, `pvrtc_cpu_order`, `pvrtc_rows`, `render_residency`, `resource_facts`, `sparse_heaps`, `sparse_mappings`, `stencil_beside_depth_samples`, `texture_buffer_tails`, `texture_descriptor_pairs`, `texture_fills`, `two_plane_copies`, `two_plane_heap_blits` |
 | `MTLDevice` `newLibraryWithURL:error:` | missing | a metallib read from a file URL | `alpha_coverage_pairs`, `alpha_to_one_formats`, `argument_encoder_crossings`, `argument_encoders`, `astc_textures`, `attached_depth_reads`, `attribute_formats`, `attribute_strides`, `bicubic_texel_classes`, `binary_archives`, `blend_interactions`, `blend_sweeps`, `blit_encoder_commands`, `blit_indirect_commands`, `block_writes_only`, `border_swizzles`, `buffer_bind_off_alignment`, `buffer_blits`, `buffer_depth_samples`, `buffer_sibling_reads`, `buffer_tails`, `buffer_texture_blits`, `buffer_textures`, `chroma_pairs`, `color_write_masks`, `command_buffer_errors`, `compressed_blits`, `compressed_decode`, `compressed_moves`, `compressed_render_targets`, `compressed_small_levels`, `compressed_views`, `compute_encoder_commands`, `compute_heap_residency`, `compute_pipeline_descriptors`, `compute_render_chains`, `compute_threadgroups`, `copy_out_strides`, `denormal_word_fetches`, `depth_colour_reads`, `depth_resolve_pairs`, `depth_stencil_copies`, `depth_stencil_space`, `depth_texel_reads`, `discard_hoist`, `draw_state_changes`, `dynamic_libraries`, `etc_textures`, `extended_range_blends`, `extended_range_fetch`, `extended_range_gamut`, `extended_range_gradients`, `extended_range_multiply`, `extended_range_plane_pair`, `extended_range_planes`, `extended_range_targets`, `extended_range_two_planes`, `extended_swizzles`, `fetch_commands`, `fetch_ordered`, `format_copies`, `fragment_imageblock_reflection`, `frame_chains`, `fresh_contents`, `function_bindings`, `function_constants_half3`, `function_facts`, `half_derivatives`, `half_output_blends`, `half_read_nans`, `half_storage_writes`, `half_texel_nans`, `half_write_nans`, `heap_plane_targets`, `host_page_writes`, `host_writes`, `imageblock_sizes`, `imageblock_slice_past_grid`, `indirect_command_depth`, `indirect_commands`, `indirect_ranges`, `int_attributes`, `integer_color_outputs`, `integer_storage_writes`, `layered_attachment_reads`, `layered_targets`, `level_sizes`, `library_facts`, `line_multisample_coverage`, `math_routines`, `mesh_barriers`, `mesh_commands`, `mesh_draws`, `mesh_lines`, `mesh_partial_barriers`, `mesh_pipeline_descriptors`, `mesh_pipeline_reflection`, `nan_integer_conversions`, `nearest_positions`, `norm_storage_writes`, `one_level_filters`, `padded_blends`, `padded_plane_handles`, `pass_attachment_pairs`, `pass_bound_pairs`, `pass_bytes`, `pass_sequence_actions`, `pass_start_reads`, `pass_unattached_between`, `pass_unattached_colors`, `pipeline_descriptors`, `pipeline_facts`, `pipeline_functions`, `pipeline_handlers`, `pipeline_limits`, `pipeline_option_reflection`, `pipeline_options`, `pixel_downscales`, `pixel_samplers`, `pvrtc_cpu_order`, `pvrtc_rows`, `quad_helpers`, `read_through`, `read_write_tiers`, `reconvergence`, `render_chains`, `render_depth_stencil_state`, `render_draw_forms`, `render_residency`, `render_state`, `resolve_read_only`, `resolve_then_load`, `rgb10a2_srgb`, `rotated_planes`, `rotated_targets`, `sample_position_reads`, `sample_positions`, `sampler_bind_clamps`, `sampler_crossings`, `sampler_filtering`, `shader_stencil`, `shared_exponent_draws`, `shared_exponent_storage`, `signed_remainders`, `simdgroup_lockstep`, `slot_argument_samplers`, `snorm_tile_store`, `sparse_read_through`, `sparse_status`, `srgb_fetch`, `srgb_storage_fragment_writes`, `srgb_storage_writes`, `stage_in_regions`, `stage_in_unread`, `stencil_beside_depth_samples`, `stencil_resolve_pairs`, `stencil_resolved_sample`, `storage_alias_writes`, `swizzled_storage`, `tessellation_crossings`, `tessellation_rendered`, `tessellation_sweeps`, `texel_swizzles`, `texel_views`, `texture_accesses`, `texture_buffer_tails`, `texture_fills`, `texture_view_casts`, `threadgroup_start`, `tile_pipeline_descriptors`, `tile_pipeline_reflection`, `tile_threadgroups`, `topology_classes`, `two_plane_copies`, `two_plane_heap_blits`, `two_plane_samples`, `two_plane_usages`, `unmatched_varyings`, `usage_flags`, `ushort_grid`, `vector_word_phases`, `vertex_attachment_reads`, `vertex_attribute_strides`, `vertex_constant_step`, `vertex_fetch_reach`, `vertex_formats`, `vertex_offset_misaligned`, `vertex_step_rate`, `vertex_stride_binds`, `viewport_cuts`, `viewport_maps`, `visibility`, `visibility_fetches`, `visible_tables`, `wide_int_attributes`, `wide_points`, `write_after_read`, `xr10_surface_planes`, `ycbcr_converted_targets`, `ycbcr_gathers`, `ycbcr_minify`, `ycbcr_plane_samples`, `ycbcr_plane_targets`, `ycbcr_ten_bit_codes`, `ycbcr_textures` |
-| `MTLDevice` `newRasterizationRateMapWithDescriptor:` | missing | rasterization rate maps; the render pass descriptor has no field for one | `rate_map_degenerate_forms`, `rate_map_sweeps`, `rate_maps` |
 | `MTLDevice` `newRenderPipelineStateWithDescriptor:options:completionHandler:` | missing | a pipeline creation form metal2vulkan-runtime does not take | `pipeline_handlers` |
 | `MTLDevice` `newRenderPipelineStateWithMeshDescriptor:options:completionHandler:` | missing | mesh render pipelines; metal2vulkan-runtime makes none | `pipeline_handlers` |
 | `MTLDevice` `newRenderPipelineStateWithMeshDescriptor:options:reflection:error:` | missing | mesh render pipelines; metal2vulkan-runtime makes none | `indirect_commands`, `mesh_barriers`, `mesh_commands`, `mesh_draws`, `mesh_lines`, `mesh_partial_barriers`, `mesh_pipeline_reflection`, `pipeline_handlers`, `pipeline_limits` |
@@ -1972,10 +2020,9 @@ An item the suite's Metal leg calls whose coverage-map status is not implemented
 | `MTLDevice` `supportsFamily:` | missing | a query or call metal2vulkan-runtime does not answer | `command_buffer_errors` |
 | `MTLDevice` `supportsRasterizationRateMapWithLayerCount:` | missing | rasterization rate maps; the render pass descriptor has no field for one | `device_queries` |
 | `MTLDevice` `supportsVertexAmplificationCount:` | missing | a query or call metal2vulkan-runtime does not answer | `device_queries` |
-| `MTLDynamicLibrary` `device` | missing | tile functions' function tables, binary functions and dynamic libraries | `dynamic_libraries` |
-| `MTLDynamicLibrary` `installName` | missing | tile functions' function tables, binary functions and dynamic libraries | `dynamic_libraries` |
+| `MTLDynamicLibrary` `device` | missing | the device it was made on, which the translator's value has none of | `dynamic_libraries` |
 | `MTLDynamicLibrary` `label` | out of scope | the consumer's (metal2vulkan-runtime's README, What the consumer implements) | `dynamic_libraries` |
-| `MTLDynamicLibrary` `serializeToURL:error:` | missing | tile functions' function tables, binary functions and dynamic libraries | `dynamic_libraries` |
+| `MTLDynamicLibrary` `serializeToURL:error:` | missing | the bytes of `DynamicLibrary::library` written to a file URL | `dynamic_libraries` |
 | `MTLEvent` `label` | out of scope | the consumer's (metal2vulkan-runtime's README, What the consumer implements) | `shared_events` |
 | `MTLFunction` `device` | out of scope | the consumer's (metal2vulkan-runtime's README, What the consumer implements) | `function_facts`, `library_facts` |
 | `MTLFunction` `newArgumentEncoderWithBufferIndex:` | missing | argument encoders | `argument_encoder_crossings`, `argument_encoders` |
@@ -2004,51 +2051,42 @@ An item the suite's Metal leg calls whose coverage-map status is not implemented
 | `MTLHeapDescriptor` `sparsePageSize` | out of scope | the consumer's (metal2vulkan-runtime's README, What the consumer implements) | `render_residency`, `sparse_heaps`, `sparse_mappings` |
 | `MTLHeapDescriptor` `storageMode` | out of scope | the consumer's (metal2vulkan-runtime's README, What the consumer implements) | `compute_heap_residency`, `heap_facts`, `heap_plane_targets`, `host_writes`, `render_residency`, `resource_facts`, `sparse_heaps`, `sparse_mappings`, `texture_descriptor_pairs` |
 | `MTLHeapDescriptor` `type` | out of scope | the consumer's (metal2vulkan-runtime's README, What the consumer implements) | `blit_encoder_commands`, `buffer_blits`, `buffer_depth_samples`, `buffer_tails`, `buffer_texture_blits`, `buffer_textures`, `chroma_pairs`, `command_buffer_errors`, `compressed_blits`, `compressed_moves`, `compressed_small_levels`, `compressed_views`, `compute_heap_residency`, `copy_out_strides`, `depth_stencil_copies`, `format_copies`, `fresh_contents`, `heap_facts`, `heap_plane_targets`, `pvrtc_cpu_order`, `pvrtc_rows`, `render_residency`, `resource_facts`, `sparse_heaps`, `sparse_mappings`, `stencil_beside_depth_samples`, `texture_buffer_tails`, `texture_descriptor_pairs`, `texture_fills`, `two_plane_copies`, `two_plane_heap_blits` |
-| `MTLIndirectCommandBuffer` `indirectComputeCommandAtIndex:` | missing | indirect command buffers past plain or indexed triangle or patch draws (`Gap::IndirectCommandBuffers`) | `blit_indirect_commands`, `fetch_commands`, `indirect_command_depth`, `indirect_commands` |
-| `MTLIndirectCommandBufferDescriptor` `inheritCullMode` | missing | indirect command buffers past plain or indexed triangle or patch draws (`Gap::IndirectCommandBuffers`) | `blit_indirect_commands`, `fetch_commands`, `indirect_command_depth`, `indirect_commands` |
-| `MTLIndirectCommandBufferDescriptor` `inheritDepthBias` | missing | indirect command buffers past plain or indexed triangle or patch draws (`Gap::IndirectCommandBuffers`) | `blit_indirect_commands`, `fetch_commands`, `indirect_command_depth`, `indirect_commands` |
-| `MTLIndirectCommandBufferDescriptor` `inheritDepthClipMode` | missing | indirect command buffers past plain or indexed triangle or patch draws (`Gap::IndirectCommandBuffers`) | `blit_indirect_commands`, `fetch_commands`, `indirect_command_depth`, `indirect_commands` |
-| `MTLIndirectCommandBufferDescriptor` `inheritDepthStencilState` | missing | indirect command buffers past plain or indexed triangle or patch draws (`Gap::IndirectCommandBuffers`) | `blit_indirect_commands`, `fetch_commands`, `indirect_command_depth`, `indirect_commands` |
-| `MTLIndirectCommandBufferDescriptor` `inheritFrontFacingWinding` | missing | indirect command buffers past plain or indexed triangle or patch draws (`Gap::IndirectCommandBuffers`) | `blit_indirect_commands`, `fetch_commands`, `indirect_command_depth`, `indirect_commands` |
-| `MTLIndirectCommandBufferDescriptor` `inheritTriangleFillMode` | missing | indirect command buffers past plain or indexed triangle or patch draws (`Gap::IndirectCommandBuffers`) | `blit_indirect_commands`, `fetch_commands`, `indirect_command_depth`, `indirect_commands` |
-| `MTLIndirectCommandBufferDescriptor` `maxKernelThreadgroupMemoryBindCount` | missing | indirect command buffers past plain or indexed triangle or patch draws (`Gap::IndirectCommandBuffers`) | `blit_indirect_commands`, `fetch_commands`, `indirect_command_depth`, `indirect_commands` |
-| `MTLIndirectCommandBufferDescriptor` `maxMeshBufferBindCount` | missing | indirect command buffers past plain or indexed triangle or patch draws (`Gap::IndirectCommandBuffers`) | `blit_indirect_commands`, `fetch_commands`, `indirect_command_depth`, `indirect_commands`, `mesh_commands` |
-| `MTLIndirectCommandBufferDescriptor` `maxObjectBufferBindCount` | missing | indirect command buffers past plain or indexed triangle or patch draws (`Gap::IndirectCommandBuffers`) | `blit_indirect_commands`, `fetch_commands`, `indirect_command_depth`, `indirect_commands`, `mesh_commands` |
-| `MTLIndirectCommandBufferDescriptor` `maxObjectThreadgroupMemoryBindCount` | missing | indirect command buffers past plain or indexed triangle or patch draws (`Gap::IndirectCommandBuffers`) | `blit_indirect_commands`, `fetch_commands`, `indirect_command_depth`, `indirect_commands` |
-| `MTLIndirectCommandBufferDescriptor` `supportColorAttachmentMapping` | missing | indirect command buffers past plain or indexed triangle or patch draws (`Gap::IndirectCommandBuffers`) | `blit_indirect_commands`, `fetch_commands`, `indirect_command_depth`, `indirect_commands` |
-| `MTLIndirectCommandBufferDescriptor` `supportDynamicAttributeStride` | missing | indirect command buffers past plain or indexed triangle or patch draws (`Gap::IndirectCommandBuffers`) | `blit_indirect_commands`, `fetch_commands`, `indirect_command_depth`, `indirect_commands` |
-| `MTLIndirectComputeCommand` `clearBarrier` | missing | indirect command buffers past plain or indexed triangle or patch draws (`Gap::IndirectCommandBuffers`) | `indirect_commands` |
-| `MTLIndirectComputeCommand` `concurrentDispatchThreadgroups:threadsPerThreadgroup:` | missing | indirect command buffers past plain or indexed triangle or patch draws (`Gap::IndirectCommandBuffers`) | `blit_indirect_commands`, `indirect_command_depth`, `indirect_commands` |
-| `MTLIndirectComputeCommand` `concurrentDispatchThreads:threadsPerThreadgroup:` | missing | indirect command buffers past plain or indexed triangle or patch draws (`Gap::IndirectCommandBuffers`) | `indirect_commands` |
-| `MTLIndirectComputeCommand` `reset` | missing | indirect command buffers past plain or indexed triangle or patch draws (`Gap::IndirectCommandBuffers`) | `indirect_command_depth`, `indirect_commands` |
-| `MTLIndirectComputeCommand` `setBarrier` | missing | indirect command buffers past plain or indexed triangle or patch draws (`Gap::IndirectCommandBuffers`) | `indirect_commands` |
-| `MTLIndirectComputeCommand` `setComputePipelineState:` | missing | indirect command buffers past plain or indexed triangle or patch draws (`Gap::IndirectCommandBuffers`) | `blit_indirect_commands`, `indirect_command_depth`, `indirect_commands` |
-| `MTLIndirectComputeCommand` `setImageblockWidth:height:` | missing | indirect command buffers past plain or indexed triangle or patch draws (`Gap::IndirectCommandBuffers`) | `indirect_commands` |
-| `MTLIndirectComputeCommand` `setKernelBuffer:offset:atIndex:` | missing | indirect command buffers past plain or indexed triangle or patch draws (`Gap::IndirectCommandBuffers`) | `blit_indirect_commands`, `indirect_command_depth`, `indirect_commands` |
-| `MTLIndirectComputeCommand` `setKernelBuffer:offset:attributeStride:atIndex:` | missing | indirect command buffers past plain or indexed triangle or patch draws (`Gap::IndirectCommandBuffers`) | `indirect_commands` |
-| `MTLIndirectComputeCommand` `setStageInRegion:` | missing | indirect command buffers past plain or indexed triangle or patch draws (`Gap::IndirectCommandBuffers`) | `indirect_commands` |
-| `MTLIndirectComputeCommand` `setThreadgroupMemoryLength:atIndex:` | missing | indirect command buffers past plain or indexed triangle or patch draws (`Gap::IndirectCommandBuffers`) | `blit_indirect_commands`, `indirect_command_depth`, `indirect_commands` |
-| `MTLIndirectRenderCommand` `clearBarrier` | missing | indirect command buffers past plain or indexed triangle or patch draws (`Gap::IndirectCommandBuffers`) | `indirect_commands` |
-| `MTLIndirectRenderCommand` `drawMeshThreadgroups:threadsPerObjectThreadgroup:threadsPerMeshThreadgroup:` | missing | indirect command buffers past plain or indexed triangle or patch draws (`Gap::IndirectCommandBuffers`) | `indirect_commands`, `mesh_commands` |
-| `MTLIndirectRenderCommand` `drawMeshThreads:threadsPerObjectThreadgroup:threadsPerMeshThreadgroup:` | missing | indirect command buffers past plain or indexed triangle or patch draws (`Gap::IndirectCommandBuffers`) | `mesh_commands` |
-| `MTLIndirectRenderCommand` `setBarrier` | missing | indirect command buffers past plain or indexed triangle or patch draws (`Gap::IndirectCommandBuffers`) | `indirect_commands` |
-| `MTLIndirectRenderCommand` `setMeshBuffer:offset:atIndex:` | missing | indirect command buffers past plain or indexed triangle or patch draws (`Gap::IndirectCommandBuffers`) | `mesh_commands` |
-| `MTLIndirectRenderCommand` `setObjectBuffer:offset:atIndex:` | missing | indirect command buffers past plain or indexed triangle or patch draws (`Gap::IndirectCommandBuffers`) | `indirect_commands`, `mesh_commands` |
-| `MTLIndirectRenderCommand` `setObjectThreadgroupMemoryLength:atIndex:` | missing | indirect command buffers past plain or indexed triangle or patch draws (`Gap::IndirectCommandBuffers`) | `indirect_commands` |
-| `MTLIndirectRenderCommand` `setVertexBuffer:offset:attributeStride:atIndex:` | missing | indirect command buffers past plain or indexed triangle or patch draws (`Gap::IndirectCommandBuffers`) | `indirect_commands` |
+| `MTLIndirectCommandBuffer` `indirectComputeCommandAtIndex:` | missing | indirect command buffers past plain, indexed and patch draws (`Gap::IndirectCommandBuffers`) | `blit_indirect_commands`, `fetch_commands`, `indirect_command_depth`, `indirect_commands` |
+| `MTLIndirectCommandBufferDescriptor` `inheritCullMode` | missing | indirect command buffers past plain, indexed and patch draws (`Gap::IndirectCommandBuffers`) | `blit_indirect_commands`, `fetch_commands`, `indirect_command_depth`, `indirect_commands` |
+| `MTLIndirectCommandBufferDescriptor` `inheritDepthBias` | missing | indirect command buffers past plain, indexed and patch draws (`Gap::IndirectCommandBuffers`) | `blit_indirect_commands`, `fetch_commands`, `indirect_command_depth`, `indirect_commands` |
+| `MTLIndirectCommandBufferDescriptor` `inheritDepthClipMode` | missing | indirect command buffers past plain, indexed and patch draws (`Gap::IndirectCommandBuffers`) | `blit_indirect_commands`, `fetch_commands`, `indirect_command_depth`, `indirect_commands` |
+| `MTLIndirectCommandBufferDescriptor` `inheritDepthStencilState` | missing | indirect command buffers past plain, indexed and patch draws (`Gap::IndirectCommandBuffers`) | `blit_indirect_commands`, `fetch_commands`, `indirect_command_depth`, `indirect_commands` |
+| `MTLIndirectCommandBufferDescriptor` `inheritFrontFacingWinding` | missing | indirect command buffers past plain, indexed and patch draws (`Gap::IndirectCommandBuffers`) | `blit_indirect_commands`, `fetch_commands`, `indirect_command_depth`, `indirect_commands` |
+| `MTLIndirectCommandBufferDescriptor` `inheritTriangleFillMode` | missing | indirect command buffers past plain, indexed and patch draws (`Gap::IndirectCommandBuffers`) | `blit_indirect_commands`, `fetch_commands`, `indirect_command_depth`, `indirect_commands` |
+| `MTLIndirectCommandBufferDescriptor` `maxKernelThreadgroupMemoryBindCount` | missing | indirect command buffers past plain, indexed and patch draws (`Gap::IndirectCommandBuffers`) | `blit_indirect_commands`, `fetch_commands`, `indirect_command_depth`, `indirect_commands` |
+| `MTLIndirectCommandBufferDescriptor` `maxMeshBufferBindCount` | missing | indirect command buffers past plain, indexed and patch draws (`Gap::IndirectCommandBuffers`) | `blit_indirect_commands`, `fetch_commands`, `indirect_command_depth`, `indirect_commands`, `mesh_commands` |
+| `MTLIndirectCommandBufferDescriptor` `maxObjectBufferBindCount` | missing | indirect command buffers past plain, indexed and patch draws (`Gap::IndirectCommandBuffers`) | `blit_indirect_commands`, `fetch_commands`, `indirect_command_depth`, `indirect_commands`, `mesh_commands` |
+| `MTLIndirectCommandBufferDescriptor` `maxObjectThreadgroupMemoryBindCount` | missing | indirect command buffers past plain, indexed and patch draws (`Gap::IndirectCommandBuffers`) | `blit_indirect_commands`, `fetch_commands`, `indirect_command_depth`, `indirect_commands` |
+| `MTLIndirectCommandBufferDescriptor` `supportColorAttachmentMapping` | missing | indirect command buffers past plain, indexed and patch draws (`Gap::IndirectCommandBuffers`) | `blit_indirect_commands`, `fetch_commands`, `indirect_command_depth`, `indirect_commands` |
+| `MTLIndirectComputeCommand` `clearBarrier` | missing | indirect command buffers past plain, indexed and patch draws (`Gap::IndirectCommandBuffers`) | `indirect_commands` |
+| `MTLIndirectComputeCommand` `concurrentDispatchThreadgroups:threadsPerThreadgroup:` | missing | indirect command buffers past plain, indexed and patch draws (`Gap::IndirectCommandBuffers`) | `blit_indirect_commands`, `indirect_command_depth`, `indirect_commands` |
+| `MTLIndirectComputeCommand` `concurrentDispatchThreads:threadsPerThreadgroup:` | missing | indirect command buffers past plain, indexed and patch draws (`Gap::IndirectCommandBuffers`) | `indirect_commands` |
+| `MTLIndirectComputeCommand` `reset` | missing | indirect command buffers past plain, indexed and patch draws (`Gap::IndirectCommandBuffers`) | `indirect_command_depth`, `indirect_commands` |
+| `MTLIndirectComputeCommand` `setBarrier` | missing | indirect command buffers past plain, indexed and patch draws (`Gap::IndirectCommandBuffers`) | `indirect_commands` |
+| `MTLIndirectComputeCommand` `setComputePipelineState:` | missing | indirect command buffers past plain, indexed and patch draws (`Gap::IndirectCommandBuffers`) | `blit_indirect_commands`, `indirect_command_depth`, `indirect_commands` |
+| `MTLIndirectComputeCommand` `setImageblockWidth:height:` | missing | indirect command buffers past plain, indexed and patch draws (`Gap::IndirectCommandBuffers`) | `indirect_commands` |
+| `MTLIndirectComputeCommand` `setKernelBuffer:offset:atIndex:` | missing | indirect command buffers past plain, indexed and patch draws (`Gap::IndirectCommandBuffers`) | `blit_indirect_commands`, `indirect_command_depth`, `indirect_commands` |
+| `MTLIndirectComputeCommand` `setKernelBuffer:offset:attributeStride:atIndex:` | missing | indirect command buffers past plain, indexed and patch draws (`Gap::IndirectCommandBuffers`) | `indirect_commands` |
+| `MTLIndirectComputeCommand` `setStageInRegion:` | missing | indirect command buffers past plain, indexed and patch draws (`Gap::IndirectCommandBuffers`) | `indirect_commands` |
+| `MTLIndirectComputeCommand` `setThreadgroupMemoryLength:atIndex:` | missing | indirect command buffers past plain, indexed and patch draws (`Gap::IndirectCommandBuffers`) | `blit_indirect_commands`, `indirect_command_depth`, `indirect_commands` |
+| `MTLIndirectRenderCommand` `drawMeshThreadgroups:threadsPerObjectThreadgroup:threadsPerMeshThreadgroup:` | missing | indirect command buffers past plain, indexed and patch draws (`Gap::IndirectCommandBuffers`) | `indirect_commands`, `mesh_commands` |
+| `MTLIndirectRenderCommand` `drawMeshThreads:threadsPerObjectThreadgroup:threadsPerMeshThreadgroup:` | missing | indirect command buffers past plain, indexed and patch draws (`Gap::IndirectCommandBuffers`) | `mesh_commands` |
+| `MTLIndirectRenderCommand` `setMeshBuffer:offset:atIndex:` | missing | indirect command buffers past plain, indexed and patch draws (`Gap::IndirectCommandBuffers`) | `mesh_commands` |
+| `MTLIndirectRenderCommand` `setObjectBuffer:offset:atIndex:` | missing | indirect command buffers past plain, indexed and patch draws (`Gap::IndirectCommandBuffers`) | `indirect_commands`, `mesh_commands` |
+| `MTLIndirectRenderCommand` `setObjectThreadgroupMemoryLength:atIndex:` | missing | indirect command buffers past plain, indexed and patch draws (`Gap::IndirectCommandBuffers`) | `indirect_commands` |
 | `MTLLibrary` `device` | out of scope | the consumer's (metal2vulkan-runtime's README, What the consumer implements) | `dynamic_libraries`, `library_facts` |
 | `MTLMeshRenderPipelineDescriptor` `binaryArchives` | out of scope | the consumer's (metal2vulkan-runtime's README, What the consumer implements) | `mesh_pipeline_descriptors` |
 | `MTLMeshRenderPipelineDescriptor` `label` | out of scope | the consumer's (metal2vulkan-runtime's README, What the consumer implements) | `mesh_pipeline_descriptors` |
-| `MTLRasterizationRateMap` `copyParameterDataToBuffer:offset:` | missing | rasterization rate maps; the render pass descriptor has no field for one | `rate_map_degenerate_forms`, `rate_map_sweeps`, `rate_maps` |
-| `MTLRasterizationRateMap` `device` | missing | rasterization rate maps; the render pass descriptor has no field for one | `rate_map_sweeps` |
+| `MTLRasterizationRateMap` `device` | missing | the device it was made on, which the translator's value has none of | `rate_map_sweeps` |
 | `MTLRasterizationRateMap` `label` | out of scope | the consumer's (metal2vulkan-runtime's README, What the consumer implements) | `rate_map_degenerate_forms`, `rate_map_sweeps`, `rate_maps` |
-| `MTLRasterizationRateMap` `layerCount` | missing | rasterization rate maps; the render pass descriptor has no field for one | `rate_map_degenerate_forms`, `rate_map_sweeps`, `rate_maps` |
-| `MTLRasterizationRateMap` `mapPhysicalToScreenCoordinates:forLayer:` | missing | rasterization rate maps; the render pass descriptor has no field for one | `rate_map_sweeps` |
-| `MTLRasterizationRateMap` `mapScreenToPhysicalCoordinates:forLayer:` | missing | rasterization rate maps; the render pass descriptor has no field for one | `rate_map_sweeps` |
-| `MTLRasterizationRateMap` `parameterBufferSizeAndAlign` | missing | rasterization rate maps; the render pass descriptor has no field for one | `rate_map_degenerate_forms`, `rate_map_sweeps`, `rate_maps` |
-| `MTLRasterizationRateMap` `physicalGranularity` | missing | rasterization rate maps; the render pass descriptor has no field for one | `rate_map_degenerate_forms`, `rate_map_sweeps`, `rate_maps` |
-| `MTLRasterizationRateMap` `physicalSizeForLayer:` | missing | rasterization rate maps; the render pass descriptor has no field for one | `rate_map_degenerate_forms`, `rate_map_sweeps`, `rate_maps` |
-| `MTLRasterizationRateMap` `screenSize` | missing | rasterization rate maps; the render pass descriptor has no field for one | `rate_map_degenerate_forms`, `rate_map_sweeps`, `rate_maps` |
+| `MTLRasterizationRateMap` `mapPhysicalToScreenCoordinates:forLayer:` | missing | the inverse of `RasterizationRateMap::screen_to_physical`, which the translator keeps to its own tests | `rate_map_sweeps` |
+| `MTLRasterizationRateMap` `parameterBufferSizeAndAlign` | missing | the size is the length of `RasterizationRateMap::to_bytes`; no item gives the alignment | `rate_map_degenerate_forms`, `rate_map_sweeps`, `rate_maps` |
+| `MTLRasterizationRateMap` `physicalGranularity` | missing | 32 by 32 for every map; no item gives it | `rate_map_degenerate_forms`, `rate_map_sweeps`, `rate_maps` |
 | `MTLRenderCommandEncoder` `dispatchThreadsPerTile:` | missing | tile render pipelines; metal2vulkan-runtime makes none | `tile_threadgroups` |
 | `MTLRenderCommandEncoder` `drawMeshThreadgroups:threadsPerObjectThreadgroup:threadsPerMeshThreadgroup:` | missing | mesh render pipelines; metal2vulkan-runtime makes none | `mesh_barriers`, `mesh_draws`, `mesh_lines`, `mesh_partial_barriers` |
 | `MTLRenderCommandEncoder` `drawMeshThreadgroupsWithIndirectBuffer:indirectBufferOffset:threadsPerObjectThreadgroup:threadsPerMeshThreadgroup:` | missing | mesh render pipelines; metal2vulkan-runtime makes none | `mesh_barriers`, `mesh_draws` |
@@ -2060,7 +2098,6 @@ An item the suite's Metal leg calls whose coverage-map status is not implemented
 | `MTLRenderCommandEncoder` `setTileBytes:length:atIndex:` | missing | tile render pipelines; metal2vulkan-runtime makes none | `tile_threadgroups` |
 | `MTLRenderCommandEncoder` `setTileTexture:atIndex:` | missing | tile render pipelines; metal2vulkan-runtime makes none | `tile_threadgroups` |
 | `MTLRenderPassAttachmentDescriptor` `storeActionOptions` | missing | store action options, whose one option needs more than one sample | `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`, `blend_sweeps`, `blit_indirect_commands`, `buffer_sibling_reads`, `buffer_target_clears`, `color_write_masks`, `compute_render_chains`, `depth_resolve_pairs`, `depth_stencil_space`, `discard_hoist`, `draw_state_changes`, `extended_range_blends`, `extended_range_fetch`, `extended_range_gamut`, `extended_range_gradients`, `extended_range_multiply`, `extended_range_plane_pair`, `extended_range_targets`, `fetch_commands`, `fetch_ordered`, `frame_chains`, `half_derivatives`, `half_output_blends`, `heap_plane_targets`, `host_page_writes`, `indirect_command_depth`, `indirect_commands`, `int_attributes`, `integer_color_outputs`, `layered_attachment_reads`, `layered_targets`, `line_multisample_coverage`, `mesh_lines`, `padded_blends`, `padded_plane_handles`, `pass_attachment_pairs`, `pass_bound_pairs`, `pass_sequence_actions`, `pass_start_reads`, `pass_unattached_between`, `pass_unattached_colors`, `primitive_type_crossings`, `quad_helpers`, `reconvergence`, `render_chains`, `render_depth_stencil_state`, `render_draw_forms`, `render_pass_descriptors`, `render_residency`, `render_state`, `resolve_one_aspect`, `resolve_read_only`, `resolve_then_load`, `rotated_planes`, `rotated_targets`, `sample_position_reads`, `sample_positions`, `sampler_bind_clamps`, `shader_stencil`, `shared_exponent_draws`, `snorm_tile_store`, `srgb_fetch`, `srgb_storage_fragment_writes`, `stencil_resolve_pairs`, `stencil_resolved_sample`, `storage_alias_writes`, `tessellation_crossings`, `tessellation_rendered`, `tessellation_sweeps`, `texture_view_casts`, `topology_classes`, `two_plane_usages`, `unmatched_varyings`, `usage_flags`, `vertex_attachment_reads`, `vertex_attribute_strides`, `vertex_constant_step`, `vertex_fetch_reach`, `vertex_formats`, `vertex_offset_misaligned`, `vertex_step_rate`, `vertex_stride_binds`, `viewport_cuts`, `visibility`, `visibility_fetches`, `wide_int_attributes`, `wide_points`, `write_after_read`, `ycbcr_converted_targets`, `ycbcr_plane_targets` |
-| `MTLRenderPassDescriptor` `defaultRasterSampleCount` | missing | a pass with no attachment, which is refused (`RenderPassKind::NoAttachment`) | `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`, `blend_sweeps`, `blit_indirect_commands`, `buffer_sibling_reads`, `buffer_target_clears`, `color_write_masks`, `compute_render_chains`, `depth_resolve_pairs`, `depth_stencil_space`, `discard_hoist`, `draw_state_changes`, `extended_range_blends`, `extended_range_fetch`, `extended_range_gamut`, `extended_range_gradients`, `extended_range_multiply`, `extended_range_plane_pair`, `extended_range_targets`, `fetch_commands`, `fetch_ordered`, `frame_chains`, `half_derivatives`, `half_output_blends`, `heap_plane_targets`, `host_page_writes`, `host_writes`, `indirect_command_depth`, `indirect_commands`, `int_attributes`, `integer_color_outputs`, `layered_attachment_reads`, `layered_targets`, `line_multisample_coverage`, `mesh_lines`, `padded_blends`, `padded_plane_handles`, `pass_attachment_pairs`, `pass_bound_pairs`, `pass_sequence_actions`, `pass_start_reads`, `pass_unattached_between`, `pass_unattached_colors`, `primitive_type_crossings`, `quad_helpers`, `reconvergence`, `render_chains`, `render_depth_stencil_state`, `render_draw_forms`, `render_pass_descriptors`, `render_residency`, `render_state`, `resolve_one_aspect`, `resolve_read_only`, `resolve_then_load`, `rotated_planes`, `rotated_targets`, `sample_position_reads`, `sample_positions`, `sampler_bind_clamps`, `scheduled_handlers`, `shader_stencil`, `shared_exponent_draws`, `snorm_tile_store`, `srgb_fetch`, `srgb_storage_fragment_writes`, `stencil_resolve_pairs`, `stencil_resolved_sample`, `storage_alias_writes`, `tessellation_crossings`, `tessellation_rendered`, `tessellation_sweeps`, `texture_view_casts`, `topology_classes`, `two_plane_usages`, `unmatched_varyings`, `usage_flags`, `vertex_attachment_reads`, `vertex_attribute_strides`, `vertex_constant_step`, `vertex_fetch_reach`, `vertex_formats`, `vertex_offset_misaligned`, `vertex_step_rate`, `vertex_stride_binds`, `viewport_cuts`, `visibility`, `visibility_fetches`, `wide_int_attributes`, `wide_points`, `write_after_read`, `ycbcr_converted_targets`, `ycbcr_plane_targets` |
 | `MTLRenderPassDescriptor` `imageblockSampleLength` | missing | a pass's imageblock memory, which tile functions use | `render_pass_descriptors` |
 | `MTLRenderPassDescriptor` `rasterizationRateMap` | missing | rasterization rate maps | `render_pass_descriptors` |
 | `MTLRenderPassDescriptor` `threadgroupMemoryLength` | missing | a pass's threadgroup memory, which tile functions use | `render_pass_descriptors` |

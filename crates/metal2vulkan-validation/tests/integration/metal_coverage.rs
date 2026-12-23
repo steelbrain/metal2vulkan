@@ -6,7 +6,8 @@
 //! the front end it re-exports): a type (`Type`), a method or associated constant (`Type::name`),
 //! or a field (`Type.name`), or several of these, comma-separated. This test looks each up in the
 //! published surface, `crates/metal2vulkan/tests/api_signatures.tsv`, which that crate's own test
-//! holds to the sources. A renamed or removed counterpart fails here until the table says so. It
+//! holds to the sources. A renamed or removed counterpart fails here until the table says so. So
+//! does an item of the crates that a row's note names, in backquotes, whatever the row's status. It
 //! also holds the table's vocabulary (status, size) and the generated document's totals to the
 //! table. `coverage.py --sdk` checks the table's names against the SDK on a Mac.
 
@@ -58,6 +59,58 @@ fn published(crates: &[&str]) -> HashSet<String> {
         items.insert(segments[segments.len() - named..].join("::"));
     }
     items
+}
+
+/// The items of the published crates that `note` names between backquotes: a path (`Type::name`), a
+/// type's member (`Type.name`) or a name with an underscore, which no name of Metal's headers has.
+/// What follows a `(` is dropped. Metal's own names, and a word that may be either's, are not here.
+fn named_in(note: &str) -> impl Iterator<Item = &str> {
+    let word = |c: char| c.is_ascii_alphanumeric() || c == '_';
+    (note.split('`').skip(1).step_by(2))
+        .map(|name| name.split('(').next().unwrap_or(name))
+        .filter(move |name| {
+            let path = name.contains("::");
+            let member = (name.split_once('.')).is_some_and(|(ty, member)| {
+                ty.starts_with(|c: char| c.is_ascii_uppercase()) && member.chars().all(word)
+            });
+            path || member || (name.contains('_') && name.chars().all(word))
+        })
+}
+
+/// Every item of the published crates a row's note names exists: a path or a member as it is
+/// written, a bare name as the last part of some item's.
+#[test]
+fn every_item_a_note_of_the_coverage_map_names_exists() {
+    let table = root().join("crates/metal2vulkan/tests/api_signatures.tsv");
+    let text = fs::read_to_string(table).unwrap();
+    let mut items = HashSet::new();
+    for line in text.lines().filter(|line| !line.starts_with('#')) {
+        let key = line.split('\t').nth(1).unwrap();
+        let segments: Vec<&str> = key.split("::").collect();
+        let last = segments[segments.len() - 1];
+        items.insert(segments[segments.len().saturating_sub(2)..].join("::"));
+        items.insert(last.to_owned());
+        items.insert(last.rsplit('.').next().unwrap_or(last).to_owned());
+    }
+    let mut stale = Vec::new();
+    let mut names = 0;
+    for row in rows() {
+        for name in named_in(&row["note"]) {
+            names += 1;
+            if !items.contains(name) {
+                stale.push(format!("{} {}: `{name}`", row["container"], row["name"]));
+            }
+        }
+    }
+    assert!(
+        names > 0,
+        "no note names an item: the notes are no longer read"
+    );
+    assert!(
+        stale.is_empty(),
+        "items the coverage map's notes name that the published surface lacks:\n{}",
+        stale.join("\n")
+    );
 }
 
 /// Every implemented row's counterpart is an item its crate publishes, and every row is well
