@@ -1288,9 +1288,7 @@ pub(crate) fn access(
             };
         }
     }
-    let value = value
-        .map(|v| super::dynamic::stored_value(cx, v))
-        .transpose()?;
+    let value = value.map(|v| cx.value_operand(v)).transpose()?;
     Ok(LocalAccess {
         arena,
         ptr,
@@ -1543,9 +1541,7 @@ fn typed_access(
         _ => (None, None),
     };
     let ptr = local_ptr(cx, ptr, home)?;
-    let value = value
-        .map(|v| super::dynamic::stored_value(cx, v))
-        .transpose()?;
+    let value = value.map(|v| cx.value_operand(v)).transpose()?;
     Ok(TypedAccess {
         home,
         ptr,

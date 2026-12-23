@@ -71,7 +71,7 @@ use crate::air::ir::{
 };
 use crate::budget::Meter;
 use crate::device::requirements::VkFeature;
-use crate::error::{AccessCause, Error, LowerFamily};
+use crate::error::{AccessCause, Error};
 use crate::lower::arith::{Form, Held};
 use crate::lower::emit::EmitCx;
 use crate::lower::select::SelectCx;
@@ -84,13 +84,13 @@ use crate::spirv::error::BResult;
 use crate::spirv::ids::{DemoteTy, Value as SValue};
 use crate::spirv::ir::{BinOp, ConvOp};
 
-use super::emit::fat_part;
+use super::emit::access;
 use super::local::{self, Home, LocalAccess};
 use super::pointer::{emit_address, Addr};
 use super::psb::PsbMem;
 use super::{
-    blob, is_ptr_ty, not_lowered, operand, refuse, static_roots, Access, AccessPlan, BufferReach,
-    IndexForm, SideReach, WideGepTerms,
+    blob, is_ptr_ty, operand, refuse, static_roots, Access, AccessPlan, BufferReach, IndexForm,
+    SideReach, WideGepTerms,
 };
 
 /// The access family's dynamic-root plan.
@@ -537,21 +537,6 @@ pub(super) fn source(
     })
 }
 
-/// A stored value operand: an instruction or parameter value, or a constant the arith family
-/// materializes.
-pub(super) fn stored_value(cx: &SelectCx<'_>, v: Value) -> Result<ValueId, Error> {
-    if matches!(v, Value::Const(_)) {
-        if cx.constant(v).is_none() {
-            return Err(not_lowered(LowerFamily::Arith));
-        }
-        return cx
-            .values
-            .id(v)
-            .ok_or_else(|| cx.invariant("a stored value out of range"));
-    }
-    operand(cx, v)
-}
-
 /// Select the dynamic-root strategy of `inst`, or `None` when it involves no wide pointer (or
 /// is an operation another family selects, such as an atomic).
 pub fn select(
@@ -681,7 +666,7 @@ pub fn select(
                 align_of(*align),
                 cx.memory.proven_align(cx.entry, *ptr),
             )?;
-            let value = stored_value(cx, *val)?;
+            let value = cx.value_operand(*val)?;
             DynStrategy::Store(WideAccess {
                 value: Some(value),
                 ..WideAccess::of(cx, *ptr, leaf)?
@@ -793,7 +778,7 @@ fn coherent(
     let proven = cx.memory.proven_align(cx.entry, ptr);
     let leaf = leaf::leaf_of(cx.entry, cx.profile, &cx.memory.layouts, ty, align, proven)?;
     let value = match value {
-        Some(v) => Some(stored_value(cx, v)?),
+        Some(v) => Some(cx.value_operand(v)?),
         None => None,
     };
     let a = WideAccess {
@@ -1135,11 +1120,7 @@ pub(super) fn emit_source(
     stored: Option<SValue>,
 ) -> BResult<Option<SValue>> {
     match s {
-        Source::Static(a) => {
-            let p = cx.operand(fb, a.ptr)?;
-            let m = fat_part(fb, p, 1)?;
-            super::emit::access_at(cx, fb, a, p, m, stored)
-        }
+        Source::Static(a) => access(cx, fb, a, stored),
         Source::Wide(a) => wide_access(cx, fb, a, stored),
         Source::Arena(a) => local::emit_access(cx, fb, a, stored),
     }

@@ -1795,7 +1795,7 @@ fn select_access(
     let leaf = leaf::leaf_of(cx.entry, cx.profile, &cx.memory.layouts, ty, align, proven)?;
     let access = access_with_leaf(cx, ptr, leaf, roots, (value.is_some(), speculative))?;
     Ok(Access {
-        value: value.map(|v| dynamic::stored_value(cx, v)).transpose()?,
+        value: value.map(|v| cx.value_operand(v)).transpose()?,
         ..access
     })
 }

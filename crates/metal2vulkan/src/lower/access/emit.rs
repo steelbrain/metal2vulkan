@@ -138,12 +138,23 @@ impl WordMem for ViewMem {
         bits: SValue,
     ) -> BResult<()> {
         let p = views::word_ptr(fb, self.0, word)?;
-        let keep = fb.unary(UnOp::Not, mask)?;
-        let clear = fb.binary(BinOp::BitwiseOr, keep, bits)?;
-        fb.atomic(AtomicOp::And, p, Scope::Device, Semantics::RELAXED, clear)?;
-        fb.atomic(AtomicOp::Or, p, Scope::Device, Semantics::RELAXED, bits)?;
-        Ok(())
+        replace_bits(fb, p, mask, bits)
     }
+}
+
+/// Replace the bits `mask` of the word at `p` by `bits`, as [`WordMem::write_bits`] states: one
+/// atomic clears them, but for those `bits` sets, and one sets those.
+pub(super) fn replace_bits(
+    fb: &mut FunctionBuilder<'_>,
+    p: SValue,
+    mask: SValue,
+    bits: SValue,
+) -> BResult<()> {
+    let keep = fb.unary(UnOp::Not, mask)?;
+    let clear = fb.binary(BinOp::BitwiseOr, keep, bits)?;
+    fb.atomic(AtomicOp::And, p, Scope::Device, Semantics::RELAXED, clear)?;
+    fb.atomic(AtomicOp::Or, p, Scope::Device, Semantics::RELAXED, bits)?;
+    Ok(())
 }
 
 /// The word memory of one target: a descriptor view or a device address.
@@ -439,47 +450,25 @@ pub(super) fn access_at(
         true => Some(super::blob::words_of(cx, fb)?),
         false => None,
     };
-    if let Some(decl) = blob {
-        if stored.is_some() {
-            return Err(cx.fail("a store through a pointer into the constant blob"));
-        }
-        let root = fat_part(fb, p, 0)?;
-        let mut cases: Vec<(Vec<u32>, ArmFn<'_, ()>)> = Vec::with_capacity(prepared.len() + 1);
-        for (r, _, prep) in prepared.iter().copied() {
-            let arm: ArmFn<'_, ()> = Box::new(move |fb, _| {
-                let v = load_one(fb, &leaf, prep)?;
-                Ok(ArmEnd::FallThrough(leaf::carried(fb, &leaf, Some(v))?))
-            });
-            cases.push((vec![r], arm));
-        }
-        let arm: ArmFn<'_, ()> = Box::new(move |fb, _| {
-            let v = super::blob::load_decl(fb, decl, &leaf, m)?;
-            Ok(ArmEnd::FallThrough(leaf::carried(fb, &leaf, Some(v))?))
-        });
-        cases.push((vec![BLOB_ROOT], arm));
-        let default: ArmFn<'_, ()> =
-            Box::new(move |fb, _| Ok(ArmEnd::FallThrough(leaf::carried(fb, &leaf, None)?)));
-        let merged = fb.switch_at_use(&mut (), root, cases, default)?;
-        return leaf::merged(fb, &leaf, &merged.0).map(Some);
-    }
-    match (prepared.as_slice(), stored) {
+    match (prepared.as_slice(), stored, blob) {
+        (_, Some(_), Some(_)) => Err(cx.fail("a store through a pointer into the constant blob")),
         // No candidate slot: only null, whose dereference Metal leaves undefined.
-        ([], None) => Ok(Some(leaf::zero(fb, &leaf)?)),
-        ([], Some(_)) => Ok(None),
+        ([], None, None) => Ok(Some(leaf::zero(fb, &leaf)?)),
+        ([], Some(_), None) => Ok(None),
         // One candidate: a null root dereferences it at the null pointer's offset, which Metal
         // leaves undefined and containment keeps inside the slot.
-        ([(_, _, one)], None) => Ok(Some(load_one(fb, &leaf, *one)?)),
-        ([(_, slot, one)], Some(v)) => {
+        ([(_, _, one)], None, None) => Ok(Some(load_one(fb, &leaf, *one)?)),
+        ([(_, slot, one)], Some(v), None) => {
             if store_one(fb, &leaf, *one, v)? {
                 cx.merged.insert(*slot);
             }
             Ok(None)
         }
-        (many, stored) => {
+        (many, stored, blob) => {
             let root = fat_part(fb, p, 0)?;
             // The slots whose arm's store merged a partial word.
             type Slots = BTreeSet<usize>;
-            let mut cases: Vec<(Vec<u32>, ArmFn<'_, Slots>)> = Vec::with_capacity(many.len());
+            let mut cases: Vec<(Vec<u32>, ArmFn<'_, Slots>)> = Vec::with_capacity(many.len() + 1);
             for (r, slot, prep) in many.iter().copied() {
                 let arm: ArmFn<'_, Slots> = Box::new(move |fb, merged| match stored {
                     None => {
@@ -494,6 +483,13 @@ pub(super) fn access_at(
                     }
                 });
                 cases.push((vec![r], arm));
+            }
+            if let Some(decl) = blob {
+                let arm: ArmFn<'_, Slots> = Box::new(move |fb, _| {
+                    let v = super::blob::load_decl(fb, decl, &leaf, m)?;
+                    Ok(ArmEnd::FallThrough(leaf::carried(fb, &leaf, Some(v))?))
+                });
+                cases.push((vec![BLOB_ROOT], arm));
             }
             let default: ArmFn<'_, Slots> = Box::new(move |fb, _| match stored {
                 None => Ok(ArmEnd::FallThrough(leaf::carried(fb, &leaf, None)?)),

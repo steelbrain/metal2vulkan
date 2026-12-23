@@ -10,11 +10,8 @@
 //! use (an integer, a compare, a store, a merge) leaves the load refused
 //! (`ArgumentBufferObjects`, `pointer::select`), so no other instruction observes the word.
 //!
-//! **Encoder operations** ([`select`]). This module lowers none. Under the identity domains the
-//! operations `icb` lowers (a render command's buffer setters, its indexed triangle draw and a
-//! reset) are selected there, before this module; every other encoder operation is
-//! `Unsupported{GpuEncodedIndirectCommands, NotImplemented}`, and one whose command is not an
-//! object word is `Unsupported{ArgumentBufferObjects, NotImplemented}`.
+//! **Encoder operations** are `access::icb`'s, each lowered or refused there before this module is
+//! asked.
 
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
@@ -22,7 +19,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use crate::air::intrinsics::{AirIntrinsic, IndirectCommand};
 use crate::air::ir::{Callee, Inst, InstId, InstKind, Value, ValueId};
 use crate::budget::{tree_bytes, Meter};
-use crate::error::{Error, Feature, Unsupported};
+use crate::error::Error;
 use crate::lower::emit::EmitCx;
 use crate::lower::select::SelectCx;
 use crate::memory::provenance::{self, HandleClass, Repr};
@@ -159,8 +156,7 @@ pub fn lowered_pointer(cx: &SelectCx<'_>, v: Value) -> Option<DemoteTy> {
     }
 }
 
-/// Select the strategy of `inst`: an object word's handle load, or the refusal of an encoder
-/// operation (see the module docs); `None` for any other instruction.
+/// Select the strategy of `inst`: an object word's handle load, `None` for any other instruction.
 pub fn select(
     cx: &mut SelectCx<'_>,
     at: InstId,
@@ -177,13 +173,6 @@ pub fn select(
         } if cx.families.access.objects.contains(&at) => Ok(Some(ObjectWord(dynamic::plan_word(
             cx, *ptr, inst.ty, *align, m,
         )?))),
-        InstKind::Call(call) if encoder(call).is_some() => {
-            let command = call.args.first();
-            if !matches!(command, Some(Value::Inst(i)) if cx.families.access.objects.contains(i)) {
-                return Err(Unsupported::not_implemented(Feature::ArgumentBufferObjects).into());
-            }
-            Err(Unsupported::not_implemented(Feature::GpuEncodedIndirectCommands).into())
-        }
         _ => Ok(None),
     }
 }

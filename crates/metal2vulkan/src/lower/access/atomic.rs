@@ -130,8 +130,7 @@ use crate::spirv::ir::{
 use super::emit::{prepare_atomic, Mem, Prepared, ViewMem};
 use super::extent;
 use super::local::{self, LocalAccess, LocalPtr};
-use super::{not_lowered, refuse, static_roots, AccessPlan, BufferReach, Target};
-use crate::error::LowerFamily;
+use super::{refuse, static_roots, AccessPlan, BufferReach, Target};
 
 mod narrow;
 pub mod spin;
@@ -433,17 +432,6 @@ fn natural(align: Option<Align>, e: Elem) -> Result<Elem, Error> {
     }
 }
 
-/// The value id of operand `v`: an instruction result or parameter, or a constant the arith
-/// family materializes.
-fn value_id(cx: &SelectCx<'_>, v: Value) -> Result<ValueId, Error> {
-    if matches!(v, Value::Const(_)) && cx.constant(v).is_none() {
-        return Err(not_lowered(LowerFamily::Arith));
-    }
-    cx.values
-        .id(v)
-        .ok_or_else(|| cx.invariant("an atomic operand out of the value range"))
-}
-
 /// Which memory an atomic names: `air`'s space, or none for an LLVM atomic (its pointer's).
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Named {
@@ -659,12 +647,12 @@ pub fn select(
         }
     }
     let value = match r.value {
-        Some(v) => Some(value_id(cx, v)?),
+        Some(v) => Some(cx.value_operand(v)?),
         None => None,
     };
     let compare = match r.compare {
         None => None,
-        Some(CompareOperand::Value(v)) => Some(Compare::Value(value_id(cx, v)?)),
+        Some(CompareOperand::Value(v)) => Some(Compare::Value(cx.value_operand(v)?)),
         Some(CompareOperand::Expected(p)) => {
             let ty = cx
                 .value_ty(
@@ -787,7 +775,7 @@ fn private(cx: &mut SelectCx<'_>, inst: &Inst, r: Request) -> Result<AtomicAcces
     let align = Align::from_bytes(4).ok_or_else(|| cx.invariant("a word's alignment"))?;
     let word = local::access(cx, Arena::Private, r.ptr, None, ty, Some(align))?;
     let value = match r.value {
-        Some(v) => Some(value_id(cx, v)?),
+        Some(v) => Some(cx.value_operand(v)?),
         None => None,
     };
     let compare = match r.compare {
@@ -1175,7 +1163,7 @@ pub fn emit(
     };
     let model = barrier::memory_model(cx.plan);
     let (own, scope) = match a.mem {
-        AtomicMem::Buffer { .. } => (
+        AtomicMem::Buffer { .. } | AtomicMem::Wide { .. } => (
             MemFlags {
                 device: true,
                 ..MemFlags::default()
@@ -1191,13 +1179,6 @@ pub fn emit(
         ),
         // Thread memory orders nothing another thread observes.
         AtomicMem::Private(_) => (MemFlags::default(), Scope::Invocation),
-        AtomicMem::Wide { .. } => (
-            MemFlags {
-                device: true,
-                ..MemFlags::default()
-            },
-            Scope::Device,
-        ),
     };
     // An AIR 2.9 atomic orders the memories its `mem_flags` name; any other its own. A fragment
     // function has no threadgroup memory for the flag to order. A spin read acquires its own.

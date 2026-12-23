@@ -194,7 +194,7 @@ pub(super) fn select(
         return Err(imageblocks());
     }
     let size = if is_flag(cx, flag, true) {
-        Some(imageblock::operand(cx, size)?)
+        Some(cx.value_operand(size)?)
     } else if is_flag(cx, flag, false) {
         None
     } else {

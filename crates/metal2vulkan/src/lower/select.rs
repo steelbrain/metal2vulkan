@@ -495,6 +495,15 @@ impl<'a> SelectCx<'a> {
         arith::constant(self.entry, v)
     }
 
+    /// The value id of plain operand `v`: an instruction's result, a parameter, or a constant
+    /// lowering materializes ([`constant`](Self::constant)). Any other constant is refused.
+    pub fn value_operand(&self, v: Value) -> Result<ValueId, Error> {
+        if matches!(v, Value::Const(_)) && self.constant(v).is_none() {
+            return Err(access::not_lowered(LowerFamily::Arith));
+        }
+        (self.values.id(v)).ok_or_else(|| self.invariant("an operand out of the value range"))
+    }
+
     /// The lowered representation of value `v` of AIR type `ty`: a pointer's is the access
     /// family's, every other value's the arith family's. Both families own their legality, so
     /// this routing never changes when they grow.

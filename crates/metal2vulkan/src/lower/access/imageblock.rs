@@ -32,8 +32,8 @@
 
 use crate::air::abi::{ImageblockKind, ParamRole};
 use crate::air::intrinsics::{AirIntrinsic, Imageblock};
-use crate::air::ir::{Callee, Inst, InstKind, Value, ValueId};
-use crate::error::{Error, Feature, ImageblockCause, LowerFamily, Unsupported};
+use crate::air::ir::{Callee, Inst, InstKind, ValueId};
+use crate::error::{Error, ImageblockCause, Unsupported};
 use crate::lower::emit::EmitCx;
 use crate::lower::select::SelectCx;
 use crate::memory::arena::Arena;
@@ -131,16 +131,6 @@ fn place_region(cx: &mut SelectCx<'_>, cell_bytes: u32) -> Result<(), Error> {
     Ok(())
 }
 
-/// The value id of operand `v`; a constant must be one the arith family materializes.
-pub(crate) fn operand(cx: &SelectCx<'_>, v: Value) -> Result<ValueId, Error> {
-    if matches!(v, Value::Const(_)) && cx.constant(v).is_none() {
-        return Err(Unsupported::not_implemented(Feature::Lowering(LowerFamily::Arith)).into());
-    }
-    cx.values
-        .id(v)
-        .ok_or_else(|| cx.invariant("an imageblock operand out of the value range"))
-}
-
 /// Select the strategy of an imageblock intrinsic call, or `None` for any other instruction.
 pub fn select(cx: &mut SelectCx<'_>, inst: &Inst) -> Result<Option<ImageblockStrategy>, Error> {
     let InstKind::Call(call) = &inst.kind else {
@@ -165,7 +155,7 @@ pub fn select(cx: &mut SelectCx<'_>, inst: &Inst) -> Result<Option<ImageblockStr
             }
             let cell_bytes = use_imageblock(cx, CellUse::Cells)?;
             ImageblockStrategy::Cell {
-                coord: operand(cx, coord)?,
+                coord: cx.value_operand(coord)?,
                 cell_bytes,
             }
         }

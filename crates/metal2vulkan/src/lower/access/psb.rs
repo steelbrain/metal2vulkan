@@ -45,7 +45,7 @@ use crate::memory::leaf::{u32_op, Units, WordMem, WordOps};
 use crate::spirv::builder::FunctionBuilder;
 use crate::spirv::error::BResult;
 use crate::spirv::ids::{TypeId, Value};
-use crate::spirv::ir::{AtomicOp, BinOp, ConvOp, GlslOp, MemAccess, Scope, Semantics, Type, UnOp};
+use crate::spirv::ir::{BinOp, ConvOp, GlslOp, MemAccess, Type};
 
 /// A `u64` as its two `u32` words, low word first.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -497,11 +497,7 @@ impl WordMem for PsbMem {
         bits: Value,
     ) -> BResult<()> {
         let p = self.word_ptr(fb, word, false)?;
-        let keep = fb.unary(UnOp::Not, mask)?;
-        let clear = fb.binary(BinOp::BitwiseOr, keep, bits)?;
-        fb.atomic(AtomicOp::And, p, Scope::Device, Semantics::RELAXED, clear)?;
-        fb.atomic(AtomicOp::Or, p, Scope::Device, Semantics::RELAXED, bits)?;
-        Ok(())
+        super::emit::replace_bits(fb, p, mask, bits)
     }
 
     fn units(&self) -> Units {
