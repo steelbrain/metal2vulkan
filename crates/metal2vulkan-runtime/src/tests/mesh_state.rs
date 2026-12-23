@@ -538,6 +538,64 @@ mod on_device {
         });
     }
 
+    /// An object function's buffer bound off its argument's alignment is the draw's refusal, as a
+    /// vertex function's is (`Refusal::BufferOffsetAlignment`), and the same buffer bound on it
+    /// draws after it.
+    #[test]
+    fn a_mesh_draw_of_a_buffer_off_its_argument_s_alignment_is_refused() {
+        let Some(draws) = library(&engine_dir().join("mesh_draws.ll")) else {
+            return;
+        };
+        each_device(Label::MeshDrawUnaligned, |name, _, device| {
+            let listed = (device.extensions().iter())
+                .any(|enabled| enabled.as_c_str() == ash::ext::mesh_shader::NAME);
+            let mut d = MeshPipelineDescriptor::new(function(&draws, "mesh_draws_mesh"));
+            d.object = Some(function(&draws, "mesh_draws_object"));
+            d.fragment = Some(function(&draws, "mesh_draws_fragment"));
+            for color in d.color_attachments.iter_mut().take(2) {
+                *color = Some(ColorAttachmentDescriptor::new(PixelFormat::RGBA32Uint));
+            }
+            let Some(mesh_state) = made(name, &device, &d, listed) else {
+                println!("SKIPPED: mesh_draw_unaligned: {name}: no mesh set");
+                return;
+            };
+            let ok = |result: Result<(), Error>| result.unwrap_or_else(|e| panic!("{name}: {e}"));
+            let mut buffers = Buffers::new(&device);
+            // `ctl`, a `constant uint4&`: one mesh threadgroup an object threadgroup.
+            let words: Vec<u8> = [1u32, 1, 0, 0, 0, 0, 0, 0]
+                .iter()
+                .flat_map(|word| word.to_le_bytes())
+                .collect();
+            let ctl = buffers.of(&device, &words);
+            let queue = device.new_command_queue(4).expect("a queue");
+            let colors = [0, 1].map(|_| {
+                target(
+                    &device,
+                    PixelFormat::RGBA32Uint,
+                    TextureUsage::RENDER_TARGET,
+                )
+            });
+            let command_buffer = queue.command_buffer().expect("a command buffer");
+            let mut encoder = (command_buffer.render_command_encoder(&two_colors(&colors)))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            ok(encoder.set_render_pipeline_state(&mesh_state));
+            ok(encoder.set_object_buffer(Some(&ctl), 4, 0));
+            let drawn = encoder.draw_mesh_threadgroups([1; 3], [1; 3], [1; 3]);
+            assert!(
+                matches!(
+                    drawn,
+                    Err(Error::Refused(Refusal::BufferOffsetAlignment { .. }))
+                ),
+                "{name}: a buffer 4 bytes past a multiple of 16: {drawn:?}"
+            );
+            ok(encoder.set_object_buffer(Some(&ctl), 0, 0));
+            ok(encoder.draw_mesh_threadgroups([1; 3], [1; 3], [1; 3]));
+            encoder.end_encoding();
+            run(name, &command_buffer);
+            println!("mesh_draw_unaligned: {name}: refused off its alignment, drawn on it");
+        });
+    }
+
     /// A mesh draw under a viewport depth range past `[0, 1]` is refused (`DrawKind::Viewport`),
     /// as its mesh function folds no range, though its pass has no depth attachment: its fragment
     /// function, from its AIR, is taken to read `[[position]]`'s z or w. The same draw under

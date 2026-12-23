@@ -9,10 +9,14 @@
 //! - A read of an alias, then a write of a texture nothing earlier in the command buffer wrote:
 //!   the segment ends between them, and the check sits at the head of the second. An indirect
 //!   dispatch's arguments in a heap buffer are such a read.
+//! - The same behind a draw that reads the heap memory as its index buffer, its indirect arguments
+//!   or a vertex stream of its vertex descriptor.
 //! - Writes of P, Q and P in one command buffer: the second and third move in place.
 //! - A buffer over T's bytes filled, T written, and both again: T moves in place after each fill,
 //!   and after a last fill in the next command buffer; and so where a kernel writes the buffer
 //!   through a texture buffer over it.
+//! - A pass's visibility results written into a buffer over T's bytes: T moves in place at its next
+//!   write in the same command buffer, and at the head of the next one's.
 //! - T written, then U placed over its bytes, written and released, which leaves T no link: T's
 //!   next write, of half its rows, still moves it.
 //! - A draw whose fragment writes P after a dispatch wrote Q: P moves through the pass's
@@ -35,7 +39,9 @@ mod on_device {
     use crate::tests::command::on_device::within;
     use crate::tests::command::on_device::{each_device, finished, Arena};
     use crate::tests::compute::on_device::{add, WORDS};
-    use crate::tests::draw::on_device::{library, pass, state};
+    use crate::tests::draw::on_device::{
+        descriptor, examples, library, pass, read as texels, state, target,
+    };
     use crate::tests::heap_alias::on_device::{
         floats, input, kernels, libraries, place, place_at, read, write, write_rows, Buffers,
         Kernels, Placed,
@@ -46,9 +52,15 @@ mod on_device {
     use crate::{
         Block, Buffer, BufferLayout, ColorAttachmentDescriptor, CommandBuffer, CommandQueue,
         CullMode, Device, DispatchType, Error, FunctionDescriptor, Gap, HeapRange, HostBytes,
-        IndexClass, LoadAction, MemoryClass, PixelFormat, PrimitiveType, Region,
-        RenderPassDescriptor, RenderPipelineDescriptor, StageSource, StorageMode, StoreAction,
-        TextureDescriptor, TexturePlace, TextureType, TextureUsage,
+        IndexBuffer, IndexClass, IndexType, LoadAction, MemoryClass, PixelFormat, PrimitiveType,
+        Region, RenderPassDescriptor, RenderPipelineDescriptor, RenderPipelineState, StageSource,
+        StorageMode, StoreAction, TextureDescriptor, TexturePlace, TextureType, TextureUsage,
+        VisibilityResultMode,
+    };
+    use metal2vulkan::library::{FunctionConstantValue, FunctionConstantValues, Library};
+    use metal2vulkan::metal::{DataType, VertexFormat};
+    use metal2vulkan::pipeline::{
+        VertexAttributeDescriptor, VertexBufferLayoutDescriptor, VertexDescriptor,
     };
     use metal2vulkan_devtools::{engine_dir, fixtures_dir, llvm_assemble};
     use std::sync::Arc;
@@ -572,6 +584,248 @@ mod on_device {
             drop((p, q, q_in, runs, buffers, target, cb, queue));
             (device.release_block(block)).unwrap_or_else(|error| panic!("{name}: {error}"));
             println!("heap checks: {name}: a draw's write moved through the pass ({ran} runs)");
+        });
+    }
+
+    /// A vertex function's `[[stage_in]]` state (`fca_vertex_unread_attribute`), its position and
+    /// colour in one vertex stream of 32 bytes.
+    fn stream_state(name: &str, device: &Device, library: &Library) -> RenderPipelineState {
+        let constants = FunctionConstantValues::defaults()
+            .with_index(0, FunctionConstantValue::new(DataType::Bool, [1]));
+        let function = |name| {
+            let mut f = FunctionDescriptor::new(library.function(name).expect("the function"));
+            f.constants = constants.clone();
+            f.specialized = true;
+            StageSource::Function(f)
+        };
+        let mut d = RenderPipelineDescriptor::new(function("fca_vertex_unread_attribute"));
+        d.fragment = Some(function("fca_fragment_unread_attribute"));
+        d.color_attachments[0] = Some(ColorAttachmentDescriptor::new(PixelFormat::RGBA8Unorm));
+        let mut vertex = VertexDescriptor::new();
+        for a in 0..2 {
+            let attribute = VertexAttributeDescriptor::new(VertexFormat::Float4, 16 * a, 0);
+            vertex.attributes.insert(a, attribute);
+        }
+        (vertex.layouts).insert(0, VertexBufferLayoutDescriptor::new(Some(32)));
+        d.vertex_descriptor = Some(vertex);
+        state(name, device, &d)
+    }
+
+    /// What a draw reads of B, a heap buffer over P's bytes.
+    #[derive(Clone, Copy, Debug)]
+    enum Reads {
+        /// Three 16-bit indices.
+        Indices,
+        /// An indirect draw's arguments.
+        Arguments,
+        /// Three vertices of the stream its vertex descriptor binds.
+        Stream,
+    }
+
+    /// A draw that reads B, a heap buffer over P's bytes, through no buffer slot of a function, as
+    /// each of [`Reads`], then a write of P, which nothing earlier in the command buffer wrote nor
+    /// an alias of it: the draw reads B's bytes, so the segment ends between them, and P's check
+    /// heads the second, where the move it finds owed (P stale after a command buffer that wrote P
+    /// then B) runs after the read. The draw covers its target.
+    #[test]
+    fn every_device_ends_a_segment_before_a_heap_check_behind_what_a_draw_reads() {
+        let (Some(libraries), Some(drawn), Some(streamed)) = (
+            libraries(),
+            examples(),
+            library(&engine_dir().join("fca_vertex_unread_attribute.ll")),
+        ) else {
+            return;
+        };
+        each_device(Label::AliasDrawReads, |name, _, device| {
+            let done = |result: Result<(), Error>| {
+                result.unwrap_or_else(|error| panic!("{name}: {error}"))
+            };
+            let kernels = kernels(name, &device, &libraries);
+            let _grant = (device.grant_indices(IndexClass::Texture, FIRST, 2))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let (block, heap) = heap(name, &device);
+            let of = (0, PixelFormat::RGBA16Float, 64, 64);
+            let p = place(name, &device, heap, of, FIRST);
+            let b = (device.new_heap_buffer(heap, 0, 256))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let mut buffers = Buffers::new(name, &device, 6);
+            let p_in = buffers.of(name, &device, &input(&p));
+            let corners = [[-1.0, -1.0], [3.0, -1.0], [-1.0, 3.0]];
+            let positions = buffers.of(name, &device, &corners.concat());
+            let colors = buffers.of(name, &device, &[1.0; 12]);
+            let words = |words: [u32; 4]| words.map(f32::from_bits);
+            let indices = buffers.of(name, &device, &words([1 << 16, 2, 0, 0]));
+            let arguments = buffers.of(name, &device, &words([3, 1, 0, 0]));
+            let records: Vec<f32> = (corners.iter())
+                .flat_map(|[x, y]| [*x, *y, 0.0, 1.0, 1.0, 0.0, 0.0, 1.0])
+                .collect();
+            let records = buffers.of(name, &device, &records);
+            let plain = state(
+                name,
+                &device,
+                &descriptor(&drawn, "colored_fragment", PixelFormat::RGBA8Unorm),
+            );
+            let stream = stream_state(name, &device, &streamed);
+            let queue = device.new_command_queue(4).expect("a queue");
+            let mut wrong = Vec::new();
+            for reads in [Reads::Indices, Reads::Arguments, Reads::Stream] {
+                let from = match reads {
+                    Reads::Indices => &indices,
+                    Reads::Arguments => &arguments,
+                    Reads::Stream => &records,
+                };
+                let color = target(
+                    &device,
+                    PixelFormat::RGBA8Unorm,
+                    TextureUsage::RENDER_TARGET,
+                );
+                let cb = queue.command_buffer().expect("a command buffer");
+                write(name, &cb, &kernels, &p, &p_in);
+                let mut blit = cb.blit_command_encoder().expect("a blit encoder");
+                done(blit.copy_from_buffer_to_buffer(from, 0, &b, 0, from.length()));
+                blit.end_encoding();
+                run(name, &cb);
+                let before = moves(&device);
+                let cb = queue.command_buffer().expect("a command buffer");
+                let mut e = (cb.render_command_encoder(&pass(&color, None)))
+                    .unwrap_or_else(|error| panic!("{name}: {error}"));
+                done(e.set_render_pipeline_state(match reads {
+                    Reads::Stream => &stream,
+                    _ => &plain,
+                }));
+                e.set_cull_mode(CullMode::None);
+                let triangle = PrimitiveType::Triangle;
+                if !matches!(reads, Reads::Stream) {
+                    done(e.set_vertex_buffer(Some(&positions), 0, 0));
+                    done(e.set_vertex_buffer(Some(&colors), 0, 1));
+                }
+                done(match reads {
+                    Reads::Indices => {
+                        let indices = IndexBuffer {
+                            buffer: &b,
+                            offset: 0,
+                            index_type: IndexType::UInt16,
+                        };
+                        e.draw_indexed_primitives(triangle, 3, indices, 1, 0, 0)
+                    }
+                    Reads::Arguments => e.draw_primitives_indirect(triangle, &b, 0),
+                    Reads::Stream => (e.set_vertex_buffer(Some(&b), 0, 0))
+                        .and_then(|()| e.draw_primitives(triangle, 0, 3, 1, 0)),
+                });
+                e.end_encoding();
+                write(name, &cb, &kernels, &p, &p_in);
+                let checks = cb.alias_checks_for_test();
+                run(name, &cb);
+                let moved = moves(&device) - before;
+                let covered = (texels(&color, 4).chunks(4))
+                    .filter(|texel| texel[..3] != [0; 3])
+                    .count();
+                println!(
+                    "heap checks: {name}: behind a draw's {reads:?}: checks {checks:?}, {moved} \
+                     moves, {covered} pixels"
+                );
+                if (checks.as_slice(), moved, covered) != (&[0, 1], 1, 64) {
+                    wrong.push(format!("{reads:?}: {checks:?}, {moved}, {covered}"));
+                }
+            }
+            assert!(
+                wrong.is_empty(),
+                "{name}: want checks [0, 1], 1 move, 64 pixels: {wrong:?}"
+            );
+            drop((p, b, p_in, positions, colors, indices, arguments, records));
+            drop((buffers, queue));
+            (device.release_block(block)).unwrap_or_else(|error| panic!("{name}: {error}"));
+        });
+    }
+
+    /// A pass's visibility results are a write of the bytes of its visibility result buffer, B, a
+    /// heap buffer over T's bytes: T, written before the pass, moves from undefined at its next
+    /// write, in place in the same command buffer and at the head of the next one's, and reads back
+    /// what that write wrote.
+    #[test]
+    fn every_device_moves_a_heap_texture_after_visibility_results_over_its_bytes() {
+        let (Some(libraries), Some(drawn)) = (libraries(), examples()) else {
+            return;
+        };
+        each_device(Label::AliasVisibility, |name, _, device| {
+            let done = |result: Result<(), Error>| {
+                result.unwrap_or_else(|error| panic!("{name}: {error}"))
+            };
+            let kernels = kernels(name, &device, &libraries);
+            let _grant = (device.grant_indices(IndexClass::Texture, FIRST, 2))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let (block, heap) = heap(name, &device);
+            let of = (0, PixelFormat::RGBA16Float, 64, 64);
+            let t = place(name, &device, heap, of, FIRST);
+            let b = (device.new_heap_buffer(heap, 0, 256))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let mut buffers = Buffers::new(name, &device, 5);
+            let written = input(&t);
+            let t_in = buffers.of(name, &device, &written);
+            let t_out = buffers.of(name, &device, &vec![0.0; written.len()]);
+            let corners = [[-1.0, -1.0], [3.0, -1.0], [-1.0, 3.0]];
+            let positions = buffers.of(name, &device, &corners.concat());
+            let colors = buffers.of(name, &device, &[1.0; 12]);
+            let counts = buffers.of(name, &device, &[0.0; 2]);
+            let plain = state(
+                name,
+                &device,
+                &descriptor(&drawn, "colored_fragment", PixelFormat::RGBA8Unorm),
+            );
+            let color = target(
+                &device,
+                PixelFormat::RGBA8Unorm,
+                TextureUsage::RENDER_TARGET,
+            );
+            let mut d = pass(&color, None);
+            d.visibility_result_buffer = Some(b.clone());
+            // A pass whose `Counting` mode counts a draw that covers its target.
+            let counted = |cb: &CommandBuffer| {
+                let mut e = (cb.render_command_encoder(&d))
+                    .unwrap_or_else(|error| panic!("{name}: {error}"));
+                done(e.set_render_pipeline_state(&plain));
+                e.set_cull_mode(CullMode::None);
+                done(e.set_vertex_buffer(Some(&positions), 0, 0));
+                done(e.set_vertex_buffer(Some(&colors), 0, 1));
+                done(e.set_visibility_result_mode(VisibilityResultMode::Counting, 0));
+                done(e.draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0));
+                e.end_encoding();
+            };
+            let queue = device.new_command_queue(4).expect("a queue");
+            let cb = queue.command_buffer().expect("a command buffer");
+            write(name, &cb, &kernels, &t, &t_in);
+            run(name, &cb);
+            let before = moves(&device);
+            let cb = queue.command_buffer().expect("a command buffer");
+            counted(&cb);
+            let mut blit = cb.blit_command_encoder().expect("a blit encoder");
+            done(blit.copy_from_buffer_to_buffer(&b, 0, &counts, 0, 8));
+            blit.end_encoding();
+            write(name, &cb, &kernels, &t, &t_in);
+            let in_place = moves(&device) - before;
+            counted(&cb);
+            run(name, &cb);
+            let samples = floats(&counts)[0].to_bits();
+            let before = moves(&device);
+            let cb = queue.command_buffer().expect("a command buffer");
+            write(name, &cb, &kernels, &t, &t_in);
+            read(name, &cb, &kernels, &t, &t_out);
+            run(name, &cb);
+            let next = moves(&device) - before;
+            println!(
+                "heap checks: {name}: after visibility results: {in_place} moves in place, {next} \
+                 next, {samples} samples"
+            );
+            assert_eq!(samples, 64, "{name}: the samples counted");
+            assert_eq!(
+                (in_place, next),
+                (1, 1),
+                "{name}: the moves in place, and the next command buffer's"
+            );
+            assert_eq!(floats(&t_out), written, "{name}: T's last write");
+            drop((d, t, b, t_in, t_out, positions, colors, counts, buffers));
+            drop(queue);
+            (device.release_block(block)).unwrap_or_else(|error| panic!("{name}: {error}"));
         });
     }
 

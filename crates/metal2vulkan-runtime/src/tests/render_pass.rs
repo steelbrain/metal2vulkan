@@ -7,7 +7,8 @@
 //!   second planes, as the input attachment of its index. Of the no inputs
 //!   form, none.
 //! - One depth and stencil attachment, of the depth format where it is set, else the stencil's.
-//! - The begin again loads every attachment but a resolve's.
+//! - The begin again loads every attachment but a resolve's; of a pass that loads every
+//!   attachment it is the pass's own object.
 //! - The device keeps the last 64 objects: past them the least recently used goes.
 //!
 //! Under a device cfg, on every device of the cfg's kind (lavapipe through the driver shim that
@@ -106,6 +107,26 @@ fn the_begin_again_loads_everything() {
             .iter()
             .all(|&ops| ops == (load, load)));
         assert!(shape.resumed() == shape.resumed().resumed());
+    }
+}
+
+/// A pass that loads every attachment already begins again through its own object: what a format
+/// has no aspect for does not tell the two apart.
+#[test]
+fn a_pass_that_loads_everything_begins_again_as_it_began() {
+    for inputs in [false, true] {
+        for form in [
+            form(&[A, B], NONE, NONE),
+            form(&[A, B], D, D),
+            form(&[], D, D),
+        ] {
+            let shape = Shape::of(&form, inputs);
+            let colors = form.colors.len();
+            assert!(
+                shape.resumed() == shape,
+                "{colors} colours, inputs {inputs}"
+            );
+        }
     }
 }
 

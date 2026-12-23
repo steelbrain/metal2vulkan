@@ -95,6 +95,8 @@
 //!     their draws direct (`indirect_placed`).
 //!   - the device's caches hold at most their capacities past them: 16 templates, 256 execution
 //!     shapes and 64 command layouts.
+//!   - an execution whose preprocess region's first allocation fails for want of memory has the
+//!     pool's idle allocation freed, and draws.
 //!   - the preprocess pool: regions held past 64 MiB in use all go back, the idle bytes at most
 //!     64 MiB after them; as many taken again at once count the regions made again past the
 //!     bound; past the idle age the idle bytes reach 0, the pool at rest; 200 executions keep the
@@ -323,6 +325,7 @@ pub(crate) mod on_device {
     };
     use crate::memory::{IDLE_AGE_NANOS, IDLE_EVENTS};
     use crate::render::Raster;
+    use crate::tests::allocation_retries::{holds, idle, settle};
     use crate::tests::command::on_device::{
         each_device, each_device_and_without, each_device_with, finished, open_each_device,
         pass_events, push_window_128, within, Options, Without,
@@ -3864,6 +3867,70 @@ pub(crate) mod on_device {
                 tokens.count(),
                 need.size
             );
+        });
+    }
+
+    /// An execution whose preprocess region's allocation fails for want of memory, while the pool
+    /// holds an idle allocation, has the idle one freed and makes the region on its second call, as
+    /// an allocation of the pool does (`tests::allocation_retries`): the execution draws.
+    #[test]
+    fn every_device_makes_a_preprocess_region_again_after_a_free() {
+        let Some(indexed) = library(&engine_dir().join("icb_merged_indexed.ll")) else {
+            return;
+        };
+        each_device(Label::AllocationRetryRegion, |name, _, device| {
+            if !generates(name, &device) {
+                return;
+            }
+            let Some(commands) = commands(name, &device, &descriptor(3, 1), N) else {
+                return;
+            };
+            let state = flagged(
+                name,
+                &device,
+                &indexed,
+                ("icb_indexed_vertex", "icb_indexed_fragment"),
+            );
+            let mut buffers = Buffers::new(&device);
+            let s = Scene::new(&device, &mut buffers, &commands);
+            for i in 0..N {
+                encode_on_cpu(name, &commands, &s, i, true);
+            }
+            let direct = drawn(name, &device, &state, |e| {
+                for i in 0..N {
+                    direct(name, e, (&s, &s.xy, 0), i, 4 * i as i32);
+                }
+            });
+            let core = device.core();
+            settle(&device);
+            // The makes ahead of need held: the execution alone meets the stand-in. The idle clock
+            // held: the idle allocation stays idle until then.
+            let _ahead = core.pool.hold_ahead();
+            let _clock = core.pool.hold_idle_clock();
+            let unit = MemoryClass::Private.block_len();
+            let allocation = idle(name, &device, MemoryClass::Private, 2 * unit);
+            let counters = device.counters();
+            let before = counters.metrics();
+            let mut left = 0;
+            let executed = drawn(name, &device, &state, |e| {
+                core.fail_private.store(1, Ordering::Relaxed);
+                let executed = e.execute_commands_in_buffer(&commands, 0..N);
+                left = core.fail_private.swap(0, Ordering::Relaxed);
+                ok(name, executed);
+            });
+            assert_eq!(left, 0, "{name}: the region's first call failed");
+            let now = counters.metrics();
+            let retries = [
+                now.allocation_retries - before.allocation_retries,
+                now.allocation_retries_made - before.allocation_retries_made,
+            ];
+            println!("{name}: a region out of memory: retries and those that went {retries:?}");
+            assert_eq!(retries, [1, 1], "{name}: the retry, which went");
+            assert!(
+                !holds(&device, MemoryClass::Private, allocation),
+                "{name}: the idle allocation freed"
+            );
+            assert_eq!(executed, direct, "{name}: as the draws direct");
         });
     }
 

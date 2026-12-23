@@ -1697,16 +1697,25 @@ unsafe fn make_region(core: &Core, size: u64, bits: u32) -> Result<Region, Error
         .allocation_size(requirements.size.max(size))
         .memory_type_index(memory_type)
         .push_next(&mut flags);
-    // SAFETY: the memory type is one the buffer allows, and `bufferDeviceAddress` is enabled.
-    let memory = match unsafe {
-        memory::allocate(
-            device,
-            &core.counters,
-            core.max_allocations,
-            &allocate,
-            None,
-        )
-    } {
+    // The device tests' full device fails the call before the driver is called.
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    let failed = core.fails_first(crate::MemoryClass::Private);
+    #[cfg(not(all(test, any(m2v_gpu, m2v_cpu_icd))))]
+    let failed = None;
+    let made = match failed {
+        Some(error) => Err(error),
+        // SAFETY: the memory type is one the buffer allows, and `bufferDeviceAddress` is enabled.
+        None => unsafe {
+            memory::allocate(
+                device,
+                &core.counters,
+                core.max_allocations,
+                &allocate,
+                None,
+            )
+        },
+    };
+    let memory = match made {
         Ok(memory) => memory,
         Err(error) => {
             // SAFETY: the buffer is unused.

@@ -57,7 +57,7 @@ pub(crate) mod on_device {
         TextureDescriptor, TextureType, TextureUsage,
     };
     use ash::vk;
-    use metal2vulkan_devtools::{engine_dir, llvm_assemble, AssembleError};
+    use metal2vulkan_devtools::{engine_dir, llvm_assemble, llvm_assemble_text, AssembleError};
 
     /// The textures' width, a multiple of 16.
     pub(crate) const WIDTH: u32 = 64;
@@ -565,6 +565,123 @@ pub(crate) mod on_device {
                     );
                 }
             }
+        });
+    }
+
+    /// The draw fixture's library with its vertex writer returning the cover's position beside its
+    /// write, or None where `llvm-as` is missing.
+    fn covering_writer() -> Option<Library> {
+        let path = engine_dir().join("fpv_srgb_draw_storage.ll");
+        let mut text = std::fs::read_to_string(path).expect("the fixture");
+        for (from, to) in [
+            (
+                "define void @fpv_srgb_vertex_write(",
+                "define <{ <4 x float> }> @fpv_srgb_vertex_write(",
+            ),
+            (
+                "  ret void\n",
+                "  %13 = shl i32 %0, 2
+  %14 = and i32 %13, 4
+  %15 = tail call fast float @air.convert.f.f32.u.i32(i32 %14) #4
+  %16 = insertelement <4 x float> <float undef, float undef, float 0.0, float 1.0>, \
+                 float %15, i64 0
+  %17 = shl i32 %0, 1
+  %18 = and i32 %17, 4
+  %19 = tail call fast float @air.convert.f.f32.u.i32(i32 %18) #4
+  %20 = insertelement <4 x float> %16, float %19, i64 1
+  %21 = fadd fast <4 x float> %20, <float -1.0, float -1.0, float 0.0, float 0.0>
+  %22 = insertvalue <{ <4 x float> }> undef, <4 x float> %21, 0
+  ret <{ <4 x float> }> %22\n",
+            ),
+            (
+                "!{ptr @fpv_srgb_vertex_write, !15, !16}",
+                "!{ptr @fpv_srgb_vertex_write, !10, !16}",
+            ),
+        ] {
+            assert_eq!(text.matches(from).count(), 1, "{from}");
+            text = text.replace(from, to);
+        }
+        match llvm_assemble_text(&text) {
+            Ok(bitcode) => Some(Library::from_air(&bitcode).expect("the library")),
+            Err(AssembleError::Missing(why)) => {
+                eprintln!("SKIPPED: {why}");
+                None
+            }
+            Err(error) => panic!("the covering writer: {error:?}"),
+        }
+    }
+
+    /// A draw whose vertex function writes a texture held through its storage alias, and whose
+    /// fragment function pushes fields of its own: the variant's vertex function pushes more than
+    /// the state's own does, and the fragment function's fields go past them. The vertices' texels
+    /// hold the encode of their values, and the fragments', of an `RGBA8Unorm` texture, theirs.
+    #[test]
+    fn every_device_draws_a_vertex_write_of_a_twin_before_a_fragment_function_that_pushes() {
+        let Some(library) = covering_writer() else {
+            return;
+        };
+        each_device(Label::SrgbDrawPushes, |name, _, device| {
+            let _grant = (device.grant_indices(IndexClass::Texture, 1, 2))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let srgb = texture(name, &device, PixelFormat::RGBA8UnormSRGB, 1);
+            let unorm = texture(name, &device, PixelFormat::RGBA8Unorm, 2);
+            if srgb.alias().is_none() {
+                println!("SKIPPED: srgb_draw_pushes: {name}: a texture without its twin");
+                return;
+            }
+            let writers = ("fpv_srgb_vertex_write", Some("fpv_srgb_fragment_write"));
+            let state = render_state(name, &device, &library, writers);
+            let mut buffers = Buffers::new(&device);
+            let width = buffers.of(&device, &WIDTH.to_le_bytes());
+            let (bytes, taken) = written(writers.0);
+            let values = buffers.of(&device, &bytes);
+            let mut td =
+                TextureDescriptor::new(TextureType::Type2D, PixelFormat::RGBA8Unorm, WIDTH, 1);
+            td.usage = TextureUsage::RENDER_TARGET;
+            td.storage_mode = StorageMode::Private;
+            let mut d = RenderPassDescriptor::default();
+            d.color_attachments[0].texture =
+                Some((device.new_texture_for_views(&td)).expect("an attachment"));
+            d.color_attachments[0].load_action = LoadAction::Clear;
+            let queue = device.new_command_queue(1).expect("a queue");
+            let command_buffer = queue.command_buffer().expect("a command buffer");
+            let mut encoder = (command_buffer.render_command_encoder(&d)).expect("an encoder");
+            let ok = |result: Result<(), Error>| {
+                result.unwrap_or_else(|error| panic!("{name}: {error}"))
+            };
+            ok(encoder.set_render_pipeline_state(&state));
+            ok(encoder.set_vertex_texture(Some(&srgb), 0));
+            ok(encoder.set_vertex_buffer(Some(&values), 0, 0));
+            ok(encoder.set_vertex_buffer(Some(&width), 0, 1));
+            ok(encoder.set_fragment_texture(Some(&unorm), 0));
+            ok(encoder.set_fragment_buffer(Some(&values), 0, 0));
+            ok(encoder.set_fragment_buffer(Some(&width), 0, 1));
+            ok(encoder.draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0));
+            encoder.end_encoding();
+            command_buffer.commit().expect("a commit");
+            finished(name, &command_buffer);
+            assert_eq!(command_buffer.error(), None, "{name}");
+            for (texture, texels, encoded) in [(&srgb, 3, true), (&unorm, WIDTH as usize, false)] {
+                let mut stored = vec![0; WIDTH as usize * 4];
+                let region = Region {
+                    origin: [0; 3],
+                    size: [WIDTH, 1, 1],
+                };
+                let pitch = u64::from(WIDTH) * 4;
+                ok(texture.get_bytes(&mut stored, pitch, pitch, region, 0, 0));
+                for (i, value) in taken.iter().enumerate().take(texels) {
+                    for (channel, &v) in value.iter().enumerate() {
+                        let want = code(v, channel == 3 || !encoded);
+                        let got = f64::from(stored[i * 4 + channel]);
+                        assert!(
+                            (got - want).abs() <= 1.0,
+                            "{name}: encoded {encoded}: texel {i} channel {channel}: {v} stored \
+                             {got}, want {want}"
+                        );
+                    }
+                }
+            }
+            println!("{name}: a vertex function's twin written before a fragment that pushes");
         });
     }
 
