@@ -10,7 +10,7 @@
 //!
 //! **What a routine holds.** One per shape ([`Shape`]): [`Extended`], an extended-range texture's
 //! sample (`extended`): the levels its mip filter reads, the filter's footprint and addressing,
-//! the fetches and their decodes, the sums' calls, the border and the swizzle.
+//! the fetches and their decodes, and the border.
 //!
 //! The routine reads its binding's image and sampler variables and its slots' specialization
 //! constants (the runtime sampler's word, the offset tests) itself, so no image handle crosses a
@@ -18,7 +18,7 @@
 //! keeps the word's tests, the device's sample with its level, bias or gradients, and the texel's
 //! conversion: no implicit level crosses a call, so every answer is the one the inline code gave.
 //!
-//! An extended-range sample's call passes its coordinate, the array layer and the level its mip
+//! An extended-range sample's call passes its coordinate and the level its mip
 //! filter reads at (an explicit level, or the level of detail its site takes from derivatives or
 //! gradients), and its constant texel offset, which the routine places on each lane, so the
 //! samples at every offset call one routine; the site keeps the result's status word.
@@ -46,7 +46,6 @@ use std::collections::HashMap;
 use crate::metal::format::ExtendedRange;
 use crate::spirv::ids::{FuncId, TypeId};
 
-use super::bicubic::Bicubic;
 use super::extended;
 use super::SamplerPlan;
 
@@ -88,7 +87,7 @@ impl Shape {
 }
 
 /// An extended-range texture's sample (`extended::Sample`) without the operands its call passes:
-/// its coordinate, layer and the level its mip filter reads at.
+/// its coordinate and the level its mip filter reads at.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct Extended {
     /// The texture slot, whose variant binds [`form`](Self::form).
@@ -97,16 +96,10 @@ pub struct Extended {
     pub form: ExtendedRange,
     /// The sampler's state the sample follows.
     pub state: extended::State,
-    /// Metal's bicubic filter of the decoded texels, where the sampler's state is cubic.
-    pub cubic: Option<Bicubic>,
     /// A gather of this component instead of a sample.
     pub gather: Option<u32>,
     /// The lanes of the sample's constant texel offset, which the call passes, where it has one.
     pub offset: Option<u8>,
-    /// A 3D texture: the sample reads three plane axes.
-    pub volume: bool,
-    /// The sample reads an array's layer, which the call passes.
-    pub layer: bool,
     /// The mip filter the level is read by; a level the call passes but at the base level.
     pub level: extended::Mip,
     /// The result is `half`, else `float`.
@@ -122,22 +115,11 @@ impl Extended {
             texture: e.texture,
             form: e.form,
             state: e.state.clone(),
-            cubic: e.cubic.clone(),
             gather: e.gather,
             offset: e.offset.as_ref().map(|o| o.len() as u8),
-            volume: e.volume,
-            layer: e.layer.is_some(),
             level: e.level.mip(),
             half: e.half,
             words: e.body_words(),
-        }
-    }
-
-    /// The plane axes the sample reads: a 2D texture's two, a 3D texture's three.
-    pub(super) fn axes(&self) -> usize {
-        match self.volume {
-            true => 3,
-            false => extended::AXES,
         }
     }
 }

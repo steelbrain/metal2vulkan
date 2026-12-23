@@ -1,5 +1,5 @@
 //! Metal's level rule: the level a nearest mip filter reads, against the probe's answers, and
-//! `word_level` on the interpreter against the host's rule.
+//! `nearest_on_grid` on the interpreter against the host's rule.
 
 use crate::float16::{f16_bits_to_f32, f32_to_f16_bits};
 use crate::pipeline::sym::{ResourceKind, ResourceSlot, Stage};
@@ -101,9 +101,9 @@ fn word(f: &mut FunctionBuilder<'_>, buf: GlobalId, i: Value, per: u32, k: u32) 
     f.access_chain(base, &[zero, at])
 }
 
-/// A kernel whose invocation `i` reads `(bits(x), word)` from buffer 0 and writes `word_level`'s
-/// level of it to buffer 1.
-fn word_kernel() -> BResult<TypedModule> {
+/// A kernel whose invocation `i` reads `bits(x)` from buffer 0 and writes to buffer 1 the level a
+/// nearest mip filter reads at `x` of 65 levels, unclamped (`nearest_on_grid`).
+fn level_kernel() -> BResult<TypedModule> {
     let mut b = ModuleBuilder::new();
     let f32_ = b.ty(Type::Float { width: 32 })?;
     let u32_ = b.ty(Type::Int {
@@ -119,12 +119,13 @@ fn word_kernel() -> BResult<TypedModule> {
     let gid = f.module().global_value(id)?;
     let gid = f.load(gid, MemAccess::default())?;
     let i = f.composite_extract(gid, &[0])?;
-    let at = word(&mut f, input, i, 2, 0)?;
+    let at = word(&mut f, input, i, 1, 0)?;
     let xb = f.load(at, MemAccess::default())?;
     let x = f.convert(ConvOp::Bitcast, xb, f32_)?;
-    let at = word(&mut f, input, i, 2, 1)?;
-    let w = f.load(at, MemAccess::default())?;
-    let level = super::word_level(&mut f, w, Some(x))?;
+    let (first, last) = (super::float(&mut f, 0.0)?, super::float(&mut f, 64.0)?);
+    let grid = super::clamped_on_grid(&mut f, x, (first, None), last)?;
+    let level = super::nearest_on_grid(&mut f, grid)?;
+    let level = f.convert(ConvOp::ConvertFToU, level, u32_)?;
     let at = word(&mut f, output, i, 1, 0)?;
     f.store(at, level, MemAccess::default())?;
     f.ret(None)?;
@@ -160,55 +161,12 @@ fn levels() -> Vec<u32> {
     out
 }
 
-/// The level a runtime sampler's nearest mip filter reads before the texture's levels clamp it
-/// (`snap_level`), as the host computes it.
-fn snap_level_of(word: u32, nearest: f32) -> u32 {
-    use crate::metal::sampler::{SamplerWord as W, LAST_WORD_LEVEL};
-    if word & W::MIP_FILTER == 0 {
-        return 0;
-    }
-    let min = (word >> W::LEVEL_MIN_SHIFT) & 0xf;
-    let max = LAST_WORD_LEVEL - ((word >> W::LEVEL_MAX_SHIFT) & 0xf);
-    (nearest as u32).max(min).min(max)
-}
-
-/// `word_level` in the function is the host's rule, bit for bit, for words of every mip filter,
-/// filters alike and not, coordinates, anisotropy and clamp levels, at every level of [`levels`].
+/// `nearest_on_grid` in the function is the host's rule at every level of [`levels`].
 #[test]
-fn the_word_level_computes_metals_level_in_the_function() {
-    use crate::metal::sampler::SamplerWord as W;
-    let clamp = |min: u32, max: u32| {
-        (min << W::LEVEL_MIN_SHIFT)
-            | ((crate::metal::sampler::LAST_WORD_LEVEL - max) << W::LEVEL_MAX_SHIFT)
-    };
-    let mut words = Vec::new();
-    for mip in 0..3u32 {
-        for filters in [
-            0,
-            W::MIN_LINEAR,
-            W::MAG_LINEAR,
-            W::MIN_LINEAR | W::MAG_LINEAR,
-        ] {
-            for extra in [0, W::PIXEL_COORDINATES, W::ANISOTROPIC] {
-                for (min, max) in [(0, 15), (1, 2), (3, 3)] {
-                    words.push((mip << W::MIP_FILTER_SHIFT) | filters | extra | clamp(min, max));
-                }
-            }
-        }
-    }
+fn the_function_computes_metals_nearest_level() {
     let xs = levels();
-    let step = (xs.len() / 600).max(1);
-    let xs: Vec<u32> = xs.into_iter().step_by(step).collect();
-    let lanes: Vec<(u32, u32)> = words
-        .iter()
-        .flat_map(|&w| xs.iter().map(move |&x| (x, w)))
-        .collect();
-    let m = word_kernel().expect("kernel");
-    let bytes: Vec<u8> = lanes
-        .iter()
-        .flat_map(|(x, w)| [x.to_le_bytes(), w.to_le_bytes()])
-        .flatten()
-        .collect();
+    let m = level_kernel().expect("kernel");
+    let bytes: Vec<u8> = xs.iter().flat_map(|x| x.to_le_bytes()).collect();
     let res = Resources {
         buffers: vec![
             Buffer {
@@ -219,26 +177,24 @@ fn the_word_level_computes_metals_level_in_the_function() {
             Buffer {
                 slot: Some(slot(1)),
                 address: None,
-                bytes: vec![0xAB; lanes.len() * 4],
+                bytes: vec![0xAB; xs.len() * 4],
             },
         ],
         ..Resources::default()
     };
     let cfg = Config {
-        workgroups: [u32::try_from(lanes.len()).expect("lanes"), 1, 1],
+        workgroups: [u32::try_from(xs.len()).expect("levels"), 1, 1],
         ..Config::default()
     };
     let (out, _) = interp::run_with_images(&m, &cfg, res, Vec::new()).expect("run");
     let mut wrong = Vec::new();
-    for (i, &(b, w)) in lanes.iter().enumerate() {
+    for (i, &b) in xs.iter().enumerate() {
         let x = f32::from_bits(b);
         let at = 4 * i;
         let got = u32::from_le_bytes(out.buffers[1][at..at + 4].try_into().expect("word"));
-        let want = snap_level_of(w, nearest_rule(x));
+        let want = nearest_rule(x) as u32;
         if got != want {
-            wrong.push(format!(
-                "word {w:#x} at {x:e} ({b:#010x}): {got}, want {want}"
-            ));
+            wrong.push(format!("{x:e} ({b:#010x}): {got}, want {want}"));
         }
     }
     assert!(
@@ -247,5 +203,4 @@ fn the_word_level_computes_metals_level_in_the_function() {
         wrong.len(),
         wrong[..wrong.len().min(40)].join("\n")
     );
-    assert!(lanes.len() > 50_000, "{}", lanes.len());
 }

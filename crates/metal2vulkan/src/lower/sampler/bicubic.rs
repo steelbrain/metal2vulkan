@@ -228,7 +228,7 @@ pub(super) fn check(
 
 /// The check a bicubic sample with constant texel offset `offset` passes beyond [`check`]'s:
 /// no offset on a mirrored axis, whose footprint with an offset Metal was not measured on.
-fn check_offset(s: &SamplerState, offset: Option<&[i32]>) -> Result<(), Error> {
+pub(super) fn check_offset(s: &SamplerState, offset: Option<&[i32]>) -> Result<(), Error> {
     let modes = [s.address_s, s.address_t];
     let shifted = offset
         .unwrap_or(&[])
@@ -885,14 +885,12 @@ impl Footprint {
 }
 
 /// Where an emulation reads its taps: the image of its own binding, or, in the shared emulation of
-/// a switch-at-use, each candidate's image in its own arm, or an extended-range
-/// texture's raw texels, each decoded (`super::extended`), or a 4:2:2 texture's bytes, each tap
+/// a switch-at-use, each candidate's image in its own arm, or a 4:2:2 texture's bytes, each tap
 /// decoded (`super::chroma`).
 #[derive(Clone, Copy)]
 pub(super) enum Texels<'a> {
     Own(SValue),
     Candidates(&'a super::Candidates<'a>),
-    Extended(&'a super::extended::Texture),
     Chroma(&'a crate::lower::texture::chroma::Image),
 }
 
@@ -900,8 +898,7 @@ impl Texels<'_> {
     /// The texels at `sites` (each a tap of every plane axis, `s` first), each passed through
     /// `post`: from the own image, a fetch per site in turn; from the candidates, one dispatch
     /// whose arms each fetch every site from their image (the null arm zeros), then each site's
-    /// border color and `post` in turn; from an extended-range texture, each site's raw texel
-    /// decoded to its `float` value, or the border texel, in turn.
+    /// border color and `post` in turn.
     pub(super) fn fetch<S: AsRef<[Tap]>>(
         self,
         cx: &mut EmitCx<'_>,
@@ -915,12 +912,6 @@ impl Texels<'_> {
             Texels::Own(img) => {
                 for site in sites {
                     let v = fp.fetch(fb, img, site.as_ref())?;
-                    out.push(post(cx, fb, v)?);
-                }
-            }
-            Texels::Extended(tex) => {
-                for site in sites {
-                    let v = super::extended::texel(fb, fp, tex, site.as_ref(), false)?;
                     out.push(post(cx, fb, v)?);
                 }
             }

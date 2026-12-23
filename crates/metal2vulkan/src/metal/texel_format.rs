@@ -307,14 +307,6 @@ pub enum PackedTexels {
     /// [`YCbCr8192`](Self::YCbCr8192)'s, the steps and the sums signed
     /// ([`filter_extended`](Self::filter_extended)).
     YCbCrExtended8192 = 9,
-    /// `RGB10A2Unorm_sRGB`'s channels as the function decodes its held word
-    /// (`ExtendedRange::Rgb10A2Srgb`): red, green and blue steps `k / 8192` of `[0, 1]`, which
-    /// Metal's linear filter sums as [`YCbCr8192`](Self::YCbCr8192)'s, and alpha's 2-bit code
-    /// `a` read `a / 3`, which it sums on the grid `16 · 255` (the code `1360 a`), each 2D term
-    /// truncated by `2^4`; a `half` result's color steps rounded with ties away from zero (an
-    /// Apple M3 Max under macOS 27.0.1: every channel of 4,096 2D samples of a 16 x 16 texture,
-    /// `float` and `half` results). Its filter of more than one level is not measured.
-    Rgb10A2Srgb = 10,
 }
 
 impl PackedTexels {
@@ -385,7 +377,6 @@ impl PackedTexels {
             PackedTexels::Rgba4 => [G8; 4],
             PackedTexels::YCbCr2048 => [2048; 4],
             PackedTexels::YCbCr8192 | PackedTexels::YCbCrExtended8192 => [8192; 4],
-            PackedTexels::Rgb10A2Srgb => [8192, 8192, 8192, G8],
             PackedTexels::SmallFloat | PackedTexels::Argb8 => return None,
         })
     }

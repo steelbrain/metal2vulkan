@@ -35,7 +35,7 @@
 //! bits that named that arithmetic stay the classes the binder states: [`EXACT`] and [`WIDE16`]
 //! the 8- and 16-bit normalized formats of one channel width (`R8Unorm`, `RG8Unorm`,
 //! `RGBA8Unorm`, `BGRA8Unorm`, `A8Unorm`, the 8-bit signed formats, and the 16-bit unsigned and
-//! signed ones but `Depth16Unorm`), and [`SRGB`] and [`EXTENDED`] the classes of the in-place
+//! signed ones but `Depth16Unorm`), and [`SRGB`] the class of the in-place
 //! linear filter's exact sum (`lower::sampler::bicubic::routines::Quad`).
 //!
 //! A tap outside the texture under `clamp_to_zero` or `clamp_to_border` reads Metal's border texel
@@ -47,9 +47,8 @@
 //! is the bits from [`BORDER`], which [`texels`] sets for a texture without a swizzle and the
 //! binder for the bound texture's (`BicubicTexels::with_border`). A format of no measured family
 //! (compressed, YUV, stencil, integer) has no treatment: [`texels`] is `None` and the binder
-//! refuses it. An extended-range format has none here either: its slot's variant fetches the raw
-//! texels and filters their decoded values under the format's bits, known as it is emitted
-//! (`lower::sampler::extended`, measured).
+//! refuses it. An extended-range format has none here either: a sample
+//! of its texture by fetches is refused (`lower::select::refuse_texture_state`).
 //!
 //! [`LINEAR`]: BicubicTexels::LINEAR
 //! [`UNORM`]: BicubicTexels::UNORM
@@ -58,7 +57,6 @@
 //! [`EXACT`]: BicubicTexels::EXACT
 //! [`WIDE16`]: BicubicTexels::WIDE16
 //! [`SRGB`]: BicubicTexels::SRGB
-//! [`EXTENDED`]: BicubicTexels::EXTENDED
 //! [`PRESENT`]: BicubicTexels::PRESENT
 //! [`BORDER`]: BicubicTexels::BORDER
 
@@ -94,13 +92,6 @@ impl BicubicTexels {
     /// `metal::texel_format::texel_format`, never by [`texels`]: each tap is the device's decode of
     /// its code, and the bicubic sum the device's arithmetic of the decoded taps.
     pub const SRGB: u32 = 1 << 10;
-    /// The channels are Apple's extended-range codes (`metal::format::ExtendedRange`), set with
-    /// [`EXACT`](Self::EXACT) where a function samples such a texture, and with
-    /// [`SRGB`](Self::SRGB) for an `_sRGB` twin. Each tap arrives as its decoded value, and the
-    /// linear, 3D, level and bicubic filters sum the decoded taps in the device's arithmetic
-    /// (`lower::sampler::extended`). [`texels`] never sets it: an extended-range slot's samples
-    /// read the format's bits as constants under its variant.
-    pub const EXTENDED: u32 = 1 << 11;
     /// Bit `BORDER + 3c + b` is set when channel `c` (0 red to 3 alpha) of a tap outside the
     /// texture under a border address reads 1, not 0, for border color `b`, `MTLSamplerBorderColor`'s
     /// value: 0 transparent black, 1 opaque black, 2 opaque white. That is Metal's border texel

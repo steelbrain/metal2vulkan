@@ -1726,10 +1726,32 @@ fn identity_unsourced(f: &RuntimeFact) -> bool {
 fn identity_admits(plan: &Plan) -> Result<(), Error> {
     match identity_refusal(plan) {
         None => Ok(()),
-        Some((cause, form)) => Err(Unsupported::identity(cause)
-            .naming(DiagName::new(form))
-            .into()),
+        Some(form) => Err(identity_unsupported(form)),
     }
+}
+
+/// The identity domains' refusal of a form a plan holds, by its cause and name.
+fn identity_unsupported((cause, form): (IdentityCause, String)) -> Error {
+    Unsupported::identity(cause)
+        .naming(DiagName::new(form))
+        .into()
+}
+
+/// What the identity domains refuse of texture slot `slot`: its type or its bound texture's state.
+fn texture_state(slot: SlotRef) -> (IdentityCause, String) {
+    (
+        IdentityCause::TextureState,
+        format!(
+            "texture argument {slot:?}: a type the identity arrays hold no element of, or state of \
+             the bound texture beyond its resource ID"
+        ),
+    )
+}
+
+/// The refusal of a plan that reads texture slot `slot` in a form the identity arrays hold no
+/// element of ([`identity_admits`]).
+pub(crate) fn refuse_texture_state(slot: SlotRef) -> Error {
+    identity_unsupported(texture_state(slot))
 }
 
 /// Whether the identity domains push encoder value `field`, placed at `loc`, for a plan whose
@@ -1831,14 +1853,7 @@ fn identity_refusal(plan: &Plan) -> Option<(IdentityCause, String)> {
         }
     }
     if let Some(s) = t.slots.values().find(|s| !s.identity_lowered()) {
-        return Some((
-            IdentityCause::TextureState,
-            format!(
-                "texture argument {:?}: a type the identity arrays hold no element of, or state \
-                 of the bound texture beyond its resource ID",
-                s.slot
-            ),
-        ));
+        return Some(texture_state(s.slot));
     }
     // Samples only of a texture slot or an argument buffer's texture through a runtime sampler
     // slot, a constexpr sampler (`sampler::IdentitySampling`, `SamplerPlan::heap_identity`) or an
@@ -1850,18 +1865,12 @@ fn identity_refusal(plan: &Plan) -> Option<(IdentityCause, String)> {
     // sampler array at the chosen candidate's pushed index (`SamplerPlan::heap_array_identity`) or
     // are a switch over them.
     let sampled = &plan.families.sampler;
-    let refused = [
-        (
-            !(sampled.combined.iter()).all(|k| sampled.identity.contains_key(k)),
-            "a texture argument sampled through a sampler the identity sampling does not take",
-        ),
-        (
-            (sampled.slots.values()).any(|r| r.min_level),
-            "a sampler argument whose minimum level the function specializes",
-        ),
-    ];
-    if let Some((_, form)) = refused.iter().find(|(refused, _)| *refused) {
-        return Some((IdentityCause::SamplerState, (*form).to_owned()));
+    if !(sampled.combined.iter()).all(|k| sampled.identity.contains_key(k)) {
+        return Some((
+            IdentityCause::SamplerState,
+            "a texture argument sampled through a sampler the identity sampling does not take"
+                .to_owned(),
+        ));
     }
     if let Some(f) = plan.facts.iter().find(|f| identity_unsourced(f)) {
         return Some((

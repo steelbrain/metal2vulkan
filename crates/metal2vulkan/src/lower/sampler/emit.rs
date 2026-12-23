@@ -1839,7 +1839,6 @@ fn word_min_level(fb: &mut FunctionBuilder<'_>, word: SValue) -> BResult<SValue>
     fb.convert(ConvOp::ConvertUToF, level, f)
 }
 
-/// The `f32` constant with bits `bits`.
 /// Metal's length of the gradient of components `x` and `y` (`f32`s): `max(M + 3m/16, 49M/64 +
 /// 21m/32)` of their larger and smaller magnitude `M` and `m`, each product and sum rounded as
 /// written (no contraction). Measured on an Apple M4 under macOS 27.0.1, 2D textures sampled with

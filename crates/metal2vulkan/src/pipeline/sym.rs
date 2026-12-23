@@ -363,12 +363,6 @@ pub enum SpecKey {
     ObjectFlatLocalSize,
     /// An object function's `MultiRegion`.
     ObjectMultiRegion,
-    /// The level, in sixty-fourths of a level, that Metal's `calculate_clamped_lod` answers
-    /// outside a fragment function through the runtime sampler bound to the slot, before the
-    /// texture's last level bounds it (`u32`, default 0): `metal::sampler::query_min_level` of
-    /// its descriptor (0 without a mip filter, else its `lodMinClamp` on Metal's grid). A slot
-    /// bound to no sampler takes 0.
-    SamplerMinLevel(SlotRef),
     /// Boolean: the kernel's threadgroup runs as one row (default false). Its workgroup is then
     /// `(sx·sy·sz, 1, 1)` (its [`WorkgroupSize`](SpecKey::WorkgroupSize) constants), and its
     /// position in the threadgroup is its `LocalInvocationIndex`

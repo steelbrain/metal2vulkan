@@ -10878,7 +10878,6 @@ variant	metal2vulkan::pipeline::SpecKey::ObjectMultiRegion	ObjectMultiRegion
 variant	metal2vulkan::pipeline::SpecKey::RenderAreaHeight	RenderAreaHeight
 variant	metal2vulkan::pipeline::SpecKey::RenderAreaWidth	RenderAreaWidth
 variant	metal2vulkan::pipeline::SpecKey::SampleCount	SampleCount
-variant	metal2vulkan::pipeline::SpecKey::SamplerMinLevel	SamplerMinLevel(SlotRef)
 variant	metal2vulkan::pipeline::SpecKey::TexelBufferWords	TexelBufferWords { stage: Stage, handles: bool }
 variant	metal2vulkan::pipeline::SpecKey::TextureRows	TextureRows { stage: Stage }
 variant	metal2vulkan::pipeline::SpecKey::TgLength	TgLength(u32)

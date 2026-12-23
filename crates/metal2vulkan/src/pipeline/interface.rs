@@ -579,12 +579,6 @@ impl StageInterface {
         self.spec.iter().any(|s| s.key == key)
     }
 
-    /// The keys the function reads: its specialization constants' keys.
-    #[cfg(test)]
-    pub fn read_keys(&self) -> Vec<SpecKey> {
-        self.spec.iter().map(|s| s.key).collect()
-    }
-
     /// The function is a vertex function with a `[[point_size]]` output that the module writes
     /// (its `PointSize` builtin, not the 1.0 the module writes for a function without one). Metal
     /// refuses such a function in a render pipeline whose input primitive topology class is line or

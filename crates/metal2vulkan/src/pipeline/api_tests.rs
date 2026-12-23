@@ -489,7 +489,7 @@ mod serde_round_trips {
         round_trip(&SpecializationLayout {
             constants: vec![SpecConstant {
                 id: 0,
-                key: SpecKey::SamplerMinLevel(slot(Stage::Fragment, SlotClass::Sampler, 1)),
+                key: SpecKey::TgLength(1),
                 size: 4,
                 default: 0,
             }],

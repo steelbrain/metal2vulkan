@@ -2312,7 +2312,7 @@ fn constant_read_sampler(state: &crate::air::abi::SamplerState) -> ReadSampler {
 }
 
 /// Plan what read through a sampler `t` of `image` reads besides the image: a runtime slot's
-/// word (`RuntimeSlot::reads`), and where an index outside the level may read the border texel, a
+/// word, and where an index outside the level may read the border texel, a
 /// slot's border texels, which its resource ID's word holds (`emit::identity_id`), or a heap
 /// element's, which its resource ID's word holds and its handle then carries
 /// (`AccessPlan::heap_border`). A `ulong`
@@ -2324,9 +2324,8 @@ fn select_through(
     t: Through,
 ) -> Result<(), Error> {
     if let ReadSampler::Slot(n) = t.sampler {
-        match cx.families.sampler.slots.get_mut(&n) {
-            Some(s) => s.reads = true,
-            None => return Err(cx.invariant("an unplanned sampler slot")),
+        if !cx.families.sampler.slots.contains_key(&n) {
+            return Err(cx.invariant("an unplanned sampler slot"));
         }
     }
     if !t.sampler.bordered() {

@@ -437,13 +437,6 @@ fn bfloat_value(
     }
 }
 
-/// `v`, a bfloat sample's `vec4` of `float` values ([`decode`] without `half`, or the border
-/// texel), as the sample's `half` result: the device's narrowing of each lane, where Metal's
-/// rounds toward zero and saturates a finite value past `65504` there.
-pub(crate) fn bfloat_sample_half(fb: &mut FunctionBuilder<'_>, v: Value) -> BResult<Value> {
-    narrow::round_texel(fb, halves(), v)
-}
-
 /// The raw texel a kernel's write of `v` (a `vec4` of `f32`; a `half` value held widened)
 /// stores to a bfloat form ([`encode`]): each lane's top 16 bits (toward zero, as Metal writes
 /// them), a NaN's with its quiet bit set so that it stays a NaN (Metal writes `0x7fc0`), the

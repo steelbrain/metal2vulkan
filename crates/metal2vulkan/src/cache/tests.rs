@@ -616,19 +616,6 @@ fn the_sample_position_members_round_trip() {
     assert_eq!(decode::<RuntimeFact>(&encode(&fact)), Ok(fact));
 }
 
-/// The member format version 253 appends encodes and decodes as itself: the minimum level a clamped
-/// LOD query outside a fragment function reads of a sampler slot.
-#[test]
-fn the_version_253_members_round_trip() {
-    use crate::pipeline::sym::SpecKey;
-    let key = SpecKey::SamplerMinLevel(SlotRef {
-        stage: Stage::Vertex,
-        class: SlotClass::Sampler,
-        index: 5,
-    });
-    assert_eq!(decode::<SpecKey>(&encode(&key)), Ok(key));
-}
-
 /// The member format version 535 appends encodes and decodes as itself: a kernel's image-only
 /// fact.
 #[test]

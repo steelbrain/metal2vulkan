@@ -127,9 +127,7 @@
 //! cube's coordinate as a direction through a pixel sampler too, so a cube's pixel sampler is a
 //! normalized one here.
 //!
-//! Not lowered yet: a static texture sampled through an argument buffer's sampler, a heap image
-//! sampled through several sampler candidates, the binding-array rule, and the bicubic forms
-//! [`bicubic`] refuses.
+//! Not lowered yet: the binding-array rule, and the bicubic forms [`bicubic`] refuses.
 
 pub mod bicubic;
 mod chroma;
@@ -171,12 +169,12 @@ use crate::metal::sampler::SamplerUse;
 use crate::pipeline::interface::SamplerSlot;
 use crate::pipeline::lower_inputs::StorageImageClass;
 use crate::pipeline::sym::{
-    CombinedSampler, HandleClass, ResourceKind, ResourceSlot, SamplerRef, SlotRef, SpecKey,
+    CombinedSampler, HandleClass, ResourceKind, ResourceSlot, SamplerRef, SlotRef,
 };
 use crate::spirv::builder::{FunctionBuilder, ModuleBuilder};
 use crate::spirv::error::BResult;
 use crate::spirv::ids::{DemoteTy, GlobalId, Value as SValue};
-use crate::spirv::ir::{ConstBits, Dim, ExecMode, ImageUsage, StorageClass, Type as SType};
+use crate::spirv::ir::{Dim, ExecMode, ImageUsage, StorageClass, Type as SType};
 
 fn refuse() -> Error {
     Unsupported::not_implemented(Feature::Lowering(LowerFamily::Sampler)).into()
@@ -922,23 +920,6 @@ pub struct RuntimeSlot {
     /// A coordinate-sensitive operation uses it (`SamplerCoordinates`): the function reads its
     /// word's pixel coordinates.
     pub coordinates: bool,
-    /// An extended-range or heap raw texture's emulated filter reads it: the function reads its
-    /// word's filter, coordinates, address modes, and border color.
-    pub linear: bool,
-    /// An extended-range sample reads its levels by its word (`extended::Level::Word`): the function
-    /// reads its word's mip filter and the levels its clamp leaves.
-    pub fetch_levels: bool,
-    /// A cube's explicit gradients take their footprint by its word (`CubeFootprint::Word`): the
-    /// function reads whether its word is anisotropic.
-    pub anisotropy: bool,
-    /// A clamped LOD query outside a fragment function reads it ([`SampleOp::QueryLevel`]) other
-    /// than under the identity domains, where the query reads its word ([`MinLevel::Slot`]), or an
-    /// extended-range sample whose linear mip filter blends two levels (`extended::Level::Word`):
-    /// the function reads its `SpecKey::SamplerMinLevel` specialization.
-    pub min_level: bool,
-    /// A Metal 4.1 read through it addresses its texel by its word (`texture::Through`): the
-    /// function reads its word's address modes, border color, and mip filter.
-    pub reads: bool,
 }
 
 impl RuntimeSlot {
@@ -983,7 +964,7 @@ pub struct SamplerPlan {
     pub heap_array_identity: BTreeMap<HeapArrayKey, SamplerUse>,
     /// The texture slots a bicubic sample reads, each with its `PushField::BicubicTexels` field.
     pub bicubic: BTreeSet<u32>,
-    /// The bicubic routines the samples call, by dimension, an extended-range sample's among them.
+    /// The bicubic routines the samples call, by dimension.
     pub bicubic_routines: BTreeSet<bicubic::routines::Routine>,
     /// The samples that filter a `BGR10_XR_sRGB` texture's decoded texels (`xr_srgb`), where the
     /// function has any, no more than `xr_srgb::MOST_SITES`, and its module stays under the stage
@@ -1050,9 +1031,6 @@ fn plane_of(dim: Dim) -> u8 {
 pub struct Declared {
     /// The set-1 sampler array of each use of an argument buffer's sampler.
     pub heap_samplers: BTreeMap<HeapSamplerKey, GlobalId>,
-    /// The `SamplerMinLevel` specialization constant (`u32`) of each runtime sampler slot a
-    /// clamped LOD query outside a fragment function reads.
-    pub min_levels: BTreeMap<u32, SValue>,
     /// The 2D bicubic samples' routine, when the module has one.
     pub bicubic_plane: Option<bicubic::routines::Plane>,
     /// The 1D bicubic samples' routine, when the module has one.
@@ -1326,16 +1304,6 @@ pub fn declare(
         )?;
         d.identity.insert(use_, g);
     }
-    for (n, r) in &plan.families.sampler.slots {
-        if r.min_level {
-            let u = mb.ty(SType::Int {
-                width: 32,
-                signed: false,
-            })?;
-            let c = mb.spec(SpecKey::SamplerMinLevel(r.slot), u, ConstBits(0))?;
-            d.min_levels.insert(*n, mb.const_value(c)?);
-        }
-    }
     for r in &plan.families.sampler.bicubic_routines {
         match r {
             bicubic::routines::Routine::Plane => {
@@ -1383,11 +1351,6 @@ pub fn select_param(cx: &mut SelectCx<'_>, b: &ParamBinding) -> Result<(), Error
                 slot,
                 compare: false,
                 coordinates: false,
-                linear: false,
-                fetch_levels: false,
-                anisotropy: false,
-                min_level: false,
-                reads: false,
             });
     }
     Ok(())
