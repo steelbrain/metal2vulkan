@@ -371,6 +371,37 @@ fn a_compiled_stage_answers_its_slot_writes_without_decoding() {
     );
 }
 
+/// A function's compile key is its compile's, whatever its stage: the inputs a compile settles by
+/// the stage alone (an object function's groups folded, OpenCL mode a kernel's) are the key's too,
+/// so the artifact a consumer stored loads under the key it asked for.
+#[test]
+fn a_function_compile_key_is_its_compile_s_in_every_stage() {
+    let (Some(mesh), Some(kernel)) = (fixture("mesh_order"), fixture("store_const")) else {
+        return;
+    };
+    let mut open_cl = LoweringInputs::new();
+    open_cl.open_cl_mode = true;
+    for (stem, bc, entry) in [
+        ("amd-780m-radv", &mesh, "mesh_order_object"),
+        ("amd-780m-radv", &mesh, "mesh_order_mesh"),
+        ("amd-780m-radv", &kernel, "store_const"),
+    ] {
+        let dev = device(stem);
+        let library = Library::from_air(bc).expect("library");
+        let f = FunctionDescriptor::new(library.function(entry).expect("function"));
+        for inp in [&LoweringInputs::new(), &open_cl] {
+            let what = format!("{entry}, OpenCL mode {}", inp.open_cl_mode);
+            let compiled = (dev.compile_function(&f, inp, &Budget::standard()))
+                .unwrap_or_else(|e| panic!("{what}: {e}"));
+            let key = dev.function_compile_key(&f, inp);
+            assert_eq!(compiled.key(), &key, "{what}");
+            let bytes = compiled.to_bytes();
+            crate::library::CompiledFunction::from_bytes_for_key(&bytes, &key, &dev)
+                .unwrap_or_else(|e| panic!("{what}: {e:?}"));
+        }
+    }
+}
+
 /// A `Compiled` stage is link and relocate only. The pipeline meter does no work (no decode, no
 /// lowering), and the result equals the `Function` path's.
 #[test]
