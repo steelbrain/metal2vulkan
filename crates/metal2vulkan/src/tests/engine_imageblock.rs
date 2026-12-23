@@ -100,12 +100,23 @@ struct Dispatch<'a> {
     threadgroup: &'a [(u32, u64)],
 }
 
-/// Run `m` in both scheduling orders (which must agree): the buffers and images after.
+/// Run `m` in both scheduling orders (which must agree): the buffers and images after. Each image's
+/// texture is of a four-channel `float` format.
 fn run(
     plan: &Plan,
     m: &TypedModule,
     d: &Dispatch<'_>,
     images: &[Image],
+) -> (Vec<Vec<u8>>, Vec<Image>) {
+    run_over(plan, m, d, (images, PixelFormat::RGBA32Float))
+}
+
+/// [`run`], each image's texture of `format`.
+fn run_over(
+    plan: &Plan,
+    m: &TypedModule,
+    d: &Dispatch<'_>,
+    (images, format): (&[Image], PixelFormat),
 ) -> (Vec<Vec<u8>>, Vec<Image>) {
     assert!(
         plan.facts
@@ -151,10 +162,9 @@ fn run(
         push,
         spec,
     };
-    // Each texture placed as the plan reaches its slot, its resource ID carrying a four-channel
-    // format's word.
+    // Each texture placed as the plan reaches its slot, its resource ID carrying its format's word.
     let placed = identity_harness::place(plan, images);
-    let res = placed.bind(m, res, |_| identity_harness::word(PixelFormat::RGBA32Float));
+    let res = placed.bind(m, res, |_| identity_harness::word(format));
     let mut outs = Vec::new();
     for order in [Order::Forward, Order::Reverse] {
         let cfg = Config {
@@ -1145,4 +1155,76 @@ fn a_cell_holds_the_widest_access_through_its_pointer() {
         }
     }
     assert!(ran > 0);
+}
+
+/// An integer slice stores each lane saturated to its channel's range, as every integer write to a
+/// texture does (MSL 4.1 section 8.7.6): each cell's `(300 + x, -300 - y, 7, -9)` lands in
+/// `RGBA8Sint` as `(127, -128, 7, -9)` and in `RGBA8Uint`, whose lanes are unsigned words, as
+/// `(255, 255, 7, 255)`; in `RGBA32Sint` as it is. In the form the threads share and in the one
+/// thread's, on every profile that writes the format.
+#[test]
+fn an_integer_slice_saturates_to_its_channels() {
+    let half = |guard: &str| {
+        shared_slice_kernel("", guard)
+            .replace(
+                "  %xf = uitofp i16 %x to float\n  %yf = uitofp i16 %y to float\n",
+                "  %xi = zext i16 %x to i32\n  %yi = zext i16 %y to i32\n  %xf = add i32 300, %xi\n  %yf = sub i32 -300, %yi\n",
+            )
+            .replace("<float 0.0, float 0.0, float 7.0, float 9.0>", "<i32 0, i32 0, i32 7, i32 -9>")
+            .replace("float %xf", "i32 %xf")
+            .replace("float %yf", "i32 %yf")
+            .replace("<4 x float>", "<4 x i32>")
+            .replace("v4f32", "v4i32")
+            .replace("!\"float4\", !\"colour\"", "!\"int4\", !\"colour\"")
+            .replace("texture2d<float, write>", "texture2d<int, write>")
+    };
+    let mut ran = 0;
+    for (name, guard) in [
+        ("shared", ORIGIN_GUARD),
+        ("writer", "  %g = icmp eq i16 %x, 1\n"),
+    ] {
+        let Some(bc) = assemble_text(name, &half(guard)) else {
+            return;
+        };
+        for (stem, p) in committed_profiles().expect("profiles") {
+            for format in [
+                PixelFormat::RGBA8Sint,
+                PixelFormat::RGBA8Uint,
+                PixelFormat::RGBA32Sint,
+            ] {
+                let what = format!("{name} {stem} {format:?}");
+                let Some(inputs) = choices(&p, &[(0, format)]) else {
+                    continue;
+                };
+                let (plan, m) = match typed_module_with(&bc, "shared_slice", &p, &inputs) {
+                    Ok(x) => x,
+                    Err(Error::NeedsInput(_) | Error::Unsupported(_)) => continue,
+                    Err(e) => panic!("{what}: {e}"),
+                };
+                let d = Dispatch {
+                    local: [4, 4],
+                    block: [4, 4],
+                    buffers: &[vec![0; 16]],
+                    threadgroup: &[],
+                };
+                let (_, imgs) = run_over(&plan, &m, &d, (&[poisoned(0, [4, 4], 1)], format));
+                for y in 0..4i32 {
+                    for x in 0..4i32 {
+                        let want: [i32; 4] = match format {
+                            PixelFormat::RGBA8Sint => [127, -128, 7, -9],
+                            PixelFormat::RGBA8Uint => [255, 255, 7, 255],
+                            _ => [300 + x, -300 - y, 7, -9],
+                        };
+                        assert_eq!(
+                            texel(&imgs[0], 0, x as u32, y as u32),
+                            want.map(|v| v as u32),
+                            "{what} ({x}, {y})"
+                        );
+                    }
+                }
+                ran += 1;
+            }
+        }
+    }
+    assert!(ran > 0, "no profile writes an integer slice");
 }

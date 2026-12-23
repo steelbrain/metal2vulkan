@@ -930,6 +930,56 @@ mod on_device {
         });
     }
 
+    /// A read outside a texture held as its planes, whose texel is converted from both, is Metal's
+    /// zero texel of a format without alpha, `(0, 0, 0, 1)`: past each edge at each parity, far past
+    /// both, and at a level the texture has not; the last texel is Metal's own.
+    #[test]
+    fn every_device_reads_zero_outside_a_two_plane_texture() {
+        use crate::tests::chroma_pairs::on_device::{bits, buffer_of, not_zero, reads_outside};
+        use metal2vulkan::metal::format::{YCbCrMatrix, YCbCrRange};
+        each_device(Label::PlaneReadsOutside, |name, _, device| {
+            if !device.core().translator.profile().second_planes() {
+                println!("PROBE plane-reads-outside {name}: refused, no second-plane array");
+                return;
+            }
+            let _textures = (device.grant_indices(IndexClass::Texture, 1, 1))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let mut wrong = Vec::new();
+            for (pf, halved) in [
+                (PixelFormat::YCBCR84202P, true),
+                (PixelFormat::YCBCR84442P, false),
+                (PixelFormat::RGB84202P, true),
+                (PixelFormat::RGB84442P, false),
+            ] {
+                let label = format!("{name}: {pf:?}");
+                let surface = Bytes {
+                    size: (64, 16),
+                    pitch: 64,
+                    chroma: 1024,
+                    chroma_pitch: 128,
+                    halved,
+                };
+                let (width, height) = surface.size;
+                let buffer = buffer_of(&label, &device, MemoryClass::Shared, &surface.bytes());
+                let mut d = TextureDescriptor::new(TextureType::Type2D, pf, width, height);
+                d.usage = TextureUsage::SHADER_READ;
+                let planes = [(0, surface.pitch), (surface.chroma, surface.chroma_pitch)];
+                let conversion = (YCbCrRange::Full, YCbCrMatrix::Bt601);
+                let texture = (buffer.new_ycbcr_texture(&d, Some(1), planes, conversion))
+                    .unwrap_or_else(|error| panic!("{label}: the texture: {error}"));
+                let Some(got) = reads_outside(&label, &device, &texture, surface.size) else {
+                    return;
+                };
+                let last = byte_texel(pf, surface.codes(width - 1, height - 1));
+                assert_eq!(bits(got[0]), bits(last), "{label}: the last texel");
+                let off = not_zero(surface.size, &got);
+                println!("{label}: {} of 10 reads outside are zero", 10 - off.len());
+                wrong.extend(off.into_iter().map(|off| format!("{pf:?} {off}")));
+            }
+            assert!(wrong.is_empty(), "{name}: {wrong:#?}");
+        });
+    }
+
     /// `px_edges`' `pe_argument_gather` gathers red of an `RGBA8Unorm` texture an argument buffer
     /// holds beside a linear sampler state, while an `RGB8_420_2P` texture held as its planes
     /// lives, so the state runs the content lowered for textures reached through handles

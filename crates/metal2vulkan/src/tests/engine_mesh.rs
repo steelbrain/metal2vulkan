@@ -785,3 +785,43 @@ fn index_stores(words: &[u32]) -> Result<usize, String> {
     }
     Ok(stores)
 }
+
+/// Memory ordered at `thread_scope_simdgroup` in an object function: Metal's simdgroup is 32
+/// consecutive threads, which may span subgroups where the driver picks the size, so the fence is a
+/// `Workgroup` one on every committed profile that makes the function, as a kernel's is
+/// (`lower::sync::barrier::scope_on`).
+#[test]
+fn an_object_function_s_simdgroup_fence_orders_its_workgroup() {
+    let path = engine_dir().join("mesh_barrier.ll");
+    let text = std::fs::read_to_string(&path).expect("the fixture");
+    let entry = "  %5 = icmp eq i32 %2, 0\n  br i1 %5, label %6, label %13\n";
+    assert_eq!(text.matches(entry).count(), 1);
+    let text = text.replace(
+        entry,
+        &format!("  call void @air.atomic.fence(i32 1, i32 4, i32 4)\n{entry}"),
+    ) + "\ndeclare void @air.atomic.fence(i32, i32, i32)\n";
+    let bc = match crate::pipeline::testing::llvm_assemble_text(&text) {
+        Ok(bc) => bc,
+        Err(AssembleError::Missing(why)) => {
+            eprintln!("SKIPPED: {why}");
+            return;
+        }
+        Err(AssembleError::Rejected(why)) => panic!("llvm-as rejected: {why}"),
+    };
+    let mut made = 0;
+    for (stem, p) in threadgroup_profiles().expect("profiles") {
+        let Ok(a) = compile(&bc, "mesh_barrier_object", &p) else {
+            continue;
+        };
+        let (_, words) = crate::pipeline::testing::link_standalone(&a, &p)
+            .unwrap_or_else(|e| panic!("{stem}: {e}"));
+        let text = crate::spirv::testing::spirv_dis(&words);
+        let fences: Vec<&str> = (text.lines())
+            .filter_map(|l| l.trim().strip_prefix("OpMemoryBarrier "))
+            .filter_map(|l| l.split_whitespace().next())
+            .collect();
+        assert_eq!(fences, ["%uint_2"], "{stem} ({:?})", a.subgroup);
+        made += 1;
+    }
+    assert!(made > 0, "no profile made the object function");
+}

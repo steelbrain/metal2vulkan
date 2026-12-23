@@ -1063,3 +1063,79 @@ fn the_compute_custom_border_color_flag_keeps_the_pipeline() {
         assert_eq!(kept.key, base.key, "{stem}");
     }
 }
+
+/// The private alpha test where a return cannot kill. In a function with a raster order group, whose
+/// body runs inside an interlock, the return records the failure for the entry to kill after the
+/// critical section, whether or not the function discards or writes a depth: `fragment_rog`'s
+/// functions of a `float4` color compile and validate on every committed profile that makes them
+/// without the test. A function that loops over its covered samples, where a kill would drop every
+/// sample's outputs, is refused (`PrivateRenderField::AlphaTest`).
+#[test]
+fn the_alpha_test_of_an_ordered_function_records_and_of_a_looping_one_is_refused() {
+    use crate::metal::CompareFunction;
+    use crate::pipeline::testing::{compile_with, link_and_validate, llvm_assemble_text};
+    use crate::pipeline::LoweringInputs;
+    use crate::spirv::testing::committed_profiles;
+    let assembled = |r: Result<Vec<u8>, AssembleError>| match r {
+        Ok(b) => Some(b),
+        Err(AssembleError::Missing(why)) => {
+            eprintln!("SKIPPED: {why}");
+            None
+        }
+        Err(AssembleError::Rejected(why)) => panic!("llvm-as rejected: {why}"),
+    };
+    let Some(ordered) = assembled(llvm_assemble(&engine_dir().join("fragment_rog.ll"))) else {
+        return;
+    };
+    let looping = r#"target triple = "air64-apple-macosx14.0.0"
+
+define <4 x float> @looped(i32 %mask, i32 %sample) {
+  %m = uitofp i32 %mask to float
+  %s = uitofp i32 %sample to float
+  %a = insertelement <4 x float> zeroinitializer, float %m, i64 0
+  %b = insertelement <4 x float> %a, float %s, i64 3
+  ret <4 x float> %b
+}
+!air.fragment = !{!0}
+!air.language_version = !{!5}
+!0 = !{ptr @looped, !1, !2}
+!1 = !{!3}
+!2 = !{!4, !6}
+!3 = !{!"air.render_target", i32 0, i32 0, !"air.arg_type_name", !"float4", !"air.arg_name", !"out"}
+!4 = !{i32 0, !"air.sample_mask_in", !"air.arg_type_name", !"uint", !"air.arg_name", !"mask"}
+!5 = !{!"Metal", i32 4, i32 0, i32 0}
+!6 = !{i32 1, !"air.sample_id", !"air.arg_type_name", !"uint", !"air.arg_name", !"sample"}
+"#;
+    let Some(looping) = assembled(llvm_assemble_text(looping)) else {
+        return;
+    };
+    let (mut made, mut refusals) = (0, 0);
+    for (stem, p) in committed_profiles().expect("profiles") {
+        for function in [CompareFunction::GreaterEqual, CompareFunction::Never] {
+            for entry in ["rog_buffer", "rog_texture", "rog_output"] {
+                let what = format!("{entry} {function:?} on {stem}");
+                let mut inputs = LoweringInputs::new();
+                if compile_with(&ordered, entry, &p, &inputs).is_err() {
+                    continue;
+                }
+                inputs.alpha_test = Some(function);
+                let a = compile_with(&ordered, entry, &p, &inputs)
+                    .unwrap_or_else(|e| panic!("{what}: {e}"));
+                link_and_validate(&a, &p).unwrap_or_else(|e| panic!("{what}: {e}"));
+                made += 1;
+            }
+            let mut inputs = LoweringInputs::new();
+            inputs.multisampled = true;
+            if compile_with(&looping, "looped", &p, &inputs).is_err() {
+                continue;
+            }
+            inputs.alpha_test = Some(function);
+            match compile_with(&looping, "looped", &p, &inputs) {
+                Err(e) => assert_eq!(e, refused(PrivateRenderField::AlphaTest), "{stem}"),
+                Ok(_) => panic!("{stem}: the looping function took the test"),
+            }
+            refusals += 1;
+        }
+    }
+    assert!(made > 0 && refusals > 0, "{made} made, {refusals} refused");
+}

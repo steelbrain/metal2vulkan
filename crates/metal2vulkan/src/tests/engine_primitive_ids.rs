@@ -187,3 +187,92 @@ fn a_vertex_function_compiled_without_the_input_needs_it() {
 }
 
 // ---- Indexed draws: the de-indexed form (VariantKey::primitive_id_indices) -------------------
+
+/// The de-indexed form runs its vertex function once an index, so it refuses one that writes memory
+/// (`NotImplemented(PrimitiveId)`), whatever it writes through: a buffer slot, a texture, or a
+/// `device` pointer loaded from an argument buffer. Each compiles without the form.
+#[test]
+fn the_de_indexed_form_refuses_every_vertex_function_that_writes_memory() {
+    use crate::error::{Feature, Unsupported};
+    use crate::pipeline::testing::{compile_with, llvm_assemble_text};
+    let module = |body: &str, argument: &str| {
+        format!(
+            r#"target datalayout = "e-p:64:64:64-i1:8:8-i8:8:8-i16:16:16-i32:32:32-i64:64:64-f32:32:32-f64:64:64-v16:16:16-v24:32:32-v32:32:32-v48:64:64-v64:64:64-v96:128:128-v128:128:128-v192:256:256-v256:256:256-v512:512:512-v1024:1024:1024-n8:16:32"
+target triple = "air64_v28-apple-macosx26.0.0"
+
+%Counter = type {{ ptr addrspace(1) }}
+
+define <4 x float> @writes(i32 %vid, {body}  %x = uitofp i32 %vid to float
+  %p = insertelement <4 x float> <float 0.0, float 0.0, float 0.0, float 1.0>, float %x, i64 0
+  ret <4 x float> %p
+}}
+declare i32 @air.atomic.global.add.u.i32(ptr addrspace(1), i32, i32, i32, i1)
+declare void @air.write_texture_2d.v4f32(ptr addrspace(1), <2 x i32>, <4 x float>, i32, i32)
+!air.vertex = !{{!0}}
+!air.version = !{{!5}}
+!air.language_version = !{{!6}}
+!0 = !{{ptr @writes, !1, !2}}
+!1 = !{{!3}}
+!2 = !{{!4, !7}}
+!3 = !{{!"air.position", !"air.arg_type_name", !"float4", !"air.arg_name", !"position"}}
+!4 = !{{i32 0, !"air.vertex_id", !"air.arg_type_name", !"uint", !"air.arg_name", !"vid"}}
+!5 = !{{i32 2, i32 8, i32 0}}
+!6 = !{{!"Metal", i32 4, i32 0, i32 0}}
+!7 = !{{i32 1, {argument}}}
+!8 = !{{i32 0, i32 8, i32 0, !"uint", !"counter", !"air.indirect_argument", !9}}
+!9 = !{{i32 0, !"air.buffer", !"air.location_index", i32 0, i32 1, !"air.read_write", !"air.address_space", i32 1, !"air.arg_type_size", i32 4, !"air.arg_type_align_size", i32 4, !"air.arg_type_name", !"uint", !"air.arg_name", !"counter"}}
+"#
+        )
+    };
+    let shapes = [
+        (
+            "a buffer slot",
+            module(
+                "ptr addrspace(1) %b) {\n  %n = call i32 @air.atomic.global.add.u.i32(ptr addrspace(1) %b, i32 1, i32 0, i32 2, i1 true)\n",
+                r#"!"air.buffer", !"air.location_index", i32 0, i32 1, !"air.read_write", !"air.address_space", i32 1, !"air.arg_type_size", i32 4, !"air.arg_type_align_size", i32 4, !"air.arg_type_name", !"uint", !"air.arg_name", !"b""#,
+            ),
+        ),
+        (
+            "a texture",
+            module(
+                "ptr addrspace(1) %t) {\n  call void @air.write_texture_2d.v4f32(ptr addrspace(1) %t, <2 x i32> zeroinitializer, <4 x float> zeroinitializer, i32 0, i32 2)\n",
+                r#"!"air.texture", !"air.location_index", i32 0, i32 1, !"air.write", !"air.arg_type_name", !"texture2d<float, write>", !"air.arg_name", !"t""#,
+            ),
+        ),
+        (
+            "a loaded pointer",
+            module(
+                "ptr addrspace(2) %args) {\n  %at = getelementptr inbounds %Counter, ptr addrspace(2) %args, i64 0, i32 0\n  %b = load ptr addrspace(1), ptr addrspace(2) %at, align 8\n  %n = call i32 @air.atomic.global.add.u.i32(ptr addrspace(1) %b, i32 1, i32 0, i32 2, i1 true)\n",
+                r#"!"air.indirect_buffer", !"air.buffer_size", i32 8, !"air.location_index", i32 0, i32 1, !"air.read", !"air.address_space", i32 2, !"air.struct_type_info", !8, !"air.arg_type_size", i32 8, !"air.arg_type_align_size", i32 8, !"air.arg_type_name", !"Counter", !"air.arg_name", !"args""#,
+            ),
+        ),
+    ];
+    let dev = withheld(8);
+    let p = dev.profile();
+    let mut accepted = Vec::new();
+    for (what, text) in shapes {
+        let bc = match llvm_assemble_text(&text) {
+            Ok(b) => b,
+            Err(AssembleError::Missing(why)) => {
+                eprintln!("SKIPPED: {why}");
+                return;
+            }
+            Err(AssembleError::Rejected(why)) => panic!("llvm-as rejected {what}: {why}"),
+        };
+        let mut inputs = LoweringInputs::new();
+        compile_with(&bc, "writes", p, &inputs).unwrap_or_else(|e| panic!("{what}: {e}"));
+        inputs.primitive_id_indices = Some(crate::metal::IndexType::UInt16);
+        match compile_with(&bc, "writes", p, &inputs) {
+            Err(e) => assert_eq!(
+                e,
+                Unsupported::not_implemented(Feature::PrimitiveId).into(),
+                "{what}"
+            ),
+            Ok(_) => accepted.push(what),
+        }
+    }
+    assert!(
+        accepted.is_empty(),
+        "the form took a write through {accepted:?}"
+    );
+}

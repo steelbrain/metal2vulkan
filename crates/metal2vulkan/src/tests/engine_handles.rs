@@ -3886,3 +3886,45 @@ fn an_argument_sampler_is_read_through_the_identity_sampler_arrays() {
         assert!(got.is_err(), "{lacking:?}: {got:?}");
     }
 }
+
+/// A fragment's implicit-level sample of a texture chosen between two slots, one of them bound to a
+/// padded 10-bit plane (`LoweringInputs::extended_range`), which the shader filters itself
+/// (`sampler::extended`): the plane's arm takes its level from the derivatives the switch hoists, as
+/// the other's sample does, so no derivative lies inside the switch. Through the runtime sampler and
+/// a constexpr one, with and without a bias, on every committed profile. The same function of one
+/// texture keeps its derivatives where the sample stands.
+#[test]
+fn a_chosen_sample_of_a_padded_plane_hoists_its_derivatives() {
+    use crate::lower::select::LowerInputs;
+    use crate::metal::format::ExtendedRange;
+    use crate::pipeline::sym::{SlotRef, Stage};
+    let zero = "0.000000e+00";
+    for (sampler, bias) in [
+        ("%s", zero),
+        ("%s", "5.000000e-01"),
+        ("@__air_sampler_state", zero),
+    ] {
+        let Some(bc) = chosen_sample(sampler, bias, "zeroinitializer", zero) else {
+            return;
+        };
+        for (stem, p) in committed_profiles().expect("profiles") {
+            for (index, form) in [(0, ExtendedRange::R10X6), (1, ExtendedRange::Rg10X12)] {
+                let what = format!("{stem}: {form:?} at slot {index}, {sampler} bias {bias}");
+                let mut inputs = LowerInputs::new();
+                inputs.extended_range.insert(
+                    SlotRef {
+                        stage: Stage::Fragment,
+                        class: SlotClass::Texture,
+                        index,
+                    },
+                    form,
+                );
+                let a = crate::pipeline::testing::compile_with(&bc, "chosen_sample", &p, &inputs)
+                    .unwrap_or_else(|e| panic!("{what}: {e}"));
+                link_and_validate(&a, &p).unwrap_or_else(|e| panic!("{what}: L3: {e}"));
+                assert_eq!((count(&a, OP_DPDX), count(&a, OP_DPDY)), (1, 1), "{what}");
+                assert_no_tangled_in_a_switch(&a);
+            }
+        }
+    }
+}

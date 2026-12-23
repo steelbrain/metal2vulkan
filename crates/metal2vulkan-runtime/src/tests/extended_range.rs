@@ -926,6 +926,97 @@ pub(crate) mod on_device {
         });
     }
 
+    /// A fragment samples, at an implicit level, the texture it chooses per pixel between a padded
+    /// 10-bit plane and an `RGBA8Unorm` texture (`a4_fragment_select_sample`): the pixels past the
+    /// target's middle take the plane's codes, the others the texture's texels, with the plane in
+    /// either slot.
+    #[test]
+    fn every_device_samples_a_padded_photo_plane_chosen_beside_another_texture() {
+        use crate::tests::draw::on_device as draw;
+        const SIDE: u32 = 16;
+        let Some(vertices) = draw::examples() else {
+            return;
+        };
+        let Some(library) = library_at(&engine_dir().join("a4_fragment_select_sample.ll")) else {
+            return;
+        };
+        let output = PixelFormat::RGBA8Unorm;
+        let mut pipeline = draw::descriptor(&vertices, "sampled_fragment", output);
+        pipeline.fragment = Some(crate::StageSource::Function(
+            crate::FunctionDescriptor::new(
+                library
+                    .function("a4_fragment_select_sample")
+                    .expect("the function"),
+            ),
+        ));
+        each_device(Label::PaddedPhotoChosen, |name, _, device| {
+            device.grant_indices(IndexClass::Texture, 1, 3).unwrap();
+            device.grant_indices(IndexClass::Sampler, 1, 4).unwrap();
+            let state = draw::state(name, &device, &pipeline);
+            let nearest = (device.new_sampler_state(&SamplerDescriptor::new(), 1)).unwrap();
+            let mut buffers = draw::Buffers::new(&device);
+            let (positions, colors) = draw::vertices(&device, &mut buffers);
+            let queue = device.new_command_queue(1).unwrap();
+            let region = Region {
+                origin: [0; 3],
+                size: [SIDE, SIDE, 1],
+            };
+            let texels = (SIDE * SIDE) as usize;
+            let filled = |index, pf, usage, texel: &[u8]| {
+                let mut d = TextureDescriptor::new(TextureType::Type2D, pf, SIDE, SIDE);
+                d.usage = usage;
+                d.storage_mode = StorageMode::Shared;
+                let texture = device.new_texture(&d, Some(index)).unwrap();
+                let bytes = texel.repeat(texels);
+                let pitch = u64::from(SIDE) * texel.len() as u64;
+                let image = pitch * u64::from(SIDE);
+                (texture.replace_region(region, 0, 0, HostBytes::from(&bytes[..]), pitch, image))
+                    .unwrap();
+                texture
+            };
+            let read = TextureUsage::SHADER_READ;
+            let plain = filled(1, output, read, &[0, 0, 255, 255]);
+            for (index, pf, green) in [
+                (2, PixelFormat::R10UnormX6, 0),
+                (3, PixelFormat::RG10UnormX12, 255),
+            ] {
+                let plane = filled(index, pf, read, &[0xff; 4][..2 * (index as usize - 1)]);
+                let chosen = [255, green, 0, 255];
+                for (right, left, want) in [
+                    (&plane, &plain, [[0, 0, 255, 255], chosen]),
+                    (&plain, &plane, [chosen, [0, 0, 255, 255]]),
+                ] {
+                    let mut d = TextureDescriptor::new(TextureType::Type2D, output, SIDE, SIDE);
+                    d.usage = TextureUsage::RENDER_TARGET;
+                    d.storage_mode = StorageMode::Shared;
+                    let color = device.new_texture_for_views(&d).unwrap();
+                    let command = queue.command_buffer().unwrap();
+                    let mut encoder = command
+                        .render_command_encoder(&draw::pass(&color, None))
+                        .unwrap();
+                    encoder.set_render_pipeline_state(&state).unwrap();
+                    encoder.set_vertex_buffer(Some(&positions), 0, 0).unwrap();
+                    encoder.set_vertex_buffer(Some(&colors), 0, 1).unwrap();
+                    encoder.set_fragment_texture(Some(right), 0).unwrap();
+                    encoder.set_fragment_texture(Some(left), 1).unwrap();
+                    encoder
+                        .set_fragment_sampler_state(Some(&nearest), 0)
+                        .unwrap();
+                    (encoder.draw_primitives(crate::PrimitiveType::Triangle, 3, 3, 1, 0)).unwrap();
+                    encoder.end_encoding();
+                    draw::run(name, &command);
+                    let row = SIDE as usize * 4;
+                    let mut got = vec![0; row * SIDE as usize];
+                    (color.get_bytes(&mut got, row as u64, got.len() as u64, region, 0, 0))
+                        .unwrap();
+                    let half = SIDE as usize / 2;
+                    let line = [want[0].repeat(half), want[1].repeat(half)].concat();
+                    assert_eq!(got, line.repeat(SIDE as usize), "{name}: {pf:?}");
+                }
+            }
+        });
+    }
+
     #[test]
     fn every_device_reads_samples_and_gathers_extended_range_values() {
         let Some(library) = library() else {

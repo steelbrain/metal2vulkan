@@ -875,3 +875,84 @@ fn a_memory_writer_whose_blend_the_function_computes_records_the_devices_runs() 
         }
     }
 }
+
+/// A fragment function that reads `[[sample_mask]]` and `[[sample_id]]`, so runs its body from a
+/// loop over its covered samples, and reads its `float4` interpolant in its first block by `read`
+/// (an interpolation call that defines `%v`).
+fn looping_interpolant(read: &str) -> String {
+    format!(
+        r#"target triple = "air64-apple-macosx14.0.0"
+
+define <4 x float> @looped(ptr addrspace(1) %color, i32 %mask, i32 %sample) {{
+{read}  %m = uitofp i32 %mask to float
+  %c = insertelement <4 x float> %v, float %m, i64 3
+  ret <4 x float> %c
+}}
+declare <4 x float> @air.interpolate_sample_perspective.v4f32(ptr addrspace(1), i32)
+declare <4 x float> @air.interpolate_offset_perspective.v4f32(ptr addrspace(1), <2 x float>)
+!air.fragment = !{{!0}}
+!air.language_version = !{{!6}}
+!0 = !{{ptr @looped, !1, !3}}
+!1 = !{{!2}}
+!2 = !{{!"air.render_target", i32 0, i32 0, !"air.arg_type_name", !"float4", !"air.arg_name", !"out"}}
+!3 = !{{!4, !5, !7}}
+!4 = !{{i32 0, !"air.fragment_input", !"generated(5colorDv4_f)", !"air.interpolation_function", !"air.perspective", !"air.arg_type_name", !"float4", !"air.arg_name", !"color"}}
+!5 = !{{i32 1, !"air.sample_mask_in", !"air.arg_type_name", !"uint", !"air.arg_name", !"mask"}}
+!6 = !{{!"Metal", i32 4, i32 0, i32 0}}
+!7 = !{{i32 2, !"air.sample_id", !"air.arg_type_name", !"uint", !"air.arg_name", !"sample"}}
+"#
+    )
+}
+
+/// A looping function's interpolant read at a sample, a run-time or a constant one, in its first
+/// block, which runs inside the loop, where the helper invocations of a partly covered quad have
+/// left: it is read at every sample a pipeline of the device may have, by constant, before the
+/// loop, as a sample-qualified varying is. A read at an offset, whose operand is the body's, is
+/// refused (`Feature::DivergentInterpolation`).
+#[test]
+fn a_looping_function_reads_its_interpolant_at_every_sample_before_the_loop() {
+    use crate::pipeline::testing::{compile_with, link_and_validate, llvm_assemble_text};
+    let at_sample = |i: &str| {
+        format!("  %v = call <4 x float> @air.interpolate_sample_perspective.v4f32(ptr addrspace(1) %color, i32 {i})\n")
+    };
+    let at_offset = "  %v = call <4 x float> @air.interpolate_offset_perspective.v4f32(ptr addrspace(1) %color, <2 x float> <float 2.500000e-01, float 2.500000e-01>)\n";
+    let mut inputs = LoweringInputs::new();
+    inputs.multisampled = true;
+    for (what, read, made) in [
+        ("run-time", at_sample("%sample"), true),
+        ("constant", at_sample("1"), true),
+        ("offset", at_offset.to_owned(), false),
+    ] {
+        let bc = match llvm_assemble_text(&looping_interpolant(&read)) {
+            Ok(b) => b,
+            Err(AssembleError::Missing(why)) => {
+                eprintln!("SKIPPED: {why}");
+                return;
+            }
+            Err(AssembleError::Rejected(why)) => panic!("llvm-as rejected {what}: {why}"),
+        };
+        let mut checked = 0;
+        for (stem, p) in crate::spirv::testing::committed_profiles().expect("profiles") {
+            let what = format!("{what} on {stem}");
+            let a = match compile_with(&bc, "looped", &p, &inputs) {
+                Ok(a) => a,
+                Err(Error::Unsupported(u)) => {
+                    let divergent = u.feature == Feature::DivergentInterpolation;
+                    assert!(!(made && divergent), "{what}: {u:?}");
+                    checked += usize::from(divergent);
+                    continue;
+                }
+                Err(e) => panic!("{what}: {e}"),
+            };
+            assert!(made, "{what}: made inside the loop");
+            let (_, words) = link_and_validate(&a, &p).unwrap_or_else(|e| panic!("{what}: {e}"));
+            assert!(shape(&words).loops, "{what}: no loop");
+            let reads = interpolated_samples(&words);
+            let every: Vec<Option<u32>> = (0..reads.len() as u32).map(Some).collect();
+            assert!(reads.len() >= 4, "{what}: {reads:?}");
+            assert_eq!(reads, every, "{what}");
+            checked += 1;
+        }
+        assert!(checked >= 6, "{what}: {checked} profiles");
+    }
+}

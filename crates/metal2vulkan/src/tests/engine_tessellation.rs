@@ -322,6 +322,53 @@ fn control_points_and_patch_inputs_are_pulled() {
     }
 }
 
+/// An unnormalized 8- or 16-bit integer format is converted into a control point's or a patch
+/// input's `float` attribute, as into a plain vertex function's (an Apple M3 Max answers `UChar4`
+/// 129, 130, 3, 132 as those four floats for each of the three): `tess_triangle_points` with its
+/// `float4` position and its `float4` tint of `UChar4` and `Short2` compiles, converts and passes
+/// L3 on every profile with `tessellationShader`. A 32-bit integer format there is an invalid
+/// descriptor, as Metal refuses it.
+#[test]
+fn a_patch_input_of_a_narrow_integer_format_converts_into_a_float() {
+    use crate::spv::Op;
+    let Some(bc) = fixture() else { return };
+    let classes = BTreeMap::from([
+        (0, IoNumeric::Float),
+        (1, IoNumeric::Float),
+        (5, IoNumeric::Float),
+    ]);
+    let of = |attribute: u32, format| {
+        let mut d = descriptor();
+        let was = d.attributes[&attribute];
+        d.attributes.insert(
+            attribute,
+            VertexAttributeDescriptor::new(format, was.offset, was.buffer_index),
+        );
+        patch_fetch_projection(Some(&d), &classes)
+    };
+    let (with, _) = profiles();
+    for attribute in [0, 5] {
+        for (format, op) in [
+            (VertexFormat::UChar4, Op::ConvertUToF),
+            (VertexFormat::Short2, Op::ConvertSToF),
+        ] {
+            let what = format!("attribute {attribute} of {format:?}");
+            let projection = of(attribute, format).unwrap_or_else(|e| panic!("{what}: {e}"));
+            for (stem, p) in &with {
+                let a = compile(&bc, "tess_triangle_points", p, Some(projection.clone()))
+                    .unwrap_or_else(|e| panic!("{stem}: {what}: {e}"));
+                let (_, words) =
+                    link_and_validate(&a, p).unwrap_or_else(|e| panic!("{stem}: {what}: {e}"));
+                assert!(!instructions(&words, op).is_empty(), "{stem}: {what}");
+            }
+        }
+        let refused = Err(Error::InvalidDescriptor(DescriptorError::VertexAttribute {
+            attribute,
+        }));
+        assert_eq!(of(attribute, VertexFormat::UInt), refused, "UInt");
+    }
+}
+
 /// A control point's attribute on a layout of the `Constant` step function (rate 0) reads the
 /// layout's one element, at the attribute's offset, for every control point of every patch, as
 /// Metal reads it (an Apple M3 Max reads element 0 for each control point): `tess_triangle_points`

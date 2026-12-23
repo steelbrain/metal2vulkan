@@ -53,7 +53,12 @@ pub(crate) mod on_device {
 
     /// The fixture's library, or None where `llvm-as` is missing.
     pub(crate) fn library() -> Option<Library> {
-        let path = engine_dir().join("fpv_swizzled_reads.ll");
+        library_of("fpv_swizzled_reads")
+    }
+
+    /// The owned fixture `stem`'s library, or None where `llvm-as` is missing.
+    fn library_of(stem: &str) -> Option<Library> {
+        let path = engine_dir().join(format!("{stem}.ll"));
         match llvm_assemble(&path) {
             Ok(bitcode) => Some(Library::from_air(&bitcode).expect("the library")),
             Err(AssembleError::Missing(why)) => {
@@ -202,6 +207,73 @@ pub(crate) mod on_device {
             .collect()
     }
 
+    /// The coordinate and level of each read [`reads_outside`] makes of a `width` by `height`
+    /// texture of one level: its last texel, then ten outside, past each edge at each parity, far
+    /// past both, and inside at level 1.
+    pub(crate) fn outside(width: u32, height: u32) -> [[u32; 4]; 11] {
+        [
+            [width - 1, height - 1, 0, 0],
+            [width, 0, 0, 0],
+            [width + 1, 0, 0, 0],
+            [width + 1, height - 1, 0, 0],
+            [0, height, 0, 0],
+            [1, height + 1, 0, 0],
+            [width + 64, height + 64, 0, 0],
+            [width + 65, height + 65, 0, 0],
+            [u32::MAX, 0, 0, 0],
+            [0, 0, 1, 0],
+            [3, 3, 1, 0],
+        ]
+    }
+
+    /// The reads [`outside`] names of `texture`, of `width` by `height` texels, by one thread of the
+    /// owned fixture `oor_texture_reads`; `None` where `llvm-as` is missing.
+    pub(crate) fn reads_outside(
+        name: &str,
+        device: &Device,
+        texture: &Texture,
+        (width, height): (u32, u32),
+    ) -> Option<Vec<[f32; 4]>> {
+        let library = library_of("oor_texture_reads")?;
+        let state = state(device, &library, "oor_texture_reads");
+        let at = outside(width, height);
+        let bytes: Vec<u8> = (at.iter().flatten())
+            .flat_map(|word| word.to_le_bytes())
+            .collect();
+        let at = buffer_of(name, device, MemoryClass::Shared, &bytes);
+        let out = buffer_of(name, device, MemoryClass::Shared, &[0xab; 16 * 11]);
+        let queue = device.new_command_queue(1).expect("a queue");
+        let command_buffer = queue.command_buffer().expect("a command buffer");
+        let mut encoder =
+            (command_buffer.compute_command_encoder(DispatchType::Serial)).expect("an encoder");
+        (encoder.set_compute_pipeline_state(&state)).expect("the state");
+        for slot in 0..3 {
+            (encoder.set_texture(Some(texture), slot)).expect("the texture");
+        }
+        encoder.set_buffer(Some(&at), 0, 0).expect("the positions");
+        encoder.set_buffer(Some(&out), 0, 1).expect("the output");
+        (encoder.dispatch_threads([1, 1, 1], [1, 1, 1])).expect("the dispatch");
+        encoder.end_encoding();
+        command_buffer.commit().expect("a commit");
+        finished(name, &command_buffer);
+        assert_eq!(command_buffer.error(), None, "{name}");
+        let contents = out.contents().expect("a Shared buffer");
+        // SAFETY: the dispatch that wrote the buffer finished, and its writes reach the host; the
+        // buffer holds eleven `float4`s.
+        let floats = unsafe { std::slice::from_raw_parts(contents.as_ptr().cast::<f32>(), 44) };
+        let reads = (floats.chunks(4)).map(|c| std::array::from_fn(|k| c[k]));
+        Some(reads.collect())
+    }
+
+    /// The reads of `got` ([`reads_outside`]) that are not Metal's `(0, 0, 0, 1)`, each with its
+    /// coordinate and level.
+    pub(crate) fn not_zero((width, height): (u32, u32), got: &[[f32; 4]]) -> Vec<String> {
+        (outside(width, height).iter().zip(got).skip(1))
+            .filter(|(_, got)| bits(**got) != bits([0.0, 0.0, 0.0, 1.0]))
+            .map(|([x, y, level, _], got)| format!("({x}, {y}) level {level}: {got:?}"))
+            .collect()
+    }
+
     /// A texel coordinate's position.
     pub(crate) fn texel_at(x: u32, y: u32) -> [u8; 8] {
         let mut p = [0u8; 8];
@@ -263,6 +335,37 @@ pub(crate) mod on_device {
             in_place: true,
         },
     ];
+
+    /// A read outside a 4:2:2 texture, whose texel is decoded from its pair and the pair beside it,
+    /// is Metal's zero texel of a format without alpha, `(0, 0, 0, 1)`: past each edge at each
+    /// parity, far past both, and at a level the texture has not; the last texel is Metal's decode.
+    #[test]
+    fn every_device_reads_zero_outside_a_four_two_two_texture() {
+        each_device(Label::Chroma422ReadsOutside, |name, _, device| {
+            let _textures = (device.grant_indices(IndexClass::Texture, 1, 1))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let (width, height) = (64, 8);
+            let mut wrong = Vec::new();
+            for (format, _) in FORMATS {
+                let label = format!("{name}: {format:?}");
+                let bytes = rows(width, height, 128);
+                let buffer = buffer_of(&label, &device, MemoryClass::Shared, &bytes);
+                let mut d = TextureDescriptor::new(TextureType::Type2D, format, width, height);
+                d.usage = TextureUsage::SHADER_READ;
+                let texture = (buffer.new_texture(&d, Some(1), 0, 128))
+                    .unwrap_or_else(|error| panic!("{label}: the texture: {error}"));
+                let Some(got) = reads_outside(&label, &device, &texture, (width, height)) else {
+                    return;
+                };
+                let last = texel(format, width, width - 1, height - 1);
+                assert_eq!(bits(got[0]), bits(last), "{label}: the last texel");
+                let off = not_zero((width, height), &got);
+                println!("{label}: {} of 10 reads outside are zero", 10 - off.len());
+                wrong.extend(off.into_iter().map(|off| format!("{format:?} {off}")));
+            }
+            assert!(wrong.is_empty(), "{name}: {wrong:#?}");
+        });
+    }
 
     /// The texels a case reads and samples: every texel of a 64 by 8 texture; the first 64 by 8 of
     /// a larger one, and its last row's last 64 texels.

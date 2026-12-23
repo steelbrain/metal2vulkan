@@ -672,3 +672,34 @@ fn rows_sizes_answer_the_pushed_extent() {
     assert!(ran > 0, "no profile ran a rows size");
     eprintln!("rows sizes ran on {ran} profiles");
 }
+
+/// An imageblock slice written to a plain 2D texture is written to its image alone, so the slot is
+/// never rows, on every committed profile and under the input too.
+#[test]
+fn a_slot_an_imageblock_slice_writes_keeps_its_image() {
+    let text =
+        super::engine_imageblock::shared_slice_kernel("", super::engine_imageblock::ORIGIN_GUARD);
+    let bc = match crate::pipeline::testing::llvm_assemble_text(&text) {
+        Ok(bc) => bc,
+        Err(AssembleError::Missing(why)) => {
+            eprintln!("SKIPPED: {why}");
+            return;
+        }
+        Err(e) => panic!("{e:?}"),
+    };
+    let mut checked = 0;
+    for (stem, p) in committed_profiles().expect("profiles") {
+        for rows in [false, true] {
+            let Some(a) = compiled(&bc, "shared_slice", &p, rows) else {
+                continue;
+            };
+            assert_eq!(
+                rows_slots(&a),
+                BTreeMap::from([(0, false)]),
+                "{stem} (input {rows})"
+            );
+            checked += 1;
+        }
+    }
+    assert!(checked > 0, "no profile compiled the slice");
+}

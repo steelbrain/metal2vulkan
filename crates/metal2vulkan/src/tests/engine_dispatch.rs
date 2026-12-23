@@ -229,7 +229,7 @@ fn a_simdgroup_barrier_flattens_or_is_emulated_with_the_tier() {
 
 /// The execution and memory scope constants of each `OpControlBarrier` in disassembly `text`, as
 /// spirv-dis names them (`%uint_3 %uint_2`: `Subgroup` execution, `Workgroup` memory).
-fn control_barrier_scopes(text: &str) -> Vec<String> {
+pub(super) fn control_barrier_scopes(text: &str) -> Vec<String> {
     let mut scopes: Vec<String> = (text.lines())
         .filter_map(|l| l.trim().strip_prefix("OpControlBarrier "))
         .map(|rest| {
@@ -995,4 +995,78 @@ done:
         }
     }
     assert_eq!(words, want);
+}
+
+/// A fragment function that writes a buffer, waits at `air.simdgroup.barrier(flags, scope)` and
+/// reads the buffer again.
+fn fragment_barrier(flags: u32, scope: u32) -> String {
+    format!(
+        r#"target triple = "air64_v28-apple-macosx26.0.0"
+
+define <4 x float> @fragment_barrier(<4 x float> %pos, ptr addrspace(1) %buf) {{
+  %x = extractelement <4 x float> %pos, i64 0
+  store float %x, ptr addrspace(1) %buf, align 4
+  call void @air.simdgroup.barrier(i32 {flags}, i32 {scope})
+  %v = load float, ptr addrspace(1) %buf, align 4
+  %c = insertelement <4 x float> zeroinitializer, float %v, i64 0
+  ret <4 x float> %c
+}}
+declare void @air.simdgroup.barrier(i32, i32)
+!air.fragment = !{{!0}}
+!air.version = !{{!5}}
+!air.language_version = !{{!6}}
+!0 = !{{ptr @fragment_barrier, !1, !2}}
+!1 = !{{!3}}
+!2 = !{{!4, !7}}
+!3 = !{{!"air.render_target", i32 0, i32 0, !"air.arg_type_name", !"float4"}}
+!4 = !{{i32 0, !"air.position", !"air.center", !"air.no_perspective", !"air.arg_type_name", !"float4", !"air.arg_name", !"pos"}}
+!5 = !{{i32 2, i32 8, i32 0}}
+!6 = !{{!"Metal", i32 3, i32 1, i32 0}}
+!7 = !{{i32 1, !"air.buffer", !"air.location_index", i32 0, i32 1, !"air.read_write", !"air.address_space", i32 1, !"air.arg_type_size", i32 4, !"air.arg_type_align_size", i32 4, !"air.arg_type_name", !"float", !"air.arg_name", !"buf"}}
+"#
+    )
+}
+
+/// A fragment function's `simdgroup_barrier(mem_device)` or `(mem_texture)` as MSL before 3.2 spells
+/// it, whose memory scope is the threadgroup's (1): the threads its execution covers are the
+/// simdgroup's, so it is the barrier of the simdgroup's own scope (4) MSL 3.2 spells, word for
+/// word, on every committed profile that makes that one: `OpControlBarrier(Subgroup, Subgroup, …)`.
+#[test]
+fn a_fragment_s_simdgroup_barrier_at_threadgroup_memory_scope_is_the_simdgroup_s() {
+    let mut made = 0;
+    for flags in [1, 4] {
+        let texts = [1, 4].map(|scope| fragment_barrier(flags, scope));
+        let bitcodes =
+            texts.map(
+                |text| match crate::pipeline::testing::llvm_assemble_text(&text) {
+                    Ok(bc) => Some(bc),
+                    Err(AssembleError::Missing(why)) => {
+                        eprintln!("SKIPPED: {why}");
+                        None
+                    }
+                    Err(AssembleError::Rejected(why)) => panic!("llvm-as rejected: {why}"),
+                },
+            );
+        let [Some(before), Some(after)] = bitcodes else {
+            return;
+        };
+        for (stem, p) in committed_profiles().expect("profiles") {
+            let what = format!("{stem} flags {flags}");
+            let Ok(own) = compile(&after, "fragment_barrier", &p) else {
+                continue;
+            };
+            let a =
+                compile(&before, "fragment_barrier", &p).unwrap_or_else(|e| panic!("{what}: {e}"));
+            assert_eq!(a.module.words, own.module.words, "{what}");
+            let (_, words) = link_and_validate(&a, &p).unwrap_or_else(|e| panic!("{what}: {e}"));
+            let text = spirv_dis(&words);
+            assert_eq!(
+                control_barrier_scopes(&text),
+                ["%uint_3 %uint_3"],
+                "{what}\n{text}"
+            );
+            made += 1;
+        }
+    }
+    assert!(made > 0, "no profile makes a fragment's simdgroup barrier");
 }

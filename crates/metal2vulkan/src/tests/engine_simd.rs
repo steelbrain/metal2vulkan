@@ -2332,3 +2332,141 @@ fn a_device_without_quad_control_refuses_full_quads() {
         }
     }
 }
+
+/// Bitcode of the generated kernel `name` over `body`, whose arguments are the `uint` buffer `%out`
+/// and the thread's linear index `%t`, with the globals and declarations `outside`.
+fn index_kernel(name: &str, outside: &str, body: &str) -> Option<Vec<u8>> {
+    let text = format!(
+        r#"target triple = "air64_v28-apple-macosx26.0.0"
+
+{outside}
+define void @{name}(ptr addrspace(1) %out, i32 %t) {{
+  %ti = zext i32 %t to i64
+  %to = getelementptr inbounds i32, ptr addrspace(1) %out, i64 %ti
+{body}  store i32 %v, ptr addrspace(1) %to, align 4
+  ret void
+}}
+!air.kernel = !{{!0}}
+!air.version = !{{!5}}
+!air.language_version = !{{!6}}
+!0 = !{{ptr @{name}, !1, !2}}
+!1 = !{{}}
+!2 = !{{!3, !4}}
+!3 = !{{i32 0, !"air.buffer", !"air.location_index", i32 0, i32 1, !"air.read_write", !"air.address_space", i32 1, !"air.arg_type_size", i32 4, !"air.arg_type_align_size", i32 4, !"air.arg_type_name", !"uint", !"air.arg_name", !"out"}}
+!4 = !{{i32 1, !"air.thread_index_in_threadgroup", !"air.arg_type_name", !"uint", !"air.arg_name", !"t"}}
+!5 = !{{i32 2, i32 8, i32 0}}
+!6 = !{{!"Metal", i32 4, i32 0, i32 0}}
+"#
+    );
+    match llvm_assemble_text(&text) {
+        Ok(b) => Some(b),
+        Err(AssembleError::Missing(why)) => {
+            eprintln!("SKIPPED: {why}");
+            None
+        }
+        Err(AssembleError::Rejected(why)) => panic!("llvm-as rejected {name}: {why}"),
+    }
+}
+
+/// The committed RDNA3 description with a kernel's subgroup sizes from 16 lanes to 64, which the
+/// driver may pick from where a pipeline pins none.
+fn sixteen_to_64() -> DeviceProfile {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../metal2vulkan-validation/profiles/amd-780m-radv.json");
+    let text = std::fs::read_to_string(&path).expect("read the RDNA3 description");
+    let widened = text.replace("\"minSubgroupSize\": 32", "\"minSubgroupSize\": 16");
+    assert_ne!(widened, text, "the description names minSubgroupSize");
+    let desc = DeviceDescription::from_khronos_json(&widened, None).expect("description");
+    Device::from_queries(desc)
+        .expect("device")
+        .profile()
+        .clone()
+}
+
+/// A quad-only kernel that orders threadgroup memory at `thread_scope_simdgroup`: Metal's simdgroup
+/// is 32 threads, which span subgroups where the kernel takes the size the device gives
+/// (`SimdPlan::quad_free`), so the barrier's memory scope is the workgroup's there. Where the
+/// subgroup is the simdgroup it is the subgroup's.
+#[test]
+fn a_quad_only_kernel_s_simdgroup_memory_scope_covers_the_simdgroup() {
+    let Some(bc) = index_kernel(
+        "quad_scope",
+        "@words = internal addrspace(3) global [32 x i32] undef, align 4\ndeclare void @air.wg.barrier(i32, i32)\ndeclare i32 @air.quad_shuffle_xor.u.i32(i32, i16)\n",
+        r#"  %own = getelementptr inbounds [32 x i32], ptr addrspace(3) @words, i64 0, i64 %ti
+  store i32 %t, ptr addrspace(3) %own, align 4
+  call void @air.wg.barrier(i32 2, i32 4)
+  %u = xor i64 %ti, 16
+  %other = getelementptr inbounds [32 x i32], ptr addrspace(3) @words, i64 0, i64 %u
+  %w = load i32, ptr addrspace(3) %other, align 4
+  %q = call i32 @air.quad_shuffle_xor.u.i32(i32 %w, i16 1)
+  %v = add i32 %q, %w
+"#,
+    ) else {
+        return;
+    };
+    let mut free = 0;
+    for (stem, p) in crate::spirv::testing::threadgroup_profiles().expect("profiles") {
+        let a = compile(&bc, "quad_scope", &p).unwrap_or_else(|e| panic!("{stem}: {e}"));
+        let (_, words) = link_and_validate(&a, &p).unwrap_or_else(|e| panic!("{stem}: {e}"));
+        let text = spirv_dis(&words);
+        let scopes = super::engine_dispatch::control_barrier_scopes(&text);
+        if a.subgroup.varying {
+            assert_eq!(scopes, ["%uint_2 %uint_2"], "{stem}\n{text}");
+            free += 1;
+        }
+    }
+    assert!(free > 0, "no profile takes the device's own size");
+}
+
+/// A quad-only kernel whose votes read the active lanes answers each quad's own vote where the
+/// driver may run it at 64 lanes: `quad_any(t == 41)` holds in threads 40 to 43 alone, at the
+/// widest size the module's subgroup requirement leaves the device.
+#[test]
+fn a_quad_vote_is_its_own_quad_s_at_the_widest_subgroup() {
+    let Some(bc) = index_kernel(
+        "quad_vote",
+        "declare i1 @air.quad_any(i1)\n",
+        "  %is = icmp eq i32 %t, 41\n  %any = call i1 @air.quad_any(i1 %is)\n  %v = zext i1 %any to i32\n",
+    ) else {
+        return;
+    };
+    let p = sixteen_to_64();
+    let a = compile(&bc, "quad_vote", &p).expect("compile");
+    let (plan, m) = typed_module(&bc, "quad_vote", &p).expect("module");
+    let lanes = match (a.subgroup.varying, a.subgroup.size) {
+        (true, _) | (_, Some(64)) => SubgroupSize::W64,
+        _ => SubgroupSize::W32,
+    };
+    let out = run_all(&plan, &m, [64, 1, 1], lanes);
+    let want: Vec<u32> = (0..64).map(|t| u32::from((40..44).contains(&t))).collect();
+    assert_eq!(out, want, "{:?} at {lanes:?}", a.subgroup);
+}
+
+/// A quad's shuffle-and-fill by the constant modulo 12, which Metal fills in segments of 16 lanes
+/// of the simdgroup (measured on the M3 Max and the M4: `simd::group::constant_fill_width`), reads
+/// outside its quad, so its kernel takes 32 lanes, not the size the device gives: thread `t` of
+/// each segment reads lane `(t + 13) & 15`, the fill's below 3, the data's from there up.
+#[test]
+fn a_quad_s_fill_by_a_modulo_past_the_quad_takes_the_simdgroup() {
+    let Some(bc) = index_kernel(
+        "quad_fill",
+        "declare i32 @air.quad_shuffle_and_fill_up.u.i32(i32, i32, i16, i16)\n",
+        "  %f = add i32 %t, 1000\n  %v = call i32 @air.quad_shuffle_and_fill_up.u.i32(i32 %t, i32 %f, i16 3, i16 12)\n",
+    ) else {
+        return;
+    };
+    let want: Vec<u32> = (0..32u32)
+        .map(|t| {
+            let source = (t & !15) | ((t + 13) & 15);
+            source + if t & 15 < 3 { 1000 } else { 0 }
+        })
+        .collect();
+    for (stem, p) in crate::spirv::testing::threadgroup_profiles().expect("profiles") {
+        let (plan, _) =
+            typed_module(&bc, "quad_fill", &p).unwrap_or_else(|e| panic!("{stem}: {e}"));
+        assert!(!plan.families.simd.quad_free, "{stem}: {:?}", plan.simd);
+    }
+    let p = profile("lavapipe").expect("lavapipe");
+    let (plan, m) = typed_module(&bc, "quad_fill", &p).expect("module");
+    assert_eq!(run_all(&plan, &m, [32, 1, 1], SubgroupSize::W8), want);
+}

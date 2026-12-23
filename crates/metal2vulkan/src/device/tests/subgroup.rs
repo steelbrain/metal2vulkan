@@ -420,9 +420,17 @@ fn a_quad_only_kernel_reads_the_size_range_alone() {
             "{stage:?}"
         );
     }
-    for (min, max) in [(4, 4), (8, 8), (16, 64)] {
+    for (min, max) in [(4, 4), (8, 8), (16, 32)] {
         assert!(
             quad_free(&quad, Stage::Kernel, &range(min, max)),
+            "{min}..{max}"
+        );
+    }
+    // A subgroup the driver may make wider than 32 lanes: a vote and a ballot read word 0 of the
+    // subgroup's mask, which holds its first 32 lanes alone.
+    for (min, max) in [(4, 64), (16, 64), (16, 128)] {
+        assert!(
+            !quad_free(&quad, Stage::Kernel, &range(min, max)),
             "{min}..{max}"
         );
     }

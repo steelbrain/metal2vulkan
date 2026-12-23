@@ -672,3 +672,88 @@ fn a_fragment_takes_its_derivatives_before_the_arms() {
         }
     }
 }
+
+/// A kernel sampling an argument buffer's texture `n` times, each through one of three constexpr
+/// samplers chosen by the thread, at a loaded `int2` offset.
+fn chosen_sampler_kernel(n: u32) -> String {
+    let mut body = String::new();
+    for k in 0..n {
+        let next = k + 1;
+        body.push_str(&format!(
+            "  %p{k} = getelementptr inbounds <2 x i32>, ptr addrspace(1) %offs, i64 {k}\n  %l{k} = load <2 x i32>, ptr addrspace(1) %p{k}, align 8\n  %r{k} = call {{ <4 x float>, i8 }} @air.sample_texture_2d.v4f32(ptr addrspace(1) %t, ptr addrspace(2) %s, <2 x float> <float 5.078125e-01, float 5.078125e-01>, i1 true, <2 x i32> %l{k}, i1 true, float 0.000000e+00, float 0.000000e+00, i32 0)\n  %v{k} = extractvalue {{ <4 x float>, i8 }} %r{k}, 0\n  %e{k} = extractelement <4 x float> %v{k}, i64 0\n  %s{next} = fadd float %s{k}, %e{k}\n"
+        ));
+    }
+    let (first, second, third) = (
+        NEAREST_WORDS,
+        NEAREST_WORDS | 1 << 9,
+        NEAREST_WORDS | 1 << 11,
+    );
+    format!(
+        r#"@s0 = internal addrspace(2) constant [2 x i64] [i64 {first}, i64 0], align 8
+@s1 = internal addrspace(2) constant [2 x i64] [i64 {second}, i64 0], align 8
+@s2 = internal addrspace(2) constant [2 x i64] [i64 {third}, i64 0], align 8
+
+%Res = type {{ ptr addrspace(1) }}
+
+define void @k(ptr addrspace(2) %res, ptr addrspace(1) %offs, ptr addrspace(1) %out, i32 %tid) {{
+  %at = getelementptr inbounds %Res, ptr addrspace(2) %res, i64 0, i32 0
+  %t = load ptr addrspace(1), ptr addrspace(2) %at, align 8
+  %one = icmp eq i32 %tid, 1
+  %two = icmp eq i32 %tid, 2
+  %sa = select i1 %one, ptr addrspace(2) @s1, ptr addrspace(2) @s0
+  %s = select i1 %two, ptr addrspace(2) @s2, ptr addrspace(2) %sa
+  %s0 = fadd float 0.000000e+00, 0.000000e+00
+{body}  %i = zext i32 %tid to i64
+  %q = getelementptr inbounds float, ptr addrspace(1) %out, i64 %i
+  store float %s{n}, ptr addrspace(1) %q, align 4
+  ret void
+}}
+
+declare {{ <4 x float>, i8 }} @air.sample_texture_2d.v4f32(ptr addrspace(1), ptr addrspace(2), <2 x float>, i1, <2 x i32>, i1, float, float, i32)
+
+!air.kernel = !{{!0}}
+!air.sampler_states = !{{!7, !8, !9}}
+!0 = !{{ptr @k, !1, !2}}
+!1 = !{{}}
+!2 = !{{!3, !4, !5, !6}}
+!3 = !{{i32 0, !"air.indirect_buffer", !"air.buffer_size", i32 8, !"air.location_index", i32 2, i32 1, !"air.read", !"air.address_space", i32 2, !"air.struct_type_info", !10, !"air.arg_type_size", i32 8, !"air.arg_type_align_size", i32 8, !"air.arg_type_name", !"Res", !"air.arg_name", !"res"}}
+!4 = !{{i32 1, !"air.buffer", !"air.location_index", i32 0, i32 1, !"air.read", !"air.address_space", i32 1, !"air.arg_type_size", i32 8, !"air.arg_type_align_size", i32 8, !"air.arg_type_name", !"int2", !"air.arg_name", !"offs"}}
+!5 = !{{i32 2, !"air.buffer", !"air.location_index", i32 1, i32 1, !"air.read_write", !"air.address_space", i32 1, !"air.arg_type_size", i32 4, !"air.arg_type_align_size", i32 4, !"air.arg_type_name", !"float", !"air.arg_name", !"out"}}
+!6 = !{{i32 3, !"air.thread_position_in_grid", !"air.arg_type_name", !"uint", !"air.arg_name", !"tid"}}
+!7 = !{{!"air.sampler_state", ptr addrspace(2) @s0}}
+!8 = !{{!"air.sampler_state", ptr addrspace(2) @s1}}
+!9 = !{{!"air.sampler_state", ptr addrspace(2) @s2}}
+!10 = !{{i32 0, i32 8, i32 0, !"texture2d<float, sample>", !"t", !"air.indirect_argument", !11}}
+!11 = !{{i32 0, !"air.texture", !"air.location_index", i32 0, i32 1, !"air.sample", !"air.arg_type_name", !"texture2d<float, sample>", !"air.arg_name", !"t"}}
+"#
+    )
+}
+
+/// An argument buffer's texture sampled through one of three constexpr samplers is one access
+/// through an array of the three, whose offset's arms count once: one and two such samples
+/// translate, with 255 `ConstOffset` samples each, and a third is past the function's bound.
+#[test]
+fn an_access_through_chosen_constexpr_samplers_counts_its_arms_once() {
+    let p = without_offset_operand("amd-780m-radv");
+    for n in 1..=3 {
+        let Some(bc) = assemble("chosen", &chosen_sampler_kernel(n)) else {
+            return;
+        };
+        match compile(&bc, "k", &p) {
+            Ok(a) => {
+                assert!(n <= 2, "{n} samples compiled past the bound");
+                let (_, words) = link_and_validate(&a, &p).unwrap_or_else(|e| panic!("{n}: {e}"));
+                assert_eq!(
+                    with_operand(&words, OP_IMAGE_SAMPLE_EXPLICIT_LOD, 5, CONST_OFFSET),
+                    255 * n as usize,
+                    "{n} samples"
+                );
+            }
+            Err(Error::Unsupported(u)) => {
+                assert_eq!(u.feature, Feature::TexelOffset, "{n}: {u:?}");
+                assert!(n > 2, "{n} samples refused: {u}");
+            }
+            Err(e) => panic!("{n}: {e}"),
+        }
+    }
+}
