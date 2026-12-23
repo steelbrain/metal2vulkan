@@ -153,6 +153,7 @@ labels! {
     ArgumentSampling = "argument_sampling",
     ArgumentSamplingAlike = "argument_sampling_alike",
     ArgumentSamplingConstexprTable = "argument_sampling_constexpr_table",
+    ArgumentSamplingEqualSampler = "argument_sampling_equal_sampler",
     ArgumentSamplingOwnSampler = "argument_sampling_own_sampler",
     ArgumentSamplingReleased = "argument_sampling_released",
     ArgumentTierGpuWritten = "argument_tier_gpu_written",

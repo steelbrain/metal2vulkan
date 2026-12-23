@@ -15,7 +15,7 @@
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
-    use crate::tests::command::on_device::{each_device, finished};
+    use crate::tests::command::on_device::{each_device, finished, within};
     use crate::tests::labels::Label;
     use crate::{
         Block, Buffer, ComputePipelineDescriptor, ComputePipelineState, Device, DispatchType,
@@ -631,6 +631,112 @@ mod on_device {
             println!(
                 "{name}: an argument buffer's texture sampled through the argument buffer's sampler"
             );
+        });
+    }
+
+    /// Work that samples through a sampler state's resource ID alone holds no state, so a state
+    /// the program releases under it goes at once: an equal state made at its index then writes no
+    /// element of the sampler arrays and makes no device sampler. The command buffer waits on an
+    /// event ahead of the dispatch while the program releases the state and makes its equal, and
+    /// the dispatch samples as through the first. Once the work has retired, both released states'
+    /// device samplers go.
+    #[test]
+    fn every_device_writes_no_element_for_an_equal_sampler_at_an_index_an_id_reads() {
+        use crate::{CommandBufferStatus, SamplerMinMagFilter};
+        const EDGE_SIDE: u32 = 4;
+        let Some(library) = library("engine/tail_argument_samplers.ll") else {
+            return;
+        };
+        each_device(Label::ArgumentSamplingEqualSampler, |name, _, device| {
+            let counters = device.counters();
+            let samplers_before = counters.gauges().device_samplers;
+            let _grants = [
+                (IndexClass::Texture, 1),
+                (IndexClass::Sampler, SLOT_SAMPLER),
+            ]
+            .map(|(class, first)| {
+                (device.grant_indices(class, first, 1))
+                    .unwrap_or_else(|error| panic!("{name}: {error}"))
+            });
+            let function = library
+                .function("argument_sampler_edges")
+                .expect("the kernel");
+            let descriptor = ComputePipelineDescriptor::new(StageSource::Function(
+                FunctionDescriptor::new(function),
+            ));
+            let state = (device.new_compute_pipeline_state(&descriptor, |_| Ok(Vec::new())))
+                .unwrap_or_else(|error| panic!("{name}: argument_sampler_edges: {error}"));
+            let texels: Vec<u8> = (0..EDGE_SIDE * EDGE_SIDE)
+                .flat_map(|i| [i as f32, 0.0, 0.0, 1.0])
+                .flat_map(f32::to_le_bytes)
+                .collect();
+            let t = texture(
+                name,
+                &device,
+                (PixelFormat::RGBA32Float, 16),
+                (1, EDGE_SIDE),
+                &texels,
+            );
+            let sampler = || {
+                let mut linear = SamplerDescriptor::new();
+                linear.min_filter = SamplerMinMagFilter::Linear;
+                linear.mag_filter = SamplerMinMagFilter::Linear;
+                (device.new_sampler_state(&linear, SLOT_SAMPLER))
+                    .unwrap_or_else(|error| panic!("{name}: {error}"))
+            };
+            let first = sampler();
+            let block = (device.take_block(MemoryClass::Shared, 65_536)).expect("a Shared block");
+            let mut material = t.gpu_resource_id().to_bits().to_le_bytes().to_vec();
+            material.extend(first.gpu_resource_id().to_bits().to_le_bytes());
+            let held = shared(&device, &block, 0, &material);
+            let out = shared(&device, &block, 256, &[0; 64]);
+            let queue = device.new_command_queue(1).expect("a queue");
+            let release = device.new_shared_event().expect("an event");
+            let command_buffer = queue.command_buffer().expect("a command buffer");
+            (command_buffer.encode_wait_for_event(release.as_event(), 1)).expect("a wait");
+            let mut encoder =
+                (command_buffer.compute_command_encoder(DispatchType::Serial)).expect("an encoder");
+            encoder.set_compute_pipeline_state(&state).expect("a state");
+            (encoder.use_resource(Resource::Texture(&t), ResourceUsage::READ)).expect("a texture");
+            encoder.set_buffer(Some(&held), 0, 0).expect("held");
+            encoder.set_buffer(Some(&out), 0, 1).expect("out");
+            (encoder.dispatch_threadgroups([1, 1, 1], [EDGE_SIDE, 1, 1]))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            encoder.end_encoding();
+            command_buffer.commit().expect("a commit");
+            let writes = counters.metrics().sampler_element_writes;
+            let samplers = counters.gauges().device_samplers;
+            drop(first);
+            let equal = sampler();
+            assert_eq!(
+                (
+                    counters.metrics().sampler_element_writes,
+                    counters.gauges().device_samplers
+                ),
+                (writes, samplers),
+                "{name}: elements written and device samplers"
+            );
+            let status = command_buffer.status();
+            assert!(
+                !matches!(
+                    status,
+                    CommandBufferStatus::Completed | CommandBufferStatus::Error
+                ),
+                "{name}: the command buffer is held: {status:?}"
+            );
+            release.set_signaled_value(1);
+            finished(name, &command_buffer);
+            assert_eq!(command_buffer.error(), None, "{name}");
+            assert_eq!(
+                float4s(&out, 4),
+                [0.0, 2.5, 7.5, 12.5].map(|r| [r, 0.0, 0.0, 1.0]),
+                "{name}: through the released sampler's resource ID"
+            );
+            drop((equal, command_buffer, queue, state, t));
+            within("the released samplers", || {
+                counters.gauges().device_samplers == samplers_before
+            });
+            println!("{name}: an equal sampler at an index an ID reads wrote no element");
         });
     }
 

@@ -56,13 +56,14 @@ mod on_device {
     use crate::tests::labels::Label;
     use crate::{
         CommandBuffer, CompareFunction, ComputeCommandEncoder, ComputePipelineDescriptor, Counters,
-        Device, DeviceOptions, DispatchType, Error, FunctionDescriptor, Gap, HostBytes, IndexClass,
-        KernelInputKind, Library, Limit, PixelFormat, Region, RenderPassDescriptor,
+        Device, DeviceOptions, DispatchType, Error, FunctionDescriptor, Gap, Gauges, HostBytes,
+        IndexClass, KernelInputKind, Library, Limit, PixelFormat, Region, RenderPassDescriptor,
         SamplerBorderColor, SamplerDescriptor, SamplerMinMagFilter, SamplerMipFilter, SamplerState,
         StageSource, StorageMode, TextureDescriptor, TextureType, TextureUsage,
     };
     use metal2vulkan::metal::sampler::SamplerWord;
     use metal2vulkan_devtools::{engine_dir, llvm_assemble, AssembleError};
+    use std::sync::Arc;
 
     #[test]
     fn every_device_shares_sampler_states_device_samplers() {
@@ -147,6 +148,50 @@ mod on_device {
                 (0, 0, 0),
                 "{name}"
             );
+        }
+    }
+
+    /// A state released once the device's threads have ended, while work that may read its index
+    /// counts as in flight, waits among the pool's releases for the core's own teardown, which
+    /// frees its index and destroys its device samplers with it: the gauge reads zero, and the
+    /// validation layer reports no sampler `vkDestroyDevice` left live.
+    #[test]
+    fn every_device_destroys_the_samplers_of_a_state_its_teardown_releases() {
+        let instance = crate::tests::validation::instance(&[]);
+        for (name, physical) in devices_of_the_cfgs_kind(&instance) {
+            let device = Device::new(&physical, DeviceOptions::default())
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let counters = device.counters();
+            device
+                .grant_indices(IndexClass::Sampler, 1, 1)
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let defaults = counters.gauges().device_samplers;
+            let mut linear = SamplerDescriptor::new();
+            linear.min_filter = SamplerMinMagFilter::Linear;
+            linear.mag_filter = SamplerMinMagFilter::Linear;
+            let state = (device.new_sampler_state(&linear, 1))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let made = counters.gauges().device_samplers;
+            assert!(made > defaults, "{name}: {made} from {defaults}");
+            let core = Arc::clone(device.core());
+            // As a command buffer that kept the state holds it.
+            let kept = Arc::clone(crate::kept::Handle::object(&state));
+            drop(state);
+            drop(device);
+            assert!(core.pool.stopped(), "{name}: the block-maker thread runs");
+            // Work that may read any index, in flight as the last hold goes, and over by the
+            // core's own drop.
+            core.pool.committed(1, true, 0);
+            drop(kept);
+            core.pool.ended(true);
+            let waiting = counters.gauges();
+            assert_eq!(
+                (waiting.releases_waiting, waiting.device_samplers),
+                (1, made),
+                "{name}: the state's release waits, its device samplers with it"
+            );
+            drop(core);
+            assert_eq!(counters.gauges(), Gauges::default(), "{name}");
         }
     }
 

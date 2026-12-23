@@ -20,6 +20,7 @@ use crate::submit::Held;
 use crate::texture::{Backing, Image};
 use crate::times::host_time;
 use ash::vk;
+use metal2vulkan::vk::SamplerDesc;
 use std::collections::VecDeque;
 use std::sync::{Arc, Condvar, Mutex, PoisonError, Weak};
 use std::time::Instant;
@@ -148,8 +149,10 @@ pub(crate) enum Free {
     /// A dropped texture's view of its rows (`crate::texture::TexelRows`); the rows views gauge falls
     /// with it.
     RowsView(vk::BufferView),
-    /// A released sampler state's index and owner word (`Arrays::vacate_samplers`).
-    SamplerIndex(u32, Owner),
+    /// A released sampler state's index and owner word (`Arrays::vacate_samplers`), and the device
+    /// samplers it holds: one hold of each given up with the index, and each sampler whose last
+    /// it was destroyed (`crate::sampler::let_go`).
+    SamplerIndex(u32, Owner, Box<[Option<SamplerDesc>; 3]>),
 }
 
 impl Reaper {
@@ -454,10 +457,16 @@ pub(crate) fn free(core: &Core, object: Free) {
             unsafe { device.destroy_buffer_view(view, None) };
             core.counters.fall(Gauge::RowsViews);
         }
-        // SAFETY: as above.
-        Free::SamplerIndex(index, owner) => unsafe {
-            (core.arrays).vacate_samplers(device, &core.counters, index, owner)
-        },
+        Free::SamplerIndex(index, owner, uses) => {
+            // SAFETY: as above.
+            unsafe { (core.arrays).vacate_samplers(device, &core.counters, index, owner) };
+            // At once, for the last free of a teardown is one of these. Every holder of a sampler
+            // gave its hold up once the work that could read an element of its own had retired,
+            // so none can read one whose last hold this was.
+            for sampler in crate::sampler::let_go(core, &*uses) {
+                free(core, Free::Sampler(sampler));
+            }
+        }
     }
 }
 

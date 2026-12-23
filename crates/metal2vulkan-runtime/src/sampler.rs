@@ -205,7 +205,10 @@ impl Drop for SamplerInner {
         let core = &self.core;
         match self.kind {
             Kind::State { owner, .. } => {
-                (core.pool).release(core, Free::SamplerIndex(self.index, owner));
+                // Its samplers go with the index, not before: until the elements are vacated, work
+                // in flight may read them, and an equal state made at the index finds them there.
+                let object = Free::SamplerIndex(self.index, owner, Box::new(self.uses));
+                (core.pool).release(core, object);
                 core.counters.fall(Gauge::Samplers);
             }
             Kind::Variant => {
@@ -213,9 +216,9 @@ impl Drop for SamplerInner {
                 // that bound it held it until it retired, and no resource ID names it.
                 unsafe { (core.arrays).vacate_variant(&core.device, &core.counters, self.index) };
                 core.counters.fall(Gauge::LodClampVariants);
+                give_back(core, &self.uses);
             }
         }
-        give_back(core, &self.uses);
     }
 }
 
@@ -434,16 +437,19 @@ pub(crate) fn release_constexpr(core: &Core, index: u32, words: [u64; 2]) {
 
 /// Gives up one hold of each sampler of `uses`, the reaper freeing each one no element holds.
 fn give_back(core: &Core, uses: &[Option<SamplerDesc>]) {
-    let freed: Vec<vk::Sampler> = {
-        let mut table = lock(&core.samplers);
-        uses.iter()
-            .flatten()
-            .filter_map(|desc| table.give(desc))
-            .collect()
-    };
-    for sampler in freed {
+    for sampler in let_go(core, uses) {
         core.pool.release(core, Free::Sampler(sampler));
     }
+}
+
+/// Gives up one hold of each sampler of `uses`: those whose last it was, which no element holds,
+/// for the caller to destroy.
+pub(crate) fn let_go(core: &Core, uses: &[Option<SamplerDesc>]) -> Vec<vk::Sampler> {
+    let mut table = lock(&core.samplers);
+    uses.iter()
+        .flatten()
+        .filter_map(|desc| table.give(desc))
+        .collect()
 }
 
 impl Device {
