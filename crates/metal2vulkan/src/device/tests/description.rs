@@ -49,27 +49,14 @@ fn every_committed_profile_parses() {
     }
 }
 
-/// The Khronos reader names every feature of the vocabulary, as the device query reads every one
-/// (`ash_interop`'s `every_feature_has_a_source`), so a device and its captured profile list the
-/// same features: validation holds a venue's device to its committed profile (`venue_check`),
-/// and `taskShader` and `meshShader`, read from a device but not from its profile, stopped the
-/// RADV venue.
+/// A profile's member names a feature by its own spelling alone.
 #[test]
-fn every_feature_has_a_member_name() {
-    use crate::device::khronos::FEATURE_MEMBERS;
-    use std::collections::BTreeSet;
-    let named: BTreeSet<VkFeature> = FEATURE_MEMBERS.iter().map(|&(_, f)| f).collect();
-    let unnamed: Vec<&VkFeature> = VkFeature::ALL
-        .iter()
-        .filter(|f| !named.contains(f))
-        .collect();
-    assert!(unnamed.is_empty(), "no Khronos member name: {unnamed:?}");
-    let names: BTreeSet<&str> = FEATURE_MEMBERS.iter().map(|&(name, _)| name).collect();
-    assert_eq!(
-        names.len(),
-        FEATURE_MEMBERS.len(),
-        "a member is listed twice"
-    );
+fn a_member_name_is_its_features_with_a_small_first_letter() {
+    let of = VkFeature::of_member;
+    assert_eq!(of("meshShader"), Some(VkFeature::MeshShader));
+    for other in ["MeshShader", "meshshader", "meshShade", "", "\u{e9}clat"] {
+        assert_eq!(of(other), None, "{other}");
+    }
 }
 
 #[test]

@@ -156,6 +156,17 @@ macro_rules! exposures {
             /// sets for each feature at `vkCreateDevice`) checks its coverage against this list.
             pub const ALL: &'static [VkFeature] = &[$($(VkFeature::$feature),*),*];
 
+            /// The feature the structure member `member` enables: its name is the feature's with a
+            /// small first letter. Member names are unique across the structures that hold one.
+            pub(crate) fn of_member(member: &str) -> Option<VkFeature> {
+                let (first, rest) = member.split_at_checked(1)?;
+                let names = [$($((VkFeature::$feature, stringify!($feature))),*),*];
+                let named = |name: &str| {
+                    name.split_at(1).1 == rest && name.split_at(1).0.to_ascii_lowercase() == first
+                };
+                names.into_iter().find(|(_, name)| named(name)).map(|(feature, _)| feature)
+            }
+
             /// How a device exposes the feature (the registry's structures, pinned `vk.xml`).
             /// The `device` readers apply the same rule, and `spirv::requirements` tests check
             /// this table against the generated registry enablement table.
