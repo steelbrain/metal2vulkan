@@ -822,7 +822,7 @@ mod on_device {
                 &indexed,
                 ("icb_indexed_vertex", "icb_indexed_fragment"),
             );
-            let mut buffers = Buffers::new(&device);
+            let mut buffers = Buffers::sized(&device, 1 << 20);
             let s = Scene::new(&device, &mut buffers, &commands);
             let xy = buffers.of(&device, &far_corners());
             let indices: Vec<Buffer> = STRIPS
