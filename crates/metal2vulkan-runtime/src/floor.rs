@@ -1393,12 +1393,13 @@ pub(crate) fn consumer_feature(feature: crate::ConsumerFeature) -> Feature {
     }
 }
 
-/// What [`check`] reads from a physical device.
+/// What the runtime reads from a physical device, once for a device it opens: [`decide`] and
+/// [`Device::new`](crate::Device::new) both answer from it.
 pub(crate) struct Queried {
-    /// `VkPhysicalDeviceProperties::apiVersion`.
-    pub(crate) version: u32,
-    pub(crate) limits: vk::PhysicalDeviceLimits,
+    pub(crate) properties: vk::PhysicalDeviceProperties,
+    pub(crate) vulkan11: vk::PhysicalDeviceVulkan11Properties<'static>,
     pub(crate) vulkan12: vk::PhysicalDeviceVulkan12Properties<'static>,
+    pub(crate) vulkan13: vk::PhysicalDeviceVulkan13Properties<'static>,
     pub(crate) features: Features,
     pub(crate) extensions: Vec<CString>,
     pub(crate) families: Vec<vk::QueueFamilyProperties>,
@@ -1415,6 +1416,9 @@ pub(crate) struct Queried {
     /// The graphics pipeline libraries' properties, read where the device lists
     /// `VK_EXT_graphics_pipeline_library`.
     pub(crate) pipeline_library: vk::PhysicalDeviceGraphicsPipelineLibraryPropertiesEXT<'static>,
+    /// `VkPhysicalDeviceSampleLocationsPropertiesEXT`, read where the device lists
+    /// `VK_EXT_sample_locations`.
+    pub(crate) sample_locations: vk::PhysicalDeviceSampleLocationsPropertiesEXT<'static>,
     /// The driver bugs of the driver-bug table's rows that apply to the device's driver
     /// (`driver_bugs::applying`).
     pub(crate) driver_bugs: Vec<DriverBug>,
@@ -1850,36 +1854,13 @@ pub(crate) unsafe fn check(
     decide(&unsafe { query(entry, instance, physical, &[]) })
 }
 
-/// [`check`], for the device tests: the answer of the device as one that lists none of `without`
-/// (`DeviceOptions::without`) and reports its features as `reported` leaves them
-/// (`DeviceOptions::reported`) would have it, every decision that reads either made on that view.
+/// Reads what [`decide`] and the device's making need, as of a device that lists none of
+/// `without`. A device below Vulkan 1.3 gets its version read alone.
 ///
 /// # Safety
 ///
 /// As [`check`].
-#[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-pub(crate) unsafe fn check_without(
-    entry: &ash::Entry,
-    instance: &ash::Instance,
-    physical: vk::PhysicalDevice,
-    without: &[&CStr],
-    reported: Option<fn(&mut Features)>,
-) -> Result<Capabilities, BelowFloor> {
-    // SAFETY: the caller's contract.
-    let mut queried = unsafe { query(entry, instance, physical, without) };
-    if let Some(view) = reported {
-        view(&mut queried.features);
-    }
-    decide(&queried)
-}
-
-/// Reads what [`decide`] needs, as of a device that does not list `without`. A device below
-/// Vulkan 1.3 gets its version read alone.
-///
-/// # Safety
-///
-/// As [`check`].
-unsafe fn query(
+pub(crate) unsafe fn query(
     entry: &ash::Entry,
     instance: &ash::Instance,
     physical: vk::PhysicalDevice,
@@ -1888,13 +1869,11 @@ unsafe fn query(
     // SAFETY: the caller's contract; each structure below is one Vulkan 1.3 defines, read only
     // from a device of Vulkan 1.3 or later, or one of an extension the device lists.
     unsafe {
-        let version = instance
-            .get_physical_device_properties(physical)
-            .api_version;
         let mut queried = Queried {
-            version,
-            limits: vk::PhysicalDeviceLimits::default(),
+            properties: instance.get_physical_device_properties(physical),
+            vulkan11: vk::PhysicalDeviceVulkan11Properties::default(),
             vulkan12: vk::PhysicalDeviceVulkan12Properties::default(),
+            vulkan13: vk::PhysicalDeviceVulkan13Properties::default(),
             features: Features::default(),
             extensions: Vec::new(),
             families: Vec::new(),
@@ -1903,9 +1882,10 @@ unsafe fn query(
             generated_commands: crate::dgc::DgcProperties::default(),
             tile_image: vk::PhysicalDeviceShaderTileImagePropertiesEXT::default(),
             pipeline_library: vk::PhysicalDeviceGraphicsPipelineLibraryPropertiesEXT::default(),
+            sample_locations: vk::PhysicalDeviceSampleLocationsPropertiesEXT::default(),
             driver_bugs: Vec::new(),
         };
-        if version < VERSION {
+        if queried.properties.api_version < VERSION {
             return queried;
         }
         // A device whose extensions cannot be listed offers none the floor can rely on.
@@ -1923,8 +1903,11 @@ unsafe fn query(
             &queried.extensions,
             ash::ext::graphics_pipeline_library::NAME,
         );
-        let mut properties =
-            vk::PhysicalDeviceProperties2::default().push_next(&mut queried.vulkan12);
+        let locations_listed = lists(&queried.extensions, ash::ext::sample_locations::NAME);
+        let mut properties = vk::PhysicalDeviceProperties2::default()
+            .push_next(&mut queried.vulkan11)
+            .push_next(&mut queried.vulkan12)
+            .push_next(&mut queried.vulkan13);
         if generated_listed {
             properties = properties.push_next(&mut queried.generated_commands);
         }
@@ -1934,11 +1917,15 @@ unsafe fn query(
         if library_listed {
             properties = properties.push_next(&mut queried.pipeline_library);
         }
+        if locations_listed {
+            properties = properties.push_next(&mut queried.sample_locations);
+        }
         instance.get_physical_device_properties2(physical, &mut properties);
-        let read = properties.properties;
-        queried.limits = read.limits;
+        queried.vulkan11.p_next = std::ptr::null_mut();
         queried.vulkan12.p_next = std::ptr::null_mut();
-        queried.driver_bugs = crate::driver_bugs::applying(&read, &queried.vulkan12);
+        queried.vulkan13.p_next = std::ptr::null_mut();
+        queried.sample_locations.p_next = std::ptr::null_mut();
+        queried.driver_bugs = crate::driver_bugs::applying(&queried.properties, &queried.vulkan12);
         queried.generated_commands.p_next = std::ptr::null_mut();
         queried.tile_image.p_next = std::ptr::null_mut();
         queried.pipeline_library.p_next = std::ptr::null_mut();
@@ -1976,9 +1963,10 @@ unsafe fn query(
 
 /// Decides from what [`query`] read.
 pub(crate) fn decide(device: &Queried) -> Result<Capabilities, BelowFloor> {
-    if device.version < VERSION {
+    let version = device.properties.api_version;
+    if version < VERSION {
         return Err(BelowFloor {
-            missing: vec![Missing::Version(device.version)],
+            missing: vec![Missing::Version(version)],
         });
     }
     let mut missing = Vec::new();
@@ -2123,7 +2111,7 @@ fn indirect_commands(device: &Queried, enabled: &Features) -> Option<IndirectCom
         }))
     } else if enabled.vulkan12.draw_indirect_count == vk::TRUE {
         Some(IndirectCommandForm::Draws {
-            most: device.limits.max_draw_indirect_count,
+            most: device.properties.limits.max_draw_indirect_count,
             tessellation_stages: !device
                 .driver_bugs
                 .contains(&DriverBug::IndirectPatchInstances),
@@ -2282,7 +2270,7 @@ pub(crate) fn fetch_elements(
 /// Each limit the floor sets: its Vulkan name, the device's value, and the least value the runtime
 /// uses.
 pub(crate) fn limits(device: &Queried) -> [(&'static str, u32, u32); 17] {
-    let limits = &device.limits;
+    let limits = &device.properties.limits;
     let descriptors = &device.vulkan12;
     // A uniform texel buffer counts as a sampled image, and a storage one as a storage image; the
     // storage-texture array holds its level elements past its textures.

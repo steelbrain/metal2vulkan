@@ -236,9 +236,9 @@ impl Imports {
 }
 
 /// Whether device creation enables `sparseBinding` for imports over several dma-bufs
-/// (`Device::import_dma_bufs`, on Unix): the device reports the feature, the runtime's queue
-/// `family` binds sparse memory, `VK_KHR_external_memory_fd` and `VK_EXT_external_memory_dma_buf`
-/// are in `extensions`, and a sparse buffer of the floor's usage imports a dma-buf with no
+/// (`Device::import_dma_bufs`, on Unix): the device reports the feature and the runtime's queue
+/// family binds sparse memory (`sparse`), `VK_KHR_external_memory_fd` and
+/// `VK_EXT_external_memory_dma_buf` are in `extensions`, and a sparse buffer of the floor's usage imports a dma-buf with no
 /// dedicated allocation (`vkGetPhysicalDeviceExternalBufferProperties`, as the Vulkan rules for a
 /// sparse bind of imported memory name the handle in the buffer,
 /// `VUID-VkSparseMemoryBind-memory-02731`): `Some`, and whether, on a device made with capture and
@@ -256,19 +256,17 @@ impl Imports {
 pub(crate) unsafe fn binds_dma_bufs(
     instance: &ash::Instance,
     physical: vk::PhysicalDevice,
-    family: &vk::QueueFamilyProperties,
+    sparse: bool,
     extensions: &[&std::ffi::CStr],
     replays: bool,
 ) -> Option<bool> {
     let enabled = |name: &std::ffi::CStr| extensions.contains(&name);
     if !enabled(ash::khr::external_memory_fd::NAME)
         || !enabled(ash::ext::external_memory_dma_buf::NAME)
-        || !family.queue_flags.contains(vk::QueueFlags::SPARSE_BINDING)
+        || !sparse
     {
         return None;
     }
-    // SAFETY: the caller's.
-    let features = unsafe { instance.get_physical_device_features(physical) };
     let imported = |flags: vk::BufferCreateFlags| {
         let info = vk::PhysicalDeviceExternalBufferInfo::default()
             .flags(flags)
@@ -289,8 +287,7 @@ pub(crate) unsafe fn binds_dma_bufs(
         offered.contains(vk::ExternalMemoryFeatureFlags::IMPORTABLE)
             && !offered.contains(vk::ExternalMemoryFeatureFlags::DEDICATED_ONLY)
     };
-    (features.sparse_binding == vk::TRUE && imported(sparse_flags(false)))
-        .then(|| replays && imported(sparse_flags(true)))
+    imported(sparse_flags(false)).then(|| replays && imported(sparse_flags(true)))
 }
 
 /// The flags of a sparse buffer dma-bufs are bound into, made for capture and replay where

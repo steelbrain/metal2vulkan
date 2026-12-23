@@ -152,7 +152,7 @@ impl<T: vk::ExtendsDeviceCreateInfo> Link for T {
 pub(crate) unsafe fn choose(
     instance: &ash::Instance,
     physical: vk::PhysicalDevice,
-    listed: &[vk::ExtensionProperties],
+    listed: &[CString],
     floor: &[&CStr],
     asked: &[DeviceExtension],
 ) -> (Vec<CString>, Vec<Box<dyn Link>>) {
@@ -160,10 +160,9 @@ pub(crate) unsafe fn choose(
     let mut links = Vec::new();
     for extension in asked {
         let name = extension.name.as_c_str();
-        let offered = listed
-            .iter()
-            .any(|properties| properties.extension_name_as_c_str() == Ok(name));
-        if !offered || names.iter().any(|enabled| enabled.as_c_str() == name) {
+        if !listed.contains(&extension.name)
+            || names.iter().any(|enabled| enabled.as_c_str() == name)
+        {
             continue;
         }
         if let Some(features) = &extension.features {

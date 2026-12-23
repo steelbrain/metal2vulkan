@@ -131,16 +131,21 @@ pub(super) fn at_the_floor() -> Queried {
     features.line_rasterization.bresenham_lines = vk::TRUE;
 
     Queried {
-        version: vk::make_api_version(0, 1, 3, 0),
-        limits: vk::PhysicalDeviceLimits::default()
-            .max_sampler_allocation_count(4000)
-            .max_color_attachments(8)
-            .max_fragment_output_attachments(8)
-            .max_push_constants_size(128)
-            .max_compute_work_group_invocations(1024)
-            .max_compute_work_group_size([1024, 1024, 64])
-            .timestamp_compute_and_graphics(true)
-            .standard_sample_locations(true),
+        properties: vk::PhysicalDeviceProperties::default()
+            .api_version(vk::API_VERSION_1_3)
+            .limits(
+                vk::PhysicalDeviceLimits::default()
+                    .max_sampler_allocation_count(4000)
+                    .max_color_attachments(8)
+                    .max_fragment_output_attachments(8)
+                    .max_push_constants_size(128)
+                    .max_compute_work_group_invocations(1024)
+                    .max_compute_work_group_size([1024, 1024, 64])
+                    .timestamp_compute_and_graphics(true)
+                    .standard_sample_locations(true),
+            ),
+        vulkan11: vk::PhysicalDeviceVulkan11Properties::default(),
+        vulkan13: vk::PhysicalDeviceVulkan13Properties::default(),
         vulkan12: vk::PhysicalDeviceVulkan12Properties::default()
             .max_per_stage_descriptor_update_after_bind_sampled_images(3 * 65_536)
             .max_descriptor_set_update_after_bind_sampled_images(3 * 65_536)
@@ -166,6 +171,7 @@ pub(super) fn at_the_floor() -> Queried {
         generated_commands: crate::dgc::DgcProperties::default(),
         tile_image: vk::PhysicalDeviceShaderTileImagePropertiesEXT::default(),
         pipeline_library: vk::PhysicalDeviceGraphicsPipelineLibraryPropertiesEXT::default(),
+        sample_locations: vk::PhysicalDeviceSampleLocationsPropertiesEXT::default(),
         driver_bugs: Vec::new(),
     }
 }
@@ -274,7 +280,7 @@ fn indirect_commands_run_as_multi_draws_without_the_extension() {
         for feature in INDIRECT_DRAWS {
             *(feature.field)(&mut device.features) = vk::TRUE;
         }
-        device.limits.max_draw_indirect_count = 7;
+        device.properties.limits.max_draw_indirect_count = 7;
     };
     let mut device = at_the_floor();
     report(&mut device);
@@ -903,7 +909,7 @@ fn each_low_limit_is_named() {
             24_000,
         ),
         (
-            |d| d.limits.max_sampler_allocation_count = 3999,
+            |d| d.properties.limits.max_sampler_allocation_count = 3999,
             "maxSamplerAllocationCount",
             4000,
         ),
@@ -918,32 +924,32 @@ fn each_low_limit_is_named() {
             6 * 65_536 + 24_000,
         ),
         (
-            |d| d.limits.max_compute_work_group_invocations = 1023,
+            |d| d.properties.limits.max_compute_work_group_invocations = 1023,
             "maxComputeWorkGroupInvocations",
             1024,
         ),
         (
-            |d| d.limits.max_compute_work_group_size[0] = 1023,
+            |d| d.properties.limits.max_compute_work_group_size[0] = 1023,
             "maxComputeWorkGroupSize[0]",
             1024,
         ),
         (
-            |d| d.limits.max_compute_work_group_size[1] = 1023,
+            |d| d.properties.limits.max_compute_work_group_size[1] = 1023,
             "maxComputeWorkGroupSize[1]",
             1024,
         ),
         (
-            |d| d.limits.max_compute_work_group_size[2] = 63,
+            |d| d.properties.limits.max_compute_work_group_size[2] = 63,
             "maxComputeWorkGroupSize[2]",
             64,
         ),
         (
-            |d| d.limits.timestamp_compute_and_graphics = vk::FALSE,
+            |d| d.properties.limits.timestamp_compute_and_graphics = vk::FALSE,
             "timestampComputeAndGraphics",
             1,
         ),
         (
-            |d| d.limits.standard_sample_locations = vk::FALSE,
+            |d| d.properties.limits.standard_sample_locations = vk::FALSE,
             "standardSampleLocations",
             1,
         ),
@@ -953,12 +959,12 @@ fn each_low_limit_is_named() {
             36,
         ),
         (
-            |d| d.limits.max_color_attachments = 7,
+            |d| d.properties.limits.max_color_attachments = 7,
             "maxColorAttachments",
             8,
         ),
         (
-            |d| d.limits.max_fragment_output_attachments = 7,
+            |d| d.properties.limits.max_fragment_output_attachments = 7,
             "maxFragmentOutputAttachments",
             8,
         ),
@@ -1347,7 +1353,7 @@ fn memory_flags_are_named_as_vulkan_names_them() {
 #[test]
 fn a_device_below_vulkan_1_3_is_named_by_its_version() {
     let mut device = at_the_floor();
-    device.version = vk::make_api_version(0, 1, 2, 198);
+    device.properties.api_version = vk::make_api_version(0, 1, 2, 198);
     device.features = Features::default();
     let missing = only_missing(&device);
     assert_eq!(
@@ -1363,7 +1369,7 @@ fn every_missing_item_is_named_at_once() {
     device.extensions.clear();
     device.features.vulkan13.dynamic_rendering = vk::FALSE;
     device.features.core.shader_int64 = vk::FALSE;
-    device.limits.max_color_attachments = 4;
+    device.properties.limits.max_color_attachments = 4;
     device.families[0].queue_flags = vk::QueueFlags::COMPUTE;
     device.memory = memory(&[DEVICE_LOCAL, SHARED_MEMORY]);
     let Err(below) = decide(&device) else {
@@ -2092,7 +2098,7 @@ fn the_readme_states_the_floor() {
 
     // The per-stage resource limit's README minimum leaves out the colour attachments.
     let mut device = at_the_floor();
-    device.limits.max_color_attachments = 0;
+    device.properties.limits.max_color_attachments = 0;
     let stated: BTreeSet<(String, u32)> = table(&section, &["Limit", "Minimum", "Used for"])
         .into_iter()
         .map(|row| {
@@ -2574,7 +2580,7 @@ fn fetch_elements_follows_available_descriptor_headroom() {
         v.max_update_after_bind_descriptors_in_all_pools = arrays + SAMPLER_DESCRIPTORS;
         d
     };
-    let colors = at_the_floor().limits.max_color_attachments;
+    let colors = at_the_floor().properties.limits.max_color_attachments;
     let base = at_the_floor();
     assert_eq!(fetch_elements(&base.vulkan12, colors, false, 0, false), 0);
     let exact_set2 = with_limits(3 * TEXTURES + PLANE_ELEMENTS, colors);

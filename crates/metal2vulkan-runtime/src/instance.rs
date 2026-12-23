@@ -325,18 +325,12 @@ impl PhysicalDevice {
         unsafe { floor::check(entry, instance, self.raw) }
     }
 
-    /// [`check`](Self::check), for the device tests: the answer of the device as one that lists
-    /// none of `without` (`DeviceOptions::without`) and reports its features as `reported` leaves
-    /// them (`DeviceOptions::reported`) would have it.
-    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-    pub(crate) fn check_without(
-        &self,
-        without: &[&CStr],
-        reported: Option<fn(&mut floor::Features)>,
-    ) -> Result<floor::Capabilities, floor::BelowFloor> {
+    /// What the runtime reads from the device, as of one that lists none of `without`:
+    /// [`Device::new`](crate::Device::new) checks it against the floor and makes the device from it.
+    pub(crate) fn query(&self, without: &[&CStr]) -> floor::Queried {
         let (entry, instance) = self.instance.raw();
         // SAFETY: as `check`.
-        unsafe { floor::check_without(entry, instance, self.raw, without, reported) }
+        unsafe { floor::query(entry, instance, self.raw, without) }
     }
 
     /// The instance that listed it.

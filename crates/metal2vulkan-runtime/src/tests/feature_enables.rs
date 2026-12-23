@@ -204,7 +204,7 @@ fn the_enable_set_is_the_union_of_creation_with_and_without_the_feedback_loop() 
     let images = 3 * TEXTURES + 2 * TEXTURES + LEVEL_ELEMENTS;
     // The fragment stage's attachments, or the compute stage's kernel storage buffers.
     descriptors.max_per_stage_update_after_bind_resources =
-        images + (device.limits.max_color_attachments).max(KERNEL_BUFFER_BINDINGS);
+        images + (device.properties.limits.max_color_attachments).max(KERNEL_BUFFER_BINDINGS);
     descriptors.max_update_after_bind_descriptors_in_all_pools = images + SAMPLER_DESCRIPTORS;
     let capabilities = decide(&device).unwrap_or_else(|below| panic!("{below}"));
     assert!(capabilities.feedback_loop, "the attachment reads' room");
@@ -326,7 +326,7 @@ fn queried(doc: &Value, description: &DeviceDescription) -> Queried {
         .map(|blocks| blocks.values().filter_map(Value::as_object).collect())
         .unwrap_or_default();
     let mut device = at_the_floor();
-    device.version = vk::make_api_version(
+    device.properties.api_version = vk::make_api_version(
         0,
         description.api_version.major,
         description.api_version.minor,

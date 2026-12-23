@@ -48,20 +48,10 @@ const PARTS: [(ReplayDiffers, usize); 3] = [
     (ReplayDiffers::Driver, 20),
 ];
 
-/// The identity of `core`'s captures: their version, its physical device and driver ([`PARTS`]).
-pub(crate) fn identity(core: &Core) -> Vec<u8> {
-    let instance = core.instance.raw().1;
-    let [device, driver] = crate::stage::uuids(instance, core.physical);
-    // SAFETY: the instance listed the device.
-    let of = unsafe { instance.get_physical_device_properties(core.physical) };
-    of_parts(device, driver, &of)
-}
-
 /// The identity of this version's captures, of the device and the driver of the UUIDs `device` and
-/// `driver` and the properties `of`. A driver may name a device by its place on the bus alone in
-/// its
-/// `deviceUUID`, and itself by a constant in its `driverUUID`, so the device's IDs and the driver's
-/// version stand beside them.
+/// `driver` and the properties `of` ([`PARTS`]). A driver may name a device by its place on the bus
+/// alone in its `deviceUUID`, and itself by a constant in its `driverUUID`, so the device's IDs and
+/// the driver's version stand beside them.
 pub(crate) fn of_parts(
     device: [u8; 16],
     driver: [u8; 16],
@@ -108,7 +98,7 @@ pub(crate) fn check(
     identity: &[u8],
 ) -> Result<(), Error> {
     enabled(core)?;
-    if let Some(differs) = differs(&self::identity(core), identity) {
+    if let Some(differs) = differs(&core.replay_identity, identity) {
         return Err(Error::Refused(Refusal::ReplayIdentity { differs }));
     }
     if capture.imported != imports {

@@ -12,7 +12,7 @@ use crate::export::Exports;
 use crate::extension::{self, ConsumerFeature, DeviceExtension};
 use crate::fault::{LossTiming, RecentCommandBuffer};
 use crate::fill::Filler;
-use crate::floor::{self, DriverBug, IndirectCommandForm};
+use crate::floor::{self, DriverBug, IndirectCommandForm, Queried};
 use crate::hazard::{HeapIds, Ids};
 use crate::import::Imports;
 use crate::indirect::Form;
@@ -335,6 +335,8 @@ pub(crate) struct Core {
     /// addresses, so a block's capture (`Block::capture_info`) can be taken again at its device
     /// address on a later device (`Device::take_block_replayed`). Else why it did not.
     pub(crate) capture_replay: Result<(), ReplayGap>,
+    /// The identity of the device's captures ([`Device::replay_identity`]).
+    pub(crate) replay_identity: Vec<u8>,
     /// Device creation enabled graphics pipeline libraries
     /// (`floor::Capabilities::pipeline_libraries`): every render content is made as libraries,
     /// each of its `VkPipeline`s a fast link of them (`crate::render`).
@@ -632,7 +634,7 @@ pub struct DeviceOptions {
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     pub(crate) two_copies: bool,
     /// For the device tests: the view of a device that lists none of these extensions. The
-    /// floor's check decides as on such a device (`floor::check_without`), so device creation
+    /// floor's check decides as on such a device (`floor::Queried`), so device creation
     /// enables none of them and every answer that reads them is that device's: without the
     /// floor's calibration extensions (`floor::CALIBRATED_TIMESTAMP_EXTENSIONS`) the completion
     /// thread pairs the clocks at completions, without `VK_EXT_shader_stencil_export` a
@@ -652,7 +654,7 @@ pub struct DeviceOptions {
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     pub(crate) drawless_resolve: bool,
     /// For the device tests: the view of a device that reports its features otherwise, taking
-    /// some away. The floor's check decides on them as this leaves them (`floor::check_without`),
+    /// some away. The floor's check decides on them as this leaves them (`floor::Queried`),
     /// so device creation enables none that is taken away, and the translator's description and
     /// every answer that reads one are that device's: the `VkDevice` itself lacks it. `None`, the
     /// device's own answers.
@@ -746,13 +748,15 @@ impl Device {
         let vk_instance = instance.vk();
         let raw = physical.raw();
         #[cfg(not(all(test, any(m2v_gpu, m2v_cpu_icd))))]
-        let capabilities = physical.check().map_err(Error::BelowFloor)?;
-        // The view of a device that lists none of `options.without` (`DeviceOptions::without`) and
-        // reports its features as `options.reported` leaves them (`DeviceOptions::reported`).
+        let without = &[];
         #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-        let capabilities = physical
-            .check_without(options.without, options.reported)
-            .map_err(Error::BelowFloor)?;
+        let without = options.without;
+        let mut queried = physical.query(without);
+        #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+        if let Some(view) = options.reported {
+            view(&mut queried.features);
+        }
+        let capabilities = floor::decide(&queried).map_err(Error::BelowFloor)?;
         #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
         let capabilities = match options.memory {
             Some(view) => {
@@ -772,17 +776,12 @@ impl Device {
         let translator = (metal2vulkan::device::Device::from_queries(description))
             .map_err(Error::translation)?;
         let family = capabilities.queue_family;
-        // SAFETY: as above.
-        let families = unsafe { vk_instance.get_physical_device_queue_family_properties(raw) };
         #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-        let families = match options.queue_families {
-            Some(view) => {
-                let mut families = families;
-                view(&mut families);
-                families
-            }
-            None => families,
-        };
+        if let Some(view) = options.queue_families {
+            view(&mut queried.families);
+        }
+        answer(&mut queried.properties.limits);
+        let queue_family = queried.families[family as usize];
         // One queue on every device, however many the family offers: the consumer presents on
         // the queue the runtime renders on.
         let priorities = [1.0_f32];
@@ -800,7 +799,8 @@ impl Device {
             crate::import::binds_dma_bufs(
                 vk_instance,
                 raw,
-                &families[family as usize],
+                queried.features.core.sparse_binding == vk::TRUE
+                    && (queue_family.queue_flags).contains(vk::QueueFlags::SPARSE_BINDING),
                 &capabilities.extensions,
                 capabilities.buffer_device_address_capture_replay,
             )
@@ -809,14 +809,11 @@ impl Device {
         // An optional extension's structure goes in only where the extension is enabled.
         let mut features = enabled_features.chain(|name| capabilities.extensions.contains(&name));
         // SAFETY: as for the floor check.
-        let listed = unsafe { vk_instance.enumerate_device_extension_properties(raw) }
-            .map_err(Error::vulkan("vkEnumerateDeviceExtensionProperties"))?;
-        // SAFETY: as for the floor check.
         let (extensions, mut links) = unsafe {
             extension::choose(
                 vk_instance,
                 raw,
-                &listed,
+                &queried.extensions,
                 &capabilities.extensions,
                 &options.extensions,
             )
@@ -840,25 +837,17 @@ impl Device {
         #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
         let device = unsafe { crate::tests::layouts::recorded(vk_instance, &info, device) };
         drop(links);
-        let mut vulkan11 = vk::PhysicalDeviceVulkan11Properties::default();
-        let mut vulkan12 = vk::PhysicalDeviceVulkan12Properties::default();
-        let mut vulkan13 = vk::PhysicalDeviceVulkan13Properties::default();
-        let mut properties = vk::PhysicalDeviceProperties2::default();
-        {
-            let mut queried = vk::PhysicalDeviceProperties2::default()
-                .push_next(&mut vulkan11)
-                .push_next(&mut vulkan12)
-                .push_next(&mut vulkan13);
-            // SAFETY: as for the floor check; the device is Vulkan 1.3, which defines the three
-            // structures.
-            unsafe { vk_instance.get_physical_device_properties2(raw, &mut queried) };
-            properties.properties = queried.properties;
-        }
-        answer(&mut properties.properties.limits);
-        let max_allocations = properties.properties.limits.max_memory_allocation_count;
-        let max_color_attachments = properties.properties.limits.max_color_attachments;
-        let granularity = properties.properties.limits.buffer_image_granularity;
-        let atom = properties.properties.limits.non_coherent_atom_size;
+        let Queried {
+            properties,
+            vulkan11,
+            vulkan12,
+            vulkan13,
+            ..
+        } = &queried;
+        let max_allocations = properties.limits.max_memory_allocation_count;
+        let max_color_attachments = properties.limits.max_color_attachments;
+        let granularity = properties.limits.buffer_image_granularity;
+        let atom = properties.limits.non_coherent_atom_size;
         let render_passes = crate::render_pass::RenderPasses::new();
         let counters = Counters::new();
         let caches = Caches::new(
@@ -886,7 +875,7 @@ impl Device {
         // fragment's own pixel through its input attachment, set 3 (`crate::render_pass`).
         let inputs = !capabilities.feedback_loop;
         let fetch_elements =
-            floor::fetch_elements(&vulkan12, max_color_attachments, planes, buffers, inputs);
+            floor::fetch_elements(vulkan12, max_color_attachments, planes, buffers, inputs);
         #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
         let fetch_elements = match options.fetch_elements_cap {
             Some(cap) => fetch_elements.min(cap),
@@ -915,14 +904,14 @@ impl Device {
         // SAFETY: the device was made with one queue of `family`.
         let queue = Mutex::new(unsafe { device.get_device_queue(family, 0) });
         let unified_memory = matches!(
-            properties.properties.device_type,
+            properties.device_type,
             vk::PhysicalDeviceType::INTEGRATED_GPU | vk::PhysicalDeviceType::CPU
         );
         #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
         let unified_memory = unified_memory && !options.two_copies;
         let ticks = Ticks::new(
-            properties.properties.limits.timestamp_period,
-            families[family as usize].timestamp_valid_bits,
+            properties.limits.timestamp_period,
+            queue_family.timestamp_valid_bits,
         );
         let calibrated = crate::times::CalibratedTimestamps::load(
             vk_instance,
@@ -940,11 +929,8 @@ impl Device {
             )
         };
         #[cfg(unix)]
-        let imports = imports.with_sparse(
-            &device,
-            properties.properties.limits.sparse_address_space_size,
-            sparse,
-        );
+        let imports =
+            imports.with_sparse(&device, properties.limits.sparse_address_space_size, sparse);
         // SAFETY: as above.
         let exports = unsafe { Exports::new(vk_instance, raw, &device, &capabilities.extensions) };
         let fault = (capabilities
@@ -960,18 +946,11 @@ impl Device {
         let sample_locations = (capabilities.extensions)
             .contains(&ash::ext::sample_locations::NAME)
             .then(|| {
-                let mut locations = vk::PhysicalDeviceSampleLocationsPropertiesEXT::default();
-                {
-                    let mut properties =
-                        vk::PhysicalDeviceProperties2::default().push_next(&mut locations);
-                    // SAFETY: as for the floor check; the device lists the extension, which
-                    // defines the structure.
-                    unsafe { vk_instance.get_physical_device_properties2(raw, &mut properties) };
-                }
+                let locations = &queried.sample_locations;
                 // The translator's flags are its own `vk`'s: the same bits.
                 let raster = translator.metal_properties().raster_sample_counts.as_raw();
                 let raster = vk::SampleCountFlags::from_raw(raster);
-                crate::positions::Locations::offered(&locations, raster).then(|| {
+                crate::positions::Locations::offered(locations, raster).then(|| {
                     crate::positions::Locations {
                         loader: ash::ext::sample_locations::Device::new(vk_instance, &device),
                         counts: locations.sample_location_sample_counts,
@@ -994,7 +973,7 @@ impl Device {
             };
             Some(crate::indirect::Indirect::new(form, made.limits()))
         });
-        let limits = &properties.properties.limits;
+        let limits = &properties.limits;
         // The sampler arrays' two defaults count against the device's samplers too.
         let sampler_cap = limits.max_sampler_allocation_count.saturating_sub(2);
         let max_block_len = vulkan11
@@ -1105,6 +1084,11 @@ impl Device {
                 true => Ok(()),
                 false => Err(replay_gap(&capabilities.driver_bugs)),
             },
+            replay_identity: crate::replay::of_parts(
+                vulkan11.device_uuid,
+                vulkan11.driver_uuid,
+                properties,
+            ),
             pipeline_libraries: capabilities.pipeline_libraries,
             linear_plane_pitch: (capabilities.driver_bugs).contains(&DriverBug::LinearPlanePitch),
             multisample_stencil_copy: (capabilities.driver_bugs)
@@ -1553,7 +1537,7 @@ impl Device {
     /// a replay may still fail with [`Limit::ReplayAddress`](crate::Limit::ReplayAddress) or the
     /// device's own refusal ([`Device::take_block_replayed`]).
     pub fn replay_identity(&self) -> Vec<u8> {
-        crate::replay::identity(&self.shared.core)
+        self.shared.core.replay_identity.clone()
     }
 
     /// No Metal counterpart: takes a block of the pool at the device address of `capture`, a
