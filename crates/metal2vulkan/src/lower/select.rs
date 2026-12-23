@@ -1519,10 +1519,6 @@ fn finish(
 ) -> Result<Plan, Error> {
     let p = cx.profile;
     let stage = cx.stage;
-    // A kernel whose lockstep pairs the profile leaves unordered answers in the device's order.
-    if cx.entry.lockstep.unordered {
-        cx.precision.insert(PrecisionNote::SimdgroupAccessOrder);
-    }
     // Each family completes its own plan and contributes its descriptors, facts, simd class,
     // and tangled instructions before the combined checks below.
     stage_io::finish(&mut cx)?;

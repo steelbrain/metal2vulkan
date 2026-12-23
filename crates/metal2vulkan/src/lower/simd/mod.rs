@@ -244,7 +244,6 @@
 pub mod agx;
 pub mod divergent;
 mod group;
-pub mod lockstep;
 pub mod matrix;
 pub mod pressure;
 pub mod reentry;

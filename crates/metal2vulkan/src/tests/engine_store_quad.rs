@@ -4,7 +4,7 @@
 //! - `sst_block` writes the four in one block; `sst_split` writes the first in one block and the
 //!   other three in the block its branch takes where the row holds all four, the other way writing
 //!   the next two or the next one under guards of its own.
-//! - Under the identity domains, which order no lanes (`lower::simd::lockstep`), each kernel on
+//! - Under the identity domains, which order no lanes between barriers, each kernel on
 //!   every committed profile stores the four as one 16-byte store where the first word's address
 //!   is a multiple of 16, and as the four word stores elsewhere: one `uvec4` store, through the
 //!   slot's `uvec4` view where the kernel binds its buffers (`DeviceProfile::binds_kernel_buffers`)
@@ -333,7 +333,7 @@ fn lanes_entry(bc: &[u8]) -> Entry {
         .unwrap_or_else(|e| panic!("the ordered entry: {e}"))
 }
 
-/// The identity domains order no lanes (`lower::simd::lockstep`): the store before `sst_lanes`'
+/// The identity domains order no lanes between barriers: the store before `sst_lanes`'
 /// branch moves into both ways (seven stores).
 #[test]
 fn a_store_before_a_divergent_branch_moves_into_both_ways() {

@@ -152,7 +152,6 @@ fn entry(
         function_constants: false,
         undefined_reads: Vec::new(),
         function_tables: Default::default(),
-        lockstep: Default::default(),
         call_stack: None,
         unmeasured_speculation: false,
         module,

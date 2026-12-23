@@ -183,33 +183,6 @@ fn an_unbounded_note_reaches_only_the_words_its_operations_feed() {
     );
 }
 
-/// `SimdgroupAccessOrder` excuses only a word another thread may write.
-#[test]
-fn the_access_order_note_reaches_only_words_another_thread_may_write() {
-    let (metal, device) = (0x3f80_0000, 0x4000_0000);
-    let note = [N::SimdgroupAccessOrder];
-    assert_eq!(
-        verdict(
-            &note,
-            WordShape::Float,
-            &[Family::FloatArithmetic, Family::Dot],
-            metal,
-            device
-        ),
-        Verdict::Mismatch
-    );
-    assert_eq!(
-        verdict(
-            &note,
-            WordShape::Float,
-            &[Family::FloatArithmetic, Family::Unordered],
-            metal,
-            device
-        ),
-        Verdict::Noted
-    );
-}
-
 /// `NativeHalfConversion` reaches only a word `half` arithmetic feeds, and there excuses no
 /// difference by a bound: a `half` word fed by `float` arithmetic alone, as a `float` result's
 /// narrowing by a move would leave it, is a mismatch; the same word fed by a `half` operation, or a
@@ -366,10 +339,6 @@ fn reach_rows_follow_the_notes_operations() {
     assert_eq!(
         reach(N::NativeFma),
         Reach::Families(Families::of(&[Family::Fma]))
-    );
-    assert_eq!(
-        reach(N::SimdgroupAccessOrder),
-        Reach::Families(Families::of(&[Family::Unordered]))
     );
     assert_eq!(
         reach(N::NativeHalfConversion),

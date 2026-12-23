@@ -129,7 +129,6 @@ canon LinkedCode use(link::LinkedCode)
 canon LinkedModule use(link::LinkedModule)
 canon LinkedName use(link::LinkedName)
 canon LinkedSamplerGroup struct(E)
-canon Lockstep struct(E)
 canon SpecRequest struct(E)
 canon constants_read use(reads::constants_read)
 canon discard_sink mod
@@ -219,7 +218,6 @@ crate LinkedCode use(canon::LinkedCode)
 crate LinkedModule use(canon::LinkedModule)
 crate LinkedName use(canon::LinkedName)
 crate LinkedSamplerGroup use(canon::LinkedSamplerGroup)
-crate Lockstep use(canon::Lockstep)
 crate SpecRequest use(canon::SpecRequest)
 crate abi mod
 crate bitcode mod

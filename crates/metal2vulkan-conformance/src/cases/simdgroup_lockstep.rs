@@ -6,9 +6,7 @@
 //! simdgroup running its lanes in lockstep decides what those words come to. The Metal Shading
 //! Language calls such accesses a data race, and the runtime gives the threads of a SIMD-group no
 //! order between barriers (docs/API.md, accepted differences, "The threads of a SIMD-group run in
-//! no order between barriers"). So each pipeline carries the static note
-//! `PrecisionNote::SimdgroupAccessOrder`, which the runtime's side announces as
-//! `simdgroup-access-order`.
+//! no order between barriers").
 //!
 //! The cases therefore record no raced word. Each records the dispatch's status and the notices,
 //! and the divergent loop, which writes nothing past its 64 words, records that the second half of
@@ -109,21 +107,15 @@ impl Case for Lockstep {
     }
 
     fn allowances(&self) -> Vec<Allowance> {
-        // The access-order notice both pipelines announce (the module documentation). And one
-        // declaration, loosening the notices site alone: both kernels hold simdgroup-scoped
+        // One declaration, loosening the notices site alone: both kernels hold simdgroup-scoped
         // accesses inside divergent loops, so on a device whose answer lacks maximal reconvergence
         // (`shaderMaximalReconvergence`, the SIMD groups' query form) the stage carries its static
         // note, `DeviceReconvergence`, which the sides announce as `device-reconvergence`. The
         // device's answer decides it: a device with maximal reconvergence announces nothing, and
         // this declaration then holds nowhere.
-        vec![
-            crate::replay::notice_allowance(
-                crate::degradation::Degradation::SimdgroupAccessOrder.code(),
-            ),
-            crate::replay::notice_allowance(
-                crate::degradation::Degradation::DeviceReconvergence.code(),
-            ),
-        ]
+        vec![crate::replay::notice_allowance(
+            crate::degradation::Degradation::DeviceReconvergence.code(),
+        )]
     }
 
     fn shaders(&self) -> Result<Vec<ShaderRef>, String> {

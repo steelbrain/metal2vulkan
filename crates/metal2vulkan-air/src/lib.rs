@@ -65,7 +65,7 @@ pub mod tensor_ops;
 
 pub use bitcode::{decode, Decoded};
 pub use canon::{ConstValue, DynamicLinks, DynamicModule, Entry, LinkedCode, LinkedModule};
-pub use canon::{LinkedName, LinkedSamplerGroup, Lockstep, SpecRequest};
+pub use canon::{LinkedName, LinkedSamplerGroup, SpecRequest};
 
 use crate::budget::Meter;
 use crate::error::Error;

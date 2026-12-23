@@ -49,7 +49,6 @@ use crate::library::{
 };
 use crate::lower::dispatch::LocalSizeForm;
 use crate::lower::select::{LowerInputs, Plan};
-use crate::lower::simd::lockstep;
 use crate::pipeline::artifact::{PrecisionNote, Reconvergence, StrategyCensus, StrategyUse};
 use crate::pipeline::compile::key::{DynamicKey, LinkedKey};
 use crate::pipeline::descriptor::{
@@ -3062,9 +3061,8 @@ fn ordered_entry(r: &Request<'_>, m: &mut Meter) -> Result<Arc<Specialized>, Err
     order_specialized(specialized, m).map(Arc::new)
 }
 
-/// The specialized entry `specialized` with its lockstep pairs found ([`lockstep::find`]), its
-/// work weighing [`weights::LOCKSTEP`], and then a block's last store that begins a run of four
-/// word stores in the successor its branch takes moved to both successors
+/// The specialized entry `specialized` with a block's last store that begins a run of four word
+/// stores in the successor its branch takes moved to both successors
 /// (`lower::access::quad::sink`), its work weighing [`weights::REST`] whoever asks: a partition
 /// check's order and a compile's charge it alike, so a compile that finds the check's order kept
 /// is charged what its own would cost.
@@ -3075,7 +3073,6 @@ fn order_specialized(specialized: Specialized, m: &mut Meter) -> Result<Speciali
         spec,
         before,
     } = specialized;
-    let spec = m.weighted(weights::LOCKSTEP, |m| lockstep::find(spec, m))?;
     let spec = m.weighted(weights::REST, |m| crate::lower::access::quad::sink(spec, m))?;
     Ok(Specialized {
         air_hash,

@@ -316,9 +316,6 @@ fn exported_float_notes_are_the_ones_a_compile_records() {
                         Op::Binop { op, fmt, fmf } => float_binop_notes(*op, *fmt, *fmf, p),
                     };
                     let mut want = want.unwrap_or_else(|| panic!("{what}: no exported notes"));
-                    // Every thread stores its result to the same word of `out`, a pair no barrier
-                    // orders: the kernel's accesses take the device's order, on every profile.
-                    want.insert(PrecisionNote::SimdgroupAccessOrder);
                     let a =
                         compile(&bitcode, &k.name, p).unwrap_or_else(|e| panic!("{what}: {e:?}"));
                     let mut got: BTreeSet<PrecisionNote> = a.precision.iter().copied().collect();

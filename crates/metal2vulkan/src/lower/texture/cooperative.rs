@@ -64,7 +64,7 @@ use crate::budget::Meter;
 use crate::error::Error;
 use crate::graph::LoopForest;
 use crate::lower::select::SelectCx;
-use crate::lower::simd::uniform::{Among, Uniformity};
+use crate::lower::simd::uniform::Uniformity;
 use crate::lower::sync::barrier::workgroup_scope;
 
 /// The guard condition of slice write `call` when every invocation may share the write (module
@@ -106,7 +106,7 @@ pub(super) fn guard(
         return Ok(None);
     }
     let loops = LoopForest::compute(&e.cfg, m)?;
-    let u = Uniformity::under_barriers(e, body, Among::Workgroup, &loops, m)?;
+    let u = Uniformity::under_barriers(e, body, &loops, m)?;
     let held = match u.is_uniform(p) {
         true => region_holds(cx, &u, a, call, m),
         false => Ok(false),

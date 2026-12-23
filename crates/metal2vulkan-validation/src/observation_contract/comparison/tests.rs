@@ -113,7 +113,6 @@ fn every_precision_note_has_its_table_row() {
             N::SwizzledOpaqueBlackBorder,
             Allowance::Recorded { holds: true },
         ),
-        (N::SimdgroupAccessOrder, Allowance::Unbounded),
         (N::DeviceLineRasterization, Allowance::Unbounded),
         (N::DeviceFragmentRuns, Allowance::Unbounded),
         (N::DeviceOcclusionCount, Allowance::Recorded { holds: true }),

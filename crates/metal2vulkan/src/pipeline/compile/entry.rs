@@ -193,10 +193,9 @@ impl DeviceProfile {
         (planned, CompileReport::of(&m))
     }
 
-    /// Entry `d` as this profile's compile under `inputs` specializes and orders it: its constants,
-    /// its linked functions, and its lockstep pairs found. It is the compile's own entry, built by
-    /// the same code, so a refusal's location (function, block, instruction) names an instruction
-    /// of it.
+    /// Entry `d` as this profile's compile under `inputs` specializes and orders it, with its
+    /// constants and its linked functions. It is the compile's own entry, built by the same code,
+    /// so a refusal's location (function, block, instruction) names an instruction of it.
     pub fn specialized_entry(
         &self,
         d: &EntryDescriptor<'_>,

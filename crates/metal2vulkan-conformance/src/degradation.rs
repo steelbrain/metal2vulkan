@@ -16,8 +16,6 @@ pub enum Degradation {
     DeviceRoundedResolve,
     /// [`PrecisionNote::DeviceReconvergence`].
     DeviceReconvergence,
-    /// [`PrecisionNote::SimdgroupAccessOrder`].
-    SimdgroupAccessOrder,
     /// [`PrecisionNote::DeviceFilteredMipmaps`].
     DeviceFilteredMipmaps,
     /// [`PrecisionNote::CappedLodBias`].
@@ -193,7 +191,6 @@ impl Degradation {
     pub const ALL: &'static [Degradation] = &[
         Degradation::DeviceRoundedResolve,
         Degradation::DeviceReconvergence,
-        Degradation::SimdgroupAccessOrder,
         Degradation::DeviceFilteredMipmaps,
         Degradation::CappedLodBias,
         Degradation::SnormMinimumKept,
@@ -291,7 +288,6 @@ impl Degradation {
         match self {
             Degradation::DeviceRoundedResolve => PrecisionNote::DeviceRoundedResolve,
             Degradation::DeviceReconvergence => PrecisionNote::DeviceReconvergence,
-            Degradation::SimdgroupAccessOrder => PrecisionNote::SimdgroupAccessOrder,
             Degradation::DeviceFilteredMipmaps => PrecisionNote::DeviceFilteredMipmaps,
             Degradation::CappedLodBias => PrecisionNote::CappedLodBias,
             Degradation::SnormMinimumKept => PrecisionNote::SnormMinimumKept,
@@ -459,7 +455,6 @@ impl Degradation {
             PrecisionNote::CompressedTexelDecode => Degradation::CompressedTexelDecode,
             PrecisionNote::SharedExponentKept => Degradation::SharedExponentKept,
             PrecisionNote::DeviceReconvergence => Degradation::DeviceReconvergence,
-            PrecisionNote::SimdgroupAccessOrder => Degradation::SimdgroupAccessOrder,
             PrecisionNote::DeviceLineRasterization => Degradation::DeviceLineRasterization,
             PrecisionNote::DeviceFragmentRuns => Degradation::DeviceFragmentRuns,
             PrecisionNote::DeviceOcclusionCount => Degradation::DeviceOcclusionCount,

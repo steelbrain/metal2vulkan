@@ -1157,14 +1157,11 @@ fn the_lockstep_cases_declare_the_reconvergence_note() {
     }
 }
 
-/// **The lockstep cases compare no raced word.** Both kernels hold a pair only lockstep orders, so
-/// the runtime's pipeline of each carries `SimdgroupAccessOrder`, which its side announces, and the
-/// words the race decides are not recorded: whatever they are, the case is that notice's,
-/// announced. What no order changes still compares: a byte the divergent loop does not write, moved,
-/// is divergent.
+/// **The lockstep cases compare no raced word.** The words the race decides are not recorded:
+/// whatever they are, the case is exact. What no order changes still compares: a byte the divergent
+/// loop does not write, moved, is divergent.
 #[test]
 fn the_lockstep_cases_compare_no_raced_word() {
-    let code = Degradation::SimdgroupAccessOrder.code();
     for case in crate::cases::simdgroup_lockstep::all() {
         let recording = crate::recording::read(case.name())
             .unwrap_or_else(|why| panic!("{}: {why}", case.name()));
@@ -1173,22 +1170,15 @@ fn the_lockstep_cases_compare_no_raced_word() {
         if case.name() == "simdgroup-lockstep-until" {
             raced[256..].copy_from_slice(&words(&[3; 64]));
         }
-        let mut side = StubSide::new(raced).announcing(&[Degradation::SimdgroupAccessOrder]);
+        let mut side = StubSide::new(raced);
         let replayed = replay_against(case.as_ref(), &mut side, &recording).unwrap();
-        let Verdict::Announced { fields } = &replayed.verdict else {
-            panic!("{}: not announced: {}", case.name(), replayed.verdict);
-        };
-        assert!(
-            fields.iter().any(|field| field.contains(code)),
-            "{}: {fields:?}",
-            case.name()
-        );
+        assert_eq!(replayed.verdict, Verdict::Exact, "{}", case.name());
     }
     let divergent_loop = crate::cases::simdgroup_lockstep::divergent_loop();
     let recording = crate::recording::read(divergent_loop.name()).unwrap();
     let mut moved = lockstep_untouched();
     moved[256] ^= 1;
-    let mut side = StubSide::new(moved).announcing(&[Degradation::SimdgroupAccessOrder]);
+    let mut side = StubSide::new(moved);
     let replayed = replay_against(&divergent_loop, &mut side, &recording).unwrap();
     assert!(
         matches!(replayed.verdict, Verdict::Divergent { .. }),

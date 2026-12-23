@@ -145,15 +145,6 @@ impl Case for SparseReadThrough {
         MetalSource::Run
     }
 
-    fn allowances(&self) -> Vec<crate::allowance::Allowance> {
-        // One declaration, which loosens no value: the kernel writes `out[5 * i + k]` for five
-        // `k`, stores the translator does not find disjoint between two threads of one
-        // SIMD-group, so the runtime's pipeline notes SIMD-group access pairs on every device
-        // (`crate::replay::simdgroup_access_order_notice`; measured through the rt side on
-        // lavapipe). Each thread writes slots of its own, so the note moves no value.
-        vec![crate::replay::simdgroup_access_order_notice()]
-    }
-
     fn shaders(&self) -> Result<Vec<ShaderRef>, String> {
         let fixture = Fixture {
             name: FIXTURE,

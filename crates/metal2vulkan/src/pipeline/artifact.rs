@@ -1882,22 +1882,6 @@ pub enum PrecisionNote {
     /// device's own answer, which Metal leaves undefined there; a threadgroup barrier's or a
     /// uniform block's operation is not, and validation does not separate the two.
     DeviceReconvergence,
-    /// The kernel holds two accesses of threadgroup or device memory, at least one a write, that
-    /// different threads of one SIMD-group may make to the same bytes between two barriers, and
-    /// no barrier or atomic orders them: Metal's answer there comes from Apple's GPUs running a
-    /// SIMD-group's 32 threads in lockstep, each instruction completing for every active thread
-    /// before the next starts, so such a pair runs in program order there (a lane reads the slot
-    /// another lane of its SIMD-group wrote one instruction earlier). The Metal Shading Language
-    /// orders threads' memory accesses only through barriers and atomics and calls such a pair a
-    /// data race. Under the identity domains (`metal2vulkan-runtime`) the module keeps the pair as
-    /// the AIR states it, so the device runs the threads in its own order between barriers, and the
-    /// values the pair reads and leaves may be other than Metal's. Static per kernel, from the
-    /// AIR's structure alone: recorded on every device for a kernel in which the translator finds
-    /// such a pair.
-    ///
-    /// Validation derives no tolerance from it: a difference is noted, the device's own answer,
-    /// which the note explains.
-    SimdgroupAccessOrder,
     /// The render pipeline draws into a single-sampled color attachment of a signed normalized
     /// format (`R8Snorm`, `RG8Snorm`, `RGBA8Snorm`, `R16Snorm`, `RG16Snorm`, `RGBA16Snorm`).
     /// Metal's pass, once it draws, writes each 32 by 32 tile a draw reaches back through its
@@ -2441,7 +2425,6 @@ impl PrecisionNote {
             PrecisionNote::NativeLogicOperation => "metal2vulkan-degrade-native-logic-operation",
             PrecisionNote::CappedLodBias => "metal2vulkan-degrade-capped-lod-bias",
             PrecisionNote::DeviceReconvergence => "metal2vulkan-degrade-device-reconvergence",
-            PrecisionNote::SimdgroupAccessOrder => "metal2vulkan-degrade-simdgroup-access-order",
             PrecisionNote::SnormMinimumKept => "metal2vulkan-degrade-snorm-minimum-kept",
             PrecisionNote::DeviceDepthBias => "metal2vulkan-degrade-device-depth-bias",
             PrecisionNote::DepthDenormals => "metal2vulkan-degrade-depth-denormals",

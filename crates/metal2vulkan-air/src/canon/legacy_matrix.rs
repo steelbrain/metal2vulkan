@@ -10,8 +10,8 @@
 //! swapped. `expand` rewrites each AIR 2.7 call whose transpose flag SCCP made a constant into
 //! the AIR 2.8 call, building the vectors as the AIR 2.8 front end does (`insertelement` of `E`
 //! into a constant vector, a `shufflevector` swapping the origin's lanes; a constant where `E` or
-//! the origin is one), and retypes its declaration, so the lowering, memory provenance and the
-//! lockstep facts read one form. A declaration with a call whose flag is no constant keeps every
+//! the origin is one), and retypes its declaration, so the lowering and memory provenance read
+//! one form. A declaration with a call whose flag is no constant keeps every
 //! call in the AIR 2.7 form, which lowering refuses.
 
 use std::collections::{BTreeMap, BTreeSet};

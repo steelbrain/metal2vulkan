@@ -383,8 +383,8 @@ pub fn typed_module_linked_with(
 }
 
 /// Entry `entry` of `bitcode` as a compile specializes it before selection: its function
-/// constants `consts`, its visible-function references resolved against the `linked` functions, and
-/// its lockstep pairs found. It is the compile's own entry, built by the same code, so a refusal's
+/// constants `consts` and its visible-function references resolved against the `linked` functions.
+/// It is the compile's own entry, built by the same code, so a refusal's
 /// location (function, block, instruction) names an instruction of it.
 pub fn specialized_entry(
     bitcode: &[u8],

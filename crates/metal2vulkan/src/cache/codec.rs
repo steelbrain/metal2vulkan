@@ -1388,7 +1388,6 @@ codec_enum! {
         SharedExponentKept,
         DeviceRoundedResolve,
         SwizzledOpaqueBlackBorder,
-        SimdgroupAccessOrder,
         DeviceLineRasterization,
         DeviceFragmentRuns,
         DeviceOcclusionCount,

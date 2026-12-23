@@ -1,24 +1,17 @@
-//! Lockstep made explicit.
+//! Kernels whose threads share threadgroup and device memory between barriers.
 //!
-//! Apple GPUs run a simdgroup's 32 threads in lockstep, so a kernel may let one thread read a
-//! threadgroup word another thread of its simdgroup overwrites one instruction later, with no
-//! barrier between them, and still read the old word. Vulkan orders nothing there: lavapipe runs
-//! a workgroup in chunks of invocations, each up to the next barrier, and the CPU interpreter
+//! Vulkan and documented Metal order nothing between the threads of a simdgroup there: lavapipe
+//! runs a workgroup in chunks of invocations, each up to the next barrier, and the CPU interpreter
 //! models that schedule with 8-lane subgroups that each run to their next barrier
-//! (`SubgroupSize::W8`), in both orders. The translation inserts no barrier for such a pair: the
-//! lockstep pass (`lower::simd::lockstep`) only finds one, and the module records
-//! `PrecisionNote::SimdgroupAccessOrder`, so the pair runs in the device's order.
+//! (`SubgroupSize::W8`), in both orders. The translation adds no barrier.
 //!
-//! Accesses the IR proves disjoint between the threads of a simdgroup (each thread's own word,
-//! two objects, two constant words, words further apart than a simdgroup spans, words a loop
-//! counter's bounds keep apart, each thread's own word of whichever row an iteration picks, a
-//! counter stepping by more than its threads' starts differ, a tree reduction's halves under
-//! its guard (also where the guard tests the index widened once), a guarded word below the bytes the others touch, a tile's rows further apart than
-//! its columns span and its blocks further apart than its rows) form no pair, and neither do
-//! stores of one value every thread stores alike nor accesses one thread of a simdgroup at most
-//! runs (`if (t == 0)`): each kernel below reads what lockstep reads under every schedule, and
-//! the long barrier-free kernels bound the pass's ledger and work. No GPU is used; `llvm-as` assembles the kernels and a missing tool skips
-//! visibly.
+//! The threads of each kernel here touch disjoint bytes, or bytes every order leaves alike: each
+//! thread's own word, two objects, two constant words, words further apart than a simdgroup spans,
+//! words a loop counter's bounds keep apart, a tree reduction's halves under its guard, a guarded
+//! word below the bytes the others touch, stores of one value every thread stores alike, and
+//! accesses one thread at most runs (`if (t == 0)`). So each reads the same under every schedule.
+//! Long barrier-free kernels bound the compile's ledger and work. No GPU is used; `llvm-as`
+//! assembles the kernels and a missing tool skips visibly.
 
 use std::collections::BTreeMap;
 
@@ -78,7 +71,7 @@ fn assemble(name: &str, body: &str) -> Option<Vec<u8>> {
 
 /// Module `text` (kernel `name`) assembled.
 fn assemble_text(name: &str, text: &str) -> Option<Vec<u8>> {
-    let scratch = Scratch::new(&format!("m2v-lockstep-{name}"));
+    let scratch = Scratch::new(&format!("m2v-order-{name}"));
     let dir = scratch.path();
     let path = dir.join("kernel.ll");
     std::fs::write(&path, text).expect("write");
@@ -95,7 +88,7 @@ fn assemble_text(name: &str, text: &str) -> Option<Vec<u8>> {
 
 /// Each thread reads and rewrites its own word between barriers, reads two constant words of a
 /// second object and writes a third, and moves the word of thread `t ^ 8` of a third object into
-/// its own word: no two threads touch one byte in one interval, so nothing is inserted.
+/// its own word: no two threads touch one byte in one interval.
 /// `out[t] = t + 1 + 7 + (t ^ 8)`.
 const DISJOINT: &str = r#"
 define void @disjoint(ptr addrspace(1) %0, i32 %1, i32 %sg) #0 {
@@ -141,7 +134,7 @@ go:
 /// constant to the thread's index, which cannot wrap: a threadgroup has at most 1024 threads),
 /// then reads word `t + 64` and overwrites word `t`: two threads of a simdgroup are at most 31
 /// words apart, so they never touch one word. Every thread then stores 7 to one word, twice, and
-/// reads it back: whichever thread's store lands last, the word holds 7. Nothing is inserted.
+/// reads it back: whichever thread's store lands last, the word holds 7.
 /// `out[t] = t + 64 + 7`.
 const OFFSETS: &str = r#"
 define void @offsets(ptr addrspace(1) %0, i32 %1, i32 %sg) #0 {
@@ -169,7 +162,7 @@ define void @offsets(ptr addrspace(1) %0, i32 %1, i32 %sg) #0 {
 
 /// Thread `t` stores `t + 1` to word `t`; after a barrier, a counted loop reads words 0 to 2
 /// (the counter's exit bound keeps them there) and thread `t` then writes word `t + 64`: the
-/// bytes the loop may read lie before any the write may touch, so nothing is inserted.
+/// bytes the loop may read lie before any the write may touch.
 /// `out[t] = 1 + 2 + 3`.
 const FIELDS: &str = r#"
 define void @fields(ptr addrspace(1) %0, i32 %1, i32 %sg) #0 {
@@ -206,7 +199,7 @@ done:
 
 /// Each of four iterations writes thread `t`'s word `t & 31` of row `i` (through a loop that
 /// starts at that word and steps by 32 while below 0, so it never repeats): across iterations
-/// the row changes, but the offset into it stays each thread's own, so nothing is inserted.
+/// the row changes, but the offset into it stays each thread's own.
 /// `out[t] = t + 3`.
 const ROWS: &str = r#"
 define void @rows(ptr addrspace(1) %0, i32 %1, i32 %sg) #0 {
@@ -246,8 +239,8 @@ end:
 
 /// Thread `t` writes words `t`, `t + 32`, `t + 64`, and `t + 96` in a loop stepping by 32 from
 /// `t`: every value the counter takes is its start plus a multiple of 32, and two threads of a
-/// simdgroup start fewer than 32 apart, so at whatever iterations they never write one word and
-/// nothing is inserted. `out[t] = t + 96`.
+/// simdgroup start fewer than 32 apart, so at whatever iterations they never write one word.
+/// `out[t] = t + 96`.
 const STRIDED: &str = r#"
 define void @strided(ptr addrspace(1) %0, i32 %1, i32 %sg) #0 {
   %3 = zext i32 %1 to i64
@@ -332,8 +325,8 @@ done:
 "#;
 
 /// A tree reduction with a barrier per step: under `h > t`, thread `t` adds word `t + h` into
-/// word `t`. The words written lie below `h` and the words read at or above it, so no pair
-/// within a step meets and nothing is inserted. `out[t] = 0 + 1 + ... + 31`.
+/// word `t`. The words written lie below `h` and the words read at or above it, so no two
+/// threads meet within a step. `out[t] = 0 + 1 + ... + 31`.
 const GUARD: &str = r#"
 define void @guard(ptr addrspace(1) %0, i32 %1, i32 %sg) #0 {
   %3 = zext i32 %1 to i64
@@ -413,7 +406,7 @@ done:
 "#;
 
 /// Each thread stores to its own word of `out`, reads it back and overwrites it, with no barrier:
-/// no two threads touch one byte, so the device pass inserts nothing. `out[t] = t + 1`.
+/// no two threads touch one byte. `out[t] = t + 1`.
 const DEVICE_OWN: &str = r#"
 define void @device_own(ptr addrspace(1) %0, i32 %1, i32 %sg) #0 {
   %3 = zext i32 %1 to i64
@@ -427,8 +420,7 @@ define void @device_own(ptr addrspace(1) %0, i32 %1, i32 %sg) #0 {
 "#;
 
 /// Thread 0 alone walks a chain through device memory, `out[k + 1] = out[k] + 1` for `k` in
-/// `0..4`, behind `if (t == 0)`: one thread of a simdgroup at most runs the accesses, so no two
-/// threads of one meet there, and the device pass inserts nothing. `out[t] = t` up to 4.
+/// `0..4`, behind `if (t == 0)`: one thread at most runs the accesses. `out[t] = t` up to 4.
 const DEVICE_LONE: &str = r#"
 define void @device_lone(ptr addrspace(1) %0, i32 %1, i32 %sg) #0 {
   %3 = icmp eq i32 %1, 0
@@ -457,9 +449,8 @@ done:
 
 /// A store loop over a word two threads of a simdgroup share: threads `2k` and `2k + 1` store
 /// `4k + i` to word `k` in each of four iterations of a loop every thread runs alike, at one
-/// address through the loop (`t >> 1`, which the analysis cannot tell apart between threads). Each
-/// thread's last store is the last to its word whatever order the threads' iterations take, as
-/// under lockstep, so the store against itself in a later iteration takes no barrier.
+/// address through the loop (`t >> 1`). Each thread's last store is the last to its word whatever
+/// order the threads' iterations take.
 /// `out[k] = 4k + 3` for `k < 16`.
 const DEVICE_SHARED_SLOT: &str = r#"
 define void @device_shared_slot(ptr addrspace(1) %0, i32 %1, i32 %sg) #0 {
@@ -529,8 +520,8 @@ fn run_shape(plan: &Plan, m: &TypedModule, local: [u32; 3], lanes: SubgroupSize)
     outs.swap_remove(0)
 }
 
-/// Kernel `name` planned on `profile`, run at each width in `lanes` with `threads` threads, read
-/// as lockstep reads (`expect`). Returns the plan.
+/// Kernel `name` planned on `profile`, run at each width in `lanes` with `threads` threads, each
+/// word `expect`'s. Returns the plan.
 fn check(
     name: &str,
     body: &str,
@@ -593,10 +584,8 @@ fn bounded_rowed_strided_and_guarded_accesses_take_no_barrier() {
 }
 
 /// A guarded store and the stores after it in its barrier interval, apart only by the bytes
-/// the guard leaves the guarded one ([`GUARDED_TILE`]): no barrier, so no cross-lane class and
-/// no pinned subgroup (the simdgroup index alone puts the kernel on the linear tier), on the
-/// Iris profile (whose tangle barriers would pin 32 lanes) and on lavapipe (whose simdgroups
-/// would be emulated).
+/// the guard leaves the guarded one ([`GUARDED_TILE`]): no cross-lane class and no pinned
+/// subgroup (the simdgroup index alone puts the kernel on the linear tier).
 #[test]
 fn a_guarded_access_apart_by_its_bytes_takes_no_barrier() {
     let expect = |t: u32| 100 + t / 8 + t;
@@ -634,8 +623,7 @@ fn a_threads_own_device_word_takes_no_barrier() {
 }
 
 /// The profiles the one-thread guard is checked on: emulated simdgroups (lavapipe's 8-lane
-/// subgroups, the floor), the tangle barrier (the RTX 5080's maximal reconvergence), and MoltenVK's
-/// 32-lane subgroups.
+/// subgroups, the floor), maximal reconvergence (the RTX 5080), and MoltenVK's 32-lane subgroups.
 const LONE_PROFILES: [&str; 4] = [
     "lavapipe",
     "runtime-floor",
@@ -653,9 +641,7 @@ fn lanes_of(profile_name: &str) -> &'static [SubgroupSize] {
 }
 
 /// Accesses one thread of a simdgroup at most runs take no barrier: behind `if (t == 0)` thread 0
-/// alone walks its chain, so the kernel keeps no simd class and the `NoSubgroup` tier, where a
-/// simdgroup barrier would have raised its class (on the RTX 5080, a pinned 32-lane subgroup whose
-/// dispatch of fewer threads is a partial simdgroup).
+/// alone walks its chain, so the kernel keeps no simd class and the `NoSubgroup` tier.
 #[test]
 fn accesses_one_thread_of_a_simdgroup_runs_take_no_barrier() {
     let chain = |t: u32| if t <= 4 { t } else { 0 };
@@ -676,11 +662,10 @@ fn accesses_one_thread_of_a_simdgroup_runs_take_no_barrier() {
 
 /// The owned fixture `rfs_agx_yield`'s `agx_yield_lookback`, the runtime lanes' busy kernel:
 /// its ticket, spin and publish run behind `if (lid == 0)` and use no simdgroup operation, so
-/// it takes no lockstep barrier and the `NoSubgroup` tier on every profile here, and a dispatch
-/// of one thread runs no emulated simdgroups (the first-use lane on the RTX 3080 saw it announce
-/// `EmulatedSimdgroups` when a tangle barrier pinned it 32 lanes wide).
+/// it takes the `NoSubgroup` tier on every profile here, and a dispatch of one thread runs no
+/// emulated simdgroups.
 #[test]
-fn the_busy_kernel_takes_no_lockstep_barrier() {
+fn the_busy_kernel_takes_no_subgroup() {
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../metal2vulkan-validation/fixtures/public/engine/rfs_agx_yield.ll");
     let bc = match llvm_assemble(&path) {
@@ -701,7 +686,7 @@ fn the_busy_kernel_takes_no_lockstep_barrier() {
 
 /// A store loop at an address each thread keeps through the loop, run alike by every thread of the
 /// simdgroup, takes no barrier between its iterations, even where two threads share the word:
-/// every schedule leaves a thread's last store there, as lockstep does.
+/// every schedule leaves a thread's last store there.
 #[test]
 fn a_store_loop_at_one_address_takes_no_barrier() {
     let last = |t: u32| if t < 16 { 4 * t + 3 } else { 0 };
@@ -724,7 +709,7 @@ fn a_store_loop_at_one_address_takes_no_barrier() {
 /// Kernel `grow(device float *data [[buffer(0)]], device ulong *args [[buffer(1)]], device uint
 /// *idx [[buffer(2)]], uint t [[thread_position_in_grid]])`, a module of its own: `steps` steps,
 /// each a branch on one of `accs` live accumulators whose arm stores a device word and loads the
-/// next (a lockstep pair in divergent flow, in no loop and behind no barrier), through a pointer
+/// next (in divergent flow, in no loop and behind no barrier), through a pointer
 /// the arm loads from `args` where `pointers`, then every accumulator updated. Three blocks a
 /// step, every one reaching every later one on barrier-free paths.
 fn barrier_free_steps(steps: usize, accs: usize, pointers: bool) -> String {
@@ -846,10 +831,8 @@ fn steps_cost(steps: usize, accs: usize, pointers: bool) -> Option<(u64, u64, Re
     Some((m.work(), m.ledger_peak(), compiled))
 }
 
-/// A long barrier-free kernel's lockstep tables grow with its blocks, not with their square: the
-/// pair search keeps one walk's blocks at a time. Four times the steps (and
-/// blocks) takes at most five times the ledger peak; the search that kept every block's list took
-/// sixteen times its share.
+/// A long barrier-free kernel's tables grow with its blocks, not with their square: four times the
+/// steps (and blocks) takes at most five times the ledger peak.
 #[test]
 fn a_long_barrier_free_kernel_s_ledger_grows_with_its_blocks() {
     let Some((_, short, compiled)) = steps_cost(256, 1, false) else {
@@ -867,11 +850,8 @@ fn a_long_barrier_free_kernel_s_ledger_grows_with_its_blocks() {
     );
 }
 
-/// A long barrier-free kernel's lockstep work grows with its blocks, not with their square: the
-/// search ends at the first pair that conflicts. Each written block of `grow` conflicts with every
-/// later one, so trying each reached pair took about fourteen times the whole compilation's work
-/// for four times the steps, and refused 4,096 steps past the work cap; the search takes at most
-/// six times.
+/// A long barrier-free kernel's work grows with its blocks, not with their square: four times the
+/// steps takes at most six times the work.
 #[test]
 fn a_long_barrier_free_kernel_s_work_grows_with_its_blocks() {
     let Some((short, _, compiled)) = steps_cost(1024, 1, false) else {
@@ -891,8 +871,7 @@ fn a_long_barrier_free_kernel_s_work_grows_with_its_blocks() {
 
 /// The authored kernel of 4,096 steps through loaded pointers, 16 accumulators (about 258,000
 /// instructions and 12,000 blocks), compiles inside the standard work and ledger caps, which
-/// stand for the 20 s and 500 MiB ceilings. The search that tried every reached pair
-/// refused it past the work cap, and the one before refused 2,048 steps past the ledger's bound.
+/// stand for the 20 s and 500 MiB ceilings.
 ///
 /// Its work stands for its time: it takes 2.4 s in a release build on the slowest CPU measured,
 /// where the cap stands for about 16 s (`pipeline::compile::weights`), so it counts at most a

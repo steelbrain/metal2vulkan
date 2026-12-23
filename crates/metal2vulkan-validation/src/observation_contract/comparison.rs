@@ -422,7 +422,6 @@ pub fn allowance(note: PrecisionNote) -> Allowance {
         | N::DevicePackConversion
         | N::CappedLodBias
         | N::DeviceReconvergence
-        | N::SimdgroupAccessOrder
         | N::SnormMinimumKept
         | N::DeviceDepthBias
         | N::DepthDenormals

@@ -891,7 +891,6 @@ field	metal2vulkan-air::Entry.intersection_candidates	pub intersection_candidate
 field	metal2vulkan-air::Entry.language	pub language: Option<LanguageVersion>
 field	metal2vulkan-air::Entry.layout	pub layout: DataLayout
 field	metal2vulkan-air::Entry.linked_sampler_groups	pub linked_sampler_groups: Vec<LinkedSamplerGroup>
-field	metal2vulkan-air::Entry.lockstep	pub lockstep: Lockstep
 field	metal2vulkan-air::Entry.module	pub module: Module
 field	metal2vulkan-air::Entry.static_samplers	pub static_samplers: Vec<(GlobalId, SamplerState)>
 field	metal2vulkan-air::Entry.structs	pub structs: Vec<StructInfo>
@@ -911,7 +910,6 @@ field	metal2vulkan-air::LinkedName.specialized	pub specialized: bool
 field	metal2vulkan-air::LinkedSamplerGroup.kept	pub kept: usize
 field	metal2vulkan-air::LinkedSamplerGroup.library	pub library: bool
 field	metal2vulkan-air::LinkedSamplerGroup.states	pub states: Vec<SamplerState>
-field	metal2vulkan-air::Lockstep.unordered	pub unordered: bool
 field	metal2vulkan-air::SpecRequest.call_stack_depth	pub call_stack_depth: u32
 field	metal2vulkan-air::SpecRequest.constants	pub constants: BTreeMap<u32, ConstValue>
 field	metal2vulkan-air::SpecRequest.entry	pub entry: String
@@ -7161,7 +7159,6 @@ struct	metal2vulkan-air::LinkedCode	#[derive(Clone, Debug)] pub struct LinkedCod
 struct	metal2vulkan-air::LinkedModule	#[derive(Clone, Debug)] pub struct LinkedModule
 struct	metal2vulkan-air::LinkedName	#[derive(Clone, Debug)] pub struct LinkedName
 struct	metal2vulkan-air::LinkedSamplerGroup	#[derive(Clone, Debug, PartialEq, Eq)] pub struct LinkedSamplerGroup
-struct	metal2vulkan-air::Lockstep	#[derive(Clone, Debug, Default, PartialEq, Eq)] pub struct Lockstep
 struct	metal2vulkan-air::SpecRequest	#[derive(Clone, Debug, Default, PartialEq, Eq)] pub struct SpecRequest
 struct	metal2vulkan-air::abi::AirAbi	#[derive(Clone, Debug, PartialEq, Eq)] pub struct AirAbi
 struct	metal2vulkan-air::abi::ArgTypeInfo	#[derive(Clone, Debug, Default, PartialEq, Eq, Hash)] pub struct ArgTypeInfo
@@ -9159,7 +9156,6 @@ variant	metal2vulkan-runtime::PrecisionNote::RestrictedDepthUpload	RestrictedDep
 variant	metal2vulkan-runtime::PrecisionNote::RotatedBlendRounding	RotatedBlendRounding
 variant	metal2vulkan-runtime::PrecisionNote::RoundedSampleDepthCopy	RoundedSampleDepthCopy
 variant	metal2vulkan-runtime::PrecisionNote::SharedExponentKept	SharedExponentKept
-variant	metal2vulkan-runtime::PrecisionNote::SimdgroupAccessOrder	SimdgroupAccessOrder
 variant	metal2vulkan-runtime::PrecisionNote::SnormMinimumKept	SnormMinimumKept
 variant	metal2vulkan-runtime::PrecisionNote::SrgbTexelDecode	SrgbTexelDecode
 variant	metal2vulkan-runtime::PrecisionNote::StencilOutputOverlap	StencilOutputOverlap
@@ -10641,7 +10637,6 @@ variant	metal2vulkan::pipeline::PrecisionNote::RestrictedDepthUpload	RestrictedD
 variant	metal2vulkan::pipeline::PrecisionNote::RotatedBlendRounding	RotatedBlendRounding
 variant	metal2vulkan::pipeline::PrecisionNote::RoundedSampleDepthCopy	RoundedSampleDepthCopy
 variant	metal2vulkan::pipeline::PrecisionNote::SharedExponentKept	SharedExponentKept
-variant	metal2vulkan::pipeline::PrecisionNote::SimdgroupAccessOrder	SimdgroupAccessOrder
 variant	metal2vulkan::pipeline::PrecisionNote::SnormMinimumKept	SnormMinimumKept
 variant	metal2vulkan::pipeline::PrecisionNote::SrgbTexelDecode	SrgbTexelDecode
 variant	metal2vulkan::pipeline::PrecisionNote::StencilOutputOverlap	StencilOutputOverlap

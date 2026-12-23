@@ -15,9 +15,8 @@
 //! predecessor, and one of them begins (past its phis and such instructions) with three stores
 //! at `S`'s address plus 4, 8 and 12, `S` moves from the block to the start of both successors,
 //! after their phis. Every path runs the stores it ran, in the same order with every other access,
-//! and the successor that holds the three now holds a quad. It runs on the ordered entry, after
-//! the lockstep pass found its pairs, which it orders none of (`lower::simd::lockstep`), and
-//! before the memory plan, which sees the moved store.
+//! and the successor that holds the three now holds a quad. It runs on the specialized
+//! entry, before the memory plan, which sees the moved store.
 //!
 //! **The store** (`emit`). Where the slot's memory stores 16-byte units (`WordMem::sixteen`: a
 //! descriptor slot's `uvec4` view, which the quad declares, or a device address), each invocation

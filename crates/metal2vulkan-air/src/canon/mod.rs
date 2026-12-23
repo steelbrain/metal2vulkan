@@ -297,9 +297,6 @@ pub struct Entry {
     /// words: `ep` states each as a read-only device `Buffer`, and the interface says the slot
     /// holds a table.
     pub function_tables: BTreeSet<u32>,
-    /// Whether the body holds a pair only a simdgroup's lockstep orders: unset from
-    /// canonicalization; `lower::simd::lockstep` sets it.
-    pub lockstep: Lockstep,
     /// The call stack of the entry's recursion through visible functions: `None` when the entry has
     /// none.
     pub call_stack: Option<CallStack>,
@@ -317,19 +314,6 @@ pub struct Entry {
 pub struct CallStack {
     /// The `maxCallStackDepth` the stacks are sized for, at least 1.
     pub depth: u32,
-}
-
-/// What `lower::simd::lockstep` found in an entry's body.
-///
-/// Apple GPUs run a simdgroup's 32 threads in lockstep, so two conflicting threadgroup or device
-/// accesses of different threads of one simdgroup between two barriers run in program order
-/// there; Vulkan orders nothing between barriers, and documented Metal calls such a pair a data
-/// race. The pass orders no pair: it finds them, and leaves them as the program wrote them.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct Lockstep {
-    /// The kernel holds such a pair: its answer there is the device's order's, which the kernel
-    /// records.
-    pub unordered: bool,
 }
 
 impl Entry {
@@ -936,7 +920,6 @@ pub fn specialize_dynamic(
         function_constants: !abi.function_constants.is_empty(),
         undefined_reads: undefined_reads.into_iter().collect(),
         function_tables,
-        lockstep: Lockstep::default(),
         call_stack,
         unmeasured_speculation,
         module,

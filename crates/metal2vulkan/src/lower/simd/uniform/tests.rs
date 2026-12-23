@@ -36,8 +36,6 @@ fn buffer(index: u32, space: AddrSpace) -> ParamRole {
 struct Types {
     i1: TypeId,
     i32: TypeId,
-    /// `air.simd_sum.u.i32`, a simdgroup reduction.
-    sum: FuncId,
 }
 
 /// A kernel whose body `body` builds, with what `body` returns.
@@ -46,12 +44,7 @@ fn kernel<R>(body: impl FnOnce(&mut FunctionBuilder<'_>, &Types) -> R) -> (Entry
     mb.set_data_layout(DataLayout::parse(AIR_DL).expect("datalayout"));
     let void = mb.void();
     let (i1, i32) = (mb.int(1), mb.int(32));
-    let sum_ty = mb.fn_ty(i32, &[i32]);
-    let types = Types {
-        i1,
-        i32,
-        sum: mb.declare("air.simd_sum.u.i32", sum_ty),
-    };
+    let types = Types { i1, i32 };
     let dev = mb.ptr(AddrSpace::Device);
     let cst = mb.ptr(AddrSpace::Constant);
     let fty = mb.fn_ty(void, &[dev, cst, types.i32, types.i32]);
@@ -81,43 +74,6 @@ fn analyze(
     let mut m = meter();
     let u = Uniformity::of(&e, body, &mut m).expect("uniformity");
     (u, blocks)
-}
-
-/// Whether each value `body` returns is uniform among the threads of one simdgroup, under the
-/// barrier contract.
-fn simdgroup_uniform(
-    body: impl FnOnce(&mut FunctionBuilder<'_>, &Types) -> Vec<Value>,
-) -> Vec<bool> {
-    let (e, values) = kernel(body);
-    let body = e
-        .module
-        .func(e.func)
-        .and_then(|f| f.body.as_ref())
-        .expect("body");
-    let mut m = meter();
-    let loops = LoopForest::compute(&e.cfg, &mut m).expect("loops");
-    let u =
-        Uniformity::under_barriers(&e, body, Among::Simdgroup, &loops, &mut m).expect("uniformity");
-    values
-        .into_iter()
-        .map(|v| u.is_uniform_value(&e, v))
-        .collect()
-}
-
-/// `air.simd_sum.u.i32(v)`.
-fn simd_sum(fb: &mut FunctionBuilder<'_>, t: &Types, v: Value) -> Value {
-    let op = AirIntrinsic::parse("air.simd_sum.u.i32").expect("a simdgroup reduction");
-    fb.push(
-        t.i32,
-        InstKind::Call(Box::new(crate::air::ir::Call {
-            callee: Callee::Air { decl: t.sum, op },
-            args: Box::new([v]),
-            fmf: crate::air::ir::FastMath::NONE,
-            tail: crate::air::ir::TailKind::None,
-            attrs: None,
-            range: None,
-        })),
-    )
 }
 
 fn entry(module: Module, func: FuncId, roles: Vec<ParamRole>) -> Entry {
@@ -168,7 +124,6 @@ fn entry(module: Module, func: FuncId, roles: Vec<ParamRole>) -> Entry {
         function_constants: false,
         undefined_reads: Vec::new(),
         function_tables: Default::default(),
-        lockstep: Default::default(),
         call_stack: None,
         unmeasured_speculation: false,
         module,
@@ -337,70 +292,5 @@ fn loops_are_divergent_exactly_when_their_exit_is() {
             "a branch on the trip count"
         );
         assert!(u.is_uniform(b[5]));
-    }
-}
-
-/// A simdgroup reduction in a block the whole simdgroup runs together gives every thread one
-/// result, whatever its operand; in an arm some threads skip, the threads that skip it hold no
-/// result of it.
-#[test]
-fn a_collective_is_uniform_only_in_a_uniform_block() {
-    let u = simdgroup_uniform(|fb, t| {
-        let (then, join) = (fb.block(), fb.block());
-        let together = simd_sum(fb, t, fb.arg(TID));
-        let zero = fb.module().const_int(t.i32, 0);
-        let first = icmp(fb, t, IntPredicate::Eq, fb.arg(TID), zero);
-        fb.cond_br(first, then, join);
-        fb.switch_to(then);
-        let apart = simd_sum(fb, t, fb.arg(TID));
-        fb.br(join);
-        fb.switch_to(join);
-        fb.ret(None);
-        vec![together, apart]
-    });
-    assert_eq!(u, [true, false]);
-}
-
-/// A simdgroup reduction in a loop every thread of the simdgroup leaves together is uniform; in
-/// one its threads leave after different iterations, each keeps the result of its own last
-/// iteration, so after the loop the threads hold different results.
-#[test]
-fn a_collective_in_a_loop_left_apart_is_divergent() {
-    for (per_thread, together) in [(false, true), (true, false)] {
-        let u = simdgroup_uniform(|fb, t| {
-            let entry = BlockId::new(0);
-            let (header, latch, exit) = (fb.block(), fb.block(), fb.block());
-            let n = if per_thread {
-                fb.arg(TID)
-            } else {
-                load(fb, t.i32, fb.arg(CONSTANT))
-            };
-            let zero = fb.module().const_int(t.i32, 0);
-            let one = fb.module().const_int(t.i32, 1);
-            fb.br(header);
-            fb.switch_to(header);
-            // Provisional ids are handed out in push order: the entry pushed the load (when
-            // there is one) and its branch, so the phi and the increment follow them.
-            let phi = u32::from(!per_thread) + 1;
-            let next_ref = Value::Inst(InstId::new(phi + 1));
-            let i = fb.push(
-                t.i32,
-                InstKind::Phi {
-                    incoming: Box::new([(zero, entry), (next_ref, latch)]),
-                    fmf: crate::air::ir::FastMath::NONE,
-                },
-            );
-            let next = fb.bin(crate::air::ir::BinOp::Add, i, one);
-            assert_eq!(next, next_ref);
-            let sum = simd_sum(fb, t, fb.arg(TID));
-            let more = icmp(fb, t, IntPredicate::Ult, next, n);
-            fb.cond_br(more, latch, exit);
-            fb.switch_to(latch);
-            fb.br(header);
-            fb.switch_to(exit);
-            fb.ret(None);
-            vec![sum]
-        });
-        assert_eq!(u, [together], "a loop left per thread: {per_thread}");
     }
 }

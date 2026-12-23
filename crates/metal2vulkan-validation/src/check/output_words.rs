@@ -14,8 +14,7 @@
 //! kernel's output buffer is so placed, at one `A` with each store's bytes inside `[0, A)`, and the
 //! dispatch's grid has one thread along its other axes, every thread writes only its own `A`
 //! bytes: the words repeat every `A` bytes, each with the facts of the stores that write it.
-//! Otherwise every word takes the union of every store's facts, and in a kernel
-//! [`Family::Unordered`]: another thread may write it.
+//! Otherwise every word takes the union of every store's facts.
 //!
 //! A fragment entry's render target is written by the colour it returns for that attachment
 //! ([`Stores::returned`]): each word of a texel takes the families of the lanes of that colour its
@@ -1713,9 +1712,6 @@ pub fn output_words(case: &AuthoredCase, interface: &AirInterface) -> OutputWord
         };
         joined = Some(joined.map_or(store_shape, |held| join_shape(held, store_shape)));
         fed = fed.union(Scan::fed(&store.bytes));
-    }
-    if kernel {
-        fed = fed.with(Family::Unordered);
     }
     if writes.opaque || stores.unrooted_device_write {
         fed = fed.with(Family::Unknown);
