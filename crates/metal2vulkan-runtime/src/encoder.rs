@@ -357,7 +357,7 @@ pub struct ComputeCommandEncoder {
 /// images of their own that live, each dispatch looks at again where a fact says it may matter.
 #[derive(Default)]
 struct DispatchFacts {
-    /// The bound buffers are aligned as the state's kernels take them.
+    /// The bound buffers are aligned as the state's kernels take them, and none moved since.
     aligned: bool,
     /// The module whose kernel the facts below are of, while they hold.
     module: Option<Module>,
@@ -367,7 +367,8 @@ struct DispatchFacts {
     /// texture over one, bound or declared, or through an address outside the dispatch's
     /// resources.
     host: bool,
-    /// The buffer slots whose offset moved since the facts were found, bit `i` slot `i`.
+    /// The buffer slots whose offset moved since the facts were found, bit `i` slot `i`: with
+    /// [`aligned`](Self::aligned) unset, all that changed since.
     moved: u32,
     /// The buffer slots bound where the state's own module does not take them, which its variant
     /// does (`LoweringInputs::word_bound_buffers`, `LoweringInputs::storage_constant_buffers`), bit
@@ -407,6 +408,24 @@ struct DispatchFacts {
     /// state and the argument tables as they are: a sampler, a `set_bytes` copy or a stride set
     /// since, which change none of the facts above, clears it alone.
     filled: bool,
+}
+
+impl DispatchFacts {
+    /// At a dispatch that finds [`aligned`](Self::aligned) unset: takes the slots of `slots` that
+    /// moved since the facts were found, and whether the facts hold, `aligned` set again: where some
+    /// moved and nothing else changed, and the state's own module, of `interface`, took each before
+    /// and it and the content that runs take each now. Any other move may change the variant that
+    /// runs.
+    fn take_moved(&mut self, slots: &[Slot], interface: &Interface, bases: Bases) -> bool {
+        let moved = self.moved;
+        self.moved = 0;
+        let off = |interface: &Interface| moved_off_place(slots, interface, bases, moved);
+        self.aligned = moved != 0
+            && moved & self.off_place == 0
+            && !off(interface)
+            && !(self.variant.as_ref()).is_some_and(|ran| off(&ran.whole.interface));
+        self.aligned
+    }
 }
 
 /// Which of its state's modules a dispatch runs.
@@ -625,7 +644,11 @@ impl ComputeCommandEncoder {
     /// The buffer of slot `slot` moved to another offset: the next dispatch looks at the slot's
     /// alignment again and fills its parameters.
     fn moved(&mut self, slot: usize) {
-        self.facts.moved |= 1 << slot;
+        // Where a change since makes the next dispatch find its facts again, it looks at every slot.
+        if self.facts.aligned || self.facts.moved != 0 {
+            self.facts.moved |= 1 << slot;
+        }
+        self.facts.aligned = false;
         self.facts.filled = false;
     }
 
@@ -901,6 +924,7 @@ impl ComputeCommandEncoder {
         let held = self.facts.chroma;
         if self.xr_srgb_state(held.srgb(0), &variant.whole.interface) != held.kinds.state(0) {
             self.facts.aligned = false;
+            self.facts.moved = 0;
         }
     }
 
@@ -1470,26 +1494,18 @@ impl ComputeCommandEncoder {
             kinds = Kinds::reached(&self.core.counters, reads, writes);
             if !kinds.reads_under(self.facts.chroma.kinds) {
                 self.facts.aligned = false;
-            }
-        }
-        // A buffer moved from an offset the state's kernels take to another they take changes none
-        // of the facts; any other move may change the variant that runs.
-        let moved = self.facts.moved;
-        if moved != 0 {
-            self.facts.moved = 0;
-            let bases = self.core.bases;
-            let off = |interface: &Interface| moved_off_place(&self.slots, interface, bases, moved);
-            if moved & self.facts.off_place != 0
-                || off(interface)
-                || (self.facts.variant.as_ref()).is_some_and(|ran| off(&ran.whole.interface))
-            {
-                self.facts.aligned = false;
+                self.facts.moved = 0;
             }
         }
         // Every module of a state is the same function, with the same arguments and alignments,
         // so the whole module answers this check and the next, once after each change; a buffer
-        // bound at a multiple of 4 below its argument's alignment is the variant's below.
-        if !self.facts.aligned {
+        // bound at a multiple of 4 below its argument's alignment is the variant's below. Where
+        // buffers moved to another offset alone, the facts may hold as they are.
+        if !self.facts.aligned
+            && !self
+                .facts
+                .take_moved(&self.slots, interface, self.core.bases)
+        {
             if let Some(facts) = facts_without_textures(&self.core, &self.slots, state)? {
                 self.facts = facts;
             }
@@ -2786,9 +2802,10 @@ impl ComputeCommandEncoder {
     }
 
     /// Whether the encoder holds the facts its last dispatch found for its next one: it does where
-    /// each setter since set the value it replaced, which `tests::push_window` reads.
+    /// each setter since set the value it replaced or moved a bound buffer's offset, whose slots the
+    /// next dispatch looks at, which `tests::push_window` reads.
     pub(crate) fn facts_held(&self) -> bool {
-        self.facts.aligned
+        self.facts.aligned || self.facts.moved != 0
     }
 
     /// Whether the encoder's next dispatch may take its last one's pipeline with no look at the
