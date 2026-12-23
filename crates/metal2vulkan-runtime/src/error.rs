@@ -3432,19 +3432,18 @@ pub enum Limit {
     /// An import of a handle the device does not take
     /// (`Device::import_dma_buf` and `Device::import_dma_bufs` on Unix,
     /// [`Device::import_host_memory`](crate::Device::import_host_memory), and
-    /// `Device::import_d3d11_surface` on Windows): it does not list the handle's extensions (`VK_KHR_external_memory_fd` and
-    /// `VK_EXT_external_memory_dma_buf` for a dma-buf, `VK_EXT_external_memory_host` for host
-    /// memory, `VK_KHR_external_memory_win32` for a Direct3D 11 texture), or its buffers do not
-    /// import the handle (`vkGetPhysicalDeviceExternalBufferProperties`); for a Direct3D 11
-    /// texture, its optimal images of the plane's formats import the handle with no usage the
-    /// plane's view format holds, or not with all of them
-    /// (`vkGetPhysicalDeviceImageFormatProperties2`). For several dma-bufs, also where
-    /// the device does not bind them into one sparse buffer: it lacks `sparseBinding`, its queue
-    /// family binds no sparse memory, its sparse buffers import no dma-buf or only dedicated, or
-    /// such a buffer does not take every host-visible, host-coherent type a plain one takes
-    /// (`Device::dma_buf_granule`, on Unix, is `None`). Metal's
-    /// counterpart, `newBufferWithBytesNoCopy:length:options:deallocator:`, takes any page-aligned
-    /// memory.
+    /// `Device::import_d3d11_surface` on Windows): it does not list the handle's extensions
+    /// (`VK_KHR_external_memory_fd` and `VK_EXT_external_memory_dma_buf` for a dma-buf,
+    /// `VK_EXT_external_memory_host` for host memory, `VK_KHR_external_memory_win32` for a Direct3D
+    /// 11 texture), or its buffers do not import the handle
+    /// (`vkGetPhysicalDeviceExternalBufferProperties`); for a Direct3D 11 texture, its optimal
+    /// images of the plane's formats import the handle with no usage the plane's view format holds,
+    /// or not with all of them (`vkGetPhysicalDeviceImageFormatProperties2`). For several dma-bufs,
+    /// also where the device does not bind them into one sparse buffer: it lacks `sparseBinding`,
+    /// its queue family binds no sparse memory, its sparse buffers import no dma-buf or only
+    /// dedicated, or such a buffer does not take every host-visible, host-coherent type a plain one
+    /// takes (`Device::dma_buf_granule`, on Unix, is `None`). Metal's counterpart,
+    /// `newBufferWithBytesNoCopy:length:options:deallocator:`, takes any page-aligned memory.
     ///
     /// Basis: device (the device's extensions, features, queue family and external buffer
     /// properties).

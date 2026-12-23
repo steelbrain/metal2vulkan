@@ -1474,7 +1474,8 @@ pub(crate) fn fd_types(
 }
 
 /// The memory type of a dma-buf's import into an image, of `listed`, the types both the fd's query
-/// and the image take: the first of `wanted` among them, else the first; `None` where there is none.
+/// and the image take: the first of `wanted` among them, else the first; `None` where there is
+/// none.
 #[cfg(unix)]
 pub(crate) fn image_type(listed: u32, wanted: u32) -> Option<u32> {
     let taken = match listed & wanted {

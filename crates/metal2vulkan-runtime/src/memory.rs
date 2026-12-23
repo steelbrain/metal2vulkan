@@ -905,9 +905,10 @@ impl Block {
     }
 }
 
-/// Notes an imported or exported block's allocation of its own among the device's ranges a shader reaches by device address (`crate::fault::Spans`), until
-/// [`free_own`] frees it. A block of the pool, whose allocation is noted, and a chunk under an
-/// import over several dma-bufs, which has no buffer, are not.
+/// Notes an imported or exported block's allocation of its own among the device's ranges a shader
+/// reaches by device address (`crate::fault::Spans`), until [`free_own`] frees it. A block of the
+/// pool, whose allocation is noted, and a chunk under an import over several dma-bufs, which has no
+/// buffer, are not.
 fn note(core: &Core, memory: &Memory) {
     let kind = match memory.own {
         None => return,
@@ -4894,13 +4895,13 @@ pub(crate) unsafe fn export_surface(
 }
 
 /// Frees an imported or exported block given back: its buffer, then its memory, then runs an
-/// import's release, as the bytes are the consumer's alone again; of an import over several dma-bufs, the sparse
-/// buffer alone, its bind complete ([`bound`]), as a dma-buf's one import's sparse buffer's is, and
-/// of each of its chunks, the memory alone, the last one's release after it. The submissions made
-/// during the `vkFreeMemory` are counted. `freeing`, this free in flight ([`Freeing`]), ends once
-/// the allocation has left the count of those live, which a call at the device's
-/// `maxMemoryAllocationCount` waits for ([`Pool::await_frees`]), and before the release runs, which
-/// may wait for that call's thread.
+/// import's release, as the bytes are the consumer's alone again; of an import over several
+/// dma-bufs, the sparse buffer alone, its bind complete ([`bound`]), as a dma-buf's one import's
+/// sparse buffer's is, and of each of its chunks, the memory alone, the last one's release after
+/// it. The submissions made during the `vkFreeMemory` are counted. `freeing`, this free in flight
+/// ([`Freeing`]), ends once the allocation has left the count of those live, which a call at the
+/// device's `maxMemoryAllocationCount` waits for ([`Pool::await_frees`]), and before the release
+/// runs, which may wait for that call's thread.
 fn free_own(core: &Core, given: Given, freeing: Option<Freeing>) {
     let Given {
         memory,

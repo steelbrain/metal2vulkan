@@ -913,9 +913,9 @@ struct Kept {
 /// stating it; an exported block's goes out by a public call alone:
 /// [`crate::Buffer::gpu_address`] of a buffer whose bytes shaders reach in the block, and a
 /// texture buffer's storage element at an index over such bytes. A surface's block in the copy
-/// form is the surface's own, whose address never goes out. The acquire and release that hand an exported block over in each
-/// submission part that uses it (`crate::handed`) change no byte and are no event. Within a
-/// segment the Shared rules stand.
+/// form is the surface's own, whose address never goes out. The acquire and release that hand an
+/// exported block over in each submission part that uses it (`crate::handed`) change no byte and
+/// are no event. Within a segment the Shared rules stand.
 ///
 /// A heap texture's image or a Managed buffer's device copy placed in a block of the pool writes
 /// its bytes unseen by these events (`crate::memory::Block::unseen_writers`): from its placing

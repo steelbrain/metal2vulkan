@@ -2208,7 +2208,8 @@ impl Building {
     /// signals takes that one's list first, as a resource kept after the signal is kept for the
     /// command that split, and so does one that goes on with the encoder of the one before it
     /// ([`Segment::continues`]); then each resource noted in it, a surface's plane with each living
-    /// plane of the surface (`crate::handed::Noted::keep`). The notes go; none is read past here. A command buffer that noted none pays one length test.
+    /// plane of the surface (`crate::handed::Noted::keep`). The notes go; none is read past here. A
+    /// command buffer that noted none pays one length test.
     fn list_handed(&mut self) {
         let Gpu { segments, kept, .. } = &mut *self.gpu;
         if kept.handed.is_empty() {

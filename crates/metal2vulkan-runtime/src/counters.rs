@@ -5393,8 +5393,9 @@ pub struct Gauges {
     /// Surface plane imports whose memory is not yet freed, each also one of
     /// [`blocks`](Self::blocks): a dma-buf surface's in place
     /// ([`Device::new_exported_surface`](crate::Device::new_exported_surface)), each its own
-    /// dedicated import of the surface's dma-buf, on Unix; and a Direct3D 11 texture's (`Device::import_d3d11_surface`), each its own dedicated
-    /// import of the plane's handle, on Windows.
+    /// dedicated import of the surface's dma-buf, on Unix; and a Direct3D 11 texture's
+    /// (`Device::import_d3d11_surface`), each its own dedicated import of the plane's handle, on
+    /// Windows.
     pub surface_imports: u64,
     /// Textures' own imports of the dma-buf their buffer lies in, not yet freed: each texture over
     /// a buffer in a dma-buf's one import (`Device::import_dma_buf`, on Unix) in place as an

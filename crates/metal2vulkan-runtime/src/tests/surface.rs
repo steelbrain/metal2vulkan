@@ -1612,9 +1612,9 @@ pub(crate) mod on_device {
     }
 
     /// A part that uses one plane of an exported surface in place hands every plane of it over, in
-    /// its one acquire at its head and in its one release at its end: they alias one memory, and "the contents of any other
-    /// resource aliasing the transferred memory are undefined after a release or acquire
-    /// operation" (Vulkan 1.4, section 7.7.6).
+    /// its one acquire at its head and in its one release at its end: they alias one memory, and
+    /// "the contents of any other resource aliasing the transferred memory are undefined after a
+    /// release or acquire operation" (Vulkan 1.4, section 7.7.6).
     #[test]
     fn every_device_hands_an_exported_surface_s_planes_over_together() {
         let _recording = Recording::start();
@@ -2796,10 +2796,10 @@ pub(crate) mod on_device {
     /// `ShaderWrite`, `RenderTarget` and `PixelFormatView` usage, reached through its views alone,
     /// then an `R8Uint` view of the luma, which `fpv_rgbx_write_uint` (the owned fixture
     /// `fpv_rgbx_textures`) writes, texel by texel, from a buffer of values. A blit of the luma
-    /// reads each exactly, in place or in the copy form's image (where the image in place lacks the storage usage,
-    /// `SurfaceCopy::Usage`). Only in place may a device answer otherwise: `Gap::TextureView` of
-    /// `SurfacePixelFormat` at the view, where its image does not list `R8Uint`. Printed: the form
-    /// and the answer.
+    /// reads each exactly, in place or in the copy form's image (where the image in place lacks the
+    /// storage usage, `SurfaceCopy::Usage`). Only in place may a device answer otherwise:
+    /// `Gap::TextureView` of `SurfacePixelFormat` at the view, where its image does not list
+    /// `R8Uint`. Printed: the form and the answer.
     #[test]
     fn every_device_writes_a_surface_plane_through_a_shader_write_uint_view() {
         let ll = fixtures_dir().join("engine/fpv_rgbx_textures.ll");

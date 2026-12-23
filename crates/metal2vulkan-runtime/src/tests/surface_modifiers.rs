@@ -6,10 +6,10 @@
 //! - a dma-buf's `BGRA8Unorm` plane of 64 by 64, rendered and read, asked once for the listed
 //!   modifiers of each count of memory planes, is in place as an image of one of them, the
 //!   driver's choice, which the export names with each of its memory planes, printed (offset and
-//!   row pitch as the driver laid them); a second device of the same physical device stands in for the other API and imports the dma-buf as an
-//!   image of the export's modifier and memory planes: it reads what rt wrote by
-//!   `Texture::replace_region`, and rt reads by `Texture::get_bytes` what it wrote, texel for texel
-//!   both ways;
+//!   row pitch as the driver laid them); a second device of the same physical device stands in for
+//!   the other API and imports the dma-buf as an image of the export's modifier and memory planes:
+//!   it reads what rt wrote by `Texture::replace_region`, and rt reads by `Texture::get_bytes` what
+//!   it wrote, texel for texel both ways;
 //! - modifiers the device does not list leave the surface the form it takes with none, the
 //!   export's modifier `DRM_FORMAT_MOD_LINEAR`;
 //! - modifiers with another handle than a dma-buf, or with two planes, are

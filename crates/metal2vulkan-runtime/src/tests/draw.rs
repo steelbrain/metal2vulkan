@@ -1348,9 +1348,10 @@ pub(crate) mod on_device {
     /// rounds, are printed beside it, with the encoding's per added segment beyond the control's,
     /// and the instructions of a segment's first bind alone, the plane's and the control's (the
     /// plane's first keep in each segment); the commit's per added segment that binds the plane
-    /// is held to `COMMIT_BOUND`: the commit lists each segment's hand-over, under no lock. Where the command buffer
-    /// bound nothing in memory another API shares, its hand-overs cost the commit one length
-    /// test. A device that exports no surface in place says so and measures nothing.
+    /// is held to `COMMIT_BOUND`: the commit lists each segment's hand-over, under no lock. Where
+    /// the command buffer bound nothing in memory another API shares, its hand-overs cost the
+    /// commit one length test. A device that exports no surface in place says so and measures
+    /// nothing.
     #[test]
     #[cfg(m2v_gpu)]
     fn every_gpu_adds_no_locked_instruction_per_segment_s_bind_of_a_plane_in_place() {

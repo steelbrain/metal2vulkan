@@ -35,8 +35,9 @@
 //! without it the test skips visibly.
 //!
 //! What it does not cover: every picture's writer is a second Vulkan device importing the
-//! surface's handle (`writer=other`) or the runtime's own blit into the planes (`writer=rt`). No hardware video decoder writes the surface, so a decoder's own writes into
-//! the memory are not exercised.
+//! surface's handle (`writer=other`) or the runtime's own blit into the planes (`writer=rt`). No
+//! hardware video decoder writes the surface, so a decoder's own writes into the memory are not
+//! exercised.
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
@@ -527,8 +528,9 @@ mod on_device {
     }
 
     /// For each handle the device exports, the 4K 16-bit surface's planes read through a shader and
-    /// through blits, every texel compared exactly (the module docs). Its writers are a second Vulkan device importing the surface
-    /// (`writer=other`) and the runtime's own blit (`writer=rt`), not a hardware video decoder.
+    /// through blits, every texel compared exactly (the module docs). Its writers are a second
+    /// Vulkan device importing the surface (`writer=other`) and the runtime's own blit
+    /// (`writer=rt`), not a hardware video decoder.
     #[test]
     fn every_device_reads_an_exported_4k_16_bit_surface_s_planes_through_a_shader_exactly() {
         let library = match llvm_assemble_text(&module()) {
