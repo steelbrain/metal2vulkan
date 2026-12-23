@@ -1899,8 +1899,7 @@ fn draws(
             RuntimeFact::DeviceAddresses { .. } => {}
             // The draw's base vertex and base instance: under the floor's `shaderDrawParameters`
             // the `BaseVertex` and `BaseInstance` built-ins, which are the draw's own Vulkan
-            // parameters. The push field the translator places without the feature is a push
-            // field the encoder does not fill, refused below.
+            // parameters.
             RuntimeFact::BaseVertexInstance => {}
             // The rasterization sample count (`get_num_samples()`, the mask of a sample index):
             // the `SpecKey::SampleCount` constant, which the state's creation sets to its

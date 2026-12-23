@@ -189,7 +189,6 @@ pub const fn shape(f: PushField) -> FieldShape {
         // Eight samples' positions, two bytes each.
         PushField::SamplePositions => FieldShape::UVec4Array(1),
         // Base vertex, base instance.
-        PushField::BaseVertexInstance => FieldShape::UVec2,
         // The draw's vertices per primitive, and the stencil bit a draw keeps.
         PushField::StencilBit => FieldShape::U32,
         // A constexpr sampler's index in its use's sampler array, the sampled-texture array's
@@ -232,11 +231,9 @@ pub const fn shape(f: PushField) -> FieldShape {
         | PushField::RenderTargetArrayLength
         | PushField::StageInStride(_) => FieldShape::U32,
         // A synthesized tessellation control stage's words: the scale is a `float`'s bits.
-        PushField::TessellationFactorOffset
-        | PushField::TessellationFactorInstanceStride
-        | PushField::TessellationFactorScale
-        | PushField::PatchIndexOffset
-        | PushField::PatchIndexBound => FieldShape::U32,
+        PushField::TessellationFactorInstanceStride | PushField::TessellationFactorScale => {
+            FieldShape::U32
+        }
         // A band's viewport half extent and half width, four `f32`s.
         PushField::LineBand => FieldShape::UVec4Array(1),
         // The floor's tail word, pushed zero.
@@ -941,7 +938,6 @@ mod tests {
         let kinds = |stage: Stage, i: u32| {
             [
                 PushField::DispatchRegion,
-                PushField::BaseVertexInstance,
                 PushField::SlotBindOffset(slot(stage, i)),
                 PushField::SlotGuestBase(slot(stage, i)),
                 PushField::VertexBufferStride(i),

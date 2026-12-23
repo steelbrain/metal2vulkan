@@ -29,9 +29,8 @@
 //!   Metal);
 //! - `PerInstance` with rate 1: `InstanceIndex` (which includes the base instance in both APIs);
 //! - `PerInstance` with rate `n > 1`: `base + (InstanceIndex - base) / n`, the element the
-//!   fixed-function divisor fetches, where `base` is the `BaseInstance` builtin with
-//!   `shaderDrawParameters` and the second lane of `PushField::BaseVertexInstance` without it (the
-//!   `BaseVertexInstance` mechanism). This is Metal's element as MoltenVK relies on it: it maps
+//!   fixed-function divisor fetches, where `base` is the `BaseInstance` builtin, which needs
+//!   `shaderDrawParameters`. This is Metal's element as MoltenVK relies on it: it maps
 //!   Vulkan's divisor to Metal's step rate and the first instance to Metal's base instance
 //!   unchanged while advertising `supportsNonZeroFirstInstance` (not observed on Metal here);
 //! - `Constant`: no element, the attribute's offset alone. Metal fetches the first element
@@ -101,7 +100,7 @@ use crate::spirv::ir::{
     BinOp, ConstBits, Constant, Contraction, ConvOp, GlslOp, IoDir, MemAccess, Type,
 };
 
-use super::plan::{builtin, Shape};
+use super::plan::{builtin, draw_bases_enabled, Shape};
 
 /// How the bytes of a Metal vertex format encode its components (little-endian; the packed
 /// formats are named from the least significant bit).
@@ -337,7 +336,7 @@ pub enum Step {
     PerInstance {
         index: usize,
         rate: u32,
-        base: Option<Base>,
+        base: Option<usize>,
     },
     /// The attribute's offset alone.
     Constant,
@@ -390,15 +389,6 @@ pub enum Stride {
     Push(PushField),
     /// A kernel stage-in layout's fixed one, from the descriptor.
     Static(u32),
-}
-
-/// Where a divided per-instance step reads the base instance.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum Base {
-    /// The `BaseInstance` builtin, stage-IO object `index` (`shaderDrawParameters`).
-    Builtin { index: usize },
-    /// The second lane of `PushField::BaseVertexInstance`.
-    Push,
 }
 
 /// One planned pulled read: a parameter's value, fetched once at entry.
@@ -498,7 +488,11 @@ pub(super) fn select(
     class_match(encoding, form.is_float(), attribute)?;
     decode_notes(cx, encoding, form);
     let s = slot(Stage::Vertex, buffer);
-    let draw_parameters = cx.profile.fields().draw_parameters;
+    let divided = step_function == VertexStepFunction::PerInstance && step_rate > 1;
+    if divided {
+        draw_bases_enabled(cx)?;
+        cx.facts.insert(RuntimeFact::BaseVertexInstance);
+    }
     let sp = &mut cx.families.stage_io;
     let step = match step_function {
         VertexStepFunction::PerVertex => Step::PerVertex {
@@ -523,19 +517,15 @@ pub(super) fn select(
                 Shape::U32,
                 StageBuiltin::InstanceIndex,
             );
-            let base = match (step_rate, draw_parameters) {
-                (1, _) => None,
-                (_, true) => Some(Base::Builtin {
-                    index: builtin(
-                        sp,
-                        crate::spv::BuiltIn::BaseInstance,
-                        IoDir::Input,
-                        Shape::U32,
-                        StageBuiltin::BaseInstance,
-                    ),
-                }),
-                (_, false) => Some(Base::Push),
-            };
+            let base = divided.then(|| {
+                builtin(
+                    sp,
+                    crate::spv::BuiltIn::BaseInstance,
+                    IoDir::Input,
+                    Shape::U32,
+                    StageBuiltin::BaseInstance,
+                )
+            });
             Step::PerInstance {
                 index,
                 rate: step_rate,
@@ -547,16 +537,6 @@ pub(super) fn select(
             return Err(Unsupported::tessellation(TessellationCause::PatchStep).into())
         }
     };
-    if let Step::PerInstance { base: Some(_), .. } = step {
-        cx.facts.insert(RuntimeFact::BaseVertexInstance);
-    }
-    if let Step::PerInstance {
-        base: Some(Base::Push),
-        ..
-    } = step
-    {
-        cx.push.insert(PushField::BaseVertexInstance);
-    }
     if step != Step::Constant {
         cx.push.insert(PushField::VertexBufferStride(buffer));
         cx.facts
@@ -1033,13 +1013,7 @@ pub(super) fn emit(
             base: Some(base),
         } => {
             let instance = load_builtin(cx, fb, index)?;
-            let base = match base {
-                Base::Builtin { index } => load_builtin(cx, fb, index)?,
-                Base::Push => {
-                    let v = cx.push_field(fb, PushField::BaseVertexInstance)?;
-                    fb.composite_extract(v, &[1])?
-                }
-            };
+            let base = load_builtin(cx, fb, base)?;
             Some(divided(fb, instance, base, rate)?)
         }
         Step::Constant => None,

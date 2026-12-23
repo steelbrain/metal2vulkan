@@ -854,12 +854,12 @@ codec_enum! {
         TextureRows { stage },
     }
     PushField {
-        DispatchRegion, BaseVertexInstance,
+        DispatchRegion,
         SlotBindOffset(f0), SlotGuestBase(f0), VertexBufferStride(f0), StageInRegion,
-        TessellationFactorOffset, TessellationFactorInstanceStride, TessellationFactorScale,
+        TessellationFactorInstanceStride, TessellationFactorScale,
         TextureLevels(f0), InstanceCount(f0),
         ViewportCount, RenderTargetArrayLength,
-        PatchIndexOffset, PatchIndexBound, StageInStride(f0),
+        StageInStride(f0),
         TextureIntegerChannels(f0),
         BicubicTexels(f0),
         AlphaTestReference,

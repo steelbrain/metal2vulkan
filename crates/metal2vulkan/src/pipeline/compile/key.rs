@@ -278,7 +278,6 @@ pub fn function_key(
     if inputs.indirect_range {
         h.bytes(b"indirect-range");
     }
-    // Appended only when set.
     // Appended only when set, in its derived `Debug` form (an ordered map of plain enums and
     // integers, a total encoding as `inputs_encoding`'s).
     if !inputs.color_writes.is_empty() {

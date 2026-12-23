@@ -7058,9 +7058,8 @@ cache is answered compile-required on both.
   - a value from the encoder that the function reads and the identity domains do not source ("an
     encoder value the function reads as F", `F` the `PushField`): a descriptor-form slot's residual
     bind offset on a device whose kernels do not bind their buffers, `SlotBindOffset`; a bound
-    instance acceleration structure's `InstanceCount`; the draw's `BaseVertexInstance`; a
-    stage-in stride, `StageInStride`; and the others the translator pushes beside the identity
-    fields: no test yet;
+    instance acceleration structure's `InstanceCount`; a stage-in stride, `StageInStride`; and
+    the others the translator pushes beside the identity fields: no test yet;
   - a buffer argument not reached through its device address ("a buffer argument not reached
     through its device address"): no test yet;
   - a texture argument of a type the identity arrays hold no element of, or whose bound texture's

@@ -212,7 +212,6 @@ fn pulled_attributes_compile_and_state_their_inputs() {
     let Some(bc) = fixture() else { return };
     for stem in PROFILES {
         let p = prof(stem);
-        let draw = p.fields().draw_parameters;
         for rate in [1u32, 3] {
             let what = format!("{stem} rate {rate}");
             let a =
@@ -255,13 +254,8 @@ fn pulled_attributes_compile_and_state_their_inputs() {
                 "{what}"
             );
             assert_eq!(
-                placed(&a, PushField::BaseVertexInstance),
-                divided && !draw,
-                "{what}"
-            );
-            assert_eq!(
                 io.builtins.contains(&StageBuiltin::BaseInstance),
-                divided && draw,
+                divided,
                 "{what}"
             );
             assert!(io.builtins.contains(&StageBuiltin::VertexIndex), "{what}");

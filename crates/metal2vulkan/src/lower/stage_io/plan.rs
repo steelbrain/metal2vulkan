@@ -11,8 +11,8 @@ use crate::air::intrinsics::{AirIntrinsic, InterpolateAt};
 use crate::air::ir::{ArgIdx, Callee, InstKind, Type, TypeId as AirTypeId, Value};
 use crate::device::requirements::{VkExtension, VkFeature, VkLimit, VkProperty};
 use crate::error::{
-    Attachment, Capability, Error, Feature, ImageblockCause, StageIoCause, TessellationCause,
-    Unsupported,
+    Attachment, Capability, Error, Feature, ImageblockCause, LowerFamily, StageIoCause,
+    TessellationCause, Unsupported,
 };
 use crate::lower::arith::legal::{form_on, refuse_bfloat_color, refuse_int64_interface};
 use crate::lower::arith::{FloatFmt, Form, Held};
@@ -895,18 +895,6 @@ pub fn param(cx: &mut SelectCx<'_>, b: &ParamBinding) -> Result<(), Error> {
         {
             return zero_index(cx, b, ty, StageBuiltin::ViewportIndex);
         }
-        // The draw's base vertex and base instance without `shaderDrawParameters`: the lanes of
-        // `PushField::BaseVertexInstance`, which the binder writes for each draw.
-        (ParamRole::Builtin(Builtin::BaseVertex), Stage::Vertex)
-            if !cx.profile.fields().draw_parameters =>
-        {
-            return draw_base(cx, b, ty, DrawBase::Vertex);
-        }
-        (ParamRole::Builtin(Builtin::BaseInstance), Stage::Vertex)
-            if !cx.profile.fields().draw_parameters =>
-        {
-            return draw_base(cx, b, ty, DrawBase::Instance);
-        }
         // Without `fragmentShaderBarycentric` the weights have no form: the device's builtin is
         // the one way to read them.
         (ParamRole::Builtin(Builtin::BarycentricCoord(_)), Stage::Fragment)
@@ -1149,45 +1137,16 @@ fn region_viewport(
     Ok(())
 }
 
-/// Which of the draw's bases a `[[base_vertex]]` or `[[base_instance]]` parameter reads.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum DrawBase {
-    /// The base vertex: lane 0 of `PushField::BaseVertexInstance`.
-    Vertex,
-    /// The base instance: lane 1.
-    Instance,
-}
-
-impl DrawBase {
-    /// The lane of `PushField::BaseVertexInstance` that holds it.
-    pub fn lane(self) -> u32 {
-        match self {
-            DrawBase::Vertex => 0,
-            DrawBase::Instance => 1,
-        }
+/// Check that the profile can declare `BaseVertex` and `BaseInstance`, the draw's bases: the
+/// `DrawParameters` capability needs `shaderDrawParameters`, which the runtime's floor requires.
+pub(crate) fn draw_bases_enabled(cx: &SelectCx<'_>) -> Result<(), Error> {
+    match cx.profile.fields().draw_parameters {
+        true => Ok(()),
+        false => Err(needs(
+            Feature::Lowering(LowerFamily::StageIo),
+            VkFeature::ShaderDrawParameters,
+        )),
     }
-}
-
-/// Plan parameter `b` of AIR type `ty` as the draw's `base`, read from its lane of
-/// `PushField::BaseVertexInstance` (the binder writes the draw's Vulkan base vertex, its first
-/// vertex or vertex offset, and its first instance, and reads an indirect draw's arguments on the
-/// host to do so), into an integer of the parameter's form.
-pub(crate) fn draw_base(
-    cx: &mut SelectCx<'_>,
-    b: &ParamBinding,
-    ty: AirTypeId,
-    base: DrawBase,
-) -> Result<(), Error> {
-    refuse_int64_interface(cx.entry, ty)?;
-    let f = form_on(cx.entry, cx.profile, ty)?;
-    int_scalar(f)?;
-    cx.push.insert(PushField::BaseVertexInstance);
-    cx.facts.insert(RuntimeFact::BaseVertexInstance);
-    cx.families.stage_io.params.push(PlannedParam {
-        param: b.param,
-        source: Source::DrawBase { base, form: f },
-    });
-    Ok(())
 }
 
 /// Whether the entry writes `[[render_target_array_index]]` (a vertex function choosing its
@@ -1681,12 +1640,12 @@ fn input_builtin(
                 None,
             )
         }
-        // With `shaderDrawParameters` (the push lanes otherwise, `draw_base`): Vulkan's
-        // `BaseVertex` is a draw's first vertex without an index buffer and its vertex offset
+        // Vulkan's `BaseVertex` is a draw's first vertex without an index buffer and its vertex offset
         // with one, Metal's `vertexStart` and `baseVertex`, and `BaseInstance` its first
         // instance, Metal's `baseInstance`.
         Bi::BaseVertex if vertex => {
             int_scalar(f)?;
+            draw_bases_enabled(cx)?;
             (
                 B::BaseVertex,
                 Shape::U32,
@@ -1697,6 +1656,7 @@ fn input_builtin(
         }
         Bi::BaseInstance if vertex => {
             int_scalar(f)?;
+            draw_bases_enabled(cx)?;
             (
                 B::BaseInstance,
                 Shape::U32,

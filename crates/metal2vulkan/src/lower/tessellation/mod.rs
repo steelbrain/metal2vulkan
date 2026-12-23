@@ -37,15 +37,12 @@
 //!   the attribute's offset alone, the same for every control point of every patch, as Metal
 //!   fetches it once (measured on an Apple M3 Max: each control point reads element 0). A member no
 //!   instruction reads, and a field Metal marks `air.arg_unused`, is zero and fetches nothing.
-//! - `[[base_instance]]`, on a profile with `shaderDrawParameters`, is a `uint` patch input at
+//! - `[[base_instance]]`, which needs `shaderDrawParameters`, is a `uint` patch input at
 //!   the fixed location `TessellationStage::BASE_INSTANCE_LOCATION`, which the control stage
 //!   writes from the vertex stage's `BaseInstance` (the draw's first instance, which the binder
 //!   draws as Metal's `baseInstance`): an evaluation shader has no `BaseInstance`. Every patch of
 //!   every instance reads the draw's `baseInstance` (measured on an Apple M3 Max, two patches of
-//!   two instances from base instance 3). On a profile without the feature it is the second lane
-//!   of `PushField::BaseVertexInstance`, which the binder writes with the draw's base instance, as
-//!   a vertex function's is there; an indirect draw of patches then needs its arguments on the
-//!   host. A `ushort` parameter holds its low 16 bits.
+//!   two instances from base instance 3). A `ushort` parameter holds its low 16 bits.
 //! - `[[amplification_id]]` is `ViewIndex` and `[[amplification_count]]` the
 //!   `SpecKey::AmplificationCount` constant, as in a vertex function. A multiview pipeline with
 //!   tessellation stages also needs `multiviewTessellationShader`, the pipeline's to require.
@@ -184,13 +181,9 @@ pub enum Source {
     PatchIndex { form: Form },
     /// The instance patch input, into an integer of `form`.
     Instance { form: Form },
-    /// `[[base_instance]]`, the draw's base instance, the base-instance patch input (a profile with
-    /// `shaderDrawParameters`), into an integer of `form`: an evaluation shader has no
+    /// `[[base_instance]]`, the draw's base instance, the base-instance patch input, into an integer of `form`: an evaluation shader has no
     /// `BaseInstance`.
     BaseInstance { form: Form },
-    /// `[[base_instance]]` on a profile without `shaderDrawParameters`: lane 1 of
-    /// `PushField::BaseVertexInstance`, into an integer of `form`.
-    PushedBaseInstance { form: Form },
     /// `ViewIndex`, Metal's `[[amplification_id]]`, into an integer of `form`.
     ViewIndex { form: Form },
     /// `[[amplification_count]]`, the `SpecKey::AmplificationCount` constant.
@@ -673,21 +666,14 @@ pub fn select_param(cx: &mut SelectCx<'_>, b: &ParamBinding) -> Result<(), Error
             eval(cx)?.instance = true;
             Source::Instance { form }
         }
-        // The control stage hands the draw's base instance on where the vertex stage can read
-        // `BaseInstance` (`shaderDrawParameters`); elsewhere the binder writes a draw of patches'
-        // base instance into the push field's second lane (and reads an indirect draw's arguments
-        // on the host to do so).
+        // The control stage hands on the draw's base instance, which the vertex stage reads from
+        // `BaseInstance`.
         ParamRole::Builtin(Builtin::BaseInstance) => {
             refuse_int64_interface(cx.entry, ty)?;
             let form = int_scalar(form_on(cx.entry, cx.profile, ty)?)?;
-            if cx.profile.fields().draw_parameters {
-                eval(cx)?.base_instance = true;
-                Source::BaseInstance { form }
-            } else {
-                cx.push.insert(PushField::BaseVertexInstance);
-                cx.facts.insert(RuntimeFact::BaseVertexInstance);
-                Source::PushedBaseInstance { form }
-            }
+            stage_io::draw_bases_enabled(cx)?;
+            eval(cx)?.base_instance = true;
+            Source::BaseInstance { form }
         }
         ParamRole::Builtin(Builtin::AmplificationId) => {
             refuse_int64_interface(cx.entry, ty)?;
@@ -1010,11 +996,6 @@ pub fn param_value(
         }
         Some(Source::BaseInstance { form }) => {
             let x = load(cx, fb, base_instance)?;
-            ops::mask(fb, form, x)
-        }
-        Some(Source::PushedBaseInstance { form }) => {
-            let v = cx.push_field(fb, PushField::BaseVertexInstance)?;
-            let x = fb.composite_extract(v, &[stage_io::DrawBase::Instance.lane()])?;
             ops::mask(fb, form, x)
         }
         Some(Source::ViewIndex { form }) => {

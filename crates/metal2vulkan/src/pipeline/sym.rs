@@ -463,8 +463,6 @@ pub enum PushField {
     /// partial flag in its [`PushField::DispatchRegion`]. An indirect buffer holds counts in this
     /// layout. Placed after the region, so the push window always holds it.
     GroupCountsAddress,
-    /// Base vertex and base instance without `shaderDrawParameters`.
-    BaseVertexInstance,
     /// Residual bind offset of a descriptor-form slot: the bind offset minus the descriptor base,
     /// modulo 2^32. A kernel's uniform view of a constant-space argument has none: its descriptor
     /// starts at the bind address (`LoweringInputs::uniform_constant_buffers`).
@@ -507,10 +505,8 @@ pub enum PushField {
     /// The compute encoder's stage-in region (`setStageInRegion:`): its origin `xyz` and its size
     /// `xyz`, one `uvec4` each (`w` 0).
     StageInRegion,
-    /// The tessellation factor buffer's residual bind offset (`u32`), as `SlotBindOffset`'s: a
-    /// field of a tessellation pipeline's synthesized control stage.
-    TessellationFactorOffset,
-    /// The tessellation factor buffer's `instanceStride` (`u32`), a control-stage field.
+    /// The tessellation factor buffer's `instanceStride` (`u32`), a field of a tessellation
+    /// pipeline's synthesized control stage.
     TessellationFactorInstanceStride,
     /// The encoder's tessellation factor scale rounded to `half` (`float`), a control-stage field.
     TessellationFactorScale,
@@ -538,11 +534,6 @@ pub enum PushField {
     /// stores `Layer` as 0 for an index at or past it, as Metal renders the pass's first layer
     /// there.
     RenderTargetArrayLength,
-    /// The patch index buffer's residual bind offset (`u32`), as `SlotBindOffset`'s: a field of
-    /// a tessellation pipeline's synthesized control stage.
-    PatchIndexOffset,
-    /// Whether the patch draw binds a patch index buffer (`u32`, 1 or 0), a control-stage field.
-    PatchIndexBound,
     /// The draw's band of a pipeline variant that draws its lines as bands
     /// (`VariantKey::line_band`, `link::band`): one `vec4` of the synthesized evaluation stage's
     /// own push range, `[sx, sy, h, 0]`, the half extent of the draw's Vulkan viewport 0 (its
@@ -717,7 +708,6 @@ mod tests {
             PushField::ArgumentTableAddress,
             PushField::DispatchRegion,
             PushField::GroupCountsAddress,
-            PushField::BaseVertexInstance,
             PushField::SlotBindOffset(slot(SlotClass::Buffer, 0)),
             PushField::SlotBindOffset(slot(SlotClass::Buffer, 7)),
             PushField::SlotGuestBase(slot(SlotClass::Buffer, 0)),

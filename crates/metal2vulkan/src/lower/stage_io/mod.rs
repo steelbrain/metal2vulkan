@@ -163,9 +163,10 @@ use crate::spirv::ir::{
 };
 
 pub(crate) use plan::{
-    amplification_count_form, note_device_point_size, stencil_export_refused, view_index_enabled,
+    amplification_count_form, draw_bases_enabled, note_device_point_size, stencil_export_refused,
+    view_index_enabled,
 };
-pub use plan::{DrawBase, Link, Place, Shape};
+pub use plan::{Link, Place, Shape};
 
 /// The stage interface's refusal of the structure `cause` names.
 fn refuse(cause: StageIoCause) -> Error {
@@ -231,10 +232,6 @@ pub enum Source {
         size: bool,
         projection: crate::lower::dispatch::Projection,
     },
-    /// A vertex function's `[[base_vertex]]` or `[[base_instance]]` on a profile without
-    /// `shaderDrawParameters`: the lane of `PushField::BaseVertexInstance` that holds the draw's
-    /// `base`, into an integer of this form.
-    DrawBase { base: DrawBase, form: Form },
     /// A `float` or `half` varying the fragment function reads flat because its vertex function
     /// writes it the same at every vertex of a primitive (`LoweringInputs::uniform_varyings`):
     /// the variable, declared `Flat`, read as Metal's interpolation returns such a value
@@ -1182,7 +1179,6 @@ pub fn emit_entry(cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>) -> BResult<
             | Source::AmplificationCount(_)
             | Source::Unamplified(_)
             | Source::Absent(_)
-            | Source::DrawBase { .. }
             | Source::StageInRegion { .. }
             | Source::Uniform(_)
             | Source::QuadPrimitive(_)
@@ -1226,11 +1222,6 @@ pub fn param_value(
         Some(Source::AmplificationCount(form)) => return amplification_count(fb, form),
         Some(Source::Unamplified(_)) => return unamplified_id(fb),
         Some(Source::Absent(form)) => return absent_zero(cx, fb, form, "input"),
-        Some(Source::DrawBase { base, form }) => {
-            let v = cx.push_field(fb, PushField::BaseVertexInstance)?;
-            let x = fb.composite_extract(v, &[base.lane()])?;
-            return ops::mask(fb, form, x);
-        }
         Some(Source::StageInRegion { size, projection }) => {
             return stage_in::region_value(cx, fb, size, projection)
         }

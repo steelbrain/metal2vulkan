@@ -961,9 +961,7 @@ fn push_members_are_placed_in_order_and_sealed() {
     let m0 =
         t.b.push_member(PushField::ArgumentTableAddress, ulong, 0)
             .expect("m0");
-    let m1 =
-        t.b.push_member(PushField::BaseVertexInstance, u, 8)
-            .expect("m1");
+    let m1 = t.b.push_member(PushField::ZeroAddress, u, 8).expect("m1");
     assert_eq!((m0.index, m1.index), (0, 1));
     assert_eq!(
         t.b.push_member(PushField::DispatchRegion, u, 8),
@@ -996,7 +994,7 @@ fn a_push_block_that_is_not_std430_uses_scalar_layout() {
     let v3 = t.vec(f, 3);
     t.b.push_member(PushField::DispatchRegion, u, 0)
         .expect("u32");
-    t.b.push_member(PushField::BaseVertexInstance, v3, 4)
+    t.b.push_member(PushField::ZeroAddress, v3, 4)
         .expect("vec3 at 4");
     let m = finish_compute(t.b).expect("module");
     let push = m
