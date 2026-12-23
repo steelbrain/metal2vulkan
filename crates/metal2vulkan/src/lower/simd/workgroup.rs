@@ -108,7 +108,6 @@ use super::group::{
     sixteen_bit_half, Exchange, Lane, SIMD_WIDTH,
 };
 use super::matrix::MatrixStrategy;
-use super::uniform::Uniformity;
 use super::{GroupPlan, ReconvergenceMode, SimdStrategy};
 
 fn dangling() -> BuildError {
@@ -208,9 +207,7 @@ pub fn arena_bytes(arena: Option<u32>, regions: u64) -> u64 {
 /// keeps no reconvergence mode. A kernel of
 /// partial threadgroups with any of the tier's synchronizations is planned predicated too, its
 /// walk starting from Metal's threads (`Predication::partial_groups`), whose count is the `N` of
-/// its exchanges ([`Emu`]). `given` is the
-/// body's uniformity when the caller already holds it (`simd::partly_live`, which keeps its ledger
-/// bytes); otherwise it is computed and released here.
+/// its exchanges ([`Emu`]).
 ///
 /// A refusal changes nothing of `cx` or `cross`, so a kernel the emulated tier refuses can take
 /// another tier (`simd::widest_pin`'s).
@@ -218,7 +215,6 @@ pub fn check(
     cx: &mut SelectCx<'_>,
     strategy: &[Option<Strategy>],
     cross: &mut Vec<(ValueId, DemoteTy)>,
-    given: Option<&Uniformity>,
     m: &mut Meter,
 ) -> Result<(), Error> {
     // Metal moves no 64-bit value between lanes, and AIR has no `double` group operation, so no
@@ -238,12 +234,11 @@ pub fn check(
         && strategy.iter().flatten().any(divergent::is_sync);
     // The guards' demotions join `cross` only once nothing refuses.
     let set = divergent::SyncSet::Emulated;
-    let planned = divergent::with_uniformity(cx, given, m, |cx, u, m| {
-        match partial || divergent::separated(cx, strategy, u, set) {
-            false => Ok(None),
-            true => divergent::plan(cx, strategy, u, set, m).map(Some),
-        }
-    })?;
+    let u = cx.uniformity(m)?;
+    let planned = match partial || divergent::separated(cx, strategy, u, set) {
+        false => None,
+        true => Some(divergent::plan(cx, strategy, u, set, m)?),
+    };
     let (predication, demoted) = match planned {
         Some((mut p, extra)) => {
             p.partial_groups = partial;

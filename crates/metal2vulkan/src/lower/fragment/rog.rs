@@ -94,7 +94,7 @@ fn role_layouts(role: &ParamRole) -> [Option<StructRef>; 2] {
 /// output of an attachment the function reads ([module docs](self)).
 pub(super) fn declared(cx: &SelectCx<'_>) -> bool {
     let e = cx.entry;
-    let used = &crate::lower::users::params_used(cx.body);
+    let used = &cx.used;
     let params = || e.ep.params.iter().filter(move |b| used.contains(&b.param));
     // A group on a color read does not interlock: the read is ordered between draws alone.
     let named = params()

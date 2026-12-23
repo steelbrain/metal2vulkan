@@ -36,6 +36,7 @@
 //! tier) stay here.
 
 use std::borrow::Cow;
+use std::cell::OnceCell;
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::air::abi::{Builtin, ImageblockKind, ParamBinding, ParamRole};
@@ -56,6 +57,7 @@ use crate::error::{
 };
 use crate::lower::dispatch::DispatchPlan;
 use crate::lower::push;
+use crate::lower::simd::uniform::Uniformity;
 use crate::lower::strategy::{FamilyStrategy, Strategy};
 use crate::lower::{
     access, arith, dispatch, fragment, mesh, raytracing, sampler, simd, stage_io, sync,
@@ -456,9 +458,24 @@ pub struct SelectCx<'a> {
     func: FuncId,
     /// Whether each instruction's result is observed, by `InstId` ([`observed_results`]).
     observed: Vec<bool>,
+    /// The parameters the body uses (`users::params_used`).
+    pub(crate) used: BTreeSet<u32>,
+    /// The body's workgroup uniformity, once something asked for it ([`SelectCx::uniformity`]).
+    uniformity: &'a OnceCell<Uniformity>,
 }
 
-impl SelectCx<'_> {
+impl<'a> SelectCx<'a> {
+    /// The workgroup uniformity of the entry's body, which no selection changes: worked out where
+    /// it is first asked for, and on the ledger until the selection ends.
+    pub(crate) fn uniformity(&self, m: &mut Meter) -> Result<&'a Uniformity, Error> {
+        let known = self.uniformity;
+        if let Some(u) = known.get() {
+            return Ok(u);
+        }
+        let u = Uniformity::of(self.entry, self.body, m)?;
+        Ok(known.get_or_init(|| u))
+    }
+
     /// Record `note` for an access that keeps its near-equivalent where `when` holds: a note is
     /// static, so it holds for the function wherever some specialization or bound state may need
     /// it.
@@ -929,20 +946,20 @@ fn select_inst(
 /// succeeds only for a parameter whose value its `param_value` then produces, in the value's
 /// lowered representation (`SelectCx::lowered_repr`), wherever an instruction or terminator reads
 /// it.
-fn select_params(cx: &mut SelectCx<'_>, used: &[bool]) -> Result<(), Error> {
+fn select_params(cx: &mut SelectCx<'_>) -> Result<(), Error> {
     let entry = cx.entry;
     // Every argument without a binding is one a function-constant predicate removed, and
     // canonicalization gave each read of it its absent value or refused it, but for the removed
     // textures and samplers it kept, which are the absent handle and need no plan of their own.
-    let unbound = used.iter().enumerate().any(|(i, u)| {
-        *u && !entry.ep.params.iter().any(|b| b.param as usize == i)
-            && !entry.absent_handles.iter().any(|b| b.param as usize == i)
+    let unbound = cx.used.iter().any(|&i| {
+        !entry.ep.params.iter().any(|b| b.param == i)
+            && !entry.absent_handles.iter().any(|b| b.param == i)
     });
     if unbound {
         return Err(invariant("a read of an argument without a binding"));
     }
     for b in &entry.ep.params {
-        if !used.get(b.param as usize).copied().unwrap_or(false) {
+        if !cx.used.contains(&b.param) {
             continue;
         }
         select_param(cx, b).map_err(|e| located_param(e, cx, Some(b.param)))?;
@@ -1082,6 +1099,7 @@ pub fn select(
         }
     };
     let root_bytes = root_sets.charged();
+    let uniformity = OnceCell::new();
     // The user varyings a vertex function writes the same at every vertex of a primitive, which
     // a fragment function of its pipeline reads flat where it interpolates them.
     let mut families = FamilyPlans::default();
@@ -1121,8 +1139,11 @@ pub fn select(
         phis: access::phis::PhiFacts::default(),
         func: e.func,
         observed,
+        used: crate::lower::users::params_used(body),
+        uniformity: &uniformity,
     };
-    let result = select_entry(cx, body, func.params.len(), widest_pin, m);
+    let result = select_entry(cx, body, widest_pin, m);
+    m.release(uniformity.get().map_or(0, Uniformity::ledger_bytes));
     m.release(observed_bytes);
     m.release(root_bytes);
     result
@@ -1131,7 +1152,6 @@ pub fn select(
 fn select_entry(
     mut cx: SelectCx<'_>,
     body: &Body,
-    params: usize,
     widest_pin: simd::WidestPin,
     m: &mut Meter,
 ) -> Result<Plan, Error> {
@@ -1168,7 +1188,7 @@ fn select_entry(
     // The facts the function holds, on the ledger from the walk to the plan ([`charge_facts`]):
     // a function sampling many slots holds a fact for each.
     let mut fact_bytes = Growth::default();
-    let selected = select_body(&mut cx, body, params, &mut fact_bytes, m);
+    let selected = select_body(&mut cx, body, &mut fact_bytes, m);
     // The facts are held until `finish` moves them into the plan.
     let result = selected.and_then(|sel| finish(cx, sel, widest_pin, &mut fact_bytes, m));
     m.release(phi_bytes);
@@ -1258,13 +1278,11 @@ fn produced(cx: &SelectCx<'_>, strategy: &[Option<Strategy>], v: Value) -> bool 
 fn select_body(
     cx: &mut SelectCx<'_>,
     body: &Body,
-    params: usize,
     fact_bytes: &mut Growth,
     m: &mut Meter,
 ) -> Result<BodySelection, Error> {
     let values = cx.values;
     let mut strategy: Vec<Option<Strategy>> = vec![None; values.len()];
-    let mut used = vec![false; params];
     // The defining block of every instruction, and whether it yields a lowered SSA value.
     let mut def_block: Vec<u32> = vec![u32::MAX; body.insts.len()];
     let mut switch_literals: BTreeMap<Value, BTreeSet<u64>> = BTreeMap::new();
@@ -1275,15 +1293,6 @@ fn select_body(
                 *d = b.raw();
             }
         }
-    }
-    for inst in body.insts.values() {
-        inst.kind.for_each_value(|v| {
-            if let Value::Arg(a) = v {
-                if let Some(u) = used.get_mut(a.raw() as usize) {
-                    *u = true;
-                }
-            }
-        });
     }
     // The index extensions and words, before any family asks for them.
     access::index::plan_extensions(cx, m)?;
@@ -1297,7 +1306,7 @@ fn select_body(
     access::object::plan_objects(cx, m)?;
     // The primitive-data stores nothing reads back, before any store.
     raytracing::plan_unread_stores(cx, m)?;
-    select_params(cx, &used)?;
+    select_params(cx)?;
     // The member-wise phis' representations, before any use of one is selected.
     arith::aggregate::plan_phis(cx, m)?;
     // The `half` chains' operations held at `float` precision, before any of them is selected.
@@ -1490,10 +1499,10 @@ fn finish(
     sampler::finish(&mut cx)?;
     // The lane reads where some lane may not take part (a kernel's outside workgroup-uniform
     // control flow, every one of another stage), whose subgroup-tier form needs `Ballot`, before
-    // the simd class selects the tier; the emulated tier reads a kernel's same analysis below.
-    let uniformity = simd::partly_live(&mut cx, &sel.strategy, m)?;
+    // the simd class selects the tier.
+    simd::partly_live(&mut cx, &sel.strategy, m)?;
     simd::whole_quads(&mut cx, &sel.strategy, m)?;
-    simd::finish(&mut cx, uniformity.as_ref(), m)?;
+    simd::finish(&mut cx, m)?;
     tessellation::finish(&mut cx)?;
     sync::barrier::finish(&mut cx)?;
     sync::memory_model::finish(&mut cx)?;
@@ -1536,7 +1545,7 @@ fn finish(
     let widest = !variant
         && !quad_free
         && widest_pin == simd::WidestPin::Weighed
-        && simd::widest_pin(&cx, &sel.strategy, uniformity.as_ref(), m)?;
+        && simd::widest_pin(&cx, &sel.strategy, m)?;
     let mut tier = if variant || widest {
         subgroup::emulated_tier(&cx.simd, stage, model)?
     } else if quad_free {
@@ -1546,13 +1555,7 @@ fn finish(
     };
     cx.families.simd.quad_free = quad_free;
     if tier == Tier::Emulated {
-        match simd::workgroup::check(
-            &mut cx,
-            &sel.strategy,
-            &mut sel.cross,
-            uniformity.as_ref(),
-            m,
-        ) {
+        match simd::workgroup::check(&mut cx, &sel.strategy, &mut sel.cross, m) {
             // The emulated tier's exchange carries its own active flags.
             Ok(()) => cx.families.simd.partly_live.clear(),
             // A kernel the emulated tier refuses, which changed nothing, keeps its `Direct` tier
@@ -1564,17 +1567,7 @@ fn finish(
     }
     if tier != Tier::Emulated {
         // A workgroup barrier part of the workgroup skips is walked predicated in every tier.
-        simd::divergent::barriers(
-            &mut cx,
-            &sel.strategy,
-            &mut sel.cross,
-            tier,
-            uniformity.as_ref(),
-            m,
-        )?;
-    }
-    if let Some(u) = &uniformity {
-        m.release(u.ledger_bytes());
+        simd::divergent::barriers(&mut cx, &sel.strategy, &mut sel.cross, tier, m)?;
     }
     // A fragment function's group operations run full quads, as Metal runs its helpers.
     simd::full_quads(&mut cx)?;

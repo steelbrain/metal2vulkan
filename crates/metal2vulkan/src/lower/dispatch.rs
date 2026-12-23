@@ -589,11 +589,10 @@ pub fn plan_kernel(cx: &mut SelectCx<'_>, tier: Tier) -> Result<DispatchPlan, Er
     if local_size == LocalSizeForm::Flat && cx.families.barrier.compute_derivatives {
         return Err(Unsupported::not_representable(Feature::ComputeDerivativesWithSimd).into());
     }
-    let used = crate::lower::users::params_used(cx.body);
     let mut builtins = BuiltinSet::default();
     let mut params = Vec::new();
     for b in &cx.entry.ep.params {
-        if !matches!(b.role, ParamRole::Builtin(_)) || !used.contains(&b.param) {
+        if !matches!(b.role, ParamRole::Builtin(_)) || !cx.used.contains(&b.param) {
             continue;
         }
         // The stage-in region's builtins are `lower::stage_io`'s, and so is a mesh function's

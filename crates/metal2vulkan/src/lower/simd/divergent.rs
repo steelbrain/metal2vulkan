@@ -265,13 +265,10 @@ pub const VOTE_BYTES: u32 = 4;
 
 /// Plan the predicated walk of a kernel, object or mesh function outside the emulated tier: when
 /// some control barrier emitted at `Workgroup` scope stands in a block `Uniformity` does not prove
-/// workgroup uniform, every invocation must walk to it. `given` is the body's uniformity when the
-/// caller already holds it (`simd::partly_live`, which keeps its ledger bytes); otherwise it is
-/// computed here, only for a function with such a barrier, and released. A function whose
-/// workgroup barriers are all in uniform blocks keeps `predication: None` and is emitted as before,
-/// but for an object or mesh function, or a kernel of partial threadgroups
-/// (`MeshPlan::partial_groups`): one
-/// with any workgroup barrier is walked predicated from its threadgroup's threads
+/// workgroup uniform, every invocation must walk to it. A function whose workgroup barriers are
+/// all in uniform blocks keeps `predication: None` and is emitted as before, but for an object or
+/// mesh function, or a kernel of partial threadgroups (`MeshPlan::partial_groups`): one with any
+/// workgroup barrier is walked predicated from its threadgroup's threads
 /// ([`Predication::partial_groups`]).
 ///
 /// A synchronization in a loop makes the walk vote (`structurize::emit::CodeEmitter::vote`),
@@ -289,7 +286,6 @@ pub fn barriers(
     strategy: &[Option<Strategy>],
     cross: &mut Vec<(ValueId, DemoteTy)>,
     tier: Tier,
-    given: Option<&Uniformity>,
     m: &mut Meter,
 ) -> Result<(), Error> {
     if !matches!(cx.stage, Stage::Kernel | Stage::Object | Stage::Mesh) || tier == Tier::Emulated {
@@ -306,20 +302,15 @@ pub fn barriers(
     // mesh function's (its threadgroups at the stated maximum, `lower::dispatch`), and a kernel's
     // under `LoweringInputs::partial_threadgroups`.
     let partial = cx.families.mesh.partial_groups;
-    let planned = with_uniformity(cx, given, m, |cx, u, m| {
-        let divergent = separated(cx, strategy, u, set);
-        if !divergent && !partial {
-            return Ok(None);
-        }
-        let (mut p, extra) = plan(cx, strategy, u, set, m)?;
-        demote(cross, extra);
-        p.vote_word = sync_in_loop(cx, &p, m)?;
-        p.partial_groups = partial;
-        Ok(Some((p, divergent)))
-    })?;
-    let Some((p, divergent)) = planned else {
+    let u = cx.uniformity(m)?;
+    let divergent = separated(cx, strategy, u, set);
+    if !divergent && !partial {
         return Ok(());
-    };
+    }
+    let (mut p, extra) = plan(cx, strategy, u, set, m)?;
+    demote(cross, extra);
+    p.vote_word = sync_in_loop(cx, &p, m)?;
+    p.partial_groups = partial;
     if p.vote_word {
         // The arena the module declares (`access::local::use_arena` checked its static part) and
         // its typed threadgroup objects.
@@ -350,28 +341,6 @@ pub fn barriers(
     }
     cx.families.simd.predication = Some(p);
     Ok(())
-}
-
-/// `f` of the body's workgroup uniformity: `given` when the caller already holds it, else computed
-/// here and released.
-pub(super) fn with_uniformity<T>(
-    cx: &SelectCx<'_>,
-    given: Option<&Uniformity>,
-    m: &mut Meter,
-    f: impl FnOnce(&SelectCx<'_>, &Uniformity, &mut Meter) -> Result<T, Error>,
-) -> Result<T, Error> {
-    if let Some(u) = given {
-        return f(cx, u, m);
-    }
-    let u = workgroup_uniformity(cx, m)?;
-    let r = f(cx, &u, m);
-    m.release(u.ledger_bytes());
-    r
-}
-
-/// The workgroup uniformity of `cx`'s entry.
-pub fn workgroup_uniformity(cx: &SelectCx<'_>, m: &mut Meter) -> Result<Uniformity, Error> {
-    Uniformity::of(cx.entry, cx.body, m)
 }
 
 /// An object function's arena fact with the vote word in its static part, which the binder checks

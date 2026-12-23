@@ -65,7 +65,6 @@ use crate::device::requirements::VkFeature;
 use crate::device::subgroup::OpBits;
 use crate::error::{Capability, Error, Feature, LowerFamily, Unsupported};
 use crate::lower::select::SelectCx;
-use crate::lower::simd::uniform::Uniformity;
 
 /// How one discard site is lowered.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -453,10 +452,8 @@ fn quad_exits_hold(
     let Some(placed) = blocks_of(cx.body, ops.iter().copied()) else {
         return Err(cx.invariant("a subgroup operation outside every block"));
     };
-    let u = Uniformity::of(cx.entry, cx.body, m)?;
-    let held = placed.iter().all(|&(_, b)| u.is_uniform(b));
-    m.release(u.ledger_bytes());
-    Ok(held)
+    let u = cx.uniformity(m)?;
+    Ok(placed.iter().all(|&(_, b)| u.is_uniform(b)))
 }
 
 /// Decide the form of every discard site in `sites`, and where whole quads exit. `interlocked`: the

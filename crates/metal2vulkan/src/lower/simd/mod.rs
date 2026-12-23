@@ -529,7 +529,6 @@ pub const PRODUCT_INSTRUCTIONS: usize = 128;
 pub fn widest_pin(
     cx: &SelectCx<'_>,
     strategy: &[Option<Strategy>],
-    uniform: Option<&uniform::Uniformity>,
     m: &mut Meter,
 ) -> Result<bool, Error> {
     let model = &cx.profile.fields().subgroup;
@@ -542,10 +541,7 @@ pub fn widest_pin(
     if !widest {
         return Ok(false);
     }
-    if products_fit(cx)
-        && products_only(cx, strategy, uniform, m)?
-        && products_lead(cx, strategy, m)?
-    {
+    if products_fit(cx) && products_only(cx, strategy, m)? && products_lead(cx, strategy, m)? {
         return Ok(true);
     }
     Ok(cx.body.insts.len() > WIDEST_PIN_FLOOR
@@ -563,12 +559,10 @@ fn is_product(s: &Strategy) -> bool {
 
 /// Whether the only operations of a kernel for which the `Emulated` tier synchronizes a simdgroup
 /// are 8x8 products ([`is_product`]), one at least, each in a block every thread of the threadgroup
-/// executes together, so none is walked predicated ([`divergent`]). `uniform` is the kernel's
-/// workgroup uniformity where `partly_live` computed it.
+/// executes together, so none is walked predicated ([`divergent`]).
 fn products_only(
     cx: &SelectCx<'_>,
     strategy: &[Option<Strategy>],
-    uniform: Option<&uniform::Uniformity>,
     m: &mut Meter,
 ) -> Result<bool, Error> {
     let mut sites = strategy
@@ -579,14 +573,13 @@ fn products_only(
     if sites.peek().is_none() || !sites.all(is_product) {
         return Ok(false);
     }
-    divergent::with_uniformity(cx, uniform, m, |cx, u, _| {
-        Ok(cx.body.blocks.iter().all(|(b, block)| {
-            u.is_uniform(b)
-                || !block
-                    .inst_ids()
-                    .any(|id| strategy_at(cx, strategy, id).is_some_and(is_product))
-        }))
-    })
+    let u = cx.uniformity(m)?;
+    Ok(cx.body.blocks.iter().all(|(b, block)| {
+        u.is_uniform(b)
+            || !block
+                .inst_ids()
+                .any(|id| strategy_at(cx, strategy, id).is_some_and(is_product))
+    }))
 }
 
 /// The strategy of instruction `id`, where it has one.
@@ -684,15 +677,7 @@ pub fn raise(c: SimdClass, ops: OpBits) -> SimdClass {
 /// is raised with the `Cluster32` classes instead. `tier` chooses between `Direct` and
 /// `Cluster32` by subgroup size alone, so the final class selects the tier whose classes it
 /// holds, or the refusal `select` then reports.
-///
-/// `uniform` is a kernel's workgroup uniformity where `partly_live` computed it; a kernel compiled
-/// without partial threadgroups whose tangled instructions it does not prove together computes it
-/// here.
-pub fn finish(
-    cx: &mut SelectCx<'_>,
-    uniform: Option<&uniform::Uniformity>,
-    m: &mut Meter,
-) -> Result<(), Error> {
+pub fn finish(cx: &mut SelectCx<'_>, m: &mut Meter) -> Result<(), Error> {
     // A fragment function's simdgroups are the pixels the device's rasterizer packs into a
     // subgroup, so an operation over the simdgroup's members combines a simdgroup Metal allows, not
     // the reference's. So does a quad operation beside a helper query in a function that discards,
@@ -751,7 +736,7 @@ pub fn finish(
     // A tangled instruction its invocations reach together wherever SPIR-V reconverges them
     // depends on reconvergence only in a loop a back edge re-enters from inside a selection,
     // which the emitted module shows (`reentry::settle`).
-    let together = together(cx, uniform, m)?;
+    let together = together(cx, m)?;
     let barriers = &cx.families.barrier;
     let fragment = cx.stage == Stage::Fragment;
     let (mut others, mut reached) = (false, false);
@@ -928,9 +913,7 @@ fn reads_live_lanes(s: &Strategy) -> bool {
 
 /// The tangled instructions of a kernel compiled without partial threadgroups that
 /// stand in a block every invocation of its workgroup executes together, the same number of times
-/// (`uniform`, under the kernel's unit axes: `divergent::workgroup_uniformity`): from `uniform`
-/// where `partly_live` computed it, else computed here where some tangled instruction is not a
-/// threadgroup barrier. Empty for every other function. A
+/// (`SelectCx::uniformity`, under the kernel's unit axes). Empty for every other function. A
 /// kernel compiled with partial threadgroups (`LoweringInputs::partial_threadgroups`) has
 /// none: its invocations past the grid return before the body, and SPIR-V reconverges only over
 /// all invocations, those that returned included ("Invocations may only resume executing the
@@ -942,35 +925,20 @@ fn reads_live_lanes(s: &Strategy) -> bool {
 /// tangled only while they take no divergent branch (2.2.5, "Dynamic Instance"), and the lowering
 /// adds branches of its own the AIR does not hold (a bounds-checked load or store, an atomic's or
 /// a copy's loop), whose condition differs between invocations.
-fn together(
-    cx: &SelectCx<'_>,
-    uniform: Option<&uniform::Uniformity>,
-    m: &mut Meter,
-) -> Result<BTreeSet<ValueId>, Error> {
+fn together(cx: &SelectCx<'_>, m: &mut Meter) -> Result<BTreeSet<ValueId>, Error> {
     let mut together = BTreeSet::new();
     let barriers = &cx.families.barrier;
     let wanted = (cx.tangled.iter()).any(|&v| !barriers.threadgroup.contains(&v));
     if cx.stage != Stage::Kernel || cx.inputs.partial_threadgroups || !wanted {
         return Ok(together);
     }
-    let computed = match uniform {
-        Some(_) => None,
-        None => Some(divergent::workgroup_uniformity(cx, m)?),
-    };
-    if let Some(u) = uniform.or(computed.as_ref()) {
-        for (b, block) in cx.body.blocks.iter() {
-            if !u.is_uniform(b) {
-                continue;
-            }
-            for id in block.inst_ids() {
-                if let Some(v) = cx.values.inst(id).filter(|v| cx.tangled.contains(v)) {
-                    together.insert(v);
-                }
+    let u = cx.uniformity(m)?;
+    for (_, block) in cx.body.blocks.iter().filter(|(b, _)| u.is_uniform(*b)) {
+        for id in block.inst_ids() {
+            if let Some(v) = cx.values.inst(id).filter(|v| cx.tangled.contains(v)) {
+                together.insert(v);
             }
         }
-    }
-    if let Some(u) = &computed {
-        m.release(u.ledger_bytes());
     }
     Ok(together)
 }
@@ -993,29 +961,25 @@ fn together(
 /// has every bit, and the select keeps every source. Another stage's groups are not required whole
 /// (a vertex simdgroup past the draw's vertex count, a fragment's uncovered pixels), and neither
 /// is a kernel's partial threadgroup's last simdgroup (`LoweringInputs::partial_threadgroups`),
-/// so every such operation there ballots its live lanes, and its uniformity is not computed.
-///
-/// Returns a kernel's analysis when the body has such an operation, for the emulated tier's own
-/// use (`workgroup::check`), so it is computed once; the caller releases its ledger bytes.
+/// so every such operation there ballots its live lanes, and its uniformity is not asked for.
 pub fn partly_live(
     cx: &mut SelectCx<'_>,
     strategy: &[Option<Strategy>],
     m: &mut Meter,
-) -> Result<Option<uniform::Uniformity>, Error> {
+) -> Result<(), Error> {
     if !strategy.iter().flatten().any(reads_live_lanes) {
-        return Ok(None);
+        return Ok(());
     }
     // A kernel's partial threadgroup leaves its lanes past the grid out of every block, as
     // another stage's groups are not whole.
-    let u = if cx.stage == Stage::Kernel && !cx.inputs.partial_threadgroups {
-        Some(divergent::workgroup_uniformity(cx, m)?)
-    } else {
-        None
+    let u = match cx.stage == Stage::Kernel && !cx.inputs.partial_threadgroups {
+        true => Some(cx.uniformity(m)?),
+        false => None,
     };
     let mut reads = BTreeSet::new();
     let mut groups = false;
     for (b, block) in cx.body.blocks.iter() {
-        if u.as_ref().is_some_and(|u| u.is_uniform(b)) {
+        if u.is_some_and(|u| u.is_uniform(b)) {
             continue;
         }
         for id in block.inst_ids() {
@@ -1042,7 +1006,7 @@ pub fn partly_live(
         simd.cluster_ops = simd.cluster_ops.union(ops);
     }
     simd.partly_live = reads;
-    Ok(u)
+    Ok(())
 }
 
 /// Record a fragment's quad operations whose quads are whole (`SimdPlan::whole_quads`): those
@@ -1065,7 +1029,7 @@ pub fn whole_quads(
     {
         return Ok(());
     }
-    let u = uniform::Uniformity::of(cx.entry, cx.body, m)?;
+    let u = cx.uniformity(m)?;
     let mut whole = BTreeSet::new();
     for (b, block) in cx.body.blocks.iter() {
         if !u.is_uniform(b) {
@@ -1084,7 +1048,6 @@ pub fn whole_quads(
             }
         }
     }
-    m.release(u.ledger_bytes());
     cx.families.simd.whole_quads = whole;
     Ok(())
 }
