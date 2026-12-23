@@ -40,7 +40,7 @@ use std::rc::Rc;
 use crate::air::ir::{Body, InstId, InstKind, Value, ValueId, ValueIndex};
 use crate::air::Entry;
 use crate::budget::{tree_bytes, vec_bytes, Growth, Meter};
-use crate::error::{Error, InternalError, InternalKind, LowerFamily};
+use crate::error::{invariant, Error, LowerFamily};
 use crate::lower::select::{entry_param_family, param_binding, FamilyPlans, Plan, SelectorForm};
 use crate::lower::strategy::Strategy;
 use crate::lower::view::EntryView;
@@ -62,10 +62,6 @@ use crate::spirv::ir::{
 };
 use crate::structurize::emit::{CodeEmitter, Poll, StructVars};
 use crate::structurize::promote::promote_single_store;
-
-fn invariant(detail: impl Into<String>) -> Error {
-    Error::Internal(InternalError::new(InternalKind::Invariant, detail))
-}
 
 /// Each family's module-scope objects, declared by its `declare` hook.
 #[derive(Clone, Debug, Default)]

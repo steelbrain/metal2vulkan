@@ -256,10 +256,9 @@ pub(crate) fn dropped_fragment_inputs(
     }
     // One pass checks them all: any reaching what is kept is the disagreement.
     if !params.is_empty() && forward_reach(entry, &params, &roots, m)? == Reach::Kept {
-        return Err(Error::Internal(crate::error::InternalError::new(
-            crate::error::InternalKind::Invariant,
+        return Err(crate::error::invariant(
             "linked use: a stage input the linking drops reaches what it keeps".to_string(),
-        )));
+        ));
     }
     Ok(dropped)
 }
@@ -380,12 +379,7 @@ fn proof(
     let gap = GAPS
         .into_iter()
         .find(|&gap| needed.keeps(gap))
-        .ok_or_else(|| {
-            Error::Internal(crate::error::InternalError::new(
-                crate::error::InternalKind::Invariant,
-                "linked use: a use no rule keeps".to_string(),
-            ))
-        })?;
+        .ok_or_else(|| crate::error::invariant("linked use: a use no rule keeps"))?;
     Ok(Some(Some(gap)))
 }
 

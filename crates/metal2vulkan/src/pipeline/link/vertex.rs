@@ -74,9 +74,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use crate::device::requirements::{VkFeature, VkLimit};
 use crate::device::DeviceProfile;
-use crate::error::{
-    Capability, DescriptorError, Error, Feature, InternalError, InternalKind, Unsupported,
-};
+use crate::error::{Capability, DescriptorError, Error, Feature, Unsupported};
 use crate::lower::stage_io::fetch::{class_match, encoding, ClassMatch, Encoding};
 use crate::metal::vertex::{
     fetch_as, vertex_alignment, vk_scaled_vertex_format, vk_vertex_format, AttributeFetch,
@@ -127,9 +125,8 @@ fn class_format(
         ClassMatch::IntToFloat => vk_scaled_vertex_format(format)
             .map(|f| (f, false))
             .ok_or_else(|| {
-                Error::Internal(InternalError::new(
-                    InternalKind::Invariant,
-                    format!("{format:?} converts to float but has no scaled format"),
+                crate::error::invariant(format!(
+                    "{format:?} converts to float but has no scaled format"
                 ))
             }),
     }
@@ -459,9 +456,8 @@ pub fn vertex_input_state(
                     .get(&VaryingKey::attribute(a))
                     .map(|l| l.0)
                     .ok_or_else(|| {
-                        Error::Internal(InternalError::new(
-                            InternalKind::Invariant,
-                            format!("fixed-function attribute {a} has no location"),
+                        crate::error::invariant(format!(
+                            "fixed-function attribute {a} has no location"
                         ))
                     })?;
                 state.attributes.push(VertexAttribute {

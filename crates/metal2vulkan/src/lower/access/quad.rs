@@ -67,7 +67,7 @@ use crate::air::ir::{
 use crate::air::Entry;
 use crate::budget::Meter;
 use crate::device::subgroup::OpBits;
-use crate::error::{Error, InternalError, InternalKind};
+use crate::error::{invariant, Error};
 use crate::lower::emit::EmitCx;
 use crate::lower::select::SelectCx;
 use crate::lower::strategy::Strategy;
@@ -87,10 +87,6 @@ use super::{Access, AccessStrategy};
 
 /// How far an address or index is followed through the instructions that compute it.
 const DEPTH: u32 = 12;
-
-fn invariant(what: &'static str) -> Error {
-    Error::Internal(InternalError::new(InternalKind::Invariant, what))
-}
 
 /// Four 4-byte stores of one block at consecutive words of one slot ([`plan`]), in address order:
 /// emitted together where the last of them in the block stands.

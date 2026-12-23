@@ -40,7 +40,7 @@ use std::fmt::Debug;
 use std::hash::Hash;
 
 use crate::budget::Meter;
-use crate::error::{Error, InternalError, InternalKind, Limit};
+use crate::error::{invariant, Error, InternalError, InternalKind, Limit};
 
 mod cfg;
 mod dom;
@@ -96,11 +96,6 @@ pub trait Graph {
 
 /// "No node / no loop" in the dense `u32` side tables.
 const NONE: u32 = u32::MAX;
-
-/// A broken [`Graph`] contract or an internal inconsistency.
-fn invariant(detail: impl Into<String>) -> Error {
-    Error::Internal(InternalError::new(InternalKind::Invariant, detail))
-}
 
 /// A `usize` count or index as a node-table `u32`, refusing sizes the `u32` tables cannot hold.
 fn to_u32(value: usize, what: &str) -> Result<u32, Error> {

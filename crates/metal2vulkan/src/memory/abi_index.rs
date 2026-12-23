@@ -19,7 +19,7 @@ use crate::air::abi::{Member, ParamBinding, StructInfo, StructRef};
 use crate::air::ir::Type;
 use crate::air::Entry;
 use crate::budget::{tree_bytes, Meter, LAYOUT_NESTING};
-use crate::error::{Error, InternalError, InternalKind};
+use crate::error::{invariant, Error};
 
 use super::provenance::{buffer_table_of, handle_array_of, BufferTable, HandleClass};
 
@@ -281,10 +281,6 @@ fn cut(members: &[Member], out: &mut Vec<(u64, u32)>, m: &mut Meter) -> Result<(
     })();
     m.release(charged);
     result
-}
-
-fn invariant(detail: &str) -> Error {
-    Error::Internal(InternalError::new(InternalKind::Invariant, detail))
 }
 
 #[cfg(test)]

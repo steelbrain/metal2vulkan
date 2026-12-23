@@ -8,9 +8,7 @@
 use std::collections::BTreeSet;
 
 use crate::device::requirements::{VkFeature, VkProperty};
-use crate::error::{
-    Attachment, Capability, Error, Feature, InternalError, InternalKind, Unsupported,
-};
+use crate::error::{Attachment, Capability, Error, Feature, Unsupported};
 use crate::metal;
 use crate::pipeline::interface::PatchDomain;
 use crate::vk;
@@ -465,12 +463,9 @@ fn dynamic_state_feature(state: vk::DynamicState) -> Result<Option<VkFeature>, E
         // dynamic only where the profile has it.
         D::PRIMITIVE_RESTART_ENABLE => Some(VkFeature::ExtendedDynamicState2),
         other => {
-            return Err(Error::Internal(InternalError::new(
-                InternalKind::Invariant,
-                format!(
-                    "dynamic state {} has no modelled requirement",
-                    other.as_raw()
-                ),
+            return Err(crate::error::invariant(format!(
+                "dynamic state {} has no modelled requirement",
+                other.as_raw()
             )))
         }
     })

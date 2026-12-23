@@ -60,6 +60,11 @@ use crate::metal::PixelFormat;
 use crate::pipeline::sym::{SlotRef, SpecKey, Stage};
 use crate::vk;
 
+/// The error for a state the crate's own code rules out, `detail` naming it.
+pub(crate) fn invariant(detail: impl Into<String>) -> Error {
+    Error::Internal(InternalError::new(InternalKind::Invariant, detail))
+}
+
 /// Why a translation or compile did not produce output.
 #[non_exhaustive]
 #[derive(Clone, Debug, PartialEq, Eq)]

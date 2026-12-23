@@ -9,7 +9,7 @@ use std::fmt;
 use std::marker::PhantomData;
 
 use crate::budget::Meter;
-use crate::error::{Error, InternalError, InternalKind};
+use crate::error::Error;
 
 /// A dense arena index.
 pub trait Idx: Copy + Eq + Ord + fmt::Debug {
@@ -120,12 +120,8 @@ impl<I: Idx, T> Arena<I, T> {
 
     /// Append `value`, charging the meter for the capacity it adds before reserving it.
     pub fn push(&mut self, value: T, meter: &mut Meter) -> Result<I, Error> {
-        let id = I::from_index(self.items.len()).ok_or_else(|| {
-            Error::Internal(InternalError::new(
-                InternalKind::Invariant,
-                "arena index space exhausted",
-            ))
-        })?;
+        let id = I::from_index(self.items.len())
+            .ok_or_else(|| crate::error::invariant("arena index space exhausted"))?;
         meter.grow(&mut self.items, 1)?;
         self.items.push(value);
         Ok(id)

@@ -35,7 +35,7 @@
 
 use crate::air::ir::{BlockId, ValueId};
 use crate::budget::{Growth, Meter, CONSTRUCT_NESTING};
-use crate::error::{Error, Feature, InternalError, InternalKind, Limit, Unsupported};
+use crate::error::{invariant, Error, Feature, Limit, Unsupported};
 use crate::spirv::builder::constructs::{ArmEnd, ArmFn, LoopCtx, LoopFn, LoopSpec};
 use crate::spirv::builder::{FunctionBuilder, ModuleBuilder};
 use crate::spirv::error::{BResult, BuildError, ControlRule};
@@ -170,10 +170,6 @@ fn lookup(index: &[(ValueId, VarId)], v: ValueId) -> Option<VarId> {
         .ok()
         .and_then(|i| index.get(i))
         .map(|(_, var)| *var)
-}
-
-fn invariant(detail: impl Into<String>) -> Error {
-    Error::Internal(InternalError::new(InternalKind::Invariant, detail))
 }
 
 /// Whether `s` opens a builder construct when emitted (a nesting level of the recursion).

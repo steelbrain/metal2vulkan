@@ -48,7 +48,7 @@ use crate::air::intrinsics::{
 };
 use crate::air::ir::{BlockId, CastOp, Const, InstKind, Type, TypeId, Value};
 use crate::budget::Meter;
-use crate::error::{Error, InternalError, InternalKind};
+use crate::error::Error;
 use crate::graph::PostDomTree;
 
 /// "No allocation, no slot" in the per-instruction tables.
@@ -138,10 +138,7 @@ impl MeshBuiltin {
 }
 
 fn invariant(detail: &str) -> Error {
-    Error::Internal(InternalError::new(
-        InternalKind::Invariant,
-        format!("linked use: {detail}"),
-    ))
+    crate::error::invariant(format!("linked use: {detail}"))
 }
 
 /// Whether each parameter of `entry`'s function is read by an instruction its pipeline's linking

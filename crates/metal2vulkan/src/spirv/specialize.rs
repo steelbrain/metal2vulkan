@@ -10,7 +10,7 @@
 
 use std::collections::BTreeMap;
 
-use crate::error::{Error, InternalError, InternalKind};
+use crate::error::Error;
 use crate::spirv::ir::SpecOp;
 use crate::spv::{BuiltIn, Decoration, ExecutionMode, Op};
 
@@ -245,10 +245,7 @@ pub fn specialize(words: &[u32], values: &[(u32, u64)]) -> Result<Vec<u32>, Erro
 }
 
 fn malformed(detail: impl std::fmt::Display) -> Error {
-    Error::Internal(InternalError::new(
-        InternalKind::Invariant,
-        format!("specialize: {detail}"),
-    ))
+    crate::error::invariant(format!("specialize: {detail}"))
 }
 
 /// The scalar type `ty`.

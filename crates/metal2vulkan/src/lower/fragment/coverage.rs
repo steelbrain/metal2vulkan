@@ -63,7 +63,7 @@ use crate::air::abi::{
 };
 use crate::air::ir::{ArgIdx, Body, Value};
 use crate::device::requirements::VkFeature;
-use crate::error::{Error, InternalError, InternalKind};
+use crate::error::{invariant, Error};
 use crate::lower::arith::legal::form_on;
 use crate::lower::emit::FamilyDecls;
 use crate::lower::select::{Plan, SelectCx};
@@ -91,10 +91,6 @@ pub struct CoveragePlan {
     /// the most samples a pipeline of the device may have, at each of which the entry reads every
     /// such varying and interpolant before the loop.
     pub samples_before_loop: Option<u32>,
-}
-
-fn invariant(msg: &'static str) -> Error {
-    Error::Internal(InternalError::new(InternalKind::Invariant, msg))
 }
 
 /// Whether the body reads argument `param`.

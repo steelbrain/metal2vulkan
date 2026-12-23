@@ -1117,6 +1117,11 @@ impl fmt::Display for InternalError {
     }
 }
 
+/// The error for a state the crate's own code rules out, `detail` naming it.
+pub(crate) fn invariant(detail: impl Into<String>) -> Error {
+    Error::Internal(InternalError::new(InternalKind::Invariant, detail))
+}
+
 /// Which internal invariant failed.
 #[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]

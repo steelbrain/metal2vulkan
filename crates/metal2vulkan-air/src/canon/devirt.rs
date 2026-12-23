@@ -2585,7 +2585,7 @@ fn emit(
     }
     for (i, &r) in lay.result.iter().enumerate() {
         if r != u32::MAX && r as usize >= e.out.insts.len() {
-            return Err(invariant(&format!("result {i} past the body")));
+            return Err(invariant(format!("result {i} past the body")));
         }
     }
     Ok(e.out)

@@ -54,10 +54,7 @@ use crate::budget::Meter;
 use crate::cache::VariantKey;
 use crate::device::requirements::{Requirements, VkLimit};
 use crate::device::DeviceProfile;
-use crate::error::{
-    Capability, DescriptorError, Error, Feature, IdentityCause, InternalError, InternalKind,
-    Unsupported,
-};
+use crate::error::{Capability, DescriptorError, Error, Feature, IdentityCause, Unsupported};
 use crate::library::FunctionArtifact;
 use crate::metal;
 use crate::pipeline::artifact::{
@@ -451,9 +448,8 @@ pub fn link(
             .iter()
             .find(|(s, _)| table.resolve(s).is_none())
         {
-            return Err(Error::Internal(InternalError::new(
-                InternalKind::Invariant,
-                format!("link table misses {sym:?}"),
+            return Err(crate::error::invariant(format!(
+                "link table misses {sym:?}"
             )));
         }
     }
@@ -529,10 +525,7 @@ fn color_outputs(fs: Option<&StageInterface>) -> Result<u32, Error> {
         1u32.checked_shl(color)
             .map(|bit| mask | bit)
             .ok_or_else(|| {
-                Error::Internal(InternalError::new(
-                    InternalKind::Invariant,
-                    "a color output past the 32 attachments a mask holds",
-                ))
+                crate::error::invariant("a color output past the 32 attachments a mask holds")
             })
     })
 }
@@ -732,17 +725,17 @@ fn layout(
     for i in ifaces {
         for d in &i.descriptors {
             if d.slot.stage != i.stage {
-                return Err(Error::Internal(InternalError::new(
-                    InternalKind::Invariant,
-                    format!("{:?} declares a binding of {:?}", i.stage, d.slot.stage),
+                return Err(crate::error::invariant(format!(
+                    "{:?} declares a binding of {:?}",
+                    i.stage, d.slot.stage
                 )));
             }
             if let ResourceKind::Heap(class) = d.slot.kind {
                 // A heap array's count is link's (the contract states 0).
                 if d.count != 0 {
-                    return Err(Error::Internal(InternalError::new(
-                        InternalKind::Invariant,
-                        format!("heap binding {:?} with count {}", d.slot, d.count),
+                    return Err(crate::error::invariant(format!(
+                        "heap binding {:?} with count {}",
+                        d.slot, d.count
                     )));
                 }
                 let e = heap.entry(class).or_insert(HeapDecl {
@@ -750,9 +743,9 @@ fn layout(
                     slots: Vec::new(),
                 });
                 if e.ty != d.ty || e.slots.contains(&d.slot) {
-                    return Err(Error::Internal(InternalError::new(
-                        InternalKind::Invariant,
-                        format!("heap binding {:?} declared twice or as {:?}", d.slot, d.ty),
+                    return Err(crate::error::invariant(format!(
+                        "heap binding {:?} declared twice or as {:?}",
+                        d.slot, d.ty
                     )));
                 }
                 e.slots.push(d.slot);
@@ -761,12 +754,9 @@ fn layout(
             if let ResourceKind::InputAttachment(color) = d.slot.kind {
                 let one = d.ty == vk::DescriptorType::INPUT_ATTACHMENT && d.count == 1;
                 if !one || i.stage != Stage::Fragment || inputs.insert(color, d.slot).is_some() {
-                    return Err(Error::Internal(InternalError::new(
-                        InternalKind::Invariant,
-                        format!(
-                            "input attachment {:?} declared twice or as {:?}",
-                            d.slot, d.ty
-                        ),
+                    return Err(crate::error::invariant(format!(
+                        "input attachment {:?} declared twice or as {:?}",
+                        d.slot, d.ty
                     )));
                 }
                 continue;
@@ -774,9 +764,9 @@ fn layout(
             let stage = i.vk_stage().flags();
             match decls.get_mut(&d.slot) {
                 Some(_) => {
-                    return Err(Error::Internal(InternalError::new(
-                        InternalKind::Invariant,
-                        format!("binding {:?} declared twice", d.slot),
+                    return Err(crate::error::invariant(format!(
+                        "binding {:?} declared twice",
+                        d.slot
                     )))
                 }
                 None => {
@@ -818,10 +808,9 @@ fn layout(
         false => Some(identity_set(&heap, table)?),
     };
     if planes_set.is_some() && heap_set.is_none() {
-        return Err(Error::Internal(InternalError::new(
-            InternalKind::Invariant,
+        return Err(crate::error::invariant(
             "a second-plane array without set 1's arrays".to_owned(),
-        )));
+        ));
     }
     let input_set = input_attachment_set(&inputs, table);
     let limits = &p.fields().limits;
@@ -844,12 +833,9 @@ fn layout(
         if let Some((offset, size)) = i.push.push_range {
             let end = u64::from(offset) + u64::from(size);
             if size == 0 || end > u64::from(limits.max_push_constants_size) {
-                return Err(Error::Internal(InternalError::new(
-                    InternalKind::Invariant,
-                    format!(
-                        "{:?} push range [{offset}, {end}) outside the device's push-constant range",
-                        i.stage
-                    ),
+                return Err(crate::error::invariant(format!(
+                    "{:?} push range [{offset}, {end}) outside the device's push-constant range",
+                    i.stage
                 )));
             }
             push_constants.push(PushConstantRange {
@@ -1212,9 +1198,8 @@ fn kind_counts<'a>(
             // Counted by their own limits ([`check_set_limits`]), none of these.
             vk::DescriptorType::ACCELERATION_STRUCTURE_KHR => &[],
             other => {
-                return Err(Error::Internal(InternalError::new(
-                    InternalKind::Invariant,
-                    format!("descriptor type {other:?} outside the link contract"),
+                return Err(crate::error::invariant(format!(
+                    "descriptor type {other:?} outside the link contract"
                 )))
             }
         };

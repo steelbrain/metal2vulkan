@@ -52,8 +52,8 @@ use crate::device::requirements::VkLimit;
 use crate::device::subgroup::{self, SimdClass, SubgroupRequirement, Tier};
 use crate::device::DeviceProfile;
 use crate::error::{
-    Capability, DiagName, Error, Feature, IdentityCause, ImageblockCause, InternalError,
-    InternalKind, LowerFamily, Unsupported,
+    invariant, Capability, DiagName, Error, Feature, IdentityCause, ImageblockCause, LowerFamily,
+    Unsupported,
 };
 use crate::lower::dispatch::DispatchPlan;
 use crate::lower::push;
@@ -701,10 +701,6 @@ pub fn entry_param_family(e: &Entry, stage: Stage, role: &ParamRole) -> Result<L
         return Ok(LowerFamily::Tessellation);
     }
     param_family(stage, role)
-}
-
-fn invariant(detail: &str) -> Error {
-    Error::Internal(InternalError::new(InternalKind::Invariant, detail))
 }
 
 fn not_lowered(f: LowerFamily) -> Error {
@@ -1571,8 +1567,7 @@ fn finish(
     access::accept_placement(&cx, &placement)?;
     // On the floor every stage that pushes more than one short field ends with its tail, a hole
     // above the others, so every load a driver widens from them stays inside its upload.
-    push::check_floor(&placement, p.push_window())
-        .map_err(|detail| Error::Internal(InternalError::new(InternalKind::Invariant, detail)))?;
+    push::check_floor(&placement, p.push_window()).map_err(invariant)?;
 
     // A kernel compiled for dispatches with a partial simdgroup emulates its simdgroups whatever
     // tier the profile's subgroups give them, and depends on that variant. A large kernel whose

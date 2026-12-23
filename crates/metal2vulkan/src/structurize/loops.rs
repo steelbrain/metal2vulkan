@@ -6,9 +6,9 @@
 //! targets. No block outside a natural loop joins it: a loop-exit tail runs after its loop, as AGX
 //! runs it.
 
-use super::cfg::{at, at_mut, invariant, to_u32, with_scratch, Charged, Node, StructCfg};
+use super::cfg::{at, at_mut, to_u32, with_scratch, Charged, Node, StructCfg};
 use crate::budget::Meter;
-use crate::error::Error;
+use crate::error::{invariant, Error};
 use crate::graph::{Cfg, LoopForest};
 
 pub(super) use crate::graph::LoopId;

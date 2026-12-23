@@ -157,8 +157,7 @@ use crate::air::intrinsics::{AirIntrinsic, SamplerOp};
 use crate::air::ir::{Callee, Inst, InstId, InstKind, ValueId};
 use crate::device::requirements::VkFeature;
 use crate::error::{
-    Capability, Error, Feature, IdentityCause, InternalError, InternalKind, LowerFamily,
-    Unsupported,
+    invariant, Capability, Error, Feature, IdentityCause, LowerFamily, Unsupported,
 };
 use crate::lower::emit::EmitCx;
 use crate::lower::select::{FamilyPlans, Plan, SelectCx};
@@ -178,10 +177,6 @@ use crate::spirv::ir::{Dim, ExecMode, ImageUsage, StorageClass, Type as SType};
 
 fn refuse() -> Error {
     Unsupported::not_implemented(Feature::Lowering(LowerFamily::Sampler)).into()
-}
-
-fn invariant(detail: &str) -> Error {
-    Error::Internal(InternalError::new(InternalKind::Invariant, detail))
 }
 
 /// The sampler strategies of the family's own instructions.

@@ -30,8 +30,8 @@ use crate::cache::VariantKey;
 use crate::device::requirements::{Requirements, VkExtension, VkFeature, VkLimit};
 use crate::device::{Device, DeviceProfile};
 use crate::error::{
-    Attachment, ComputePipelineProblem, DescriptorError, Error, Feature, InternalError,
-    InternalKind, MeshPipelineProblem, RuntimeInput, Unsupported,
+    invariant, Attachment, ComputePipelineProblem, DescriptorError, Error, Feature,
+    MeshPipelineProblem, RuntimeInput, Unsupported,
 };
 use crate::library::{CompiledFunction, FunctionArtifact, FunctionCompileKey, FunctionStage};
 use crate::lower::select::LowerInputs;
@@ -1301,13 +1301,6 @@ fn graphics_requirements(
         *needed = (*needed).max(u64::from(views));
     }
     Ok((graphics, requirements))
-}
-
-fn invariant(detail: &str) -> Error {
-    Error::Internal(InternalError::new(
-        InternalKind::Invariant,
-        detail.to_owned(),
-    ))
 }
 
 /// The lowering inputs a `Function` tile function of tile pipeline `d` compiles under: its color

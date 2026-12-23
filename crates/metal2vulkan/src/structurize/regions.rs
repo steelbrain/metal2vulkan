@@ -31,12 +31,12 @@
 //! region, so the pass is O((n + e) log n) overall.
 
 use super::cfg::Term;
-use super::cfg::{at, at_mut, invariant, to_u32, with_scratch, Charged, Content, Node, StructCfg};
+use super::cfg::{at, at_mut, to_u32, with_scratch, Charged, Content, Node, StructCfg};
 use super::loops::{LoopId, Loops, NONE};
 use super::normalize::{Normalizer, Target};
 use super::tree::{Label, Stmt, StmtId, StructTree};
 use crate::budget::Meter;
-use crate::error::Error;
+use crate::error::{invariant, Error};
 use crate::graph::{Cfg, DomTree, Graph};
 use crate::spirv::ir::Unrolling;
 

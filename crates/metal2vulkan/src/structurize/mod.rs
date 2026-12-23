@@ -227,7 +227,7 @@ fn structure_loops(
     let result = selectors
         .checked_add(u32::from(pending.is_some()))
         .filter(|&s| s != u32::MAX)
-        .ok_or_else(|| cfg::invariant("selector count exceeds u32"))
+        .ok_or_else(|| crate::error::invariant("selector count exceeds u32"))
         .and_then(|selectors| {
             meter
                 .bound(

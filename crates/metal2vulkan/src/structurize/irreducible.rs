@@ -20,10 +20,10 @@
 //!
 //! Node splitting is never used (worst case exponential, and it would duplicate tangled code).
 
-use super::cfg::{invariant, Block, Content, Node, StructCfg, Term};
+use super::cfg::{Block, Content, Node, StructCfg, Term};
 use super::CfgView;
 use crate::budget::{Meter, IRREDUCIBLE_DEPTH};
-use crate::error::{Error, Feature, Limit, Unsupported};
+use crate::error::{invariant, Error, Feature, Limit, Unsupported};
 use crate::graph::{Cfg, LoopForest, LoopId};
 
 /// P1 with the standard output cap for the graph as P0 left it. On error, the ledger holds

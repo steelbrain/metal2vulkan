@@ -457,10 +457,9 @@ pub(super) fn load_coverage(
         return Ok(None);
     };
     let Some(g) = decls.stage_io.globals.get(i).copied() else {
-        return Err(Error::Internal(crate::error::InternalError::new(
-            crate::error::InternalKind::Invariant,
+        return Err(crate::error::invariant(
             "the coverage input without its variable",
-        )));
+        ));
     };
     let base = fb.module().global_value(g)?;
     let zero = fb.u32_const(0)?;
@@ -709,10 +708,9 @@ pub fn wrap_entry(
         (None, false) => return Ok(body),
         (None, true) => return coverage::wrap(mb, plan, decls, body),
         (Some(_), true) => {
-            return Err(Error::Internal(crate::error::InternalError::new(
-                crate::error::InternalKind::Invariant,
+            return Err(crate::error::invariant(
                 "an interlocked function looping over its covered samples",
-            )))
+            ))
         }
         (Some(_), false) => {}
     }
@@ -720,10 +718,9 @@ pub fn wrap_entry(
         (true, Some(g)) => Some(g),
         (false, _) => None,
         (true, None) => {
-            return Err(Error::Internal(crate::error::InternalError::new(
-                crate::error::InternalKind::Invariant,
+            return Err(crate::error::invariant(
                 "an interlocked discard without its predicate",
-            )))
+            ))
         }
     };
     let kill = fp.kill_form();

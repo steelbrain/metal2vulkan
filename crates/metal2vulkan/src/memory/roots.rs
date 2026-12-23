@@ -16,7 +16,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use super::provenance::{map_entry_bytes, Root};
 use super::union_find::UnionFind;
 use crate::budget::Meter;
-use crate::error::{Error, InternalError, InternalKind};
+use crate::error::{invariant, Error};
 use crate::spirv::builder::FunctionBuilder;
 use crate::spirv::error::BResult;
 use crate::spirv::ids::{TypeId, Value};
@@ -97,10 +97,6 @@ impl Components {
         self.index.insert(r, i);
         Ok(i)
     }
-}
-
-fn invariant(detail: &str) -> Error {
-    Error::Internal(InternalError::new(InternalKind::Invariant, detail))
 }
 
 fn u64_ty(fb: &mut FunctionBuilder<'_>) -> BResult<TypeId> {

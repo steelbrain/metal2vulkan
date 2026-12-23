@@ -264,7 +264,7 @@ use crate::air::intrinsics::{
 };
 use crate::air::ir::{Callee, Const, Inst, InstId, InstKind, Value, ValueId};
 use crate::budget::Meter;
-use crate::error::{Error, Feature, ImageblockCause, LowerFamily, Unsupported};
+use crate::error::{invariant, Error, Feature, ImageblockCause, LowerFamily, Unsupported};
 use crate::lower::arith::{FloatFmt, Form, Held};
 use crate::lower::emit::EmitCx;
 use crate::lower::sampler::Sampling;
@@ -1862,13 +1862,6 @@ fn observe(
             None => Err(invariant("an unplanned heap group")),
         },
     }
-}
-
-fn invariant(detail: &str) -> Error {
-    Error::Internal(crate::error::InternalError::new(
-        crate::error::InternalKind::Invariant,
-        detail,
-    ))
 }
 
 /// Whether `image` is a storage image, and whether it is write-only (a heap group's members

@@ -60,8 +60,7 @@ use crate::air::abi::{AbiHandle, AbiInt, Access as AbiAccess, ParamBinding, Para
 use crate::air::ir::{AddrSpace, Body, GlobalId, InstId, InstKind, Type, Value};
 use crate::air::Entry;
 use crate::error::{
-    AccessCause, ArgumentBufferCause as Abc, Error, Feature, InternalError, InternalKind,
-    LowerFamily, Unsupported,
+    invariant, AccessCause, ArgumentBufferCause as Abc, Error, Feature, LowerFamily, Unsupported,
 };
 use crate::pipeline::sym::ImageAccess;
 
@@ -124,10 +123,6 @@ fn not_implemented(f: Feature) -> Error {
 /// The argument-buffer handle refusal of the structure `cause` names.
 fn refused(cause: Abc) -> Error {
     Unsupported::argument_buffer(cause).into()
-}
-
-fn invariant(detail: &str) -> Error {
-    Error::Internal(InternalError::new(InternalKind::Invariant, detail))
 }
 
 /// The constant slot range of a texture or sampler parameter `p`: `(class, first, count)`, its

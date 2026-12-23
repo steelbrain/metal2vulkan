@@ -12,7 +12,8 @@
 use std::collections::{BTreeMap, HashMap};
 
 use crate::budget::Meter;
-use crate::error::{Error, InternalError, InternalKind};
+pub(super) use crate::error::invariant;
+use crate::error::Error;
 use crate::ir::{Block, BlockId, Body, ConstId, FuncId, Idx, Inst, InstId, InstKind, ModuleParts};
 use crate::ir::{Param, Type, TypeId, Value};
 
@@ -109,11 +110,6 @@ pub(super) fn append_params(
     params.extend(tys.iter().map(|_| Param::default()));
     f.params = params.into_boxed_slice();
     Ok(n)
-}
-
-/// An internal-invariant error of a canon pass.
-pub(super) fn invariant(detail: &str) -> Error {
-    Error::Internal(InternalError::new(InternalKind::Invariant, detail))
 }
 
 /// A vector of `n` copies of `v`, charged to the ledger and recorded in `held` so the pass can

@@ -28,8 +28,8 @@ pub(crate) mod writer;
 pub use abbrev::{Abbrev, AbbrevOp};
 
 use crate::budget::Meter;
-use crate::error::{BitstreamError, InputError, InputErrorKind, Location};
-use crate::error::{Error, InternalError, InternalKind, Limit};
+use crate::error::{invariant, BitstreamError, InputError, InputErrorKind, Location};
+use crate::error::{Error, Limit};
 pub(crate) use cursor::Cursor;
 
 /// The block id of `BLOCKINFO`.
@@ -548,10 +548,6 @@ fn reserve_total<T>(m: &mut Meter, v: &mut Vec<T>, total: u64) -> Result<(), Err
 
 fn input_error(kind: BitstreamError, at: Location) -> Error {
     InputError::new(InputErrorKind::Bitstream(kind), at).into()
-}
-
-fn invariant(detail: &str) -> Error {
-    Error::Internal(InternalError::new(InternalKind::Invariant, detail))
 }
 
 /// Work units for `n` operands or compared ids.

@@ -121,9 +121,8 @@ pub(crate) fn vk_scaled_vertex_format(format: VertexFormat) -> Option<vk::Format
 pub fn vertex_alignment(format: VertexFormat) -> Result<u32, Error> {
     let f = vk_vertex_format(format)?;
     f.block().and_then(|b| b.vertex_alignment()).ok_or_else(|| {
-        Error::Internal(crate::error::InternalError::new(
-            crate::error::InternalKind::Invariant,
-            format!("vertex format {format:?} maps to {f:?}, which has no vertex alignment"),
+        crate::error::invariant(format!(
+            "vertex format {format:?} maps to {f:?}, which has no vertex alignment"
         ))
     })
 }

@@ -11,12 +11,12 @@
 //! with the successors, distinct switch literals) is checked here; a broken contract is
 //! `Error::Internal(Invariant)`.
 
-use super::cfg::{at, at_mut, invariant, to_u32, with_scratch, Block, Charged, Content, Node};
+use super::cfg::{at, at_mut, to_u32, with_scratch, Block, Charged, Content, Node};
 use super::cfg::{StructCfg, Term};
 use super::{CfgView, TermShape};
 use crate::air::ir::BlockId;
 use crate::budget::Meter;
-use crate::error::Error;
+use crate::error::{invariant, Error};
 use crate::graph::Cfg;
 
 const NONE: u32 = u32::MAX;

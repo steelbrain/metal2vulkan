@@ -54,9 +54,7 @@ use crate::air::ir::{
 use crate::air::Entry;
 use crate::budget::{tree_bytes, vec_bytes, Meter};
 use crate::device::DeviceProfile;
-use crate::error::{
-    AccessCause, Error, Feature, ImageblockCause, InternalError, InternalKind, Limit, Unsupported,
-};
+use crate::error::{invariant, AccessCause, Error, Feature, ImageblockCause, Limit, Unsupported};
 use crate::pipeline::interface::{AccessSet, Window};
 use crate::pipeline::sym::{SlotClass, SlotRef};
 
@@ -588,10 +586,6 @@ impl MemoryPlan {
         };
         Some((self.slot_of_root(*r)?, self.offset(v)?.exact()?))
     }
-}
-
-fn invariant(detail: &str) -> Error {
-    Error::Internal(InternalError::new(InternalKind::Invariant, detail))
 }
 
 /// The access family's refusal of the structure `cause` names.

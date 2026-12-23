@@ -10,11 +10,11 @@
 //! Synthetic statements only write or read structurizer variables ([`SelVar`]): loop exit and
 //! irreducible entry selectors, and the forward-jump `pending` variable.
 
-use super::cfg::{invariant, to_u32, SelVar};
+use super::cfg::{to_u32, SelVar};
 use super::demote::{DemoteVar, PhiVar};
 use crate::air::ir::{BlockId, ValueId};
 use crate::budget::Meter;
-use crate::error::Error;
+use crate::error::{invariant, Error};
 use crate::spirv::ir::Unrolling;
 
 /// A statement of a [`StructTree`].

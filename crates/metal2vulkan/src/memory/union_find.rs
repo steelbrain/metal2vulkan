@@ -7,7 +7,7 @@
 
 use super::provenance::{grow_working, push_working};
 use crate::budget::Meter;
-use crate::error::{Error, InternalError, InternalKind};
+use crate::error::{invariant, Error};
 
 /// The union-find: every index's parent, and each component's size at its representative.
 #[derive(Debug, Default)]
@@ -97,10 +97,6 @@ impl UnionFind {
             .copied()
             .ok_or_else(|| invariant("a union-find index out of range"))
     }
-}
-
-fn invariant(detail: &str) -> Error {
-    Error::Internal(InternalError::new(InternalKind::Invariant, detail))
 }
 
 #[cfg(test)]

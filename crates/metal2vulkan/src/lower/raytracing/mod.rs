@@ -92,8 +92,8 @@ use crate::air::ir::{
 use crate::budget::{tree_bytes, vec_bytes, Growth, Meter};
 use crate::device::requirements::VkFeature;
 use crate::error::{
-    Capability, Error, Feature, InputError, InputErrorKind, InternalError, InternalKind, Location,
-    LowerFamily, Unsupported,
+    invariant, Capability, Error, Feature, InputError, InputErrorKind, Location, LowerFamily,
+    Unsupported,
 };
 use crate::lower::access::local::{self, IntrinsicStore};
 use crate::lower::arith;
@@ -115,10 +115,6 @@ use crate::spirv::builder::{FunctionBuilder, ModuleBuilder};
 use crate::spirv::error::BResult;
 use crate::spirv::ids::{DemoteTy, GlobalId, Value as SValue};
 use crate::spirv::ir::{ExecMode, MemAccess, StorageClass, Type as SType};
-
-fn invariant(detail: &str) -> Error {
-    Error::Internal(InternalError::new(InternalKind::Invariant, detail))
-}
 
 fn not_lowered() -> Error {
     Unsupported::not_implemented(Feature::Lowering(LowerFamily::RayTracing)).into()

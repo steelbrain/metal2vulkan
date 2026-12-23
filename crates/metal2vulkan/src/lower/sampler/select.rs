@@ -6,9 +6,7 @@ use crate::air::intrinsics::{ImageDim, ImageShape, LodMode, TexOp, TexRole, Text
 use crate::air::ir::{BinOp, Const, Inst, InstId, InstKind, Value, ValueId};
 use crate::budget::Meter;
 use crate::device::requirements::{VkFeature, VkLimit};
-use crate::error::{
-    Capability, Error, Feature, InternalError, InternalKind, LowerFamily, Unsupported,
-};
+use crate::error::{Capability, Error, Feature, LowerFamily, Unsupported};
 use crate::lower::access::handle::HandleTarget;
 use crate::lower::select::SelectCx;
 use crate::lower::texture::{
@@ -1959,10 +1957,7 @@ fn select_one(
     }
     if let SamplerArg::Static(SamplerRef::Slot(n), _) = sampler {
         let Some(s) = cx.families.sampler.slots.get_mut(&n) else {
-            return Err(Error::Internal(InternalError::new(
-                InternalKind::Invariant,
-                "an unplanned sampler slot",
-            )));
+            return Err(crate::error::invariant("an unplanned sampler slot"));
         };
         s.compare |= compare;
         s.coordinates |= pixel != Pixel::None;

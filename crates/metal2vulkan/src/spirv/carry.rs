@@ -47,7 +47,7 @@
 use std::collections::BTreeMap;
 
 use crate::budget::Meter;
-use crate::error::{Error, InternalError, InternalKind};
+use crate::error::{invariant, Error};
 use crate::spirv::ids::{BlockId, FuncId, TypeId, Value};
 use crate::spirv::ir::{
     Block, Function, Inst, InstNode, LocalVar, MemAccess, Merge, Terminator, TypedModule, ValueDef,
@@ -59,10 +59,6 @@ const NONE: u32 = u32::MAX;
 
 /// The bytes one entry of a `BTreeMap<Value, u32>` is charged.
 const MAP_ENTRY: usize = 32;
-
-fn invariant(detail: impl Into<String>) -> Error {
-    Error::Internal(InternalError::new(InternalKind::Invariant, detail))
-}
 
 /// Write the stores of the module docs into every function of `m` that has a marked variable.
 /// Returns the stores written.

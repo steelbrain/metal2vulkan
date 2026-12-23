@@ -30,16 +30,12 @@
 
 use super::ModuleTables;
 use crate::budget::Meter;
-use crate::error::{Error, InternalError, InternalKind};
+use crate::error::{invariant, Error};
 use crate::intrinsics::DeclClass;
 use crate::ir::{
     Arena, Callee, Const, ConstExpr, ConstId, ConstTable, Constant, FuncId, Idx, Inst, InstKind,
     Md, ModuleParts, ParamAttrs, Type, TypeId, TypeTable, Value,
 };
-
-fn invariant(detail: &str) -> Error {
-    Error::Internal(InternalError::new(InternalKind::Invariant, detail))
-}
 
 /// `n` cleared flags, charged to the ledger.
 fn flags(m: &mut Meter, n: usize) -> Result<Vec<bool>, Error> {

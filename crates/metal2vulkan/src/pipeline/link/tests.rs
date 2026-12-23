@@ -10,7 +10,7 @@ use std::collections::BTreeSet;
 use super::*;
 use crate::device::derive::vk_stage;
 use crate::device::subgroup::SubgroupRequirement;
-use crate::error::{Cause, Needs, RefusalBasis, VaryingCause};
+use crate::error::{Cause, InternalKind, Needs, RefusalBasis, VaryingCause};
 use crate::library::FunctionCompileKey;
 use crate::lower::push::MOST_BYTES as MOST;
 use crate::pipeline::artifact::{Reconvergence, StrategyCensus};

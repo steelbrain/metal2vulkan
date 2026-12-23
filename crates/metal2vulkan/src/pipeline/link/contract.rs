@@ -10,7 +10,7 @@
 
 use std::collections::BTreeMap;
 
-use crate::error::{Error, InternalError, InternalKind};
+use crate::error::Error;
 use crate::pipeline::interface::{StageDescriptor, StageSpec};
 use crate::pipeline::stage_io::{IoNumeric, IoType, StageIo};
 use crate::pipeline::sym::{ResourceKind, ResourceSlot, VaryingKey};
@@ -104,10 +104,7 @@ pub fn stage_symbols(m: &TypedModule, io: &StageIo) -> Result<StageSymbols, Erro
 }
 
 fn invariant(detail: &str) -> Error {
-    Error::Internal(InternalError::new(
-        InternalKind::Invariant,
-        format!("link contract: {detail}"),
-    ))
+    crate::error::invariant(format!("link contract: {detail}"))
 }
 
 /// Whether data type `ty` is the scalar or vector `want` declares (32-bit `float` or

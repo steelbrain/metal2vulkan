@@ -425,10 +425,7 @@ impl Meter {
             Limit::WorkUnits => self.work_cap,
             Limit::LedgerBytes => self.byte_cap,
             _ => limit.fixed_cap().ok_or_else(|| {
-                Error::Internal(InternalError::new(
-                    InternalKind::Invariant,
-                    format!("{limit:?} has no fixed cap; use Meter::bound"),
-                ))
+                crate::error::invariant(format!("{limit:?} has no fixed cap; use Meter::bound"))
             })?,
         };
         self.bound(limit, value, max)

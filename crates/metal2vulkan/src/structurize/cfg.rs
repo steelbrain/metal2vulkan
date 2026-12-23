@@ -12,7 +12,7 @@
 
 use crate::air::ir::{BlockId, ValueId};
 use crate::budget::Meter;
-use crate::error::{Error, InternalError, InternalKind};
+use crate::error::{invariant, Error, InternalError, InternalKind};
 use crate::graph::{Graph, NodeId};
 
 /// A node of a [`StructCfg`].
@@ -321,11 +321,6 @@ impl Graph for StructCfg {
             .into_iter()
             .flat_map(|b| b.term.targets())
     }
-}
-
-/// An internal invariant failure.
-pub(super) fn invariant(detail: impl Into<String>) -> Error {
-    Error::Internal(InternalError::new(InternalKind::Invariant, detail))
 }
 
 /// A count or index as `u32`, refusing sizes beyond the index space.

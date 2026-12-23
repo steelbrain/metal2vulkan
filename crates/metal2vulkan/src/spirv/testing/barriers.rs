@@ -51,7 +51,7 @@
 use std::collections::HashMap;
 
 use crate::budget::{Budget, Meter};
-use crate::error::{Error, InternalError, InternalKind};
+use crate::error::{invariant, Error};
 use crate::graph::{Cfg, Graph, PostDomTree};
 use crate::spirv::ids::{BlockId, FuncId, GlobalId, Value, VarId};
 use crate::spirv::ir::{
@@ -69,13 +69,6 @@ pub struct BarrierReport {
     /// Workgroup barriers in other functions, which the check does not analyze (a call of one
     /// in a divergent block is not reported either).
     pub in_callees: u32,
-}
-
-fn invariant(what: &str) -> Error {
-    Error::Internal(InternalError::new(
-        InternalKind::Invariant,
-        what.to_string(),
-    ))
 }
 
 /// The builtins every invocation of a workgroup reads alike.

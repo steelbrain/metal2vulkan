@@ -28,7 +28,7 @@ use crate::air::error::{ContainerError, InputError, InputErrorKind, Location};
 use crate::bind::{ArgumentBufferLayout, ArgumentLayoutError};
 use crate::budget::{Budget, Meter};
 use crate::cache::Hash256;
-use crate::error::{DescriptorError, DiagName, Error, InternalError, InternalKind};
+use crate::error::{invariant, DescriptorError, DiagName, Error};
 use crate::metal;
 use crate::reflection::{
     FunctionConstant as ReflectedConstant, FunctionProperties, FunctionReflection,
@@ -408,13 +408,6 @@ impl Table {
     fn dependencies(&self) -> impl Iterator<Item = &str> {
         self.dynamic.dependencies.iter().map(String::as_str)
     }
-}
-
-fn invariant(detail: &str) -> Error {
-    Error::Internal(InternalError::new(
-        InternalKind::Invariant,
-        detail.to_owned(),
-    ))
 }
 
 /// The byte range of `part` inside `whole` (`part` is a subslice the container parser returned).

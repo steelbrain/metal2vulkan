@@ -26,7 +26,7 @@
 //! per-attempt [`Meter`] with every table charged to its ledger.
 
 use crate::budget::Meter;
-use crate::error::{Error, InternalError, InternalKind};
+use crate::error::{invariant, Error};
 use crate::graph::{Cfg, DomTree, Graph};
 use crate::spirv::ids::{BlockId, FuncId, Value, VarId};
 use crate::spirv::ir::{Inst, InstAt, Promotion, Shape, TypedModule};
@@ -38,10 +38,6 @@ pub struct PromoteReport {
     pub promoted: u32,
     /// Variables kept (escaping, several or no stores, or a load the store does not dominate).
     pub kept: u32,
-}
-
-fn invariant(detail: impl Into<String>) -> Error {
-    Error::Internal(InternalError::new(InternalKind::Invariant, detail))
 }
 
 /// A function's blocks as a graph over layout positions (the entry is position 0).

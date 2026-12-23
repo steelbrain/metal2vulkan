@@ -22,7 +22,7 @@ use super::keys::Key;
 use super::md::{kept_bytes, kept_diag, Ops, Site, Tok};
 use super::{Member, MemberKind, StructInfo, StructRef, UserKey};
 use crate::error::{AbiError, DiagName};
-use crate::error::{Error, InternalError, InternalKind, Limit};
+use crate::error::{Error, Limit};
 use crate::ir::{MdId, TypeId};
 
 /// A layout node together with the IR struct type whose fields its members describe (`None`
@@ -142,12 +142,7 @@ impl Structs {
             last = Some(r);
         }
         // `open` pushed a frame, and the last frame popped is the one for `id`.
-        last.ok_or_else(|| {
-            Error::Internal(InternalError::new(
-                InternalKind::Invariant,
-                "layout decode finished no frame",
-            ))
-        })
+        last.ok_or_else(|| crate::error::invariant("layout decode finished no frame"))
     }
 
     /// The height of decoded layout `r`.

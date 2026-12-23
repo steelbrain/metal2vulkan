@@ -58,10 +58,9 @@ impl DynamicLibrary {
             return Err(refused(DynamicLibraryProblem::NoInstallName));
         }
         if library.dynamic_module().is_none() {
-            return Err(Error::Internal(crate::error::InternalError::new(
-                crate::error::InternalKind::Invariant,
+            return Err(crate::error::invariant(
                 "a dynamic library without its module",
-            )));
+            ));
         }
         Ok(DynamicLibrary { library })
     }

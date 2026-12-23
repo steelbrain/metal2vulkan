@@ -537,7 +537,6 @@ pub fn word_pointer(cx: &SelectCx<'_>, v: Value) -> Option<Value> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::error::{InternalError, InternalKind};
 
     /// A load whose representation no cell holds (an `Unsupported` refusal) reads no cell
     /// encoding; an internal invariant failure is the planning's own and propagates (it is not
@@ -552,10 +551,7 @@ mod tests {
             !r.only(Encoding::Word),
             "a refused load reads no cell encoding"
         );
-        let internal = Error::Internal(InternalError::new(
-            InternalKind::Invariant,
-            "a cell pointer without a representation",
-        ));
+        let internal = crate::error::invariant("a cell pointer without a representation");
         let mut fresh = Reads::default();
         assert!(matches!(fresh.add(Err(internal)), Err(Error::Internal(_))));
         assert_eq!(fresh, Reads::default(), "a failed add records nothing");

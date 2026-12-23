@@ -18,10 +18,10 @@
 //! innermost loop first) and the classification of every edge target seen from a region
 //! (`Normalizer::classify`).
 
-use super::cfg::{at, at_mut, invariant, to_u32, Charged, Node, SelVar};
+use super::cfg::{at, at_mut, to_u32, Charged, Node, SelVar};
 use super::loops::{LoopId, Loops, NONE};
 use crate::budget::Meter;
-use crate::error::Error;
+use crate::error::{invariant, Error};
 
 /// Where an edge of a region goes after normalization.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

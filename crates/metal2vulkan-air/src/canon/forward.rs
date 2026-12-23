@@ -55,7 +55,7 @@
 //! the body the last rebuilt.
 
 use crate::budget::Meter;
-use crate::error::{Error, InternalError, InternalKind};
+use crate::error::Error;
 use crate::graph::{Cfg, DomTree};
 use crate::intrinsics::LlvmIntrinsic;
 use crate::ir::{AddrSpace, Const, Type, TypeId, TypeLayouts, Value};
@@ -630,8 +630,5 @@ fn place_of(
 
 /// An object or byte index past its type: the internal invariant's refusal.
 fn past_index() -> Error {
-    Error::Internal(InternalError::new(
-        InternalKind::Invariant,
-        "thread-memory forwarding: an index past its type",
-    ))
+    crate::error::invariant("thread-memory forwarding: an index past its type")
 }

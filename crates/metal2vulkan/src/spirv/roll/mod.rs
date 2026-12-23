@@ -81,7 +81,7 @@ use std::hash::{BuildHasherDefault, Hash, Hasher};
 use std::ops::Range;
 
 use crate::budget::Meter;
-use crate::error::{Error, InternalError, InternalKind};
+use crate::error::{invariant, Error};
 use crate::spirv::ids::{BlockId, FuncId, GlobalId, TypeId, Value, VarId};
 use crate::spirv::ir::{
     BinOp, Block, ConstBits, Constant, Contraction, GlobalKind, Inst, InstNode, LocalVar, LoopMeta,
@@ -126,10 +126,6 @@ const MAX_DEPTH: u32 = 8;
 /// is sorted first, or only read by key).
 type HashMap<K, V> = std::collections::HashMap<K, V, BuildHasherDefault<Fnv>>;
 type HashSet<K> = std::collections::HashSet<K, BuildHasherDefault<Fnv>>;
-
-fn invariant(detail: impl Into<String>) -> Error {
-    Error::Internal(InternalError::new(InternalKind::Invariant, detail))
-}
 
 /// Roll `m`'s repeated regions while its entry's inlined size is above [`ROLL_ABOVE`], each
 /// region at least [`MIN_CHUNK`], on every profile. Returns the runs written as loops.

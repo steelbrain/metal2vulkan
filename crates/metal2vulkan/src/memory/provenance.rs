@@ -46,7 +46,8 @@ use crate::air::ir::{
 use crate::air::Entry;
 use crate::budget::Meter;
 use crate::error::{
-    AccessCause, Error, Feature, ImageblockCause, InternalError, InternalKind, Unsupported,
+    invariant, AccessCause, Error, Feature, ImageblockCause, InternalError, InternalKind,
+    Unsupported,
 };
 use crate::memory::abi_index::AbiIndex;
 use crate::memory::alloca::{self, Strides};
@@ -615,10 +616,6 @@ pub struct Provenance {
     pub array_geps: Vec<(InstId, i64)>,
     /// The handle words merged at a join ([`WordWebs`]).
     pub words: WordWebs,
-}
-
-fn invariant(detail: &str) -> Error {
-    Error::Internal(InternalError::new(InternalKind::Invariant, detail))
 }
 
 /// Make room for `need` more elements of `v`, charging the ledger for any growth before it is

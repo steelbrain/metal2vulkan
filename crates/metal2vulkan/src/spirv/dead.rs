@@ -37,15 +37,11 @@
 //! charged to its ledger.
 
 use crate::budget::Meter;
-use crate::error::{Error, InternalError, InternalKind};
+use crate::error::{invariant, Error};
 use crate::spirv::ids::{BlockId, ConstId, FuncId, TypeId, Value};
 use crate::spirv::ir::{
     ConstDef, ConstKind, Constant, Decl, GlslOp, Inst, InstAt, Merge, Terminator, Type, TypedModule,
 };
-
-fn invariant(detail: impl Into<String>) -> Error {
-    Error::Internal(InternalError::new(InternalKind::Invariant, detail))
-}
 
 /// Whether `inst` may be removed when nothing reads its result: it computes the result from its
 /// operands and has no other effect.

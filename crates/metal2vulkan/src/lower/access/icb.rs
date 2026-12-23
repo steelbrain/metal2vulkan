@@ -70,9 +70,7 @@ use std::borrow::Cow;
 use crate::air::intrinsics::{AirIntrinsic, CommandStage, IndirectCommand};
 use crate::air::ir::{Callee, Inst, InstKind, Value, ValueId};
 use crate::budget::Meter;
-use crate::error::{
-    AccessCause, Capability, DiagName, Error, Feature, InternalError, InternalKind, Unsupported,
-};
+use crate::error::{AccessCause, Capability, DiagName, Error, Feature, Unsupported};
 use crate::lower::arith::LoweredConst;
 use crate::lower::emit::EmitCx;
 use crate::lower::select::SelectCx;
@@ -283,12 +281,9 @@ pub fn select(cx: &mut SelectCx<'_>, inst: &Inst, m: &mut Meter) -> Result<Optio
     };
     let args = &call.args;
     let arg = |i: usize| -> Result<Value, Error> {
-        args.get(i).copied().ok_or_else(|| {
-            Error::Internal(InternalError::new(
-                InternalKind::Invariant,
-                "an encoder operation without its operands",
-            ))
-        })
+        args.get(i)
+            .copied()
+            .ok_or_else(|| crate::error::invariant("an encoder operation without its operands"))
     };
     let records = word(cx, arg(0)?)?;
     let unbuilt =

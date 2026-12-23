@@ -22,7 +22,7 @@ use crate::air::abi::{
 use crate::bind::state::SamplerDescriptor;
 use crate::device::requirements::{VkFeature, VkLimit};
 use crate::device::DeviceProfile;
-use crate::error::{Capability, Error, Feature, InternalError, InternalKind, Unsupported};
+use crate::error::{invariant, Capability, Error, Feature, Unsupported};
 use crate::metal::sampler::SamplerUse;
 use crate::metal::{
     SamplerAddressMode, SamplerBorderColor, SamplerMinMagFilter, SamplerMipFilter,
@@ -92,10 +92,6 @@ pub fn state_words(s: &SamplerState) -> [u64; 2] {
         | border << 56
         | reduction << 58;
     [w0, u64::from(s.lod_bias.0)]
-}
-
-fn invariant(detail: &str) -> Error {
-    Error::Internal(InternalError::new(InternalKind::Invariant, detail))
 }
 
 /// The state the translation lowers constexpr sampler `state` as, or its refusal:

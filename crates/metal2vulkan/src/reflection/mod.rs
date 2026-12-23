@@ -104,7 +104,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use crate::air;
 use crate::budget::Meter;
-use crate::error::{Error, Feature, InternalError, InternalKind, Unsupported};
+use crate::error::{Error, Feature, Unsupported};
 use crate::library::function::FunctionSource;
 use crate::library::Function;
 use crate::metal::{
@@ -158,12 +158,11 @@ pub(crate) fn function_reflection(
         }),
         FunctionSource::Module { bitcode, index } => {
             let decoded = air::decode(bitcode, m)?;
-            let ep = decoded.abi.entries.get(index as usize).ok_or_else(|| {
-                Error::Internal(InternalError::new(
-                    InternalKind::Invariant,
-                    "a library entry outside its module",
-                ))
-            })?;
+            let ep = decoded
+                .abi
+                .entries
+                .get(index as usize)
+                .ok_or_else(|| crate::error::invariant("a library entry outside its module"))?;
             answer(ep, &decoded.abi.structs)
         }
         FunctionSource::Metallib(lf) => {

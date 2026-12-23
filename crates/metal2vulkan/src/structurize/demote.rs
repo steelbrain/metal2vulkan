@@ -13,11 +13,11 @@
 //! construction, so control's `NonDemotableMerge` cannot arise here. A view that lists a value
 //! twice breaks its contract: `Error::Internal(Invariant)`.
 
-use super::cfg::{invariant, with_scratch, Charged};
+use super::cfg::{with_scratch, Charged};
 use super::CfgView;
 use crate::air::ir::ValueId;
 use crate::budget::Meter;
-use crate::error::Error;
+use crate::error::{invariant, Error};
 use crate::spirv::ids::DemoteTy;
 
 /// The `Function` variable of one block-crossing value.

@@ -84,10 +84,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use crate::device::requirements::{VkFeature, VkLimit};
 use crate::device::DeviceProfile;
-use crate::error::{
-    Capability, Cause, Error, Feature, InternalError, InternalKind, RuntimeInput, Unsupported,
-    VaryingCause,
-};
+use crate::error::{Capability, Cause, Error, Feature, RuntimeInput, Unsupported, VaryingCause};
 use crate::library::FunctionArtifact;
 use crate::pipeline::stage_io::{Interpolation, IoNumeric, IoRole, IoType, StageBuiltin, StageIo};
 use crate::pipeline::sym::{Stage, Symbol, VaryingKey};
@@ -96,10 +93,7 @@ use crate::pipeline::sym::{Stage, Symbol, VaryingKey};
 pub type Locations = BTreeMap<VaryingKey, (u32, u32)>;
 
 fn invariant(detail: &str) -> Error {
-    Error::Internal(InternalError::new(
-        InternalKind::Invariant,
-        format!("stage interface: {detail}"),
-    ))
+    crate::error::invariant(format!("stage interface: {detail}"))
 }
 
 /// The refusal of a fragment input of type `read` whose producer `producer` writes its key as

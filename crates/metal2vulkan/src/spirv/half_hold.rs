@@ -45,7 +45,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::budget::{tree_bytes, vec_bytes, Growth, Meter};
-use crate::error::{Error, InternalError, InternalKind};
+use crate::error::{invariant, Error};
 use crate::float16::{f16_bits_to_f32, f32_to_f16_bits};
 use crate::spirv::ids::{BlockId, ConstId, GlobalId, TypeId, Value, VarId};
 use crate::spirv::ir::{
@@ -62,10 +62,6 @@ pub struct Held {
     pub rounded: usize,
     /// The variables it holds at 16 bits.
     pub variables: usize,
-}
-
-fn invariant(detail: &str) -> Error {
-    Error::Internal(InternalError::new(InternalKind::Invariant, detail))
 }
 
 fn units(n: usize) -> u32 {

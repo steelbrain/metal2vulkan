@@ -85,8 +85,8 @@ use crate::air::Entry;
 use crate::device::requirements::VkFeature;
 use crate::device::subgroup::SimdClass;
 use crate::error::{
-    Capability, DescriptorError, Error, Feature, LowerFamily, RuntimeInput, TessellationCause,
-    Unsupported,
+    invariant, Capability, DescriptorError, Error, Feature, LowerFamily, RuntimeInput,
+    TessellationCause, Unsupported,
 };
 use crate::lower::access::{pulled, BufferReach};
 use crate::lower::arith::legal::{form_on, refuse_int64_interface};
@@ -118,13 +118,6 @@ fn not_lowered() -> Error {
 
 fn not_implemented(cause: TessellationCause) -> Error {
     Unsupported::tessellation(cause).into()
-}
-
-fn invariant(detail: &str) -> Error {
-    Error::Internal(crate::error::InternalError::new(
-        crate::error::InternalKind::Invariant,
-        detail,
-    ))
 }
 
 /// The element index a pulled patch attribute reads.

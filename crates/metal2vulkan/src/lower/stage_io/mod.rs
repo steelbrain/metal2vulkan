@@ -1542,10 +1542,9 @@ pub fn read_at_every_sample(
     let count = sample_count(fb)?;
     for (&object, &array) in &declared.at_samples {
         let Some(var) = declared.globals.get(object).copied() else {
-            return Err(Error::Internal(crate::error::InternalError::new(
-                crate::error::InternalKind::Invariant,
+            return Err(crate::error::invariant(
                 "a varying read at every sample without its variable",
-            )));
+            ));
         };
         let var = fb.module().global_value(var)?;
         let array = fb.module().global_value(array)?;
