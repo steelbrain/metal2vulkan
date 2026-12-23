@@ -3637,8 +3637,12 @@ pub(crate) mod on_device {
                 (waiting, host_time())
             });
             finished(name, &command_buffer);
+            // The call's time is added to the total before the longest is raised, so the wait is for
+            // both: the longest falls short of the mean only between the two.
             within("the call's time", || {
-                counters.metrics().submit_call_nanos > before.submit_call_nanos
+                let now = counters.metrics();
+                now.submit_call_nanos > before.submit_call_nanos
+                    && now.submit_call_max_nanos >= now.submit_call_nanos / now.submissions
             });
             let after = counters.metrics();
             assert!(
