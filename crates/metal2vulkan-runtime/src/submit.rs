@@ -1302,7 +1302,8 @@ impl Work {
     /// whose command buffers' last was committed after the call. The upload keeps each of `held`
     /// until it retires, and `stage`, the staging of a copy [`stage`](Self::stage) gave, its span
     /// of a region until the submission completes. A texture of `held` not yet in its home
-    /// layout is moved there first.
+    /// layout is moved there first, in the upload that goes ahead of every command buffer
+    /// committed since it was made ([`WorkState::current_holding`]).
     ///
     /// Where the uploads not yet submitted are full ([`UPLOAD_ENTRIES`], [`UPLOAD_BYTES`]),
     /// they are submitted and the call waits for them to complete first, without the lock. Where
@@ -1456,13 +1457,7 @@ impl Work {
     ) -> Result<(), Error> {
         let mut state = self.room(core)?;
         let device = &core.device;
-        let upload = state.current(core)?;
-        let homes: Vec<Homing> = (held.iter())
-            .filter_map(|item| match item {
-                Held::Texture(image) => image.homing(),
-                _ => None,
-            })
-            .collect();
+        let (upload, homes) = state.current_holding(core, &held)?;
         upload.home(core, &homes);
         record(device, upload);
         upload.entries += 1;
@@ -2312,6 +2307,46 @@ impl WorkState {
             None => Upload::begin(core, number)?,
         };
         Ok(self.upload.insert(upload))
+    }
+
+    /// The upload a call made now that holds `held` records into ([`current`](Self::current)), and
+    /// the moves home it records ahead of the call: those of the images of `held` made since the
+    /// last commit. An image made before it moves in the upload sealed at that commit, which lists
+    /// it ([`Upload::homes`]) and goes ahead of the committed command buffers: the move and its
+    /// zeroing may discard every byte of the image, those a command buffer committed since writes
+    /// among them, so it never waits for a later upload.
+    ///
+    /// Err: as [`current`](Self::current).
+    fn current_holding(
+        &mut self,
+        core: &Core,
+        held: &[Held],
+    ) -> Result<(&mut Upload, Vec<Homing>), Error> {
+        self.current(core)?;
+        let mut homes = Vec::new();
+        for item in held {
+            let Held::Texture(image) = item else {
+                continue;
+            };
+            let Some(homing) = image.homing() else {
+                continue;
+            };
+            let listed = Arc::as_ptr(image);
+            // The newest, as a drawable's image is listed once for each acquire. An upload in
+            // `sealed` still records: only the submission that takes it from there, under this
+            // lock, ends its command buffer (`submit`).
+            let sealed = (self.sealed.iter_mut().rev())
+                .find(|upload| (upload.homes.iter()).any(|home| home.as_ptr() == listed));
+            match sealed {
+                Some(upload) => {
+                    upload.home(core, &[homing]);
+                    upload.entries += 1;
+                    upload.held.push(Held::Texture(Arc::clone(image)));
+                }
+                None => homes.push(homing),
+            }
+        }
+        Ok((self.current(core)?, homes))
     }
 
     /// The uploads not yet submitted, oldest first.
