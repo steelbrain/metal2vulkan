@@ -1,5 +1,6 @@
-//! Where a command buffer's scheduling sits relative to its scheduled handlers: the vocabulary for
-//! one Metal order.
+//! Where a command buffer's scheduling sits relative to its scheduled handlers, and what a command
+//! buffer takes while an encoder is open: the vocabulary for two Metal orders. The first, and the
+//! shape it needs, is described here; the second is [`HandlersWithAnEncoderOpen`]'s.
 //!
 //! Metal runs a command buffer's scheduled handlers on a thread of its own, and the order is that
 //! `waitUntilScheduled` returns **only once every scheduled handler returned**, while the status
@@ -109,6 +110,68 @@ impl ScheduledHandlerOrder {
             .with(Node::leaf(
                 "handler-order",
                 Observed::value(Value::Lines(self.handler_order.clone())),
+            ))
+    }
+}
+
+/// The encoder open while a command buffer is given its handlers and is enqueued.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum OpenEncoder {
+    /// `blitCommandEncoder`, with one fill.
+    Blit,
+    /// `computeCommandEncoder`, with no dispatch.
+    Compute,
+    /// `renderCommandEncoderWithDescriptor:`, a pass of no attachments and no draw.
+    Render,
+}
+
+impl OpenEncoder {
+    /// Every kind.
+    pub const ALL: [OpenEncoder; 3] =
+        [OpenEncoder::Blit, OpenEncoder::Compute, OpenEncoder::Render];
+
+    /// The Metal call that opens it, which is how a site names it.
+    pub fn call(self) -> &'static str {
+        match self {
+            OpenEncoder::Blit => "blitCommandEncoder",
+            OpenEncoder::Compute => "computeCommandEncoder",
+            OpenEncoder::Render => "renderCommandEncoderWithDescriptor",
+        }
+    }
+}
+
+/// The name the completed handler added after `endEncoding` records itself by, the last added.
+pub const ENDED: &str = "completed, added after endEncoding";
+
+/// What a command buffer answered whose scheduled and completed handlers were added, and which was
+/// enqueued, while an encoder of it was open; a second completed handler was added after
+/// `endEncoding`. Metal's header forbids an event's signal and wait there, and says nothing of
+/// these calls.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct HandlersWithAnEncoderOpen {
+    /// Its status after `enqueue`, the encoder still open.
+    pub after_the_enqueue: Status,
+    /// The handlers that ran, in the order they were called.
+    pub handler_order: Vec<String>,
+    /// Its status, read from inside its last handler.
+    pub in_the_last_handler: Status,
+}
+
+impl HandlersWithAnEncoderOpen {
+    /// The observations as the sites a case emits under one node, so both sides emit one shape.
+    pub fn node(&self, name: impl Into<NodeName>) -> Node {
+        Node::branch(name, Vec::new())
+            .with(Node::leaf(
+                "status/after-enqueue",
+                Observed::value(self.after_the_enqueue.value()),
+            ))
+            .with(Node::leaf(
+                "handler-order",
+                Observed::value(Value::Lines(self.handler_order.clone())),
+            ))
+            .with(Node::leaf(
+                "status/in-the-last-handler",
+                Observed::value(self.in_the_last_handler.value()),
             ))
     }
 }

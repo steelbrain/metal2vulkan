@@ -6980,6 +6980,105 @@ impl Side for MetalSide {
         })
     }
 
+    fn handlers_with_an_encoder_open(
+        &mut self,
+        encoder: crate::scheduled_handlers::OpenEncoder,
+    ) -> Answer<crate::scheduled_handlers::HandlersWithAnEncoderOpen> {
+        use crate::event_orders::{Status, COMPLETED, SCHEDULED, SCRATCH};
+        use crate::scheduled_handlers::{HandlersWithAnEncoderOpen, OpenEncoder, ARRIVAL, ENDED};
+        use std::sync::{mpsc, Arc, Mutex};
+        objc2::rc::autoreleasepool(|_| {
+            let queue = self
+                .device
+                .newCommandQueue()
+                .ok_or_else(|| Failure::named("NewCommandQueue", "returned nil"))?;
+            let scratch = self
+                .device
+                .newBufferWithLength_options(
+                    SCRATCH as usize,
+                    MTLResourceOptions::StorageModePrivate,
+                )
+                .ok_or_else(|| Failure::named("NewBuffer", "returned nil"))?;
+            let command_buffer = queue
+                .commandBuffer()
+                .ok_or_else(|| Failure::named("CommandBuffer", "returned nil"))?;
+            let order: Arc<Mutex<Vec<String>>> = Arc::default();
+            let (done, last) = mpsc::channel();
+            // Each handler records its name, and the last sends the status it reads.
+            let named = |name: &'static str| {
+                let (order, done) = (Arc::clone(&order), done.clone());
+                block2::RcBlock::new(
+                    move |own: std::ptr::NonNull<ProtocolObject<dyn MTLCommandBuffer>>| {
+                        if let Ok(mut order) = order.lock() {
+                            order.push(name.to_owned());
+                        }
+                        if name == ENDED {
+                            // SAFETY: Metal hands the handler its own command buffer, which is
+                            // alive for the call.
+                            let status = unsafe { own.as_ref() }.status();
+                            let _ = done.send(status_word(status).to_owned());
+                        }
+                    },
+                )
+            };
+            let [scheduled, completed, ended] = [SCHEDULED, COMPLETED, ENDED].map(named);
+            let open = || {
+                // SAFETY: both blocks are valid heap blocks held in `scheduled` and `completed`
+                // for the rest of this probe, and Metal copies each block it is given.
+                unsafe {
+                    command_buffer.addScheduledHandler(block2::RcBlock::as_ptr(&scheduled));
+                    command_buffer.addCompletedHandler(block2::RcBlock::as_ptr(&completed));
+                }
+                command_buffer.enqueue();
+                Status::read(status_word(command_buffer.status()))
+            };
+            let after_the_enqueue = match encoder {
+                OpenEncoder::Blit => {
+                    let blit = command_buffer
+                        .blitCommandEncoder()
+                        .ok_or_else(|| Failure::named("BlitCommandEncoder", "returned nil"))?;
+                    let answered = open();
+                    let whole = objc2_foundation::NSRange::new(0, SCRATCH as usize);
+                    blit.fillBuffer_range_value(&scratch, whole, 1);
+                    blit.endEncoding();
+                    answered
+                }
+                OpenEncoder::Compute => {
+                    let compute = command_buffer
+                        .computeCommandEncoder()
+                        .ok_or_else(|| Failure::named("ComputeCommandEncoder", "returned nil"))?;
+                    let answered = open();
+                    compute.endEncoding();
+                    answered
+                }
+                OpenEncoder::Render => {
+                    let pass = MTLRenderPassDescriptor::renderPassDescriptor();
+                    pass.setRenderTargetWidth(4);
+                    pass.setRenderTargetHeight(4);
+                    pass.setDefaultRasterSampleCount(1);
+                    let render = command_buffer
+                        .renderCommandEncoderWithDescriptor(&pass)
+                        .ok_or_else(|| Failure::named("RenderCommandEncoder", "returned nil"))?;
+                    let answered = open();
+                    render.endEncoding();
+                    answered
+                }
+            };
+            // SAFETY: as in `open`.
+            unsafe { command_buffer.addCompletedHandler(block2::RcBlock::as_ptr(&ended)) };
+            command_buffer.commit();
+            let in_the_last_handler = match last.recv_timeout(ARRIVAL) {
+                Ok(word) => Status::read(word),
+                Err(_) => Status::NeverSettled,
+            };
+            Ok(HandlersWithAnEncoderOpen {
+                after_the_enqueue,
+                handler_order: order.lock().map(|order| order.clone()).unwrap_or_default(),
+                in_the_last_handler,
+            })
+        })
+    }
+
     fn plane_texture(
         &mut self,
         buffer: Handle,

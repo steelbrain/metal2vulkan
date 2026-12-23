@@ -29,10 +29,18 @@
 //! thread and not the suite — the shape [`crate::queue_slots::probe`] already takes for the same
 //! reason. The GPU work is one fill of [`crate::event_orders::SCRATCH`] bytes and is independent of
 //! every handler thread: no pass, no dispatch, no loop.
+//!
+//! # Handlers and an enqueue while an encoder is open
+//!
+//! The second case gives a command buffer its handlers and enqueues it while a blit, a compute or a
+//! render encoder of it is open, one command buffer a kind, and compares its status after the
+//! `enqueue`, the order its handlers ran in and the status its last one read. Nothing is held: each
+//! handler records its name and returns, and the GPU work is one fill of
+//! [`crate::event_orders::SCRATCH`] bytes or none.
 
 use crate::case::{Abort, Case, Input, MetalSource, Side};
 use crate::event_orders::{COMPLETED, SCHEDULED, SCRATCH};
-use crate::scheduled_handlers::WINDOW;
+use crate::scheduled_handlers::{OpenEncoder, ENDED, WINDOW};
 use crate::transcript::{Node, Observed, Sites};
 
 /// The case's name.
@@ -88,6 +96,52 @@ impl Case for HandlerOrder {
             // The row records the failure and the run ends: every fact the case has is in the one
             // call, so there is nothing after it to read.
             Err(failure) => sites.push(Node::leaf(AT, Observed::value(failure.recorded()))),
+        }
+        Ok(())
+    }
+}
+
+/// The case's name.
+pub const HANDLERS_WITH_AN_ENCODER_OPEN: &str = "handlers-with-an-encoder-open";
+
+/// A case over the calls a command buffer takes while an encoder of it is open.
+pub struct WithAnEncoderOpen;
+
+impl Case for WithAnEncoderOpen {
+    fn name(&self) -> &'static str {
+        HANDLERS_WITH_AN_ENCODER_OPEN
+    }
+
+    fn metal_source(&self) -> MetalSource {
+        MetalSource::Run
+    }
+
+    fn inputs(&self) -> Result<Vec<Input>, String> {
+        let encoders = OpenEncoder::ALL.map(OpenEncoder::call).join(",");
+        Ok(vec![
+            Input::bytes("scratch-bytes", &SCRATCH.to_le_bytes()),
+            Input::bytes("open-encoders", encoders.as_bytes()),
+            Input::bytes(
+                "handler-names",
+                format!("{SCHEDULED},{COMPLETED},{ENDED}").as_bytes(),
+            ),
+        ])
+    }
+
+    fn record_runs(&self) -> u32 {
+        // The handlers' order is an order of calls on threads of the implementation's.
+        5
+    }
+
+    fn run(&self, side: &mut dyn Side, sites: &mut Sites) -> Result<(), Abort> {
+        for encoder in OpenEncoder::ALL {
+            match side.handlers_with_an_encoder_open(encoder) {
+                Ok(facts) => sites.push(facts.node(encoder.call())),
+                Err(failure) => sites.push(Node::leaf(
+                    encoder.call(),
+                    Observed::value(failure.recorded()),
+                )),
+            }
         }
         Ok(())
     }

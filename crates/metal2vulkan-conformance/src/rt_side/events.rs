@@ -15,7 +15,10 @@ use crate::event_orders::{
     COMPLETED, COMPLETION, HALF, HELD_FOR, LONG_FILLS, LONG_FILL_BYTES, RUNNING_WINDOW, SCHEDULED,
     SCRATCH, SIGNALLING_BYTE, SIGNAL_WAIT, WAITING_BYTE,
 };
-use crate::scheduled_handlers::{Returned, ScheduledHandlerOrder, ARRIVAL, HOLD_LIMIT, WINDOW};
+use crate::scheduled_handlers::{
+    HandlersWithAnEncoderOpen, OpenEncoder, Returned, ScheduledHandlerOrder, ARRIVAL, ENDED,
+    HOLD_LIMIT, WINDOW,
+};
 use crate::shared_events::{EventRise, WAIT_MS};
 use metal2vulkan_runtime as rt;
 use std::ops::Range;
@@ -425,6 +428,75 @@ impl RtSide<'_> {
             wait_answered,
             inside_the_completed_handler,
             handler_order: order.lock().map(|order| order.clone()).unwrap_or_default(),
+        })
+    }
+
+    /// [`OpenEncoder`]'s probe: the handlers and the `enqueue` between the encoder's making and its
+    /// end.
+    pub(super) fn handlers_with_an_encoder_open_probe(
+        &mut self,
+        encoder: OpenEncoder,
+    ) -> Answer<HandlersWithAnEncoderOpen> {
+        let queue = self.own_queue()?;
+        let scratch = self.scratch(rt::MemoryClass::Private, SCRATCH)?;
+        let command_buffer = queue.command_buffer().map_err(of_rt)?;
+        let order: Arc<Mutex<Vec<String>>> = Arc::default();
+        let named = |name: &'static str| {
+            let order = Arc::clone(&order);
+            move |_: &rt::CommandBuffer| {
+                if let Ok(mut order) = order.lock() {
+                    order.push(name.to_owned());
+                }
+            }
+        };
+        let open = || -> Answer<Status> {
+            (command_buffer.add_scheduled_handler(named(SCHEDULED))).map_err(of_rt)?;
+            (command_buffer.add_completed_handler(named(COMPLETED))).map_err(of_rt)?;
+            command_buffer.enqueue().map_err(of_rt)?;
+            Ok(status(&command_buffer))
+        };
+        let after_the_enqueue = match encoder {
+            OpenEncoder::Blit => {
+                let mut blit = command_buffer.blit_command_encoder().map_err(of_rt)?;
+                let answered = open()?;
+                blit.fill_buffer(&scratch, 0..SCRATCH, 1).map_err(of_rt)?;
+                blit.end_encoding();
+                answered
+            }
+            OpenEncoder::Compute => {
+                let compute = (command_buffer.compute_command_encoder(rt::DispatchType::Serial))
+                    .map_err(of_rt)?;
+                let answered = open()?;
+                compute.end_encoding();
+                answered
+            }
+            OpenEncoder::Render => {
+                let pass = rt::RenderPassDescriptor {
+                    render_target_width: 4,
+                    render_target_height: 4,
+                    default_raster_sample_count: 1,
+                    ..rt::RenderPassDescriptor::default()
+                };
+                let render = (command_buffer.render_command_encoder(&pass)).map_err(of_rt)?;
+                let answered = open()?;
+                render.end_encoding();
+                answered
+            }
+        };
+        let (done, last) = mpsc::channel();
+        let ended = named(ENDED);
+        (command_buffer.add_completed_handler(move |own: &rt::CommandBuffer| {
+            ended(own);
+            let _ = done.send(format!("{:?}", own.status()));
+        }))
+        .map_err(of_rt)?;
+        command_buffer.commit().map_err(of_rt)?;
+        let in_the_last_handler =
+            (last.recv_timeout(ARRIVAL)).map_or(Status::NeverSettled, Status::read);
+        Ok(HandlersWithAnEncoderOpen {
+            after_the_enqueue,
+            handler_order: order.lock().map(|order| order.clone()).unwrap_or_default(),
+            in_the_last_handler,
         })
     }
 }

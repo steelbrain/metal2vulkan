@@ -1012,6 +1012,14 @@ impl<S: Side, W: Watcher> Side for Watching<S, W> {
         self.inner.scheduled_handler_order()
     }
 
+    fn handlers_with_an_encoder_open(
+        &mut self,
+        encoder: crate::scheduled_handlers::OpenEncoder,
+    ) -> Answer<crate::scheduled_handlers::HandlersWithAnEncoderOpen> {
+        let _span = self.watch("handlers_with_an_encoder_open");
+        self.inner.handlers_with_an_encoder_open(encoder)
+    }
+
     fn heap(&mut self, spec: &crate::heap_query::HeapSpec) -> Answer<Handle> {
         let _span = self.watch("heap");
         self.inner.heap(spec)

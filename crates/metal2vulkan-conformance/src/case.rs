@@ -2484,6 +2484,18 @@ pub trait Side {
         Err(Failure::unavailable("scheduled_handler_order"))
     }
 
+    /// What a command buffer answered that was given its handlers and enqueued while `encoder` was
+    /// open ([`crate::scheduled_handlers::HandlersWithAnEncoderOpen`]).
+    ///
+    /// One call, because the facts are an order of handlers and a status between two calls.
+    fn handlers_with_an_encoder_open(
+        &mut self,
+        encoder: crate::scheduled_handlers::OpenEncoder,
+    ) -> Answer<crate::scheduled_handlers::HandlersWithAnEncoderOpen> {
+        let _ = encoder;
+        Err(Failure::unavailable("handlers_with_an_encoder_open"))
+    }
+
     /// The handles a pipeline state gives, the visible-function table it makes, and what a
     /// dispatch through that table wrote ([`crate::visible_tables`]).
     ///

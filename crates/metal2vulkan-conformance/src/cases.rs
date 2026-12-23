@@ -619,6 +619,7 @@ pub fn all() -> Vec<Box<dyn Case>> {
             .map(|case| Box::new(case) as Box<dyn Case>),
     );
     cases.push(Box::new(scheduled_handlers::handler_order()));
+    cases.push(Box::new(scheduled_handlers::WithAnEncoderOpen));
     cases.extend(chroma_pairs::all());
     cases.extend(ycbcr_textures::all());
     for case in two_plane_usages::all() {

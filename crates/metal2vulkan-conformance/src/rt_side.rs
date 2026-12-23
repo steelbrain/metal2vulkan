@@ -1791,6 +1791,13 @@ impl Side for RtSide<'_> {
         self.scheduled_handler_order_probe()
     }
 
+    fn handlers_with_an_encoder_open(
+        &mut self,
+        encoder: crate::scheduled_handlers::OpenEncoder,
+    ) -> Answer<crate::scheduled_handlers::HandlersWithAnEncoderOpen> {
+        self.handlers_with_an_encoder_open_probe(encoder)
+    }
+
     fn compute_pipeline_limits(
         &mut self,
         library: Handle,
@@ -2233,7 +2240,7 @@ mod answered {
     };
 
     /// Each call the side answers, with a case that reaches it.
-    const CALLS: [(&str, &str); 25] = [
+    const CALLS: [(&str, &str); 26] = [
         (
             "heap_buffer_size_and_align",
             crate::cases::device_queries::HEAP_BUFFERS,
@@ -2265,6 +2272,10 @@ mod answered {
         (
             "scheduled_handler_order",
             crate::cases::scheduled_handlers::SCHEDULED_HANDLER_ORDER,
+        ),
+        (
+            "handlers_with_an_encoder_open",
+            crate::cases::scheduled_handlers::HANDLERS_WITH_AN_ENCODER_OPEN,
         ),
         ("compute_pipeline_limits", "compute-limits-plain-max-96"),
         (
