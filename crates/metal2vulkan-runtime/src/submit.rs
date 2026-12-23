@@ -279,7 +279,7 @@ pub(crate) struct WorkState {
     next_place: u64,
     /// The progress value of the last submission.
     progress: u64,
-    /// The command buffers that may reach past what they keep (`crate::command::Unbound`) a
+    /// The command buffers that may reach past what they keep (`crate::command::Gpu::unbound`) a
     /// segment of which a submission not seen complete when the submit thread last looked carried,
     /// in the order submitted: each one's place in the commit order and that submission's progress
     /// value ([`Work::settled`]). At most one a submission in flight for each command buffer it
@@ -2291,7 +2291,7 @@ impl Work {
         self.lock().progress
     }
 
-    /// Once every command buffer that may reach past what it keeps (`crate::command::Unbound`)
+    /// Once every command buffer that may reach past what it keeps (`crate::command::Gpu::unbound`)
     /// committed up to place `commits` in the commit order is submitted, or ended before it was:
     /// the progress value of the last submission that carried a segment of one of them, the last
     /// one or, where it ended before that, an earlier one, which no later commit moves, or 0 where
@@ -2300,7 +2300,7 @@ impl Work {
     /// reaches only what it keeps is not waited for, held at an event wait or not.
     pub(crate) fn settled(&self, commits: u64) -> Option<u64> {
         let state = self.lock();
-        let waits = |pending: &Pending| pending.gpu.unbound.is_some() && pending.seq <= commits;
+        let waits = |pending: &Pending| pending.gpu.unbound && pending.seq <= commits;
         let queued = (state.fifos.iter()).flat_map(|fifo| &fifo.entries);
         let staged = (state.fifos.iter()).filter_map(|fifo| fifo.group.as_ref());
         let held = queued.filter_map(Entry::pending).any(waits)
@@ -3283,7 +3283,7 @@ impl WorkState {
             (batch.finished.iter())
                 .map(|(_, pending, _)| pending)
                 .chain(head)
-                .filter(|pending| pending.gpu.unbound.is_some())
+                .filter(|pending| pending.gpu.unbound)
                 .map(|pending| (pending.seq, pending.value)),
         );
         let through = through.max(self.raised);

@@ -1,5 +1,5 @@
 //! A free of an idle allocation of the pool under work that may reach past what it keeps
-//! (`crate::command::Unbound`), where another thread moves the allocation while a step that
+//! (`crate::command::Gpu::unbound`), where another thread moves the allocation while a step that
 //! decides its free has the pool's lock dropped, under a device cfg on every device of the cfg's
 //! kind. Each test holds the block-maker thread's makes ahead of need (`Pool::hold_ahead`) and the
 //! idle clock (`Pool::hold_idle_clock`), so an idle allocation goes only at the test's asks to

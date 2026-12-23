@@ -5,7 +5,7 @@ use crate::arena;
 use crate::away::{self, Away};
 use crate::bound::{null, Descriptor};
 use crate::buffer::{Buffer, BufferInner, BufferObject};
-use crate::command::{Again, Building, CommandBuffer, Owed, Unbound};
+use crate::command::{Again, Building, CommandBuffer, Owed};
 use crate::constants::Constants;
 use crate::counters::Metric;
 use crate::declared::{Declared, DeclaredResources};
@@ -1848,7 +1848,7 @@ impl ComputeCommandEncoder {
             // A kernel that may reach a resource no encoder call named holds every release
             // committed after this command buffer until it retires.
             if interface.reaches_unbound {
-                building.reaches_unbound(Unbound::Pipeline);
+                building.reaches_unbound();
             }
             // Heap textures it writes that an alias's write left stale move from undefined first
             // (`crate::alias`).

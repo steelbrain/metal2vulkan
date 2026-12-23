@@ -167,8 +167,8 @@ impl Freed {
 pub(crate) const SPARSE: u64 = 16;
 
 /// What a release waits for before its memory, object or index goes: the command buffers
-/// committed before it that may reach a resource past what they keep (`crate::command::Unbound`),
-/// which may reach it with no handle of it, by address (a heap's buffers through an argument
+/// committed before it that may reach a resource past what they keep
+/// (`crate::command::Gpu::unbound`), which may reach it with no handle of it, by address (a heap's buffers through an argument
 /// buffer, a `gpuAddress` stored in memory) or through set 1 (a heap's textures and sampler states
 /// by their resource IDs). Which of those resources such a command buffer reaches nothing names,
 /// so every release waits for each one committed before it, as on a device-wide mark. A command
@@ -1205,8 +1205,8 @@ pub(crate) struct Pool {
     /// a time no older than its events'.
     last_event: AtomicU64,
     /// The place in the commit order of the last command buffer committed that may reach past
-    /// what it keeps (`crate::command::Unbound`), which memory given back notes, and those not yet
-    /// retired.
+    /// what it keeps (`crate::command::Gpu::unbound`), which memory given back notes, and those not
+    /// yet retired.
     unbound_commits: AtomicU64,
     unbound_in_flight: AtomicU64,
     /// The frees of the pool's ended so far, on any thread, whose `vkFreeMemory` returned
@@ -2129,7 +2129,7 @@ impl Pool {
     }
 
     /// For the device tests: the command buffers committed and not yet retired that may reach
-    /// past what they keep (`crate::command::Unbound`).
+    /// past what they keep (`crate::command::Gpu::unbound`).
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     pub(crate) fn unbound_in_flight(&self) -> u64 {
         self.unbound_in_flight.load(Ordering::SeqCst)

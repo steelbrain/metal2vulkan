@@ -545,7 +545,7 @@ pub(crate) mod on_device {
     }
 
     /// Records on `queue`, uncommitted, a command buffer that may reach past what it keeps
-    /// (`crate::command::Unbound::Pipeline`): it waits for `event` to reach 1, then
+    /// (`crate::command::Gpu::unbound`): it waits for `event` to reach 1, then
     /// [`reach_by_address`], whose buffer it returns beside it.
     fn reaching(
         name: &str,
@@ -562,7 +562,7 @@ pub(crate) mod on_device {
 
     /// Encodes in `command_buffer` a dispatch of `read`, `ab_address`'s state, that reads a buffer
     /// through a `gpuAddress` the CPU wrote, which no encoder call names, so the command buffer
-    /// may reach past what it keeps (`crate::command::Unbound::Pipeline`). Returns the buffer it
+    /// may reach past what it keeps (`crate::command::Gpu::unbound`). Returns the buffer it
     /// writes, `ab_address`'s answer once it completes ([`read_by_address`]).
     pub(crate) fn reach_by_address(
         name: &str,
@@ -588,7 +588,7 @@ pub(crate) mod on_device {
     /// Encodes in `command_buffer` a dispatch of `read`, `ab_address`'s state, that reads the
     /// [`THREADS`] words at device address `address`, which the program wrote into a buffer and no
     /// encoder call names, so the command buffer may reach past what it keeps
-    /// (`crate::command::Unbound::Pipeline`). Returns the buffer it writes the words to.
+    /// (`crate::command::Gpu::unbound`). Returns the buffer it writes the words to.
     pub(crate) fn read_through(
         name: &str,
         device: &Device,
@@ -625,7 +625,7 @@ pub(crate) mod on_device {
     /// Encodes in `command_buffer` a dispatch of `read`, `ab_tier2`'s `ab_read` state, that reads
     /// texel (0, 0) of the texture whose resource ID's bits are `id`, which the program wrote into
     /// an argument buffer and no encoder call names, so the command buffer may reach past what it
-    /// keeps (`crate::command::Unbound::Pipeline`). Returns the buffer it writes the texel to.
+    /// keeps (`crate::command::Gpu::unbound`). Returns the buffer it writes the texel to.
     pub(crate) fn read_texture_through(
         name: &str,
         device: &Device,

@@ -150,7 +150,7 @@
 use crate::alias;
 use crate::away::{self, Away};
 use crate::buffer::{Buffer, BufferInner, BufferObject};
-use crate::command::{Building, CommandBuffer, LastDraw, Unbound};
+use crate::command::{Building, CommandBuffer, LastDraw};
 use crate::command_states::Run;
 use crate::counters::{home_moves, Gauge, Metric};
 use crate::declared::{Declared, DeclaredResources};
@@ -6013,11 +6013,10 @@ impl RenderCommandEncoder {
         // A state whose functions may reach a resource no encoder call named, and an execution
         // of an indirect command buffer's commands, hold every release committed after this
         // command buffer until it retires.
-        if reaches_unbound {
-            building.reaches_unbound(Unbound::Pipeline);
+        if reaches_unbound || commands {
+            building.reaches_unbound();
         }
         if commands {
-            building.reaches_unbound(Unbound::IndirectCommands);
             building.note_reads_unbound();
             building.note_writes_unbound();
             // Its preprocess writes memory too.

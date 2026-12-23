@@ -653,7 +653,7 @@ pub(crate) struct Draws {
     pub(crate) unbound_storage: bool,
     /// Whether a function may reach a resource through something other than its slots, for any
     /// use (`PipelineInterface::reaches_unbound_handles`): a command buffer that draws it holds
-    /// every release committed after it until it retires (`crate::command::Unbound`).
+    /// every release committed after it until it retires (`crate::command::Gpu::unbound`).
     pub(crate) reaches_unbound: bool,
     /// Whether a function writes memory (`PipelineInterface::writes_memory`).
     pub(crate) writes_memory: bool,

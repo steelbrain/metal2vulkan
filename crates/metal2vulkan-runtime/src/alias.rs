@@ -703,7 +703,7 @@ impl Aliased {
 /// a read of it through the heap finds what Metal leaves undefined.
 fn owed(place: &Placement, how: Use) -> bool {
     match how {
-        Use::Write => place.unmoved() || place.shared.stale.load(Relaxed),
+        Use::Write => place.shared.stale.load(Relaxed),
         Use::Read => place.unmoved(),
         Use::Heap => place.unmoved() && !place.shared.over.load(Relaxed),
     }

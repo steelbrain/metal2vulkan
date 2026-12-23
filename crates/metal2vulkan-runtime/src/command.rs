@@ -373,12 +373,9 @@ pub(crate) struct Building {
     /// A barrier owed before the next command, by the first of its causes in [`Owed`]'s order: an
     /// encoder that wrote ended, a memory barrier was asked for, a dispatch wrote through an
     /// address outside its resources, or a render pass ended. The segment's own end barrier pays
-    /// it too.
-    owed: Option<Owed>,
-    /// The barrier owed orders a render pass ([`Building::owe_pass`]) before what follows it: it
-    /// reaches every later command ([`Reach::Commands`]), whatever the command that pays it
-    /// names.
-    owed_all: bool,
+    /// it too. With it, whether it reaches every later command ([`Reach::Commands`]), whatever the
+    /// command that pays it names ([`owe_all`](Self::owe_all)).
+    owed: Option<(Owed, bool)>,
     /// What the current segment's commands wrote since the last barrier that ordered every
     /// earlier command before every later one ([`order`](Self::order)).
     unordered: Unordered,
@@ -654,28 +651,12 @@ pub(crate) struct Gpu {
     /// for, and recorded nothing: it retires with [`CommandBufferError::InvalidResource`]
     /// ([`Building::invalid_resource`]).
     pub(crate) invalid_resource: bool,
-    /// The first of its commands that may reach a resource past what it keeps
-    /// ([`Building::reaches_unbound`]); None where every command reaches only what it keeps.
-    pub(crate) unbound: Option<Unbound>,
-}
-
-/// What makes a command buffer reach a resource past the objects it keeps ([`Gpu::kept`]): a
-/// resource no encoder call named, through an address or a resource ID that
-/// memory holds. A release waits for every such command buffer committed before it, and for no
-/// other (`crate::memory::Wait`): what a command buffer keeps is not released before it retires.
-/// These are every path that sets [`Gpu::unbound`], and [`Building::reaches_unbound`] is the one
-/// setter.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Unbound {
-    /// A dispatch or a draw of a pipeline state whose functions may reach a resource through
-    /// something other than their bound slots, for any use
-    /// (`PipelineInterface::reaches_unbound_handles`): an argument buffer's resources, an address
-    /// stored in a buffer, a resource ID, an indirect command buffer, ray tracing, a call the
-    /// translator cannot see into, or a fact the interface does not state.
-    Pipeline,
-    /// An execution of an indirect command buffer's commands: its records name buffers by address
-    /// and states the runtime resolves, which no encoder call named.
-    IndirectCommands,
+    /// One of its commands may reach a resource past the objects it keeps ([`Gpu::kept`]), one no
+    /// encoder call named, through an address or a resource ID that memory holds
+    /// ([`Building::reaches_unbound`]). A release waits for every such command buffer
+    /// committed before it, and for no other (`crate::memory::Wait`): what a command buffer keeps
+    /// is not released before it retires.
+    pub(crate) unbound: bool,
 }
 
 /// Whether `segments` hold nothing for the GPU: no commands, wait or signal ([`Gpu::is_empty`]).
@@ -758,7 +739,7 @@ impl Gpu {
         *copy_in_only = false;
         *coherence = None;
         *invalid_resource = false;
-        *unbound = None;
+        *unbound = false;
         Used {
             recorder: recorder.take(),
             ring: std::mem::take(ring),
@@ -921,7 +902,6 @@ impl CommandBuffer {
                         started: false,
                         stamps: None,
                         owed: None,
-                        owed_all: false,
                         unordered: Unordered::default(),
                         bound: None,
                         views: crate::bound::Held::default(),
@@ -1509,7 +1489,7 @@ impl CommandBuffer {
         // What is given back from now waits for this command buffer where it may reach past what
         // it keeps (`crate::memory::Wait`).
         core.pool
-            .committed(seq, gpu.unbound.is_some(), state.times.kernel_start);
+            .committed(seq, gpu.unbound, state.times.kernel_start);
         let pending = Pending {
             seq,
             next: 0,
@@ -2123,7 +2103,6 @@ impl Building {
                 }
                 // Its end barrier pays what is owed and starts the hazard sets again.
                 self.owed = None;
-                self.owed_all = false;
                 if let Some(recorder) = &mut self.gpu.recorder {
                     recorder.hazards.restart(true);
                 }
@@ -2254,7 +2233,7 @@ impl Building {
     /// signal go in a new segment.
     pub(crate) fn command(&mut self, reach: Reach) -> Result<vk::CommandBuffer, Error> {
         let command = self.current()?;
-        if let Some(owed) = self.owed {
+        if let Some(owed) = self.owed() {
             let arguments = self.barrier(command, reach, owed.metric());
             self.hazards().restart(arguments);
         }
@@ -2265,7 +2244,7 @@ impl Building {
     /// The barrier owed before the next command, by the first of its causes; `None` where none
     /// is.
     pub(crate) fn owed(&self) -> Option<Owed> {
-        self.owed
+        self.owed.map(|(cause, _)| cause)
     }
 
     /// The current segment's command buffer, for commands that record a barrier of their own
@@ -2282,7 +2261,6 @@ impl Building {
     pub(crate) fn paying_command(&mut self) -> Result<vk::CommandBuffer, Error> {
         let command = self.current()?;
         self.owed = None;
-        self.owed_all = false;
         self.hazards().restart(true);
         Ok(command)
     }
@@ -2351,9 +2329,9 @@ impl Building {
     ) -> bool {
         // One owed after a render pass or a release reaches every later command, whatever the
         // caller names.
-        let reach = match self.owed.is_some() && self.owed_all {
-            true => Reach::Commands,
-            false => reach,
+        let reach = match self.owed {
+            Some((_, true)) => Reach::Commands,
+            _ => reach,
         };
         match reach {
             Reach::Commands => {
@@ -2369,7 +2347,6 @@ impl Building {
             self.hazards().paid();
         }
         self.owed = None;
-        self.owed_all = false;
         arguments
     }
 
@@ -2621,7 +2598,7 @@ impl Building {
     where
         I: Iterator<Item = (Option<&'a Arc<Placement>>, Access)>,
     {
-        if self.owed_all && self.unordered.is_memory() {
+        if matches!(self.owed, Some((_, true))) && self.unordered.is_memory() {
             self.reached_looking();
         }
         let number = self.number();
@@ -2633,8 +2610,7 @@ impl Building {
         // A buffer's write over a texture's: the barrier before it, which the two writes owe,
         // reaches every command (`crate::alias::takes_over`).
         if self.takes_over(&linked) {
-            self.owe(Owed::Other);
-            self.owed_all = true;
+            self.owe_all(Owed::Other);
         }
         // Behind that barrier, or in the next segment, the command's uses take its number there.
         if self.number() != number {
@@ -2720,7 +2696,13 @@ impl Building {
     /// everything before it: the command that pays it reads them first, to count it by what that
     /// command depends on.
     pub(crate) fn owe(&mut self, cause: Owed) {
-        self.owed = Some(self.owed.map_or(cause, |owed| owed.min(cause)));
+        self.owed = Some((self.owed).map_or((cause, false), |(owed, all)| (owed.min(cause), all)));
+    }
+
+    /// [`owe`](Self::owe), of a barrier that reaches every later command.
+    fn owe_all(&mut self, cause: Owed) {
+        self.owe(cause);
+        self.owed = self.owed().map(|cause| (cause, true));
     }
 
     /// A render pass ended with no attachment to move home: the barrier that orders it before
@@ -2729,8 +2711,7 @@ impl Building {
     /// ends with a pass records one barrier after it, its end's. What the pass wrote is noted
     /// already ([`unordered`](Self::unordered)).
     pub(crate) fn owe_pass(&mut self) {
-        self.owe(Owed::PassEnd);
-        self.owed_all = true;
+        self.owe_all(Owed::PassEnd);
     }
 
     /// Whether the next command opens a command buffer of the segments: the last segment has
@@ -3119,11 +3100,17 @@ impl Building {
         self.gpu.invalid_resource = true;
     }
 
-    /// A command recorded may reach a resource past what the command buffer keeps, by `cause`
-    /// ([`Unbound`]): every release from its commit waits for it to retire. The first cause is
-    /// kept.
-    pub(crate) fn reaches_unbound(&mut self, cause: Unbound) {
-        self.gpu.unbound.get_or_insert(cause);
+    /// A command recorded may reach a resource past what the command buffer keeps
+    /// ([`Gpu::unbound`]): every release from its commit waits for it to retire. Two kinds do:
+    /// - a dispatch or a draw of a pipeline state whose functions may reach a resource through
+    ///   something other than their bound slots, for any use
+    ///   (`PipelineInterface::reaches_unbound_handles`): an argument buffer's resources, an address
+    ///   stored in a buffer, a resource ID, an indirect command buffer, ray tracing, a call the
+    ///   translator cannot see into, or a fact the interface does not state;
+    /// - an execution of an indirect command buffer's commands, whose records name buffers by
+    ///   address and states the runtime resolves, which no encoder call named.
+    pub(crate) fn reaches_unbound(&mut self) {
+        self.gpu.unbound = true;
     }
 
     /// Copies `bytes` into the parameter ring, returning their address.
@@ -3962,7 +3949,7 @@ pub(crate) fn retire(
         }
     }
     // What was released while it was in flight may go (`crate::memory::Wait`).
-    core.pool.ended(gpu.unbound.is_some());
+    core.pool.ended(gpu.unbound);
     let (stamps, stages) = {
         let mut state = lock(&inner.state);
         // One whose timestamps were read has the times they place, as Metal reports the run of a

@@ -935,7 +935,7 @@ pub(crate) struct Interface {
     pub(crate) unbound_storage: bool,
     /// Whether the kernel may reach a resource through something other than its bound slots, for
     /// any use (`PipelineInterface::reaches_unbound_handles`): a command buffer that dispatches it
-    /// holds every release committed after it until it retires (`crate::command::Unbound`).
+    /// holds every release committed after it until it retires (`crate::command::Gpu::unbound`).
     pub(crate) reaches_unbound: bool,
     /// Whether the kernel may reach a texture: it uses a texture slot, or may reach a resource
     /// through something else ([`Interface::reaches_unbound`]), so an argument buffer's texture, a

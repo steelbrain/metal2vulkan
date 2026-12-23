@@ -739,8 +739,6 @@ struct Entry {
     /// Its image, held while the entry lives.
     image: Arc<Image>,
     copy: OverCopy,
-    /// Its bytes in the buffer: `start..end`.
-    range: (u64, u64),
     /// An event named its range since its last copy in: its making, or submitted device work that
     /// wrote the buffer or another texture over a range that meets its.
     into: bool,
@@ -1030,15 +1028,13 @@ impl ManagedOvers {
         }
     }
 
-    /// Keeps texture `texture`'s entry: its image, its copy and its bytes' `range` in the buffer,
-    /// owing its first copy in.
-    pub(crate) fn add(&self, texture: u32, image: Arc<Image>, copy: OverCopy, range: (u64, u64)) {
+    /// Keeps texture `texture`'s entry: its image and its copy, owing its first copy in.
+    pub(crate) fn add(&self, texture: u32, image: Arc<Image>, copy: OverCopy) {
         let mut entries = lock(&self.entries);
         entries.push(Entry {
             texture,
             image,
             copy,
-            range,
             into: true,
             captured: None,
             back: false,
@@ -1109,13 +1105,13 @@ impl ManagedOvers {
             .map(|entry| {
                 entry.pending = entry.pending.saturating_sub(1);
                 entry.back |= owes;
-                entry.range
+                entry.copy.range
             })
         else {
             return;
         };
         for entry in entries.iter_mut() {
-            if !entry.of(texture) && meets(entry.range, range) {
+            if !entry.of(texture) && meets(entry.copy.range, range) {
                 entry.into = true;
                 entry.captured = None;
             }
@@ -1154,7 +1150,7 @@ impl ManagedOvers {
     pub(crate) fn backs(&self, range: Option<(u64, u64)>, backs: &mut Vec<Back>) {
         let mut entries = lock(&self.entries);
         for entry in entries.iter_mut() {
-            if entry.back && range.is_none_or(|range| meets(entry.range, range)) {
+            if entry.back && range.is_none_or(|range| meets(entry.copy.range, range)) {
                 backs.push(entry.taken());
                 entry.back = false;
             }
@@ -1195,13 +1191,15 @@ impl ManagedOvers {
             return;
         }
         let targets: Vec<(u64, u64)> = (entries.iter())
-            .filter(|entry| !entry.released && meets_any(ranges, entry.range))
-            .map(|entry| entry.range)
+            .filter(|entry| !entry.released && meets_any(ranges, entry.copy.range))
+            .map(|entry| entry.copy.range)
             .collect();
         for entry in entries.iter_mut() {
-            if entry.back && (meets_any(ranges, entry.range) || meets_any(&targets, entry.range)) {
+            if entry.back
+                && (meets_any(ranges, entry.copy.range) || meets_any(&targets, entry.copy.range))
+            {
                 entry.back = false;
-                let (start, end) = entry.range;
+                let (start, end) = entry.copy.range;
                 let covered = (ranges.iter()).any(|&(from, to)| from <= start && end <= to);
                 if !(first && covered) {
                     backs.push(entry.taken());
@@ -1224,7 +1222,7 @@ impl ManagedOvers {
         into: &mut Vec<(OverCopy, Arc<Image>)>,
     ) {
         for entry in lock(&self.entries).iter_mut() {
-            if !entry.released && meets_any(ranges, entry.range) {
+            if !entry.released && meets_any(ranges, entry.copy.range) {
                 if entry.into {
                     entry.captured.get_or_insert(number);
                 }
@@ -1247,7 +1245,7 @@ impl ManagedOvers {
         number: u64,
         backs: &mut Vec<Back>,
     ) -> Option<OverCopy> {
-        let (range, copy) = {
+        let copy = {
             let mut entries = lock(&self.entries);
             let entry = entries.iter_mut().find(|entry| entry.of(texture))?;
             if !entry.into {
@@ -1259,9 +1257,9 @@ impl ManagedOvers {
             if captured {
                 return None;
             }
-            (entry.range, entry.copy)
+            entry.copy
         };
-        self.backs(Some(range), backs);
+        self.backs(Some(copy.range), backs);
         Some(copy)
     }
 }
