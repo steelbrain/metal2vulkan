@@ -44,8 +44,8 @@ use crate::budget::Meter;
 use crate::error::Error;
 use crate::intrinsics::{AirIntrinsic, AsyncCopy};
 use crate::ir::{
-    AddrSpace, ArgIdx, BinOp, Body, Call, Callee, CastOp, Const, FuncId, InstId, InstKind,
-    IntPredicate, ModuleParts, Type, TypeId, Value,
+    AddrSpace, ArgIdx, BinOp, Body, Call, CastOp, Const, FuncId, InstKind, IntPredicate,
+    ModuleParts, Type, TypeId, Value,
 };
 
 use super::inline;
@@ -70,20 +70,6 @@ enum Lowered {
 /// The copy's operands after its size and alignment: `(dst, dst_epr, dst_stride, dst_tile, src,
 /// src_epr, src_stride, src_tile, offset, clamp)`.
 const COPY_ARGS: usize = 10;
-
-/// The asynchronous-copy operation `kind` calls, with the call.
-fn site(kind: &InstKind) -> Option<(AsyncCopy, &Call)> {
-    let InstKind::Call(call) = kind else {
-        return None;
-    };
-    match call.callee {
-        Callee::Air {
-            op: AirIntrinsic::AsyncCopy(a),
-            ..
-        } => Some((a, call)),
-        _ => None,
-    }
-}
 
 /// How the copy `call` of `op` is expanded, or `None` when it is not (module doc).
 fn copy(parts: &ModuleParts, op: AsyncCopy, call: &Call) -> Option<Lowered> {
@@ -117,6 +103,30 @@ fn copy(parts: &ModuleParts, op: AsyncCopy, call: &Call) -> Option<Lowered> {
     })
 }
 
+/// What the asynchronous-copy operation `op` of `call`, a call of `body`, becomes, or `None` when it
+/// is not expanded (module doc).
+fn lowered(parts: &ModuleParts, body: &Body, op: AsyncCopy, call: &Call) -> Option<Lowered> {
+    match op {
+        AsyncCopy::Copy2d { .. } => copy(parts, op, call),
+        AsyncCopy::NullEvent => Some(Lowered::Event),
+        AsyncCopy::IsNullEvent => {
+            let Value::Inst(event) = *call.args.first()? else {
+                return None;
+            };
+            match body.insts.get(event)?.kind.air_call()? {
+                (_, AirIntrinsic::AsyncCopy(AsyncCopy::NullEvent), _) => {
+                    Some(Lowered::IsNull { null: true })
+                }
+                (_, AirIntrinsic::AsyncCopy(op), c) => {
+                    copy(parts, op, c).map(|_| Lowered::IsNull { null: false })
+                }
+                _ => None,
+            }
+        }
+        AsyncCopy::WaitEvents => Some(Lowered::Wait),
+    }
+}
+
 /// Make each asynchronous-copy call of kernel `ep`'s inlined `body` that the module doc lists a
 /// call of a function built for it, and inline the result.
 pub(super) fn expand(
@@ -130,49 +140,17 @@ pub(super) fn expand(
     {
         return Ok(body);
     }
-    // Each call's lowering and callee type, in instruction order: one function for each two.
-    let mut calls: Vec<(InstId, (Lowered, TypeId))> = Vec::new();
-    for (id, inst) in body.insts.iter() {
-        m.tick(1)?;
-        let Some((op, call)) = site(&inst.kind) else {
-            continue;
-        };
-        let lowered = match op {
-            AsyncCopy::Copy2d { .. } => copy(parts, op, call),
-            AsyncCopy::NullEvent => Some(Lowered::Event),
-            AsyncCopy::IsNullEvent => {
-                let event = call.args.first().and_then(|v| match v {
-                    Value::Inst(e) => body.insts.get(*e).and_then(|e| site(&e.kind)),
-                    _ => None,
-                });
-                match event {
-                    Some((AsyncCopy::NullEvent, _)) => Some(Lowered::IsNull { null: true }),
-                    Some((op @ AsyncCopy::Copy2d { .. }, c)) => {
-                        copy(parts, op, c).map(|_| Lowered::IsNull { null: false })
-                    }
-                    _ => None,
-                }
-            }
-            AsyncCopy::WaitEvents => Some(Lowered::Wait),
-        };
-        let Some(lowered) = lowered else {
-            continue;
-        };
-        let Callee::Air { decl, .. } = call.callee else {
-            return Err(invariant("an asynchronous copy is not an intrinsic"));
-        };
-        let ty = parts
-            .funcs
-            .get(decl)
-            .map(|f| f.ty)
-            .ok_or_else(|| invariant("a declaration out of range"))?;
-        m.reserve(&mut calls, 1)?;
-        calls.push((id, (lowered, ty)));
-    }
+    // One function for each lowering and callee type.
+    let key = |parts: &ModuleParts, body: &Body, kind: &InstKind| match kind.air_call()? {
+        (decl, AirIntrinsic::AsyncCopy(op), call) => {
+            Some((lowered(parts, body, op, call)?, parts.funcs.get(decl)?.ty))
+        }
+        _ => None,
+    };
     let build = |parts: &mut ModuleParts, (lowered, ty), _: &Call, m: &mut Meter| {
         function(parts, lowered, ty, m)
     };
-    inline::inline_built(body, parts, ep.func, calls, build, m)
+    inline::inline_built(body, parts, ep.func, key, build, m)
 }
 
 /// The function `lowered` of the callee type `ty`: its parameters are the call's operands.

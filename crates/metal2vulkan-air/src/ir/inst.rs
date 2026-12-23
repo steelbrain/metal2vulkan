@@ -282,6 +282,17 @@ pub enum InstKind {
 }
 
 impl InstKind {
+    /// The `air.*` intrinsic this instruction calls: its declaration, its operation, and the call.
+    pub(crate) fn air_call(&self) -> Option<(FuncId, AirIntrinsic, &Call)> {
+        match self {
+            InstKind::Call(call) => match call.callee {
+                Callee::Air { decl, op } => Some((decl, op, call)),
+                _ => None,
+            },
+            _ => None,
+        }
+    }
+
     /// Whether this instruction ends a block.
     pub fn is_terminator(&self) -> bool {
         matches!(

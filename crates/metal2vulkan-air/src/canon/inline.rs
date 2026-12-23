@@ -34,7 +34,7 @@ use crate::error::{DiagName, Location};
 use crate::error::{Error, Feature, Limit, Unsupported};
 use crate::intrinsics::AirIntrinsic;
 use crate::ir::{Arena, BlockId, Body, Callee, Const, ConstTable, Constant, FuncId};
-use crate::ir::{Call, FastMath, ModuleParts, Value};
+use crate::ir::{Call, ModuleParts, Value};
 use crate::ir::{Function, Idx, Inst, InstId, InstKind, Symbols, Type, TypeId, TypeTable};
 
 use super::out::Blocks;
@@ -100,21 +100,45 @@ pub(super) fn declares(
     Ok(false)
 }
 
-/// The entry `func`'s `body` with each call of `calls` (its instruction, and the key of what it is
-/// expanded to) made a call of the function `build` makes for the key, then inlined. Calls of one
-/// key share a function, whose parameters are the call's operands; the functions are built in the
-/// order of the calls. `calls` was charged to `m` by its capacity.
+/// The name, type, return type and parameter types of the function `decl` declares.
+pub(super) fn declared(
+    parts: &ModuleParts,
+    decl: FuncId,
+) -> Result<(&str, TypeId, TypeId, Vec<TypeId>), Error> {
+    let f = (parts.funcs.get(decl)).ok_or_else(|| invariant("a declaration out of range"))?;
+    let name = (parts.symbols.get(f.name))
+        .and_then(|n| std::str::from_utf8(n).ok())
+        .ok_or_else(|| invariant("an intrinsic's name"))?;
+    match parts.types.get(f.ty) {
+        Some(Type::Function {
+            ret,
+            params,
+            vararg: false,
+        }) => Ok((name, f.ty, *ret, params.to_vec())),
+        _ => Err(invariant("an intrinsic is not a function")),
+    }
+}
+
+/// The entry `func`'s `body` with each instruction `key` answers, a call, made a call of the
+/// function `build` makes for the key, then inlined. Calls of one key share a function, whose
+/// parameters are the call's operands; the functions are built in the order of the calls.
 pub(super) fn inline_built<K: Copy + PartialEq>(
     body: Body,
     parts: &mut ModuleParts,
     func: FuncId,
-    calls: Vec<(InstId, K)>,
+    key: impl Fn(&ModuleParts, &Body, &InstKind) -> Option<K>,
     build: impl Fn(&mut ModuleParts, K, &Call, &mut Meter) -> Result<FuncId, Error>,
     m: &mut Meter,
 ) -> Result<Body, Error> {
-    let charged = calls.capacity() * std::mem::size_of::<(InstId, K)>();
+    let mut calls: Vec<(InstId, K)> = Vec::new();
+    for (id, inst) in body.insts.iter() {
+        m.tick(1)?;
+        if let Some(key) = key(parts, &body, &inst.kind) {
+            m.grow(&mut calls, 1)?;
+            calls.push((id, key));
+        }
+    }
     if calls.is_empty() {
-        m.release(charged);
         return Ok(body);
     }
     let mut made: Vec<(K, FuncId)> = Vec::new();
@@ -128,7 +152,7 @@ pub(super) fn inline_built<K: Copy + PartialEq>(
                     return Err(invariant("a planned call is not a call"));
                 };
                 let f = build(parts, key, call, m)?;
-                m.reserve(&mut made, 1)?;
+                m.grow(&mut made, 1)?;
                 made.push((key, f));
                 f
             }
@@ -137,7 +161,7 @@ pub(super) fn inline_built<K: Copy + PartialEq>(
     }
     m.release(made.capacity() * std::mem::size_of::<(K, FuncId)>());
     drop(made);
-    m.release(charged);
+    m.release(calls.capacity() * std::mem::size_of::<(InstId, K)>());
     drop(calls);
     inline_calls(body, parts, func, direct, m)
 }

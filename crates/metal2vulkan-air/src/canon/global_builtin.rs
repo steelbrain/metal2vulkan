@@ -19,21 +19,15 @@ use crate::abi::{ArgTypeInfo, ParamBinding, ParamRole, Stage};
 use crate::budget::Meter;
 use crate::error::{DiagName, Error};
 use crate::intrinsics::{AirIntrinsic, Elem, GlobalBuiltin, GlobalVar};
-use crate::ir::{ArgIdx, Body, Call, Callee, Const, FuncId, InstKind, ModuleParts, Type};
+use crate::ir::{ArgIdx, Body, Call, Const, FuncId, InstKind, ModuleParts, Type};
 use crate::ir::{TypeId, Value};
 
 use super::rewrite::{append_params, apply, scoped, BodyEdit};
 
 /// The global built-in `kind` reads, with the call, when it is such a read.
 fn read(kind: &InstKind) -> Option<(GlobalBuiltin, &Call)> {
-    let InstKind::Call(call) = kind else {
-        return None;
-    };
-    match call.callee {
-        Callee::Air {
-            op: AirIntrinsic::GlobalBuiltin(g),
-            ..
-        } => Some((g, call)),
+    match kind.air_call()? {
+        (_, AirIntrinsic::GlobalBuiltin(g), call) => Some((g, call)),
         _ => None,
     }
 }

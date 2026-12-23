@@ -719,13 +719,7 @@ fn is_defined_arg(
     consts: &ConstTable,
     fcs: &HashMap<GlobalId, FcState>,
 ) -> Option<Option<GlobalId>> {
-    let InstKind::Call(call) = kind else {
-        return None;
-    };
-    let Callee::Air {
-        op: AirIntrinsic::FunctionConstant(FunctionConstant::IsDefined),
-        ..
-    } = call.callee
+    let (_, AirIntrinsic::FunctionConstant(FunctionConstant::IsDefined), call) = kind.air_call()?
     else {
         return None;
     };

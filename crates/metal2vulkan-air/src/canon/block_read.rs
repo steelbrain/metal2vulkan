@@ -37,8 +37,8 @@ use crate::budget::Meter;
 use crate::error::Error;
 use crate::intrinsics::{AirIntrinsic, Elem, TexOp, TexRole, Texture};
 use crate::ir::{
-    AddrSpace, ArgIdx, BinOp, Body, Call, Callee, Const, FuncId, InstId, InstKind, IntPredicate,
-    ModuleParts, Type, TypeId, Value,
+    AddrSpace, ArgIdx, BinOp, Body, Call, Const, FuncId, InstKind, IntPredicate, ModuleParts, Type,
+    TypeId, Value,
 };
 
 use super::inline;
@@ -66,20 +66,6 @@ struct Lowered {
     status: bool,
     /// Its access-qualifier immediate, where its declaration states one.
     access: Option<u64>,
-}
-
-/// The block read `kind` calls, with the call.
-fn site(kind: &InstKind) -> Option<(Texture, &Call)> {
-    let InstKind::Call(call) = kind else {
-        return None;
-    };
-    match call.callee {
-        Callee::Air {
-            op: AirIntrinsic::Texture(t),
-            ..
-        } if t.op == TexOp::BlockRead => Some((t, call)),
-        _ => None,
-    }
 }
 
 /// The literal `<2 x i32>` `v`, when it is one.
@@ -136,25 +122,17 @@ pub(super) fn expand(
     if !inline::declares(parts, expands, m)? {
         return Ok(body);
     }
-    // Each call's lowering and declaration, in instruction order: one function for each two.
-    let mut calls: Vec<(InstId, (Lowered, FuncId))> = Vec::new();
-    for (id, inst) in body.insts.iter() {
-        m.tick(1)?;
-        let Some((t, call)) = site(&inst.kind) else {
-            continue;
-        };
-        let Callee::Air { decl, .. } = call.callee else {
-            return Err(invariant("a block read is not an intrinsic"));
-        };
-        if let Some(l) = plan(parts, t, call) {
-            m.reserve(&mut calls, 1)?;
-            calls.push((id, (l, decl)));
+    // One function for each lowering and declaration.
+    let key = |parts: &ModuleParts, _: &Body, kind: &InstKind| match kind.air_call()? {
+        (decl, AirIntrinsic::Texture(t), call) if t.op == TexOp::BlockRead => {
+            Some((plan(parts, t, call)?, decl))
         }
-    }
+        _ => None,
+    };
     let build = |parts: &mut ModuleParts, (lowered, decl), _: &Call, m: &mut Meter| {
         function(parts, lowered, decl, m)
     };
-    inline::inline_built(body, parts, func, calls, build, m)
+    inline::inline_built(body, parts, func, key, build, m)
 }
 
 /// The function `lowered` of the block read declared by `decl`: its parameters are the call's
@@ -165,27 +143,10 @@ fn function(
     decl: FuncId,
     m: &mut Meter,
 ) -> Result<FuncId, Error> {
-    let (ty, name) = parts
-        .funcs
-        .get(decl)
-        .map(|f| (f.ty, f.name))
-        .ok_or_else(|| invariant("a declaration out of range"))?;
-    let name = parts
-        .symbols
-        .get(name)
-        .and_then(|n| std::str::from_utf8(n).ok())
-        .ok_or_else(|| invariant("a block read's name"))?;
+    let (name, ty, _, params) = inline::declared(parts, decl)?;
     let read_name = match name.strip_prefix("air.block_read_") {
         Some(rest) => format!("air.read_{rest}"),
         None => return Err(invariant("a block read's name")),
-    };
-    let params: Vec<TypeId> = match parts.types.get(ty) {
-        Some(Type::Function {
-            params,
-            vararg: false,
-            ..
-        }) => params.to_vec(),
-        _ => return Err(invariant("a block read's callee is not a function")),
     };
     let block = lowered.read;
     let layout = block.layout();

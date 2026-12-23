@@ -203,12 +203,7 @@ impl Read {
 /// The OpenCL read `kind` is, with its call: a read of one of the six built-ins OpenCL C names,
 /// `get_global_offset`, `get_work_dim`, or an image format query of one of `images`.
 fn read<'k>(kind: &'k InstKind, images: &Images) -> Option<(Read, &'k Call)> {
-    let InstKind::Call(call) = kind else {
-        return None;
-    };
-    let Callee::Air { op, .. } = call.callee else {
-        return None;
-    };
+    let (_, op, call) = kind.air_call()?;
     let read = match op {
         AirIntrinsic::GlobalBuiltin(
             g @ GlobalBuiltin {

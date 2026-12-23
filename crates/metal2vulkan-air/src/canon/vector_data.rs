@@ -28,27 +28,12 @@ use crate::budget::Meter;
 use crate::error::Error;
 use crate::intrinsics::{AirIntrinsic, Elem, VectorData};
 use crate::ir::{
-    ArgIdx, BinOp, Body, Call, Callee, CastOp, Const, FuncId, InstId, InstKind, ModuleParts, Type,
-    TypeId, Value,
+    ArgIdx, BinOp, Body, Call, CastOp, Const, FuncId, InstKind, ModuleParts, Type, Value,
 };
 
 use super::inline;
 use super::out::Out;
 use super::rewrite::invariant;
-
-/// The vector data function `kind` calls, with its declaration.
-fn site(kind: &InstKind) -> Option<(VectorData, FuncId)> {
-    let InstKind::Call(call) = kind else {
-        return None;
-    };
-    match call.callee {
-        Callee::Air {
-            decl,
-            op: AirIntrinsic::VectorData(v),
-        } => Some((v, decl)),
-        _ => None,
-    }
-}
 
 /// Make each vector data call of the entry `func`'s inlined `body` a call of a function built for
 /// it, and inline the result.
@@ -61,17 +46,13 @@ pub(super) fn expand(
     if !inline::declares(parts, |op| matches!(op, AirIntrinsic::VectorData(_)), m)? {
         return Ok(body);
     }
-    // Each call's operation and declaration, in instruction order: one function for each two.
-    let mut calls: Vec<(InstId, (VectorData, FuncId))> = Vec::new();
-    for (id, inst) in body.insts.iter() {
-        m.tick(1)?;
-        if let Some(key) = site(&inst.kind) {
-            m.reserve(&mut calls, 1)?;
-            calls.push((id, key));
-        }
-    }
+    // One function for each operation and declaration.
+    let key = |_: &ModuleParts, _: &Body, kind: &InstKind| match kind.air_call()? {
+        (decl, AirIntrinsic::VectorData(v), _) => Some((v, decl)),
+        _ => None,
+    };
     let build = |parts: &mut ModuleParts, key, _: &Call, m: &mut Meter| function(parts, key, m);
-    inline::inline_built(body, parts, func, calls, build, m)
+    inline::inline_built(body, parts, func, key, build, m)
 }
 
 /// The IR type of an element `e` of vector data.
@@ -93,19 +74,7 @@ fn function(
     (v, decl): (VectorData, FuncId),
     m: &mut Meter,
 ) -> Result<FuncId, Error> {
-    let ty = parts
-        .funcs
-        .get(decl)
-        .map(|f| f.ty)
-        .ok_or_else(|| invariant("a declaration out of range"))?;
-    let (ret, params): (TypeId, Vec<TypeId>) = match parts.types.get(ty) {
-        Some(Type::Function {
-            ret,
-            params,
-            vararg: false,
-        }) => (*ret, params.to_vec()),
-        _ => return Err(invariant("a vector data function is not a function")),
-    };
+    let (_, ty, ret, params) = inline::declared(parts, decl)?;
     let arg = |i: u32| Value::Arg(ArgIdx::new(i));
     // A store's value comes first; then the offset and the pointer.
     let (value, offset, p) = if v.stores() {

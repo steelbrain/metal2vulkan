@@ -27,14 +27,10 @@ use super::rewrite::{self, invariant, Becomes};
 
 /// An AIR 2.7 block operation's call: its declaration, its operation, and the call.
 fn legacy(kind: &InstKind) -> Option<(FuncId, SimdMatrix, &Call)> {
-    let InstKind::Call(call) = kind else {
-        return None;
-    };
-    match call.callee {
-        Callee::Air {
-            decl,
-            op: AirIntrinsic::SimdMatrix(op),
-        } if op.modern().is_some() => Some((decl, op, call)),
+    match kind.air_call()? {
+        (decl, AirIntrinsic::SimdMatrix(op), call) if op.modern().is_some() => {
+            Some((decl, op, call))
+        }
         _ => None,
     }
 }

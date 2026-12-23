@@ -49,7 +49,7 @@ use crate::error::Error;
 use crate::graph::{Cfg, LoopForest, LoopId};
 use crate::intrinsics::{AirIntrinsic, TexRole};
 use crate::ir::{Arena, Block, BlockId, Body, CastOp, Const, ConstId, Constant, Global};
-use crate::ir::{Callee, GlobalId, Idx, Inst, InstId, InstKind, ModuleParts, Unroll, Value};
+use crate::ir::{GlobalId, Idx, Inst, InstId, InstKind, ModuleParts, Unroll, Value};
 
 use super::const_loads;
 use super::fold::Folder;
@@ -776,14 +776,7 @@ fn profitable(
 
 /// The texel offset a texture operation `inst` reads, if it reads one.
 fn texel_offset(inst: &Inst) -> Option<Value> {
-    let InstKind::Call(call) = &inst.kind else {
-        return None;
-    };
-    let Callee::Air {
-        op: AirIntrinsic::Texture(t),
-        ..
-    } = &call.callee
-    else {
+    let (_, AirIntrinsic::Texture(t), call) = inst.kind.air_call()? else {
         return None;
     };
     call.args.get(t.layout().index(TexRole::Offset)?).copied()

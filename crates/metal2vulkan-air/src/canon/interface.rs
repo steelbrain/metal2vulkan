@@ -499,14 +499,7 @@ fn absent_reads(
         if reads == 0 {
             continue;
         }
-        let InstKind::Call(call) = &inst.kind else {
-            return Ok(None);
-        };
-        let Callee::Air {
-            op: AirIntrinsic::Texture(t),
-            ..
-        } = &call.callee
-        else {
+        let Some((_, AirIntrinsic::Texture(t), call)) = inst.kind.air_call() else {
             return Ok(None);
         };
         let direct = t
@@ -517,7 +510,7 @@ fn absent_reads(
         if reads != 1 || !direct || matches!(t.op, TexOp::Write | TexOp::Fence) {
             return Ok(None);
         }
-        calls.push((id, *t));
+        calls.push((id, t));
     }
     Ok(Some(calls))
 }
@@ -874,14 +867,7 @@ fn absent_texture_writes(
 /// Whether `kind` is a texture write or fence ([`absent_texture_writes`]) whose texture operand is
 /// one of `textures`.
 fn writes_absent_texture(kind: &InstKind, textures: &[ArgIdx]) -> bool {
-    let InstKind::Call(call) = kind else {
-        return false;
-    };
-    let Callee::Air {
-        op: AirIntrinsic::Texture(t),
-        ..
-    } = &call.callee
-    else {
+    let Some((_, AirIntrinsic::Texture(t), call)) = kind.air_call() else {
         return false;
     };
     matches!(t.op, TexOp::Write | TexOp::Fence)

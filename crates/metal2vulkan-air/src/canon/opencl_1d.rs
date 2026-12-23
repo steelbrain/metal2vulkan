@@ -28,7 +28,7 @@ use crate::budget::Meter;
 use crate::error::Error;
 use crate::intrinsics::{AirIntrinsic, ImageDim, ImageShape, Query, TexOp, TexRole, Texture};
 use crate::ir::{
-    ArgIdx, Body, Call, Callee, Const, FuncId, InstId, InstKind, ModuleParts, Type, TypeId, Value,
+    ArgIdx, Body, Call, Callee, Const, FuncId, InstKind, ModuleParts, Type, TypeId, Value,
 };
 
 use super::inline;
@@ -56,20 +56,6 @@ fn widened(t: Texture) -> Option<Texture> {
     }
 }
 
-/// The 1D texture operation `kind` calls that [`expand`] rewrites, with its declaration.
-fn site(kind: &InstKind) -> Option<(Texture, FuncId)> {
-    let InstKind::Call(call) = kind else {
-        return None;
-    };
-    match call.callee {
-        Callee::Air {
-            decl,
-            op: AirIntrinsic::Texture(t),
-        } if widened(t).is_some() => Some((t, decl)),
-        _ => None,
-    }
-}
-
 /// Make each 1D texture operation of the entry `ep`'s inlined `body` that the module doc lists a
 /// call of a function built for it, and inline the result.
 pub(super) fn expand(
@@ -82,19 +68,15 @@ pub(super) fn expand(
     if !inline::declares(parts, expands, m)? {
         return Ok(body);
     }
-    // Each call's operation and declaration, in instruction order: one function for each two.
-    let mut calls: Vec<(InstId, (Texture, FuncId))> = Vec::new();
-    for (id, inst) in body.insts.iter() {
-        m.tick(1)?;
-        if let Some(key) = site(&inst.kind) {
-            m.reserve(&mut calls, 1)?;
-            calls.push((id, key));
-        }
-    }
+    // One function for each operation and declaration.
+    let key = |_: &ModuleParts, _: &Body, kind: &InstKind| match kind.air_call()? {
+        (decl, AirIntrinsic::Texture(t), _) if widened(t).is_some() => Some((t, decl)),
+        _ => None,
+    };
     let build = |parts: &mut ModuleParts, key, call: &Call, m: &mut Meter| {
         function(parts, key, &call.args, m)
     };
-    inline::inline_built(body, parts, ep.func, calls, build, m)
+    inline::inline_built(body, parts, ep.func, key, build, m)
 }
 
 /// The function of 1D operation `t` declared by `decl`, whose parameters are the call's operands:
@@ -106,28 +88,11 @@ fn function(
     args: &[Value],
     m: &mut Meter,
 ) -> Result<FuncId, Error> {
-    let (ty, name) = parts
-        .funcs
-        .get(decl)
-        .map(|f| (f.ty, f.name))
-        .ok_or_else(|| invariant("a declaration out of range"))?;
-    let name = parts
-        .symbols
-        .get(name)
-        .and_then(|n| std::str::from_utf8(n).ok())
-        .ok_or_else(|| invariant("a 1D texture operation's name"))?;
+    let (name, ty, ret, params) = inline::declared(parts, decl)?;
     // The dimension token of the name: `texture_1d[_array]` to `texture_2d[_array]`.
     let wide_name = match name.split_once("_texture_1d") {
         Some((head, tail)) => format!("{head}_texture_2d{tail}"),
         None => return Err(invariant("a 1D texture operation's name")),
-    };
-    let (ret, params): (TypeId, Vec<TypeId>) = match parts.types.get(ty) {
-        Some(Type::Function {
-            ret,
-            params,
-            vararg: false,
-        }) => (*ret, params.to_vec()),
-        _ => return Err(invariant("a 1D texture operation is not a function")),
     };
     let wide = widened(t).ok_or_else(|| invariant("a 1D texture operation's 2D form"))?;
     let narrow = t.layout();
