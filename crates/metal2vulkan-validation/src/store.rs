@@ -77,15 +77,17 @@ impl CorpusStore {
         Ok(())
     }
 
+    /// Every case of the store, each shard validated as it is read. The shards need no check
+    /// against each other: a case's identity is a hash over its AIR's, a name is unique within one
+    /// AIR, and an AIR's hash selects the one shard that may hold it.
     pub fn read_all_cases(&self) -> Result<Vec<AuthoredCase>, String> {
         let mut rows = Vec::new();
         for path in shard_paths(&self.root.join("cases"))? {
             let index = shard_index_from_path(&path)?;
             let shard_rows = read_jsonl_if_exists(&path)?;
-            validate_cases(&shard_rows, Some(index))?;
+            validate_cases(&shard_rows, index)?;
             rows.extend(shard_rows);
         }
-        validate_cases(&rows, None)?;
         Ok(rows)
     }
 
@@ -120,7 +122,7 @@ impl CorpusStore {
     /// [`Self::read_case_shard`], keeping each case's line for a writer ([`Stored`]).
     fn read_stored_case_shard(&self, index: usize) -> Result<Vec<Stored<AuthoredCase>>, String> {
         let rows = read_stored_if_exists(&self.root.join("cases").join(shard_name(index)))?;
-        validate_cases(rows_of(&rows), Some(index))?;
+        validate_cases(rows_of(&rows), index)?;
         Ok(rows)
     }
 
@@ -145,9 +147,8 @@ impl CorpusStore {
         Ok(cases)
     }
 
-    /// The case `case_id` among every case of the store: each shard is read and validated, and the
-    /// whole set too (identities unique across shards). A caller that knows the case's AIR reads
-    /// only its shard ([`Self::find_case_of_air`]).
+    /// The case `case_id` among every case of the store ([`Self::read_all_cases`]). A caller that
+    /// knows the case's AIR reads only its shard ([`Self::find_case_of_air`]).
     pub fn find_case(&self, case_id: &str) -> Result<Option<AuthoredCase>, String> {
         Ok(self
             .read_all_cases()?
@@ -1154,7 +1155,7 @@ fn reject_duplicate_candidate_slots<'a>(
 
 fn validate_cases<'a>(
     rows: impl IntoIterator<Item = &'a AuthoredCase>,
-    expected_shard: Option<usize>,
+    expected_shard: usize,
 ) -> Result<(), String> {
     let mut identities = std::collections::HashSet::new();
     let mut names = std::collections::HashSet::new();
@@ -1177,14 +1178,12 @@ fn validate_cases<'a>(
                 row.name, row.air_sha256, row.entry
             ));
         }
-        if let Some(expected) = expected_shard {
-            let actual = shard_index_for_hash(&row.air_sha256)?;
-            if actual != expected {
-                return Err(format!(
-                    "case {} is in shard {}, expected {}",
-                    row.case_id, expected, actual
-                ));
-            }
+        let actual = shard_index_for_hash(&row.air_sha256)?;
+        if actual != expected_shard {
+            return Err(format!(
+                "case {} is in shard {expected_shard}, expected {actual}",
+                row.case_id
+            ));
         }
     }
     Ok(())

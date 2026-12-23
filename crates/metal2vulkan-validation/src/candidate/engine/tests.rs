@@ -27,41 +27,44 @@ fn device(stem: &str) -> Device {
 #[test]
 fn a_difference_under_notes_is_noted_unless_an_answer_gap_holds_its_case_open() {
     let root = crate::source::corpus_root();
-    let store = CorpusStore::new(&root);
+    let cases = CorpusStore::new(&root).read_all_cases().unwrap();
     let list = ReviewedList::load(&ReviewedList::committed_path()).unwrap();
-    let status = |case: &AuthoredCase, verdict: Verdict| {
-        let checked = crate::check::check_case(&root, case.clone())
-            .unwrap_or_else(|errors| panic!("{}: {errors:?}", case.name));
-        difference_status(&checked, &judged(verdict, &[]), || Ok(list.clone())).unwrap()
+    let check = |case: &AuthoredCase| {
+        crate::check::check_case(&root, case.clone())
+            .unwrap_or_else(|errors| panic!("{}: {errors:?}", case.name))
+    };
+    let status = |checked: &CheckedCase, verdict: Verdict| {
+        difference_status(checked, &judged(verdict, &[]), || Ok(list.clone())).unwrap()
     };
     let unexplained = (CandidateStatus::Mismatch, None);
     let mut public = 0;
     for entry in &list.answer_gaps {
-        let case = store.find_case(&entry.case_id).unwrap().unwrap();
+        let case = (cases.iter())
+            .find(|case| case.case_id == entry.case_id)
+            .unwrap();
         if case.public_source.is_none() {
             continue;
         }
+        let checked = check(case);
         let held = (CandidateStatus::Mismatch, Some(entry.gap));
-        assert_eq!(status(&case, Verdict::Noted), held, "{}", case.name);
-        assert_eq!(status(&case, Verdict::Mismatch), held, "{}", case.name);
+        assert_eq!(status(&checked, Verdict::Noted), held, "{}", case.name);
+        assert_eq!(status(&checked, Verdict::Mismatch), held, "{}", case.name);
         assert_eq!(
-            status(&case, Verdict::Match),
+            status(&checked, Verdict::Match),
             (CandidateStatus::Match, None)
         );
         public += 1;
     }
     assert!(public >= 5, "{public}");
-    let unheld = store
-        .read_all_cases()
-        .unwrap()
-        .into_iter()
+    let unheld = (cases.iter())
         .find(|case| {
             case.public_source.is_some() && list.holding_open(&case.case_id, |_| true).is_none()
         })
         .unwrap();
+    let checked = check(unheld);
     let difference = (CandidateStatus::NotedDifference, None);
-    assert_eq!(status(&unheld, Verdict::Noted), difference);
-    assert_eq!(status(&unheld, Verdict::Mismatch), unexplained);
+    assert_eq!(status(&checked, Verdict::Noted), difference);
+    assert_eq!(status(&checked, Verdict::Mismatch), unexplained);
 }
 
 /// A judgement of one word with `verdict`, its unexcused word (for a mismatch) reached by the
