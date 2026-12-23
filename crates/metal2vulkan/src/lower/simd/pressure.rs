@@ -13,9 +13,12 @@
 //! **Widths are the lowered ones.** A value takes its type's 32-bit words (a narrow integer or
 //! float one, a 64-bit one two, a vector its lanes', an aggregate its members'), and a pointer
 //! two. A pointer loaded from memory or made from an integer, and every pointer derived from one,
-//! is a wide pointer in the lowered module (`memory::roots`: four `u64`s, [`WIDE_POINTER_WORDS`]),
-//! and the resident-set search that makes it holds [`SEARCH_WORDS`] more while it runs, at the
-//! instruction that makes it.
+//! is a wide pointer, and is weighed above the one `u64` it is in the lowered module
+//! (`memory::roots`): at [`WIDE_POINTER_WORDS`], with [`SEARCH_WORDS`] more at the instruction that
+//! makes it. An access by address costs the widest mode more than one of a bound buffer, so many
+//! kernels that hold such pointers are faster emulated at a lower pressure. Weighed at their two
+//! words alone, 57 of 565 kernels measured would take a form up to 2.4 times slower, and 51 a faster
+//! one. The card and the kernels are those of the parent module's docs ("The widest mode").
 
 use crate::air::ir::{BlockId, Body, CastOp, Idx, InstKind, Type, TypeId, TypeTable, Value};
 use crate::air::Entry;
@@ -23,13 +26,12 @@ use crate::budget::{vec_bytes, Meter};
 use crate::error::Error;
 use crate::graph::LoopForest;
 
-/// The 32-bit words of a wide pointer: `(root, at, host, size)`, four `u64`s.
+/// The 32-bit words the estimate counts for a wide pointer while it is live: more than the two it
+/// takes, for the cost of its accesses (the module docs).
 pub const WIDE_POINTER_WORDS: u64 = 8;
 
-/// The 32-bit words the resident-set search holds beside what is live at its call (`memory::roots`'s
-/// `search`): the table's and the set's addresses, the address searched and the entry's Metal
-/// address (two words each), the first root and the count (two each), and the candidate and the
-/// count left (one each).
+/// The 32-bit words the estimate adds at the instruction that loads a wide pointer or makes it from
+/// an integer, and only there (the module docs).
 pub const SEARCH_WORDS: u64 = 14;
 
 /// The passes over the body that find the wide pointers a phi carries around a loop: a phi whose

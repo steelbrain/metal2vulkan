@@ -45,7 +45,7 @@
 //! 8 to 32), the `Direct` tier's pin to 32 lanes with full subgroups compiles the kernel in the
 //! widest mode, where each lane's value takes four times the registers of the narrowest one: a
 //! kernel whose values the compiler would hold in registers at a narrower width spills there, and
-//! its compile time grows to seconds and past them. A kernel the `Direct` tier would run on such a
+//! its GPU time grows many times over. A kernel the `Direct` tier would run on such a
 //! device takes the `Emulated` tier instead when its entry, inlined, holds more than
 //! [`WIDEST_PIN_FLOOR`] instructions and its values are estimated to hold more than
 //! [`WIDEST_PIN_WORDS`] 32-bit words at once ([`pressure`], [`widest_pin`]): both tiers are exact
@@ -55,37 +55,38 @@
 //! tier refuses (a 64-bit exchange, a scratch beside its arena past the device's shared memory)
 //! keeps the `Direct` tier.
 //!
-//! The bounds come from an authored kernel measured on an Iris Xe (RPL-P, ANV): `S` steps, each
-//! a branch on one of `K` live `float` accumulators whose arm stores a device word and loads the
-//! next (a lockstep pair in divergent flow: a subgroup barrier there), with `P` the arm's accesses
-//! go through a pointer it loads from memory (a resident-set search a step), then every
-//! accumulator updated. Pressure, not size, separates the cases: the driver's compile
-//! (`vkCreateComputePipelines`, ms) and the GPU time of a dispatch of 12,288 threads (ms), pinned
-//! (`Direct`) and emulated, one run each (compile times varied up to twice between runs):
+//! The bounds were measured on one card, an Iris Xe (RPL-P, ANV, Mesa 26.2.6), with authored
+//! kernels: live `float` accumulators over a number of steps, each of which loads a `float` from a
+//! bound buffer or through one of the pointers the kernel loaded first, applies its operation to
+//! one accumulator and updates every one. The GPU time of a dispatch of 65,536 threads in
+//! threadgroups of 64, the median of 9 alternating rounds, averaged over two passes:
 //!
-//! | `P K S`    | instructions | live words | compile, `Direct` | `Emulated` | GPU, `Direct` | `Emulated` |
-//! |------------|-------------:|-----------:|------------------:|-----------:|--------------:|-----------:|
-//! | `0 4 32`   |          818 |         12 |                20 |         35 |        0.0099 |     0.0184 |
-//! | `0 16 32`  |        1,994 |         24 |                63 |         73 |        0.029  |     0.028  |
-//! | `0 16 128` |        7,850 |         24 |               589 |        559 |        0.129  |     0.159  |
-//! | `1 4 32`   |          874 |         34 |               783 |        766 |        0.010  |     0.018  |
-//! | `0 32 64`  |        7,050 |         40 |             6,652 |        282 |        1.061  |     0.107  |
-//! | `1 16 2`   |          166 |         46 |                51 |         31 |        0.0076 |     0.0050 |
-//! | `1 16 4`   |          290 |         46 |               117 |         61 |        0.0154 |     0.0057 |
-//! | `1 16 16`  |        1,042 |         46 |               971 |        300 |        0.070  |     0.015  |
-//! | `1 16 64`  |        4,066 |         46 |            11,987 |      2,585 |        0.319  |     0.074  |
-//! | `1 16 512` |       32,290 |         46 |   past 8 GiB, end |      3,292 |             - |     1.709  |
-//! | `0 48 8`   |        1,362 |         56 |               458 |         38 |        0.168  |     0.021  |
-//! | `0 48 16`  |        2,618 |         56 |             1,332 |         85 |        0.400  |     0.037  |
-//! | `1 32 32`  |        3,618 |         62 |            18,428 |        996 |        1.221  |     0.051  |
-//! | `1 48 32`  |        5,186 |         78 |            25,799 |      1,277 |        1.985  |     0.081  |
+//! | each step | accumulators | loaded pointers | steps | instructions | words | GPU µs, pinned | emulated | the rule |
+//! |---|---:|---:|---:|---:|---:|---:|---:|---|
+//! | shuffle | 4 | 0 | 32 | 492 | 13 | 64 | 68 | pinned |
+//! | shuffle | 16 | 0 | 32 | 1,284 | 25 | 118 | 92 | pinned |
+//! | shuffle | 26 | 0 | 32 | 1,944 | 35 | 190 | 135 | pinned |
+//! | shuffle | 28 | 0 | 32 | 2,076 | 37 | 264 | 141 | emulated |
+//! | shuffle | 30 | 0 | 32 | 2,208 | 39 | 3,525 | 149 | emulated |
+//! | shuffle | 48 | 0 | 64 | 6,692 | 57 | 12,576 | 462 | emulated |
+//! | sum | 8 | 0 | 32 | 756 | 17 | 174 | 324 | pinned |
+//! | sum | 26 | 0 | 32 | 1,944 | 35 | 305 | 349 | pinned |
+//! | sum | 28 | 0 | 32 | 2,076 | 37 | 753 | 354 | emulated |
+//! | sum | 32 | 0 | 32 | 2,340 | 41 | 2,980 | 368 | emulated |
+//! | shuffle | 8 | 1 | 32 | 758 | 29 | 104 | 84 | pinned |
+//! | shuffle | 8 | 3 | 32 | 762 | 45 | 108 | 85 | emulated |
+//! | three maxima | 4 | 3 | 16 | 322 | 43 | 84 | 565 | emulated |
 //!
-//! At 34 estimated words or fewer the two compile alike (within 1.8 times either way) and the
-//! pinned kernel runs as fast or faster; from 40 the pinned compile takes 1.6 to 24 times the
-//! emulated one and its GPU time 1.5 to 25 times, so [`WIDEST_PIN_WORDS`] is 36. At or below
-//! [`WIDEST_PIN_FLOOR`] instructions every pinned compile measured took at most 102 ms. Answers
-//! were the same bits on both tiers in every run. The estimate's own cost is linear in the body:
-//! 5 ms of a 3.4 s release translation of a 162,914-instruction kernel.
+//! The pinned form spills from an estimate of about 35 to 39 words and then takes up to 27 times
+//! the emulated one's time, so [`WIDEST_PIN_WORDS`] is 36. Creation (`vkCreateComputePipelines`)
+//! took at most 40 ms in either form. The estimate's cost is linear in the body.
+//!
+//! The rule weighs neither the kind nor the number of the operations, so it does not always take
+//! the faster form (the known gaps of the runtime's README have the figures). The emulated form
+//! pays two workgroup barriers for each exchange, and a sum, a scan, a minimum or a maximum is
+//! five exchanges: many of them beside little other work cost more than the registers saved, as in
+//! the last row. A matrix product is one exchange, and is faster emulated below the bound on
+//! instructions too.
 //!
 //! **Quad-only kernels.** The 32 lanes are needed only by operations that read outside a quad; a
 //! kernel with none takes its quads from the subgroup at the size the device gives; the pin to 32

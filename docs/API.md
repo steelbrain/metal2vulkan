@@ -680,29 +680,27 @@ forms are exact. The runtime counts such kernels (`WorkCounts::widest_pin_kernel
 kernel the emulated tier refuses (a 64-bit exchange, or a scratch that does not fit beside its
 threadgroup memory) keeps the pin.
 
-The bounds come from an authored kernel measured on an Iris Xe (RPL-P, ANV): `S` steps, each a
-branch on one of `K` live `float` accumulators whose arm stores a device word and loads the next
-(a lockstep pair in divergent flow, so a subgroup barrier there), with `P` 1 the arm's accesses
-going through a pointer it loads from memory (a resident-set search a step), then every
-accumulator updated. Pressure, not size, separates the cases. The driver's compile time
-(`vkCreateComputePipelines`) and the GPU time of a dispatch of 12,288 threads, pinned and
-emulated, one run each (compile times varied up to twice between runs):
+The bounds were measured on one card, an Iris Xe (RPL-P, ANV, Mesa 26.2.6), with authored kernels:
+live `float` accumulators over a number of steps, each of which loads a `float` from a bound buffer
+or through one of the pointers the kernel loaded first, applies its operation to one accumulator and
+updates every one. The GPU time of a dispatch of 65,536 threads in threadgroups of 64, the median of
+9 alternating rounds, averaged over two passes:
 
-| `P K S`    | AIR instructions | estimated words | compile ms, pinned | emulated | GPU ms, pinned | emulated |
-|------------|-----------------:|----------------:|-------------------:|---------:|---------------:|---------:|
-| `0 16 128` |            7,850 |              24 |                589 |      559 |          0.129 |    0.159 |
-| `1 4 32`   |              874 |              34 |                783 |      766 |          0.010 |    0.018 |
-| `0 32 64`  |            7,050 |              40 |              6,652 |      282 |          1.061 |    0.107 |
-| `1 16 16`  |            1,042 |              46 |                971 |      300 |          0.070 |    0.015 |
-| `1 16 64`  |            4,066 |              46 |             11,987 |    2,585 |          0.319 |    0.074 |
-| `0 48 8`   |            1,362 |              56 |                458 |       38 |          0.168 |    0.021 |
-| `1 48 32`  |            5,186 |              78 |             25,799 |    1,277 |          1.985 |    0.081 |
+| each step | accumulators | loaded pointers | steps | instructions | words | GPU µs, pinned | emulated | the rule |
+|---|---:|---:|---:|---:|---:|---:|---:|---|
+| shuffle | 16 | 0 | 32 | 1,284 | 25 | 118 | 92 | pinned |
+| shuffle | 26 | 0 | 32 | 1,944 | 35 | 190 | 135 | pinned |
+| shuffle | 30 | 0 | 32 | 2,208 | 39 | 3,525 | 149 | emulated |
+| sum | 26 | 0 | 32 | 1,944 | 35 | 305 | 349 | pinned |
+| sum | 32 | 0 | 32 | 2,340 | 41 | 2,980 | 368 | emulated |
+| shuffle | 8 | 3 | 32 | 762 | 45 | 108 | 85 | emulated |
+| three maxima | 4 | 3 | 16 | 322 | 43 | 84 | 565 | emulated |
 
-At 34 estimated words or fewer the two compile alike and the pinned kernel runs as fast or
-faster; from 40 the pinned compile took 1.6 to 24 times the emulated one and its GPU time 1.5 to
-25 times. At or below 256 instructions every pinned compile measured took at most 102 ms. Answers
-were the same bits on both tiers. The estimate costs time linear in the body: 5 ms of a 3.4 s
-release translation of a 162,914-instruction kernel.
+The pinned form spills from an estimate of about 35 to 39 words. Creation
+(`vkCreateComputePipelines`) took at most 40 ms in either form. The rule weighs neither the kind nor
+the number of the simdgroup operations, so it does not always take the faster form: the last row is
+one it slows, and the runtime's README has the figures (Known gaps of pipeline states). The estimate
+costs time linear in the body.
 
 The 32 lanes are needed only by operations that read outside a quad. A kernel whose every cross-lane
 operation is a quad operation (no simdgroup operation, multiply-add, or simdgroup barrier or fence,

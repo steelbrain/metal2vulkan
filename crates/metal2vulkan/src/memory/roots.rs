@@ -1,9 +1,8 @@
 //! Dynamic roots: which roots are wide.
 //!
 //! **Wide roots.** A buffer pointer whose root set contains `Dynamic` (a pointer loaded from
-//! memory or made from an integer) is a *wide* fat pointer `(root, at, host, size: u64)`, `at`
-//! being the 64-bit Metal displacement from the allocation's start and `host` and `size` its root
-//! entry's (`lower::access::dynamic`). Every value of a
+//! memory or made from an integer) is a *wide* pointer, one `u64`: the device address it names
+//! (`lower::access::dynamic`). Every value of a
 //! phi, `select`, GEP, or cast has an operand whose root set shares a root with its own, so the
 //! width is decided per **component**: two roots are connected when some buffer pointer's root
 //! set holds both, and every root of a component that holds `Dynamic` is wide

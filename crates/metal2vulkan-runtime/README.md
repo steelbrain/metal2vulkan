@@ -7099,6 +7099,17 @@ cache is answered compile-required on both.
   where Metal compiled it with the state. For the observing kernel the device tests run, a grid
   template over threadgroup memory, one lowering took 0.61 to 0.63 ms on an RX 7900 XTX in a
   release build; a larger kernel's lowering takes longer.
+- On a device whose compiler chooses a kernel's SIMD width between a `minSubgroupSize` below 32 and
+  a `maxSubgroupSize` of 32, a kernel that reads across its SIMD group runs pinned to 32 lanes, or
+  on emulated SIMD groups where it holds more than 256 instructions and is estimated to hold more
+  than 36 32-bit words at once (docs/API.md). The rule does not weigh the kind or the number of the
+  SIMD-group operations, so it does not always take the faster form. Measured on one card, an Iris
+  Xe of RPL-P (ANV, Mesa 26.2.6), with 565 authored kernels run in both forms: of the 176 the rule
+  emulates, 71 are slower than pinned (1.8 times the GPU time on the mean, 11.6 times for the
+  worst, a small kernel of many `simd_max` calls), and of the 389 it pins, 103 are slower than
+  emulated (1.14 times on the mean, 1.45 times or less but for one of 32 `simd_prefix_exclusive_sum`
+  calls, 4.8 times). A kernel of 8x8 `float` matrix products of 256 instructions or fewer is
+  pinned, and in the three measured took 3.7 to 4.0 times the emulated form's GPU time.
 - A draw or dispatch waits on the encoding thread for each translation made at encode, where
   Metal compiled the state whole at its creation: an observing kernel's partial-threadgroups
   variant on emulated SIMD groups that no `prepare_dispatch` call lowered first; a compute
