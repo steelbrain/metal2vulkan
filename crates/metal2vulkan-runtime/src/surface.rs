@@ -232,7 +232,8 @@ pub enum SurfaceCopy {
         /// The plane's index.
         plane: usize,
     },
-    /// No memory type holds every plane's image.
+    /// No memory type holds every plane's image, or a dma-buf's fd lists none that a plane's
+    /// image takes.
     MemoryType,
     /// The plane's format in the handle's tiling lacks a usage the plane's texture asks that the
     /// optimal tiling holds (`ShaderWrite`'s storage, for one), or the image is not exportable
@@ -1613,12 +1614,7 @@ impl Device {
                 };
             let bits = types & m.needs.memory_type_bits;
             let import_type = match bits & (1 << index) {
-                0 if bits == 0 => {
-                    return Err(Error::Limit(Limit::ExportType {
-                        handle: spec.handle,
-                        listed: Some(types),
-                    }));
-                }
+                0 if bits == 0 => return Ok(Err(SurfaceCopy::MemoryType)),
                 0 => bits.trailing_zeros(),
                 _ => index,
             };
