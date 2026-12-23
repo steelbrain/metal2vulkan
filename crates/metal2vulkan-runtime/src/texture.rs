@@ -4343,12 +4343,11 @@ fn tiled_levels(core: &Core, d: &TextureDescriptor, plan: &Plan) -> Result<(), E
         }
         Lower::Filtered => F::empty(),
     };
-    let (_, optimal) = core.format_features(plan.image_format());
-    if blits.is_empty()
-        || plan.image_format() != plan.format
-        || !crate::blit::filtered(d.pixel_format, plan.emulation)
-        || !optimal.contains(blits)
-    {
+    let (held, formats) = (
+        (d.pixel_format, plan.emulation),
+        [plan.format, plan.image_format()],
+    );
+    if blits.is_empty() || !crate::blit::makes_levels(core, held, formats, blits) {
         let pixel_format = d.pixel_format;
         return Err(Error::Unsupported(Gap::MipmapFilter { pixel_format }));
     }

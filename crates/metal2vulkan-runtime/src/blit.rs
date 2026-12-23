@@ -1402,11 +1402,13 @@ impl BlitCommandEncoder {
         // holds through a conversion that is not linear, would be filtered as other values.
         use vk::FormatFeatureFlags2 as F;
         let filters = F::BLIT_SRC | F::BLIT_DST | F::SAMPLED_IMAGE_FILTER_LINEAR;
-        let (_, optimal) = core.format_features(texture.image_format());
-        if texture.format() != texture.image_format()
-            || !filtered(pixel_format, texture.emulation())
-            || !optimal.contains(filters)
-        {
+        let held = (pixel_format, texture.emulation());
+        if !makes_levels(
+            core,
+            held,
+            [texture.format(), texture.image_format()],
+            filters,
+        ) {
             return Err(Error::Unsupported(Gap::MipmapFilter { pixel_format }));
         }
         // Its levels past the first are written.
@@ -2833,4 +2835,17 @@ pub(crate) fn averaged(pf: PixelFormat, emulation: FormatEmulation) -> bool {
 /// it averages the format's values ([`averaged`]), and no second plane is left unmade.
 pub(crate) fn filtered(pf: PixelFormat, emulation: FormatEmulation) -> bool {
     averaged(pf, emulation) && formats::second_plane(pf).is_none()
+}
+
+/// Whether the device's blits of the features `blits` make the levels of an image of `image` that
+/// holds `pf`, in `format`, as `emulation`: they move the image's own format, so it is the one
+/// held, whose texels average as the pixel format's do ([`filtered`]), and the device takes the
+/// blits in its optimal tiling.
+pub(crate) fn makes_levels(
+    core: &Core,
+    (pf, emulation): (PixelFormat, FormatEmulation),
+    [format, image]: [vk::Format; 2],
+    blits: vk::FormatFeatureFlags2,
+) -> bool {
+    format == image && filtered(pf, emulation) && core.format_features(image).1.contains(blits)
 }
