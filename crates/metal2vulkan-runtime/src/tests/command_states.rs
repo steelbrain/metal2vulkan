@@ -38,14 +38,14 @@ mod on_device {
     use metal2vulkan_devtools::engine_dir;
 
     use crate::tests::command::on_device::{finished, shared_event, within};
-    use crate::tests::draw::on_device::{library, pass, read, run, state, target, Buffers};
+    use crate::tests::draw::on_device::{floats, library, pass, read, run, state, target, Buffers};
     use crate::tests::indirect::on_device::{
         commands, descriptor, direct, drawn, each_form, encode, encode_on_cpu, first, flagged,
-        function, generates, kernel, marks, ok, want, words, Scene, N,
+        function, generates, kernel, marks, ok, quad, want, words, Scene, N,
     };
     use crate::tests::labels::Label;
     use crate::{
-        ColorAttachmentDescriptor, CullMode, Device, DispatchType, Error, Gap, IndexBuffer,
+        Buffer, ColorAttachmentDescriptor, CullMode, Device, DispatchType, Error, Gap, IndexBuffer,
         IndexType, IndirectCommandBuffer, IndirectCommandBufferDescriptor, IndirectCommandType,
         IndirectCommandsKind, Library, PixelFormat, PrimitiveType, RecordedDraw, Refusal,
         RenderCommandEncoder, RenderPipelineDescriptor, RenderPipelineState, Resource,
@@ -774,6 +774,165 @@ mod on_device {
             let of_all: Vec<u32> = (0..N).collect();
             assert_eq!(marks(name, &drew), want(&of_all), "{name}: triangles");
             println!("{name}: commands of several primitive types draw as their draws direct");
+        });
+    }
+
+    /// The indices of four strips, each a band's two triangles whole: no restart, a restart in
+    /// 16-bit indices and one in 32-bit ones, and the 16-bit restart index as a vertex of 32-bit
+    /// ones, the band's last corner again ([`far_corners`]).
+    const STRIPS: [(IndexType, &[u32]); N as usize] = [
+        (IndexType::UInt16, &[0, 1, 2, 3]),
+        (IndexType::UInt16, &[0, 1, 2, 0xffff, 2, 1, 3]),
+        (IndexType::UInt32, &[0, 1, 2, 0xffff_ffff, 2, 1, 3]),
+        (IndexType::UInt32, &[0, 1, 2, 0xffff]),
+    ];
+
+    /// The bands' corners, four vertices each from vertex `4 * band` on, and each band's last one
+    /// at vertex `4 * band + 0xffff` too.
+    fn far_corners() -> Vec<u8> {
+        let corners: Vec<f32> = (0..N).flat_map(quad).collect();
+        let mut xy = vec![0.0; 2 * (0xffff + 4 * N as usize)];
+        xy[..corners.len()].copy_from_slice(&corners);
+        for band in 0..N as usize {
+            let last = 2 * (4 * band + 3);
+            let far = 2 * (4 * band + 0xffff);
+            xy[far..far + 2].copy_from_slice(&corners[last..last + 2]);
+        }
+        floats(&xy)
+    }
+
+    /// A strip a command's indices restart: at the all-ones index of their own type and at no
+    /// other, whatever index buffer the encoder bound before the execution, none or one of the
+    /// other type; and an indexed draw after the execution reads the buffer it names, the one the
+    /// draw before the execution bound. Neighbouring strips of one index type are one run, over a
+    /// range the CPU gives and one a buffer holds. Where the device draws over the records, each
+    /// strip is refused, and the command draws what it held.
+    #[test]
+    fn every_device_restarts_a_command_s_strip_at_its_own_indices() {
+        let Some(indexed) = library(&engine_dir().join("icb_merged_indexed.ll")) else {
+            return;
+        };
+        each_form(Label::IcbStripRestarts, |name, _, device| {
+            let Some(commands) = commands(name, &device, &descriptor(3, 1), N) else {
+                return;
+            };
+            let state = flagged(
+                name,
+                &device,
+                &indexed,
+                ("icb_indexed_vertex", "icb_indexed_fragment"),
+            );
+            let mut buffers = Buffers::new(&device);
+            let s = Scene::new(&device, &mut buffers, &commands);
+            let xy = buffers.of(&device, &far_corners());
+            let indices: Vec<Buffer> = STRIPS
+                .iter()
+                .map(|&(ty, indices)| match ty {
+                    IndexType::UInt16 => {
+                        let halves = indices.iter().flat_map(|&i| (i as u16).to_le_bytes());
+                        buffers.of(&device, &halves.collect::<Vec<u8>>())
+                    }
+                    IndexType::UInt32 => buffers.of(&device, &words(indices)),
+                })
+                .collect();
+            let strip = |of: u32| {
+                let (index_type, data) = STRIPS[of as usize];
+                let buffer = &indices[of as usize];
+                let bound = IndexBuffer {
+                    buffer,
+                    offset: 0,
+                    index_type,
+                };
+                (data.len() as u32, bound)
+            };
+            let drew_over = || device.counters().metrics().indirect_record_draws;
+            let of = PrimitiveType::TriangleStrip;
+            let generated = generates(name, &device);
+            let before = drew_over();
+            for i in 0..N {
+                encode_on_cpu(name, &commands, &s, i, true);
+                let command = ok(name, commands.indirect_render_command(i));
+                ok(name, command.set_vertex_buffer(Some(&xy), 0, 2));
+                let (count, bound) = strip(i);
+                let encoded = command.draw_indexed_primitives(of, count, bound, 1, 4 * i as i32, i);
+                match (generated, encoded) {
+                    (true, encoded) => ok(name, encoded),
+                    (
+                        false,
+                        Err(Error::Unsupported(Gap::IndirectCommandBuffers {
+                            kind: IndirectCommandsKind::Primitives { primitive_type },
+                        })),
+                    ) if primitive_type == of => {}
+                    (false, other) => panic!("{name}: strip {i} over the records: {other:?}"),
+                }
+            }
+            let every: Vec<u32> = (0..N).collect();
+            let runs = || device.counters().metrics().indirect_state_runs;
+            let ran = runs();
+            let whole = drawn(name, &device, &state, |e| {
+                ok(name, e.execute_commands_in_buffer(&commands, 0..N))
+            });
+            let ran = runs() - ran;
+            if !generated {
+                assert_eq!(
+                    marks(name, &whole),
+                    want(&every),
+                    "{name}: the triangles held"
+                );
+                assert!(drew_over() > before, "{name}: drawn over the records");
+                println!("{name}: indexed strips refused over the records");
+                return;
+            }
+            // Strip `of` over band `band`, direct.
+            let direct = |e: &mut RenderCommandEncoder, of: u32, band: u32| {
+                let own = 4 * u64::from(band);
+                ok(name, e.set_vertex_buffer(Some(&s.marks), own, 0));
+                ok(name, e.set_vertex_buffer(Some(&s.frame), 0, 1));
+                ok(name, e.set_vertex_buffer(Some(&xy), 0, 2));
+                ok(name, e.set_fragment_buffer(Some(&s.tints), own, 0));
+                let (count, bound) = strip(of);
+                let (of, base) = (PrimitiveType::TriangleStrip, 4 * band as i32);
+                ok(
+                    name,
+                    e.draw_indexed_primitives(of, count, bound, 1, base, band),
+                );
+            };
+            let directly = |draws: &[(u32, u32)]| {
+                drawn(name, &device, &state, |e| {
+                    draws.iter().for_each(|&(of, band)| direct(e, of, band))
+                })
+            };
+            for i in 0..N {
+                let wanted = directly(&[(i, i)]);
+                assert_eq!(marks(name, &wanted), want(&[i]), "{name}: strip {i} direct");
+                let alone = drawn(name, &device, &state, |e| {
+                    ok(name, e.execute_commands_in_buffer(&commands, i..i + 1))
+                });
+                assert_eq!(alone, wanted, "{name}: strip {i} alone");
+                // A strip of the other type before the execution, and after it over another band.
+                let (other, band) = ((i + 2) % N, (i + 1) % N);
+                let between = drawn(name, &device, &state, |e| {
+                    direct(e, other, other);
+                    ok(name, e.execute_commands_in_buffer(&commands, i..i + 1));
+                    direct(e, other, band);
+                });
+                let wanted = directly(&[(other, other), (i, i), (other, band)]);
+                assert_eq!(between, wanted, "{name}: strip {i} between two draws");
+            }
+            let wanted = directly(&[(0, 0), (1, 1), (2, 2), (3, 3)]);
+            assert_eq!(whole, wanted, "{name}: the four strips");
+            let held = buffers.of(&device, &words(&[1, 2]));
+            let drew = drawn(name, &device, &state, |e| {
+                ok(
+                    name,
+                    e.execute_commands_in_buffer_with_range(&commands, &held, 0),
+                )
+            });
+            let wanted = directly(&[(1, 1), (2, 2)]);
+            assert_eq!(drew, wanted, "{name}: the range a buffer holds");
+            assert_eq!(ran, 2, "{name}: a run an index type");
+            assert_eq!(drew_over(), before, "{name}: none over the records");
+            println!("{name}: commands' strips restart at their own indices");
         });
     }
 

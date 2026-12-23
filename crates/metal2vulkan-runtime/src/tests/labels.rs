@@ -679,6 +679,7 @@ labels! {
     IcbOwnStatesRefused = "icb_own_states_refused",
     IcbPrimitiveTypes = "icb_primitive_types",
     IcbReadBack = "icb_read_back",
+    IcbStripRestarts = "icb_strip_restarts",
     IcbTwoCommits = "icb_two_commits",
     IcbPrimitiveTypesRefused = "icb_primitive_types_refused",
     IcbPartBytes = "icb_part_bytes",

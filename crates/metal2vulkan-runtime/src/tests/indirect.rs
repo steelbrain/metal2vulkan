@@ -487,7 +487,7 @@ pub(crate) mod on_device {
     }
 
     /// The pixel corners of the quad over rows `2 * band` and `2 * band + 1` of the target.
-    fn quad(band: u32) -> [f32; 8] {
+    pub(crate) fn quad(band: u32) -> [f32; 8] {
         let (top, bottom) = ((2 * band) as f32, (2 * band + 2) as f32);
         [0.0, top, 8.0, top, 0.0, bottom, 8.0, bottom]
     }
