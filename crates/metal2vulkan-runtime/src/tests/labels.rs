@@ -1338,6 +1338,7 @@ labels! {
     StampsAcrossQueues = "stamps_across_queues",
     StartAfterTheOneBefore = "start_after_the_one_before",
     StateAnswers = "state_answers",
+    StateForCommands = "state_for_commands",
     StencilCounted = "stencil_counted",
     StencilExport = "stencil_export",
     StencilOverlap = "stencil_overlap",

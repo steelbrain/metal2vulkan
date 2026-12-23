@@ -231,8 +231,8 @@ pub enum ToolingRequirement {
     /// (`executor_contract::case_requirements`). The runtime builds no compute command:
     /// `Device::new_indirect_command_buffer` makes indexed draw commands alone
     /// (`metal2vulkan_runtime::Gap::IndirectCommandBuffers` of `IndirectCommandsKind::CommandTypes`
-    /// for any other type), and a compute pipeline state made for indirect command buffers is
-    /// `IndirectCommandsKind::ComputeCommands`, known gaps its README states, which are its guard.
+    /// for any other type), a known gap its README states, which is its guard. A compute pipeline
+    /// state made for indirect command buffers is made, and dispatches.
     IndirectComputeCommands,
     /// An indirect command buffer of render commands whose descriptor allows draws other than
     /// indexed draws alone (`executor_contract::case_requirements`): draws of primitives, patch or

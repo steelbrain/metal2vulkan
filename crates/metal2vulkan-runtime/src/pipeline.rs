@@ -64,7 +64,7 @@ use crate::encoder::{
     decide, imageblock_checked, size_checked, threadgroup_memory, Dispatch, Lengths, Module, Sizes,
     BUFFER_SLOTS,
 };
-use crate::error::{Error, Gap, IndirectCommandsKind, KernelInputKind, Refusal};
+use crate::error::{Error, Gap, KernelInputKind, Refusal};
 use crate::hazard::Access;
 use crate::kernel_map::{bound_slots, under_bindings, Aliases, Chroma, KernelKey, Memo};
 use crate::reaper::{Free, Job};
@@ -186,6 +186,8 @@ pub(crate) struct PipelineInner {
     pub(crate) tag: AtomicU64,
     /// The samplers the state numbers and the indices the consumer gave them.
     pub(crate) numbered: Numbered,
+    /// The descriptor's `supportIndirectCommandBuffers`.
+    for_commands: bool,
     /// The descriptor of a state whose kernel is a function, and its content's key: what its
     /// variants are lowered from and kept under ([`PipelineInner::variant`]). `None` for a
     /// kernel the consumer compiled, which has none.
@@ -1339,9 +1341,7 @@ impl crate::Device {
     /// answered, a failing call holds none of the indices.
     ///
     /// Err: [`Error::Translation`], the translator's typed refusal or a descriptor Metal refuses,
-    /// naming the kernel; [`Gap::IndirectCommandBuffers`] of
-    /// [`IndirectCommandsKind::ComputeCommands`] for a descriptor that sets
-    /// `supportIndirectCommandBuffers`; [`Gap::KernelInput`] for a kernel that reads what the
+    /// naming the kernel; [`Gap::KernelInput`] for a kernel that reads what the
     /// compute encoder does not supply yet; [`Refusal::SamplerIds`] where
     /// `sampler_ids` answers another count; [`Refusal::IndicesNotGranted`] for a constexpr
     /// sampler's index; [`Limit::DeviceSamplers`](crate::Limit::DeviceSamplers);
@@ -1368,11 +1368,18 @@ impl crate::Device {
         descriptor: &ComputePipelineDescriptor,
         sampler_ids: impl FnOnce(&[NumberedSampler]) -> Result<Vec<u32>, Error>,
     ) -> Result<ComputePipelineState, Error> {
-        if descriptor.support_indirect_command_buffers {
-            return Err(Error::Unsupported(Gap::IndirectCommandBuffers {
-                kind: IndirectCommandsKind::ComputeCommands,
-            }));
-        }
+        // The kernel is the same with and without `supportIndirectCommandBuffers`, so both are one
+        // content: the state alone keeps the flag.
+        let for_commands = descriptor.support_indirect_command_buffers;
+        let mut plain = None;
+        let descriptor = match for_commands {
+            true => {
+                let plain = plain.insert(descriptor.clone());
+                plain.support_indirect_command_buffers = false;
+                &*plain
+            }
+            false => descriptor,
+        };
         let core = self.core();
         let key = KernelKey::compute(core, descriptor);
         let compiled = match core.kernels.find(&key) {
@@ -1394,6 +1401,7 @@ impl crate::Device {
                 compiled,
                 tag: AtomicU64::new(0),
                 numbered,
+                for_commands,
                 source,
                 taken: Mutex::default(),
                 extended: Mutex::default(),
@@ -2844,11 +2852,11 @@ impl ComputePipelineState {
         self.inner.compiled.answers.allocated_size
     }
 
-    /// `supportIndirectCommandBuffers`: false on every state the runtime makes, as a descriptor
-    /// that asks for indirect command buffers is refused at the making
-    /// ([`Gap::IndirectCommandBuffers`] of [`IndirectCommandsKind::ComputeCommands`]).
+    /// `supportIndirectCommandBuffers`: what its descriptor said. Such a state dispatches as any
+    /// other; an indirect command buffer of dispatches is refused at its own making
+    /// (`IndirectCommandsKind::CommandTypes`).
     pub fn support_indirect_command_buffers(&self) -> bool {
-        false
+        self.inner.for_commands
     }
 
     /// No Metal counterpart: bitmasks `(used, writable)` of buffer slots (`0..31`) that dispatches
@@ -2964,6 +2972,7 @@ impl ComputePipelineState {
                 compiled: Arc::new(compiled),
                 tag: AtomicU64::new(0),
                 numbered: Numbered::default(),
+                for_commands: false,
                 source: None,
                 taken: Mutex::default(),
                 extended: Mutex::default(),

@@ -6440,9 +6440,9 @@ while the driver's exit handler waited on a lock, with every runtime thread alre
   `requiredThreadsPerThreadgroup` (`required_threads_per_threadgroup`) is
   the descriptor's size, `[0, 0, 0]` where it set none, as the M3 recordings
   `pipeline-facts-compute-plain` and `pipeline-facts-compute-described` answer, and
-  `supportIndirectCommandBuffers` (`support_indirect_command_buffers`) is false: a descriptor that
-  asks for indirect command buffers is refused at the making (`Gap::IndirectCommandBuffers`,
-  `IndirectCommandsKind::ComputeCommands`).
+  `supportIndirectCommandBuffers` (`support_indirect_command_buffers`) is the descriptor's: such a
+  state is the same content as one without it and dispatches as any other. A buffer of compute
+  commands is refused at its own making (Known gaps of indirect command buffers).
 
 ### The cache directory
 
@@ -7307,8 +7307,7 @@ cache is answered compile-required on both.
 - A kernel that reads anything the encoder does not supply yet, an intersection-function table, or a
   sampler or texture state the translator would take from the bound object rather than from its
   resource ID, is refused (`Gap::KernelInput`, whose `KernelInputKind` names what the runtime found:
-  `Slot` for an intersection-function table). So is a state for indirect command buffers
-  (`Gap::IndirectCommandBuffers`, `IndirectCommandsKind::ComputeCommands`).
+  `Slot` for an intersection-function table).
 - A kernel of OpenCL mode (`open_cl_mode_enabled`) reads a 1D image (`image1d_t` or
   `image1d_array_t`) as the 2D texture of height 1, or the 2D array texture of that height, that
   Apple's OpenCL binds for it. A dispatch with a 1D or 1D array texture bound at any of its texture
@@ -9895,8 +9894,7 @@ and the count kernel are the same in both forms.
   instance's patches on an earlier one's control points (Mesa 26.3.1, on an Apple M3 Max)
   (`TessellationStages`: a buffer of patch draws alone at its making, one of other draws too at an
   execution of patches), more than 31 buffers of a stage (`BindCount`), a count of 0 or one past
-  `maxIndirectSequenceCount` (`Capacity`), a compute state for indirect command buffers
-  (`ComputeCommands`), an execution with a state made without `supportIndirectCommandBuffers`, or
+  `maxIndirectSequenceCount` (`Capacity`), an execution with a state made without `supportIndirectCommandBuffers`, or
   such a state set on a command (`UnflaggedState`), one whose slots take more tokens than `maxIndirectCommandsTokenCount`
   (`Tokens`, which only lavapipe's 16 reach before the push bytes run out, in a window of 256
   bytes), and one whose functions

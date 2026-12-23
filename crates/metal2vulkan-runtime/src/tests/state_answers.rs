@@ -4,8 +4,9 @@
 //! width of 32 and, declaring no imageblock, an imageblock memory length of 0. A compute state
 //! answers its descriptor's required threadgroup size, zeros where it set none, as Metal does. A
 //! render state of `R8Unorm` and `R32Float` colors answers Metal's measured sample of 8 bytes (the
-//! float at its alignment), and 8 by 8 pixels of one sample 512 bytes. No state the runtime makes
-//! supports indirect command buffers. A render state answers its pipeline's content digest, the
+//! float at its alignment), and 8 by 8 pixels of one sample 512 bytes. A state answers its
+//! descriptor's `supportIndirectCommandBuffers`; a compute state that sets it is the content of one
+//! that does not, and dispatches as it does. A render state answers its pipeline's content digest, the
 //! translator's of the state's descriptor: one for two states of one content, another for a state
 //! of another fragment function. A state answers `allocatedSize` as the bytes of its translated
 //! SPIR-V: a compute state its kernel's module, a render state its stages' modules summed, the
@@ -15,13 +16,14 @@
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
-    use crate::tests::command::on_device::each_device;
+    use crate::tests::command::on_device::{each_device, finished, Arena};
+    use crate::tests::compute::on_device::words;
     use crate::tests::draw::on_device::{descriptor, examples, library, state};
     use crate::tests::labels::Label;
     use crate::tests::no_constexpr_samplers;
     use crate::{
-        ColorAttachmentDescriptor, ComputePipelineDescriptor, FunctionDescriptor, PixelFormat,
-        RenderPipelineState, StageSource,
+        ColorAttachmentDescriptor, ComputePipelineDescriptor, DispatchType, FunctionDescriptor,
+        PixelFormat, RenderPipelineState, StageSource,
     };
     use metal2vulkan::Budget;
     use metal2vulkan_devtools::fixtures_dir;
@@ -37,6 +39,7 @@ mod on_device {
         };
         // `block_scan` runs 256 threads a threadgroup in the harness.
         let mut sized = kernel("block_scan");
+        sized.support_indirect_command_buffers = true;
         sized.required_threads_per_threadgroup = Some([256, 1, 1]);
         let kernels = [
             ("block_scan", kernel("block_scan"), 1024, [0; 3]),
@@ -64,8 +67,9 @@ mod on_device {
                     *required,
                     "{name}: {function}"
                 );
-                assert!(
-                    !compute.support_indirect_command_buffers(),
+                assert_eq!(
+                    compute.support_indirect_command_buffers(),
+                    descriptor.support_indirect_command_buffers,
                     "{name}: {function}"
                 );
                 let imageblock = (compute.imageblock_memory_length_for_dimensions([8, 8, 1]))
@@ -81,6 +85,51 @@ mod on_device {
             assert_eq!(pixels, 512, "{name}: 8 by 8 of one sample");
             assert!(!render.support_indirect_command_buffers(), "{name}");
             println!("{name}: a state's static threadgroup memory, width and imageblock answered");
+        });
+    }
+
+    /// A program may set `supportIndirectCommandBuffers` on a state it dispatches itself.
+    #[test]
+    fn every_device_dispatches_a_state_made_for_indirect_command_buffers() {
+        let Some(examples) = examples() else {
+            return;
+        };
+        let function = (examples.function("scale_and_offset")).expect("the kernel");
+        let mut d = ComputePipelineDescriptor::new(StageSource::Function(FunctionDescriptor::new(
+            function,
+        )));
+        each_device(Label::StateForCommands, |name, _, device| {
+            let mut made = |for_commands| {
+                d.support_indirect_command_buffers = for_commands;
+                let state = (device.new_compute_pipeline_state(&d, no_constexpr_samplers))
+                    .unwrap_or_else(|error| panic!("{name}: {for_commands}: {error}"));
+                assert_eq!(state.support_indirect_command_buffers(), for_commands);
+                state
+            };
+            made(false);
+            let translations = || device.counters().metrics().translations;
+            let plain = translations();
+            let state = made(true);
+            assert_eq!(translations(), plain, "{name}: one content");
+            let mut arena = Arena::new(&device);
+            let (zeros, out) = (arena.buffer(), arena.buffer());
+            let queue = device.new_command_queue(1).expect("a queue");
+            let commands = queue.command_buffer().expect("a command buffer");
+            let mut e = (commands.compute_command_encoder(DispatchType::Serial))
+                .expect("a compute encoder");
+            e.set_compute_pipeline_state(&state).expect("the state");
+            e.set_buffer(Some(&zeros), 0, 0).expect("the input");
+            e.set_buffer(Some(&out), 0, 1).expect("the output");
+            e.set_bytes(&1f32.to_le_bytes(), 2).expect("the scale");
+            (e.dispatch_threads([4, 1, 1], [4, 1, 1]))
+                .unwrap_or_else(|error| panic!("{name}: the dispatch: {error}"));
+            e.end_encoding();
+            commands.commit().expect("a commit");
+            finished(name, &commands);
+            assert_eq!(commands.error(), None, "{name}");
+            let want = [0f32, 1.0, 2.0, 3.0, 0.0].map(f32::to_bits);
+            assert_eq!(words(&out)[..5], want, "{name}: its index in each float");
+            println!("{name}: a state made for indirect command buffers dispatched");
         });
     }
 

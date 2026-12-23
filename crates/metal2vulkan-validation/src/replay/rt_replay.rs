@@ -3053,10 +3053,10 @@ fn a_compute_state_the_runtime_does_not_build_is_counted_and_its_dispatch_skippe
         )?;
         let kernel = [Value::Str("scale_and_offset".into())];
         w.call("newFunctionWithName:", 3, 4, &kernel, &[])?;
-        // A state for indirect command buffers, which the runtime refuses.
+        // More threads a threadgroup than Metal's most, 1,024.
         let state = Value::Map(vec![
             ("function".into(), Value::Object(4)),
-            ("supportIndirectCommandBuffers".into(), Value::Bool(true)),
+            ("maxTotalThreadsPerThreadgroup".into(), Value::Uint(1025)),
         ]);
         let made = "newComputePipelineStateWithDescriptor:options:reflection:error:";
         let options = [state, Value::Uint(0), Value::Nil];
@@ -3075,8 +3075,7 @@ fn a_compute_state_the_runtime_does_not_build_is_counted_and_its_dispatch_skippe
     let executed = &report.total.executed;
     assert_eq!(executed["skipped_compute_states"], 1, "{executed:?}");
     assert_eq!(executed["skipped_dispatches"], 1, "{executed:?}");
-    let line =
-        "skipped compute states IndirectCommandBuffers { kind: ComputeCommands } 1, the first #5: ";
+    let line = "skipped compute states Translation(InvalidDescriptor) 1, the first #5: ";
     assert!(lines.iter().any(|l| l.starts_with(line)), "{lines:?}");
 }
 

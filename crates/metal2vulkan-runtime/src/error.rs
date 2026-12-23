@@ -1695,8 +1695,8 @@ pub enum Refusal {
 #[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Gap {
-    /// An indirect command buffer, its execution, or a compute pipeline state for one, of what the
-    /// runtime does not build, `kind` naming it. Built: GPU-encoded indexed triangle draws with
+    /// An indirect command buffer or its execution, of what the runtime does not build, `kind`
+    /// naming it. Built: GPU-encoded indexed triangle draws with
     /// the executing encoder's pipeline state, on a device with `VK_EXT_device_generated_commands`
     /// (`floor::INDIRECT_COMMANDS`).
     ///
@@ -2394,9 +2394,6 @@ pub enum IndirectCommandsKind {
     /// A command count of 0, or, on a device that runs generated commands, past its most commands
     /// of one execution (`maxIndirectSequenceCount`).
     Capacity,
-    /// A compute pipeline state for indirect command buffers (`supportIndirectCommandBuffers`):
-    /// compute commands are not built.
-    ComputeCommands,
     /// An execution with a pipeline state made without `supportIndirectCommandBuffers`, whose
     /// vertex function does not skip the commands outside the range, or a command given such a
     /// state (`-[MTLIndirectRenderCommand setRenderPipelineState:]`).
