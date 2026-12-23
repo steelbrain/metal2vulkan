@@ -242,6 +242,15 @@ fn library(name: &str, defs: &[Def<'_>], vars: &[(&str, u64)]) -> DynamicModule 
 /// and variables imports (or among `defs`, the module's own). With `dead`, the store sits behind
 /// `br false`.
 fn client(kernel: Def<'_>, defs: &[Def<'_>], dead: bool) -> (Module, AirAbi) {
+    client_of(defs, dead, |k, names, tid| compute(k, names, tid, &kernel))
+}
+
+/// [`client`], its kernel storing what `value` computes from `tid`.
+fn client_of(
+    defs: &[Def<'_>],
+    dead: bool,
+    value: impl FnOnce(&mut FunctionBuilder<'_>, &mut Names, Value) -> Value,
+) -> (Module, AirAbi) {
     let mut m = ModuleBuilder::new();
     let mut names = module_of(&mut m, defs, &[]);
     let void = m.void();
@@ -257,12 +266,12 @@ fn client(kernel: Def<'_>, defs: &[Def<'_>], dead: bool) -> (Module, AirAbi) {
         let done = k.block();
         k.cond_br(no, then, done);
         k.switch_to(then);
-        let v = compute(&mut k, &mut names, tid, &kernel);
+        let v = value(&mut k, &mut names, tid);
         store(&mut k, v, out);
         k.br(done);
         k.switch_to(done);
     } else {
-        let v = compute(&mut k, &mut names, tid, &kernel);
+        let v = value(&mut k, &mut names, tid);
         store(&mut k, v, out);
     }
     k.ret(None);
@@ -659,4 +668,64 @@ fn a_declaration_the_flat_table_does_not_name_is_still_linking() {
         }
         other => panic!("{other:?}"),
     }
+}
+
+/// `callee(x)` for a function pointer `callee` of type `i32 (i32)`.
+fn call_through(f: &mut FunctionBuilder<'_>, callee: Value, x: Value) -> Value {
+    let i32t = f.module().int(32);
+    let fn_ty = f.module().fn_ty(i32t, &[i32t]);
+    f.push(
+        i32t,
+        InstKind::Call(Box::new(Call {
+            callee: Callee::Indirect { callee, fn_ty },
+            args: [x].into(),
+            fmf: FastMath::NONE,
+            tail: TailKind::None,
+            attrs: None,
+            range: None,
+        })),
+    )
+}
+
+/// The address of the import `name`.
+fn address(f: &mut FunctionBuilder<'_>, names: &mut Names, name: &str) -> Value {
+    let func = names.func(f.module(), name);
+    let ptr = f.module().ptr(AddrSpace::Thread);
+    Value::Const(f.module().constant(ptr, Const::FuncAddr(func)))
+}
+
+/// A call through an imported function's address calls the library's definition, as a direct call
+/// does: the address of one, and one of two the thread chooses (Metal makes both pipelines: an M3
+/// Max under macOS 27.0.1).
+#[test]
+fn a_call_through_an_import_s_address_calls_the_library_s_definition() {
+    let libraries = || vec![library("libA", &[def("f", 1007), def("g", 2003)], &[])];
+    let one = client_of(&[], false, |k, names, tid| {
+        let f = address(k, names, "f");
+        call_through(k, f, tid)
+    });
+    let e = specialize_with(one, libraries(), None).unwrap_or_else(|e| panic!("{e}"));
+    let t = inlined(&e);
+    assert!(t.contains("1007") && !t.contains("2003"), "{t}");
+    let chosen = client_of(&[], false, |k, names, tid| {
+        let (i1, i32t) = (k.module().int(1), k.module().int(32));
+        let ptr = k.module().ptr(AddrSpace::Thread);
+        let (f, g) = (address(k, names, "f"), address(k, names, "g"));
+        let (zero, one) = (k.module().const_int(i32t, 0), k.module().const_int(i32t, 1));
+        let odd = k.bin(BinOp::And, tid, one);
+        let c = k.push(
+            i1,
+            InstKind::ICmp {
+                pred: crate::ir::IntPredicate::Ne,
+                a: odd,
+                b: zero,
+            },
+        );
+        let fmf = FastMath::NONE;
+        let callee = k.push(ptr, InstKind::Select { c, t: f, f: g, fmf });
+        call_through(k, callee, tid)
+    });
+    let e = specialize_with(chosen, libraries(), None).unwrap_or_else(|e| panic!("{e}"));
+    let t = inlined(&e);
+    assert!(t.contains("1007") && t.contains("2003"), "{t}");
 }

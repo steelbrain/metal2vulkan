@@ -6,7 +6,8 @@
 //! `visible_function_table` held in an argument buffer (`rec_sum`; `rec_even` and `rec_odd`, each
 //! calling the other), and one whose 64-word private array lives across its recursive call
 //! (`rec_big`), and one that recurses through a function pointer passed as a value (`prec` passes
-//! its own address to the helper `apply`, which calls through it). Each kernel calls them with a
+//! its own address to the helper `apply`, which calls through it), and one whose switch on its
+//! recursive call's answer sends two cases to one block (`pick`). Each kernel calls them with a
 //! depth read per thread, and so do a vertex function (`v_rec`), a fragment function (`f_rec`),
 //! and a tile function (`t_rec`) through `drec`. The pipeline links the visible functions from
 //! the same module.
@@ -68,6 +69,9 @@ const TABLE: &str = "rec_kernel";
 const BIG: &str = "big_kernel";
 /// `out[tid] = apply(prec, depth[tid])`: `prec` recurses through the pointer `apply` calls.
 const POINTER: &str = "k_pointer";
+/// `out[tid] = pick(depth[tid])`: `pick` switches on what its recursive call answers, two cases
+/// going to one block.
+const PICK: &str = "k_pick";
 /// The functions [`TABLE`]'s pipeline links, in its table's order.
 const SUMS: [&str; 3] = ["rec_sum", "rec_even", "rec_odd"];
 /// The table's resource ID: the device address of its words.
@@ -387,6 +391,48 @@ define void @k_pointer(ptr addrspace(1) noundef "air-buffer-no-alias" %out, ptr 
   ret void
 }
 
+; [[visible]] uint pick(uint n) {
+;   if (n == 0) return 1u;
+;   uint a = n * 3, r = pick(n - 1);
+;   switch (r) { case 1: case 7: return a; case 19: return a + 1000; default: return r + 1; }
+; }
+define i32 @pick(i32 noundef %n) local_unnamed_addr #0 {
+entry:
+  %zero = icmp eq i32 %n, 0
+  br i1 %zero, label %done, label %more
+more:
+  %a = mul i32 %n, 3
+  %m = add i32 %n, -1
+  %r = tail call i32 @pick.MTL_VISIBLE_FN_REF(i32 noundef %m) #1
+  switch i32 %r, label %other [
+    i32 1, label %done
+    i32 7, label %done
+    i32 19, label %far
+  ]
+other:
+  %o = add i32 %r, 1
+  br label %done
+far:
+  %f = add i32 %a, 1000
+  br label %done
+done:
+  %v = phi i32 [ 1, %entry ], [ %a, %more ], [ %a, %more ], [ %o, %other ], [ %f, %far ]
+  ret i32 %v
+}
+
+declare i32 @pick.MTL_VISIBLE_FN_REF(i32) local_unnamed_addr section "air.externally_defined"
+
+; kernel void k_pick(...) { out[tid] = pick(depth[tid]); }, its parameters k_direct's.
+define void @k_pick(ptr addrspace(1) noundef "air-buffer-no-alias" %out, ptr addrspace(1) noundef readonly "air-buffer-no-alias" %depth, i32 noundef %tid) local_unnamed_addr #0 {
+  %i = zext i32 %tid to i64
+  %dp = getelementptr inbounds i32, ptr addrspace(1) %depth, i64 %i
+  %d = load i32, ptr addrspace(1) %dp, align 4
+  %r = tail call i32 @pick.MTL_VISIBLE_FN_REF(i32 noundef %d) #1
+  %op = getelementptr inbounds i32, ptr addrspace(1) %out, i64 %i
+  store i32 %r, ptr addrspace(1) %op, align 4
+  ret void
+}
+
 declare float @air.load.implicit_imageblock.f32(i32, <2 x i16>, i32, i16) local_unnamed_addr #6
 declare void @air.store.implicit_imageblock.f32(float, i32, <2 x i16>, i32, i16) local_unnamed_addr #7
 
@@ -402,12 +448,12 @@ attributes #6 = { mustprogress nofree nounwind willreturn memory(read) }
 attributes #7 = { mustprogress nounwind willreturn memory(write) }
 
 !llvm.module.flags = !{!0, !1, !2, !3, !4, !5, !6, !7, !8}
-!air.visible = !{!9, !14, !15, !16, !17, !41, !42, !43, !44, !45, !62}
-!air.kernel = !{!20, !25, !31, !57, !63}
+!air.visible = !{!9, !14, !15, !16, !17, !41, !42, !43, !44, !45, !62, !65}
+!air.kernel = !{!20, !25, !31, !57, !63, !66}
 !air.vertex = !{!47}
 !air.fragment = !{!52}
 !air.compile_options = !{!35, !36, !37}
-!air.visible_function_references = !{!38, !46, !64}
+!air.visible_function_references = !{!38, !46, !64, !67}
 !air.version = !{!39}
 !air.language_version = !{!40}
 
@@ -476,6 +522,9 @@ attributes #7 = { mustprogress nounwind willreturn memory(write) }
 !62 = !{ptr @prec, !10, !12}
 !63 = !{ptr @k_pointer, !21, !22}
 !64 = !{!"air.visible_function_reference", ptr @prec.MTL_VISIBLE_FN_REF, !"prec"}
+!65 = !{ptr @pick, !10, !12}
+!66 = !{ptr @k_pick, !21, !22}
+!67 = !{!"air.visible_function_reference", ptr @pick.MTL_VISIBLE_FN_REF, !"pick"}
 "#;
 
 /// [`MODULE`] assembled.
@@ -516,6 +565,7 @@ fn linked_names(entry: &str) -> &'static [&'static str] {
         DIRECT => &["drec"],
         TABLE => &SUMS,
         POINTER => &["prec"],
+        PICK => &["pick"],
         _ => &["rec_big"],
     }
 }
@@ -904,4 +954,30 @@ fn recursion_through_a_pointer_passed_as_a_value_makes_one_call_fewer_than_its_d
             assert_eq!(dispatch(&m, &ds, 1, None), want, "{list:?} at depth {k}");
         }
     }
+}
+
+/// Two cases of one switch go to one block, whose PHI takes from both a value made before the
+/// recursive call and kept in the frame: both edges carry the one load of it.
+#[test]
+fn two_edges_of_a_switch_after_a_recursive_call_carry_one_value() {
+    let Some(bitcode) = module() else {
+        return;
+    };
+    let p = profile("moltenvk-m3").expect("profile");
+    let m = typed(&bitcode, PICK, 16, &p);
+    let ds: Vec<u32> = (0..12).collect();
+    let want: Vec<u32> = ds
+        .iter()
+        .scan(0, |r, &n| {
+            *r = match (n, *r) {
+                (0, _) => 1,
+                (_, 1 | 7) => n * 3,
+                (_, 19) => n * 3 + 1000,
+                (_, r) => r + 1,
+            };
+            Some(*r)
+        })
+        .collect();
+    assert_eq!(want[..9], [1, 3, 4, 5, 6, 7, 18, 19, 1024]);
+    assert_eq!(dispatch(&m, &ds, 1, None), want);
 }
