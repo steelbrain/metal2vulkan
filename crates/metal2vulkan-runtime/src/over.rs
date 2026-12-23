@@ -207,18 +207,11 @@ pub(crate) fn writes_shared<'a>(mut through: impl Iterator<Item = (Through<'a>, 
     })
 }
 
-/// The images over a buffer of their own that the Shared rules copy among a texture's, its own
-/// and the second plane's of a texture over a surface's two planes (a two-plane YCbCr texture's
-/// chroma plane, or an alpha plane), 0 for none: what an encoder's count of the ones bound takes
-/// for a slot.
-pub(crate) fn copied(texture: Option<&Arc<TextureInner>>) -> u32 {
-    let Some(texture) = texture else {
-        return 0;
-    };
-    let plane = texture
-        .plane_texture()
-        .is_some_and(|plane| plane.copied_shared());
-    u32::from(texture.copied_shared()) + u32::from(plane)
+/// Whether the Shared rules copy an image over a buffer of its own among a texture's: its own or
+/// the second plane's of a texture over a surface's two planes (a two-plane YCbCr texture's
+/// chroma plane, or an alpha plane). The same at every call.
+pub(crate) fn copied(texture: &Arc<TextureInner>) -> bool {
+    texture.copied_shared() || (texture.plane_texture()).is_some_and(|plane| plane.copied_shared())
 }
 
 /// What a segment does to its textures over a buffer in an image of their own. Once it has

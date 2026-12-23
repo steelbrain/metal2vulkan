@@ -207,8 +207,6 @@ fn carried(from: &Declarations, building: &mut Building) -> Declarations {
     }
     Declarations {
         all: DeclaredResources::again(each, &from.all),
-        copied: from.copied,
-        samples_away: from.samples_away,
         heaps: from.heaps.clone(),
         held: from.held,
     }

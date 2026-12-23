@@ -48,6 +48,11 @@ pub(crate) struct DeclaredResources {
     /// What the first texture a declaration writes lacks for it: no storage element, or one the
     /// device cannot write without a format ([`TextureObject::handle_write_gap`]).
     pub(crate) unstored_write: Option<StorageGap>,
+    /// A texture declared is over a buffer in an image of its own (`crate::over`).
+    pub(crate) copied: bool,
+    /// The image of a texture declared is one a command that samples it moves from home first
+    /// (`crate::away`).
+    pub(crate) samples_away: bool,
     /// Whether a command looks at the declarations' heap placements.
     pub(crate) apart: Apart,
 }
@@ -135,8 +140,6 @@ pub(crate) struct Added {
     /// Whether, where they say more, the resource is a Managed buffer with a device copy, or a
     /// texture over one that is declared written ([`over::reaches_managed`]).
     pub(crate) managed: bool,
-    /// Of a texture first declared, `over::copied` and `away::moves`; else 0.
-    pub(crate) counts: [u32; 2],
 }
 
 impl DeclaredResources {
@@ -287,10 +290,9 @@ impl DeclaredResources {
         self.apart.placed |= place.is_some();
         let (at, more, first) = self.join((id, access, texture, buffer, place));
         changed |= more;
-        let mut counts = [0; 2];
-        if first {
-            let texture = self.each[at].2.as_deref();
-            counts = [over::copied(texture), away::moves(texture)];
+        if let (true, Some(texture)) = (first, self.each[at].2.as_deref()) {
+            self.copied |= over::copied(texture);
+            self.samples_away |= away::moves(texture);
         }
         let mut managed = false;
         if changed {
@@ -304,7 +306,6 @@ impl DeclaredResources {
             resource: (id[0], access),
             changed,
             managed,
-            counts,
         }))
     }
 

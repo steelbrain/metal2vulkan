@@ -42,12 +42,12 @@ pub(crate) struct Tables {
     /// The slots of each kind that may hold something, bit `i` slot `i`: every slot a binding
     /// filled since the last [`clear`](Self::clear), one unbound since among them.
     filled: Filled,
-    /// The textures bound that are over a buffer in an image of their own (`crate::over`), and of
-    /// a compute encoder's those declared.
-    pub(crate) copied: u32,
-    /// The textures bound whose images a draw that samples them moves from home first
-    /// (`crate::away`), and of a compute encoder's those declared.
-    pub(crate) samples_away: u32,
+    /// The texture slots that hold a texture over a buffer in an image of its own
+    /// (`crate::over`), bit `i` slot `i`.
+    pub(crate) copied: u128,
+    /// The texture slots that hold a texture whose image a draw or a dispatch that samples it
+    /// moves from home first (`crate::away`), bit `i` slot `i`.
+    pub(crate) samples_away: u128,
     /// The texture slots that hold a texture of `Memoryless` storage, bit `i` slot `i`: a draw
     /// or a dispatch whose function uses one fails its command buffer, as plain Metal's does.
     pub(crate) memoryless: u128,
@@ -55,6 +55,11 @@ pub(crate) struct Tables {
     /// slot `i`: one not known plain ([`TextureObject::plain`]), or of an image the encoder's pass
     /// renders. A new kind of texture is one until its maker says otherwise.
     pub(crate) odd: u128,
+}
+
+/// Sets bit `slot` of `slots` to `marked`.
+fn mark(slots: &mut u128, slot: u32, marked: bool) {
+    *slots = *slots & !(1 << slot) | u128::from(marked) << slot;
 }
 
 /// The slots of a function's [`Tables`] that may hold something.
@@ -202,33 +207,25 @@ impl Tables {
         self.samplers[slot as usize] = sampler;
     }
 
-    /// Binds `texture` at `slot`, counting it where it is over a buffer in an image of its own,
-    /// and marking the slot where it is of `Memoryless` storage, and where it is `odd`; one that
-    /// is not, in place of one that is not, asks none of it.
+    /// Binds `texture` at `slot`, marking the slot in each mask of the tables whose kind it is of,
+    /// and in [`odd`](Self::odd) where it is `odd`; one that is not, in place of one that is not,
+    /// is asked none of it.
     pub(crate) fn set_texture(&mut self, slot: u32, texture: Option<Lent<Texture>>, odd: bool) {
         if !odd && !self.is_odd(slot) {
             return self.replace_plain(slot, texture);
         }
         self.filled.textures |= 1 << slot;
-        let held = &mut self.textures[slot as usize];
-        self.copied =
-            self.copied - over::copied(held.as_deref()) + over::copied(texture.as_deref());
-        self.samples_away =
-            self.samples_away - away::moves(held.as_deref()) + away::moves(texture.as_deref());
-        let bit = 1u128 << slot;
-        self.memoryless = match texture.as_deref().is_some_and(|t| t.memoryless()) {
-            true => self.memoryless | bit,
-            false => self.memoryless & !bit,
-        };
-        self.odd = match odd {
-            true => self.odd | bit,
-            false => self.odd & !bit,
-        };
-        *held = texture;
+        let bound = texture.as_deref();
+        mark(&mut self.copied, slot, bound.is_some_and(over::copied));
+        mark(&mut self.samples_away, slot, bound.is_some_and(away::moves));
+        let memoryless = bound.is_some_and(|texture| texture.memoryless());
+        mark(&mut self.memoryless, slot, memoryless);
+        mark(&mut self.odd, slot, odd);
+        self.textures[slot as usize] = texture;
     }
 
-    /// Binds `texture` at `slot`: neither it nor what the slot holds is of a kind the tables count
-    /// or mark ([`odd`](Self::odd)).
+    /// Binds `texture` at `slot`: neither it nor what the slot holds is of a kind the tables mark
+    /// ([`odd`](Self::odd)).
     pub(crate) fn replace_plain(&mut self, slot: u32, texture: Option<Lent<Texture>>) {
         let held = &mut self.textures[slot as usize];
         if held.is_none() {

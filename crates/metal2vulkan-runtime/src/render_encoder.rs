@@ -1013,11 +1013,6 @@ fn indirect_bytes(indexed: bool) -> u64 {
 #[derive(Default)]
 struct Declarations {
     all: DeclaredResources,
-    /// The textures declared that are over a buffer in an image of their own (`crate::over`).
-    copied: u32,
-    /// The textures declared whose images a draw that samples them moves from home first
-    /// (`crate::away`).
-    samples_away: u32,
     /// The heaps' blocks `use_heap` declared, each once.
     heaps: Vec<BlockId>,
     /// A read declaration covers an attachment the pass holds out of its home layout
@@ -4521,8 +4516,6 @@ impl RenderCommandEncoder {
         let Some(added) = (unsafe { declared.all.add(building, resource, usage) })? else {
             return Ok(());
         };
-        declared.copied += added.counts[0];
-        declared.samples_away += added.counts[1];
         // A read of an attachment the pass holds out of its home layout: of it, of a view of its
         // image or of the buffer it lies over in place, all of which name its hazard id.
         let (id, access) = added.resource;
@@ -5525,8 +5518,8 @@ impl RenderCommandEncoder {
         };
         let factors = (self.factors.as_ref()).filter(|_| patches && !commands);
         let overs = building.copies_over()
-            && (self.tables.iter().any(|tables| tables.copied > 0)
-                || self.declared.copied > 0
+            && (self.tables.iter().any(|tables| tables.copied != 0)
+                || self.declared.all.copied
                 || building.overs_ahead());
         // What a draw that reaches memory through an address would look at, it need not: no slot
         // and no declaration names such a texture.
@@ -5536,11 +5529,11 @@ impl RenderCommandEncoder {
                 || !building.copies_over()
                 || (slots(draws, &self.tables, &self.declared.all.each, true, false)).all(
                     |(reached, _)| match reached {
-                        Reached::Texture(texture) => over::copied(Some(texture)) == 0,
+                        Reached::Texture(texture) => !over::copied(texture),
                         _ => true,
                     },
                 ),
-            "a texture over a buffer the draw's encoder did not count"
+            "a texture over a buffer the draw's encoder did not mark"
         );
         // While no texture over a Managed buffer's device copy in an image of its own lives, no
         // Managed buffer a draw reaches has one to look at.
@@ -5575,7 +5568,7 @@ impl RenderCommandEncoder {
             let reads = [index_buffer, arguments, patch_indices, control_points];
             self.draw_aliases(reads, commands)?;
         }
-        if self.samples_away || self.declared.samples_away != 0 {
+        if self.samples_away || self.declared.all.samples_away {
             self.sampled_away()?;
         }
         let (fetched, sampled) = (reads.as_ref())

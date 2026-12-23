@@ -1157,8 +1157,6 @@ impl ComputeCommandEncoder {
         let Some(added) = (unsafe { self.declared.add(building, resource, usage) })? else {
             return Ok(());
         };
-        self.tables[0].copied += added.counts[0];
-        self.tables[0].samples_away += added.counts[1];
         let older = self.declared.add_older(resource, added.resource.1);
         // A declaration that adds nothing to those made leaves the next dispatch's facts as they
         // are.
@@ -1829,12 +1827,13 @@ impl ComputeCommandEncoder {
             // taken back where the kernel reaches memory outside its resources.
             let unbound = interface.reads_unbound || interface.writes_unbound;
             let ahead = building.overs_ahead();
-            let looks = building.copies_over() && (table.copied > 0 || ahead);
+            let bound = table.copied != 0 || self.declared.copied;
+            let looks = building.copies_over() && (bound || ahead);
             #[cfg(debug_assertions)]
             assert!(
                 looks
                     || !accesses.overs(interface, false, false).any(|(reached, _)| {
-                        matches!(reached, Reached::Texture(t) if crate::over::copied(Some(t)) > 0)
+                        matches!(reached, Reached::Texture(t) if over::copied(t))
                     }),
                 "a dispatch that looks for no copy over a buffer reaches a texture that takes one"
             );
@@ -1870,7 +1869,7 @@ impl ComputeCommandEncoder {
                 building.managed_backs(backs)?;
             }
             // The images it samples out of their home layout move first (`crate::away`).
-            if table.samples_away > 0 {
+            if table.samples_away != 0 || self.declared.samples_away {
                 let sampled = accesses
                     .overs(interface, false, false)
                     .filter(|(_, access)| access.reads());
