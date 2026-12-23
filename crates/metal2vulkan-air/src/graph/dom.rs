@@ -376,6 +376,14 @@ impl<N: NodeId> PostDomTree<N> {
             .map(N::from_node_index)
     }
 
+    /// The nodes `branch`'s edge to its successor `to` decides, from `to` up the tree to `branch`'s
+    /// own immediate post-dominator, which every edge of `branch` reaches: over all its edges,
+    /// the nodes control dependent on `branch`. `to` alone where it is not in the tree.
+    pub fn decided(&self, branch: N, to: N) -> impl Iterator<Item = N> + '_ {
+        let stop = self.ipdom(branch);
+        std::iter::successors(Some(to), |&n| self.ipdom(n)).take_while(move |&n| Some(n) != stop)
+    }
+
     /// Whether `a` post-dominates `b` (reflexive). False when either is not in the tree. O(1).
     pub fn post_dominates(&self, a: N, b: N) -> bool {
         self.tree.dominates(a.node_index(), b.node_index())

@@ -454,17 +454,11 @@ impl State<'_> {
             Some(done) if !*done => *done = true,
             _ => return Ok(()),
         }
-        let stop = pdom.ipdom(a);
         let succs: Vec<BlockId> = self.body.successors(a).collect();
         for s in succs {
-            let mut x = Some(s);
-            while let Some(b) = x {
-                if Some(b) == stop {
-                    break;
-                }
+            for b in pdom.decided(a, s) {
                 m.tick(1)?;
                 self.set_block(b);
-                x = pdom.ipdom(b);
             }
         }
         Ok(())

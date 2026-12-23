@@ -5773,6 +5773,7 @@ method	metal2vulkan-air::graph::LoopForest::loops	pub fn loops(&self) -> impl Do
 method	metal2vulkan-air::graph::LoopForest::parent	pub fn parent(&self, l: LoopId) -> Option<LoopId>
 method	metal2vulkan-air::graph::LoopId::index	pub const fn index(self) -> usize
 method	metal2vulkan-air::graph::PostDomTree::compute	pub fn compute(cfg: &Cfg<N>, meter: &mut Meter) -> Result<PostDomTree<N>, Error>
+method	metal2vulkan-air::graph::PostDomTree::decided	pub fn decided(&self, branch: N, to: N) -> impl Iterator<Item = N> + '_
 method	metal2vulkan-air::graph::PostDomTree::ipdom	pub fn ipdom(&self, node: N) -> Option<N>
 method	metal2vulkan-air::graph::PostDomTree::is_reachable	pub fn is_reachable(&self, node: N) -> bool
 method	metal2vulkan-air::graph::PostDomTree::ledger_bytes	pub fn ledger_bytes(&self) -> usize

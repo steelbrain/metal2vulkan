@@ -424,9 +424,8 @@ impl<'a> Engine<'a> {
         Ok(())
     }
 
-    /// The control dependences: block `b` depends on the branch of each block in its
-    /// post-dominance frontier, found by walking up the post-dominator tree from each successor
-    /// of a block with two or more to that block's immediate post-dominator.
+    /// The control dependences: each block an edge of a block with two or more successors decides
+    /// depends on that block's branch.
     fn dependences(&mut self, pdt: &PostDomTree<BlockId>, m: &mut Meter) -> Result<(), Error> {
         let entry: &'a air::Entry = self.entry;
         let cfg = &entry.cfg;
@@ -434,17 +433,10 @@ impl<'a> Engine<'a> {
             if cfg.successors(a).len() < 2 {
                 continue;
             }
-            let stop = pdt.ipdom(a);
-            for s in cfg.successors(a) {
-                let mut runner = Some(s);
-                while runner != stop {
-                    let Some(b) = runner else { break };
-                    if !pdt.is_reachable(b) {
-                        break;
-                    }
+            for s in cfg.successors(a).filter(|&s| pdt.is_reachable(s)) {
+                for b in pdt.decided(a, s) {
                     push(&mut self.controls, (b.raw(), a.raw()), m, &mut self.charged)?;
                     self.step(m, 1)?;
-                    runner = pdt.ipdom(b);
                 }
             }
         }

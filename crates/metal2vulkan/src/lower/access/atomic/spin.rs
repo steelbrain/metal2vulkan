@@ -307,8 +307,7 @@ impl Slicer<'_> {
     }
 
     /// The control dependences of loop `l`'s blocks on its iteration graph, into `controls`: for
-    /// each branch and each of its successors, the blocks on the post-dominator path from the
-    /// successor up to (not including) the branching block's immediate post-dominator.
+    /// each branch and each of its successors, the blocks the edge decides.
     fn controls_of(&mut self, l: LoopId, m: &mut Meter) -> Result<(), Error> {
         let (loops, body) = (self.loops, self.body);
         let before = self.controls.capacity();
@@ -336,7 +335,6 @@ impl Slicer<'_> {
             let pdom = PostDomTree::compute(&cfg, m);
             m.release(cfg.ledger_bytes());
             let pdom = pdom?;
-            let sink = g.sink();
             for (ai, &a) in nodes.iter().enumerate() {
                 let ai = u32::try_from(ai).unwrap_or(OUT);
                 let mut succ: Vec<u32> = g.successors(ai).collect();
@@ -345,19 +343,13 @@ impl Slicer<'_> {
                 if succ.len() < 2 {
                     continue;
                 }
-                let stop = pdom.ipdom(ai);
                 for s in succ {
-                    let mut x = Some(s);
-                    while let Some(y) = x {
+                    // The walk ends at the sink, which is no block of the loop.
+                    for y in pdom.decided(ai, s) {
                         m.tick(1)?;
-                        if Some(y) == stop || y == sink {
-                            break;
-                        }
                         if let Some(yb) = nodes.get(y as usize) {
                             self.controls.push((yb.raw(), a.raw()));
                         }
-                        // A block that reaches no end of the iteration has no post-dominator.
-                        x = pdom.ipdom(y).filter(|&p| p != y);
                     }
                 }
             }

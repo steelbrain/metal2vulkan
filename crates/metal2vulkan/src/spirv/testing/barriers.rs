@@ -641,20 +641,18 @@ pub fn workgroup_barriers_of(m: &TypedModule, entry: FuncId) -> Result<BarrierRe
             if let Some(x) = marked.get_mut(bp) {
                 *x = true;
             }
-            let stop = pdom.ipdom(bpu);
             for t in blk.term.targets() {
-                let mut x = pos.get(&t).copied();
-                while let Some(xb) = x {
-                    if Some(xb) == stop {
-                        break;
-                    }
+                for xb in pos
+                    .get(&t)
+                    .into_iter()
+                    .flat_map(|&to| pdom.decided(bpu, to))
+                {
                     if let Some(s) = a.div_block.get_mut(xb as usize) {
                         if !*s {
                             *s = true;
                             changed = true;
                         }
                     }
-                    x = pdom.ipdom(xb);
                 }
             }
         }

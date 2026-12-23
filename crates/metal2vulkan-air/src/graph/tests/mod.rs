@@ -271,6 +271,17 @@ fn check_small(g: &VecGraph) {
         for (x, row) in pdom.iter().enumerate() {
             assert_eq!(a.pdom.post_dominates(x as u32, b as u32), row[b]);
         }
+        for &to in &g.succ[b] {
+            // What runs after `to` whatever follows, but not after `b` whatever follows it.
+            let decided = |x: &usize| {
+                pdom[*x][to as usize] && !(pdom[*x][b] && *x != b)
+                    || *x == to as usize && !in_tree[*x]
+            };
+            let mut got: Vec<u32> = a.pdom.decided(b as u32, to).collect();
+            got.sort_unstable();
+            let want: Vec<u32> = (0..n).filter(decided).map(|x| x as u32).collect();
+            assert_eq!(got, want, "decided({b}, {to})");
+        }
     }
 
     // SCCs, by mutual reachability over the whole graph.

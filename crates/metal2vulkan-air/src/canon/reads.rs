@@ -554,22 +554,14 @@ impl Shape {
             if let Some(at) = shape.blocks.get_mut(ix(y)) {
                 at.branches = true;
             }
-            // Every block from a successor up the post-dominator tree to the branch's own
-            // post-dominator runs as the branch decides.
-            let stop = pdom.ipdom(y);
             for &s in &succs {
-                let mut at = Some(s);
-                while let Some(x) = at {
+                for x in pdom.decided(y, s) {
                     m.tick(1)?;
-                    if Some(x) == stop {
-                        break;
-                    }
                     if let Some(block) = shape.blocks.get_mut(ix(x)) {
                         if block.deciders.insert(y) {
                             m.charge(ELEMENT_BYTES)?;
                         }
                     }
-                    at = pdom.ipdom(x);
                 }
             }
         }
