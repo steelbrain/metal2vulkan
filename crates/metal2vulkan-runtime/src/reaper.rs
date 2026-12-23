@@ -118,7 +118,7 @@ pub(crate) enum Free {
     /// and its memory of `bytes`, freed as a texture's are; the resolve images gauges fall with
     /// it.
     Resolved {
-        views: Vec<(vk::Format, vk::ImageView)>,
+        views: Vec<vk::ImageView>,
         image: vk::Image,
         backing: Backing,
         bytes: u64,
@@ -379,7 +379,7 @@ pub(crate) fn free(core: &Core, object: Free) {
             // SAFETY: no pending work uses them: every command buffer whose pass resolved into
             // the image held its texture until it retired.
             unsafe {
-                for (_, view) in views {
+                for view in views {
                     device.destroy_image_view(view, None);
                 }
                 device.destroy_image(image, None);

@@ -53,10 +53,9 @@
 //! and one whose object or a view is gone matches no pass and goes at the next miss. It may
 //! outlive them, as Vulkan destroys objects in any order but a parent after its children, and "when
 //! destroying or freeing an object, implementations must not access any memory or other objects
-//! that may otherwise be accessed when the object is accessed" (the same section). A pass with a
-//! view no texture's list holds (a plane's stand-in, a resolve image's view) makes a framebuffer of
-//! its own. A command buffer keeps each framebuffer it began a pass through until it retires,
-//! whether or not the device's list still holds it, so none is freed while pending work names it.
+//! that may otherwise be accessed when the object is accessed" (the same section). A command
+//! buffer keeps each framebuffer it began a pass through until it retires, whether or not the
+//! device's list still holds it, so none is freed while pending work names it.
 //! An imageless framebuffer, which names no view, is not taken: it states each attachment's format
 //! list, at least the attachment's format (`VUID-VkFramebufferCreateInfo-flags-03205`), equal to the
 //! list its image was made with (`VUID-VkRenderPassBeginInfo-framebuffer-03214`), and a drawable's
@@ -71,7 +70,7 @@ use crate::error::Error;
 use crate::last_used::LastUsed;
 use crate::pass::{Pass, RenderPassDescriptor, Resolve, StoreAction, Target};
 use crate::reaper::{Free, Job};
-use crate::texture::AttachmentView;
+use crate::texture::{Attachment, AttachmentView};
 use ash::vk;
 use metal2vulkan::pipeline::IN_PLACE_COLORS;
 use std::sync::{Arc, Mutex, OnceLock, Weak};
@@ -470,8 +469,8 @@ impl Drop for Framebuffer {
 }
 
 /// What a framebuffer the device keeps was made of: the render pass object it was made with, its
-/// render area and layers, and each of its views as its texture's list holds it, by its place in
-/// the object's attachments. Each is held weakly, so a kept framebuffer keeps no object or view
+/// render area and layers, and each of its views as its texture holds it, by its place in the
+/// object's attachments. Each is held weakly, so a kept framebuffer keeps no object or view
 /// alive: a `Weak` keeps only its allocation, which no other object or view can then take.
 struct Framed {
     pass: Weak<Object>,
@@ -494,18 +493,17 @@ impl PartialEq for Framed {
 impl Framed {
     /// Whether the framebuffer is the one a pass of `p` begins through `pass` and the views of
     /// `laid`: of the same object and the same views, by address, and of the same render area and
-    /// layers. The pass holds `pass` and each view by an `Arc`, so each is alive, and a view is not
-    /// evicted from its texture's list while a hold of it lives (`crate::texture::AttachmentView`),
-    /// so its handle is valid. A `Weak` of the same address is of that same allocation, as a
+    /// layers. The pass holds `pass` and each view by an `Arc`, so each is alive, and a view is
+    /// freed neither by its texture's list while a hold of it lives, nor, a stand-in's or a resolve
+    /// image's, while its texture does, which the pass holds (`crate::texture::AttachmentView`), so
+    /// its handle is valid. A `Weak` of the same address is of that same allocation, as a
     /// `Weak` keeps its allocation, and no other object or view takes it while the `Weak` lives:
     /// so a match is a framebuffer made with that live object and those live views, and one whose
     /// object or a view is gone, which Vulkan forbids beginning ("must not be accessed again ...
     /// via access through another object"), matches no pass. No `Weak` is upgraded: the pass's own
     /// holds prove them alive.
     fn matches(&self, pass: &Arc<Object>, p: &Pass, laid: &[Laid]) -> bool {
-        let same = |w: &Weak<AttachmentView>, l: &Laid| {
-            (l.held).is_some_and(|held| Weak::as_ptr(w) == Arc::as_ptr(held))
-        };
+        let same = |w: &Weak<AttachmentView>, l: &Laid| Weak::as_ptr(w) == Arc::as_ptr(l.view);
         Weak::as_ptr(&self.pass) == Arc::as_ptr(pass)
             && self.reach == p.reach
             && self.layers == p.layers
@@ -627,9 +625,7 @@ impl RenderPasses {
 
     /// The render pass object of `shape` and the framebuffer of `p`'s views, `laid`, made with
     /// it: the ones the device keeps ([`Framed::matches`]), else new ones, which it keeps, a
-    /// framebuffer in place of every one whose object or a view is gone. Where a view is held by
-    /// no texture's list, a framebuffer of the pass's alone: such a view may be freed while the
-    /// framebuffer lives, and its handle given to another view.
+    /// framebuffer in place of every one whose object or a view is gone.
     ///
     /// Err: [`Error::Vulkan`] where one cannot be made.
     fn begin(
@@ -652,15 +648,11 @@ impl RenderPasses {
             return Ok((object, framebuffer));
         }
         let made = framebuffer_of(core, &object, laid, p)?;
-        let views: Option<Vec<_>> = laid.iter().map(|l| l.held.map(Arc::downgrade)).collect();
-        let Some(views) = views else {
-            return Ok((object, made));
-        };
         let framed = Framed {
             pass: Arc::downgrade(&object),
             reach: p.reach,
             layers: p.layers,
-            views,
+            views: laid.iter().map(|l| Arc::downgrade(l.view)).collect(),
         };
         let mut kept = lock(&self.kept);
         let dead = kept.framebuffers.retain(Framed::lives);
@@ -999,14 +991,19 @@ fn stencil_clear(t: &Target) -> u32 {
     unsafe { t.clear.depth_stencil.stencil }
 }
 
-/// One attachment of a pass as its render pass object takes it: its description, its view, the
-/// view as its texture's list holds it (`None` for a stand-in's and a resolve image's, which no
-/// list holds) and its clear value.
+/// One attachment of a pass as its render pass object takes it: its description, its view and its
+/// clear value.
 struct Laid<'a> {
     described: Described,
-    view: vk::ImageView,
-    held: Option<&'a Arc<AttachmentView>>,
+    view: &'a Arc<AttachmentView>,
     clear: vk::ClearValue,
+}
+
+/// The view a pass renders `a` through.
+fn view(a: &Attachment) -> &Arc<AttachmentView> {
+    a.held
+        .as_ref()
+        .expect("an attachment a pass renders has a view")
 }
 
 /// A colour attachment `t` of `pass`, in place or through its stand-in.
@@ -1016,14 +1013,12 @@ fn color(t: &Target) -> Laid<'_> {
     match &t.stand_in {
         Some(s) => Laid {
             described: Described::color(a.format, a.samples, ops, s.layout),
-            view: s.view,
-            held: None,
+            view: &s.view,
             clear: t.clear,
         },
         None => Laid {
             described: Described::color(a.format, a.samples, ops, t.layout),
-            view: a.view,
-            held: a.held.as_ref(),
+            view: view(a),
             clear: t.clear,
         },
     }
@@ -1037,9 +1032,9 @@ fn resolved(r: &Resolve) -> Laid<'_> {
         vk::AttachmentStoreOp::STORE,
     );
     let a = &r.attachment;
-    let (view, layout, held) = match &r.stand_in {
-        Some(s) => (s.view, s.layout, None),
-        None => (a.view, r.layout, a.held.as_ref()),
+    let (view, layout) = match &r.stand_in {
+        Some(s) => (&s.view, s.layout),
+        None => (view(a), r.layout),
     };
     let mut described = Described::color(a.format, a.samples, ops, layout);
     if a.aspects != vk::ImageAspectFlags::COLOR {
@@ -1048,7 +1043,6 @@ fn resolved(r: &Resolve) -> Laid<'_> {
     Laid {
         described,
         view,
-        held,
         clear: vk::ClearValue::default(),
     }
 }
@@ -1105,8 +1099,7 @@ pub(crate) fn begun(core: &Arc<Core>, pass: &Pass, defer: bool) -> Result<Begun,
                     stencil_store,
                     layout: t.layout,
                 },
-                view: a.view,
-                held: a.held.as_ref(),
+                view: view(a),
                 clear,
             }))
         }
@@ -1194,7 +1187,7 @@ fn framebuffer_of(
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     crate::encoded::at(&core.stands.render_pass_makes);
     let [width, height] = p.reach;
-    let views: Vec<vk::ImageView> = laid.iter().map(|l| l.view).collect();
+    let views: Vec<vk::ImageView> = laid.iter().map(|l| l.view.handle()).collect();
     let info = vk::FramebufferCreateInfo::default()
         .render_pass(pass.pass)
         .attachments(&views)

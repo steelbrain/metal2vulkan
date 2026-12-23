@@ -8832,8 +8832,8 @@ cache is answered compile-required on both.
   render pass object in place of dynamic rendering, so a pipeline cache a device without the loop
   wrote before holds none of them. The device keeps the last 256 framebuffers its passes began
   through, each for its views and render pass object while they live; a pass over views it keeps
-  none for makes one, as does every pass with a plane's stand-in or a resolve image's view, CPU
-  work a dynamic rendering does not do. Encoding through render pass objects costs more on the
+  none for makes one, CPU work a dynamic rendering does not do.
+  Encoding through render pass objects costs more on the
   encoding thread, measured on lavapipe (LLVM 23.1.1) in a release build through a device without
   the loop against dynamic rendering, by the runtime's stream-shaped encoder budget (each pass
   loads its target, sets its state and draws once): a pass took 20,112 to 20,211 instructions

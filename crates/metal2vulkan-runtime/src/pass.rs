@@ -72,7 +72,9 @@ use crate::buffer::{Buffer, BufferObject};
 use crate::device::Core;
 use crate::error::{Error, Gap, Refusal, RenderPassKind, YCbCrPlanesGap};
 use crate::ring::Reserved;
-use crate::texture::{barrier_layers, Attachment, OverCopy, ResolveCopy, Texture, TextureObject};
+use crate::texture::{
+    barrier_layers, Attachment, AttachmentView, OverCopy, ResolveCopy, Texture, TextureObject,
+};
 use ash::vk;
 use metal2vulkan::metal::format::{self as formats, FormatEmulation, WordAttachment};
 use metal2vulkan::metal::PixelFormat;
@@ -704,7 +706,7 @@ pub(crate) fn range(a: &Attachment) -> vk::ImageSubresourceRange {
 /// which stays in its home layout, general (`crate::render_encoder`).
 pub(crate) struct StandIn {
     /// The stand-in's attachment view and its image.
-    pub(crate) view: vk::ImageView,
+    pub(crate) view: Arc<AttachmentView>,
     pub(crate) image: vk::Image,
     /// The plane's image, and its level and layer the pass renders.
     pub(crate) plane: vk::Image,
@@ -988,7 +990,7 @@ impl Target {
     /// Where it resolves, the rendering resolves it as it ends, each time it begins.
     pub(crate) fn info(&self, resumed: bool) -> vk::RenderingAttachmentInfo<'static> {
         let (view, layout) = match &self.stand_in {
-            Some(s) => (s.view, s.layout),
+            Some(s) => (s.view.handle(), s.layout),
             None => (self.attachment.view, self.layout),
         };
         let (load, store) = self.ops(resumed);
@@ -1001,7 +1003,7 @@ impl Target {
         match &self.resolve {
             Some(r) => {
                 let (view, layout) = match &r.stand_in {
-                    Some(s) => (s.view, s.layout),
+                    Some(s) => (s.view.handle(), s.layout),
                     None => (r.attachment.view, r.layout),
                 };
                 info.resolve_mode(r.mode)

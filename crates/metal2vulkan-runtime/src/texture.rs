@@ -896,7 +896,9 @@ impl UnswizzledFetch {
 /// list holds it ([`AttachmentViews`]), and so does each command buffer not yet retired whose pass
 /// rendered into it, from that pass's begin (`crate::kept::ByKind::attachment_views`). A hold is
 /// taken only under the list's lock, so a view the lock finds with the list's count alone is idle,
-/// and stays idle while the lock is held.
+/// and stays idle while the lock is held. Or the view of a plane's stand-in ([`StandIn`]) or of a
+/// resolve image ([`Resolved`]), which lives as long as that does. A framebuffer the device keeps
+/// knows each of its views by its allocation here (`crate::render_pass`).
 pub(crate) struct AttachmentView {
     level: u32,
     /// Its first layer: a slice, or a 3D image's depth plane.
@@ -905,6 +907,23 @@ pub(crate) struct AttachmentView {
     /// A view of the image's second plane ([`TextureObject::plane_attachment`]).
     plane: bool,
     view: vk::ImageView,
+}
+
+impl AttachmentView {
+    /// `view`, of an image of one level and layer.
+    fn whole(view: vk::ImageView) -> Arc<AttachmentView> {
+        Arc::new(AttachmentView {
+            level: 0,
+            layer: 0,
+            layers: 1,
+            plane: false,
+            view,
+        })
+    }
+
+    pub(crate) fn handle(&self) -> vk::ImageView {
+        self.view
+    }
 }
 
 /// A texture's attachment views, each with the number of the last take that found or made it,
@@ -963,9 +982,9 @@ fn evict_idle(core: &Core, views: &mut Vec<(Arc<AttachmentView>, u64)>, room: us
 pub(crate) struct Attachment {
     /// The image view of the level and layers, every aspect, with the identity swizzle.
     pub(crate) view: vk::ImageView,
-    /// The texture's view, `view`, as its list keeps it: a hold taken under the list's lock,
-    /// which the pass's command buffer keeps until it retires ([`AttachmentView`]). `None` for a
-    /// resolve image's view, which its texture keeps for its life.
+    /// The texture's view, `view`, as its list keeps it, a hold taken under the list's lock, or
+    /// as its resolve image does: the pass's command buffer keeps it until it retires
+    /// ([`AttachmentView`]). `None` where there is no view ([`TextureObject::plane_part`]).
     pub(crate) held: Option<Arc<AttachmentView>>,
     pub(crate) image: vk::Image,
     /// The level and first layer in the image.
@@ -1381,11 +1400,11 @@ impl Resolving {
         &self,
         core: &Arc<Core>,
         format: vk::Format,
-    ) -> Result<(vk::Image, vk::ImageView), Error> {
+    ) -> Result<(vk::Image, Arc<AttachmentView>), Error> {
         let mut kept = lock(&self.image);
         if let Some(made) = &*kept {
-            if let Some(&(_, view)) = made.views.iter().find(|(f, _)| *f == format) {
-                return Ok((made.image, view));
+            if let Some((_, view)) = made.views.iter().find(|(f, _)| *f == format) {
+                return Ok((made.image, Arc::clone(view)));
             }
         }
         let (d, shape, plan) = &self.made;
@@ -1438,7 +1457,8 @@ impl Resolving {
                 Some(vk::ImageUsageFlags::COLOR_ATTACHMENT),
             )
         }?;
-        made.views.push((format, view));
+        let view = AttachmentView::whole(view);
+        made.views.push((format, Arc::clone(&view)));
         Ok((made.image, view))
     }
 }
@@ -1451,13 +1471,13 @@ struct Resolved {
     image: vk::Image,
     backing: Backing,
     bytes: u64,
-    views: Vec<(vk::Format, vk::ImageView)>,
+    views: Vec<(vk::Format, Arc<AttachmentView>)>,
 }
 
 impl Drop for Resolved {
     fn drop(&mut self) {
         let free = Free::Resolved {
-            views: std::mem::take(&mut self.views),
+            views: self.views.iter().map(|(_, view)| view.view).collect(),
             image: self.image,
             backing: self.backing,
             bytes: self.bytes,
@@ -1486,13 +1506,14 @@ struct StandIn {
     image: vk::Image,
     backing: Backing,
     bytes: u64,
-    view: vk::ImageView,
+    /// `None` until it is made, just after the image.
+    view: Option<Arc<AttachmentView>>,
 }
 
 impl Drop for StandIn {
     fn drop(&mut self) {
         let free = Free::StandIn {
-            view: self.view,
+            view: (self.view.as_deref()).map_or(vk::ImageView::null(), AttachmentView::handle),
             image: self.image,
             backing: self.backing,
             bytes: self.bytes,
@@ -10158,8 +10179,8 @@ pub(crate) trait TextureObject {
         let core = &object.core;
         let (image, view) = resolving.attachment(core, format)?;
         let attachment = Attachment {
-            view,
-            held: None,
+            view: view.view,
+            held: Some(view),
             image,
             level: 0,
             layer: 0,
@@ -10196,14 +10217,15 @@ pub(crate) trait TextureObject {
     /// as [`Device::new_texture`] makes it; [`Gap::RenderPass`] of [`RenderPassKind::TextureType`]
     /// where that render target's image is of another format than the attachment's;
     /// [`Error::Vulkan`] where its image or view cannot be made.
-    fn stand_in(&self, a: &Attachment) -> Result<(vk::ImageView, vk::Image), Error> {
+    fn stand_in(&self, a: &Attachment) -> Result<(Arc<AttachmentView>, vk::Image), Error> {
         let object = self.object();
         let stand_ins = (object.image_of())
             .and_then(|image| image.stand_ins.as_deref())
             .expect("a stand-in is asked only of a marked plane's attachment");
         let mut made = lock(&stand_ins.made);
-        if let Some(kept) = made.iter().find(|kept| kept.format == a.format) {
-            return Ok((kept.view, kept.image));
+        let kept = made.iter().find(|kept| kept.format == a.format);
+        if let Some((view, kept)) = kept.and_then(|kept| Some((kept.view.as_ref()?, kept))) {
+            return Ok((Arc::clone(view), kept.image));
         }
         let pixel_format = object.descriptor.pixel_format;
         let mut d =
@@ -10236,7 +10258,7 @@ pub(crate) trait TextureObject {
             image,
             backing,
             bytes,
-            view: vk::ImageView::null(),
+            view: None,
         };
         let range = vk::ImageSubresourceRange {
             aspect_mask: vk::ImageAspectFlags::COLOR,
@@ -10250,10 +10272,11 @@ pub(crate) trait TextureObject {
         // SAFETY: the image is bound, 2D of one level and layer, of the plan's format, with the
         // attachment usage that a render target's plan gives it; a refusal frees it as
         // `stand_in` drops.
-        stand_in.view = unsafe { image_view(core, image, kind, a.format, identity, range, None) }?;
-        let kept = (stand_in.view, stand_in.image);
+        let view = unsafe { image_view(core, image, kind, a.format, identity, range, None) }?;
+        let view = AttachmentView::whole(view);
+        stand_in.view = Some(Arc::clone(&view));
         made.push(stand_in);
-        Ok(kept)
+        Ok((view, image))
     }
 
     /// `level` and the `layers` slices from `slice` of the texture, or a 3D texture's depth plane
