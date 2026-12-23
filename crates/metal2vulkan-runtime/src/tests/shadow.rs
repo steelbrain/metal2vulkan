@@ -302,16 +302,16 @@ fn a_possible_write_outside_the_rendered_level_forgets_the_pyramid_until_the_pas
     let mut held = Held::default();
     let levels = whole(0, 2, 0, 1, [32, 32]);
     assert_eq!(plan(&mut held, &levels), levels);
-    held.pyramid = true;
+    held.pyramid = 1;
     held.drew(levels[1]);
     held.barrier();
-    assert!(held.pyramid);
+    assert_eq!(held.pyramid, 1);
     assert_eq!(plan(&mut held, &levels), vec![levels[1]]);
     held.written();
-    assert!(!held.pyramid);
+    assert_eq!(held.pyramid, 0);
     held.barrier();
     assert_eq!(plan(&mut held, &levels), levels);
-    assert!(!held.pyramid);
+    assert_eq!(held.pyramid, 0);
 }
 
 #[test]
