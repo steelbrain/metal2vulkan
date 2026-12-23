@@ -180,16 +180,10 @@ fn expect_abi<T: std::fmt::Debug>(r: Result<T, Error>, want: AbiError) {
 
 #[test]
 fn key_spellings_round_trip_and_are_unique() {
-    // `Key::parse` and `Key::name` are matches, not scans of the table: this is what holds the
-    // three in step. Every entry of the table must parse to its key and every key must name its
-    // entry, so a key added to the table without its `parse` arm fails here, and one added to the
-    // enum without its spelling is a compile error in `name`'s exhaustive match. `parse` also
-    // debug-asserts that `name` is its inverse, so a mistyped arm fails wherever it is reached.
-    let mut seen = std::collections::HashSet::new();
-    for (name, k) in Key::all() {
-        assert!(seen.insert(name), "{name} listed twice");
-        assert_eq!(Key::parse(name.as_bytes()), Some(k));
-        assert_eq!(k.name(), name);
+    // A spelling two keys share parses to the first, so the second fails its round trip.
+    for &k in Key::ALL {
+        let name = k.name();
+        assert_eq!(Key::parse(name.as_bytes()), Some(k), "{name}");
         assert!(name.starts_with("air."), "{name}");
     }
     assert_eq!(Key::parse(b"air.not_a_key"), None);
