@@ -4918,7 +4918,10 @@ same colour with the larger mantissas.
   command buffers. The held work goes when a completion leaves room (the completion thread wakes the
   submit thread as it retires; no commit or wait is needed), when the host is to wait for one of
   them (`wait_until_completed`, or `CommandQueue::send_now`, the hint for a wait the runtime does
-  not see), or at teardown. Waiting for a place in the queue sends nothing. A segment that signals
+  not see), or at teardown. Where nothing on the device completes for 15 s while a queue holds work
+  so, the held work committed first goes without room, and more of it after each further 15 s: a
+  driver may tell a lost device to a later submission alone (Known gaps, below).
+  Waiting for a place in the queue sends nothing. A segment that signals
   an event ends its group, which goes at once as it is staged, and so does a presenting command
   buffer's last (see "Presenting"); so a command buffer that signals an event, in any segment, is
   staged only once its queue has room for it, as one held for room behind it is, and a wait for its
@@ -5524,7 +5527,8 @@ while the driver's exit handler waited on a lock, with every runtime thread alre
   guest process sees the device lost. A submission soon after the fault may still succeed: where
   the fault leaves a context hung, a submission can succeed until the driver's own context-switch
   timeout, which on an RTX 3090 came 4.3 s after the fault in one play and 10.1 s in another. The
-  hang lasts indefinitely only when nothing else submits. RADV (a 780M and an RX 7900 XTX)
+  hang lasts indefinitely only when nothing else submits. Work a queue holds for room counts: it goes
+  after 15 s with nothing completed (Queues, above). RADV (a 780M and an RX 7900 XTX)
   signals the semaphore within about 2 s and refuses the next submission; Intel's Windows driver (a
   UHD 630) does so at once; ANV (an Iris Xe) takes the store with no fault. On RADV (a 780M), the
   command buffers of the submission a reset cut can report completed, since the reset signals its

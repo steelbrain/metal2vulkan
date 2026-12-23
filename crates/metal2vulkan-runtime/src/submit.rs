@@ -98,6 +98,7 @@ use std::cell::Cell;
 use std::collections::{HashMap, VecDeque};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError, Weak};
+use std::time::{Duration, Instant};
 
 /// The command buffers one submission ends at most. A larger group is fewer submissions, until
 /// the group grows past what a completion can release: on the UHD 630, sixteen ran a burst of 160
@@ -168,6 +169,15 @@ pub(crate) fn room(in_flight: &VecDeque<(u64, u64)>, run: u64) -> bool {
     let behind = (in_flight.iter().skip(1)).fold(run, |sum, &(_, run)| sum.saturating_add(run));
     in_flight.len() < 2 || (in_flight.len() < IN_FLIGHT && behind <= GROUP_RUN)
 }
+
+/// How long nothing on the device completes before what a queue holds for room goes without it
+/// ([`WorkState::overdue`]). A driver may tell a device's loss to a later submission alone, and the
+/// work a fault cut off then never completes: with every queue waiting for room, nothing would
+/// submit again. 15 s, past each time a driver measured or documented takes to end a hang: NVIDIA's
+/// 4.3 s and 10.1 s after a fault on an RTX 3090 (the runtime's README, Known gaps) and amdgpu's job
+/// timeout of 2 s. A submission before that time may succeed and tell nothing. Work that runs
+/// longer than this gets one more submission behind it each time, in its place in the order.
+pub(crate) const ROOM_LIMIT: Duration = Duration::from_secs(15);
 
 /// The calls the uploads not yet submitted record at most: a call past them waits for them to
 /// complete.
@@ -263,8 +273,7 @@ pub(crate) struct Work {
     /// submission of a group's command buffers waits for on the GPU ([`Work::hold_next`]).
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     held_back: Mutex<Option<(vk::Semaphore, u64)>>,
-    /// For the device tests: the milliseconds nothing completes before what waits for room goes
-    /// without it; 0 for the runtime's own.
+    /// For the device tests: the milliseconds that stand for [`ROOM_LIMIT`]; 0 for its own.
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     pub(crate) room_limit: AtomicU64,
 }
@@ -314,6 +323,9 @@ pub(crate) struct WorkState {
     changes: Changes,
     /// Something changed that may let a held segment or group go.
     dirty: bool,
+    /// While a queue holds work for room: the progress value seen complete, and since when none
+    /// above it was ([`overdue`](Self::overdue)).
+    stood: Option<(u64, Instant)>,
     /// Quiesced or torn down: commits and uploads are refused, and the submit thread is to end:
     /// what is held in groups goes, then what is held at waits ends.
     closed: bool,
@@ -1126,6 +1138,7 @@ impl Work {
                 awaited: false,
                 changes: Changes::default(),
                 dirty: false,
+                stood: None,
                 closed: false,
                 loss: None,
                 ended: false,
@@ -1361,6 +1374,21 @@ impl Work {
         if at != u64::MAX && reached.is_none_or(|reached| reached >= at) {
             self.poke();
         }
+    }
+
+    /// Whether a queue holds a group or a command buffer that may wait for room, as the last pass
+    /// left them: a completion wakes the submit thread for it ([`completed`](Self::completed)).
+    fn holds_for_room(&self) -> bool {
+        self.wake_at.load(Ordering::SeqCst) != u64::MAX
+    }
+
+    /// [`ROOM_LIMIT`], or what a device test set in its place.
+    fn room_limit(&self) -> Duration {
+        #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+        if let set @ 1.. = self.room_limit.load(Ordering::Relaxed) {
+            return Duration::from_millis(set);
+        }
+        ROOM_LIMIT
     }
 
     /// The host is to wait for `cb`: where it is committed and not yet submitted, the group it is
@@ -2731,6 +2759,43 @@ impl WorkState {
         }
     }
 
+    /// How long the submit thread may sleep before what a queue holds for room goes without it:
+    /// what is left of `limit` since no submission past `completed` was seen complete, or since
+    /// the first look that found a queue holding, where that came later. `None` where none
+    /// `holds`.
+    fn overdue(&mut self, holds: bool, completed: u64, limit: Duration) -> Option<Duration> {
+        if !holds {
+            self.stood = None;
+            return None;
+        }
+        let now = Instant::now();
+        let since = match self.stood {
+            Some((seen, since)) if seen == completed => since,
+            _ => now,
+        };
+        self.stood = Some((completed, since));
+        Some(limit.saturating_sub(now.duration_since(since)))
+    }
+
+    /// Of what the queues hold for room, the first in the commit order goes at the next pass, as a
+    /// host wait for it would send it ([`Work::send`]); the next after the limit again.
+    fn send_overdue(&mut self) {
+        self.stood = None;
+        let held = |fifo: &Fifo| match &fifo.group {
+            Some(group) => Some(group.first),
+            None => (fifo.entries.front().filter(|_| fifo.may_wait())).map(|head| head.place),
+        };
+        let first = (self.fifos.iter_mut())
+            .filter_map(|fifo| held(fifo).map(|place| (place, fifo)))
+            // Its queue goes through to it already: it waits for something else.
+            .filter(|(place, fifo)| fifo.send_through < *place)
+            .min_by_key(|&(place, _)| place);
+        if let Some((place, fifo)) = first {
+            fifo.send_through = fifo.send_through.max(place);
+        }
+        self.dirty = true;
+    }
+
     /// The FIFO whose command buffer goes next, and whether its head waits for room
     /// ([`waits_for_room`](Self::waits_for_room)). First a head scheduled while held for room that
     /// no longer waits, the earliest held: it was scheduled before anything that comes next.
@@ -3685,10 +3750,21 @@ pub(crate) fn run(core: Arc<Core>) {
             state.busy = None;
         }
         while !state.dirty {
-            state = work
-                .changed
-                .wait(state)
-                .unwrap_or_else(PoisonError::into_inner);
+            let limit = work.room_limit();
+            state = match state.overdue(work.holds_for_room(), core.done.completed(), limit) {
+                None => work
+                    .changed
+                    .wait(state)
+                    .unwrap_or_else(PoisonError::into_inner),
+                Some(left) if left.is_zero() => {
+                    state.send_overdue();
+                    state
+                }
+                Some(left) => {
+                    let slept = work.changed.wait_timeout(state, left);
+                    slept.unwrap_or_else(PoisonError::into_inner).0
+                }
+            };
         }
         state.dirty = false;
         // For the device tests: a pause holds the thread here, between passes (`Work::pause`).
