@@ -2307,10 +2307,9 @@ pub(crate) mod on_device {
                         (
                             after.submissions - metrics.submissions,
                             after.barriers - metrics.barriers,
-                            after.overlapping_copies_refused - metrics.overlapping_copies_refused,
                         ),
-                        (1, u64::from(HEIGHT) + first_move(&metrics, &after), 0),
-                        "{name}: {case}: submissions, barriers, refusals"
+                        (1, u64::from(HEIGHT) + first_move(&metrics, &after)),
+                        "{name}: {case}: submissions, barriers"
                     );
                 }
             }
@@ -2496,10 +2495,9 @@ pub(crate) mod on_device {
                         after.submissions - metrics.submissions,
                         after.barriers - metrics.barriers,
                         after.bytes_copied - metrics.bytes_copied,
-                        after.overlapping_copies_refused - metrics.overlapping_copies_refused,
                     ),
-                    (1, 1 + u64::from(slabs) + first_move(&metrics, &after), 0, 0),
-                    "{name}: {case}: submissions, barriers, bytes copied, refusals"
+                    (1, 1 + u64::from(slabs) + first_move(&metrics, &after), 0),
+                    "{name}: {case}: submissions, barriers, bytes copied"
                 );
             }
 
@@ -2631,8 +2629,6 @@ pub(crate) mod on_device {
                         want,
                         "{name}: {form:?}: {case}: the surface's bytes"
                     );
-                    let refusals =
-                        after.overlapping_copies_refused - metrics.overlapping_copies_refused;
                     let submissions = after.submissions - metrics.submissions;
                     let over = after.over_copies - metrics.over_copies;
                     match in_place {
@@ -2641,15 +2637,14 @@ pub(crate) mod on_device {
                                 submissions,
                                 after.blit_barriers - metrics.blit_barriers,
                                 after.bytes_copied - metrics.bytes_copied,
-                                refusals,
                             ),
-                            (1, u64::from(rows) + first_move(&metrics, &after), 0, 0),
-                            "{name}: {case}: submissions, blit barriers, bytes copied, refusals"
+                            (1, u64::from(rows) + first_move(&metrics, &after), 0),
+                            "{name}: {case}: submissions, blit barriers, bytes copied"
                         ),
                         false => assert!(
-                            refusals == 0 && over > 0,
-                            "{name}: {form:?}: {case}: {submissions} submissions, {refusals} \
-                             refusals, {over} copies of the surface's texture"
+                            over > 0,
+                            "{name}: {form:?}: {case}: {submissions} submissions, no copy \
+                             of the surface's texture"
                         ),
                     }
                     carried.push((submissions, over));
@@ -2775,10 +2770,9 @@ pub(crate) mod on_device {
                 (
                     after_refusals.submissions - metrics.submissions,
                     after_refusals.barriers - metrics.barriers,
-                    after_refusals.overlapping_copies_refused - metrics.overlapping_copies_refused,
                 ),
-                (0, 0, 1),
-                "{name}: the refused copies record nothing, and the gap is counted"
+                (0, 0),
+                "{name}: the refused copies record nothing"
             );
 
             // Ranges apart: bytes through both textures and the heap buffer, as they went in.
@@ -2801,12 +2795,9 @@ pub(crate) mod on_device {
             assert_eq!(read(&out), want, "{name}: the bytes through the heap");
             let after = counters.metrics();
             assert_eq!(
-                (
-                    after.submissions - metrics.submissions,
-                    after.overlapping_copies_refused - metrics.overlapping_copies_refused,
-                ),
-                (1, 0),
-                "{name}: submissions, refusals"
+                after.submissions - metrics.submissions,
+                1,
+                "{name}: submissions"
             );
             println!(
                 "{name}: copies between heap resources whose memory meets refused, apart run, \

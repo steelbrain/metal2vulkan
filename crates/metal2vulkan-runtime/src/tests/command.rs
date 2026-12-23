@@ -2167,7 +2167,11 @@ pub(crate) mod on_device {
             let core = device.core();
             assert!(core.calibrated.is_none(), "{name}: without calibration");
             let counters = device.counters();
-            assert_eq!(counters.completion_pairings(), 0, "{name}: no pairing yet");
+            assert_eq!(
+                counters.metrics().completion_pairings,
+                0,
+                "{name}: no pairing yet"
+            );
             let mut arena = Arena::new(&device);
             let buffer = arena.buffer();
             let queue = device.new_command_queue(4).expect("a queue");
@@ -2202,7 +2206,11 @@ pub(crate) mod on_device {
                 panic!("{name}: one command buffer's pair of timestamps: {stamped:?}");
             };
             assert_eq!(end - start, core.ticks.span(pair.start, pair.end), "{name}");
-            assert_eq!(counters.completion_pairings(), 1, "{name}: one pairing");
+            assert_eq!(
+                counters.metrics().completion_pairings,
+                1,
+                "{name}: one pairing"
+            );
             assert_eq!(device.counters().metrics().calibrations, 0, "{name}");
             drop((command_buffer, queue, buffer, arena, device));
         });
@@ -2465,12 +2473,12 @@ pub(crate) mod on_device {
             let calibrated = device.core().calibrated.is_some();
             // The pairings of the device's form, and the other form's, which stay 0.
             let pairings = |counters: &crate::counters::Counters| match calibrated {
-                true => counters.calibrations(),
-                false => counters.completion_pairings(),
+                true => counters.metrics().calibrations,
+                false => counters.metrics().completion_pairings,
             };
             let others = |counters: &crate::counters::Counters| match calibrated {
-                true => counters.completion_pairings(),
-                false => counters.calibrations(),
+                true => counters.metrics().completion_pairings,
+                false => counters.metrics().calibrations,
             };
             match calibrated {
                 true => within(name, || pairings(counters) >= 1),
@@ -2551,13 +2559,17 @@ pub(crate) mod on_device {
                 first.gpu_end_time() >= completed + HELD,
                 "{name}: the first is placed where the thread saw it"
             );
-            assert_eq!(counters.completion_pairings(), 1, "{name}: the first's");
+            assert_eq!(
+                counters.metrics().completion_pairings,
+                1,
+                "{name}: the first's"
+            );
             let second = queue_fill(&queue, &buffer, 2);
             finished(name, &second);
             let third = queue_fill(&queue, &buffer, 3);
             finished(name, &third);
             let periods = taken.elapsed().as_nanos() as u64 / crate::times::CALIBRATION_PERIOD + 1;
-            let pairings = counters.completion_pairings();
+            let pairings = counters.metrics().completion_pairings;
             println!(
                 "{name}: {pairings} pairings in {:?}; GPU ends {} {} {}",
                 taken.elapsed(),

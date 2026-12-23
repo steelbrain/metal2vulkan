@@ -305,14 +305,12 @@ impl BlitCommandEncoder {
                 (destination, to, destination_texels),
             );
         }
-        let building = self.building();
         let same = source.id() == destination.id();
         let sides = (Side::of(source), Side::of(destination));
         let Some(copy) = texture_copy(&sides.0, from, size, &sides.1, to, same)? else {
             return Ok(());
         };
         if copy.slabs.is_none() {
-            building.count(Metric::OverlappingCopiesRefused);
             let pixel_format = sides.0.descriptor.pixel_format;
             return Err(Error::Unsupported(Gap::OverlappingCopy { pixel_format }));
         }
@@ -519,7 +517,6 @@ impl BlitCommandEncoder {
         };
         // Two textures of one heap's bytes meet at every level.
         if first.slabs.is_none() {
-            self.building().count(Metric::OverlappingCopiesRefused);
             let pixel_format = sides.0.descriptor.pixel_format;
             return Err(Error::Unsupported(Gap::OverlappingCopy { pixel_format }));
         }
@@ -1025,7 +1022,6 @@ impl BlitCommandEncoder {
             return Ok(());
         };
         if copy.slabs.is_none() {
-            self.building().count(Metric::OverlappingCopiesRefused);
             let pixel_format = side.descriptor.pixel_format;
             return Err(Error::Unsupported(Gap::OverlappingCopy { pixel_format }));
         }

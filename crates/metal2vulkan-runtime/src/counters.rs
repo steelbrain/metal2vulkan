@@ -565,8 +565,6 @@ pub(crate) enum Metric {
     VisibilityQueriesSplit,
     /// [`Metrics::visibility_results_summed`].
     VisibilityResultsSummed,
-    /// [`Metrics::overlapping_copies_refused`].
-    OverlappingCopiesRefused,
     /// [`Metrics::heap_moves`].
     HeapMoves,
     /// [`Metrics::stencil_bit_draws`].
@@ -577,8 +575,6 @@ pub(crate) enum Metric {
     SampleInterpolatingStates,
     /// [`Metrics::rendering_interrupts`].
     RenderingInterrupts,
-    /// [`Metrics::mesh_threadgroups_past_device`].
-    MeshThreadgroupsPastDevice,
     /// [`Metrics::mesh_draws_launched`].
     MeshDrawsLaunched,
     /// [`Metrics::mesh_object_grids_whole`].
@@ -732,13 +728,11 @@ const METRIC_ORDER: [Metric; METRICS] = [
     Metric::PipelinesFromStageFills,
     Metric::VisibilityQueriesSplit,
     Metric::VisibilityResultsSummed,
-    Metric::OverlappingCopiesRefused,
     Metric::HeapMoves,
     Metric::StencilBitDraws,
     Metric::SampleCopies,
     Metric::SampleInterpolatingStates,
     Metric::RenderingInterrupts,
-    Metric::MeshThreadgroupsPastDevice,
     Metric::MeshDrawsLaunched,
     Metric::MeshObjectGridsWhole,
     Metric::MeshObjectGridsInPieces,
@@ -1499,13 +1493,11 @@ struct Atomics {
     render_weight_past_kernel_bound_max: AtomicU64,
     visibility_queries_split: AtomicU64,
     visibility_results_summed: AtomicU64,
-    overlapping_copies_refused: AtomicU64,
     heap_moves: AtomicU64,
     stencil_bit_draws: AtomicU64,
     sample_copies: AtomicU64,
     sample_interpolating_states: AtomicU64,
     rendering_interrupts: AtomicU64,
-    mesh_threadgroups_past_device: AtomicU64,
     mesh_draws_launched: AtomicU64,
     mesh_object_grids_whole: AtomicU64,
     mesh_object_grids_in_pieces: AtomicU64,
@@ -1817,13 +1809,11 @@ impl Counters {
             Metric::PipelinesFromStageFills => &a.pipelines_from_stage_fills,
             Metric::VisibilityQueriesSplit => &a.visibility_queries_split,
             Metric::VisibilityResultsSummed => &a.visibility_results_summed,
-            Metric::OverlappingCopiesRefused => &a.overlapping_copies_refused,
             Metric::HeapMoves => &a.heap_moves,
             Metric::StencilBitDraws => &a.stencil_bit_draws,
             Metric::SampleCopies => &a.sample_copies,
             Metric::SampleInterpolatingStates => &a.sample_interpolating_states,
             Metric::RenderingInterrupts => &a.rendering_interrupts,
-            Metric::MeshThreadgroupsPastDevice => &a.mesh_threadgroups_past_device,
             Metric::MeshDrawsLaunched => &a.mesh_draws_launched,
             Metric::MeshObjectGridsWhole => &a.mesh_object_grids_whole,
             Metric::MeshObjectGridsInPieces => &a.mesh_object_grids_in_pieces,
@@ -2434,8 +2424,8 @@ impl Counters {
     /// ([`Metrics::rows_contents`], [`Metrics::rows_content_nanos`],
     /// [`Metrics::rows_content_max_nanos`]).
     pub(crate) fn rows_content(&self, nanos: u64) {
+        self.count(Metric::RowsContents);
         let a = &self.atomics;
-        a.rows_contents.fetch_add(1, Relaxed);
         a.rows_content_nanos.fetch_add(nanos, Relaxed);
         a.rows_content_max_nanos.fetch_max(nanos, Relaxed);
     }
@@ -2765,18 +2755,6 @@ impl Counters {
             semaphores,
             most_semaphores,
         }
-    }
-
-    /// The calibrations made.
-    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-    pub(crate) fn calibrations(&self) -> u64 {
-        self.atomics.calibrations.load(Relaxed)
-    }
-
-    /// The pairings taken at completions ([`Metrics::completion_pairings`]).
-    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-    pub(crate) fn completion_pairings(&self) -> u64 {
-        self.atomics.completion_pairings.load(Relaxed)
     }
 
     /// One more write of a heap buffer that `crate::alias::takes_over` found over a texture's.
@@ -3429,13 +3407,11 @@ impl Counters {
                 .load(Relaxed),
             visibility_queries_split: a.visibility_queries_split.load(Relaxed),
             visibility_results_summed: a.visibility_results_summed.load(Relaxed),
-            overlapping_copies_refused: a.overlapping_copies_refused.load(Relaxed),
             heap_moves: a.heap_moves.load(Relaxed),
             stencil_bit_draws: a.stencil_bit_draws.load(Relaxed),
             sample_copies: a.sample_copies.load(Relaxed),
             sample_interpolating_states: a.sample_interpolating_states.load(Relaxed),
             rendering_interrupts: a.rendering_interrupts.load(Relaxed),
-            mesh_threadgroups_past_device: a.mesh_threadgroups_past_device.load(Relaxed),
             mesh_draws_launched: a.mesh_draws_launched.load(Relaxed),
             mesh_object_grids_whole: a.mesh_object_grids_whole.load(Relaxed),
             mesh_object_grids_in_pieces: a.mesh_object_grids_in_pieces.load(Relaxed),
@@ -5370,13 +5346,6 @@ pub struct Metrics {
     /// whose `visibilityResultType` is `Accumulate`, its result added or ORed into its word
     /// ([`RenderCommandEncoder::set_visibility_result_mode`](crate::RenderCommandEncoder::set_visibility_result_mode)).
     pub visibility_results_summed: u64,
-    /// Blit copies refused because their source and destination share memory that no copy
-    /// command orders as from the source before the copy
-    /// ([`Gap::OverlappingCopy`](crate::Gap::OverlappingCopy)): rows of a texture in place over
-    /// a buffer that meet the other side's shifted both ways, or not shifted, along each axis,
-    /// and a whole level into a whole level between two textures placed in a heap whose memory
-    /// meets. Copies the guest asked for that did not run.
-    pub overlapping_copies_refused: u64,
     /// Heap textures' images moved from undefined to their home layout before a command that
     /// writes them (a dispatch's slot or declared write, a pass's attachment, a draw's write, a
     /// blit's destination) or a host write's copy ([`Texture::replace_region`]), because a write
@@ -5421,11 +5390,6 @@ pub struct Metrics {
     /// moves of attachments to the feedback layout or of heap textures, and an execution's count
     /// kernel. No Metal counterpart: a Metal render encoder is one pass.
     pub rendering_interrupts: u64,
-    /// Mesh draws refused because an object or mesh threadgroup was within Metal's maximum for its
-    /// stage and past the state's on this device, which the stage's Vulkan limits hold
-    /// ([`Limit::MeshThreadgroupThreads`](crate::Limit::MeshThreadgroupThreads)): draws the guest
-    /// asked for that did not run. No Metal counterpart.
-    pub mesh_threadgroups_past_device: u64,
     /// Mesh draws recorded of a state without an object function: each one task workgroup of the
     /// state's launcher, which emits the mesh grid (`drawMeshThreadgroups:`, `drawMeshThreads:` and
     /// `drawMeshThreadgroupsWithIndirectBuffer:`). A draw of an empty grid records nothing and is

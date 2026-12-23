@@ -441,7 +441,8 @@ impl Facts {
     /// Err: [`Refusal::VertexBufferOffset`]; [`Refusal::NoBufferAtIndex`] for a vertex buffer the
     /// vertex descriptor reads that is not bound; [`Gap::SwizzledReadWrite`];
     /// [`Refusal::TextureUsageAtSlot`];
-    /// [`Gap::BicubicTexels`]; [`Gap::StorageElement`]; [`Limit::LevelElements`].
+    /// [`Gap::BicubicTexels`]; [`Gap::StorageElement`];
+    /// [`Limit::LevelElements`](crate::Limit::LevelElements).
     fn find(
         &mut self,
         draws: &Draws,
@@ -3144,9 +3145,10 @@ impl RenderCommandEncoder {
     /// binds.
     ///
     /// Err, binding nothing: as [`set_vertex_sampler_state`](Self::set_vertex_sampler_state);
-    /// [`Limit::DeviceSamplers`] and [`Error::Vulkan`] as
+    /// [`Limit::DeviceSamplers`](crate::Limit::DeviceSamplers) and [`Error::Vulkan`] as
     /// [`Device::new_sampler_state`](crate::Device::new_sampler_state)'s device samplers;
-    /// [`Limit::LodClampVariants`] where every variant element is held.
+    /// [`Limit::LodClampVariants`](crate::Limit::LodClampVariants) where every variant
+    /// element is held.
     pub fn set_vertex_sampler_state_with_lod_clamps(
         &mut self,
         sampler: Option<&SamplerState>,
@@ -5024,12 +5026,10 @@ impl RenderCommandEncoder {
     /// Err: [`Refusal::NoPipeline`]; [`Refusal::MeshDraw`] for a state of a vertex function;
     /// [`Refusal::ThreadgroupSize`] for a threadgroup of no threads or past Metal's maximum for its
     /// stage; [`Limit::MeshThreadgroupThreads`] for one within it and past the state's on this
-    /// device, counted in
-    /// [`Metrics::mesh_threadgroups_past_device`](crate::Metrics::mesh_threadgroups_past_device);
-    /// [`Limit::MeshOutputLayers`] for a mesh function that writes `[[render_target_array_index]]`
-    /// in a pass of more layers than the device's mesh stage chooses among;
-    /// [`Limit::ObjectThreadgroups`] for an object grid past the pieces one draw launches; as
-    /// [`draw_primitives`](Self::draw_primitives) for the rest.
+    /// device; [`Limit::MeshOutputLayers`] for a mesh function that writes
+    /// `[[render_target_array_index]]` in a pass of more layers than the device's mesh stage
+    /// chooses among; [`Limit::ObjectThreadgroups`] for an object grid past the pieces one draw
+    /// launches; as [`draw_primitives`](Self::draw_primitives) for the rest.
     pub fn draw_mesh_threadgroups(
         &mut self,
         threadgroups_per_grid: [u32; 3],
@@ -5104,15 +5104,7 @@ impl RenderCommandEncoder {
         let Some(threads) = state.inner.compiled.mesh else {
             return Err(Error::Refused(Refusal::MeshDraw));
         };
-        let call = match MeshCall::of(&threads, grid, object, mesh) {
-            Ok(call) => call,
-            Err(error) => {
-                if let Error::Limit(Limit::MeshThreadgroupThreads { .. }) = error {
-                    self.building().count(Metric::MeshThreadgroupsPastDevice);
-                }
-                return Err(error);
-            }
-        };
+        let call = MeshCall::of(&threads, grid, object, mesh)?;
         let layers = self.pass.layers;
         if let Some(max) = threads.layers.filter(|&max| layers > max && !call.empty) {
             return Err(Error::Limit(Limit::MeshOutputLayers { layers, max }));

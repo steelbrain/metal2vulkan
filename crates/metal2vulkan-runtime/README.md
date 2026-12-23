@@ -6068,8 +6068,7 @@ while the driver's exit handler waited on a lock, with every runtime thread alre
   (`MultisampleUnread`), which has no element of set 1's sampled-image array for the kernel to
   read through.
 - A copy whose source and destination share memory in no order a copy command keeps is not
-  built (`Gap::OverlappingCopy`), and each refusal counts in
-  `Metrics::overlapping_copies_refused`: no Vulkan copy command reads bytes it writes
+  built (`Gap::OverlappingCopy`): no Vulkan copy command reads bytes it writes
   (`VUID-vkCmdCopyImage-pRegions-00124`, `VUID-vkCmdCopyBufferToImage-pRegions-00173`,
   `VUID-vkCmdCopyImageToBuffer-pRegions-00184`). Rows in place over one buffer, between two
   textures or a buffer and a texture, that neither a cut along one axis nor the rows one at a
@@ -7927,7 +7926,7 @@ cache is answered compile-required on both.
   of primitives or patches with a mesh state, or a mesh draw with a vertex function's, is
   `Refusal::MeshDraw`. A draw whose object or mesh threadgroup is within Metal's maximum and past
   the state's capped one (below) is `Limit::MeshThreadgroupThreads`, naming the stage's Vulkan limit
-  and its value, and counted (`Metrics::mesh_threadgroups_past_device`): Metal draws it. An object
+  and its value: Metal draws it. An object
   grid past the device's task limits runs in pieces of one multi-draw, whose records lie in one ring
   chunk, so a grid of more than 5,461 pieces (about 2.29 × 10^10 object threadgroups: a piece holds
   4,194,240 or 4,194,304 on the committed profiles with mesh shading) is

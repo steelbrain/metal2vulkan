@@ -1936,8 +1936,6 @@ pub enum Gap {
     /// and an Apple M3 Max gives the source's bytes from before the copy with the two
     /// 0, 128 and 8320 bytes apart (probe `overlapping_alias_copies.m` in the conformance crate);
     /// any other copy between a heap texture and memory it aliases is [`Refusal::AliasingCopy`].
-    /// Counted in
-    /// [`Metrics::overlapping_copies_refused`](crate::Metrics::overlapping_copies_refused).
     ///
     /// Basis: ours (no copy command reads bytes it writes, `VUID-vkCmdCopyImage-pRegions-00124`
     /// and its twins, and the device's layout of two heap textures leaves no cut; rows of two
@@ -3283,8 +3281,7 @@ pub enum Limit {
     /// [`max_total_threads_per_mesh_threadgroup`](crate::RenderPipelineState::max_total_threads_per_mesh_threadgroup)):
     /// the state answers the least of Metal's maximum and the stage's Vulkan limits, and `limit`
     /// is the one that holds it, `device` its value on this device. Metal runs the threadgroup; one
-    /// past Metal's own maximum is [`Refusal::ThreadgroupSize`]. Each is counted in
-    /// [`Metrics::mesh_threadgroups_past_device`](crate::Metrics::mesh_threadgroups_past_device).
+    /// past Metal's own maximum is [`Refusal::ThreadgroupSize`].
     ///
     /// Basis: device (the device's task and mesh work-group limits).
     MeshThreadgroupThreads {

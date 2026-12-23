@@ -735,12 +735,9 @@ mod on_device {
             assert_eq!(error, None, "{name}");
             let after = counters.metrics();
             assert_eq!(
-                (
-                    after.blit_barriers - metrics.blit_barriers,
-                    after.overlapping_copies_refused - metrics.overlapping_copies_refused,
-                ),
-                (0, 1),
-                "{name}: barriers and refusals of a copy onto an alias"
+                after.blit_barriers - metrics.blit_barriers,
+                0,
+                "{name}: barriers of a refused copy onto an alias"
             );
             let copy = Copy {
                 case: "two textures of a heap apart",
