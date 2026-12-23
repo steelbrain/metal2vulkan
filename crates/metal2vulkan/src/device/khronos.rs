@@ -6,10 +6,10 @@
 //! smaller, booleans `or`, flag lists the union), which is how a profile's layered requirement
 //! blocks combine.
 //!
-//! Only structures this reader knows are read, so an unrelated vendor structure can never supply
-//! a value. A feature counts only when its structure is exposed: a core `VkPhysicalDeviceVulkanXY`
-//! structure needs `api-version ≥ X.Y`, and an extension structure needs its extension listed
-//! (or the core version that promoted it). Members the base version requires unconditionally
+//! Only the members this reader knows are read, by name, from any structure but one of another
+//! extension that has a member of the same name (`structure_counts`). A feature counts only where
+//! the device exposes it ([`VkFeature::exposure`]): from its core version, or with an extension
+//! that defines it listed. Members the base version requires unconditionally
 //! ([`required_features`]) are added when the document does not mention them.
 //!
 //! A limit or subgroup property the document omits takes the value its API version guarantees
@@ -299,19 +299,17 @@ impl Merged {
                 desc.extensions.insert(ext);
             }
         }
-        // Features: explicit values from exposed structures; `true` anywhere wins.
+        // Features: explicit values of those the device exposes; `true` anywhere wins.
         let mut explicit: BTreeMap<VkFeature, bool> = BTreeMap::new();
         for (structure, members) in &self.features {
-            let Some(route) = feature_route(structure) else {
-                continue;
-            };
-            if !route.exposed(api_version, &self.extensions) {
+            if !structure_counts(structure, api_version) {
                 continue;
             }
             for (member, &value) in members {
-                if let Some(feature) = VkFeature::of_member(member) {
-                    let e = explicit.entry(feature).or_insert(false);
-                    *e |= value;
+                let feature = VkFeature::of_member(member)
+                    .filter(|f| f.exposure().exposed(api_version, &desc.extensions));
+                if let Some(feature) = feature {
+                    *explicit.entry(feature).or_insert(false) |= value;
                 }
             }
         }
@@ -336,14 +334,12 @@ impl Merged {
         desc.device_id = p.u32("deviceID")?;
         desc.device_name = p.string("deviceName");
         desc.device_type = p.enum_value("deviceType", vk::PhysicalDeviceType::from_name)?;
-        desc.limits = limits(&p, api_version, &self.extensions)?;
-        // `robustBufferAccess2` as the document states it supported, from an exposed structure:
-        // a limit of the description, which no enable set removes (`Limits::robust_buffer_access2`).
-        desc.limits.robust_buffer_access2 = self.features.iter().any(|(structure, members)| {
-            feature_route(structure)
-                .is_some_and(|route| route.exposed(api_version, &self.extensions))
-                && members.get("robustBufferAccess2") == Some(&true)
-        });
+        desc.limits = limits(&p, api_version, &desc.extensions)?;
+        // `robustBufferAccess2` as the document states it supported, where its extension is
+        // listed: a limit of the description, which no enable set removes
+        // (`Limits::robust_buffer_access2`).
+        desc.limits.robust_buffer_access2 = desc.extensions.contains(&VkExtension::ExtRobustness2)
+            && (self.features.values()).any(|m| m.get("robustBufferAccess2") == Some(&true));
         desc.allocation = AllocationLimits::new(
             p.u64_or("maxMemoryAllocationSize", 0)?,
             p.u64_or("maxBufferSize", 0)?,
@@ -647,33 +643,37 @@ impl Props<'_> {
     }
 }
 
-fn limits(p: &Props<'_>, api: ApiVersion, extensions: &BTreeSet<String>) -> Result<Limits, Error> {
+fn limits(
+    p: &Props<'_>,
+    api: ApiVersion,
+    extensions: &BTreeSet<VkExtension>,
+) -> Result<Limits, Error> {
+    let listed = |extension| extensions.contains(&extension);
+    let core14 = api >= ApiVersion { major: 1, minor: 4 };
     let align = |name: &str| p.u64_or(name, u64::MAX);
     // `supportsNonZeroFirstInstance` exists where the KHR divisor (or 1.4) is exposed. An
     // EXT-only divisor cannot report it, and drivers implementing the EXT do carry the
     // restriction (lavapipe exposes the EXT and reports `false`), so it reads `false`.
     let supports_non_zero_first_instance =
-        if Route::Ext(&["VK_KHR_vertex_attribute_divisor"], Some(4)).exposed(api, extensions) {
+        if core14 || listed(VkExtension::KhrVertexAttributeDivisor) {
             p.bool("supportsNonZeroFirstInstance")?
         } else {
             false
         };
     // The portability subset's stride rule exists exactly where the extension is exposed (and
     // so must be enabled); an unreported alignment is the most restrictive.
-    let min_vertex_input_binding_stride_alignment =
-        if Route::Ext(&["VK_KHR_portability_subset"], None).exposed(api, extensions) {
-            let a = align("minVertexInputBindingStrideAlignment")?;
-            Some(u32::try_from(a).unwrap_or(u32::MAX))
-        } else {
-            None
-        };
+    let min_vertex_input_binding_stride_alignment = if listed(VkExtension::KhrPortabilitySubset) {
+        let a = align("minVertexInputBindingStrideAlignment")?;
+        Some(u32::try_from(a).unwrap_or(u32::MAX))
+    } else {
+        None
+    };
     // The acceleration-structure limits exist where `VK_KHR_acceleration_structure` is exposed;
     // an omitted one there is the required minimum, 16.
     // The parallelogram property exists where `VK_KHR_maintenance5` is exposed.
-    let maintenance5 = Route::Ext(&["VK_KHR_maintenance5"], Some(4)).exposed(api, extensions);
-    let robustness2 =
-        Route::Ext(&["VK_EXT_robustness2", "VK_KHR_robustness2"], None).exposed(api, extensions);
-    let accel = Route::Ext(&["VK_KHR_acceleration_structure"], None).exposed(api, extensions);
+    let maintenance5 = core14 || listed(VkExtension::KhrMaintenance5);
+    let robustness2 = listed(VkExtension::ExtRobustness2);
+    let accel = listed(VkExtension::KhrAccelerationStructure);
     let accel_limit = |name: &str| -> Result<u32, Error> {
         if accel {
             Ok(u32::try_from(p.u64_or(name, 16)?).unwrap_or(u32::MAX))
@@ -764,7 +764,7 @@ fn limits(p: &Props<'_>, api: ApiVersion, extensions: &BTreeSet<String>) -> Resu
             &["framebufferNoAttachmentsSampleCounts"],
             vk::SampleCountFlags::from_name,
         )?,
-        mesh: if Route::Ext(&["VK_EXT_mesh_shader"], None).exposed(api, extensions) {
+        mesh: if listed(VkExtension::ExtMeshShader) {
             mesh_limits(p)?
         } else {
             MeshLimits::default()
@@ -988,200 +988,20 @@ const PROPERTY_STRUCTS: &[&str] = &[
     "VkPhysicalDeviceMeshShaderPropertiesEXT",
 ];
 
-/// How a feature structure is exposed.
-#[derive(Clone, Copy)]
-enum Route {
-    /// A core structure, valid from this version.
-    Core(u32),
-    /// An extension structure: valid when any extension that defines it (or an alias of it) is
-    /// available, and from the core version that promoted it. Exporters name a structure by its
-    /// newest alias, so every defining extension is listed.
-    Ext(&'static [&'static str], Option<u32>),
-}
-
-impl Route {
-    fn exposed(self, api: ApiVersion, extensions: &BTreeSet<String>) -> bool {
-        let core = |minor: u32| api >= ApiVersion { major: 1, minor };
-        match self {
-            Route::Core(minor) => core(minor),
-            Route::Ext(exts, promoted) => {
-                exts.iter().any(|e| extensions.contains(*e)) || promoted.is_some_and(core)
-            }
-        }
+/// Whether the members of the feature structure `structure` count at `api`. The structures of
+/// versions 1.3 and 1.4 hold members that extensions expose too, and an older device has not the
+/// structure. The other three are of extensions the core does not read, whose members have the
+/// names of another structure's.
+fn structure_counts(structure: &str, api: ApiVersion) -> bool {
+    let core = |minor| api >= ApiVersion { major: 1, minor };
+    match structure {
+        "VkPhysicalDeviceVulkan13Features" => core(3),
+        "VkPhysicalDeviceVulkan14Features" => core(4),
+        "VkPhysicalDeviceBufferDeviceAddressFeaturesEXT"
+        | "VkPhysicalDeviceMeshShaderFeaturesNV"
+        | "VkPhysicalDeviceFragmentShaderBarycentricFeaturesNV" => false,
+        _ => true,
     }
-}
-
-/// The feature structures read, by every spelling the schema and gpuinfo use.
-fn feature_route(structure: &str) -> Option<Route> {
-    use Route::{Core, Ext};
-    Some(match structure {
-        "VkPhysicalDeviceFeatures" => Core(0),
-        "VkPhysicalDeviceVulkan11Features" | "VkPhysicalDeviceVulkan12Features" => Core(2),
-        "VkPhysicalDeviceVulkan13Features" => Core(3),
-        "VkPhysicalDeviceVulkan14Features" => Core(4),
-        "VkPhysicalDevice16BitStorageFeatures" | "VkPhysicalDevice16BitStorageFeaturesKHR" => {
-            Ext(&["VK_KHR_16bit_storage"], Some(1))
-        }
-        "VkPhysicalDeviceMultiviewFeatures" | "VkPhysicalDeviceMultiviewFeaturesKHR" => {
-            Ext(&["VK_KHR_multiview"], Some(1))
-        }
-        "VkPhysicalDeviceShaderDrawParametersFeatures"
-        | "VkPhysicalDeviceShaderDrawParameterFeatures" => {
-            Ext(&["VK_KHR_shader_draw_parameters"], Some(1))
-        }
-        "VkPhysicalDevice8BitStorageFeatures" | "VkPhysicalDevice8BitStorageFeaturesKHR" => {
-            Ext(&["VK_KHR_8bit_storage"], Some(2))
-        }
-        "VkPhysicalDeviceShaderAtomicInt64Features"
-        | "VkPhysicalDeviceShaderAtomicInt64FeaturesKHR" => {
-            Ext(&["VK_KHR_shader_atomic_int64"], Some(2))
-        }
-        "VkPhysicalDeviceShaderFloat16Int8Features"
-        | "VkPhysicalDeviceShaderFloat16Int8FeaturesKHR"
-        | "VkPhysicalDeviceFloat16Int8FeaturesKHR" => Ext(&["VK_KHR_shader_float16_int8"], Some(2)),
-        "VkPhysicalDeviceDescriptorIndexingFeatures"
-        | "VkPhysicalDeviceDescriptorIndexingFeaturesEXT" => {
-            Ext(&["VK_EXT_descriptor_indexing"], Some(2))
-        }
-        "VkPhysicalDeviceScalarBlockLayoutFeatures"
-        | "VkPhysicalDeviceScalarBlockLayoutFeaturesEXT" => {
-            Ext(&["VK_EXT_scalar_block_layout"], Some(2))
-        }
-        "VkPhysicalDeviceUniformBufferStandardLayoutFeatures"
-        | "VkPhysicalDeviceUniformBufferStandardLayoutFeaturesKHR" => {
-            Ext(&["VK_KHR_uniform_buffer_standard_layout"], Some(2))
-        }
-        "VkPhysicalDeviceShaderSubgroupExtendedTypesFeatures"
-        | "VkPhysicalDeviceShaderSubgroupExtendedTypesFeaturesKHR" => {
-            Ext(&["VK_KHR_shader_subgroup_extended_types"], Some(2))
-        }
-        // The EXT buffer-device-address structure is a different extension with different
-        // capture semantics; only the KHR/core one is read.
-        "VkPhysicalDeviceBufferDeviceAddressFeatures"
-        | "VkPhysicalDeviceBufferDeviceAddressFeaturesKHR" => {
-            Ext(&["VK_KHR_buffer_device_address"], Some(2))
-        }
-        "VkPhysicalDeviceVulkanMemoryModelFeatures"
-        | "VkPhysicalDeviceVulkanMemoryModelFeaturesKHR" => {
-            Ext(&["VK_KHR_vulkan_memory_model"], Some(2))
-        }
-        "VkPhysicalDeviceImageRobustnessFeatures"
-        | "VkPhysicalDeviceImageRobustnessFeaturesEXT" => {
-            Ext(&["VK_EXT_image_robustness"], Some(3))
-        }
-        "VkPhysicalDeviceSubgroupSizeControlFeatures"
-        | "VkPhysicalDeviceSubgroupSizeControlFeaturesEXT" => {
-            Ext(&["VK_EXT_subgroup_size_control"], Some(3))
-        }
-        "VkPhysicalDeviceShaderDemoteToHelperInvocationFeatures"
-        | "VkPhysicalDeviceShaderDemoteToHelperInvocationFeaturesEXT" => {
-            Ext(&["VK_EXT_shader_demote_to_helper_invocation"], Some(3))
-        }
-        "VkPhysicalDeviceShaderTerminateInvocationFeatures"
-        | "VkPhysicalDeviceShaderTerminateInvocationFeaturesKHR" => {
-            Ext(&["VK_KHR_shader_terminate_invocation"], Some(3))
-        }
-        "VkPhysicalDeviceZeroInitializeWorkgroupMemoryFeatures"
-        | "VkPhysicalDeviceZeroInitializeWorkgroupMemoryFeaturesKHR" => {
-            Ext(&["VK_KHR_zero_initialize_workgroup_memory"], Some(3))
-        }
-        "VkPhysicalDeviceSynchronization2Features"
-        | "VkPhysicalDeviceSynchronization2FeaturesKHR" => {
-            Ext(&["VK_KHR_synchronization2"], Some(3))
-        }
-        "VkPhysicalDeviceMaintenance4Features" | "VkPhysicalDeviceMaintenance4FeaturesKHR" => {
-            Ext(&["VK_KHR_maintenance4"], Some(3))
-        }
-        "VkPhysicalDeviceDynamicRenderingLocalReadFeatures"
-        | "VkPhysicalDeviceDynamicRenderingLocalReadFeaturesKHR" => {
-            Ext(&["VK_KHR_dynamic_rendering_local_read"], Some(4))
-        }
-        "VkPhysicalDeviceMaintenance5Features" | "VkPhysicalDeviceMaintenance5FeaturesKHR" => {
-            Ext(&["VK_KHR_maintenance5"], Some(4))
-        }
-        "VkPhysicalDevicePipelineRobustnessFeatures"
-        | "VkPhysicalDevicePipelineRobustnessFeaturesEXT" => {
-            Ext(&["VK_EXT_pipeline_robustness"], Some(4))
-        }
-        "VkPhysicalDeviceVertexAttributeDivisorFeatures"
-        | "VkPhysicalDeviceVertexAttributeDivisorFeaturesKHR"
-        | "VkPhysicalDeviceVertexAttributeDivisorFeaturesEXT" => Ext(
-            &[
-                "VK_KHR_vertex_attribute_divisor",
-                "VK_EXT_vertex_attribute_divisor",
-            ],
-            Some(4),
-        ),
-        "VkPhysicalDeviceRobustness2FeaturesEXT" | "VkPhysicalDeviceRobustness2FeaturesKHR" => {
-            Ext(&["VK_EXT_robustness2", "VK_KHR_robustness2"], None)
-        }
-        "VkPhysicalDeviceMeshShaderFeaturesEXT" => Ext(&["VK_EXT_mesh_shader"], None),
-        "VkPhysicalDeviceShaderTileImageFeaturesEXT" => Ext(&["VK_EXT_shader_tile_image"], None),
-        "VkPhysicalDeviceShaderAtomicFloatFeaturesEXT" => {
-            Ext(&["VK_EXT_shader_atomic_float"], None)
-        }
-        "VkPhysicalDeviceShaderAtomicFloat2FeaturesEXT" => {
-            Ext(&["VK_EXT_shader_atomic_float2"], None)
-        }
-        "VkPhysicalDeviceShaderImageAtomicInt64FeaturesEXT" => {
-            Ext(&["VK_EXT_shader_image_atomic_int64"], None)
-        }
-        "VkPhysicalDeviceShaderMaximalReconvergenceFeaturesKHR" => {
-            Ext(&["VK_KHR_shader_maximal_reconvergence"], None)
-        }
-        "VkPhysicalDeviceShaderQuadControlFeaturesKHR" => {
-            Ext(&["VK_KHR_shader_quad_control"], None)
-        }
-        "VkPhysicalDeviceShaderSubgroupUniformControlFlowFeaturesKHR" => {
-            Ext(&["VK_KHR_shader_subgroup_uniform_control_flow"], None)
-        }
-        "VkPhysicalDeviceComputeShaderDerivativesFeaturesKHR"
-        | "VkPhysicalDeviceComputeShaderDerivativesFeaturesNV" => Ext(
-            &[
-                "VK_KHR_compute_shader_derivatives",
-                "VK_NV_compute_shader_derivatives",
-            ],
-            None,
-        ),
-        "VkPhysicalDeviceFragmentShaderBarycentricFeaturesKHR" => {
-            Ext(&["VK_KHR_fragment_shader_barycentric"], None)
-        }
-        "VkPhysicalDeviceFragmentShaderInterlockFeaturesEXT" => {
-            Ext(&["VK_EXT_fragment_shader_interlock"], None)
-        }
-        "VkPhysicalDeviceRasterizationOrderAttachmentAccessFeaturesEXT"
-        | "VkPhysicalDeviceRasterizationOrderAttachmentAccessFeaturesARM" => Ext(
-            &[
-                "VK_EXT_rasterization_order_attachment_access",
-                "VK_ARM_rasterization_order_attachment_access",
-            ],
-            None,
-        ),
-        "VkPhysicalDeviceExtendedDynamicStateFeaturesEXT" => {
-            Ext(&["VK_EXT_extended_dynamic_state"], None)
-        }
-        "VkPhysicalDeviceExtendedDynamicState2FeaturesEXT" => {
-            Ext(&["VK_EXT_extended_dynamic_state2"], None)
-        }
-        "VkPhysicalDeviceAttachmentFeedbackLoopLayoutFeaturesEXT" => {
-            Ext(&["VK_EXT_attachment_feedback_loop_layout"], None)
-        }
-        "VkPhysicalDeviceMaintenance8FeaturesKHR" => Ext(&["VK_KHR_maintenance8"], None),
-        "VkPhysicalDeviceBorderColorSwizzleFeaturesEXT" => {
-            Ext(&["VK_EXT_border_color_swizzle"], None)
-        }
-        "VkPhysicalDeviceLineRasterizationFeaturesEXT"
-        | "VkPhysicalDeviceLineRasterizationFeaturesKHR" => Ext(
-            &["VK_EXT_line_rasterization", "VK_KHR_line_rasterization"],
-            None,
-        ),
-        "VkPhysicalDeviceRayQueryFeaturesKHR" => Ext(&["VK_KHR_ray_query"], None),
-        "VkPhysicalDeviceAccelerationStructureFeaturesKHR" => {
-            Ext(&["VK_KHR_acceleration_structure"], None)
-        }
-        "VkPhysicalDevicePortabilitySubsetFeaturesKHR" => Ext(&["VK_KHR_portability_subset"], None),
-        _ => return None,
-    })
 }
 
 /// The typed extension for a registry extension name.
