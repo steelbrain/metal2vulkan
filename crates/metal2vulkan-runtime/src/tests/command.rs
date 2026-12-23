@@ -4727,10 +4727,12 @@ pub(crate) mod on_device {
     /// Quiesce, from a thread other than the one that made the device, with handles alive: held
     /// work ends NotRun with its handlers run, every allocation mapped is unmapped once on that
     /// thread, calls that need a thread are refused, memory stays mapped, and a second call
-    /// answers at once with the first call's answer. The last drop, on the test's thread, then
+    /// answers at once with the first call's answer. A shared event then set to a value a listener
+    /// waits for keeps its value and runs no listener. The last drop, on the test's thread, then
     /// frees everything without the hook: every gauge reads zero as it returns.
     #[test]
     fn every_device_quiesces_with_handles_alive() {
+        use std::sync::atomic::AtomicU64;
         let instance = crate::tests::validation::instance(&[]);
         let devices = devices_of_the_cfgs_kind(&instance);
         assert!(!devices.is_empty(), "no device of this cfg's kind");
@@ -4748,6 +4750,10 @@ pub(crate) mod on_device {
                 .take_block(MemoryClass::Private, 1)
                 .expect("a Private block");
             let (f, e) = (shared_event(&device), shared_event(&device));
+            let heard = Arc::new(AtomicU64::new(0));
+            let hears = Arc::clone(&heard);
+            (e.notify_listener(5, move |value| hears.store(value, Ordering::SeqCst)))
+                .expect("a listener");
             let queue = queue(&device);
             let held = queue.command_buffer().expect("a command buffer");
             fill(&held, &a, 7);
@@ -4798,8 +4804,12 @@ pub(crate) mod on_device {
             assert!(matches!(open.enqueue(), Err(Error::Quiesced)));
             assert!(matches!(open.commit(), Err(Error::Quiesced)));
             assert!(matches!(e.notify_listener(1, |_| {}), Err(Error::Quiesced)));
+            e.set_signaled_value(5);
+            assert_eq!(e.signaled_value(), 5, "{name}: a host set after it");
 
             drop((a, arena, f, e, queue, held, open, device));
+            let heard = heard.load(Ordering::SeqCst);
+            assert_eq!(heard, 0, "{name}: no listener runs after quiesce");
             assert_eq!(
                 counters.gauges(),
                 Gauges::default(),
@@ -4812,6 +4822,35 @@ pub(crate) mod on_device {
                 "{name}: no unmap after quiesce"
             );
         }
+    }
+
+    /// A shared event set just after the completion thread, as a quiesce ends it, took the events
+    /// left for it for the last time (`Done::last_take`): the set leaves nothing behind that take.
+    /// The event keeps its value, no listener runs, and with the test's last handle every gauge
+    /// reads zero.
+    #[test]
+    fn every_device_keeps_no_event_set_as_the_completion_thread_ends() {
+        each_device(Label::EventSetAtTheEnd, |name, _, device| {
+            let event = shared_event(&device);
+            let (hears, heard) = mpsc::channel::<u64>();
+            (event.notify_listener(5, move |value| {
+                let _ = hears.send(value);
+            }))
+            .expect("a listener");
+            let (sets, set) = mpsc::channel::<()>();
+            let late = event.clone();
+            *lock(&device.core().done.last_take) = Some(Arc::new(move || {
+                late.set_signaled_value(5);
+                let _ = sets.send(());
+            }));
+            assert!(device.quiesce(PATIENCE), "{name}: idle within the timeout");
+            (set.recv_timeout(PATIENCE)).expect("the set as the thread ends");
+            // It holds a handle of the device.
+            *lock(&device.core().done.last_take) = None;
+            assert_eq!(event.signaled_value(), 5, "{name}: its value");
+            assert!(heard.try_recv().is_err(), "{name}: no listener runs");
+            drop((event, device));
+        });
     }
 
     /// The last handle dropped in a completed handler: the reaper runs the teardown once the

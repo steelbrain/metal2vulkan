@@ -518,6 +518,7 @@ labels! {
     EventLowerSignal = "event_lower_signal",
     EventManyPending = "event_many_pending",
     EventRace = "event_race",
+    EventSetAtTheEnd = "event_set_at_the_end",
     EventSignalDropped = "event_signal_dropped",
     EventSignalThreeDeep = "event_signal_three_deep",
     EventSignalWakes = "event_signal_wakes",

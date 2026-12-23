@@ -125,6 +125,10 @@ pub(crate) struct Done {
     /// ([`Done::enter`], [`Done::stall`]).
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     step: Mutex<String>,
+    /// For the device tests: run by the completion thread as it ends, once it let the lock go
+    /// under which it took the events left for the last time.
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    pub(crate) last_take: Mutex<Option<crate::encoded::Hook>>,
 }
 
 struct DoneState {
@@ -140,7 +144,8 @@ struct DoneState {
     /// The host thread has a round to run: a change came while the completion thread waited on the
     /// GPU ([`Done::wake`]).
     asked: bool,
-    /// The completion thread has ended, and the host thread ends too.
+    /// The completion thread has ended, and the host thread ends too: nothing takes `fire` any
+    /// more.
     over: bool,
     /// The highest progress value whose work a round took from `flight`, a loss's apart: the
     /// signals of the submissions up to it are the events' ([`EventInner::observe`]).
@@ -369,6 +374,8 @@ impl Done {
             submitted: AtomicU64::new(0),
             #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
             step: Mutex::new("none yet".to_owned()),
+            #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+            last_take: Mutex::new(None),
         })
     }
 
@@ -683,9 +690,14 @@ impl Done {
         self.wake(&mut state, flight_only);
     }
 
-    /// A host value of `event` may reach some of its listeners.
+    /// A host value of `event` may reach some of its listeners. None runs once the completion
+    /// thread has ended ([`Device::quiesce`](crate::Device::quiesce)): an event left for it would
+    /// hold the core, which holds this, for ever.
     pub(crate) fn fire(&self, event: Arc<EventInner>) {
         let mut state = self.lock();
+        if state.over {
+            return;
+        }
         state.fire.push(event);
         self.wake(&mut state, false);
     }
@@ -1018,7 +1030,8 @@ impl Rounds {
     }
 }
 
-/// Ends the host thread as the completion thread ends, after its body, a handler's panic included.
+/// Ends the host thread as the completion thread ends, after its body, a handler's panic included,
+/// which left `DoneState::over` unset.
 struct Over<'a>(&'a Done);
 
 impl Drop for Over<'_> {
@@ -1041,6 +1054,8 @@ pub(crate) fn run(core: Arc<Core>) {
         };
         drop(rounds);
         if state.stop && state.flight.is_empty() {
+            // Under the lock these are taken under, so no event comes behind them (`Done::fire`).
+            state.over = true;
             break (
                 std::mem::take(&mut state.watched),
                 std::mem::take(&mut state.fire),
@@ -1083,6 +1098,8 @@ pub(crate) fn run(core: Arc<Core>) {
             ));
         }
     };
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    crate::encoded::at(&done.last_take);
     // Outside the lock: the last handle of an event's device may go with it.
     drop((watched, fired));
 }
