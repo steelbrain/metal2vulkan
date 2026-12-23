@@ -8573,8 +8573,8 @@ cache is answered compile-required on both.
   require (`VUID-vkCmdDrawIndexedIndirect-robustBufferAccess2-08798`).
 - On the Mac host (KosmicKrisp, Mesa 26.3.1, on an Apple M3 Max), an indirect patch draw
   (`draw_patches_indirect`, `draw_indexed_patches_indirect`) of more than one instance can draw a
-  patch of an instance past the first from an earlier instance's data: the patch is missing where
-  it belongs, and a patch at a position past the draw's last (`patch_start` plus the patch count or
+  patch of an instance past the first from an earlier instance's data: the patch is missing where it
+  belongs, and a patch at a position past the draw's last (`patch_start` plus the patch count or
   more) is drawn in its place with the earlier instance's index. It is a race, so which patches go
   wrong varies from one draw to the next, and a draw can be right. The runtime records the draw as
   one `vkCmdDrawIndirect` of Metal's arguments, as on every device, and keeps that one form on every
@@ -8590,21 +8590,21 @@ cache is answered compile-required on both.
   control stage has one output vertex, so the driver's control-stage dispatch is a direct draw's
   size and overruns nothing, and the last instance's vertex overrun lands in the driver's memory
   past the draw's vertex outputs, which only work after it takes and writes: by the same source, an
-  indirect patch draw of one instance is right. Measured with a bare Vulkan program of the
-  runtime's shape, with no runtime code (3 patches of one control point from vertex 1, a control
-  stage of one output vertex, 16 rounds of each draw): under KosmicKrisp each of the 16 indirect
-  draws of 8 instances was wrong, with vertex indices 4 to 18 of earlier instances drawn in place
-  of later instances' patches (instance 2's reaching instance 7, the last), while every indirect
-  draw of 1 instance and every direct draw of 1 and of 8 instances was right, and the validation
-  layer reported nothing; under MoltenVK on the same GPU every draw was right. Three of the
-  runtime's device tests draw patches of two instances with `indirect` true, and each fails there
-  in some runs and passes in others:
+  indirect patch draw of one instance is right. Measured with a bare Vulkan program of the runtime's
+  shape, with no runtime code (3 patches of one control point from vertex 1, a control stage of one
+  output vertex, 16 rounds of each draw): under KosmicKrisp each of the 16 indirect draws of 8
+  instances was wrong, with vertex indices 4 to 18 of earlier instances drawn in place of later
+  instances' patches (instance 2's reaching instance 7, the last), while every indirect draw of 1
+  instance and every direct draw of 1 and of 8 instances was right, and the validation layer
+  reported nothing; under MoltenVK on the same GPU every draw was right. Four of the runtime's
+  device tests draw patches of two instances with `indirect` true, and each fails there in some runs
+  and passes in others: `every_device_steps_the_tessellation_factors_per_instance`,
   `every_device_reads_a_patch_draw_s_base_instance_after_tessellation`,
   `every_device_reads_a_patch_s_position_as_its_primitive_id_under_a_patch_index_buffer` and
   `every_device_reads_control_points_and_patch_indices_through_their_index_buffers`, a failing run
   of the last leaving the second instance's two drawn patches missing and the first instance's
-  positions 5 and 6 drawn in their place. The first two pass on RADV on the RX 7900 XTX and the
-  Radeon 780M and on lavapipe, and all three on RADV on the RX 7900 XTX and the Radeon 780M.
+  positions 5 and 6 drawn in their place. The second and the third pass on RADV on the RX 7900 XTX
+  and the Radeon 780M and on lavapipe, the last on RADV on the same two, and the first on lavapipe.
 - Refused by `Gap::Draw`, naming its `DrawKind`: the triangle fill mode `Lines` on a device
   without `fillModeNonSolid` (KosmicKrisp on the M3 Max, of the venues dumped) (`FillMode`,
   `set_triangle_fill_mode`), and no viewport or scissor rectangle, or more than 16 (`Viewports`,
