@@ -222,7 +222,7 @@ impl<'a> Reader<'a> {
                     let abbrev = self.read_definition(m)?;
                     m.tick(1 + op_units(abbrev.ops().len()))?;
                     let scope = self.scope_mut()?;
-                    grow(m, &mut scope.local)?;
+                    m.grow(&mut scope.local, 1)?;
                     scope.local.push(abbrev);
                 }
                 _ => {
@@ -274,7 +274,7 @@ impl<'a> Reader<'a> {
         let inherited = info
             .and_then(|i| self.blockinfo.get(i))
             .map_or(0, |(_, list)| list.len());
-        grow(m, &mut self.scopes)?;
+        m.grow(&mut self.scopes, 1)?;
         self.scopes.push(Scope {
             id,
             abbrev_width: width,
@@ -362,7 +362,7 @@ impl<'a> Reader<'a> {
         let index = match self.blockinfo_at(block, m)? {
             Some(i) => i,
             None => {
-                grow(m, &mut self.blockinfo)?;
+                m.grow(&mut self.blockinfo, 1)?;
                 self.blockinfo.push((block, Vec::new()));
                 self.blockinfo.len() - 1
             }
@@ -371,7 +371,7 @@ impl<'a> Reader<'a> {
             Some((_, list)) => list,
             None => return Err(invariant("blockinfo index out of range")),
         };
-        grow(m, list)?;
+        m.grow(list, 1)?;
         list.push(abbrev);
         Ok(())
     }
@@ -562,13 +562,4 @@ fn op_units(n: usize) -> u32 {
 /// A bounded count as a `usize`.
 fn count(n: u64) -> Result<usize, Error> {
     usize::try_from(n).map_err(|_| Error::LimitExceeded(Limit::LedgerBytes))
-}
-
-/// Charge for and reserve room for one more element when `v` is full (doubling).
-fn grow<T>(m: &mut Meter, v: &mut Vec<T>) -> Result<(), Error> {
-    if v.len() == v.capacity() {
-        let additional = v.len().max(4);
-        m.reserve(v, additional)?;
-    }
-    Ok(())
 }

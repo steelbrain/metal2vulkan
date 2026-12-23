@@ -46,7 +46,6 @@ use std::collections::{HashMap, HashSet};
 
 use super::codes::*;
 use super::stream::Stream;
-use super::types::grow;
 use crate::bitstream::Cursor;
 use crate::budget::Meter;
 use crate::error::BitcodeError;
@@ -218,7 +217,7 @@ pub(crate) fn decode(
                                         s.unsupported(Feature::BitcodeRecord { block: B, code })
                                     );
                                 }
-                                grow(m, &mut old_values)?;
+                                m.grow(&mut old_values, 1)?;
                                 old_values.push((node, pos, c));
                                 None
                             }
@@ -248,7 +247,7 @@ pub(crate) fn decode(
                 for &op in ops {
                     nodes.push(md_id(s, code, op)?);
                 }
-                grow(m, cx.named)?;
+                m.grow(cx.named, 1)?;
                 cx.named.push(NamedMd {
                     name,
                     ops: nodes.into_boxed_slice(),
@@ -287,7 +286,7 @@ pub(crate) fn decode(
                             .ahead
                             .as_deref_mut()
                             .ok_or_else(|| s.err(BitcodeError::BadValueRef))?;
-                        grow(m, ahead)?;
+                        m.grow(ahead, 1)?;
                         ahead.push((id, want));
                         push(s, cx, Md::Local, m)
                     }

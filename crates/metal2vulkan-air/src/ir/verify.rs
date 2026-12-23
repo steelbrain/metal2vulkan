@@ -788,13 +788,13 @@ impl<'a> Verifier<'a> {
             }
             InstKind::ExtractValue { agg, indices } => {
                 let agg = vt(*agg)?;
-                let leaf = self.aggregate_leaf(agg, indices);
+                let leaf = self.p.types.aggregate_leaf(agg, indices);
                 operand(leaf.is_some())?;
                 result(leaf == Some(res))
             }
             InstKind::InsertValue { agg, val, indices } => {
                 let (agg, val) = (vt(*agg)?, vt(*val)?);
-                operand(self.aggregate_leaf(agg, indices) == Some(val))?;
+                operand(self.p.types.aggregate_leaf(agg, indices) == Some(val))?;
                 result(res == agg)
             }
             InstKind::Alloca { ty, count, .. } => {
@@ -1165,22 +1165,6 @@ impl<'a> Verifier<'a> {
             };
         }
         true
-    }
-
-    /// The member type `indices` select inside aggregate `agg`.
-    fn aggregate_leaf(&self, agg: TypeId, indices: &[u32]) -> Option<TypeId> {
-        if indices.is_empty() {
-            return None;
-        }
-        let mut cur = agg;
-        for &i in indices {
-            cur = match self.ty(cur)? {
-                Type::Struct { fields, .. } => *fields.get(i as usize)?,
-                Type::Array { elem, len } if u64::from(i) < *len => *elem,
-                _ => return None,
-            };
-        }
-        Some(cur)
     }
 }
 

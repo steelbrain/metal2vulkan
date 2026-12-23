@@ -28,7 +28,6 @@
 //! module, and translation does not need it, because entry pruning keeps only what the entry
 //! reaches.
 
-use super::types::grow;
 use super::ModuleTables;
 use crate::budget::Meter;
 use crate::error::{Error, InternalError, InternalKind};
@@ -157,7 +156,7 @@ impl Plan {
             m.tick(1)?;
             if !get(&candidate, c.index()) && removable(c) {
                 put(&mut candidate, c.index(), true);
-                grow(m, &mut work)?;
+                m.grow(&mut work, 1)?;
                 work.push(c);
             }
         }
@@ -166,7 +165,7 @@ impl Plan {
             for &k in p.consts.get(c).map_or(&[][..], |c| c.value.children()) {
                 if !get(&candidate, k.index()) && removable(k) {
                     put(&mut candidate, k.index(), true);
-                    grow(m, &mut work)?;
+                    m.grow(&mut work, 1)?;
                     work.push(k);
                 }
             }
@@ -214,7 +213,7 @@ impl Plan {
         }
         for (id, _) in p.consts.iter() {
             if get(&candidate, id.index()) && get(&named, id.index()) {
-                grow(m, &mut work)?;
+                m.grow(&mut work, 1)?;
                 work.push(id);
             }
         }
@@ -224,7 +223,7 @@ impl Plan {
                 if !get(&named, k.index()) {
                     put(&mut named, k.index(), true);
                     if get(&candidate, k.index()) {
-                        grow(m, &mut work)?;
+                        m.grow(&mut work, 1)?;
                         work.push(k);
                     }
                 }

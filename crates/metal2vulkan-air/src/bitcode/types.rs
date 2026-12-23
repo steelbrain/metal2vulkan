@@ -274,7 +274,7 @@ pub(crate) fn decode(
         if declared.is_none_or(|n| raw.len() as u64 >= n) {
             return Err(s.malformed(B, code));
         }
-        grow(m, &mut raw)?;
+        m.grow(&mut raw, 1)?;
         raw.push(entry);
         Ok(())
     })?;
@@ -289,7 +289,7 @@ pub(crate) fn decode(
     let mut aggregates = Vec::new();
     for (i, (r, ty)) in raw.iter().zip(erased).enumerate() {
         if let Raw::Function { ret, params, .. } = r {
-            grow(m, &mut fn_sigs)?;
+            m.grow(&mut fn_sigs, 1)?;
             m.charge(std::mem::size_of_val::<[u32]>(params))?;
             fn_sigs.push((i as u32, *ret, params.clone()));
         }
@@ -299,7 +299,7 @@ pub(crate) fn decode(
             _ => None,
         };
         if let Some(children) = children {
-            grow(m, &mut aggregates)?;
+            m.grow(&mut aggregates, 1)?;
             m.charge(std::mem::size_of_val::<[u32]>(&children))?;
             aggregates.push((i as u32, children));
         }
@@ -385,7 +385,7 @@ impl TypeIds {
             .ok()
             .filter(|&id| id != NO_TYPE_ID)
             .ok_or(Error::LimitExceeded(Limit::TypeCount))?;
-        grow(m, &mut self.made)?;
+        m.grow(&mut self.made, 1)?;
         m.charge(std::mem::size_of_val::<[u32]>(children))?;
         m.charge(std::mem::size_of::<((TypeId, u32), u32)>().saturating_mul(2))?;
         self.made.push((ty, children.into()));
@@ -417,7 +417,7 @@ fn intern_all(
         if state.get(root) == Some(&DONE) {
             continue;
         }
-        grow(m, &mut stack)?;
+        m.grow(&mut stack, 1)?;
         stack.push((root as u32, false));
         while let Some((i, expanded)) = stack.pop() {
             m.tick(1)?;
@@ -443,14 +443,14 @@ fn intern_all(
                 _ => {}
             }
             *slot = OPEN;
-            grow(m, &mut stack)?;
+            m.grow(&mut stack, 1)?;
             stack.push((i, true));
             r.for_each_child(|c| {
                 match state.get(c as usize) {
                     None => return Err(bad_type(at.clone())),
                     Some(&DONE) => {}
                     Some(_) => {
-                        grow(m, &mut stack)?;
+                        m.grow(&mut stack, 1)?;
                         stack.push((c, false));
                     }
                 }
@@ -524,13 +524,4 @@ fn indices(s: &Stream<'_>, m: &mut Meter, code: u32, start: usize) -> Result<Box
 
 fn bad_type(at: Location) -> Error {
     InputError::new(InputErrorKind::Bitcode(BitcodeError::BadType), at).into()
-}
-
-/// Charge for and reserve room for one more element when `v` is full (doubling).
-pub(crate) fn grow<T>(m: &mut Meter, v: &mut Vec<T>) -> Result<(), Error> {
-    if v.len() == v.capacity() {
-        let additional = v.len().max(4);
-        m.reserve(v, additional)?;
-    }
-    Ok(())
 }

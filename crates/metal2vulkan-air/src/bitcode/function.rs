@@ -76,18 +76,19 @@ use super::codes::*;
 use super::constants::{self, binop, int_flags, ConstCx};
 use super::enum_attrs::SiteEnums;
 use super::metadata::{self, MdCx, MdIds, MdKinds, MdValue, OperandType};
+use super::module::align;
 use super::stream::{signed_vbr, Item, Stream};
-use super::types::{grow, BitcodeTypes, TypeIds, NO_TYPE_ID};
+use super::types::{BitcodeTypes, TypeIds, NO_TYPE_ID};
 use super::ModuleValue;
 use crate::budget::Meter;
 use crate::error::{BitcodeError, DiagName, InputError, InputErrorKind, IntrinsicError, Location};
 use crate::error::{Error, Feature, Limit};
 use crate::intrinsics::{self, Bound, DeclClass, LegacyAlignmentError};
 use crate::ir::{
-    AddrSpace, Align, Arena, Atomic, AtomicRmwOp, Block, BlockId, Body, Call, CallAttrs, Callee,
-    CastOp, Const, ConstId, ConstTable, FastMath, FloatPredicate, FuncId, Function, Inst, InstId,
-    InstKind, IntFlags, IntPredicate, LoopHints, Md, MdId, Ordering, ParamAttrs, RangeMd, Sym,
-    Symbols, SyncScope, TailKind, Type, TypeId, TypeTable, Unroll, Value,
+    AddrSpace, Arena, Atomic, AtomicRmwOp, Block, BlockId, Body, Call, CallAttrs, Callee, CastOp,
+    Const, ConstId, ConstTable, FastMath, FloatPredicate, FuncId, Function, Inst, InstId, InstKind,
+    IntFlags, IntPredicate, LoopHints, Md, MdId, Ordering, ParamAttrs, RangeMd, Sym, Symbols,
+    SyncScope, TailKind, Type, TypeId, TypeTable, Unroll, Value,
 };
 
 const B: u32 = FUNCTION_BLOCK;
@@ -623,7 +624,7 @@ impl FnDecoder {
                             return Err(s.malformed(VB, code));
                         }
                         let sym = cx.symbols.intern(&name, m)?;
-                        grow(m, &mut self.bb_names)?;
+                        m.grow(&mut self.bb_names, 1)?;
                         self.bb_names.push((bb, sym));
                     }
                     VST_FNENTRY => return Err(s.malformed(VB, code)),
@@ -661,7 +662,7 @@ impl FnDecoder {
             .ok()
             .filter(|&k| k < u32::MAX / 2)
             .ok_or(Error::LimitExceeded(Limit::InstructionCount))?;
-        grow(m, &mut self.forward)?;
+        m.grow(&mut self.forward, 1)?;
         self.forward.push((id, ty));
         Ok(Value::Inst(InstId::new(u32::MAX - k)))
     }
@@ -770,11 +771,11 @@ impl FnDecoder {
                 .map_err(|_| Error::LimitExceeded(Limit::InstructionCount))?,
         );
         let terminator = kind.is_terminator();
-        grow(m, &mut self.insts)?;
+        m.grow(&mut self.insts, 1)?;
         self.insts.push(Inst { ty, kind });
         if !matches!(cx.types.get(ty), Some(Type::Void)) {
-            grow(m, &mut self.local)?;
-            grow(m, &mut self.local_type_ids)?;
+            m.grow(&mut self.local, 1)?;
+            m.grow(&mut self.local_type_ids, 1)?;
             self.local.push((Value::Inst(id), ty));
             self.local_type_ids.push(tid);
             self.next = self
@@ -784,7 +785,7 @@ impl FnDecoder {
         }
         if terminator {
             let end = InstId::new(id.raw() + 1);
-            grow(m, &mut self.blocks)?;
+            m.grow(&mut self.blocks, 1)?;
             self.blocks.push(Block {
                 start: InstId::new(self.block_start),
                 end,
@@ -823,7 +824,7 @@ impl FnDecoder {
     fn drop_call(&mut self, s: &Stream<'_>, cx: &mut FnCx<'_>, m: &mut Meter) -> Result<(), Error> {
         let record = self.records;
         self.count_record(s, cx, FUNC_CALL, m)?;
-        grow(m, &mut self.dropped)?;
+        m.grow(&mut self.dropped, 1)?;
         self.dropped.push(record);
         Ok(())
     }
@@ -1043,7 +1044,7 @@ impl FnDecoder {
             FUNC_EXTRACTVAL => {
                 let (agg, at, agg_tid) = self.pair_id(s, cx, &mut r, m)?;
                 let indices = indices(s, &mut r, m)?;
-                let leaf = aggregate_leaf(cx.types, at, &indices).ok_or_else(bad)?;
+                let leaf = cx.types.aggregate_leaf(at, &indices).ok_or_else(bad)?;
                 let tid = aggregate_leaf_id(cx, at, agg_tid, &indices);
                 let kind = InstKind::ExtractValue { agg, indices };
                 self.push(s, cx, code, (leaf, tid), kind, m)
@@ -1052,7 +1053,7 @@ impl FnDecoder {
                 let (agg, at, tid) = self.pair_id(s, cx, &mut r, m)?;
                 let (val, _) = self.pair(s, cx, &mut r, m)?;
                 let indices = indices(s, &mut r, m)?;
-                aggregate_leaf(cx.types, at, &indices).ok_or_else(bad)?;
+                cx.types.aggregate_leaf(at, &indices).ok_or_else(bad)?;
                 let kind = InstKind::InsertValue { agg, val, indices };
                 self.push(s, cx, code, (at, tid), kind, m)
             }
@@ -1529,7 +1530,7 @@ impl FnDecoder {
             while r.left() > 0 {
                 m.tick(1)?;
                 let (v, _) = self.pair(s, cx, r, m)?;
-                grow(m, &mut args)?;
+                m.grow(&mut args, 1)?;
                 args.push(v);
             }
         }
@@ -1547,7 +1548,7 @@ impl FnDecoder {
             if cx.keep_marker_operands {
                 for a in &args {
                     if let Value::Const(c) = a {
-                        grow(m, &mut self.marker_consts)?;
+                        m.grow(&mut self.marker_consts, 1)?;
                         self.marker_consts.push(*c);
                     }
                 }
@@ -1641,7 +1642,7 @@ impl FnDecoder {
                 u32::try_from(self.insts.len())
                     .map_err(|_| Error::LimitExceeded(Limit::InstructionCount))?,
             );
-            grow(m, &mut self.call_enums)?;
+            m.grow(&mut self.call_enums, 1)?;
             self.call_enums.push((id, enums));
         }
         // `ResTypeID = getContainedTypeID(FTyID)`: the function type's return.
@@ -1914,22 +1915,9 @@ fn indices(s: &Stream<'_>, r: &mut Ops<'_>, m: &mut Meter) -> Result<Box<[u32]>,
     Ok(out.into_boxed_slice())
 }
 
-/// The type an aggregate index path reaches.
-fn aggregate_leaf(types: &TypeTable, agg: TypeId, indices: &[u32]) -> Option<TypeId> {
-    let mut cur = agg;
-    for &i in indices {
-        cur = match types.get(cur)? {
-            Type::Struct { fields, .. } => *fields.get(i as usize)?,
-            Type::Array { elem, len } if u64::from(i) < *len => *elem,
-            _ => return None,
-        };
-    }
-    Some(cur)
-}
-
 /// The type id `extractvalue` reaches from aggregate `agg` (type id `agg_id`) by `indices`: a
 /// struct's field `i`, an array's element, as LLVM's reader walks it (`BitcodeReader.cpp:
-/// 5470-5492` at `llvmorg-23.1.2`). The indices were checked by [`aggregate_leaf`].
+/// 5470-5492` at `llvmorg-23.1.2`). The indices were checked by [`TypeTable::aggregate_leaf`].
 fn aggregate_leaf_id(cx: &FnCx<'_>, agg: TypeId, agg_id: u32, indices: &[u32]) -> u32 {
     let (mut cur, mut id) = (agg, agg_id);
     for &i in indices {
@@ -2092,14 +2080,6 @@ fn rmw_op(raw: u64) -> Option<AtomicRmwOp> {
         16 => AtomicRmwOp::UDecWrap,
         _ => return None,
     })
-}
-
-/// A `log2 + 1` alignment field (0 = none). `None` for an out-of-range value.
-fn align(v: u64) -> Option<Option<Align>> {
-    match v.checked_sub(1) {
-        None => Some(None),
-        Some(log2) => Align::from_log2(u8::try_from(log2).ok()?).map(Some),
-    }
 }
 
 /// A 0/1 flag operand.

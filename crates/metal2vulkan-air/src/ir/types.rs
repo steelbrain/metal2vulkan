@@ -314,6 +314,21 @@ impl TypeTable {
         self.types.contains(id)
     }
 
+    /// The type the path `indices` selects inside aggregate `agg`: a struct's field, an array's
+    /// element within its length. `None` for an empty path or one that leaves the aggregate.
+    pub(crate) fn aggregate_leaf(&self, agg: TypeId, indices: &[u32]) -> Option<TypeId> {
+        if indices.is_empty() {
+            return None;
+        }
+        indices
+            .iter()
+            .try_fold(agg, |cur, &i| match self.get(cur)? {
+                Type::Struct { fields, .. } => fields.get(i as usize).copied(),
+                Type::Array { elem, len } if u64::from(i) < *len => Some(*elem),
+                _ => None,
+            })
+    }
+
     /// The number of types.
     pub(crate) fn len(&self) -> usize {
         self.types.len()

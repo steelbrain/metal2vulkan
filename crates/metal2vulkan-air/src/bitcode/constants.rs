@@ -13,7 +13,7 @@
 
 use super::codes::*;
 use super::stream::{signed_vbr, Stream};
-use super::types::{grow, BitcodeTypes};
+use super::types::BitcodeTypes;
 use crate::budget::Meter;
 use crate::error::{BitcodeError, InputError, InputErrorKind, Location};
 use crate::error::{ConstantRecord, Error, Feature};
@@ -107,7 +107,7 @@ pub(crate) fn decode(
         }
         let (bc, ty) = cur.ok_or_else(|| s.malformed(B, code))?;
         let entry = record(s, cx.consts, bc_types, types, code, (bc, ty), m)?;
-        grow(m, &mut raw)?;
+        m.grow(&mut raw, 1)?;
         raw.push((entry, bc));
         Ok(())
     })?;
@@ -421,7 +421,7 @@ fn resolve(
         if state.get(root).copied().flatten().is_some() {
             continue;
         }
-        grow(m, &mut stack)?;
+        m.grow(&mut stack, 1)?;
         stack.push((root, false));
         while let Some((i, expanded)) = stack.pop() {
             m.tick(1)?;
@@ -450,12 +450,12 @@ fn resolve(
             if let Some(o) = open.get_mut(i) {
                 *o = true;
             }
-            grow(m, &mut stack)?;
+            m.grow(&mut stack, 1)?;
             stack.push((i, true));
             r.for_each_operand(|v| {
                 match local(v) {
                     Some(l) if state.get(l).copied().flatten().is_none() => {
-                        grow(m, &mut stack)?;
+                        m.grow(&mut stack, 1)?;
                         stack.push((l, false));
                     }
                     Some(_) => {}

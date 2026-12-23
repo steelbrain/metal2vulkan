@@ -25,7 +25,7 @@ use super::function::{self, FnCx};
 use super::markers;
 use super::metadata::{self, KindTable, MdCx, MdIds, MdValue};
 use super::stream::{Item, Stream};
-use super::types::{self, grow, BitcodeTypes, TypeIds, NO_TYPE_ID};
+use super::types::{self, BitcodeTypes, TypeIds, NO_TYPE_ID};
 use super::{DecodeOptions, ModuleTables, ModuleValue};
 use crate::bitstream::Reader;
 use crate::budget::Meter;
@@ -103,7 +103,7 @@ impl Names {
                     _ => return Err(s.malformed(B, code)),
                 }
             }
-            grow(m, entries)?;
+            m.grow(entries, 1)?;
             entries.push(NameEntry {
                 value,
                 offset,
@@ -490,7 +490,7 @@ impl<'a> ModuleDecoder<'a> {
                     b"air.static_init" => Section::StaticInit,
                     _ => Section::Other(self.parts.symbols.intern(&name, m)?),
                 };
-                grow(m, &mut self.sections)?;
+                m.grow(&mut self.sections, 1)?;
                 self.sections.push(section);
             }
             MODULE_GLOBALVAR => self.global(s, m)?,
@@ -578,7 +578,7 @@ impl<'a> ModuleDecoder<'a> {
         m: &mut Meter,
     ) -> Result<ConstId, Error> {
         let id = self.parts.consts.intern(c, m)?;
-        grow(m, &mut self.values)?;
+        m.grow(&mut self.values, 1)?;
         self.values.push(ModuleValue {
             id: Some(id),
             bc_type,
@@ -647,7 +647,7 @@ impl<'a> ModuleDecoder<'a> {
         };
         let g = self.parts.globals.push(global, m)?;
         if let Some(v) = init.checked_sub(1) {
-            grow(m, &mut self.pending_inits)?;
+            m.grow(&mut self.pending_inits, 1)?;
             self.pending_inits.push((g, v));
         }
         let ptr = self.parts.types.intern(Type::Ptr { space }, m)?;
@@ -773,12 +773,12 @@ impl<'a> ModuleDecoder<'a> {
             self.enum_attrs.set_func(f, enums);
         }
         if let Some(words) = offset {
-            grow(m, &mut self.fn_entries)?;
+            m.grow(&mut self.fn_entries, 1)?;
             self.fn_entries.push((f, words));
         }
         if !is_proto {
-            grow(m, &mut self.defined)?;
-            grow(m, &mut self.defined_types)?;
+            m.grow(&mut self.defined, 1)?;
+            m.grow(&mut self.defined_types, 1)?;
             self.defined.push(f);
             self.defined_types.push(fn_bc_type);
         } else if let Some(class) = self
@@ -788,7 +788,7 @@ impl<'a> ModuleDecoder<'a> {
             .and_then(|n| intrinsics::classify(n, name, ty, &self.parts.types))
         {
             // Classified once per declaration; calls only read their immediates.
-            grow(m, &mut self.intrinsics)?;
+            m.grow(&mut self.intrinsics, 1)?;
             self.intrinsics.push((f, class));
         }
         let ptr = self.parts.types.intern(Type::Ptr { space }, m)?;
@@ -814,7 +814,7 @@ impl<'a> ModuleDecoder<'a> {
             .get(index)
             .ok_or_else(|| s.malformed(FUNCTION_BLOCK, 0))?;
         self.function_blocks = self.function_blocks.saturating_add(1);
-        grow(m, &mut self.block_bits)?;
+        m.grow(&mut self.block_bits, 1)?;
         self.block_bits.push(bit);
         let bc_types = self
             .bc_types
@@ -876,7 +876,7 @@ impl<'a> ModuleDecoder<'a> {
             self.enum_attrs.set_call(func, call, enums);
         }
         for c in decoded.marker_consts {
-            grow(m, &mut self.marker_consts)?;
+            m.grow(&mut self.marker_consts, 1)?;
             self.marker_consts.push(c);
         }
         let f = self
@@ -997,7 +997,7 @@ impl<'a> ModuleDecoder<'a> {
         for pair in ops.as_chunks::<2>().0 {
             m.tick(1)?;
             if pair.iter().any(|&w| w != 0) {
-                grow(m, &mut self.guid_values)?;
+                m.grow(&mut self.guid_values, 1)?;
                 self.guid_values.push(self.guid_entries);
             }
             self.guid_entries = self.guid_entries.saturating_add(1);
@@ -1118,7 +1118,7 @@ impl<'a> ModuleDecoder<'a> {
                         _ => None,
                     })
                     .ok_or_else(|| s.err(BitcodeError::BadValueRef))?;
-                grow(m, entries)?;
+                m.grow(entries, 1)?;
                 entries.push((func, offset));
                 Ok(())
             }
@@ -1143,7 +1143,7 @@ impl<'a> ModuleDecoder<'a> {
                 b"" => Some(SyncScope::System),
                 _ => None,
             };
-            grow(m, scopes)?;
+            m.grow(scopes, 1)?;
             scopes.push(scope);
             Ok(())
         })
@@ -1243,7 +1243,7 @@ fn unnamed_addr(v: u64) -> UnnamedAddr {
 }
 
 /// A `log2 + 1` alignment field (0 = none). `None` for an out-of-range value.
-fn align(v: u64) -> Option<Option<Align>> {
+pub(super) fn align(v: u64) -> Option<Option<Align>> {
     match v.checked_sub(1) {
         None => Some(None),
         Some(log2) => Align::from_log2(u8::try_from(log2).ok()?).map(Some),

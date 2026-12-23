@@ -21,7 +21,7 @@ use std::collections::HashMap;
 use super::codes::*;
 use super::enum_attrs::{EnumAttrs, SiteEnums};
 use super::stream::{chars, Stream};
-use super::types::{grow, BitcodeTypes};
+use super::types::BitcodeTypes;
 use crate::budget::Meter;
 use crate::error::BitcodeError;
 use crate::error::{Error, Feature};
@@ -365,13 +365,13 @@ pub(crate) fn decode_lists(
             match positions.last_mut() {
                 Some((last, existing)) if *last == idx => existing.merge(d, m)?,
                 _ => {
-                    grow(m, &mut positions)?;
+                    m.grow(&mut positions, 1)?;
                     m.charge(std::mem::size_of::<(Sym, Sym)>().saturating_mul(d.strings.len()))?;
                     positions.push((idx, d.clone()));
                 }
             }
         }
-        grow(m, lists)?;
+        m.grow(lists, 1)?;
         lists.push(AttrList { positions });
         Ok(())
     })
@@ -442,7 +442,7 @@ fn decode_group(s: &Stream<'_>, symbols: &mut Symbols, m: &mut Meter) -> Result<
                     Vec::new()
                 };
                 let pair = (symbols.intern(&key, m)?, symbols.intern(&value, m)?);
-                grow(m, &mut d.strings)?;
+                m.grow(&mut d.strings, 1)?;
                 d.strings.push(pair);
             }
             // Type attribute: [kind] or [kind, type].
