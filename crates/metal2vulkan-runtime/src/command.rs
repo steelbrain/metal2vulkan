@@ -1320,6 +1320,13 @@ impl CommandBuffer {
     /// `enqueue`: takes the command buffer's place in its queue now; the queue's later command
     /// buffers wait behind it until it is committed. A second call changes nothing.
     ///
+    /// One dropped with no commit keeps that place, as Metal keeps it (an Apple M3 Max, macOS
+    /// 27.0.1, probe `enqueued_then_released.m` in the conformance crate), where Metal's
+    /// validation layer stops the program ("MTLCommandBuffer is in an invalid status when being
+    /// destroyed"): the command buffers behind it wait until
+    /// [`CommandQueue::abandon`](crate::CommandQueue::abandon), or the device's teardown, ends
+    /// them with [`CommandBufferError::NotRun`]. It keeps nothing else, the device included.
+    ///
     /// Err: [`Refusal::Committed`]; [`Error::Quiesced`].
     pub fn enqueue(&self) -> Result<(), Error> {
         self.state().uncommitted()?;

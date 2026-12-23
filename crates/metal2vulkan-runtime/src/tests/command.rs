@@ -1,6 +1,6 @@
 //! Command queues, command buffers and events, under a device cfg on every device of the cfg's
 //! kind: states, handlers and refusals; holds per segment; the host floor; host values racing GPU
-//! signals; listeners; abandon; quiesce and its second call, with a group held for room, and with
+//! signals; listeners; abandon, behind a dropped command buffer too; quiesce and its second call, with a group held for room, and with
 //! threads waiting for a queue's place; teardown from a handler, waited for,
 //! and with work held, which holds no handle of the device; refusals of what has started; a loss; a released block kept until its last
 //! command buffer retires; a block whose last handle drops freed once its last command buffer
@@ -4684,6 +4684,100 @@ pub(crate) mod on_device {
                 "{name}: never ran"
             );
             drop((a, b, c, d, arena, f, queue, device));
+        });
+    }
+
+    /// A command buffer enqueued and dropped with no commit keeps its place in its queue and no
+    /// handle of the device: with every other handle dropped, the device is torn down.
+    #[test]
+    fn every_device_is_torn_down_after_an_enqueued_command_buffer_is_dropped() {
+        each_device(Label::CommandEnqueuedDropped, |name, _, device| {
+            let counters = device.counters();
+            let mut arena = Arena::new(&device);
+            let a = arena.buffer();
+            let queue = queue(&device);
+            let enqueued = queue.command_buffer().expect("a command buffer");
+            fill(&enqueued, &a, 1);
+            enqueued.enqueue().expect("an enqueue");
+            drop(enqueued);
+            drop((a, arena, queue, device));
+            within("the teardown", || counters.gauges() == Gauges::default());
+            println!("enqueued and dropped: {name}: the device torn down");
+        });
+    }
+
+    /// The same with a command buffer committed behind it: that one waits, as Metal's does (an
+    /// Apple M3 Max, probe `enqueued_then_released.m`), until the device's teardown ends it with
+    /// NotRun.
+    #[test]
+    fn every_device_ends_at_teardown_what_waits_behind_a_dropped_command_buffer() {
+        each_device(Label::CommandBehindDropped, |name, _, device| {
+            let counters = device.counters();
+            let mut arena = Arena::new(&device);
+            let a = arena.buffer();
+            let queue = queue(&device);
+            let enqueued = queue.command_buffer().expect("a command buffer");
+            enqueued.enqueue().expect("an enqueue");
+            let behind = queue.command_buffer().expect("a command buffer");
+            fill(&behind, &a, 2);
+            behind.commit().expect("a commit");
+            drop(enqueued);
+            thread::sleep(Duration::from_millis(50));
+            assert_eq!(
+                (behind.status(), word(&a)),
+                (CommandBufferStatus::Committed, 0),
+                "{name}: it waits behind the place"
+            );
+            drop((a, arena, queue, device));
+            finished(name, &behind);
+            assert_eq!(behind.error(), Some(CommandBufferError::NotRun), "{name}");
+            drop(behind);
+            within("the teardown", || counters.gauges() == Gauges::default());
+        });
+    }
+
+    /// Abandon after the drop: the command buffer's completed handler, which owns the last handle
+    /// of a block, goes at the program's drop and not under the work lock, which the block's
+    /// release takes. The abandon returns, what waited behind ends with NotRun, and the queue goes
+    /// on.
+    #[test]
+    fn every_device_abandons_a_place_whose_command_buffer_was_dropped() {
+        each_device(Label::CommandAbandonDropped, |name, _, device| {
+            let mut arena = Arena::new(&device);
+            let (a, b) = (arena.buffer(), arena.buffer());
+            let block = (device.take_block(MemoryClass::Shared, 1)).expect("a Shared block");
+            let queue = queue(&device);
+            let enqueued = queue.command_buffer().expect("a command buffer");
+            enqueued
+                .add_completed_handler(move |_| drop(block))
+                .expect("a completed handler");
+            enqueued.enqueue().expect("an enqueue");
+            let behind = queue.command_buffer().expect("a command buffer");
+            fill(&behind, &a, 3);
+            behind.commit().expect("a commit");
+            drop(enqueued);
+
+            let (answered, answer) = mpsc::channel();
+            let abandoned = queue.clone();
+            let abandons = thread::spawn(move || {
+                abandoned.abandon();
+                let _ = answered.send(());
+            });
+            if answer.recv_timeout(PATIENCE).is_err() {
+                // The lock it holds is one these drops take: kept, so the test ends.
+                std::mem::forget((a, b, arena, queue, device));
+                panic!("{name}: the abandon still waits");
+            }
+            abandons.join().expect("the abandoning thread");
+            finished(name, &behind);
+            assert_eq!(behind.error(), Some(CommandBufferError::NotRun), "{name}");
+
+            let after = queue.command_buffer().expect("a command buffer");
+            fill(&after, &b, 4);
+            after.commit().expect("a commit");
+            finished(name, &after);
+            assert_eq!((word(&a), word(&b)), (0, 4), "{name}: the queue goes on");
+            drop((a, b, arena, queue, device));
         });
     }
 

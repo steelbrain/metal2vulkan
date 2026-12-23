@@ -4906,7 +4906,9 @@ same colour with the larger mantissas.
   memory's coherence (Memory blocks and buffers); a segment that wrote only Private memory leaves
   the host out. No segment starts with a barrier of its own; a blit copy records its own two
   (see "Blit encoders").
-  `enqueue` takes the command buffer's place in its queue; `commit` hands it to the submit
+  `enqueue` takes the command buffer's place in its queue, which one dropped with no commit keeps,
+  as Metal keeps it, holding no handle of the device: what is behind it waits until an `abandon`
+  or the device's teardown ends it. `commit` hands a command buffer to the submit
   thread and returns. A commit ends its command buffer's commands before it takes the device's
   work lock, which it holds only to take its number in the commit order and to capture the
   ranges named of the Managed buffers its encoders name; a commit refused after that end (the

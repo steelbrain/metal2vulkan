@@ -424,17 +424,27 @@ struct Hold {
 }
 
 struct Entry {
-    cb: Arc<CbInner>,
+    /// The command buffer that took the place as it was enqueued. The program's handles alone
+    /// keep it until its commit, as it holds a handle of the device until then: one the program
+    /// dropped keeps its place, and the queue's later command buffers behind it, as Metal's does.
+    enqueued: Weak<CbInner>,
+    /// The command buffer and its pending part, once committed.
+    committed: Option<(Arc<CbInner>, Pending)>,
     /// Its place in its queue's order.
     place: u64,
-    /// None while enqueued and not committed.
-    pending: Option<Pending>,
     /// Ended before it was submitted: it retires with this error behind its queue's earlier
     /// work.
     error: Option<CommandBufferError>,
     /// Scheduled while its queue held it, not staged, for room ([`WorkState::hold`]), numbered in
     /// the order of those holds: its staging schedules it no more.
     held: Option<u64>,
+}
+
+impl Entry {
+    /// Its pending part, where it is committed.
+    fn pending(&self) -> Option<&Pending> {
+        self.committed.as_ref().map(|(_, pending)| pending)
+    }
 }
 
 /// Commands recorded into one command buffer apart from any command buffer of the guest's (zero
@@ -1290,7 +1300,7 @@ impl Work {
         let fifos = &state.fifos;
         let entries: usize = fifos.iter().map(|fifo| fifo.entries.len()).sum();
         let committed = (fifos.iter().flat_map(|fifo| &fifo.entries))
-            .filter(|entry| entry.pending.is_some())
+            .filter(|entry| entry.pending().is_some())
             .count();
         let held = fifos
             .iter()
@@ -1368,7 +1378,8 @@ impl Work {
         let place = held.or_else(|| {
             (fifo.entries.iter())
                 .find(|entry| {
-                    Arc::ptr_eq(&entry.cb, cb) && entry.pending.is_some() && entry.error.is_none()
+                    let committed = entry.committed.as_ref();
+                    committed.is_some_and(|(of, _)| Arc::ptr_eq(of, cb)) && entry.error.is_none()
                 })
                 .map(|entry| entry.place)
         });
@@ -2230,10 +2241,14 @@ impl Work {
         let Some(fifo) = state.fifos.iter_mut().find(|fifo| fifo.queue.is(queue)) else {
             return;
         };
+        let mut uncommitted = Vec::new();
         fifo.entries
-            .retain_mut(|entry| match (&entry.pending, entry.held) {
+            .retain_mut(|entry| match (&entry.committed, entry.held) {
                 (None, _) => {
-                    entry.cb.end_uncommitted(CommandBufferError::NotRun);
+                    uncommitted.extend(ended_uncommitted(
+                        &entry.enqueued,
+                        CommandBufferError::NotRun,
+                    ));
                     false
                 }
                 (Some(_), None) => {
@@ -2244,6 +2259,7 @@ impl Work {
             });
         state.dirty = true;
         drop(state);
+        drop(uncommitted);
         self.wake();
     }
 
@@ -2291,7 +2307,7 @@ impl Work {
         let waits = |pending: &Pending| pending.gpu.unbound.is_some() && pending.seq <= commits;
         let queued = (state.fifos.iter()).flat_map(|fifo| &fifo.entries);
         let staged = (state.fifos.iter()).filter_map(|fifo| fifo.group.as_ref());
-        let held = queued.filter_map(|entry| entry.pending.as_ref()).any(waits)
+        let held = queued.filter_map(Entry::pending).any(waits)
             || (staged.flat_map(|group| &group.finished)).any(|(_, pending, _)| waits(pending));
         // The values rise along the list: the last of them that carried one is the highest.
         (!held).then(|| {
@@ -2576,15 +2592,15 @@ impl WorkState {
         &mut self.fifos[index]
     }
 
-    /// Takes `cb`'s place at its queue's end.
-    fn push(&mut self, cb: &Arc<CbInner>) -> &mut Entry {
+    /// Takes the place at `queue`'s end.
+    fn push(&mut self, queue: &Arc<QueueInner>, enqueued: Weak<CbInner>) -> &mut Entry {
         self.next_place += 1;
         let place = self.next_place;
-        let entries = &mut self.fifo(&cb.queue).entries;
+        let entries = &mut self.fifo(queue).entries;
         entries.push_back(Entry {
-            cb: Arc::clone(cb),
+            enqueued,
+            committed: None,
             place,
-            pending: None,
             error: None,
             held: None,
         });
@@ -2593,7 +2609,7 @@ impl WorkState {
 
     /// Takes `cb`'s place in its queue's FIFO.
     pub(crate) fn enqueue(&mut self, cb: &Arc<CbInner>) {
-        self.push(cb);
+        self.push(&cb.queue, Arc::downgrade(cb));
     }
 
     /// Hands `cb` to the submit thread: at its place where it was enqueued, else at its queue's
@@ -2610,18 +2626,18 @@ impl WorkState {
         let fifo = self.fifo(&cb.queue);
         pending.since.spent = fifo.spent.with(&thread);
         let mut entries = fifo.entries.iter_mut();
-        let enqueued = entries.find(|entry| Arc::ptr_eq(&entry.cb, cb) && entry.pending.is_none());
+        let enqueued = entries.find(|entry| std::ptr::eq(entry.enqueued.as_ptr(), Arc::as_ptr(cb)));
         let entry = match enqueued {
             Some(entry) => {
                 // Those committed behind it have waited for this commit.
-                for behind in entries.filter_map(|entry| entry.pending.as_mut()) {
+                for (_, behind) in entries.filter_map(|entry| entry.committed.as_mut()) {
                     behind.since.behind = pending.committed.saturating_sub(behind.committed);
                 }
                 entry
             }
-            None => self.push(cb),
+            None => self.push(&cb.queue, Weak::new()),
         };
-        entry.pending = Some(pending);
+        entry.committed = Some((Arc::clone(cb), pending));
         entry.error = error;
     }
 
@@ -2632,7 +2648,7 @@ impl WorkState {
     fn count_unsubmitted(&self, counters: &Counters) {
         let committed = (self.fifos.iter())
             .flat_map(|fifo| fifo.entries.iter().map(move |entry| (fifo, entry)))
-            .filter_map(|(fifo, entry)| entry.pending.as_ref().map(|pending| (fifo, pending)));
+            .filter_map(|(fifo, entry)| entry.pending().map(|pending| (fifo, pending)));
         let (count, oldest) = committed.fold((0, None), |(count, oldest), (fifo, pending)| {
             let oldest = (oldest)
                 .filter(|(_, first): &(&Fifo, &Pending)| first.committed <= pending.committed)
@@ -2653,8 +2669,8 @@ impl WorkState {
         let mut since = pending.since;
         // An entry not committed ahead of it is met before it is.
         let first = (fifo.entries.iter())
-            .find(|entry| (entry.pending.as_ref()).is_none_or(|own| own.seq == pending.seq));
-        if first.is_some_and(|entry| entry.pending.is_none()) {
+            .find(|entry| (entry.pending()).is_none_or(|own| own.seq == pending.seq));
+        if first.is_some_and(|entry| entry.pending().is_none()) {
             since.behind = wait;
         }
         let mut spent = fifo.spent.with(&self.spent);
@@ -2669,7 +2685,7 @@ impl WorkState {
                     .any(|(signalled, at)| Arc::ptr_eq(signalled, event) && at >= value)
             };
             let signaller = (self.fifos.iter().flat_map(|fifo| &fifo.entries))
-                .filter_map(|entry| entry.pending.as_ref())
+                .filter_map(Entry::pending)
                 .filter(signals)
                 .map(|pending| pending.committed)
                 .min();
@@ -2692,7 +2708,7 @@ impl WorkState {
     fn mark_holds(&mut self, now: u64) {
         for fifo in &mut self.fifos {
             let Some(Entry {
-                pending: Some(pending),
+                committed: Some((_, pending)),
                 error: None,
                 ..
             }) = fifo.entries.front()
@@ -2733,7 +2749,7 @@ impl WorkState {
                 false => fifo.entries.front(),
             };
             let Some(Entry {
-                pending: Some(pending),
+                committed: Some((_, pending)),
                 error,
                 ..
             }) = entry
@@ -2766,7 +2782,7 @@ impl WorkState {
         let Some(head) = fifo.entries.front() else {
             return false;
         };
-        let (Some(pending), None) = (&head.pending, head.error) else {
+        let (Some(pending), None) = (head.pending(), head.error) else {
             return false;
         };
         let empty = pending.gpu.is_empty() && !self.changes.captured.waits_for(pending.seq);
@@ -2800,7 +2816,7 @@ impl WorkState {
         let Some(entry) = fifo.entries.iter_mut().find(|entry| entry.held.is_none()) else {
             return;
         };
-        let Some(pending) = entry.pending.as_mut() else {
+        let Some((cb, pending)) = &mut entry.committed else {
             return;
         };
         let empty = pending.gpu.is_empty() && !captured.waits_for(pending.seq);
@@ -2809,7 +2825,7 @@ impl WorkState {
             return;
         }
         let spent = (&fifo.spent, &self.spent);
-        joined.extend(Joined::scheduled(&entry.cb, pending, now, spent));
+        joined.extend(Joined::scheduled(cb, pending, now, spent));
         self.holds += 1;
         entry.held = Some(self.holds);
         counters.held_for_room();
@@ -2821,7 +2837,7 @@ impl WorkState {
     /// is, its group held's first, where that group holds one, finished or its queue's head.
     fn updater_held(&self, index: usize) -> Option<(usize, u64)> {
         let head = self.fifos[index].entries.front()?;
-        let waiter = &head.pending.as_ref()?.gpu.fences;
+        let waiter = &head.pending()?.gpu.fences;
         if !waiter.waits() {
             return None;
         }
@@ -2831,7 +2847,7 @@ impl WorkState {
         others.find_map(|(other, fifo)| {
             let held = (fifo.entries.iter())
                 .map_while(|entry| entry.held.filter(|&at| at < before).map(|_| entry))
-                .filter(|entry| entry.pending.as_ref().is_some_and(updates))
+                .filter(|entry| entry.pending().is_some_and(updates))
                 .last()
                 .map(|entry| entry.place);
             let grouped = (fifo.group.as_ref()).filter(|group| {
@@ -2901,7 +2917,7 @@ impl WorkState {
         let Some(entry) = fifo.entries.front_mut() else {
             return Step::Idle;
         };
-        let Some(pending) = entry.pending.as_mut() else {
+        let Some((cb, pending)) = &mut entry.committed else {
             return Step::Idle;
         };
         // A command buffer with nothing for the GPU takes no submission: it is scheduled now, and
@@ -2909,8 +2925,7 @@ impl WorkState {
         // as one with commands does, so the copy-in is its submission and it completes after it.
         if pending.gpu.is_empty() && !self.changes.captured.waits_for(pending.seq) {
             if let Some(Entry {
-                cb,
-                pending: Some(mut pending),
+                committed: Some((cb, mut pending)),
                 ..
             }) = fifo.entries.pop_front()
             {
@@ -3033,7 +3048,7 @@ impl WorkState {
         let mut staged = stage(segment, (seq, pending.committed), &mut group.watch);
         if !segment.binary_waits.is_empty() {
             let waits = segment.binary_waits.iter().map(|&(wait, _)| wait).collect();
-            staged.binary_waits = Some((Arc::clone(&entry.cb), waits));
+            staged.binary_waits = Some((Arc::clone(cb), waits));
         }
         let at = (pending.seq, pending.next);
         if let Some(hold) = (fifo.held_since).take_if(|hold| hold.at == at) {
@@ -3062,8 +3077,7 @@ impl WorkState {
             };
         }
         let Some(Entry {
-            cb,
-            pending: Some(mut pending),
+            committed: Some((cb, mut pending)),
             held,
             ..
         }) = fifo.entries.pop_front()
@@ -3107,7 +3121,7 @@ impl WorkState {
         let (Some(group), Some(head)) = (&fifo.group, fifo.entries.front()) else {
             return false;
         };
-        let (Some(pending), None) = (&head.pending, head.error) else {
+        let (Some(pending), None) = (head.pending(), head.error) else {
             return false;
         };
         pending.next == 0
@@ -3142,8 +3156,7 @@ impl WorkState {
         // the group goes, not as it joined: the first submission on the device's one `VkQueue` that reads the texture, of
         // whichever queue, makes the copy (`crate::over::ManagedOvers`).
         let partial = batch.partial;
-        let head =
-            (fifo.entries.front().filter(|_| partial)).and_then(|entry| entry.pending.as_ref());
+        let head = fifo.head().filter(|_| partial);
         // One the command buffer first writes whole takes none, its own copy back to come, where
         // the batch holds the command buffer whole. Where another submission carries a segment of
         // it, it still takes it: the write may be in a later one, behind another queue's read, or
@@ -3248,7 +3261,7 @@ impl WorkState {
         }
         if batch.partial {
             if let Some(Entry {
-                pending: Some(pending),
+                committed: Some((_, pending)),
                 ..
             }) = fifo.entries.front_mut()
             {
@@ -3267,8 +3280,7 @@ impl WorkState {
             .extend((batch.finished.iter()).map(|(_, pending, _)| (pending.seq, pending.value)));
         // The head whose later segments are still to go is the group's last. It may end before they
         // do (`Work::abandon`), and is known here alone from then on.
-        let head =
-            (fifo.entries.front().filter(|_| partial)).and_then(|entry| entry.pending.as_ref());
+        let head = fifo.head().filter(|_| partial);
         (self.carried).extend(
             (batch.finished.iter())
                 .map(|(_, pending, _)| pending)
@@ -3300,7 +3312,7 @@ impl WorkState {
             let Some(entry) = fifo.entries.front_mut() else {
                 continue;
             };
-            let named = (entry.pending.as_ref()).is_some_and(|p| withdrawn.contains(&p.seq));
+            let named = entry.pending().is_some_and(|p| withdrawn.contains(&p.seq));
             if named && entry.error.is_none() {
                 entry.error = Some(CommandBufferError::OutOfMemory);
                 core.counters.count(Metric::CommandBuffersOutOfMemory);
@@ -3359,7 +3371,7 @@ impl Batch {
 impl Fifo {
     /// Its head's pending part, where its head is committed.
     fn head(&self) -> Option<&Pending> {
-        (self.entries.front()).and_then(|entry| entry.pending.as_ref())
+        self.entries.front().and_then(Entry::pending)
     }
 
     /// Whether it holds a group that goes now: at teardown (`stop`), where a host wait is to come
@@ -3385,19 +3397,18 @@ impl Fifo {
 
     /// Ends `entry` with `error` (its own, where it has one): behind the group held, which it
     /// joins to retire with; else once the queue's submissions in flight and the command buffers
-    /// it ended before complete, at once where none is. One not committed ends at its commit.
+    /// it ended before complete, at once where none is. One not committed is no head that goes
+    /// ([`WorkState::next_ready`]).
     fn end(&mut self, entry: Entry, error: CommandBufferError, ended: &mut Vec<Ended>) {
         let Entry {
-            cb,
-            pending,
+            committed: Some((cb, pending)),
             error: own,
             ..
-        } = entry;
-        let error = own.unwrap_or(error);
-        let Some(pending) = pending else {
-            cb.end_uncommitted(error);
+        } = entry
+        else {
             return;
         };
+        let error = own.unwrap_or(error);
         if let Some(group) = &mut self.group {
             // The head whose segments the group holds is ended now, if it was the head.
             group.partial = false;
@@ -3505,9 +3516,14 @@ pub(crate) fn stage(
 
 /// Ends what the submit thread holds of a queue as it stops or at a loss, each behind the queue's
 /// submissions in flight, so a queue's command buffers complete in their order: those of the group
-/// held, then its entries, a committed one now and one not yet committed at its commit. `error`
-/// answers for each without its own, with its pending part where it is committed.
-fn end(fifo: Fifo, error: impl Fn(Option<&Pending>) -> CommandBufferError) -> Vec<Ended> {
+/// held, then its entries, a committed one now and one not yet committed at its commit, which goes to
+/// `uncommitted` ([`ended_uncommitted`]). `error` answers for each without its own, with its pending
+/// part where it is committed.
+fn end(
+    fifo: Fifo,
+    error: impl Fn(Option<&Pending>) -> CommandBufferError,
+    uncommitted: &mut Vec<Arc<CbInner>>,
+) -> Vec<Ended> {
     let last = (fifo.in_flight.back()).map_or(0, |&(value, _)| value);
     let behind = |mut pending: Pending| {
         pending.value = pending.value.max(last).max(fifo.behind);
@@ -3526,20 +3542,23 @@ fn end(fifo: Fifo, error: impl Fn(Option<&Pending>) -> CommandBufferError) -> Ve
             ended.push((cb, behind(pending), Some(error)));
         }
     }
-    for Entry {
-        cb,
-        pending,
-        error: own,
-        ..
-    } in fifo.entries
-    {
-        let error = own.unwrap_or_else(|| error(pending.as_ref()));
-        match pending {
-            Some(pending) => ended.push((cb, behind(pending), Some(error))),
-            None => cb.end_uncommitted(error),
+    for entry in fifo.entries {
+        let error = entry.error.unwrap_or_else(|| error(entry.pending()));
+        match entry.committed {
+            Some((cb, pending)) => ended.push((cb, behind(pending), Some(error))),
+            None => uncommitted.extend(ended_uncommitted(&entry.enqueued, error)),
         }
     }
     ended
+}
+
+/// Has an enqueued command buffer's commit end it with `error`, where the program still has it.
+/// The reference answered may be its last by then, and what it holds may take any lock as it goes,
+/// the program's handlers among it: the caller drops it once the work lock is free.
+fn ended_uncommitted(cb: &Weak<CbInner>, error: CommandBufferError) -> Option<Arc<CbInner>> {
+    let cb = cb.upgrade()?;
+    cb.end_uncommitted(error);
+    Some(cb)
 }
 
 /// The submit thread, until it is stopped.
@@ -3559,14 +3578,16 @@ pub(crate) fn run(core: Arc<Core>) {
             };
             // A group held never reached the GPU: its command buffers end as in flight only where
             // an earlier segment of theirs did.
+            let mut uncommitted = Vec::new();
             let ended: Vec<Ended> = (state.fifos.drain(..))
-                .flat_map(|fifo| end(fifo, error))
+                .flat_map(|fifo| end(fifo, error, &mut uncommitted))
                 .collect();
             state.count_unsubmitted(&core.counters);
             // Nothing more runs: the textures awaiting their home layout need none.
             let uploads = state.drop_uploads(&core);
             state.ended = true;
             drop(state);
+            drop(uncommitted);
             for upload in uploads {
                 upload.retire(&core);
             }
@@ -3582,8 +3603,9 @@ pub(crate) fn run(core: Arc<Core>) {
             }
         }
         if stop && state.flush == 0 {
+            let mut uncommitted = Vec::new();
             let ended: Vec<Ended> = (state.fifos.drain(..))
-                .flat_map(|fifo| end(fifo, |_| CommandBufferError::NotRun))
+                .flat_map(|fifo| end(fifo, |_| CommandBufferError::NotRun, &mut uncommitted))
                 .collect();
             state.count_unsubmitted(&core.counters);
             let uploads = state.drop_uploads(&core);
@@ -3591,6 +3613,7 @@ pub(crate) fn run(core: Arc<Core>) {
             // The copy-ins not taken hold device copies, which hold the core.
             let captured = state.changes.clear();
             drop(state);
+            drop(uncommitted);
             for upload in uploads {
                 upload.retire(&core);
             }
