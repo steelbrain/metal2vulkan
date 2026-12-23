@@ -3555,6 +3555,81 @@ pub(crate) mod on_device {
         });
     }
 
+    /// A command buffer that signals an event and then waits for the answer to that signal goes
+    /// once its queue has room, with nothing more committed and no host wait for it: queue A, its
+    /// expected run `run` (`None` on a new queue, whose run is not known), has `ahead` submissions
+    /// behind the gate, all it has room for, and holds no group, as it commits a fill, the signal of
+    /// an event's 1, a wait for another event's 1 and a fill. The answer comes from queue B's
+    /// command buffer, committed before the gate opens, where `by_queue`, else from a listener of
+    /// the first event. The submit thread has taken all of it in before the gate opens, so what
+    /// wakes it is a completion of A's alone.
+    fn answered(label: Label, (run, ahead): (Option<u64>, usize), by_queue: bool) {
+        each_device(label, |name, _, device| {
+            let mut arena = Arena::new(&device);
+            let buffer = arena.buffer();
+            let (asks, answers) = (shared_event(&device), shared_event(&device));
+            let (a, b) = (queue(&device), queue(&device));
+            let asking = a.command_buffer().expect("a command buffer");
+            if let Some(run) = run {
+                asking.queue().set_run_for_test(run);
+            }
+            let mut busy = Busy::new(&device);
+            for _ in 0..ahead {
+                busy.commit(name, &a);
+            }
+            let work = &device.core().work;
+            within("the submissions ahead", || {
+                work.in_flight(asking.queue()) == (ahead, false)
+            });
+            fill(&asking, &buffer, 1);
+            (asking.encode_signal_event(asks.as_event(), 1)).expect("an event's signal");
+            (asking.encode_wait_for_event(answers.as_event(), 1)).expect("an event's wait");
+            fill(&asking, &buffer, 2);
+            let completed = Arc::new(AtomicBool::new(false));
+            let completes = Arc::clone(&completed);
+            (asking.add_completed_handler(move |_| completes.store(true, Ordering::SeqCst)))
+                .expect("a handler");
+            asking.commit().expect("a commit");
+            if by_queue {
+                let answering = b.command_buffer().expect("a command buffer");
+                (answering.encode_wait_for_event(asks.as_event(), 1)).expect("a wait");
+                (answering.encode_signal_event(answers.as_event(), 1)).expect("a signal");
+                answering.commit().expect("a commit");
+            } else {
+                (asks.notify_listener(1, move |_| answers.set_signaled_value(1)))
+                    .expect("a listener");
+            }
+            within("the submit thread to take the commits in", || {
+                work.taken_in()
+            });
+            assert_eq!(asking.status(), CommandBufferStatus::Committed, "{name}");
+            busy.open();
+            within("the command buffer whose wait follows its signal", || {
+                completed.load(Ordering::SeqCst)
+            });
+            finished(name, &asking);
+            assert_eq!(asking.error(), None, "{name}");
+        });
+    }
+
+    /// The third command buffer of a new queue, the answer a listener's.
+    #[test]
+    fn every_device_goes_on_for_room_with_a_wait_a_listener_of_its_own_signal_answers() {
+        answered(Label::CommandRoomAnswered, (None, 2), false);
+    }
+
+    /// The third command buffer of a new queue, the answer another queue's.
+    #[test]
+    fn every_device_goes_on_for_room_with_a_wait_another_queue_answers_to_its_own_signal() {
+        answered(Label::CommandRoomAnsweredByQueue, (None, 2), true);
+    }
+
+    /// The fourth of a queue whose short runs give it room for three.
+    #[test]
+    fn every_device_goes_on_for_room_behind_three_submissions_with_a_wait_its_signal_answers() {
+        answered(Label::CommandRoomAnsweredThree, (Some(BODY_RUN), 3), false);
+    }
+
     /// A commit's wait for the submission lock is counted: one made while another thread holds
     /// the lock counts at least the time from the start of its count to the lock's release, here
     /// 20 ms or more. No clock of the test's bounds it from above.

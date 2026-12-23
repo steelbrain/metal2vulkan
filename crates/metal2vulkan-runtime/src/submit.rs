@@ -1253,6 +1253,13 @@ impl Work {
         *lock(&self.held_back) = Some((semaphore, value));
     }
 
+    /// For the device tests: whether the submit thread took in every change made so far: a pass
+    /// that began after the last of them ended, or gave the lock up.
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    pub(crate) fn taken_in(&self) -> bool {
+        !self.lock().dirty
+    }
+
     /// For the device tests: each command buffer of a group as the group went, its place in the
     /// commit order and the progress value it retires at, in the order given: one value for a
     /// group that goes as one submission, a value of each member's own where it goes member by
