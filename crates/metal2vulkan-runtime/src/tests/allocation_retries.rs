@@ -1,7 +1,7 @@
 //! An allocation of the pool that fails for want of memory, under a device cfg on every device of
-//! the cfg's kind, through the tests' stand-ins: `Core::fail_private` fails the Private type out
-//! of device memory, `Core::fail_shared` the Shared type out of host memory, and
-//! `Core::allocation_cap` holds the device to a count of live allocations, each before the driver
+//! the cfg's kind, through the tests' stand-ins: `Stands::fail_private` fails the Private type out
+//! of device memory, `Stands::fail_shared` the Shared type out of host memory, and
+//! `Stands::allocation_cap` holds the device to a count of live allocations, each before the driver
 //! is called. The pool frees its idle allocations whose work completed, at once, and the
 //! allocation is made in its first type once more where that free gave memory back. Each take in
 //! (a) to (e) is longer than a unit, so it makes an allocation of its own on the test's thread
@@ -155,10 +155,10 @@ fn a_private_allocation_out_of_memory_frees_an_idle_one_and_goes_on_its_retry() 
         // The idle clock held: the idle allocation stays idle until the take, however late.
         let allocation = idle(name, &device, MemoryClass::Private, 2 * unit);
         let before = device.counters().metrics();
-        core.fail_private.store(1, Relaxed);
+        core.stands.fail_private.store(1, Relaxed);
         let taken = device.take_block(MemoryClass::Private, 3 * unit);
         assert_eq!(
-            core.fail_private.load(Relaxed),
+            core.stands.fail_private.load(Relaxed),
             0,
             "{name}: the first call failed"
         );
@@ -201,10 +201,10 @@ fn an_allocation_out_of_memory_with_nothing_idle_spills_or_fails_as_before() {
         // The makes ahead of need held: the takes alone meet the stand-ins.
         let _stocked = stocked(core);
         let before = device.counters().metrics();
-        core.fail_shared.store(1, Relaxed);
+        core.stands.fail_shared.store(1, Relaxed);
         let shared = device.take_block(MemoryClass::Shared, 2 * MemoryClass::Shared.block_len());
         assert_eq!(
-            core.fail_shared.load(Relaxed),
+            core.stands.fail_shared.load(Relaxed),
             0,
             "{name}: the Shared call failed"
         );
@@ -213,10 +213,10 @@ fn an_allocation_out_of_memory_with_nothing_idle_spills_or_fails_as_before() {
             Err(error) => panic!("{name}: the Shared take: {error}"),
             Ok(_) => panic!("{name}: the Shared take went"),
         }
-        core.fail_private.store(1, Relaxed);
+        core.stands.fail_private.store(1, Relaxed);
         let private = device.take_block(MemoryClass::Private, 2 * MemoryClass::Private.block_len());
         assert_eq!(
-            core.fail_private.load(Relaxed),
+            core.stands.fail_private.load(Relaxed),
             0,
             "{name}: the Private call failed"
         );
@@ -267,10 +267,10 @@ fn a_shared_allocation_out_of_memory_frees_an_idle_one_and_goes_on_its_retry() {
             age / 1000
         );
         let before = device.counters().metrics();
-        core.fail_shared.store(1, Relaxed);
+        core.stands.fail_shared.store(1, Relaxed);
         let taken = device.take_block(MemoryClass::Shared, 3 * unit);
         assert_eq!(
-            core.fail_shared.load(Relaxed),
+            core.stands.fail_shared.load(Relaxed),
             0,
             "{name}: the first call failed"
         );
@@ -313,7 +313,7 @@ fn a_fill_past_capacity_ends_in_the_allocations_error() {
         idle(name, &device, MemoryClass::Shared, 4 * unit);
         let fit = idle(name, &device, MemoryClass::Shared, 2 * unit);
         let before = device.counters().metrics();
-        core.fail_shared.store(u32::MAX, Relaxed);
+        core.stands.fail_shared.store(u32::MAX, Relaxed);
         let mut taken = Vec::new();
         let ended = loop {
             assert!(taken.len() < 4, "{name}: the fill never ended");
@@ -322,7 +322,7 @@ fn a_fill_past_capacity_ends_in_the_allocations_error() {
                 Err(error) => break error,
             }
         };
-        core.fail_shared.store(0, Relaxed);
+        core.stands.fail_shared.store(0, Relaxed);
         assert!(
             shared_error(&ended),
             "{name}: the fill ended in the allocation's error: {ended}"
@@ -367,7 +367,7 @@ fn an_allocation_at_the_device_s_count_goes_once_an_idle_one_is_freed() {
         // The idle clock held: the idle allocation stays idle until the take, however late.
         let allocation = idle(name, &device, MemoryClass::Private, 2 * unit);
         let before = device.counters().metrics();
-        core.allocation_cap.store(live(), Relaxed);
+        core.stands.allocation_cap.store(live(), Relaxed);
         let taken = device.take_block(MemoryClass::Private, 3 * unit);
         let block = taken.unwrap_or_else(|error| {
             let met = met(&device, &before, MemoryClass::Private, allocation);
@@ -391,7 +391,7 @@ fn an_allocation_at_the_device_s_count_goes_once_an_idle_one_is_freed() {
 
         let before = device.counters().metrics();
         let cap = live();
-        core.allocation_cap.store(cap, Relaxed);
+        core.stands.allocation_cap.store(cap, Relaxed);
         match device.take_block(MemoryClass::Private, 4 * unit) {
             Err(Error::Limit(Limit::MemoryAllocations { max })) => {
                 assert_eq!(max, cap, "{name}: the count named");
@@ -399,7 +399,7 @@ fn an_allocation_at_the_device_s_count_goes_once_an_idle_one_is_freed() {
             Err(error) => panic!("{name}: the take at the count, none idle: {error}"),
             Ok(_) => panic!("{name}: the take at the count, none idle, went"),
         }
-        core.allocation_cap.store(0, Relaxed);
+        core.stands.allocation_cap.store(0, Relaxed);
         assert_eq!(
             counted(&device, &before),
             (0, 0, 0),
@@ -430,7 +430,7 @@ fn the_block_maker_s_make_out_of_memory_frees_an_idle_one_in_its_own_pass() {
         // however late.
         let allocation = idle(name, &device, MemoryClass::Private, 2 * unit);
         let before = device.counters().metrics();
-        core.fail_private.store(1, Relaxed);
+        core.stands.fail_private.store(1, Relaxed);
         let taken = device.take_block(MemoryClass::Private, unit);
         let block = taken.unwrap_or_else(|error| panic!("{name}: the unit's take: {error}"));
         within("the block-maker thread's unit made", || {
@@ -438,7 +438,7 @@ fn the_block_maker_s_make_out_of_memory_frees_an_idle_one_in_its_own_pass() {
         });
         let after = device.counters().metrics();
         assert_eq!(
-            core.fail_private.load(Relaxed),
+            core.stands.fail_private.load(Relaxed),
             0,
             "{name}: the block-maker thread's first call failed"
         );
@@ -512,11 +512,11 @@ fn a_shared_allocation_out_of_memory_goes_on_its_retry_while_the_block_maker_is_
         let allocation = idle(name, &device, MemoryClass::Shared, 2 * unit);
         let before = device.counters().metrics();
         let frees = HeldFrees::new(&core.submit_calls);
-        core.fail_shared.store(1, Relaxed);
+        core.stands.fail_shared.store(1, Relaxed);
         let taken = device.take_block(MemoryClass::Shared, 3 * unit);
         drop(frees);
         assert_eq!(
-            core.fail_shared.load(Relaxed),
+            core.stands.fail_shared.load(Relaxed),
             0,
             "{name}: the first call failed"
         );
@@ -640,7 +640,7 @@ fn a_shared_allocation_out_of_memory_waits_for_a_free_in_flight_and_goes_on_its_
                 );
                 drop(frees);
             });
-            core.fail_shared.store(1, Relaxed);
+            core.stands.fail_shared.store(1, Relaxed);
             let taken = device.take_block(MemoryClass::Shared, 3 * unit);
             returned.store(true, SeqCst);
             letgo.join().expect("the free let go");
@@ -649,7 +649,7 @@ fn a_shared_allocation_out_of_memory_waits_for_a_free_in_flight_and_goes_on_its_
                 "{name}: the block-maker thread's answer"
             );
             assert_eq!(
-                core.fail_shared.load(Relaxed),
+                core.stands.fail_shared.load(Relaxed),
                 0,
                 "{name}: the first call failed"
             );
@@ -739,12 +739,12 @@ fn a_shared_allocation_out_of_memory_waits_for_a_given_back_free_in_flight() {
                     );
                     drop(frees);
                 });
-                core.fail_shared.store(1, Relaxed);
+                core.stands.fail_shared.store(1, Relaxed);
                 let taken = device.take_block(MemoryClass::Shared, 3 * unit);
                 returned.store(true, SeqCst);
                 letgo.join().expect("the free let go");
                 assert_eq!(
-                    core.fail_shared.load(Relaxed),
+                    core.stands.fail_shared.load(Relaxed),
                     0,
                     "{name}: the first call failed"
                 );
@@ -799,7 +799,7 @@ fn a_shared_allocation_out_of_memory_retries_after_a_free_ended_before_its_pass(
             within("the block-maker thread's free in flight", || {
                 core.submit_calls.freeing() && !holds(&device, MemoryClass::Shared, allocation)
             });
-            core.fail_shared.store(1, Relaxed);
+            core.stands.fail_shared.store(1, Relaxed);
             let take = scope.spawn(|| device.take_block(MemoryClass::Shared, 3 * unit));
             (at_gate.recv_timeout(PATIENCE))
                 .unwrap_or_else(|_| panic!("{name}: the take at the gate after its failure"));
@@ -812,7 +812,7 @@ fn a_shared_allocation_out_of_memory_retries_after_a_free_ended_before_its_pass(
             drop(go);
             let taken = take.join().expect("the take");
             assert_eq!(
-                core.fail_shared.load(Relaxed),
+                core.stands.fail_shared.load(Relaxed),
                 0,
                 "{name}: the first call failed"
             );

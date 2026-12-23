@@ -1228,7 +1228,8 @@ declare void @air.write_texture_2d.v4f32(ptr addrspace(1), <2 x i32>, <4 x float
                 // The device's own answer over each memory, which the stand-in's follows.
                 let mut own = Vec::new();
                 for refused in [false, true] {
-                    (device.core().extended_linear_refused).store(refused, Ordering::Relaxed);
+                    (device.core().stands.extended_linear_refused)
+                        .store(refused, Ordering::Relaxed);
                     let arm = match refused {
                         false => "its own query",
                         true => "a linear query that refuses the extended image",
@@ -1291,7 +1292,7 @@ declare void @air.write_texture_2d.v4f32(ptr addrspace(1), <2 x i32>, <4 x float
                     }
                 }
             }
-            (device.core().extended_linear_refused).store(false, Ordering::Relaxed);
+            (device.core().stands.extended_linear_refused).store(false, Ordering::Relaxed);
             drop(memories);
             drop(shared);
             if let Some(host) = host {
@@ -1320,9 +1321,9 @@ declare void @air.write_texture_2d.v4f32(ptr addrspace(1), <2 x i32>, <4 x float
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             let shared = (device.new_buffer(block.id, 0, len, None))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
-            (device.core().extended_linear_refused).store(true, Ordering::Relaxed);
+            (device.core().stands.extended_linear_refused).store(true, Ordering::Relaxed);
             let answer = shared.texture_copy_cause(&read, 0, pitch);
-            (device.core().extended_linear_refused).store(false, Ordering::Relaxed);
+            (device.core().stands.extended_linear_refused).store(false, Ordering::Relaxed);
             let answer = answer.unwrap_or_else(|error| panic!("{name}: {error}"));
             assert_eq!(answer, None, "{name}: read through its views, in place");
             println!("view storage kept: {name}: read through its views, in place");
@@ -1385,7 +1386,7 @@ declare void @air.write_texture_2d.v4f32(ptr addrspace(1), <2 x i32>, <4 x float
                     );
                     continue;
                 }
-                (device.core().extended_linear_refused).store(true, Ordering::Relaxed);
+                (device.core().stands.extended_linear_refused).store(true, Ordering::Relaxed);
                 let mut memories = vec![("a Shared block", &shared, OverCause::ViewStorage)];
                 if let Some(host) = &host {
                     let cause = match device.has_unified_memory() {
@@ -1424,7 +1425,7 @@ declare void @air.write_texture_2d.v4f32(ptr addrspace(1), <2 x i32>, <4 x float
                     assert_eq!(still(), before, "{label}: no texture made, no copy counted");
                     println!("view storage in place: {label}: refused, {cause:?}");
                 }
-                (device.core().extended_linear_refused).store(false, Ordering::Relaxed);
+                (device.core().stands.extended_linear_refused).store(false, Ordering::Relaxed);
             }
             drop((kept, shared));
             if let Some(host) = host {

@@ -334,7 +334,7 @@ mod on_device {
             let queue = device.new_command_queue(4).expect("a queue");
             let core = device.core();
             for (what, fails, value) in [("failed", true, 0x31_u8), ("completed", false, 0x32)] {
-                lock(&core.stamped).clear();
+                lock(&core.stands.stamped).clear();
                 let command_buffer = queue.command_buffer().expect("a command buffer");
                 let mut blit = (command_buffer.blit_command_encoder())
                     .unwrap_or_else(|error| panic!("{name}: {error}"));
@@ -353,7 +353,7 @@ mod on_device {
                 let before = host_time();
                 ended(name, what, &command_buffer, fails);
                 let handled = lock(&handled).expect("its completed handler ran");
-                let stamped = lock(&core.stamped).clone();
+                let stamped = lock(&core.stands.stamped).clone();
                 let [pair] = stamped.as_slice() else {
                     panic!("{name}: {what}: its one pair of timestamps read: {stamped:?}");
                 };
@@ -411,7 +411,7 @@ mod on_device {
                 .unwrap_or_else(|error| panic!("{name}: the fill: {error}"));
             blit.end_encoding();
             ended(name, "the one before it", &first, false);
-            lock(&core.stamped).clear();
+            lock(&core.stands.stamped).clear();
             let before = device.counters().metrics().submissions;
             let failed = queue.command_buffer().expect("a command buffer");
             let mut blit =
@@ -422,7 +422,7 @@ mod on_device {
             ended(name, "the failed one", &failed, true);
             let submissions = device.counters().metrics().submissions - before;
             assert_eq!(submissions, 0, "{name}: it took no submission");
-            let stamped = lock(&core.stamped).clone();
+            let stamped = lock(&core.stands.stamped).clone();
             assert!(
                 stamped.is_empty(),
                 "{name}: it had no timestamp read: {stamped:?}"
@@ -801,7 +801,8 @@ define <{ <4 x i32> }> @fold_c4(<4 x i32> noundef %0) local_unnamed_addr {
 
         let check_device = |name: &str, device: Device| {
             let core = device.core();
-            core.simulate_lazily_allocated
+            core.stands
+                .simulate_lazily_allocated
                 .store(true, Ordering::Relaxed);
             device.grant_indices(IndexClass::Texture, 4096, 6).unwrap();
             let output = readable(&device, format, 1, 4096);
@@ -899,9 +900,13 @@ define <{ <4 x i32> }> @fold_c4(<4 x i32> noundef %0) local_unnamed_addr {
                 let unit = MemoryClass::Private.block_len();
                 let allocation = idle(name, &device, MemoryClass::Private, 2 * unit);
                 let before = device.counters().metrics();
-                core.fail_private.store(2, Ordering::Relaxed);
+                core.stands.fail_private.store(2, Ordering::Relaxed);
                 let pooled = device.new_texture(&td, Some(4101)).unwrap();
-                assert_eq!(core.fail_private.swap(0, Ordering::Relaxed), 0, "{name}");
+                assert_eq!(
+                    core.stands.fail_private.swap(0, Ordering::Relaxed),
+                    0,
+                    "{name}"
+                );
                 assert!(
                     !holds(&device, MemoryClass::Private, allocation),
                     "{name}: the idle allocation freed"
@@ -936,7 +941,9 @@ define <{ <4 x i32> }> @fold_c4(<4 x i32> noundef %0) local_unnamed_addr {
             assert_eq!(read(&output, 16), expected, "{name}: slot 4 dropped handle");
 
             if !core.feedback_loop {
-                core.linear_inputs_refused.store(true, Ordering::Relaxed);
+                core.stands
+                    .linear_inputs_refused
+                    .store(true, Ordering::Relaxed);
                 let align = device.minimum_linear_texture_alignment(format).unwrap();
                 let pitch = (u64::from(SIDE) * 16).next_multiple_of(align.max(1));
                 let (at, bytes) = (65_536, u64::from(SIDE) * pitch + 65_536);

@@ -783,7 +783,8 @@ mod on_device {
                 println!("two_plane_read_home: {name}: no attachment feedback loop, nothing run");
                 return;
             }
-            (device.core().plane_loop_refused).store(true, std::sync::atomic::Ordering::Relaxed);
+            (device.core().stands.plane_loop_refused)
+                .store(true, std::sync::atomic::Ordering::Relaxed);
             let _textures = (device.grant_indices(IndexClass::Texture, 1, 1))
                 .unwrap_or_else(|e| panic!("{name}: {e}"));
             let state = state(name, &device, &d);

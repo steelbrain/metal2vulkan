@@ -214,10 +214,10 @@ impl Recorder {
 /// the runtime's own on the submit thread: an upload's (`crate::submit::Upload`), or the moves a
 /// segment's checks found owed (`crate::alias::stage`). For the device tests, the begin fails as
 /// `vkBeginCommandBuffer` out of device memory in place of the driver's calls while
-/// `Core::fail_record_begins` takes one.
+/// `Stands::fail_record_begins` takes one.
 pub(crate) fn next_own(core: &Core, recorder: &mut Recorder) -> Result<vk::CommandBuffer, Error> {
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-    if fails(&core.fail_record_begins) {
+    if fails(&core.stands.fail_record_begins) {
         return Err(Error::Vulkan {
             call: "vkBeginCommandBuffer",
             result: vk::Result::ERROR_OUT_OF_DEVICE_MEMORY,
@@ -229,10 +229,10 @@ pub(crate) fn next_own(core: &Core, recorder: &mut Recorder) -> Result<vk::Comma
 /// Ends `command`, recording, a command buffer of the runtime's own on the submit thread
 /// ([`next_own`]). A failed end leaves it invalid (Vulkan 1.4, `vkEndCommandBuffer`): only a reset
 /// of its pool makes it usable again. For the device tests, the end fails out of device memory in
-/// place of the driver's call while `Core::fail_record_ends` takes one.
+/// place of the driver's call while `Stands::fail_record_ends` takes one.
 pub(crate) fn end_own(core: &Core, command: vk::CommandBuffer) -> Result<(), vk::Result> {
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-    if fails(&core.fail_record_ends) {
+    if fails(&core.stands.fail_record_ends) {
         return Err(vk::Result::ERROR_OUT_OF_DEVICE_MEMORY);
     }
     // SAFETY: the command buffer is recording, and only the submit thread has it.
@@ -241,14 +241,14 @@ pub(crate) fn end_own(core: &Core, command: vk::CommandBuffer) -> Result<(), vk:
 
 /// A secondary command buffer of `recorder` ([`Recorder::secondary`]), begun for a transient
 /// resolve's draws. For the device tests, the begin fails out of device memory in place of the
-/// driver's calls while `Core::fail_secondary_begins` takes one.
+/// driver's calls while `Stands::fail_secondary_begins` takes one.
 pub(crate) fn next_secondary(
     core: &Core,
     recorder: &mut Recorder,
     inheritance: &vk::CommandBufferInheritanceInfo<'_>,
 ) -> Result<vk::CommandBuffer, Error> {
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-    if fails(&core.fail_secondary_begins) {
+    if fails(&core.stands.fail_secondary_begins) {
         return Err(Error::Vulkan {
             call: "vkBeginCommandBuffer",
             result: vk::Result::ERROR_OUT_OF_DEVICE_MEMORY,
@@ -258,10 +258,10 @@ pub(crate) fn next_secondary(
 }
 
 /// Ends `secondary`, recording ([`next_secondary`]). For the device tests, the end fails out of
-/// device memory in place of the driver's call while `Core::fail_secondary_ends` takes one.
+/// device memory in place of the driver's call while `Stands::fail_secondary_ends` takes one.
 pub(crate) fn end_secondary(core: &Core, secondary: vk::CommandBuffer) -> Result<(), vk::Result> {
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-    if fails(&core.fail_secondary_ends) {
+    if fails(&core.stands.fail_secondary_ends) {
         return Err(vk::Result::ERROR_OUT_OF_DEVICE_MEMORY);
     }
     // SAFETY: the command buffer is recording, and only its encoder has it, which ends it once.

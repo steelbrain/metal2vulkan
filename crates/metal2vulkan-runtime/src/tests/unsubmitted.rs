@@ -251,7 +251,7 @@ mod on_device {
     }
 
     /// A command buffer committed while the submit thread is inside another's `vkQueueSubmit2`,
-    /// which returns late (`Core::late_submits`); with `failed`, that call answers out of memory
+    /// which returns late (`Stands::late_submits`); with `failed`, that call answers out of memory
     /// first and is made again.
     fn behind_a_submission(name: &str, device: &Device, failed: bool) {
         let mut arena = Arena::new(device);
@@ -260,9 +260,10 @@ mod on_device {
         let core = device.core();
         let before = device.counters().metrics().submissions_during_frees;
         core.work.asking.store(false, SeqCst);
-        core.late_submits
+        core.stands
+            .late_submits
             .store(2 * HELD.as_millis() as u64, Relaxed);
-        core.fail_submits.store(u32::from(failed), Relaxed);
+        core.stands.fail_submits.store(u32::from(failed), Relaxed);
         let first = filling(&queues[0], &target);
         first.commit().expect("a commit");
         within(name, || core.work.asking.load(SeqCst));
@@ -270,7 +271,7 @@ mod on_device {
         second.commit().expect("a commit");
         finished(name, &second);
         finished(name, &first);
-        core.late_submits.store(0, Relaxed);
+        core.stands.late_submits.store(0, Relaxed);
         // A call that met a free of the runtime's own names memory, failed or not.
         let freed = device.counters().metrics().submissions_during_frees > before;
         let cause = match failed || freed {

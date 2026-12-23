@@ -54,7 +54,7 @@ mod on_device {
             wait_until("a wholly free unit in each class", || {
                 core.pool.stocked(MemoryClass::Private) && core.pool.stocked(MemoryClass::Shared)
             });
-            core.fail_private.store(1, Relaxed);
+            core.stands.fail_private.store(1, Relaxed);
             match device.take_block(MemoryClass::Private, unit + 1) {
                 Ok(block) => release(block),
                 Err(error) if error.is_out_of_device_memory() => {
@@ -69,14 +69,14 @@ mod on_device {
             wait_until("a second unit, and nothing spilled", || {
                 core.pool.stocked(MemoryClass::Private) && counters.gauges().spilled_bytes == 0
             });
-            core.fail_private.store(u32::MAX, Relaxed);
+            core.stands.fail_private.store(u32::MAX, Relaxed);
             let whole = take(unit);
             assert!(whole.device_local, "{name}: the second unit");
             wait_until("the pool's spilled allocation", || {
                 core.pool.stocked(MemoryClass::Private) && counters.gauges().spilled_bytes == unit
             });
             // The device has memory again.
-            core.fail_private.store(0, Relaxed);
+            core.stands.fail_private.store(0, Relaxed);
             let id = whole.id;
             release(whole);
             wait_until("the unit given back", || core.pool.holds(id));
@@ -110,11 +110,11 @@ mod on_device {
 
             // A Private block longer than an allocation, which makes its own in the call, whose
             // device-local allocation fails.
-            core.fail_private.store(1, Relaxed);
+            core.stands.fail_private.store(1, Relaxed);
             let spilled =
                 device.take_block(MemoryClass::Private, MemoryClass::Private.block_len() + 1);
             assert_eq!(
-                core.fail_private.load(Relaxed),
+                core.stands.fail_private.load(Relaxed),
                 0,
                 "{name}: the failure ran"
             );
@@ -139,7 +139,7 @@ mod on_device {
             // Every Private-type allocation fails from here: the first allocation, made before, is
             // device-local; the next, which the block-maker thread makes once a block takes the
             // first whole, spills.
-            core.fail_private.store(u32::MAX, Relaxed);
+            core.stands.fail_private.store(u32::MAX, Relaxed);
             let plain = (device.take_block(MemoryClass::Private, MemoryClass::Private.block_len()))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             assert!(plain.device_local, "{name}: the first allocation");
@@ -176,7 +176,7 @@ mod on_device {
             wait_until("the Managed buffer's device copy freed", || {
                 counters.gauges().managed_spilled_bytes == 0
             });
-            core.fail_private.store(0, Relaxed);
+            core.stands.fail_private.store(0, Relaxed);
             println!(
                 "spill: {name}: a texture of its own while blocks spill: {}; gauges {:?}",
                 texture.is_some(),

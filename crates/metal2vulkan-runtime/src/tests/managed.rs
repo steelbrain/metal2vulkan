@@ -3474,7 +3474,7 @@ pub(crate) mod on_device {
     /// a pattern into the texture over a Managed buffer in an image of its own ([`over_texture`])
     /// and waits for an event's value the host set before; the copy of the whole buffer that
     /// follows, in the segment the wait begins, fails once at the begin of its command buffer
-    /// (`Core::fail_begins`) with [`Error::Vulkan`], and the same copy encoded again reads W's
+    /// (`Stands::fail_begins`) with [`Error::Vulkan`], and the same copy encoded again reads W's
     /// pattern in the texture's rows: the copy back W's write owes is still owed to it. The form
     /// and what the copy read are printed.
     #[test]
@@ -3497,11 +3497,14 @@ pub(crate) mod on_device {
             (writer.encode_wait_for_event(event.as_event(), 1)).expect("a wait");
             let mut blit = writer.blit_command_encoder().expect("an encoder");
             let core = device.core();
-            core.fail_begins
+            core.stands
+                .fail_begins
                 .store(1, std::sync::atomic::Ordering::Relaxed);
             let failed = blit.copy_from_buffer_to_buffer(&managed, 0, &copied, 0, OVER_LEN);
             assert_eq!(
-                core.fail_begins.load(std::sync::atomic::Ordering::Relaxed),
+                core.stands
+                    .fail_begins
+                    .load(std::sync::atomic::Ordering::Relaxed),
                 0,
                 "{name}: the copy's begin failed"
             );

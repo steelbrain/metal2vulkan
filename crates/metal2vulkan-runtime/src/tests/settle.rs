@@ -349,14 +349,18 @@ mod on_device {
             let Some(shape) = length("settle refused", name, &device) else {
                 return;
             };
-            device.core().fail_submits.store(1, Ordering::Relaxed);
+            device
+                .core()
+                .stands
+                .fail_submits
+                .store(1, Ordering::Relaxed);
             let (release, ran) = releasing();
             let (block, mapping) = import(name, &device, shape, release);
             drop(block);
             within("the release", || ran.load(Ordering::SeqCst));
             assert_eq!(
                 (
-                    device.core().fail_submits.load(Ordering::Relaxed),
+                    device.core().stands.fail_submits.load(Ordering::Relaxed),
                     settles(&device)
                 ),
                 (0, 0),

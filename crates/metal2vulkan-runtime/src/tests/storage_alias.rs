@@ -40,7 +40,7 @@
 //! as Intel's Windows driver for the UHD Graphics 630 does not make `BGR10A2Unorm`'s, the texture
 //! has no alias: its image lists none, and each of those writes is `Gap::StorageElement` at the
 //! slot (`StorageElementCase::Absent`), its bytes unchanged. Each device runs once more, with the
-//! stand-in, as one whose query refuses that image (`Core::extended_storage_refused`).
+//! stand-in, as one whose query refuses that image (`Stands::extended_storage_refused`).
 //!
 //! And through the owned kernel that writes an argument buffer's `texture2d<float, write>`
 //! (`tests::storage_element`'s `argument_write`), with the stand-in, for each format of [`CASES`]
@@ -218,7 +218,7 @@ mod on_device {
     /// whose image format query makes no `BGR10A2Unorm` image for its alias's views.
     fn each_device_unextended(label: Label, mut body: impl FnMut(&str, &Device)) {
         each_device_with(label, described(aliased), |name, _, device| {
-            (device.core().extended_storage_refused)
+            (device.core().stands.extended_storage_refused)
                 .store(true, std::sync::atomic::Ordering::Relaxed);
             body(name, &device);
         });

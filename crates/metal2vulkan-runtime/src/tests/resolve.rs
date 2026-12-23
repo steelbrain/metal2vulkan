@@ -1804,7 +1804,8 @@ pub(crate) mod on_device {
             transient_options,
             |name, _, device| {
                 let core = device.core();
-                core.simulate_lazily_allocated
+                core.stands
+                    .simulate_lazily_allocated
                     .store(true, Ordering::Relaxed);
                 let mut td =
                     TextureDescriptor::new(TextureType::Type2DMultisample, format, SIDE, SIDE);
@@ -2011,6 +2012,7 @@ pub(crate) mod on_device {
             |name, _, device| {
                 device
                     .core()
+                    .stands
                     .simulate_lazily_allocated
                     .store(true, std::sync::atomic::Ordering::Relaxed);
                 check(name, device, true);

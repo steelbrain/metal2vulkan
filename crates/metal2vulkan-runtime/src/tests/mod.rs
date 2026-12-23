@@ -267,6 +267,8 @@ mod stage;
 mod staging;
 #[cfg(m2v_gpu)]
 mod stamps;
+#[cfg(any(m2v_gpu, m2v_cpu_icd))]
+pub(crate) mod stands;
 mod state_answers;
 mod stencil_export;
 mod storage_alias;

@@ -1,6 +1,6 @@
 //! A `vkQueueSubmit2` of the submit thread's that answers out of memory, under a device cfg on
 //! every device of the cfg's kind, through the tests' stand-in for that answer
-//! (`Core::fail_submits`, `Core::pass_submits`): Vulkan leaves everything the call names as it
+//! (`Stands::fail_submits`, `Stands::pass_submits`): Vulkan leaves everything the call names as it
 //! was, and the device lives but in the last test.
 //!
 //! - One failed call: the submit thread waits for the work before it, has the block-maker thread
@@ -94,12 +94,12 @@ fn a_submission_failed_once_for_memory_goes_on_its_retry() {
         let queue = queue(&device);
         let core = device.core();
         let before = device.counters().metrics();
-        core.fail_submits.store(1, Relaxed);
+        core.stands.fail_submits.store(1, Relaxed);
         let command_buffer = queue.command_buffer().expect("a command buffer");
         fill(&command_buffer, &target, 7);
         assert_eq!(run(name, &command_buffer), None, "{name}: completed");
         assert_eq!(
-            core.fail_submits.load(Relaxed),
+            core.stands.fail_submits.load(Relaxed),
             0,
             "{name}: the call failed"
         );
@@ -140,7 +140,7 @@ fn a_submission_failed_twice_for_memory_ends_its_command_buffer() {
             .unwrap_or_else(|e| panic!("{name}: a host write: {e}"));
         let core = device.core();
         let before = device.counters().metrics();
-        core.fail_submits.store(2, Relaxed);
+        core.stands.fail_submits.store(2, Relaxed);
         let failed = queue.command_buffer().expect("a command buffer");
         fill(&failed, &target, 7);
         (failed.encode_signal_event(event.as_event(), 5)).expect("a signal");
@@ -150,7 +150,7 @@ fn a_submission_failed_twice_for_memory_ends_its_command_buffer() {
             "{name}: out of memory"
         );
         assert_eq!(
-            core.fail_submits.load(Relaxed),
+            core.stands.fail_submits.load(Relaxed),
             0,
             "{name}: both calls failed"
         );
@@ -242,8 +242,8 @@ fn a_group_sent_apart_ends_the_members_from_its_failed_part() {
             // A long run seen before the group goes: it goes member by member.
             members[0].queue().ran(1_000_000_000);
             before = device.counters().metrics();
-            core.pass_submits.store(1, Relaxed);
-            core.fail_submits.store(2, Relaxed);
+            core.stands.pass_submits.store(1, Relaxed);
+            core.stands.fail_submits.store(2, Relaxed);
             busy.open();
             for member in &members {
                 finished(name, member);
@@ -305,7 +305,7 @@ fn a_new_texture_the_failed_command_buffer_wrote_reads_zero() {
             (device.new_texture(&d, Some(4096))).unwrap_or_else(|e| panic!("{name}: {e}"));
         let core = device.core();
         let before = device.counters().metrics();
-        core.fail_submits.store(2, Relaxed);
+        core.stands.fail_submits.store(2, Relaxed);
         let failed = queue.command_buffer().expect("a command buffer");
         let mut pass = RenderPassDescriptor::default();
         let color = &mut pass.color_attachments[0];
@@ -386,7 +386,7 @@ fn a_heap_texture_the_failed_command_buffer_moved_in_place_is_moved_for_its_next
         blit.end_encoding();
         assert_eq!(failed.alias_checks_for_test(), [0], "{name}: no check");
         assert_eq!(moves() - start, 1, "{name}: T's move in place");
-        device.core().fail_submits.store(2, Relaxed);
+        device.core().stands.fail_submits.store(2, Relaxed);
         assert_eq!(
             run(name, &failed),
             Some(CommandBufferError::OutOfMemory),
@@ -455,7 +455,7 @@ fn a_withdrawn_clear_leaves_the_copy_in_owed(name: &str, device: &Device, buffer
         (failed.render_command_encoder(&pass))
             .unwrap_or_else(|e| panic!("{name}: a pass: {e}"))
             .end_encoding();
-        device.core().fail_submits.store(2, Relaxed);
+        device.core().stands.fail_submits.store(2, Relaxed);
         assert_eq!(
             run(name, &failed),
             Some(CommandBufferError::OutOfMemory),
@@ -571,7 +571,7 @@ fn what_is_committed_as_a_pass_loses_the_device_is_not_submitted() {
                 }
             }
         }));
-        core.fail_submits.store(3, Relaxed);
+        core.stands.fail_submits.store(3, Relaxed);
         failed.commit().expect("a commit");
         finished(name, &failed);
         within(name, || {
@@ -655,7 +655,7 @@ fn a_stop_whose_pass_loses_the_device_ends_every_queue_s_held_group() {
             assert!(core.work.in_flight(of.queue()).1, "{name}: a group held");
         }
         core.work.pause();
-        core.fail_submits.store(3, Relaxed);
+        core.stands.fail_submits.store(3, Relaxed);
         busy.open();
         let began = Instant::now();
         device.quiesce(PATIENCE);

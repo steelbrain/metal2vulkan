@@ -426,7 +426,8 @@ fn refused_with_no_counts<T: std::fmt::Debug>(
 /// the contents of multisample `texture`, one with a stencil, is then the refusal with no counts.
 pub(crate) fn refused_by_the_row(device: &Device, what: &str, texture: &Texture) -> bool {
     let core = device.core();
-    let row = core.multisample_stencil_copy || core.multisample_stencil_copy_row.load(Relaxed);
+    let row =
+        core.multisample_stencil_copy || core.stands.multisample_stencil_copy_row.load(Relaxed);
     if row {
         refused_with_no_counts(what, texture, texture.contents_info());
         println!("SKIPPED: {what}: refused by the driver-bug row of multisample stencil copies");
@@ -456,7 +457,7 @@ fn every_device_refuses_a_multisample_stencil_s_contents_under_the_driver_bug_ro
         let stencils = stencils.map(|format| of(format, 4));
         // What a save of each is elsewhere, for the import under the row.
         let infos = stencils.each_ref().map(|texture| texture.contents_info());
-        (device.core().multisample_stencil_copy_row).store(true, Relaxed);
+        (device.core().stands.multisample_stencil_copy_row).store(true, Relaxed);
         for (texture, info) in stencils.iter().zip(infos) {
             let what = format!("{name}: {:?}", texture.descriptor().pixel_format);
             assert!(refused_by_the_row(&device, &what, texture));

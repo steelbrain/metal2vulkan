@@ -184,7 +184,7 @@ fn pressure(first_pending: bool, pending: bool) {
                 .wait = Wait::Progress(u64::MAX);
         }
         let before = counters.metrics();
-        core.fail_private.store(1, Ordering::Relaxed);
+        core.stands.fail_private.store(1, Ordering::Relaxed);
         let (made, ()) = in_window(
             pool,
             || pool.take(core, PRIVATE, LONG + GRANULE, u64::MAX, Site::TextureBlock),

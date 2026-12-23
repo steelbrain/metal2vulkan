@@ -385,223 +385,11 @@ pub(crate) struct Core {
     /// access to host-mapped device memory": the least alignment of a heap texture, so that no
     /// texture starts in a line of memory another resource of the heap has bytes in.
     pub(crate) atom: u64,
-    /// For the device tests: how many more Private allocations of the Private type fail as out
-    /// of device memory, before the driver is called.
+    /// The device tests' stand-ins.
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-    pub(crate) fail_private: std::sync::atomic::AtomicU32,
-    /// For the device tests: how many more Shared allocations of the Shared type fail as out of
-    /// host memory, before the driver is called.
-    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-    pub(crate) fail_shared: std::sync::atomic::AtomicU32,
-    /// For the device tests: where nonzero, the count of live allocations the pool's allocations
-    /// and textures' allocations of their own are held to ([`memory::allocate_spilling`]), in
-    /// place of [`max_allocations`](Self::max_allocations) where it is lower: their stand-in for a
-    /// device at its `maxMemoryAllocationCount`.
-    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-    pub(crate) allocation_cap: std::sync::atomic::AtomicU32,
-    /// For the device tests: how many more begins of a command buffer's recording
-    /// (`command::Building::begin`) fail as `vkBeginCommandBuffer` out of host memory, before the
-    /// driver is called.
-    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-    pub(crate) fail_begins: std::sync::atomic::AtomicU32,
-    /// For the device tests: how many more begins of a transient resolve's secondary command
-    /// buffer (`record::next_secondary`) fail out of device memory in place of the driver's calls.
-    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-    pub(crate) fail_secondary_begins: std::sync::atomic::AtomicU32,
-    /// For the device tests: how many more ends of one (`record::end_secondary`) do.
-    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-    pub(crate) fail_secondary_ends: std::sync::atomic::AtomicU32,
-    /// For the device tests: the segments' command buffers whose commands ended
-    /// (`command::Building::close`).
-    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-    pub(crate) segment_ends: std::sync::atomic::AtomicU64,
-    /// For the device tests: how many more host waits on what the GPU has pending (the device's
-    /// idle wait, an import's bind wait, a wait for a batch's progress value) fail as out of host
-    /// memory, before the driver is called.
-    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-    pub(crate) fail_waits: std::sync::atomic::AtomicU32,
-    /// For the device tests: how many more of the completion thread's GPU waits (its
-    /// `vkWaitSemaphores` for the progress semaphore) fail as out of host memory once the driver's call
-    /// returned, which loses the device as the driver's failure would.
-    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-    pub(crate) fail_gpu_waits: std::sync::atomic::AtomicU32,
-    /// For the device tests: every timeline semaphore answers as a lost device's driver may, while
-    /// the device runs: a wait of timeout 0 succeeds, and the counter reads 2^64-1. On a CPU device
-    /// the timestamps of work not yet run read as not available too, as a GPU's do unaided.
-    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-    pub(crate) lost_answers: AtomicBool,
-    /// For the device tests: how many more of the submit thread's `vkQueueSubmit2` calls fail as
-    /// out of device memory, before the driver is called, once [`pass_submits`](Self::pass_submits)
-    /// more have gone to the driver.
-    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-    pub(crate) fail_submits: std::sync::atomic::AtomicU32,
-    /// For the device tests: how many more of the submit thread's `vkQueueSubmit2` calls go to the
-    /// driver before [`fail_submits`](Self::fail_submits) takes the next.
-    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-    pub(crate) pass_submits: std::sync::atomic::AtomicU32,
-    /// For the device tests: how many milliseconds each of the submit thread's `vkQueueSubmit2`
-    /// calls takes to return once the driver has its work, a driver's slow return.
-    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-    pub(crate) late_submits: std::sync::atomic::AtomicU64,
-    /// For the device tests: how many more begins of an upload's command buffer
-    /// (`submit::Upload::begin`) fail as `vkBeginCommandBuffer` out of device memory, in place of
-    /// the driver's calls, the upload's recorder taken and given back.
-    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-    pub(crate) fail_record_begins: std::sync::atomic::AtomicU32,
-    /// For the device tests: how many more ends of an upload's command buffer
-    /// (`submit::Upload::end`) fail as `vkEndCommandBuffer` out of device memory, in place of the
-    /// driver's call.
-    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-    pub(crate) fail_record_ends: std::sync::atomic::AtomicU32,
-    /// For the device tests: how many more makes of a render pass object (`crate::render_pass`)
-    /// fail as `vkCreateRenderPass2` out of device memory, before the driver is called.
-    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-    pub(crate) fail_render_passes: std::sync::atomic::AtomicU32,
-    /// For the device tests: where nonzero, the private arena's budget in place of the device's
-    /// ([`Core::arena_budget`]), so a small dispatch splits.
-    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-    pub(crate) arena_budget: std::sync::atomic::AtomicU64,
-    /// For the device tests: the linear image query of a texture over a buffer refuses the image
-    /// extended for its views' storage (`texture::Plan`'s `extended`), as a device whose linear
-    /// tiling or external image query makes the plain image alone does. It exists in device test
-    /// builds alone, and so does its read (`texture::linear_refused`).
-    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-    pub(crate) extended_linear_refused: AtomicBool,
-    /// For the device tests: the image format query refuses an `A2R10G10B10_UNORM_PACK32` image of
-    /// extended usage with the storage usage that lists `A2B10G10R10_UNORM_PACK32`, as Intel's
-    /// Windows driver for the UHD Graphics 630 (101.2140) refuses it. It exists in device
-    /// test builds alone, and so does its read ([`Core::image_format_properties`]).
-    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-    pub(crate) extended_storage_refused: AtomicBool,
-    /// For the device tests: the image format query refuses an image of extended usage with the
-    /// colour attachment usage where its own format's optimal features lack that usage, as a
-    /// device may answer for an image only a view of another format it lists renders. It exists
-    /// in device test builds alone, and so does its read ([`Core::image_format_properties`]).
-    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-    pub(crate) extended_attachment_refused: AtomicBool,
-    /// For the device tests: the image format query refuses an `R8_UNORM` image the attachment
-    /// feedback loop usage, as a device may where it takes the usage for another format: a
-    /// two-plane target's alpha plane is then at home where shaders read it
-    /// (`texture::Plan`'s `plane_loop`). It exists in device test builds alone, and so does its
-    /// read ([`Core::image_format_properties`]).
-    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-    pub(crate) plane_loop_refused: AtomicBool,
-    /// For the device tests: the image format queries the device's own kept answers asked of it
-    /// ([`image_format_properties`](Self::image_format_properties)).
-    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-    pub(crate) image_format_asks: std::sync::atomic::AtomicU64,
-    /// For the device tests: the linear image query of a texture over a buffer refuses the input
-    /// attachment usage (`texture::Plan`'s `linear_inputs`), as a device whose linear tiling
-    /// query makes the image without it does. It exists in device test builds alone, and so does
-    /// its read (`texture::linear_refused`).
-    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-    pub(crate) linear_inputs_refused: AtomicBool,
-    /// For the device tests: the linear image query of a texture over a buffer refuses the sampled
-    /// usage a render target shaders are not made to read takes (`texture::Plan`'s
-    /// `linear_samples`), as a device whose linear tiling query makes the image without it does. It
-    /// exists in device test builds alone, and so does its read (`texture::linear_refused`).
-    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-    pub(crate) linear_samples_refused: AtomicBool,
-    /// For the device tests: the linear images `Buffer::texture_copy_cause` and
-    /// `Device::texture_copy_cause` made to read the device's layout (`crate::texture`).
-    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-    pub(crate) fit_images: std::sync::atomic::AtomicU64,
-    /// For the device tests: the linear tiling of `R32_UINT` and `R32_SINT` lacks
-    /// `VK_FORMAT_FEATURE_2_STORAGE_IMAGE_ATOMIC_BIT`, as a device's may where its optimal tiling
-    /// has it. It exists in device test builds alone, and so does its read
-    /// ([`Core::format_features`]).
-    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-    pub(crate) linear_atomics_dropped: AtomicBool,
-    /// For the device tests: the linear tiling of every format lacks
-    /// `VK_FORMAT_FEATURE_2_COLOR_ATTACHMENT_BIT` and
-    /// `VK_FORMAT_FEATURE_2_COLOR_ATTACHMENT_BLEND_BIT`, as a device's may where its optimal tiling
-    /// has them. It exists in device test builds alone, and so does its read
-    /// ([`Core::format_features`]).
-    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-    pub(crate) linear_attachments_dropped: AtomicBool,
-    /// For the device tests: the external image query refuses a linear image made for a
-    /// dma-buf, as RADV's does, so a texture over a dma-buf's import takes the explicit
-    /// `DRM_FORMAT_MOD_LINEAR` image where the device offers that one. It exists in device test
-    /// builds alone, and so does its read (`texture::linear_extent`).
-    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-    pub(crate) linear_dma_buf_refused: AtomicBool,
-    /// For the device tests: the driver refuses the plane of each explicit
-    /// `DRM_FORMAT_MOD_LINEAR` image of a texture over a dma-buf
-    /// (`VK_ERROR_INVALID_DRM_FORMAT_MODIFIER_PLANE_LAYOUT_EXT`), as RADV does a plane whose place
-    /// or pitch is no multiple of 256 bytes: the image the driver makes is destroyed and that
-    /// error answered in its place. It exists in device test builds alone, and so does its read
-    /// (`texture::explicit_image`).
-    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-    pub(crate) plane_layout_refused: AtomicBool,
-    /// For the device tests: the driver makes each explicit `DRM_FORMAT_MOD_LINEAR` image of a
-    /// texture over a dma-buf and lays its plane 256 bytes of pitch past the pitch asked, derived
-    /// from the ask and never from the driver's own answer, so it never lands on the ask: the
-    /// plane layout read from the made image answers that pitch. It exists in device test builds
-    /// alone, and so does its read (`texture::explicit_image`).
-    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-    pub(crate) plane_layout_moved: AtomicBool,
-    /// For the device tests: the driver-bug row `floor::DriverBug::LinearPlanePitch` applies, as
-    /// on RADV, whatever the device's driver (`linear_plane_pitch`). It exists in device test
-    /// builds alone, and so does its read (`texture::explicit_image`).
-    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-    pub(crate) linear_plane_pitch_row: AtomicBool,
-    /// For the device tests: the driver-bug row `floor::DriverBug::MultisampleStencilCopy` applies,
-    /// as on Intel's driver for Windows, whatever the device's driver (`multisample_stencil_copy`).
-    /// It exists in device test builds alone, and so does its read (`crate::texture::contents`).
-    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-    pub(crate) multisample_stencil_copy_row: AtomicBool,
-    /// For the device tests: the driver-bug row `floor::DriverBug::RasterOrderWrites` applies, as on
-    /// Qualcomm's driver, whatever the device's driver (`raster_order_writes`). It exists in device
-    /// test builds alone, and so does its read ([`misses_unflagged`](Self::misses_unflagged)).
-    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-    pub(crate) raster_order_writes_row: AtomicBool,
-    /// For the device tests: where not 0, the driver lays the plane of each explicit
-    /// `DRM_FORMAT_MOD_LINEAR` image of a texture over a dma-buf at this row pitch of its own,
-    /// whatever pitch was asked, as AMDVLK 2025.Q2.1 lays a plane whose asked pitch is not its own:
-    /// each read of the made image's plane layout answers it, the runtime's
-    /// (`texture::explicit_image`, before `plane_layout_moved`) and the tests' own. It exists in
-    /// device test builds alone, and so do its reads.
-    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-    pub(crate) plane_layout_own_pitch: std::sync::atomic::AtomicU64,
-    /// For the device tests: the process has no fd to spare for a duplicate of a dma-buf's fd,
-    /// so each duplicate the runtime makes of one, the block's at its import and a texture's for
-    /// its own import (`import::duplicate`), is refused while it is set. It exists in device test
-    /// builds alone, and so does its read.
-    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd), unix))]
-    pub(crate) dma_buf_dups_refused: AtomicBool,
-    /// For the device tests: a driver that fails a texture's or a surface plane's own import of a
-    /// dma-buf with `VK_ERROR_INVALID_EXTERNAL_HANDLE`, the fd it was given left open, while it is
-    /// set. It exists in device test builds alone, and so does its read (`import::import_lent`).
-    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd), unix))]
-    pub(crate) over_import_refused: AtomicBool,
-    /// For the device tests: a driver that fails a texture's or a surface plane's own import of a
-    /// dma-buf with `VK_ERROR_INVALID_EXTERNAL_HANDLE` after closing the fd it was given, whose
-    /// number another file (`/dev/null`) then takes, while it is set. It exists in device test
-    /// builds alone, and so does its read (`import::import_lent`).
-    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd), unix))]
-    pub(crate) over_import_fd_reused: AtomicBool,
-    /// For the device tests: treat `device_local` as lazily allocated on a device that lists no
-    /// `VK_MEMORY_PROPERTY_LAZILY_ALLOCATED_BIT` memory type, so transient `Memoryless` paths run
-    /// on every device (`tests::memoryless`).
-    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-    pub(crate) simulate_lazily_allocated: AtomicBool,
+    pub(crate) stands: crate::tests::stands::Stands,
     /// The private arena's last block (`crate::arena`).
     pub(crate) arena: crate::arena::Last,
-    /// For the device tests: nanoseconds added to the host time of each calibration read, as a
-    /// calibration whose host clock is read that long after its GPU tick, or, negative, that long
-    /// before it.
-    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-    pub(crate) calibration_shift: std::sync::atomic::AtomicI64,
-    /// For the device tests: each pair of timestamps the completion thread read, a Metal command
-    /// buffer's or the runtime's own (an upload's or a copy-in's), in the order it retired them,
-    /// in raw ticks ([`Stamped`](crate::times::Stamped)).
-    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-    pub(crate) stamped: Mutex<Vec<crate::times::Stamped>>,
-    /// For the device tests: where set, the next making of a staging region takes the barrier
-    /// and meets the test at it twice before it allocates, once parked and once released; a
-    /// later making finds none and meets nothing.
-    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-    pub(crate) park_region: Mutex<Option<Arc<std::sync::Barrier>>>,
     /// For the device tests: what the block-maker thread does with the internals asked of it
     /// ([`DeviceOptions::maker`]).
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
@@ -1323,88 +1111,8 @@ impl Device {
             granularity,
             atom,
             #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-            fail_private: std::sync::atomic::AtomicU32::new(0),
-            #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-            fail_shared: std::sync::atomic::AtomicU32::new(0),
-            #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-            allocation_cap: std::sync::atomic::AtomicU32::new(0),
-            #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-            fail_begins: std::sync::atomic::AtomicU32::new(0),
-            #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-            fail_secondary_begins: std::sync::atomic::AtomicU32::new(0),
-            #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-            fail_secondary_ends: std::sync::atomic::AtomicU32::new(0),
-            #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-            segment_ends: std::sync::atomic::AtomicU64::new(0),
-            #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-            fail_waits: std::sync::atomic::AtomicU32::new(0),
-            #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-            fail_gpu_waits: std::sync::atomic::AtomicU32::new(0),
-            #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-            fail_submits: std::sync::atomic::AtomicU32::new(0),
-            #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-            lost_answers: AtomicBool::new(false),
-            #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-            pass_submits: std::sync::atomic::AtomicU32::new(0),
-            #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-            late_submits: std::sync::atomic::AtomicU64::new(0),
-            #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-            fail_record_begins: std::sync::atomic::AtomicU32::new(0),
-            #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-            fail_record_ends: std::sync::atomic::AtomicU32::new(0),
-            #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-            fail_render_passes: std::sync::atomic::AtomicU32::new(0),
-            #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-            arena_budget: std::sync::atomic::AtomicU64::new(0),
-            #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-            extended_linear_refused: AtomicBool::new(false),
-            #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-            extended_storage_refused: AtomicBool::new(false),
-            #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-            extended_attachment_refused: AtomicBool::new(false),
-            #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-            plane_loop_refused: AtomicBool::new(false),
-            #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-            image_format_asks: std::sync::atomic::AtomicU64::new(0),
-            #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-            linear_inputs_refused: AtomicBool::new(false),
-            #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-            linear_samples_refused: AtomicBool::new(false),
-            #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-            fit_images: std::sync::atomic::AtomicU64::new(0),
-            #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-            linear_atomics_dropped: AtomicBool::new(false),
-            #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-            linear_attachments_dropped: AtomicBool::new(false),
-            #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-            linear_dma_buf_refused: AtomicBool::new(false),
-            #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-            plane_layout_refused: AtomicBool::new(false),
-            #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-            plane_layout_moved: AtomicBool::new(false),
-            #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-            linear_plane_pitch_row: AtomicBool::new(false),
-            #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-            multisample_stencil_copy_row: AtomicBool::new(false),
-            #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-            raster_order_writes_row: AtomicBool::new(false),
-            #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-            plane_layout_own_pitch: std::sync::atomic::AtomicU64::new(0),
-            #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd), unix))]
-            dma_buf_dups_refused: AtomicBool::new(false),
-            #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd), unix))]
-            over_import_refused: AtomicBool::new(false),
-            #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd), unix))]
-            over_import_fd_reused: AtomicBool::new(false),
-            #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-            simulate_lazily_allocated: AtomicBool::new(false),
+            stands: Default::default(),
             arena: Mutex::new(Weak::new()),
-            #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-            calibration_shift: std::sync::atomic::AtomicI64::new(0),
-            #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-            stamped: Mutex::default(),
-            #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-            park_region: Mutex::new(None),
             #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
             maker_test: options.maker,
             #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
@@ -2500,7 +2208,7 @@ impl Core {
     pub(crate) fn misses_unflagged(&self) -> bool {
         let row = self.raster_order_writes;
         #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-        let row = row || self.raster_order_writes_row.load(Ordering::Relaxed);
+        let row = row || self.stands.raster_order_writes_row.load(Ordering::Relaxed);
         row && self.raster_order
     }
 
@@ -2558,7 +2266,7 @@ impl Core {
     pub(crate) fn arena_budget(&self) -> u64 {
         #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
         {
-            let set = self.arena_budget.load(Ordering::Relaxed);
+            let set = self.stands.arena_budget.load(Ordering::Relaxed);
             if set != 0 {
                 return set;
             }
@@ -2600,7 +2308,7 @@ impl Core {
         // colour attachment usage its own format lacks (`extended_attachment_refused`), asked
         // before the kept answers so that it holds whatever they kept.
         #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-        if (self.extended_attachment_refused).load(std::sync::atomic::Ordering::Relaxed)
+        if (self.stands.extended_attachment_refused).load(std::sync::atomic::Ordering::Relaxed)
             && query.flags.contains(vk::ImageCreateFlags::EXTENDED_USAGE)
             && query.usage.contains(vk::ImageUsageFlags::COLOR_ATTACHMENT)
             && !(self.format_features(query.format).1)
@@ -2611,7 +2319,7 @@ impl Core {
         // And for one that makes no extended `BGR10A2Unorm` image for its storage alias's views
         // (`extended_storage_refused`).
         #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-        if (self.extended_storage_refused).load(std::sync::atomic::Ordering::Relaxed)
+        if (self.stands.extended_storage_refused).load(std::sync::atomic::Ordering::Relaxed)
             && query.flags.contains(vk::ImageCreateFlags::EXTENDED_USAGE)
             && query.usage.contains(vk::ImageUsageFlags::STORAGE)
             && query.format == vk::Format::A2R10G10B10_UNORM_PACK32
@@ -2622,7 +2330,7 @@ impl Core {
         // And for one that refuses an `R8_UNORM` image the feedback loop usage
         // (`plane_loop_refused`).
         #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-        if (self.plane_loop_refused).load(std::sync::atomic::Ordering::Relaxed)
+        if (self.stands.plane_loop_refused).load(std::sync::atomic::Ordering::Relaxed)
             && query.format == vk::Format::R8_UNORM
             && (query.usage).contains(vk::ImageUsageFlags::ATTACHMENT_FEEDBACK_LOOP_EXT)
         {
@@ -2632,7 +2340,7 @@ impl Core {
             // The device tests count the queries a device's own maps ask of it.
             #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
             if counters.is_some() {
-                (self.image_format_asks).fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                (self.stands.image_format_asks).fetch_add(1, std::sync::atomic::Ordering::Relaxed);
             }
             query.ask(self.instance.vk(), self.physical)
         })
@@ -2657,7 +2365,8 @@ impl Core {
         // The device tests' stand-in for a device whose linear tiling of the 32-bit integer
         // formats lacks the image atomic (`linear_atomics_dropped`).
         #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-        let linear = match (self.linear_atomics_dropped).load(std::sync::atomic::Ordering::Relaxed)
+        let linear = match (self.stands.linear_atomics_dropped)
+            .load(std::sync::atomic::Ordering::Relaxed)
             && matches!(format, vk::Format::R32_UINT | vk::Format::R32_SINT)
         {
             true => linear & !vk::FormatFeatureFlags2::STORAGE_IMAGE_ATOMIC,
@@ -2665,15 +2374,16 @@ impl Core {
         };
         // And for one whose linear tiling renders no format (`linear_attachments_dropped`).
         #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-        let linear =
-            match (self.linear_attachments_dropped).load(std::sync::atomic::Ordering::Relaxed) {
-                true => {
-                    linear
-                        & !(vk::FormatFeatureFlags2::COLOR_ATTACHMENT
-                            | vk::FormatFeatureFlags2::COLOR_ATTACHMENT_BLEND)
-                }
-                false => linear,
-            };
+        let linear = match (self.stands.linear_attachments_dropped)
+            .load(std::sync::atomic::Ordering::Relaxed)
+        {
+            true => {
+                linear
+                    & !(vk::FormatFeatureFlags2::COLOR_ATTACHMENT
+                        | vk::FormatFeatureFlags2::COLOR_ATTACHMENT_BLEND)
+            }
+            false => linear,
+        };
         (linear, three.optimal_tiling_features)
     }
 
@@ -2686,15 +2396,21 @@ impl Core {
 
     /// The error an allocation of `class` in its own type is to fail with, before the driver is
     /// called: the device tests' stand-in for a full device, which only they set. A Private one
-    /// fails out of device memory while [`fail_private`](Self::fail_private) counts, a Shared one
-    /// out of host memory while [`fail_shared`](Self::fail_shared) does.
+    /// fails out of device memory while [`fail_private`](crate::tests::stands::Stands::fail_private) counts, a Shared one
+    /// out of host memory while [`fail_shared`](crate::tests::stands::Stands::fail_shared) does.
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     pub(crate) fn fails_first(&self, class: MemoryClass) -> Option<Error> {
         let fail = |left: u32| left.checked_sub(1);
         let ordering = Ordering::Relaxed;
         let (left, result) = match class {
-            MemoryClass::Private => (&self.fail_private, vk::Result::ERROR_OUT_OF_DEVICE_MEMORY),
-            MemoryClass::Shared => (&self.fail_shared, vk::Result::ERROR_OUT_OF_HOST_MEMORY),
+            MemoryClass::Private => (
+                &self.stands.fail_private,
+                vk::Result::ERROR_OUT_OF_DEVICE_MEMORY,
+            ),
+            MemoryClass::Shared => (
+                &self.stands.fail_shared,
+                vk::Result::ERROR_OUT_OF_HOST_MEMORY,
+            ),
         };
         let failed = left.try_update(ordering, ordering, fail).is_ok();
         failed.then_some(Error::Vulkan {
@@ -2705,10 +2421,10 @@ impl Core {
 
     /// The count of live allocations [`memory::allocate_spilling`] holds the device to: its
     /// `maxMemoryAllocationCount`, or the device tests' lower cap where they set one
-    /// ([`allocation_cap`](Self::allocation_cap)).
+    /// ([`allocation_cap`](crate::tests::stands::Stands::allocation_cap)).
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     pub(crate) fn spill_max_allocations(&self) -> u32 {
-        match self.allocation_cap.load(Ordering::Relaxed) {
+        match self.stands.allocation_cap.load(Ordering::Relaxed) {
             0 => self.max_allocations,
             cap => cap.min(self.max_allocations),
         }

@@ -2345,8 +2345,8 @@ pub(crate) mod on_device {
                 }
                 // A long run seen before the group goes: it goes member by member.
                 members[0].queue().ran(1_000_000_000);
-                core.pass_submits.store(1, Relaxed);
-                core.fail_submits.store(2, Relaxed);
+                core.stands.pass_submits.store(1, Relaxed);
+                core.stands.fail_submits.store(2, Relaxed);
                 busy.open();
                 for member in &members {
                     finished(&label, member);

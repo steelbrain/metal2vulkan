@@ -256,7 +256,7 @@ mod on_device {
     }
 
     /// Two copies that both find no staging region, the device's first, make one region: the
-    /// first is held inside its make (`Core::park_region`) while the second comes, which either
+    /// first is held inside its make (`Stands::park_region`) while the second comes, which either
     /// waits for that make to end (`Work::region_waiters`) or, where it makes a region of its own,
     /// returns first; the first is then let go. One allocation at the staging region's site, as the device's only staging
     /// region; a second is a make the first call's already covered, on a consumer's thread.
@@ -266,7 +266,7 @@ mod on_device {
             let core = Arc::clone(device.core());
             let (first, second) = (texture(name, &device), texture(name, &device));
             let park = Arc::new(Barrier::new(2));
-            *lock(&core.park_region) = Some(Arc::clone(&park));
+            *lock(&core.stands.park_region) = Some(Arc::clone(&park));
             let before = device.counters().metrics().staging_region_allocations;
             thread::scope(|scope| {
                 let one = scope.spawn(|| replace(name, &first));

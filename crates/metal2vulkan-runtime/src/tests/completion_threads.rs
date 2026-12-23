@@ -191,7 +191,7 @@ fn what_the_host_makes_due_runs_while_the_gpu_is_held() {
     });
 }
 
-/// The completion thread's GPU wait fails (the tests' stand-in, `Core::fail_gpu_waits`) while the
+/// The completion thread's GPU wait fails (the tests' stand-in, `Stands::fail_gpu_waits`) while the
 /// host thread is about to run a round for a listener, having found that thread waiting
 /// (`GateAt::HostRound`), and the round runs as the loss's report is read (`GateAt::LossReport`),
 /// before the device answers the loss. The GPU completed the command buffer in flight, which the
@@ -223,7 +223,7 @@ fn a_loss_is_answered_before_the_host_thread_ends_what_it_lost() {
         waker.set_signaled_value(1);
         (host.recv_timeout(PATIENCE))
             .unwrap_or_else(|_| panic!("{name}: the host thread at its gate"));
-        core.fail_gpu_waits.store(1, SeqCst);
+        core.stands.fail_gpu_waits.store(1, SeqCst);
         busy.open();
         (report.recv_timeout(PATIENCE))
             .unwrap_or_else(|_| panic!("{name}: the loss's report at its gate"));

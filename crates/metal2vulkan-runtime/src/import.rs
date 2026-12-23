@@ -1520,14 +1520,14 @@ fn claim(core: &Arc<Core>, memory: memory::Memory, release: Option<Release>) -> 
 /// A duplicate of the dma-buf fd `fd`, the runtime's own: a block's, from which a texture over it
 /// as an explicit `DRM_FORMAT_MOD_LINEAR` image makes its own import (`memory::Block::dma_buf`),
 /// or such a texture's, which its import takes. `None` where the process has no fd to spare, or
-/// under the device tests' stand-in for that (`Core::dma_buf_dups_refused`).
+/// under the device tests' stand-in for that (`Stands::dma_buf_dups_refused`).
 #[cfg(unix)]
 pub(crate) fn duplicate(
     core: &Core,
     fd: std::os::fd::BorrowedFd<'_>,
 ) -> Option<std::os::fd::OwnedFd> {
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-    if (core.dma_buf_dups_refused).load(std::sync::atomic::Ordering::Relaxed) {
+    if (core.stands.dma_buf_dups_refused).load(std::sync::atomic::Ordering::Relaxed) {
         return None;
     }
     let _ = core;
@@ -1592,8 +1592,8 @@ impl Lent {
 
 /// An import of the dma-buf `lent`, `info`, held to `max` live allocations ([`memory::allocate`]);
 /// where it fails, the fd is taken back ([`Lent::back`]). In the device tests, under
-/// `Core::over_import_refused`, a driver that fails it with `VK_ERROR_INVALID_EXTERNAL_HANDLE`, the
-/// fd left open; under `Core::over_import_fd_reused`, one that fails it so after closing the fd,
+/// `Stands::over_import_refused`, a driver that fails it with `VK_ERROR_INVALID_EXTERNAL_HANDLE`, the
+/// fd left open; under `Stands::over_import_fd_reused`, one that fails it so after closing the fd,
 /// whose number another file, `/dev/null`, then takes.
 ///
 /// # Safety
@@ -1624,7 +1624,7 @@ pub(crate) unsafe fn import_lent(
 fn refused(core: &Core, fd: std::os::fd::RawFd) -> Result<(), Error> {
     use std::os::fd::AsRawFd;
     use std::sync::atomic::Ordering::Relaxed;
-    let reused = core.over_import_fd_reused.load(Relaxed);
+    let reused = core.stands.over_import_fd_reused.load(Relaxed);
     if reused {
         let null = std::fs::File::open("/dev/null").map_err(Error::Fd)?;
         // SAFETY: `fd` is open, the import's; the stand-in's driver closes it, and `/dev/null`
@@ -1633,7 +1633,7 @@ fn refused(core: &Core, fd: std::os::fd::RawFd) -> Result<(), Error> {
             return Err(Error::Fd(std::io::Error::last_os_error()));
         }
     }
-    match reused || core.over_import_refused.load(Relaxed) {
+    match reused || core.stands.over_import_refused.load(Relaxed) {
         true => {
             let result = vk::Result::ERROR_INVALID_EXTERNAL_HANDLE;
             Err(Error::vulkan("vkAllocateMemory")(result))

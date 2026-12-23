@@ -4523,7 +4523,7 @@ fn call(core: &Core, queue: &vk::Queue, part: &[Staged]) -> Result<bool, (vk::Re
     let result = unsafe { queue_submit2(core, *queue, &infos) };
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     std::thread::sleep(std::time::Duration::from_millis(
-        core.late_submits.load(Ordering::Relaxed),
+        core.stands.late_submits.load(Ordering::Relaxed),
     ));
     let nanos = times::host_time().saturating_sub(began);
     core.counters.submit_call(nanos);
@@ -4552,8 +4552,8 @@ fn call(core: &Core, queue: &vk::Queue, part: &[Staged]) -> Result<bool, (vk::Re
 }
 
 /// `vkQueueSubmit2` with no fence. For the device tests, the call fails as out of device memory,
-/// before the driver is called, once the calls to pass have gone (`Core::fail_submits`,
-/// `Core::pass_submits`).
+/// before the driver is called, once the calls to pass have gone (`Stands::fail_submits`,
+/// `Stands::pass_submits`).
 ///
 /// # Safety
 ///
@@ -4566,8 +4566,16 @@ pub(crate) unsafe fn queue_submit2(
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     {
         let (ordering, less) = (Ordering::Relaxed, |left: u32| left.checked_sub(1));
-        if (core.pass_submits.try_update(ordering, ordering, less)).is_err()
-            && (core.fail_submits.try_update(ordering, ordering, less)).is_ok()
+        if (core
+            .stands
+            .pass_submits
+            .try_update(ordering, ordering, less))
+        .is_err()
+            && (core
+                .stands
+                .fail_submits
+                .try_update(ordering, ordering, less))
+            .is_ok()
         {
             return Err(vk::Result::ERROR_OUT_OF_DEVICE_MEMORY);
         }

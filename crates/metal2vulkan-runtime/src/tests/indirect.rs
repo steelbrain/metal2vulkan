@@ -1258,7 +1258,7 @@ pub(crate) mod on_device {
             // A commit whose upload's first command buffer cannot begin, then the same again.
             let again = |what: &str| {
                 let command_buffer = none();
-                let left = &device.core().fail_record_begins;
+                let left = &device.core().stands.fail_record_begins;
                 match command_buffer.commit() {
                     Err(Error::Vulkan {
                         call: "vkBeginCommandBuffer",
@@ -1270,7 +1270,7 @@ pub(crate) mod on_device {
                 run(name, &command_buffer);
             };
             let fail = |device: &Device| {
-                (device.core().fail_record_begins).store(1, Ordering::Relaxed);
+                (device.core().stands.fail_record_begins).store(1, Ordering::Relaxed);
             };
 
             // What the buffers' making uploads goes first, so the commit begins an upload.
@@ -1332,7 +1332,7 @@ pub(crate) mod on_device {
                     *lock(&made) = Some(other);
                     let core = device.core();
                     ok(&name, core.done.wait(core, core.work.flush()));
-                    (core.fail_record_begins).store(1, Ordering::Relaxed);
+                    (core.stands.fail_record_begins).store(1, Ordering::Relaxed);
                 }
             };
             *lock(&encoded.taken) = Some(Arc::new(hook));
@@ -4106,9 +4106,9 @@ pub(crate) mod on_device {
             let before = counters.metrics();
             let mut left = 0;
             let executed = drawn(name, &device, &state, |e| {
-                core.fail_private.store(1, Ordering::Relaxed);
+                core.stands.fail_private.store(1, Ordering::Relaxed);
                 let executed = e.execute_commands_in_buffer(&commands, 0..N);
-                left = core.fail_private.swap(0, Ordering::Relaxed);
+                left = core.stands.fail_private.swap(0, Ordering::Relaxed);
                 ok(name, executed);
             });
             assert_eq!(left, 0, "{name}: the region's first call failed");

@@ -2,7 +2,7 @@
 //! a device cfg on every device of the cfg's kind: the runtime's waits on what the driver was
 //! given end as the driver answers them, never at the loss alone, so nothing that work uses goes
 //! back while the driver still runs it. The completion thread's idle wait at the loss, whose first
-//! call fails (the tests' stand-in, `Core::fail_waits`), is made again, and a command buffer in
+//! call fails (the tests' stand-in, `Stands::fail_waits`), is made again, and a command buffer in
 //! flight ends only once the driver is done with it; a host wait for an upload in flight, a
 //! texture's `get_bytes`, returns only once its copy is done; and the hand-overs of memory another
 //! API shares that a submission in flight carries, its acquire and its release, keep that memory
@@ -70,10 +70,10 @@ fn a_failed_idle_wait_after_a_reported_loss_is_made_again() {
         command_buffer.commit().expect("a commit");
         within(name, || device.counters().metrics().submissions > before);
         let core = device.core();
-        core.fail_waits.store(1, Relaxed);
+        core.stands.fail_waits.store(1, Relaxed);
         device.report_loss(loss());
         within("the idle wait's failed call", || {
-            core.fail_waits.load(Relaxed) == 0
+            core.stands.fail_waits.load(Relaxed) == 0
         });
         std::thread::sleep(QUIET);
         if done(&command_buffer) {
@@ -240,10 +240,10 @@ fn pending_hand_overs_at_a_loss(label: Label, held_first: bool) {
             // Once it returns, what the held fill used went back.
             finished(name, &held);
         }
-        core.fail_waits.store(1, Relaxed);
+        core.stands.fail_waits.store(1, Relaxed);
         device.report_loss(loss());
         within("the idle wait's failed call", || {
-            core.fail_waits.load(Relaxed) == 0
+            core.stands.fail_waits.load(Relaxed) == 0
         });
         std::thread::sleep(QUIET);
         // The held fill's recorder, of command buffers never submitted, comes back with it.
@@ -289,7 +289,7 @@ fn pending_hand_overs_at_a_loss(label: Label, held_first: bool) {
 }
 
 /// A fill of an exported block whose submission's calls all fail out of memory
-/// (`Core::fail_submits`), which loses the device: its acquire and its release, recorded and never
+/// (`Stands::fail_submits`), which loses the device: its acquire and its release, recorded and never
 /// submitted, give back their recorder and what they hold, and the export goes.
 #[test]
 fn a_submission_that_loses_the_device_gives_back_its_hand_overs() {
@@ -303,7 +303,7 @@ fn a_submission_that_loses_the_device_gives_back_its_hand_overs() {
         let command_buffer = filled(name, &queue, &buffer);
         drop(buffer);
         // The first call, the retry's and the one of the runtime's work alone.
-        core.fail_submits.store(3, Relaxed);
+        core.stands.fail_submits.store(3, Relaxed);
         command_buffer.commit().expect("a commit");
         finished(name, &command_buffer);
         assert!(

@@ -11,7 +11,7 @@
 //! - (a) A Shared take one granule past the limit is `Limit::HostMemory` with the limit, `held`
 //!   and its length, before the driver is called: the gauges a make moves are as they were. A
 //!   take to the limit is made, and the charge is the limit; once it is freed, `held` again.
-//! - (b) On the tests' full device (`Core::fail_private`), a Private take that spills one granule
+//! - (b) On the tests' full device (`Stands::fail_private`), a Private take that spills one granule
 //!   past the limit is `Limit::HostMemory`; one that spills to the limit is made, not
 //!   device-local. A device whose buffers take no other memory type (lavapipe's one) spills
 //!   nothing, and the test says so.
@@ -199,10 +199,10 @@ fn a_spill_past_the_host_limit_is_refused_and_one_to_it_is_made() {
         let room = room(name, held);
         let before = device.counters().gauges();
         // Every call of the Private type fails out of device memory from here.
-        core.fail_private.store(u32::MAX, Relaxed);
+        core.stands.fail_private.store(u32::MAX, Relaxed);
         let past = device.take_block(MemoryClass::Private, room + GRANULE);
         if matches!(&past, Err(error) if error.is_out_of_device_memory()) {
-            core.fail_private.store(0, Relaxed);
+            core.stands.fail_private.store(0, Relaxed);
             moved_nothing(name, &device, &before);
             println!("host limit: {name}: a Private block spills: false");
             return;
@@ -211,7 +211,7 @@ fn a_spill_past_the_host_limit_is_refused_and_one_to_it_is_made() {
         refused(name, &device, what, past, held, room + GRANULE);
         moved_nothing(name, &device, &before);
         let at = take(name, &device, MemoryClass::Private, room);
-        core.fail_private.store(0, Relaxed);
+        core.stands.fail_private.store(0, Relaxed);
         assert!(!at.device_local, "{name}: the block at the limit spilled");
         assert_eq!(
             charge(name, &device),
@@ -314,9 +314,9 @@ fn a_make_ahead_of_need_the_host_limit_refuses_is_made_once_the_charge_falls() {
         // A block that leaves half a unit under the limit: a spilled Private one on the tests'
         // full device where the device spills, else a Shared one.
         let long = room(name, held) - unit / 2;
-        core.fail_private.store(u32::MAX, Relaxed);
+        core.stands.fail_private.store(u32::MAX, Relaxed);
         let spilled = device.take_block(MemoryClass::Private, long);
-        core.fail_private.store(0, Relaxed);
+        core.stands.fail_private.store(0, Relaxed);
         let (block, spills) = match spilled {
             Ok(block) => {
                 assert!(!block.device_local, "{name}: the Private block spilled");

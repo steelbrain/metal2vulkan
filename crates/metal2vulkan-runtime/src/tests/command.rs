@@ -2056,7 +2056,7 @@ pub(crate) mod on_device {
         each_device_in_both_time_forms(Label::CommandTimes, |name, _, device| {
             let core = device.core();
             let calibrated = core.calibrated.is_some();
-            lock(&core.stamped).clear();
+            lock(&core.stands.stamped).clear();
             let mut arena = Arena::new(&device);
             let buffer = arena.buffer();
             // Fewer places than command buffers, so pairs of queries are reused.
@@ -2096,7 +2096,7 @@ pub(crate) mod on_device {
                 "{name}: completion order"
             );
             // The two timestamps of each command buffer with commands, in retirement order.
-            let mut spans = (lock(&core.stamped).iter())
+            let mut spans = (lock(&core.stands.stamped).iter())
                 .map(|pair| core.ticks.span(pair.start, pair.end))
                 .collect::<Vec<_>>()
                 .into_iter();
@@ -2197,7 +2197,7 @@ pub(crate) mod on_device {
                 0 < kernel_start && kernel_start <= start && kernel_end <= end && end <= at,
                 "{name}: kernel {kernel_start}..{kernel_end}, GPU {start}..{end}, handler {at}"
             );
-            let stamped = lock(&core.stamped).clone();
+            let stamped = lock(&core.stands.stamped).clone();
             let [pair] = stamped.as_slice() else {
                 panic!("{name}: one command buffer's pair of timestamps: {stamped:?}");
             };
@@ -2221,13 +2221,14 @@ pub(crate) mod on_device {
             let queue = device.new_command_queue(4).expect("a queue");
             let core = device.core();
             // Read by a calibration alone: a device without one pairs at completions.
-            core.calibration_shift
+            core.stands
+                .calibration_shift
                 .store(1_000_000_000, Ordering::Relaxed);
             // The first completion takes a pairing, a period after the device's own reading.
             thread::sleep(Duration::from_nanos(
                 crate::times::CALIBRATION_PERIOD * 3 / 2,
             ));
-            lock(&core.stamped).clear();
+            lock(&core.stands.stamped).clear();
             // Each command buffer's GPU start and end, and the host time its completed handler
             // read.
             type Ends = Arc<Mutex<Vec<(u64, u64, u64)>>>;
@@ -2252,7 +2253,7 @@ pub(crate) mod on_device {
                 finished(name, command_buffer);
             }
             let ends = lock(&ends).clone();
-            let spans: Vec<u64> = (lock(&core.stamped).iter())
+            let spans: Vec<u64> = (lock(&core.stands.stamped).iter())
                 .map(|pair| core.ticks.span(pair.start, pair.end))
                 .collect();
             assert_eq!(
@@ -2299,9 +2300,10 @@ pub(crate) mod on_device {
             first.commit().expect("a commit");
             (handling.recv_timeout(PATIENCE)).expect("the first one's completed handler");
             first.queue().set_run_for_test(BODY_RUN);
-            core.calibration_shift
+            core.stands
+                .calibration_shift
                 .store(1_000_000_000, Ordering::Relaxed);
-            lock(&core.stamped).clear();
+            lock(&core.stands.stamped).clear();
             let pairings = || {
                 let metrics = device.counters().metrics();
                 metrics.calibrations + metrics.completion_pairings
@@ -2335,7 +2337,7 @@ pub(crate) mod on_device {
                 finished(name, command_buffer);
             }
             assert_eq!(pairings() - paired, 1, "{name}: one round, one pairing");
-            let pairs = lock(&core.stamped).clone();
+            let pairs = lock(&core.stands.stamped).clone();
             let placed: Vec<(u64, u64)> = (round.iter())
                 .map(|cb| (cb.gpu_start_time(), cb.gpu_end_time()))
                 .collect();
@@ -2373,13 +2375,14 @@ pub(crate) mod on_device {
             let queue = device.new_command_queue(4).expect("a queue");
             let core = device.core();
             // Read by a calibration alone: a device without one pairs at completions.
-            core.calibration_shift
+            core.stands
+                .calibration_shift
                 .store(-1_000_000_000, Ordering::Relaxed);
             // The first completion takes a pairing, a period after the device's own reading.
             thread::sleep(Duration::from_nanos(
                 crate::times::CALIBRATION_PERIOD * 3 / 2,
             ));
-            lock(&core.stamped).clear();
+            lock(&core.stands.stamped).clear();
             let calibrations = device.counters().metrics().calibrations;
             // Each command buffer's GPU start and end, and the host time its completed handler
             // read.
@@ -2403,7 +2406,7 @@ pub(crate) mod on_device {
                 finished(name, command_buffer);
             }
             let ends = lock(&ends).clone();
-            let spans: Vec<u64> = (lock(&core.stamped).iter())
+            let spans: Vec<u64> = (lock(&core.stands.stamped).iter())
                 .map(|pair| core.ticks.span(pair.start, pair.end))
                 .collect();
             assert_eq!(
@@ -3580,7 +3583,7 @@ pub(crate) mod on_device {
     /// A commit ends its command buffer's commands before it waits for the work lock, which it
     /// takes for its number in the commit order and its capture: with the lock held by the test,
     /// a commit of a command buffer with one fill, on another thread, has ended its one segment's
-    /// commands (`Core::segment_ends`) once it begins its count of the wait (`Work::counting`),
+    /// commands (`Stands::segment_ends`) once it begins its count of the wait (`Work::counting`),
     /// and returns once the lock is let go.
     #[test]
     fn every_device_ends_a_commit_s_commands_before_it_waits_for_the_work_lock() {
@@ -3591,7 +3594,7 @@ pub(crate) mod on_device {
             let command_buffer = queue.command_buffer().expect("a command buffer");
             fill(&command_buffer, &buffer, 3);
             let core = device.core();
-            let ends = || (core.segment_ends).load(Ordering::SeqCst);
+            let ends = || (core.stands.segment_ends).load(Ordering::SeqCst);
             let before = ends();
             let held = core.work.lock();
             (core.work.counting).store(false, Ordering::SeqCst);
@@ -4295,7 +4298,7 @@ pub(crate) mod on_device {
                 }
                 // The last three command buffers retired with timestamps: the ended one has none.
                 let core = device.core();
-                let pairs = lock(&core.stamped).clone();
+                let pairs = lock(&core.stands.stamped).clone();
                 let pairs = &pairs[pairs.len() - times.len()..];
                 for (pair, &(start, end)) in pairs.iter().zip(&times) {
                     let span = core.ticks.span(pair.start, pair.end);

@@ -55,7 +55,7 @@ const RESUMED: &str = "inline load/store any/store";
 /// `body` on each device, which takes the deferred begin whatever its memory types.
 pub(super) fn each(label: Label, mut body: impl FnMut(&str, Device)) {
     each_device_with(label, transient_options, |name, _, device| {
-        let simulated = &device.core().simulate_lazily_allocated;
+        let simulated = &device.core().stands.simulate_lazily_allocated;
         simulated.store(true, Ordering::Relaxed);
         body(name, device);
     });
@@ -277,7 +277,7 @@ fn a_transient_resolve_over_a_buffer_stores_the_resolve_and_keeps_the_row_paddin
         let mut td = TextureDescriptor::new(TextureType::Type2D, format, SIDE, SIDE);
         td.usage = TextureUsage::SHADER_READ;
         // Exercise the copy even where the linear image could have been a colour attachment.
-        let dropped = &device.core().linear_attachments_dropped;
+        let dropped = &device.core().stands.linear_attachments_dropped;
         dropped.store(true, Ordering::Relaxed);
         let into = buffer.new_texture(&td, Some(index), 0, pitch).unwrap();
         dropped.store(false, Ordering::Relaxed);
@@ -510,14 +510,16 @@ fn a_transient_resolve_survives_a_secondary_that_fails() {
             let half = texels(|_, y| if y < SIDE / 2 { GREEN } else { BLACK });
             assert_eq!(read(&into, 4), half, "{name}: {what}");
         };
-        core.fail_secondary_begins.store(1, Ordering::Relaxed);
+        core.stands
+            .fail_secondary_begins
+            .store(1, Ordering::Relaxed);
         drawn("a failed begin", INLINE);
-        assert_eq!(core.fail_secondary_begins.load(Ordering::Relaxed), 0);
+        assert_eq!(core.stands.fail_secondary_begins.load(Ordering::Relaxed), 0);
         drawn("the pass after a failed begin", DISCARDED);
         for (interrupted, want) in [(false, vec![INLINE]), (true, vec![INLINE, RESUMED])] {
-            core.fail_secondary_ends.store(1, Ordering::Relaxed);
+            core.stands.fail_secondary_ends.store(1, Ordering::Relaxed);
             let (cmd, begins, _) = encoded(interrupted);
-            assert_eq!(core.fail_secondary_ends.load(Ordering::Relaxed), 0);
+            assert_eq!(core.stands.fail_secondary_ends.load(Ordering::Relaxed), 0);
             assert_eq!(
                 begins, want,
                 "{name}: a failed end, interrupted {interrupted}"

@@ -9,7 +9,7 @@
 //!
 //! It runs at 7176 words (28,704 bytes a thread), 9216 (36 KiB) and 51,200 (200 KiB), over 8
 //! threadgroups of 64, under the device's own budget and under a budget of a test's
-//! (`Core::arena_budget`) that splits the dispatch: two threadgroups a piece at 28,704 bytes, four
+//! (`Stands::arena_budget`) that splits the dispatch: two threadgroups a piece at 28,704 bytes, four
 //! at 36 KiB and one at 200 KiB. The device's own budget splits a dispatch too where its slots
 //! pass it, into the pieces that budget holds. Every answer is the CPU's. The counts show the
 //! path: one arena dispatch each, its pieces, a barrier before each piece but the first in a
@@ -242,7 +242,7 @@ entry:
                     "{name}: dispatches without an arena add no barrier"
                 );
                 for budget in [0, small] {
-                    device.core().arena_budget.store(budget, Relaxed);
+                    device.core().stands.arena_budget.store(budget, Relaxed);
                     let pieces = pieces_under(device.core().arena_budget());
                     if budget != 0 {
                         assert_eq!(pieces, u64::from(GROUPS) / per_piece, "{name}");
@@ -281,7 +281,7 @@ entry:
                          barriers before arena pieces"
                     );
                 }
-                device.core().arena_budget.store(0, Relaxed);
+                device.core().stands.arena_budget.store(0, Relaxed);
                 drop((arena, plain, outs));
                 (device.release_block(block)).unwrap_or_else(|error| panic!("{name}: {error}"));
             });
@@ -314,7 +314,7 @@ entry:
             let plain = state(name, &device, &library, "plain");
             let block = (device.take_block(MemoryClass::Shared, 1 << 20)).expect("a block");
             let out = (device.new_buffer(block.id, 0, 4096, Some(0))).expect("a buffer");
-            device.core().arena_budget.store(small, Relaxed);
+            device.core().stands.arena_budget.store(small, Relaxed);
             let before = device.counters().metrics();
             let (_, after) = barriers(
                 name,
@@ -322,7 +322,7 @@ entry:
                 &[&arena, &plain],
                 &[out.clone(), out.clone()],
             );
-            device.core().arena_budget.store(0, Relaxed);
+            device.core().stands.arena_budget.store(0, Relaxed);
             let pieces = after.private_arena_pieces - before.private_arena_pieces;
             assert_eq!(pieces, 4, "{name}: the arena dispatch's pieces");
             let ordered =
@@ -447,7 +447,11 @@ entry:
             let queues: Vec<CommandQueue> = (0..2)
                 .map(|_| device.new_command_queue(1).expect("a queue"))
                 .collect();
-            device.core().arena_budget.store(RACE_BUDGET, Relaxed);
+            device
+                .core()
+                .stands
+                .arena_budget
+                .store(RACE_BUDGET, Relaxed);
             let encode = |queue: &CommandQueue, groups: u32, out: &Buffer| -> CommandBuffer {
                 let command_buffer = queue.command_buffer().expect("a command buffer");
                 let mut encoder = (command_buffer.compute_command_encoder(DispatchType::Serial))
@@ -477,7 +481,7 @@ entry:
                 });
                 (a.join().expect("thread A"), b.join().expect("thread B"))
             });
-            device.core().arena_budget.store(0, Relaxed);
+            device.core().stands.arena_budget.store(0, Relaxed);
             assert!(hook.ran.load(Relaxed), "{name}: the new arena block's map");
             assert!(
                 !hook.waited_out.load(Relaxed),

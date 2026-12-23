@@ -390,7 +390,7 @@ mod on_device {
             (self.ok(self.device.new_buffer(blk.id, at, len, None)), p)
         }
         fn no_input(&self) -> Option<(Buffer, u64, Texture)> {
-            let flag = &self.device.core().linear_inputs_refused;
+            let flag = &self.device.core().stands.linear_inputs_refused;
             flag.store(true, std::sync::atomic::Ordering::Relaxed);
             let (buf, p) = self.lin_buf();
             let mut d = TextureDescriptor::new(TextureType::Type2D, RGBA, SIDE, SIDE);
@@ -744,9 +744,9 @@ mod on_device {
                 (d.usage, d.storage_mode) = (Usg::RENDER_TARGET, StorageMode::Shared);
                 let what = format!("{name}: {format:?}, {width} by {height}");
                 let [with, without] = [false, true].map(|refused| {
-                    core.linear_samples_refused.store(refused, Relaxed);
+                    core.stands.linear_samples_refused.store(refused, Relaxed);
                     let made = under.new_texture_in_place(&d, None, 0, row);
-                    core.linear_samples_refused.store(false, Relaxed);
+                    core.stands.linear_samples_refused.store(false, Relaxed);
                     made
                 });
                 let (with, without) = match (with, without) {

@@ -158,11 +158,11 @@ mod on_device {
         // block-maker thread holds a wholly free unit of each class and its makes are held, so no
         // unit it makes takes it.
         let still = stocked(core);
-        core.fail_private.store(1, Relaxed);
+        core.stands.fail_private.store(1, Relaxed);
         let before = device.counters().metrics();
         let own = texture(name, device, 2048, 3072);
         assert_eq!(
-            core.fail_private.load(Relaxed),
+            core.stands.fail_private.load(Relaxed),
             0,
             "{name}: the failure ran"
         );

@@ -185,7 +185,7 @@ pub(crate) mod on_device {
             finished(name, &first);
             finished(name, &second);
             let core = device.core();
-            let pairs = lock(&core.stamped).clone();
+            let pairs = lock(&core.stands.stamped).clone();
             let &[.., earlier, later] = pairs.as_slice() else {
                 panic!("{name}: two command buffers' timestamps: {pairs:?}");
             };

@@ -2,7 +2,7 @@
 //! device, never progress (`complete::judge`). Under a device cfg, on every device of the cfg's
 //! kind, work the GPU has not run ends `DeviceLost`, never completed, once the device's semaphores
 //! answer as a lost device's driver may: each wait with success, each counter 2^64-1. The device is
-//! live and the answers are the tests' stand-in (`Core::lost_answers`); a gate ahead of the work
+//! live and the answers are the tests' stand-in (`Stands::lost_answers`); a gate ahead of the work
 //! holds it on the GPU, so none of it ran.
 
 use crate::complete::judge;
@@ -74,7 +74,7 @@ mod on_device {
                 .collect();
             let progress = core.work.progress();
 
-            core.lost_answers.store(true, SeqCst);
+            core.stands.lost_answers.store(true, SeqCst);
             waker.set_signaled_value(1);
             let completed = || {
                 (held.iter())
@@ -184,7 +184,7 @@ mod on_device {
                 core.done.command_buffers_in_flight() == 2
             });
             match answered {
-                true => core.lost_answers.store(true, SeqCst),
+                true => core.stands.lost_answers.store(true, SeqCst),
                 false => device.report_loss(LOST),
             }
             let at_loss = event.signaled_value();

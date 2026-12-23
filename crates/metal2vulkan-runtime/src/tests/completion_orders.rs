@@ -1100,7 +1100,7 @@ fn what_is_committed_to_a_lost_device_completes_behind_its_queue_s_last_submissi
         first.commit().expect("a commit");
         within(name, || submissions() > before);
         within(name, || core.done.stall(core).contains("waits on the GPU"));
-        core.late_submits.store(300, Ordering::Relaxed);
+        core.stands.late_submits.store(300, Ordering::Relaxed);
         second.commit().expect("a commit");
         within(name, || submissions() > before + 1);
         device.report_loss(DeviceLoss {
@@ -1109,7 +1109,7 @@ fn what_is_committed_to_a_lost_device_completes_behind_its_queue_s_last_submissi
             fault: None,
         });
         within(name, || core.work.lock().submits_no_more());
-        core.late_submits.store(0, Ordering::Relaxed);
+        core.stands.late_submits.store(0, Ordering::Relaxed);
         third.commit().expect("a commit after the loss");
         within(name, || {
             let state = core.done.stall(core);

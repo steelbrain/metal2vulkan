@@ -31,13 +31,13 @@ mod on_device {
             let core = device.core();
             let counters = device.counters();
             make();
-            let asked = core.image_format_asks.load(Relaxed);
+            let asked = core.stands.image_format_asks.load(Relaxed);
             let plans = counters.metrics().texture_plans.count;
             for _ in 0..100 {
                 make();
             }
             let again = (
-                core.image_format_asks.load(Relaxed) - asked,
+                core.stands.image_format_asks.load(Relaxed) - asked,
                 counters.metrics().texture_plans.count - plans,
             );
             println!(
@@ -76,10 +76,10 @@ mod on_device {
             }
             let held = || (core.facts.held(), counters.gauges().texture_facts);
             assert_eq!(held(), ((2, 2), 4), "{name}");
-            let asked = core.image_format_asks.load(Relaxed);
+            let asked = core.stands.image_format_asks.load(Relaxed);
             make(formats[0]);
             assert!(
-                core.image_format_asks.load(Relaxed) > asked,
+                core.stands.image_format_asks.load(Relaxed) > asked,
                 "{name}: the first format's answers were forgotten and asked again"
             );
             assert_eq!(held(), ((2, 2), 4), "{name}");

@@ -665,7 +665,7 @@ mod on_device {
 
     /// A command buffer that presents ends its scheduling before its submission's calls, not as
     /// they return, when the GPU may have run it already: with the driver's `vkQueueSubmit2` made
-    /// to return [`LATE`] after it took the work (`Core::late_submits`), its kernel end is that
+    /// to return [`LATE`] after it took the work (`Stands::late_submits`), its kernel end is that
     /// long before a wait for its scheduling returns, and no later than its GPU start and end, the
     /// order an Apple M3 Max reports for each command buffer that presents (probe
     /// `command_buffer_time_order.m` in the conformance crate).
@@ -702,7 +702,7 @@ mod on_device {
             // wait pending, and lives past the command buffer.
             unsafe { command_buffer.present_drawable(&drawable, ready) }
                 .unwrap_or_else(|error| panic!("{name}: a present: {error}"));
-            let late = &device.core().late_submits;
+            let late = &device.core().stands.late_submits;
             late.store(LATE.as_millis() as u64, Ordering::Relaxed);
             command_buffer.commit().expect("a commit");
             command_buffer
@@ -1683,7 +1683,7 @@ mod on_device {
     }
 
     /// A presenting command buffer whose submission's call fails for want of memory twice
-    /// (`Core::fail_submits`) is never scheduled: its scheduled handler runs as it retires, the
+    /// (`Stands::fail_submits`) is never scheduled: its scheduled handler runs as it retires, the
     /// status then `Error`, its kernel end time 0, and it ends `OutOfMemory`, the device alive.
     /// Its semaphore is never signalled, so the consumer presents nothing; the drawable's image,
     /// moved home by the upload of the commit, is destroyed with no present.
@@ -1731,6 +1731,7 @@ mod on_device {
             let before = counters.metrics();
             device
                 .core()
+                .stands
                 .fail_submits
                 .store(2, std::sync::atomic::Ordering::Relaxed);
             command_buffer.commit().expect("a commit");
@@ -1994,6 +1995,7 @@ mod on_device {
             if fails > 0 {
                 self.device
                     .core()
+                    .stands
                     .fail_submits
                     .store(fails, Ordering::Relaxed);
             }

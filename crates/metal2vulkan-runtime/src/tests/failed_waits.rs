@@ -1,6 +1,6 @@
 //! A wait of the runtime's whose call fails for want of memory, under a device cfg on every device
 //! of the cfg's kind, through the tests' stand-in for that failure
-//! (`Core::fail_waits`): a host wait on what the GPU has pending whose call
+//! (`Stands::fail_waits`): a host wait on what the GPU has pending whose call
 //! fails is made again, so it returns only once the GPU is done: the device's idle wait, the
 //! consumer's (`Device::wait_idle`), which answers false where its timeout passed first, and a
 //! restoring make's wait for its batch, whose write-back of the host's bytes so never runs after
@@ -57,7 +57,7 @@ fn a_failed_idle_wait_is_made_again() {
         fill(&command_buffer, &target, 1);
         submitted(name, &device, &command_buffer);
         let core = Arc::clone(device.core());
-        core.fail_waits.store(1, Relaxed);
+        core.stands.fail_waits.store(1, Relaxed);
         let (send, receive) = mpsc::channel();
         let waiter = std::thread::spawn(move || {
             core.wait_idle();
@@ -68,7 +68,7 @@ fn a_failed_idle_wait_is_made_again() {
             "{name}: the idle wait returned while the gate held the fill"
         );
         assert_eq!(
-            device.core().fail_waits.load(Relaxed),
+            device.core().stands.fail_waits.load(Relaxed),
             0,
             "{name}: the idle wait's first call failed"
         );
@@ -98,11 +98,11 @@ fn a_failed_device_idle_wait_is_made_again() {
         let texture =
             (device.new_texture(&d, Some(first))).unwrap_or_else(|error| panic!("{name}: {error}"));
         let core = device.core();
-        core.fail_waits.store(1, Relaxed);
+        core.stands.fail_waits.store(1, Relaxed);
         let before = device.counters().metrics().submissions;
         let idle = device.wait_idle(QUIET);
         assert_eq!(
-            core.fail_waits.load(Relaxed),
+            core.stands.fail_waits.load(Relaxed),
             0,
             "{name}: the wait's first call failed"
         );
@@ -168,7 +168,7 @@ fn a_failed_restore_wait_is_made_again() {
         let counters = device.counters();
         let before = counters.metrics();
         let core = Arc::clone(device.core());
-        core.fail_waits.store(1, Relaxed);
+        core.stands.fail_waits.store(1, Relaxed);
         let (send, receive) = mpsc::channel();
         let maker = {
             let buffer = buffer.clone();
@@ -182,7 +182,7 @@ fn a_failed_restore_wait_is_made_again() {
             "{name}: the make returned while the gate held its restore: {early:?}"
         );
         assert_eq!(
-            core.fail_waits.load(Relaxed),
+            core.stands.fail_waits.load(Relaxed),
             0,
             "{name}: the restore wait's first call failed"
         );

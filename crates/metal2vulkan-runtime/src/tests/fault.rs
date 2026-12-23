@@ -880,7 +880,7 @@ mod on_device {
     }
 
     /// A loss at the submit thread's `vkQueueSubmit2` with no fault report: the call answers out
-    /// of device memory three times (the tests' stand-in, `Core::fail_submits`), so its retry and
+    /// of device memory three times (the tests' stand-in, `Stands::fail_submits`), so its retry and
     /// the runtime's own call after the withdraw fail too, while the block-maker thread is held
     /// inside the `vkFreeMemory` of a host import given back just before
     /// (`SubmitCalls::hold_frees`). The device's loss timing line names the completion thread's
@@ -920,13 +920,13 @@ mod on_device {
                     && (core.spans.freed_kept().iter()).any(|range| range.address == address)
             });
 
-            core.fail_submits.store(3, Relaxed);
+            core.stands.fail_submits.store(3, Relaxed);
             let failed = queue.command_buffer().expect("a command buffer");
             fill(&failed, &x, 2);
             failed.commit().expect("a commit");
             finished(name, &failed);
             assert_eq!(
-                core.fail_submits.load(Relaxed),
+                core.stands.fail_submits.load(Relaxed),
                 0,
                 "{name}: three calls failed"
             );
@@ -1000,7 +1000,7 @@ mod on_device {
 
     /// A loss at the completion thread's GPU wait: a command buffer held on the GPU behind a gate,
     /// the completion thread waiting on the GPU for it, and the wait made to fail as out of host
-    /// memory once it returns (the tests' stand-in, `Core::fail_gpu_waits`), when the gate opens
+    /// memory once it returns (the tests' stand-in, `Stands::fail_gpu_waits`), when the gate opens
     /// some 100 ms after. The device's loss timing line says how long the failing wait was in the
     /// driver: at least half of the time between the stand-in's arming and the gate's opening, and
     /// no longer than from the command buffer's commit to the loss.
@@ -1026,14 +1026,14 @@ mod on_device {
                 "the completion thread's GPU wait for it",
                 || core.done.gpu_wait().is_some(),
             );
-            core.fail_gpu_waits.store(1, Relaxed);
+            core.stands.fail_gpu_waits.store(1, Relaxed);
             let armed = host_time();
             thread::sleep(Duration::from_millis(100));
             let opened = host_time();
             gate.open();
             finished(name, &held);
             assert_eq!(
-                core.fail_gpu_waits.load(Relaxed),
+                core.stands.fail_gpu_waits.load(Relaxed),
                 0,
                 "{name}: the wait failed"
             );

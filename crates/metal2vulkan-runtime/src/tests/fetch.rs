@@ -519,7 +519,7 @@ pub(crate) mod on_device {
     /// colour's read after every earlier fragment of the pass: a draw, an execution of one command
     /// and a draw, each a fetch of the whole target, count three. In the view of a device without
     /// the attachment feedback loop's extensions, over a target laid in a buffer whose image takes
-    /// no input attachment usage (`Core::linear_inputs_refused`), each fetch reads a copy of the
+    /// no input attachment usage (`Stands::linear_inputs_refused`), each fetch reads a copy of the
     /// colour, which the execution's own draw has to make again: the kernel that counts its
     /// commands runs between the draw before it and it.
     #[test]
@@ -552,7 +552,7 @@ pub(crate) mod on_device {
             let positions = buffers.of(&device, &floats(&whole));
             let colors = buffers.of(&device, &floats(&[0.0; 12]));
             let range = buffers.of(&device, &[0, 1u32].map(u32::to_le_bytes).concat());
-            let refused = &device.core().linear_inputs_refused;
+            let refused = &device.core().stands.linear_inputs_refused;
             refused.store(true, std::sync::atomic::Ordering::Relaxed);
             let Some(color) = laid(name, &device) else {
                 return;
@@ -598,7 +598,7 @@ pub(crate) mod on_device {
 
     /// An `RGBA32Uint` target laid in a Shared buffer, its index granted, or `None` (printed) on a
     /// device that renders none in place. On a device without the feedback loop whose linear images
-    /// are refused the input attachment usage (`Core::linear_inputs_refused`), a fetch of it reads a
+    /// are refused the input attachment usage (`Stands::linear_inputs_refused`), a fetch of it reads a
     /// copy.
     fn laid(name: &str, device: &Device) -> Option<Texture> {
         let format = PixelFormat::RGBA32Uint;
@@ -751,7 +751,7 @@ pub(crate) mod on_device {
             // `laid` grants 4096.
             ok(name, device.grant_indices(IndexClass::Texture, 4097, 1));
             let own = readable(&device, format, 1, 4097);
-            let refused = &core.linear_inputs_refused;
+            let refused = &core.stands.linear_inputs_refused;
             refused.store(true, std::sync::atomic::Ordering::Relaxed);
             let laid = laid(name, &device);
             let lowerings = || device.counters().metrics().translations;
@@ -841,7 +841,7 @@ pub(crate) mod on_device {
         // `laid` grants 4096.
         ok(name, device.grant_indices(IndexClass::Texture, 4097, 1));
         let own = readable(device, PixelFormat::RGBA32Uint, 1, 4097);
-        let refused = &device.core().linear_inputs_refused;
+        let refused = &device.core().stands.linear_inputs_refused;
         refused.store(true, std::sync::atomic::Ordering::Relaxed);
         for color in [Some(own), laid(name, device)].into_iter().flatten() {
             let mut drew = |drawing: Drawing| {

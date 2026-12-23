@@ -275,7 +275,8 @@ impl Calibration {
         let host = host_nanos(values[1])?;
         #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
         let host = host.saturating_add_signed(
-            core.calibration_shift
+            core.stands
+                .calibration_shift
                 .load(std::sync::atomic::Ordering::Relaxed),
         );
         Some(Calibration {

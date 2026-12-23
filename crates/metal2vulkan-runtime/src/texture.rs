@@ -4776,9 +4776,9 @@ pub(crate) fn plane_within(
 #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
 fn linear_refused(core: &Core, plan: &Plan) -> bool {
     [
-        (plan.extended, &core.extended_linear_refused),
-        (plan.linear_inputs, &core.linear_inputs_refused),
-        (plan.linear_samples, &core.linear_samples_refused),
+        (plan.extended, &core.stands.extended_linear_refused),
+        (plan.linear_inputs, &core.stands.linear_inputs_refused),
+        (plan.linear_samples, &core.stands.linear_samples_refused),
     ]
     .iter()
     .any(|(asked, refused)| *asked && refused.load(std::sync::atomic::Ordering::Relaxed))
@@ -4804,7 +4804,7 @@ fn linear_extent(
     // made for a dma-buf.
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     if handle == Some(vk::ExternalMemoryHandleTypeFlags::DMA_BUF_EXT)
-        && (core.linear_dma_buf_refused).load(std::sync::atomic::Ordering::Relaxed)
+        && (core.stands.linear_dma_buf_refused).load(std::sync::atomic::Ordering::Relaxed)
     {
         return None;
     }
@@ -5994,11 +5994,16 @@ pub(crate) fn choose_lazily_allocated_memory_type(bits: u32, lazy: u32, local: u
 }
 
 /// Effective lazily allocated memory type bitmask: `core.lazily_allocated`, or `core.device_local`
-/// under device tests when `Core::simulate_lazily_allocated` is enabled on a device without lazy
+/// under device tests when `Stands::simulate_lazily_allocated` is enabled on a device without lazy
 /// memory types.
 fn effective_lazily_allocated(core: &Core) -> u32 {
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-    if core.lazily_allocated == 0 && core.simulate_lazily_allocated.load(Ordering::Relaxed) {
+    if core.lazily_allocated == 0
+        && core
+            .stands
+            .simulate_lazily_allocated
+            .load(Ordering::Relaxed)
+    {
         return core.device_local;
     }
     core.lazily_allocated
@@ -6357,7 +6362,7 @@ unsafe fn in_place_fit(
         return Ok(());
     };
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-    core.fit_images.fetch_add(1, Ordering::Relaxed);
+    core.stands.fit_images.fetch_add(1, Ordering::Relaxed);
     let mut trial = Made::default();
     // SAFETY: the caller's contract.
     let made = unsafe { trial.image(core, d, shape, plan, bind) };
@@ -6434,7 +6439,7 @@ fn explicit_past_reach(made: &Unbound, bind: Bind) -> bool {
 
 /// The count of live allocations a texture's own import of a dma-buf is held to: the device's
 /// `maxMemoryAllocationCount`, or the device tests' lower cap where they set one
-/// (`Core::allocation_cap`). The over imports themselves are held to half of it
+/// (`Stands::allocation_cap`). The over imports themselves are held to half of it
 /// ([`over_import_bound`]).
 fn over_import_max(core: &Core) -> u32 {
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
@@ -6474,10 +6479,10 @@ fn over_import_bound(core: &Core) -> u64 {
 ///   own ([`PlaneLayoutCause::Misread`]); the image is destroyed.
 ///
 /// Err: [`Unmade::Unfit`] of [`OverCause::PlaneLayout`] with its [`PlaneLayoutCause`] there (in
-/// the device tests also under their stand-ins `Core::plane_layout_refused`, for the driver's
-/// refusal, `Core::plane_layout_own_pitch`, for a driver that lays a pitch of its own,
-/// `Core::plane_layout_moved`, for a plane laid 256 bytes of pitch past the one asked, and
-/// `Core::linear_plane_pitch_row`, for the driver-bug row on any driver); [`Error::Vulkan`] where
+/// the device tests also under their stand-ins `Stands::plane_layout_refused`, for the driver's
+/// refusal, `Stands::plane_layout_own_pitch`, for a driver that lays a pitch of its own,
+/// `Stands::plane_layout_moved`, for a plane laid 256 bytes of pitch past the one asked, and
+/// `Stands::linear_plane_pitch_row`, for the driver-bug row on any driver); [`Error::Vulkan`] where
 /// the create fails otherwise.
 ///
 /// # Safety
@@ -6510,7 +6515,9 @@ unsafe fn explicit_image(
     let made = unsafe { core.device.create_image(info, None) };
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     let made = match made {
-        Ok(image) if (core.plane_layout_refused).load(std::sync::atomic::Ordering::Relaxed) => {
+        Ok(image)
+            if (core.stands.plane_layout_refused).load(std::sync::atomic::Ordering::Relaxed) =>
+        {
             // SAFETY: nothing else holds the image, which is bound to nothing.
             unsafe { core.device.destroy_image(image, None) };
             Err(vk::Result::ERROR_INVALID_DRM_FORMAT_MODIFIER_PLANE_LAYOUT_EXT)
@@ -6532,7 +6539,8 @@ unsafe fn explicit_image(
     // SAFETY: the image is the device's, of the modifier tiling, of one plane.
     let laid = unsafe { core.device.get_image_subresource_layout(image, plane) };
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-    let laid = match (core.plane_layout_own_pitch).load(std::sync::atomic::Ordering::Relaxed) {
+    let laid = match (core.stands.plane_layout_own_pitch).load(std::sync::atomic::Ordering::Relaxed)
+    {
         0 => laid,
         own => vk::SubresourceLayout {
             row_pitch: own,
@@ -6543,7 +6551,7 @@ unsafe fn explicit_image(
     // driver's answer, which may lie 256 bytes below the ask.
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     let laid = match (
-        (core.plane_layout_moved).load(std::sync::atomic::Ordering::Relaxed),
+        (core.stands.plane_layout_moved).load(std::sync::atomic::Ordering::Relaxed),
         asked,
     ) {
         (true, Some([asked])) => vk::SubresourceLayout {
@@ -6561,7 +6569,8 @@ unsafe fn explicit_image(
     }
     let row = core.linear_plane_pitch;
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-    let row = row || (core.linear_plane_pitch_row).load(std::sync::atomic::Ordering::Relaxed);
+    let row =
+        row || (core.stands.linear_plane_pitch_row).load(std::sync::atomic::Ordering::Relaxed);
     let misread = unit.is_some_and(|unit| {
         let rows = info.extent.height.div_ceil(unit.block[1].max(1));
         misread_pitch(laid.row_pitch, u64::from(rows), u64::from(unit.bytes))

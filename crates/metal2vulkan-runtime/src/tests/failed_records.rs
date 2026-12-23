@@ -1,6 +1,6 @@
 //! A recording of the runtime's own on the submit thread whose Vulkan call answers out of memory,
 //! under a device cfg on every device of the cfg's kind, through the tests' stand-ins for that
-//! answer (`Core::fail_record_begins`, `Core::fail_record_ends`): the block-maker thread frees its
+//! answer (`Stands::fail_record_begins`, `Stands::fail_record_ends`): the block-maker thread frees its
 //! idle allocations and the submit thread records once more, from a new begin.
 //!
 //! - Each site that records again, its begin or its end failing once: the work completes, the
@@ -72,8 +72,8 @@ impl Call {
     fn left(self, device: &Device) -> &AtomicU32 {
         let core = device.core();
         match self {
-            Call::Begin => &core.fail_record_begins,
-            Call::End => &core.fail_record_ends,
+            Call::Begin => &core.stands.fail_record_begins,
+            Call::End => &core.stands.fail_record_ends,
         }
     }
 }
@@ -382,11 +382,11 @@ fn withdrawn(name: &str, device: &Device, _: u32, armed: Option<(Call, u32)>) ->
     assert_eq!(failed.alias_checks_for_test(), [0], "{name}: no check");
     owe_nothing(name, device);
     let before = device.counters().metrics();
-    device.core().fail_submits.store(2, Relaxed);
+    device.core().stands.fail_submits.store(2, Relaxed);
     arm(device, armed);
     let error = run(name, &failed);
     assert_eq!(
-        device.core().fail_submits.load(Relaxed),
+        device.core().stands.fail_submits.load(Relaxed),
         0,
         "{name}: both submit calls failed"
     );

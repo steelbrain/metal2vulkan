@@ -493,7 +493,7 @@ mod on_device {
                 [true; 2],
                 "{name}: stocked past the quiet"
             );
-            core.fail_shared.store(u32::MAX, Ordering::Relaxed);
+            core.stands.fail_shared.store(u32::MAX, Ordering::Relaxed);
             drop(held);
             let unit = take(
                 name,
@@ -506,7 +506,7 @@ mod on_device {
                 pool.failed(MemoryClass::Shared) && !pool.stocked(MemoryClass::Shared),
                 "{name}: the next Shared unit's make failed"
             );
-            core.fail_shared.store(0, Ordering::Relaxed);
+            core.stands.fail_shared.store(0, Ordering::Relaxed);
             let held = stocked(core);
             assert_eq!(
                 CLASSES.map(|class| pool.stocked(class)),

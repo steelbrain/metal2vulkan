@@ -15,7 +15,7 @@
 //! or another thread's value, never below the texel's end value.
 //!
 //! - With the device tests' stand-in for a device whose linear tiling of `R32_UINT` and `R32_SINT`
-//!   lacks `VK_FORMAT_FEATURE_2_STORAGE_IMAGE_ATOMIC_BIT` (`Core::linear_atomics_dropped`), the
+//!   lacks `VK_FORMAT_FEATURE_2_STORAGE_IMAGE_ATOMIC_BIT` (`Stands::linear_atomics_dropped`), the
 //!   texture is the counted copy for `LinearFeatures`, which `Buffer::texture_copy_cause` answers
 //!   before the make, and the dispatches count their copies in
 //!   `Metrics::over_copies_linear_features`.
@@ -372,10 +372,10 @@ declare <4 x i32> @air.atomic_fetch_min_explicit_texture_2d.u.v4i32(ptr addrspac
         };
         each_device(Label::LinearViewAtomics, |name, _, device| {
             let (slot, handle) = states(&device, &library);
-            (device.core().linear_atomics_dropped).store(true, Ordering::Relaxed);
+            (device.core().stands.linear_atomics_dropped).store(true, Ordering::Relaxed);
             let before = device.counters().metrics().over_copies_linear_features;
             let found = case(name, &device, (&slot, &handle));
-            (device.core().linear_atomics_dropped).store(false, Ordering::Relaxed);
+            (device.core().stands.linear_atomics_dropped).store(false, Ordering::Relaxed);
             assert_eq!(
                 found.cause,
                 Some(OverCause::LinearFeatures),

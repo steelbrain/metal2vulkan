@@ -343,7 +343,7 @@ mod on_device {
         each_device_with(Label::RenderContentUnmade, view, |name, _, device| {
             let counters = device.counters();
             let contents = || counters.gauges().render_contents;
-            let failing = &device.core().fail_render_passes;
+            let failing = &device.core().stands.fail_render_passes;
             failing.store(1, std::sync::atomic::Ordering::Relaxed);
             match device.new_render_pipeline_state(&d, crate::tests::no_constexpr_samplers) {
                 Err(Error::Vulkan { call, .. }) => {

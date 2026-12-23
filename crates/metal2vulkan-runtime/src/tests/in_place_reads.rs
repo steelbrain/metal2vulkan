@@ -34,6 +34,7 @@ mod on_device {
     fn orders(device: &Device) -> bool {
         let core = device.core();
         let row = core
+            .stands
             .raster_order_writes_row
             .load(std::sync::atomic::Ordering::Relaxed);
         core.raster_order && !core.raster_order_writes && !row
@@ -41,12 +42,12 @@ mod on_device {
 
     /// Runs `body`, told whether a read in place needs no barrier ([`orders`]), as `device`'s driver
     /// is and then, where that is so, under the driver-bug row
-    /// `floor::DriverBug::RasterOrderWrites` (`Core::raster_order_writes_row`).
+    /// `floor::DriverBug::RasterOrderWrites` (`Stands::raster_order_writes_row`).
     fn under_both(device: &Device, mut body: impl FnMut(bool)) {
         let ordered = orders(device);
         body(ordered);
         if ordered {
-            let row = &device.core().raster_order_writes_row;
+            let row = &device.core().stands.raster_order_writes_row;
             row.store(true, std::sync::atomic::Ordering::Relaxed);
             body(orders(device));
             row.store(false, std::sync::atomic::Ordering::Relaxed);
@@ -290,7 +291,7 @@ mod on_device {
     /// A pass of two `RGBA8Unorm` colours of one sample: colour 0 a render target whose image
     /// takes the input attachment usage where the device's query gives it, colour 1 a texture over
     /// a Shared buffer laid in place as a linear image whose linear query refuses that usage (the
-    /// tests' stand-in, `Core::linear_inputs_refused`), so it takes none. Its draws are those of
+    /// tests' stand-in, `Stands::linear_inputs_refused`), so it takes none. Its draws are those of
     /// `every_device_reads_its_own_target_in_place_where_the_read_is_its_pixels`'s own-pixel case,
     /// colour 1 written by none (its write mask none). With the loop both reading draws read
     /// through it, the one after the barrier ordered by one by-region barrier inside the
@@ -325,7 +326,7 @@ mod on_device {
         each_device(Label::MixedInputs, |name, _, device| {
             let core = device.core();
             let looped = core.feedback_loop;
-            (core.linear_inputs_refused).store(true, std::sync::atomic::Ordering::Relaxed);
+            (core.stands.linear_inputs_refused).store(true, std::sync::atomic::Ordering::Relaxed);
             (device.grant_indices(IndexClass::Texture, 4096, 2))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             let plain = state(name, &device, &plain);

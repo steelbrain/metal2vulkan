@@ -2013,6 +2013,7 @@ impl Building {
             let ordering = Ordering::Relaxed;
             let fail = |left: u32| left.checked_sub(1);
             if core
+                .stands
                 .fail_begins
                 .try_update(ordering, ordering, fail)
                 .is_ok()
@@ -2149,7 +2150,7 @@ impl Building {
                 };
                 let ended = record::end(&core.device, command, reach, images, end, &core.counters);
                 #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-                core.segment_ends.fetch_add(1, Ordering::SeqCst);
+                core.stands.segment_ends.fetch_add(1, Ordering::SeqCst);
                 ended
             }
             None => Ok(()),

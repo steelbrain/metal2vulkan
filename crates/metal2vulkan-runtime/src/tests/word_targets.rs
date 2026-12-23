@@ -808,7 +808,7 @@ mod on_device {
         const CLEAR: [f64; 4] = [0.25, 0.5, 0.75, 1.0];
         let label = Label::WordTargetsWithoutTheExtendedImage;
         each_device(label, |name, _, device| {
-            (device.core().extended_attachment_refused)
+            (device.core().stands.extended_attachment_refused)
                 .store(true, std::sync::atomic::Ordering::Relaxed);
             let _textures = (device.grant_indices(IndexClass::Texture, 1, 1))
                 .unwrap_or_else(|e| panic!("{name}: {e}"));
@@ -890,7 +890,7 @@ mod on_device {
             n.usage = TextureUsage::RENDER_TARGET;
             n.storage_mode = StorageMode::Private;
             for dropped in [false, true] {
-                (core.linear_attachments_dropped).store(dropped, Relaxed);
+                (core.stands.linear_attachments_dropped).store(dropped, Relaxed);
                 let tiling = match dropped {
                     true => "the stand-in's linear tiling",
                     false => "its own linear tiling",
@@ -1046,7 +1046,7 @@ mod on_device {
                     (device.release_block(block)).unwrap_or_else(|e| panic!("{what}: {e}"));
                 }
             }
-            (core.linear_attachments_dropped).store(false, Relaxed);
+            (core.stands.linear_attachments_dropped).store(false, Relaxed);
         });
         served(label.name());
     }

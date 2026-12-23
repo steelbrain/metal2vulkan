@@ -279,7 +279,7 @@ mod on_device {
                     let place = places(&shape)[1];
                     let len = place.rest.next_multiple_of(alignment);
                     let d = shape.descriptor();
-                    let made = || device.core().fit_images.load(Ordering::Relaxed);
+                    let made = || device.core().stands.fit_images.load(Ordering::Relaxed);
                     let before = made();
                     let mut answer = None;
                     let mut times: Vec<u128> = (0..32)

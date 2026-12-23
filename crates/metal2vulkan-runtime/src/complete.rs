@@ -79,7 +79,7 @@ pub(crate) const LOSS_POLL: Duration = Duration::from_millis(100);
 pub(crate) fn wait_through(core: &Core, mut wait: impl FnMut() -> Result<(), vk::Result>) {
     loop {
         #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-        let failed = (core.fail_waits)
+        let failed = (core.stands.fail_waits)
             .try_update(Ordering::Relaxed, Ordering::Relaxed, |left| {
                 left.checked_sub(1)
             })
@@ -608,9 +608,9 @@ impl Done {
             }
         };
         // For the device tests: the wait fails as out of host memory once the driver's call
-        // returned (`Core::fail_gpu_waits`).
+        // returned (`Stands::fail_gpu_waits`).
         #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-        if (core.fail_gpu_waits)
+        if (core.stands.fail_gpu_waits)
             .try_update(Ordering::Relaxed, Ordering::Relaxed, |left| {
                 left.checked_sub(1)
             })
@@ -817,10 +817,10 @@ impl Retiree {
     /// A completed command buffer's two timestamps, where it recorded both: the read does not
     /// wait (`readback::timestamps`), so a pair a cancelled submission never wrote reads as none.
     fn stamps(&self, core: &Core) -> Option<(u64, u64)> {
-        // For the device tests: a lost device's answer (`Core::lost_answers`). Lavapipe's read
+        // For the device tests: a lost device's answer (`Stands::lost_answers`). Lavapipe's read
         // waits for the work the tests hold, where a driver answers that it wrote none.
         #[cfg(all(test, m2v_cpu_icd))]
-        if core.lost_answers.load(Ordering::SeqCst) {
+        if core.stands.lost_answers.load(Ordering::SeqCst) {
             return None;
         }
         match &self.item {
@@ -953,9 +953,9 @@ pub(crate) fn timeline(device: &ash::Device) -> Result<vk::Semaphore, Error> {
 
 /// The counter of `semaphore`, a timeline semaphore of the device, as its driver answers it.
 pub(crate) fn counter(core: &Core, semaphore: vk::Semaphore) -> Result<u64, vk::Result> {
-    // For the device tests: a lost device's answer (`Core::lost_answers`).
+    // For the device tests: a lost device's answer (`Stands::lost_answers`).
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-    if core.lost_answers.load(Ordering::SeqCst) {
+    if core.stands.lost_answers.load(Ordering::SeqCst) {
         return Ok(u64::MAX);
     }
     // SAFETY: the semaphore is a timeline semaphore of the device.
@@ -972,9 +972,9 @@ pub(crate) fn reached_by_wait(core: &Core, value: u64) -> Result<bool, DeviceLos
     let wait = vk::SemaphoreWaitInfo::default()
         .semaphores(&semaphores)
         .values(&values);
-    // For the device tests: a lost device's answer (`Core::lost_answers`).
+    // For the device tests: a lost device's answer (`Stands::lost_answers`).
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-    if core.lost_answers.load(Ordering::SeqCst) {
+    if core.stands.lost_answers.load(Ordering::SeqCst) {
         return Ok(true);
     }
     // SAFETY: the progress semaphore is the device's, live while the core is.
@@ -1321,7 +1321,7 @@ fn round<'a>(core: &'a Arc<Core>, rounds: &mut Rounds) -> Option<MutexGuard<'a, 
         for (retiree, stamps) in retire.into_iter().zip(stamps) {
             #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
             if let Some((start, end)) = stamps {
-                lock(&core.stamped).push(times::Stamped { start, end });
+                lock(&core.stands.stamped).push(times::Stamped { start, end });
             }
             if let Some((start, end)) = stamps {
                 // Retirees come in submission order: the first of a held group's command
