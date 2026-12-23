@@ -1,15 +1,16 @@
 //! Kernels past the stage bound: the `stages/` directory holds at most its bounds, the most
-//! recently used kept; an entry cut short, of another key or another driver's header is a miss and
-//! removed; a memory breach holds up to the memory ceiling it was kept under, and a helper's own
-//! end down to the helper version it was kept under; the wire reads its own version alone; and on
-//! a device, a kernel past the bound is refused until its helper fills its entry, then made from
-//! that entry alone, leaving the device's own pipeline cache as it was and its content holding no
-//! shader module, and a breach refuses it with no helper asked again, a memory breach on a device
-//! given its ceiling or a lower one, and a helper that ended before its reply once kept; a time
-//! breach counts the device lives that met it, refusing in its own life alone at 1 and in every
-//! life at 2, a fill clearing it and a time breach of the old format dropped; a helper killed
-//! mid-reply ends its fill at once, and the memory or time breach kept for the kill refuses every
-//! make at once, on threads at once, a time breach in a later life only once kept there too.
+//! recently used kept, and no temporary file a killed write left; an entry cut short, of another
+//! key or another driver's header is a miss and removed; a memory breach holds up to the memory
+//! ceiling it was kept under, and a helper's own end down to the helper version it was kept under;
+//! the wire reads its own version alone; and on a device, a kernel past the bound is refused until
+//! its helper fills its entry, then made from that entry alone, leaving the device's own pipeline
+//! cache as it was and its content holding no shader module, and a breach refuses it with no helper
+//! asked again, a memory breach on a device given its ceiling or a lower one, and a helper that
+//! ended before its reply once kept; a time breach counts the device lives that met it, refusing in
+//! its own life alone at 1 and in every life at 2, a fill clearing it and a time breach of the old
+//! format dropped; a helper killed mid-reply ends its fill at once, and the memory or time breach
+//! kept for the kill refuses every make at once, on threads at once, a time breach in a later life
+//! only once kept there too.
 
 use crate::stage::{
     keep_entry, read_entry, read_frame, timed, write_frame, Entry, Framing, StageBounds, Timed,
@@ -129,6 +130,36 @@ fn the_stage_directory_keeps_its_bounds_oldest_use_out_first() {
     assert!(keep_entry(dir, &key(6), &breach, bounds));
     assert_eq!(held(dir), [5, 6]);
     assert_eq!(read_entry(dir, &key(6), &HEADER, 0, LIFE), Some(breach));
+}
+
+/// A killed write's temporary file beside the entries (its process ended between the write and the
+/// rename) is removed by the next write once it is older than a minute; one younger, which a write
+/// in another process may still rename, stays, and so does a file that is no entry's.
+#[test]
+fn the_stage_directory_removes_a_killed_write_s_temporary_file() {
+    let scratch = Scratch::new("stage-stale-temps");
+    let dir = &scratch.0;
+    fs::create_dir_all(dir).expect("the directory");
+    let old = SystemTime::now() - Duration::from_secs(600);
+    let entry = crate::cache::hex(&key(1));
+    let left = |name: &str| {
+        let file = File::create(dir.join(name)).expect("a file");
+        file.set_modified(old).expect("its time");
+    };
+    let (stale, foreign) = (format!("{entry}.4321.7.tmp"), "notes.4321.0.tmp");
+    left(&stale);
+    left(foreign);
+    let young = format!("{entry}.4322.0.tmp");
+    fs::write(dir.join(&young), b"half").expect("a write's temporary file");
+    let bounds = crate::stage::STAGE_BOUNDS;
+    assert!(keep_entry(dir, &key(2), &Entry::Data(data(64)), bounds));
+    assert!(!dir.join(&stale).exists(), "the killed write's is removed");
+    assert!(dir.join(&young).exists(), "a young one stays");
+    assert!(dir.join(foreign).exists(), "another file's stays");
+    assert_eq!(
+        read_entry(dir, &key(2), &HEADER, 0, LIFE),
+        Some(Entry::Data(data(64)))
+    );
 }
 
 /// An entry cut short, one under another key's name, one whose data begins with another driver's

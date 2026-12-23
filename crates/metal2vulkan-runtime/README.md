@@ -6563,7 +6563,8 @@ heaviest such stage's weight.
   the call that reads or writes it. Each holds its key again under a magic, its length and its
   checksum; one that does not check, names another key or holds data that does not begin with the
   device's header is a miss and is removed. A hit marks its file used. `stages/` holds at most
-  256 MiB and 32 entries; each write removes the entries past that, the least recently used first.
+  256 MiB and 32 entries; each write removes the entries past that, the least recently used first,
+  and the temporary files over a minute old that writes cut short left.
 - A device with no cache directory, and one whose driver writes no pipeline cache header
   (lavapipe in Mesa 26.2.4), keeps no entry: the make is refused (`Gap::StageSize`,
   `StageGap::NoCacheDirectory` or `StageGap::NoPipelineCache`).

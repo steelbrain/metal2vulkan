@@ -186,10 +186,11 @@ pub(crate) const PIPELINE_CACHE_BOUND: u64 = 256 << 20;
 /// How long pipeline creation stays quiet, no creation running and none ending, before the
 /// reaper looks at the cache: 20 ms, in nanoseconds of [`host_time`].
 const QUIET_NANOS: u64 = 20_000_000;
-/// The age past which a blob's temporary file ([`write_whole`]) is a write's that ended before its
-/// rename, its process killed or crashed, and the seed's prune removes it ([`prune_blobs`]): a
-/// write's file lives only for that write. A younger one, of a write another process may still
-/// rename, stays; where the prune removes one a write still holds, that write fails, a miss.
+/// The age past which a blob's or a stage entry's temporary file ([`write_whole`]) is a write's
+/// that ended before its rename, its process killed or crashed, and the prune of its directory
+/// removes it ([`prune_blobs`], `crate::stage`'s): a write's file lives only for that write. A
+/// younger one, of a write another process may still rename, stays; where a prune removes one a
+/// write still holds, that write fails, a miss.
 const STALE_TEMP: Duration = Duration::from_secs(60);
 
 /// How often the reaper's last write of the blob ([`Caches::last_write`]) tries again for
@@ -1046,7 +1047,6 @@ pub(crate) fn prune_blobs(dir: &Path, own: &str) {
     let Ok(entries) = fs::read_dir(dir) else {
         return;
     };
-    let now = SystemTime::now();
     let mut others: Vec<(SystemTime, PathBuf)> = Vec::new();
     for entry in entries.flatten() {
         let name = entry.file_name();
@@ -1069,10 +1069,8 @@ pub(crate) fn prune_blobs(dir: &Path, own: &str) {
             continue;
         };
         match temp {
-            Some(temp) if temp.ends_with(".tmp") => {
-                if now.duration_since(time).is_ok_and(|age| age > STALE_TEMP) {
-                    let _ = fs::remove_file(entry.path());
-                }
+            Some(temp) if is_stale_temp(temp, time) => {
+                let _ = fs::remove_file(entry.path());
             }
             None if name != own => others.push((time, entry.path())),
             _ => {}
@@ -1082,6 +1080,13 @@ pub(crate) fn prune_blobs(dir: &Path, own: &str) {
     for (_, path) in others.into_iter().skip(BLOBS_KEPT - 1) {
         let _ = fs::remove_file(path);
     }
+}
+
+/// Whether a file named as another, a dot and then `rest`, last written at `written`, is a
+/// temporary file of [`write_whole`]'s older than [`STALE_TEMP`].
+pub(crate) fn is_stale_temp(rest: &str, written: SystemTime) -> bool {
+    rest.ends_with(".tmp")
+        && (SystemTime::now().duration_since(written)).is_ok_and(|age| age > STALE_TEMP)
 }
 
 /// Writes `parts`, one after another, to `path` through a temporary file beside it, named for this

@@ -28,7 +28,8 @@
 //! what the helper's compile met ([`StageBreach`]). A file that does not check, names another key,
 //! or holds data that does not begin with the device's header is a miss and is removed. A hit
 //! touches the file's modification time; each write removes the entries past [`STAGE_BOUNDS`],
-//! oldest use first. Nothing of an entry stays in memory past the call that reads or writes it.
+//! oldest use first, and the temporary files over a minute old that writes cut short left. Nothing
+//! of an entry stays in memory past the call that reads or writes it.
 //!
 //! **A breach is final for its driver.** An entry that holds a breach refuses the pipeline
 //! ([`Gap::StageSize`]) with no helper asked again, and so does one whose cache data the driver
@@ -49,7 +50,7 @@
 //! frame back: each the magic `m2vstage`, the wire version, the payload's length and its checksum,
 //! then the payload. A reply of another wire version is [`StageFill::Version`].
 
-use crate::cache::{checksum, frame, hex, read_whole, unframe, write_whole};
+use crate::cache::{checksum, frame, hex, is_stale_temp, read_whole, unframe, write_whole};
 use crate::counters::{Gauge, Metric};
 use crate::device::{Core, Device, DeviceOptions};
 use crate::error::{Error, Gap, StageGap};
@@ -932,7 +933,8 @@ pub(crate) fn keep_entry(dir: &Path, key: &[u8; 32], entry: &Entry, bounds: Stag
     written
 }
 
-/// Removes the entries of `dir` past `bounds`: keeping the most recently used while they fit.
+/// Removes the entries of `dir` past `bounds`, keeping the most recently used while they fit, and
+/// each entry's temporary file a write cut short left, once it is a minute old.
 fn prune(dir: &Path, bounds: StageBounds) {
     let Ok(listed) = fs::read_dir(dir) else {
         return;
@@ -940,10 +942,20 @@ fn prune(dir: &Path, bounds: StageBounds) {
     let mut entries: Vec<(SystemTime, u64, PathBuf)> = (listed.flatten())
         .filter_map(|entry| {
             let name = entry.file_name();
-            let name = name.to_str()?;
-            (name.len() == 64 && name.bytes().all(|byte| byte.is_ascii_hexdigit())).then_some(())?;
+            let (key, temp) = match name.to_str()?.split_once('.') {
+                Some((key, temp)) => (key, Some(temp)),
+                None => (name.to_str()?, None),
+            };
+            (key.len() == 64 && key.bytes().all(|byte| byte.is_ascii_hexdigit())).then_some(())?;
             let meta = entry.metadata().ok()?;
-            Some((meta.modified().ok()?, meta.len(), entry.path()))
+            let written = meta.modified().ok()?;
+            let Some(temp) = temp else {
+                return Some((written, meta.len(), entry.path()));
+            };
+            if is_stale_temp(temp, written) {
+                let _ = fs::remove_file(entry.path());
+            }
+            None
         })
         .collect();
     entries.sort_unstable_by_key(|(used, _, _)| std::cmp::Reverse(*used));
