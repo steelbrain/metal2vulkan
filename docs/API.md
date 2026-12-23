@@ -1992,9 +1992,9 @@ the translated module, the pixel format, the descriptor or the state, on every d
   fragment function reads), `RenderCommandEncoder::VIEWPORT_NOTE` (`DeviceArithmetic`, of every draw
   through a viewport twin: a draw through a viewport of a negative width or past the bounds of 16384
   a side), `RenderCommandEncoder::LINE_NOTE` (`DeviceLineRasterization`, of a draw of lines or a line
-  strip, and of a draw of triangles under the `Lines` fill mode) and
-  `RenderCommandEncoder::VISIBILITY_NOTE` (`DeviceOcclusionCount`, of a `Boolean` or `Counting`
-  visibility result).
+  strip, of a draw of triangles under the `Lines` fill mode, and of a draw of a mesh function that
+  emits lines) and `RenderCommandEncoder::VISIBILITY_NOTE` (`DeviceOcclusionCount`, of a `Boolean`
+  or `Counting` visibility result).
 
 A note is never fatal: the work runs on every device. The runtime prints and sends no note; a
 consumer reads them through these items. The translator's own API gives a stage's notes
@@ -3323,20 +3323,20 @@ category, and says what makes an operation carry the note and what may differ. E
   NVIDIA driver reads `(0, 0, 0, 1)`, where Metal reads the border colour in the format's channels
   through the swizzle. A device with the feature reads Metal's texel.
 - `metal2vulkan-degrade-device-line-rasterization` (precision).
-  `PrecisionNote::DeviceLineRasterization`: A draw of lines (a line or a line strip, or a
-  triangle's edges under the `Lines` fill mode), on every device, which carries it
+  `PrecisionNote::DeviceLineRasterization`: A draw of lines (a line or a line strip, a triangle's
+  edges under the `Lines` fill mode, or a mesh function's lines), on every device, which carries it
   (`RenderCommandEncoder::LINE_NOTE`). Metal covers the pixels whose diamond a line exits. Lines
   draw by Vulkan's Bresenham mode (`bresenhamLines`, the runtime's floor), which lets an
   implementation's fragment lie up to one pixel in x or y from the diamond-exit rule's, and its
-  fragment count differ by one (the Vulkan specification, "Bresenham Line Segment
-  Rasterization"), and whose diamond is open, so no Vulkan control decides the pixel of a line that
-  only touches a diamond's vertex: where a line of the conformance case
-  `primitive-type-restart-indices` runs through the boundary point (3.5, 1.0), Metal on an Apple M3
-  Max covers the lower pixel and NVIDIA's driver the upper (the accepted difference "A line's
-  tie-break is the device's own", section 10). A state that enables alpha to coverage or alpha to one draws its lines by the device's default
-  rule instead, as Vulkan's Bresenham mode takes neither
-  (`VUID-VkGraphicsPipelineCreateInfo-lineRasterizationMode-02766`): a device whose `strictLines`
-  is set (lavapipe, NVIDIA's driver) covers the rectangle of the line's width, so the pixels at a
+  fragment count differ by one (the Vulkan specification, "Bresenham Line Segment Rasterization"),
+  and whose diamond is open, so no Vulkan control decides the pixel of a line that only touches a
+  diamond's vertex: where a line of the conformance case `primitive-type-restart-indices` runs
+  through the boundary point (3.5, 1.0), Metal on an Apple M3 Max covers the lower pixel and
+  NVIDIA's driver the upper (the accepted difference "A line's tie-break is the device's own",
+  section 10). A state that enables alpha to coverage or alpha to one draws its lines by the
+  device's default rule instead, as Vulkan's Bresenham mode takes neither
+  (`VUID-VkGraphicsPipelineCreateInfo-lineRasterizationMode-02766`): a device whose `strictLines` is
+  set (lavapipe, NVIDIA's driver) covers the rectangle of the line's width, so the pixels at a
   line's two ends, and on either side of a pixel boundary the line runs along, may differ from
   Metal's.
 - `metal2vulkan-degrade-device-pack-conversion` (precision). `PrecisionNote::DevicePackConversion`:

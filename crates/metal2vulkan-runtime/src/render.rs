@@ -72,10 +72,11 @@
 //! so the encoder draws such points behind an empty scissor.
 //!
 //! A line is drawn by Bresenham's rule, which is Metal's (`bresenhamLines`, Floor): the line
-//! class's `VkPipeline` chains `VK_LINE_RASTERIZATION_MODE_BRESENHAM_EXT`, except under alpha to
-//! coverage or alpha to one, which the mode does not take, where the device's default rule draws
-//! it. Either way its pixels are the device's, within Vulkan's allowance of the diamond-exit rule,
-//! which a draw of lines records (`RenderCommandEncoder::LINE_NOTE`).
+//! class's `VkPipeline`, and that of a mesh function that emits lines, chains
+//! `VK_LINE_RASTERIZATION_MODE_BRESENHAM_EXT`, except under alpha to coverage or alpha to one,
+//! which the mode does not take, where the device's default rule draws it. Either way its pixels
+//! are the device's, within Vulkan's allowance of the diamond-exit rule, which a draw of lines
+//! records (`RenderCommandEncoder::LINE_NOTE`).
 //!
 //! A content whose vertex function is post-tessellation draws patches alone, so its one
 //! `VkPipeline` is the patch class's, its main one: the translator's synthesized vertex and
@@ -3738,16 +3739,17 @@ impl RenderCompiled {
             .polygon_mode(polygon_mode)
             .rasterizer_discard_enable(fixed.discard)
             .line_width(1.0);
-        // Lines, of the line class or a triangle's edges under `Lines`, draw by Bresenham's rule,
-        // Metal's (`bresenhamLines`, Floor), except under alpha to coverage or alpha to one, which
-        // Vulkan's Bresenham mode does not take
+        // Lines, of the line class or a mesh function that emits them, or a triangle's edges under
+        // `Lines`, draw by Bresenham's rule, Metal's (`bresenhamLines`, Floor), except under alpha
+        // to coverage or alpha to one, which Vulkan's Bresenham mode does not take
         // (`VUID-VkGraphicsPipelineCreateInfo-lineRasterizationMode-02766`; the runtime enables no
-        // sample shading, the third it names): such a state draws its lines by the device's
-        // default rule (`lines_by_device_rule`). Either way a draw of lines records
+        // sample shading, the third it names): such a state draws its lines by the device's default
+        // rule (`lines_by_device_rule`). Either way a draw of lines records
         // `RenderCommandEncoder::LINE_NOTE`.
         let mut line = vk::PipelineRasterizationLineStateCreateInfoEXT::default()
             .line_rasterization_mode(vk::LineRasterizationModeEXT::BRESENHAM);
-        let draws_lines = topology == vk::PrimitiveTopology::LINE_LIST || raster.lines;
+        let drawn = self.mesh.map_or(topology, |mesh| mesh.drawn());
+        let draws_lines = raster.lines || drawn == vk::PrimitiveTopology::LINE_LIST;
         if draws_lines && !lines_by_device_rule(fixed) {
             rasterization = rasterization.push_next(&mut line);
         }

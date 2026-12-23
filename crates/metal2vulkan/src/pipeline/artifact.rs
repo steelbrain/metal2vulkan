@@ -2003,16 +2003,17 @@ pub enum PrecisionNote {
     /// Validation derives no tolerance and no explanation from it: a difference stays a mismatch
     /// for review.
     SwizzledOpaqueBlackBorder,
-    /// A draw of lines (a line or a line strip, or a triangle's edges under the `Lines` fill mode)
-    /// covers the pixels the device's line rule gives, on every device. Metal covers the pixels
-    /// whose diamond a line exits. Vulkan's Bresenham mode, which draws lines elsewhere, lets an
-    /// implementation's fragment lie up to one pixel in x or y from the diamond-exit rule's, and
-    /// its fragment count differ by one (the Vulkan specification, "Bresenham Line Segment
-    /// Rasterization"), and its diamond is open, so no Vulkan control decides the pixel of a line
-    /// that only touches a diamond's vertex: where a line of the conformance case
-    /// `primitive-type-restart-indices` runs through the boundary point (3.5, 1.0), Metal on an
-    /// Apple M3 Max covers the lower pixel and NVIDIA's driver the upper. A state that enables alpha to coverage or alpha to one draws its lines by the device's
-    /// default rule instead, as Vulkan's Bresenham mode takes neither
+    /// A draw of lines (a line or a line strip, a triangle's edges under the `Lines` fill mode, or
+    /// a mesh function's lines) covers the pixels the device's line rule gives, on every device.
+    /// Metal covers the pixels whose diamond a line exits. Vulkan's Bresenham mode, which draws
+    /// lines elsewhere, lets an implementation's fragment lie up to one pixel in x or y from the
+    /// diamond-exit rule's, and its fragment count differ by one (the Vulkan specification,
+    /// "Bresenham Line Segment Rasterization"), and its diamond is open, so no Vulkan control
+    /// decides the pixel of a line that only touches a diamond's vertex: where a line of the
+    /// conformance case `primitive-type-restart-indices` runs through the boundary point (3.5,
+    /// 1.0), Metal on an Apple M3 Max covers the lower pixel and NVIDIA's driver the upper. A state
+    /// that enables alpha to coverage or alpha to one draws its lines by the device's default rule
+    /// instead, as Vulkan's Bresenham mode takes neither
     /// (`VUID-VkGraphicsPipelineCreateInfo-lineRasterizationMode-02766`): a device whose
     /// `strictLines` is set (lavapipe, NVIDIA's driver) covers the rectangle of the line's width,
     /// so the pixels at a line's two ends, and on either side of a pixel boundary the line runs

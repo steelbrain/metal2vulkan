@@ -3729,10 +3729,10 @@ impl RenderCommandEncoder {
         }
     }
 
-    /// The static precision note of a draw of lines or a line strip, and of a draw of triangles
-    /// under the `Lines` fill mode ([`set_triangle_fill_mode`](Self::set_triangle_fill_mode)), on
-    /// every device: the line's pixels are the device's line rule's
-    /// ([`PrecisionNote::DeviceLineRasterization`]).
+    /// The static precision note of a draw of lines or a line strip, of a draw of triangles
+    /// under the `Lines` fill mode ([`set_triangle_fill_mode`](Self::set_triangle_fill_mode)), and
+    /// of a mesh draw whose mesh function emits lines (`topology::line`), on every device: the
+    /// line's pixels are the device's line rule's ([`PrecisionNote::DeviceLineRasterization`]).
     pub const LINE_NOTE: PrecisionNote = PrecisionNote::DeviceLineRasterization;
 
     /// `setTriangleFillMode:` for the encoder's later draws: `Fill`, Metal's default, or `Lines`,
