@@ -4325,8 +4325,9 @@ pub struct Metrics {
     /// The [`heap_word_runs`](Self::heap_word_runs) that ran their words twin, which tests at
     /// each access whether the texture buffer is held as words: those recorded with both pipelines
     /// and submitted while a texture buffer held so lived, added as they are submitted, and those
-    /// whose counts lie in a buffer, the mesh draws, the draws by stencil bits and the executions
-    /// of an indirect command buffer, recorded with the twin alone and added once the encoder ends.
+    /// whose counts lie in a buffer, the mesh draws, the draws by stencil bits, the draws of patches
+    /// in more than one instance and the executions of an indirect command buffer, recorded with the
+    /// twin alone and added once the encoder ends.
     pub tested_word_runs: u64,
     /// Depth range twins made: render contents lowered again with the vertex function folding
     /// the viewport's depth range into its position, for draws under a range past `[0, 1]` that

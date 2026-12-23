@@ -1185,7 +1185,9 @@ impl Call<'_> {
     /// The indirect command of a draw that states its counts, drawing `instances`, a count and a
     /// base, and how many words it is: `VkDrawIndexedIndirectCommand`'s 5 for an indexed draw,
     /// `VkDrawIndirectCommand`'s 4 for one of vertices or patches. None for a draw whose counts lie
-    /// in a buffer, an execution of an indirect command buffer's commands and a mesh draw.
+    /// in a buffer, an execution of an indirect command buffer's commands and a mesh draw, and for a
+    /// draw of patches in more than one instance: KosmicKrisp (Mesa 26.3.1) runs patches of an
+    /// indirect one's later instances on an earlier one's control points, and a direct one right.
     fn stated(self, [instances, base]: [u32; 2]) -> Option<Stated> {
         match self {
             Call::Direct {
@@ -1201,8 +1203,11 @@ impl Call<'_> {
                 patch_start,
                 patch_count,
                 ..
-            } => Some(([patch_count, instances, patch_start, base, 0], 4)),
-            Call::Indirect { .. } | Call::Commands { .. } | Call::Mesh(..) => None,
+            } if instances <= 1 => Some(([patch_count, instances, patch_start, base, 0], 4)),
+            Call::Patches { .. }
+            | Call::Indirect { .. }
+            | Call::Commands { .. }
+            | Call::Mesh(..) => None,
         }
     }
 }
@@ -5507,7 +5512,8 @@ impl RenderCommandEncoder {
             let building = (self.building.as_deref_mut())
                 .expect("an encoder holds its command buffer's recording until it ends");
             building.count(Metric::HeapWordRuns);
-            match bits.is_none() && call.stated([1, 0]).is_some() {
+            let stated = call.stated([instance_count, base_instance]);
+            match bits.is_none() && stated.is_some() {
                 true => twin = compiled.pipeline(topology, self.raster, true, own_inputs)?,
                 false => building.count(Metric::TestedWordRuns),
             }

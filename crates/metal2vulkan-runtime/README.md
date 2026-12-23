@@ -4012,10 +4012,12 @@ same colour with the larger mantissas.
   its stencil by bits and an execution of an indirect command buffer has no count for its submission
   to take away, so in an encoder that declared a heap it runs the words twin alone, each access
   testing whether its texture buffer is held as words (`Metrics::tested_word_runs` counts these
-  too). The dispatch of `texel_buffer_heap_r8_read`, which does nothing but read, took 130% more GPU
-  time so than its plain pipeline on the RTX 2080 (183.7 us, 183.5 to 184.1), and 6.6% more on the
-  Radeon 780M (256.3 us, 256.0 to 259.7), 35% more in runs while other programs kept all of its
-  processor's threads busy (465.0 us, 454.9 to 469.0, against 343.8 us, 338.8 to 348.4).
+  too). So does a draw of patches in more than one instance, which KosmicKrisp draws wrong from
+  indirect arguments (an Apple M3 Max, Mesa 26.3.1) and right as the direct draw it stays. The
+  dispatch of `texel_buffer_heap_r8_read`, which does nothing but read, took 130% more GPU time so
+  than its plain pipeline on the RTX 2080 (183.7 us, 183.5 to 184.1), and 6.6% more on the Radeon
+  780M (256.3 us, 256.0 to 259.7), 35% more in runs while other programs kept all of its processor's
+  threads busy (465.0 us, 454.9 to 469.0, against 343.8 us, 338.8 to 348.4).
 - `replace_region` and `get_bytes` of a texture not over a buffer go through the staging regions:
   a copy Metal does not make, counted in `Metrics::bytes_copied`.
 - A blit copy between textures of a compressed region of whole blocks that ends inside one

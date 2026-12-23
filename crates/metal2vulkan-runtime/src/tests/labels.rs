@@ -1208,6 +1208,7 @@ labels! {
     TextureBufferWordsInstructions = "texture_buffer_words_instructions",
     TextureBufferWordsLater = "texture_buffer_words_later",
     TextureBufferWordsLaterDraw = "texture_buffer_words_later_draw",
+    TextureBufferWordsLaterPatches = "texture_buffer_words_later_patches",
     TextureBufferWordsNoTwin = "texture_buffer_words_no_twin",
     TextureBufferWordsReused = "texture_buffer_words_reused",
     TextureBufferWordsShapes = "texture_buffer_words_shapes",
