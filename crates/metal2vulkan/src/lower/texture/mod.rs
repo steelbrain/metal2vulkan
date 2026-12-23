@@ -2428,7 +2428,8 @@ fn select_write(
 /// declares, or, where it declares none, to those the binder pushes for the bound texture. A
 /// 16-bit lane, held extended to the word by the image's signedness, needs no saturation into a
 /// channel of 16 bits or more. A heap element's write is not saturated: its handle names no
-/// integer format's widths (the classes), so the device's conversion stores its out-of-range lanes.
+/// integer format's widths (the classes), so the device's conversion stores its out-of-range lanes
+/// (`PrecisionNote::DeviceColorConversion`).
 fn int_range(cx: &mut SelectCx<'_>, image: ImageRef, texel: TexelForm) -> Result<IntRange, Error> {
     let narrowest = match texel.conv {
         TexelConv::I32 => 32,
@@ -2436,6 +2437,7 @@ fn int_range(cx: &mut SelectCx<'_>, image: ImageRef, texel: TexelForm) -> Result
         _ => return Ok(IntRange::Full),
     };
     let ImageRef::Slot(index) = image else {
+        cx.precision.insert(PrecisionNote::DeviceColorConversion);
         return Ok(IntRange::Full);
     };
     let slot = slot_of(cx, index)?.slot;

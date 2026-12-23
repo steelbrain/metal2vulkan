@@ -942,6 +942,13 @@ pub enum PrecisionNote {
     /// code the plane stores is the device's rounding of that value to the plane's code, which
     /// Vulkan lets be either code nearest the value times the largest code.
     ///
+    /// Also an integer past a channel's range: a fragment function's integer output wider than a
+    /// channel of its attachment (link's note, as a float output's), or a texel written to an
+    /// argument buffer's integer texture. Metal stores the channel's nearest value (an M3 Max: the
+    /// conformance cases `integer-color-outputs-wide` and `integer-storage-writes-held`), and
+    /// Vulkan leaves what the device stores undefined; an RTX 2080, a Radeon 780M, an RX
+    /// 7900 XTX and lavapipe store Metal's.
+    ///
     /// Validation derives no tolerance and no explanation from it: a difference stays a
     /// mismatch for review.
     DeviceColorConversion,

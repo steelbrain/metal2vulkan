@@ -23,7 +23,7 @@
 //! outputs is the pipeline's, outside the shared module. Link notes it
 //! ([`conversion_notes`]): the device's conversion, the device's rounding of a blend, and the
 //! device's NaN in a half-float channel. It reads the function's float outputs
-//! (`StageIo::float_colors`). Whether a pipeline's attachment takes a rule of Metal's at all,
+//! (`StageIo::float_colors`) and its integer ones ([`past_channel_range`]). Whether a pipeline's attachment takes a rule of Metal's at all,
 //! which decides its blend of one and zero (`link::graphics`), is the pipeline's own
 //! ([`takes_metal_rule`]).
 //!
@@ -74,7 +74,7 @@ use crate::pipeline::lower_inputs::{
     ChannelWrite, ExtendedRangeColor, ExtendedUnormBlend, ExtendedUnormColor, FactorLane,
 };
 use crate::pipeline::rotated_blend::{inexact, rotated_blend, RotatedBlend};
-use crate::pipeline::stage_io::IoRole;
+use crate::pipeline::stage_io::{IoNumeric, IoRole, StageIo};
 use crate::pipeline::sym::PushField;
 
 /// The color writes of a fragment function writing the attachments `written` (dual-source index
@@ -339,6 +339,9 @@ pub(crate) fn lane_write(rule: ChannelWrite, half: bool) -> LaneWrite {
 ///   hold, which the device's conversion encodes. An output every return of which holds a
 ///   constant none of whose lanes is a NaN stores none.
 ///
+/// An integer output wider than a channel of its attachment is the device's conversion too
+/// ([`past_channel_range`]).
+///
 /// These are the pipeline's, not the function's: the function's module is the same for every
 /// format whose writes lower to the same words ([`words`]).
 pub(crate) fn conversion_notes(
@@ -348,6 +351,9 @@ pub(crate) fn conversion_notes(
     p: &DeviceProfile,
 ) -> Vec<PrecisionNote> {
     let mut notes = BTreeSet::new();
+    if fragment.is_some_and(|f| past_channel_range(&f.interface.io, colors)) {
+        notes.insert(PrecisionNote::DeviceColorConversion);
+    }
     let outputs = fragment.map(|f| &f.interface.io.float_colors);
     for (&color, output) in outputs.into_iter().flatten() {
         let Some(rules) = metal_rules(color, colors, rounding, p) else {
@@ -366,6 +372,31 @@ pub(crate) fn conversion_notes(
         }
     }
     notes.into_iter().collect()
+}
+
+/// Whether an integer output of `io` to one of the color attachments `colors` may hold a value a
+/// channel there does not: the output's integers are wider than the channel. Metal stores the
+/// channel's nearest value (an M3 Max: the conformance case `integer-color-outputs-wide`), as
+/// every driver measured does; Vulkan leaves the stored value undefined.
+fn past_channel_range(io: &StageIo, colors: &[Option<ColorAttachmentDescriptor>]) -> bool {
+    io.outputs.iter().any(|output| {
+        let IoRole::Color {
+            attachment,
+            index: 0,
+        } = output.role
+        else {
+            return false;
+        };
+        let color = colors.get(attachment as usize).copied().flatten();
+        output.ty.numeric != IoNumeric::Float
+            && color.is_some_and(|color| {
+                // Each byte: how much narrower than 32 bits that channel is.
+                let narrower = metal::format::integer_channels_word(color.pixel_format);
+                (narrower.to_le_bytes().into_iter())
+                    .take(usize::from(output.ty.components))
+                    .any(|by| 32 - by < output.ty.source_bits)
+            })
+    })
 }
 
 /// The precision notes and the attachments it rounds in the shader of fragment function `a` in
