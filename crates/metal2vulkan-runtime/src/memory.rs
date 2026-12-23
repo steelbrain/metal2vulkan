@@ -1641,6 +1641,7 @@ type Fit = (Carve, Option<Stamp>, bool, bool);
 
 /// A take no free range fit: the number its block has, and whether the block-maker thread is owed a
 /// look all the same ([`Pool::land`]).
+#[derive(Clone, Copy)]
 struct Missed {
     block: BlockId,
     owed: bool,
@@ -2333,11 +2334,17 @@ impl Pool {
         };
         #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
         self.meet(|at| matches!(at, GateAt::Miss));
-        let block = missed.block;
+        let Missed { block, owed } = missed;
         if let Some(memory) = self.await_unit(core, class, (len, align), missed, site, started)? {
             return Ok(memory);
         }
-        let memory = self.own(core, class, (len, align), block, site)?;
+        // An allocation made wakes the block-maker thread as it joins the pool. One that was not
+        // leaves the thread the look this take owed it.
+        let memory = (self.own(core, class, (len, align), block, site)).inspect_err(|_| {
+            if owed {
+                self.wake(&mut self.lock());
+            }
+        })?;
         Ok(self.took(class, memory, started, true))
     }
 

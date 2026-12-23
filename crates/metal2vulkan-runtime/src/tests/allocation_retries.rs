@@ -50,6 +50,8 @@
 //! - (p) At the device's count of allocations, with nothing idle, while the block-maker thread has
 //!   freed an import's memory and not yet lowered the count (`GateAt::Counted`): the take waits
 //!   for that, and its retry goes.
+//! - (q) A take whose own allocation fails, as the first event of a quiet device whose
+//!   block-maker thread had failed to make the class's unit: the thread makes it now.
 //!
 //! The block-maker thread's wakes given while its pass has the pool's lock dropped, as in (h),
 //! each counted under the lock (`Pool::wake`):
@@ -65,7 +67,7 @@ use crate::memory::{GateAt, Internal, Loose, Pool, IDLE_AGE_NANOS, QUIET_NANOS};
 use crate::own_buffer::{OwnBuffer, OwnKind};
 use crate::submit_calls::SubmitCalls;
 use crate::tests::command::on_device::{
-    each_device, fill, finished, stocked, within, Arena, PATIENCE,
+    each_device, fill, finished, stocked, within, Arena, Stocked, PATIENCE,
 };
 use crate::tests::skips::skipped;
 use crate::{
@@ -1254,4 +1256,47 @@ fn a_stop_after_a_shared_takes_first_miss_prevents_a_make() {
         2 * MemoryClass::Shared.block_len(),
         true,
     );
+}
+
+/// (q) A take whose own allocation fails still gives the block-maker thread its look. The class's
+/// unit could not be made ahead of need, and the device is quiet, so the thread sleeps until the
+/// device's next event. That event is a take which nothing held fits and whose own allocation
+/// fails too: the thread wakes for it and makes the unit, with no other call after the take.
+#[test]
+fn a_take_that_fails_wakes_the_block_maker_for_the_make_it_owes() {
+    each_device(|name, _, device| {
+        let core = device.core();
+        let pool = &core.pool;
+        let unit = MemoryClass::Shared.block_len();
+        let Stocked { clock, ahead } = stocked(core);
+        drop(ahead);
+        core.stands.fail_shared.store(u32::MAX, Relaxed);
+        // It lands in the class's one unit, and the thread fails to make the next.
+        let block = (device.take_block(MemoryClass::Shared, unit))
+            .unwrap_or_else(|error| panic!("{name}: the unit's take: {error}"));
+        within("the block-maker thread's make failed", || {
+            pool.failed(MemoryClass::Shared)
+        });
+        drop(clock);
+        within("the device quiet", || pool.is_quiet());
+        pool.await_pass();
+        // From here the device is quiet no more, however late this test or the thread runs.
+        let _clock = pool.hold_idle_clock();
+        let held = pool.allocations(MemoryClass::Shared).len();
+        let before = device.counters().metrics();
+        core.stands.fail_shared.store(1, Relaxed);
+        match device.take_block(MemoryClass::Shared, unit) {
+            Err(error) if shared_error(&error) => {}
+            Err(error) => panic!("{name}: the second take: {error}"),
+            Ok(_) => panic!("{name}: the second take went"),
+        }
+        within("the unit made after a take that failed", || {
+            pool.stocked(MemoryClass::Shared)
+        });
+        // The Private class holds no block, so its unit went with the quiet and comes back too.
+        let made = pool.allocations(MemoryClass::Shared).len() - held;
+        assert_eq!(made, 1, "{name}: Shared units the block-maker thread made");
+        report(name, &device, &before, "the take failed, the unit was made");
+        release(name, &device, block);
+    });
 }
