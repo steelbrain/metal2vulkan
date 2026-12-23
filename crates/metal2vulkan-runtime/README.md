@@ -2796,7 +2796,8 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
   for it (`requiresDedicatedAllocation`; preferring one is no reason), where the blocks' memory
   type does not serve it, or where device-local memory has no texture block left. A place is free
   again once the image is freed, and a texture block that empties goes back to the pool, whose
-  idle rule keeps its allocation for the next take while the device is in use. Nothing moves a live image, so a 16 MiB texture block goes back only once
+  idle rule keeps its allocation for the next take while the device is in use; a block taken while
+  a place came free in another goes back at once, with no image. Nothing moves a live image, so a 16 MiB texture block goes back only once
   its last image is freed (`Gauges::texture_block_sparse_bytes` counts the blocks holding less
   than a sixteenth of their length). `index` is given exactly where shaders reach the texture (`Refusal::TextureIndex`
   otherwise): shader-read or shader-write usage, or render-target usage of a colour pixel format

@@ -4,12 +4,13 @@
 //!
 //! A place is a resource's bytes at a multiple of its alignment. One no longer than the class's
 //! block length ([`MemoryClass::block_len`]) is the first that fits in the blocks of that length,
-//! in the order they were taken; where none fits, the next such block comes from the pool. A
-//! longer one takes a block of its own length from the pool, which holds no other place, not even
-//! in the bytes past it, so its memory goes back with it. A place is free again once its resource
-//! is freed, after every command buffer and upload that used it retired. A block that empties goes
-//! back to the pool, whose free ranges its bytes join: the pool's idle rule keeps it for the next
-//! take while the device is in use (`crate::memory::idle_due`).
+//! in the order they were taken; where none fits, the next such block comes from the pool, and goes
+//! back where a block of the set came to have room during the take, so a block of the set always
+//! holds a place. A longer one takes a block of its own length from the pool, which holds no other
+//! place, not even in the bytes past it, so its memory goes back with it. A place is free again
+//! once its resource is freed, after every command buffer and upload that used it retired. A block
+//! that empties goes back to the pool, whose free ranges its bytes join: the pool's idle rule keeps
+//! it for the next take while the device is in use (`crate::memory::idle_due`).
 //! A place's bytes are what its last resource left; a new texture's move home zeroes its image
 //! ([`crate::texture::Zero`]), unless the place answers that its bytes read zero: a place in a
 //! block the pool handed out zeroed, past every place the block held before.
@@ -50,6 +51,16 @@ impl PlaceBlock {
         self.live > 0 && self.placed < self.memory.len / SPARSE
     }
 
+    /// A place of `len` bytes at a multiple of `align` in it, and its memory; `None` where it has no
+    /// room.
+    fn take(&mut self, core: &Core, len: u64, align: u64) -> Option<(Place, Memory)> {
+        // The image's alignment holds in the allocation the block is a range of.
+        let offset = self.free.take_from(len, align, self.memory.base())?;
+        self.count(core, len, true);
+        let block = self.memory.id;
+        Some((Place { block, offset, len }, self.memory))
+    }
+
     /// Takes or frees a place of `len` bytes (`taken`), moving the sparse gauges with it.
     fn count(&mut self, core: &Core, len: u64, taken: bool) {
         let was = self.sparse();
@@ -79,6 +90,20 @@ impl PlaceBlock {
             _ => {}
         }
     }
+}
+
+/// The first place of `len` bytes at a multiple of `align` in `blocks`, a set's, in the order they
+/// were taken, and its memory: in one of the block length, as a longer block is its one place's
+/// alone.
+fn place_in(
+    blocks: &mut [PlaceBlock],
+    core: &Core,
+    len: u64,
+    align: u64,
+) -> Option<(Place, Memory)> {
+    (blocks.iter_mut())
+        .filter(|block| block.memory.len == BLOCK_LEN)
+        .find_map(|block| block.take(core, len, align))
 }
 
 /// Moves [`Gauges::private_unit_used_bytes`](crate::Gauges::private_unit_used_bytes) with a place
@@ -118,7 +143,10 @@ impl Places {
     /// A place of `len` bytes at a multiple of `align`, a power of two, and its block: in a block
     /// of the block length, or, where `len` is longer, alone in the block taken for it. Where no
     /// block has room, a Private block is taken from the pool, without the lock: of the block
-    /// length, or of `len` where that is longer.
+    /// length, or of `len` where that is longer. It joins the set with the place in it; where a
+    /// block of the set came to have room meanwhile, by a place freed or by another thread's take,
+    /// the place goes there and the block taken goes back to the pool, so the set holds no block
+    /// without a place, which no [`release`](Self::release) would give back.
     ///
     /// Err: what [`Core::take_memory`] returns.
     pub(crate) fn place(
@@ -127,54 +155,41 @@ impl Places {
         len: u64,
         align: u64,
     ) -> Result<(Place, Memory), Error> {
-        // A place no longer than the block length goes in a block of that length; a longer one
-        // only in an empty block, the one taken for it, whose bytes past it then stay free.
-        let serves = |block: &PlaceBlock| match len <= BLOCK_LEN {
-            true => block.memory.len == BLOCK_LEN,
-            false => block.live == 0,
-        };
-        let mut blocks = lock(&self.blocks);
-        loop {
-            for block in blocks.iter_mut().filter(|block| serves(block)) {
-                // The image's alignment holds in the allocation the block is a range of.
-                if let Some(offset) = block.free.take_from(len, align, block.memory.base()) {
-                    block.count(core, len, true);
-                    let place = Place {
-                        block: block.memory.id,
-                        offset,
-                        len,
-                    };
-                    return Ok((place, block.memory));
-                }
-            }
-            drop(blocks);
-            let taken =
-                core.take_memory(MemoryClass::Private, len.max(BLOCK_LEN), Site::TextureBlock);
-            let memory = match taken {
-                Ok(memory) => memory,
-                // Its spill, which would hold no place, refused by the consumer's host-memory
-                // limit: no place, as for a block that spilled.
-                Err(Error::Limit(Limit::HostMemory { .. })) => {
-                    return Err(Error::out_of_device_memory());
-                }
-                Err(error) => return Err(error),
-            };
-            // A block that spilled out of device-local memory holds no place: textures then take
-            // memory of their own, and a Managed buffer's device copy a Private block of its own.
-            if memory.spilled() {
-                core.pool.give_back(memory);
+        if let Some(placed) = place_in(&mut lock(&self.blocks), core, len, align) {
+            return Ok(placed);
+        }
+        let taken = core.take_memory(MemoryClass::Private, len.max(BLOCK_LEN), Site::TextureBlock);
+        let memory = match taken {
+            Ok(memory) => memory,
+            // Its spill, which would hold no place, refused by the consumer's host-memory
+            // limit: no place, as for a block that spilled.
+            Err(Error::Limit(Limit::HostMemory { .. })) => {
                 return Err(Error::out_of_device_memory());
             }
-            blocks = lock(&self.blocks);
-            core.counters
-                .rise_by(Gauge::TextureBlockHeldBytes, memory.len);
-            blocks.push(PlaceBlock {
-                memory,
-                free: Ranges::new(memory.len),
-                live: 0,
-                placed: 0,
-            });
+            Err(error) => return Err(error),
+        };
+        // A block that spilled out of device-local memory holds no place: textures then take
+        // memory of their own, and a Managed buffer's device copy a Private block of its own.
+        let mut placed = None;
+        if !memory.spilled() {
+            let mut blocks = lock(&self.blocks);
+            placed = place_in(&mut blocks, core, len, align);
+            if placed.is_none() {
+                let mut block = PlaceBlock {
+                    memory,
+                    free: Ranges::new(memory.len),
+                    live: 0,
+                    placed: 0,
+                };
+                if let Some(first) = block.take(core, len, align) {
+                    (core.counters).rise_by(Gauge::TextureBlockHeldBytes, memory.len);
+                    blocks.push(block);
+                    return Ok(first);
+                }
+            }
         }
+        core.pool.give_back(memory);
+        placed.ok_or_else(Error::out_of_device_memory)
     }
 
     /// Frees `place`. Where its block empties, the block goes back to the pool.
