@@ -8433,10 +8433,6 @@ impl RenderCommandEncoder {
         if self.begun {
             let shader = vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL;
             let attachment = vk::ImageLayout::ATTACHMENT_OPTIMAL;
-            let rendered = |home| match home {
-                vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL => attachment,
-                home => home,
-            };
             for t in self.pass.colors.iter().flatten() {
                 let Some(y) = t.ycbcr.as_deref().filter(|y| y.store) else {
                     continue;
@@ -8460,7 +8456,7 @@ impl RenderCommandEncoder {
                 let planes = y.planes.each_ref().map(|a| {
                     vk::RenderingAttachmentInfo::default()
                         .image_view(a.view)
-                        .image_layout(rendered(a.home))
+                        .image_layout(crate::pass::rendered_in(a.home))
                         .load_op(load)
                         .store_op(vk::AttachmentStoreOp::STORE)
                 });
@@ -8505,20 +8501,7 @@ impl RenderCommandEncoder {
                 }
                 building.count_by(Metric::HomeMoves, home_moves(&into) + home_moves(&back));
                 building.count(Metric::YCbCrStoreDraws);
-                // The planes are written: each goes back to its buffer where it is in an image of
-                // its own, and the texture's Managed marks are the store's.
-                let planes = [&t.texture, &y.chroma].map(|texture| {
-                    let texture = TextureObject::object(texture);
-                    let reached = match whole {
-                        true => Reached::Whole(texture),
-                        false => Reached::Texture(texture),
-                    };
-                    (reached, Access::ReadWrite)
-                });
-                building.overs_after(planes, false);
-                building.wrote_texture_managed(&t.texture);
-                building.wrote_texture_managed(&y.chroma);
-                building.owe_pass();
+                planes_stored(&mut building, t, y, whole);
             }
         }
         // Read off the pass, which goes back below.
@@ -8596,10 +8579,17 @@ fn store_converted(
         device.cmd_dispatch(command, groups(pairs(x0, x1)), groups(pairs(y0, y1)), 1);
     }
     building.count(Metric::YCbCrStoreDispatches);
-    // The planes are written: each goes back to its buffer where it is in an image of its own,
-    // and the texture's Managed marks are the store's.
     let whole = [x0, y0] == [0, 0] && [x1, y1] == y.planes[0].extent;
-    let written = [&t.texture, &y.chroma].map(|texture| {
+    planes_stored(building, t, y, whole);
+    building.wrote_memory();
+}
+
+/// Notes the store of attachment `y` of target `t` into its two planes, every texel of them where
+/// `whole`: each goes back to its buffer where it is in an image of its own, the texture's Managed
+/// marks are the store's, and the barrier that orders the store before later commands is owed.
+fn planes_stored(building: &mut Building, t: &Target, y: &YCbCrTarget, whole: bool) {
+    let planes = [&t.texture, &y.chroma];
+    let reached = planes.map(|texture| {
         let texture = TextureObject::object(texture);
         let reached = match whole {
             true => Reached::Whole(texture),
@@ -8607,10 +8597,10 @@ fn store_converted(
         };
         (reached, Access::ReadWrite)
     });
-    building.overs_after(written, false);
-    building.wrote_texture_managed(&t.texture);
-    building.wrote_texture_managed(&y.chroma);
-    building.wrote_memory();
+    building.overs_after(reached, false);
+    for texture in planes {
+        building.wrote_texture_managed(texture);
+    }
     building.owe_pass();
 }
 
