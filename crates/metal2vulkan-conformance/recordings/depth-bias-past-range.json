@@ -1,0 +1,1104 @@
+{
+  "format": 1,
+  "case": "depth-bias-past-range",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "depth_past_range.ll",
+      "entry": "dpr_cover",
+      "source_sha256": "354b476c5ef2a6e1bdd32ae518fd4c99dff6d2863c4ff231dc9cb58d5526af23"
+    },
+    {
+      "fixture": "depth_past_range.ll",
+      "entry": "dpr_position",
+      "source_sha256": "354b476c5ef2a6e1bdd32ae518fd4c99dff6d2863c4ff231dc9cb58d5526af23"
+    },
+    {
+      "fixture": "depth_past_range.air.ll",
+      "entry": "dpr_cover",
+      "source_sha256": "2e9b0b2bdb6fbe8af5a40b9d2477459b7ffb1d0334e0b44f4f153a1eab5f9543"
+    },
+    {
+      "fixture": "depth_past_range.air.ll",
+      "entry": "dpr_position",
+      "source_sha256": "2e9b0b2bdb6fbe8af5a40b9d2477459b7ffb1d0334e0b44f4f153a1eab5f9543"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "354b476c5ef2a6e1bdd32ae518fd4c99dff6d2863c4ff231dc9cb58d5526af23"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "2e9b0b2bdb6fbe8af5a40b9d2477459b7ffb1d0334e0b44f4f153a1eab5f9543"
+                        }
+                      }
+                    },
+                    {
+                      "name": "target",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "94710abed79f10a83d9acce5463b09a0fed2077cdc4c53e73b46071e3e59901b"
+                        }
+                      }
+                    },
+                    {
+                      "name": "clears",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "da3d8071fccef98a7e408c02b5a1ae4cad24a26343dc9df5b08bb7c2eb3ff963"
+                        }
+                      }
+                    },
+                    {
+                      "name": "rows",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "2eddb73493a46addb855d95fea55ff8bac6aaa4b5eaefa95dbdf1b83dd2ea0ae"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "target/color",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "state/always",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "state/equal",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "pipeline/depth32",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "target/depth32",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "pipeline/depth16",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "target/depth16",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "buffer/read-back",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "buffer/counts",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "render",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "read-back",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "counted",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "depth32/far-1/clip/far",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "stored",
+                      "observed": {
+                        "value": {
+                          "set": [
+                            "0x3f800000 1"
+                          ]
+                        }
+                      }
+                    },
+                    {
+                      "name": "position-z",
+                      "observed": {
+                        "value": {
+                          "set": [
+                            "1.125"
+                          ]
+                        }
+                      }
+                    },
+                    {
+                      "name": "drawn",
+                      "observed": {
+                        "value": {
+                          "uint": 4
+                        }
+                      }
+                    },
+                    {
+                      "name": "equal",
+                      "observed": {
+                        "value": {
+                          "uint": 4
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "depth32/far-1/clip/near",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "stored",
+                      "observed": {
+                        "value": {
+                          "set": [
+                            "0x00000000 0"
+                          ]
+                        }
+                      }
+                    },
+                    {
+                      "name": "position-z",
+                      "observed": {
+                        "value": {
+                          "set": [
+                            "0"
+                          ]
+                        }
+                      }
+                    },
+                    {
+                      "name": "drawn",
+                      "observed": {
+                        "value": {
+                          "uint": 4
+                        }
+                      }
+                    },
+                    {
+                      "name": "equal",
+                      "observed": {
+                        "value": {
+                          "uint": 4
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "depth32/far-1/clamp/far",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "stored",
+                      "observed": {
+                        "value": {
+                          "set": [
+                            "0x3f800000 1"
+                          ]
+                        }
+                      }
+                    },
+                    {
+                      "name": "position-z",
+                      "observed": {
+                        "value": {
+                          "set": [
+                            "1.125"
+                          ]
+                        }
+                      }
+                    },
+                    {
+                      "name": "drawn",
+                      "observed": {
+                        "value": {
+                          "uint": 4
+                        }
+                      }
+                    },
+                    {
+                      "name": "equal",
+                      "observed": {
+                        "value": {
+                          "uint": 4
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "depth32/far-1/clamp/near",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "stored",
+                      "observed": {
+                        "value": {
+                          "set": [
+                            "0x00000000 0"
+                          ]
+                        }
+                      }
+                    },
+                    {
+                      "name": "position-z",
+                      "observed": {
+                        "value": {
+                          "set": [
+                            "0"
+                          ]
+                        }
+                      }
+                    },
+                    {
+                      "name": "drawn",
+                      "observed": {
+                        "value": {
+                          "uint": 4
+                        }
+                      }
+                    },
+                    {
+                      "name": "equal",
+                      "observed": {
+                        "value": {
+                          "uint": 4
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "depth32/far-0.4/clip/far",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "stored",
+                      "observed": {
+                        "value": {
+                          "set": [
+                            "0x3edccccd 0.43125"
+                          ]
+                        }
+                      }
+                    },
+                    {
+                      "name": "position-z",
+                      "observed": {
+                        "value": {
+                          "set": [
+                            "0.431"
+                          ]
+                        }
+                      }
+                    },
+                    {
+                      "name": "drawn",
+                      "observed": {
+                        "value": {
+                          "uint": 4
+                        }
+                      }
+                    },
+                    {
+                      "name": "equal",
+                      "observed": {
+                        "value": {
+                          "uint": 4
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "depth32/far-0.4/clip/near",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "stored",
+                      "observed": {
+                        "value": {
+                          "set": [
+                            "0x00000000 0"
+                          ]
+                        }
+                      }
+                    },
+                    {
+                      "name": "position-z",
+                      "observed": {
+                        "value": {
+                          "set": [
+                            "0"
+                          ]
+                        }
+                      }
+                    },
+                    {
+                      "name": "drawn",
+                      "observed": {
+                        "value": {
+                          "uint": 4
+                        }
+                      }
+                    },
+                    {
+                      "name": "equal",
+                      "observed": {
+                        "value": {
+                          "uint": 4
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "depth32/far-0.4/clamp/far",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "stored",
+                      "observed": {
+                        "value": {
+                          "set": [
+                            "0x3ecccccd 0.4"
+                          ]
+                        }
+                      }
+                    },
+                    {
+                      "name": "position-z",
+                      "observed": {
+                        "value": {
+                          "set": [
+                            "0.431"
+                          ]
+                        }
+                      }
+                    },
+                    {
+                      "name": "drawn",
+                      "observed": {
+                        "value": {
+                          "uint": 4
+                        }
+                      }
+                    },
+                    {
+                      "name": "equal",
+                      "observed": {
+                        "value": {
+                          "uint": 4
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "depth32/far-0.4/clamp/near",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "stored",
+                      "observed": {
+                        "value": {
+                          "set": [
+                            "0x00000000 0"
+                          ]
+                        }
+                      }
+                    },
+                    {
+                      "name": "position-z",
+                      "observed": {
+                        "value": {
+                          "set": [
+                            "0"
+                          ]
+                        }
+                      }
+                    },
+                    {
+                      "name": "drawn",
+                      "observed": {
+                        "value": {
+                          "uint": 4
+                        }
+                      }
+                    },
+                    {
+                      "name": "equal",
+                      "observed": {
+                        "value": {
+                          "uint": 4
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "depth16/far-1/clip/far",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "stored",
+                      "observed": {
+                        "value": {
+                          "set": [
+                            "0xffff"
+                          ]
+                        }
+                      }
+                    },
+                    {
+                      "name": "position-z",
+                      "observed": {
+                        "value": {
+                          "set": [
+                            "1.125"
+                          ]
+                        }
+                      }
+                    },
+                    {
+                      "name": "drawn",
+                      "observed": {
+                        "value": {
+                          "uint": 4
+                        }
+                      }
+                    },
+                    {
+                      "name": "equal",
+                      "observed": {
+                        "value": {
+                          "uint": 4
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "depth16/far-1/clip/near",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "stored",
+                      "observed": {
+                        "value": {
+                          "set": [
+                            "0x0000"
+                          ]
+                        }
+                      }
+                    },
+                    {
+                      "name": "position-z",
+                      "observed": {
+                        "value": {
+                          "set": [
+                            "-0.125"
+                          ]
+                        }
+                      }
+                    },
+                    {
+                      "name": "drawn",
+                      "observed": {
+                        "value": {
+                          "uint": 4
+                        }
+                      }
+                    },
+                    {
+                      "name": "equal",
+                      "observed": {
+                        "value": {
+                          "uint": 4
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "depth16/far-1/clamp/far",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "stored",
+                      "observed": {
+                        "value": {
+                          "set": [
+                            "0xffff"
+                          ]
+                        }
+                      }
+                    },
+                    {
+                      "name": "position-z",
+                      "observed": {
+                        "value": {
+                          "set": [
+                            "1.125"
+                          ]
+                        }
+                      }
+                    },
+                    {
+                      "name": "drawn",
+                      "observed": {
+                        "value": {
+                          "uint": 4
+                        }
+                      }
+                    },
+                    {
+                      "name": "equal",
+                      "observed": {
+                        "value": {
+                          "uint": 4
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "depth16/far-1/clamp/near",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "stored",
+                      "observed": {
+                        "value": {
+                          "set": [
+                            "0x0000"
+                          ]
+                        }
+                      }
+                    },
+                    {
+                      "name": "position-z",
+                      "observed": {
+                        "value": {
+                          "set": [
+                            "-0.125"
+                          ]
+                        }
+                      }
+                    },
+                    {
+                      "name": "drawn",
+                      "observed": {
+                        "value": {
+                          "uint": 4
+                        }
+                      }
+                    },
+                    {
+                      "name": "equal",
+                      "observed": {
+                        "value": {
+                          "uint": 4
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "depth16/far-0.4/clip/far",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "stored",
+                      "observed": {
+                        "value": {
+                          "set": [
+                            "0x8667"
+                          ]
+                        }
+                      }
+                    },
+                    {
+                      "name": "position-z",
+                      "observed": {
+                        "value": {
+                          "set": [
+                            "0.525"
+                          ]
+                        }
+                      }
+                    },
+                    {
+                      "name": "drawn",
+                      "observed": {
+                        "value": {
+                          "uint": 4
+                        }
+                      }
+                    },
+                    {
+                      "name": "equal",
+                      "observed": {
+                        "value": {
+                          "uint": 4
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "depth16/far-0.4/clip/near",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "stored",
+                      "observed": {
+                        "value": {
+                          "set": [
+                            "0x0000"
+                          ]
+                        }
+                      }
+                    },
+                    {
+                      "name": "position-z",
+                      "observed": {
+                        "value": {
+                          "set": [
+                            "-0.125"
+                          ]
+                        }
+                      }
+                    },
+                    {
+                      "name": "drawn",
+                      "observed": {
+                        "value": {
+                          "uint": 4
+                        }
+                      }
+                    },
+                    {
+                      "name": "equal",
+                      "observed": {
+                        "value": {
+                          "uint": 4
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "depth16/far-0.4/clamp/far",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "stored",
+                      "observed": {
+                        "value": {
+                          "set": [
+                            "0x6666"
+                          ]
+                        }
+                      }
+                    },
+                    {
+                      "name": "position-z",
+                      "observed": {
+                        "value": {
+                          "set": [
+                            "0.525"
+                          ]
+                        }
+                      }
+                    },
+                    {
+                      "name": "drawn",
+                      "observed": {
+                        "value": {
+                          "uint": 4
+                        }
+                      }
+                    },
+                    {
+                      "name": "equal",
+                      "observed": {
+                        "value": {
+                          "uint": 4
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "depth16/far-0.4/clamp/near",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "stored",
+                      "observed": {
+                        "value": {
+                          "set": [
+                            "0x0000"
+                          ]
+                        }
+                      }
+                    },
+                    {
+                      "name": "position-z",
+                      "observed": {
+                        "value": {
+                          "set": [
+                            "-0.125"
+                          ]
+                        }
+                      }
+                    },
+                    {
+                      "name": "drawn",
+                      "observed": {
+                        "value": {
+                          "uint": 4
+                        }
+                      }
+                    },
+                    {
+                      "name": "equal",
+                      "observed": {
+                        "value": {
+                          "uint": 4
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "ran"
+    }
+  ],
+  "times": [
+    {
+      "venue": "native Metal",
+      "chip": "apple-m3-max",
+      "os_build": "26A434",
+      "rounds": 8,
+      "measured": "8 round(s) of the whole selection, in the case set's own order; a figure is the median of the rounds' own medians; Metal's leg ran at a one-minute load average of 29.09",
+      "instrument": 237,
+      "times": {
+        "case": "depth-bias-past-range",
+        "calls": 13,
+        "in_calls": 40493542,
+        "on_cpu": 1570666,
+        "blocked": 38959667,
+        "elsewhere": 8575750,
+        "spend": 49089042,
+        "spend_least": 48603999,
+        "spend_most": 56331959,
+        "per_call": [
+          {
+            "call": "depth_stencil_state",
+            "least_calls": 2,
+            "most_calls": 2,
+            "wall": 500,
+            "on_cpu": 625,
+            "blocked": 0,
+            "wall_least": 500,
+            "wall_most": 583,
+            "wall_total": 4208,
+            "on_cpu_total": 4459,
+            "blocked_total": 0
+          },
+          {
+            "call": "library",
+            "least_calls": 1,
+            "most_calls": 1,
+            "wall": 30570375,
+            "on_cpu": 700583,
+            "blocked": 29875375,
+            "wall_least": 29864250,
+            "wall_most": 36674125,
+            "wall_total": 30570375,
+            "on_cpu_total": 700583,
+            "blocked_total": 29875375
+          },
+          {
+            "call": "read_buffer",
+            "least_calls": 2,
+            "most_calls": 2,
+            "wall": 208,
+            "on_cpu": 333,
+            "blocked": 0,
+            "wall_least": 84,
+            "wall_most": 417,
+            "wall_total": 1375,
+            "on_cpu_total": 1666,
+            "blocked_total": 0
+          },
+          {
+            "call": "render",
+            "least_calls": 1,
+            "most_calls": 1,
+            "wall": 9937583,
+            "on_cpu": 611833,
+            "blocked": 9327584,
+            "wall_least": 9648792,
+            "wall_most": 10368250,
+            "wall_total": 9937583,
+            "on_cpu_total": 611833,
+            "blocked_total": 9327584
+          },
+          {
+            "call": "render_pipeline",
+            "least_calls": 2,
+            "most_calls": 2,
+            "wall": 10833,
+            "on_cpu": 11000,
+            "blocked": 0,
+            "wall_least": 10250,
+            "wall_most": 11792,
+            "wall_total": 167125,
+            "on_cpu_total": 167666,
+            "blocked_total": 0
+          },
+          {
+            "call": "target",
+            "least_calls": 3,
+            "most_calls": 3,
+            "wall": 8875,
+            "on_cpu": 9042,
+            "blocked": 0,
+            "wall_least": 7667,
+            "wall_most": 15458,
+            "wall_total": 57875,
+            "on_cpu_total": 58334,
+            "blocked_total": 0
+          },
+          {
+            "call": "zeroed_buffer",
+            "least_calls": 2,
+            "most_calls": 2,
+            "wall": 2250,
+            "on_cpu": 2375,
+            "blocked": 0,
+            "wall_least": 2000,
+            "wall_most": 4584,
+            "wall_total": 8291,
+            "on_cpu_total": 8583,
+            "blocked_total": 0
+          }
+        ]
+      }
+    }
+  ]
+}

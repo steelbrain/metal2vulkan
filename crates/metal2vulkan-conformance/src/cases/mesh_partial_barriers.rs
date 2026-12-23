@@ -209,6 +209,7 @@ impl MeshPartialBarriers {
             mesh: self.mesh,
             fragment: FRAGMENT,
             attachments: 1,
+            depth: false,
         }
     }
 
@@ -275,7 +276,7 @@ impl MeshPartialBarriers {
             },
         });
         let outcome = side
-            .mesh_pass(&[target], &steps)
+            .mesh_pass(&[target], None, &steps)
             .map_err(|failure| stop(&format!("{at}/pass"), failure))?;
         let mut node = Node::branch(at, Vec::new());
         let mut calls = Node::branch("calls", Vec::new());

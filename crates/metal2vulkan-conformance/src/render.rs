@@ -2078,6 +2078,34 @@ pub enum RenderStep {
         instances: u32,
         base_instance: u32,
     },
+    /// `drawPatches:patchIndexBuffer:patchIndexBufferOffset:indirectBuffer:indirectBufferOffset:`,
+    /// whose argument buffer holds the draw's four 32-bit arguments: the patches, the instances,
+    /// the first patch and the first instance.
+    DrawPatchesIndirect {
+        control_points: u32,
+        patch_indices: Option<Handle>,
+        patch_index_offset: u64,
+        arguments: Handle,
+        offset: u64,
+    },
+    /// `drawIndexedPatches:patchIndexBuffer:patchIndexBufferOffset:controlPointIndexBuffer:
+    /// controlPointIndexBufferOffset:indirectBuffer:indirectBufferOffset:`, of the same four
+    /// arguments.
+    DrawIndexedPatchesIndirect {
+        control_points: u32,
+        patch_indices: Option<Handle>,
+        patch_index_offset: u64,
+        control_point_indices: Handle,
+        control_point_index_offset: u64,
+        arguments: Handle,
+        offset: u64,
+    },
+    /// `setColorStoreAction:atIndex:`, of an attachment whose action is `MTLStoreActionUnknown`.
+    ColorStoreAction { action: StoreAction, index: u32 },
+    /// `setDepthStoreAction:`, likewise.
+    DepthStoreAction(StoreAction),
+    /// `setStencilStoreAction:`, likewise.
+    StencilStoreAction(StoreAction),
     /// `setVertexBuffer:offset:attributeStride:atIndex:`: a vertex binding the draws after it read
     /// at `stride` through a layout of `MTLBufferLayoutStrideDynamic`.
     VertexBufferWithStride {
@@ -2205,6 +2233,11 @@ impl RenderStep {
             RenderStep::TessellationFactorScale { .. } => "setTessellationFactorScale",
             RenderStep::DrawPatches { .. } => "drawPatches",
             RenderStep::DrawIndexedPatches { .. } => "drawIndexedPatches",
+            RenderStep::DrawPatchesIndirect { .. } => "drawPatchesWithIndirectBuffer",
+            RenderStep::DrawIndexedPatchesIndirect { .. } => "drawIndexedPatchesWithIndirectBuffer",
+            RenderStep::ColorStoreAction { .. } => "setColorStoreAction",
+            RenderStep::DepthStoreAction(_) => "setDepthStoreAction",
+            RenderStep::StencilStoreAction(_) => "setStencilStoreAction",
             RenderStep::VertexBufferWithStride { .. } => "setVertexBufferAttributeStride",
             RenderStep::VertexBytesWithStride { .. } => "setVertexBytesAttributeStride",
             RenderStep::VertexBuffersWithStrides { .. } => "setVertexBuffersAttributeStrides",
@@ -2533,6 +2566,40 @@ impl RenderStep {
                 bytes.extend(control_point_index_offset.to_le_bytes());
                 bytes.extend(instances.to_le_bytes());
                 bytes.extend(base_instance.to_le_bytes());
+            }
+            // The four arguments are the argument buffer's bytes, which the case states of its own.
+            RenderStep::DrawPatchesIndirect {
+                control_points,
+                patch_indices,
+                patch_index_offset,
+                offset,
+                ..
+            } => {
+                bytes.extend(control_points.to_le_bytes());
+                bytes.push(u8::from(patch_indices.is_some()));
+                bytes.extend(patch_index_offset.to_le_bytes());
+                bytes.extend(offset.to_le_bytes());
+            }
+            RenderStep::DrawIndexedPatchesIndirect {
+                control_points,
+                patch_indices,
+                patch_index_offset,
+                control_point_index_offset,
+                offset,
+                ..
+            } => {
+                bytes.extend(control_points.to_le_bytes());
+                bytes.push(u8::from(patch_indices.is_some()));
+                bytes.extend(patch_index_offset.to_le_bytes());
+                bytes.extend(control_point_index_offset.to_le_bytes());
+                bytes.extend(offset.to_le_bytes());
+            }
+            RenderStep::ColorStoreAction { action, index } => {
+                bytes.extend(action.raw().to_le_bytes());
+                bytes.extend(index.to_le_bytes());
+            }
+            RenderStep::DepthStoreAction(action) | RenderStep::StencilStoreAction(action) => {
+                bytes.extend(action.raw().to_le_bytes());
             }
             RenderStep::VertexBufferWithStride {
                 offset,
@@ -3457,7 +3524,29 @@ mod tests {
                 instances: 1,
                 base_instance: 0,
             },
-            RenderStep::DrawIndexedPatches { .. } => RenderStep::VertexBufferWithStride {
+            RenderStep::DrawIndexedPatches { .. } => RenderStep::DrawPatchesIndirect {
+                control_points: 1,
+                patch_indices: None,
+                patch_index_offset: 0,
+                arguments: handle(),
+                offset: 0,
+            },
+            RenderStep::DrawPatchesIndirect { .. } => RenderStep::DrawIndexedPatchesIndirect {
+                control_points: 1,
+                patch_indices: None,
+                patch_index_offset: 0,
+                control_point_indices: handle(),
+                control_point_index_offset: 0,
+                arguments: handle(),
+                offset: 0,
+            },
+            RenderStep::DrawIndexedPatchesIndirect { .. } => RenderStep::ColorStoreAction {
+                action: StoreAction::Store,
+                index: 0,
+            },
+            RenderStep::ColorStoreAction { .. } => RenderStep::DepthStoreAction(StoreAction::Store),
+            RenderStep::DepthStoreAction(_) => RenderStep::StencilStoreAction(StoreAction::Store),
+            RenderStep::StencilStoreAction(_) => RenderStep::VertexBufferWithStride {
                 buffer: handle(),
                 offset: 0,
                 stride: 4,

@@ -224,6 +224,7 @@ fn mesh_with(mesh: &'static str) -> MeshFunctions<'static> {
         mesh,
         fragment: MESH_FRAGMENT,
         attachments: MESH_ATTACHMENTS,
+        depth: false,
     }
 }
 

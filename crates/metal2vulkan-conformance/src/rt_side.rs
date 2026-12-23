@@ -1929,9 +1929,10 @@ impl Side for RtSide<'_> {
     fn mesh_pass(
         &mut self,
         targets: &[Handle],
+        depth: Option<Handle>,
         steps: &[crate::case::MeshStep],
     ) -> Answer<crate::case::PassOutcome> {
-        self.run_mesh_pass(targets, steps)
+        self.run_mesh_pass(targets, depth, steps)
     }
 
     fn mesh_pipeline_limits(

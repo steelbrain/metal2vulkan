@@ -1,0 +1,464 @@
+{
+  "format": 1,
+  "case": "sample-interpolants",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "sample_interpolants.ll",
+      "entry": "sip_triangle",
+      "source_sha256": "dd0d663627ab5d590dcb849fd4be244818cfd1f0212258412f871cc4b745cef5"
+    },
+    {
+      "fixture": "sample_interpolants.ll",
+      "entry": "sip_samples",
+      "source_sha256": "dd0d663627ab5d590dcb849fd4be244818cfd1f0212258412f871cc4b745cef5"
+    },
+    {
+      "fixture": "sample_interpolants.ll",
+      "entry": "sip_centroids",
+      "source_sha256": "dd0d663627ab5d590dcb849fd4be244818cfd1f0212258412f871cc4b745cef5"
+    },
+    {
+      "fixture": "wm_samples.ll",
+      "entry": "wm_read_samples",
+      "source_sha256": "8d850c0491a65c92690153e489cc572d3d4a8a714a1e9aed33db03db82952c5c"
+    },
+    {
+      "fixture": "sample_interpolants.air.ll",
+      "entry": "sip_triangle",
+      "source_sha256": "b080ae293b2970614790d44416a4df149dfef899e0fb3e916cc811cb5bf20369"
+    },
+    {
+      "fixture": "sample_interpolants.air.ll",
+      "entry": "sip_samples",
+      "source_sha256": "b080ae293b2970614790d44416a4df149dfef899e0fb3e916cc811cb5bf20369"
+    },
+    {
+      "fixture": "sample_interpolants.air.ll",
+      "entry": "sip_centroids",
+      "source_sha256": "b080ae293b2970614790d44416a4df149dfef899e0fb3e916cc811cb5bf20369"
+    },
+    {
+      "fixture": "wm_samples.air.ll",
+      "entry": "wm_read_samples",
+      "source_sha256": "0ec2aa58596b1611d9b34d8fe8e85dd3ffdf98474047b7d0799204fa8afeeeb1"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air:draws",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "dd0d663627ab5d590dcb849fd4be244818cfd1f0212258412f871cc4b745cef5"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed:draws",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "b080ae293b2970614790d44416a4df149dfef899e0fb3e916cc811cb5bf20369"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air:reads",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "8d850c0491a65c92690153e489cc572d3d4a8a714a1e9aed33db03db82952c5c"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed:reads",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "0ec2aa58596b1611d9b34d8fe8e85dd3ffdf98474047b7d0799204fa8afeeeb1"
+                        }
+                      }
+                    },
+                    {
+                      "name": "target",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "c2451f00a5673f8d1b3818e02cc5f5ad683107cd0cfc5a6bf242a42af252078d"
+                        }
+                      }
+                    },
+                    {
+                      "name": "pipeline:samples",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "96a6f557bb8b89a3e19b58ec6ccf0275bb5f18cc69bb280190d0b874f3441592"
+                        }
+                      }
+                    },
+                    {
+                      "name": "pipeline:centroids",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "f3086b4aa5d87628e1c31b209284c3d007d1510b1af9d0682cb3d095911e7ac8"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library/draws",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "library/reads",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "pipeline/read",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "buffer/samples",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "pipeline/samples",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "target/samples",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "pipeline/centroids",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "target/centroids",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "render",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "read-back",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "samples",
+                  "observed": {
+                    "value": {
+                      "bytes": "AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAABAAAAgQQAAAEEAAABBAAAgQQAAYEEAAABBAAAAQQAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AAAAQAAAIEEAAABBAAAAQQAAIEEAAGBBAAAAQQAAAEEAAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAAEAAACBBAAAAQQAAAEEAACBBAABgQQAAAEEAAABBAACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAABAAAAgQQAAAEEAAABBAAAgQQAAYEEAAABBAAAAQQAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AAAAQAAAIEEAAABBAAAAQQAAIEEAAGBBAAAAQQAAAEEAAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAAEAAACBBAAAAQQAAAEEAACBBAABgQQAAAEEAAABBAACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAABAAAAgQQAAAEEAAABBAACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAMBAAAAAQAAAAEEAAABBAABgQQAAwEAAAABBAAAAQQAAAEAAACBBAAAAQQAAAEEAACBBAABgQQAAAEEAAABBAADAQAAAAEAAAABBAAAAQQAAYEEAAMBAAAAAQQAAAEEAAABAAAAgQQAAAEEAAABBAAAgQQAAYEEAAABBAAAAQQAAwEAAAABAAAAAQQAAAEEAAGBBAADAQAAAAEEAAABBAAAAQAAAIEEAAABBAAAAQQAAIEEAAGBBAAAAQQAAAEEAAMBAAAAAQAAAAEEAAABBAABgQQAAwEAAAABBAAAAQQAAAEAAACBBAAAAQQAAAEEAACBBAABgQQAAAEEAAABBAADAQAAAAEAAAABBAAAAQQAAYEEAAMBAAAAAQQAAAEEAAABAAAAgQQAAAEEAAABBAAAgQQAAYEEAAABBAAAAQQAAwEAAAABAAAAAQQAAAEEAAIC/AACAvwAAgL8AAIC/AAAAQAAAIEEAAABBAAAAQQAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAwEAAAABAAAAAQQAAAEEAAGBBAADAQAAAAEEAAABBAACAvwAAgL8AAIC/AACAvwAAIEEAAGBBAAAAQQAAAEEAAMBAAAAAQAAAAEEAAABBAABgQQAAwEAAAABBAAAAQQAAAEAAACBBAAAAQQAAAEEAACBBAABgQQAAAEEAAABBAADAQAAAAEAAAABBAAAAQQAAYEEAAMBAAAAAQQAAAEEAAABAAAAgQQAAAEEAAABBAAAgQQAAYEEAAABBAAAAQQAAwEAAAABAAAAAQQAAAEEAAGBBAADAQAAAAEEAAABBAAAAQAAAIEEAAABBAAAAQQAAIEEAAGBBAAAAQQAAAEEAAMBAAAAAQAAAAEEAAABBAACAvwAAgL8AAIC/AACAvwAAAEAAACBBAAAAQQAAAEEAAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAYEEAAMBAAAAAQQAAAEEAAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAwEAAAABAAAAAQQAAAEEAAGBBAADAQAAAAEEAAABBAAAAQAAAIEEAAABBAAAAQQAAIEEAAGBBAAAAQQAAAEEAAMBAAAAAQAAAAEEAAABBAABgQQAAwEAAAABBAAAAQQAAAEAAACBBAAAAQQAAAEEAACBBAABgQQAAAEEAAABBAADAQAAAAEAAAABBAAAAQQAAgL8AAIC/AACAvwAAgL8AAABAAAAgQQAAAEEAAABBAACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AABgQQAAwEAAAABBAAAAQQAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AADAQAAAAEAAAABBAAAAQQAAYEEAAMBAAAAAQQAAAEEAAABAAAAgQQAAAEEAAABBAAAgQQAAYEEAAABBAAAAQQAAwEAAAABAAAAAQQAAAEEAAIC/AACAvwAAgL8AAIC/AAAAQAAAIEEAAABBAAAAQQAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAMBAAAAAQAAAAEEAAABBAACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvw=="
+                    },
+                    "shape": {
+                      "bytes": {
+                        "region": {
+                          "buffer": {
+                            "offset": 0,
+                            "length": 4096
+                          }
+                        },
+                        "element": "f32",
+                        "row_offset": 0,
+                        "row_elements": 128,
+                        "row_pitch": 512,
+                        "rows": 8,
+                        "image_pitch": 4096,
+                        "images": 1,
+                        "gaps": "compared"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "centroids",
+                  "observed": {
+                    "value": {
+                      "bytes": "AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAABBAAAAQQAAgD8AAIA/AAAAQQAAAEEAAIA/AACAPwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AAAAQQAAAEEAAIA/AACAPwAAAEEAAABBAACAPwAAgD8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAAEEAAABBAACAPwAAgD8AAABBAAAAQQAAgD8AAIA/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAABBAAAAQQAAgD8AAIA/AAAAQQAAAEEAAIA/AACAPwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AAAAQQAAAEEAAIA/AACAPwAAAEEAAABBAACAPwAAgD8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAAEEAAABBAACAPwAAgD8AAABBAAAAQQAAgD8AAIA/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAABBAAAAQQAAgD8AAIA/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAABBAAAAQQAAgD8AAIA/AAAAQQAAAEEAAIA/AACAPwAAAEEAAABBAACAPwAAgD8AAABBAAAAQQAAgD8AAIA/AAAAQQAAAEEAAIA/AACAPwAAAEEAAABBAACAPwAAgD8AAABBAAAAQQAAgD8AAIA/AAAAQQAAAEEAAIA/AACAPwAAAEEAAABBAACAPwAAgD8AAABBAAAAQQAAgD8AAIA/AAAAQQAAAEEAAIA/AACAPwAAAEEAAABBAACAPwAAgD8AAABBAAAAQQAAgD8AAIA/AAAAQQAAAEEAAIA/AACAPwAAAEEAAABBAACAPwAAgD8AAABBAAAAQQAAgD8AAIA/AAAAQQAAAEEAAIA/AACAPwAAAEEAAABBAACAPwAAgD8AAABBAAAAQQAAgD8AAIA/AAAAQQAAAEEAAIA/AACAPwAAAEEAAABBAACAPwAAgD8AAIC/AACAvwAAgL8AAIC/AAAAQQAAAEEAAIA/AACAPwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAAEEAAABBAACAPwAAgD8AAABBAAAAQQAAgD8AAIA/AACAvwAAgL8AAIC/AACAvwAAAEEAAABBAACAPwAAgD8AAABBAAAAQQAAgD8AAIA/AAAAQQAAAEEAAIA/AACAPwAAAEEAAABBAACAPwAAgD8AAABBAAAAQQAAgD8AAIA/AAAAQQAAAEEAAIA/AACAPwAAAEEAAABBAACAPwAAgD8AAABBAAAAQQAAgD8AAIA/AAAAQQAAAEEAAIA/AACAPwAAAEEAAABBAACAPwAAgD8AAABBAAAAQQAAgD8AAIA/AAAAQQAAAEEAAIA/AACAPwAAAEEAAABBAACAPwAAgD8AAABBAAAAQQAAgD8AAIA/AACAvwAAgL8AAIC/AACAvwAAAEEAAABBAACAPwAAgD8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAAEEAAABBAACAPwAAgD8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAAEEAAABBAACAPwAAgD8AAABBAAAAQQAAgD8AAIA/AAAAQQAAAEEAAIA/AACAPwAAAEEAAABBAACAPwAAgD8AAABBAAAAQQAAgD8AAIA/AAAAQQAAAEEAAIA/AACAPwAAAEEAAABBAACAPwAAgD8AAABBAAAAQQAAgD8AAIA/AAAAQQAAAEEAAIA/AACAPwAAgL8AAIC/AACAvwAAgL8AAABBAAAAQQAAgD8AAIA/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AAAAQQAAAEEAAIA/AACAPwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AAAAQQAAAEEAAIA/AACAPwAAAEEAAABBAACAPwAAgD8AAABBAAAAQQAAgD8AAIA/AAAAQQAAAEEAAIA/AACAPwAAAEEAAABBAACAPwAAgD8AAIC/AACAvwAAgL8AAIC/AAAAQQAAAEEAAIA/AACAPwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAABBAAAAQQAAgD8AAIA/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvw=="
+                    },
+                    "shape": {
+                      "bytes": {
+                        "region": {
+                          "buffer": {
+                            "offset": 4096,
+                            "length": 4096
+                          }
+                        },
+                        "element": "f32",
+                        "row_offset": 0,
+                        "row_elements": 128,
+                        "row_pitch": 512,
+                        "rows": 8,
+                        "image_pitch": 4096,
+                        "images": 1,
+                        "gaps": "compared"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": {
+        "stopped": {
+          "call": "render",
+          "message": "unused binding in compute encoder at Buffer index 0.\nunused binding in compute encoder at Buffer index 0."
+        }
+      }
+    }
+  ],
+  "times": [
+    {
+      "venue": "native Metal",
+      "chip": "apple-m3-max",
+      "os_build": "26A434",
+      "rounds": 8,
+      "measured": "8 round(s) of the whole selection, in the case set's own order; a figure is the median of the rounds' own medians; Metal's leg ran at a one-minute load average of 10.57",
+      "instrument": 241,
+      "times": {
+        "case": "sample-interpolants",
+        "calls": 10,
+        "in_calls": 69396086,
+        "on_cpu": 1977042,
+        "blocked": 67379167,
+        "elsewhere": 8335209,
+        "spend": 77701002,
+        "spend_least": 74204084,
+        "spend_most": 79419001,
+        "per_call": [
+          {
+            "call": "compute_pipeline",
+            "least_calls": 1,
+            "most_calls": 1,
+            "wall": 103625,
+            "on_cpu": 103917,
+            "blocked": 0,
+            "wall_least": 99666,
+            "wall_most": 111500,
+            "wall_total": 103625,
+            "on_cpu_total": 103917,
+            "blocked_total": 0
+          },
+          {
+            "call": "library",
+            "least_calls": 2,
+            "most_calls": 2,
+            "wall": 29663875,
+            "on_cpu": 668750,
+            "blocked": 28938833,
+            "wall_least": 28273958,
+            "wall_most": 30596250,
+            "wall_total": 59960541,
+            "on_cpu_total": 1393792,
+            "blocked_total": 58691082
+          },
+          {
+            "call": "read_buffer",
+            "least_calls": 1,
+            "most_calls": 1,
+            "wall": 1792,
+            "on_cpu": 2125,
+            "blocked": 0,
+            "wall_least": 1417,
+            "wall_most": 4333,
+            "wall_total": 1792,
+            "on_cpu_total": 2125,
+            "blocked_total": 0
+          },
+          {
+            "call": "render",
+            "least_calls": 1,
+            "most_calls": 1,
+            "wall": 8878792,
+            "on_cpu": 257125,
+            "blocked": 8614792,
+            "wall_least": 8569125,
+            "wall_most": 9291917,
+            "wall_total": 8878792,
+            "on_cpu_total": 257125,
+            "blocked_total": 8614792
+          },
+          {
+            "call": "render_pipeline",
+            "least_calls": 2,
+            "most_calls": 2,
+            "wall": 57667,
+            "on_cpu": 57834,
+            "blocked": 0,
+            "wall_least": 55792,
+            "wall_most": 86167,
+            "wall_total": 161667,
+            "on_cpu_total": 162167,
+            "blocked_total": 0
+          },
+          {
+            "call": "target",
+            "least_calls": 2,
+            "most_calls": 2,
+            "wall": 6917,
+            "on_cpu": 7083,
+            "blocked": 0,
+            "wall_least": 6583,
+            "wall_most": 7833,
+            "wall_total": 27292,
+            "on_cpu_total": 27542,
+            "blocked_total": 0
+          },
+          {
+            "call": "zeroed_buffer",
+            "least_calls": 1,
+            "most_calls": 1,
+            "wall": 26042,
+            "on_cpu": 26167,
+            "blocked": 0,
+            "wall_least": 24042,
+            "wall_most": 29667,
+            "wall_total": 26042,
+            "on_cpu_total": 26167,
+            "blocked_total": 0
+          }
+        ]
+      }
+    }
+  ]
+}

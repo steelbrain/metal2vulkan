@@ -106,12 +106,14 @@ impl MeshCommands {
                 mesh: "mesh_draws_mesh",
                 fragment: FRAGMENT,
                 attachments: ATTACHMENTS,
+                depth: false,
             },
             MeshFunctions {
                 object: None,
                 mesh: "mesh_draws_grid",
                 fragment: FRAGMENT,
                 attachments: ATTACHMENTS,
+                depth: false,
             },
         ]
     }
@@ -460,12 +462,14 @@ impl UnorderedDraws {
                 mesh: "mesh_barrier_writer",
                 fragment: BARRIER_FRAGMENT,
                 attachments: 1,
+                depth: false,
             },
             MeshFunctions {
                 object: Some("mesh_barrier_object"),
                 mesh: "mesh_barrier_mesh",
                 fragment: BARRIER_FRAGMENT,
                 attachments: 1,
+                depth: false,
             },
         ]
     }

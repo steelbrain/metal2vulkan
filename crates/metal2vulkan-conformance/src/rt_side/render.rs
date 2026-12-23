@@ -874,6 +874,56 @@ impl RtSide<'_> {
                 ))
                 .map_err(of_rt)
             }
+            RenderStep::DrawPatchesIndirect {
+                control_points,
+                patch_indices,
+                patch_index_offset,
+                arguments,
+                offset,
+            } => {
+                let indices = match patch_indices {
+                    Some(held) => Some((buffer(*held)?, *patch_index_offset)),
+                    None => None,
+                };
+                let arguments = buffer(*arguments)?;
+                (encoder.draw_patches_indirect(*control_points, indices, arguments, *offset))
+                    .map_err(of_rt)
+            }
+            RenderStep::DrawIndexedPatchesIndirect {
+                control_points,
+                patch_indices,
+                patch_index_offset,
+                control_point_indices,
+                control_point_index_offset,
+                arguments,
+                offset,
+            } => {
+                let patches = match patch_indices {
+                    Some(held) => Some((buffer(*held)?, *patch_index_offset)),
+                    None => None,
+                };
+                let indices = rt::PatchIndexBuffers {
+                    patches,
+                    control_points: (buffer(*control_point_indices)?, *control_point_index_offset),
+                };
+                let arguments = buffer(*arguments)?;
+                (encoder.draw_indexed_patches_indirect(
+                    *control_points,
+                    indices,
+                    arguments,
+                    *offset,
+                ))
+                .map_err(of_rt)
+            }
+            RenderStep::ColorStoreAction { action, index } => {
+                (encoder.set_color_store_action(store(*action)?, *index as usize)).map_err(of_rt)
+            }
+            RenderStep::DepthStoreAction(action) => {
+                (encoder.set_depth_store_action(store(*action)?)).map_err(of_rt)
+            }
+            RenderStep::StencilStoreAction(action) => {
+                (encoder.set_stencil_store_action(store(*action)?)).map_err(of_rt)
+            }
             // The scope and the stages only narrow what Metal orders: the runtime's barrier orders
             // every access of the encoder's draws so far before its later ones.
             RenderStep::BarrierScope { .. } => encoder.memory_barrier().map_err(of_rt),

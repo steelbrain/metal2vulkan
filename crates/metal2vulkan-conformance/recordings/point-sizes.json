@@ -1,0 +1,1037 @@
+{
+  "format": 1,
+  "case": "point-sizes",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "primitive_sizes_and_positions.ll",
+      "entry": "psp_point",
+      "source_sha256": "58e26cd26a797588d7b6eaf64307364fb5ab68ce61379b5eb556753c61f052c4"
+    },
+    {
+      "fixture": "primitive_sizes_and_positions.ll",
+      "entry": "psp_plain",
+      "source_sha256": "58e26cd26a797588d7b6eaf64307364fb5ab68ce61379b5eb556753c61f052c4"
+    },
+    {
+      "fixture": "primitive_sizes_and_positions.ll",
+      "entry": "psp_white",
+      "source_sha256": "58e26cd26a797588d7b6eaf64307364fb5ab68ce61379b5eb556753c61f052c4"
+    },
+    {
+      "fixture": "primitive_sizes_and_positions.air.ll",
+      "entry": "psp_point",
+      "source_sha256": "57c471840e2fc55d0338c1ae267ff6c1b9bbf19521c26ac19d57adc4bd7aa8ec"
+    },
+    {
+      "fixture": "primitive_sizes_and_positions.air.ll",
+      "entry": "psp_plain",
+      "source_sha256": "57c471840e2fc55d0338c1ae267ff6c1b9bbf19521c26ac19d57adc4bd7aa8ec"
+    },
+    {
+      "fixture": "primitive_sizes_and_positions.air.ll",
+      "entry": "psp_white",
+      "source_sha256": "57c471840e2fc55d0338c1ae267ff6c1b9bbf19521c26ac19d57adc4bd7aa8ec"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "58e26cd26a797588d7b6eaf64307364fb5ab68ce61379b5eb556753c61f052c4"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "57c471840e2fc55d0338c1ae267ff6c1b9bbf19521c26ac19d57adc4bd7aa8ec"
+                        }
+                      }
+                    },
+                    {
+                      "name": "target",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "b57a65112686705dbb791852de12166731f819e68600d44a212ff76672db4314"
+                        }
+                      }
+                    },
+                    {
+                      "name": "rows",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "fc2e15e5adef1e32149a7445e115e8c3ff0eff48a08cc56026b73f7bcef5c7a5"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "pipeline/psp_point",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "pipeline/psp_plain",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "target",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "buffer/read-back",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "buffer/counts",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "render",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "read-back",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "counted",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "zero/centre",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "coverage",
+                      "observed": {
+                        "value": {
+                          "nothing": "drew_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "samples",
+                      "observed": {
+                        "value": {
+                          "uint": 0
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "zero/corner",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "coverage",
+                      "observed": {
+                        "value": {
+                          "nothing": "drew_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "samples",
+                      "observed": {
+                        "value": {
+                          "uint": 0
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "zero/quarter",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "coverage",
+                      "observed": {
+                        "value": {
+                          "nothing": "drew_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "samples",
+                      "observed": {
+                        "value": {
+                          "uint": 0
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "minus-zero/centre",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "coverage",
+                      "observed": {
+                        "value": {
+                          "nothing": "drew_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "samples",
+                      "observed": {
+                        "value": {
+                          "uint": 0
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "minus-zero/corner",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "coverage",
+                      "observed": {
+                        "value": {
+                          "nothing": "drew_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "samples",
+                      "observed": {
+                        "value": {
+                          "uint": 0
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "minus-zero/quarter",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "coverage",
+                      "observed": {
+                        "value": {
+                          "nothing": "drew_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "samples",
+                      "observed": {
+                        "value": {
+                          "uint": 0
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "0.25/centre",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "coverage",
+                      "observed": {
+                        "value": {
+                          "set": [
+                            "3,3"
+                          ]
+                        }
+                      }
+                    },
+                    {
+                      "name": "samples",
+                      "observed": {
+                        "value": {
+                          "uint": 1
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "0.25/corner",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "coverage",
+                      "observed": {
+                        "value": {
+                          "nothing": "drew_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "samples",
+                      "observed": {
+                        "value": {
+                          "uint": 0
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "0.25/quarter",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "coverage",
+                      "observed": {
+                        "value": {
+                          "nothing": "drew_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "samples",
+                      "observed": {
+                        "value": {
+                          "uint": 0
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "0.5/centre",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "coverage",
+                      "observed": {
+                        "value": {
+                          "set": [
+                            "3,3"
+                          ]
+                        }
+                      }
+                    },
+                    {
+                      "name": "samples",
+                      "observed": {
+                        "value": {
+                          "uint": 1
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "0.5/corner",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "coverage",
+                      "observed": {
+                        "value": {
+                          "nothing": "drew_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "samples",
+                      "observed": {
+                        "value": {
+                          "uint": 0
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "0.5/quarter",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "coverage",
+                      "observed": {
+                        "value": {
+                          "set": [
+                            "3,3"
+                          ]
+                        }
+                      }
+                    },
+                    {
+                      "name": "samples",
+                      "observed": {
+                        "value": {
+                          "uint": 1
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "0.75/centre",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "coverage",
+                      "observed": {
+                        "value": {
+                          "set": [
+                            "3,3"
+                          ]
+                        }
+                      }
+                    },
+                    {
+                      "name": "samples",
+                      "observed": {
+                        "value": {
+                          "uint": 1
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "0.75/corner",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "coverage",
+                      "observed": {
+                        "value": {
+                          "nothing": "drew_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "samples",
+                      "observed": {
+                        "value": {
+                          "uint": 0
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "0.75/quarter",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "coverage",
+                      "observed": {
+                        "value": {
+                          "set": [
+                            "3,3"
+                          ]
+                        }
+                      }
+                    },
+                    {
+                      "name": "samples",
+                      "observed": {
+                        "value": {
+                          "uint": 1
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "0.999/centre",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "coverage",
+                      "observed": {
+                        "value": {
+                          "set": [
+                            "3,3"
+                          ]
+                        }
+                      }
+                    },
+                    {
+                      "name": "samples",
+                      "observed": {
+                        "value": {
+                          "uint": 1
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "0.999/corner",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "coverage",
+                      "observed": {
+                        "value": {
+                          "set": [
+                            "3,3"
+                          ]
+                        }
+                      }
+                    },
+                    {
+                      "name": "samples",
+                      "observed": {
+                        "value": {
+                          "uint": 1
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "0.999/quarter",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "coverage",
+                      "observed": {
+                        "value": {
+                          "set": [
+                            "3,3"
+                          ]
+                        }
+                      }
+                    },
+                    {
+                      "name": "samples",
+                      "observed": {
+                        "value": {
+                          "uint": 1
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "1/centre",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "coverage",
+                      "observed": {
+                        "value": {
+                          "set": [
+                            "3,3"
+                          ]
+                        }
+                      }
+                    },
+                    {
+                      "name": "samples",
+                      "observed": {
+                        "value": {
+                          "uint": 1
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "1/corner",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "coverage",
+                      "observed": {
+                        "value": {
+                          "set": [
+                            "3,3"
+                          ]
+                        }
+                      }
+                    },
+                    {
+                      "name": "samples",
+                      "observed": {
+                        "value": {
+                          "uint": 1
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "1/quarter",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "coverage",
+                      "observed": {
+                        "value": {
+                          "set": [
+                            "3,3"
+                          ]
+                        }
+                      }
+                    },
+                    {
+                      "name": "samples",
+                      "observed": {
+                        "value": {
+                          "uint": 1
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "1.5/centre",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "coverage",
+                      "observed": {
+                        "value": {
+                          "set": [
+                            "3,3"
+                          ]
+                        }
+                      }
+                    },
+                    {
+                      "name": "samples",
+                      "observed": {
+                        "value": {
+                          "uint": 1
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "1.5/corner",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "coverage",
+                      "observed": {
+                        "value": {
+                          "set": [
+                            "3,3",
+                            "3,4",
+                            "4,3",
+                            "4,4"
+                          ]
+                        }
+                      }
+                    },
+                    {
+                      "name": "samples",
+                      "observed": {
+                        "value": {
+                          "uint": 4
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "1.5/quarter",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "coverage",
+                      "observed": {
+                        "value": {
+                          "set": [
+                            "3,3"
+                          ]
+                        }
+                      }
+                    },
+                    {
+                      "name": "samples",
+                      "observed": {
+                        "value": {
+                          "uint": 1
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "2/centre",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "coverage",
+                      "observed": {
+                        "value": {
+                          "set": [
+                            "2,2",
+                            "2,3",
+                            "3,2",
+                            "3,3"
+                          ]
+                        }
+                      }
+                    },
+                    {
+                      "name": "samples",
+                      "observed": {
+                        "value": {
+                          "uint": 4
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "2/corner",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "coverage",
+                      "observed": {
+                        "value": {
+                          "set": [
+                            "3,3",
+                            "3,4",
+                            "4,3",
+                            "4,4"
+                          ]
+                        }
+                      }
+                    },
+                    {
+                      "name": "samples",
+                      "observed": {
+                        "value": {
+                          "uint": 4
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "2/quarter",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "coverage",
+                      "observed": {
+                        "value": {
+                          "set": [
+                            "3,3",
+                            "3,4",
+                            "4,3",
+                            "4,4"
+                          ]
+                        }
+                      }
+                    },
+                    {
+                      "name": "samples",
+                      "observed": {
+                        "value": {
+                          "uint": 4
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "ran"
+    }
+  ],
+  "times": [
+    {
+      "venue": "native Metal",
+      "chip": "apple-m3-max",
+      "os_build": "26A434",
+      "rounds": 8,
+      "measured": "8 round(s) of the whole selection, in the case set's own order; a figure is the median of the rounds' own medians; Metal's leg ran at a one-minute load average of 17.33",
+      "instrument": 268,
+      "times": {
+        "case": "point-sizes",
+        "calls": 9,
+        "in_calls": 55699084,
+        "on_cpu": 2363248,
+        "blocked": 53340667,
+        "elsewhere": 9413750,
+        "spend": 64683834,
+        "spend_least": 57710831,
+        "spend_most": 71722042,
+        "per_call": [
+          {
+            "call": "library",
+            "least_calls": 1,
+            "most_calls": 1,
+            "wall": 43995833,
+            "on_cpu": 1118584,
+            "blocked": 42808000,
+            "wall_least": 34697042,
+            "wall_most": 48315500,
+            "wall_total": 43995833,
+            "on_cpu_total": 1118584,
+            "blocked_total": 42808000
+          },
+          {
+            "call": "read_buffer",
+            "least_calls": 2,
+            "most_calls": 2,
+            "wall": 667,
+            "on_cpu": 875,
+            "blocked": 0,
+            "wall_least": 416,
+            "wall_most": 792,
+            "wall_total": 3791,
+            "on_cpu_total": 4292,
+            "blocked_total": 0
+          },
+          {
+            "call": "render",
+            "least_calls": 1,
+            "most_calls": 1,
+            "wall": 11410625,
+            "on_cpu": 877625,
+            "blocked": 10532667,
+            "wall_least": 10813583,
+            "wall_most": 12945416,
+            "wall_total": 11410625,
+            "on_cpu_total": 877625,
+            "blocked_total": 10532667
+          },
+          {
+            "call": "render_pipeline",
+            "least_calls": 2,
+            "most_calls": 2,
+            "wall": 40708,
+            "on_cpu": 40917,
+            "blocked": 0,
+            "wall_least": 37792,
+            "wall_most": 73417,
+            "wall_total": 234333,
+            "on_cpu_total": 235042,
+            "blocked_total": 0
+          },
+          {
+            "call": "target",
+            "least_calls": 1,
+            "most_calls": 1,
+            "wall": 47916,
+            "on_cpu": 48125,
+            "blocked": 0,
+            "wall_least": 42667,
+            "wall_most": 61292,
+            "wall_total": 47916,
+            "on_cpu_total": 48125,
+            "blocked_total": 0
+          },
+          {
+            "call": "zeroed_buffer",
+            "least_calls": 2,
+            "most_calls": 2,
+            "wall": 2416,
+            "on_cpu": 2500,
+            "blocked": 0,
+            "wall_least": 2000,
+            "wall_most": 4833,
+            "wall_total": 9166,
+            "on_cpu_total": 9459,
+            "blocked_total": 0
+          }
+        ]
+      }
+    }
+  ]
+}

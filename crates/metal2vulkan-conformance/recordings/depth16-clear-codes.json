@@ -1,0 +1,318 @@
+{
+  "format": 1,
+  "case": "depth16-clear-codes",
+  "suite_version": 1,
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "target",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "86350e558b75f8bf34d366a11a79f8d0796278039e9bf6ff6d605e1aa811d9a0"
+                        }
+                      }
+                    },
+                    {
+                      "name": "depths",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "20c13ad48784a226c41afa1289ca12a3d2c0e4abe21520d4d0bb7388dd1e10d8"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "target",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "buffer/read-back",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "render",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "read-back",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "0.4-whole",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "stored",
+                      "observed": {
+                        "value": {
+                          "set": [
+                            "0x6666"
+                          ]
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "0.75-by-0.25",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "stored",
+                      "observed": {
+                        "value": {
+                          "set": [
+                            "0xbfff"
+                          ]
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "0.3-by-0.5",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "stored",
+                      "observed": {
+                        "value": {
+                          "set": [
+                            "0x4ccc"
+                          ]
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "0.5-by-0.5",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "stored",
+                      "observed": {
+                        "value": {
+                          "set": [
+                            "0x7fff"
+                          ]
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "0.4375-by-0.56",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "stored",
+                      "observed": {
+                        "value": {
+                          "set": [
+                            "0x6fff"
+                          ]
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "0.25-by-0.75",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "stored",
+                      "observed": {
+                        "value": {
+                          "set": [
+                            "0x3fff"
+                          ]
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "ran"
+    }
+  ],
+  "times": [
+    {
+      "venue": "native Metal",
+      "chip": "apple-m3-max",
+      "os_build": "26A434",
+      "rounds": 8,
+      "measured": "8 round(s) of the whole selection, in the case set's own order; a figure is the median of the rounds' own medians; Metal's leg ran at a one-minute load average of 24.75",
+      "instrument": 240,
+      "times": {
+        "case": "depth16-clear-codes",
+        "calls": 4,
+        "in_calls": 8486459,
+        "on_cpu": 314918,
+        "blocked": 8108750,
+        "elsewhere": 7737542,
+        "spend": 16189125,
+        "spend_least": 11612167,
+        "spend_most": 24149250,
+        "per_call": [
+          {
+            "call": "read_buffer",
+            "least_calls": 1,
+            "most_calls": 1,
+            "wall": 1208,
+            "on_cpu": 1375,
+            "blocked": 0,
+            "wall_least": 708,
+            "wall_most": 3459,
+            "wall_total": 1208,
+            "on_cpu_total": 1375,
+            "blocked_total": 0
+          },
+          {
+            "call": "render",
+            "least_calls": 1,
+            "most_calls": 1,
+            "wall": 8454667,
+            "on_cpu": 287750,
+            "blocked": 8108750,
+            "wall_least": 6318792,
+            "wall_most": 14900750,
+            "wall_total": 8454667,
+            "on_cpu_total": 287750,
+            "blocked_total": 8108750
+          },
+          {
+            "call": "target",
+            "least_calls": 1,
+            "most_calls": 1,
+            "wall": 22500,
+            "on_cpu": 22709,
+            "blocked": 0,
+            "wall_least": 16875,
+            "wall_most": 58750,
+            "wall_total": 22500,
+            "on_cpu_total": 22709,
+            "blocked_total": 0
+          },
+          {
+            "call": "zeroed_buffer",
+            "least_calls": 1,
+            "most_calls": 1,
+            "wall": 3667,
+            "on_cpu": 3833,
+            "blocked": 0,
+            "wall_least": 3334,
+            "wall_most": 6541,
+            "wall_total": 3667,
+            "on_cpu_total": 3833,
+            "blocked_total": 0
+          }
+        ]
+      }
+    }
+  ]
+}

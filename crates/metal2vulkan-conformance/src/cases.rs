@@ -77,7 +77,10 @@ pub mod compute_render_chains;
 pub mod compute_threadgroups;
 pub mod copy_out_strides;
 pub mod denormal_word_fetches;
+pub mod depth_clear_codes;
 pub mod depth_colour_reads;
+pub mod depth_past_range;
+pub mod depth_qualifiers;
 pub mod depth_resolve_pairs;
 pub mod depth_stencil_copies;
 pub mod depth_stencil_space;
@@ -86,6 +89,7 @@ pub mod device_queries;
 pub mod discard_hoist;
 pub mod draw_state_changes;
 pub mod dynamic_libraries;
+pub mod edge_functions;
 pub mod empty_command_buffers;
 pub mod etc_textures;
 pub mod event_orders;
@@ -108,6 +112,7 @@ pub mod fragment_imageblock_reflection;
 pub mod frame_chains;
 pub mod fresh_contents;
 pub mod function_bindings;
+pub mod function_constant_setters;
 pub mod function_constants_half3;
 pub mod function_facts;
 pub mod half_derivatives;
@@ -141,11 +146,13 @@ pub mod managed_naming;
 pub mod math_routines;
 pub mod mesh_barriers;
 pub mod mesh_commands;
+pub mod mesh_depth_bias;
 pub mod mesh_draws;
 pub mod mesh_lines;
 pub mod mesh_partial_barriers;
 pub mod mesh_pipeline_descriptors;
 pub mod mesh_pipeline_reflection;
+pub mod mesh_resources;
 pub mod nan_integer_conversions;
 pub mod nearest_positions;
 pub mod norm_storage_writes;
@@ -168,6 +175,7 @@ pub mod pipeline_option_reflection;
 pub mod pipeline_options;
 pub mod pixel_downscales;
 pub mod pixel_samplers;
+pub mod primitive_places;
 pub mod primitive_type_crossings;
 pub mod pvrtc_cpu_order;
 pub mod pvrtc_rows;
@@ -192,6 +200,7 @@ pub mod rgb10a2_srgb;
 pub mod rotated_planes;
 pub mod rotated_targets;
 pub mod sample_fills;
+pub mod sample_interpolants;
 pub mod sample_position_reads;
 pub mod sample_positions;
 pub mod sampler_bind_clamps;
@@ -403,6 +412,17 @@ pub fn all() -> Vec<Box<dyn Case>> {
     for case in wide_points::all() {
         cases.push(Box::new(case));
     }
+    for case in primitive_places::all() {
+        cases.push(Box::new(case));
+    }
+    cases.push(Box::new(depth_clear_codes::DepthClearCodes));
+    for case in depth_past_range::all() {
+        cases.push(Box::new(case));
+    }
+    cases.push(Box::new(sample_interpolants::SampleInterpolants));
+    for case in depth_qualifiers::all() {
+        cases.push(Box::new(case));
+    }
     for case in discard_hoist::all() {
         cases.push(Box::new(case));
     }
@@ -543,6 +563,8 @@ pub fn all() -> Vec<Box<dyn Case>> {
         cases.push(Box::new(case));
     }
     cases.push(Box::new(mesh_lines::MeshLines));
+    cases.push(Box::new(mesh_depth_bias::MeshDepthBias));
+    cases.push(Box::new(mesh_resources::MeshResources));
     for case in mesh_barriers::all() {
         cases.push(Box::new(case));
     }
@@ -786,6 +808,12 @@ pub fn all() -> Vec<Box<dyn Case>> {
     ));
     cases.push(Box::new(nan_integer_conversions::NanIntegerConversions));
     cases.push(Box::new(function_constants_half3::FunctionConstantsHalf3));
+    for case in function_constant_setters::all() {
+        cases.push(Box::new(case));
+    }
+    for case in edge_functions::all() {
+        cases.push(Box::new(case));
+    }
     cases.push(Box::new(bicubic_texel_classes::BicubicTexelClasses));
     cases.extend(viewport_cuts::all());
     cases.extend(viewport_maps::all());

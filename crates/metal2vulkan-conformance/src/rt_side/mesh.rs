@@ -44,6 +44,9 @@ fn tile_threads() -> Field<u64> {
 /// The mesh family's colour format, [`crate::case::TARGET_FORMAT`].
 const TARGET: rt::PixelFormat = rt::PixelFormat::RGBA32Uint;
 
+/// The mesh family's depth format ([`MeshFunctions::depth`]).
+const DEPTH: rt::PixelFormat = rt::PixelFormat::Depth32Float;
+
 impl RtSide<'_> {
     /// The translator's mesh descriptor of the library's `mesh` function, and of `object` where
     /// the case names one, every other field Metal's default.
@@ -76,6 +79,7 @@ impl RtSide<'_> {
                 .ok_or_else(|| Failure::named("NoSuchAttachment", format!("color {at}")))?;
             *slot = Some(rt::ColorAttachmentDescriptor::new(TARGET));
         }
+        descriptor.depth_format = functions.depth.then_some(DEPTH);
         descriptor.support_indirect_command_buffers = for_commands;
         let on = self.on;
         let state = (on.device)
@@ -85,11 +89,12 @@ impl RtSide<'_> {
     }
 
     /// [`crate::case::Side::mesh_pass`]: one render pass over `targets`, each cleared to zero and
-    /// stored, every step encoded whatever an earlier one answered (a refused call leaves the
+    /// stored, and `depth`, cleared to 1 and stored, every step encoded whatever an earlier one answered (a refused call leaves the
     /// encoder as it was), then the command buffer committed and waited for within [`WAIT`].
     pub(super) fn run_mesh_pass(
         &mut self,
         targets: &[Handle],
+        depth: Option<Handle>,
         steps: &[MeshStep],
     ) -> Answer<PassOutcome> {
         let mut pass = rt::RenderPassDescriptor::default();
@@ -102,6 +107,13 @@ impl RtSide<'_> {
             attachment.clear_color = rt::ClearColor::new(0.0, 0.0, 0.0, 0.0);
             attachment.store_action = rt::StoreAction::Store;
         }
+        if let Some(depth) = depth {
+            let attachment = &mut pass.depth_attachment;
+            attachment.texture = Some(self.held_texture(depth)?.clone());
+            attachment.load_action = rt::LoadAction::Clear;
+            attachment.clear_depth = 1.0;
+            attachment.store_action = rt::StoreAction::Store;
+        }
         let command_buffer = self.queue()?.command_buffer().map_err(of_rt)?;
         let mut encoder = (command_buffer.render_command_encoder(&pass)).map_err(of_rt)?;
         self.encoder_notes.extend(pass.precision_notes());
@@ -111,8 +123,22 @@ impl RtSide<'_> {
         encoder.end_encoding();
         command_buffer.commit().map_err(of_rt)?;
         for (step, refused) in steps.iter().zip(&refused) {
-            if let (MeshStep::Pipeline(state), None) = (step, refused) {
-                self.drawn.insert(state.0 as usize);
+            if refused.is_some() {
+                continue;
+            }
+            match step {
+                MeshStep::Pipeline(state) => {
+                    self.drawn.insert(state.0 as usize);
+                }
+                MeshStep::DepthStencilState(state) => {
+                    let state = self.depth_stencils.get(state.0 as usize);
+                    let note = state.and_then(rt::DepthStencilState::precision_note);
+                    self.encoder_notes.extend(note);
+                }
+                MeshStep::DepthBias(v) if v.bias != 0.0 || v.slope_scale != 0.0 => {
+                    (self.encoder_notes).insert(rt::RenderCommandEncoder::DEPTH_BIAS_NOTE);
+                }
+                _ => {}
             }
         }
         let Some(word) = waited_for(&command_buffer, WAIT) else {
@@ -160,6 +186,59 @@ impl RtSide<'_> {
                 index,
             } => (encoder.set_fragment_buffer(Some(self.held(*buffer)?), *offset, *index))
                 .map_err(of_rt),
+            MeshStep::MeshBytes { bytes, index } => {
+                encoder.set_mesh_bytes(bytes, *index).map_err(of_rt)
+            }
+            MeshStep::ObjectBufferOffset { offset, index } => {
+                (encoder.set_object_buffer_offset(*offset, *index)).map_err(of_rt)
+            }
+            MeshStep::MeshBufferOffset { offset, index } => {
+                (encoder.set_mesh_buffer_offset(*offset, *index)).map_err(of_rt)
+            }
+            MeshStep::ObjectTexture { texture, index } => (encoder
+                .set_object_texture(Some(self.held_texture(*texture)?), *index))
+            .map_err(of_rt),
+            MeshStep::MeshTexture { texture, index } => (encoder
+                .set_mesh_texture(Some(self.held_texture(*texture)?), *index))
+            .map_err(of_rt),
+            MeshStep::ObjectSampler {
+                sampler,
+                clamp,
+                index,
+            } => {
+                let sampler = Some(self.held_sampler(*sampler)?);
+                match clamp {
+                    None => encoder.set_object_sampler_state(sampler, *index),
+                    Some(clamp) => encoder.set_object_sampler_state_with_lod_clamps(
+                        sampler, clamp.min, clamp.max, *index,
+                    ),
+                }
+                .map_err(of_rt)
+            }
+            MeshStep::MeshSampler {
+                sampler,
+                clamp,
+                index,
+            } => {
+                let sampler = Some(self.held_sampler(*sampler)?);
+                match clamp {
+                    None => encoder.set_mesh_sampler_state(sampler, *index),
+                    Some(clamp) => encoder.set_mesh_sampler_state_with_lod_clamps(
+                        sampler, clamp.min, clamp.max, *index,
+                    ),
+                }
+                .map_err(of_rt)
+            }
+            MeshStep::DepthStencilState(state) => {
+                let state = (self.depth_stencils.get(state.0 as usize)).ok_or_else(|| {
+                    Failure::named("NoSuchHandle", format!("depth/stencil state {}", state.0))
+                })?;
+                encoder.set_depth_stencil_state(Some(state)).map_err(of_rt)
+            }
+            MeshStep::DepthBias(v) => {
+                encoder.set_depth_bias(v.bias, v.slope_scale, v.clamp);
+                Ok(())
+            }
             MeshStep::DrawThreadgroups {
                 groups,
                 object,

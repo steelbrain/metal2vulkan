@@ -1,0 +1,2325 @@
+{
+  "format": 1,
+  "case": "depth-qualified-outputs",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "depth_qualifiers.ll",
+      "entry": "dql_triangle",
+      "source_sha256": "e46fb0397d43be4d74379c48a1f6c89dd3cba9f8b7fc5dfbade27b3ee1e4e853"
+    },
+    {
+      "fixture": "depth_qualifiers.ll",
+      "entry": "dql_less",
+      "source_sha256": "e46fb0397d43be4d74379c48a1f6c89dd3cba9f8b7fc5dfbade27b3ee1e4e853"
+    },
+    {
+      "fixture": "depth_qualifiers.ll",
+      "entry": "dql_greater",
+      "source_sha256": "e46fb0397d43be4d74379c48a1f6c89dd3cba9f8b7fc5dfbade27b3ee1e4e853"
+    },
+    {
+      "fixture": "depth_qualifiers.air.ll",
+      "entry": "dql_triangle",
+      "source_sha256": "2427b7eedba6a7929938909d076c9508e4db17c66bee012e3595641c141dca8d"
+    },
+    {
+      "fixture": "depth_qualifiers.air.ll",
+      "entry": "dql_less",
+      "source_sha256": "2427b7eedba6a7929938909d076c9508e4db17c66bee012e3595641c141dca8d"
+    },
+    {
+      "fixture": "depth_qualifiers.air.ll",
+      "entry": "dql_greater",
+      "source_sha256": "2427b7eedba6a7929938909d076c9508e4db17c66bee012e3595641c141dca8d"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "e46fb0397d43be4d74379c48a1f6c89dd3cba9f8b7fc5dfbade27b3ee1e4e853"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "2427b7eedba6a7929938909d076c9508e4db17c66bee012e3595641c141dca8d"
+                        }
+                      }
+                    },
+                    {
+                      "name": "target",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "36e86d3dd3e797bb934a14462388f9ba3fb1df69df0b4ee1f3861e9f773db2bf"
+                        }
+                      }
+                    },
+                    {
+                      "name": "rows",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "03e425af34a9ad7134fc583b28ef5c1798463baa6cf35de27b71ba97addac1d3"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "target/color",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "target/depth32",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "pipeline/depth32/dql_less",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "pipeline/depth32/dql_greater",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "target/depth16",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "pipeline/depth16/dql_less",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "pipeline/depth16/dql_greater",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "state/Less",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "state/Equal",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "state/Greater",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "buffer/read-back",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "buffer/counts",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "render",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "read-back",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "counted",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "depth32/less/z-0.75/output-0.75/test-less",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "stored",
+                      "observed": {
+                        "value": {
+                          "set": [
+                            "0x3ecccccd 0.4"
+                          ]
+                        }
+                      }
+                    },
+                    {
+                      "name": "drawn",
+                      "observed": {
+                        "value": {
+                          "uint": 0
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "depth32/less/z-0.75/output-0.4/test-less",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "stored",
+                      "observed": {
+                        "value": {
+                          "set": [
+                            "0x3ecccccd 0.4"
+                          ]
+                        }
+                      }
+                    },
+                    {
+                      "name": "drawn",
+                      "observed": {
+                        "value": {
+                          "uint": 0
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "depth32/less/z-0.75/output-0.25/test-less",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "stored",
+                      "observed": {
+                        "value": {
+                          "set": [
+                            "0x3e800000 0.25",
+                            "0x3ecccccd 0.4"
+                          ]
+                        }
+                      }
+                    },
+                    {
+                      "name": "drawn",
+                      "observed": {
+                        "value": {
+                          "uint": 66
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "depth32/less/z-0.375/output-0.375/test-less",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "stored",
+                      "observed": {
+                        "value": {
+                          "set": [
+                            "0x3ec00000 0.375",
+                            "0x3ecccccd 0.4"
+                          ]
+                        }
+                      }
+                    },
+                    {
+                      "name": "drawn",
+                      "observed": {
+                        "value": {
+                          "uint": 66
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "depth32/less/z-0.375/output-0.25/test-less",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "stored",
+                      "observed": {
+                        "value": {
+                          "set": [
+                            "0x3e800000 0.25",
+                            "0x3ecccccd 0.4"
+                          ]
+                        }
+                      }
+                    },
+                    {
+                      "name": "drawn",
+                      "observed": {
+                        "value": {
+                          "uint": 66
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "depth32/less/z-0.375/output-0/test-less",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "stored",
+                      "observed": {
+                        "value": {
+                          "set": [
+                            "0x00000000 0",
+                            "0x3ecccccd 0.4"
+                          ]
+                        }
+                      }
+                    },
+                    {
+                      "name": "drawn",
+                      "observed": {
+                        "value": {
+                          "uint": 66
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "depth32/less/z-0.75/output-0.75/test-equal",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "stored",
+                      "observed": {
+                        "value": {
+                          "set": [
+                            "0x3ecccccd 0.4"
+                          ]
+                        }
+                      }
+                    },
+                    {
+                      "name": "drawn",
+                      "observed": {
+                        "value": {
+                          "uint": 0
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "depth32/less/z-0.75/output-0.4/test-equal",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "stored",
+                      "observed": {
+                        "value": {
+                          "set": [
+                            "0x3ecccccd 0.4"
+                          ]
+                        }
+                      }
+                    },
+                    {
+                      "name": "drawn",
+                      "observed": {
+                        "value": {
+                          "uint": 66
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "depth32/less/z-0.75/output-0.25/test-equal",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "stored",
+                      "observed": {
+                        "value": {
+                          "set": [
+                            "0x3ecccccd 0.4"
+                          ]
+                        }
+                      }
+                    },
+                    {
+                      "name": "drawn",
+                      "observed": {
+                        "value": {
+                          "uint": 0
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "depth32/less/z-0.375/output-0.375/test-equal",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "stored",
+                      "observed": {
+                        "value": {
+                          "set": [
+                            "0x3ecccccd 0.4"
+                          ]
+                        }
+                      }
+                    },
+                    {
+                      "name": "drawn",
+                      "observed": {
+                        "value": {
+                          "uint": 0
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "depth32/less/z-0.375/output-0.25/test-equal",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "stored",
+                      "observed": {
+                        "value": {
+                          "set": [
+                            "0x3ecccccd 0.4"
+                          ]
+                        }
+                      }
+                    },
+                    {
+                      "name": "drawn",
+                      "observed": {
+                        "value": {
+                          "uint": 0
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "depth32/less/z-0.375/output-0/test-equal",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "stored",
+                      "observed": {
+                        "value": {
+                          "set": [
+                            "0x3ecccccd 0.4"
+                          ]
+                        }
+                      }
+                    },
+                    {
+                      "name": "drawn",
+                      "observed": {
+                        "value": {
+                          "uint": 0
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "depth32/less/z-0.75/output-0.75/test-greater",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "stored",
+                      "observed": {
+                        "value": {
+                          "set": [
+                            "0x3ecccccd 0.4",
+                            "0x3f400000 0.75"
+                          ]
+                        }
+                      }
+                    },
+                    {
+                      "name": "drawn",
+                      "observed": {
+                        "value": {
+                          "uint": 66
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "depth32/less/z-0.75/output-0.4/test-greater",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "stored",
+                      "observed": {
+                        "value": {
+                          "set": [
+                            "0x3ecccccd 0.4"
+                          ]
+                        }
+                      }
+                    },
+                    {
+                      "name": "drawn",
+                      "observed": {
+                        "value": {
+                          "uint": 0
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "depth32/less/z-0.75/output-0.25/test-greater",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "stored",
+                      "observed": {
+                        "value": {
+                          "set": [
+                            "0x3ecccccd 0.4"
+                          ]
+                        }
+                      }
+                    },
+                    {
+                      "name": "drawn",
+                      "observed": {
+                        "value": {
+                          "uint": 0
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "depth32/less/z-0.375/output-0.375/test-greater",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "stored",
+                      "observed": {
+                        "value": {
+                          "set": [
+                            "0x3ecccccd 0.4"
+                          ]
+                        }
+                      }
+                    },
+                    {
+                      "name": "drawn",
+                      "observed": {
+                        "value": {
+                          "uint": 0
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "depth32/less/z-0.375/output-0.25/test-greater",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "stored",
+                      "observed": {
+                        "value": {
+                          "set": [
+                            "0x3ecccccd 0.4"
+                          ]
+                        }
+                      }
+                    },
+                    {
+                      "name": "drawn",
+                      "observed": {
+                        "value": {
+                          "uint": 0
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "depth32/less/z-0.375/output-0/test-greater",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "stored",
+                      "observed": {
+                        "value": {
+                          "set": [
+                            "0x3ecccccd 0.4"
+                          ]
+                        }
+                      }
+                    },
+                    {
+                      "name": "drawn",
+                      "observed": {
+                        "value": {
+                          "uint": 0
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "depth32/greater/z-0.25/output-0.25/test-less",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "stored",
+                      "observed": {
+                        "value": {
+                          "set": [
+                            "0x3e800000 0.25",
+                            "0x3ecccccd 0.4"
+                          ]
+                        }
+                      }
+                    },
+                    {
+                      "name": "drawn",
+                      "observed": {
+                        "value": {
+                          "uint": 66
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "depth32/greater/z-0.25/output-0.4/test-less",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "stored",
+                      "observed": {
+                        "value": {
+                          "set": [
+                            "0x3ecccccd 0.4"
+                          ]
+                        }
+                      }
+                    },
+                    {
+                      "name": "drawn",
+                      "observed": {
+                        "value": {
+                          "uint": 0
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "depth32/greater/z-0.25/output-0.75/test-less",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "stored",
+                      "observed": {
+                        "value": {
+                          "set": [
+                            "0x3ecccccd 0.4"
+                          ]
+                        }
+                      }
+                    },
+                    {
+                      "name": "drawn",
+                      "observed": {
+                        "value": {
+                          "uint": 0
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "depth32/greater/z-0.625/output-0.625/test-less",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "stored",
+                      "observed": {
+                        "value": {
+                          "set": [
+                            "0x3ecccccd 0.4"
+                          ]
+                        }
+                      }
+                    },
+                    {
+                      "name": "drawn",
+                      "observed": {
+                        "value": {
+                          "uint": 0
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "depth32/greater/z-0.625/output-0.75/test-less",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "stored",
+                      "observed": {
+                        "value": {
+                          "set": [
+                            "0x3ecccccd 0.4"
+                          ]
+                        }
+                      }
+                    },
+                    {
+                      "name": "drawn",
+                      "observed": {
+                        "value": {
+                          "uint": 0
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "depth32/greater/z-0.625/output-1/test-less",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "stored",
+                      "observed": {
+                        "value": {
+                          "set": [
+                            "0x3ecccccd 0.4"
+                          ]
+                        }
+                      }
+                    },
+                    {
+                      "name": "drawn",
+                      "observed": {
+                        "value": {
+                          "uint": 0
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "depth32/greater/z-0.25/output-0.25/test-equal",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "stored",
+                      "observed": {
+                        "value": {
+                          "set": [
+                            "0x3ecccccd 0.4"
+                          ]
+                        }
+                      }
+                    },
+                    {
+                      "name": "drawn",
+                      "observed": {
+                        "value": {
+                          "uint": 0
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "depth32/greater/z-0.25/output-0.4/test-equal",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "stored",
+                      "observed": {
+                        "value": {
+                          "set": [
+                            "0x3ecccccd 0.4"
+                          ]
+                        }
+                      }
+                    },
+                    {
+                      "name": "drawn",
+                      "observed": {
+                        "value": {
+                          "uint": 66
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "depth32/greater/z-0.25/output-0.75/test-equal",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "stored",
+                      "observed": {
+                        "value": {
+                          "set": [
+                            "0x3ecccccd 0.4"
+                          ]
+                        }
+                      }
+                    },
+                    {
+                      "name": "drawn",
+                      "observed": {
+                        "value": {
+                          "uint": 0
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "depth32/greater/z-0.625/output-0.625/test-equal",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "stored",
+                      "observed": {
+                        "value": {
+                          "set": [
+                            "0x3ecccccd 0.4"
+                          ]
+                        }
+                      }
+                    },
+                    {
+                      "name": "drawn",
+                      "observed": {
+                        "value": {
+                          "uint": 0
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "depth32/greater/z-0.625/output-0.75/test-equal",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "stored",
+                      "observed": {
+                        "value": {
+                          "set": [
+                            "0x3ecccccd 0.4"
+                          ]
+                        }
+                      }
+                    },
+                    {
+                      "name": "drawn",
+                      "observed": {
+                        "value": {
+                          "uint": 0
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "depth32/greater/z-0.625/output-1/test-equal",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "stored",
+                      "observed": {
+                        "value": {
+                          "set": [
+                            "0x3ecccccd 0.4"
+                          ]
+                        }
+                      }
+                    },
+                    {
+                      "name": "drawn",
+                      "observed": {
+                        "value": {
+                          "uint": 0
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "depth32/greater/z-0.25/output-0.25/test-greater",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "stored",
+                      "observed": {
+                        "value": {
+                          "set": [
+                            "0x3ecccccd 0.4"
+                          ]
+                        }
+                      }
+                    },
+                    {
+                      "name": "drawn",
+                      "observed": {
+                        "value": {
+                          "uint": 0
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "depth32/greater/z-0.25/output-0.4/test-greater",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "stored",
+                      "observed": {
+                        "value": {
+                          "set": [
+                            "0x3ecccccd 0.4"
+                          ]
+                        }
+                      }
+                    },
+                    {
+                      "name": "drawn",
+                      "observed": {
+                        "value": {
+                          "uint": 0
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "depth32/greater/z-0.25/output-0.75/test-greater",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "stored",
+                      "observed": {
+                        "value": {
+                          "set": [
+                            "0x3ecccccd 0.4",
+                            "0x3f400000 0.75"
+                          ]
+                        }
+                      }
+                    },
+                    {
+                      "name": "drawn",
+                      "observed": {
+                        "value": {
+                          "uint": 66
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "depth32/greater/z-0.625/output-0.625/test-greater",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "stored",
+                      "observed": {
+                        "value": {
+                          "set": [
+                            "0x3ecccccd 0.4",
+                            "0x3f200000 0.625"
+                          ]
+                        }
+                      }
+                    },
+                    {
+                      "name": "drawn",
+                      "observed": {
+                        "value": {
+                          "uint": 66
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "depth32/greater/z-0.625/output-0.75/test-greater",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "stored",
+                      "observed": {
+                        "value": {
+                          "set": [
+                            "0x3ecccccd 0.4",
+                            "0x3f400000 0.75"
+                          ]
+                        }
+                      }
+                    },
+                    {
+                      "name": "drawn",
+                      "observed": {
+                        "value": {
+                          "uint": 66
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "depth32/greater/z-0.625/output-1/test-greater",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "stored",
+                      "observed": {
+                        "value": {
+                          "set": [
+                            "0x3ecccccd 0.4",
+                            "0x3f800000 1"
+                          ]
+                        }
+                      }
+                    },
+                    {
+                      "name": "drawn",
+                      "observed": {
+                        "value": {
+                          "uint": 66
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "depth16/less/z-0.75/output-0.75/test-less",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "stored",
+                      "observed": {
+                        "value": {
+                          "set": [
+                            "0x6666"
+                          ]
+                        }
+                      }
+                    },
+                    {
+                      "name": "drawn",
+                      "observed": {
+                        "value": {
+                          "uint": 0
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "depth16/less/z-0.75/output-0.4/test-less",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "stored",
+                      "observed": {
+                        "value": {
+                          "set": [
+                            "0x6666"
+                          ]
+                        }
+                      }
+                    },
+                    {
+                      "name": "drawn",
+                      "observed": {
+                        "value": {
+                          "uint": 0
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "depth16/less/z-0.75/output-0.25/test-less",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "stored",
+                      "observed": {
+                        "value": {
+                          "set": [
+                            "0x4000",
+                            "0x6666"
+                          ]
+                        }
+                      }
+                    },
+                    {
+                      "name": "drawn",
+                      "observed": {
+                        "value": {
+                          "uint": 66
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "depth16/less/z-0.375/output-0.375/test-less",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "stored",
+                      "observed": {
+                        "value": {
+                          "set": [
+                            "0x6000",
+                            "0x6666"
+                          ]
+                        }
+                      }
+                    },
+                    {
+                      "name": "drawn",
+                      "observed": {
+                        "value": {
+                          "uint": 66
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "depth16/less/z-0.375/output-0.25/test-less",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "stored",
+                      "observed": {
+                        "value": {
+                          "set": [
+                            "0x4000",
+                            "0x6666"
+                          ]
+                        }
+                      }
+                    },
+                    {
+                      "name": "drawn",
+                      "observed": {
+                        "value": {
+                          "uint": 66
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "depth16/less/z-0.375/output-0/test-less",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "stored",
+                      "observed": {
+                        "value": {
+                          "set": [
+                            "0x0000",
+                            "0x6666"
+                          ]
+                        }
+                      }
+                    },
+                    {
+                      "name": "drawn",
+                      "observed": {
+                        "value": {
+                          "uint": 66
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "depth16/less/z-0.75/output-0.75/test-equal",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "stored",
+                      "observed": {
+                        "value": {
+                          "set": [
+                            "0x6666"
+                          ]
+                        }
+                      }
+                    },
+                    {
+                      "name": "drawn",
+                      "observed": {
+                        "value": {
+                          "uint": 0
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "depth16/less/z-0.75/output-0.4/test-equal",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "stored",
+                      "observed": {
+                        "value": {
+                          "set": [
+                            "0x6666"
+                          ]
+                        }
+                      }
+                    },
+                    {
+                      "name": "drawn",
+                      "observed": {
+                        "value": {
+                          "uint": 66
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "depth16/less/z-0.75/output-0.25/test-equal",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "stored",
+                      "observed": {
+                        "value": {
+                          "set": [
+                            "0x6666"
+                          ]
+                        }
+                      }
+                    },
+                    {
+                      "name": "drawn",
+                      "observed": {
+                        "value": {
+                          "uint": 0
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "depth16/less/z-0.375/output-0.375/test-equal",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "stored",
+                      "observed": {
+                        "value": {
+                          "set": [
+                            "0x6666"
+                          ]
+                        }
+                      }
+                    },
+                    {
+                      "name": "drawn",
+                      "observed": {
+                        "value": {
+                          "uint": 0
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "depth16/less/z-0.375/output-0.25/test-equal",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "stored",
+                      "observed": {
+                        "value": {
+                          "set": [
+                            "0x6666"
+                          ]
+                        }
+                      }
+                    },
+                    {
+                      "name": "drawn",
+                      "observed": {
+                        "value": {
+                          "uint": 0
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "depth16/less/z-0.375/output-0/test-equal",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "stored",
+                      "observed": {
+                        "value": {
+                          "set": [
+                            "0x6666"
+                          ]
+                        }
+                      }
+                    },
+                    {
+                      "name": "drawn",
+                      "observed": {
+                        "value": {
+                          "uint": 0
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "depth16/less/z-0.75/output-0.75/test-greater",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "stored",
+                      "observed": {
+                        "value": {
+                          "set": [
+                            "0x6666",
+                            "0xbfff"
+                          ]
+                        }
+                      }
+                    },
+                    {
+                      "name": "drawn",
+                      "observed": {
+                        "value": {
+                          "uint": 66
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "depth16/less/z-0.75/output-0.4/test-greater",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "stored",
+                      "observed": {
+                        "value": {
+                          "set": [
+                            "0x6666"
+                          ]
+                        }
+                      }
+                    },
+                    {
+                      "name": "drawn",
+                      "observed": {
+                        "value": {
+                          "uint": 0
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "depth16/less/z-0.75/output-0.25/test-greater",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "stored",
+                      "observed": {
+                        "value": {
+                          "set": [
+                            "0x6666"
+                          ]
+                        }
+                      }
+                    },
+                    {
+                      "name": "drawn",
+                      "observed": {
+                        "value": {
+                          "uint": 0
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "depth16/less/z-0.375/output-0.375/test-greater",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "stored",
+                      "observed": {
+                        "value": {
+                          "set": [
+                            "0x6666"
+                          ]
+                        }
+                      }
+                    },
+                    {
+                      "name": "drawn",
+                      "observed": {
+                        "value": {
+                          "uint": 0
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "depth16/less/z-0.375/output-0.25/test-greater",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "stored",
+                      "observed": {
+                        "value": {
+                          "set": [
+                            "0x6666"
+                          ]
+                        }
+                      }
+                    },
+                    {
+                      "name": "drawn",
+                      "observed": {
+                        "value": {
+                          "uint": 0
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "depth16/less/z-0.375/output-0/test-greater",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "stored",
+                      "observed": {
+                        "value": {
+                          "set": [
+                            "0x6666"
+                          ]
+                        }
+                      }
+                    },
+                    {
+                      "name": "drawn",
+                      "observed": {
+                        "value": {
+                          "uint": 0
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "depth16/greater/z-0.25/output-0.25/test-less",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "stored",
+                      "observed": {
+                        "value": {
+                          "set": [
+                            "0x4000",
+                            "0x6666"
+                          ]
+                        }
+                      }
+                    },
+                    {
+                      "name": "drawn",
+                      "observed": {
+                        "value": {
+                          "uint": 66
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "depth16/greater/z-0.25/output-0.4/test-less",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "stored",
+                      "observed": {
+                        "value": {
+                          "set": [
+                            "0x6666"
+                          ]
+                        }
+                      }
+                    },
+                    {
+                      "name": "drawn",
+                      "observed": {
+                        "value": {
+                          "uint": 0
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "depth16/greater/z-0.25/output-0.75/test-less",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "stored",
+                      "observed": {
+                        "value": {
+                          "set": [
+                            "0x6666"
+                          ]
+                        }
+                      }
+                    },
+                    {
+                      "name": "drawn",
+                      "observed": {
+                        "value": {
+                          "uint": 0
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "depth16/greater/z-0.625/output-0.625/test-less",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "stored",
+                      "observed": {
+                        "value": {
+                          "set": [
+                            "0x6666"
+                          ]
+                        }
+                      }
+                    },
+                    {
+                      "name": "drawn",
+                      "observed": {
+                        "value": {
+                          "uint": 0
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "depth16/greater/z-0.625/output-0.75/test-less",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "stored",
+                      "observed": {
+                        "value": {
+                          "set": [
+                            "0x6666"
+                          ]
+                        }
+                      }
+                    },
+                    {
+                      "name": "drawn",
+                      "observed": {
+                        "value": {
+                          "uint": 0
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "depth16/greater/z-0.625/output-1/test-less",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "stored",
+                      "observed": {
+                        "value": {
+                          "set": [
+                            "0x6666"
+                          ]
+                        }
+                      }
+                    },
+                    {
+                      "name": "drawn",
+                      "observed": {
+                        "value": {
+                          "uint": 0
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "depth16/greater/z-0.25/output-0.25/test-equal",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "stored",
+                      "observed": {
+                        "value": {
+                          "set": [
+                            "0x6666"
+                          ]
+                        }
+                      }
+                    },
+                    {
+                      "name": "drawn",
+                      "observed": {
+                        "value": {
+                          "uint": 0
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "depth16/greater/z-0.25/output-0.4/test-equal",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "stored",
+                      "observed": {
+                        "value": {
+                          "set": [
+                            "0x6666"
+                          ]
+                        }
+                      }
+                    },
+                    {
+                      "name": "drawn",
+                      "observed": {
+                        "value": {
+                          "uint": 66
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "depth16/greater/z-0.25/output-0.75/test-equal",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "stored",
+                      "observed": {
+                        "value": {
+                          "set": [
+                            "0x6666"
+                          ]
+                        }
+                      }
+                    },
+                    {
+                      "name": "drawn",
+                      "observed": {
+                        "value": {
+                          "uint": 0
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "depth16/greater/z-0.625/output-0.625/test-equal",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "stored",
+                      "observed": {
+                        "value": {
+                          "set": [
+                            "0x6666"
+                          ]
+                        }
+                      }
+                    },
+                    {
+                      "name": "drawn",
+                      "observed": {
+                        "value": {
+                          "uint": 0
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "depth16/greater/z-0.625/output-0.75/test-equal",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "stored",
+                      "observed": {
+                        "value": {
+                          "set": [
+                            "0x6666"
+                          ]
+                        }
+                      }
+                    },
+                    {
+                      "name": "drawn",
+                      "observed": {
+                        "value": {
+                          "uint": 0
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "depth16/greater/z-0.625/output-1/test-equal",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "stored",
+                      "observed": {
+                        "value": {
+                          "set": [
+                            "0x6666"
+                          ]
+                        }
+                      }
+                    },
+                    {
+                      "name": "drawn",
+                      "observed": {
+                        "value": {
+                          "uint": 0
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "depth16/greater/z-0.25/output-0.25/test-greater",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "stored",
+                      "observed": {
+                        "value": {
+                          "set": [
+                            "0x6666"
+                          ]
+                        }
+                      }
+                    },
+                    {
+                      "name": "drawn",
+                      "observed": {
+                        "value": {
+                          "uint": 0
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "depth16/greater/z-0.25/output-0.4/test-greater",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "stored",
+                      "observed": {
+                        "value": {
+                          "set": [
+                            "0x6666"
+                          ]
+                        }
+                      }
+                    },
+                    {
+                      "name": "drawn",
+                      "observed": {
+                        "value": {
+                          "uint": 0
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "depth16/greater/z-0.25/output-0.75/test-greater",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "stored",
+                      "observed": {
+                        "value": {
+                          "set": [
+                            "0x6666",
+                            "0xbfff"
+                          ]
+                        }
+                      }
+                    },
+                    {
+                      "name": "drawn",
+                      "observed": {
+                        "value": {
+                          "uint": 66
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "depth16/greater/z-0.625/output-0.625/test-greater",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "stored",
+                      "observed": {
+                        "value": {
+                          "set": [
+                            "0x6666",
+                            "0x9fff"
+                          ]
+                        }
+                      }
+                    },
+                    {
+                      "name": "drawn",
+                      "observed": {
+                        "value": {
+                          "uint": 66
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "depth16/greater/z-0.625/output-0.75/test-greater",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "stored",
+                      "observed": {
+                        "value": {
+                          "set": [
+                            "0x6666",
+                            "0xbfff"
+                          ]
+                        }
+                      }
+                    },
+                    {
+                      "name": "drawn",
+                      "observed": {
+                        "value": {
+                          "uint": 66
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "depth16/greater/z-0.625/output-1/test-greater",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "stored",
+                      "observed": {
+                        "value": {
+                          "set": [
+                            "0x6666",
+                            "0xffff"
+                          ]
+                        }
+                      }
+                    },
+                    {
+                      "name": "drawn",
+                      "observed": {
+                        "value": {
+                          "uint": 66
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "ran"
+    }
+  ],
+  "times": [
+    {
+      "venue": "native Metal",
+      "chip": "apple-m3-max",
+      "os_build": "26A434",
+      "rounds": 8,
+      "measured": "8 round(s) of the whole selection, in the case set's own order; a figure is the median of the rounds' own medians; Metal's leg ran at a one-minute load average of 29.09",
+      "instrument": 237,
+      "times": {
+        "case": "depth-qualified-outputs",
+        "calls": 16,
+        "in_calls": 45819918,
+        "on_cpu": 2777249,
+        "blocked": 42923167,
+        "elsewhere": 9568125,
+        "spend": 55572084,
+        "spend_least": 53821042,
+        "spend_most": 61889917,
+        "per_call": [
+          {
+            "call": "depth_stencil_state",
+            "least_calls": 3,
+            "most_calls": 3,
+            "wall": 583,
+            "on_cpu": 667,
+            "blocked": 0,
+            "wall_least": 500,
+            "wall_most": 833,
+            "wall_total": 3166,
+            "on_cpu_total": 3500,
+            "blocked_total": 0
+          },
+          {
+            "call": "library",
+            "least_calls": 1,
+            "most_calls": 1,
+            "wall": 31030792,
+            "on_cpu": 739083,
+            "blocked": 30278083,
+            "wall_least": 30291709,
+            "wall_most": 37427917,
+            "wall_total": 31030792,
+            "on_cpu_total": 739083,
+            "blocked_total": 30278083
+          },
+          {
+            "call": "read_buffer",
+            "least_calls": 2,
+            "most_calls": 2,
+            "wall": 459,
+            "on_cpu": 625,
+            "blocked": 0,
+            "wall_least": 250,
+            "wall_most": 1208,
+            "wall_total": 9917,
+            "on_cpu_total": 10291,
+            "blocked_total": 0
+          },
+          {
+            "call": "render",
+            "least_calls": 1,
+            "most_calls": 1,
+            "wall": 14206542,
+            "on_cpu": 1713750,
+            "blocked": 12453209,
+            "wall_least": 13733750,
+            "wall_most": 14724083,
+            "wall_total": 14206542,
+            "on_cpu_total": 1713750,
+            "blocked_total": 12453209
+          },
+          {
+            "call": "render_pipeline",
+            "least_calls": 4,
+            "most_calls": 4,
+            "wall": 8083,
+            "on_cpu": 8292,
+            "blocked": 0,
+            "wall_least": 7542,
+            "wall_most": 8542,
+            "wall_total": 208291,
+            "on_cpu_total": 209083,
+            "blocked_total": 0
+          },
+          {
+            "call": "target",
+            "least_calls": 3,
+            "most_calls": 3,
+            "wall": 7583,
+            "on_cpu": 7708,
+            "blocked": 0,
+            "wall_least": 7292,
+            "wall_most": 10125,
+            "wall_total": 55999,
+            "on_cpu_total": 56458,
+            "blocked_total": 0
+          },
+          {
+            "call": "zeroed_buffer",
+            "least_calls": 2,
+            "most_calls": 2,
+            "wall": 3459,
+            "on_cpu": 3542,
+            "blocked": 0,
+            "wall_least": 3042,
+            "wall_most": 4042,
+            "wall_total": 25625,
+            "on_cpu_total": 25916,
+            "blocked_total": 0
+          }
+        ]
+      }
+    }
+  ]
+}

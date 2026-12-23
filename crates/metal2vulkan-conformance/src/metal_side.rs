@@ -2590,7 +2590,7 @@ impl Side for MetalSide {
             }
             MetalMaker::Render(state, stage) => {
                 let target = self.render_target(threads, 1)?;
-                let (command_buffer, encoder) = self.pass(&[target])?;
+                let (command_buffer, encoder) = self.pass(&[target], None)?;
                 let encoder: &ProtocolObject<dyn MTLRenderCommandEncoder> = &encoder;
                 encoder.setRenderPipelineState(state);
                 // SAFETY: as the dispatch's bindings, each at the stage whose function the case's
@@ -4544,7 +4544,7 @@ impl Side for MetalSide {
             .iter()
             .map(|handle| self.held(*handle).map(ProtocolObject::from_ref))
             .collect::<Answer<Vec<_>>>()?;
-        let (command_buffer, encoder) = self.pass(targets)?;
+        let (command_buffer, encoder) = self.pass(targets, None)?;
         let stages = MTLRenderStages::Object | MTLRenderStages::Mesh | MTLRenderStages::Fragment;
         for resource in &resident {
             encoder.useResource_usage_stages(
@@ -5124,8 +5124,13 @@ impl Side for MetalSide {
         Ok(keep(&mut self.textures, texture))
     }
 
-    fn mesh_pass(&mut self, targets: &[Handle], steps: &[MeshStep]) -> Answer<PassOutcome> {
-        let (command_buffer, encoder) = self.pass(targets)?;
+    fn mesh_pass(
+        &mut self,
+        targets: &[Handle],
+        depth: Option<Handle>,
+        steps: &[MeshStep],
+    ) -> Answer<PassOutcome> {
+        let (command_buffer, encoder) = self.pass(targets, depth)?;
         // Metal's encoder methods answer nothing, so no step of this side can refuse. A refusal
         // of ours then compares against Metal's answer and reads as a refusal.
         let refused = vec![None; steps.len()];
@@ -9318,6 +9323,9 @@ impl MetalSide {
                     .setPixelFormat(TARGET_PIXEL_FORMAT);
             }
         }
+        if functions.depth {
+            descriptor.setDepthAttachmentPixelFormat(MTLPixelFormat::Depth32Float);
+        }
         Ok(descriptor)
     }
 
@@ -9375,11 +9383,12 @@ impl MetalSide {
     }
 
     /// One command buffer and one render encoder over `targets`, each attachment cleared to zero
-    /// and stored.
+    /// and stored, and over `depth`, cleared to 1 and stored.
     #[allow(clippy::type_complexity)]
     fn pass(
         &self,
         targets: &[Handle],
+        depth: Option<Handle>,
     ) -> Answer<(
         Retained<ProtocolObject<dyn MTLCommandBuffer>>,
         Retained<ProtocolObject<dyn MTLRenderCommandEncoder>>,
@@ -9400,6 +9409,13 @@ impl MetalSide {
                 blue: 0.0,
                 alpha: 0.0,
             });
+            attachment.setStoreAction(MTLStoreAction::Store);
+        }
+        if let Some(depth) = depth {
+            let attachment = pass.depthAttachment();
+            attachment.setTexture(Some(self.held_texture(depth)?));
+            attachment.setLoadAction(MTLLoadAction::Clear);
+            attachment.setClearDepth(1.0);
             attachment.setStoreAction(MTLStoreAction::Store);
         }
         let command_buffer = self
@@ -9582,6 +9598,81 @@ impl MetalSide {
                         *index as usize,
                     )
                 };
+            }
+            MeshStep::MeshBytes { bytes, index } => {
+                let pointer =
+                    std::ptr::NonNull::new(bytes.as_ptr().cast::<std::ffi::c_void>().cast_mut())
+                        .ok_or_else(|| Failure::named("NoBytes", "an empty inline binding"))?;
+                // SAFETY: `bytes` lives for the call, which copies them.
+                unsafe {
+                    encoder.setMeshBytes_length_atIndex(pointer, bytes.len(), *index as usize)
+                };
+            }
+            MeshStep::ObjectBufferOffset { offset, index } => {
+                // SAFETY: the index holds a buffer an earlier step bound, and the offset leaves
+                // the function's binding inside it.
+                unsafe { encoder.setObjectBufferOffset_atIndex(*offset as usize, *index as usize) };
+            }
+            MeshStep::MeshBufferOffset { offset, index } => {
+                // SAFETY: as the object buffer's.
+                unsafe { encoder.setMeshBufferOffset_atIndex(*offset as usize, *index as usize) };
+            }
+            MeshStep::ObjectTexture { texture, index } => {
+                let texture = self.held_texture(*texture)?;
+                // SAFETY: the object function declares a texture at that slot.
+                unsafe { encoder.setObjectTexture_atIndex(Some(texture), *index as usize) };
+            }
+            MeshStep::MeshTexture { texture, index } => {
+                let texture = self.held_texture(*texture)?;
+                // SAFETY: the mesh function declares a texture at that slot.
+                unsafe { encoder.setMeshTexture_atIndex(Some(texture), *index as usize) };
+            }
+            MeshStep::ObjectSampler {
+                sampler,
+                clamp,
+                index,
+            } => {
+                let sampler = Some(self.held_sampler(*sampler)?);
+                let index = *index as usize;
+                // SAFETY: the object function declares a sampler at that slot.
+                unsafe {
+                    match clamp {
+                        None => encoder.setObjectSamplerState_atIndex(sampler, index),
+                        Some(clamp) => encoder
+                            .setObjectSamplerState_lodMinClamp_lodMaxClamp_atIndex(
+                                sampler, clamp.min, clamp.max, index,
+                            ),
+                    }
+                }
+            }
+            MeshStep::MeshSampler {
+                sampler,
+                clamp,
+                index,
+            } => {
+                let sampler = Some(self.held_sampler(*sampler)?);
+                let index = *index as usize;
+                // SAFETY: the mesh function declares a sampler at that slot.
+                unsafe {
+                    match clamp {
+                        None => encoder.setMeshSamplerState_atIndex(sampler, index),
+                        Some(clamp) => encoder.setMeshSamplerState_lodMinClamp_lodMaxClamp_atIndex(
+                            sampler, clamp.min, clamp.max, index,
+                        ),
+                    }
+                }
+            }
+            MeshStep::DepthStencilState(state) => {
+                let state = self
+                    .depth_stencil_states
+                    .get(state.0 as usize)
+                    .ok_or_else(|| {
+                        Failure::named("NoSuchHandle", format!("depth/stencil state {}", state.0))
+                    })?;
+                encoder.setDepthStencilState(Some(state));
+            }
+            MeshStep::DepthBias(values) => {
+                encoder.setDepthBias_slopeScale_clamp(values.bias, values.slope_scale, values.clamp)
             }
             MeshStep::DrawThreadgroups {
                 groups,
@@ -10499,6 +10590,68 @@ impl MetalSide {
                         *base_instance as usize,
                     );
                 }
+            }
+            RenderStep::DrawPatchesIndirect {
+                control_points,
+                patch_indices,
+                patch_index_offset,
+                arguments,
+                offset,
+            } => {
+                let indices = patch_indices.map(|handle| self.held(handle)).transpose()?;
+                let arguments = self.held(*arguments)?;
+                // SAFETY: both buffers are this side's own, the case states the draw's four
+                // arguments whole inside the second, and they name patches inside the first.
+                unsafe {
+                    encoder.drawPatches_patchIndexBuffer_patchIndexBufferOffset_indirectBuffer_indirectBufferOffset(
+                        *control_points as usize,
+                        indices,
+                        *patch_index_offset as usize,
+                        arguments,
+                        *offset as usize,
+                    );
+                }
+            }
+            RenderStep::DrawIndexedPatchesIndirect {
+                control_points,
+                patch_indices,
+                patch_index_offset,
+                control_point_indices,
+                control_point_index_offset,
+                arguments,
+                offset,
+            } => {
+                let indices = patch_indices.map(|handle| self.held(handle)).transpose()?;
+                let control = self.held(*control_point_indices)?;
+                let arguments = self.held(*arguments)?;
+                // SAFETY: the buffers are this side's own, the case states the draw's four
+                // arguments whole inside the last, and they name indices inside the others.
+                unsafe {
+                    encoder.drawIndexedPatches_patchIndexBuffer_patchIndexBufferOffset_controlPointIndexBuffer_controlPointIndexBufferOffset_indirectBuffer_indirectBufferOffset(
+                        *control_points as usize,
+                        indices,
+                        *patch_index_offset as usize,
+                        control,
+                        *control_point_index_offset as usize,
+                        arguments,
+                        *offset as usize,
+                    );
+                }
+            }
+            RenderStep::ColorStoreAction { action, index } => {
+                // SAFETY: the case names an attachment the pass has, whose action is `Unknown`.
+                unsafe {
+                    encoder.setColorStoreAction_atIndex(
+                        MTLStoreAction(action.raw() as usize),
+                        *index as usize,
+                    );
+                }
+            }
+            RenderStep::DepthStoreAction(action) => {
+                encoder.setDepthStoreAction(MTLStoreAction(action.raw() as usize));
+            }
+            RenderStep::StencilStoreAction(action) => {
+                encoder.setStencilStoreAction(MTLStoreAction(action.raw() as usize));
             }
             RenderStep::VertexBufferWithStride {
                 buffer,

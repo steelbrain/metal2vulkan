@@ -201,6 +201,7 @@ impl MeshBarriers {
                     mesh: writer_mesh,
                     fragment: writer_fragment,
                     attachments: 1,
+                    depth: false,
                 },
             )
             .map_err(|failure| stop(format!("{at}/writer-pipeline"), failure))?;
@@ -213,6 +214,7 @@ impl MeshBarriers {
                     mesh: reader_mesh,
                     fragment: FRAGMENT,
                     attachments: 1,
+                    depth: false,
                 },
             )
             .map_err(|failure| stop(format!("{at}/reader-pipeline"), failure))?;
@@ -312,7 +314,7 @@ impl MeshBarriers {
         }
 
         let outcome = side
-            .mesh_pass(&[target], &steps)
+            .mesh_pass(&[target], None, &steps)
             .map_err(|failure| stop(format!("{at}/pass"), failure))?;
         let mut calls = Node::branch("calls", Vec::new());
         for (index, (step, refused)) in steps.iter().zip(&outcome.refused).enumerate() {

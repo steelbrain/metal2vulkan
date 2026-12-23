@@ -17,6 +17,7 @@
 use crate::allowance::Allowance;
 use crate::indirect_commands::RenderCommandStep;
 use crate::recording::ShaderRef;
+use crate::render::{DepthBiasValues, LodClamp};
 use crate::transcript::{Node, NodeName, Observed, Sites, Transcript, Value};
 use crate::verdict::device_gap_of;
 use crate::watch::{Watcher, Watching};
@@ -1557,12 +1558,17 @@ side! { pub trait Side {
     fn render_target(&mut self, width: u32, height: u32) -> Answer<Handle>;
 
     /// One command buffer with one render pass over `targets`, each cleared to zero and stored,
-    /// whose commands are `steps` in order, then `endEncoding`, `commit` and a bounded wait.
+    /// and over `depth`, where the case has one, cleared to 1 and stored, whose commands are `steps` in order, then `endEncoding`, `commit` and a bounded wait.
     ///
     /// Every step is encoded, whatever an earlier one answered, because that is what the probe
     /// does: a refused draw leaves the pass and its other commands as they were, and the answer
     /// names which step refused ([`PassOutcome::refused`]).
-    fn mesh_pass(&mut self, targets: &[Handle], steps: &[MeshStep]) -> Answer<PassOutcome>;
+    fn mesh_pass(
+        &mut self,
+        targets: &[Handle],
+        depth: Option<Handle>,
+        steps: &[MeshStep],
+    ) -> Answer<PassOutcome>;
 
     /// `newRenderPipelineStateWithMeshDescriptor:` as [`mesh_pipeline`] does, with
     /// `supportIndirectCommandBuffers` set, so an indirect command may set the state.
@@ -3170,6 +3176,8 @@ pub struct MeshFunctions<'a> {
     pub fragment: &'a str,
     /// The color attachments of [`TARGET_FORMAT`] the pipeline writes.
     pub attachments: u32,
+    /// Whether the pipeline takes a depth attachment, of `MTLPixelFormatDepth32Float`.
+    pub depth: bool,
 }
 
 /// A mesh render pipeline a case makes **for its reflection**: the three stages, and the colour
@@ -3241,6 +3249,34 @@ pub enum MeshStep {
         offset: u64,
         index: u32,
     },
+    /// `setMeshBytes:length:atIndex:`.
+    MeshBytes { bytes: Vec<u8>, index: u32 },
+    /// `setObjectBufferOffset:atIndex:`.
+    ObjectBufferOffset { offset: u64, index: u32 },
+    /// `setMeshBufferOffset:atIndex:`.
+    MeshBufferOffset { offset: u64, index: u32 },
+    /// `setObjectTexture:atIndex:`.
+    ObjectTexture { texture: Handle, index: u32 },
+    /// `setMeshTexture:atIndex:`.
+    MeshTexture { texture: Handle, index: u32 },
+    /// `setObjectSamplerState:atIndex:`, or with a clamp
+    /// `setObjectSamplerState:lodMinClamp:lodMaxClamp:atIndex:`.
+    ObjectSampler {
+        sampler: Handle,
+        clamp: Option<LodClamp>,
+        index: u32,
+    },
+    /// `setMeshSamplerState:atIndex:`, or with a clamp
+    /// `setMeshSamplerState:lodMinClamp:lodMaxClamp:atIndex:`.
+    MeshSampler {
+        sampler: Handle,
+        clamp: Option<LodClamp>,
+        index: u32,
+    },
+    /// `setDepthStencilState:` of a state from [`Side::depth_stencil_state`].
+    DepthStencilState(Handle),
+    /// `setDepthBias:slopeScale:clamp:`.
+    DepthBias(DepthBiasValues),
     /// `drawMeshThreadgroups:threadsPerObjectThreadgroup:threadsPerMeshThreadgroup:`.
     DrawThreadgroups {
         groups: [u32; 3],
@@ -3281,6 +3317,15 @@ impl MeshStep {
             MeshStep::ObjectBytes { .. } => "setObjectBytes",
             MeshStep::MeshBuffer { .. } => "setMeshBuffer",
             MeshStep::FragmentBuffer { .. } => "setFragmentBuffer",
+            MeshStep::MeshBytes { .. } => "setMeshBytes",
+            MeshStep::ObjectBufferOffset { .. } => "setObjectBufferOffset",
+            MeshStep::MeshBufferOffset { .. } => "setMeshBufferOffset",
+            MeshStep::ObjectTexture { .. } => "setObjectTexture",
+            MeshStep::MeshTexture { .. } => "setMeshTexture",
+            MeshStep::ObjectSampler { .. } => "setObjectSamplerState",
+            MeshStep::MeshSampler { .. } => "setMeshSamplerState",
+            MeshStep::DepthStencilState(_) => "setDepthStencilState",
+            MeshStep::DepthBias(_) => "setDepthBias",
             MeshStep::DrawThreadgroups { .. } => "drawMeshThreadgroups",
             MeshStep::DrawThreads { .. } => "drawMeshThreads",
             MeshStep::DrawIndirect { .. } => "drawMeshThreadgroupsWithIndirectBuffer",

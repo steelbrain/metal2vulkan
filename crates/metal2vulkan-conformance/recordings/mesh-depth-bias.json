@@ -1,0 +1,1006 @@
+{
+  "format": 1,
+  "case": "mesh-depth-bias",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "mesh_depth_bias.ll",
+      "entry": "mesh_depth_bias_triangle",
+      "source_sha256": "2c8a3bce9cf08170b752f6b163a0047aaddbb9ef628f3d0cc7de90f7f5d55998"
+    },
+    {
+      "fixture": "mesh_depth_bias.air.ll",
+      "entry": "mesh_depth_bias_triangle",
+      "source_sha256": "efae6d8d4ed7b1def7a039a56d2b8eaafea3c502a91c1d4645e78a7671550ad3"
+    },
+    {
+      "fixture": "mesh_depth_bias.ll",
+      "entry": "mesh_depth_bias_line",
+      "source_sha256": "2c8a3bce9cf08170b752f6b163a0047aaddbb9ef628f3d0cc7de90f7f5d55998"
+    },
+    {
+      "fixture": "mesh_depth_bias.air.ll",
+      "entry": "mesh_depth_bias_line",
+      "source_sha256": "efae6d8d4ed7b1def7a039a56d2b8eaafea3c502a91c1d4645e78a7671550ad3"
+    },
+    {
+      "fixture": "mesh_depth_bias.ll",
+      "entry": "mesh_depth_bias_point",
+      "source_sha256": "2c8a3bce9cf08170b752f6b163a0047aaddbb9ef628f3d0cc7de90f7f5d55998"
+    },
+    {
+      "fixture": "mesh_depth_bias.air.ll",
+      "entry": "mesh_depth_bias_point",
+      "source_sha256": "efae6d8d4ed7b1def7a039a56d2b8eaafea3c502a91c1d4645e78a7671550ad3"
+    },
+    {
+      "fixture": "mesh_depth_bias.ll",
+      "entry": "mesh_depth_bias_fragment",
+      "source_sha256": "2c8a3bce9cf08170b752f6b163a0047aaddbb9ef628f3d0cc7de90f7f5d55998"
+    },
+    {
+      "fixture": "mesh_depth_bias.air.ll",
+      "entry": "mesh_depth_bias_fragment",
+      "source_sha256": "efae6d8d4ed7b1def7a039a56d2b8eaafea3c502a91c1d4645e78a7671550ad3"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "mesh:air",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "2c8a3bce9cf08170b752f6b163a0047aaddbb9ef628f3d0cc7de90f7f5d55998"
+                        }
+                      }
+                    },
+                    {
+                      "name": "mesh:air-typed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "efae6d8d4ed7b1def7a039a56d2b8eaafea3c502a91c1d4645e78a7671550ad3"
+                        }
+                      }
+                    },
+                    {
+                      "name": "biases",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "5c36968ec2b52b4a94ef1dc6873ccb2262d63acb8c9b5d0bf3a8dd589536a47c"
+                        }
+                      }
+                    },
+                    {
+                      "name": "render-targets",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "55b8a6a7ca2f3532c320f1c9f844794223525a2a83bbd9507a0fd396f579338f"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "state",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "target/color",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "target/depth",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "buffer/read-back",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "pipeline/triangle",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "pass/triangle/no-bias",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "program/triangle/no-bias",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "0-setRenderPipelineState",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Ok",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "1-setDepthStencilState",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Ok",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "2-setDepthBias",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Ok",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "3-drawMeshThreadgroups",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Ok",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "copy/triangle/no-bias",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "read-back/triangle/no-bias",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "depths/triangle/no-bias",
+                  "observed": {
+                    "value": {
+                      "set": [
+                        "its own"
+                      ]
+                    }
+                  }
+                },
+                {
+                  "name": "pass/triangle/nearer",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "program/triangle/nearer",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "0-setRenderPipelineState",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Ok",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "1-setDepthStencilState",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Ok",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "2-setDepthBias",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Ok",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "3-drawMeshThreadgroups",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Ok",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "copy/triangle/nearer",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "read-back/triangle/nearer",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "depths/triangle/nearer",
+                  "observed": {
+                    "value": {
+                      "set": [
+                        "nearer"
+                      ]
+                    }
+                  }
+                },
+                {
+                  "name": "pipeline/line",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "pass/line/no-bias",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "program/line/no-bias",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "0-setRenderPipelineState",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Ok",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "1-setDepthStencilState",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Ok",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "2-setDepthBias",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Ok",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "3-drawMeshThreadgroups",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Ok",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "copy/line/no-bias",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "read-back/line/no-bias",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "depths/line/no-bias",
+                  "observed": {
+                    "value": {
+                      "set": [
+                        "its own"
+                      ]
+                    }
+                  }
+                },
+                {
+                  "name": "pass/line/nearer",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "program/line/nearer",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "0-setRenderPipelineState",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Ok",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "1-setDepthStencilState",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Ok",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "2-setDepthBias",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Ok",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "3-drawMeshThreadgroups",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Ok",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "copy/line/nearer",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "read-back/line/nearer",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "depths/line/nearer",
+                  "observed": {
+                    "value": {
+                      "set": [
+                        "its own"
+                      ]
+                    }
+                  }
+                },
+                {
+                  "name": "pipeline/point",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "pass/point/no-bias",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "program/point/no-bias",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "0-setRenderPipelineState",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Ok",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "1-setDepthStencilState",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Ok",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "2-setDepthBias",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Ok",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "3-drawMeshThreadgroups",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Ok",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "copy/point/no-bias",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "read-back/point/no-bias",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "depths/point/no-bias",
+                  "observed": {
+                    "value": {
+                      "set": [
+                        "its own"
+                      ]
+                    }
+                  }
+                },
+                {
+                  "name": "pass/point/nearer",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "program/point/nearer",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "0-setRenderPipelineState",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Ok",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "1-setDepthStencilState",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Ok",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "2-setDepthBias",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Ok",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "3-drawMeshThreadgroups",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Ok",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "copy/point/nearer",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "read-back/point/nearer",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "depths/point/nearer",
+                  "observed": {
+                    "value": {
+                      "set": [
+                        "its own"
+                      ]
+                    }
+                  }
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "ran"
+    }
+  ],
+  "times": [
+    {
+      "venue": "native Metal",
+      "chip": "apple-m3-max",
+      "os_build": "26A434",
+      "rounds": 8,
+      "measured": "8 round(s) of the whole selection, in the case set's own order; a figure is the median of the rounds' own medians; Metal's leg ran at a one-minute load average of 4.36",
+      "instrument": 236,
+      "times": {
+        "case": "mesh-depth-bias",
+        "calls": 26,
+        "in_calls": 42490415,
+        "on_cpu": 1576291,
+        "blocked": 40869875,
+        "elsewhere": 8199458,
+        "spend": 50667290,
+        "spend_least": 48252379,
+        "spend_most": 53001958,
+        "per_call": [
+          {
+            "call": "depth_stencil_state",
+            "least_calls": 1,
+            "most_calls": 1,
+            "wall": 4500,
+            "on_cpu": 4750,
+            "blocked": 0,
+            "wall_least": 3917,
+            "wall_most": 5292,
+            "wall_total": 4500,
+            "on_cpu_total": 4750,
+            "blocked_total": 0
+          },
+          {
+            "call": "library",
+            "least_calls": 1,
+            "most_calls": 1,
+            "wall": 28763041,
+            "on_cpu": 667917,
+            "blocked": 28107708,
+            "wall_least": 28231583,
+            "wall_most": 30330542,
+            "wall_total": 28763041,
+            "on_cpu_total": 667917,
+            "blocked_total": 28107708
+          },
+          {
+            "call": "mesh_pass",
+            "least_calls": 6,
+            "most_calls": 6,
+            "wall": 398375,
+            "on_cpu": 18083,
+            "blocked": 374917,
+            "wall_least": 360125,
+            "wall_most": 792292,
+            "wall_total": 8081959,
+            "on_cpu_total": 339667,
+            "blocked_total": 7687918
+          },
+          {
+            "call": "mesh_pipeline",
+            "least_calls": 3,
+            "most_calls": 3,
+            "wall": 116083,
+            "on_cpu": 116375,
+            "blocked": 0,
+            "wall_least": 87417,
+            "wall_most": 127583,
+            "wall_total": 349750,
+            "on_cpu_total": 350458,
+            "blocked_total": 0
+          },
+          {
+            "call": "read_buffer",
+            "least_calls": 6,
+            "most_calls": 6,
+            "wall": 542,
+            "on_cpu": 708,
+            "blocked": 0,
+            "wall_least": 459,
+            "wall_most": 708,
+            "wall_total": 3999,
+            "on_cpu_total": 5083,
+            "blocked_total": 0
+          },
+          {
+            "call": "render",
+            "least_calls": 6,
+            "most_calls": 6,
+            "wall": 195417,
+            "on_cpu": 14833,
+            "blocked": 182500,
+            "wall_least": 182791,
+            "wall_most": 227334,
+            "wall_total": 4540207,
+            "on_cpu_total": 149375,
+            "blocked_total": 4300041
+          },
+          {
+            "call": "render_target",
+            "least_calls": 1,
+            "most_calls": 1,
+            "wall": 37417,
+            "on_cpu": 37584,
+            "blocked": 0,
+            "wall_least": 35250,
+            "wall_most": 48667,
+            "wall_total": 37417,
+            "on_cpu_total": 37584,
+            "blocked_total": 0
+          },
+          {
+            "call": "target",
+            "least_calls": 1,
+            "most_calls": 1,
+            "wall": 7584,
+            "on_cpu": 7750,
+            "blocked": 0,
+            "wall_least": 7166,
+            "wall_most": 9208,
+            "wall_total": 7584,
+            "on_cpu_total": 7750,
+            "blocked_total": 0
+          },
+          {
+            "call": "zeroed_buffer",
+            "least_calls": 1,
+            "most_calls": 1,
+            "wall": 3583,
+            "on_cpu": 3709,
+            "blocked": 0,
+            "wall_least": 3375,
+            "wall_most": 4625,
+            "wall_total": 3583,
+            "on_cpu_total": 3709,
+            "blocked_total": 0
+          }
+        ]
+      }
+    }
+  ]
+}

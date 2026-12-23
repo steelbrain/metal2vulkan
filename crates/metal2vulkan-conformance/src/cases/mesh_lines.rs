@@ -142,6 +142,7 @@ impl Case for MeshLines {
             mesh: MESH,
             fragment: FRAGMENT,
             attachments: 1,
+            depth: false,
         };
         let meshed = made(
             sites,
@@ -165,7 +166,7 @@ impl Case for MeshLines {
         let outcome = call(
             sites,
             "mesh-pass",
-            side.mesh_pass(&[by_mesh], &steps),
+            side.mesh_pass(&[by_mesh], None, &steps),
             |outcome| outcome.status.clone(),
         )?;
         let mut calls = Node::branch("program/mesh", Vec::new());

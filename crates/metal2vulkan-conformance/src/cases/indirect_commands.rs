@@ -1135,6 +1135,7 @@ const OBJECT_LENGTH_FUNCTIONS: MeshFunctions<'static> = MeshFunctions {
     mesh: "icb_object_threadgroup_mesh",
     fragment: "icb_object_threadgroup_fragment",
     attachments: 1,
+    depth: false,
 };
 
 /// The lengths the row's two commands set at arguments 0 and 1, with the words each then writes.

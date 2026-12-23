@@ -28,7 +28,8 @@
 //! than probe lines, and one of their rows is a grid Metal's GPU discards, which no case may run.
 
 use crate::case::{
-    Abort, Case, Failure, Handle, Input, MeshFunctions, MeshStep, MetalSource, Side, TARGET_TEXEL,
+    Abort, Case, Failure, Handle, Input, MeshFunctions, MeshStep, MetalSource, PassOutcome, Side,
+    TARGET_TEXEL,
 };
 use crate::fixture::{Fixture, Loaded, METAL_TEXT, RUNTIME_TEXT};
 use crate::recording::ShaderRef;
@@ -343,6 +344,22 @@ const PAST_LIMITS: &str = "mesh-object-draws-past-limits";
 /// The fragment function every case's pipeline writes its attachments through.
 const FRAGMENT: &str = "mesh_draws_fragment";
 
+/// What every call of a mesh pass answered, at `site`: each by its place and the selector it
+/// makes, so a refusal of ours compares against Metal's answer at the call's own site.
+pub(super) fn answers(site: &str, steps: &[MeshStep], outcome: &PassOutcome) -> Node {
+    let mut calls = Node::branch(site, Vec::new());
+    for (at, (step, refused)) in steps.iter().zip(&outcome.refused).enumerate() {
+        calls = calls.with(Node::leaf(
+            format!("{at}-{}", step.call()),
+            Observed::value(match refused {
+                Some(failure) => failure.recorded(),
+                None => Value::ok(Value::Absent),
+            }),
+        ));
+    }
+    calls
+}
+
 impl MeshDraws {
     /// The fixture both sides read.
     fn fixture(&self) -> Fixture {
@@ -356,6 +373,7 @@ impl MeshDraws {
             mesh: self.mesh,
             fragment: FRAGMENT,
             attachments: ATTACHMENTS,
+            depth: false,
         }
     }
 
@@ -437,22 +455,9 @@ impl MeshDraws {
         });
 
         let outcome = side
-            .mesh_pass(&targets, &steps)
+            .mesh_pass(&targets, None, &steps)
             .map_err(|failure| stop(&format!("{at}/pass"), failure))?;
-        // Every call of the pass, by the selector it makes, so a refusal of ours compares against
-        // Metal's answer at the call's own site.
-        let mut calls = Node::branch("calls", Vec::new());
-        for (at, (step, refused)) in steps.iter().zip(&outcome.refused).enumerate() {
-            let name = format!("{at}-{}", step.call());
-            calls = calls.with(Node::leaf(
-                name,
-                Observed::value(match refused {
-                    Some(failure) => failure.recorded(),
-                    None => Value::ok(Value::Absent),
-                }),
-            ));
-        }
-        node = node.with(calls);
+        node = node.with(answers("calls", &steps, &outcome));
         if let Some((at, failure)) =
             steps
                 .iter()

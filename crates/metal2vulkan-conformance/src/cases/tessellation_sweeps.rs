@@ -15,7 +15,7 @@
 //!
 //! # The observable
 //!
-//! Four of the six cases are built on the two committed domain fixtures,
+//! Most cases are built on the two committed domain fixtures,
 //! `k7_tess_quad_domain` and `k7_tess_triangle_domain`, which were written for the validation
 //! crate and are widened here rather than copied. Each is a `vertex void` post-tessellation vertex
 //! function with rasterization disabled, and for every domain point the tessellator calls it with
@@ -39,7 +39,7 @@
 //! partition modes, whose fractional spacings differ in where they place a point and not in how
 //! many they place.
 //!
-//! The other two cases are built on `rt6_patch_index`, whose patch stores one word per patch
+//! `tessellation-patch-indices` is built on `rt6_patch_index`, whose patch stores one word per patch
 //! holding its per-patch attribute, its patch index and its three control points' tags. Four words
 //! are the whole answer, which is what makes the control-point indexing and the two tessellation
 //! vertex steps cheap to ask about.
@@ -412,12 +412,16 @@ pub struct EdgeFactors {
 /// A sweep over the four factor step functions.
 pub struct FactorSteps {
     name: &'static str,
+    /// Whether each draw takes its counts from an argument buffer.
+    indirect: bool,
 }
 
 /// A sweep over the three control-point index types, with the two tessellation vertex steps read
 /// under the untyped one.
 pub struct PatchIndices {
     name: &'static str,
+    /// Whether each draw takes its counts from an argument buffer.
+    indirect: bool,
 }
 
 /// Every case of the family, in the order the report lists them.
@@ -441,12 +445,22 @@ pub fn boxed() -> Vec<Box<dyn Case>> {
     }));
     cases.push(Box::new(FactorSteps {
         name: "tessellation-factor-steps",
+        indirect: false,
     }));
     cases.push(Box::new(FactorScales {
         name: "tessellation-factor-scales",
     }));
     cases.push(Box::new(PatchIndices {
         name: "tessellation-patch-indices",
+        indirect: false,
+    }));
+    cases.push(Box::new(FactorSteps {
+        name: "tessellation-factor-steps-indirect",
+        indirect: true,
+    }));
+    cases.push(Box::new(PatchIndices {
+        name: "tessellation-patch-indices-indirect",
+        indirect: true,
     }));
     cases
 }
@@ -1077,6 +1091,24 @@ const STEP_LEGS: [Leg; 4] = [
     },
 ];
 
+/// One draw's `MTLDrawPatchIndirectArguments`: `patchCount`, `instanceCount`, `patchStart` and
+/// `baseInstance`.
+fn patch_arguments(count: u32, instances: u32, first: u32, base_instance: u32) -> Vec<u8> {
+    [count, instances, first, base_instance]
+        .into_iter()
+        .flat_map(u32::to_le_bytes)
+        .collect()
+}
+
+/// Bytes one draw's arguments take in an argument buffer.
+const ARGUMENT_BYTES: u64 = 16;
+
+/// The argument buffer of the step sweep's indirect draws: a leg's arguments each.
+fn leg_arguments() -> Vec<u8> {
+    let of = |leg: &Leg| patch_arguments(1, leg.instances, leg.patch, leg.base_instance);
+    STEP_LEGS.iter().flat_map(of).collect()
+}
+
 impl FactorSteps {
     fn state(&self, step: Step) -> TessellationState {
         TessellationState::new()
@@ -1123,7 +1155,7 @@ impl Case for FactorSteps {
     }
 
     fn allowances(&self) -> Vec<Allowance> {
-        // This is the one case that sets a per-instance factor step, so it is the one case whose
+        // These cases alone set a per-instance factor step, so they are the ones whose
         // run can announce the notice the instance addressing is read under.
         let mut all = tessellation_notices();
         all.push(crate::replay::notice_allowance(
@@ -1150,6 +1182,9 @@ impl Case for FactorSteps {
             pipelines.extend(domain_pipeline(QUAD.entry, self.state(step)).words());
         }
         inputs.push(Input::bytes("pipelines", &pipelines));
+        if self.indirect {
+            inputs.push(Input::bytes("arguments", &leg_arguments()));
+        }
         Ok(inputs)
     }
 
@@ -1163,6 +1198,14 @@ impl Case for FactorSteps {
             "buffer/marks",
             side.buffer(&vec![0u8; Self::regions() * REGION_BYTES as usize]),
         )?;
+        let arguments = match self.indirect {
+            true => Some(made(
+                sites,
+                "buffer/arguments",
+                side.buffer(&leg_arguments()),
+            )?),
+            false => None,
+        };
         let all = steps();
         let mut pipelines = Vec::with_capacity(all.len());
         for &step in &all {
@@ -1195,14 +1238,23 @@ impl Case for FactorSteps {
                         offset: u64::from(region),
                         index: 1,
                     },
-                    RenderStep::DrawPatches {
-                        control_points: 1,
-                        first: held.patch,
-                        count: 1,
-                        patch_indices: None,
-                        patch_index_offset: 0,
-                        instances: held.instances,
-                        base_instance: held.base_instance,
+                    match arguments {
+                        Some(arguments) => RenderStep::DrawPatchesIndirect {
+                            control_points: 1,
+                            patch_indices: None,
+                            patch_index_offset: 0,
+                            arguments,
+                            offset: leg as u64 * ARGUMENT_BYTES,
+                        },
+                        None => RenderStep::DrawPatches {
+                            control_points: 1,
+                            first: held.patch,
+                            count: 1,
+                            patch_indices: None,
+                            patch_index_offset: 0,
+                            instances: held.instances,
+                            base_instance: held.base_instance,
+                        },
                     },
                 ])));
             }
@@ -1813,6 +1865,10 @@ impl Case for PatchIndices {
             }
         }
         inputs.push(Input::bytes("pipelines", &pipelines));
+        if self.indirect {
+            let arguments = patch_arguments(PATCH_COUNT, 1, 0, 0);
+            inputs.push(Input::bytes("arguments", &arguments));
+        }
         Ok(inputs)
     }
 
@@ -1834,6 +1890,14 @@ impl Case for PatchIndices {
                 index_types().len() * PATCH_REGION_BYTES as usize
             ]),
         )?;
+        let arguments = match self.indirect {
+            true => Some(made(
+                sites,
+                "buffer/arguments",
+                side.buffer(&patch_arguments(PATCH_COUNT, 1, 0, 0)),
+            )?),
+            false => None,
+        };
         let types = index_types();
         let mut indices = Vec::with_capacity(types.len());
         for &index_type in &types {
@@ -1884,8 +1948,24 @@ impl Case for PatchIndices {
                     index: 2,
                 },
             ];
-            steps.push(match indices[at] {
-                None => RenderStep::DrawPatches {
+            steps.push(match (indices[at], arguments) {
+                (None, Some(arguments)) => RenderStep::DrawPatchesIndirect {
+                    control_points: CONTROL_POINTS,
+                    patch_indices: None,
+                    patch_index_offset: 0,
+                    arguments,
+                    offset: 0,
+                },
+                (Some(buffer), Some(arguments)) => RenderStep::DrawIndexedPatchesIndirect {
+                    control_points: CONTROL_POINTS,
+                    patch_indices: None,
+                    patch_index_offset: 0,
+                    control_point_indices: buffer,
+                    control_point_index_offset: 0,
+                    arguments,
+                    offset: 0,
+                },
+                (None, None) => RenderStep::DrawPatches {
                     control_points: CONTROL_POINTS,
                     first: 0,
                     count: PATCH_COUNT,
@@ -1894,7 +1974,7 @@ impl Case for PatchIndices {
                     instances: 1,
                     base_instance: 0,
                 },
-                Some(buffer) => RenderStep::DrawIndexedPatches {
+                (Some(buffer), None) => RenderStep::DrawIndexedPatches {
                     control_points: CONTROL_POINTS,
                     first: 0,
                     count: PATCH_COUNT,
@@ -2478,6 +2558,31 @@ mod tests {
         }
     }
 
+    /// Metal answers each indirect patch draw as the direct one of the same counts.
+    #[test]
+    fn an_indirect_patch_draw_answers_as_the_direct_one() {
+        for step in steps() {
+            for leg in STEP_LEGS {
+                let path = format!("{}/{}/marks", step.name(), leg.site);
+                let Some(indirect) = recorded_bytes("tessellation-factor-steps-indirect", &path)
+                else {
+                    println!("tessellation-factor-steps-indirect: no recording in the tree yet");
+                    return;
+                };
+                let direct = recorded_bytes("tessellation-factor-steps", &path);
+                assert_eq!(Some(indirect), direct, "{path}");
+            }
+        }
+        for index_type in [IndexType::UInt16, IndexType::UInt32] {
+            let path = format!("{}/words", index_type.name());
+            assert_eq!(
+                recorded_bytes("tessellation-patch-indices-indirect", &path),
+                recorded_bytes("tessellation-patch-indices", &path),
+                "{path}"
+            );
+        }
+    }
+
     #[test]
     fn a_typed_control_point_index_answers_what_the_untyped_draw_does_not() {
         // Both widths read the case's reversing permutation, so they answer the same words; the
@@ -2669,6 +2774,8 @@ mod tests {
                 "tessellation-factor-steps",
                 "tessellation-factor-scales",
                 "tessellation-patch-indices",
+                "tessellation-factor-steps-indirect",
+                "tessellation-patch-indices-indirect",
             ]
         );
     }
