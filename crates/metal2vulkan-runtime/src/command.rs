@@ -2830,6 +2830,13 @@ impl Building {
         if self.planes[at] {
             return Ok(false);
         }
+        #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+        if record::fails(&core.stands.fail_plane_binds) {
+            return Err(Error::Vulkan {
+                call: "vkCreateDescriptorPool",
+                result: vk::Result::ERROR_OUT_OF_DEVICE_MEMORY,
+            });
+        }
         // SAFETY: the device is the set's.
         let set = unsafe { core.arrays.plane_set_made(&core.device, &core.counters) }?;
         // Neither is `None` where a pipeline reads set 2: one is made only beside the second

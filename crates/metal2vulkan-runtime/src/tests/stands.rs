@@ -62,6 +62,9 @@ pub(crate) struct Stands {
     /// How many more makes of a render pass object (`crate::render_pass`) fail as
     /// `vkCreateRenderPass2` out of device memory, before the driver is called.
     pub(crate) fail_render_passes: AtomicU32,
+    /// How many more binds of set 2 (`Building::bind_planes`) fail as the making of its pool,
+    /// `vkCreateDescriptorPool` out of device memory, before it is made.
+    pub(crate) fail_plane_binds: AtomicU32,
     /// Where nonzero, the private arena's budget in place of the device's (`Core::arena_budget`),
     /// so a small dispatch splits.
     pub(crate) arena_budget: AtomicU64,

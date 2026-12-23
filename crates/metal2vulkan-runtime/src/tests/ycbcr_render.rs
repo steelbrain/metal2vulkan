@@ -30,23 +30,26 @@
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 pub(crate) mod on_device {
     use crate::tests::command::on_device::{each_device, finished};
+    use crate::tests::compute::on_device::{step as adding, words, WORDS};
     use crate::tests::draw::on_device::{
         descriptor, examples, floats, library, state, vertices, Buffers,
     };
     use crate::tests::labels::Label;
-    use crate::tests::layouts::{followed, named, Recording};
+    use crate::tests::layouts::{followed, named, submitted, Ordered, Recording};
     use crate::texture::TextureObject;
     use crate::{
-        Buffer, BufferLayout, ClearColor, ColorAttachmentDescriptor, CommandQueue, Device, Error,
-        FunctionDescriptor, Gap, IndexClass, LoadAction, MemoryClass, PixelFormat, PrimitiveType,
-        Refusal, Region, RenderCommandEncoder, RenderPassDescriptor, RenderPipelineDescriptor,
-        RenderPipelineState, StageSource, StorageMode, StoreAction, Texture, TextureDescriptor,
-        TexturePlace, TextureType, TextureUsage, YCbCrMatrix, YCbCrPlanesGap, YCbCrRange,
+        Buffer, BufferLayout, ClearColor, ColorAttachmentDescriptor, CommandQueue, Device,
+        DispatchType, Error, FunctionDescriptor, Gap, IndexClass, LoadAction, MemoryClass,
+        PixelFormat, PrimitiveType, Refusal, Region, RenderCommandEncoder, RenderPassDescriptor,
+        RenderPipelineDescriptor, RenderPipelineState, StageSource, StorageMode, StoreAction,
+        Texture, TextureDescriptor, TexturePlace, TextureType, TextureUsage, YCbCrMatrix,
+        YCbCrPlanesGap, YCbCrRange,
     };
     use ash::vk;
     use metal2vulkan::metal::BlendFactor;
     use metal2vulkan::pipeline::PrecisionNote;
     use metal2vulkan_devtools::engine_dir;
+    use std::sync::atomic::Ordering;
 
     /// The textures' side: past one 32-pixel step of a render area's rounding.
     const SIDE: u32 = 64;
@@ -743,6 +746,86 @@ pub(crate) mod on_device {
                     &bytes[..4]
                 );
             }
+        });
+    }
+
+    /// A pass that loads a two-plane attachment and cannot bind set 2, the device out of memory for
+    /// its pool, gives no encoder and leaves the barrier owed before it owed still: of two kernels
+    /// that each step the same buffer, one before the pass and one after it, the second waits for
+    /// the first, by a barrier between the two dispatches of the command buffer, and steps what
+    /// the first wrote.
+    #[test]
+    fn every_device_keeps_the_barrier_owed_before_a_pass_that_cannot_bind_its_planes() {
+        let _recording = Recording::start();
+        each_device(Label::YcbcrPlanesUnbound, |name, _, device| {
+            if !device.core().translator.profile().second_planes() {
+                println!("{name}: no second-plane array, no texture held as its planes");
+                return;
+            }
+            let first = IndexClass::Texture.range().start;
+            let _grant = (device.grant_indices(IndexClass::Texture, first, 1))
+                .unwrap_or_else(|error| panic!("{name}: a grant: {error}"));
+            let surface = surface(name, &device);
+            let usage = TextureUsage::SHADER_READ | TextureUsage::RENDER_TARGET;
+            let texture = planes(&surface, PixelFormat::RGB84442P, usage, first)
+                .unwrap_or_else(|error| panic!("{name}: the texture: {error}"));
+            let queue = (device.new_command_queue(4)).expect("a queue");
+            run(name, &device, &queue, &cleared(&texture), |_| {});
+            let mut pass = cleared(&texture);
+            pass.color_attachments[0].load_action = LoadAction::Load;
+
+            let state = adding(&device);
+            let block = (device.take_block(MemoryClass::Shared, 4096)).expect("a Shared block");
+            let length = (WORDS * 4) as u64;
+            let stepped = (device.new_buffer(block.id, 0, length, None)).expect("a buffer");
+            let command_buffer = queue.command_buffer().expect("a command buffer");
+            let mut blit = command_buffer.blit_command_encoder().expect("an encoder");
+            blit.fill_buffer(&stepped, 0..length, 0).expect("a fill");
+            blit.end_encoding();
+            let dispatch = || {
+                let mut compute = (command_buffer.compute_command_encoder(DispatchType::Serial))
+                    .expect("an encoder");
+                compute.set_compute_pipeline_state(&state).expect("a state");
+                compute.set_buffer(Some(&stepped), 0, 0).expect("a buffer");
+                (compute.dispatch_threadgroups([4, 1, 1], [16, 1, 1])).expect("a dispatch");
+                compute.end_encoding();
+            };
+            dispatch();
+            device
+                .core()
+                .stands
+                .fail_plane_binds
+                .store(1, Ordering::Relaxed);
+            let refused = command_buffer.render_command_encoder(&pass).err();
+            assert!(
+                matches!(refused, Some(Error::Vulkan { .. })),
+                "{name}: the pass with no set 2: {refused:?}"
+            );
+            assert_eq!(
+                device
+                    .core()
+                    .stands
+                    .fail_plane_binds
+                    .load(Ordering::Relaxed),
+                0,
+                "{name}: the bind failed"
+            );
+            dispatch();
+            command_buffer.commit().expect("a commit");
+            finished(name, &command_buffer);
+            assert_eq!(command_buffer.error(), None, "{name}");
+            assert!(
+                words(&stepped).iter().all(|&word| word == 3),
+                "{name}: two steps of zero, x * 2 + 1 each"
+            );
+            let submitted = submitted(device.core().device.handle());
+            let between = (submitted.iter()).find_map(|order| {
+                let at = |c: &Ordered| *c == Ordered::Dispatch;
+                let (first, last) = (order.iter().position(at)?, order.iter().rposition(at)?);
+                (first < last).then(|| order[first..last].contains(&Ordered::Barrier))
+            });
+            println!("{name}: a barrier between the two dispatches: {between:?}");
+            assert_eq!(between, Some(true), "{name}: {submitted:?}");
         });
     }
 

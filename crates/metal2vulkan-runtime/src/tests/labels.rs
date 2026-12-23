@@ -1581,6 +1581,7 @@ labels! {
     YcbcrPlanesRenderSubsampled = "ycbcr_planes_render_subsampled",
     YcbcrPlanesRenderTarget = "ycbcr_planes_render_target",
     YcbcrPlanesSiblingKept = "ycbcr_planes_sibling_kept",
+    YcbcrPlanesUnbound = "ycbcr_planes_unbound",
     YcbcrPlanesUnrendered = "ycbcr_planes_unrendered",
     ZeroTimeoutWait = "zero_timeout_wait",
 }
