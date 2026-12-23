@@ -31,6 +31,50 @@ fn a_command_is_held_by_the_command_buffers_not_yet_committed_alone() {
     assert_eq!(states.runs(&Arc::new(Uncommitted), 0..4).len(), 4);
 }
 
+/// An execution of a range looks at its commands once, however many follow with no command changed;
+/// each way of changing one has the next execution look again, and it runs what the commands are
+/// then. Another range, and a copy's reading of the same one, are their own.
+#[test]
+fn an_unchanged_range_is_gathered_once() {
+    let [states, other] = [(); 2].map(|()| CommandStates::new(8, 1, true));
+    let runs = |range| states.runs(&Arc::new(Uncommitted), range).len();
+    assert!(states.set_barrier((2, 8), true).is_ok());
+    for _ in 0..3 {
+        assert_eq!(runs(0..8), 2);
+    }
+    assert_eq!(states.looked(), 8, "three executions of one range");
+    let points = Primitives::new(PrimitiveType::Point, None);
+    let copy = || {
+        let by = Arc::new(Uncommitted);
+        CommandStates::copy(&by, &other, 0..1, (&states, 8), 4)
+    };
+    let changes: [(&str, usize, &dyn Fn()); 5] = [
+        ("a barrier", 3, &|| {
+            assert!(states.set_barrier((4, 8), true).is_ok());
+        }),
+        ("a type", 5, &|| {
+            assert!(states.set_primitives((5, 8), points).is_ok());
+        }),
+        ("a stride", 6, &|| {
+            assert!(states.set_stride((7, 8), 0, 16).is_ok());
+        }),
+        ("a copy", 5, &|| assert!(copy().is_ok())),
+        ("a reset", 1, &|| states.reset(0..8)),
+    ];
+    for (what, want, change) in changes {
+        let before = states.looked();
+        change();
+        for _ in 0..2 {
+            assert_eq!(runs(0..8), want, "{what}");
+        }
+        assert_eq!(states.looked(), before + 8, "{what}");
+    }
+    let before = states.looked();
+    assert_eq!(runs(0..4), 1);
+    assert_eq!(states.snapshot(&Arc::new(Uncommitted), 0..4).len(), 1);
+    assert_eq!(states.looked(), before + 8, "another range, and a copy's");
+}
+
 /// Strips whose indices have two types, which restart at two indices, are two runs, and a strip with
 /// no indices is one of either; what is no strip restarts at none. A command keeps its indices' type
 /// while a command buffer not yet committed executes it.

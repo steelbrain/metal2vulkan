@@ -106,7 +106,8 @@ pub(crate) struct Run {
 pub(crate) enum Runs {
     /// Commands the buffer keeps nothing of: one run.
     One(Run),
-    Several(Vec<Run>),
+    /// The runs the buffer keeps of the range too ([`States::gathered`]).
+    Several(Arc<Vec<Run>>),
 }
 
 impl Deref for Runs {
@@ -168,6 +169,20 @@ struct States {
     sweep: usize,
     /// The command buffers not yet committed that let a function write the commands.
     written: Vec<Weak<Uncommitted>>,
+    /// The runs last gathered, until a command changes ([`change`](States::change)): an execution
+    /// of a range each frame looks at its commands once.
+    gathered: Option<Gathered>,
+    /// The commands looked at to gather runs.
+    #[cfg(test)]
+    looked: usize,
+}
+
+/// The runs of a range as they were gathered.
+struct Gathered {
+    range: Range<u32>,
+    /// Whether with the commands that have no state where they set their own.
+    all: bool,
+    runs: Arc<Vec<Run>>,
 }
 
 /// What one command draws with.
@@ -179,13 +194,18 @@ struct Look<'a> {
 }
 
 impl States {
-    /// Whether a command buffer not yet committed, other than `but`, reads or copies over one of
-    /// `range`.
-    fn read(&mut self, range: &Range<u32>, but: Option<&Arc<Uncommitted>>) -> bool {
+    /// Asked before each change of what the CPU set of commands `range`: whether they may change,
+    /// as no command buffer not yet committed, other than `but`, reads or copies over one of them.
+    /// Where they may, the runs gathered of them before go.
+    fn change(&mut self, range: &Range<u32>, but: Option<&Arc<Uncommitted>>) -> bool {
         self.read.retain(|(by, _)| by.strong_count() > 0);
-        (self.read.iter())
+        let read = (self.read.iter())
             .filter(|(by, _)| but.is_none_or(|but| by.as_ptr() != Arc::as_ptr(but)))
-            .any(|(_, read)| read.start < range.end && range.start < read.end)
+            .any(|(_, read)| read.start < range.end && range.start < read.end);
+        if !read {
+            self.gathered = None;
+        }
+        !read
     }
 
     /// `by` reads commands `range`. The list is swept of the command buffers committed and of what
@@ -284,6 +304,9 @@ impl CommandStates {
                 read: Vec::new(),
                 sweep: SWEEP,
                 written: Vec::new(),
+                gathered: None,
+                #[cfg(test)]
+                looked: 0,
             }),
         }
     }
@@ -292,6 +315,12 @@ impl CommandStates {
     #[cfg(test)]
     pub(crate) fn listed(&self) -> usize {
         lock(&self.states).read.len()
+    }
+
+    /// The commands looked at so far to gather the runs of a range.
+    #[cfg(test)]
+    pub(crate) fn looked(&self) -> usize {
+        lock(&self.states).looked
     }
 
     /// Whether the commands inherit the encoder's pipeline state.
@@ -314,7 +343,7 @@ impl CommandStates {
         if states.of[at].as_ref().is_some_and(|set| set.is(state)) {
             return Ok(());
         }
-        if states.read(&(command..command + 1), None) {
+        if !states.change(&(command..command + 1), None) {
             return after_execution();
         }
         states.of[at] = Some(state.clone());
@@ -340,7 +369,7 @@ impl CommandStates {
         if states.look(at).primitives == primitives {
             return Ok(false);
         }
-        if states.read(&(command..command + 1), None) {
+        if !states.change(&(command..command + 1), None) {
             return after_execution();
         }
         if !triangles && states.written() {
@@ -371,7 +400,7 @@ impl CommandStates {
         if states.strides.get(at).copied().unwrap_or(0) == stride {
             return Ok(false);
         }
-        if states.read(&(command..command + 1), None) {
+        if !states.change(&(command..command + 1), None) {
             return after_execution();
         }
         if stride != 0 && states.written() {
@@ -401,7 +430,7 @@ impl CommandStates {
         if states.look(at).barrier == barrier {
             return Ok(false);
         }
-        if states.read(&(command..command + 1), None) {
+        if !states.change(&(command..command + 1), None) {
             return after_execution();
         }
         if states.barriers.is_empty() {
@@ -419,7 +448,7 @@ impl CommandStates {
             return;
         }
         let mut states = lock(&self.states);
-        if states.read(&range, None) {
+        if !states.change(&range, None) {
             return;
         }
         let at = places(&range);
@@ -467,7 +496,8 @@ impl CommandStates {
     }
 
     /// The runs of commands `range` that `by` reads, in order: with `all`, those of commands with
-    /// no state where they set their own too.
+    /// no state where they set their own too. A range gathered again with no command changed in
+    /// between is the runs it was.
     fn gather(&self, by: &Arc<Uncommitted>, range: Range<u32>, all: bool) -> Runs {
         let mut states = lock(&self.states);
         if !self.kept() {
@@ -479,6 +509,15 @@ impl CommandStates {
                 strides: Vec::new(),
                 barrier: false,
             });
+        }
+        let gathered = (states.gathered.as_ref()).filter(|g| g.range == range && g.all == all);
+        if let Some(runs) = gathered.map(|gathered| Arc::clone(&gathered.runs)) {
+            states.reads(by, range);
+            return Runs::Several(runs);
+        }
+        #[cfg(test)]
+        {
+            states.looked += range.len();
         }
         let mut runs: Vec<Run> = Vec::new();
         // Commands with a state of their own and nothing else differ in that alone.
@@ -507,6 +546,12 @@ impl CommandStates {
                 });
             }
         }
+        let runs = Arc::new(runs);
+        states.gathered = Some(Gathered {
+            range: range.clone(),
+            all,
+            runs: Arc::clone(&runs),
+        });
         states.reads(by, range);
         Runs::Several(runs)
     }
@@ -551,6 +596,9 @@ impl CommandStates {
                 read: Vec::new(),
                 sweep: SWEEP,
                 written: Vec::new(),
+                gathered: None,
+                #[cfg(test)]
+                looked: 0,
             };
             let mut states = lock(&destination.states);
             let kept = (0..places(&into).len()).all(|at| {
@@ -566,7 +614,7 @@ impl CommandStates {
                     && old.barrier == new.barrier
             });
             if !kept {
-                if states.read(&into, Some(by)) {
+                if !states.change(&into, Some(by)) {
                     return after_execution();
                 }
                 if copied.beyond_functions() && states.written() {
