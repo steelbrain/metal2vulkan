@@ -248,6 +248,7 @@ pub mod two_plane_samples;
 pub mod two_plane_usages;
 pub mod unmatched_varyings;
 pub mod usage_flags;
+pub mod ushort_grid;
 pub mod vector_word_phases;
 pub mod vertex_attachment_reads;
 pub mod vertex_attribute_strides;
@@ -290,6 +291,7 @@ pub fn all() -> Vec<Box<dyn Case>> {
         cases.push(Box::new(case));
     }
     cases.push(Box::new(signed_remainders::case()));
+    cases.push(Box::new(ushort_grid::case()));
     cases.push(Box::new(stage_in_regions::stage_in_region_clamps()));
     for case in compressed_decode::all() {
         cases.push(Box::new(case));

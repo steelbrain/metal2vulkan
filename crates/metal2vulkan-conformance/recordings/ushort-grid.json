@@ -1,0 +1,485 @@
+{
+  "format": 1,
+  "case": "ushort-grid",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "kernel_ushort_grid.ll",
+      "entry": "ushort_positions",
+      "source_sha256": "9123e92c110c1a8b26eced5aef311ac36d143db5421f3fb41384de23ca520e75"
+    },
+    {
+      "fixture": "kernel_ushort_grid.air.ll",
+      "entry": "ushort_positions",
+      "source_sha256": "c355b26859c516444eae1da54cfd261dc9f9b974a29ade1fc2a6726cdc1ec92f"
+    },
+    {
+      "fixture": "kernel_ushort_grid.ll",
+      "entry": "ushort_groups",
+      "source_sha256": "9123e92c110c1a8b26eced5aef311ac36d143db5421f3fb41384de23ca520e75"
+    },
+    {
+      "fixture": "kernel_ushort_grid.air.ll",
+      "entry": "ushort_groups",
+      "source_sha256": "c355b26859c516444eae1da54cfd261dc9f9b974a29ade1fc2a6726cdc1ec92f"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "9123e92c110c1a8b26eced5aef311ac36d143db5421f3fb41384de23ca520e75"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "c355b26859c516444eae1da54cfd261dc9f9b974a29ade1fc2a6726cdc1ec92f"
+                        }
+                      }
+                    },
+                    {
+                      "name": "threads",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "b77d3d5ddba8589e47b23571049e878cc8827bdcb8741fb0039c77ede38322d2"
+                        }
+                      }
+                    },
+                    {
+                      "name": "buffer:0",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "076a27c79e5ace2a3d47f9dd2e83e4ff6ea8872b3c2218f66c92b89b55f36560"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "ushort_positions/pipeline",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "ushort_positions/buffer",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "ushort_positions/dispatch",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "ushort_positions/status",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "ushort_positions/read-back",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "ushort_positions",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "thread-position-in-grid",
+                      "observed": {
+                        "value": {
+                          "bytes": "8P8AAHARAADx/wAAcBEAAPL/AABwEQAA8/8AAHARAAD0/wAAcBEAAPX/AABwEQAA9v8AAHARAAD3/wAAcBEAAPj/AABwEQAA+f8AAHARAAD6/wAAcBEAAPv/AABwEQAA/P8AAHARAAD9/wAAcBEAAP7/AABwEQAA//8AAHARAAAAAAAAcBEAAAEAAABwEQAAAgAAAHARAAADAAAAcBEAAAQAAABwEQAABQAAAHARAAAGAAAAcBEAAAcAAABwEQAACAAAAHARAAAJAAAAcBEAAAoAAABwEQAACwAAAHARAAAMAAAAcBEAAA0AAABwEQAADgAAAHARAAAPAAAAcBEAABAAAABwEQAAEQAAAHARAAASAAAAcBEAABMAAABwEQAAFAAAAHARAAAVAAAAcBEAABYAAABwEQAAFwAAAHARAAAYAAAAcBEAABkAAABwEQAAGgAAAHARAAAbAAAAcBEAABwAAABwEQAAHQAAAHARAAAeAAAAcBEAAB8AAABwEQAAIAAAAHARAAAhAAAAcBEAACIAAABwEQAAIwAAAHARAAAkAAAAcBEAACUAAABwEQAAJgAAAHARAAAnAAAAcBEAACgAAABwEQAAKQAAAHARAAAqAAAAcBEAACsAAABwEQAALAAAAHARAAAtAAAAcBEAAC4AAABwEQAALwAAAHARAAA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 512
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 1,
+                            "row_pitch": 8,
+                            "rows": 64,
+                            "image_pitch": 512,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "threads-per-grid",
+                      "observed": {
+                        "value": {
+                          "bytes": "8P8AAHARAADx/wAAcBEAAPL/AABwEQAA8/8AAHARAAD0/wAAcBEAAPX/AABwEQAA9v8AAHARAAD3/wAAcBEAAPj/AABwEQAA+f8AAHARAAD6/wAAcBEAAPv/AABwEQAA/P8AAHARAAD9/wAAcBEAAP7/AABwEQAA//8AAHARAAAAAAAAcBEAAAEAAABwEQAAAgAAAHARAAADAAAAcBEAAAQAAABwEQAABQAAAHARAAAGAAAAcBEAAAcAAABwEQAACAAAAHARAAAJAAAAcBEAAAoAAABwEQAACwAAAHARAAAMAAAAcBEAAA0AAABwEQAADgAAAHARAAAPAAAAcBEAABAAAABwEQAAEQAAAHARAAASAAAAcBEAABMAAABwEQAAFAAAAHARAAAVAAAAcBEAABYAAABwEQAAFwAAAHARAAAYAAAAcBEAABkAAABwEQAAGgAAAHARAAAbAAAAcBEAABwAAABwEQAAHQAAAHARAAAeAAAAcBEAAB8AAABwEQAAIAAAAHARAAAhAAAAcBEAACIAAABwEQAAIwAAAHARAAAkAAAAcBEAACUAAABwEQAAJgAAAHARAAAnAAAAcBEAACgAAABwEQAAKQAAAHARAAAqAAAAcBEAACsAAABwEQAALAAAAHARAAAtAAAAcBEAAC4AAABwEQAALwAAAHARAAA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 4,
+                                "length": 512
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 4,
+                            "row_elements": 1,
+                            "row_pitch": 8,
+                            "rows": 64,
+                            "image_pitch": 512,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "ushort_groups/pipeline",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "ushort_groups/buffer",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "ushort_groups/dispatch",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "ushort_groups/status",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "ushort_groups/read-back",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "ushort_groups",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "threadgroup-position-in-grid",
+                      "observed": {
+                        "value": {
+                          "bytes": "8P8AAHARAADx/wAAcBEAAPL/AABwEQAA8/8AAHARAAD0/wAAcBEAAPX/AABwEQAA9v8AAHARAAD3/wAAcBEAAPj/AABwEQAA+f8AAHARAAD6/wAAcBEAAPv/AABwEQAA/P8AAHARAAD9/wAAcBEAAP7/AABwEQAA//8AAHARAAAAAAAAcBEAAAEAAABwEQAAAgAAAHARAAADAAAAcBEAAAQAAABwEQAABQAAAHARAAAGAAAAcBEAAAcAAABwEQAACAAAAHARAAAJAAAAcBEAAAoAAABwEQAACwAAAHARAAAMAAAAcBEAAA0AAABwEQAADgAAAHARAAAPAAAAcBEAABAAAABwEQAAEQAAAHARAAASAAAAcBEAABMAAABwEQAAFAAAAHARAAAVAAAAcBEAABYAAABwEQAAFwAAAHARAAAYAAAAcBEAABkAAABwEQAAGgAAAHARAAAbAAAAcBEAABwAAABwEQAAHQAAAHARAAAeAAAAcBEAAB8AAABwEQAAIAAAAHARAAAhAAAAcBEAACIAAABwEQAAIwAAAHARAAAkAAAAcBEAACUAAABwEQAAJgAAAHARAAAnAAAAcBEAACgAAABwEQAAKQAAAHARAAAqAAAAcBEAACsAAABwEQAALAAAAHARAAAtAAAAcBEAAC4AAABwEQAALwAAAHARAAA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 512
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 1,
+                            "row_pitch": 8,
+                            "rows": 64,
+                            "image_pitch": 512,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "threadgroups-per-grid",
+                      "observed": {
+                        "value": {
+                          "bytes": "8P8AAHARAADx/wAAcBEAAPL/AABwEQAA8/8AAHARAAD0/wAAcBEAAPX/AABwEQAA9v8AAHARAAD3/wAAcBEAAPj/AABwEQAA+f8AAHARAAD6/wAAcBEAAPv/AABwEQAA/P8AAHARAAD9/wAAcBEAAP7/AABwEQAA//8AAHARAAAAAAAAcBEAAAEAAABwEQAAAgAAAHARAAADAAAAcBEAAAQAAABwEQAABQAAAHARAAAGAAAAcBEAAAcAAABwEQAACAAAAHARAAAJAAAAcBEAAAoAAABwEQAACwAAAHARAAAMAAAAcBEAAA0AAABwEQAADgAAAHARAAAPAAAAcBEAABAAAABwEQAAEQAAAHARAAASAAAAcBEAABMAAABwEQAAFAAAAHARAAAVAAAAcBEAABYAAABwEQAAFwAAAHARAAAYAAAAcBEAABkAAABwEQAAGgAAAHARAAAbAAAAcBEAABwAAABwEQAAHQAAAHARAAAeAAAAcBEAAB8AAABwEQAAIAAAAHARAAAhAAAAcBEAACIAAABwEQAAIwAAAHARAAAkAAAAcBEAACUAAABwEQAAJgAAAHARAAAnAAAAcBEAACgAAABwEQAAKQAAAHARAAAqAAAAcBEAACsAAABwEQAALAAAAHARAAAtAAAAcBEAAC4AAABwEQAALwAAAHARAAA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 4,
+                                "length": 512
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 4,
+                            "row_elements": 1,
+                            "row_pitch": 8,
+                            "rows": 64,
+                            "image_pitch": 512,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": {
+        "stopped": {
+          "call": "dispatch_threads",
+          "message": "component 0: 70016 must be <= 65535 for position [[ thread_position_in_grid ]]\ncomponent 0: 70016 must be <= 65535 for threads [[ threads_per_grid ]]"
+        }
+      }
+    }
+  ],
+  "times": [
+    {
+      "venue": "native Metal",
+      "chip": "apple-m3-max",
+      "os_build": "26A434",
+      "rounds": 8,
+      "measured": "8 round(s) of the whole selection, in the case set's own order; a figure is the median of the rounds' own medians; Metal's leg ran at a one-minute load average of 31.34",
+      "instrument": 262,
+      "times": {
+        "case": "ushort-grid",
+        "calls": 11,
+        "in_calls": 58470959,
+        "on_cpu": 1668960,
+        "blocked": 56479958,
+        "elsewhere": 4055250,
+        "spend": 62583125,
+        "spend_least": 57929624,
+        "spend_most": 68920501,
+        "per_call": [
+          {
+            "call": "compute_pipeline",
+            "least_calls": 2,
+            "most_calls": 2,
+            "wall": 128042,
+            "on_cpu": 128416,
+            "blocked": 0,
+            "wall_least": 119709,
+            "wall_most": 146334,
+            "wall_total": 372583,
+            "on_cpu_total": 325416,
+            "blocked_total": 39250
+          },
+          {
+            "call": "dispatch_threads",
+            "least_calls": 2,
+            "most_calls": 2,
+            "wall": 42584,
+            "on_cpu": 39417,
+            "blocked": 0,
+            "wall_least": 31750,
+            "wall_most": 59458,
+            "wall_total": 204334,
+            "on_cpu_total": 200000,
+            "blocked_total": 0
+          },
+          {
+            "call": "library",
+            "least_calls": 1,
+            "most_calls": 1,
+            "wall": 52111125,
+            "on_cpu": 1151084,
+            "blocked": 50844541,
+            "wall_least": 48566708,
+            "wall_most": 57084292,
+            "wall_total": 52111125,
+            "on_cpu_total": 1151084,
+            "blocked_total": 50844541
+          },
+          {
+            "call": "read_buffer",
+            "least_calls": 2,
+            "most_calls": 2,
+            "wall": 875,
+            "on_cpu": 1042,
+            "blocked": 0,
+            "wall_least": 500,
+            "wall_most": 1583,
+            "wall_total": 3291,
+            "on_cpu_total": 3876,
+            "blocked_total": 0
+          },
+          {
+            "call": "wait",
+            "least_calls": 2,
+            "most_calls": 2,
+            "wall": 474667,
+            "on_cpu": 8000,
+            "blocked": 467501,
+            "wall_least": 442958,
+            "wall_most": 717917,
+            "wall_total": 5025792,
+            "on_cpu_total": 18709,
+            "blocked_total": 5007083
+          },
+          {
+            "call": "zeroed_buffer",
+            "least_calls": 2,
+            "most_calls": 2,
+            "wall": 29750,
+            "on_cpu": 29375,
+            "blocked": 0,
+            "wall_least": 17500,
+            "wall_most": 31583,
+            "wall_total": 63166,
+            "on_cpu_total": 63042,
+            "blocked_total": 0
+          }
+        ]
+      }
+    }
+  ]
+}
