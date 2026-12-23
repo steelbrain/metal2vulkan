@@ -28,8 +28,15 @@ pub(crate) mod on_device {
                 let mut recorder = core.recorders.take(core).expect("a recorder");
                 let buffer = recorder.next(core).expect("a command buffer");
                 recorder.hazards.mark(ID, Access::Write);
-                record::end(&core.device, buffer, false, &[], None, &core.counters)
-                    .expect("the command buffer ended");
+                record::end(
+                    &core.device,
+                    buffer,
+                    Some(record::Reach::Commands),
+                    &[],
+                    None,
+                    &core.counters,
+                )
+                .expect("the command buffer ended");
                 recorder
             })
             .collect()

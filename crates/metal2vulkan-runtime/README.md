@@ -5028,8 +5028,9 @@ same colour with the larger mantissas.
 - `CommandBuffer::add_submitted_handler` has no Metal counterpart. A consumer that wants
   to commit a read on another queue can use it to learn when a writer's last segment has
   passed `vkQueueSubmit2`. The device has one Vulkan queue and each segment ends with a
-  global barrier. A scheduled writer can still be held for room. A submitted writer may
-  still be running, so host reads still need completion.
+  barrier that orders all it wrote before every later command of that queue. A scheduled
+  writer can still be held for room. A submitted writer may still be running, so host reads
+  still need completion.
   Submitted handlers run on the submit thread after the scheduled handlers and before
   the completed handlers. The same calls are refused as in a scheduled handler. Hand off
   work to the consumer's own thread. A buffer without GPU work runs these handlers at
@@ -8249,11 +8250,12 @@ cache is answered compile-required on both.
   visibility results, a texture placed in a heap, over a buffer, of a surface or of an import, one
   rendered in a stand-in or an image of floats, a resolve into a buffer's bytes, resolves recorded
   with no rendering, a pass with no attachment, and more than 12 images since the last barrier. The
-  barrier that ends each `VkCommandBuffer` is a global one always. The Khronos validation layer's
-  silence in a recorded play is no proof of these barriers: over a whole play on a Radeon 780M
-  (RADV, Mesa 26.3.2), with layer 1.4.363's synchronization checks asked for, a build that left out
-  the barrier before every pass drew no message either. The runtime's own tests hold them: which
-  images and writes each barrier names, and the values read after it.
+  barrier that ends each `VkCommandBuffer` names the images the same way. It is a global one where
+  the buffer wrote Shared memory, signals an event, presents, or leaves nothing to name. The Khronos
+  validation layer's silence in a recorded play is no proof of these barriers: over a whole play on
+  a Radeon 780M (RADV, Mesa 26.3.2), with layer 1.4.363's synchronization checks asked for, a build
+  that left out the barrier before every pass drew no message either. The runtime's own tests hold
+  them: which images and writes each barrier names, and the values read after it.
 - Before a pass, a barrier of images alone has only the pass's fragment and attachment stages wait,
   where nothing its earlier stages do could tell: its vertex work then runs beside the fragments
   of the passes before it. A copy, a dispatch or a pass that needs more waits for those images with

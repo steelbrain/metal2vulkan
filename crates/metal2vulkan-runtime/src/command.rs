@@ -2090,7 +2090,7 @@ impl Building {
     /// command buffer's end timestamp where it is the last segment, after that barrier.
     fn close(
         &mut self,
-        moves: &[vk::ImageMemoryBarrier2<'_>],
+        moves: &[vk::ImageMemoryBarrier2<'static>],
         end: Option<Pair>,
     ) -> Result<(), Error> {
         let core = Arc::clone(self.device.core());
@@ -2124,7 +2124,22 @@ impl Building {
                 // completes, and may read after an event the segment signals.
                 let host = self.host_written || !self.last().signals.is_empty();
                 self.host_written = false;
-                let ended = record::end(&core.device, command, host, moves, end, &core.counters);
+                // A segment that wrote renderings' images alone names those (`crate::unordered`). A
+                // move to the present layout makes no later command wait, so a barrier with one
+                // orders memory; so does one with nothing to name, as a later command still runs
+                // after this segment's reads.
+                let mut named = InlineBarriers::new();
+                let alone = !host
+                    && back.is_empty()
+                    && moves.is_empty()
+                    && self.unordered.barriers(moves, &mut named)
+                    && !named.is_empty();
+                let (reach, images) = match alone {
+                    true => (None, named.as_slice()),
+                    false if host => (Some(Reach::Host), moves),
+                    false => (Some(Reach::Commands), moves),
+                };
+                let ended = record::end(&core.device, command, reach, images, end, &core.counters);
                 #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
                 core.segment_ends.fetch_add(1, Ordering::SeqCst);
                 ended

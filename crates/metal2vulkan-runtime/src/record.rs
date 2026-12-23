@@ -400,36 +400,36 @@ pub(crate) fn memory_barrier(reach: Reach) -> vk::MemoryBarrier2<'static> {
 }
 
 /// Ends a segment's command buffer after its one barrier: a later command buffer's commands run
-/// after this one's, as Metal orders the command buffers of a queue, and where `host` (the segment
-/// wrote Shared memory, or signals an event) the barrier also reaches the host, so Shared memory
-/// reads the GPU's writes once the command buffer completes or the host sees the event. The
-/// barrier also makes the image moves `images`: a presenting command buffer's drawables' moves to
-/// the present layout. Where `stamp` is given (the command buffer's last segment), its end
+/// after this one's, as Metal orders the command buffers of a queue. With `reach` it orders every
+/// write of memory, and [`Reach::Host`] (the segment wrote Shared memory, or signals an event) also
+/// reaches the host, so Shared memory reads the GPU's writes once the command buffer completes or
+/// the host sees the event; it then also makes the image moves `images`: a presenting command
+/// buffer's drawables' moves to the present layout. With none, `images` are the barriers that order
+/// everything the segment left unordered (`crate::unordered`), one or more, each of every command
+/// on both its sides. Where `stamp` is given (the command buffer's last segment), its end
 /// timestamp is the last command, after the barrier. A segment begins with no barrier: the one
 /// ending each earlier segment, upload and fill covers it.
 pub(crate) fn end(
     device: &ash::Device,
     buffer: vk::CommandBuffer,
-    host: bool,
+    reach: Option<Reach>,
     images: &[vk::ImageMemoryBarrier2<'_>],
     stamp: Option<Pair>,
     counters: &Counters,
 ) -> Result<(), Error> {
-    let barrier = [memory_barrier(match host {
-        true => Reach::Host,
-        false => Reach::Commands,
-    })];
+    debug_assert!(reach.is_some() || !images.is_empty(), "an end orders");
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    if matches!(reach, Some(Reach::Host)) {
+        counters.reach_host();
+    }
+    let memory = reach.map(memory_barrier);
     let dependency = vk::DependencyInfo::default()
-        .memory_barriers(&barrier)
+        .memory_barriers(memory.as_slice())
         .image_memory_barriers(images);
     // SAFETY: the buffer is recording, outside any rendering; each image is the device's, in the
     // layout its move names.
     unsafe { device.cmd_pipeline_barrier2(buffer, &dependency) };
     counters.count(Metric::SegmentEndBarriers);
-    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-    if host {
-        counters.reach_host();
-    }
     if let Some(pair) = stamp {
         times::write_end(device, buffer, pair.pool, pair.first);
     }
