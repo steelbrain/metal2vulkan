@@ -701,9 +701,8 @@ fn a_cell_pointer_not_made_by_imageblock_data_is_refused_naming_it() {
 /// a refusal of its own that names no imageblock cause.
 #[test]
 fn the_front_end_s_imageblock_refusals_are_the_multisample_operations() {
-    use crate::air::error::Feature as Air;
     let names: Vec<&str> = (crate::air::intrinsics::UNDECODED_FEATURES.iter())
-        .filter(|(_, feature)| *feature == Air::Imageblocks)
+        .filter(|(_, feature)| *feature == Feature::Imageblocks)
         .map(|(name, _)| *name)
         .collect();
     assert_eq!(

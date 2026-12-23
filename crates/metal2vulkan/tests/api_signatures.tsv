@@ -554,14 +554,16 @@ enum	metal2vulkan-air::error::CanonError	#[derive(Clone, Debug, PartialEq, Eq)] 
 enum	metal2vulkan-air::error::ConstantRecord	#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] #[non_exhaustive] pub enum ConstantRecord
 enum	metal2vulkan-air::error::ContainerError	#[derive(Clone, Debug, PartialEq, Eq)] #[non_exhaustive] pub enum ContainerError
 enum	metal2vulkan-air::error::Error	#[derive(Clone, Debug, PartialEq, Eq)] pub enum Error
-enum	metal2vulkan-air::error::Feature	#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] pub enum Feature
+enum	metal2vulkan-air::error::Feature	#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] #[non_exhaustive] pub enum Feature
 enum	metal2vulkan-air::error::GenericPointer	#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] #[non_exhaustive] pub enum GenericPointer
 enum	metal2vulkan-air::error::InputErrorKind	#[derive(Clone, Debug, PartialEq, Eq)] #[non_exhaustive] pub enum InputErrorKind
 enum	metal2vulkan-air::error::InternalKind	#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] #[non_exhaustive] pub enum InternalKind
 enum	metal2vulkan-air::error::IntrinsicError	#[derive(Clone, Debug, PartialEq, Eq)] #[non_exhaustive] pub enum IntrinsicError
 enum	metal2vulkan-air::error::Limit	#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] #[non_exhaustive] pub enum Limit
 enum	metal2vulkan-air::error::LinkProblem	#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] #[non_exhaustive] pub enum LinkProblem
+enum	metal2vulkan-air::error::LowerFamily	#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] pub enum LowerFamily
 enum	metal2vulkan-air::error::MissingInput	#[derive(Clone, Debug, PartialEq, Eq, Hash)] pub enum MissingInput
+enum	metal2vulkan-air::error::PrivateRenderField	#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] #[non_exhaustive] pub enum PrivateRenderField
 enum	metal2vulkan-air::error::RequestError	#[derive(Clone, Debug, PartialEq, Eq)] pub enum RequestError
 enum	metal2vulkan-air::error::VerifyError	#[derive(Clone, Debug, PartialEq, Eq)] #[non_exhaustive] pub enum VerifyError
 enum	metal2vulkan-air::intrinsics::AccelerationStructure	#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] pub enum AccelerationStructure
@@ -781,7 +783,7 @@ enum	metal2vulkan::error::InternalKind	#[derive(Clone, Copy, Debug, PartialEq, E
 enum	metal2vulkan::error::IntrinsicError	#[derive(Clone, Debug, PartialEq, Eq)] #[non_exhaustive] pub enum IntrinsicError
 enum	metal2vulkan::error::Limit	#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] #[non_exhaustive] pub enum Limit
 enum	metal2vulkan::error::LinkProblem	#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] #[non_exhaustive] pub enum LinkProblem
-enum	metal2vulkan::error::LowerFamily	#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] #[non_exhaustive] pub enum LowerFamily
+enum	metal2vulkan::error::LowerFamily	#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] pub enum LowerFamily
 enum	metal2vulkan::error::MeshPipelineProblem	#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] #[non_exhaustive] pub enum MeshPipelineProblem
 enum	metal2vulkan::error::MetalAnswer	#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] #[non_exhaustive] pub enum MetalAnswer
 enum	metal2vulkan::error::Needs	#[derive(Clone, Debug, PartialEq, Eq)] #[non_exhaustive] pub enum Needs
@@ -7590,7 +7592,6 @@ trait-impl	metal2vulkan::error::Error impl From<crate::air::error::Error>	impl F
 trait-impl	metal2vulkan::error::Error impl From<crate::air::error::Unsupported>	impl From<crate::air::error::Unsupported> for Error
 trait-impl	metal2vulkan::error::Error impl fmt::Display	impl fmt::Display for Error
 trait-impl	metal2vulkan::error::Error impl std::error::Error	impl std::error::Error for Error
-trait-impl	metal2vulkan::error::Feature impl From<crate::air::error::Feature>	impl From<crate::air::error::Feature> for Feature
 trait-impl	metal2vulkan::error::InputError impl fmt::Display	impl fmt::Display for InputError
 trait-impl	metal2vulkan::error::InputError impl std::error::Error	impl std::error::Error for InputError
 trait-impl	metal2vulkan::error::InternalError impl fmt::Display	impl fmt::Display for InternalError
@@ -7901,35 +7902,112 @@ variant	metal2vulkan-air::error::Error::LimitExceeded	LimitExceeded(Limit)
 variant	metal2vulkan-air::error::Error::NeedsInput	NeedsInput(MissingInput)
 variant	metal2vulkan-air::error::Error::Unsupported	Unsupported(Unsupported)
 variant	metal2vulkan-air::error::Feature::AddressSpace	AddressSpace(u32)
+variant	metal2vulkan-air::error::Feature::AgxUnmodeled	AgxUnmodeled
+variant	metal2vulkan-air::error::Feature::AlphaToOne	AlphaToOne
+variant	metal2vulkan-air::error::Feature::ArgumentBufferObjects	ArgumentBufferObjects
+variant	metal2vulkan-air::error::Feature::ArgumentBufferTextures	ArgumentBufferTextures
 variant	metal2vulkan-air::error::Feature::Attribute	Attribute { kind: u32 }
+variant	metal2vulkan-air::error::Feature::Barycentrics	Barycentrics
 variant	metal2vulkan-air::error::Feature::BitcodeRecord	BitcodeRecord { block: u32, code: u32 }
 variant	metal2vulkan-air::error::Feature::CallingConvention	CallingConvention(u32)
+variant	metal2vulkan-air::error::Feature::ClipDistance	ClipDistance
+variant	metal2vulkan-air::error::Feature::CoherentMemory	CoherentMemory
+variant	metal2vulkan-air::error::Feature::ComputeDerivatives	ComputeDerivatives
+variant	metal2vulkan-air::error::Feature::ComputeDerivativesWithSimd	ComputeDerivativesWithSimd
 variant	metal2vulkan-air::error::Feature::Constant	Constant { record: ConstantRecord }
+variant	metal2vulkan-air::error::Feature::ConstantAlphaBlendFactor	ConstantAlphaBlendFactor
+variant	metal2vulkan-air::error::Feature::ConstantGlobalEscaping	ConstantGlobalEscaping
+variant	metal2vulkan-air::error::Feature::CubeArray	CubeArray
+variant	metal2vulkan-air::error::Feature::DepthClipClamp	DepthClipClamp
+variant	metal2vulkan-air::error::Feature::DereferenceLoadedPointer	DereferenceLoadedPointer
+variant	metal2vulkan-air::error::Feature::DescriptorCount	DescriptorCount
 variant	metal2vulkan-air::error::Feature::DirectCall	DirectCall
+variant	metal2vulkan-air::error::Feature::DivergentImplicitLod	DivergentImplicitLod
+variant	metal2vulkan-air::error::Feature::DivergentInterpolation	DivergentInterpolation
+variant	metal2vulkan-air::error::Feature::DualSourceBlending	DualSourceBlending
 variant	metal2vulkan-air::error::Feature::DynamicCall	DynamicCall
+variant	metal2vulkan-air::error::Feature::Float64Arithmetic	Float64Arithmetic
+variant	metal2vulkan-air::error::Feature::Format	Format
+variant	metal2vulkan-air::error::Feature::FramebufferFetch	FramebufferFetch
 variant	metal2vulkan-air::error::Feature::FunctionConstantArgument	FunctionConstantArgument
+variant	metal2vulkan-air::error::Feature::GatherExtended	GatherExtended
 variant	metal2vulkan-air::error::Feature::GenericPointer	GenericPointer(GenericPointer)
+variant	metal2vulkan-air::error::Feature::GlobalBuiltinInFragment	GlobalBuiltinInFragment
 variant	metal2vulkan-air::error::Feature::GpuEncodedIndirectCommands	GpuEncodedIndirectCommands
+variant	metal2vulkan-air::error::Feature::HandleAsPointer	HandleAsPointer
+variant	metal2vulkan-air::error::Feature::IdentityDomains	IdentityDomains
+variant	metal2vulkan-air::error::Feature::ImageAtomics	ImageAtomics
 variant	metal2vulkan-air::error::Feature::Imageblocks	Imageblocks
+variant	metal2vulkan-air::error::Feature::ImplicitLodOutsideFragment	ImplicitLodOutsideFragment
+variant	metal2vulkan-air::error::Feature::IndependentBlending	IndependentBlending
+variant	metal2vulkan-air::error::Feature::IndirectRenderState	IndirectRenderState
 variant	metal2vulkan-air::error::Feature::InlineAsm	InlineAsm
 variant	metal2vulkan-air::error::Feature::Instruction	Instruction { code: u32 }
+variant	metal2vulkan-air::error::Feature::Int64Atomics	Int64Atomics
+variant	metal2vulkan-air::error::Feature::InterfaceComponents	InterfaceComponents
 variant	metal2vulkan-air::error::Feature::IntersectionFunctionTable	IntersectionFunctionTable
+variant	metal2vulkan-air::error::Feature::IrreducibleConvergent	IrreducibleConvergent
+variant	metal2vulkan-air::error::Feature::LayeredRendering	LayeredRendering
 variant	metal2vulkan-air::error::Feature::LibraryKind	LibraryKind(u8)
 variant	metal2vulkan-air::error::Feature::Linking	Linking
+variant	metal2vulkan-air::error::Feature::Lowering	Lowering(LowerFamily)
+variant	metal2vulkan-air::error::Feature::MeshShading	MeshShading
+variant	metal2vulkan-air::error::Feature::MinLodClamp	MinLodClamp
 variant	metal2vulkan-air::error::Feature::ModuleRecord	ModuleRecord { code: u32 }
+variant	metal2vulkan-air::error::Feature::PartialThreadgroups	PartialThreadgroups
+variant	metal2vulkan-air::error::Feature::PixelCoverageAtSampleRate	PixelCoverageAtSampleRate
+variant	metal2vulkan-air::error::Feature::PixelSamplerCompare	PixelSamplerCompare
+variant	metal2vulkan-air::error::Feature::PostDepthCoverage	PostDepthCoverage
+variant	metal2vulkan-air::error::Feature::PrimitiveId	PrimitiveId
+variant	metal2vulkan-air::error::Feature::PrivateMemory	PrivateMemory
+variant	metal2vulkan-air::error::Feature::PrivateRenderState	PrivateRenderState(PrivateRenderField)
 variant	metal2vulkan-air::error::Feature::ProgramScopeLinked	ProgramScopeLinked
 variant	metal2vulkan-air::error::Feature::ProgramScopeRead	ProgramScopeRead
 variant	metal2vulkan-air::error::Feature::ProgramScopeResource	ProgramScopeResource
 variant	metal2vulkan-air::error::Feature::ProgramScopeSharedSlot	ProgramScopeSharedSlot
+variant	metal2vulkan-air::error::Feature::PullModelInterpolation	PullModelInterpolation
+variant	metal2vulkan-air::error::Feature::PushWindow	PushWindow
+variant	metal2vulkan-air::error::Feature::QuadOperations	QuadOperations
+variant	metal2vulkan-air::error::Feature::RasterOrderGroups	RasterOrderGroups
+variant	metal2vulkan-air::error::Feature::RasterSampleCount	RasterSampleCount
+variant	metal2vulkan-air::error::Feature::RasterizationRateMap	RasterizationRateMap
 variant	metal2vulkan-air::error::Feature::RayTracing	RayTracing
 variant	metal2vulkan-air::error::Feature::Recursion	Recursion
+variant	metal2vulkan-air::error::Feature::Reflection	Reflection
+variant	metal2vulkan-air::error::Feature::SampleRateShading	SampleRateShading
+variant	metal2vulkan-air::error::Feature::SamplerAddressMode	SamplerAddressMode
+variant	metal2vulkan-air::error::Feature::SamplerAnisotropy	SamplerAnisotropy
+variant	metal2vulkan-air::error::Feature::SamplerBicubicFilter	SamplerBicubicFilter
+variant	metal2vulkan-air::error::Feature::SamplerCompare	SamplerCompare
+variant	metal2vulkan-air::error::Feature::SamplerLodBias	SamplerLodBias
+variant	metal2vulkan-air::error::Feature::SimdWidth	SimdWidth
+variant	metal2vulkan-air::error::Feature::SimdgroupMatrix	SimdgroupMatrix
+variant	metal2vulkan-air::error::Feature::SimdgroupMatrix16x16x16	SimdgroupMatrix16x16x16
 variant	metal2vulkan-air::error::Feature::Stage	Stage(u8)
+variant	metal2vulkan-air::error::Feature::StageStoresAndAtomics	StageStoresAndAtomics
 variant	metal2vulkan-air::error::Feature::StaticInitializer	StaticInitializer
+variant	metal2vulkan-air::error::Feature::StencilExport	StencilExport
+variant	metal2vulkan-air::error::Feature::StorageImageMultisample	StorageImageMultisample
+variant	metal2vulkan-air::error::Feature::StorageTextureInVertexStage	StorageTextureInVertexStage
+variant	metal2vulkan-air::error::Feature::SubgroupOperations	SubgroupOperations
 variant	metal2vulkan-air::error::Feature::SyncScope	SyncScope
 variant	metal2vulkan-air::error::Feature::Tensors	Tensors
 variant	metal2vulkan-air::error::Feature::Tessellation	Tessellation
+variant	metal2vulkan-air::error::Feature::TexelOffset	TexelOffset
+variant	metal2vulkan-air::error::Feature::ThreadgroupMemorySize	ThreadgroupMemorySize
+variant	metal2vulkan-air::error::Feature::TileShading	TileShading
+variant	metal2vulkan-air::error::Feature::TriangleFillLines	TriangleFillLines
+variant	metal2vulkan-air::error::Feature::TriangleFillPoints	TriangleFillPoints
+variant	metal2vulkan-air::error::Feature::TwoPlaneBicubic	TwoPlaneBicubic
 variant	metal2vulkan-air::error::Feature::Type	Type { code: u32 }
 variant	metal2vulkan-air::error::Feature::UnknownIntrinsic	UnknownIntrinsic
+variant	metal2vulkan-air::error::Feature::UnmatchedVarying	UnmatchedVarying
+variant	metal2vulkan-air::error::Feature::VertexAmplification	VertexAmplification
+variant	metal2vulkan-air::error::Feature::VertexInputLayout	VertexInputLayout
+variant	metal2vulkan-air::error::Feature::VertexStepRate	VertexStepRate
+variant	metal2vulkan-air::error::Feature::VulkanVersion	VulkanVersion
+variant	metal2vulkan-air::error::Feature::WideSwitchLiteral	WideSwitchLiteral
+variant	metal2vulkan-air::error::Feature::ZeroedThreadgroupMemory	ZeroedThreadgroupMemory
 variant	metal2vulkan-air::error::GenericPointer::Aggregate	Aggregate
 variant	metal2vulkan-air::error::GenericPointer::Call	Call
 variant	metal2vulkan-air::error::GenericPointer::Integer	Integer
@@ -7969,9 +8047,28 @@ variant	metal2vulkan-air::error::LinkProblem::Ambiguous	Ambiguous
 variant	metal2vulkan-air::error::LinkProblem::DataLayout	DataLayout
 variant	metal2vulkan-air::error::LinkProblem::NotVisible	NotVisible
 variant	metal2vulkan-air::error::LinkProblem::UnresolvedConstant	UnresolvedConstant { index: u32 }
+variant	metal2vulkan-air::error::LowerFamily::Access	Access
+variant	metal2vulkan-air::error::LowerFamily::Arith	Arith
+variant	metal2vulkan-air::error::LowerFamily::Barrier	Barrier
+variant	metal2vulkan-air::error::LowerFamily::Dispatch	Dispatch
+variant	metal2vulkan-air::error::LowerFamily::Fragment	Fragment
+variant	metal2vulkan-air::error::LowerFamily::MemoryModel	MemoryModel
+variant	metal2vulkan-air::error::LowerFamily::Mesh	Mesh
+variant	metal2vulkan-air::error::LowerFamily::RayTracing	RayTracing
+variant	metal2vulkan-air::error::LowerFamily::Sampler	Sampler
+variant	metal2vulkan-air::error::LowerFamily::Simd	Simd
+variant	metal2vulkan-air::error::LowerFamily::StageIo	StageIo
+variant	metal2vulkan-air::error::LowerFamily::Tessellation	Tessellation
+variant	metal2vulkan-air::error::LowerFamily::Texture	Texture
 variant	metal2vulkan-air::error::MissingInput::DynamicLibrary	DynamicLibrary { install_name: DiagName }
 variant	metal2vulkan-air::error::MissingInput::DynamicSymbol	DynamicSymbol { symbol: DiagName }
 variant	metal2vulkan-air::error::MissingInput::LinkedFunction	LinkedFunction { symbol: DiagName }
+variant	metal2vulkan-air::error::PrivateRenderField::AlphaTest	AlphaTest
+variant	metal2vulkan-air::error::PrivateRenderField::ExplicitVisibilityGroup	ExplicitVisibilityGroup
+variant	metal2vulkan-air::error::PrivateRenderField::FragmentDepthCompareClamp	FragmentDepthCompareClamp
+variant	metal2vulkan-air::error::PrivateRenderField::LogicOperation	LogicOperation
+variant	metal2vulkan-air::error::PrivateRenderField::PointSmooth	PointSmooth
+variant	metal2vulkan-air::error::PrivateRenderField::SampleCoverage	SampleCoverage
 variant	metal2vulkan-air::error::RequestError::AmbiguousEntry	AmbiguousEntry { requested: DiagName }
 variant	metal2vulkan-air::error::RequestError::DuplicateColorOutput	DuplicateColorOutput { color: u32, index: u32 }
 variant	metal2vulkan-air::error::RequestError::DuplicateFunctionConstant	DuplicateFunctionConstant { index: u32 }

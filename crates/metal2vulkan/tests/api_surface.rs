@@ -191,7 +191,7 @@ surface! {
         enum RefusalBasis N;
         enum Capability N;
         enum Feature N;
-        enum LowerFamily N;
+        enum LowerFamily E;
         enum Cause N;
         enum AccessCause N;
         enum ArithCause N;

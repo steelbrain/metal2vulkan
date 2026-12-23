@@ -167,16 +167,16 @@ fn a_tessellation_refusal_names_its_cause() {
         u.to_string(),
         "Tessellation: UncountedPatch; needs NotImplemented"
     );
-    use crate::air::error::{Feature as Air, Unsupported as AirUnsupported};
+    use crate::air::error::Unsupported as AirUnsupported;
     let at = Location::metadata(Some(DiagName::new("k")), Some(0), None);
     let front =
-        Unsupported::from(AirUnsupported::not_implemented(Air::Tessellation).at(at.clone()));
+        Unsupported::from(AirUnsupported::not_implemented(Feature::Tessellation).at(at.clone()));
     assert_eq!(
         front,
         Unsupported::tessellation(TessellationCause::ControlPointInput).at(at)
     );
     assert_eq!(
-        Unsupported::from(AirUnsupported::not_implemented(Air::Recursion)).cause,
+        Unsupported::from(AirUnsupported::not_implemented(Feature::Recursion)).cause,
         None
     );
 }
@@ -220,12 +220,12 @@ fn error_types_are_send_and_sync() {
 /// cancellation and internal errors unchanged, so transient stays transient.
 #[test]
 fn front_end_errors_map_one_to_one() {
-    use crate::air::error::{Error as Air, Feature as AirFeature, Unsupported as AirUnsupported};
+    use crate::air::error::{Error as Air, Unsupported as AirUnsupported};
     let at = Location::module();
     let cases = [
         (
             Air::Unsupported(
-                AirUnsupported::not_implemented(AirFeature::Recursion)
+                AirUnsupported::not_implemented(Feature::Recursion)
                     .at(at.clone())
                     .naming(DiagName::new("f")),
             ),

@@ -404,11 +404,6 @@ def is_pattern(text, start, end):
     return False
 
 
-# The front end's `Feature` converted to the translator's (`error/mod.rs`): a reference there is
-# the front end's refusal.
-FRONT_END_FROM = re.compile(r"impl\s+From<\s*crate::air::error::Feature\s*>\s+for\s+Feature\s*\{")
-
-
 def callee(text, pos):
     """The function whose call's parentheses hold `pos`, innermost first, or None outside a call."""
     depth = 0
@@ -432,8 +427,8 @@ def follow(files, helpers, by_name, rel, pos, depth=0):
     feature argument it is, a helper's it is handed to, its function's, or, in a function that
     returns the feature, those its calls in the file reach.
     """
-    tree, text, spans, ctors, computed, front = files[rel]
-    if tree == "air" or any(b <= pos <= e for b, e in front):
+    tree, text, spans, ctors, computed = files[rel]
+    if tree == "air":
         return {("NotImplemented", c) for c in conditions("NotImplemented", "")}
     for b, e, kind, conds in ctors:
         if b <= pos <= e:
@@ -470,10 +465,9 @@ def scan(rt_enums=()):
     feature_refs, ref_pos, files = defaultdict(list), defaultdict(list), {}
     for tree, rel, text in source_files():
         spans = fn_spans(text)
-        # For `follow`: each construction, those of a computed feature, the front end's `From`.
+        # For `follow`: each construction, and those of a computed feature.
         ctors, computed = [], []
-        front = [(m.end() - 1, close_of(text, m.end() - 1, "{", "}")) for m in FRONT_END_FROM.finditer(text)]
-        files[rel] = (tree, text, spans, ctors, computed, front)
+        files[rel] = (tree, text, spans, ctors, computed)
 
         def site(pos):
             """A construction site: its file, its line, and the function that builds the refusal.
@@ -557,7 +551,7 @@ def scan(rt_enums=()):
                 rows[(section, m.group(1))]["sites"].append(site(m.start()))
     # A helper: a function that builds a refusal of a computed feature, by file and by name.
     helpers, by_name = defaultdict(set), defaultdict(set)
-    for rel, (_, _, spans, _, computed, _) in files.items():
+    for rel, (_, _, spans, _, computed) in files.items():
         for pos, kind, conds in computed:
             enc = enclosing(spans, pos)
             if enc:
@@ -759,9 +753,7 @@ def build(rt_enums):
     rows, feature_refs, followed = scan([enum for _, enum, _ in rt_enums])
     table = kind_basis(lex(ERROR_RS.read_text()))
     reach = load_reach()
-    fdocs = OrderedDict(enum_variants(CRATES / "metal2vulkan" / "src" / "error" / "mod.rs", "Feature"))
-    for n, d in enum_variants(CRATES / "metal2vulkan-air" / "src" / "error.rs", "Feature"):
-        fdocs.setdefault(n, d)
+    fdocs = OrderedDict(enum_variants(CRATES / "metal2vulkan-air" / "src" / "error.rs", "Feature"))
     ldocs = OrderedDict(enum_variants(CRATES / "metal2vulkan-air" / "src" / "error.rs", "Limit"))
     rdocs = OrderedDict(enum_variants(CRATES / "metal2vulkan" / "src" / "bind" / "rate_map.rs", "UnpinnedCompile"))
     tdocs = OrderedDict(enum_variants(CRATES / "metal2vulkan-air" / "src" / "error.rs", "BudgetExceeded"))
