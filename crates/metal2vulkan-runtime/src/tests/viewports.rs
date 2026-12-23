@@ -124,7 +124,9 @@ mod on_device {
     /// they differ, the second `[-1, 1]` and the first `[0, 1]`, the draw is refused
     /// (`DrawKind::Viewport`), as the depth range twin folds one range for every viewport; where
     /// both are `[-1, 1]`, it draws through the twin, made once
-    /// (`Metrics::depth_range_twins`), each instance where its viewport puts it.
+    /// (`Metrics::depth_range_twins`), each instance where its viewport puts it. A draw whose make
+    /// of the twin passes the translator's deadline answers that error, and the next draw makes the
+    /// twin: an error of the host's state is not the content's for its life.
     #[test]
     fn every_device_draws_a_function_that_selects_its_viewport_through_one_depth_range_alone() {
         let Some(library) = library(&engine_dir().join("rt6_viewports.ll")) else {
@@ -181,6 +183,11 @@ mod on_device {
                 }
             }
             draw(encoder.set_viewports(&[past(columns(0, half)), past(columns(half, half))]));
+            crate::pipeline::EXPIRED.set(true);
+            match encoder.draw_primitives(PrimitiveType::Triangle, 0, 3, 3, 0) {
+                Err(Error::Translation { error, .. }) if crate::pipeline::passes(&error) => {}
+                other => panic!("{name}: a twin made past the deadline: {other:?}"),
+            }
             draw(encoder.draw_primitives(PrimitiveType::Triangle, 0, 3, 3, 0));
             encoder.end_encoding();
             run(name, &command_buffer);

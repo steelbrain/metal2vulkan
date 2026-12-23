@@ -75,7 +75,7 @@ use ash::vk;
 use metal2vulkan::cache::Hash256;
 use metal2vulkan::device::KERNEL_BUFFER_BINDINGS;
 use metal2vulkan::error::{
-    Cause, Error as TranslationError, Feature, PartialThreadgroupsCause, Unsupported,
+    Cause, Error as TranslationError, Feature, PartialThreadgroupsCause, Retry, Unsupported,
 };
 use metal2vulkan::library::{CompiledFunction, FunctionCompileKey};
 use metal2vulkan::metal::{BindingAccess, BindingType, TextureType, TextureUsage};
@@ -447,10 +447,35 @@ pub(crate) enum Need<'a> {
 /// A variant lowered at its first need rather than at its content's make
 /// ([`Compiled::emulated_partial`]): the inputs it is lowered under, from the descriptor of the
 /// state that needs it first, so the content holds no descriptor of its own, and its lowering,
-/// made once. A caller that finds another thread making it waits for that one.
+/// made once. A caller that finds another thread making it waits for that one. A make that ended
+/// by a passing error ([`passes`]) keeps nothing: the next need makes it again.
 struct Lazy {
     inputs: LoweringInputs,
+    /// Held while a thread makes the lowering.
+    making: Mutex<()>,
     lowered: OnceLock<Lowered>,
+}
+
+/// Whether `error` is the host's state at the call and not the translator's answer to the input
+/// (its deadline, a cancel, an allocation the host refused): of such a one nothing is kept, so the
+/// next need asks the translator again.
+pub(crate) fn passes(error: &TranslationError) -> bool {
+    error.retry() == Retry::Later
+}
+
+/// The budget of a content's further form or variant ([`Budget::standard`]).
+pub(crate) fn need_budget() -> Budget {
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    if EXPIRED.replace(false) {
+        return Budget::with_deadline(Some(std::time::Instant::now()));
+    }
+    Budget::standard()
+}
+
+#[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+thread_local! {
+    /// Whether the next [`need_budget`] on this thread is past its deadline already, for a test.
+    pub(crate) static EXPIRED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
 /// What the lowering of a kernel's variant gave at its state's make: its emulated-SIMD-group
@@ -1647,6 +1672,7 @@ impl Compiled {
         compiled.emulated_partial = (source.filter(|_| whole_groups)).map(|(_, plain)| {
             Box::new(Lazy {
                 inputs: plain.kernel_variant(KernelVariant::EmulatedPartialThreadgroups),
+                making: Mutex::new(()),
                 lowered: OnceLock::new(),
             })
         });
@@ -1829,7 +1855,7 @@ fn link_variant(
     found: Found,
 ) -> Result<(CompiledFunction, ComputePipeline), Lowered> {
     let translator = &core.translator;
-    let budget = Budget::standard();
+    let budget = need_budget();
     let compiled = match found {
         Found::Lowered(compiled) => compiled,
         Found::Refused(why) => return Err(Lowered::Refused(why)),
@@ -3219,7 +3245,8 @@ impl Compiled {
 
     /// The module of [`Compiled::emulated_partial`], lowered now where no caller made it before
     /// (counted as [`Metrics::translations_at_encode`](crate::Metrics) where `need` is a
-    /// dispatch's): once, a caller that finds another thread making it waiting for that one. Its
+    /// dispatch's): once, a caller that finds another thread making it waiting for that one; but a
+    /// make that ended by a passing error ([`passes`]) is made again at the next need. Its
     /// lowering is the translator's bounded one, as at a state's make, kept in the cache directory
     /// as every variant is.
     ///
@@ -3250,22 +3277,32 @@ impl Compiled {
         else {
             return Err(refused(VariantRefusal::Translator));
         };
-        let lowered = lazy.lowered.get_or_init(|| {
-            let began = host_time();
-            let lowered = lower_variant(
-                &self.core,
-                descriptor,
-                function,
-                &lazy.inputs,
-                Found::Unlowered,
-                &self.whole.interface,
-            );
-            if dispatch {
-                (self.core.counters).translation_at_encode(host_time().saturating_sub(began));
+        let _making = lock(&lazy.making);
+        // Another thread may have made it while this one waited.
+        if let Some(lowered) = lazy.lowered.get() {
+            return lowered.kernel(refused).map(Some);
+        }
+        let began = host_time();
+        let lowered = lower_variant(
+            &self.core,
+            descriptor,
+            function,
+            &lazy.inputs,
+            Found::Unlowered,
+            &self.whole.interface,
+        );
+        if dispatch {
+            (self.core.counters).translation_at_encode(host_time().saturating_sub(began));
+        }
+        if let Lowered::Translation(error) = &lowered {
+            if passes(error) {
+                return Err(Error::translation(error.clone()));
             }
-            lowered
-        });
-        lowered.kernel(refused).map(Some)
+        }
+        lazy.lowered
+            .get_or_init(|| lowered)
+            .kernel(refused)
+            .map(Some)
     }
 
     /// The module of the content's `which` variant, lowered with the state.

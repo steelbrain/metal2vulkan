@@ -2161,8 +2161,10 @@ attributes #1 = { convergent nounwind willreturn }
     /// which the state's make does not lower: `k24_s32`'s first dispatch lowers it, counted in
     /// `Metrics::translations_at_encode`, and its second lowers nothing more;
     /// `k8_s48`'s `prepare_dispatch` of the dispatches' shape, as a consumer's pre-pass calls it,
-    /// lowers it, so its dispatches count none. Elsewhere the variant emulates its SIMD groups
-    /// already and runs the grid itself, and nothing is lowered at a dispatch. Every thread of a whole SIMD group has the CPU's words (a partial SIMD group's
+    /// lowers it, so its dispatches count none, though the lowering of a first call of it passed
+    /// the translator's deadline: the variant holds nothing of that error. Elsewhere the variant
+    /// emulates its SIMD groups already and runs the grid itself, and nothing is lowered at a
+    /// dispatch. Every thread of a whole SIMD group has the CPU's words (a partial SIMD group's
     /// shuffles read lanes past it, which Metal does not promise, MSL 4.1 section 6.10.2), and
     /// every word past the grid keeps its fill. The state answers the `allocatedSize` it answered
     /// before the dispatches. Prints whether the variant runs only whole SIMD groups.
@@ -2195,11 +2197,12 @@ attributes #1 = { convergent nounwind willreturn }
             };
             let input = wps_input(THREADS * k as u32);
             each_device(label, |name, _, device| {
-                let state = state(name, &device, &descriptor);
-                let partial = (state.inner.compiled.variant_kernel(Which::Partial, |_| {
+                let refused = |_: crate::pipeline::VariantRefusal| -> Error {
                     panic!("{name}: the partial-threadgroups variant is refused")
-                }))
-                .unwrap_or_else(|error| panic!("{name}: {error}"));
+                };
+                let state = state(name, &device, &descriptor);
+                let partial = (state.inner.compiled.variant_kernel(Which::Partial, refused))
+                    .unwrap_or_else(|error| panic!("{name}: {error}"));
                 let whole_only = !partial.interface.multiples.is_empty();
                 let count = SPAN as usize * k;
                 let mut buffers = Buffers::new(&device, 8 * count as u64 + (1 << 16));
@@ -2211,8 +2214,14 @@ attributes #1 = { convergent nounwind willreturn }
                 let size = state.allocated_size();
                 if prepare {
                     let shape = Dispatch::Threads([THREADS, 1, 1]);
-                    (state.prepare_dispatch(shape, [PARTIAL_SIZE, 1, 1], &[], [1, 1]))
-                        .unwrap_or_else(|error| panic!("{name}: prepared: {error}"));
+                    let prepared =
+                        || state.prepare_dispatch(shape, [PARTIAL_SIZE, 1, 1], &[], [1, 1]);
+                    // The first call's lowering of the variant is past the deadline, which a
+                    // pre-pass does not hear of; the second lowers it.
+                    crate::pipeline::EXPIRED.set(whole_only);
+                    prepared().unwrap_or_else(|error| panic!("{name}: a late one: {error}"));
+                    assert!(!crate::pipeline::EXPIRED.get(), "{name}: the late lowering");
+                    prepared().unwrap_or_else(|error| panic!("{name}: prepared: {error}"));
                 }
                 for _ in 0..2 {
                     dispatch_ragged(name, &device, &state, (&source, &out), THREADS);

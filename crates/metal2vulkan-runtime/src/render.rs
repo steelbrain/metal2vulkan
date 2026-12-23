@@ -114,9 +114,9 @@ use crate::hazard::Access;
 use crate::kernel_map::{Aliases, Chroma, KernelKey, Kinds, Memo};
 use crate::pass::Pass;
 use crate::pipeline::{
-    access, created_through_cache, extended_slot, loaded, lower, made_through_cache,
-    number_samplers, of_the_device, reads_input_attachments, reads_second_planes, slot_usage,
-    texture_access, translating, FieldValue, Numbered, WordsRun,
+    access, created_through_cache, extended_slot, loaded, lower, made_through_cache, need_budget,
+    number_samplers, of_the_device, passes, reads_input_attachments, reads_second_planes,
+    slot_usage, texture_access, translating, FieldValue, Numbered, WordsRun,
 };
 use crate::reaper::{Free, Job};
 use crate::ring::CHUNK;
@@ -3150,7 +3150,9 @@ impl RenderCompiled {
     /// Err: as [`new_render_pipeline_state`](crate::Device::new_render_pipeline_state); the
     /// translator's refusal ([`Error::Translation`]) where the function's clip distances and the
     /// fold's two pass the device's `maxClipDistances` or `maxCombinedClipAndCullDistances`, kept
-    /// with the content, so a later draw answers it again with no lowering.
+    /// with the content, so a later draw answers it again with no lowering. An error that passes
+    /// (`pipeline::passes`: the translator's deadline, an allocation the host refused) is not
+    /// kept: the next draw makes the twin.
     fn twin(
         &self,
         descriptor: &RenderPipelineDescriptor,
@@ -3166,7 +3168,7 @@ impl RenderCompiled {
         let core = &self.core;
         let began = host_time();
         let made = (|| {
-            let budget = Budget::standard();
+            let budget = need_budget();
             let lower =
                 |inputs| lowered_content(core, descriptor, &self.content, (fold, inputs), &budget);
             let (lowered, _) = lower(true)?;
@@ -3186,7 +3188,7 @@ impl RenderCompiled {
         let nanos = host_time().saturating_sub(began);
         core.counters.render_content_made(nanos);
         (core.counters).translation_at_encode(nanos);
-        // The translator's refusal is kept; any other error, the device's, is not.
+        // The translator's refusal is kept; one that passes, and the device's errors, are not.
         let made = match made {
             Ok(made) => {
                 if fold.depth() {
@@ -3200,7 +3202,7 @@ impl RenderCompiled {
                 }
                 Ok(Arc::new(made))
             }
-            Err(Error::Translation { error, .. }) => Err(error),
+            Err(Error::Translation { error, .. }) if !passes(&error) => Err(error),
             Err(error) => return Err(error),
         };
         // A twin another thread made first stands, and this one is dropped.
