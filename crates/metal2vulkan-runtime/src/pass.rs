@@ -1207,6 +1207,19 @@ impl Pass {
             .chain(stencil)
     }
 
+    /// The attachments whose barriers move the pass's images, each image's level and layers once:
+    /// [`targets`](Self::targets), but of the depth planes of one level of a 3D texture, whose
+    /// barrier names every plane of the level ([`range`]), the first alone.
+    pub(crate) fn moved_targets(&self) -> impl Iterator<Item = &Target> {
+        let same = |a: &Attachment, b: &Attachment| a.image == b.image && a.level == b.level;
+        (self.targets().enumerate())
+            .filter(move |&(at, t)| {
+                let a = &t.attachment;
+                !a.volume || !(self.targets().take(at)).any(|earlier| same(&earlier.attachment, a))
+            })
+            .map(|(_, t)| t)
+    }
+
     /// Every attachment, the stencil attachment where the depth attachment shares its image too.
     fn each_target(&self) -> impl Iterator<Item = &Target> {
         (self.colors.iter().flatten())

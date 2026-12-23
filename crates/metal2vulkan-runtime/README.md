@@ -9190,7 +9190,8 @@ cache is answered compile-required on both.
 - On a device without unified image layouts (`unifiedImageLayouts`, `VK_KHR_unified_image_layouts`;
   Floor: Image layouts), an attachment whose home layout is read-only (a texture of
   shader-read and render-target usage) is moved to the attachment layout and back by every pass that
-  renders into it, and a blit, a copy or a staging write moves each image it reads or writes to a
+  renders into it, once for a level of a 3D texture whichever number of its depth planes the pass
+  renders, and a blit, a copy or a staging write moves each image it reads or writes to a
   transfer layout and home (`Metrics::home_moves` counts those moves). Of the lab's drivers, RADV on
   the RX 550 (a GFX8 card; RADV lists the extension from GFX11) and AMD's open Linux driver (AMDVLK
   2025.Q2.1) list no such extension, and neither does ANV; those devices take that form, and the
