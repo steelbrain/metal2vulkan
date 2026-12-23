@@ -217,10 +217,6 @@ const ALLOWED: &[(&str, &str)] = &[
         "metal2vulkan/src/spv.rs",
         "HitObjectGetShaderBindingTableRecordIndexEXT = 5348,",
     ),
-    (
-        "metal2vulkan/src/spv.rs",
-        "5348 => Self::HitObjectGetShaderBindingTableRecordIndexEXT,",
-    ),
     ("metal2vulkan/src/spv.rs", "PhysicalStorageBuffer64 = 5348,"),
 ];
 

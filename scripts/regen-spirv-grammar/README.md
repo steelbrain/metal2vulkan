@@ -20,7 +20,7 @@ Names follow the grammar's, with a few changes Rust's and Clippy's naming rules 
 `variant_name` and `const_name` in `generate.py`): an opcode drops its `Op` prefix, leading digits
 move to the end (`Dim::D2`), a name of four or more capitals only is written with one capital
 (`Capability::Fmakhr`), `SpecConstantOp` is `SpecConstantOperation`, and a mask's bits are
-capitalized consts (`FPFastMathMode::NOT_NAN`). `Debug` always prints the grammar's own name.
+capitalized consts (`FPFastMathMode::NOT_NAN`). `Debug` prints the Rust name.
 
 ## Revision
 

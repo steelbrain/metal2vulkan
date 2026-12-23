@@ -71,6 +71,11 @@ pub(super) fn form(opcode: u32) -> Option<&'static Form> {
     FORMS.get(at)
 }
 
+/// The opcode whose number is `word`, if the grammar defines one.
+pub(crate) fn opcode(word: u32) -> Option<Op> {
+    form(word).map(|form| form.opcode)
+}
+
 /// Whether `opcode`'s instructions have a result type and a result.
 pub(crate) fn instruction_result_shape(opcode: Op) -> Option<(bool, bool)> {
     let form = form(opcode as u32)?;

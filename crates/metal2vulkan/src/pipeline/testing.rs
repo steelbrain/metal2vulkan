@@ -464,7 +464,7 @@ fn instructions(words: &[u32]) -> Result<Vec<(crate::spv::Op, &[u32])>, String> 
             .get(..count)
             .filter(|_| count > 0)
             .ok_or("truncated instruction")?;
-        let op = crate::spv::Op::from_u32(first & 0xffff)
+        let op = crate::spirv_binary::opcode(first & 0xffff)
             .ok_or_else(|| format!("opcode {}", first & 0xffff))?;
         insts.push((op, inst));
         at = at.get(count..).unwrap_or_default();

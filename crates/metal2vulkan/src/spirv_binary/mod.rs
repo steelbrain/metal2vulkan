@@ -8,6 +8,6 @@ mod instruction;
 mod parser;
 mod table;
 
-pub(crate) use grammar::instruction_result_shape;
+pub(crate) use grammar::{instruction_result_shape, opcode};
 pub(crate) use instruction::{Instruction, Operand};
 pub(crate) use parser::parse_bytes;

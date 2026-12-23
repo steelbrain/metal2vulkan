@@ -235,34 +235,22 @@ def cfg(test, indent=""):
 
 
 def ordered(item):
-    """The item's chosen enumerants by value: (value, Rust name, grammar name, test-only)."""
+    """The item's chosen enumerants by value: (value, Rust name, test-only)."""
     return sorted(
-        [(e[1], rust, e[0], False) for rust, e in item.every.items()]
-        + [(e[1], rust, e[0], True) for rust, e in item.test_only.items()]
+        [(e[1], rust, False) for rust, e in item.every.items()]
+        + [(e[1], rust, True) for rust, e in item.test_only.items()]
     )
 
 
 def emit_value_enum(item, out):
     rows = ordered(item)
-    renamed = any(rust != grammar for _, rust, grammar, _ in rows)
-    derive = "Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord"
-    if not renamed:
-        derive = "Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord"
     out.append(f"/// SPIR-V's `{item.name}`, by its grammar values.\n")
     out.append(cfg(item.test))
-    out.append(f"#[derive({derive})]\n#[repr(u32)]\npub enum {item.name} {{\n")
-    for value, rust, _, test in rows:
+    out.append("#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]\n")
+    out.append(f"#[repr(u32)]\npub enum {item.name} {{\n")
+    for value, rust, test in rows:
         out.append(cfg(test, "    ") + f"    {rust} = {value},\n")
     out.append("}\n\n")
-    if renamed:
-        # Debug prints the grammar's name, as a derived Debug does where the two names agree.
-        out.append(cfg(item.test))
-        out.append(f"impl std::fmt::Debug for {item.name} {{\n")
-        out.append("    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {\n")
-        out.append("        f.write_str(match self {\n")
-        for _, rust, grammar, test in rows:
-            out.append(cfg(test, "            ") + f"            Self::{rust} => {json.dumps(grammar)},\n")
-        out.append("        })\n    }\n}\n\n")
     if item.from_u32:
         out.append(cfg(item.test))
         out.append(f"impl {item.name} {{\n")
@@ -270,7 +258,7 @@ def emit_value_enum(item, out):
         out.append(cfg(item.from_u32 == "test" and not item.test, "    "))
         out.append("    pub fn from_u32(word: u32) -> Option<Self> {\n")
         out.append("        Some(match word {\n")
-        for value, rust, _, test in rows:
+        for value, rust, test in rows:
             out.append(cfg(test, "            ") + f"            {value} => Self::{rust},\n")
         out.append("            _ => return None,\n        })\n    }\n}\n\n")
 
@@ -284,7 +272,7 @@ def emit_mask(item, out):
     out.append(f"pub struct {item.name}(u32);\n\n")
     out.append(cfg(item.test))
     out.append(f"impl {item.name} {{\n")
-    for value, rust, _, test in ordered(item):
+    for value, rust, test in ordered(item):
         out.append(cfg(test, "    ") + f"    pub const {rust}: Self = Self({value:#06x});\n")
     out.append("\n    /// The mask's word.\n")
     out.append("    pub const fn bits(self) -> u32 {\n        self.0\n    }\n}\n\n")
