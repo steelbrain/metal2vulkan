@@ -187,6 +187,7 @@ pub(super) fn artifact(
         profile: [0; 32],
         kernel: Default::default(),
         reflection: None,
+        constant_data: None,
     }
 }
 

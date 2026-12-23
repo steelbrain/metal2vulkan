@@ -3558,6 +3558,9 @@ fn lower_bounded<K>(
         profile: p.fingerprint(),
         kernel,
         reflection,
+        constant_data: (plan.families.access.blob.as_ref())
+            .filter(|b| b.device)
+            .map(|b| b.bytes.clone()),
     });
     Ok((artifact, plan, kept))
 }

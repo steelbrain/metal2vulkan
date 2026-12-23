@@ -133,7 +133,7 @@ use crate::lower::select::{DescriptorCounts, FamilyPlans, Plan, SelectCx, SlotCh
 use crate::lower::strategy::FamilyStrategy;
 use crate::memory::contain::Check;
 use crate::memory::leaf::{self, Coherence, Leaf, Units};
-use crate::memory::plan::SlotPlan;
+use crate::memory::plan::{ConstantBlob, SlotPlan};
 use crate::memory::provenance::{Repr, Root};
 use crate::memory::views::{self, View};
 use crate::pipeline::facts::RuntimeFact;
@@ -799,8 +799,9 @@ pub struct AccessPlan {
     /// The push placement spills into the stage's `ArgumentTable` uniform buffer, whose descriptor
     /// `finish_slots` counted and whose fields this family reads ([`table`]).
     pub argument_table: bool,
-    /// The constant blob the function reads ([`blob`]): the artifact carries its bytes.
-    pub blob: Option<crate::memory::blob::BlobUse>,
+    /// The constant blob the function reads ([`blob`]); the artifact carries the bytes of one the
+    /// pipeline holds.
+    pub blob: Option<ConstantBlob>,
     /// Wide pointers and the slots they reach ([`dynamic`]).
     pub dynamic: dynamic::DynamicPlan,
     /// Slots a typed atomic (`u64`, or a native `f32` add) reaches: reached by device address,
@@ -941,7 +942,7 @@ pub struct Declared {
     /// The arenas.
     pub local: local::LocalDecl,
     /// The constant blob's words, when the function reads the blob.
-    pub blob: Option<crate::memory::blob::ModuleWords>,
+    pub blob: Option<crate::memory::blob::BlobWords>,
     /// The unit views of each accessed slot, by memory-plan slot index.
     pub units: Vec<views::UnitViews>,
 }

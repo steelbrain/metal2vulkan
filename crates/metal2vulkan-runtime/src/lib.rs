@@ -23,6 +23,7 @@ mod command;
 mod command_records;
 mod command_states;
 mod complete;
+mod constants;
 mod copy_out;
 mod counters;
 #[cfg(windows)]

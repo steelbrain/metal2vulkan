@@ -1,0 +1,285 @@
+//! Program-scope constant tables read at indices only the run knows.
+//!
+//! Generated functions read a `uint` table of `n` words: the kernel `look` at an index of a buffer,
+//! the vertex function `vlook` at its vertex ID and the fragment function `flook` at its position.
+//!
+//! - A table past the 16 KiB of private memory every device holds a thread
+//!   (`device::function_storage::FLOOR`), 17 KiB, 212 KiB and tables that pass it together, is the
+//!   pipeline's data in every stage (`memory::plan::ConstantBlob::device`): the artifact carries
+//!   its bytes, the function is pushed their address (`PushField::ConstantDataAddress`), keeps no
+//!   private memory and records no note, and on the CPU interpreter each element reads its value,
+//!   an index past the table's end zero. The function's other tables go with it, so no module
+//!   holds a constant larger than the floor.
+//! - At the floor nothing is pushed: the table is the module's `Private` variable, or where it is
+//!   read through another type the module's words.
+//!
+//! `llvm-as` assembles the functions; without it the tests skip visibly.
+
+use std::collections::BTreeMap;
+
+use crate::device::function_storage::FLOOR;
+use crate::lower::select::Plan;
+use crate::pipeline::artifact::PrecisionNote;
+use crate::pipeline::sym::{PushField, ResourceKind, ResourceSlot, Stage};
+use crate::pipeline::testing::{compile_kept, link_and_validate, profile};
+use crate::spirv::ids::TypeId;
+use crate::spirv::interp::{run, Buffer, Config, Resources};
+use crate::spirv::ir::{GlobalVar, StorageClass, Type, TypedModule};
+
+use super::engine_pointer_memory::{assemble, kernel};
+use super::identity_harness::{bind, with_constants};
+
+const PROFILES: [&str; 3] = ["runtime-floor", "lavapipe", "amd-780m-radv"];
+
+/// Word `i` of the tables.
+fn element(i: u32) -> u32 {
+    i.wrapping_mul(2_654_435_761) >> 3
+}
+
+/// The table `@name` of words `from .. from + n`.
+fn table(name: &str, from: u32, n: u32) -> String {
+    let words: Vec<String> = (from..from + n)
+        .map(|i| format!("i32 {}", element(i)))
+        .collect();
+    format!(
+        "@{name} = internal addrspace(2) constant [{n} x i32] [{}], align 4\n",
+        words.join(", ")
+    )
+}
+
+/// The kernel `look` over the table of `n` words: `b0[t] = table[b1[t]]`.
+fn look(n: u32) -> Option<Vec<u8>> {
+    let body = format!(
+        "  %g = zext i32 %t to i64
+  %ip = getelementptr inbounds i32, ptr addrspace(1) %b1, i64 %g
+  %i = load i32, ptr addrspace(1) %ip, align 4
+  %q = getelementptr inbounds [{n} x i32], ptr addrspace(2) @table, i32 0, i32 %i
+  %x = load i32, ptr addrspace(2) %q, align 4
+  %o = getelementptr inbounds i32, ptr addrspace(1) %b0, i64 %g
+  store i32 %x, ptr addrspace(1) %o, align 4
+"
+    );
+    assemble("look", &kernel("look", 2, &body, &table("table", 0, n)))
+}
+
+/// The vertex function `vlook` and the fragment function `flook` over the table of `n` words.
+fn render(n: u32) -> Option<Vec<u8>> {
+    let read = format!(
+        "  %q = getelementptr inbounds [{n} x i32], ptr addrspace(2) @table, i32 0, i32 %i
+  %x = load i32, ptr addrspace(2) %q, align 4
+  %f = uitofp i32 %x to float
+  %c = insertelement <4 x float> <float 0.0, float 0.0, float 0.0, float 1.0>, float %f, i64 0
+  ret <4 x float> %c"
+    );
+    let text = format!(
+        r#"{table}
+define <4 x float> @vlook(i32 %i) {{
+{read}
+}}
+
+define <4 x float> @flook(<4 x float> %pos) {{
+  %p = extractelement <4 x float> %pos, i64 0
+  %i = fptoui float %p to i32
+{read}
+}}
+
+!air.vertex = !{{!0}}
+!air.fragment = !{{!5}}
+!0 = !{{ptr @vlook, !1, !3}}
+!1 = !{{!2}}
+!2 = !{{!"air.position", !"air.arg_type_name", !"float4", !"air.arg_name", !"position"}}
+!3 = !{{!4}}
+!4 = !{{i32 0, !"air.vertex_id", !"air.arg_type_name", !"uint", !"air.arg_name", !"i"}}
+!5 = !{{ptr @flook, !6, !8}}
+!6 = !{{!7}}
+!7 = !{{!"air.render_target", i32 0, i32 0, !"air.arg_type_name", !"float4"}}
+!8 = !{{!9}}
+!9 = !{{i32 0, !"air.position", !"air.center", !"air.no_perspective", !"air.arg_type_name", !"float4", !"air.arg_name", !"pos"}}
+"#,
+        table = table("table", 0, n)
+    );
+    assemble("render", &text)
+}
+
+/// What a kernel of `threads` threads leaves in its output `b0`, one word a thread, with `input`
+/// bound at `b1`.
+fn output(plan: &Plan, m: &TypedModule, threads: u32, input: &[u32]) -> Vec<u32> {
+    let buffer = |index: u32, bytes: Vec<u8>| Buffer {
+        slot: Some(ResourceSlot {
+            stage: Stage::Kernel,
+            kind: ResourceKind::Buffer,
+            index,
+        }),
+        address: None,
+        bytes,
+    };
+    let res = Resources {
+        buffers: vec![
+            buffer(0, vec![0xEE; 4 * threads as usize]),
+            buffer(1, input.iter().flat_map(|w| w.to_le_bytes()).collect()),
+        ],
+        spec: crate::pipeline::threadgroup_constants([threads, 1, 1])
+            .into_iter()
+            .collect(),
+        ..Resources::default()
+    };
+    let res = with_constants(plan, bind(m, res, &BTreeMap::new()));
+    let left = run(m, &Config::default(), res).expect("run");
+    (left.buffers[0].as_chunks::<4>().0.iter())
+        .map(|w| u32::from_le_bytes(*w))
+        .collect()
+}
+
+/// Whether `plan` pushes the constant data's address.
+fn pushed(plan: &Plan) -> bool {
+    (plan.push.fields.iter()).any(|f| f.field == PushField::ConstantDataAddress)
+}
+
+/// The bytes of the constants `m` holds itself: its `Private` variables with an initializer.
+fn held(m: &TypedModule) -> u64 {
+    fn bytes(m: &TypedModule, ty: TypeId) -> u64 {
+        match m.types().get(ty).expect("a type") {
+            Type::Bool => 1,
+            Type::Int { width, .. } | Type::Float { width } => u64::from(*width) / 8,
+            Type::Vector { elem, len } => bytes(m, *elem) * u64::from(*len),
+            Type::Array { elem, len, .. } => {
+                let len = m.consts().array_len(*len, m.types()).expect("a length");
+                bytes(m, *elem) * u64::from(len.expect("a constant length"))
+            }
+            Type::Struct { members, .. } => members.iter().map(|t| bytes(m, *t)).sum(),
+            other => panic!("a constant of {other:?}"),
+        }
+    }
+    let constants = |g: &&GlobalVar| g.class == StorageClass::Private && g.init.is_some();
+    (m.globals().iter().filter(constants))
+        .map(|g| bytes(m, g.pointee))
+        .sum()
+}
+
+/// A table past the floor compiles in every stage, 17, 32 and 212 KiB of it, with no note, and no
+/// module holds it: a driver would store each of its elements in every pipeline it makes.
+#[test]
+fn a_table_past_the_floor_compiles_in_every_stage() {
+    for n in [4352, 8192, 54272] {
+        let (Some(kernels), Some(stages)) = (look(n), render(n)) else {
+            return;
+        };
+        assert!(u64::from(n) * 4 > FLOOR);
+        for stem in PROFILES {
+            let p = profile(stem).expect("profile");
+            for (bc, entry) in [(&kernels, "look"), (&stages, "vlook"), (&stages, "flook")] {
+                let what = format!("{stem} {entry}: {n} words");
+                let (a, _, m) =
+                    compile_kept(bc, entry, &p).unwrap_or_else(|e| panic!("{what}: {e}"));
+                link_and_validate(&a, &p).unwrap_or_else(|e| panic!("{what}: L3: {e}"));
+                assert_eq!(a.interface.private_bytes, 0, "{what}");
+                assert_eq!(held(&m), 0, "{what}: the module holds a table");
+                let note = PrecisionNote::FunctionStorageAssumed;
+                assert!(!a.precision.contains(&note), "{what}: {:?}", a.precision);
+            }
+        }
+    }
+}
+
+/// The table's bytes are the artifact's, the function is pushed their address, and each element
+/// reads its value: the first, the last, and zero past the end.
+#[test]
+fn a_table_past_the_floor_reads_its_elements_at_the_pushed_address() {
+    let n = 4352;
+    let Some(bc) = look(n) else {
+        return;
+    };
+    let at = [0, 1, 255, 4095, 4096, n - 1, n, n + 1, 1 << 20, 7];
+    let want: Vec<u32> = (at.iter())
+        .map(|&i| if i < n { element(i) } else { 0 })
+        .collect();
+    let bytes: Vec<u8> = (0..n).flat_map(|i| element(i).to_le_bytes()).collect();
+    for stem in PROFILES {
+        let p = profile(stem).expect("profile");
+        let (a, plan, m) = compile_kept(&bc, "look", &p).unwrap_or_else(|e| panic!("{stem}: {e}"));
+        assert!(pushed(&plan), "{stem}");
+        assert_eq!(a.constant_data.as_deref(), Some(&bytes[..]), "{stem}");
+        assert_eq!(output(&plan, &m, at.len() as u32, &at), want, "{stem}");
+    }
+}
+
+/// At the floor nothing changes: a table of 16 KiB is the module's variable, and read as bytes the
+/// module's words, both counted as the thread's.
+#[test]
+fn a_table_at_the_floor_is_the_modules() {
+    let n = 4096;
+    let bytes = "  %q = getelementptr inbounds i8, ptr addrspace(2) @table, i32 %t
+  %b = load i8, ptr addrspace(2) %q, align 1
+  %x = zext i8 %b to i32
+  %o = getelementptr inbounds i32, ptr addrspace(1) %b0, i32 %t
+  store i32 %x, ptr addrspace(1) %o, align 4
+";
+    let decls = table("table", 0, n);
+    let (Some(words), Some(bytes)) = (
+        look(n),
+        assemble("bytes", &kernel("bytes", 1, bytes, &decls)),
+    ) else {
+        return;
+    };
+    for stem in PROFILES {
+        let p = profile(stem).expect("profile");
+        for (bc, entry, blob) in [(&words, "look", false), (&bytes, "bytes", true)] {
+            let (a, plan, m) =
+                compile_kept(bc, entry, &p).unwrap_or_else(|e| panic!("{stem} {entry}: {e}"));
+            assert!(!pushed(&plan), "{stem} {entry}");
+            assert_eq!(held(&m), FLOOR, "{stem} {entry}");
+            assert_eq!(a.constant_data, None, "{stem} {entry}");
+            assert_eq!(plan.private_bytes, FLOOR, "{stem} {entry}");
+            let module = plan.families.access.blob.as_ref().map(|b| b.device);
+            assert_eq!(module, blob.then_some(false), "{stem} {entry}");
+        }
+    }
+}
+
+/// Two tables that pass the floor only together are both the pipeline's data, each at its place,
+/// with a third the function reads at one constant index.
+#[test]
+fn tables_that_pass_the_floor_together_are_one_block() {
+    let n = 2100;
+    let body = format!(
+        "  %u = getelementptr inbounds [{n} x i32], ptr addrspace(2) @one, i32 0, i32 %t
+  %x = load i32, ptr addrspace(2) %u, align 4
+  %l = sub i32 {last}, %t
+  %v = getelementptr inbounds [{n} x i32], ptr addrspace(2) @two, i32 0, i32 %l
+  %y = load i32, ptr addrspace(2) %v, align 4
+  %w = getelementptr inbounds [4 x i32], ptr addrspace(2) @few, i32 0, i32 2
+  %z = load volatile i32, ptr addrspace(2) %w, align 4
+  %s = add i32 %x, %y
+  %r = add i32 %s, %z
+  %o = getelementptr inbounds i32, ptr addrspace(1) %b0, i32 %t
+  store i32 %r, ptr addrspace(1) %o, align 4
+",
+        last = n - 1
+    );
+    let decls = [
+        table("one", 0, n),
+        table("two", n, n),
+        table("few", 9000, 4),
+    ]
+    .concat();
+    let Some(bc) = assemble("pair", &kernel("pair", 1, &body, &decls)) else {
+        return;
+    };
+    let threads = 8;
+    let want: Vec<u32> = (0..threads)
+        .map(|t| {
+            element(t)
+                .wrapping_add(element(2 * n - 1 - t))
+                .wrapping_add(element(9002))
+        })
+        .collect();
+    for stem in PROFILES {
+        let p = profile(stem).expect("profile");
+        let (a, plan, m) = compile_kept(&bc, "pair", &p).unwrap_or_else(|e| panic!("{stem}: {e}"));
+        link_and_validate(&a, &p).unwrap_or_else(|e| panic!("{stem}: L3: {e}"));
+        let data = a.constant_data.as_ref().map(|d| d.len());
+        assert_eq!(data, Some(2 * n as usize * 4 + 16), "{stem}");
+        assert_eq!(held(&m), 0, "{stem}: the module holds a table");
+        assert_eq!(output(&plan, &m, threads, &[0]), want, "{stem}");
+    }
+}

@@ -125,9 +125,7 @@
 //!   `ushort3` constant read as `half3`, as `as_type` folds into the load, and a word table read
 //!   as 2-byte units at offsets only the run knows) holds the constant blob as the module's own
 //!   `Private` words: no descriptor, no blob in the artifact, the words counted in its private
-//!   bytes, and on the CPU interpreter each value read, and zero for a read past the words. A blob
-//!   past `memory::blob::MODULE_BYTES`
-//!   (`blob_past`, generated) is refused as `Unsupported{IdentityDomains}` naming its size.
+//!   bytes, and on the CPU interpreter each value read, and zero for a read past the words.
 //!
 //! `llvm-as` assembles the kernels; without it the tests skip visibly.
 
@@ -4710,48 +4708,6 @@ fn the_constant_blob_is_the_modules_words_under_the_identity_domains() {
         };
         let got = run(&module, &Config::default(), res).unwrap_or_else(|e| panic!("{stem}: {e}"));
         assert_eq!(got.buffers[0], want, "{stem}: out");
-    }
-}
-
-/// Under the identity domains a constant blob past `memory::blob::MODULE_BYTES` is refused as
-/// `Unsupported{IdentityDomains}`, not implemented, naming the constant data's size.
-#[test]
-fn a_constant_blob_past_the_modules_bound_is_refused_naming_its_size() {
-    use super::engine_pointer_memory::{assemble, kernel};
-    let decls = "@big = internal addrspace(2) constant [16400 x i32] zeroinitializer, align 4\n";
-    let body = "  %p = getelementptr i8, ptr addrspace(2) @big, i32 6
-  %v = load i16, ptr addrspace(2) %p, align 2
-  %vz = zext i16 %v to i32
-  store i32 %vz, ptr addrspace(1) %b0, align 4
-";
-    let name = "blob_past";
-    let Some(bc) = assemble(name, &kernel(name, 1, body, decls)) else {
-        return;
-    };
-    let bytes = 16400 * 4;
-    assert!(bytes > crate::memory::blob::MODULE_BYTES);
-    for stem in PROFILES {
-        let p = profile(stem).unwrap_or_else(|e| panic!("{e}"));
-        let e = match compile(&bc, name, &p) {
-            Err(e) => e,
-            Ok(_) => panic!("{stem}: compiled"),
-        };
-        let text = e.to_string();
-        let words = format!("constant data of {bytes} bytes read through memory");
-        assert!(text.contains(&words), "{stem}: {text}");
-        let Error::Unsupported(u) = e else {
-            panic!("{stem}: {text}");
-        };
-        assert_eq!(
-            (u.feature, u.needs),
-            (Feature::IdentityDomains, Needs::NotImplemented),
-            "{stem}"
-        );
-        assert_eq!(
-            u.cause,
-            Some(Cause::Identity(IdentityCause::ConstantBlob)),
-            "{stem}"
-        );
     }
 }
 

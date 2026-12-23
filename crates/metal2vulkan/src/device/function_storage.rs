@@ -1,10 +1,10 @@
 //! The Function storage a thread holds correctly: [`ProfileFields::function_storage`].
 //!
 //! A thread's private memory, its `alloca`s (a recursion's call stack among them) and the constants
-//! it holds as `Private` variables, is storage a driver backs with scratch memory. No Vulkan
-//! property states how much of it a thread holds, and past it a driver can answer wrongly or hang
-//! with no error: measured, the Radeon 780M and the RX 7900 XTX under RADV over 4096 threads at
-//! 128 KiB a thread, the Iris Xe under ANV at 48 KiB, the RTX 5080 at 48 KiB and the RTX 3090 at
+//! its module holds as `Private` variables, is storage a driver backs with scratch memory. No
+//! Vulkan property states how much of it a thread holds, and past it a driver can answer wrongly or
+//! hang with no error: measured, the Radeon 780M and the RX 7900 XTX under RADV over 4096 threads
+//! at 128 KiB a thread, the Iris Xe under ANV at 48 KiB, the RTX 5080 at 48 KiB and the RTX 3090 at
 //! 192 KiB (both Xid 109).
 //!
 //! Every device holds [`FLOOR`], 16 KiB a thread: half the least any measured device held
@@ -16,10 +16,12 @@
 //! RTX 3090 at 192 KiB hung when probed. A kernel without a call stack past the floor keeps the
 //! private memory a run-time index reaches in device memory the runtime owns, one slot a thread
 //! (`memory::plan::ArenaLayout::device`, `RuntimeFact::PrivateArena`), and what is left is held
-//! to the floor. An object or a mesh function past the floor is refused, as are a kernel with a
-//! call stack past it, a tile function past it, and a vertex or fragment function past [`METAL`]:
-//! typed (`Unsupported{PrivateMemory}`, or `Unsupported{Recursion}` for a stage with a call stack,
-//! needing `VkLimit::FunctionStorageBytesPerThread`).
+//! to the floor. A function's constants that pass the floor together are the pipeline's data in
+//! every stage, read at a pushed address (`memory::plan::ConstantBlob::device`), and no private
+//! memory. An object or a mesh function past the floor is refused, as are a kernel
+//! with a call stack past it, a tile function past it, and a vertex or fragment function past
+//! [`METAL`]: typed (`Unsupported{PrivateMemory}`, or `Unsupported{Recursion}` for a stage with a
+//! call stack, needing `VkLimit::FunctionStorageBytesPerThread`).
 //!
 //! [`ProfileFields::function_storage`]: crate::device::profile::ProfileFields::function_storage
 

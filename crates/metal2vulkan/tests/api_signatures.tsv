@@ -2967,6 +2967,7 @@ field	metal2vulkan::pipeline::StageInputDescriptor.layouts	pub layouts: BTreeMap
 field	metal2vulkan::pipeline::StageInputLayoutDescriptor.step_function	pub step_function: metal::StepFunction
 field	metal2vulkan::pipeline::StageInputLayoutDescriptor.step_rate	pub step_rate: u32
 field	metal2vulkan::pipeline::StageInputLayoutDescriptor.stride	pub stride: Option<u32>
+field	metal2vulkan::pipeline::StageModule.constant_data	pub constant_data: Option<Arc<[u8]>>
 field	metal2vulkan::pipeline::StageModule.entry_point	pub entry_point: String
 field	metal2vulkan::pipeline::StageModule.in_place_colors	pub in_place_colors: Vec<u32>
 field	metal2vulkan::pipeline::StageModule.in_place_textures	pub in_place_textures: Vec<u32>
@@ -10057,7 +10058,6 @@ variant	metal2vulkan::error::GenericPointer::Call	Call
 variant	metal2vulkan::error::GenericPointer::Integer	Integer
 variant	metal2vulkan::error::GenericPointer::Memory	Memory
 variant	metal2vulkan::error::GenericPointer::TwoSpaces	TwoSpaces
-variant	metal2vulkan::error::IdentityCause::ConstantBlob	ConstantBlob
 variant	metal2vulkan::error::IdentityCause::Descriptor	Descriptor
 variant	metal2vulkan::error::IdentityCause::EncoderValue	EncoderValue
 variant	metal2vulkan::error::IdentityCause::HeapResource	HeapResource
@@ -10439,6 +10439,7 @@ variant	metal2vulkan::pipeline::PrecisionNote::ViewBaseTexelOffset	ViewBaseTexel
 variant	metal2vulkan::pipeline::PushField::AlphaTestReference	AlphaTestReference
 variant	metal2vulkan::pipeline::PushField::ArgumentTableAddress	ArgumentTableAddress
 variant	metal2vulkan::pipeline::PushField::BicubicTexels	BicubicTexels(SlotRef)
+variant	metal2vulkan::pipeline::PushField::ConstantDataAddress	ConstantDataAddress
 variant	metal2vulkan::pipeline::PushField::ConstexprSampler	ConstexprSampler(CombinedSampler)
 variant	metal2vulkan::pipeline::PushField::ControlPointIndexAddress	ControlPointIndexAddress
 variant	metal2vulkan::pipeline::PushField::DepthRangeFold	DepthRangeFold

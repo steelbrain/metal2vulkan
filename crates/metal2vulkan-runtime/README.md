@@ -5706,6 +5706,13 @@ while the driver's exit handler waited on a lock, with every runtime thread alre
   them, and `private_arena_allocations` the takes that allocated. An indirect dispatch of such a kernel
   is `Gap::IndirectPrivateArena`: the GPU reads its counts, so the runtime can neither size its
   arena nor split it.
+- The program-scope constants of a function of any stage, where they pass 16 KiB together, are not in
+  its module: the pipeline content holds them once
+  (`StageModule::constant_data`), in memory of the parameter ring's type, written at the first
+  dispatch or draw that reads them, which the GPU reads in place at the address each dispatch and
+  draw pushes (`PushField::ConstantDataAddress`). Data of up to 64 KiB takes a chunk of the ring,
+  and longer data a block of its own; the content gives it back when it goes. A load outside the
+  data reads zero.
 - `use_heap` is `useHeap:`, for the block a heap's memory is: the command buffer keeps the block
   until it retires, as it keeps a used buffer's block, so a heap given back while the work runs
   stays valid under it. It declares no access (Metal states no retention for it; keeping is the
@@ -7090,9 +7097,6 @@ cache is answered compile-required on both.
     or sampler beyond its resource ID (F)", `F` the `RuntimeFact`): a cube's view shape,
     `ImageViewShape`, and a storage texture's numeric type that nothing in the function states,
     `StorageTextureNumericType`: no test yet;
-  - program-scope constant data past 64 KiB read through memory ("constant data of N bytes read
-    through memory"): `tests::engine_identity`'s
-    `a_constant_blob_past_the_modules_bound_is_refused_naming_its_size` asserts the text;
   - a resource bound through a descriptor ("a resource bound through a descriptor"): no test yet;
   - with no symbol, a storage texture's access without a format, not a texture buffer's, that the
     device's `shaderStorageImageReadWithoutFormat` or `shaderStorageImageWriteWithoutFormat` does

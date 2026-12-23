@@ -104,6 +104,7 @@
 //! (`crate::mesh_draw`), and only they ([`Refusal::MeshDraw`] for a draw of primitives or patches).
 
 use crate::cache::{self, Lowerings};
+use crate::constants::Constants;
 use crate::counters::{
     Counters, FirstUse, Gauge, LibraryPart, Metric, Origin, TranslatorCall, OWN,
 };
@@ -537,6 +538,8 @@ impl Addresses {
 
 /// What a draw of a content supplies, from the translator.
 pub(crate) struct Draws {
+    /// The constant data of each function whose module holds none of it, by its function's table.
+    pub(crate) constant_data: Vec<(usize, Constants)>,
     /// Each buffer slot a function uses: its function's table ([`VERTEX`], [`FRAGMENT`],
     /// [`OBJECT`] or [`MESH`]), its index and its access.
     pub(crate) buffers: Vec<(usize, u32, Access)>,
@@ -1161,7 +1164,8 @@ impl FormSets {
             && of_bare.fields.len() == own.fields.len()
             && of_bare.blocks == own.blocks
             && of_bare.own_pixel == own.own_pixel
-            && of_bare.fetched == own.fetched;
+            && of_bare.fetched == own.fetched
+            && of_bare.constant_data == own.constant_data;
         if !agree {
             return Err(draw_input(DrawInputCause::DescriptorSet));
         }
@@ -1925,6 +1929,18 @@ fn constexpr_unstated() -> Error {
     draw_input(DrawInputCause::ConstexprSampler)
 }
 
+/// The Vulkan stages a pipeline's functions are modules of, each with its function's table.
+const FUNCTIONS: [(metal2vulkan::vk::ShaderStage, usize); 5] = {
+    use metal2vulkan::vk::ShaderStage;
+    [
+        (ShaderStage::VERTEX, VERTEX),
+        (ShaderStage::TESSELLATION_EVALUATION, VERTEX),
+        (ShaderStage::FRAGMENT, FRAGMENT),
+        (ShaderStage::TASK_EXT, OBJECT),
+        (ShaderStage::MESH_EXT, MESH),
+    ]
+};
+
 /// The samplers a state of `pipeline` numbers and the constexpr samplers its functions sample
 /// through ([`RenderCompiled::numbered`]), and what a draw of it supplies.
 /// A mesh render pipeline's (`mesh`) object and mesh stages take their threadgroup facts from the
@@ -2101,6 +2117,7 @@ fn draws(
     let mut push_len = 0;
     let mut blocks = [None; TABLES];
     let mut stencil_bit = None;
+    let mut constant_data = Vec::new();
     for placement in &translated.push {
         let at = table(placement.stage)?;
         if let Some((offset, size)) = placement.push_range {
@@ -2220,6 +2237,16 @@ fn draws(
                     continue;
                 }
                 PushField::ZeroAddress => FieldValue::ZeroAddress,
+                // The function's constant data, which its module holds none of
+                // (`crate::constants`).
+                PushField::ConstantDataAddress => {
+                    let data = (pipeline.stages.iter())
+                        .filter(|stage| FUNCTIONS.contains(&(stage.stage, at)))
+                        .find_map(|stage| stage.constant_data.clone())
+                        .ok_or_else(|| draw_input(DrawInputCause::PushField))?;
+                    constant_data.push((at, Constants::new(data)));
+                    FieldValue::ConstantData
+                }
                 PushField::TessellationFactorAddress => FieldValue::TessellationFactors,
                 PushField::TessellationFactorInstanceStride => FieldValue::TessellationFactorStride,
                 PushField::TessellationFactorScale => FieldValue::TessellationFactorScale,
@@ -2364,6 +2391,7 @@ fn draws(
         || pipeline.graphics.vertex_writes_memory
         || mesh && translated.writes_memory;
     let draws = Draws {
+        constant_data,
         buffers,
         textures,
         queried,
@@ -4781,6 +4809,9 @@ impl Drop for RenderCompiled {
                 }
                 (core.reaper).give(Job::Free(Free::Pipeline(pipeline)));
             }
+        }
+        for (_, constants) in &mut self.draws.constant_data {
+            constants.release(&self.core);
         }
         // The libraries after every pipeline linked from them: the reaper frees in order
         // (Vulkan: "The application must maintain the lifetime of a pipeline library based on

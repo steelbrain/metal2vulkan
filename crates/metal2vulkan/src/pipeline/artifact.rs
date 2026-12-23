@@ -41,7 +41,7 @@ pub struct RenderPipeline {
 
 impl RenderPipeline {
     /// The bytes this pipeline keeps live: its own storage, its stages' and its dependencies',
-    /// and each stage's SPIR-V words, constant blob, entry point, specialization constants,
+    /// and each stage's SPIR-V words, constant data, entry point, specialization constants,
     /// notes and attachment lists.
     ///
     /// This is what a bounded memo of compiled pipelines weighs an entry by where the entry is
@@ -75,6 +75,7 @@ fn vector_bytes<T>(capacity: usize) -> u64 {
 fn stage_footprint(stage: &StageModule) -> u64 {
     stage.entry_point.capacity() as u64
         + vector_bytes::<u32>(stage.spirv.len())
+        + stage.constant_data.as_ref().map_or(0, |d| d.len() as u64)
         + vector_bytes::<SpecConstant>(stage.specialization.constants.capacity())
         + vector_bytes::<PrecisionNote>(stage.precision_notes.capacity())
         + vector_bytes::<u32>(
@@ -104,7 +105,7 @@ pub struct ComputePipeline {
 
 impl ComputePipeline {
     /// The bytes this pipeline keeps live: its own storage, its dependencies', and its stage's
-    /// SPIR-V words, constant blob, entry point, specialization constants, notes and attachment
+    /// SPIR-V words, constant data, entry point, specialization constants, notes and attachment
     /// lists, counted as [`RenderPipeline::footprint`] counts a render pipeline's: what a bounded
     /// memo weighs an entry by where the entry is held rather than encoded. A floor, as that is:
     /// the layout, the interface and the requirements are counted at their own sizes.
@@ -160,6 +161,12 @@ pub struct StageModule {
     /// (`StageInterface::private_bytes`): what `PrecisionNote::FunctionStorageAssumed`'s
     /// announcement names. 0 for a stage the link makes itself.
     pub private_bytes: u64,
+    /// The stage's constant data, a multiple of 16 bytes, where the module holds none of it: the
+    /// program-scope constants of a function that has more than 16 KiB of them (the private memory
+    /// every device holds a thread). The consumer keeps the bytes in memory nothing writes, for as
+    /// long as the pipeline runs, and pushes the stage their address
+    /// (`PushField::ConstantDataAddress`). `None` for a stage with no such field.
+    pub constant_data: Option<Arc<[u8]>>,
     /// What [`spirv`](Self::spirv) contains: its functions, blocks, instructions, structured
     /// constructs and loops.
     pub stats: ModuleStats,

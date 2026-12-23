@@ -884,6 +884,7 @@ codec_enum! {
         SamplePositions,
         IndirectRecords,
         IndirectLayout,
+        ConstantDataAddress,
     }
     Symbol { Binding(f0), DescriptorSet(f0), Location(f0), Component(f0), SpecId(f0) }
 }
@@ -1171,6 +1172,7 @@ codec_struct! {
     FunctionArtifact {
         key, module, interface, facts, subgroup, reconvergence, precision, strategies,
         requirements, variant_bits, profile, kernel, reflection, stats,
+        constant_data,
     }
     StageReflection { bindings, attributes }
     ReflectionBinding { name, binding_type, access, index, used, argument, kind }
@@ -1200,7 +1202,7 @@ codec_struct! {
     StageModule {
         stage, entry_point, spirv, specialization, required_subgroup_size, stage_flags,
         reconvergence, precision_notes, strategies, rounded_colors, own_pixel_textures,
-        private_bytes, stats, in_place_colors, in_place_textures,
+        private_bytes, stats, in_place_colors, in_place_textures, constant_data,
     }
     SpecializationLayout { constants }
     SpecConstant { id, key, size, default }

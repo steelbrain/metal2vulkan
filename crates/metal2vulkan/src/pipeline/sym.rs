@@ -611,6 +611,10 @@ pub enum PushField {
     /// dispatch that may run beside it reaches those slots. Nothing is zeroed: the arena's bytes
     /// are undefined until the thread writes them, as Metal's private memory is.
     PrivateArenaAddress,
+    /// The device address (`u64`, a multiple of 16) of the stage's constant data
+    /// (`StageModule::constant_data`), which the consumer keeps, unwritten, in memory of the
+    /// pipeline's own for as long as the pipeline runs.
+    ConstantDataAddress,
     // The check's fields come last in the order: what every access reads is placed ahead of what
     // only a checked access reads, so where a function's fields spill into its parameter block
     // they are the first to go.

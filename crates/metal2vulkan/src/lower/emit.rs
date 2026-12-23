@@ -92,6 +92,18 @@ pub struct Declared {
     pub modes: Vec<ExecMode>,
 }
 
+/// The words of memory at a device address: a runtime array of `u32`.
+fn device_words(fb: &mut FunctionBuilder<'_>) -> BResult<TypeId> {
+    let elem = fb.module().ty(Type::Int {
+        width: 32,
+        signed: false,
+    })?;
+    fb.module().ty(Type::RuntimeArray {
+        elem,
+        stride: Some(4),
+    })
+}
+
 /// Declare the plan's module-scope objects: the access family's views, the push block, then
 /// every other family's objects.
 fn declare(mb: &mut ModuleBuilder, plan: &Plan) -> BResult<Declared> {
@@ -242,6 +254,9 @@ enum Invariant {
     /// A kernel's slot of the runtime's private arena, placed as a pointer to its words
     /// ([`EmitCx::arena_slot`]), in the function's first block.
     ArenaSlot,
+    /// The pipeline's constant data, placed as a pointer to its words
+    /// ([`EmitCx::constant_data`]), in the function's first block.
+    ConstantData,
     /// A checked slot's `PushField::SlotBounds` split ([`EmitCx::slot_bounds`]): its buffer's
     /// bytes before the bind offset (`false`) or its length (`true`).
     Bounds(SlotRef, bool),
@@ -467,17 +482,27 @@ impl<'a> EmitCx<'a> {
         let v = fb.in_entry_block(|fb| {
             let arena = self.push_field(fb, PushField::PrivateArenaAddress)?;
             let slot = kernel.arena_slot(fb, arena, slot_bytes)?;
-            let u32_ = fb.module().ty(Type::Int {
-                width: 32,
-                signed: false,
-            })?;
-            let words = fb.module().ty(Type::RuntimeArray {
-                elem: u32_,
-                stride: Some(4),
-            })?;
+            let words = device_words(fb)?;
             fb.device_place(slot, words)
         })?;
         self.remember_at_entry(fb, Invariant::ArenaSlot, v);
+        Ok(v)
+    }
+
+    /// The constant data the pipeline holds (`memory::blob`), placed: a `PhysicalStorageBuffer`
+    /// pointer to its words, a runtime array of `u32` nothing writes, at the pushed
+    /// `PushField::ConstantDataAddress`. Made once in the function's first block, as
+    /// [`arena_slot`](Self::arena_slot) is.
+    pub(crate) fn constant_data(&mut self, fb: &mut FunctionBuilder<'_>) -> BResult<SValue> {
+        if let Some(v) = self.recall(fb, Invariant::ConstantData) {
+            return Ok(v);
+        }
+        let v = fb.in_entry_block(|fb| {
+            let address = self.push_field(fb, PushField::ConstantDataAddress)?;
+            let words = device_words(fb)?;
+            fb.device_place_read_only(address, words)
+        })?;
+        self.remember_at_entry(fb, Invariant::ConstantData, v);
         Ok(v)
     }
 

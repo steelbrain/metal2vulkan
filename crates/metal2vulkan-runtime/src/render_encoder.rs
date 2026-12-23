@@ -5658,7 +5658,8 @@ impl RenderCommandEncoder {
         let looped = reads.as_ref().is_some_and(|reads| reads.looped);
         if !self.facts.held {
             // A buffer argument bound to nothing reads the nil buffer (`Ring::nil`), and a checked
-            // load outside its buffer the zero range (`Ring::zero`). The slots an
+            // load outside its buffer the zero range (`Ring::zero`); the functions' constant data
+            // is in memory from here (`crate::constants`). The slots an
             // execution's commands bind themselves are neither read nor checked for it, and the
             // next draw checks them.
             let (mut nil, mut zero, mut whole) = (0, 0, 0);
@@ -5677,6 +5678,9 @@ impl RenderCommandEncoder {
             }
             if addresses.whole {
                 whole = self.core.ring.whole(&self.core)?;
+            }
+            for (_, constants) in &draws.constant_data {
+                constants.hold(&self.core)?;
             }
             self.facts.nil = (nil, zero, whole);
             self.facts.held = !executes && !draws.copies_commands;
@@ -8685,6 +8689,11 @@ fn fill_push(
                 bytes[at..at + 8].copy_from_slice(&tables.bounds(slot));
             }
             FieldValue::ZeroAddress => bytes[at..at + 8].copy_from_slice(&zero.to_le_bytes()),
+            FieldValue::ConstantData => {
+                let data = (draws.constant_data.iter()).find(|&&(of, _)| of == table);
+                let address = data.map_or(0, |(_, constants)| constants.address());
+                bytes[at..at + 8].copy_from_slice(&address.to_le_bytes());
+            }
             FieldValue::TextureId(slot) => {
                 let id = (tables.texture(slot)).map_or(0, |t| {
                     // An in-place slot's word: bit 31, its colour, and its own element's index,

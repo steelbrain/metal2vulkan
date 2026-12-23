@@ -326,6 +326,9 @@ pub struct FunctionArtifact {
     /// compiled function answers its reflection without its AIR. `None` where a binding's answer
     /// is unmeasured (the reflection refuses it).
     pub(crate) reflection: Option<crate::reflection::StageReflection>,
+    /// The constant data the function reads at `PushField::ConstantDataAddress`
+    /// (`StageModule::constant_data`).
+    pub constant_data: Option<Arc<[u8]>>,
 }
 
 /// What a kernel's `ComputePipelineMetalInfo`, and an object or mesh function's checks against its

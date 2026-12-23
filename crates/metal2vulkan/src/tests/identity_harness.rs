@@ -215,6 +215,32 @@ pub(crate) fn with_fence_word(mut res: Resources) -> Resources {
     res
 }
 
+/// The device address of [`with_constants`]' bytes.
+pub(crate) const CONSTANTS: u64 = 0x6_0000_0000;
+
+/// `res` with `plan`'s constant data mapped at [`CONSTANTS`], the buffer after `res`'s, where the
+/// pipeline holds it (`PushField::ConstantDataAddress`).
+pub(crate) fn with_constants(plan: &Plan, mut res: Resources) -> Resources {
+    let Some(blob) = plan.families.access.blob.as_ref().filter(|b| b.device) else {
+        return res;
+    };
+    res.buffers.push(Buffer {
+        slot: None,
+        address: Some(CONSTANTS),
+        bytes: blob.bytes.to_vec(),
+    });
+    let field = (plan.push.fields.iter()).find(|f| f.field == PushField::ConstantDataAddress);
+    let Some(PushLoc::Push { offset }) = field.map(|f| f.loc) else {
+        panic!("the constant data's address is not pushed");
+    };
+    let at = offset as usize;
+    if res.push.len() < at + 8 {
+        res.push.resize(at + 8, 0);
+    }
+    res.push[at..at + 8].copy_from_slice(&CONSTANTS.to_le_bytes());
+    res
+}
+
 /// The device address of [`with_zero`]'s zero range.
 pub(crate) const ZERO: u64 = 0x7_0000_0000;
 

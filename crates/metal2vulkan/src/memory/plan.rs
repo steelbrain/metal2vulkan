@@ -48,8 +48,8 @@ use super::provenance::{
 use super::window;
 use crate::air::abi::{AbiInt, ImageblockArg, ImageblockKind, ParamRole};
 use crate::air::ir::{
-    AddrSpace, Const, ConstId, GlobalId, InstId, InstKind, Type, TypeId, TypeLayouts, Value,
-    ValueId, ValueIndex,
+    AddrSpace, Const, ConstId, Global, GlobalId, InstId, InstKind, Type, TypeId, TypeLayouts,
+    Value, ValueId, ValueIndex,
 };
 use crate::air::Entry;
 use crate::budget::{tree_bytes, vec_bytes, Meter};
@@ -311,6 +311,18 @@ pub struct ConstGlobalPlan {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ConstantBlob {
     pub bytes: Arc<[u8]>,
+    /// The pipeline holds the bytes, a multiple of 16 of them, in memory the function reads at a
+    /// pushed address, not the module (`memory::blob`).
+    pub device: bool,
+}
+
+/// The program-scope constants placed ([`Planner::place_consts`]): each one's form, and the
+/// initializer, type and offset of each in the blob, `len` bytes long.
+#[derive(Default)]
+struct PlacedConsts {
+    globals: Vec<ConstGlobalPlan>,
+    blob: Vec<(ConstId, TypeId, usize)>,
+    len: usize,
 }
 
 /// The memory plan of one entry.
@@ -355,9 +367,9 @@ pub struct MemoryPlan {
     /// merge, escape, or reinterpret its bytes) unless it lives in device memory
     /// ([`ArenaLayout::device`]), and each typed alloca (a recursion's call stacks
     /// among them) and each constant held as a `Private` variable that some access indexes at run
-    /// time, each at its allocation size, and under the identity domains the constant blob, the
-    /// module's `Private` words (`memory::blob`), where some access reaches it at an offset only
-    /// the run knows, at their size. An object reached only at constant offsets counts
+    /// time, each at its allocation size, and the constant blob where it is the module's
+    /// `Private` words (`memory::blob`) and some access reaches it at an offset only the run
+    /// knows, at their size. An object reached only at constant offsets counts
     /// nothing: a driver holds its parts in registers. Nothing is shared between objects whose
     /// lives do not overlap, so the sum is conservative.
     pub private_bytes: u64,
@@ -783,11 +795,10 @@ impl Planner<'_> {
         let slots = self.slots(dynamic, m)?;
         // The unshared type size the function's typed objects may still declare.
         let mut room = super::alloca::MAX_UNSHARED;
-        let (const_globals, blob) = self.const_globals(&mut room, m)?;
+        let (const_globals, blob, const_bytes) = self.const_globals(&mut room, m)?;
         let tg_arena = self.threadgroup_arena(&[], m)?;
-        let consts = (&const_globals[..], blob.as_ref());
         let (priv_arena, typed_allocas, fragment_values, private_bytes) =
-            self.private_memory(&mut room, consts, m)?;
+            self.private_memory(&mut room, const_bytes, m)?;
         let tg_metal_static = tg_arena.static_size;
         let (tg_arena, typed_shared) = self.typed_threadgroup(tg_arena, &mut room, m)?;
         let Reprs {
@@ -837,12 +848,12 @@ impl Planner<'_> {
     fn private_memory(
         &self,
         room: &mut u64,
-        consts: (&[ConstGlobalPlan], Option<&ConstantBlob>),
+        const_bytes: u64,
         m: &mut Meter,
     ) -> Result<(ArenaLayout, Vec<AllocaPlan>, Vec<InstId>, u64), Error> {
         let start = *room;
         let (arena, typed, values) = self.allocas(room, false, m)?;
-        let bytes = self.private_bytes(&arena, &typed, consts, m)?;
+        let bytes = self.private_bytes(&arena, &typed, const_bytes, m)?;
         let kernel = super::static_root::stage_of(self.e) == crate::pipeline::sym::Stage::Kernel;
         let floor = crate::device::function_storage::FLOOR;
         if !kernel || self.e.call_stack.is_some() || bytes <= floor {
@@ -851,25 +862,24 @@ impl Planner<'_> {
         *room = start;
         let (mut arena, typed, values) = self.allocas(room, true, m)?;
         arena.device = true;
-        let bytes = self.private_bytes(&arena, &typed, consts, m)?;
+        let bytes = self.private_bytes(&arena, &typed, const_bytes, m)?;
         Ok((arena, typed, values, bytes))
     }
 
     /// The bytes of private memory a thread holds where a driver backs it with scratch memory
     /// ([`MemoryPlan::private_bytes`]): the private arena's size where it is not in device memory,
-    /// and the allocation size of each
-    /// typed alloca and each `Private` constant some access indexes at run time, the blob among
-    /// them, which is the module's `Private` words
-    /// (`memory::blob`), at their size. An alloca that holds simdgroup matrices as fragments
-    /// holds each as its two elements ([`super::fragment::bytes`]).
+    /// the allocation size of each typed alloca some access indexes at run time, and the
+    /// constants' `const_bytes` ([`Planner::const_bytes`]). An alloca that holds simdgroup matrices
+    /// as fragments holds each as its two elements ([`super::fragment::bytes`]).
     fn private_bytes(
         &self,
         arena: &ArenaLayout,
         typed: &[AllocaPlan],
-        (consts, blob): (&[ConstGlobalPlan], Option<&ConstantBlob>),
+        const_bytes: u64,
         m: &mut Meter,
     ) -> Result<u64, Error> {
         let mut bytes = if arena.device { 0 } else { arena.static_size };
+        bytes = bytes.saturating_add(const_bytes);
         for a in typed
             .iter()
             .filter(|a| self.uses(Root::Alloca(a.inst)).indexed)
@@ -882,20 +892,41 @@ impl Planner<'_> {
             let size = size.ok_or_else(|| not_lowered(AccessCause::PrivateType))?;
             bytes = bytes.saturating_add(size.saturating_mul(a.count));
         }
-        let private = |c: &&ConstGlobalPlan| c.form == ConstGlobalForm::Private;
-        let indexed = |c: &&ConstGlobalPlan| self.uses(Root::Global(c.global)).indexed;
-        for c in consts.iter().filter(private).filter(indexed) {
+        Ok(bytes)
+    }
+
+    /// The allocation size of the `Private` constants of `placed` that `counted` takes.
+    fn private_consts(
+        &self,
+        placed: &PlacedConsts,
+        counted: impl Fn(GlobalId, &Global) -> bool,
+    ) -> Result<u64, Error> {
+        let mut bytes = 0u64;
+        for c in &placed.globals {
             let global = self
                 .e
                 .module
                 .global(c.global)
                 .ok_or_else(|| invariant("a constant global out of range"))?;
+            if c.form != ConstGlobalForm::Private || !counted(c.global, global) {
+                continue;
+            }
             let size = self
                 .layouts
                 .alloc_size(global.value_ty)
                 .ok_or_else(|| not_lowered(AccessCause::GlobalVariable))?;
             bytes = bytes.saturating_add(size);
         }
+        Ok(bytes)
+    }
+
+    /// The bytes of the constants `placed` a thread holds where a driver backs its private memory
+    /// with scratch memory: the allocation size of each `Private` constant some access indexes at
+    /// run time, and the size of the module's words of the blob, unless the pipeline holds it
+    /// (`device`), where some access reaches them at an offset only the run knows.
+    fn const_bytes(&self, placed: &PlacedConsts, device: bool) -> Result<u64, Error> {
+        let indexed = |g: GlobalId, _: &Global| self.uses(Root::Global(g)).indexed;
+        let mut bytes = self.private_consts(placed, indexed)?;
         // A blob offset only the run knows: an index, or a pointer that merges with another
         // root's or is read back from a cell.
         let run_time = |c: &ConstGlobalPlan| {
@@ -903,11 +934,8 @@ impl Planner<'_> {
             u.indexed || u.merged || u.stored
         };
         let in_blob = |c: &&ConstGlobalPlan| matches!(c.form, ConstGlobalForm::Blob { .. });
-        if let Some(blob) = blob {
-            if consts.iter().filter(in_blob).any(run_time) {
-                let size = super::blob::module_bytes(blob.bytes.len() as u64);
-                bytes = bytes.saturating_add(size);
-            }
+        if !device && placed.globals.iter().filter(in_blob).any(run_time) {
+            bytes = bytes.saturating_add(super::blob::padded(placed.len as u64));
         }
         Ok(bytes)
     }
@@ -1102,7 +1130,15 @@ impl Planner<'_> {
         self.e.static_samplers.iter().any(|(s, _)| *s == g)
     }
 
-    /// The form of every program-scope constant an instruction reaches, and the blob.
+    /// The form of every program-scope constant an instruction reaches, the blob, and the
+    /// constants' private bytes ([`Planner::const_bytes`]).
+    ///
+    /// Constants whose bytes together pass the private memory every device holds a thread
+    /// (`device::function_storage::FLOOR`) are the pipeline's, all of them
+    /// ([`ConstantBlob::device`]): the blob then also holds each typed one, and none counts as
+    /// private memory. So no module holds a constant larger than that, which a driver would store
+    /// element by element in each pipeline it makes. The function's own constants decide, never a
+    /// device fact.
     ///
     /// The blob is shared with the artifact, so it is allocated once, at its final length, after
     /// every constant is placed. Placing checks every blob-form constant's initializer for every
@@ -1117,27 +1153,40 @@ impl Planner<'_> {
         &self,
         room: &mut u64,
         m: &mut Meter,
-    ) -> Result<(Vec<ConstGlobalPlan>, Option<ConstantBlob>), Error> {
-        let mut out = Vec::new();
-        // Each blob-form constant's initializer, type, and offset, and the blob's length.
-        let mut placed: Vec<(ConstId, TypeId, usize)> = Vec::new();
-        let mut len = 0usize;
-        self.place_consts(room, &mut out, &mut placed, &mut len, m)?;
-        if placed.is_empty() {
-            return Ok((out, None));
+    ) -> Result<(Vec<ConstGlobalPlan>, Option<ConstantBlob>, u64), Error> {
+        let start = *room;
+        let mut placed = self.place_consts(room, false, m)?;
+        let shared = |_: GlobalId, global: &Global| !global.thread_local;
+        let module = (self.private_consts(&placed, shared)?)
+            .saturating_add(super::blob::padded(placed.len as u64));
+        let device = module > crate::device::function_storage::FLOOR;
+        if device {
+            *room = start;
+            placed = self.place_consts(room, true, m)?;
         }
-        // One allocation of the `len` bytes placing charged: the iterator's length is exact.
+        let private = self.const_bytes(&placed, device)?;
+        let PlacedConsts { globals, blob, len } = placed;
+        if blob.is_empty() {
+            return Ok((globals, None, private));
+        }
+        // One allocation of the `len` bytes placing charged, padded to 16 where the pipeline holds
+        // them: the iterator's length is exact.
+        let len = if device {
+            len.next_multiple_of(16)
+        } else {
+            len
+        };
         let mut bytes: Arc<[u8]> = std::iter::repeat_n(0u8, len).collect();
-        let blob = Arc::get_mut(&mut bytes)
+        let written = Arc::get_mut(&mut bytes)
             .ok_or_else(|| invariant("the constant blob is shared before it is written"))?;
-        for &(init, ty, at) in &placed {
-            self.serialize(init, ty, blob, at, m)?;
+        for &(init, ty, at) in &blob {
+            self.serialize(init, ty, written, at, m)?;
         }
-        Ok((out, Some(ConstantBlob { bytes })))
+        Ok((globals, Some(ConstantBlob { bytes, device }), private))
     }
 
-    /// Decide the form of each program-scope constant into `out`, and place each blob-form one
-    /// at its offset in `placed`, `len` the blob's length so far.
+    /// Decide the form of each program-scope constant, and place each blob-form one at its
+    /// offset. With `moved`, each constant is in the blob but a thread's own object.
     ///
     /// Every blob-form constant's initializer is checked for the writer's refusals
     /// ([`Planner::blob_nodes`]) before any constant's bytes are charged, and only then are the
@@ -1148,11 +1197,10 @@ impl Planner<'_> {
     fn place_consts(
         &self,
         room: &mut u64,
-        out: &mut Vec<ConstGlobalPlan>,
-        placed: &mut Vec<(ConstId, TypeId, usize)>,
-        len: &mut usize,
+        moved: bool,
         m: &mut Meter,
-    ) -> Result<(), Error> {
+    ) -> Result<PlacedConsts, Error> {
+        let mut out = PlacedConsts::default();
         // Each placed constant's end in the blob and the nodes writing it visits; the working
         // list's bytes are released once it is charged.
         let mut costs: Vec<(usize, u64)> = Vec::new();
@@ -1185,8 +1233,11 @@ impl Planner<'_> {
                 let closed = !u.merged && !u.escapes && !u.stored && !u.cross_compare && !shared;
                 // A type no typed object holds stays `Private`: selection refuses it, as before,
                 // which only sends a typed object past the room to the blob.
-                let private =
-                    closed && u.typed && self.fit(global.value_ty, room, m)? != Fit::OverRoom;
+                let moved = moved && !global.thread_local;
+                let private = closed
+                    && u.typed
+                    && !moved
+                    && self.fit(global.value_ty, room, m)? != Fit::OverRoom;
                 let form = if private {
                     ConstGlobalForm::Private
                 } else if global.thread_local {
@@ -1199,7 +1250,7 @@ impl Planner<'_> {
                         .layouts
                         .alloc_size(global.value_ty)
                         .ok_or_else(|| not_lowered(AccessCause::GlobalVariable))?;
-                    let offset = round_up(*len as u64, align)
+                    let offset = round_up(out.len as u64, align)
                         .ok_or_else(|| not_lowered(AccessCause::OffsetWidth))?;
                     let end = offset
                         .checked_add(size)
@@ -1211,14 +1262,14 @@ impl Planner<'_> {
                     let nodes = self.blob_nodes(init, global.value_ty, m)?;
                     let at = usize::try_from(offset)
                         .map_err(|_| not_lowered(AccessCause::OffsetWidth))?;
-                    grow(placed, 1, m)?;
-                    placed.push((init, global.value_ty, at));
+                    grow(&mut out.blob, 1, m)?;
+                    out.blob.push((init, global.value_ty, at));
                     provenance::push_working(&mut costs, (end, nodes), &mut working, m)?;
-                    *len = end;
+                    out.len = end;
                     ConstGlobalForm::Blob { offset }
                 };
-                grow(out, 1, m)?;
-                out.push(ConstGlobalPlan { global: g, form });
+                grow(&mut out.globals, 1, m)?;
+                out.globals.push(ConstGlobalPlan { global: g, form });
             }
             // Each constant's bytes, then the work of writing it, in placement order.
             let mut charged = 0usize;
@@ -1230,7 +1281,7 @@ impl Planner<'_> {
             Ok(())
         })();
         m.release(working);
-        placing
+        placing.map(|()| out)
     }
 
     fn global_align(&self, g: GlobalId, ty: TypeId) -> Result<u64, Error> {

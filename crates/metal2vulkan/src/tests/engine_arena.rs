@@ -24,8 +24,7 @@ use crate::budget::{Budget, Meter, LEDGER_BYTES, SPIRV_WORDS, WORK_UNITS};
 use crate::device::profile::DeviceProfile;
 use crate::device::requirements::VkLimit;
 use crate::error::{
-    AccessCause, Capability, Cause, Error, Feature, IdentityCause, Limit, LowerFamily, Needs,
-    Unsupported,
+    AccessCause, Capability, Cause, Error, Feature, Limit, LowerFamily, Needs, Unsupported,
 };
 use crate::library::FunctionConstantValues;
 use crate::lower::select::{LowerInputs, Plan};
@@ -100,6 +99,8 @@ fn resources(
             (PushField::SlotBindOffset(_), PushLoc::Push { offset }) => {
                 push[offset as usize..offset as usize + 4].fill(0)
             }
+            // The constant data's address (`identity_harness::with_constants`).
+            (PushField::ConstantDataAddress, _) => {}
             // Buffer addresses and lengths (`identity_harness::bind`, in [`run_both`]).
             (other, _) if super::identity_harness::fills(other) => {}
             other => panic!("unexpected push field {other:?}"),
@@ -144,18 +145,6 @@ fn run_both(m: &TypedModule, res: &Resources) -> Result<Vec<u32>, InterpError> {
 fn l3(bc: &[u8], entry: &str, prof: &DeviceProfile, what: &str) {
     let a = compile(bc, entry, prof).unwrap_or_else(|e| panic!("{what}: compile: {e}"));
     link_and_validate(&a, prof).unwrap_or_else(|e| panic!("{what}: L3: {e}"));
-}
-
-/// The refusal of a constant blob past the module's bound (`memory::blob::MODULE_BYTES`).
-fn refused_blob(bc: &[u8], entry: &str, prof: &DeviceProfile, what: &str) {
-    match compile(bc, entry, prof) {
-        Err(Error::Unsupported(u)) => assert_eq!(
-            u.cause,
-            Some(Cause::Identity(IdentityCause::ConstantBlob)),
-            "{what}: {u}"
-        ),
-        other => panic!("{what}: {:?}", other.map(|_| ())),
-    }
 }
 
 /// The 32768-byte static threadgroup array is exactly the arena, so it fits
@@ -1427,21 +1416,26 @@ fn a_struct_dag_is_planned_in_linear_work() {
 }
 
 /// A struct DAG within the function's room is typed, and keeps its values: `a`'s two words read
-/// back what was stored, and `@g` (all zero) adds nothing. At 14 levels `@g` (planned first) takes
-/// the room and `a` has its place in the private arena; at 15 levels neither fits, so `@g` is in
-/// the constant blob too, whose 131,072 bytes are past the module's bound and refused. Each other
-/// passes L3, and the values are the same typed (3 levels) and untyped (14 levels). The CPU
-/// interpreter walks a struct type's every path to lay it out, so it does not run the 14-level
-/// typed `@g`. On a profile whose Function storage is less than the arena the kernel keeps the
-/// arena in the runtime's memory (`ArenaLayout::device`), and passes L3.
+/// back what was stored, and `@g` (all zero) adds nothing. At 14 levels `@g` is 65,536 bytes, past
+/// the constants a module holds, so it is the pipeline's data and leaves the room to `a`; at 15
+/// levels `a` is past the room and has its place in the private arena. Each passes L3, and the 3
+/// levels' values are run on the CPU interpreter, which walks a struct type's every path to lay it
+/// out, so it does not run the 14-level typed `a`. On a profile whose Function storage is less than
+/// the arena the kernel keeps the arena in the runtime's memory (`ArenaLayout::device`), and passes
+/// L3.
 #[test]
 fn a_struct_dag_keeps_its_values_typed_or_untyped() {
     // (levels, typed objects, private arena bytes, blob bytes, run on the interpreter)
     let cases = [
         (3u32, 2usize, None, None, true),
-        (14, 1, Some(4u64 << 14), None, false),
-        (15, 0, Some(4 << 15), Some(4usize << 15), true),
+        (14, 1, None, Some(4usize << 14), false),
+        (15, 0, Some(4u64 << 15), Some(4 << 15), false),
     ];
+    // The bytes of the function's constant blob, and whether the pipeline holds it.
+    let held = |plan: &Plan| {
+        let blob = plan.families.access.blob.as_ref();
+        blob.map(|b| (b.bytes.len(), b.device))
+    };
     for (depth, typed, private, blob, interpret) in cases {
         let Some(bc) = assemble(
             &format!("struct_dag_values_{depth}"),
@@ -1451,16 +1445,13 @@ fn a_struct_dag_keeps_its_values_typed_or_untyped() {
         };
         for stem in PROFILES {
             let prof = p(stem);
-            if blob.is_some_and(|b| b as u64 > crate::memory::blob::MODULE_BYTES) {
-                refused_blob(&bc, "struct_dag", &prof, &format!("{depth}, {stem}"));
-                continue;
-            }
             let storage = prof.fields().function_storage.bytes();
             if private.is_some_and(|b| b > storage) {
                 l3(&bc, "struct_dag", &prof, stem);
                 let (plan, _) = typed_module(&bc, "struct_dag", &prof).expect("module");
                 let local = &plan.families.access.local;
                 assert!(local.private_device, "{depth}, {stem}");
+                assert_eq!(held(&plan), blob.map(|b| (b, true)), "{depth}, {stem}");
                 continue;
             }
             l3(&bc, "struct_dag", &prof, stem);
@@ -1468,8 +1459,7 @@ fn a_struct_dag_keeps_its_values_typed_or_untyped() {
             let local = &plan.families.access.local;
             assert_eq!(local.typed.len(), typed, "{depth}, {stem}");
             assert_eq!(local.private, private, "{depth}, {stem}");
-            let constant = plan.families.access.blob.as_ref();
-            assert_eq!(constant.map(|b| b.bytes.len()), blob, "{depth}, {stem}");
+            assert_eq!(held(&plan), blob.map(|b| (b, true)), "{depth}, {stem}");
             if !interpret {
                 continue;
             }
@@ -1480,16 +1470,12 @@ fn a_struct_dag_keeps_its_values_typed_or_untyped() {
     }
 }
 
-/// A kernel reading and writing `%big = { %e13, %e13, i32 x extra }`, `%e13` the 13-level struct
-/// DAG of `struct_dag_kernel`. Its unshared type size is the DAG's 32,752 (`i32` and `%e1` to
-/// `%e13`) and `%big`'s `32,767 + extra`: with 17 extra members exactly `alloca::MAX_UNSHARED`
-/// (65,536), with 18 one more. With `constant`, `%big` is the type of `@g`, a closed constant whose
-/// DAG halves are zero and whose extra member `i` is `i + 1`, and `v0 = t + @g.2`, `v1 = @g.18`,
-/// each read at its byte address (65,536 and 65,600: SCCP reads an integer field at a typed
-/// address as its constant, which would leave no load of `@g` to plan); otherwise of the alloca
-/// `a`, which stores `t` at byte 0 and 7 in member 2 (byte 65,536) and reads them back as `v0` and
-/// `v1`.
-fn room_kernel(extra: u32, constant: bool) -> String {
+/// A kernel reading and writing an alloca `a` of type `%big = { %e13, %e13, i32 x extra }`, `%e13`
+/// the 13-level struct DAG of `struct_dag_kernel`. Its unshared type size is the DAG's 32,752
+/// (`i32` and `%e1` to `%e13`) and `%big`'s `32,767 + extra`: with 17 extra members exactly
+/// `alloca::MAX_UNSHARED` (65,536), with 18 one more. It stores `t` at byte 0 and 7 in member 2
+/// (byte 65,536) and reads them back as `v0` and `v1`.
+fn room_kernel(extra: u32) -> String {
     let mut types = String::from("%e1 = type { i32, i32 }\n");
     for k in 2..=13 {
         types += &format!("%e{k} = type {{ %e{p}, %e{p} }}\n", p = k - 1);
@@ -1498,69 +1484,38 @@ fn room_kernel(extra: u32, constant: bool) -> String {
         "%big = type {{ %e13, %e13{} }}\n",
         ", i32".repeat(extra as usize)
     );
-    let body = if constant {
-        let ints: String = (1..=extra).map(|i| format!(", i32 {i}")).collect();
-        types += &format!(
-            "@g = internal addrspace(2) constant %big {{ %e13 zeroinitializer, %e13 zeroinitializer{ints} }}, align 4\n"
-        );
-        r#"  %p2 = getelementptr inbounds i8, ptr addrspace(2) @g, i32 65536
-  %g2 = load i32, ptr addrspace(2) %p2, align 4
-  %v0 = add i32 %t, %g2
-  %q = getelementptr inbounds i8, ptr addrspace(2) @g, i32 65600
-  %v1 = load i32, ptr addrspace(2) %q, align 4"#
-            .to_string()
-    } else {
-        r#"  %a = alloca %big, align 4
+    let body = r#"  %a = alloca %big, align 4
   store i32 %t, ptr %a, align 4
   %q = getelementptr inbounds %big, ptr %a, i32 0, i32 2
   store i32 7, ptr %q, align 4
   %v0 = load i32, ptr %a, align 4
-  %v1 = load i32, ptr %q, align 4"#
-            .to_string()
-    };
-    two_word_kernel("room", &types, &body)
+  %v1 = load i32, ptr %q, align 4"#;
+    two_word_kernel("room", &types, body)
 }
 
-/// The room's boundary. An object whose type is exactly `alloca::MAX_UNSHARED` (65,536) of unshared
-/// type size is a typed object; one more (an `i32` member added) and an alloca has its place in the
-/// private arena, a closed constant in the blob, which past the module's bound is refused. Each
-/// other passes L3 and gives the same values on the interpreter (one invocation: the interpreter
-/// lays out a struct by walking its every path, per access). The profile is MoltenVK on an M3 Max, whose
-/// Function storage (the floor's 16 KiB) does not hold the alloca's 64 KiB arena: that one keeps it
-/// in the runtime's memory (`ArenaLayout::device`).
+/// The room's boundary. An alloca whose type is exactly `alloca::MAX_UNSHARED` (65,536) of unshared
+/// type size is a typed object, and gives its values on the interpreter (one invocation: the
+/// interpreter lays out a struct by walking its every path, per access); one more (an `i32` member
+/// added) and it has its place in the private arena. Each passes L3. The profile is MoltenVK on an
+/// M3 Max, whose Function storage (the floor's 16 KiB) does not hold the 64 KiB arena, so the arena
+/// is in the runtime's memory (`ArenaLayout::device`).
 #[test]
 fn the_typed_room_s_boundary_keeps_the_values() {
-    for constant in [false, true] {
-        let want = if constant { vec![1, 17] } else { vec![0, 7] };
-        for extra in [17, 18] {
-            let name = format!("room_{extra}_{constant}");
-            let Some(bc) = assemble(&name, &room_kernel(extra, constant)) else {
-                return;
-            };
-            let prof = p("moltenvk-m3");
-            let typed = extra == 17;
-            if !typed && constant {
-                refused_blob(&bc, "room", &prof, &name);
-                continue;
-            }
-            if !typed && !constant {
-                l3(&bc, "room", &prof, &name);
-                let (plan, _) = typed_module(&bc, "room", &prof).expect("module");
-                assert!(plan.families.access.local.private_device, "{name}");
-                continue;
-            }
-            l3(&bc, "room", &prof, &name);
-            let (plan, m) = typed_module(&bc, "room", &prof).expect("module");
-            let access = &plan.families.access;
-            assert_eq!(access.local.typed.len(), usize::from(typed), "{name}");
-            let untyped = if constant {
-                access.blob.is_some()
-            } else {
-                access.local.private.is_some()
-            };
-            assert_eq!(untyped, !typed, "{name}");
+    for extra in [17, 18] {
+        let name = format!("room_{extra}");
+        let Some(bc) = assemble(&name, &room_kernel(extra)) else {
+            return;
+        };
+        let prof = p("moltenvk-m3");
+        l3(&bc, "room", &prof, &name);
+        let (plan, m) = typed_module(&bc, "room", &prof).expect("module");
+        let local = &plan.families.access.local;
+        let typed = extra == 17;
+        assert_eq!(local.typed.len(), usize::from(typed), "{name}");
+        assert_eq!(local.private_device, !typed, "{name}");
+        if typed {
             let res = resources(&plan, 0, 2, 1, &[]);
-            assert_eq!(run_both(&m, &res).expect("run"), want, "{name}");
+            assert_eq!(run_both(&m, &res).expect("run"), [0, 7], "{name}");
         }
     }
 }

@@ -6,25 +6,23 @@
 //! offsets with the buffer family's index rule (`access::gep_offset`), and `bitcast`,
 //! `addrspacecast`, `freeze`, and `select` copy or select the offset. Several blob globals in one
 //! root set share the representation, since their offsets are all blob offsets. A load is a
-//! word-composed leaf from the blob's words (`memory::blob`): a bound blob's storage view, under
-//! the normative check against the bound size, or under the identity domains the module's
-//! `Private` words, checked against their length on every load.
+//! word-composed leaf from the blob's words (`memory::blob`), the module's or the pipeline's at
+//! their pushed address, checked against their length on every load.
 //!
 //! The blob is constant: a store through a blob pointer is refused, as is a root set that mixes
 //! the blob with a parameter slot or null (not implemented: it needs the blob's root in the
 //! switch-at-use of `access`), and a phi with a constant pointer operand.
 
-use std::sync::Arc;
-
-use crate::air::ir::{CastOp, Const, Inst, InstId, InstKind, Value, ValueId};
-use crate::error::{AccessCause, DiagName, Error, IdentityCause, Unsupported};
+use crate::air::ir::{CastOp, Const, ConstId, Inst, InstId, InstKind, Value, ValueId};
+use crate::error::{AccessCause, Error};
 use crate::lower::emit::EmitCx;
 use crate::lower::select::SelectCx;
-use crate::memory::blob::{BlobUse, ModuleWords, MODULE_BYTES};
+use crate::memory::blob::{BlobPlace, BlobWords};
 use crate::memory::contain;
 use crate::memory::leaf::{self, k32, Leaf, WordMem};
 use crate::memory::plan::{ConstGlobalForm, MemoryPlan};
-use crate::memory::provenance::{OffsetRange, Repr, RootSetId};
+use crate::memory::provenance::{Repr, RootSetId};
+use crate::pipeline::sym::PushField;
 use crate::spirv::builder::FunctionBuilder;
 use crate::spirv::error::BResult;
 use crate::spirv::ids::{DemoteTy, Value as SValue};
@@ -143,26 +141,19 @@ pub fn lowered_pointer(cx: &SelectCx<'_>, v: Value) -> Result<Option<DemoteTy>, 
     Ok(Some(DemoteTy::ArenaOffset))
 }
 
-/// Record that the function reads the blob, its bytes shared with the memory plan's: the module's
-/// words, with no descriptor. A blob past [`MODULE_BYTES`] is refused here, at the first read
-/// through memory, naming its size (`Unsupported{IdentityDomains}`, not implemented: the module
-/// holds no such blob's words).
+/// Record that the function reads the blob, its bytes shared with the memory plan's, and where the
+/// pipeline holds it, that the function is pushed its address.
 pub fn use_blob(cx: &mut SelectCx<'_>) -> Result<(), Error> {
     if cx.families.access.blob.is_some() {
         return Ok(());
     }
-    let bytes = match &cx.memory.blob {
-        Some(b) => Arc::clone(&b.bytes),
-        None => return Err(cx.invariant("a blob pointer without a blob")),
+    let Some(blob) = cx.memory.blob.clone() else {
+        return Err(cx.invariant("a blob pointer without a blob"));
     };
-    let len = bytes.len() as u64;
-    if len > MODULE_BYTES {
-        let form = format!("constant data of {len} bytes read through memory");
-        return Err(Unsupported::identity(IdentityCause::ConstantBlob)
-            .naming(DiagName::new(form))
-            .into());
+    if blob.device {
+        cx.push.insert(PushField::ConstantDataAddress);
     }
-    cx.families.access.blob = Some(BlobUse { bytes });
+    cx.families.access.blob = Some(blob);
     Ok(())
 }
 
@@ -171,23 +162,26 @@ pub fn use_blob(cx: &mut SelectCx<'_>) -> Result<(), Error> {
 /// its exact displacement, modulo 2³² as a `getelementptr`'s constant (a load is contained
 /// wherever it lands).
 pub fn blob_ptr(cx: &SelectCx<'_>, v: Value) -> Result<LocalPtr, Error> {
-    let Value::Const(c) = v else {
-        return Ok(LocalPtr::Value(operand(cx, v)?));
-    };
-    let g = super::local::addressed_global(cx, c)
-        .ok_or_else(|| refuse(AccessCause::ConstantOperand))?;
-    let off = global_offset(cx.memory, g).ok_or_else(|| refuse(AccessCause::ConstantOperand))?;
-    let off = u32::try_from(off).map_err(|_| refuse(AccessCause::OffsetWidth))?;
+    match v {
+        Value::Const(c) => constant_offset(cx, c)
+            .map(LocalPtr::Offset)
+            .ok_or_else(|| refuse(AccessCause::ConstantOperand)),
+        _ => Ok(LocalPtr::Value(operand(cx, v)?)),
+    }
+}
+
+/// The blob offset constant pointer `c` names ([`blob_ptr`]); `None` for a constant that names no
+/// place in the blob.
+pub(super) fn constant_offset(cx: &SelectCx<'_>, c: ConstId) -> Option<u32> {
+    let g = super::local::addressed_global(cx, c)?;
+    // The blob's bytes are charged to the ledger, whose cap is far below `u32`'s range.
+    let off = u32::try_from(global_offset(cx.memory, g)?).ok()?;
     let displacement = match cx.entry.module.consts().get(c).map(|k| &k.value) {
         Some(Const::GlobalAddr(_)) => 0,
-        _ => cx
-            .memory
-            .offset(v)
-            .and_then(OffsetRange::exact)
-            .ok_or_else(|| refuse(AccessCause::DynamicOffset))?,
+        _ => cx.memory.offset(Value::Const(c))?.exact()?,
     };
     // The truncation is the wrap.
-    Ok(LocalPtr::Offset(off.wrapping_add(displacement as u32)))
+    Some(off.wrapping_add(displacement as u32))
 }
 
 /// A leaf load of AIR type `ty` with alignment `align` through blob pointer `ptr`.
@@ -301,6 +295,18 @@ pub fn ptr_value(
     }
 }
 
+/// The declared blob's words as the open function reaches them: where the pipeline holds them, at
+/// the function's placed address of them.
+pub(super) fn words_of(cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>) -> BResult<BlobWords> {
+    let Some(mut words) = cx.decl.families.access.blob else {
+        return Err(cx.fail("the constant blob is not declared"));
+    };
+    if let BlobPlace::Device(_) = words.place {
+        words.place = BlobPlace::Device(Some(cx.constant_data(fb)?));
+    }
+    Ok(words)
+}
+
 /// Load `leaf` at blob byte offset `off`, contained.
 pub fn load_at(
     cx: &mut EmitCx<'_>,
@@ -308,16 +314,14 @@ pub fn load_at(
     leaf: &Leaf,
     off: SValue,
 ) -> BResult<SValue> {
-    let Some(decl) = cx.decl.families.access.blob else {
-        return Err(cx.fail("the constant blob is not declared"));
-    };
-    load_decl(fb, decl, leaf, off)
+    let words = words_of(cx, fb)?;
+    load_decl(fb, words, leaf, off)
 }
 
 /// Load `leaf` at byte offset `off` of the declared blob `words`, contained.
 pub fn load_decl(
     fb: &mut FunctionBuilder<'_>,
-    mut words: ModuleWords,
+    mut words: BlobWords,
     leaf: &Leaf,
     off: SValue,
 ) -> BResult<SValue> {

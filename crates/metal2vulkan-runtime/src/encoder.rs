@@ -6,6 +6,7 @@ use crate::away::{self, Away};
 use crate::bound::{null, Descriptor};
 use crate::buffer::{Buffer, BufferInner, BufferObject};
 use crate::command::{Again, Building, CommandBuffer, Owed, Unbound};
+use crate::constants::Constants;
 use crate::counters::Metric;
 use crate::declared::{Declared, DeclaredResources};
 use crate::device::Core;
@@ -1774,6 +1775,10 @@ impl ComputeCommandEncoder {
         });
         let interface = &kernel.interface;
         if self.facts.module != Some(module) {
+            // The data of the module that runs, each module's being its own (`crate::constants`).
+            if let Some(constants) = &interface.constant_data {
+                constants.hold(core)?;
+            }
             // Looked at by each dispatch of such a kernel, which never holds its facts.
             if let (true, Some(indirect)) = (interface.copies_commands, &core.indirect) {
                 indirect.no_command_copies()?;
@@ -2667,6 +2672,10 @@ impl Parameters {
                 }
                 FieldValue::DispatchRegion => bytes[at..at + 32].copy_from_slice(region),
                 FieldValue::PrivateArena => bytes[at..at + 8].copy_from_slice(&arena.to_le_bytes()),
+                FieldValue::ConstantData => {
+                    let address = (interface.constant_data.as_ref()).map_or(0, Constants::address);
+                    bytes[at..at + 8].copy_from_slice(&address.to_le_bytes());
+                }
                 FieldValue::StageInRegion => {
                     if let Some(stage_in) = stage_in {
                         bytes[at..at + 32].copy_from_slice(stage_in);

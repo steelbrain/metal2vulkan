@@ -1055,6 +1055,7 @@ fn synthesized(
             in_place_colors: Vec::new(),
             in_place_textures: Vec::new(),
             private_bytes: 0,
+            constant_data: None,
             stats,
         },
         module.requirements,

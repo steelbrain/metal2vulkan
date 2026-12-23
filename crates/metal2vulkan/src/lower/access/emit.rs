@@ -566,10 +566,7 @@ pub(super) fn access_at(
     let leaf = a.leaf;
     // A pointer that may point into the blob reads it under `BLOB_ROOT` (never stored).
     let blob = match a.blob {
-        true => match cx.decl.families.access.blob {
-            Some(decl) => Some(decl),
-            None => return Err(cx.fail("the constant blob is not declared")),
-        },
+        true => Some(super::blob::words_of(cx, fb)?),
         false => None,
     };
     if let Some(decl) = blob {

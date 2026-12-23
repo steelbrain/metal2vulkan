@@ -54,6 +54,7 @@ pub(crate) mod on_device {
         push_len: u32,
     ) -> Interface {
         Interface {
+            constant_data: None,
             buffers,
             views: Vec::new(),
             uniform_masks: Vec::new(),

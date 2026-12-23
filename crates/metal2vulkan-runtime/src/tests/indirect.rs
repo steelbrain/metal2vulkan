@@ -114,6 +114,7 @@ use metal2vulkan::pipeline::IndirectDrawLayout;
 /// A content of `fields`, reading nothing else.
 fn draws(fields: Vec<(DrawPlace, usize, FieldValue)>) -> Draws {
     Draws {
+        constant_data: Vec::new(),
         buffers: Vec::new(),
         textures: Vec::new(),
         queried: Vec::new(),

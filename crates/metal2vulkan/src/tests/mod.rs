@@ -41,6 +41,7 @@ mod engine_center_flat_varying;
 mod engine_chosen_pointers;
 mod engine_chroma_pairs;
 mod engine_compute_limits;
+mod engine_constant_data;
 mod engine_constant_views;
 mod engine_convert_rounding;
 mod engine_converter_module_flags;

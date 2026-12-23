@@ -57,6 +57,7 @@
 
 use crate::arrays::BINDINGS;
 use crate::cache;
+use crate::constants::Constants;
 use crate::counters::{FirstUse, Gauge, Metric, Origin, TranslatorCall, VariantMake, VariantStart};
 use crate::device::{lock, Core};
 use crate::encoder::{
@@ -850,6 +851,8 @@ impl<H: FnMut(&Arc<Listed>)> Drop for Pending<'_, H> {
 
 /// What the runtime needs of a kernel, from the translator.
 pub(crate) struct Interface {
+    /// The kernel's constant data, where its module holds none of it.
+    pub(crate) constant_data: Option<Constants>,
     /// Each buffer slot the kernel uses, with its access.
     pub(crate) buffers: Vec<(u32, Access)>,
     /// The buffer slot of each place of set 0, in place order, and whether the kernel reaches it
@@ -1226,6 +1229,9 @@ pub(crate) enum FieldValue {
     /// invocation's at its index in the dispatch times the slot's bytes
     /// (`PushField::PrivateArenaAddress`).
     PrivateArena,
+    /// A `u64`: the address of the stage's constant data (`crate::constants`,
+    /// `PushField::ConstantDataAddress`).
+    ConstantData,
     /// A `u32`: the viewports the render encoder set (`setViewports:count:`, at least 1), at or
     /// past which a vertex function's `[[viewport_array_index]]` stores `ViewportIndex` 0
     /// (`PushField::ViewportCount`).
@@ -1999,8 +2005,7 @@ pub(crate) fn interface(
     let stage = &pipeline.stage;
     // Every argument is a pushed address, a pushed resource ID or index, a specialization, or, on
     // a device that binds a kernel's buffers, a storage buffer of set 0 with its pushed bind
-    // offset: no other descriptor but set 1's and no table the binder builds (the translator
-    // holds a kernel's constant data in its module on this device's profile); the stage's flags
+    // offset: no other descriptor but set 1's and no table the binder builds; the stage's flags
     // are its subgroups'. A `[[stage_in]]` attribute is fetched in the shader from its layout's
     // buffer slot, at that slot's pushed address, by the pushed stage-in and dispatch regions.
     let robust = (pipeline.dependencies.iter())
@@ -2266,6 +2271,9 @@ pub(crate) fn interface(
                 },
                 (PushField::ZeroAddress, _) => FieldValue::ZeroAddress,
                 (PushField::PrivateArenaAddress, _) => FieldValue::PrivateArena,
+                (PushField::ConstantDataAddress, _) if stage.constant_data.is_some() => {
+                    FieldValue::ConstantData
+                }
                 (
                     PushField::TextureRows(SlotRef {
                         stage: Stage::Kernel,
@@ -2375,6 +2383,7 @@ pub(crate) fn interface(
         None => pipeline.metal_info.metal_max_total_threads_per_threadgroup,
     };
     Ok(Interface {
+        constant_data: stage.constant_data.clone().map(Constants::new),
         buffers,
         views,
         uniform_masks,
@@ -3671,10 +3680,13 @@ impl Kernel {
         }
     }
 
-    /// Gives its `VkPipeline`s to the reaper.
+    /// Gives its `VkPipeline`s to the reaper, and its constant data's memory back.
     fn release(&mut self, core: &Core) {
         for pipeline in self.variants.drain() {
             give_back(core, pipeline);
+        }
+        if let Some(constants) = &mut self.interface.constant_data {
+            constants.release(core);
         }
     }
 }

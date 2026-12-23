@@ -137,6 +137,7 @@ const STAGE_MODULE: &[(&str, Verdict)] = &[
         "private_bytes",
         Fact("the bytes FunctionStorageAssumed's announcement may name"),
     ),
+    ("constant_data", Applied),
     ("stats", Applied),
 ];
 

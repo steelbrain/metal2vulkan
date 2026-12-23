@@ -37,6 +37,7 @@ fn stage_module_bytes_are_little_endian_words() {
         in_place_colors: Vec::new(),
         in_place_textures: Vec::new(),
         private_bytes: 0,
+        constant_data: None,
         stats: ModuleStats::default(),
     };
     assert_eq!(

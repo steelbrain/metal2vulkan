@@ -1742,6 +1742,7 @@ fn stage_module(c: &CompiledFunction, linked: &Linked, i: usize) -> Result<Stage
         in_place_colors: a.interface.in_place_colors.clone(),
         in_place_textures: a.interface.in_place_textures.clone(),
         private_bytes: a.interface.private_bytes,
+        constant_data: a.constant_data.clone(),
         // Link resolves the module's symbols and adds no instruction, so the function's own
         // counts are the stage's.
         stats: a.stats,

@@ -89,8 +89,8 @@ The guide's examples are quoted from `examples/api_preview.rs`. Its tour device 
 the identity domains, as every device does; the consumer pushes their fields itself (a texture's or sampler's resource ID in
 `PushField::SlotGuestBase`, `PushField::ConstexprSampler`, `PushField::FetchedColor`,
 `PushField::TessellationFactorAddress`, the indirect commands' `PushField::IndirectRange`,
-`IndirectSequence`, `IndirectBase`, `IndirectRecords` and `IndirectLayout`, and `ZeroAddress`, `BicubicTexels` and
-`PrivateArenaAddress`).
+`IndirectSequence`, `IndirectBase`, `IndirectRecords` and `IndirectLayout`, and `ZeroAddress`, `BicubicTexels`,
+`PrivateArenaAddress` and `ConstantDataAddress`).
 
 ### The forms
 
@@ -121,8 +121,12 @@ the runtime's, the command line's, the compile worker's and every validation too
   descriptor. The constant blob (the program-scope constants whose address merges, escapes or is
   compared, or that are read through another type than their own) is the module's own there: a
   `Private` array of its words, zero-padded to 16 bytes, which every load is checked against. A
-  blob past 64 KiB is refused
-  (`Unsupported{IdentityDomains}`, naming the constant data's size). An access of the slot whose byte offset is not a
+  function's constants whose bytes together pass the 16 KiB of private memory every device holds a
+  thread are the pipeline's instead, in every stage: the blob, with each of them in it, is
+  `StageModule::constant_data`, whose bytes the consumer keeps in memory nothing writes for as long
+  as the pipeline runs, and whose address it pushes
+  (`PushField::ConstantDataAddress`, a `u64`, a multiple of 16). Its loads are checked against its
+  length the same way, so an index past a table's end reads no other memory. An access of the slot whose byte offset is not a
   translation-time constant is checked against the slot's buffer (`PushField::SlotBounds`), from
   the buffer's start to its end, as Metal's domain is the buffer: an offset before the bind
   offset reads and writes the buffer's bytes there. Outside the buffer, a load reads zero and a
@@ -624,8 +628,8 @@ A `ComputePipeline` is immutable plain data:
 
 - `stage`: a `StageModule` (SPIR-V 1.5 words valid for the device, the entry point, specialization
   constants, a required subgroup size and stage flags, precision notes, `private_bytes`, the
-  private memory a thread keeps, as `StageInterface::private_bytes` states it too, and `stats`,
-  what the module contains);
+  private memory a thread keeps, as `StageInterface::private_bytes` states it too, `constant_data`,
+  the constants the consumer holds for the stage, and `stats`, what the module contains);
 - `layout`: the pipeline layout, dense and complete; create it as it is;
 - `interface`, `dependencies`: what it binds and what bind-time state it depends on (section 5);
 - `metal_info`: answers to Metal's per-pipeline queries (`maxTotalThreadsPerThreadgroup`, ...);
@@ -1879,7 +1883,7 @@ assert_eq!(linked, pipeline);
   one function pair takes the same `Arc<[u32]>` on every creation.
 - A memo that holds pipelines in memory and bounds itself by bytes can weigh one it never encoded.
   `pipeline.footprint()` is the bytes a `RenderPipeline` or a `ComputePipeline` keeps live --
-  every word of every stage, each stage's constant blob and notes, and its own storage -- so a
+  every word of every stage, each stage's constant data and notes, and its own storage -- so a
   pipeline kept without
   `to_bytes()` is weighed by what it costs rather than by the zero length of an encoding that was
   not made.
@@ -2587,8 +2591,8 @@ category, and says what makes an operation carry the note and what may differ. E
   format the profile holds so for some usage.
 - `metal2vulkan-degrade-function-storage-assumed` (precision).
   `PrecisionNote::FunctionStorageAssumed`: A vertex or fragment function keeps more private memory
-  (its `alloca`s, a call stack among them, or constants held as `Private` variables) than the floor,
-  16 KiB a thread, on a device whose Function storage was not measured, up to the 192 KiB a thread
+  (its `alloca`s, a call stack among them, and constants held as `Private` variables, which alone
+  never pass it) than the floor, 16 KiB a thread, on a device whose Function storage was not measured, up to the 192 KiB a thread
   Metal was measured to hold (`device::function_storage`). The risk is the driver's: past what it
   holds it can answer wrongly or hang the GPU with no error.
 - `metal2vulkan-degrade-quads-counted-before-discard` (precision).

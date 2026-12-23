@@ -1230,9 +1230,6 @@ pub enum ArgumentBufferCause {
 #[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum IdentityCause {
-    /// Constant data past the module's bound (`memory::blob`) that the function reads through
-    /// memory: the module holds no such blob's words.
-    ConstantBlob,
     /// A resource reached through a descriptor of its own: a buffer argument not reached through
     /// its device address, or a descriptor beyond a bound kernel's storage views (an
     /// intersection function table, an acceleration structure, an argument table).
@@ -1344,7 +1341,7 @@ pub enum AccessCause {
     /// of no lowered form.
     ConstantOperand,
     /// A pointer whose displacement into its object is not one constant where the lowering needs
-    /// one: into the constant blob, a typed private or threadgroup object, or an arena.
+    /// one: into a typed private or threadgroup object, or an arena.
     DynamicOffset,
     /// A program-scope variable the translator does not place: one in device or thread memory, a
     /// constant one without an initializer, or one of a type with no size.

@@ -173,7 +173,8 @@ pub const fn shape(f: PushField) -> FieldShape {
         | PushField::TessellationFactorAddress
         | PushField::PatchIndexAddress
         | PushField::ControlPointIndexAddress
-        | PushField::PrivateArenaAddress => FieldShape::U64,
+        | PushField::PrivateArenaAddress
+        | PushField::ConstantDataAddress => FieldShape::U64,
         // A Metal address, low word first: the same eight bytes as a `u64`, readable without
         // `shaderInt64`.
         PushField::SlotGuestBase(_) => FieldShape::UVec2,

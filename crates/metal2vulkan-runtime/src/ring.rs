@@ -58,6 +58,9 @@
 //! adds 1 to, so those fences are totally ordered. No load reads past the chunk's first 16 bytes,
 //! and nothing reads the word; its value may be any.
 //!
+//! A pipeline content holds the constant data its functions read by address the same way
+//! (`crate::constants`): a chunk, or a block of its own past one, until the content goes.
+//!
 //! A third is the whole execution range ([`Ring::whole`]): Metal's
 //! `MTLIndirectCommandBufferExecutionRange` of every command, location 0 and length `u32::MAX`,
 //! which a direct draw of a state made for indirect command buffers, and an execution over a range
