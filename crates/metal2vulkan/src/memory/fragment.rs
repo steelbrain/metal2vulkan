@@ -316,12 +316,8 @@ impl Fixpoint<'_> {
             },
             _ => return true,
         };
-        let shape = match self.fact(ptr).map(|(_, s)| s) {
-            Some(provenance::Shape::Exact(c)) => alloca::Shape::Exact(c),
-            Some(provenance::Shape::Strided { base, strides }) => {
-                alloca::Shape::Strided { base, strides }
-            }
-            _ => return true,
+        let Some(shape) = self.fact(ptr).and_then(|(_, s)| s.known()) else {
+            return true;
         };
         if alloca::fragment_path(e, layouts, *ty, count, shape, a).is_some() {
             return false;

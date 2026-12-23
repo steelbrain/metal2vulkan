@@ -78,12 +78,11 @@
 //! operand where the GEP's dynamic indices line up one to one with the path's dynamic levels
 //! (`lined_up`), and is recovered from the pointer's offset otherwise.
 //!
-//! The offset shape of a typed access is read from its pointer's definitions: an alloca or a global
-//! address is `Exact(0)`, a GEP adds its constant and a dynamic multiple of each of its strides
-//! (one stride per nested array level, `alloca::MAX_DYNAMIC` at most), and casts, `freeze`, and
-//! joins of equal shapes keep it. A pointer cycle (a loop-carried pointer phi) is not implemented.
-//! Each definition's shape is read once per function, and every definition the walk reaches is a
-//! unit of work.
+//! The offset shape of a typed access is the memory plan's (`MemoryPlan::shape`), by which it typed
+//! the object: an alloca or a global address is `Exact(0)`, a GEP adds its constant and a dynamic
+//! multiple of each of its strides (one stride per nested array level, `alloca::MAX_DYNAMIC` at
+//! most), and casts, `freeze`, joins of equal shapes, a loop's among them, and a member read back
+//! from the struct it was put in keep it.
 //!
 //! Selecting a threadgroup access or parameter fixes the arena's shape once per function: the
 //! static part is checked against `maxComputeSharedMemorySize` there (`TgShape::check`), and the
@@ -123,7 +122,7 @@ use crate::device::requirements::VkFeature;
 use crate::error::{AccessCause, Capability, Error, Feature, Limit, LowerFamily, Unsupported};
 use crate::lower::emit::EmitCx;
 use crate::lower::select::{Plan, SelectCx};
-use crate::memory::alloca::{self, DynLevel, Init, Shape, Step, Strides, TypedPath, TypedTy};
+use crate::memory::alloca::{self, DynLevel, Init, Shape, Step, TypedPath, TypedTy};
 use crate::memory::arena::{self, Arena, ArenaDecl, ArenaMem, TgDecl, TgShape, TgWords};
 use crate::memory::contain;
 use crate::memory::fragment;
@@ -1366,232 +1365,6 @@ pub(crate) fn contained(_: &SelectCx<'_>, arena: Arena) -> bool {
     arena != Arena::Threadgroup
 }
 
-/// A pointer's offset shape while reading its definitions: `Empty` is a join's identity.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Sh {
-    Empty,
-    Is(Shape),
-}
-
-fn join(a: Sh, b: Sh) -> Result<Sh, Error> {
-    match (a, b) {
-        (Sh::Empty, x) | (x, Sh::Empty) => Ok(x),
-        (x, y) if x == y => Ok(x),
-        _ => Err(refuse(AccessCause::PointerJoin)),
-    }
-}
-
-/// The most definitions a shape walk holds open at once (the walk's bound, kept though the walk no
-/// longer recurses, so no access's outcome changed with it).
-const SHAPE_WALK: usize = 256;
-
-/// A definition's offset shape as [`shape_of`] read it, and its height: the most definitions on
-/// one path of operands from it, itself included (a constant's is 0).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-struct Read {
-    sh: Sh,
-    height: usize,
-}
-
-/// The offset shapes [`shape_of`] has read in the function being selected, by definition. A read
-/// shape is a function of its definition alone, never of the walk that reached it: a definition is
-/// recorded only once its own walk returns a shape, and no definition an enclosing walk holds open
-/// can be below it (with that one it would form a pointer cycle, which is refused); what the walk
-/// reads besides (types, constants, the memory plan, the index extensions and words) is fixed
-/// before the first instruction is selected. So each definition is read once per function: a walk
-/// visits each definition it reaches once (a DAG of selects, phis, or GEPs sharing operands cost a
-/// walk per path before, exponential in its depth), and a later access through a read pointer costs
-/// one lookup. A read's height keeps [`SHAPE_WALK`] exact: reaching a read definition with `n`
-/// definitions open refuses, as reading it again would, when `n` plus its height passes the bound.
-#[derive(Clone, Debug, Default)]
-pub(crate) struct Shapes {
-    read: BTreeMap<InstId, Read>,
-    /// The ledger bytes `read` holds.
-    charged: usize,
-}
-
-impl Shapes {
-    /// Forget every read shape and release its ledger bytes: selection is over.
-    pub(crate) fn release(&mut self, m: &mut Meter) {
-        self.read.clear();
-        m.release(self.charged);
-        self.charged = 0;
-    }
-}
-
-/// A definition [`shape_of`] holds open: the join of the shapes of its operands read so far
-/// (for a GEP, its base's), the most height among them, and its next operand.
-struct Open<'b> {
-    at: InstId,
-    inst: &'b Inst,
-    next: usize,
-    joined: Sh,
-    below: usize,
-}
-
-/// Operand `k` of a definition the shape walk reads: a GEP's base, a cast's or `freeze`'s
-/// operand, a select's arms, a phi's incoming values.
-fn shape_operand(kind: &InstKind, k: usize) -> Option<Value> {
-    match kind {
-        InstKind::Gep { base, .. } => (k == 0).then_some(*base),
-        InstKind::Cast { v, .. } | InstKind::Freeze(v) => (k == 0).then_some(*v),
-        InstKind::Select { t, f, .. } => [*t, *f].get(k).copied(),
-        InstKind::Phi { incoming, .. } => incoming.get(k).map(|(x, _)| *x),
-        _ => None,
-    }
-}
-
-/// The offset shape of constant pointer `c` (`v`): a global's address is `Exact(0)`, a constant
-/// `getelementptr` or cast of a global its exact displacement.
-fn constant_shape(cx: &SelectCx<'_>, c: ConstId, v: Value) -> Result<Sh, Error> {
-    match cx.entry.module.consts().get(c).map(|k| &k.value) {
-        Some(Const::GlobalAddr(_)) => Ok(Sh::Is(Shape::Exact(0))),
-        Some(Const::Expr(_)) if addressed_global(cx, c).is_some() => cx
-            .memory
-            .offset(v)
-            .and_then(OffsetRange::exact)
-            .map(|d| Sh::Is(Shape::Exact(d)))
-            .ok_or_else(|| refuse(AccessCause::DynamicOffset)),
-        _ => Err(refuse(AccessCause::ConstantOperand)),
-    }
-}
-
-/// The offset shape of `getelementptr src_ty, base, indices` from its base's shape `base`: its
-/// constant added, and a dynamic multiple of each of its strides (one per nested array level).
-fn gep_shape(
-    cx: &mut SelectCx<'_>,
-    base: Sh,
-    src_ty: TypeId,
-    indices: &[Value],
-) -> Result<Sh, Error> {
-    let (konst, terms) = super::gep_offset(cx, src_ty, indices)?;
-    // A typed object is below 2³¹ bytes: the wrapped constant is its signed value.
-    let k = i64::from(konst as i32);
-    let mut added: Option<Strides> = None;
-    for (_, s, _) in &terms {
-        added = Some(
-            match added {
-                None => Strides::one(u64::from(*s)),
-                Some(acc) => acc.with(u64::from(*s)),
-            }
-            .ok_or_else(|| refuse(AccessCause::PointerShape))?,
-        );
-    }
-    Ok(match (base, added) {
-        (Sh::Empty, _) => Sh::Empty,
-        (Sh::Is(Shape::Exact(c)), None) => Sh::Is(Shape::Exact(c.saturating_add(k))),
-        (Sh::Is(Shape::Exact(c)), Some(strides)) => Sh::Is(Shape::Strided {
-            base: c.saturating_add(k),
-            strides,
-        }),
-        (Sh::Is(Shape::Strided { base, strides }), more) => Sh::Is(Shape::Strided {
-            base: base.saturating_add(k),
-            strides: match more {
-                None => strides,
-                Some(more) => strides
-                    .union(more)
-                    .ok_or_else(|| refuse(AccessCause::PointerShape))?,
-            },
-        }),
-    })
-}
-
-/// The offset shape of pointer `v` into a typed object (module doc). The walk reads `v`'s
-/// definitions depth first without recursing, holding at most [`SHAPE_WALK`] open; each value
-/// it reads is a unit of work, and each definition is read once per function ([`Shapes`]). A
-/// definition is joined from its operands in order, so the first refusal is the one a recursive
-/// walk meets.
-fn shape_of(cx: &mut SelectCx<'_>, v: Value, m: &mut Meter) -> Result<Sh, Error> {
-    let body = cx.body;
-    let mut open: Vec<Open<'_>> = Vec::new();
-    let mut next = v;
-    loop {
-        m.tick(1)?;
-        // `next`'s shape when it is known at once: a constant, or a definition read before.
-        let mut read = match next {
-            Value::Const(c) => Some(Read {
-                sh: constant_shape(cx, c, next)?,
-                height: 0,
-            }),
-            Value::Inst(i) => match cx.shapes.read.get(&i) {
-                Some(r) => {
-                    // Reading it again would open `height` more definitions on its deepest path.
-                    if open.len().saturating_add(r.height) > SHAPE_WALK {
-                        return Err(refuse(AccessCause::PointerShape));
-                    }
-                    Some(*r)
-                }
-                None => {
-                    // A pointer cycle is not implemented: its shape needs a fixpoint.
-                    if open.iter().any(|o| o.at == i) || open.len() >= SHAPE_WALK {
-                        return Err(refuse(AccessCause::PointerShape));
-                    }
-                    let inst = body
-                        .insts
-                        .get(i)
-                        .ok_or_else(|| cx.invariant("a pointer without a definition"))?;
-                    match &inst.kind {
-                        InstKind::Alloca { .. }
-                        | InstKind::Gep { .. }
-                        | InstKind::Cast {
-                            op: CastOp::Bitcast | CastOp::AddrSpaceCast,
-                            ..
-                        }
-                        | InstKind::Freeze(_)
-                        | InstKind::Select { .. }
-                        | InstKind::Phi { .. } => {}
-                        _ => return Err(refuse(AccessCause::PointerSource)),
-                    }
-                    open.push(Open {
-                        at: i,
-                        inst,
-                        next: 0,
-                        joined: Sh::Empty,
-                        below: 0,
-                    });
-                    None
-                }
-            },
-            _ => return Err(refuse(AccessCause::PointerSource)),
-        };
-        // Give the read shape to the definition that asked for it, and finish each definition
-        // whose operands are all read, until one has an operand left to read.
-        loop {
-            let Some(mut done) = open.pop() else {
-                return read
-                    .map(|r| r.sh)
-                    .ok_or_else(|| cx.invariant("a shape walk that read nothing"));
-            };
-            if let Some(r) = read {
-                done.joined = join(done.joined, r.sh)?;
-                done.below = done.below.max(r.height);
-                done.next += 1;
-            }
-            if let Some(x) = shape_operand(&done.inst.kind, done.next) {
-                open.push(done);
-                next = x;
-                break;
-            }
-            let sh = match &done.inst.kind {
-                InstKind::Alloca { .. } => Sh::Is(Shape::Exact(0)),
-                InstKind::Gep {
-                    src_ty, indices, ..
-                } => gep_shape(cx, done.joined, *src_ty, indices)?,
-                _ => done.joined,
-            };
-            let r = Read {
-                sh,
-                height: done.below.saturating_add(1),
-            };
-            let bytes = tree_bytes(1, std::mem::size_of::<(InstId, Read)>());
-            m.charge(bytes)?;
-            cx.shapes.charged = cx.shapes.charged.saturating_add(bytes);
-            cx.shapes.read.insert(done.at, r);
-            read = Some(r);
-        }
-    }
-}
-
 /// The last element of the array each run-time index of a GEP into an array field steps over, in
 /// the order of its offset's terms (`access::gep_offset`), as a `u32` index.
 fn array_limits(
@@ -1655,7 +1428,7 @@ fn lined_up(
         return Ok(None);
     };
     let (base, src_ty) = (*base, *src_ty);
-    let Sh::Is(Shape::Exact(start)) = shape_of(cx, base, m)? else {
+    let Some(Shape::Exact(start)) = cx.memory.shape(base) else {
         return Ok(None);
     };
     let (_, terms) = super::gep_offset_indexed(cx, src_ty, indices)?;
@@ -1721,7 +1494,7 @@ fn flat_lined_up(
         return Ok(None);
     };
     let (base, src_ty) = (*base, *src_ty);
-    let Sh::Is(Shape::Exact(start)) = shape_of(cx, base, m)? else {
+    let Some(Shape::Exact(start)) = cx.memory.shape(base) else {
         return Ok(None);
     };
     let (konst, terms) = super::gep_offset_indexed(cx, src_ty, indices)?;
@@ -1782,10 +1555,8 @@ fn typed_access(
     }
     let held = crate::lower::arith::lowered_type(cx.entry, cx.profile, ty)?;
     let (obj, count) = object(cx, home)?;
-    let shape = match shape_of(cx, ptr, m)? {
-        Sh::Is(s) => s,
-        Sh::Empty => return Err(refuse(AccessCause::PointerSource)),
-    };
+    let shape = (cx.memory.shape(ptr))
+        .ok_or_else(|| cx.invariant("a pointer into a typed object without a shape"))?;
     // An access of a held matrix's elements 0 and 1, or of one of them, is the fragment's, or one
     // lane of it: its held form must be the fragment's, or the lane's.
     let part = match fragments(cx, home) {

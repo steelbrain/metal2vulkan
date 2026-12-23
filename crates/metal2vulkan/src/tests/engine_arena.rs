@@ -23,9 +23,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use crate::budget::{Budget, Meter, LEDGER_BYTES, SPIRV_WORDS, WORK_UNITS};
 use crate::device::profile::DeviceProfile;
 use crate::device::requirements::VkLimit;
-use crate::error::{
-    AccessCause, Capability, Cause, Error, Feature, Limit, LowerFamily, Needs, Unsupported,
-};
+use crate::error::{AccessCause, Capability, Cause, Error, Feature, Limit, Needs, Unsupported};
 use crate::library::FunctionConstantValues;
 use crate::lower::select::{LowerInputs, Plan};
 use crate::pipeline::compile::{compile_bitcode, EntryRef};
@@ -868,6 +866,155 @@ exit:
     }
 }
 
+/// `p = a + start; for (r = 0; r < 3; ++r, p += step) sum = 3 * sum + *p`, `start` and `step`
+/// known only at run time, over a thread array, a threadgroup array and a constant table; two rows
+/// of a thread array swapped each trip (`swap(x, y)`); and a thread array whose address is put in a
+/// struct and read back. Each pointer into the typed object keeps the shape the memory plan typed
+/// the object by, through a loop's phi and through the struct, so each kernel passes L3 and reads
+/// the elements it names.
+#[test]
+fn a_typed_object_s_pointer_walks_it_by_a_run_time_step() {
+    let globals = format!(
+        "@g = internal addrspace(3) global [32 x i32] undef, align 4\n\
+         @c = internal addrspace(2) constant [32 x i32] [{}], align 4\n\
+         declare void @air.wg.barrier(i32, i32)",
+        (0..32u32)
+            .map(|i| format!("i32 {}", i * i))
+            .collect::<Vec<_>>()
+            .join(", ")
+    );
+    // `a[i] = i * i` over the object `a`'s 32 elements, `at` its type and element `%i`'s indices.
+    let fill = |a: &str, space: &str, (ty, at): (&str, &str)| {
+        format!(
+            "  br label %fill
+fill:
+  %i = phi i32 [ 0, %entry0 ], [ %next, %fill ]
+  %ii = mul i32 %i, %i
+  %row = lshr i32 %i, 3
+  %column = and i32 %i, 7
+  %f = getelementptr inbounds {ty}, ptr{space} {a}, i32 0, {at}
+  store i32 %ii, ptr{space} %f, align 4
+  %next = add i32 %i, 1
+  %filled = icmp eq i32 %next, 32
+  br i1 %filled, label %go, label %fill
+go:
+"
+        )
+    };
+    let walk = |a: &str, space: &str, from: &str| {
+        format!(
+            "  %start = and i32 %t, 7
+  %step = add i32 %start, 1
+  %p0 = getelementptr inbounds [32 x i32], ptr{space} {a}, i32 0, i32 %start
+  br label %loop
+loop:
+  %p = phi ptr{space} [ %p0, %{from} ], [ %p1, %loop ]
+  %r = phi i32 [ 0, %{from} ], [ %r1, %loop ]
+  %s = phi i32 [ 0, %{from} ], [ %s1, %loop ]
+  %x = load i32, ptr{space} %p, align 4
+  %s3 = mul i32 %s, 3
+  %s1 = add i32 %s3, %x
+  %p1 = getelementptr inbounds i32, ptr{space} %p, i32 %step
+  %r1 = add i32 %r, 1
+  %done = icmp eq i32 %r1, 3
+  br i1 %done, label %end, label %loop
+end:
+  %v0 = add i32 %s1, 0
+  %v1 = add i32 %t, 1"
+        )
+    };
+    let rows = "  %x0 = and i32 %t, 3
+  %y0 = xor i32 %x0, 2
+  %a0 = getelementptr inbounds [4 x [8 x i32]], ptr %a, i32 0, i32 %x0, i32 0
+  %b0 = getelementptr inbounds [4 x [8 x i32]], ptr %a, i32 0, i32 %y0, i32 0
+  br label %loop
+loop:
+  %pa = phi ptr [ %a0, %go ], [ %pb, %loop ]
+  %pb = phi ptr [ %b0, %go ], [ %pa, %loop ]
+  %r = phi i32 [ 0, %go ], [ %r1, %loop ]
+  %s = phi i32 [ 0, %go ], [ %s1, %loop ]
+  %e = getelementptr inbounds i32, ptr %pa, i32 %r
+  %x = load i32, ptr %e, align 4
+  %s3 = mul i32 %s, 3
+  %s1 = add i32 %s3, %x
+  %r1 = add i32 %r, 1
+  %done = icmp eq i32 %r1, 3
+  br i1 %done, label %end, label %loop
+end:
+  %v0 = add i32 %s1, 0
+  %v1 = add i32 %t, 1";
+    let view = "  %w0 = insertvalue { ptr, i32 } undef, ptr %a, 0
+  %w1 = insertvalue { ptr, i32 } %w0, i32 %t, 1
+  %data = extractvalue { ptr, i32 } %w1, 0
+  %k = extractvalue { ptr, i32 } %w1, 1
+  %q = getelementptr inbounds i32, ptr %data, i32 %k
+  %v0 = load i32, ptr %q, align 4
+  %v1 = add i32 %t, 1";
+    let alloca = "  %a = alloca [32 x i32], align 4\n";
+    let element = ("[32 x i32]", "i32 %i");
+    let square_rows = [
+        "  %a = alloca [4 x [8 x i32]], align 4\n",
+        &fill("%a", "", ("[4 x [8 x i32]]", "i32 %row, i32 %column")),
+        rows,
+    ]
+    .concat();
+    let square = |i: u32| i * i;
+    let sum = |at: [u32; 3]| at.iter().fold(0u32, |s, &i| 3 * s + square(i));
+    let walked = |t: u32| {
+        let (start, step) = (t & 7, (t & 7) + 1);
+        sum([start, start + step, start + 2 * step])
+    };
+    let swapped = |t: u32| {
+        let (x, y) = (8 * (t & 3), 8 * ((t & 3) ^ 2));
+        sum([x, y + 1, x + 2])
+    };
+    let shared = format!(
+        "{}  tail call void @air.wg.barrier(i32 2, i32 1)\n",
+        fill("@g", " addrspace(3)", element)
+    );
+    type Want<'a> = &'a dyn Fn(u32) -> u32;
+    let cases: [(&str, String, Want<'_>); 5] = [
+        (
+            "walk_thread",
+            [alloca, &fill("%a", "", element), &walk("%a", "", "go")].concat(),
+            &walked,
+        ),
+        (
+            "walk_threadgroup",
+            [&shared[..], &walk("@g", " addrspace(3)", "go")].concat(),
+            &walked,
+        ),
+        ("walk_table", walk("@c", " addrspace(2)", "entry0"), &walked),
+        ("swap_rows", square_rows, &swapped),
+        (
+            "view",
+            [alloca, &fill("%a", "", element), view].concat(),
+            &square,
+        ),
+    ];
+    for (name, body, value) in cases {
+        let open = format!("define void @{name}(ptr addrspace(1) %out, i32 %t) {{\n");
+        let text = two_word_kernel(name, &globals, &body);
+        let text = text.replace(&open, &format!("{open}entry0:\n"));
+        let Some(bc) = assemble(name, &text) else {
+            return;
+        };
+        for stem in PROFILES {
+            let prof = p(stem);
+            l3(&bc, name, &prof, stem);
+            let (plan, m) = typed_module(&bc, name, &prof).expect("module");
+            assert_eq!(
+                plan.families.access.local.typed.len(),
+                1,
+                "{name} {stem}: the typed object"
+            );
+            let res = resources(&plan, 0, 64, 32, &[]);
+            let want: Vec<u32> = (0..32u32).flat_map(|t| [value(t), t + 1]).collect();
+            assert_eq!(run_both(&m, &res).expect("run"), want, "{name} {stem}");
+        }
+    }
+}
+
 /// Both forms of a join must preserve the second global's nonzero offset, including a phi
 /// with a global on one edge and a computed pointer on the other.
 #[test]
@@ -1171,34 +1318,10 @@ fn levels_work(
     )
 }
 
-/// The offset-shape walk of a typed access is metered by the definitions it reads. An access
-/// through the end of a 100-level chain reads its 200 pointer definitions, so it charges at least
-/// that many more units at selection's weight (`pipeline::compile::weights::SELECT`) than the same
-/// kernel accessing through the chain's start (every level live in both). Previously the walk
-/// ticked nothing and the two charged the same.
-#[test]
-fn a_typed_access_shape_walk_is_metered_by_the_definitions_it_reads() {
-    const DEPTH: u32 = 100;
-    let work = |through_end| levels_work(Levels::Chain, DEPTH, 1, through_end, WORK_UNITS);
-    let (Some(end), Some(start)) = (work(true), work(false)) else {
-        return;
-    };
-    let (end, start) = (end.expect("translates"), start.expect("translates"));
-    assert!(
-        16 * end
-            >= 16 * start
-                + u64::from(2 * DEPTH) * u64::from(crate::pipeline::compile::weights::SELECT),
-        "{end} work units through the end against {start} through the start: the walk over \
-         {} pointer definitions is not charged",
-        2 * DEPTH
-    );
-}
-
-/// Each definition's shape is read once per function. 32 more stores through the end of a 100-level
-/// chain cost what 32 more stores through the end of a 1-level chain do (within a unit each): every
-/// access after the first finds the pointer's shape read. Read per access, each would charge the
-/// 200-definition walk again. (Both ends are `getelementptr i8` steps, so both chains' accesses
-/// are emitted alike.)
+/// A typed access reads its pointer's shape from the memory plan. 32 more stores through the end of
+/// a 100-level chain cost what 32 more stores through the end of a 1-level chain do (within a unit
+/// each). Read from the pointer's definitions, each would be charged the 200 definitions again.
+/// (Both ends are `getelementptr i8` steps, so both chains' accesses are emitted alike.)
 #[test]
 fn a_pointer_shape_is_read_once_per_function() {
     let work = |depth, stores| {
@@ -1219,9 +1342,7 @@ fn a_pointer_shape_is_read_once_per_function() {
 
 /// A DAG of selects whose arms share their operands (`2^40` paths through its 80 pointer
 /// definitions) translates under a cap of twice the work of the 40-level chain, which has as many
-/// definitions on one path: the walk reads each definition once. Previously the walk followed every
-/// path: unmetered, it did not finish (a 22-level DAG took 12 s in a test build, four times more
-/// per two levels); metered without reading each definition once, it would pass any cap here.
+/// definitions on one path: each definition is read once, not once per path.
 #[test]
 fn a_shared_pointer_dag_is_read_in_linear_work() {
     const DEPTH: u32 = 40;
@@ -1236,31 +1357,15 @@ fn a_shared_pointer_dag_is_read_in_linear_work() {
     );
 }
 
-/// The walk's bound (`SHAPE_WALK`, 256 definitions open at once) exactly where it was: the deepest
-/// path of a 127-level DAG holds 256 definitions (the 254 levels, `%p0`, and the alloca) and
-/// translates; a 128-level DAG's holds 258 and is refused as an access the family does not lower,
-/// though every definition on that path was read before on a shallower one. An access through `%p0`
-/// of the same 128-level DAG translates (the bound is the walk's).
+/// How many definitions lie between a typed object and an access of it bounds nothing: a
+/// 200-level DAG and a 200-level chain, 400 pointer definitions deep each, translate.
 #[test]
-fn the_shape_walk_bound_is_unchanged_by_reading_each_definition_once() {
+fn a_typed_access_takes_a_pointer_of_any_depth() {
     for levels in [Levels::Shared, Levels::Chain] {
-        let Some(deepest) = levels_work(levels, 127, 1, true, WORK_UNITS) else {
+        let Some(deep) = levels_work(levels, 200, 1, true, WORK_UNITS) else {
             return;
         };
-        assert!(deepest.is_ok(), "{levels:?} 127: {deepest:?}");
-        match levels_work(levels, 128, 1, true, WORK_UNITS).expect("assembled") {
-            Err(Error::Unsupported(u)) => {
-                assert_eq!(
-                    u.feature,
-                    Feature::Lowering(LowerFamily::Access),
-                    "{levels:?}"
-                );
-                assert_eq!(u.needs, Needs::NotImplemented, "{levels:?}");
-            }
-            other => panic!("{levels:?} 128: expected a refusal, got {other:?}"),
-        }
-        let start = levels_work(levels, 128, 1, false, WORK_UNITS).expect("assembled");
-        assert!(start.is_ok(), "{levels:?} 128 through the start: {start:?}");
+        assert!(deep.is_ok(), "{levels:?}: {deep:?}");
     }
 }
 
@@ -1293,39 +1398,6 @@ fn an_alloca_of_a_shared_struct_dag_is_planned_in_linear_work() {
         SPIRV_WORDS,
     );
     assert!(compiled.is_ok(), "{compiled:?}");
-}
-
-/// The shapes the walk records are released when the instruction walk ends. An access through the
-/// end of a 100-level chain records 202 shapes, one through its start 2, and the two compiles end
-/// with the same bytes on the ledger: the memo's charge is gone. Kept to the end of the compile,
-/// the 200 more entries would stay charged (25,600 bytes here).
-#[test]
-fn the_recorded_shapes_are_released_when_selection_ends() {
-    const DEPTH: u32 = 100;
-    let left = |through_end| -> Option<u64> {
-        let name = format!("levels_released_{through_end}");
-        let bc = assemble(&name, &pointer_levels(Levels::Chain, DEPTH, 1, through_end))?;
-        let mut m = Meter::with_caps(&Budget::default(), WORK_UNITS, LEDGER_BYTES);
-        compile_bitcode(
-            &bc,
-            EntryRef::Name("levels"),
-            &FunctionConstantValues::defaults(),
-            &p("lavapipe"),
-            &LowerInputs::new(),
-            &mut m,
-            SPIRV_WORDS,
-        )
-        .expect("translates");
-        Some(m.ledger())
-    };
-    let (Some(end), Some(start)) = (left(true), left(false)) else {
-        return;
-    };
-    assert_eq!(
-        end, start,
-        "{end} ledger bytes are left after compiling through the chain's end and {start} through \
-         its start: the recorded shapes stay charged after selection"
-    );
 }
 
 /// A kernel whose alloca `a` is a struct DAG `depth` levels deep: `%e1 = { i32, i32 }` and

@@ -40,6 +40,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use super::abi_index::AbiIndex;
+use super::alloca;
 use super::provenance::{
     self, grow, imageblock_cell, twos, CellFacts, Class, ConstForm, Extent, HandleClass,
     OffsetRange, PrivForm, Provenance, Repr, Root, RootSetId, RootSets, RootUse, Shape,
@@ -344,6 +345,9 @@ pub struct MemoryPlan {
     /// multiple of a stride (`Shape::Strided`: one dynamic element index), with that base and
     /// stride, sorted by value.
     pub strided: Vec<(ValueId, i64, u64)>,
+    /// The offset shape of every pointer value into a typed object, sorted by value: what typed
+    /// the object's accesses, and so what each access's chain is made of.
+    pub shapes: Vec<(ValueId, alloca::Shape)>,
     /// The root set of every pointer value, sorted by value (a representation names it only for
     /// buffer pointers and handles).
     pub root_sets: Vec<(ValueId, RootSetId)>,
@@ -508,6 +512,13 @@ impl MemoryPlan {
             .map(|(_, base, stride)| (*base, *stride))
     }
 
+    /// The offset shape of pointer value `v` into a typed object; `None` for any other value.
+    pub fn shape(&self, v: Value) -> Option<alloca::Shape> {
+        let id = self.values.id(v)?;
+        let at = self.shapes.binary_search_by_key(&id, |(v, _)| *v).ok()?;
+        self.shapes.get(at).map(|(_, shape)| *shape)
+    }
+
     /// The roots pointer value `v` may point into.
     pub fn roots_of(&self, v: Value) -> Option<&[Root]> {
         let id = self.values.id(v)?;
@@ -559,6 +570,7 @@ impl MemoryPlan {
         self.repr.capacity() * std::mem::size_of::<Option<Repr>>()
             + self.offsets.capacity() * std::mem::size_of::<(ValueId, OffsetRange, u8)>()
             + self.strided.capacity() * std::mem::size_of::<(ValueId, i64, u64)>()
+            + self.shapes.capacity() * std::mem::size_of::<(ValueId, alloca::Shape)>()
             + self.root_sets.capacity() * std::mem::size_of::<(ValueId, RootSetId)>()
             + self.sets.retained_bytes()
             + self.slots.capacity() * std::mem::size_of::<SlotPlan>()
@@ -725,6 +737,7 @@ struct Reprs {
     repr: Vec<Option<Repr>>,
     offsets: Vec<(ValueId, OffsetRange, u8)>,
     strided: Vec<(ValueId, i64, u64)>,
+    shapes: Vec<(ValueId, alloca::Shape)>,
     root_sets: Vec<(ValueId, RootSetId)>,
 }
 
@@ -805,6 +818,7 @@ impl Planner<'_> {
             repr,
             offsets,
             strided,
+            shapes,
             root_sets,
         } = self.reprs(&const_globals, &typed_allocas, &typed_shared, dynamic, m)?;
         let slot_roots = slot_roots(&slots, m)?;
@@ -817,6 +831,7 @@ impl Planner<'_> {
             sets: prov.sets.into_table(),
             offsets,
             strided,
+            shapes,
             root_sets,
             slots,
             slot_roots,
@@ -2259,6 +2274,7 @@ impl Planner<'_> {
             self.prov.facts.len() + self.prov.const_facts.len(),
         )?;
         let mut strided = Vec::new();
+        let mut shapes = Vec::new();
         let mut root_sets = Vec::new();
         m.reserve(
             &mut root_sets,
@@ -2429,16 +2445,26 @@ impl Planner<'_> {
                     strided.push((v, base, stride));
                 }
             }
+            let typed = matches!(
+                r,
+                Repr::TgTyped(_) | Repr::PrivPtr(PrivForm::Typed(_)) | Repr::ConstPtr(_)
+            );
+            if let Some(shape) = f.shape.known().filter(|_| typed) {
+                grow(&mut shapes, 1, m)?;
+                shapes.push((v, shape));
+            }
             offsets.push((v, f.range, f.align));
             root_sets.push((v, f.roots));
         }
         offsets.sort_unstable_by_key(|(v, _, _)| *v);
         strided.sort_unstable_by_key(|(v, _, _)| *v);
+        shapes.sort_unstable_by_key(|(v, _)| *v);
         root_sets.sort_unstable_by_key(|(v, _)| *v);
         Ok(Reprs {
             repr,
             offsets,
             strided,
+            shapes,
             root_sets,
         })
     }

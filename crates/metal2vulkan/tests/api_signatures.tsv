@@ -9797,7 +9797,6 @@ variant	metal2vulkan::error::AccessCause::PointerForm	PointerForm
 variant	metal2vulkan::error::AccessCause::PointerInAggregate	PointerInAggregate
 variant	metal2vulkan::error::AccessCause::PointerInteger	PointerInteger
 variant	metal2vulkan::error::AccessCause::PointerJoin	PointerJoin
-variant	metal2vulkan::error::AccessCause::PointerShape	PointerShape
 variant	metal2vulkan::error::AccessCause::PointerSize	PointerSize
 variant	metal2vulkan::error::AccessCause::PointerSource	PointerSource
 variant	metal2vulkan::error::AccessCause::PointerStore	PointerStore

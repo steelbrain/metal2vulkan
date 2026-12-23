@@ -1397,9 +1397,6 @@ pub enum AccessCause {
     /// aggregates (a struct holding a pointer, merged from two branches) that such pointers reach,
     /// or only null and undefined ones.
     PointerJoin,
-    /// A pointer into a typed private or threadgroup object whose shape walk meets a cycle,
-    /// passes its bound, or gathers more strides than it holds.
-    PointerShape,
     /// A pointer stored in or loaded from memory whose size is not 8 bytes.
     PointerSize,
     /// A pointer that comes from an operation the memory model does not follow: a call other than

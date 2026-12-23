@@ -267,6 +267,15 @@ pub enum Shape {
 }
 
 impl Shape {
+    /// The shape as a typed access resolves it, `None` for no single shape.
+    pub fn known(self) -> Option<alloca::Shape> {
+        match self {
+            Shape::Exact(c) => Some(alloca::Shape::Exact(c)),
+            Shape::Strided { base, strides } => Some(alloca::Shape::Strided { base, strides }),
+            Shape::Empty | Shape::Top => None,
+        }
+    }
+
     fn join(self, o: Shape) -> Shape {
         match (self, o) {
             (Shape::Empty, x) | (x, Shape::Empty) => x,
@@ -1998,16 +2007,9 @@ fn typed_access(
     shape: Shape,
     a: TypeId,
 ) -> bool {
-    alloca_shape(shape).is_some_and(|s| alloca::path(e, layouts, obj, count, s, a).is_some())
-}
-
-/// A pointer's offset shape as a typed access resolves it, `None` for no single shape.
-fn alloca_shape(shape: Shape) -> Option<alloca::Shape> {
-    match shape {
-        Shape::Exact(c) => Some(alloca::Shape::Exact(c)),
-        Shape::Strided { base, strides } => Some(alloca::Shape::Strided { base, strides }),
-        Shape::Empty | Shape::Top => None,
-    }
+    shape
+        .known()
+        .is_some_and(|s| alloca::path(e, layouts, obj, count, s, a).is_some())
 }
 
 /// The handle class of the parameter entry binding `b` binds when it is an array of resource
@@ -3161,7 +3163,7 @@ impl Walk<'_, '_> {
         // An access of a simdgroup matrix's held elements is typed too: the plan holds such an
         // alloca typed only when its matrices hold fragments (`memory::fragment`).
         typed_access(e, self.cx.layouts, *ty, count, shape, a)
-            || alloca_shape(shape).is_some_and(|s| {
+            || shape.known().is_some_and(|s| {
                 alloca::fragment_path(e, self.cx.layouts, *ty, count, s, a).is_some()
             })
     }

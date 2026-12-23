@@ -460,9 +460,6 @@ pub struct SelectCx<'a> {
     pub derivatives: BTreeSet<ValueId>,
     /// Each family's own plan.
     pub families: FamilyPlans,
-    /// The offset shapes the access family has read while selecting this function's typed
-    /// accesses, each definition's once; released when the instruction walk ends.
-    pub(crate) shapes: access::local::Shapes,
     /// What each root set a buffer pointer of the function names holds, read once per set before
     /// any instruction is selected.
     pub(crate) root_sets: access::root_sets::RootSetFacts,
@@ -1137,7 +1134,6 @@ pub fn select(
         tangled: BTreeSet::new(),
         derivatives: BTreeSet::new(),
         families,
-        shapes: access::local::Shapes::default(),
         root_sets,
         phis: access::phis::PhiFacts::default(),
         func: e.func,
@@ -1190,8 +1186,6 @@ fn select_entry(
     // a function sampling many slots holds a fact for each.
     let mut fact_bytes = Growth::default();
     let selected = select_body(&mut cx, body, params, &mut fact_bytes, m);
-    // Only the instruction walk reads typed-access shapes.
-    cx.shapes.release(m);
     // The facts are held until `finish` moves them into the plan.
     let result = selected.and_then(|sel| finish(cx, sel, widest_pin, &mut fact_bytes, m));
     m.release(phi_bytes);
