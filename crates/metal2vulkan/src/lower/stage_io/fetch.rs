@@ -88,6 +88,7 @@ use crate::lower::dispatch;
 use crate::lower::emit::EmitCx;
 use crate::lower::select::SelectCx;
 use crate::memory::leaf::{k32, Leaf, Path};
+use crate::metal::vertex::vk_vertex_format;
 use crate::metal::{VertexFormat, VertexStepFunction};
 use crate::pipeline::facts::RuntimeFact;
 use crate::pipeline::lower_inputs::VertexFetch;
@@ -99,6 +100,7 @@ use crate::spirv::ids::Value as SValue;
 use crate::spirv::ir::{
     BinOp, ConstBits, Constant, Contraction, ConvOp, GlslOp, IoDir, MemAccess, Type,
 };
+use crate::vk;
 
 use super::plan::{builtin, draw_bases_enabled, Shape};
 
@@ -253,77 +255,46 @@ pub fn class_match(encoding: Encoding, float: bool, attribute: u32) -> Result<Cl
     }
 }
 
-/// The encoding of `format`; `Invalid` is a placeholder, not a format.
+/// The encoding of `format`, whose bytes are those of its Vulkan format
+/// ([`vk_vertex_format`]). Err: `Invalid`, a placeholder and not a format.
 pub fn encoding(format: VertexFormat) -> Result<Encoding, Error> {
     use VertexFormat as V;
-    let int = |bits, count, signed, normalized| Encoding::Int {
+    Ok(match format {
+        V::UChar4NormalizedBGRA => Encoding::Bgra8Unorm,
+        V::Int1010102Normalized => Encoding::Rgb10A2 { signed: true },
+        V::UInt1010102Normalized => Encoding::Rgb10A2 { signed: false },
+        V::FloatRG11B10 => Encoding::Rg11B10Float,
+        V::FloatRGB9E5 => Encoding::Rgb9E5Float,
+        _ => {
+            let own = vk_vertex_format(format)?;
+            in_order(own).ok_or_else(|| {
+                crate::error::invariant(format!("vertex format {format:?} maps to {own:?}"))
+            })?
+        }
+    })
+}
+
+/// The encoding of `own`, a format of one to four components of one width in the order `x`, `y`,
+/// `z`, `w`; `None` for a format of no such encoding.
+fn in_order(own: vk::Format) -> Option<Encoding> {
+    use vk::NumericFormat as N;
+    let block = own.block()?;
+    let bits = u8::try_from(block.component_bits?).ok()?;
+    let count = u8::try_from(block.color_components.as_raw().count_ones()).ok()?;
+    let int = |signed, normalized| Encoding::Int {
         bits,
         count,
         signed,
         normalized,
     };
-    Ok(match format {
-        V::Invalid => {
-            return Err(Error::InvalidDescriptor(
-                DescriptorError::PlaceholderEnumValue {
-                    ty: VertexFormat::METAL_NAME,
-                    value: format.as_raw(),
-                },
-            ))
-        }
-        V::UChar => int(8, 1, false, false),
-        V::UChar2 => int(8, 2, false, false),
-        V::UChar3 => int(8, 3, false, false),
-        V::UChar4 => int(8, 4, false, false),
-        V::Char => int(8, 1, true, false),
-        V::Char2 => int(8, 2, true, false),
-        V::Char3 => int(8, 3, true, false),
-        V::Char4 => int(8, 4, true, false),
-        V::UCharNormalized => int(8, 1, false, true),
-        V::UChar2Normalized => int(8, 2, false, true),
-        V::UChar3Normalized => int(8, 3, false, true),
-        V::UChar4Normalized => int(8, 4, false, true),
-        V::CharNormalized => int(8, 1, true, true),
-        V::Char2Normalized => int(8, 2, true, true),
-        V::Char3Normalized => int(8, 3, true, true),
-        V::Char4Normalized => int(8, 4, true, true),
-        V::UChar4NormalizedBGRA => Encoding::Bgra8Unorm,
-        V::UShort => int(16, 1, false, false),
-        V::UShort2 => int(16, 2, false, false),
-        V::UShort3 => int(16, 3, false, false),
-        V::UShort4 => int(16, 4, false, false),
-        V::Short => int(16, 1, true, false),
-        V::Short2 => int(16, 2, true, false),
-        V::Short3 => int(16, 3, true, false),
-        V::Short4 => int(16, 4, true, false),
-        V::UShortNormalized => int(16, 1, false, true),
-        V::UShort2Normalized => int(16, 2, false, true),
-        V::UShort3Normalized => int(16, 3, false, true),
-        V::UShort4Normalized => int(16, 4, false, true),
-        V::ShortNormalized => int(16, 1, true, true),
-        V::Short2Normalized => int(16, 2, true, true),
-        V::Short3Normalized => int(16, 3, true, true),
-        V::Short4Normalized => int(16, 4, true, true),
-        V::Half => Encoding::Half { count: 1 },
-        V::Half2 => Encoding::Half { count: 2 },
-        V::Half3 => Encoding::Half { count: 3 },
-        V::Half4 => Encoding::Half { count: 4 },
-        V::Float => Encoding::Float { count: 1 },
-        V::Float2 => Encoding::Float { count: 2 },
-        V::Float3 => Encoding::Float { count: 3 },
-        V::Float4 => Encoding::Float { count: 4 },
-        V::Int => int(32, 1, true, false),
-        V::Int2 => int(32, 2, true, false),
-        V::Int3 => int(32, 3, true, false),
-        V::Int4 => int(32, 4, true, false),
-        V::UInt => int(32, 1, false, false),
-        V::UInt2 => int(32, 2, false, false),
-        V::UInt3 => int(32, 3, false, false),
-        V::UInt4 => int(32, 4, false, false),
-        V::Int1010102Normalized => Encoding::Rgb10A2 { signed: true },
-        V::UInt1010102Normalized => Encoding::Rgb10A2 { signed: false },
-        V::FloatRG11B10 => Encoding::Rg11B10Float,
-        V::FloatRGB9E5 => Encoding::Rgb9E5Float,
+    Some(match (block.color?, bits) {
+        (N::Uint, _) => int(false, false),
+        (N::Sint, _) => int(true, false),
+        (N::Unorm, _) => int(false, true),
+        (N::Snorm, _) => int(true, true),
+        (N::Sfloat, 16) => Encoding::Half { count },
+        (N::Sfloat, 32) => Encoding::Float { count },
+        _ => return None,
     })
 }
 

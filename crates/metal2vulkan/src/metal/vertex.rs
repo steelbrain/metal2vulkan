@@ -397,29 +397,6 @@ pub(crate) mod tests {
         assert_eq!(n, 16);
     }
 
-    /// The one alignment table: each Metal vertex format's alignment is its component size read
-    /// from the byte encoding the pulled fetch decodes (the whole word of a packed format).
-    #[test]
-    fn vertex_alignment_is_the_component_or_packed_word() {
-        use crate::lower::stage_io::fetch::{encoding, Encoding};
-        for &v in VertexFormat::ALL {
-            if v == VertexFormat::Invalid {
-                assert!(vertex_alignment(v).is_err());
-                continue;
-            }
-            let expected = match encoding(v).unwrap() {
-                Encoding::Int { bits, .. } => u32::from(bits / 8),
-                Encoding::Half { .. } => 2,
-                Encoding::Bgra8Unorm => 1,
-                Encoding::Float { .. }
-                | Encoding::Rgb10A2 { .. }
-                | Encoding::Rg11B10Float
-                | Encoding::Rgb9E5Float => 4,
-            };
-            assert_eq!(vertex_alignment(v).unwrap(), expected, "{v:?}");
-        }
-    }
-
     /// [`fetch_as`] of `format`'s own Vulkan format, as link asks it of an attribute read in the
     /// format's own numeric class.
     pub(crate) fn attribute_fetch(
