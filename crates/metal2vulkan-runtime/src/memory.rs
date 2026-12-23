@@ -1238,6 +1238,9 @@ pub(crate) enum GateAt {
     HostRound,
     /// A loss the runtime met itself, before its report is read ([`crate::fault::report`]).
     LossReport,
+    /// An imported or exported block's memory freed ([`free_own`]), before the allocation leaves the
+    /// count of those live.
+    Counted,
     /// The release of an object the function holds true for ([`Pool::release_marked`]), as it
     /// begins.
     Release(fn(&Free) -> bool),
@@ -5061,9 +5064,10 @@ pub(crate) unsafe fn surface_view(
 /// opaque handle's allocation, the buffer alone; of an import over several dma-bufs, the sparse
 /// buffer alone, its bind complete ([`bound`]), as a dma-buf's one import's sparse buffer's is, and
 /// of each of its chunks, the memory alone, the last one's release after it. The submissions made
-/// during the `vkFreeMemory` are counted. `freeing`, this free in flight ([`Freeing`]), ends
-/// before the release runs: a call short of memory waits for it ([`Pool::await_frees`]), and the
-/// release may wait for that call's thread.
+/// during the `vkFreeMemory` are counted. `freeing`, this free in flight ([`Freeing`]), ends once
+/// the allocation has left the count of those live, which a call at the device's
+/// `maxMemoryAllocationCount` waits for ([`Pool::await_frees`]), and before the release runs, which
+/// may wait for that call's thread.
 fn free_own(core: &Core, given: Given, freeing: Option<Freeing>) {
     let Given {
         memory,
@@ -5094,9 +5098,8 @@ fn free_own(core: &Core, given: Given, freeing: Option<Freeing>) {
     }
     // SAFETY: as above; nothing else is bound to the memory.
     unsafe { free(&core.device, memory.memory) };
-    if let Some(freeing) = freeing {
-        freeing.ended();
-    }
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    core.pool.meet(|at| matches!(at, GateAt::Counted));
     core.counters.fall(Gauge::Blocks);
     if made != 0 {
         core.settle.let_go(memory.len);
@@ -5109,6 +5112,9 @@ fn free_own(core: &Core, given: Given, freeing: Option<Freeing>) {
             core.counters.surface_import_freed(memory.len);
         }
         _ => core.counters.import_freed(memory.bytes()),
+    }
+    if let Some(freeing) = freeing {
+        freeing.ended();
     }
     if let Some(release) = release {
         release();

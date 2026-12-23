@@ -47,6 +47,9 @@
 //! - (o) As (c), while the block-maker thread is inside an import's release, the consumer's own
 //!   closure, held there until the take has returned: the import's free has ended, so the take
 //!   waits for no such closure, and its retry goes.
+//! - (p) At the device's count of allocations, with nothing idle, while the block-maker thread has
+//!   freed an import's memory and not yet lowered the count (`GateAt::Counted`): the take waits
+//!   for that, and its retry goes.
 //!
 //! The block-maker thread's wakes given while its pass has the pool's lock dropped, as in (h),
 //! each counted under the lock (`Pool::wake`):
@@ -898,6 +901,73 @@ fn a_shared_allocation_out_of_memory_waits_for_no_import_s_release() {
             &device,
             &before,
             "beside an import's release, the retry went",
+        );
+        release(name, &device, block);
+    });
+}
+
+/// (p) A Private take at the device's count of live allocations, with nothing idle, while the
+/// block-maker thread has freed an import's memory and the count has not fallen yet, held there by
+/// the test's gate (`GateAt::Counted`): the take waits for the end of that free, which comes once
+/// the count has fallen, and its retry goes.
+#[test]
+fn an_allocation_at_the_device_s_count_waits_for_an_import_to_leave_it() {
+    each_device(Label::AllocationRetryCounted, |name, _, device| {
+        let core = device.core();
+        let Some(&(_, alignment)) = core.imports.host.as_ref() else {
+            println!("SKIPPED: {name}: imports no host memory");
+            return;
+        };
+        // The makes ahead of need held: the take alone meets the count.
+        let _stocked = stocked(core);
+        let len = (64_u64 << 10).next_multiple_of(alignment);
+        let layout = std::alloc::Layout::from_size_align(len as usize, alignment as usize)
+            .expect("a layout of whole pages");
+        // SAFETY: the layout's length is not 0.
+        let pointer = NonNull::new(unsafe { std::alloc::alloc_zeroed(layout) })
+            .unwrap_or_else(|| panic!("{name}: host memory"));
+        let (done, released) = mpsc::channel();
+        let ends: Box<dyn FnOnce() + Send> = Box::new(move || {
+            let _ = done.send(());
+        });
+        let (arrived, at_the_count) = mpsc::channel();
+        let (go, gate) = mpsc::channel();
+        core.pool.gate(GateAt::Counted, (arrived, gate));
+        // SAFETY: the memory is the test's, freed below only once the release has run.
+        let import = unsafe { device.import_host_memory(pointer, len, Some(ends)) };
+        let (block, _) = import.unwrap_or_else(|error| panic!("{name}: an import: {error}"));
+        drop(block);
+        (at_the_count.recv_timeout(PATIENCE)).unwrap_or_else(|_| panic!("{name}: the free"));
+        let before = device.counters().metrics();
+        let live = u32::try_from(device.counters().gauges().blocks).expect("a count");
+        core.stands.allocation_cap.store(live, Relaxed);
+        let unit = MemoryClass::Private.block_len();
+        let taken = thread::scope(|scope| {
+            let take = scope.spawn(|| device.take_block(MemoryClass::Private, 3 * unit));
+            within("the take waiting for the free, or returned", || {
+                core.pool.free_waiters() > 0 || take.is_finished()
+            });
+            drop(go);
+            take.join().expect("the take")
+        });
+        core.stands.allocation_cap.store(0, Relaxed);
+        (released.recv_timeout(PATIENCE)).unwrap_or_else(|_| panic!("{name}: the release"));
+        // SAFETY: allocated above with the same layout, and the import is gone.
+        unsafe { std::alloc::dealloc(pointer.as_ptr(), layout) };
+        let block = taken.unwrap_or_else(|error| {
+            let counted = counted(&device, &before);
+            panic!("{name}: the take at the count, beside an import's free: {error}; {counted:?}")
+        });
+        assert_eq!(
+            counted(&device, &before),
+            (1, 1, 0),
+            "{name}: (retries, retries made, allocations freed)"
+        );
+        report(
+            name,
+            &device,
+            &before,
+            "at the count, beside an import's free, the retry went",
         );
         release(name, &device, block);
     });
