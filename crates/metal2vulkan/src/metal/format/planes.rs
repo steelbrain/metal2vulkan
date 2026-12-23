@@ -41,14 +41,15 @@ pub enum YCbCrMatrix {
 /// The formats of the images a texture of `pf` is held in, its luma plane's and then its chroma
 /// plane's, each code a texel, a Cb and then a Cr code a chroma texel, one chroma texel for each 2
 /// x 2 luma texels of a 4:2:0 format and for each luma texel of a 4:4:4 one
-/// (`ChromaSubsampling::halved`): `R16Unorm` and `RG16Unorm` for `YCBCR10_420_2P`, whose codes are
-/// the high 10 bits of 16-bit words, and `R8Unorm` and `RG8Unorm`, a byte a code, for
+/// (`ChromaSubsampling::halved`). `YCBCR10_420_2P` and `RGB10_420_2P` use `R16Unorm` and
+/// `RG16Unorm`, each code in the high 10 bits of a 16-bit word. `R8Unorm` and `RG8Unorm` hold
+/// a byte per code for
 /// `YCBCR8_420_2P`, `RGB8_420_2P`, `RGB8_444_2P` and `YCBCR8_444_2P`. `None` for every other
 /// format.
 pub fn plane_formats(pf: PixelFormat) -> Option<[PixelFormat; 2]> {
     let f = ycbcr_format(pf)?;
     match (f.bits, f.packed, f.subsampling, f.reads) {
-        (10, false, ChromaSubsampling::Chroma420, YCbCrReads::Converted) => {
+        (10, false, ChromaSubsampling::Chroma420, YCbCrReads::Codes | YCbCrReads::Converted) => {
             Some([PixelFormat::R16Unorm, PixelFormat::RG16Unorm])
         }
         (

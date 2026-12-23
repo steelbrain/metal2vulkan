@@ -449,7 +449,7 @@ impl PlaneFetch {
     }
 }
 
-/// The formats held as their planes that render through a half-float image: the two-plane RGB
+/// The formats held as their planes that render through a half-float image: the 8-bit RGB
 /// formats, whose store draws the planes as attachments, and the converted formats, whose store
 /// kernel writes them as storage images (`metal2vulkan::pipeline::ConvertedLayout`).
 pub(crate) fn renders_planes(pf: PixelFormat) -> bool {
@@ -11548,8 +11548,8 @@ impl Buffer {
 
     /// `newTextureWithDescriptor:iosurface:plane:` of plane 0 of a two-plane YCbCr surface whose
     /// bytes this buffer holds: a texture of `descriptor`'s format held as its planes
-    /// (`metal::format::plane_formats`: `YCBCR10_420_2P`, `YCBCR8_420_2P`, `RGB8_420_2P`,
-    /// `RGB8_444_2P`, `YCBCR8_444_2P`), at `index` as for
+    /// (`metal::format::plane_formats`: `YCBCR10_420_2P`, `RGB10_420_2P`, `YCBCR8_420_2P`,
+    /// `RGB8_420_2P`, `RGB8_444_2P`, `YCBCR8_444_2P`), at `index` as for
     /// [`Device::new_texture`]. Its luma plane lies from `planes[0]`'s offset, rows its bytes per
     /// row apart, one code a texel of `descriptor`'s width and height; its chroma plane from
     /// `planes[1]`'s, a Cb and a Cr code a texel, half the width and height rounded up for a 4:2:0
@@ -11586,10 +11586,10 @@ impl Buffer {
     /// [`Gap::YCbCrPlanes`].
     ///
     /// The texture is made of any usage and answers it, as Metal's is. A render pass into one
-    /// whose usage has no `RenderTarget`, into a converted 4:2:0 one of an odd width or height, or
-    /// into a converted one whose planes take no store, is [`Gap::YCbCrPlanes`] at the pass's
-    /// start, and a shader write of any of the five, which its planes hold no storage element
-    /// for, is [`Gap::StorageElement`] at its dispatch.
+    /// whose usage has no `RenderTarget`, into `RGB10_420_2P`, into a converted 4:2:0 one of
+    /// an odd width or height or into a converted one whose planes take no store is
+    /// [`Gap::YCbCrPlanes`] at the pass's start. A shader write to any of these formats is
+    /// [`Gap::StorageElement`] at its dispatch. The texture has no storage element.
     ///
     /// Of `RGB10A8_2P_XR10` (a `b3a8` surface's), a format with a second plane of its own
     /// (`metal::format::second_plane`), `range` and `matrix` unread: the texture's own image is
