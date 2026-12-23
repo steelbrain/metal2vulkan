@@ -3875,6 +3875,9 @@ named states the rule in full.
   writes it through another argument or pointer may read those bytes as they were before its own
   writes, where the device reads read-only memory through another path (RADV reads a uniform
   address of it with a scalar load). The attribute states that no other argument reaches that memory.
+  Loads that one block of any function makes at neighbouring constant offsets of such an argument,
+  reached by its device address, are read together, up to 64 bytes from one pointer: from the first
+  word they read to the last, with any words between them.
 - **A dispatch that reaches a buffer bound off its argument's alignment is refused** (the
   alignment the kernel's AIR states for the argument, `air.arg_type_align_size`, at most 16;
   `RuntimeFact::AddressAlignment`): the runtime refuses the dispatch

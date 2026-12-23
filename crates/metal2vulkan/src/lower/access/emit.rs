@@ -745,13 +745,17 @@ pub fn emit(
             cx.define(vid, r);
             Ok(())
         }
-        AccessStrategy::Load(a) => match access(cx, fb, a, None)? {
-            Some(v) => {
-                cx.define(vid, v);
-                Ok(())
-            }
-            None => Err(cx.fail("a load without a value")),
-        },
+        AccessStrategy::Load(a) => {
+            let v = match cx.plan.families.access.joined.of(at) {
+                Some(group) => Some(super::joined::emit(cx, fb, a, group)?),
+                None => access(cx, fb, a, None)?,
+            };
+            let Some(v) = v else {
+                return Err(cx.fail("a load without a value"));
+            };
+            cx.define(vid, v);
+            Ok(())
+        }
         AccessStrategy::Store(a) => {
             let Some(val) = a.value else {
                 return Err(cx.fail("a store without a value"));

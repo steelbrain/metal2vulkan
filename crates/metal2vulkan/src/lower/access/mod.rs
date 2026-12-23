@@ -21,7 +21,8 @@
 //! the padded range). Four 4-byte stores of one block at consecutive words of one slot, with
 //! nothing between them that touches memory, are emitted together where the last stands
 //! ([`quad`]): one 16-byte store where each invocation finds their address a multiple of 16 and the
-//! 16 bytes inside the slot, else the four.
+//! 16 bytes inside the slot, else the four. Loads of one block at neighbouring constant offsets of
+//! a slot nothing writes, reached by its device address, are read from one pointer ([`joined`]).
 //!
 //! **Slots** ([`finish_slots`]). A kernel's slot that its device binds
 //! (`DeviceProfile::binds_kernel_buffers`) and that only its own typed accesses reach is a storage
@@ -105,6 +106,7 @@ pub mod handle;
 pub mod icb;
 pub mod imageblock;
 pub mod index;
+pub mod joined;
 pub mod local;
 pub mod object;
 pub(crate) mod phis;
@@ -819,6 +821,8 @@ pub struct AccessPlan {
     /// (`psb::PsbMem::read_only`), so the device may read them as read-only memory (on RADV a
     /// uniform read is a scalar load).
     pub unwritten: BTreeSet<usize>,
+    /// The loads of a block at neighbouring constant offsets, read from one pointer ([`joined`]).
+    pub joined: joined::Joined,
     /// Memory-plan slots reached under the identity domains from their address as it is, each
     /// with the alignment the binder holds that address to ([`address_alignment`],
     /// `RuntimeFact::AddressAlignment`): their argument's, or 4 (8 where a 64-bit atomic may reach

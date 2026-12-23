@@ -295,6 +295,8 @@ pub(crate) enum SlotMemo {
     DirectBase(SlotRef, bool),
     /// The slot's Metal address, a `u64` (`access::pointer::slot_address`).
     Address(SlotRef),
+    /// Unit `1` of group `0` of the function's joined loads (`access::joined`).
+    Joined(usize, u32),
 }
 
 impl<'a> EmitCx<'a> {

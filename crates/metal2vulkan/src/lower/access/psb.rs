@@ -465,6 +465,25 @@ impl PsbMem {
         }
     }
 
+    /// The place to load a `pointee` from at byte `off` of the memory, proven a multiple of `align`
+    /// (4, 8 or 16), and the alignment its address is held to, at most `align`: a joined load's
+    /// (`access::joined`).
+    pub fn words_place(
+        &self,
+        fb: &mut FunctionBuilder<'_>,
+        off: Value,
+        pointee: TypeId,
+        align: u32,
+    ) -> BResult<(Value, u32)> {
+        self.whole_place(fb, (off, 0), pointee, (true, align))
+    }
+
+    /// Load through `p`, a place of this memory at a multiple of `align`, with its operands.
+    pub fn load_place(&self, fb: &mut FunctionBuilder<'_>, p: Value, align: u32) -> BResult<Value> {
+        let access = self.ops.access(fb, unit_access(align), false)?;
+        fb.load(p, access)
+    }
+
     /// The `PhysicalStorageBuffer` place of a `pointee` at word `word` (a `u32` index) of the
     /// memory, for an atomic: never `NonWritable`.
     pub fn word_place(
