@@ -7052,9 +7052,22 @@ impl RenderCommandEncoder {
             !attached
         });
         let owed = self.away.owed(sampled);
-        self.move_images(&away::barriers(&owed))?;
-        self.away.moved(owed);
-        Ok(())
+        if owed.is_empty() {
+            return Ok(());
+        }
+        let moves = away::barriers(&owed);
+        // A count that cannot be split fails the draw though the moves are recorded: the encoder
+        // keeps the images it moved, and no others.
+        let mut moved = false;
+        let answer = self.interrupt(false, |building, _, _| {
+            building.move_images(&moves)?;
+            moved = true;
+            Ok(())
+        });
+        if moved {
+            self.away.moved(owed);
+        }
+        answer
     }
 
     /// Records `moves`, layout changes of images that are no attachment of the pass, before the
@@ -7517,11 +7530,12 @@ impl RenderCommandEncoder {
     /// strike off, as what the shadows hold is out of date all the same.
     ///
     /// Err: [`Error::Vulkan`] where the ring takes no page for the query's count, where `record`
-    /// fails, or, on a device without the loop, where the render pass object the begin again
-    /// names cannot be made; [`Error::Translation`] or [`Error::Vulkan`] where the visibility
-    /// results' sum kernel cannot be made. But for that object, all is recorded and the pass goes
-    /// on: a caller marks what `record` does as done before it calls this. A mode whose count
-    /// cannot be split ends here: its word holds the draws so far, and it counts no later one.
+    /// fails, or, on a device without the loop, where the render pass object the begin again names
+    /// cannot be made; [`Error::Translation`] or [`Error::Vulkan`] where the visibility results'
+    /// sum kernel cannot be made. But for that object, all is recorded and the pass goes on: a
+    /// caller marks what `record` does as done before it calls this, or in `record`. A mode whose
+    /// count cannot be split ends here: its word holds the draws so far, and it counts no later
+    /// one.
     fn interrupt(
         &mut self,
         loaded: bool,
