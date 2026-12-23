@@ -1699,8 +1699,8 @@ fn identity_unsourced(f: &RuntimeFact) -> bool {
 /// of `MTLBufferLayoutStrideDynamic` reads its buffer's bind at (`PushField::StageInStride`), the
 /// stride of a vertex layout whose
 /// attributes the function pulls (`PushField::VertexBufferStride`): a post-tessellation function's
-/// control points and patches, and a plain vertex function's layouts that the de-indexed and
-/// private list forms and a pipeline made for indirect command buffers pull; the render encoder's alpha test
+/// control points and patches, and a plain vertex function's layouts that a pipeline made for
+/// indirect command buffers pulls; the render encoder's alpha test
 /// reference code a fragment function under the private alpha test compares with
 /// (`PushField::AlphaTestReference`); the positions of the pass's samples
 /// (`PushField::SamplePositions`); the index of the sampled-texture array's element a
@@ -1795,8 +1795,7 @@ fn identity_pushes(field: PushField, loc: PushLoc, views: bool) -> bool {
         | PushField::IndirectBase
         | PushField::IndirectRecords
         | PushField::IndirectLayout => true,
-        PushField::CaptureIndexAddress
-        | PushField::AmplificationId
+        PushField::AmplificationId
         | PushField::AmplificationLayerOffset
         | PushField::AmplificationViewportOffset
         | PushField::BaseVertexInstance
@@ -1808,7 +1807,6 @@ fn identity_pushes(field: PushField, loc: PushLoc, views: bool) -> bool {
         | PushField::PatchIndexOffset
         | PushField::PatchIndexBound
         | PushField::LineBand
-        | PushField::CaptureLayout
         | PushField::TessellationFactorAddress
         | PushField::PatchIndexAddress
         | PushField::ControlPointIndexAddress

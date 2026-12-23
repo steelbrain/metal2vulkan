@@ -40,15 +40,7 @@
 //!   is Metal's `[[primitive_id]]`: restarted in each instance, moved by no vertex start, base
 //!   vertex or base instance, a flat varying taking the first vertex (Metal probes on the M3 Max,
 //!   macOS 27.0.1: lists, strips, lines, points, indirect draws). The varying's `VertexIndex` is a
-//!   draw's own only without indices: an indexed draw's primitives share vertices, so it runs in
-//!   the de-indexed form (`LoweringInputs::primitive_id_indices`), `index count` vertices from 0
-//!   that read their indices at the draw's index address ([`CapturedIndex`]), whose first vertex
-//!   is 0. A vertex function that writes memory is
-//!   refused there (it would run once per index), and so are the draws the binder cannot run
-//!   so (`NotImplemented(PrimitiveId)`). A draw of one of Metal's private primitive types in the
-//!   private list form (`LoweringInputs::private_list`) runs its list's positions from its first
-//!   vertex without indices, each once, as Metal runs them: the same `(VertexIndex - first) / n`
-//!   is its list primitive's index.
+//!   draw's own only without indices.
 //! - A `bool` varying (a vertex output or a fragment input) is a flat `uint` variable: written as
 //!   1 or 0, read as `!= 0`.
 //! - Vertex amplification: `[[amplification_id]]` is `ViewIndex` (the binder's view mask makes view
@@ -259,13 +251,6 @@ pub enum Source {
     /// `shaderDrawParameters`: the lane of `PushField::BaseVertexInstance` that holds the draw's
     /// `base`, into an integer of this form.
     DrawBase { base: DrawBase, form: Form },
-    /// A vertex function's `[[vertex_id]]` in the de-indexed or private list form: the vertex its
-    /// index names ([`CapturedIndex`]), into an integer of this form.
-    CapturedVertex(Form),
-    /// A vertex function's `[[base_vertex]]` in the de-indexed or private list form: the draw's
-    /// base vertex, lane 3 of `PushField::CaptureLayout` (the word before the private list),
-    /// into an integer of this form.
-    CapturedBaseVertex(Form),
     /// A `float` or `half` varying the fragment function reads flat because its vertex function
     /// writes it the same at every vertex of a primitive (`LoweringInputs::uniform_varyings`):
     /// the variable, declared `Flat`, read as Metal's interpolation returns such a value
@@ -477,10 +462,6 @@ pub struct StageIoPlan {
     /// ([`read_interpolants_at_every_sample`]), and each such read takes its element
     /// ([`interpolate_at_every_sample`]).
     pub every_sample: BTreeMap<usize, u32>,
-    /// A vertex function compiled in the de-indexed or private list form reads its vertex from
-    /// the draw's indices ([`CapturedIndex`]): planned where the function reads it
-    /// (`[[vertex_id]]`, a per-vertex attribute, `[[base_vertex]]` or the primitive ID).
-    pub captured_index: Option<CapturedIndex>,
     /// A vertex function compiled under `LoweringInputs::primitive_id_varying` writes the
     /// primitive ID of each vertex's primitive to its varying ([`PrimitiveIdStore`]).
     pub primitive_id: Option<PrimitiveIdStore>,
@@ -517,31 +498,6 @@ pub enum FirstVertex {
     /// Lane 0 of `PushField::BaseVertexInstance`, which the binder writes for each draw (an
     /// indirect one's from its arguments read on the CPU).
     Push,
-    /// Vertex 0: the de-indexed form draws an indexed draw's indices as `index count` vertices
-    /// from 0 (`LoweringInputs::primitive_id_indices`).
-    Zero,
-}
-
-/// How a vertex function compiled in the primitive ID's de-indexed form
-/// (`LoweringInputs::primitive_id_indices`) reads its vertex: its stream position
-/// `p = VertexIndex` (`vertex` is the input builtin's object; the draw starts at vertex 0) names
-/// the raw index of type `ty` at `PushField::CaptureIndexAddress + p · size`, read once at entry
-/// (`u16`: from the aligned word that holds it, shifted by its address's bit 1), and the vertex is
-/// the raw index plus the layout's base vertex (lane 3 of `PushField::CaptureLayout`), wrapping
-/// as `u32`s. The draw is a list or points: a strip, which Metal restarts at the all-ones index,
-/// does not run so (`bind::graphics`).
-///
-/// In the private list form (`LoweringInputs::private_list`, `first` is the draw's first vertex)
-/// the draw runs its list from `first` without indices: the raw index, a `u32`, lies at
-/// `PushField::CaptureIndexAddress + 4 · VertexIndex` all the same, Metal's base vertex at
-/// `PushField::CaptureIndexAddress + 4 · (first - 1)`, the word before the list (read once at
-/// entry), which the vertex adds in place of the layout's; nothing restarts, and no layout is
-/// read.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub struct CapturedIndex {
-    pub vertex: usize,
-    pub ty: crate::metal::IndexType,
-    pub first: Option<FirstVertex>,
 }
 
 /// The second output (`[[color(n), index(1)]]`) a fragment function writes for an attachment held
@@ -1195,8 +1151,7 @@ fn metal_interpolated_constant(
 }
 
 /// Find what the invocation draws, before any entry hook reads an index: whether its command lies
-/// in the execution range, and the de-indexed or private list form's raw index (and the private
-/// list form's base vertex).
+/// in the execution range.
 pub fn emit_draw_entry(cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>) -> BResult<()> {
     record::store_command(cx, fb)?;
     // An invocation of a command outside the execution range draws nothing, before anything
@@ -1204,16 +1159,7 @@ pub fn emit_draw_entry(cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>) -> BRe
     if let Some(position) = cx.plan.families.stage_io.indirect_range {
         indirect_range(cx, fb, position)?;
     }
-    record::command_builtins(cx, fb)?;
-    // The de-indexed or private list form's raw index, read once in the first block, where it
-    // dominates every use, and the private list form's base vertex.
-    if let Some(c) = cx.plan.families.stage_io.captured_index {
-        cx.captured_index(fb)?;
-        if c.first.is_some() {
-            cx.listed_base(fb)?;
-        }
-    }
-    Ok(())
+    record::command_builtins(cx, fb)
 }
 
 /// The execution range test of a vertex function compiled under `LoweringInputs::indirect_range`:
@@ -1307,8 +1253,6 @@ pub fn emit_entry(cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>) -> BResult<
             | Source::Pushed { .. }
             | Source::DrawBase { .. }
             | Source::StageInRegion { .. }
-            | Source::CapturedVertex(_)
-            | Source::CapturedBaseVertex(_)
             | Source::Uniform(_)
             | Source::QuadPrimitive(_)
             | Source::Interpolant { .. } => None,
@@ -1358,14 +1302,6 @@ pub fn param_value(
         Some(Source::DrawBase { base, form }) => {
             let v = cx.push_field(fb, PushField::BaseVertexInstance)?;
             let x = fb.composite_extract(v, &[base.lane()])?;
-            return ops::mask(fb, form, x);
-        }
-        Some(Source::CapturedVertex(form)) => {
-            let x = captured_vertex(cx, fb)?;
-            return ops::mask(fb, form, x);
-        }
-        Some(Source::CapturedBaseVertex(form)) => {
-            let x = captured_base_vertex(cx, fb)?;
             return ops::mask(fb, form, x);
         }
         Some(Source::StageInRegion { size, projection }) => {
@@ -2146,183 +2082,17 @@ fn store_primitive_id(
         }
     };
     let first = match first {
-        FirstVertex::Builtin { index } => Some(fetch::load_raw_builtin(cx, fb, index)?),
+        FirstVertex::Builtin { index } => fetch::load_raw_builtin(cx, fb, index)?,
         FirstVertex::Push => {
             let bases = cx.push_field(fb, PushField::BaseVertexInstance)?;
-            Some(fb.composite_extract(bases, &[0])?)
+            fb.composite_extract(bases, &[0])?
         }
-        FirstVertex::Zero => None,
     };
     let per_primitive = cx.push_field(fb, PushField::VerticesPerPrimitive)?;
     let vertex = fetch::load_raw_builtin(cx, fb, vertex)?;
-    let position = match first {
-        Some(first) => fb.binary(BinOp::ISub, vertex, first)?,
-        None => vertex,
-    };
+    let position = fb.binary(BinOp::ISub, vertex, first)?;
     let id = fb.binary(BinOp::UDiv, position, per_primitive)?;
     store(cx, fb, &link(object), id)
-}
-
-/// The raw index a de-indexed or private list form's vertex reads ([`CapturedIndex`]), loaded in
-/// the open block: `PushField::CaptureIndexAddress + p · size` with `p = VertexIndex` (the
-/// de-indexed draw starts at vertex 0), in 64 bits. A `u32` index is read where it lies (the address is a
-/// multiple of 4); a `u16` one from the aligned word that holds it, shifted right by 16 where its
-/// address's bit 1 is set, and masked to 16 bits. [`EmitCx::captured_index`] reads it once where
-/// it dominates.
-pub(crate) fn read_captured_index(
-    cx: &mut EmitCx<'_>,
-    fb: &mut FunctionBuilder<'_>,
-) -> BResult<SValue> {
-    let Some(c) = cx.plan.families.stage_io.captured_index else {
-        return Err(cx.fail("an index read without its plan"));
-    };
-    let u64_ = fb.module().ty(SType::Int {
-        width: 64,
-        signed: false,
-    })?;
-    let u32_ = fb.module().ty(SType::Int {
-        width: 32,
-        signed: false,
-    })?;
-    let k64 = |fb: &mut FunctionBuilder<'_>, x: u64| -> BResult<SValue> {
-        let k = fb.module().constant(Constant::Scalar {
-            ty: u64_,
-            bits: ConstBits(x),
-        })?;
-        fb.module().const_value(k)
-    };
-    let g = global(cx, c.vertex)?;
-    let p = fb.module().global_value(g)?;
-    let vertex = fb.load(p, MemAccess::default())?;
-    let position = fb.convert(ConvOp::UConvert, vertex, u64_)?;
-    let size = match c.ty {
-        crate::metal::IndexType::UInt16 => 2,
-        crate::metal::IndexType::UInt32 => 4,
-    };
-    let size = k64(fb, size)?;
-    let offset = fb.binary(BinOp::IMul, position, size)?;
-    let base = cx.push_field(fb, PushField::CaptureIndexAddress)?;
-    let at = fb.binary(BinOp::IAdd, base, offset)?;
-    let aligned = MemAccess {
-        aligned: Some(4),
-        ..MemAccess::default()
-    };
-    match c.ty {
-        crate::metal::IndexType::UInt32 => {
-            let place = fb.device_place(at, u32_)?;
-            fb.load(place, aligned)
-        }
-        crate::metal::IndexType::UInt16 => {
-            let mask = k64(fb, !3)?;
-            let word_at = fb.binary(BinOp::BitwiseAnd, at, mask)?;
-            let place = fb.device_place(word_at, u32_)?;
-            let word = fb.load(place, aligned)?;
-            // Bit 1 of the address selects the word's high half: a shift of 0 or 16.
-            let low = fb.convert(ConvOp::UConvert, at, u32_)?;
-            let two = k32(fb, 2)?;
-            let half = fb.binary(BinOp::BitwiseAnd, low, two)?;
-            let three = k32(fb, 3)?;
-            let shift = fb.binary(BinOp::ShiftLeftLogical, half, three)?;
-            let shifted = fb.binary(BinOp::ShiftRightLogical, word, shift)?;
-            let bits = k32(fb, 0xffff)?;
-            fb.binary(BinOp::BitwiseAnd, shifted, bits)
-        }
-    }
-}
-
-/// The vertex a de-indexed or private list form's function runs ([`CapturedIndex`]): its raw
-/// index plus the base vertex ([`captured_base_vertex`]), wrapping as `u32`s.
-pub(super) fn captured_vertex(
-    cx: &mut EmitCx<'_>,
-    fb: &mut FunctionBuilder<'_>,
-) -> BResult<SValue> {
-    let raw = cx.captured_index(fb)?;
-    let base = captured_base_vertex(cx, fb)?;
-    fb.binary(BinOp::IAdd, raw, base)
-}
-
-/// The base vertex of a form that reads its draw's indices ([`CapturedIndex`]): the layout's
-/// (lane 3 of `PushField::CaptureLayout`), or the private list form's word before its list.
-fn captured_base_vertex(cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>) -> BResult<SValue> {
-    match cx
-        .plan
-        .families
-        .stage_io
-        .captured_index
-        .and_then(|c| c.first)
-    {
-        Some(_) => cx.listed_base(fb),
-        None => {
-            let layout = cx.push_field(fb, PushField::CaptureLayout)?;
-            fb.composite_extract(layout, &[0, 3])
-        }
-    }
-}
-
-/// The private list form's base vertex ([`CapturedIndex`]), loaded in the open block: the `u32`
-/// at `PushField::CaptureIndexAddress + 4 · (first - 1)`, the word before the list's first
-/// index, `first` the draw's first vertex, in 64 bits. [`EmitCx::listed_base`] reads it once
-/// where it dominates.
-pub(crate) fn read_listed_base(
-    cx: &mut EmitCx<'_>,
-    fb: &mut FunctionBuilder<'_>,
-) -> BResult<SValue> {
-    let Some(first) = cx
-        .plan
-        .families
-        .stage_io
-        .captured_index
-        .and_then(|c| c.first)
-    else {
-        return Err(cx.fail("a list's base vertex read without its plan"));
-    };
-    let first = load_first_vertex(cx, fb, first)?;
-    let u64_ = fb.module().ty(SType::Int {
-        width: 64,
-        signed: false,
-    })?;
-    let u32_ = fb.module().ty(SType::Int {
-        width: 32,
-        signed: false,
-    })?;
-    let k64 = |fb: &mut FunctionBuilder<'_>, x: u64| -> BResult<SValue> {
-        let k = fb.module().constant(Constant::Scalar {
-            ty: u64_,
-            bits: ConstBits(x),
-        })?;
-        fb.module().const_value(k)
-    };
-    let first = fb.convert(ConvOp::UConvert, first, u64_)?;
-    let four = k64(fb, 4)?;
-    let offset = fb.binary(BinOp::IMul, first, four)?;
-    let offset = fb.binary(BinOp::ISub, offset, four)?;
-    let base = cx.push_field(fb, PushField::CaptureIndexAddress)?;
-    let at = fb.binary(BinOp::IAdd, base, offset)?;
-    let place = fb.device_place(at, u32_)?;
-    fb.load(
-        place,
-        MemAccess {
-            aligned: Some(4),
-            ..MemAccess::default()
-        },
-    )
-}
-
-/// The draw's first vertex, read where `first` says ([`FirstVertex`]): `None` for
-/// [`FirstVertex::Zero`].
-fn load_first_vertex(
-    cx: &mut EmitCx<'_>,
-    fb: &mut FunctionBuilder<'_>,
-    first: FirstVertex,
-) -> BResult<SValue> {
-    match first {
-        FirstVertex::Builtin { index } => fetch::load_raw_builtin(cx, fb, index),
-        FirstVertex::Push => {
-            let bases = cx.push_field(fb, PushField::BaseVertexInstance)?;
-            fb.composite_extract(bases, &[0])
-        }
-        FirstVertex::Zero => k32(fb, 0),
-    }
 }
 
 /// Output `o`'s part of the returned value `x`, as it is stored: its field, the amplification's

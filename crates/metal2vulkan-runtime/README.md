@@ -7061,9 +7061,8 @@ cache is answered compile-required on both.
     instance acceleration structure's `InstanceCount`; the draw's `BaseVertexInstance`; a
     stage-in stride, `StageInStride`;
     a vertex amplification's `AmplificationId`, `AmplificationLayerOffset` and
-    `AmplificationViewportOffset`; the primitive ID's `VerticesPerPrimitive`,
-    `CaptureIndexAddress` and `CaptureLayout`; and the others the translator pushes beside
-    the identity fields: no test yet;
+    `AmplificationViewportOffset`; the primitive ID's `VerticesPerPrimitive`; and the others the
+    translator pushes beside the identity fields: no test yet;
   - a buffer argument not reached through its device address ("a buffer argument not reached
     through its device address"): no test yet;
   - a texture argument of a type the identity arrays hold no element of, or whose bound texture's

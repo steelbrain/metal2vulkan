@@ -139,15 +139,12 @@ impl LinkInputs {
     }
 
     /// A render pipeline of `desc`'s fixed-function state under `variant`. Every attribute is
-    /// pulled under the de-indexed and private list forms, under
-    /// [`VariantKey::pulled_attributes`] and for a descriptor made for indirect command buffers
+    /// pulled under [`VariantKey::pulled_attributes`] and for a descriptor made for indirect command
+    /// buffers
     /// (`supportIndirectCommandBuffers`), as their vertex stage is compiled.
     pub fn render_variant(desc: &RenderPipelineDescriptor, variant: &VariantKey) -> LinkInputs {
         let mut r = RenderLinkInputs::from(desc);
-        r.pull_every = variant.primitive_id_indices.is_some()
-            || variant.private_list
-            || variant.pulled_attributes
-            || desc.support_indirect_command_buffers;
+        r.pull_every = variant.pulled_attributes || desc.support_indirect_command_buffers;
         r.line_band = variant.line_band;
         LinkInputs::Render(Box::new(r))
     }
@@ -173,9 +170,7 @@ pub struct RenderLinkInputs {
     pub rasterization_enabled: bool,
     pub input_primitive_topology: metal::PrimitiveTopologyClass,
     /// The variant pulls every attribute (`vertex::vertex_fetch_projection_for`'s `pull_every`):
-    /// the de-indexed and private list forms (`VariantKey::primitive_id_indices`,
-    /// `VariantKey::private_list`), `VariantKey::pulled_attributes` and a pipeline made for
-    /// indirect command buffers
+    /// `VariantKey::pulled_attributes` and a pipeline made for indirect command buffers
     /// (`RenderPipelineDescriptor::support_indirect_command_buffers`), whose vertex stage is
     /// compiled so.
     pub pull_every: bool,

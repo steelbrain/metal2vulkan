@@ -47,13 +47,11 @@
 //!    attribute the binding fetches (`VUID-vkCmdBindVertexBuffers2-pStrides-06209`): a
 //!    fixed-function attribute of a static layout that ends past the layout's nonzero stride is
 //!    refused;
-//! 7. the **de-indexed and private list forms** (`VariantKey::primitive_id_indices`,
-//!    `VariantKey::private_list`) and a pipeline made for indirect command buffers
-//!    (`supportIndirectCommandBuffers`) pull every remaining fixed-function attribute in the
-//!    projection their compile takes, and link resolves their vertex input the same way
-//!    (`RenderLinkInputs::pull_every`): the first two draw without indices, so fixed-function
-//!    input would fetch at the stream position, where the function reads the vertex its index
-//!    names, and a command binds its vertex buffers by address alone.
+//! 7. the **pulled variant** (`VariantKey::pulled_attributes`) and a pipeline made for indirect
+//!    command buffers (`supportIndirectCommandBuffers`), whose commands bind their vertex buffers
+//!    by address alone, pull every remaining fixed-function attribute in the projection their
+//!    compile takes, and link resolves their vertex input the same way
+//!    (`RenderLinkInputs::pull_every`).
 //!
 //! Items 5 and 6 refuse as `Feature::VertexInputLayout`. What items 2, 3, 4 and 7 pull is read
 //! through the source buffer's device address at the layout's pushed stride
@@ -275,8 +273,7 @@ fn resolve<'a>(
             }
         }
     }
-    // The de-indexed and private list forms and a pipeline made for indirect command buffers
-    // (item 7).
+    // The pulled variant and a pipeline made for indirect command buffers (item 7).
     if pull_every {
         for r in out.values_mut() {
             r.fetch = AttributeFetch::Pulled;
@@ -313,7 +310,7 @@ pub fn vertex_fetch_projection(
 }
 
 /// `vertex_fetch_projection` under a form that pulls every attribute where `pull_every` (the
-/// de-indexed and private list forms and a pipeline made for indirect command buffers, item 7).
+/// pulled variant and a pipeline made for indirect command buffers, item 7).
 pub fn vertex_fetch_projection_for(
     desc: Option<&VertexDescriptor>,
     attributes: &BTreeMap<u32, IoNumeric>,
@@ -385,8 +382,7 @@ pub(crate) fn fixed_function_notes(
 }
 
 /// The vertex input state of vertex stage `vs` for descriptor `desc`, every attribute pulled where
-/// `pull_every` (the de-indexed and private list forms; see the module docs), with each
-/// fixed-function attribute at the location link assigned its key. Fixed-function bindings are
+/// `pull_every` (item 7 of the module docs), with each fixed-function attribute at the location link assigned its key. Fixed-function bindings are
 /// numbered densely in Metal buffer-index order.
 pub fn vertex_input_state(
     vs: &StageInterface,

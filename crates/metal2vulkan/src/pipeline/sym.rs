@@ -417,14 +417,6 @@ pub enum PushField {
     /// memory the consumer writes for the call (16-byte aligned, `argument_table_size` bytes).
     /// It sorts first, so the window always holds it.
     ArgumentTableAddress,
-    /// Device address (`u64`) of the first index a de-indexed draw reads
-    /// (`LoweringInputs::primitive_id_indices`): the index buffer's address plus the draw's index
-    /// buffer offset, a multiple of the index size; or of a private list form draw's list
-    /// (`LoweringInputs::private_list`). A vertex function compiled in either form reads its
-    /// stream position's raw index there: a hole the consumer fills
-    /// (`PushHole::CaptureIndexAddress`), placed with the other addresses so the vertex window
-    /// always holds it.
-    CaptureIndexAddress,
     /// Device address (`u64`) of the execution range (Metal's
     /// `MTLIndirectCommandBufferExecutionRange`, a `u32` location then a `u32` length) a vertex
     /// function compiled under `LoweringInputs::indirect_range` reads in its first block: an
@@ -593,12 +585,6 @@ pub enum PushField {
     /// of four `f32`s, `[sx, tx, sy, ty]`, the position's x and y the function stores being
     /// `sx * x + tx * w` and `sy * y + ty * w`.
     ViewportFold,
-    /// The draw's layout for a vertex function compiled in the primitive ID's de-indexed form
-    /// (`LoweringInputs::primitive_id_indices`), a `uvec4`, of a draw run from vertex 0: 0, the
-    /// index count, the first instance, and the base vertex. Stream position `p = VertexIndex`
-    /// reads its raw index at `PushField::CaptureIndexAddress`, and its vertex is that index plus
-    /// the base vertex.
-    CaptureLayout,
     /// The channel widths of the storage texture bound to the slot (`u32`;
     /// `metal::format::integer_channels_word`, 0 where the binder binds a neutral): byte `c`
     /// holds `32 - bits` of channel `c` (red to alpha) of an integer format narrower than 32 bits,
@@ -750,7 +736,6 @@ mod tests {
     fn push_fields_order_by_d13_kind_order() {
         let ordered = [
             PushField::ArgumentTableAddress,
-            PushField::CaptureIndexAddress,
             PushField::DispatchRegion,
             PushField::GroupCountsAddress,
             PushField::BaseVertexInstance,
@@ -760,7 +745,6 @@ mod tests {
             PushField::SlotGuestBase(slot(SlotClass::Buffer, 0)),
             PushField::VertexBufferStride(0),
             PushField::VertexBufferStride(3),
-            PushField::CaptureLayout,
         ];
         let mut shuffled = ordered;
         shuffled.reverse();

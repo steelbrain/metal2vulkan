@@ -1399,20 +1399,10 @@ Where Metal's rules differ from Vulkan's, the pipeline gives Metal's answer:
   vertex and base instance do not move it. A fragment stage declares `PrimitiveId` through
   `geometryShader` or `tessellationShader`. Without both it reads a flat varying the vertex
   function writes (`IoRole::PrimitiveId`, `PushField::VerticesPerPrimitive`); an indirect draw's
-  arguments are then read on the CPU only without `shaderDrawParameters`. An indexed draw runs
-  de-indexed (`VariantKey::primitive_id_indices`: needs device addresses, shades every index).
-  `NotImplemented(PrimitiveId)`: an indexed strip, an indirect indexed draw, indices past their
-  buffer, a vertex function that writes memory in that form, and a mesh pipeline.
+  arguments are then read on the CPU only without `shaderDrawParameters`.
   A draw of Metal's private quads or quad strip, which the consumer lists as two triangles a quad
   runs the fragment variant that reads `PrimitiveId` shifted
-  right by one (`VariantKey::quad_primitive_ids`), as Metal counts one primitive a quad. A
-  private type's draw whose vertex function writes the varying, or writes memory (Metal runs it
-  once for each vertex of its list, where an indexed draw may run a shared vertex once), runs the
-  private list form (`VariantKey::private_list`; needs device
-  addresses): the consumer draws its list without indices from its first index as first vertex,
-  and the vertex function reads each position's index, and Metal's base vertex in the word before
-  the list, at the list's address (`PushField::CaptureIndexAddress`), adding them as Metal's vertex
-  ID wraps, so each position runs once and the positions count Metal's primitives.
+  right by one (`VariantKey::quad_primitive_ids`), as Metal counts one primitive a quad.
 - A device draws to at most the lesser of its `maxColorAttachments` and
   `maxFragmentOutputAttachments` color attachments at once (eight at the runtime's floor), where
   Metal takes eight. A pipeline with an attachment at an index at or past the first is refused

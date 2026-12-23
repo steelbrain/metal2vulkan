@@ -185,5 +185,3 @@ fn a_vertex_function_compiled_without_the_input_needs_it() {
         other => panic!("{:?}", other.map(|_| ())),
     }
 }
-
-// ---- Indexed draws: the de-indexed form (VariantKey::primitive_id_indices) -------------------

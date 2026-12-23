@@ -184,11 +184,6 @@ pub enum RuntimeFact {
     /// (`LoweringInputs::quad_primitive_ids`): for a draw of Metal's private quads or quad strip,
     /// listed as two triangles a quad.
     QuadPrimitiveIds,
-    /// The render pipeline was compiled under `VariantKey::private_list`, and its vertex function
-    /// runs the consumer's list of one of Metal's private primitive types in the pulled list form
-    /// (`LoweringInputs::private_list`): its index and Metal's base vertex read at
-    /// `PushHole::CaptureIndexAddress`, each list position run once.
-    PrivateList,
     /// The object function runs a partial threadgroup of a `drawMeshThreads` as Metal does
     /// (`lower::dispatch`'s partial object threadgroups): where its `DispatchRegion`
     /// carries `lower::dispatch::NONUNIFORM`, it answers its
@@ -327,7 +322,6 @@ impl RuntimeFact {
             RuntimeFact::TileThreadgroup { .. } => "TileThreadgroup",
             RuntimeFact::ObjectThreadgroupArena { .. } => "ObjectThreadgroupArena",
             RuntimeFact::QuadPrimitiveIds => "QuadPrimitiveIds",
-            RuntimeFact::PrivateList => "PrivateList",
             RuntimeFact::PartialObjectThreadgroups => "PartialObjectThreadgroups",
             RuntimeFact::RegionViewports => "RegionViewports",
             RuntimeFact::PartialThreadgroups => "PartialThreadgroups",

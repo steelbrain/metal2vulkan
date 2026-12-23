@@ -26,9 +26,7 @@
 //! that holds those bytes. The steps:
 //!
 //! - `PerVertex`: `VertexIndex` (it includes the base vertex in Vulkan as `[[vertex_id]]` does in
-//!   Metal); in the de-indexed and private list forms, whose draws have no indices, the vertex
-//!   the draw's index names ([`Step::CapturedVertex`], `super::CapturedIndex`), as
-//!   `[[vertex_id]]` reads it there;
+//!   Metal);
 //! - `PerInstance` with rate 1: `InstanceIndex` (which includes the base instance in both APIs);
 //! - `PerInstance` with rate `n > 1`: `base + (InstanceIndex - base) / n`, the element the
 //!   fixed-function divisor fetches, where `base` is the `BaseInstance` builtin with
@@ -354,9 +352,6 @@ pub enum Step {
         rate: u32,
         index: IndexRead,
     },
-    /// A per-vertex step in the de-indexed or private list form: the vertex the draw's index names
-    /// (`super::CapturedIndex`), read once at entry.
-    CapturedVertex,
 }
 
 /// The index read of an indexed kernel stage-in step: `bytes` (2 or 4) at the stepped and clamped
@@ -445,8 +440,7 @@ impl PulledRead {
             Step::Indexed { index, .. } => {
                 GRID_POSITION_WORDS + REGION_AXIS_WORDS + REACH_WORDS + index.leaf().cost() + 192
             }
-            // The index read is the plan's, counted once (`super::CAPTURED_INDEX_WORDS`).
-            Step::PerVertex { .. } | Step::PerInstance { .. } | Step::CapturedVertex => REACH_WORDS,
+            Step::PerVertex { .. } | Step::PerInstance { .. } => REACH_WORDS,
             Step::Constant => 0,
         };
         self.encoding.leaf().cost() + 4 * lane + 160 + element
@@ -505,14 +499,8 @@ pub(super) fn select(
     decode_notes(cx, encoding, form);
     let s = slot(Stage::Vertex, buffer);
     let draw_parameters = cx.profile.fields().draw_parameters;
-    // The de-indexed and private list forms' per-vertex element is the vertex its index names.
-    let captured = super::plan::captured_index_type(cx);
-    if let (VertexStepFunction::PerVertex, Some(ty)) = (step_function, captured) {
-        super::plan::captured_index(cx, ty);
-    }
     let sp = &mut cx.families.stage_io;
     let step = match step_function {
-        VertexStepFunction::PerVertex if captured.is_some() => Step::CapturedVertex,
         VertexStepFunction::PerVertex => Step::PerVertex {
             index: builtin(
                 sp,
@@ -1055,7 +1043,6 @@ pub(super) fn emit(
             Some(divided(fb, instance, base, rate)?)
         }
         Step::Constant => None,
-        Step::CapturedVertex => Some(super::captured_vertex(cx, fb)?),
     };
     let element = match (element, r.stride) {
         (Some(e), Stride::Push(field)) => Some((e, cx.push_field(fb, field)?)),

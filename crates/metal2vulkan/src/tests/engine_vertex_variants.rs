@@ -17,8 +17,8 @@
 //!   read as `float` -- is noted where the render pipeline links, on its vertex stage
 //!   (`PrecisionNote::DeviceVertexConversion`, `PrecisionNote::DeviceNanEncoding`), so no note
 //!   keys a translation (`a_pipeline_notes_what_the_device_converts_from_one_translation`).
-//! - **one module per pulled format.** Where a pipeline pulls every attribute (the de-indexed and
-//!   private list forms and a pipeline made for indirect command buffers,
+//! - **one module per pulled format.** Where a pipeline pulls every attribute (the pulled variant
+//!   and a pipeline made for indirect command buffers,
 //!   `pipeline::link::vertex::vertex_fetch_projection_for`) each attribute is decoded in the
 //!   shader, and each decode is its own code: the 44 formats fixed function fetches are 44
 //!   modules on the measured profile. A missing scaled vertex format also pulls that attribute.

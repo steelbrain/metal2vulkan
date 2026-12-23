@@ -652,12 +652,6 @@ pub fn param(cx: &mut SelectCx<'_>, b: &ParamBinding) -> Result<(), Error> {
                 .copied();
             let pulled = entry.filter(|f| matches!(f, VertexFetch::Pulled { .. }));
             let f = io_form(cx, ty)?;
-            // The de-indexed and private list forms' draws have no indices, so fixed-function
-            // input would fetch at the stream position: their projection pulls every attribute,
-            // and a hand-built one that does not is refused.
-            if pulled.is_none() && captured_index_type(cx).is_some() {
-                return Err(Unsupported::not_implemented(indices_feature(cx)).into());
-            }
             if let Some(fetch) = pulled {
                 // Fetched in the shader from its source buffer, no interface variable.
                 let read = fetch::select(cx, index, fetch, f)?;
@@ -919,19 +913,6 @@ pub fn param(cx: &mut SelectCx<'_>, b: &ParamBinding) -> Result<(), Error> {
             if !declarable(cx, B::ViewportIndex) =>
         {
             return zero_index(cx, b, ty, StageBuiltin::ViewportIndex);
-        }
-        // The de-indexed and private list forms draw without indices: the vertex is the one its
-        // index names, and its base vertex the layout's (the list's), whatever the profile's draw
-        // parameters.
-        (ParamRole::Builtin(Builtin::VertexId), Stage::Vertex)
-            if captured_index_type(cx).is_some() =>
-        {
-            return captured_param(cx, b, ty, captured_index_type(cx));
-        }
-        (ParamRole::Builtin(Builtin::BaseVertex), Stage::Vertex)
-            if captured_index_type(cx).is_some() =>
-        {
-            return captured_param(cx, b, ty, None);
         }
         // The draw's base vertex and base instance without `shaderDrawParameters`: the lanes of
         // `PushField::BaseVertexInstance`, which the binder writes for each draw.
@@ -1611,10 +1592,6 @@ fn first_vertex(cx: &mut SelectCx<'_>) -> super::FirstVertex {
 /// is: the patch's position in its draw, patch start included, the same in every instance and at
 /// every triangle the tessellator makes of the patch, with or without a patch index buffer
 /// (measured on an Apple M3 Max).
-/// A form that reads its draw's indices at their address ([`captured_index_type`]) draws them as
-/// `index count` vertices from vertex 0: its first vertex is 0
-/// ([`super::FirstVertex::Zero`]). The private list form draws its list from its first vertex,
-/// as a draw without indices does.
 fn primitive_id_output(cx: &mut SelectCx<'_>) -> Result<(), Error> {
     if matches!(cx.entry.ep.stage, AirStage::Vertex { patch: Some(_) }) {
         crate::lower::tessellation::read_patch_position(cx)?;
@@ -1623,10 +1600,7 @@ fn primitive_id_output(cx: &mut SelectCx<'_>) -> Result<(), Error> {
         return Ok(());
     }
     cx.push.insert(PushField::VerticesPerPrimitive);
-    let first = match captured_index_type(cx).is_some() && !listed(cx) {
-        true => super::FirstVertex::Zero,
-        false => first_vertex(cx),
-    };
+    let first = first_vertex(cx);
     let sp = &mut cx.families.stage_io;
     let vertex = builtin(
         sp,
@@ -2547,36 +2521,6 @@ pub fn entry(cx: &mut SelectCx<'_>) -> Result<(), Error> {
     Ok(())
 }
 
-/// The index type of the draw whose indices a vertex function reads at their address: the
-/// private list form's `u32` (`LoweringInputs::private_list`), else the primitive ID's de-indexed
-/// form's (`LoweringInputs::primitive_id_indices`, under `primitive_id_varying`); `None` for any
-/// other function.
-pub(super) fn captured_index_type(cx: &SelectCx<'_>) -> Option<crate::metal::IndexType> {
-    match cx.stage {
-        Stage::Vertex if cx.inputs.private_list => Some(crate::metal::IndexType::UInt32),
-        Stage::Vertex => cx
-            .inputs
-            .primitive_id_indices
-            .filter(|_| cx.inputs.primitive_id_varying),
-        _ => None,
-    }
-}
-
-/// Whether a vertex function runs in the private list form (`LoweringInputs::private_list`): its
-/// list's positions from the draw's first vertex, Metal's base vertex in the word before.
-pub(super) fn listed(cx: &SelectCx<'_>) -> bool {
-    cx.stage == Stage::Vertex && cx.inputs.private_list
-}
-
-/// The feature a form that reads a draw's indices at their address serves: Metal's private
-/// primitive types for the private list form, the primitive ID for its de-indexed form.
-fn indices_feature(cx: &SelectCx<'_>) -> Feature {
-    match listed(cx) {
-        true => Feature::PrivatePrimitives,
-        false => Feature::PrimitiveId,
-    }
-}
-
 /// Plan the execution range test of a vertex function compiled under
 /// `LoweringInputs::indirect_range` ([`super::StageIoPlan::indirect_range`]): its range's address
 /// and its command, pushed (the command under `LoweringInputs::indirect_records` is its draw's,
@@ -2646,11 +2590,10 @@ fn command_record(cx: &mut SelectCx<'_>) -> Result<(), Error> {
 
 /// Plan, once every parameter and attribute is planned, the base instance a plain vertex function
 /// that reads its command's record finds its command's vertex and instance with, where it reads
-/// one of its draw's. One that reads its draw's indices at an address of its own
-/// ([`captured_index_type`]) is run by no command, and keeps its draw's.
+/// one of its draw's.
 fn command_builtins(cx: &mut SelectCx<'_>) {
     let draws = matches!(cx.entry.ep.stage, AirStage::Vertex { patch: None });
-    if !draws || captured_index_type(cx).is_some() {
+    if !draws {
         return;
     }
     let sp = &mut cx.families.stage_io;
@@ -2681,72 +2624,6 @@ fn indirect_command(sp: &mut StageIoPlan, dir: IoDir) -> Result<usize, Error> {
         IoRole::IndirectCommand,
         dir,
     )
-}
-
-/// Plan the index read of type `ty` of the de-indexed form or the private list form once
-/// ([`super::CapturedIndex`]): its address push field, the de-indexed form's layout, the private
-/// list form's first vertex (as the primitive ID's, [`first_vertex`]) and its fact, and the vertex
-/// index builtin.
-pub(super) fn captured_index(cx: &mut SelectCx<'_>, ty: crate::metal::IndexType) {
-    if cx.families.stage_io.captured_index.is_some() {
-        return;
-    }
-    cx.push.insert(PushField::CaptureIndexAddress);
-    let first = match listed(cx) {
-        true => {
-            cx.facts.insert(RuntimeFact::PrivateList);
-            Some(first_vertex(cx))
-        }
-        false => {
-            cx.push.insert(PushField::CaptureLayout);
-            None
-        }
-    };
-    let sp = &mut cx.families.stage_io;
-    let vertex = builtin(
-        sp,
-        B::VertexIndex,
-        IoDir::Input,
-        Shape::U32,
-        StageBuiltin::VertexIndex,
-    );
-    sp.captured_index = Some(super::CapturedIndex { vertex, ty, first });
-}
-
-/// Plan builtin parameter `b` of AIR type `ty`, a scalar integer, of a vertex function in the
-/// de-indexed or private list form of index type `index` (`None` for `[[base_vertex]]`):
-/// `[[vertex_id]]` is
-/// the vertex its index names ([`Source::CapturedVertex`]), `[[base_vertex]]` the layout's base
-/// vertex ([`Source::CapturedBaseVertex`]).
-fn captured_param(
-    cx: &mut SelectCx<'_>,
-    b: &ParamBinding,
-    ty: AirTypeId,
-    index: Option<crate::metal::IndexType>,
-) -> Result<(), Error> {
-    refuse_int64_interface(cx.entry, ty)?;
-    let f = form_on(cx.entry, cx.profile, ty)?;
-    int_scalar(f)?;
-    let source = match index {
-        Some(index) => {
-            captured_index(cx, index);
-            Source::CapturedVertex(f)
-        }
-        // The private list form's base vertex lies before its list, found from its first vertex.
-        None if listed(cx) => {
-            captured_index(cx, crate::metal::IndexType::UInt32);
-            Source::CapturedBaseVertex(f)
-        }
-        None => {
-            cx.push.insert(PushField::CaptureLayout);
-            Source::CapturedBaseVertex(f)
-        }
-    };
-    cx.families.stage_io.params.push(PlannedParam {
-        param: b.param,
-        source,
-    });
-    Ok(())
 }
 
 /// Plan one output of AIR type `ty`.
@@ -3054,14 +2931,6 @@ pub fn finish(cx: &mut SelectCx<'_>) -> Result<(), Error> {
     let writes = cx.memory.slots.iter().any(|s| s.access.write || s.atomic);
     if let Some((false, feature)) = store.filter(|_| writes) {
         return Err(needs(Feature::StageStoresAndAtomics, feature));
-    }
-    // The primitive ID's de-indexed form runs the vertex function once per index of the draw,
-    // where Metal shades each vertex the indices name as its GPU shades it: a function that
-    // writes memory would write once per index. The private list form runs it once per list
-    // position, as Metal runs its private types.
-    let deindexed = cx.stage == Stage::Vertex && captured_index_type(cx).is_some() && !listed(cx);
-    if deindexed && writes {
-        return Err(Unsupported::not_implemented(Feature::PrimitiveId).into());
     }
     let l = cx.profile.fields().limits;
     let io = &cx.families.stage_io.interface;

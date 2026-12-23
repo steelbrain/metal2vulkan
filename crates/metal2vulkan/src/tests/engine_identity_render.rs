@@ -19,9 +19,9 @@
 //!   instance at rate 2 without the divisor feature is refused as `Unsupported{VertexStepRate}`,
 //!   needing `vertexAttributeInstanceRateDivisor`; with it, the layout is an instance-rate binding
 //!   of divisor 2 whether or not the device reports `supportsNonZeroFirstInstance`, and at a rate
-//!   past `maxVertexAttribDivisor` it is refused naming the limit. The de-indexed form pulls both
-//!   layouts through their slots' pushed addresses at the layouts' pushed strides
-//!   (`VertexBufferStride`); the private list form stays refused.
+//!   past `maxVertexAttribDivisor` it is refused naming the limit. The pulled variant
+//!   (`VariantKey::pulled_attributes`) pulls both layouts through their slots' pushed addresses at
+//!   the layouts' pushed strides (`VertexBufferStride`).
 //!
 //! - On `Device::from_queries`' profile of lavapipe, which enables `shaderOutputLayer`, a vertex
 //!   function that writes `[[render_target_array_index]]` (the owned fixture `engine/rt6_layered`'s
@@ -489,54 +489,37 @@ fn from_queries_fetches_a_constant_step_at_vertex_rate_with_stride_zero() {
     );
 }
 
-/// Under the identity domains with no buffer robustness, the de-indexed form's key, whose fragment
-/// function here reads no primitive ID and so whose draw's indices the vertex function does not
-/// read, pulls both of `ima_vertex`'s layouts (every attribute, item 7 of
-/// `pipeline::link::vertex`): the vertex function reads each through the slot's pushed device
-/// address at the layout's pushed stride (`PushField::VertexBufferStride`, the descriptor's 8 and
-/// 4 static strides), with no bind offset and no descriptor; both modules L3-valid. Before the
-/// fetch read a source through its own address it was `Unsupported{IdentityDomains}`. The private
-/// list form, which reads the draw's raw indices at `PushField::CaptureIndexAddress`, stays
-/// `Unsupported{IdentityDomains}`.
+/// Under the identity domains with no buffer robustness, the pulled variant's key pulls both of
+/// `ima_vertex`'s layouts (every attribute, item 7 of `pipeline::link::vertex`): the vertex
+/// function reads each through the slot's pushed device address at the layout's pushed stride
+/// (`PushField::VertexBufferStride`, the descriptor's 8 and 4 static strides), with no bind offset
+/// and no descriptor; both modules L3-valid.
 #[test]
-fn from_queries_pulls_the_de_indexed_form_s_layouts_at_their_pushed_strides() {
+fn from_queries_pulls_the_pulled_variant_s_layouts_at_their_pushed_strides() {
     use crate::cache::VariantKey;
     let Some(library) = ima_library() else {
         return;
     };
     let d = ima_descriptor(&library);
-    let mut de_indexed = VariantKey::new();
-    de_indexed.primitive_id_indices = Some(crate::metal::IndexType::UInt16);
-    let mut private_list = VariantKey::new();
-    private_list.private_list = true;
+    let mut key = VariantKey::new();
+    key.pulled_attributes = true;
     for stem in PROFILES {
         let device = fixed_function_device(stem);
-        let form = "de-indexed";
-        let p = (device.compile_render_variant(&d, &de_indexed, &Budget::standard()))
+        let form = "pulled";
+        let p = (device.compile_render_variant(&d, &key, &Budget::standard()))
             .unwrap_or_else(|e| panic!("{stem}: the {form} form: {e:?}"));
         let pulled = [
             (0, 0, VertexStride::Static(8)),
             (1, 1, VertexStride::Static(4)),
         ];
         pulls_at_pushed_strides(stem, form, &device, &p, &pulled, &[]);
-        match device.compile_render_variant(&d, &private_list, &Budget::standard()) {
-            Err(Error::Unsupported(u)) => assert_eq!(
-                (u.feature, u.needs),
-                (Feature::IdentityDomains, Needs::NotImplemented),
-                "{stem}: the private list form"
-            ),
-            other => panic!(
-                "{stem}: the private list form: {:?}",
-                other.map(|_| "compiled")
-            ),
-        }
     }
 }
 
 /// `p`, compiled on `device` (profile `stem`) in `form`, pulls `want_pulled` (attribute, layout,
 /// stride) and fetches `want_fetched` in fixed function, reading each pulled layout through its
-/// slot's pushed address at its pushed stride, with no bind offset, no index read, every field in
-/// the push range and no descriptor; both modules L3-valid.
+/// slot's pushed address at its pushed stride, with no bind offset, every field in the push range
+/// and no descriptor; both modules L3-valid.
 fn pulls_at_pushed_strides(
     stem: &str,
     form: &str,
@@ -564,10 +547,6 @@ fn pulls_at_pushed_strides(
             "{stem}: {form}: buffer {layout}'s address pushed: {fields:?}"
         );
     }
-    assert!(
-        !fields.contains(&PushField::CaptureIndexAddress),
-        "{stem}: {form}: no index read: {fields:?}"
-    );
     assert!(
         !fields
             .iter()

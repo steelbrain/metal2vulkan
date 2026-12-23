@@ -107,9 +107,7 @@ mod serde_round_trips {
             dropped_colors: BTreeSet::from([2]),
             rotated_weights: true,
             line_band: Some(crate::pipeline::BandPrimitive::Triangles),
-            primitive_id_indices: Some(metal::IndexType::UInt16),
             quad_primitive_ids: true,
-            private_list: true,
             region_viewports: true,
             depth_range_fold: true,
             viewport_fold: true,
@@ -171,9 +169,7 @@ mod serde_round_trips {
             open_cl_mode: true,
             render_target_array_index_varying: true,
             primitive_id_varying: true,
-            primitive_id_indices: Some(crate::metal::IndexType::UInt16),
             quad_primitive_ids: true,
-            private_list: true,
             indirect_range: true,
             color_writes: BTreeMap::from([
                 (

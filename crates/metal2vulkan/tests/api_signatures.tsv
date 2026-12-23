@@ -2336,8 +2336,6 @@ field	metal2vulkan::cache::VariantKey.indirect_records	pub indirect_records: boo
 field	metal2vulkan::cache::VariantKey.input_attachments	pub input_attachments: bool
 field	metal2vulkan::cache::VariantKey.line_band	pub line_band: Option<crate::pipeline::BandPrimitive>
 field	metal2vulkan::cache::VariantKey.partial_threadgroups	pub partial_threadgroups: bool
-field	metal2vulkan::cache::VariantKey.primitive_id_indices	pub primitive_id_indices: Option<crate::metal::IndexType>
-field	metal2vulkan::cache::VariantKey.private_list	pub private_list: bool
 field	metal2vulkan::cache::VariantKey.pulled_attributes	pub pulled_attributes: bool
 field	metal2vulkan::cache::VariantKey.quad_primitive_ids	pub quad_primitive_ids: bool
 field	metal2vulkan::cache::VariantKey.region_viewports	pub region_viewports: bool
@@ -2845,10 +2843,8 @@ field	metal2vulkan::pipeline::LoweringInputs.opaque_color	pub opaque_color: bool
 field	metal2vulkan::pipeline::LoweringInputs.open_cl_mode	pub open_cl_mode: bool
 field	metal2vulkan::pipeline::LoweringInputs.padded_handles	pub padded_handles: bool
 field	metal2vulkan::pipeline::LoweringInputs.partial_threadgroups	pub partial_threadgroups: bool
-field	metal2vulkan::pipeline::LoweringInputs.primitive_id_indices	pub primitive_id_indices: Option<crate::metal::IndexType>
 field	metal2vulkan::pipeline::LoweringInputs.primitive_id_varying	pub primitive_id_varying: bool
 field	metal2vulkan::pipeline::LoweringInputs.primitive_varyings	pub primitive_varyings: BTreeSet<VaryingKey>
-field	metal2vulkan::pipeline::LoweringInputs.private_list	pub private_list: bool
 field	metal2vulkan::pipeline::LoweringInputs.push_base	pub push_base: u32
 field	metal2vulkan::pipeline::LoweringInputs.quad_primitive_ids	pub quad_primitive_ids: bool
 field	metal2vulkan::pipeline::LoweringInputs.region_viewports	pub region_viewports: bool
@@ -10238,7 +10234,6 @@ variant	metal2vulkan::error::Feature::PixelSamplerCompare	PixelSamplerCompare
 variant	metal2vulkan::error::Feature::PostDepthCoverage	PostDepthCoverage
 variant	metal2vulkan::error::Feature::PrimitiveId	PrimitiveId
 variant	metal2vulkan::error::Feature::PrivateMemory	PrivateMemory
-variant	metal2vulkan::error::Feature::PrivatePrimitives	PrivatePrimitives
 variant	metal2vulkan::error::Feature::PrivateRenderState	PrivateRenderState(PrivateRenderField)
 variant	metal2vulkan::error::Feature::ProgramScopeLinked	ProgramScopeLinked
 variant	metal2vulkan::error::Feature::ProgramScopeRead	ProgramScopeRead
@@ -10698,8 +10693,6 @@ variant	metal2vulkan::pipeline::PushField::AmplificationViewportOffset	Amplifica
 variant	metal2vulkan::pipeline::PushField::ArgumentTableAddress	ArgumentTableAddress
 variant	metal2vulkan::pipeline::PushField::BaseVertexInstance	BaseVertexInstance
 variant	metal2vulkan::pipeline::PushField::BicubicTexels	BicubicTexels(SlotRef)
-variant	metal2vulkan::pipeline::PushField::CaptureIndexAddress	CaptureIndexAddress
-variant	metal2vulkan::pipeline::PushField::CaptureLayout	CaptureLayout
 variant	metal2vulkan::pipeline::PushField::ConstexprSampler	ConstexprSampler(CombinedSampler)
 variant	metal2vulkan::pipeline::PushField::ControlPointIndexAddress	ControlPointIndexAddress
 variant	metal2vulkan::pipeline::PushField::DepthRangeFold	DepthRangeFold
@@ -10775,7 +10768,6 @@ variant	metal2vulkan::pipeline::RuntimeFact::PartialObjectThreadgroups	PartialOb
 variant	metal2vulkan::pipeline::RuntimeFact::PartialThreadgroups	PartialThreadgroups
 variant	metal2vulkan::pipeline::RuntimeFact::PredicationVote	PredicationVote
 variant	metal2vulkan::pipeline::RuntimeFact::PrivateArena	PrivateArena { slot_bytes: u32 }
-variant	metal2vulkan::pipeline::RuntimeFact::PrivateList	PrivateList
 variant	metal2vulkan::pipeline::RuntimeFact::QuadPrimitiveIds	QuadPrimitiveIds
 variant	metal2vulkan::pipeline::RuntimeFact::RegionViewports	RegionViewports
 variant	metal2vulkan::pipeline::RuntimeFact::RenderTargetArrayLength	RenderTargetArrayLength { layer_dropped: bool }

@@ -246,12 +246,6 @@ enum Invariant {
     /// A kernel's slot of the runtime's private arena, placed as a pointer to its words
     /// ([`EmitCx::arena_slot`]), in the function's first block.
     ArenaSlot,
-    /// An indexed capture form's raw index (`stage_io::read_captured_index`), read at entry
-    /// (`stage_io::emit_draw_entry`): the index buffer is read-only to the draw.
-    CapturedIndex,
-    /// The private list form's base vertex (`stage_io::read_listed_base`), read at entry
-    /// (`stage_io::emit_draw_entry`): the list is read-only to the draw.
-    ListedBase,
     /// A checked slot's `PushField::SlotBounds` split ([`EmitCx::slot_bounds`]): its buffer's
     /// bytes before the bind offset (`false`) or its length (`true`).
     Bounds(SlotRef, bool),
@@ -486,29 +480,6 @@ impl<'a> EmitCx<'a> {
             fb.device_place(slot, words)
         })?;
         self.remember_at_entry(fb, Invariant::ArenaSlot, v);
-        Ok(v)
-    }
-
-    /// An indexed capture form's raw index, read once where it dominates:
-    /// `stage_io::emit_draw_entry` reads it in the function's first block, which dominates every block of the function, the
-    /// merge of the restart test it then closes included.
-    pub(crate) fn captured_index(&mut self, fb: &mut FunctionBuilder<'_>) -> BResult<SValue> {
-        if let Some(v) = self.recall(fb, Invariant::CapturedIndex) {
-            return Ok(v);
-        }
-        let v = crate::lower::stage_io::read_captured_index(self, fb)?;
-        self.remember(fb, Invariant::CapturedIndex, v);
-        Ok(v)
-    }
-
-    /// The private list form's base vertex, read once where it dominates, as
-    /// [`EmitCx::captured_index`] reads the index.
-    pub(crate) fn listed_base(&mut self, fb: &mut FunctionBuilder<'_>) -> BResult<SValue> {
-        if let Some(v) = self.recall(fb, Invariant::ListedBase) {
-            return Ok(v);
-        }
-        let v = crate::lower::stage_io::read_listed_base(self, fb)?;
-        self.remember(fb, Invariant::ListedBase, v);
         Ok(v)
     }
 

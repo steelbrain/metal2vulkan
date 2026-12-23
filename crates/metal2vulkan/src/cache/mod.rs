@@ -197,27 +197,12 @@ pub struct VariantKey {
     /// not draw runs. Its graphics state states it (`GraphicsState::line_band`).
     #[cfg_attr(feature = "serde", serde(default))]
     pub line_band: Option<crate::pipeline::BandPrimitive>,
-    /// The de-indexed form of a pipeline whose vertex function writes the primitive ID's varying
-    /// (`LoweringInputs::primitive_id_indices`): the vertex
-    /// function of an indexed draw of this index type runs the draw's indices as `index count`
-    /// vertices from 0, read at the draw's index address, so each primitive's stream position names
-    /// it. The runtime asks for it for an indexed draw of such a pipeline.
-    #[cfg_attr(feature = "serde", serde(default))]
-    pub primitive_id_indices: Option<crate::metal::IndexType>,
     /// A draw of Metal's private quads or quad strip, listed as two triangles a quad, of a
     /// pipeline whose fragment function reads Vulkan's `PrimitiveId`: the variant's fragment function reads `[[primitive_id]]` as that
     /// value shifted right by one, the quad's (`LoweringInputs::quad_primitive_ids`). The runtime
     /// asks for it for such a draw (`RuntimeFact::QuadPrimitiveIds`).
     #[cfg_attr(feature = "serde", serde(default))]
     pub quad_primitive_ids: bool,
-    /// A draw of one of Metal's private primitive types drawn in the pulled list form: the
-    /// variant's vertex function runs each position of the consumer's list once, without indices,
-    /// reading its index and Metal's base vertex at the
-    /// list's address (`LoweringInputs::private_list`). The runtime asks for it for such a draw
-    /// whose vertex function writes memory or the primitive ID's varying, or whose vertex start
-    /// a list's base vertex cannot carry (`RuntimeFact::PrivateList`).
-    #[cfg_attr(feature = "serde", serde(default))]
-    pub private_list: bool,
     /// The render pipeline draws a rasterization-rate-mapped pass's regions several at a time,
     /// each one draw of a multi-draw whose index selects its viewport and scissor: its vertex
     /// function stores `ViewportIndex` as `DrawIndex`
@@ -282,9 +267,7 @@ impl VariantKey {
             && self.dropped_colors.is_empty()
             && !self.rotated_weights
             && self.line_band.is_none()
-            && self.primitive_id_indices.is_none()
             && !self.quad_primitive_ids
-            && !self.private_list
             && !self.region_viewports
             && !self.depth_range_fold
             && !self.viewport_fold
@@ -298,7 +281,7 @@ impl VariantKey {
     /// storage-image choices and its slots of an extended-range format. For a kernel: the
     /// emulated simdgroups and the partial threadgroups. For the vertex and fragment functions: the draws of one amplification
     /// each. For the vertex function: the region viewports, the folds of the depth range and of the
-    /// viewport, its commands' records, the index type of its de-indexed form and the pulled list.
+    /// viewport, and its commands' records.
     /// For the fragment function: the colors it writes zero to and those it drops, the
     /// rotated weights and the quads' primitive IDs. The key's other fields are
     /// not copied here: the line band is the pipeline's link's, and the render pipeline's compile
@@ -343,12 +326,8 @@ impl VariantKey {
             out.dropped_colors = self.dropped_colors.clone();
             out.rotated_weights = self.rotated_weights;
         }
-        out.primitive_id_indices = self
-            .primitive_id_indices
-            .filter(|_| stage == crate::pipeline::sym::Stage::Vertex);
         out.quad_primitive_ids =
             self.quad_primitive_ids && stage == crate::pipeline::sym::Stage::Fragment;
-        out.private_list = self.private_list && stage == crate::pipeline::sym::Stage::Vertex;
         out
     }
 }

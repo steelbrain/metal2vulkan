@@ -270,17 +270,9 @@ pub fn function_key(
     if inputs.primitive_id_varying {
         h.bytes(b"primitive-id-varying");
     }
-    // Appended only when set, with its index type.
-    if let Some(ty) = inputs.primitive_id_indices {
-        h.bytes(b"primitive-id-indices").u64(u64::from(ty.as_raw()));
-    }
     // Appended only when set.
     if inputs.quad_primitive_ids {
         h.bytes(b"quad-primitive-ids");
-    }
-    // Appended only when set.
-    if inputs.private_list {
-        h.bytes(b"private-list");
     }
     // Appended only when set.
     if inputs.indirect_range {

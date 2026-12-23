@@ -169,7 +169,6 @@ impl FieldShape {
 pub const fn shape(f: PushField) -> FieldShape {
     match f {
         PushField::ArgumentTableAddress
-        | PushField::CaptureIndexAddress
         | PushField::GroupCountsAddress
         | PushField::TessellationFactorAddress
         | PushField::PatchIndexAddress
@@ -193,8 +192,6 @@ pub const fn shape(f: PushField) -> FieldShape {
         PushField::BaseVertexInstance => FieldShape::UVec2,
         // The draw's vertices per primitive, and the stencil bit a draw keeps.
         PushField::VerticesPerPrimitive | PushField::StencilBit => FieldShape::U32,
-        // A zero word, the index count, the first instance, and the base vertex.
-        PushField::CaptureLayout => FieldShape::UVec4Array(1),
         // A constexpr sampler's index in its use's sampler array, the sampled-texture array's
         // element a fetched color attachment is read through, and the second-plane array's
         // element its alpha plane is.
@@ -974,41 +971,5 @@ mod tests {
                 }
             }
         }
-    }
-
-    /// A vertex function's index address is a hole the consumer fills, which must be in the push
-    /// block: the placement order puts it first, so the vertex window holds it whatever else the
-    /// function reads, and its layout follows the window's other fields.
-    #[test]
-    fn the_index_address_is_always_placed_in_the_vertex_window() {
-        let mut later = BTreeSet::from([
-            PushField::AmplificationId,
-            PushField::AmplificationLayerOffset,
-            PushField::AmplificationViewportOffset,
-            PushField::BaseVertexInstance,
-            PushField::CaptureLayout,
-        ]);
-        for i in 0..31 {
-            later.insert(PushField::SlotBindOffset(slot(Stage::Vertex, i)));
-            later.insert(PushField::SlotGuestBase(slot(Stage::Vertex, i)));
-            later.insert(PushField::VertexBufferStride(i));
-        }
-        let (start, end) = window(Stage::Vertex, 0, LEAST_BYTES);
-        let mut fields = later;
-        fields.insert(PushField::CaptureIndexAddress);
-        let placement = check_in(Stage::Vertex, 0, LEAST_BYTES, &fields);
-        let index = placement
-            .fields
-            .iter()
-            .find(|f| f.field == PushField::CaptureIndexAddress)
-            .expect("placed");
-        assert_eq!(index.loc, PushLoc::Push { offset: start });
-        assert!(start + index.size <= end);
-        let layout = placement
-            .fields
-            .iter()
-            .find(|f| f.field == PushField::CaptureLayout)
-            .expect("placed");
-        assert_eq!(layout.size, 16);
     }
 }

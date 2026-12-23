@@ -787,15 +787,8 @@ pub enum Feature {
     FramebufferFetch,
     /// `[[primitive_id]]` in a fragment function: behind a mesh function on a device without
     /// geometry or tessellation shaders, whose fragment stage reads it from a varying no mesh
-    /// function writes; and, of a pipeline whose vertex function writes that varying, the
-    /// indexed draws its de-indexed form (`VariantKey::primitive_id_indices`) does not run: a
-    /// strip, an indirect draw, indices past their buffer, and a vertex function that writes
-    /// memory (`NotImplemented`).
+    /// function writes.
     PrimitiveId,
-    /// One of Metal's private primitive types (a line loop, a triangle fan, quads, a quad strip)
-    /// drawn in the pulled list form (`VariantKey::private_list`), whose vertex function reads the
-    /// consumer's list at its device address: on a device without device addresses.
-    PrivatePrimitives,
     /// Vertex amplification.
     VertexAmplification,
     /// Layered rendering (`render_target_array_index`, `viewport_array_index`).
