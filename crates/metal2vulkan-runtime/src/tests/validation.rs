@@ -461,6 +461,8 @@ mod on_device {
     use super::{instance, unvalidated, validation_tool, UNVALIDATED};
     use crate::device::lock;
     use crate::tests::devices_of_the_cfgs_kind;
+    #[cfg(debug_assertions)]
+    use crate::MemoryClass;
     use crate::{Device, DeviceOptions};
     use ash::vk;
     use std::sync::{Arc, Barrier};
@@ -499,6 +501,55 @@ mod on_device {
         if let Ok(sampler) = made {
             // SAFETY: the sampler is the device's, unused.
             unsafe { device.core().device.destroy_sampler(sampler, None) };
+        }
+    }
+
+    /// Two fills of one range of a buffer with no barrier between them are a hazard only the
+    /// layer's synchronization validation reports (`SYNC-HAZARD-WRITE-AFTER-WRITE`), which
+    /// [`ready`](super::ready) turns on through a variable the layer says nothing of where it does
+    /// not know it: the test's log holds exactly that message, so a layer whose synchronization
+    /// validation is off fails here, not only finds no hazard elsewhere. The layer reports it as
+    /// the second fill is recorded, on the first device of the cfg's kind; the command buffer is
+    /// never submitted. In an unoptimised build alone, as the setting is. Skipped under
+    /// [`UNVALIDATED`]: no layer would log the hazard.
+    #[cfg(debug_assertions)]
+    #[test]
+    fn the_layer_reports_a_deliberate_hazard_once() {
+        if unvalidated() {
+            println!("SKIPPED: {UNVALIDATED}=1: no layer logs the hazard");
+            return;
+        }
+        let instance = instance(&[]).expecting(&["SYNC-HAZARD-WRITE-AFTER-WRITE"]);
+        let devices = devices_of_the_cfgs_kind(&instance);
+        let (name, physical) = &devices[0];
+        let device = Device::new(physical, DeviceOptions::default())
+            .unwrap_or_else(|error| panic!("{name}: {error}"));
+        let block = (device.take_block(MemoryClass::Private, 1 << 16))
+            .unwrap_or_else(|error| panic!("{name}: {error}"));
+        let buffer = (device.new_buffer(block.id, 0, 1 << 16, None)).expect("a buffer");
+        let (target, offset) = buffer.device_range();
+        let raw = device.raw();
+        let pool = vk::CommandPoolCreateInfo::default().queue_family_index(raw.queue_family_index);
+        // SAFETY: the family is the device's.
+        let pool = unsafe { raw.device.create_command_pool(&pool, None) }.expect("a pool");
+        let allocate = vk::CommandBufferAllocateInfo::default()
+            .command_pool(pool)
+            .level(vk::CommandBufferLevel::PRIMARY)
+            .command_buffer_count(1);
+        // SAFETY: the pool is live, and the buffer is held until the pool goes. The fills race on
+        // purpose; nothing runs them, as the command buffer is never submitted.
+        unsafe {
+            let command = raw
+                .device
+                .allocate_command_buffers(&allocate)
+                .expect("a command buffer")[0];
+            raw.device
+                .begin_command_buffer(command, &vk::CommandBufferBeginInfo::default())
+                .expect("a begin");
+            raw.device.cmd_fill_buffer(command, target, offset, 256, 1);
+            raw.device.cmd_fill_buffer(command, target, offset, 256, 2);
+            raw.device.end_command_buffer(command).expect("an end");
+            raw.device.destroy_command_pool(pool, None);
         }
     }
 

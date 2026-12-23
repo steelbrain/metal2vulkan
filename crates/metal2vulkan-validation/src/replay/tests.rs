@@ -12,7 +12,7 @@ use super::new_runtime::unwritten::Unwritten;
 use super::new_runtime::{gauge_records, judged_records, Ended};
 use super::pixels::{difference, Shape};
 use super::player::{
-    Backend, CounterRead, Counters, Counts, End, Gauges, IdDiffers, Made, PlayError, Player,
+    Backend, Check, CounterRead, Counters, Counts, End, Gauges, IdDiffers, Made, PlayError, Player,
     ReadCopy, Relaid, Report, Shown, TextureWrites, GAUGE_FRAMES, WAIT_COMPLETED,
 };
 use super::stream::{segments, Call, StreamError, StreamReader, StreamWriter};
@@ -877,6 +877,60 @@ fn the_judged_metrics_total_the_play_with_the_submit_thread_s_barriers_apart() {
             "M2V-MATRIX metric replay-rt/a_b/through-0/submit_barriers 2",
         ]
     );
+}
+
+/// Each check of a play is a record of its own after the judged metrics, under a prefix of its own,
+/// its value the first 48 bits of the bytes' SHA-256: so two plays alike but for one check's bytes
+/// print different records. A second check of an object in a frame takes a key of its own. A check
+/// of an object a texture write covered, and one of a surface's receiver buffer, print none.
+#[test]
+fn a_play_s_checks_are_records_that_differ_where_their_bytes_do() {
+    let first = std::path::Path::new("streams/a b.0000.m2vr");
+    let mut kept = Kept::default();
+    let (mut report, ended) = played(&mut kept, |w| two_frames(w, |_| Ok(())));
+    ended.as_ref().unwrap();
+    let judged = judged_records(first, &report, &ended, None);
+    let check = |object, frame, byte| Check {
+        object,
+        frame,
+        sha256: [byte; 32],
+        recorded: None,
+        covered: false,
+        receiver: false,
+        copy: None,
+    };
+    report.checks = vec![
+        check(7, 0, 0),
+        check(7, 1, 1),
+        check(7, 1, 2),
+        check(9, 1, 3),
+    ];
+    let records = judged_records(first, &report, &ended, None);
+    let checks = [
+        "M2V-MATRIX metric check-rt/a_b/frame_0/7 0".to_owned(),
+        format!(
+            "M2V-MATRIX metric check-rt/a_b/frame_1/7 {}",
+            0x0101_0101_0101u64
+        ),
+        format!(
+            "M2V-MATRIX metric check-rt/a_b/frame_1/7_2 {}",
+            0x0202_0202_0202u64
+        ),
+        format!(
+            "M2V-MATRIX metric check-rt/a_b/frame_1/9 {}",
+            0x0303_0303_0303u64
+        ),
+    ];
+    assert_eq!(records, [&judged[..], &checks[..]].concat());
+    report.checks[3].sha256[0] = 4;
+    let other = judged_records(first, &report, &ended, None);
+    assert_eq!(records[..records.len() - 1], other[..other.len() - 1]);
+    assert_ne!(records.last(), other.last());
+    // A second check left out leaves the keys of the others as they were.
+    report.checks[1].covered = true;
+    report.checks[3].receiver = true;
+    let left = judged_records(first, &report, &ended, None);
+    assert_eq!(left[judged.len()..], [checks[0].clone(), checks[2].clone()]);
 }
 
 /// A play that did not finish its range gives no judged metric, so the matrix fails it for the
@@ -4214,6 +4268,22 @@ fn the_dump_compare_agrees_on_alike_plays_and_reports_a_dump_one_play_lacks() {
     let comparison = compare_dumps(a.path(), b.path()).unwrap();
     assert_eq!(comparison.only_one, [("cb21-obj3".to_owned(), 'a')]);
     assert!(!comparison.agrees());
+}
+
+/// Two directories that hold no dump, as two plays leave that were asked for a command buffer the
+/// stream never commits, compare nothing: they do not agree, and the summary says so.
+#[test]
+fn the_dump_compare_of_nothing_does_not_agree() {
+    let (a, b) = (
+        ScratchDir::new("dumps-a").unwrap(),
+        ScratchDir::new("dumps-b").unwrap(),
+    );
+    let comparison = compare_dumps(a.path(), b.path()).unwrap();
+    assert_eq!((comparison.compared, comparison.agrees()), (0, false));
+    let lines = comparison.lines();
+    assert_eq!(lines.len(), 1, "{lines:?}");
+    assert!(lines[0].starts_with("compared 0 buffers "), "{lines:?}");
+    assert!(lines[0].ends_with(": NOTHING COMPARED"), "{lines:?}");
 }
 
 /// A play whose backend reads buffer #3 as `copy` of its two copies and keeps one copy of #4:

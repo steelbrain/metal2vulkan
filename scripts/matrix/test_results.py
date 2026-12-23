@@ -566,6 +566,54 @@ class RuleTests(unittest.TestCase):
                                        None), [])
         self.assertEqual(results.GAUGE_POINTS, ("100", "200", "busy1", "busy2", "drop"))
 
+    def test_one_half_of_a_gauge_pair_without_the_other_fails_with_no_base(self):
+        # A read that stopped being printed leaves its pair with nothing to compare.
+        for pair in results.FLAT_PAIRS:
+            for held, missing in (pair, pair[::-1]):
+                self.assertEqual(self.problems(recs(gauge={f"l/b@{held}": 5}), None),
+                                 [f"gauge l/b: 5 at {results.read_at(held)} and no read at "
+                                  f"{results.read_at(missing)} to hold it to"], held)
+        # A gauge read only at the device's drop, or never there, is whole.
+        self.assertEqual(self.problems(recs(gauge={"l/b@drop": 0}), None), [])
+        self.assertEqual(self.problems(recs(gauge={"l/b@100": 5, "l/b@200": 5}), None), [])
+        # The parked records' reads are held to nothing.
+        self.assertEqual(self.problems(recs(gauge={"harness-again-new/w/buffers@100": 5}), None), [])
+
+    def test_a_key_of_the_base_the_leg_lacks_is_named_on_its_line_and_fails_nothing(self):
+        base = recs(metric={"a/x": 1, "a/kept": 1, "replay-rt/s/whole/passes": 3,
+                            "harness-mix-new/w/own_runs_below": 4, "check-rt/s/frame_1/7": 5},
+                    gauge={"l/b@drop": 0}, instructions={"i/per_draw": 9}, time={"harness-new/w": 1.0})
+        now = recs(metric={"a/kept": 1, "a/new": 2})
+        # A replay total's absence is a failure of its own, a check's is named with the checks, and a
+        # parked record's and a time's are none.
+        gone = ["metric a/x", "instructions i/per_draw", "gauge l/b@drop"]
+        self.assertEqual(results.vanished(now, base), gone)
+        self.assertEqual(self.problems(now, base),
+                         ["metric replay-rt/s/whole/passes: 3 -> none: recorded at the base and not now (a play "
+                          "that did not finish its range, a row whose check failed)"])
+        self.assertEqual(results.vanished(now, None), [])
+        self.assertEqual(results.vanished(base, base), [])
+        leg = dict(leg_of(now), verdict="pass", problems=[], vanished=gone)
+        self.assertIn(" | 3 of its base's records not printed: metric a/x, instructions i/per_draw, "
+                      "gauge l/b@drop", results.verdict_line("lavapipe", leg))
+        many = [f"metric a/{n}" for n in range(results.NAMED_KEYS + 2)]
+        line = results.verdict_line("lavapipe", dict(leg, vanished=many))
+        self.assertTrue(line.endswith(f"metric a/{results.NAMED_KEYS - 1} and 2 more"), line)
+        self.assertNotIn("not printed", results.verdict_line("lavapipe", dict(leg, vanished=[])))
+
+    def test_a_play_s_check_that_differs_from_its_base_s_is_named_and_fails_nothing(self):
+        base = recs(metric={"check-rt/s/frame_1/7": 0x0123456789AB, "check-rt/s/frame_1/9": 2,
+                            "check-rt/s/frame_2/7": 3})
+        now = recs(metric={"check-rt/s/frame_1/7": 0xFFFFFFFFFFFF, "check-rt/s/frame_1/9": 2,
+                           "check-rt/s/frame_3/7": 4})
+        self.assertEqual(self.problems(now, base), [])
+        changed = ["s/frame_1/7 0123456789ab -> ffffffffffff", "s/frame_2/7 000000000003 -> none"]
+        self.assertEqual(results.changed_checks(now, base), changed)
+        self.assertEqual(results.changed_checks(now, None), [])
+        leg = dict(leg_of(now), verdict="pass", problems=[], checks=changed)
+        self.assertIn(" | 2 of its base's play checks differ: s/frame_1/7 0123456789ab -> ffffffffffff, "
+                      "s/frame_2/7 000000000003 -> none", results.verdict_line("10de:2204", leg))
+
     def test_a_plays_excess_at_frames_100_and_200_is_held_flat_as_the_harness_s_gauges(self):
         play = {"replay-rt/s/textures_excess@100": 4, "replay-rt/s/textures_excess@200": 5,
                 "replay-rt/s/buffers_excess@100": 0, "replay-rt/s/buffers_excess@200": 0}
