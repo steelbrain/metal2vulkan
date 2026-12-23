@@ -7,7 +7,8 @@
 //!
 //! Two kernels, one for each way the translator holds threadgroup memory: three arrays in one
 //! arena, the kernel's own and two regions the encoder sizes (`[[threadgroup(0)]]` and
-//! `[[threadgroup(1)]]`), where a load past the end reads 0; and two arrays of the kernel's own,
+//! `[[threadgroup(1)]]`), where a load past the end reads 0 or a word its own threadgroup stored
+//! past it; and two arrays of the kernel's own,
 //! each a variable of its own type. The arena's kernel runs a second time with its distance masked,
 //! so the translator knows the most it is, past every length the encoder sets: the clamp the
 //! pipeline's making would drop for a region that long stays.
@@ -184,7 +185,8 @@ declare void @air.wg.barrier(i32, i32)
                 (device.new_compute_pipeline_state(descriptor, crate::tests::no_constexpr_samplers))
                     .unwrap_or_else(|error| panic!("{name}: {error}"))
             };
-            // Each kernel, whether the encoder sizes its regions, and the words thread `g` writes.
+            // Each kernel, whether the encoder sizes its regions, and the words thread `g` writes,
+            // 0 for the arena's load past its end.
             type Words = fn(u32) -> [u32; 4];
             let kernels: [(&str, _, bool, Words); 3] = [
                 ("an arena", made(&arena), true, |g| {
@@ -226,7 +228,11 @@ declare void @air.wg.barrier(i32, i32)
                 let answers = contents.cast::<[u32; 4]>();
                 for g in 0..threads {
                     // SAFETY: the buffer holds 16 bytes a thread, and its work completed.
-                    let got = unsafe { answers.as_ptr().add(g as usize).read_volatile() };
+                    let mut got = unsafe { answers.as_ptr().add(g as usize).read_volatile() };
+                    // The word every store past an end writes.
+                    if *sized && got[3] == 0xDEAD_BEEF {
+                        got[3] = 0;
+                    }
                     assert_eq!(
                         got,
                         words(g),

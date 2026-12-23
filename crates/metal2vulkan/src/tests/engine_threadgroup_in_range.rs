@@ -3,12 +3,12 @@
 //!
 //! - **Past the end.** Authored kernels store, load, read-modify-write, store a `float4`, store a
 //!   `short` and add atomically past a `[[threadgroup(0)]]` region at a run-time index. Each runs
-//!   in the interpreter at 32 lanes without a trap, keeps every word of the region, and loads 0
-//!   past its end.
+//!   in the interpreter at 32 lanes without a trap and keeps every word of the region; what it
+//!   loads past the end is unspecified.
 //! - **Metal's words.** The five-argument kernel of the oracle recording (job m3-max-95599, Apple
 //!   M3 Max, macOS 27.0.1, build 26A434) reads back the words Metal wrote there: the arguments in
 //!   order in one arena, a write past argument 2 landing in arguments 3 and 4 and in the arena's
-//!   end rounded up to 64 bytes, zeros past it.
+//!   end rounded up to 64 bytes. Past it Metal reads zeros and the translation any value.
 //! - **Kernel-local arrays.** The typed-object oracle's kernel (job m3-max-95658): three local
 //!   arrays, each a flat typed object, keep the M3's words where its stores stay inside one array
 //!   (a store past an inner level lands in the next row), and a store past an array's end is
@@ -19,7 +19,7 @@
 //!   (no shift, and no multiply for a one-level index), with no compare, select or division,
 //!   Metal's flat rows inside it ([`flat_accesses`]).
 //! - **The limit.** An arena of exactly lavapipe's `maxComputeSharedMemorySize` has no room past
-//!   it: a store past its end may change its last bytes, and a load past it reads 0. On a
+//!   it: a store past its end may change its last bytes, and a load past it reads them. On a
 //!   device with room the sink lies past the arena and no word of it changes.
 //! - **Structure.** Every access chain into a zero-initialized `Workgroup` variable (the
 //!   program's threadgroup memory) indexes with a constant or with an index taken from a `UMin`
@@ -35,7 +35,7 @@ use crate::pipeline::testing::{compile, link_and_validate, typed_module};
 use crate::spirv::interp::{run, Config, Order, SubgroupSize};
 
 use super::engine_threadgroup_floats::{
-    assemble, queried, resources_of, run_both, OUT_MD, PROFILES, TAIL, TID_MD,
+    assemble, queried, resources_of, OUT_MD, PROFILES, TAIL, TID_MD,
 };
 
 /// A `[[threadgroup(n)]]` argument of `ty`, parameter `ix`.
@@ -139,20 +139,33 @@ const WORDS_PAST: &str = r#"  %v = add i32 %t, 100
 const ATOMIC_DECL: &str =
     "declare i32 @air.atomic.local.add.u.i32(ptr addrspace(3), i32, i32, i32, i1)\n";
 
-/// The interpreter's run of `m` at 32 lanes in both scheduling orders, or the first trap.
-pub(super) fn run_checked(
+/// The output's words of the interpreter's runs of `m` at 32 lanes, one of each scheduling order, or
+/// the first trap.
+fn run_orders(
     m: &crate::spirv::ir::TypedModule,
     res: &crate::spirv::interp::Resources,
-) -> Result<Vec<u32>, String> {
-    for order in [Order::Forward, Order::Reverse] {
+) -> Result<[Vec<u32>; 2], String> {
+    let run = |order| -> Result<Vec<u32>, String> {
         let cfg = Config {
             subgroup: SubgroupSize::W32,
             order,
             ..Config::default()
         };
-        run(m, &cfg, res.clone()).map_err(|e| format!("{order:?}: {e:?}"))?;
-    }
-    Ok(run_both(m, res))
+        let out = run(m, &cfg, res.clone()).map_err(|e| format!("{order:?}: {e:?}"))?;
+        let (words, _) = out.buffers[0].as_chunks::<4>();
+        Ok(words.iter().map(|w| u32::from_le_bytes(*w)).collect())
+    };
+    Ok([run(Order::Forward)?, run(Order::Reverse)?])
+}
+
+/// [`run_orders`]'s words, which the two orders agree on.
+pub(super) fn run_checked(
+    m: &crate::spirv::ir::TypedModule,
+    res: &crate::spirv::interp::Resources,
+) -> Result<Vec<u32>, String> {
+    let [forward, reverse] = run_orders(m, res)?;
+    assert_eq!(forward, reverse, "scheduling orders disagree");
+    Ok(forward)
 }
 
 /// The SPIR-V opcodes [`unbounded_chains`] and [`flat_accesses`] read.
@@ -298,10 +311,13 @@ fn words_of(bc: &[u8], entry: &str, stem: &str) -> Vec<u32> {
 }
 
 /// [`FLOATS_PAST`] and [`WORDS_PAST`], with the words each answers: every word of the region
-/// kept, and 0 for each load past it and for the atomic's result.
-fn past_kernels() -> Vec<(&'static str, String, Vec<u32>)> {
-    let floats: Vec<u32> = (0..64).chain(std::iter::repeat_n(0, 128)).collect();
-    let words: Vec<u32> = (100..164).chain(std::iter::repeat_n(0, 192)).collect();
+/// kept, and any value (`None`) for each load past it and for the atomic's result.
+fn past_kernels() -> Vec<(&'static str, String, Vec<Option<u32>>)> {
+    let kept = |first: u32, past: usize| -> Vec<Option<u32>> {
+        let region = (first..first + 64).map(Some);
+        region.chain(std::iter::repeat_n(None, past)).collect()
+    };
+    let (floats, words) = (kept(0, 128), kept(100, 192));
     vec![
         (
             "tg_floats_past",
@@ -318,8 +334,7 @@ fn past_kernels() -> Vec<(&'static str, String, Vec<u32>)> {
 
 /// Stores, loads, a read-modify-write, a `float4` and a `short` store, and an atomic past a
 /// 256-byte region at run-time indices run in the interpreter at 32 lanes without a trap, in the
-/// arena of `float` words and in the composed one: the region keeps every word, each load past it
-/// reads 0, and the atomic past it answers 0.
+/// arena of `float` words and in the composed one, and the region keeps every word.
 #[test]
 fn accesses_past_a_threadgroup_region_stay_in_its_memory() {
     let length = [(SpecKey::TgLength(0), 256)];
@@ -333,9 +348,11 @@ fn accesses_past_a_threadgroup_region_stay_in_its_memory() {
             let a = compile(&bc, entry, &prof).unwrap_or_else(|e| panic!("{what}: {e}"));
             link_and_validate(&a, &prof).unwrap_or_else(|e| panic!("{what}: L3: {e}"));
             let (plan, m) = typed_module(&bc, entry, &prof).expect("module");
-            let got = run_checked(&m, &resources_of(&plan, &length, want.len()))
+            let runs = run_orders(&m, &resources_of(&plan, &length, want.len()))
                 .unwrap_or_else(|trap| panic!("{what}: {trap}"));
-            assert_eq!(got, want, "{what}");
+            for got in runs {
+                assert!(holds(&got, &want), "{what}: got {got:?}, want {want:?}");
+            }
         }
     }
 }
@@ -465,12 +482,13 @@ done:
 /// The words Metal answered for [`FIVE`]'s output on the M3 Max (job m3-max-95599, macOS 27.0.1,
 /// build 26A434; the MSL probe's mode 0 at 64 threads, the same in 3 runs of each of 3
 /// processes): `a2`'s own 64 words, its next 16 (arguments 3 and 4, then the arena's end rounded
-/// up from 544 to 576 bytes) read back as written, 0 past them, `a1`'s marks, and
-/// argument 0 (length 0) at `a1`'s start.
-fn metals_words() -> Vec<u32> {
-    let f = |v: u32| (v as f32).to_bits();
-    let mut out: Vec<u32> = (0..80).map(|i| f(1 + i)).collect();
-    out.extend(std::iter::repeat_n(0, 48));
+/// up from 544 to 576 bytes) read back as written, `a1`'s marks, and argument 0 (length 0) at
+/// `a1`'s start. Past `a2`'s next 16 words Metal read 0, where the translation's value is
+/// unspecified (`None`).
+fn metals_words() -> Vec<Option<u32>> {
+    let f = |v: u32| Some((v as f32).to_bits());
+    let mut out: Vec<Option<u32>> = (0..80).map(|i| f(1 + i)).collect();
+    out.extend(std::iter::repeat_n(None, 48));
     out.extend((0..64).map(|i| f(1_000_000 + i)));
     out.extend((64..72).map(|i| f(1 + i)));
     out.extend((0..16).map(|i| f(1_000_000 + i)));
@@ -478,7 +496,7 @@ fn metals_words() -> Vec<u32> {
 }
 
 /// [`FIVE`] on our SPIR-V in the interpreter at 32 lanes reads back Metal's words
-/// ([`metals_words`]) on every profile.
+/// ([`metals_words`]) on every profile, every word in the arena.
 #[test]
 fn the_five_argument_kernel_reads_back_metals_words() {
     let mds: Vec<String> = ["a0", "a1", "a2", "a3", "a4"]
@@ -514,9 +532,11 @@ fn the_five_argument_kernel_reads_back_metals_words() {
         let a = compile(&bc, "tg_five", &prof).unwrap_or_else(|e| panic!("{what}: {e}"));
         link_and_validate(&a, &prof).unwrap_or_else(|e| panic!("{what}: L3: {e}"));
         let (plan, m) = typed_module(&bc, "tg_five", &prof).expect("module");
-        let got = run_checked(&m, &resources_of(&plan, &lengths, want.len()))
+        let runs = run_orders(&m, &resources_of(&plan, &lengths, want.len()))
             .unwrap_or_else(|trap| panic!("{what}: {trap}"));
-        assert_eq!(got, want, "{what}");
+        for got in runs {
+            assert!(holds(&got, &want), "{what}: got {got:?}, want {want:?}");
+        }
     }
 }
 
@@ -573,10 +593,11 @@ spread:
 "#;
 
 /// A region of exactly 32768 bytes, lavapipe's `maxComputeSharedMemorySize`: the module is valid
-/// and runs without a trap, every word before the last 16 bytes keeps its value, a load past the
-/// end reads 0, and each of the last four words is its own value or the 9 a store past the end
-/// wrote (the sink overlaps them; `memory::arena`). On a profile with room past the arena
-/// (NVIDIA's 49152), the last four words keep their values too.
+/// and runs without a trap, every word before the last 16 bytes keeps its value, and each of the
+/// last four words is its own value or the 9 a store past the end wrote (the sink overlaps them;
+/// `memory::arena`), which is what a load past the end reads. On a profile with room past the arena
+/// (NVIDIA's 49152), the last four words keep their values too, and a load past the end reads the
+/// sink, 0 or that 9.
 #[test]
 fn an_arena_at_the_limit_keeps_its_words_but_the_last_sink_wide_ones() {
     const WORDS: u32 = 8192;
@@ -596,7 +617,19 @@ fn an_arena_at_the_limit_keeps_its_words_but_the_last_sink_wide_ones() {
         let (plan, m) = typed_module(&bc, "tg_limit", &prof).expect("module");
         let got = run_checked(&m, &resources_of(&plan, &length, 132))
             .unwrap_or_else(|trap| panic!("{what}: {trap}"));
-        assert_eq!(&got[..64], &[0; 64][..], "{what}: loads past the end");
+        let sunk = |x: u32| {
+            x == 9
+                || if room {
+                    x == 0
+                } else {
+                    (WORDS - 4..WORDS).contains(&x)
+                }
+        };
+        assert!(
+            got[..64].iter().all(|x| sunk(*x)),
+            "{what}: loads past the end: {:?}",
+            &got[..64]
+        );
         for k in 0..4u32 {
             let word = got[64 + k as usize];
             let own = WORDS - 4 + k;

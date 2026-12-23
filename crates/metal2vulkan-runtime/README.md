@@ -5593,23 +5593,22 @@ while the driver's exit handler waited on a lock, with every runtime thread alre
   bytes, is at most the device's `maxComputeSharedMemorySize` (`Limit::ThreadgroupMemory`), where
   Metal's is its `maxThreadgroupMemoryLength`, which `Device::max_threadgroup_memory_length`
   answers with room for a partial threadgroup's vote word. A kernel's access past its threadgroup
-  memory stays inside the module's workgroup memory: a load past it reads 0 and a store meets the
-  arena's sink, as Metal on Apple silicon keeps it, and an access past a local array the
-  translator holds as a typed object stays inside that object, a store dropped and a load's value
+  memory stays inside the module's workgroup memory: a store past it meets the arena's sink, or,
+  past a local array the translator holds as a typed object, that object's, and a load's value is
   unspecified (docs/API.md, "Threadgroup memory", in section 3 and in the accepted differences).
 - Each threadgroup memory length set is then rounded up to a multiple of 512 bytes, where the
   device's limit holds every one so rounded, and else none is; 0 stays 0. A program may set a
   threadgroup memory length a little below what its kernel reaches. AMD's GFX7 to GFX12 hand the
   memory out in steps of 512 bytes (LLVM 23.1.5, `LDS_SIZE`), so there the kernel reaches the rest
-  of the step, which past the length would read 0 here. The rounding changes no refusal and no
-  answer: the limit above counts the lengths rounded to 16. A length whose step passes the limit
+  of the step, where past the length it would meet the sink here. The rounding changes no refusal
+  and no answer: the limit above counts the lengths rounded to 16. A length whose step passes the limit
   runs at its own bytes, and a function's own threadgroup variables are not rounded, as no call sets
   their sizes. Tests: `tests::threadgroup_step`.
 - A threadgroup access whose index the translation does not prove in range at the dispatch's
   threadgroup size and threadgroup memory lengths (docs/API.md, "Threadgroup memory", names what
-  it reads the proof from) is contained, and the containment costs GPU time. A typed threadgroup object's flat index takes one `umin` to the
-  object's sink leaf, and an arena access one `umin` to the arena's sink, a load past the arena's
-  end reading 0 through a select; a proven index stays bare. Against
+  it reads the proof from) is contained, and the containment costs GPU time. A typed threadgroup
+  object's flat index takes one `umin` to the object's sink leaf, and an arena access one `umin` to
+  the arena's sink; a proven index stays bare. Against
   the same kernels without containment, on the harness's `threadgroup_scan` row (`block_scan`'s
   `sums[256]`, a typed object) and its `group_sums` kernel run as a one-off row at a 1,024-byte
   `[[threadgroup(0)]]` length (the arena), GPU p50 over three alternated rounds: the RTX 2080

@@ -305,7 +305,7 @@ pub(super) fn resources_of(plan: &Plan, spec: &[(SpecKey, u64)], out_words: usiz
 }
 
 /// The output words, in both scheduling orders (which must agree).
-pub(super) fn run_both(m: &TypedModule, res: &Resources) -> Vec<u32> {
+fn run_both(m: &TypedModule, res: &Resources) -> Vec<u32> {
     let mut outs = Vec::new();
     for order in [Order::Forward, Order::Reverse] {
         let cfg = Config {

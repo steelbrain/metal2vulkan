@@ -28,15 +28,15 @@
 //! silicon keeps a kernel's threadgroup memory without shader validation. Past the end lies the
 //! **sink**, [`SINK_BYTES`] (or [`FLOAT_SINK_BYTES`] in an arena of `float` words): every access
 //! whose offset the IR does not prove inside the end is clamped there, `umin(off, end)`, so a
-//! store past the end meets the sink and a load past it, which also takes `select(in bounds, v,
-//! 0)`, reads 0, Metal's own answer there (`lower::access::local`). The sink is never read as
-//! data, and an access the end holds keeps its offset. The array takes the arena's end and the
+//! store past the end meets the sink and a load past it reads the sink: 0, which the variable's null
+//! initializer gives it, or what the threadgroup's own accesses past the end left there, an
+//! unspecified value (`lower::access::local`). An access the end holds keeps its offset. The array takes the arena's end and the
 //! sink, within the bytes the entry's limit leaves it beside its other workgroup memory
 //! ([`TgShape::room`]): where the arena ends within one sink of that limit (a 32768-byte arena on a
 //! device of `maxComputeSharedMemorySize = 32768`), the array ends at the room, and an access is
 //! clamped to the array's last bytes of its width instead ([`clamp_bound`]), so a store past the
-//! end may change the arena's last bytes (at most one sink's); a load past the
-//! end still reads 0. 32768 is a multiple of 64, so the rounding adds nothing there. A typed
+//! end may change the arena's last bytes (at most one sink's) and a load past the
+//! end reads them. 32768 is a multiple of 64, so the rounding adds nothing there. A typed
 //! threadgroup object outside the arena that some access indexes at a run-time offset is flat
 //! with a sink leaf of its own (`memory::plan::FlatShared`), counted in the room.
 //!
@@ -506,8 +506,8 @@ impl Word {
 /// - **the array** is the end and the sink after it, `end + sink`, and never past `room`. Where the
 ///   end leaves no sink before `room` (an arena that ends within one sink of the device's limit),
 ///   the array is `room`: an access clamped there ([`clamp_bound`]) meets the arena's last bytes,
-///   so a store past the end may change them (a load past the end still reads 0,
-///   `lower::access::local`). `room` is at least Metal's `size` wherever the binder specializes it,
+///   so a store past the end may change them and a load past it reads them
+///   (`lower::access::local`). `room` is at least Metal's `size` wherever the binder specializes it,
 ///   so the array holds every byte of the arena. Both are multiples of 4: `room` and the rounded
 ///   end are.
 fn sink_at(mb: &mut ModuleBuilder, size: Word, room: Word, sink: u64) -> BResult<(Word, Word)> {

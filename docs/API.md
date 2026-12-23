@@ -890,9 +890,9 @@ through buffer arguments it reads at any index.
   size rounded up to 64 bytes, as Metal on Apple silicon keeps it without shader validation. A
   load, store, atomic, memory intrinsic, pointer cell or imageblock access of the arena whose offset
   the IR does not prove inside that end takes `umin(offset, sink)`, a sink of 32 bytes past the end
-  (16 in an arena of `float`s), and a load or an atomic's result takes `select(in bounds, value,
-  0)`: a store past the end meets the sink, which nothing reads as data, and a load past it reads
-  0, as Metal's does, with no branch. The proof is the most the offset can be, read from the IR's
+  (16 in an arena of `float`s): a store past the end meets the sink, and a load or an atomic past it
+  reads the sink, which holds 0 or what the threadgroup's own accesses past the end left there, with
+  no compare, select or branch (section 10, Threadgroup memory). The proof is the most the offset can be, read from the IR's
   own operations: constants, the thread's place in its threadgroup (below the threadgroup's
   size) and in its simdgroup, masks, shifts, sums, products, quotients and remainders by a constant,
   minima, choices, and a loop counter's own test. It takes nothing from a promise a run can break
@@ -900,7 +900,7 @@ through buffer arguments it reads at any index.
   inside an arena whose end is a plain constant (one without `[[threadgroup(n)]]` arguments or an
   imageblock) is the bare access; with arguments the end is a specialization constant, and a
   `bool` one, whether the most the offset is at the pipeline's lengths and threadgroup size ends
-  inside, picks the bare access over the clamp and the select when the pipeline is made. A load,
+  inside, picks the bare access over the clamp when the pipeline is made. A load,
   store or atomic at a
   constant offset outside the arena is a zero load, no store, or an atomic that writes nothing and
   returns zero. A kernel-local threadgroup array that some access indexes at a run-time offset,
@@ -4045,22 +4045,27 @@ named states the rule in full.
 
 **Threadgroup memory**
 
-- **An access past a kernel's threadgroup memory reads 0 and stores where the program reads
-  nothing, as Metal does on Apple silicon, with three differences; undefined in Metal.** Metal
-  states nothing of an access past the threadgroup memory it allocates. Measured on an Apple M3
+- **A store past a kernel's threadgroup memory changes no word the program holds there, and a load
+  past it reads an unspecified value, where Metal on Apple silicon reads 0; undefined in Metal.**
+  The Metal Shading Language, C++17 with extensions, leaves an access past an array undefined and
+  states nothing of one past the threadgroup memory Metal allocates. Measured on an Apple M3
   Max (macOS 27.0.1, build 26A434; authored kernels of five `[[threadgroup(n)]]` arguments, and
   kernels of three local arrays beside one argument), Metal lays a kernel's local arrays and then its
   arguments out in one allocation, each argument where the previous one ends, so a write past one
   lands in the next; it keeps a write up to the allocation's total rounded up to 64 bytes and
   reads it back, and it drops a write past that, which reads 0, in every threadgroup and every
-  run. Under shader validation the bound is the exact total. The translator gives those answers (section 3,
+  run. Under shader validation the bound is the exact total. The translator keeps the same memory (section 3,
   Threadgroup memory): its arena is Metal's layout, its end the total rounded up to 64 bytes, and
-  past it a load reads 0 and a store meets the arena's sink. The differences:
+  past it a store meets the arena's sink. The differences:
+  - A load or an atomic past the end reads the sink: 0, or what this threadgroup's own accesses past
+    the end stored there, never another threadgroup's or another pipeline's bytes, as every
+    threadgroup's memory starts at zero. Metal's 0 would take a compare and a select on every
+    load the IR does not bound, in range or not.
   - An arena that ends within one sink (32 bytes, 16 in an arena of `float`s) of the bytes the
     device's `maxComputeSharedMemorySize` leaves it beside the function's other workgroup memory
     (a 32,768-byte arena on a device whose limit is 32,768, lavapipe's and MoltenVK's) holds its
-    sink in its own last 32 or 16 bytes: a store past its end may change them. A load past the end
-    still reads 0. 32,768 is a multiple of 64, so the rounding adds nothing there.
+    sink in its own last 32 or 16 bytes: a store past its end may change them, and a load past it
+    reads them. 32,768 is a multiple of 64, so the rounding adds nothing there.
   - Metal allocates nothing for an argument the function does not use (its reflection's `isUsed`
     is false: measured, a kernel that uses only a length-0 argument keeps no write at all), where
     the arena holds every argument the function declares at its length. A write past a used

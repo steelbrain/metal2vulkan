@@ -123,8 +123,7 @@ use crate::spirv::builder::FunctionBuilder;
 use crate::spirv::error::BResult;
 use crate::spirv::ids::{TypeId as STypeId, Value as SValue};
 use crate::spirv::ir::{
-    AtomicOp, BinOp, Constant, ConvOp, GlslOp, MemAccess, MemoryOrder, Scope, Semantics,
-    Type as SType, UnOp,
+    AtomicOp, BinOp, ConvOp, GlslOp, MemAccess, MemoryOrder, Scope, Semantics, Type as SType, UnOp,
 };
 
 use super::emit::{prepare_atomic, Mem, Prepared, ViewMem};
@@ -1275,17 +1274,14 @@ pub fn emit(
             if !*contained && local::outside_arena(fb, off, &decl, u64::from(bytes))? {
                 o.yields().then(|| fb.scalar_value(word, 0)).transpose()?
             } else {
-                // One the IR does not prove in range meets the arena's sink, and yields 0 past
-                // the end (`local::sunk`).
-                let (off, past) = match *contained {
+                // One the IR does not prove in range meets the arena's sink, and yields what lies
+                // there (`local::sunk`).
+                let off = match *contained {
                     false => {
                         let most = extent::pointer(cx, fb.module(), *ptr)?;
-                        match local::sunk(cx, fb, (off, most), &decl, u64::from(bytes))? {
-                            Some((at, inb)) => (at, Some(inb)),
-                            None => (off, None),
-                        }
+                        local::sunk(cx, fb, (off, most), &decl, u64::from(bytes))?
                     }
-                    true => (off, None),
+                    true => off,
                 };
                 let two = fb.u32_value(2)?;
                 let w = fb.binary(BinOp::ShiftRightLogical, off, two)?;
@@ -1300,18 +1296,9 @@ pub fn emit(
                     }
                     false => None,
                 };
-                let result = match inb {
+                match inb {
                     Some(inb) => guarded(fb, inb, at, o)?,
                     None => apply(fb, at, o)?,
-                };
-                match (result, past) {
-                    (Some(r), Some(inb)) => {
-                        let ty = fb.value_ty(r)?;
-                        let zero = fb.module().constant(Constant::Null { ty })?;
-                        let zero = fb.module().const_value(zero)?;
-                        Some(fb.select(inb, r, zero)?)
-                    }
-                    (r, _) => r,
                 }
             }
         }

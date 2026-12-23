@@ -1,6 +1,7 @@
-//! A threadgroup access whose offset the IR bounds inside its memory takes no clamp and no
-//! select once the pipeline's lengths and threadgroup size are fixed (`lower::access::extent`),
-//! on `Device::from_queries`' profiles, and one the IR does not bound keeps both.
+//! A threadgroup access whose offset the IR bounds inside its memory takes no clamp once the
+//! pipeline's lengths and threadgroup size are fixed (`lower::access::extent`), on
+//! `Device::from_queries`' profiles, and one the IR does not bound keeps it. No load takes a select
+//! at any length.
 //!
 //! Each count is read from the module's words after `pipeline::specialize`, the module a driver
 //! compiles: a chain into the program's threadgroup memory is **clamped** where its index still
@@ -220,7 +221,7 @@ const MIN_DECL: &str = "declare i32 @air.min.u.i32(i32, i32)\n";
 /// Each of [`BOUNDED`]'s nine accesses is the bare access in the module a driver compiles where
 /// the region holds the most its index is, 256 words, on every profile: no clamp, no select. At
 /// 192 words, whose end the region's size keeps at 768 bytes, the five that may pass it keep
-/// their clamps, the loop's load its select with it.
+/// their clamps. No load takes a select, one whose clamp stays included.
 #[test]
 fn a_bounded_threadgroup_index_takes_no_clamp_where_its_region_holds_it() {
     let kernel = one_region("tg_bounded", "float", BOUNDED, MIN_DECL);
@@ -228,13 +229,13 @@ fn a_bounded_threadgroup_index_takes_no_clamp_where_its_region_holds_it() {
         return;
     };
     for stem in PROFILES {
-        for (bytes, clamped, selected) in [(1024, 0, 0), (768, 5, 1), (0, 9, 2)] {
+        for (bytes, clamped) in [(1024, 0), (768, 5), (0, 9)] {
             for z in [0, 1000, u32::MAX] {
                 let got = at_lengths(&bc, "tg_bounded", stem, &[(SpecKey::TgLength(0), bytes)], z);
                 let want = Held {
                     chains: 9,
                     clamped,
-                    selected,
+                    selected: 0,
                 };
                 assert_eq!(got, want, "{stem} at {bytes} bytes, z {z}");
             }
