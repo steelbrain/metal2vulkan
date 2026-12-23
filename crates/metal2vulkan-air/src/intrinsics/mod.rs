@@ -80,7 +80,7 @@ pub use sig::ImmKind;
 pub use sig::{HandleKind, ImageDim, ImageShape, Immediates, Operand, Signature};
 pub use simd::{Group, GroupOp, GroupScope, IsUniform, MaskVote, SimdgroupSize};
 pub use stage::Imageblock;
-pub use stage::{AbsentAccess, BoolReduce, Derivative, DerivativeOp, Fragment, FunctionConstant};
+pub use stage::{BoolReduce, Derivative, DerivativeOp, Fragment, FunctionConstant};
 pub use stage::{GlobalBuiltin, GlobalVar, WorkItem};
 pub use stage::{Interpolate, InterpolateAt};
 pub use sync::{MemFlags, Sync};

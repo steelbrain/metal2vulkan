@@ -9,7 +9,7 @@
 //!
 //! The engine drops a gated-off argument before its slot global resolves (`pipeline::interface`'s
 //! entry). A write to a gated-off texture is dropped, as Metal drops it, and an observed read of
-//! one is an absent read, which fails the command buffer where it runs
+//! one is an absent read, which takes zero
 //! (`src/tests/engine_function_constant_interface.rs`), so each body here writes through each
 //! texture only under its own constant, as a real shader of alternatives does:
 //!

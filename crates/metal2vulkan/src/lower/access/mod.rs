@@ -94,7 +94,6 @@
 //! threadgroup memory, 64-bit threadgroup atomics, compares involving the constant blob or a
 //! typed constant and another object, and aggregate accesses.
 
-pub mod absent;
 pub mod atomic;
 pub mod blob;
 pub mod buffer_table;
@@ -204,8 +203,6 @@ pub enum AccessStrategy {
     CommandCount(icb::Count),
     /// A word of a visible-function table read by its resource id.
     FunctionTable(function_table::TableWord),
-    /// A read of an argument the function constants removed.
-    AbsentRead(absent::AbsentRead),
 }
 
 /// An operand of a static fat pointer `select`: a fat pointer, or a pointer into the constant
@@ -556,7 +553,6 @@ impl FamilyStrategy for AccessStrategy {
             AccessStrategy::Commands(c) => c.name(),
             AccessStrategy::CommandCount(_) => icb::Count::NAME.into(),
             AccessStrategy::FunctionTable(_) => "access.function_table.word".into(),
-            AccessStrategy::AbsentRead(a) => a.name().into(),
         }
     }
 
@@ -585,7 +581,6 @@ impl FamilyStrategy for AccessStrategy {
             AccessStrategy::Commands(c) => c.words(),
             AccessStrategy::CommandCount(_) => icb::Count::WORDS,
             AccessStrategy::FunctionTable(_) => function_table::TableWord::WORDS,
-            AccessStrategy::AbsentRead(a) => a.words(),
         }
     }
 }
@@ -1992,9 +1987,6 @@ pub fn select(
     }
     if let Some(s) = function_table::select(cx, inst)? {
         return Ok(AccessStrategy::FunctionTable(s));
-    }
-    if let Some(s) = absent::select(cx, at, inst)? {
-        return Ok(AccessStrategy::AbsentRead(s));
     }
     if let Some(s) = imageblock::select(cx, inst)? {
         return Ok(AccessStrategy::Imageblock(s));

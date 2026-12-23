@@ -10,7 +10,7 @@ use crate::abi::{
 use crate::budget::tests::meter;
 use crate::error::Limit;
 use crate::error::{CanonError, InputErrorKind};
-use crate::intrinsics::{AbsentAccess, AirIntrinsic, Elem, FunctionConstant, NumTy, TexOp};
+use crate::intrinsics::{AirIntrinsic, Elem, FunctionConstant, NumTy, TexOp};
 use crate::ir::build::{FunctionBuilder, ModuleBuilder};
 use crate::ir::print::print;
 use crate::ir::{
@@ -4221,66 +4221,21 @@ fn absent_threadgroup(how: TgUse) -> Result<Entry, Error> {
     specialize(module, &abi, &request(&[]), &mut meter())
 }
 
-/// The absent threadgroup accesses in `e`'s entry, in body order.
-fn absent_memory_ops(e: &Entry) -> Vec<AbsentAccess> {
-    let body = e
-        .module
-        .func(e.ep.func)
-        .and_then(|f| f.body.as_ref())
-        .expect("the entry has a body");
-    body.insts
-        .values()
-        .filter_map(|i| match &i.kind {
-            InstKind::Call(c) => match c.callee {
-                Callee::Air {
-                    op: AirIntrinsic::FunctionConstant(FunctionConstant::AbsentMemory(a)),
-                    ..
-                } => {
-                    assert!(c.args.is_empty(), "an absent read takes no operand");
-                    Some(a)
-                }
-                _ => None,
-            },
-            _ => None,
-        })
-        .collect()
-}
-
 /// Threadgroup memory a function constant removed has no contents Metal defines (measured: it
-/// varies with the validation layer). A load through it, at its own address or one
-/// derived from it in one or more steps, and an atomic on it are the absent read of their type (an
-/// atomic's stays though nothing observes it); a store into it, a plain one or an atomic one, is
-/// dropped. The argument leaves the entry point, and no address derived from it stays.
+/// varies with the validation layer). A load through it, at its own address or one derived from it
+/// in one or more steps, and an atomic on it read zero of their type; a store into it, a plain one
+/// or an atomic one, is dropped. The argument leaves the entry point, and no address derived from
+/// it stays.
 #[test]
-fn an_access_through_absent_threadgroup_memory_is_an_absent_read_or_dropped() {
-    let i32 = NumTy::scalar(Elem::I32);
-    for (how, want) in [
-        (
-            TgUse::Read,
-            vec![AbsentAccess {
-                ty: i32,
-                atomic: false,
-            }],
-        ),
-        (
-            TgUse::Accesses,
-            vec![
-                AbsentAccess {
-                    ty: i32,
-                    atomic: false,
-                },
-                AbsentAccess {
-                    ty: i32,
-                    atomic: true,
-                },
-            ],
-        ),
-    ] {
+fn an_access_through_absent_threadgroup_memory_reads_zero_or_is_dropped() {
+    for (how, zeros) in [(TgUse::Read, 1), (TgUse::Accesses, 2)] {
         let e = absent_threadgroup(how).unwrap();
         let params: Vec<u32> = e.ep.params.iter().map(|p| p.param).collect();
         assert_eq!(params, [1], "{how:?}");
-        assert_eq!(absent_memory_ops(&e), want, "{how:?}");
         let text = body_text(&e);
+        let stored = text.matches("store i32 zeroinitializer, ").count();
+        assert_eq!(stored, zeros, "{how:?}: {text}");
+        assert_eq!(text.matches("store ").count(), zeros, "{how:?}: {text}");
         assert!(!text.contains("%a0"), "{how:?}: {text}");
         // Only `out[1]`'s address stays.
         let geps = text.matches("getelementptr").count();
@@ -4434,64 +4389,34 @@ fn absent_sample(gone: u32, how: SampleUse) -> Result<Entry, Error> {
     specialize(module, &abi, &request(&[]), &mut meter())
 }
 
-/// The operations of the absent reads in `e`'s entry, in body order.
-fn absent_read_ops(e: &Entry) -> Vec<TexOp> {
-    let body = e
-        .module
-        .func(e.ep.func)
-        .and_then(|f| f.body.as_ref())
-        .expect("the entry has a body");
-    body.insts
-        .values()
-        .filter_map(|i| match &i.kind {
-            InstKind::Call(c) => match c.callee {
-                Callee::Air {
-                    op: AirIntrinsic::FunctionConstant(FunctionConstant::AbsentRead(t)),
-                    ..
-                } => {
-                    assert!(c.args.is_empty(), "an absent read takes no operand");
-                    Some(t.op)
-                }
-                _ => None,
-            },
-            _ => None,
-        })
-        .collect()
-}
-
-/// An observed sample of a gated-off texture, or through a gated-off sampler, is an absent read of
-/// the sample: no operand, the sample's result type, and the gated-off argument leaves the entry
-/// point. Metal gives the read no value; lowering marks the command buffer.
+/// An observed sample of a gated-off texture, or through a gated-off sampler, reads zero of the
+/// sample's result type, and the gated-off argument leaves the entry point. Metal gives the read no
+/// value.
 #[test]
-fn an_observed_sample_of_an_absent_texture_or_through_an_absent_sampler_is_an_absent_read() {
+fn an_observed_sample_of_an_absent_texture_or_through_an_absent_sampler_reads_zero() {
     for (gone, kept) in [(0, [1, 2]), (1, [0, 2])] {
         let e = absent_sample(gone, SampleUse::Stored).unwrap();
         let params: Vec<u32> = e.ep.params.iter().map(|p| p.param).collect();
         assert_eq!(params, kept, "gone {gone}");
-        let ops = absent_read_ops(&e);
-        assert_eq!(ops.len(), 1, "gone {gone}");
-        assert!(matches!(ops[0], TexOp::Sample { .. }), "gone {gone}");
+        assert!(e.absent_handles.is_empty(), "gone {gone}");
         let text = body_text(&e);
         assert!(!text.contains("air.sample_texture_2d"), "{text}");
-        assert!(text.contains("absent argument read"), "{text}");
+        assert!(text.contains(" zeroinitializer, 0"), "{text}");
         assert!(!text.contains(&format!("%a{gone}")), "{text}");
     }
 }
 
-/// A sample of an absent texture whose result nothing observes goes with the rest of what nothing
-/// observes, so it marks nothing.
+/// A sample of an absent texture whose result nothing observes goes.
 #[test]
 fn an_unobserved_sample_of_an_absent_texture_goes() {
     let e = absent_sample(0, SampleUse::Dropped).unwrap();
-    assert!(absent_read_ops(&e).is_empty());
     let text = body_text(&e);
-    assert!(!text.contains("absent argument read"), "{text}");
     assert!(!text.contains("air.sample_texture_2d"), "{text}");
 }
 
 /// An absent texture read other than as a texture call's own operand (compared with null, or stored
 /// into a stack slot and sampled as loaded back) stays in the body, and the entry lists it for
-/// lowering, which follows its handle to the calls it reaches; its call is not rewritten here.
+/// lowering, which follows its handle to the calls it reaches; its call stays too.
 #[test]
 fn an_absent_texture_read_beyond_texture_calls_stays_for_lowering() {
     for how in [SampleUse::Compared, SampleUse::Parked] {
@@ -4501,18 +4426,16 @@ fn an_absent_texture_read_beyond_texture_calls_stays_for_lowering() {
         let kept: Vec<u32> = e.absent_handles.iter().map(|p| p.param).collect();
         assert_eq!(kept, [0]);
         assert_eq!(e.absent_handles[0].name, Some(DiagName::new("tex")));
-        assert!(absent_read_ops(&e).is_empty());
         let text = body_text(&e);
         assert!(text.contains("air.sample_texture_2d"), "{text}");
         assert!(text.contains("%a0"), "{text}");
     }
-    // Read only by its call, it is rewritten as before and not listed; so is one a stack slot held
-    // that one store wrote, read as the texture itself.
-    for how in [SampleUse::Stored, SampleUse::ParkedOnce] {
-        let e = absent_sample(0, how).unwrap();
-        assert!(e.absent_handles.is_empty(), "{how:?}");
-        assert_eq!(absent_read_ops(&e).len(), 1, "{how:?}");
-    }
+    // One a stack slot held that one store wrote is read as the texture itself: its call goes, and
+    // the entry does not list it.
+    let e = absent_sample(0, SampleUse::ParkedOnce).unwrap();
+    assert!(e.absent_handles.is_empty());
+    let text = body_text(&e);
+    assert!(!text.contains("air.sample_texture_2d"), "{text}");
 }
 
 /// An output gated off leaves the entry point; the outputs that stay name their field of the

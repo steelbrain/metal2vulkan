@@ -1043,8 +1043,6 @@ field	metal2vulkan-air::error::InternalError.kind	pub kind: InternalKind
 field	metal2vulkan-air::error::Unsupported.feature	pub feature: Feature
 field	metal2vulkan-air::error::Unsupported.location	pub location: Option<Location>
 field	metal2vulkan-air::error::Unsupported.symbol	pub symbol: Option<DiagName>
-field	metal2vulkan-air::intrinsics::AbsentAccess.atomic	pub atomic: bool
-field	metal2vulkan-air::intrinsics::AbsentAccess.ty	pub ty: NumTy
 field	metal2vulkan-air::intrinsics::Atomic.failure	pub failure: Option<MemoryOrder>
 field	metal2vulkan-air::intrinsics::Atomic.fetch	pub fetch: bool
 field	metal2vulkan-air::intrinsics::Atomic.flags	pub flags: Option<MemFlags>
@@ -6986,7 +6984,6 @@ struct	metal2vulkan-air::graph::LoopForest	#[derive(Clone, Debug)] pub struct Lo
 struct	metal2vulkan-air::graph::LoopId	#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] pub struct LoopId(u32)
 struct	metal2vulkan-air::graph::PostDomTree	#[derive(Clone, Debug)] pub struct PostDomTree<N>
 struct	metal2vulkan-air::graph::Sccs	#[derive(Clone, Debug)] pub struct Sccs<N>
-struct	metal2vulkan-air::intrinsics::AbsentAccess	#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] pub struct AbsentAccess
 struct	metal2vulkan-air::intrinsics::Atomic	#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] pub struct Atomic
 struct	metal2vulkan-air::intrinsics::BoolReduce	#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] pub struct BoolReduce
 struct	metal2vulkan-air::intrinsics::Coherent	#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] pub struct Coherent
@@ -8052,8 +8049,6 @@ variant	metal2vulkan-air::intrinsics::Fragment::IsHelperThread	IsHelperThread
 variant	metal2vulkan-air::intrinsics::Fragment::MapCoordinates	MapCoordinates { to_physical: bool, integer: bool }
 variant	metal2vulkan-air::intrinsics::Fragment::NumSamples	NumSamples { operand: bool }
 variant	metal2vulkan-air::intrinsics::Fragment::SamplePosition	SamplePosition
-variant	metal2vulkan-air::intrinsics::FunctionConstant::AbsentMemory	AbsentMemory(AbsentAccess)
-variant	metal2vulkan-air::intrinsics::FunctionConstant::AbsentRead	AbsentRead(super::texture::Texture)
 variant	metal2vulkan-air::intrinsics::FunctionConstant::IsDefined	IsDefined
 variant	metal2vulkan-air::intrinsics::FunctionConstant::NormalizePredicate	NormalizePredicate(Elem)
 variant	metal2vulkan-air::intrinsics::FunctionTable::GetFunctionPointer	GetFunctionPointer

@@ -2,8 +2,8 @@
 //! elements and merges.
 //!
 //! A removed texture or sampler is not declared in the specialized function (MSL 5.8.1.2), and
-//! Metal gives a read through one no value. Read only as a texture call's own operand, the call
-//! is made an absent read while specializing (`canon::interface::absent_reads`). Read any other
+//! Metal gives a read through one no value. Read only as a texture call's own operand, the
+//! call reads zero once specialized (`canon::interface::absent_reads`). Read any other
 //! way, the argument stays in the body (`Entry::absent_handles`) and lowering follows its handle
 //! as it follows a present one's: every handle it holds is the absent handle
 //! (`memory::handles::Candidate::Absent`), and each texture operation the handle reaches is an

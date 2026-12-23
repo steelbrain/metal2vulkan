@@ -41,7 +41,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use crate::air::abi::{Builtin, ImageblockKind, ParamBinding, ParamRole};
 use crate::air::error::Location;
-use crate::air::intrinsics::{AirIntrinsic, FunctionConstant, FunctionTable, LlvmIntrinsic};
+use crate::air::intrinsics::{AirIntrinsic, FunctionTable, LlvmIntrinsic};
 use crate::air::ir::{
     Body, CastOp, FuncId, Idx, Inst, InstId, InstKind, Type, TypeId, Value, ValueId, ValueIndex,
 };
@@ -759,10 +759,6 @@ fn route_air(cx: &SelectCx<'_>, op: &AirIntrinsic, decl: FuncId) -> Route {
         A::SimdgroupSize(_) => {
             Route::Refuse(invariant("a simdgroup's size survived canonicalization"))
         }
-        // A read of an argument the function constants removed, which specialization made.
-        A::FunctionConstant(
-            FunctionConstant::AbsentRead(_) | FunctionConstant::AbsentMemory(_),
-        ) => Route::Family(LowerFamily::Access),
         A::FunctionConstant(_) => Route::Refuse(invariant(
             "a function-constant intrinsic survived canonicalization",
         )),

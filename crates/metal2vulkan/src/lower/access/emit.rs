@@ -713,6 +713,5 @@ pub fn emit(
         AccessStrategy::Commands(c) => super::icb::emit(cx, fb, c),
         AccessStrategy::CommandCount(c) => super::icb::emit_count(cx, fb, vid, c),
         AccessStrategy::FunctionTable(t) => super::function_table::emit(cx, fb, vid, t),
-        AccessStrategy::AbsentRead(a) => super::absent::emit(cx, fb, vid, a),
     }
 }

@@ -266,7 +266,6 @@ graph LoopId use(loops::LoopId)
 graph NodeId trait
 graph PostDomTree use(dom::PostDomTree)
 graph Sccs use(scc::Sccs)
-intrinsics AbsentAccess use(stage::AbsentAccess)
 intrinsics AccelerationStructure use(objects::AccelerationStructure)
 intrinsics Access use(texture::Access)
 intrinsics AccessKind use(atomic::AccessKind)

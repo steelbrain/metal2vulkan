@@ -92,31 +92,6 @@ pub enum FunctionConstant {
     /// `.f32`: the same over a float, 1.0 where its bits are not all zero (`-0.0` and a NaN
     /// included) and 0.0 where it is `+0.0` or undefined.
     NormalizePredicate(Elem),
-    /// The texture operation `t` (a read, sample, gather, query, or atomic) of a texture argument
-    /// the pipeline's function constants removed, or through a sampler argument they removed,
-    /// whose result something observes: `T ()`, where `T` is `t`'s result. Metal gives such a
-    /// read no value, so lowering marks the command buffer's execution status where it runs and
-    /// yields zero, which no result reported as good then carries. Not an AIR intrinsic: no name
-    /// parses to it. Specialization makes it (`canon::interface`).
-    AbsentRead(super::texture::Texture),
-    /// A load or atomic of threadgroup memory the pipeline's function constants removed, whose
-    /// result something observes: `T ()`, where `T` is the scalar or vector it reads. Metal gives
-    /// such an access no defined value (its compiler dropped stores of a load's value, and an
-    /// atomic changed the threadgroup memory of another argument under its validation layer and
-    /// not without it), so lowering marks the command buffer's execution status
-    /// where it runs and yields zero, as for [`FunctionConstant::AbsentRead`]. Not an AIR
-    /// intrinsic: no name parses to it. Specialization makes it (`canon::interface`).
-    AbsentMemory(AbsentAccess),
-}
-
-/// What an access of threadgroup memory the function constants removed reads
-/// ([`FunctionConstant::AbsentMemory`]).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct AbsentAccess {
-    /// The scalar or vector it reads.
-    pub ty: NumTy,
-    /// Whether it was an atomic, which also writes: it stays where nothing observes its result.
-    pub atomic: bool,
 }
 
 impl FunctionConstant {
@@ -139,8 +114,6 @@ impl FunctionConstant {
                 Signature::new(num(Elem::I1, 1), &[Operand::Ptr(AddrSpace::Constant)])
             }
             FunctionConstant::NormalizePredicate(e) => Signature::new(num(e, 1), &[num(e, 1)]),
-            FunctionConstant::AbsentRead(t) => Signature::new(t.signature().ret, &[]),
-            FunctionConstant::AbsentMemory(a) => Signature::new(Operand::Num(a.ty), &[]),
         }
     }
 }

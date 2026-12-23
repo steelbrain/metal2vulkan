@@ -103,9 +103,8 @@ pub enum Candidate {
     /// The entry's `ordinal`-th constexpr sampler (`Entry::static_samplers`), the global `global`.
     Constexpr { ordinal: u32, global: GlobalId },
     /// A texture or sampler a function constant removed (`Entry::absent_handles`): Metal gives a
-    /// read through it no value, so each operation on it is the absent read (the command buffer's
-    /// execution status marked, the result zero), and a write or fence of it is dropped, as Metal
-    /// drops one.
+    /// read through it no value, so each operation on it reads zero, and a write or fence of it is
+    /// dropped, as Metal drops one.
     Absent,
 }
 

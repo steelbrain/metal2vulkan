@@ -27,21 +27,18 @@
 //! input, a varying, a color input, a builtin, imageblock data, an indirect constant, a per-patch
 //! attribute) reads the all-zero value of its type, which refines Metal's undefined one. A texture
 //! or sampler argument read only as the texture or sampler operand of texture calls has each such
-//! call made [`FunctionConstant::AbsentRead`]: Metal gives the read no value, so lowering marks the
-//! command buffer's execution status where the read runs and the command buffer fails, while a run
-//! that never reaches the read is Metal's exactly. A texture or sampler argument (a texture table
-//! included) read any other way stays in the body, and the entry lists it
-//! ([`crate::canon::Entry::absent_handles`]): lowering follows its handle through memory,
-//! aggregates, table elements and merges as it follows a present one's, and each texture call it
-//! reaches is that absent read. Threadgroup memory read only through loads, stores, and atomics at
-//! addresses derived from it has each load and atomic made [`FunctionConstant::AbsentMemory`], the
-//! same absent read, and each store dropped. An observed read of any other (threadgroup memory read
+//! call read zero of its result's type: Metal gives the read no value, and a run that never reaches
+//! the read is Metal's exactly. A texture or sampler argument (a texture table included) read any
+//! other way stays in the body, and the entry lists it ([`crate::canon::Entry::absent_handles`]):
+//! lowering follows its handle through memory, aggregates, table elements and merges as it follows
+//! a present one's, and each texture call it reaches reads the same zero. Threadgroup memory read
+//! only through loads, stores, and atomics at addresses derived from it has each load and atomic
+//! read zero too, and each store dropped. An observed read of any other (threadgroup memory read
 //! another way, an object, a pointer-typed imageblock or control-point input) is refused as
 //! `FunctionConstantArgument`, naming the argument. A write to, or fence of, an absent texture
 //! itself is deleted first: Metal drops such a write ([`absent_texture_writes`]). A store into a
 //! stack allocation is observed only once an observed read reaches its bytes ([`private`]). What
-//! nothing observes then goes ([`unobserved_code`]), an absent read whose result nothing observes
-//! included.
+//! nothing observes then goes ([`unobserved_code`]).
 //!
 //! **Argument tables**. A present resource parameter's resolved slots lie in Metal's table for its
 //! kind, every GPU family's maximum: 31 buffer entries (a buffer table's `count` elements are slots
@@ -57,8 +54,7 @@ use crate::abi::{AbiInt, AirAbi, EntryPoint, OutputRole, ParamRole, PatchInput, 
 use crate::abi::{MemberKind, OutputBinding, ParamBinding, Slot, StructInfo};
 use crate::budget::Meter;
 use crate::error::{AbiError, DiagName, InputError, InputErrorKind, Location};
-use crate::intrinsics::{AbsentAccess, NumTy, Texture};
-use crate::intrinsics::{AirIntrinsic, FunctionConstant, LlvmIntrinsic, Operand, TexOp, TexRole};
+use crate::intrinsics::{AirIntrinsic, LlvmIntrinsic, NumTy, Operand, TexOp, TexRole};
 use crate::ir::TypeTable;
 use crate::ir::{AddrSpace, CastOp, Inst, TypeLayouts, Value};
 use crate::ir::{Arena, ArgIdx, Body, Callee, Const, ConstId, ConstTable, Constant, FuncId};
@@ -421,14 +417,14 @@ pub(super) fn overlap(a: &ParamBinding, b: &ParamBinding) -> bool {
 /// through an absent sampler, is undefined, not a null texture's. Measured on device, Metal's
 /// compiler drops a store of such a result and makes a fragment color computed from one all-zero,
 /// where its validation layer reads zero instead; with a gated-off texture table beside it, it
-/// dropped a kernel's whole body. No one translation is Metal's, so each such call becomes
-/// [`FunctionConstant::AbsentRead`], which fails the command buffer where it runs; a handle that
-/// reaches its calls through memory, an aggregate, a table element or a merge is lowering's absent
-/// handle, whose calls are that read. Threadgroup memory has no contents Metal defines either:
+/// dropped a kernel's whole body. No one translation is Metal's, so each such call reads zero; a
+/// handle that reaches its calls through memory, an aggregate, a table element or a merge is
+/// lowering's absent handle, whose calls read the same. Threadgroup memory has no contents Metal
+/// defines either:
 /// measured on an M4, its compiler dropped stores of values loaded from it, dropped a kernel's
 /// whole body where an access ran on every path, and an atomic on it changed another argument's
 /// threadgroup memory under the validation layer and not without it. So each load or atomic through
-/// it is the same absent read, and each store is dropped ([`Absent::Memory`]). Stage inputs,
+/// it reads zero too, and each store is dropped ([`Absent::Memory`]). Stage inputs,
 /// builtins, color inputs, and objects have no absent value Metal defines (an observed read of one
 /// passed by value reads zero instead, [`absent_values`]).
 fn absent_null(r: &ParamRole) -> Absent {
@@ -462,26 +458,31 @@ fn absent_null(r: &ParamRole) -> Absent {
 enum Absent {
     /// As the null reference.
     Null,
-    /// Through texture calls, each one an absent read: directly ([`absent_reads`]), or as
+    /// Through texture calls, each of which reads zero: directly ([`absent_reads`]), or as
     /// lowering's absent handle.
     Reads,
-    /// As threadgroup memory that is not there: each load or atomic through it an absent read,
-    /// each store dropped ([`absent_memory`]).
+    /// As threadgroup memory that is not there: each load or atomic through it reads zero, each
+    /// store is dropped ([`absent_memory`]).
     Memory,
     /// Not at all: an observed read of the pointer is refused.
     Never,
 }
 
-/// The texture calls of `body` through which it reads absent argument `a` of role `role`, each
-/// with its decoded operation: `None` unless every instruction that reads `a` is a texture call
+/// The instructions through which a body reads an absent argument, each with the type of the zero
+/// it reads; `None` of one that is dropped, a write or an access without a result.
+type Uses = Vec<(InstId, Option<TypeId>)>;
+
+/// The texture calls of `body` through which it reads absent argument `a` of role `role`: `None`
+/// unless every instruction that reads `a` is a texture call
 /// (other than a write or a fence, which [`absent_texture_writes`] deleted) whose only use of `a`
 /// is its texture operand, for a texture, or its sampler operand, for a sampler.
 fn absent_reads(
     body: &Body,
+    parts: &ModuleParts,
     a: ArgIdx,
     role: &ParamRole,
     m: &mut Meter,
-) -> Result<Option<Vec<(InstId, Texture)>>, Error> {
+) -> Result<Option<Uses>, Error> {
     let operand = match role {
         ParamRole::Texture(_) => TexRole::Texture,
         ParamRole::Sampler { .. } => TexRole::Sampler,
@@ -510,24 +511,19 @@ fn absent_reads(
         if reads != 1 || !direct || matches!(t.op, TexOp::Write | TexOp::Fence) {
             return Ok(None);
         }
-        calls.push((id, t));
+        calls.push((id, zero_of(parts, inst.ty)));
     }
     Ok(Some(calls))
 }
 
-/// What an access through absent threadgroup memory becomes ([`absent_memory`]).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum MemoryUse {
-    /// A load or atomic whose result is a scalar or vector: the absent read of it.
-    Read(InstId, AbsentAccess),
-    /// A store, or an atomic without a result: dropped.
-    Drop(InstId),
+/// `ty`, unless it is `void`, which no zero has.
+fn zero_of(parts: &ModuleParts, ty: TypeId) -> Option<TypeId> {
+    (!matches!(parts.types.get(ty), Some(Type::Void))).then_some(ty)
 }
 
-/// The accesses through which `body` reads or writes absent threadgroup argument `a`, each with
-/// what it becomes: `None` unless every pointer derived from `a` (`a` itself, a `getelementptr`
-/// whose base is one at indices derived from no such pointer, or a no-op pointer cast of one) is
-/// used only to derive another, or as the address of a load of a scalar or vector, a store of a
+/// The accesses through which `body` reads or writes absent threadgroup argument `a`: `None`
+/// unless every pointer derived from `a` (`a` itself, a `getelementptr` whose base is one at
+/// indices derived from no such pointer, or a no-op pointer cast of one) is used only to derive another, or as the address of a load of a scalar or vector, a store of a
 /// value that is no such pointer, an `atomicrmw` of a value that is no such pointer, or a
 /// threadgroup atomic with no other pointer operand (a compare-exchange's `expected` is thread
 /// memory it writes) whose result is a scalar, a vector, or nothing. Metered: a work unit per
@@ -537,7 +533,7 @@ fn absent_memory(
     parts: &ModuleParts,
     a: ArgIdx,
     m: &mut Meter,
-) -> Result<Option<Vec<MemoryUse>>, Error> {
+) -> Result<Option<Uses>, Error> {
     let mut derived: Vec<InstId> = Vec::new();
     let is = |derived: &[InstId], v: Value| match v {
         Value::Arg(x) => x == a,
@@ -572,9 +568,7 @@ fn absent_memory(
             break;
         }
     }
-    let read = |ty: TypeId, atomic: bool| {
-        NumTy::of(&parts.types, ty).map(|ty| AbsentAccess { ty, atomic })
-    };
+    let read = |ty: TypeId| NumTy::of(&parts.types, ty).map(|_| Some(ty));
     let mut uses = Vec::new();
     let mut ok = true;
     for (id, inst) in body.insts.iter() {
@@ -592,14 +586,12 @@ fn absent_memory(
             continue;
         }
         let u = match &inst.kind {
-            InstKind::Load { ptr, atomic, .. } if is(&derived, *ptr) => {
-                read(inst.ty, atomic.is_some()).map(|r| MemoryUse::Read(id, r))
-            }
+            InstKind::Load { ptr, .. } if is(&derived, *ptr) => read(inst.ty),
             InstKind::Store { val, ptr, .. } if is(&derived, *ptr) && !is(&derived, *val) => {
-                Some(MemoryUse::Drop(id))
+                Some(None)
             }
             InstKind::AtomicRmw { ptr, val, .. } if is(&derived, *ptr) && !is(&derived, *val) => {
-                read(inst.ty, true).map(|r| MemoryUse::Read(id, r))
+                read(inst.ty)
             }
             InstKind::Call(call) => match &call.callee {
                 Callee::Air {
@@ -623,8 +615,8 @@ fn absent_memory(
                         pointers == 1 && object && reads == 1,
                         parts.types.get(inst.ty),
                     ) {
-                        (true, Some(Type::Void)) => Some(MemoryUse::Drop(id)),
-                        (true, _) => read(inst.ty, true).map(|r| MemoryUse::Read(id, r)),
+                        (true, Some(Type::Void)) => Some(None),
+                        (true, _) => read(inst.ty),
                         (false, _) => None,
                     }
                 }
@@ -633,9 +625,9 @@ fn absent_memory(
             _ => None,
         };
         match u {
-            Some(u) => {
+            Some(zero) => {
                 m.reserve(&mut uses, 1)?;
-                uses.push(u);
+                uses.push((id, zero));
             }
             None => {
                 ok = false;
@@ -645,20 +637,21 @@ fn absent_memory(
     }
     m.release(derived.capacity() * std::mem::size_of::<InstId>());
     if !ok {
-        m.release(uses.capacity() * std::mem::size_of::<MemoryUse>());
+        m.release(uses.capacity() * std::mem::size_of::<(InstId, Option<TypeId>)>());
         return Ok(None);
     }
     Ok(Some(uses))
 }
 
-/// Delete `dropped` from the body of entry `func`.
-fn drop_insts(
+/// Delete the instructions of `uses` from the body of entry `func`; what reads the result of one
+/// reads the constant it is paired with.
+fn drop_uses(
     parts: &mut ModuleParts,
     func: FuncId,
-    dropped: &[InstId],
+    uses: &[(InstId, Option<ConstId>)],
     m: &mut Meter,
 ) -> Result<(), Error> {
-    if dropped.is_empty() {
+    if uses.is_empty() {
         return Ok(());
     }
     // Nothing else holds the entry's body.
@@ -666,83 +659,15 @@ fn drop_insts(
     let body = Arc::make_mut(body.ok_or_else(|| invariant("the entry has no body"))?);
     scoped(m, |m, held| {
         let mut edit = BodyEdit::keep_all(body, m, held)?;
-        for &id in dropped {
+        for &(id, zero) in uses {
             m.tick(1)?;
-            edit.delete(id);
+            match zero {
+                Some(c) => edit.replace(id, Value::Const(c)),
+                None => edit.delete(id),
+            }
         }
         apply(body, &edit, &|c| c, m)
     })
-}
-
-/// Make each instruction of `reads` in the body of entry `func` the absent read it is paired with
-/// ([`FunctionConstant::AbsentRead`] of a texture call, [`FunctionConstant::AbsentMemory`] of a
-/// threadgroup load or atomic): a call with no operands and the same result, through a
-/// declaration of type `T ()` named for no AIR intrinsic (the callee states the operation, as the
-/// table word's declaration does in `devirt`).
-fn rewrite_absent_reads(
-    parts: &mut ModuleParts,
-    func: FuncId,
-    reads: &[(InstId, FunctionConstant)],
-    m: &mut Meter,
-) -> Result<(), Error> {
-    const NAME: &[u8] = b"absent argument read";
-    let mut decls: Vec<(TypeId, FuncId)> = Vec::new();
-    for &(id, op) in reads {
-        let ret = parts
-            .funcs
-            .get(func)
-            .and_then(|f| f.body.as_ref())
-            .and_then(|b| b.insts.get(id))
-            .map(|i| i.ty)
-            .ok_or_else(|| invariant("an absent read out of the entry's body"))?;
-        let decl = match decls.iter().find(|(r, _)| *r == ret) {
-            Some(&(_, d)) => d,
-            None => {
-                let ty = parts.types.intern(
-                    Type::Function {
-                        ret,
-                        params: Box::new([]),
-                        vararg: false,
-                    },
-                    m,
-                )?;
-                let d = super::devirt::declare(parts, (NAME, ty), m)?;
-                decls.push((ret, d));
-                d
-            }
-        };
-        let inst = parts
-            .funcs
-            .get_mut(func)
-            .and_then(|f| f.body.as_mut())
-            .and_then(|b| Arc::make_mut(b).insts.get_mut(id))
-            .ok_or_else(|| invariant("an absent read out of the entry's body"))?;
-        let before = inst.kind.heap_bytes();
-        let callee = Callee::Air {
-            decl,
-            op: AirIntrinsic::FunctionConstant(op),
-        };
-        match &mut inst.kind {
-            InstKind::Call(call) => {
-                call.callee = callee;
-                call.args = Box::new([]);
-                call.attrs = None;
-                call.range = None;
-            }
-            // A threadgroup load becomes the call.
-            kind @ InstKind::Load { .. } => {
-                *kind = InstKind::call(callee, []);
-            }
-            _ => return Err(invariant("an absent read that is no call or load")),
-        }
-        let after = inst.kind.heap_bytes();
-        if after <= before {
-            m.release(before - after);
-        } else {
-            m.charge(after - before)?;
-        }
-    }
-    Ok(())
 }
 
 /// Which part of the entry's returned value its declared outputs store, and so which part a
@@ -774,10 +699,10 @@ fn stored(parts: &ModuleParts, ret: TypeId, ep: &EntryPoint) -> Stored {
 /// result is never observed, so every value is exact); an observed read of an argument passed by
 /// value (its parameter is no pointer) reads the all-zero constant of its type, one value Metal's
 /// undefined read may take; a texture or sampler read only through texture calls ([`absent_reads`])
-/// has each call made [`FunctionConstant::AbsentRead`]; a texture or sampler read any other way
-/// stays, returned, for lowering to read as the absent handle; threadgroup memory read only through
-/// loads, stores, and atomics ([`absent_memory`]) has each load and atomic made
-/// [`FunctionConstant::AbsentMemory`] and each store dropped; and any other observed read of a
+/// has each call read zero; a texture or sampler read any other way stays, returned, for lowering
+/// to read as the absent handle; threadgroup memory read only through loads, stores, and atomics
+/// ([`absent_memory`]) has each load and atomic read zero and each store dropped, which no defined
+/// read observes; and any other observed read of a
 /// pointer is refused as `Unsupported{FunctionConstantArgument, NotImplemented}` at the argument's
 /// metadata, naming it. An absent argument nothing reads needs nothing.
 pub(super) fn absent_arguments(
@@ -791,10 +716,8 @@ pub(super) fn absent_arguments(
         return Ok(Vec::new());
     }
     absent_texture_writes(parts, func, absent, m)?;
-    let (values, reads, handles, dropped) = absent_values(parts, func, ep, absent, m)?;
-    rewrite_absent_reads(parts, func, &reads, m)?;
-    // Each store into absent threadgroup memory: no defined read observes what it would write.
-    drop_insts(parts, func, &dropped, m)?;
+    let (values, uses, handles) = absent_values(parts, func, ep, absent, m)?;
+    drop_uses(parts, func, &uses, m)?;
     if values.is_empty() {
         return Ok(handles);
     }
@@ -848,10 +771,10 @@ fn absent_texture_writes(
         m.tick(1)?;
         if writes_absent_texture(&inst.kind, &textures) {
             m.grow(&mut dropped, 1)?;
-            dropped.push(id);
+            dropped.push((id, None));
         }
     }
-    drop_insts(parts, func, &dropped, m)?;
+    drop_uses(parts, func, &dropped, m)?;
     m.release(crate::budget::vec_bytes(&dropped));
     Ok(())
 }
@@ -870,16 +793,14 @@ fn writes_absent_texture(kind: &InstKind, textures: &[ArgIdx]) -> bool {
 }
 
 /// The values the absent arguments the entry's body reads take (see [`absent_arguments`]): the
-/// constant of each argument read as one, the calls that become absent reads (texture calls
-/// through [`absent_reads`], threadgroup loads and atomics through [`absent_memory`]) with the
-/// read each becomes, the texture and sampler arguments the body reads any other way, which stay
-/// for lowering's absent handle, and the stores into absent threadgroup memory, which are dropped;
-/// or the refusal of the first one none takes.
+/// constant of each argument read as one, the instructions that go ([`absent_reads`],
+/// [`absent_memory`]) with the zero each one's result reads, and the texture and sampler arguments
+/// the body reads any other way, which stay for lowering's absent handle; or the refusal of the
+/// first one none takes.
 type AbsentValues = (
     Vec<(ArgIdx, ConstId)>,
-    Vec<(InstId, FunctionConstant)>,
+    Vec<(InstId, Option<ConstId>)>,
     Vec<ParamBinding>,
-    Vec<InstId>,
 );
 
 /// The [`AbsentValues`] of the absent arguments the body of entry `func` reads, or the refusal
@@ -917,9 +838,8 @@ fn absent_values(
     };
     m.release(parts.types.len() * std::mem::size_of::<Option<Layout>>());
     let mut values = Vec::with_capacity(absent.len());
-    let mut calls = Vec::new();
-    let mut handles = Vec::new();
     let mut dropped = Vec::new();
+    let mut handles = Vec::new();
     for b in absent {
         let arg = ArgIdx::new(b.param);
         let Some(read) = reads.get(arg.index()).copied().flatten() else {
@@ -939,32 +859,27 @@ fn absent_values(
             // Not declared (MSL 5.8.1.2), so Metal gives the read no value: zero is one it may
             // take, and contains whatever observes it.
             Const::Null
-        } else if absent == Absent::Reads {
-            match absent_reads(body, arg, &b.role, m)? {
-                // Every read is a texture call, which becomes an absent read: nothing reads the
-                // argument after it.
-                Some(reads) => calls.extend(
-                    reads
-                        .into_iter()
-                        .map(|(id, t)| (id, FunctionConstant::AbsentRead(t))),
-                ),
-                // Read another way: lowering follows the handle to the texture calls it reaches.
-                None => handles.push(b.clone()),
-            }
-            continue;
         } else if let Some(uses) = match absent {
+            Absent::Reads => absent_reads(body, parts, arg, &b.role, m)?,
             Absent::Memory => absent_memory(body, parts, arg, m)?,
-            Absent::Null | Absent::Reads | Absent::Never => None,
+            Absent::Null | Absent::Never => None,
         } {
-            // Every access through the memory becomes an absent read or goes; what derives its
-            // addresses then reads `undef`, which nothing observes.
-            for u in uses {
-                match u {
-                    MemoryUse::Read(id, a) => calls.push((id, FunctionConstant::AbsentMemory(a))),
-                    MemoryUse::Drop(id) => dropped.push(id),
-                }
+            for (id, zero) in uses {
+                let zero = match zero {
+                    Some(ty) => {
+                        let value = Const::Null;
+                        Some(parts.consts.intern(Constant { ty, value }, m)?)
+                    }
+                    None => None,
+                };
+                dropped.push((id, zero));
             }
+            // What derives an address from the argument then reads `undef`, which nothing observes.
             Const::Undef
+        } else if absent == Absent::Reads {
+            // Read another way: lowering follows the handle to the texture calls it reaches.
+            handles.push(b.clone());
+            continue;
         } else {
             let at = Location::metadata(Some(ep.name.clone()), Some(b.param), None);
             let mut refusal =
@@ -977,7 +892,7 @@ fn absent_values(
         let c = parts.consts.intern(Constant { ty, value }, m)?;
         values.push((arg, c));
     }
-    Ok((values, calls, handles, dropped))
+    Ok((values, dropped, handles))
 }
 
 /// Delete from the body of entry `func` what nothing observes ([`observation`]): a write into a
@@ -1166,7 +1081,7 @@ enum Read {
 /// changes nothing: SCCP's pure operations (arithmetic, casts, compares, `select`, element and
 /// member access, GEPs, phis, non-volatile loads), calls of the value-only intrinsic families
 /// (math, conversions, packing, `bool` reductions; `llvm` float and integer operations) that take
-/// no pointer, and an absent read other than a texture atomic ([`FunctionConstant::AbsentRead`]).
+/// no pointer.
 fn value_only(kind: &InstKind) -> bool {
     if is_pure(kind) {
         return true;
@@ -1178,16 +1093,6 @@ fn value_only(kind: &InstKind) -> bool {
         // A pointer operand is memory the call may write (`sincos` stores its cosine through
         // one): such a call is a side effect, not a value.
         Callee::Air { op, .. } => {
-            // An absent read only reports that something observes its result; an absent texture
-            // atomic also writes, which Metal's answer for is not measured.
-            if let AirIntrinsic::FunctionConstant(FunctionConstant::AbsentRead(t)) = op {
-                return !matches!(t.op, TexOp::Atomic(_));
-            }
-            // So does an absent threadgroup load; an absent atomic is an access that marks
-            // whether or not its result is observed, as the write it stands for would.
-            if let AirIntrinsic::FunctionConstant(FunctionConstant::AbsentMemory(a)) = op {
-                return !a.atomic;
-            }
             matches!(
                 op,
                 AirIntrinsic::Math(_)
