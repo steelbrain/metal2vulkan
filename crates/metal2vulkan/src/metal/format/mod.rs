@@ -264,80 +264,28 @@ impl FormatEmulation {
     /// Whether a candidate with this emulation is valid for `usage` (independent of the device).
     fn admits(self, usage: FormatUsage) -> bool {
         use FormatUsage as U;
+        let read = matches!(usage, U::SampledImage | U::SampledImageFilterLinear);
+        let sampled = read || usage == U::SampledImageFilterMinmax;
+        let stored = usage == U::StorageImage;
+        let rendered = matches!(usage, U::ColorAttachment | U::ColorAttachmentBlend);
         match self {
             FormatEmulation::Direct => true,
-            FormatEmulation::SwizzledView => matches!(
-                usage,
-                U::SampledImage | U::SampledImageFilterLinear | U::SampledImageFilterMinmax
-            ),
-            FormatEmulation::AlphaInRed => matches!(
-                usage,
-                U::SampledImage
-                    | U::SampledImageFilterLinear
-                    | U::SampledImageFilterMinmax
-                    | U::StorageImage
-                    | U::ColorAttachment
-                    | U::ColorAttachmentBlend
-            ),
-            FormatEmulation::RotatedView => matches!(
-                usage,
-                U::SampledImage
-                    | U::SampledImageFilterLinear
-                    | U::SampledImageFilterMinmax
-                    | U::ColorAttachment
-                    | U::ColorAttachmentBlend
-            ),
-            FormatEmulation::ExtendedRange => {
-                matches!(
-                    usage,
-                    U::SampledImage | U::StorageImage | U::ColorAttachment
-                )
+            FormatEmulation::SwizzledView | FormatEmulation::Decoded => sampled,
+            FormatEmulation::AlphaInRed => sampled || stored || rendered,
+            FormatEmulation::RotatedView | FormatEmulation::ExtendedRangeUnorm => {
+                sampled || rendered
             }
-            FormatEmulation::ExtendedRangeUnorm => matches!(
-                usage,
-                U::SampledImage
-                    | U::SampledImageFilterLinear
-                    | U::SampledImageFilterMinmax
-                    | U::ColorAttachment
-                    | U::ColorAttachmentBlend
-            ),
-            FormatEmulation::YCbCr => {
-                matches!(usage, U::SampledImage | U::SampledImageFilterLinear)
+            FormatEmulation::ExtendedRange | FormatEmulation::Bfloat => {
+                usage == U::SampledImage || stored || usage == U::ColorAttachment
             }
-            FormatEmulation::YCbCrRendered => {
-                matches!(usage, U::ColorAttachment | U::ColorAttachmentBlend)
-            }
+            FormatEmulation::YCbCr | FormatEmulation::ChromaPairs => read,
+            FormatEmulation::YCbCrRendered => rendered,
             FormatEmulation::YCbCrPassRefused => usage == U::ColorAttachment,
-            FormatEmulation::XChannel => matches!(
-                usage,
-                U::SampledImage
-                    | U::SampledImageFilterLinear
-                    | U::SampledImageFilterMinmax
-                    | U::StorageImage
-            ),
-            FormatEmulation::Bfloat => {
-                matches!(
-                    usage,
-                    U::SampledImage | U::StorageImage | U::ColorAttachment
-                )
-            }
-            FormatEmulation::Decoded => matches!(
-                usage,
-                U::SampledImage | U::SampledImageFilterLinear | U::SampledImageFilterMinmax
-            ),
-            FormatEmulation::ChromaPairs => {
-                matches!(usage, U::SampledImage | U::SampledImageFilterLinear)
-            }
+            FormatEmulation::XChannel => sampled || stored,
             FormatEmulation::CopiesOnly => false,
             FormatEmulation::StencilInCombined
             | FormatEmulation::DepthInCombined
-            | FormatEmulation::DepthWidened => matches!(
-                usage,
-                U::SampledImage
-                    | U::SampledImageFilterLinear
-                    | U::SampledImageFilterMinmax
-                    | U::DepthStencilAttachment
-            ),
+            | FormatEmulation::DepthWidened => sampled || usage == U::DepthStencilAttachment,
         }
     }
 }
@@ -491,13 +439,16 @@ impl ExtendedRange {
     pub fn raw_format(self) -> vk::Format {
         match self {
             ExtendedRange::Bgr10 { .. } | ExtendedRange::Rgb10A2Srgb => vk::Format::R32_UINT,
-            ExtendedRange::Bgra10 { .. } => vk::Format::R16G16B16A16_UINT,
+            ExtendedRange::Bgra10 { .. } | ExtendedRange::Rgba16Bfloat => {
+                vk::Format::R16G16B16A16_UINT
+            }
             ExtendedRange::Planes { .. } => vk::Format::R32G32_UINT,
-            ExtendedRange::R10X6 | ExtendedRange::R10X6Srgb => vk::Format::R16_UINT,
-            ExtendedRange::Rg10X12 | ExtendedRange::Rg10X12Srgb => vk::Format::R16G16_UINT,
-            ExtendedRange::R16Bfloat => vk::Format::R16_UINT,
-            ExtendedRange::Rg16Bfloat => vk::Format::R16G16_UINT,
-            ExtendedRange::Rgba16Bfloat => vk::Format::R16G16B16A16_UINT,
+            ExtendedRange::R10X6 | ExtendedRange::R10X6Srgb | ExtendedRange::R16Bfloat => {
+                vk::Format::R16_UINT
+            }
+            ExtendedRange::Rg10X12 | ExtendedRange::Rg10X12Srgb | ExtendedRange::Rg16Bfloat => {
+                vk::Format::R16G16_UINT
+            }
         }
     }
 
@@ -530,8 +481,7 @@ impl ExtendedRange {
     }
 
     /// Whether the form is a padded `_sRGB` twin: `R10Unorm_X6_sRGB`, `RG10Unorm_X12_sRGB` and
-    /// `RGB10A2Unorm_sRGB` (`lower::arith::extended_range`'s transfer by the device's `Pow`; the
-    /// runtime's clear texels through Metal's tables, `metal::format::padded_srgb`).
+    /// `RGB10A2Unorm_sRGB` (`lower::arith::extended_range`'s transfer by the device's `Pow`).
     pub fn padded_srgb(self) -> bool {
         matches!(
             self,
@@ -587,29 +537,21 @@ impl ExtendedRange {
             ExtendedRange::Bgr10 { .. } => rgb,
             ExtendedRange::Bgra10 { .. }
             | ExtendedRange::Planes { .. }
-            | ExtendedRange::Rgb10A2Srgb => rgb.union(M::ALPHA),
-            ExtendedRange::R10X6 | ExtendedRange::R10X6Srgb => M::RED,
-            ExtendedRange::Rg10X12 | ExtendedRange::Rg10X12Srgb => M::RED.union(M::GREEN),
-            ExtendedRange::R16Bfloat => M::RED,
-            ExtendedRange::Rg16Bfloat => M::RED.union(M::GREEN),
-            ExtendedRange::Rgba16Bfloat => rgb.union(M::ALPHA),
+            | ExtendedRange::Rgb10A2Srgb
+            | ExtendedRange::Rgba16Bfloat => rgb.union(M::ALPHA),
+            ExtendedRange::R10X6 | ExtendedRange::R10X6Srgb | ExtendedRange::R16Bfloat => M::RED,
+            ExtendedRange::Rg10X12 | ExtendedRange::Rg10X12Srgb | ExtendedRange::Rg16Bfloat => {
+                M::RED.union(M::GREEN)
+            }
         }
     }
 
     /// The components of [`raw_format`](Self::raw_format) a texel occupies: `BGR10_XR`'s one
     /// word, the two-plane formats' color word and alpha byte, `BGRA10_XR`'s four fields.
     pub fn raw_components(self) -> u32 {
-        match self {
-            ExtendedRange::Bgr10 { .. }
-            | ExtendedRange::R10X6
-            | ExtendedRange::R10X6Srgb
-            | ExtendedRange::Rgb10A2Srgb => 1,
-            ExtendedRange::Planes { .. } | ExtendedRange::Rg10X12 | ExtendedRange::Rg10X12Srgb => 2,
-            ExtendedRange::Bgra10 { .. } => 4,
-            ExtendedRange::R16Bfloat => 1,
-            ExtendedRange::Rg16Bfloat => 2,
-            ExtendedRange::Rgba16Bfloat => 4,
-        }
+        self.raw_format()
+            .block()
+            .map_or(0, |b| b.color_components.as_raw().count_ones())
     }
 
     /// The `float` value Metal reads from the code `code` (below 1024) of a color channel, or of
@@ -1176,12 +1118,7 @@ pub fn block_extent(pf: PixelFormat) -> Option<[u32; 2]> {
 /// `ARGB8Unorm`): a color attachment of it takes the function's output, its clear color and its
 /// write mask through [`to_rotated_image`], and its border texel is read through the rotation.
 pub fn rotated_channels(pf: PixelFormat) -> bool {
-    match repr(pf) {
-        Repr::Candidates(_, candidates) => candidates
-            .first()
-            .is_some_and(|c| c.emulation == FormatEmulation::RotatedView),
-        Repr::NotImplemented | Repr::NotAFormat => false,
-    }
+    emulated(pf, FormatEmulation::RotatedView).is_some()
 }
 
 /// Whether a texture of `pf` holds Metal's alpha in its image's red on `profile`
@@ -1208,13 +1145,7 @@ pub fn alpha_in_red(pf: PixelFormat, profile: &DeviceProfile) -> bool {
 /// holds Metal's alpha in red ([`FormatEmulation::AlphaInRed`]): `R8_UNORM` for `A8Unorm`,
 /// `None` for every other format.
 pub fn alpha_in_red_format(pf: PixelFormat) -> Option<vk::Format> {
-    match repr(pf) {
-        Repr::Candidates(_, candidates) => candidates
-            .iter()
-            .find(|c| c.emulation == FormatEmulation::AlphaInRed)
-            .map(|c| c.format),
-        Repr::NotImplemented | Repr::NotAFormat => None,
-    }
+    emulated(pf, FormatEmulation::AlphaInRed).map(|c| c.format)
 }
 
 /// The candidate of an RGBX format held in its RGBA twin `format`
@@ -1248,12 +1179,7 @@ fn x_channel_twin(format: vk::Format) -> Repr {
 /// computes. A CPU copy and a blit move the bytes as they are, and a view of another format reads
 /// and writes them as its own.
 pub fn x_channel(pf: PixelFormat) -> bool {
-    match repr(pf) {
-        Repr::Candidates(_, candidates) => candidates
-            .first()
-            .is_some_and(|c| c.emulation == FormatEmulation::XChannel),
-        Repr::NotImplemented | Repr::NotAFormat => false,
-    }
+    emulated(pf, FormatEmulation::XChannel).is_some()
 }
 
 /// Metal's channels `[red, green, blue, alpha]` as the image of a
@@ -1261,6 +1187,14 @@ pub fn x_channel(pf: PixelFormat) -> bool {
 /// red, green, blue.
 pub fn to_rotated_image<T: Copy>(metal: [T; 4]) -> [T; 4] {
     [metal[3], metal[0], metal[1], metal[2]]
+}
+
+/// The candidate of `pf` that holds it as `emulation` does, if it has one.
+fn emulated(pf: PixelFormat, emulation: FormatEmulation) -> Option<&'static Candidate> {
+    match repr(pf) {
+        Repr::Candidates(_, candidates) => candidates.iter().find(|c| c.emulation == emulation),
+        Repr::NotImplemented | Repr::NotAFormat => None,
+    }
 }
 
 /// The candidate table's entry for `pf` ([`make_repr`]): the table is made once, for every format,
@@ -1407,10 +1341,8 @@ fn make_repr(pf: PixelFormat) -> Repr {
             },
             emulation: E::ExtendedRangeUnorm,
         }]),
-        P::BGRA10XRSRGB => color(vec![combined(F::R16G16B16A16_UINT, E::ExtendedRange)]),
         // `RGB10A8_2P_XR10`'s color plane in the UNORM format of its words, and its
-        // alpha plane in an image of its own ([`second_plane`]); its `_sRGB` twin's two planes
-        // side by side in one image, raw.
+        // alpha plane in an image of its own ([`second_plane`]).
         P::RGB10A82PXR10 => color(vec![Candidate {
             format: F::A2R10G10B10_UNORM_PACK32,
             components: vk::ComponentMapping {
@@ -1421,20 +1353,24 @@ fn make_repr(pf: PixelFormat) -> Repr {
             },
             emulation: E::ExtendedRangeUnorm,
         }]),
-        P::RGB10A82PXR10SRGB => color(vec![combined(F::R32G32_UINT, E::ExtendedRange)]),
-        // The padded 10-bit formats: each code in a 16-bit word's top bits, held raw in the
-        // integer format of the words ([`ExtendedRange::R10X6`]).
-        P::R10UnormX6 | P::R10UnormX6SRGB => color(vec![combined(F::R16_UINT, E::ExtendedRange)]),
-        P::RG10UnormX12 | P::RG10UnormX12SRGB => {
-            color(vec![combined(F::R16G16_UINT, E::ExtendedRange)])
-        }
-        // `RGB10A2Unorm`'s word, its color codes sRGB-encoded by Metal's own tables, which no
-        // Vulkan format has: held raw ([`ExtendedRange::Rgb10A2Srgb`]).
-        P::RGB10A2UnormSRGB => color(vec![combined(F::R32_UINT, E::ExtendedRange)]),
-        // The bfloat formats: each code held raw in the integer format of its words.
-        P::R16Bfloat => color(vec![combined(F::R16_UINT, E::Bfloat)]),
-        P::RG16Bfloat => color(vec![combined(F::R16G16_UINT, E::Bfloat)]),
-        P::RGBA16Bfloat => color(vec![combined(F::R16G16B16A16_UINT, E::Bfloat)]),
+        // Each code held raw in the unsigned integer format of its words: `BGRA10_XR_sRGB`,
+        // `RGB10A8_2P_XR10_sRGB` (its two planes side by side in one image), the padded 10-bit
+        // formats (each code in a 16-bit word's top bits), `RGB10A2Unorm_sRGB` (its color codes
+        // sRGB-encoded by Metal's own tables, which no Vulkan format has) and the bfloat formats.
+        P::BGRA10XRSRGB
+        | P::RGB10A82PXR10SRGB
+        | P::R10UnormX6
+        | P::R10UnormX6SRGB
+        | P::RG10UnormX12
+        | P::RG10UnormX12SRGB
+        | P::RGB10A2UnormSRGB
+        | P::R16Bfloat
+        | P::RG16Bfloat
+        | P::RGBA16Bfloat => match ExtendedRange::of(pf) {
+            Some(form) if form.bfloat() => color(vec![combined(form.raw_format(), E::Bfloat)]),
+            Some(form) => color(vec![combined(form.raw_format(), E::ExtendedRange)]),
+            None => Repr::NotImplemented,
+        },
         P::RG32Uint => one(F::R32G32_UINT),
         P::RG32Sint => one(F::R32G32_SINT),
         P::RG32Float => one(F::R32G32_SFLOAT),
@@ -1928,10 +1864,7 @@ pub fn byte_format(pf: PixelFormat) -> Option<vk::Format> {
 /// code's bytes a texel), and a blit between two such textures both planes'; a function's writes
 /// store nothing. `byte_format` is `None`: the image holds the texels read, not the planes' bytes.
 pub fn ycbcr(pf: PixelFormat) -> bool {
-    matches!(
-        repr(pf),
-        Repr::Candidates(_, c) if c.first().is_some_and(|c| c.emulation == FormatEmulation::YCbCr)
-    )
+    emulated(pf, FormatEmulation::YCbCr).is_some()
 }
 
 /// Whether `pf` is held as the UNORM codes of its bits
@@ -1939,11 +1872,7 @@ pub fn ycbcr(pf: PixelFormat) -> bool {
 /// color plane, Apple's extended-range formats that [`ExtendedRange::of`] does not name, whose
 /// storage elements and reads in another numeric class are refused as a raw-held form's are.
 pub(crate) fn extended_unorm(pf: PixelFormat) -> bool {
-    matches!(
-        repr(pf),
-        Repr::Candidates(_, c)
-            if c.first().is_some_and(|c| c.emulation == FormatEmulation::ExtendedRangeUnorm)
-    )
+    emulated(pf, FormatEmulation::ExtendedRangeUnorm).is_some()
 }
 
 /// The second image a texture of `pf` holds, its second plane, and the component mapping of its
@@ -2819,11 +2748,7 @@ pub(crate) fn accessed_without_format(
 ) -> bool {
     let images = &profile.fields().images;
     use_.without_format().all(|(usage, feature)| {
-        let enabled = match feature {
-            VkFeature::ShaderStorageImageReadWithoutFormat => images.storage_read_without_format,
-            _ => images.storage_write_without_format,
-        };
-        enabled && profile.supports_format(format, usage)
+        images.without_format(feature) && profile.supports_format(format, usage)
     })
 }
 
@@ -2841,11 +2766,7 @@ pub(crate) fn without_format_gaps(
     let bits = profile.without_format_by_format_bits();
     let mut gaps = Vec::new();
     for (usage, feature) in use_.without_format() {
-        let enabled = match feature {
-            VkFeature::ShaderStorageImageReadWithoutFormat => images.storage_read_without_format,
-            _ => images.storage_write_without_format,
-        };
-        if !(enabled || bits) {
+        if !(images.without_format(feature) || bits) {
             gaps.push(Capability::Feature(feature));
         } else if !profile.supports_format(format, usage) {
             gaps.push(Capability::Format { format, usage });

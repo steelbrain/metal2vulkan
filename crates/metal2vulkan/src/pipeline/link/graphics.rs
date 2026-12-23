@@ -1142,14 +1142,7 @@ fn extended_write_mask(
     mask: vk::ColorComponentFlags,
 ) -> Result<vk::ColorComponentFlags, Error> {
     use vk::ColorComponentFlags as C;
-    let channels = match form {
-        ExtendedRange::Bgr10 { .. } => C::R | C::G | C::B,
-        ExtendedRange::R10X6 | ExtendedRange::R10X6Srgb => C::R,
-        ExtendedRange::Rg10X12 | ExtendedRange::Rg10X12Srgb => C::R | C::G,
-        ExtendedRange::R16Bfloat => C::R,
-        ExtendedRange::Rg16Bfloat => C::R | C::G,
-        _ => C::R | C::G | C::B | C::A,
-    };
+    let channels = color_write_mask(form.channels())?;
     let kept = mask & channels;
     if kept.is_empty() {
         return Ok(C::empty());

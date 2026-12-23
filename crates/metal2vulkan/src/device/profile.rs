@@ -596,6 +596,17 @@ pub struct ImageCaps {
     pub compute_derivative_linear: bool,
 }
 
+impl ImageCaps {
+    /// Whether `access`, the feature a storage read or write without a format takes
+    /// (`StorageUse::without_format`), is enabled.
+    pub(crate) fn without_format(&self, access: VkFeature) -> bool {
+        match access {
+            VkFeature::ShaderStorageImageReadWithoutFormat => self.storage_read_without_format,
+            _ => self.storage_write_without_format,
+        }
+    }
+}
+
 /// Descriptor and addressing capabilities ([`DeviceProfile::descriptors`]). Each field is the
 /// Vulkan feature of that name (`bufferDeviceAddress` for `buffer_device_address`,
 /// `nullDescriptor` for `null_descriptor`, ...), enabled.
