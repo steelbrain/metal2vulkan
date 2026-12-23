@@ -157,10 +157,12 @@ them over this crate's items:
 
 ### Teardown
 
-The runtime runs four threads per device: the block-maker, which makes the pool's allocations
+The runtime runs five threads per device: the block-maker, which makes the pool's allocations
 ahead of need and the runtime's fixed-size internals off every caller's thread (Memory blocks and
-buffers) and frees device memory, the submit thread, the completion thread, and the reaper, which
-frees the semaphores and command pools the others give up, one at a time in the order given, so no
+buffers) and frees device memory, the submit thread, the completion thread, the host thread, which
+runs the completion thread's rounds for what the host makes due while that thread waits on the GPU
+(Queues, command buffers and events), and the reaper, which
+frees the command pools the others give up, one at a time in the order given, so no
 driver free runs on the completion thread. A job given wakes the reaper only while it waits, and
 woken it takes every job queued. The device memory of a texture's allocation of its own and a surface
 plane's import goes from the reaper to the block-maker, so every free of device memory but a call's
@@ -5057,7 +5059,15 @@ same colour with the larger mantissas.
   pools once the round's last handler and listener returned. Completed
   handlers and listeners run on it, in
   turn, so a slow completed handler delays the later command buffers' retirement, status and
-  handlers, in that order, and the held work their completions would send (above). A wait in one for what that thread has not yet done is `Refusal::WaitOnOwnThread`, and one
+  handlers, in that order, and the held work their completions would send (above). With work in
+  flight the thread waits for the progress semaphore to reach the oldest of it, one semaphore in one
+  `vkWaitSemaphores`, a tenth of a second at a time: a wait for any of several, which could end for
+  the host too, spins in a driver that has no such wait of its own. What the host makes due
+  meanwhile (a listener a host value reaches, a command buffer with nothing for the GPU and nothing
+  ahead of it, a loss) the host thread, `m2v-host`, runs at once in its place. The two run a round
+  each at a time under one lock, a round's completed handlers in commit order and then its
+  listeners, so no handler or listener runs beside another. In this section "the completion thread"
+  is whichever runs the round. A wait in one for what that thread has not yet done is `Refusal::WaitOnOwnThread`, and one
   already met answers at once: `wait_until_completed` for a command buffer not yet completed (its
   own handler's command buffer has), `wait_until_scheduled` for one not yet scheduled,
   `wait_until_signaled_value` for a value not yet reached (a timed wait too: it is refused, never
@@ -5155,25 +5165,23 @@ same colour with the larger mantissas.
   command buffer is (the uploads that lead a submission or go alone, and the Managed buffers'
   copy-ins), write no timestamps, and no Metal command buffer's GPU times hold their run:
   `Metrics::runtime_command_buffers` counts them.
-- `Event` and `SharedEvent` are timeline semaphores that count the event's signals: the k-th GPU
-  signal submitted signals the semaphore to k, and the event keeps each pending signal's count
-  with its Metal value, so every signal moves the semaphore by one however far Metal's value
-  jumps, within any device's `maxTimelineSemaphoreValueDifference`
-  (`VUID-VkSubmitInfo2-semaphore-03883`). A host set (`SharedEvent::set_signaled_value`) raises a
-  floor and never signals the semaphore. A wait submits no semaphore wait: it is held until the
-  floor meets it or a signal of its value is submitted, earlier on the one `VkQueue`, whose
-  segment's end barrier orders the waiter's commands after the signaller's. A GPU signal not above
-  the highest value submitted or set is left out (Metal keeps the higher of two signals in either
-  order: the conformance case `event-highest-signal`), so the semaphore only rises and never
-  races a host set.
-  `signaled_value` is the higher of the value of the signal the semaphore's count reached and the
+- `Event` and `SharedEvent` have no semaphore of their own. A GPU signal goes in the submission that
+  ends its segment, and the event keeps the signal's Metal value with that submission's value of the
+  device's one progress timeline until it completes, so Metal's value may jump any distance: no
+  limit of the device's, `maxTimelineSemaphoreValueDifference` among them, bears on it. A host set
+  (`SharedEvent::set_signaled_value`) raises a floor beside the GPU's signals. A wait submits no
+  semaphore wait: it is held until the floor meets it or a signal of its value is submitted, earlier
+  on the one `VkQueue`, whose segment's end barrier orders the waiter's commands after the
+  signaller's. A GPU signal not above the highest value submitted or set is left out (Metal keeps
+  the higher of two signals in either order: the conformance case `event-highest-signal`), so it
+  never races a host set. No event is exported: another process or API has none to wait on.
+  `signaled_value` is the higher of the value of the last signal whose submission completed and the
   floor. `notify_listener` runs its
   listener on the completion thread when the value is reached, at a signal in the middle of a
   command buffer as well as at its end; `wait_until_signaled_value` wakes then too. A value the
   host sees that a GPU signal raised (`signaled_value`, `wait_until_signaled_value`, a
-  listener's value) is one a host wait with a timeout of 0 (`vkWaitSemaphores`) confirmed after
-  the semaphore's counter read found it, never the counter read alone; a read at or below the
-  value last confirmed asks for no wait.
+  listener's value) is one a host wait on the progress timeline (`vkWaitSemaphores`) confirmed,
+  never its counter read alone; a read with no signal pending makes no Vulkan call.
 - `Fence` is `MTLFence`, and `update_fence` and `wait_for_fence` on compute and blit encoders are
   `updateFence:` and `waitForFence:`, on one queue or across queues. They record nothing: every
   queue's command buffers go to the device's one `VkQueue`, and each encoder's writes reach every
@@ -5289,7 +5297,7 @@ for itself. A second call returns at once, with the first call's answer, or fals
 still runs. After a true answer, the last handle dropped on the consumer's thread tears the device
 down in that drop: every gauge reads zero as it returns. After a false answer a runtime thread can
 still be in the driver (the completion
-thread in `vkWaitSemaphores` with no timeout where the GPU did not go idle, which on NVIDIA's
+thread in its `vkWaitSemaphores` for the GPU where that did not go idle, which on NVIDIA's
 driver lasts until a later submission that after quiesce the runtime never makes, or in its
 retirement calls once a handler that held it returns, and the reaper or the block-maker in a
 pipeline creation or a memory call that outlasted the timeout). Quiesce leaves such a thread
@@ -10842,8 +10850,9 @@ The runtime times two calls. One is a `vkQueueSubmit2` of the submit thread's, t
 reads around each call that `Metrics::submit_call_nanos` already sums; whether a free ran beside it
 is what `Metrics::submissions_during_frees` already counts (one of the runtime's paced
 `vkFreeMemory` calls inside the driver as it entered, or begun before it returned). The other is
-the completion thread's wait on the GPU, a `vkWaitSemaphores` with no timeout, timed from a clock
-read before each such wait to one at its failure. The runtime does not time its reads of the GPU's
+the completion thread's wait on the GPU, a `vkWaitSemaphores` made again each tenth of a second
+until its work completes, timed from a clock
+read before the first call of each such wait to one at its failure. The runtime does not time its reads of the GPU's
 progress that do not wait, its recordings, or a loss the consumer reports. The ranges freed come
 from the book of the last 1,024 freed that a fault report places its addresses among, read on every
 device, with or without a fault report.

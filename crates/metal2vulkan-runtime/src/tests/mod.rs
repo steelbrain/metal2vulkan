@@ -36,6 +36,8 @@ pub(crate) mod command;
 mod command_states;
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod completion_orders;
+#[cfg(any(m2v_gpu, m2v_cpu_icd))]
+mod completion_threads;
 mod compute;
 mod constant_views;
 mod content_memo;

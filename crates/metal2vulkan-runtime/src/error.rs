@@ -375,7 +375,7 @@ pub enum Refusal {
     /// [`BlitCommandEncoder`](crate::BlitCommandEncoder) call), or a block of another device
     /// given to [`Device::release_block`](crate::Device::release_block).
     ///
-    /// Basis: ours (an event's semaphore, a buffer's block, a texture's image, a pipeline and a
+    /// Basis: ours (an event's signals, a buffer's block, a texture's image, a pipeline and a
     /// block belong to the `VkDevice` that made them).
     OtherDevice,
     /// A replay ([`Device::take_block_replayed`](crate::Device::take_block_replayed), and

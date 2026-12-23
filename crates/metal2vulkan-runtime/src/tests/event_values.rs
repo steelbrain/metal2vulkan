@@ -1,15 +1,12 @@
 //! An event's values, under a device cfg on every device of the cfg's kind: a signal not above
 //! the highest value known is left out, whichever queue it is on; the host's value of a shared
-//! event reads at once below a GPU signal still pending and never signals the semaphore, and a
-//! host value above a pending GPU signal stays the event's value once that signal lands; the
-//! largest value is kept; a value the host sees is one a host wait confirmed, each value a GPU
-//! signal raises confirmed by exactly one wait before the host first sees it, a steady value
-//! asking for no wait and the completion thread waiting on the GPU, not spinning, for a value
-//! still to come; a signal, or a command buffer with nothing for the GPU, behind earlier work in
-//! flight wakes that thread for nothing; and a shared event's listeners run on one thread, not the
-//! posting one, in the order posted. The event's semaphore counts its signals: a signal Metal's value leaves out
-//! (lower, or below the host's value) does not move it, each other moves it by one however far
-//! Metal's value jumps, and many pending at once take consecutive counts.
+//! event reads at once below a GPU signal still pending, and a host value above a pending GPU
+//! signal stays the event's value once that signal lands; the largest value is kept, and values
+//! any distance apart; many signals pending at once each wait for their own submission; a value
+//! the host sees is one a host wait confirmed, a steady value asking for no Vulkan call, and the
+//! completion thread sleeps on the GPU for a value still to come; a signal, or a command buffer
+//! with nothing for the GPU, behind earlier work in flight wakes that thread for nothing; and a
+//! shared event's listeners run on one thread, not the posting one, in the order posted.
 //!
 //! The GPU signals stay pending while the test reads the values: a [`Busy`] gate submitted ahead
 //! of them holds every later command of the device's one `VkQueue` until the test opens it.
@@ -48,8 +45,8 @@ fn signal(
     command_buffer
 }
 
-/// `event`'s signals submitted and not yet seen, lowest first: each one's count of the semaphore and
-/// its value, all as of one moment, as the submit thread may add one at any time.
+/// `event`'s signals submitted and not yet seen, oldest first: each one's submission's progress
+/// value and its Metal value, all as of one moment, as the submit thread may add one at any time.
 fn pending_signals(event: &Event) -> Vec<(u64, u64)> {
     (lock(&event.inner().state).pending.iter())
         .copied()
@@ -63,11 +60,10 @@ fn pending(event: &Event) -> Vec<u64> {
         .collect()
 }
 
-/// The value of the signal whose count of `event`'s semaphore a host wait confirmed: an
-/// `MTLEvent`'s value, which no host call sets.
-fn counter(event: &Event) -> u64 {
+/// The value the GPU's signals raised `event` to, as a host wait confirmed it, no host set in it.
+fn signalled(event: &Event) -> u64 {
     let state = lock(&event.inner().state);
-    (event.inner().reached(&state, None)).expect("the semaphore's value")
+    (event.inner().reached(&state, None)).expect("the progress timeline's value")
 }
 
 /// The holds for an event's value the submit thread made, of every length.
@@ -75,66 +71,51 @@ fn holds(device: &Device) -> u64 {
     device.counters().metrics().event_holds.iter().sum()
 }
 
-/// The value of `event`'s semaphore as a counter read finds it, with no host wait.
-fn on_semaphore(device: &Device, event: &Event) -> u64 {
-    // SAFETY: the semaphore is a timeline semaphore of the device, live while `event` is.
-    unsafe { (device.core().device).get_semaphore_counter_value(event.inner().semaphore) }
-        .expect("the semaphore's counter")
-}
-
-/// The event's value and its semaphore's, once the completion thread has seen every signal
-/// submitted.
-fn settled(name: &str, device: &Device, event: &SharedEvent) -> (u64, u64) {
+/// The value the GPU's signals raised the event to and the event's value, once the completion side
+/// has seen every signal submitted.
+fn settled(name: &str, event: &SharedEvent) -> (u64, u64) {
     within(name, || pending(event.as_event()).is_empty());
-    (
-        event.signaled_value(),
-        on_semaphore(device, event.as_event()),
-    )
+    (signalled(event.as_event()), event.signaled_value())
 }
 
-/// The event's semaphore counts the event's signals, not Metal's values, so no signal lies further
-/// from the semaphore's value than the signals pending on it, whatever the device's
-/// `maxTimelineSemaphoreValueDifference` (`VUID-VkSubmitInfo2-semaphore-03883`; Vulkan lets it be
-/// as low as 2,147,483,647): a first signal of 2^40 is the semaphore's 1, and one of 3 · 2^40 its
-/// 2, while the event reads Metal's values.
+/// Metal's values reach no timeline semaphore, so they may lie any distance apart, whatever the
+/// device's `maxTimelineSemaphoreValueDifference` (`VUID-VkSubmitInfo2-semaphore-03883`; Vulkan
+/// lets it be as low as 2,147,483,647), which the validation layer checks of every signal: a first
+/// signal of 2^40 and one of 3 · 2^40 each raise the event to their value, and the progress
+/// timeline, the one semaphore of the device's submissions, moves by the submissions alone.
 #[test]
-fn the_semaphore_counts_signals_not_values() {
+fn values_far_apart_move_the_progress_timeline_by_the_submissions_alone() {
     each_device(Label::EventSignalsCounted, |name, _, device| {
         let event = shared_event(&device);
         let queue = queue(&device);
-        for (value, signals) in [(1u64 << 40, 1), (3 << 40, 2)] {
+        let work = &device.core().work;
+        for value in [1u64 << 40, 3 << 40] {
+            let before = work.progress();
             let command_buffer = signal(name, &device, &queue, event.as_event(), value);
             finished(name, &command_buffer);
-            assert_eq!(
-                settled(name, &device, &event),
-                (value, signals),
-                "{name}: the event's value and its semaphore's"
-            );
+            assert_eq!(settled(name, &event), (value, value), "{name}: the value");
+            assert!(work.progress() - before < 1 << 10, "{name}: the timeline");
         }
         drop((queue, event, device));
     });
 }
 
-/// A lower signal moves neither the event's value nor its semaphore. Metal keeps the highest value
-/// signalled: the conformance case `event-highest-signal`, recorded on an Apple M3 Max under macOS
-/// 27.0.1, reads 7 after 7 then 4 and after 4 then 7. After a 7, a 4 on another queue is left out,
-/// and a 9 is the semaphore's second signal.
+/// A lower signal does not move the event's value. Metal keeps the highest value signalled: the
+/// conformance case `event-highest-signal`, recorded on an Apple M3 Max under macOS 27.0.1, reads 7
+/// after 7 then 4 and after 4 then 7. After a 7, a 4 on another queue is left out, and a 9 raises
+/// the value.
 #[test]
-fn a_lower_signal_moves_neither_the_value_nor_the_semaphore() {
+fn a_lower_signal_does_not_move_the_value() {
     each_device(Label::EventLowerSignal, |name, _, device| {
         let event = shared_event(&device);
         let (first, second) = (queue(&device), queue(&device));
         let mut kept = Vec::new();
-        for (queue, value, after) in [
-            (&first, 7, (7, 1)),
-            (&second, 4, (7, 1)),
-            (&first, 9, (9, 2)),
-        ] {
+        for (queue, value, after) in [(&first, 7, 7), (&second, 4, 7), (&first, 9, 9)] {
             let command_buffer = signal(name, &device, queue, event.as_event(), value);
             finished(name, &command_buffer);
             assert_eq!(
-                settled(name, &device, &event),
-                after,
+                settled(name, &event),
+                (after, after),
                 "{name}: after the signal of {value}"
             );
             kept.push(command_buffer);
@@ -143,30 +124,33 @@ fn a_lower_signal_moves_neither_the_value_nor_the_semaphore() {
     });
 }
 
-/// A host set between two GPU signals leaves the semaphore where it is, and the next GPU signal
-/// above it moves it by one: after a GPU 7, a host set of 2^40 reads 2^40 with the semaphore at 1,
-/// a GPU signal of 2^40 - 1, below the host's value, is left out, and one of 2^40 + 1 is the
-/// semaphore's 2, where Metal's values would move it from 7 to 2^40 + 1.
+/// A host set between two GPU signals is the floor alone, and only a GPU signal above it raises the
+/// value again: after a GPU 7, a host set of 2^40 reads 2^40 with the GPU's value still 7, a GPU
+/// signal of 2^40 - 1, below the host's value, is left out, and one of 2^40 + 1 raises both.
 #[test]
-fn a_host_set_between_two_gpu_signals_moves_the_semaphore_by_one() {
+fn a_gpu_signal_below_a_host_set_is_left_out() {
     each_device(Label::EventHostSetBetween, |name, _, device| {
         let event = shared_event(&device);
         let queue = queue(&device);
         let seven = signal(name, &device, &queue, event.as_event(), 7);
         finished(name, &seven);
-        assert_eq!(settled(name, &device, &event), (7, 1), "{name}");
+        assert_eq!(settled(name, &event), (7, 7), "{name}");
         event.set_signaled_value(1 << 40);
-        assert_eq!(settled(name, &device, &event), (1 << 40, 1), "{name}");
+        assert_eq!(settled(name, &event), (7, 1 << 40), "{name}");
         let below = signal(name, &device, &queue, event.as_event(), (1 << 40) - 1);
         finished(name, &below);
         assert_eq!(
-            settled(name, &device, &event),
-            (1 << 40, 1),
+            settled(name, &event),
+            (7, 1 << 40),
             "{name}: the signal below the host's value left out"
         );
         let above = signal(name, &device, &queue, event.as_event(), (1 << 40) + 1);
         finished(name, &above);
-        assert_eq!(settled(name, &device, &event), ((1 << 40) + 1, 2), "{name}");
+        assert_eq!(
+            settled(name, &event),
+            ((1 << 40) + 1, (1 << 40) + 1),
+            "{name}"
+        );
         drop((seven, below, above, queue, event, device));
     });
 }
@@ -174,7 +158,7 @@ fn a_host_set_between_two_gpu_signals_moves_the_semaphore_by_one() {
 /// A host wait for a value no signal names is met by the first pending signal above it, and one at
 /// or below the host's value at once: with GPU signals of 7 and 9 pending behind the gate, a wait
 /// for 8 is not met while the GPU is held, and a wait for it on another thread is met once the 9
-/// lands; a host set of 30 then meets a wait for 25 at once, with the semaphore still at 2.
+/// lands; a host set of 30 then meets a wait for 25 at once, with the GPU's value still 9.
 #[test]
 fn a_host_wait_is_met_by_a_later_signal_or_by_the_host_value() {
     each_device(Label::EventHostWaits, |name, _, device| {
@@ -195,22 +179,23 @@ fn a_host_wait_is_met_by_a_later_signal_or_by_the_host_value() {
         assert!(met.expect("a wait"), "{name}: met by the 9");
         finished(name, &seven);
         finished(name, &nine);
-        assert_eq!(settled(name, &device, &event), (9, 2), "{name}");
+        assert_eq!(settled(name, &event), (9, 9), "{name}");
         event.set_signaled_value(30);
         let at_once = event.wait_until_signaled_value(25, Duration::ZERO);
         assert!(at_once.expect("a wait"), "{name}: met by the host's value");
-        assert_eq!(settled(name, &device, &event), (30, 2), "{name}");
+        assert_eq!(settled(name, &event), (9, 30), "{name}");
         drop((seven, nine, busy, queue, event, device));
     });
 }
 
-/// Many signals pending at once each take the next count. One command buffer signals k · 2^32 for
-/// k from 1 to 256, a fill after each so each signal ends a segment of its own, which the submit
-/// thread stages as its queue's room allows: behind the gate the first signals are pending, in
-/// order, with the semaphore at 0 (how many, 200 ms after the first submission, is printed), and
-/// once the GPU runs the semaphore reads 256 and the event 256 · 2^32.
+/// Many signals pending at once each stand behind their own submission. One command buffer signals
+/// k · 2^32 for k from 1 to 256, a fill after each so each signal ends a segment of its own, which
+/// the submit thread stages as its queue's room allows: behind the gate the first signals are
+/// pending, in order, their submissions' progress values rising, with nothing reached (how many,
+/// 200 ms after the first submission, is printed), and once the GPU runs the event reads
+/// 256 · 2^32.
 #[test]
-fn many_pending_signals_each_take_the_next_count() {
+fn many_pending_signals_each_wait_for_their_own_submission() {
     each_device(Label::EventManyPending, |name, _, device| {
         let mut arena = Arena::new(&device);
         let spacer = arena.buffer();
@@ -230,21 +215,24 @@ fn many_pending_signals_each_take_the_next_count() {
             "{name}: {} of 256 signals pending behind the gate after 200 ms",
             held.len()
         );
-        let first: Vec<(u64, u64)> = (1..).zip(values).take(held.len()).collect();
         assert!(!held.is_empty(), "{name}: the first signals");
-        assert_eq!(held, first, "{name}: in order, with the counts 1 on");
-        assert_eq!(on_semaphore(&device, event.as_event()), 0, "{name}");
+        let read: Vec<u64> = held.iter().map(|&(_, value)| value).collect();
+        assert_eq!(read, values[..held.len()], "{name}: in order");
+        assert!(
+            held.is_sorted_by(|before, after| before.0 < after.0),
+            "{name}: each behind a later submission: {held:?}"
+        );
+        assert_eq!(signalled(event.as_event()), 0, "{name}");
         busy.open();
         finished(name, &command_buffer);
-        assert_eq!(settled(name, &device, &event), (256 << 32, 256), "{name}");
+        assert_eq!(settled(name, &event), (256 << 32, 256 << 32), "{name}");
         drop((command_buffer, busy, queue, event, spacer, arena, device));
     });
 }
 
 /// After a signal of 7, a lower one (4, on another queue) and an equal one (7) change nothing:
 /// Metal's maximum makes them no-ops (measured), so one signal is pending, nothing is reached
-/// while the GPU is held, and once it runs the event's value is 7. The validation layer checks
-/// that the semaphore only rises.
+/// while the GPU is held, and once it runs the event's value is 7.
 #[test]
 fn a_signal_not_above_what_is_known_is_dropped() {
     each_device(Label::EventSignalDropped, |name, _, device| {
@@ -260,32 +248,32 @@ fn a_signal_not_above_what_is_known_is_dropped() {
             [7],
             "{name}: the lower and the equal left out"
         );
-        assert_eq!(counter(&event), 0, "{name}: nothing reached yet");
+        assert_eq!(signalled(&event), 0, "{name}: nothing reached yet");
         busy.open();
         for command_buffer in &signals {
             finished(name, command_buffer);
         }
-        assert_eq!(counter(&event), 7, "{name}");
+        assert_eq!(signalled(&event), 7, "{name}");
         within(name, || pending(&event).is_empty());
         drop((signals, busy, first, second, event, device));
     });
 }
 
-/// A shared event's host value takes effect at once and never on the semaphore: with a GPU
+/// A shared event's host value takes effect at once and is never the GPU's: with a GPU
 /// signal of 7 pending, a set of 5 reads 5, and lower and equal sets change nothing (measured). A
 /// wait the host's value reached goes to the GPU with no hold, though the GPU signal above it is
 /// pending; a wait for 6, which only the pending 7 reaches, completes after it. Once the GPU runs,
 /// the value is 7.
 #[test]
-fn the_host_floor_takes_effect_at_once_and_never_on_the_semaphore() {
+fn the_host_floor_takes_effect_at_once_and_is_never_the_gpu_s() {
     each_device(Label::EventHostFloor, |name, _, device| {
         let mut arena = Arena::new(&device);
-        let (signalled, met, above) = (arena.buffer(), arena.buffer(), arena.buffer());
+        let (written, met, above) = (arena.buffer(), arena.buffer(), arena.buffer());
         let event = shared_event(&device);
         let (first, second) = (queue(&device), queue(&device));
         let busy = Busy::new(&device);
         let signaller = first.command_buffer().expect("a command buffer");
-        fill(&signaller, &signalled, 7);
+        fill(&signaller, &written, 7);
         (signaller.encode_signal_event(event.as_event(), 7)).expect("a signal");
         submitted(name, &device, &signaller);
         assert_eq!(pending(event.as_event()), [7], "{name}");
@@ -296,11 +284,7 @@ fn the_host_floor_takes_effect_at_once_and_never_on_the_semaphore() {
         event.set_signaled_value(3);
         event.set_signaled_value(5);
         assert_eq!(event.signaled_value(), 5, "{name}");
-        assert_eq!(
-            counter(event.as_event()),
-            0,
-            "{name}: never on the semaphore"
-        );
+        assert_eq!(signalled(event.as_event()), 0, "{name}: never the GPU's");
         let held = holds(&device);
         // A wait the host's value reached goes, though a GPU signal above it is pending.
         let waiter = |value: u64, buffer: &Buffer, word: u32| {
@@ -326,13 +310,13 @@ fn the_host_floor_takes_effect_at_once_and_never_on_the_semaphore() {
         // The GPU's seven lands above the floor.
         assert_eq!(event.signaled_value(), 7, "{name}");
         drop((signaller, at_floor, past_floor, busy, first, second));
-        drop((signalled, met, above, arena, event, device));
+        drop((written, met, above, arena, event, device));
     });
 }
 
 /// A host value set above a pending GPU signal reaches every wait below it at once, and stays the
 /// event's value once that signal lands: with a GPU signal of 7 pending, a set of 9 reads 9, a host
-/// wait for 5 is met at once, and once the GPU's seven reaches the semaphore the value is still 9.
+/// wait for 5 is met at once, and once the GPU's seven lands the value is still 9.
 #[test]
 fn a_host_set_above_a_pending_signal_reaches_every_wait_below_it() {
     each_device(Label::EventHostAbove, |name, _, device| {
@@ -350,7 +334,7 @@ fn a_host_set_above_a_pending_signal_reaches_every_wait_below_it() {
         );
         busy.open();
         finished(name, &signaller);
-        assert_eq!(counter(event.as_event()), 7, "{name}: the GPU's seven");
+        assert_eq!(signalled(event.as_event()), 7, "{name}: the GPU's seven");
         assert_eq!(
             event.signaled_value(),
             9,
@@ -362,9 +346,7 @@ fn a_host_set_above_a_pending_signal_reaches_every_wait_below_it() {
 
 /// The largest value is kept: a signal of `u64::MAX` reaches the event, which reads it, a second
 /// is left out, and a host set of it changes nothing. Metal's values are `uint64_t` (MTLEvent.h's
-/// `signaledValue`). The semaphore counts the signal as its first, so the validation layer's
-/// check of its distance from the semaphore's value (`VUID-VkSubmitInfo2-semaphore-03883`) holds
-/// on every device, whatever its `maxTimelineSemaphoreValueDifference`.
+/// `signaledValue`), and no semaphore takes one, so no limit of the device's bears on it.
 #[test]
 fn the_largest_value_is_kept() {
     each_device(Label::EventLargestValue, |name, _, device| {
@@ -378,19 +360,17 @@ fn the_largest_value_is_kept() {
         within(name, || pending(event.as_event()).is_empty());
         event.set_signaled_value(u64::MAX);
         assert_eq!(event.signaled_value(), u64::MAX, "{name}");
-        assert_eq!(counter(event.as_event()), u64::MAX, "{name}");
-        assert_eq!(on_semaphore(&device, event.as_event()), 1, "{name}");
+        assert_eq!(signalled(event.as_event()), u64::MAX, "{name}");
         drop((first, second, queue, event, device));
     });
 }
 
 /// A value the host sees that a GPU signal raised is one a host wait confirmed: the counter read
-/// finds it and a wait with a timeout of 0 confirms it (`EventInner::reached`). On a steady event,
-/// a value read at or below the one confirmed asks for no wait: 1,000 reads of a value the GPU
-/// reached make at most one wait. With a signal pending behind the [`Busy`] gate, the event is
-/// watched and the completion thread waits on the GPU for it: over 200 ms it does not return from
-/// that wait, and a read none confirmed there ("not yet") leaves it waiting, not spinning. The
-/// counts are printed.
+/// finds it and a wait with a timeout of 0 confirms it (`EventInner::reached`). With no signal
+/// pending, a read makes no Vulkan call: 1,000 reads of a value the GPU reached make no counter
+/// read and no wait. With a signal pending behind the [`Busy`] gate, the completion thread waits on
+/// the GPU for its submission: over 200 ms it does not return from that wait, and a host read finds
+/// it not reached. The counts are printed.
 #[test]
 fn a_value_the_host_sees_is_one_a_host_wait_confirmed() {
     each_device(Label::EventConfirmedReads, |name, _, device| {
@@ -409,38 +389,39 @@ fn a_value_the_host_sees_is_one_a_host_wait_confirmed() {
             assert_eq!(event.signaled_value(), 5, "{name}");
         }
         let steady = counters.event_reads();
-        let (reads, waits) = (steady.reads - before.reads, steady.waits - before.waits);
-        println!("{name}: a steady event: {reads} reads, {waits} waits");
-        assert!(reads >= 1000, "{name}: {reads} reads");
-        assert!(
-            waits <= 1,
-            "{name}: {waits} waits for 1,000 reads of a steady value"
+        assert_eq!(
+            (steady.reads - before.reads, steady.waits - before.waits),
+            (0, 0),
+            "{name}: counter reads and waits for 1,000 reads of a steady value"
         );
-        // A signal pending: the completion thread waits on the GPU for it.
+        // A signal pending: the completion thread waits on the GPU for its submission.
         let busy = Busy::new(&device);
-        // The event's second signal, which the GPU wait names as its semaphore's count, 2.
         let later = 1 << 40;
         let second = signal(name, &device, &queue, event.as_event(), later);
-        assert_eq!(pending_signals(event.as_event()), [(2, later)], "{name}");
-        within(name, || {
-            (device.core().done.gpu_wait()).is_some_and(|values| values.contains(&2))
-        });
+        let held = pending_signals(event.as_event());
+        let &[(progress, value)] = &held[..] else {
+            panic!("{name}: one signal pending: {held:?}");
+        };
+        assert_eq!(value, later, "{name}");
+        within(name, || device.core().done.gpu_wait() == Some(progress));
         let idle = counters.event_reads();
         std::thread::sleep(Duration::from_millis(200));
         let after = counters.event_reads();
         println!(
-            "{name}: a pending signal, 200 ms: {} wake-ups of the completion thread, {} not yet \
-             on it ({} in all); since the device opened {:?}",
-            after.wakes - idle.wakes,
-            after.not_yet_completing - idle.not_yet_completing,
-            after.not_yet - idle.not_yet,
-            after
+            "{name}: a pending signal, 200 ms: {} wake-ups of the completion thread; since the \
+             device opened {after:?}",
+            after.wakes - idle.wakes
         );
         assert_eq!(
             after.wakes, idle.wakes,
             "{name}: the completion thread returned from its GPU wait with nothing reached"
         );
         assert_eq!(event.signaled_value(), 5, "{name}: the GPU held");
+        assert_eq!(
+            counters.event_reads().reads,
+            after.reads + 1,
+            "{name}: a read of an event with a signal pending reads the counter"
+        );
         busy.open();
         finished(name, &second);
         assert!(
@@ -460,10 +441,7 @@ fn wakes_behind(name: &str, device: &Device, queue: &CommandQueue, body: impl Fn
     let gated = queue.command_buffer().expect("a command buffer");
     fill(&gated, &arena.buffer(), 1);
     submitted(name, device, &gated);
-    // The progress semaphore's value and the wake semaphore's: the thread waits for the gated one.
-    within(name, || {
-        (device.core().done.gpu_wait()).is_some_and(|values| values.len() == 2)
-    });
+    within(name, || device.core().done.gpu_wait().is_some());
     let before = device.counters().event_reads().wakes;
     body();
     std::thread::sleep(Duration::from_millis(200));
@@ -547,33 +525,35 @@ fn a_command_buffer_with_nothing_for_the_gpu_behind_work_in_flight_wakes_no_thre
     });
 }
 
-/// Each value a GPU signal raises is confirmed by one host wait before the host first sees it
-/// (`EventInner::reached`), never taken from the counter read alone. For each of three signals,
-/// run in turn: once its command buffer completed and the completion thread took the value in (no
-/// signal pending, so neither thread reads the value as new again), `signaledValue` reads the
-/// value, and one wait was made since the signal was committed, on whichever thread read the value
-/// first. A second read of a value is the cost test's
-/// ([`a_value_the_host_sees_is_one_a_host_wait_confirmed`]). The counts are printed.
+/// Each value a GPU signal raises is confirmed by a host wait before the host first sees it, never
+/// taken from the counter read alone: for each of three signals, run in turn, once the event reads
+/// the signal's value, a host wait has reported its submission's progress value reached
+/// (`Done::confirmed`), and the reads made at most one wait each time, none where the completion
+/// thread's own came first. The counts are printed.
 #[test]
-fn each_value_a_gpu_signal_raises_is_confirmed_by_one_wait_before_the_host_sees_it() {
+fn each_value_a_gpu_signal_raises_is_confirmed_by_a_wait_before_the_host_sees_it() {
     each_device(Label::EventValueConfirmedOnce, |name, _, device| {
         let event = shared_event(&device);
         let queue = queue(&device);
         let counters = device.counters();
+        let core = device.core();
         for value in [3, 9, 20] {
-            let before = counters.event_reads().waits;
+            let before = (counters.event_reads().waits, core.work.progress());
+            let busy = Busy::new(&device);
             let command_buffer = signal(name, &device, &queue, event.as_event(), value);
+            let held = pending_signals(event.as_event());
+            let &[(progress, _)] = &held[..] else {
+                panic!("{name}: one signal pending: {held:?}");
+            };
+            assert!(progress > before.1, "{name}: a submission of its own");
+            assert!(core.done.confirmed() < progress, "{name}: the GPU held");
+            busy.open();
+            within(name, || event.signaled_value() == value);
+            assert!(core.done.confirmed() >= progress, "{name}: confirmed first");
+            let waits = counters.event_reads().waits - before.0;
+            println!("{name}: the signal of {value}: seen after {waits} waits of the reads'");
+            assert!(waits <= 1, "{name}: {waits} waits");
             finished(name, &command_buffer);
-            within(name, || pending(event.as_event()).is_empty());
-            let seen = event.signaled_value();
-            let waits = counters.event_reads().waits - before;
-            println!("{name}: the signal of {value}: seen as {seen}, after {waits} waits");
-            assert_eq!(
-                (seen, waits),
-                (value, 1),
-                "{name}: the value a signal raised, and the waits that confirmed it before the \
-                 host saw it"
-            );
         }
         drop((queue, event, device));
     });

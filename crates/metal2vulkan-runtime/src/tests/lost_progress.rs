@@ -40,7 +40,8 @@ mod on_device {
 
     /// `count` command buffers, each a submission of its own held behind a gate, each signalling
     /// a shared event where `signals`; then the semaphores answer as a lost device's, and a
-    /// listener a host value reaches wakes the completion thread. The device is lost, and with the
+    /// listener a host value reaches asks for a round, while the completion thread waits on the
+    /// GPU. The device is lost, and with the
     /// gate still shut no command buffer completed and the event has none of their values. Past
     /// the gate each ends `DeviceLost` in flight, and a host wait for their progress answers the
     /// loss.

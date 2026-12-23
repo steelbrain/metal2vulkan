@@ -143,7 +143,7 @@ mod on_device {
         let filled = (device.new_buffer(block.id, 0, 256, None)).expect("a buffer");
         let queue = device.new_command_queue(4).expect("a queue");
         let core = device.core();
-        let semaphore = crate::event::timeline(&core.device).expect("a semaphore");
+        let semaphore = crate::complete::timeline(&core.device).expect("a semaphore");
         let mut held = Held {
             core,
             semaphore,

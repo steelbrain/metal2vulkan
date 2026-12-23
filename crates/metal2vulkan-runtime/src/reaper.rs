@@ -69,8 +69,6 @@ pub(crate) type Teardown = Box<dyn FnOnce(&Arc<Core>) + Send>;
 
 /// An object whose last user is gone.
 pub(crate) enum Free {
-    /// An event's timeline semaphore; the events gauge falls with it.
-    Semaphore(vk::Semaphore),
     /// A command pool past the idle ones the device keeps, or one whose reset failed.
     CommandPool(vk::CommandPool),
     /// A pipeline of a dropped pipeline state; the pipelines gauge falls with it.
@@ -280,12 +278,6 @@ pub(crate) unsafe fn free_backing(core: &Core, backing: Backing) {
 pub(crate) fn free(core: &Core, object: Free) {
     let device = &core.device;
     match object {
-        Free::Semaphore(semaphore) => {
-            // SAFETY: no pending work names it: its event's last user, which held it until its
-            // work retired, is gone.
-            unsafe { device.destroy_semaphore(semaphore, None) };
-            core.counters.fall(Gauge::Events);
-        }
         // SAFETY: no command buffer of the pool is pending: its work retired, or never ran.
         Free::CommandPool(pool) => unsafe { device.destroy_command_pool(pool, None) },
         Free::Pipeline(pipeline) => {

@@ -6,7 +6,7 @@
 //! command buffer retires; a block whose last handle drops freed once its last command buffer
 //! retires; a block's clones, one dropped giving nothing back, and a handle outliving its
 //! device; a queue keeping the emptied records of at most 64 retired command buffers, whatever its
-//! maximum; the thread gauge holding the device's four threads as it is made; a command buffer
+//! maximum; the thread gauge holding the device's five threads as it is made; a command buffer
 //! joining a held group only within the group's expected GPU run; the uploads of two commits
 //! whose command buffers join one submission taking the submit thread's barriers once; each
 //! member of a group sent member by member signalling its own progress value, and its writes to
@@ -863,7 +863,7 @@ pub(crate) mod on_device {
             // SAFETY: the progress semaphore is the device's.
             let held = unsafe { core.device.get_semaphore_counter_value(progress) }
                 .unwrap_or_else(|error| panic!("{name}: the progress counter: {error}"));
-            let wait = |value| crate::complete::reached_by_wait(&core, progress, value);
+            let wait = |value| crate::complete::reached_by_wait(&core, value);
             assert_eq!(
                 wait(held),
                 Ok(true),
@@ -6138,15 +6138,15 @@ pub(crate) mod on_device {
         });
     }
 
-    /// `Gauges::threads` holds the device's four threads (its reaper, block-maker, submit and
-    /// completion threads) as `Device::new` returns, with no wait: each thread holds its slot
+    /// `Gauges::threads` holds the device's five threads (its reaper, block-maker, submit,
+    /// completion and host threads) as `Device::new` returns, with no wait: each thread holds its slot
     /// before its start returns.
     #[test]
-    fn every_device_counts_its_four_threads_as_it_is_made() {
+    fn every_device_counts_its_five_threads_as_it_is_made() {
         each_device(Label::DeviceThreads, |name, _, device| {
             let threads = device.counters().gauges().threads;
             let held = threads.iter().filter(|&&id| id != 0).count();
-            assert_eq!(held, 4, "{name}: {threads:?}");
+            assert_eq!(held, 5, "{name}: {threads:?}");
         });
     }
 

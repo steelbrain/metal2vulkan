@@ -1020,12 +1020,11 @@ mod on_device {
             waited(name, &device, "its submission", || {
                 device.counters().metrics().submissions > before
             });
-            // Its wait holds the progress semaphore's value, then the wake semaphore's.
             waited(
                 name,
                 &device,
                 "the completion thread's GPU wait for it",
-                || core.done.gpu_wait().is_some_and(|values| values.len() == 2),
+                || core.done.gpu_wait().is_some(),
             );
             core.fail_gpu_waits.store(1, Relaxed);
             let armed = host_time();

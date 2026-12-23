@@ -51,12 +51,14 @@ use std::time::{Duration, Instant};
 /// itself counts as a handle of the device: what a command buffer keeps of a buffer, a texture or
 /// a sampler state it used is the object alone.
 ///
-/// The runtime runs four threads: the block-maker, which makes the pool's allocations ahead of need
+/// The runtime runs five threads: the block-maker, which makes the pool's allocations ahead of need
 /// and the runtime's fixed-size internals (the zero source and the parameter ring's blocks) off
 /// every caller's thread, and frees device memory; the submit thread, which
 /// runs every scheduled handler; the completion thread, which runs every completed handler and
-/// listener; and the reaper, which frees the semaphores and command pools the others give up, one
-/// at a time, so no driver free runs on the completion thread. A make of a render state's
+/// listener; the host thread, which runs them in its place, one round at a time with it, where a
+/// change the host makes comes while the completion thread waits on the GPU
+/// (`crate::complete`); and the reaper, which frees the command pools the others give up, one at a
+/// time, so no driver free runs on the completion thread. A make of a render state's
 /// pipelines on a device without the attachment feedback loop starts one more, which lives only for
 /// that make ([`RenderPipelineState::finish_pipeline`](crate::RenderPipelineState::finish_pipeline)). The device is torn down when the
 /// last handle is dropped: the submit thread submits what is ready and ends what it holds with
@@ -93,6 +95,7 @@ struct Threads {
     blocks: Option<Runner>,
     submit: Option<Runner>,
     complete: Option<Runner>,
+    host: Option<Runner>,
     reaper: Option<Runner>,
 }
 
@@ -112,6 +115,8 @@ enum Role {
     Submit,
     /// The completion thread: it runs the consumer's completed handlers and listeners.
     Complete,
+    /// The host thread: it runs them while the completion thread waits on the GPU.
+    Host,
     Reaper,
 }
 
@@ -218,16 +223,24 @@ thread_local! {
     static SERVES: Cell<(usize, Role)> = const { Cell::new((0, Role::None)) };
 }
 
-/// Whether this thread is `core`'s completion thread, which runs its completed handlers and its
-/// listeners.
+impl Role {
+    /// Whether the thread runs the completion side's rounds (`crate::complete`): one of the two
+    /// that do is behind the other while it runs one.
+    fn completes(self) -> bool {
+        matches!(self, Role::Complete | Role::Host)
+    }
+}
+
+/// Whether this thread is one of the two of `core`'s that run its completed handlers and its
+/// listeners: the completion thread, or the host thread in its place.
 pub(crate) fn on_completion_thread(core: &Arc<Core>) -> bool {
-    role(core) == Role::Complete
+    role(core).completes()
 }
 
 /// Whether this thread is one of `core`'s threads that run the consumer's code: the submit thread
-/// (its scheduled handlers) or the completion thread (its completed handlers and listeners).
+/// (its scheduled handlers) or those of the completed handlers and listeners.
 pub(crate) fn on_handler_thread(core: &Arc<Core>) -> bool {
-    matches!(role(core), Role::Submit | Role::Complete)
+    role(core) == Role::Submit || on_completion_thread(core)
 }
 
 /// The role of this thread for `core`.
@@ -402,18 +415,13 @@ pub(crate) struct Core {
     /// (`command::Building::close`).
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     pub(crate) segment_ends: std::sync::atomic::AtomicU64,
-    /// For the device tests: how many more of the completion thread's wakes
-    /// (`complete::Done::wake`) fail as `vkSignalSemaphore` out of host memory, before the driver
-    /// is called.
-    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-    pub(crate) fail_wakes: std::sync::atomic::AtomicU32,
     /// For the device tests: how many more host waits on what the GPU has pending (the device's
     /// idle wait, an import's bind wait, a wait for a batch's progress value) fail as out of host
     /// memory, before the driver is called.
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     pub(crate) fail_waits: std::sync::atomic::AtomicU32,
     /// For the device tests: how many more of the completion thread's GPU waits (its
-    /// `vkWaitSemaphores` of no timeout) fail as out of host memory once the driver's call
+    /// `vkWaitSemaphores` for the progress semaphore) fail as out of host memory once the driver's call
     /// returned, which loses the device as the driver's failure would.
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     pub(crate) fail_gpu_waits: std::sync::atomic::AtomicU32,
@@ -1334,8 +1342,6 @@ impl Device {
             #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
             segment_ends: std::sync::atomic::AtomicU64::new(0),
             #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-            fail_wakes: std::sync::atomic::AtomicU32::new(0),
-            #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
             fail_waits: std::sync::atomic::AtomicU32::new(0),
             #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
             fail_gpu_waits: std::sync::atomic::AtomicU32::new(0),
@@ -1475,6 +1481,8 @@ impl Device {
         lock(&device.shared.threads).submit = Some(submit);
         let complete = spawn("m2v-complete", core, Role::Complete, complete::run)?;
         lock(&device.shared.threads).complete = Some(complete);
+        let host = spawn("m2v-host", core, Role::Host, complete::run_host)?;
+        lock(&device.shared.threads).host = Some(host);
         Ok(device)
     }
 
@@ -2068,7 +2076,7 @@ fn spawn(name: &str, core: &Arc<Core>, role: Role, body: fn(Arc<Core>)) -> Resul
     let core = Arc::clone(core);
     let counters = core.counters.clone();
     let mut builder = thread::Builder::new().name(name.to_string());
-    if matches!(role, Role::Submit | Role::Complete) {
+    if role == Role::Submit || role.completes() {
         builder = builder.stack_size(COMPILE_STACK);
     }
     let handle = start(builder, &counters, move || {
@@ -2106,6 +2114,7 @@ impl Shared {
             blocks: threads.blocks.take(),
             submit: threads.submit.take(),
             complete: threads.complete.take(),
+            host: threads.host.take(),
             reaper: threads.reaper.take(),
         }
     }
@@ -2118,12 +2127,14 @@ impl Shared {
             blocks,
             submit,
             complete,
+            host,
             reaper,
         } = left;
         for (slot, runner) in [
             (&mut threads.blocks, blocks),
             (&mut threads.submit, submit),
             (&mut threads.complete, complete),
+            (&mut threads.host, host),
             (&mut threads.reaper, reaper),
         ] {
             if runner.is_some() {
@@ -2162,6 +2173,7 @@ fn halt(
         blocks,
         submit,
         complete,
+        host,
         reaper,
     } = threads;
     let mut left = Threads::default();
@@ -2180,11 +2192,15 @@ fn halt(
     // The submit thread stops the completion thread as it ends; here only where it has ended, or
     // never ran. One past the deadline stops it when it ends alone.
     if submitted {
-        core.done.stop(core);
+        core.done.stop();
     }
     match on_submit {
-        false => idle &= finish(complete, core, deadline, &mut left.complete),
-        true => left.complete = complete,
+        // The completion thread's end ends the host thread.
+        false => {
+            idle &= finish(complete, core, deadline, &mut left.complete);
+            idle &= finish(host, core, deadline, &mut left.host);
+        }
+        true => (left.complete, left.host) = (complete, host),
     }
     core.reaper.stop(deadline);
     idle &= finish(reaper, core, deadline, &mut left.reaper);
@@ -2203,8 +2219,9 @@ fn halt(
 
 /// Waits for a thread to end, up to `deadline`, and joins it once it has: true. A thread past the
 /// deadline is left running, not joined, its handle put in `left` for the teardown to join; so is
-/// this thread's own, which is never waited for by itself (the completion thread where a
-/// completed handler or a listener quiesces, the submit thread where a scheduled handler does,
+/// this thread's own, which is never waited for by itself (the completion thread and the host
+/// thread where a completed handler or a listener quiesces on either, as the other's next round is
+/// behind the one that runs it, the submit thread where a scheduled handler does,
 /// the reaper where it runs a teardown) and ends once the call returns.
 fn finish(
     runner: Option<Runner>,
@@ -2215,7 +2232,9 @@ fn finish(
     let Some(runner) = runner else {
         return true;
     };
-    if role(core) == runner.role || !runner.ended.wait(deadline) {
+    let own = role(core);
+    let behind = own.completes() && runner.role.completes();
+    if own == runner.role || behind || !runner.ended.wait(deadline) {
         *left = Some(runner);
         return false;
     }
@@ -2234,9 +2253,10 @@ fn join(core: &Arc<Core>, threads: Threads) {
         blocks,
         submit,
         complete,
+        host,
         reaper,
     } = threads;
-    for runner in [submit, blocks, complete, reaper] {
+    for runner in [submit, blocks, complete, host, reaper] {
         let mut own = None;
         finish(runner, core, None, &mut own);
         if let Some(own) = own {
@@ -2313,7 +2333,7 @@ unsafe fn consumer_features(
     (enabled, granted)
 }
 
-/// The memory types the floor chooses on a new device, the completion thread's semaphores, set 1's
+/// The memory types the floor chooses on a new device, the progress semaphore, set 1's
 /// arrays (with set 2's layout where `planes`, and set 3's where `inputs`) and the pipeline
 /// layouts: the one of every pipeline, whose one push range is `window` bytes and whose set 0
 /// holds `buffers` bindings of a kernel's buffers (`crate::arrays::buffer_bindings`); where the
@@ -2796,7 +2816,7 @@ impl Drop for Shared {
                 indirect.clear(core);
             }
         };
-        if matches!(role(&self.core), Role::Complete | Role::Submit) {
+        if on_handler_thread(&self.core) {
             // A handler or listener dropped the last handle: the reaper tears down, once the
             // handler returns and its thread can end.
             self.core.reaper.give(Job::Teardown(Box::new(teardown)));

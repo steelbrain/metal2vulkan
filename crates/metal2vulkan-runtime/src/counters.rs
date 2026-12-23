@@ -15,9 +15,9 @@ use std::collections::{HashMap, VecDeque};
 use std::sync::atomic::{AtomicU32, AtomicU64, Ordering::Relaxed};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-/// The most threads a device runs at once: its reaper, block-maker, submit and completion
+/// The most threads a device runs at once: its reaper, block-maker, submit, completion and host
 /// threads, and its cache directory's removal thread while one runs.
-const THREADS: usize = 5;
+const THREADS: usize = 6;
 
 /// The upper bounds, in milliseconds, of [`Metrics::idle_frees_by_age`]'s buckets but the last.
 const FREE_AGES_MS: [u64; 5] = [250, 275, 350, 500, 1000];
@@ -1232,7 +1232,7 @@ pub struct Counters {
     atomics: Arc<Atomics>,
 }
 
-/// An event's value reads (`EventInner::reached`) and the completion thread's wake-ups, for the
+/// An event's value reads (`EventInner::reached`) and the completion thread's GPU waits, for the
 /// tests ([`Counters::event_reads`]).
 #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -1243,10 +1243,11 @@ pub(crate) struct EventReads {
     pub(crate) waits: u64,
     /// Reads whose value no wait confirmed.
     pub(crate) not_yet: u64,
-    /// Of those, the completion thread's.
-    pub(crate) not_yet_completing: u64,
     /// The completion thread's returns from its GPU wait.
     pub(crate) wakes: u64,
+    /// The semaphores those waits waited on, summed, and the most of one.
+    pub(crate) semaphores: u64,
+    pub(crate) most_semaphores: u64,
 }
 
 /// [`EventReads`]' steps, as [`Counters::event_read`] takes them.
@@ -1255,8 +1256,7 @@ pub(crate) mod event_step {
     pub(crate) const READ: usize = 0;
     pub(crate) const WAIT: usize = 1;
     pub(crate) const NOT_YET: usize = 2;
-    pub(crate) const NOT_YET_COMPLETING: usize = 3;
-    pub(crate) const WAKE: usize = 4;
+    pub(crate) const WAKE: usize = 3;
 }
 
 #[derive(Default)]
@@ -1688,10 +1688,11 @@ struct Atomics {
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     host_reaches: AtomicU64,
     /// An event's value reads (`EventInner::reached`), for the tests: its counter reads, the host
-    /// waits they made, the waits that did not confirm a value read ("not yet"), those of them on
-    /// the completion thread, and the completion thread's returns from its GPU wait.
+    /// waits they made, the waits that did not confirm a value read ("not yet"), and the completion
+    /// thread's returns from its GPU wait; then the semaphores of those waits, summed, and the
+    /// most of one.
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-    event_reads: [AtomicU64; 5],
+    event_reads: [AtomicU64; 6],
     /// Barriers that ended a blit of an image, and the global memory barriers they held, for the
     /// tests.
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
@@ -2846,17 +2847,26 @@ impl Counters {
         self.atomics.event_reads[step].fetch_add(1, Relaxed);
     }
 
+    /// The completion thread waits on the GPU, on `semaphores` semaphores.
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    pub(crate) fn gpu_wait(&self, semaphores: u32) {
+        let [.., sum, most] = &self.atomics.event_reads;
+        sum.fetch_add(u64::from(semaphores), Relaxed);
+        most.fetch_max(u64::from(semaphores), Relaxed);
+    }
+
     /// The event value reads' steps so far.
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     pub(crate) fn event_reads(&self) -> EventReads {
-        let [reads, waits, not_yet, not_yet_completing, wakes] =
+        let [reads, waits, not_yet, wakes, semaphores, most_semaphores] =
             (self.atomics.event_reads.each_ref()).map(|n| n.load(Relaxed));
         EventReads {
             reads,
             waits,
             not_yet,
-            not_yet_completing,
             wakes,
+            semaphores,
+            most_semaphores,
         }
     }
 
@@ -5947,8 +5957,8 @@ fn os_thread_id() -> u64 {
 #[non_exhaustive]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Gauges {
-    /// The OS id of each thread the device runs (its reaper, block-maker, submit and completion
-    /// threads, and its cache directory's removal thread while one runs), in no order, 0 in a
+    /// The OS id of each thread the device runs (its reaper, block-maker, submit, completion and
+    /// host threads, and its cache directory's removal thread while one runs), in no order, 0 in a
     /// slot no thread holds; all 0 on an OS whose thread ids the runtime does not read. The
     /// harness tells the runtime's own threads from the driver's by them.
     pub threads: [u64; THREADS],

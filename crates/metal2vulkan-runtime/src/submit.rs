@@ -985,9 +985,13 @@ impl Staged {
         }
     }
 
-    /// Whether it leaves a submission nothing: no commands, waits or signals.
+    /// Whether it leaves a submission nothing: no commands, waits, signals or events signalled,
+    /// which its part's progress value tells.
     fn is_empty(&self) -> bool {
-        self.command.is_none() && self.signals.is_empty() && self.waits.is_empty()
+        self.command.is_none()
+            && self.signals.is_empty()
+            && self.waits.is_empty()
+            && self.counted.is_empty()
     }
 }
 
@@ -2943,7 +2947,7 @@ impl WorkState {
         // group, as a waiter takes a signal staged as submitted. So does a
         // presenting command buffer's signal of the consumer's semaphore, which its present waits on
         // once the command buffer is scheduled.
-        let signals = !staged.signals.is_empty();
+        let signals = !(staged.counted.is_empty() && staged.signals.is_empty());
         group.segments.push(staged);
         pending.next += 1;
         if pending.next < pending.gpu.segments.len() {
@@ -3129,6 +3133,10 @@ impl WorkState {
             false => value,
         };
         fifo.in_flight.push_back((value, batch.run));
+        // The events it signals are at their values once it completes (`crate::event`).
+        for (event, _) in batch.segments.iter().flat_map(|staged| &staged.counted) {
+            lock(&event.state).submitted_at(value);
+        }
         if batch.partial {
             if let Some(Entry {
                 pending: Some(pending),
@@ -3328,9 +3336,8 @@ fn ready(segment: &Segment) -> bool {
 /// (`record::end`) orders every later command after the signaller's, as a semaphore wait would.
 /// Any consumer binary acquire semaphores (`CommandBuffer::acquire_drawable`) go into `waits` with
 /// their stage masks. A
-/// signal not above the highest value submitted or set is left out; each other signals the
-/// event's semaphore to its next count, so the semaphore only rises, by one a signal
-/// (`crate::event`).
+/// signal not above the highest value submitted or set is left out; each other is the submission's
+/// that carries it, whose progress value tells it (`crate::event`), and names no semaphore.
 /// The consumer's binary semaphores of a presenting command buffer's last segment are signalled
 /// with it. It names its command buffer, numbered `seq`, each event whose signal it counted with
 /// the value that event had submitted before, and its moves in place (`crate::alias`), for a
@@ -3358,18 +3365,12 @@ pub(crate) fn stage(segment: &Segment, seq: u64, watch: &mut Vec<Arc<EventInner>
         if *value <= state.submitted.max(state.floor) {
             continue;
         }
-        // The semaphore counts the event's signals (`crate::event`): this one signals it to the
-        // next count, which stands for its Metal value.
         staged.counted.push((Arc::clone(event), state.submitted));
-        state.submitted = *value;
-        state.signals += 1;
-        let count = state.signals;
-        state.pending.push_back((count, *value));
+        state.staged(*value);
         if !state.watched {
             state.watched = true;
             watch.push(Arc::clone(event));
         }
-        staged.signals.push(at_all(event.semaphore, count));
     }
     for &ready in &segment.binary {
         staged.signals.push(at_all(ready, 0));
@@ -3440,7 +3441,7 @@ pub(crate) fn run(core: Arc<Core>) {
             for upload in uploads {
                 upload.retire(&core);
             }
-            core.done.end_all(&core, ended);
+            core.done.end_all(ended);
             state = work.lock();
         } else {
             state = pass(&core, state);
@@ -3467,10 +3468,10 @@ pub(crate) fn run(core: Arc<Core>) {
             for copy_in in captured {
                 copy_in.retire(&core);
             }
-            core.done.end_all(&core, ended);
+            core.done.end_all(ended);
             // The last command buffers this thread ends went to the completion thread first, so
             // it retires them before it ends.
-            core.done.stop(&core);
+            core.done.stop();
             return;
         }
         while !state.dirty {
@@ -3548,7 +3549,7 @@ fn pass<'a>(core: &'a Core, mut state: MutexGuard<'a, WorkState>) -> MutexGuard<
         drop(state);
         // Scheduled handlers run here, with no lock held, before the submission they are in.
         scheduled(&mut joined);
-        core.done.end_all(core, std::mem::take(&mut ended));
+        core.done.end_all(std::mem::take(&mut ended));
         let (withdrawn, leans) = submit(core, (earlier, value), alone, uploads, batch);
         sent = true;
         state = work.lock();
@@ -3582,7 +3583,7 @@ fn pass<'a>(core: &'a Core, mut state: MutexGuard<'a, WorkState>) -> MutexGuard<
     if !joined.is_empty() || !ended.is_empty() {
         drop(state);
         scheduled(&mut joined);
-        core.done.end_all(core, ended);
+        core.done.end_all(ended);
         state = work.lock();
     }
     state
@@ -4300,7 +4301,6 @@ fn submit(
         }
     }
     core.done.submitted(
-        core,
         complete::Sent { value, held },
         uploads,
         copy_ins,
@@ -4454,7 +4454,7 @@ fn last_work(core: &Core, infos: &[Info<'_>]) -> Option<u64> {
 /// commands moved heap textures from undefined in place, a command buffer of the runtime's,
 /// recorded here into `settles`, takes its place and makes those moves: its staging marked those
 /// textures moved (`crate::alias`). Each event signal withdrawn is undone, the last first: its
-/// count and pending entry go, and its event's submitted value is the one before. That is sound
+/// pending entry goes, and its event's submitted value is the one before. That is sound
 /// because a signal ends its group ([`WorkState::step`]), which goes before anything more is
 /// staged, so no signal of the event was staged after it. Returns the commit numbers of the
 /// command buffers withdrawn.
@@ -4527,7 +4527,6 @@ fn withdraw(
     }
     for (event, before) in counted.into_iter().rev() {
         let mut state = lock(&event.state);
-        state.signals -= 1;
         state.pending.pop_back();
         state.submitted = before;
     }

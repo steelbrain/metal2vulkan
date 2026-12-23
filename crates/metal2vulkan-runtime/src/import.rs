@@ -404,7 +404,7 @@ impl Sparse {
     /// reads as the driver answers it.
     #[cfg(all(test, target_os = "linux", any(m2v_gpu, m2v_cpu_icd)))]
     pub(crate) fn gate_binds<'a>(&'a self, device: &'a ash::Device) -> BindsGated<'a> {
-        let semaphore = crate::event::timeline(device).expect("the gate's timeline semaphore");
+        let semaphore = crate::complete::timeline(device).expect("the gate's timeline semaphore");
         let was = lock(&self.gate).replace(semaphore);
         assert!(was.is_none(), "the binds are gated already");
         BindsGated {
@@ -476,7 +476,7 @@ impl Sparse {
         let timeline = match self.timeline.get() {
             Some(&timeline) => timeline,
             None => {
-                let made = crate::event::timeline(&core.device)?;
+                let made = crate::complete::timeline(&core.device)?;
                 // Under the queue's lock, so no other bind set it first.
                 *self.timeline.get_or_init(|| made)
             }

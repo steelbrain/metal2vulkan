@@ -1,6 +1,19 @@
-//! The completion thread: it retires command buffers and uploads as the GPU completes them, runs
-//! their completed handlers, follows the event signals it submitted and runs listeners, and ends
-//! the work in flight at a loss.
+//! The completion side: it retires command buffers and uploads as the GPU completes them, runs
+//! their completed handlers, follows the event signals submitted and runs listeners, and ends the
+//! work in flight at a loss, a round at a time ([`round`]).
+//!
+//! **Two threads, one round at a time.** The completion thread ([`run`]) waits for one thing at a
+//! time: with work in flight, for the progress semaphore to reach the oldest of it, the one
+//! semaphore of its one `vkWaitSemaphores`; with none, for a change on the host. A wait for any
+//! of several semaphores could end for either, but a driver with no such wait of its own spins in
+//! it (Mesa's common runtime does), for as long as the GPU has work. So a change
+//! the host makes while that thread waits on the GPU (a listener a host value reaches, a command
+//! buffer that ends with nothing in flight, a loss) is the host thread's ([`run_host`]): it sleeps
+//! until one comes, runs the rounds it asks for, and sleeps again. A thread runs a round only as it
+//! holds [`Done::rounds`], so rounds, and the handlers and listeners they run, follow one another
+//! as on one thread: a round retires what the GPU completed, in commit order, before it runs a
+//! listener, whichever thread it is on. Elsewhere "the completion thread" stands for the one that
+//! runs the round.
 //!
 //! **What a value seen on the host means.** A retirement, a host read of bytes the GPU wrote, a
 //! value the guest sees that a GPU signal raised, and a free are gated by a host wait on the
@@ -37,7 +50,7 @@ use crate::command::{self, CbInner, CommandBufferError, DeviceLoss, Gpu, Handler
 use crate::counters::{Gauge, Metric, HANDLER_STEPS};
 use crate::device::{lock, Core};
 use crate::error::Error;
-use crate::event::{self, EventInner, Listener};
+use crate::event::{EventInner, Listener};
 use crate::fault::{self, FaultRange, LossTiming, Timed};
 use crate::queue::QueueInner;
 use crate::record::Recorder;
@@ -85,18 +98,24 @@ pub(crate) fn wait_through(core: &Core, mut wait: impl FnMut() -> Result<(), vk:
     }
 }
 
-/// The completion side: what the completion thread has to do, and its two timeline semaphores.
+/// The completion side: what its two threads have to do, and the device's progress semaphore.
 pub(crate) struct Done {
+    /// What a round carries to the next one, held by the thread that runs one, handlers and
+    /// listeners included. Taken before `state`, never under it.
+    rounds: Mutex<Rounds>,
     state: Mutex<DoneState>,
     /// Wakes the completion thread while it waits on the host.
     changed: Condvar,
+    /// Wakes the host thread, once `DoneState::asked` or `DoneState::over` is set.
+    asked: Condvar,
     /// Each batch signals its value when it completes.
     pub(crate) progress: vk::Semaphore,
-    /// The host signals it to wake the completion thread from a GPU wait.
-    wake: vk::Semaphore,
     /// The highest progress value the completion thread has seen reached, or, at a loss, that
     /// the lost device's idle wait covered.
     completed: AtomicU64,
+    /// The highest progress value a host wait saw reached, a round's or an event read's
+    /// ([`EventInner::reached`]). Never raised at a loss, unlike `completed`.
+    confirmed: AtomicU64,
     /// The highest progress value a submission was given, stored before its `vkQueueSubmit2`
     /// ([`Done::submitting`]). It stays where that call failed or its work was withdrawn, so it
     /// can be above every value the GPU was given to signal, never below one: [`judge`] is then
@@ -118,11 +137,17 @@ struct DoneState {
     /// Events whose listeners a host value may reach.
     fire: Vec<Arc<EventInner>>,
     waiting: Waiting,
-    /// The wake semaphore's last value.
-    woken: u64,
-    /// A wake whose signal failed, which the next wake delivers ([`Done::wake`]); cleared as the
-    /// thread next reads the state.
-    owed: bool,
+    /// The host thread has a round to run: a change came while the completion thread waited on the
+    /// GPU ([`Done::wake`]).
+    asked: bool,
+    /// The completion thread has ended, and the host thread ends too.
+    over: bool,
+    /// The highest progress value whose work a round took from `flight`, a loss's apart: the
+    /// signals of the submissions up to it are the events' ([`EventInner::observe`]).
+    seen: u64,
+    /// A value the counter read and the host wait then reported not reached: the next GPU wait is
+    /// for it, so the thread sleeps until the wait agrees rather than reading the counter again.
+    behind: Option<u64>,
     stop: bool,
     lost: bool,
     /// The command buffers in flight: submitted, whole or in part, and not yet seen complete, each
@@ -135,11 +160,10 @@ struct DoneState {
     /// What the completion side read as it learned of the device's first loss
     /// ([`Done::loss_timing`]), read once.
     loss: Option<AtLoss>,
-    /// For the device tests: the values the completion thread's last GPU wait waits for, in its
-    /// order: the progress semaphore's where it waits for it, each watched event's next pending
-    /// signal's count, then the wake semaphore's ([`Done::stall`]).
+    /// For the device tests: the progress value the completion thread's last GPU wait waits for
+    /// ([`Done::stall`]).
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-    waits_for: Vec<u64>,
+    waits_for: u64,
 }
 
 /// Where the completion thread waits.
@@ -149,9 +173,8 @@ enum Waiting {
     Not,
     /// On the host, for a change of the state.
     Host,
-    /// On the GPU; `progress` where it waits for the progress semaphore too, so that more work in
-    /// flight needs no wake.
-    Gpu { progress: bool },
+    /// On the GPU, for the progress semaphore, so that more work in flight needs no wake.
+    Gpu,
 }
 
 struct Retiree {
@@ -289,8 +312,7 @@ impl Done {
                         // nothing of the batch runs.
                         Some(Unsignalled::Lost) => {
                             core.wait_idle();
-                            let by =
-                                matches!(reached_by_wait(core, self.progress, value), Ok(true));
+                            let by = matches!(reached_by_wait(core, value), Ok(true));
                             return answer(&mut reached, by);
                         }
                         Some(Unsignalled::Stopped) => {
@@ -312,55 +334,52 @@ impl Done {
         }
     }
 
-    /// Makes the two semaphores.
+    /// Makes the progress semaphore.
     ///
     /// # Safety
     ///
     /// `device` is live.
     pub(crate) unsafe fn new(device: &ash::Device) -> Result<Done, Error> {
-        let progress = event::timeline(device)?;
-        let wake = event::timeline(device).inspect_err(|_| {
-            // SAFETY: the semaphore is unused.
-            unsafe { device.destroy_semaphore(progress, None) };
-        })?;
+        let progress = timeline(device)?;
         Ok(Done {
+            rounds: Mutex::new(Rounds::new()),
             state: Mutex::new(DoneState {
                 flight: VecDeque::new(),
                 ended: Vec::new(),
                 watched: Vec::new(),
                 fire: Vec::new(),
                 waiting: Waiting::Not,
-                woken: 0,
-                owed: false,
+                asked: false,
+                over: false,
+                seen: 0,
+                behind: None,
                 stop: false,
                 lost: false,
                 cbs_in_flight: 0,
                 last_reached: None,
                 loss: None,
                 #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-                waits_for: Vec::new(),
+                waits_for: 0,
             }),
             changed: Condvar::new(),
+            asked: Condvar::new(),
             progress,
-            wake,
             completed: AtomicU64::new(0),
+            confirmed: AtomicU64::new(0),
             submitted: AtomicU64::new(0),
             #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
             step: Mutex::new("none yet".to_owned()),
         })
     }
 
-    /// Destroys the semaphores.
+    /// Destroys the semaphore.
     ///
     /// # Safety
     ///
-    /// No pending work names them.
+    /// No pending work names it.
     pub(crate) unsafe fn destroy(&mut self, device: &ash::Device) {
         // SAFETY: the caller's contract.
-        unsafe {
-            device.destroy_semaphore(self.progress, None);
-            device.destroy_semaphore(self.wake, None);
-        }
+        unsafe { device.destroy_semaphore(self.progress, None) };
     }
 
     fn lock(&self) -> MutexGuard<'_, DoneState> {
@@ -373,6 +392,21 @@ impl Done {
         self.completed.load(Ordering::SeqCst)
     }
 
+    /// Whether the completion thread waits on the GPU.
+    fn waits_on_gpu(&self) -> bool {
+        matches!(self.lock().waiting, Waiting::Gpu)
+    }
+
+    /// The highest progress value a host wait saw reached.
+    pub(crate) fn confirmed(&self) -> u64 {
+        self.confirmed.load(Ordering::Acquire)
+    }
+
+    /// A host wait saw progress `value` reached: the highest one a wait did.
+    pub(crate) fn confirm(&self, value: u64) -> u64 {
+        self.confirmed.fetch_max(value, Ordering::AcqRel).max(value)
+    }
+
     /// From the submit thread, before the `vkQueueSubmit2` calls that signal the progress semaphore
     /// up to `value`: no value the GPU signals is above the highest given here.
     pub(crate) fn submitting(&self, value: u64) {
@@ -382,7 +416,7 @@ impl Done {
     /// The progress semaphore's counter, a value a submission was given ([`judge`]).
     ///
     /// Err: the loss a failed read names, or the lost device a value above every submission's is.
-    fn read(&self, core: &Core) -> Result<u64, DeviceLoss> {
+    pub(crate) fn read(&self, core: &Core) -> Result<u64, DeviceLoss> {
         let read =
             counter(core, self.progress).map_err(DeviceLoss::of("vkGetSemaphoreCounterValue"))?;
         // The counter is read before the highest value submitted, which was stored before the GPU
@@ -436,22 +470,21 @@ impl Done {
         *lock(&self.step) = step;
     }
 
-    /// For the device tests: the values of the completion thread's GPU wait, where it waits on the
-    /// GPU (the progress semaphore's first, then the watched events', the wake semaphore's last).
+    /// For the device tests: the progress value the completion thread waits on the GPU for, where
+    /// it does.
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-    pub(crate) fn gpu_wait(&self) -> Option<Vec<u64>> {
+    pub(crate) fn gpu_wait(&self) -> Option<u64> {
         let state = self.lock();
-        matches!(state.waiting, Waiting::Gpu { .. }).then(|| state.waits_for.clone())
+        matches!(state.waiting, Waiting::Gpu).then_some(state.waits_for)
     }
 
     /// For the device tests: what the completion side holds, read at once, for a wait that timed
     /// out. The command buffers in flight (submitted and not retired) among its retirees; the
     /// oldest retiree's progress value, the progress semaphore's counter, and whether a wait of
     /// timeout 0 on that value reports it reached (the oldest's fence: signalled or not); and
-    /// where the completion thread waits, with the values of its GPU wait and the wake
-    /// semaphore's counter, or, in no wait of its own, the step of its round it last entered
-    /// ([`Done::enter`]). Its lock is tried for a second: one held longer is named, not waited
-    /// for.
+    /// where the completion thread waits, with the value of its GPU wait, or, in no wait of its
+    /// own, the step last entered of a round ([`Done::enter`]). Its lock is tried for a second: one
+    /// held longer is named, not waited for.
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     pub(crate) fn stall(&self, core: &Core) -> String {
         use std::sync::TryLockError;
@@ -485,7 +518,7 @@ impl Done {
                     Item::CopyIn(_) => "a copy-in",
                     Item::Part => "a command buffer's part",
                 };
-                let reached = match reached_by_wait(core, self.progress, oldest.value) {
+                let reached = match reached_by_wait(core, oldest.value) {
                     Ok(reached) => reached.to_string(),
                     Err(_) => "no: the wait failed, a loss".to_owned(),
                 };
@@ -503,15 +536,15 @@ impl Done {
                 lock(&self.step)
             ),
             Waiting::Host => "on the host, for a change of the completion side's state".to_owned(),
-            Waiting::Gpu { progress } => format!(
-                "on the GPU, for any of the values {:?} ({} the progress semaphore's first, then \
-                 the watched events', the wake semaphore's last), the wake semaphore's counter {}",
+            Waiting::Gpu => format!(
+                "on the GPU, for progress {}; the host thread {}, the step last entered of a \
+                 round {}",
                 state.waits_for,
-                match progress {
-                    true => "with",
-                    false => "without",
+                match state.asked {
+                    true => "asked for a round it has not begun",
+                    false => "not asked",
                 },
-                counter(self.wake)
+                lock(&self.step)
             ),
         };
         format!(
@@ -527,38 +560,50 @@ impl Done {
         )
     }
 
-    /// Wakes the completion thread where it waits. With `flight_only` (the change is only more
-    /// work in flight, or what is seen complete no earlier than the work it waits for), a thread
-    /// that already waits for the progress semaphore is left to wait, unless a wake is owed.
-    ///
-    /// `vkSignalSemaphore` fails only for want of memory or with `VK_ERROR_UNKNOWN`, never with a
-    /// loss. A wake whose signal fails leaves the thread in its wait and is owed: the thread stays
-    /// marked waiting on the GPU, so the next wake from any thread, flight-only ones included,
-    /// signals again at a higher value, which the thread's wait also meets. The limit: a failed
-    /// wake that no later wake follows waits for the wait's other semaphores. Where nothing is in
-    /// flight, those are signals of batches that completed; where something is, a listener or an
-    /// end waits for the front batch, a deadlock only where that batch waits on a host signal the
-    /// listener or the end's handlers would give.
-    fn wake(&self, state: &mut DoneState, core: &Core, flight_only: bool) {
+    /// Has a round run for a change of the state: the completion thread's where it waits on the
+    /// host or waits for nothing, as it reads the state before it next waits, and the host
+    /// thread's where the completion thread waits on the GPU, which nothing but the GPU ends. With
+    /// `flight_only` (the change is only more work in flight, or what is seen complete no earlier
+    /// than the work that thread waits for) such a wait needs no round: its end brings one.
+    fn wake(&self, state: &mut DoneState, flight_only: bool) {
         match state.waiting {
-            Waiting::Not => return,
-            Waiting::Gpu { progress: true } if flight_only && !state.owed => return,
-            Waiting::Host => self.changed.notify_one(),
-            Waiting::Gpu { .. } => {
-                state.woken += 1;
-                state.owed = self.signal_wake(core, state.woken).is_err();
-                if state.owed {
-                    return;
-                }
+            Waiting::Not => {}
+            Waiting::Host => {
+                state.waiting = Waiting::Not;
+                self.changed.notify_one();
+            }
+            Waiting::Gpu if flight_only => {}
+            Waiting::Gpu => {
+                state.asked = true;
+                self.asked.notify_one();
             }
         }
-        state.waiting = Waiting::Not;
     }
 
-    /// Signals the wake semaphore to `value`, above every value it was given.
-    fn signal_wake(&self, core: &Core, value: u64) -> Result<(), vk::Result> {
+    /// The completion thread's wait on the GPU: until the progress semaphore reaches `value`, or
+    /// the device is lost by a call of another thread's, which ends the wait within
+    /// [`LOSS_POLL`]: the driver may never end one for work a fault cut off (the runtime's README,
+    /// Known gaps). Err: the failed call's result, which loses the device.
+    fn wait_gpu(&self, core: &Core, value: u64) -> Result<(), vk::Result> {
+        let semaphores = [self.progress];
+        let values = [value];
+        let wait = vk::SemaphoreWaitInfo::default()
+            .semaphores(&semaphores)
+            .values(&values);
         #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-        if (core.fail_wakes)
+        core.counters.gpu_wait(wait.semaphore_count);
+        let result = loop {
+            // SAFETY: the progress semaphore is the device's, live while the core is.
+            match unsafe { (core.device).wait_semaphores(&wait, LOSS_POLL.as_nanos() as u64) } {
+                Err(vk::Result::TIMEOUT) if !self.lock().lost => {}
+                Err(vk::Result::TIMEOUT) => break Ok(()),
+                result => break result,
+            }
+        };
+        // For the device tests: the wait fails as out of host memory once the driver's call
+        // returned (`Core::fail_gpu_waits`).
+        #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+        if (core.fail_gpu_waits)
             .try_update(Ordering::Relaxed, Ordering::Relaxed, |left| {
                 left.checked_sub(1)
             })
@@ -566,12 +611,7 @@ impl Done {
         {
             return Err(vk::Result::ERROR_OUT_OF_HOST_MEMORY);
         }
-        let signal = vk::SemaphoreSignalInfo::default()
-            .semaphore(self.wake)
-            .value(value);
-        // SAFETY: only the host signals the semaphore, under the completion side's lock, each
-        // time higher.
-        unsafe { core.device.signal_semaphore(&signal) }
+        result
     }
 
     /// From the submit thread: a submission passed to `vkQueueSubmit2` (`sent`). Its command
@@ -583,7 +623,6 @@ impl Done {
     /// earlier one is left to wait ([`wake`](Self::wake)) and reads the event as it wakes for that.
     pub(crate) fn submitted(
         &self,
-        core: &Core,
         sent: Sent,
         uploads: Vec<Upload>,
         copy_ins: Vec<CopyIn>,
@@ -617,14 +656,14 @@ impl Done {
             "the last value in flight is the submission's"
         );
         state.watched.extend(watch);
-        self.wake(&mut state, core, true);
+        self.wake(&mut state, true);
     }
 
     /// Command buffers that retire with no submission of their own, each with its error where
     /// it ended: each retires once what it had in flight completes, at once where it had nothing
     /// in flight. One that retires no earlier than the oldest work in flight, which the thread
     /// already waits for, leaves it to wait ([`wake`](Self::wake)).
-    pub(crate) fn end_all(&self, core: &Core, ended: Vec<Ended>) {
+    pub(crate) fn end_all(&self, ended: Vec<Ended>) {
         if ended.is_empty() {
             return;
         }
@@ -641,14 +680,14 @@ impl Done {
                 state.fly(retiree);
             }
         }
-        self.wake(&mut state, core, flight_only);
+        self.wake(&mut state, flight_only);
     }
 
     /// A host value of `event` may reach some of its listeners.
-    pub(crate) fn fire(&self, core: &Core, event: Arc<EventInner>) {
+    pub(crate) fn fire(&self, event: Arc<EventInner>) {
         let mut state = self.lock();
         state.fire.push(event);
-        self.wake(&mut state, core, false);
+        self.wake(&mut state, false);
     }
 
     /// Tells the completion thread to end once nothing is in flight. The submit thread tells it
@@ -656,10 +695,12 @@ impl Done {
     /// thread. The thread ends then whatever a stop's deadline was: one past a quiesce's deadline
     /// ends alone, once the GPU completed what was in flight and it retired that, so nothing in
     /// flight is left holding what it used, the core among it; the teardown joins it.
-    pub(crate) fn stop(&self, core: &Core) {
+    /// A thread that waits on the GPU reads the stop once that work completes, and needs no round
+    /// for it.
+    pub(crate) fn stop(&self) {
         let mut state = self.lock();
         state.stop = true;
-        self.wake(&mut state, core, false);
+        self.wake(&mut state, true);
     }
 }
 
@@ -674,7 +715,7 @@ pub(crate) fn lose(core: &Core, loss: DeviceLoss, call: Option<Timed>) {
     core.work.lose(loss);
     let mut state = core.done.lock();
     state.lost = true;
-    core.done.wake(&mut state, core, false);
+    core.done.wake(&mut state, false);
 }
 
 /// What the completion side reads once, as it learns of the device's first loss
@@ -886,14 +927,6 @@ pub(crate) struct Completion<'a> {
     pub(crate) expects: bool,
 }
 
-/// What a round of the completion thread saw of the progress semaphore.
-enum Seen {
-    /// A host wait reported this value reached (0: nothing new).
-    Reached(u64),
-    /// The counter read this value, which a host wait then reported not reached.
-    Behind(u64),
-}
-
 /// What `read`, a counter value of a timeline semaphore that only the runtime's submissions
 /// signal, says, `submitted` being the highest value one of them was given: progress, at or below
 /// it. A value above it no work signalled, so it is a lost device's (the module doc).
@@ -908,6 +941,16 @@ pub(crate) fn judge(submitted: u64, read: u64) -> Result<u64, DeviceLoss> {
     }
 }
 
+/// A new timeline semaphore at 0.
+pub(crate) fn timeline(device: &ash::Device) -> Result<vk::Semaphore, Error> {
+    let mut kind = vk::SemaphoreTypeCreateInfo::default()
+        .semaphore_type(vk::SemaphoreType::TIMELINE)
+        .initial_value(0);
+    let info = vk::SemaphoreCreateInfo::default().push_next(&mut kind);
+    // SAFETY: the device is live, and timeline semaphores are in the floor.
+    unsafe { device.create_semaphore(&info, None) }.map_err(Error::vulkan("vkCreateSemaphore"))
+}
+
 /// The counter of `semaphore`, a timeline semaphore of the device, as its driver answers it.
 pub(crate) fn counter(core: &Core, semaphore: vk::Semaphore) -> Result<u64, vk::Result> {
     // For the device tests: a lost device's answer (`Core::lost_answers`).
@@ -919,15 +962,12 @@ pub(crate) fn counter(core: &Core, semaphore: vk::Semaphore) -> Result<u64, vk::
     unsafe { core.device.get_semaphore_counter_value(semaphore) }
 }
 
-/// Whether a host wait on `semaphore` for `value`, with a timeout of 0, reports it reached.
+/// Whether a host wait on the progress semaphore for `value`, with a timeout of 0, reports it
+/// reached.
 ///
 /// Err: the loss a failed wait names.
-pub(crate) fn reached_by_wait(
-    core: &Core,
-    semaphore: vk::Semaphore,
-    value: u64,
-) -> Result<bool, DeviceLoss> {
-    let semaphores = [semaphore];
+pub(crate) fn reached_by_wait(core: &Core, value: u64) -> Result<bool, DeviceLoss> {
+    let semaphores = [core.done.progress];
     let values = [value];
     let wait = vk::SemaphoreWaitInfo::default()
         .semaphores(&semaphores)
@@ -937,7 +977,7 @@ pub(crate) fn reached_by_wait(
     if core.lost_answers.load(Ordering::SeqCst) {
         return Ok(true);
     }
-    // SAFETY: the semaphore is a timeline semaphore of the device.
+    // SAFETY: the progress semaphore is the device's, live while the core is.
     match unsafe { core.device.wait_semaphores(&wait, 0) } {
         Ok(()) => Ok(true),
         Err(vk::Result::TIMEOUT) => Ok(false),
@@ -945,394 +985,401 @@ pub(crate) fn reached_by_wait(
     }
 }
 
-/// The completion thread, until it is stopped.
+/// What a round carries to the next, whichever thread runs it ([`Done::rounds`]).
+struct Rounds {
+    /// The pairing of the GPU's clock with the host's: on a device with clock calibration, read as
+    /// the device starts and again at a completion once the period has passed since the last; on
+    /// one without, taken at its first completion and again at a completion once the period has
+    /// passed.
+    calibration: Option<Calibration>,
+    /// The latest end timestamp of a command buffer retired, and the value of the last held
+    /// group's submission whose gap was counted (`Metrics::held_start_gap_nanos`).
+    last_end: Option<u64>,
+    gapped: u64,
+    /// The GPU runs of the members of a group sent member by member that retired before its last,
+    /// in their order, with their queues: each feeds its queue's expected run as the last retires
+    /// ([`Completion::expects`]). No other submission's retirees come between, its values being
+    /// consecutive.
+    deferred: Vec<(Arc<QueueInner>, u64)>,
+    /// The latest GPU spans retired, on the host clock, under which a command buffer's span from
+    /// its scheduling to its GPU start may lie (`Metrics::scheduled_to_gpu_start_behind_nanos`).
+    spans: Spans,
+}
+
+impl Rounds {
+    fn new() -> Rounds {
+        Rounds {
+            calibration: None,
+            last_end: None,
+            gapped: 0,
+            deferred: Vec::new(),
+            spans: Spans::new(),
+        }
+    }
+}
+
+/// Ends the host thread as the completion thread ends, after its body, a handler's panic included.
+struct Over<'a>(&'a Done);
+
+impl Drop for Over<'_> {
+    fn drop(&mut self) {
+        self.0.lock().over = true;
+        self.0.asked.notify_one();
+    }
+}
+
+/// The completion thread, until it is stopped: rounds until one finds nothing to do, then one wait,
+/// on the GPU for the oldest work in flight, or on the host with none.
 pub(crate) fn run(core: Arc<Core>) {
     let done = &core.done;
-    let device = &core.device;
-    // The pairing of the GPU's clock with the host's (`Calibration`): on a device with clock
-    // calibration, read as the device starts and again at a completion once the period has
-    // passed since the last; on one without, taken at its first completion and again at a
-    // completion once the period has passed.
-    let mut calibration = Calibration::read(&core);
-    // The latest end timestamp of a command buffer retired, and the value of the last held
-    // group's submission whose gap was counted (`Metrics::held_start_gap_nanos`).
-    let mut last_end: Option<u64> = None;
-    let mut gapped = 0;
-    // The GPU runs of the members of a group sent member by member that retired before its last,
-    // in their order, with their queues: each feeds its queue's expected run as the last retires
-    // (`Completion::expects`). No other submission's retirees come between, its values being
-    // consecutive.
-    let mut deferred: Vec<(Arc<QueueInner>, u64)> = Vec::new();
-    // The latest GPU spans retired, on the host clock, under which a command buffer's span from
-    // its scheduling to its GPU start may lie (`Metrics::scheduled_to_gpu_start_behind_nanos`).
-    let mut spans = Spans::new();
-    // A value the counter read and the host wait then reported not reached: the next wait is for
-    // it, so the thread sleeps until the wait agrees rather than reading the counter again.
-    let mut behind: Option<u64> = None;
-    let mut state = done.lock();
-    loop {
-        let mut retire = std::mem::take(&mut state.ended);
-        // Those from here on retire from what was in flight.
-        let ended = retire.len();
-        // The last completion seen before this round's.
-        let last_reached = state.last_reached;
-        let fired = std::mem::take(&mut state.fire);
-        let mut fire: Vec<(Listener, u64)> = Vec::new();
-        let mut newly_lost = None;
-        // The host time the thread saw this round's completions, which no GPU time of theirs
-        // passes (`Calibration::place`).
-        let mut seen_at = None;
-        if state.lost {
-            // The signals pending never come: the host waits for them end first.
-            for event in state.watched.drain(..) {
-                event.lose();
-            }
-            if let Some(last) = state.flight.back().map(|retiree| retiree.value) {
-                // Nothing is pending once the device is idle, which a lost device reaches at once:
-                // what was in flight before the idle wait no longer uses what it held, a lost
-                // device's wait answering as its success does for that. Its values are marked
-                // completed before it retires, as the GPU's are, so what waits for them goes
-                // (`memory::Wait`). One submitted during the wait stays in flight for the next
-                // round's own idle wait.
-                state.waiting = Waiting::Not;
-                drop(state);
-                #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-                done.enter("the lost device's idle wait (vkDeviceWaitIdle)".to_owned());
-                core.wait_idle();
-                state = done.lock();
-                done.completed.fetch_max(last, Ordering::SeqCst);
-                let idle = state
-                    .flight
-                    .partition_point(|retiree| retiree.value <= last);
-                let commands = (state.flight.range(..idle))
-                    .filter(|retiree| matches!(retiree.item, Item::Command { .. }))
-                    .count();
-                state.cbs_in_flight -= commands as u64;
-                retire.extend(state.flight.drain(..idle).map(Retiree::lost));
-            }
-        } else {
-            if let (Some(front), Some(back)) = (state.flight.front(), state.flight.back()) {
-                // A retirement tells the guest its command buffer completed and lets it read
-                // what the GPU wrote, which Vulkan orders after the signal only through a host
-                // wait on it ("signal operations happening before host operations that wait on
-                // them"); the counter read states no such order. So nothing retires until a wait
-                // on its value, with a timeout of 0, says it is reached. With one value pending,
-                // that wait is the one call; with more, the counter read finds the highest value
-                // reached and the wait confirms it. A value above every submission's is a lost
-                // device's (`Done::read`).
-                let (front, back) = (front.value, back.value);
-                let seen = match front == back {
-                    true => reached_by_wait(&core, done.progress, front)
-                        .map(|by| Seen::Reached(if by { front } else { 0 })),
-                    false => done.read(&core).and_then(|read| match read >= front {
-                        true => reached_by_wait(&core, done.progress, read).map(|by| {
-                            if by {
-                                Seen::Reached(read)
-                            } else {
-                                Seen::Behind(read)
-                            }
-                        }),
-                        false => Ok(Seen::Reached(read)),
-                    }),
-                };
-                match seen {
-                    Ok(Seen::Reached(reached)) => {
-                        let seen = times::host_time();
-                        seen_at = Some(seen);
-                        behind = None;
-                        // Before the submit thread's mark is read (`Work::completed`).
-                        done.completed.fetch_max(reached, Ordering::SeqCst);
-                        while state
-                            .flight
-                            .front()
-                            .is_some_and(|retiree| retiree.value <= reached)
-                        {
-                            retire.extend(state.flight.pop_front());
-                        }
-                        // A round that took work: its time, with the command buffers still in
-                        // flight, for a loss's timing (`Done::loss_timing`).
-                        if retire.len() > ended {
-                            let commands = (retire[ended..].iter())
-                                .filter(|retiree| matches!(retiree.item, Item::Command { .. }))
-                                .count();
-                            state.cbs_in_flight -= commands as u64;
-                            state.last_reached = Some((seen, state.cbs_in_flight));
-                        }
-                    }
-                    Ok(Seen::Behind(read)) => {
-                        // Nothing retires this round: the thread waits for the value again.
-                        behind = Some(read);
-                        core.counters.count(Metric::WaitsBehindCounter);
-                    }
-                    Err(loss) => {
-                        state.lose(&core, None);
-                        newly_lost = Some(loss);
-                    }
-                }
-            }
-            let mut index = 0;
-            while index < state.watched.len() {
-                // Only a count a host wait confirmed is the event's (`EventInner::take_in`); a
-                // count read that none confirmed leaves the event watched, and the round's GPU
-                // wait below blocks on its next pending signal.
-                match state.watched[index].take_in(&mut fire) {
-                    Ok(true) => index += 1,
-                    Ok(false) => {
-                        state.watched.swap_remove(index);
-                    }
-                    // The next round ends the watched events' waits.
-                    Err(loss) => {
-                        state.lose(&core, None);
-                        newly_lost.get_or_insert(loss);
-                        break;
-                    }
-                }
-            }
-        }
-        for event in &fired {
-            event.observe(None, &mut fire);
-        }
-        if newly_lost.is_some() || !retire.is_empty() || !fire.is_empty() {
-            state.waiting = Waiting::Not;
-            drop(state);
-            // A round that fired events or found the device lost wakes held work whatever it
-            // reached (`Work::completed`).
-            let reached = (newly_lost.is_none() && fire.is_empty()).then(|| done.completed());
-            if let Some(loss) = newly_lost {
-                #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-                done.enter(format!("the loss's fault report and work.lose ({loss:?})"));
-                core.work.lose(fault::report(&core, loss));
-            }
-            // `completed` was raised before the submit thread's mark is read (`Work::completed`):
-            // what it holds goes as the completion left room. The round sees no completion until
-            // it ends, so held work waits for its end.
-            #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-            done.enter("work.completed".to_owned());
-            core.work.completed(reached);
-            #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-            done.enter("pool.retired".to_owned());
-            core.pool.retired();
-            // Handlers and listeners run with no lock held.
-            // Each completed command buffer's timestamps are placed on the host clock by the
-            // last pairing, taken again first where the period has passed since it, moved
-            // earlier where it would place an end after the host time the thread saw it complete,
-            // by the round's latest end before any of the round is placed, so the round's keep
-            // the GPU's order; and later where it would place a start or an end before the
-            // command buffer's kernel times allow (`Retiree::earliest_start`).
-            // A device with clock calibration reads both clocks; one without pairs the round's
-            // latest end with that host time, so the round's own command buffers are placed by
-            // it, the device's first included. The round's steps are timed by clock reads around
-            // them (`Round`): two, and a third where it reads a calibration.
-            let seen = seen_at.unwrap_or_else(times::host_time);
-            let read = times::host_time();
-            #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-            done.enter(format!("reading {} retirees' timestamps", retire.len()));
-            let stamps: Vec<Option<(u64, u64)>> =
-                retire.iter().map(|retiree| retiree.stamps(&core)).collect();
-            // Work a wait reported complete that left no timestamps did not run, or its device
-            // cancelled it: the counter tells which, read only here, so a round of one value
-            // whose timestamps are there makes no call for it. On a lost device what the round
-            // took from flight without timestamps was in flight at the loss, and retires once
-            // the device is idle, as the next round's does.
-            let unrun = (retire.iter().zip(&stamps))
-                .any(|(retiree, stamps)| stamps.is_none() && retiree.timed());
-            if let Some(loss) = unrun.then(|| done.lost_by_value(&core)).flatten() {
-                let mut state = done.lock();
-                state.last_reached = last_reached;
-                state.lose(&core, None);
-                drop(state);
-                core.work.lose(fault::report(&core, loss));
-                core.wait_idle();
-                retire = (retire.into_iter().zip(&stamps).enumerate())
-                    .map(
-                        |(at, (retiree, stamps))| match at >= ended && stamps.is_none() {
-                            true => retiree.lost(),
-                            false => retiree,
-                        },
-                    )
-                    .collect();
-            }
-            let stamped = times::host_time();
-            let mut calibrated = stamped;
-            if stamps.iter().any(Option::is_some)
-                && calibration.is_none_or(|last| last.due(stamped))
-            {
-                let taken = match core.calibrated {
-                    Some(_) => {
-                        #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-                        done.enter("reading the GPU clock's calibration".to_owned());
-                        let read = Calibration::read(&core);
-                        calibrated = times::host_time();
-                        read
-                    }
-                    None => {
-                        let ends = stamps.iter().flatten().map(|s| s.1);
-                        Calibration::seen(&core, ends, seen, stamped)
-                    }
-                };
-                calibration = taken.or(calibration);
-            }
-            // One command buffer alone is bounded as it is placed.
-            if let (Some(calibration), true) = (&mut calibration, stamps.len() > 1) {
-                let ends = stamps.iter().flatten().map(|&(_, end)| end);
-                calibration.bound(&core.ticks, ends, seen);
-            }
-            let round = Round::at(seen, read, stamped, calibrated);
-            let mut recycles = Vec::with_capacity(retire.len());
-            for (retiree, stamps) in retire.into_iter().zip(stamps) {
-                #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-                if let Some((start, end)) = stamps {
-                    lock(&core.stamped).push(times::Stamped { start, end });
-                }
-                if let Some((start, end)) = stamps {
-                    // Retirees come in submission order: the first of a held group's command
-                    // buffers with both timestamps starts the GPU's time behind it, from the
-                    // latest end before it where the start is the later.
-                    if let Some(group) = retiree.held.filter(|&group| group != gapped) {
-                        gapped = group;
-                        if let Some(last) = last_end {
-                            core.counters.held_start_gap(core.ticks.span(last, start));
-                        }
-                    }
-                    if last_end.is_none_or(|last| core.ticks.span(last, end) > 0) {
-                        last_end = Some(end);
-                    }
-                }
-                let gpu_run = stamps.map(|(start, end)| core.ticks.span(start, end));
-                let times = (stamps.zip(gpu_run)).zip(calibration.as_mut()).map(
-                    |((stamps, run), calibration)| {
-                        let within = (retiree.earliest_start(run), seen);
-                        calibration.place(&core.ticks, stamps, within)
-                    },
-                );
-                let early = retiree.value < retiree.last;
-                if !early {
-                    for (queue, run) in deferred.drain(..) {
-                        queue.ran(run);
-                    }
-                } else if let (Item::Command { cb, .. }, Some(run)) = (&retiree.item, gpu_run) {
-                    deferred.push((cb.queue.clone(), run));
-                }
-                let completion = Completion {
-                    gpu_times: times,
-                    gpu_run,
-                    round: &round,
-                    spans: &spans,
-                    expects: !early,
-                };
-                recycles.push(retiree.retire(&core, completion));
-                // A command buffer's GPU span joins those the later ones' spans lie under.
-                if let Some(span) = times {
-                    spans.push(span);
-                }
-            }
-            // The GPU's writes before the signals the listeners see are the host's first: the
-            // Shared memory the command buffers in flight may write is settled
-            // (`crate::coherence`).
-            if let Some(coherence) = &core.coherence {
-                if !fire.is_empty() {
-                    coherence.signal_seen(&core);
-                }
-            }
-            for (listener, value) in fire {
-                #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-                done.enter(format!("a listener of the value {value}"));
-                listener(value);
-            }
-            #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-            done.enter("dropping the round's fired events".to_owned());
-            drop(fired);
-            // What the round's uploads and copy-ins used goes back once its handlers and listeners
-            // returned, so none of them waited for it: their command pools reset.
-            #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-            done.enter(format!("recycling {} retirees", recycles.len()));
-            for recycle in recycles {
-                recycle.run(&core);
-            }
-            #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-            done.enter("taking the completion side's lock at the round's end".to_owned());
-            state = done.lock();
+    let _over = Over(done);
+    lock(&done.rounds).calibration = Calibration::read(&core);
+    let (watched, fired) = loop {
+        let mut rounds = lock(&done.rounds);
+        let Some(mut state) = round(&core, &mut rounds) else {
             continue;
-        }
-        drop(fired);
-        if state.stop && state.flight.is_empty() {
-            break;
-        }
-        if state.lost || (state.flight.is_empty() && state.watched.is_empty()) {
-            state.waiting = Waiting::Host;
-            state = done
-                .changed
-                .wait(state)
-                .unwrap_or_else(PoisonError::into_inner);
-            state.waiting = Waiting::Not;
-            continue;
-        }
-        let mut semaphores = Vec::new();
-        let mut values = Vec::new();
-        let target = (state.flight.front()).map(|retiree| retiree.value.max(behind.unwrap_or(0)));
-        if let Some(value) = target {
-            semaphores.push(done.progress);
-            values.push(value);
-        }
-        for event in &state.watched {
-            if let Some(count) = event.next_pending() {
-                semaphores.push(event.semaphore);
-                values.push(count);
-            }
-        }
-        semaphores.push(done.wake);
-        values.push(state.woken + 1);
-        state.waiting = Waiting::Gpu {
-            progress: target.is_some(),
         };
+        drop(rounds);
+        if state.stop && state.flight.is_empty() {
+            break (
+                std::mem::take(&mut state.watched),
+                std::mem::take(&mut state.fire),
+            );
+        }
+        let front = match state.lost {
+            // What is in flight at a loss is a round's, never the GPU's to end.
+            true => None,
+            false => state.flight.front(),
+        };
+        let Some(front) = front.map(|retiree| retiree.value) else {
+            state.waiting = Waiting::Host;
+            state = (done.changed.wait(state)).unwrap_or_else(PoisonError::into_inner);
+            state.waiting = Waiting::Not;
+            continue;
+        };
+        let value = front.max(state.behind.unwrap_or(0));
+        state.waiting = Waiting::Gpu;
         #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-        state.waits_for.clone_from(&values);
+        {
+            state.waits_for = value;
+        }
         drop(state);
-        let wait = vk::SemaphoreWaitInfo::default()
-            .flags(vk::SemaphoreWaitFlags::ANY)
-            .semaphores(&semaphores)
-            .values(&values);
         // The wait's start, which a loss at it names: how long the failing wait was in the driver
         // (`LossTiming::call_nanos`), a read at the loss alone giving its end.
         let began = times::host_time();
-        // SAFETY: every semaphore is a timeline semaphore of the device, live while the state
-        // holds its event or the core lives.
-        let result = unsafe { device.wait_semaphores(&wait, u64::MAX) };
-        // For the device tests: the wait fails as out of host memory once the driver's call
-        // returned (`Core::fail_gpu_waits`).
-        #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-        let result =
-            match (core.fail_gpu_waits).try_update(Ordering::Relaxed, Ordering::Relaxed, |left| {
-                left.checked_sub(1)
-            }) {
-                Ok(_) => Err(vk::Result::ERROR_OUT_OF_HOST_MEMORY),
-                Err(_) => result,
-            };
+        let result = done.wait_gpu(&core, value);
         #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
         core.counters.event_read(crate::counters::event_step::WAKE);
-        state = done.lock();
+        let mut state = done.lock();
         state.waiting = Waiting::Not;
-        // The round reads every change, an owed wake's among them.
-        state.owed = false;
-        match result {
-            Err(vk::Result::TIMEOUT) | Ok(()) => {}
-            Err(result) => {
-                let nanos = times::host_time().saturating_sub(began);
-                let met_free = None;
-                state.lose(&core, Some(Timed { nanos, met_free }));
-                drop(state);
-                core.work.lose(fault::report(
-                    &core,
-                    DeviceLoss::of("vkWaitSemaphores")(result),
-                ));
-                state = done.lock();
+        if let Err(result) = result {
+            let nanos = times::host_time().saturating_sub(began);
+            let met_free = None;
+            state.lose(&core, Some(Timed { nanos, met_free }));
+            drop(state);
+            core.work.lose(fault::report(
+                &core,
+                DeviceLoss::of("vkWaitSemaphores")(result),
+            ));
+        }
+    };
+    // Outside the lock: the last handle of an event's device may go with it.
+    drop((watched, fired));
+}
+
+/// The host thread, until the completion thread ends: the rounds asked for while that thread waits
+/// on the GPU ([`Done::wake`]). Once it no longer waits there, it reads every change itself.
+pub(crate) fn run_host(core: Arc<Core>) {
+    let done = &core.done;
+    loop {
+        let mut state = done.lock();
+        while !state.asked && !state.over {
+            state = (done.asked.wait(state)).unwrap_or_else(PoisonError::into_inner);
+        }
+        if state.over {
+            return;
+        }
+        state.asked = false;
+        drop(state);
+        let mut rounds = lock(&done.rounds);
+        while done.waits_on_gpu() && round(&core, &mut rounds).is_none() {}
+    }
+}
+
+/// A round: retires what the GPU completed, ends what a loss ends, and runs the handlers and
+/// listeners due, with no lock held but `rounds`. Answers None where it did any of that, as more
+/// may have come since, else the state it read, still locked, so no change comes between it and a
+/// wait of its caller's.
+fn round<'a>(core: &'a Arc<Core>, rounds: &mut Rounds) -> Option<MutexGuard<'a, DoneState>> {
+    let done = &core.done;
+    let Rounds {
+        calibration,
+        last_end,
+        gapped,
+        deferred,
+        spans,
+    } = rounds;
+    let mut state = done.lock();
+    let mut retire = std::mem::take(&mut state.ended);
+    // Those from here on retire from what was in flight.
+    let ended = retire.len();
+    // The last completion seen before this round's.
+    let last_reached = state.last_reached;
+    let fired = std::mem::take(&mut state.fire);
+    let mut fire: Vec<(Listener, u64)> = Vec::new();
+    let mut newly_lost = None;
+    // The host time the thread saw this round's completions, which no GPU time of theirs
+    // passes (`Calibration::place`).
+    let mut seen_at = None;
+    if state.lost {
+        // The signals pending never come: the host waits for them end first.
+        for event in state.watched.drain(..) {
+            event.lose();
+        }
+        if let Some(last) = state.flight.back().map(|retiree| retiree.value) {
+            // Nothing is pending once the device is idle, which a lost device reaches at once:
+            // what was in flight before the idle wait no longer uses what it held, a lost
+            // device's wait answering as its success does for that. Its values are marked
+            // completed before it retires, as the GPU's are, so what waits for them goes
+            // (`memory::Wait`). One submitted during the wait stays in flight for the next
+            // round's own idle wait.
+            drop(state);
+            #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+            done.enter("the lost device's idle wait (vkDeviceWaitIdle)".to_owned());
+            core.wait_idle();
+            state = done.lock();
+            done.completed.fetch_max(last, Ordering::SeqCst);
+            let idle = state
+                .flight
+                .partition_point(|retiree| retiree.value <= last);
+            let commands = (state.flight.range(..idle))
+                .filter(|retiree| matches!(retiree.item, Item::Command { .. }))
+                .count();
+            state.cbs_in_flight -= commands as u64;
+            retire.extend(state.flight.drain(..idle).map(Retiree::lost));
+        }
+    } else {
+        if let (Some(front), Some(back)) = (state.flight.front(), state.flight.back()) {
+            // A retirement tells the guest its command buffer completed and lets it read
+            // what the GPU wrote, which Vulkan orders after the signal only through a host
+            // wait on it ("signal operations happening before host operations that wait on
+            // them"); the counter read states no such order. So nothing retires until a wait
+            // on its value, with a timeout of 0, says it is reached. With one value pending,
+            // that wait is the one call; with more, the counter read finds the highest value
+            // reached and the wait confirms it. A value above every submission's is a lost
+            // device's (`Done::read`): with an event watched, whose value has no timestamps to
+            // tell work that never ran, the counter is read whatever is in flight.
+            let (front, back) = (front.value, back.value);
+            let seen = match front == back && state.watched.is_empty() {
+                true => reached_by_wait(core, front).map(|by| match by {
+                    true => (done.confirm(front), None),
+                    false => (0, None),
+                }),
+                false => done.read(core).and_then(|read| match read >= front {
+                    true => reached_by_wait(core, read).map(|by| match by {
+                        true => (done.confirm(read), None),
+                        // Behind its counter: what an earlier wait confirmed stands.
+                        false => (done.confirmed(), Some(read)),
+                    }),
+                    false => Ok((read, None)),
+                }),
+            };
+            match seen {
+                Ok((reached, behind)) => {
+                    let seen = times::host_time();
+                    seen_at = Some(seen);
+                    state.behind = behind;
+                    if behind.is_some() {
+                        core.counters.count(Metric::WaitsBehindCounter);
+                    }
+                    // Before the submit thread's mark is read (`Work::completed`).
+                    done.completed.fetch_max(reached, Ordering::SeqCst);
+                    while (state.flight.front()).is_some_and(|retiree| retiree.value <= reached) {
+                        retire.extend(state.flight.pop_front());
+                    }
+                    // The signals of what the submit thread has not yet handed over are a later
+                    // round's, behind its command buffers' handlers.
+                    state.seen = state.seen.max(reached.min(back));
+                    // A round that took work: its time, with the command buffers still in
+                    // flight, for a loss's timing (`Done::loss_timing`).
+                    if retire.len() > ended {
+                        let commands = (retire[ended..].iter())
+                            .filter(|retiree| matches!(retiree.item, Item::Command { .. }))
+                            .count();
+                        state.cbs_in_flight -= commands as u64;
+                        state.last_reached = Some((seen, state.cbs_in_flight));
+                    }
+                }
+                Err(loss) => {
+                    state.lose(core, None);
+                    newly_lost = Some(loss);
+                }
             }
         }
+        let DoneState { watched, seen, .. } = &mut *state;
+        watched.retain(|event| event.observe(*seen, &mut fire));
     }
-    let watched = std::mem::take(&mut state.watched);
-    let fired = std::mem::take(&mut state.fire);
-    drop(state);
-    drop((watched, fired));
+    for event in &fired {
+        event.observe(state.seen, &mut fire);
+    }
+    if newly_lost.is_some() || !retire.is_empty() || !fire.is_empty() {
+        drop(state);
+        // A round that fired events or found the device lost wakes held work whatever it
+        // reached (`Work::completed`).
+        let reached = (newly_lost.is_none() && fire.is_empty()).then(|| done.completed());
+        if let Some(loss) = newly_lost {
+            #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+            done.enter(format!("the loss's fault report and work.lose ({loss:?})"));
+            core.work.lose(fault::report(core, loss));
+        }
+        // `completed` was raised before the submit thread's mark is read (`Work::completed`):
+        // what it holds goes as the completion left room. The round sees no completion until
+        // it ends, so held work waits for its end.
+        #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+        done.enter("work.completed".to_owned());
+        core.work.completed(reached);
+        #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+        done.enter("pool.retired".to_owned());
+        core.pool.retired();
+        // Handlers and listeners run with no lock held.
+        // Each completed command buffer's timestamps are placed on the host clock by the
+        // last pairing, taken again first where the period has passed since it, moved
+        // earlier where it would place an end after the host time the thread saw it complete,
+        // by the round's latest end before any of the round is placed, so the round's keep
+        // the GPU's order; and later where it would place a start or an end before the
+        // command buffer's kernel times allow (`Retiree::earliest_start`).
+        // A device with clock calibration reads both clocks; one without pairs the round's
+        // latest end with that host time, so the round's own command buffers are placed by
+        // it, the device's first included. The round's steps are timed by clock reads around
+        // them (`Round`): two, and a third where it reads a calibration.
+        let seen = seen_at.unwrap_or_else(times::host_time);
+        let read = times::host_time();
+        #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+        done.enter(format!("reading {} retirees' timestamps", retire.len()));
+        let stamps: Vec<Option<(u64, u64)>> =
+            retire.iter().map(|retiree| retiree.stamps(core)).collect();
+        // Work a wait reported complete that left no timestamps did not run, or its device
+        // cancelled it: the counter tells which, read only here, so a round of one value
+        // whose timestamps are there makes no call for it. On a lost device what the round
+        // took from flight without timestamps was in flight at the loss, and retires once
+        // the device is idle, as the next round's does.
+        let unrun = (retire.iter().zip(&stamps))
+            .any(|(retiree, stamps)| stamps.is_none() && retiree.timed());
+        if let Some(loss) = unrun.then(|| done.lost_by_value(core)).flatten() {
+            let mut state = done.lock();
+            state.last_reached = last_reached;
+            state.lose(core, None);
+            drop(state);
+            core.work.lose(fault::report(core, loss));
+            core.wait_idle();
+            retire = (retire.into_iter().zip(&stamps).enumerate())
+                .map(
+                    |(at, (retiree, stamps))| match at >= ended && stamps.is_none() {
+                        true => retiree.lost(),
+                        false => retiree,
+                    },
+                )
+                .collect();
+        }
+        let stamped = times::host_time();
+        let mut calibrated = stamped;
+        if stamps.iter().any(Option::is_some) && calibration.is_none_or(|last| last.due(stamped)) {
+            let taken = match core.calibrated {
+                Some(_) => {
+                    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+                    done.enter("reading the GPU clock's calibration".to_owned());
+                    let read = Calibration::read(core);
+                    calibrated = times::host_time();
+                    read
+                }
+                None => {
+                    let ends = stamps.iter().flatten().map(|s| s.1);
+                    Calibration::seen(core, ends, seen, stamped)
+                }
+            };
+            *calibration = taken.or(*calibration);
+        }
+        // One command buffer alone is bounded as it is placed.
+        if let (Some(calibration), true) = (calibration.as_mut(), stamps.len() > 1) {
+            let ends = stamps.iter().flatten().map(|&(_, end)| end);
+            calibration.bound(&core.ticks, ends, seen);
+        }
+        let round = Round::at(seen, read, stamped, calibrated);
+        let mut recycles = Vec::with_capacity(retire.len());
+        for (retiree, stamps) in retire.into_iter().zip(stamps) {
+            #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+            if let Some((start, end)) = stamps {
+                lock(&core.stamped).push(times::Stamped { start, end });
+            }
+            if let Some((start, end)) = stamps {
+                // Retirees come in submission order: the first of a held group's command
+                // buffers with both timestamps starts the GPU's time behind it, from the
+                // latest end before it where the start is the later.
+                if let Some(group) = retiree.held.filter(|&group| group != *gapped) {
+                    *gapped = group;
+                    if let Some(last) = *last_end {
+                        core.counters.held_start_gap(core.ticks.span(last, start));
+                    }
+                }
+                if last_end.is_none_or(|last| core.ticks.span(last, end) > 0) {
+                    *last_end = Some(end);
+                }
+            }
+            let gpu_run = stamps.map(|(start, end)| core.ticks.span(start, end));
+            let times = (stamps.zip(gpu_run)).zip(calibration.as_mut()).map(
+                |((stamps, run), calibration)| {
+                    let within = (retiree.earliest_start(run), seen);
+                    calibration.place(&core.ticks, stamps, within)
+                },
+            );
+            let early = retiree.value < retiree.last;
+            if !early {
+                for (queue, run) in deferred.drain(..) {
+                    queue.ran(run);
+                }
+            } else if let (Item::Command { cb, .. }, Some(run)) = (&retiree.item, gpu_run) {
+                deferred.push((cb.queue.clone(), run));
+            }
+            let completion = Completion {
+                gpu_times: times,
+                gpu_run,
+                round: &round,
+                spans,
+                expects: !early,
+            };
+            recycles.push(retiree.retire(core, completion));
+            // A command buffer's GPU span joins those the later ones' spans lie under.
+            if let Some(span) = times {
+                spans.push(span);
+            }
+        }
+        // The GPU's writes before the signals the listeners see are the host's first: the
+        // Shared memory the command buffers in flight may write is settled
+        // (`crate::coherence`).
+        if let Some(coherence) = &core.coherence {
+            if !fire.is_empty() {
+                coherence.signal_seen(core);
+            }
+        }
+        for (listener, value) in fire {
+            #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+            done.enter(format!("a listener of the value {value}"));
+            listener(value);
+        }
+        #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+        done.enter("dropping the round's fired events".to_owned());
+        drop(fired);
+        // What the round's uploads and copy-ins used goes back once its handlers and listeners
+        // returned, so none of them waited for it: their command pools reset.
+        #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+        done.enter(format!("recycling {} retirees", recycles.len()));
+        for recycle in recycles {
+            recycle.run(core);
+        }
+        return None;
+    }
+    drop(fired);
+    Some(state)
 }
 
 fn nanos(duration: Duration) -> u64 {

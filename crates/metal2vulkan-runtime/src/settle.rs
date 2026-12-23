@@ -250,8 +250,8 @@ impl Own {
         // SAFETY: the device is live.
         let pool = unsafe { device.create_command_pool(&info, None) }
             .map_err(Error::vulkan("vkCreateCommandPool"))?;
-        let made =
-            record(device, pool).and_then(|command| Ok((command, crate::event::timeline(device)?)));
+        let made = record(device, pool)
+            .and_then(|command| Ok((command, crate::complete::timeline(device)?)));
         match made {
             Ok((command, timeline)) => Ok(Own {
                 pool,
