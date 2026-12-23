@@ -24,6 +24,8 @@ A full rewrite: nothing of 0.1.0's API or command line remains.
   With that ordering, 32-bit float targets (`R32Float`, `RG32Float`, `RGBA32Float`) that lack
   native blending accept supported float blend equations in the fragment shader through their
   own input attachments.
+  On affected Qualcomm drivers, single-sample passes keep colour input attachments in
+  use through a second subpass so that reads under small scissors see earlier writes.
   Without the attachment feedback loop, a fragment function can read an `RGB10A8_2P_XR10`
   colour and its alpha where the subpass takes both planes as inputs below index 4.
   With the loop, a fragment function reads both of a surface's planes as its own attachment.

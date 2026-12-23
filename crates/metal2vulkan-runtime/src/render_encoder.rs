@@ -1829,7 +1829,7 @@ fn begin(
     }
     // Without the loop, the pass renders through render pass objects (`crate::render_pass`).
     if !core.feedback_loop {
-        pass.objects = Some(crate::render_pass::begun(core, pass)?);
+        pass.objects = Some(crate::render_pass::begun(core, pass, visibility.is_none())?);
     }
     // The attachments, and where the pass resolves the resolve textures, which the pass writes:
     // a pass that resolves nothing walks no resolve.
@@ -3814,10 +3814,8 @@ impl RenderCommandEncoder {
         Ok(())
     }
 
-    /// Whether the pass renders through a render pass object of the own inputs form
-    /// (`crate::render_pass::Begun::inputs`), on a device without the feedback loop: its draws
-    /// take their contents' `VkPipeline`s of that form and read its colours in place. False on a
-    /// device with the loop, which renders dynamically, and for a pass of the no inputs form.
+    /// Whether the pass can read a colour in place through an input attachment,
+    /// including where the first such read changes the rendering's form.
     fn own_inputs(&self) -> bool {
         (self.pass.objects.as_ref()).is_some_and(|objects| objects.inputs())
     }
@@ -4048,6 +4046,30 @@ impl RenderCommandEncoder {
         }
     }
 
+    /// Changes to the own inputs form once, before the first draw that needs it. Where
+    /// rendering has already begun, store and load across a global barrier. No attachment
+    /// changes layout. Make the new objects first so a failure leaves the old ones usable.
+    fn use_inputs(&mut self) -> Result<(), Error> {
+        let objects = crate::render_pass::begun(&self.core, &self.pass, false)?;
+        if self.begun {
+            objects.resume(&self.core)?;
+        }
+        self.building().keep_render_pass(objects.held());
+        if !self.begun {
+            self.pass.objects = Some(objects);
+            return Ok(());
+        }
+        self.interrupt(false, |building, _, pass| {
+            let command = building.ordered_command()?;
+            building.barrier(command, Reach::Commands, Metric::OtherBarriers);
+            pass.objects = Some(objects);
+            Ok(())
+        })?;
+        (self.drew, self.owed, self.pixel_owed) = (false, false, false);
+        (self.read_alone, self.sampled_alone, self.cleared) = (0, 0, 0);
+        Ok(())
+    }
+
     /// Ends the rendering, records one global memory barrier and begins the rendering again: the
     /// encoder's draws so far are ordered before its later ones.
     fn ordered(&mut self) -> Result<(), Error> {
@@ -4169,8 +4191,11 @@ impl RenderCommandEncoder {
         // leaves the pass as it was.
         self.pass.set_still(still);
         let (to, ..) = place(&self.pass);
-        let objects = (self.pass.objects.is_some())
-            .then(|| crate::render_pass::begun(&self.core, &self.pass));
+        let objects = self
+            .pass
+            .objects
+            .as_ref()
+            .map(|old| crate::render_pass::begun(&self.core, &self.pass, old.deferred_inputs));
         self.pass.set_still(was);
         let objects = objects.transpose()?;
         if let Some(objects) = &objects {
@@ -5504,11 +5529,23 @@ impl RenderCommandEncoder {
                 .texture(slot)
                 .is_some_and(|t| t.held_as_words())
         });
+        // Both pipelines of a draw recorded with its words twin take the same form.
+        // An execution takes the same form here and in `execution_part`, where its
+        // commands' reads are not known. A direct draw knows what it reads in place.
+        let deferred = self
+            .pass
+            .objects
+            .as_ref()
+            .is_some_and(|p| p.deferred_inputs);
+        let own_inputs = self.own_inputs()
+            && (!deferred
+                || executes
+                || compiled.needs_inputs()
+                || reads.as_ref().is_some_and(|r| r.in_place.reads()));
         // Where only a heap may come to hold a texture buffer held as words, a draw that states its
         // counts, and that is one draw, is recorded with its words twin too, this one, else null.
         let mut twin = vk::Pipeline::null();
         if run == WordsRun::Heap {
-            let own_inputs = self.own_inputs();
             let building = (self.building.as_deref_mut())
                 .expect("an encoder holds its command buffer's recording until it ends");
             building.count(Metric::HeapWordRuns);
@@ -5523,9 +5560,6 @@ impl RenderCommandEncoder {
         if words {
             self.core.counters.ran_twin();
         }
-        // The content's `VkPipeline` of its pass's form (`crate::render_pass`): a pass of the no
-        // inputs form binds no set 3, its pipeline reading every attachment by the copy form.
-        let own_inputs = self.own_inputs();
         let taken = (topology, self.raster, words, own_inputs);
         let building = (self.building.as_deref_mut())
             .expect("an encoder holds its command buffer's recording until it ends");
@@ -5617,6 +5651,9 @@ impl RenderCommandEncoder {
             true => u8::MAX,
             false => compiled.written_colors(),
         };
+        if deferred && own_inputs {
+            self.use_inputs()?;
+        }
         if self.core.heap_ids.any_linked() {
             self.draw_aliases()?;
         }

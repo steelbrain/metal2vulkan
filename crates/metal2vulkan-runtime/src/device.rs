@@ -309,6 +309,9 @@ pub(crate) struct Core {
     /// Whether the own inputs form orders its colour reads in primitive order
     /// ([`floor::Capabilities::raster_order`]).
     pub(crate) raster_order: bool,
+    /// The driver-bug row `floor::DriverBug::InputAttachmentReads` applies. Keep single-sample
+    /// input attachments in use through an empty final subpass.
+    pub(crate) separate_input_stores: bool,
     /// The driver-bug row `floor::DriverBug::RasterOrderWrites` applies to the device's driver
     /// (`floor::Capabilities::driver_bugs`): such a read misses what a pipeline without the order's
     /// flag wrote ([`misses_unflagged`](Self::misses_unflagged)).
@@ -830,6 +833,10 @@ pub struct DeviceOptions {
     /// The Vulkan device and every other answer are the same.
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     pub(crate) without: &'static [&'static std::ffi::CStr],
+    /// For the device tests: exercise the input attachment reads row from device creation,
+    /// so every pipeline and rendering agrees on the number of subpasses.
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    pub(crate) separate_input_stores: bool,
     /// For the device tests: the view of a device that reports its features otherwise, taking
     /// some away. The floor's check decides on them as this leaves them (`floor::check_without`),
     /// so device creation enables none that is taken away, and the translator's description and
@@ -1312,6 +1319,11 @@ impl Device {
                 false => 0,
             },
         );
+        let separate_input_stores = capabilities
+            .driver_bugs
+            .contains(&DriverBug::InputAttachmentReads);
+        #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+        let separate_input_stores = separate_input_stores || options.separate_input_stores;
         let core = Arc::new(Core {
             instance,
             physical: raw,
@@ -1333,6 +1345,7 @@ impl Device {
             tile_image_color_read: capabilities.tile_image_color_read,
             unified_layouts: capabilities.unified_layouts,
             raster_order: capabilities.raster_order,
+            separate_input_stores,
             raster_order_writes: (capabilities.driver_bugs).contains(&DriverBug::RasterOrderWrites),
             render_passes,
             capture_replay: match capabilities.buffer_device_address_capture_replay {

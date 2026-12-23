@@ -1425,11 +1425,9 @@ impl Pass {
     ///
     /// `command` is inside the pass's rendering, which [`begin`](Self::begin) began.
     pub(crate) unsafe fn end(&self, device: &ash::Device, command: vk::CommandBuffer) {
-        match self.objects {
+        match &self.objects {
             // SAFETY: as the caller states.
-            Some(_) => unsafe {
-                device.cmd_end_render_pass2(command, &vk::SubpassEndInfo::default())
-            },
+            Some(objects) => unsafe { objects.end(device, command) },
             // SAFETY: as the caller states.
             None => unsafe { device.cmd_end_rendering(command) },
         }

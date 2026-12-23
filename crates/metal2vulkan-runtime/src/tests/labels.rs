@@ -1087,6 +1087,7 @@ labels! {
     SamplingUnwrittenBlocks = "sampling_unwritten_blocks",
     ScheduledQuiesce = "scheduled_quiesce",
     ScheduledRefusals = "scheduled_refusals",
+    ScissoredInput = "scissored_input",
     SecondQuiesce = "second_quiesce",
     SeededBeforeTheBody = "seeded_before_the_body",
     SegmentEncodeChild = "segment_encode_child",

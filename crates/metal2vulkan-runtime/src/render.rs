@@ -3046,6 +3046,11 @@ impl RenderCompiled {
         self.fixed.discard
     }
 
+    /// An ordered blend or an alpha plane needs the pass's input attachments.
+    pub(crate) fn needs_inputs(&self) -> bool {
+        self.pass.is_some() && self.bare.is_none()
+    }
+
     /// Bit `c` for each Metal colour `c` a draw of the content writes (`Fixed::written`).
     pub(crate) fn written_colors(&self) -> u8 {
         self.fixed.written
@@ -3090,7 +3095,7 @@ impl RenderCompiled {
         };
         // A pass with no input attachments cannot run a shader reading the alpha plane
         // through one. Both direct and indirect draws select their pipeline here.
-        if !inputs && self.pass.is_some() && self.bare.is_none() {
+        if !inputs && self.needs_inputs() {
             return Err(Error::Unsupported(Gap::Draw {
                 kind: crate::DrawKind::FetchedAttachment,
             }));

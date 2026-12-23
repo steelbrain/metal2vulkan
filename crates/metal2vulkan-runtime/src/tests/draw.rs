@@ -4682,9 +4682,10 @@ define internal void @_GLOBAL__sub_I_() section "air.static_init" {
     /// through the view without it. In place, on a device without the loop whose target takes the
     /// input usage, the read is the pass's input attachment and no shadow is made: after the clear
     /// it waits on one by-region barrier inside the subpass (`Metrics::in_pass_barriers` 1), which
-    /// orders the clear's write before it, whether or not a draw of the pass came between, and
-    /// after a load on none. The count is asserted beside the texels, as a device may read the
-    /// clear with no barrier. Through a copy, on a device without the loop whose target takes no
+    /// orders the clear's write before it, and after a load on none. Where a switch to input
+    /// attachments ends the rendering after a plain draw, its global barrier orders the clear.
+    /// Check the count too, as a device may read the clear with no barrier. Through a copy,
+    /// on a device without the loop whose target takes no
     /// input usage, a clear of the image's shadow to the pass's clear colour stands for the copy of
     /// a cleared target, which no copy counts; after a load, or after one draw of the pass, of a
     /// pipeline that reads no texture, the reading draw copies the whole target. Through the
@@ -4787,14 +4788,25 @@ define internal void @_GLOBAL__sub_I_() section "air.static_init" {
                         "{name} {case}: the target's shadow"
                     );
                     let in_pass = after.in_pass_barriers - before.in_pass_barriers;
+                    let switched = device.core().separate_input_stores && drawn;
+                    if in_place {
+                        assert_eq!(
+                            after.rendering_interrupts - before.rendering_interrupts,
+                            u64::from(switched),
+                            "{name} {case}: switches to input attachments after a draw"
+                        );
+                    }
                     assert_eq!(
                         (
                             after.attachment_in_place_reads - before.attachment_in_place_reads,
                             in_pass
                         ),
-                        (u64::from(in_place), u64::from(in_place && clears)),
+                        (
+                            u64::from(in_place),
+                            u64::from(in_place && clears && !switched)
+                        ),
                         "{name} {case}: the draw's read in place, and the barriers inside the \
-                         rendering, one after a clear"
+                         rendering, one after a clear in the same rendering"
                     );
                     println!(
                         "attachment_clear: {name}: {case}: the loop {looped}, in place {in_place}, \

@@ -73,6 +73,22 @@ fn the_own_inputs_form_takes_each_colour_below_four_as_its_own_input() {
 }
 
 #[test]
+fn only_a_single_sample_pass_with_an_input_can_separate_its_stores() {
+    for colors in [&[A][..], &[NONE, B], &[A, B]] {
+        let mut f = form(colors, D, D);
+        assert!(!Shape::of(&f, true).can_separate_stores());
+        f.samples = vk::SampleCountFlags::TYPE_1;
+        let own = Shape::of(&f, true);
+        assert!(own.can_separate_stores());
+        assert!(own.resumed().can_separate_stores());
+        assert!(!Shape::of(&f, false).can_separate_stores());
+    }
+    let mut depth = form(&[], D, D);
+    depth.samples = vk::SampleCountFlags::TYPE_1;
+    assert!(!Shape::of(&depth, true).can_separate_stores());
+}
+
+#[test]
 fn the_no_inputs_form_takes_no_input() {
     let (_, inputs) = Shape::of(&form(&[A, B], D, D), false).references();
     assert!(inputs.is_none());
@@ -540,6 +556,7 @@ mod on_device {
             // memory and a barrier after it end the rendering and begin it again.
             let encoded = |interrupted: bool| {
                 let objects = counters.gauges().render_passes;
+                let stores = crate::render_pass::STORE_SUBPASSES.get();
                 let interrupts = counters.metrics().rendering_interrupts;
                 let command_buffer = queue.command_buffer().expect("a command buffer");
                 let mut encoder = (command_buffer.render_command_encoder(&pass(&target, None)))
@@ -557,6 +574,11 @@ mod on_device {
                 }
                 encoder.end_encoding();
                 let made = counters.gauges().render_passes - objects;
+                assert_eq!(
+                    crate::render_pass::STORE_SUBPASSES.get(),
+                    stores,
+                    "{name}: a pass without input reads keeps one subpass"
+                );
                 run(name, &command_buffer);
                 let want = texels(|_, y| if y < SIDE / 2 { GREEN } else { BLACK });
                 assert_eq!(read(&target, 4), want, "{name}: interrupted {interrupted}");
