@@ -216,14 +216,6 @@ pub struct DeadReport {
     pub funcs: u32,
 }
 
-/// Charge `n` elements of `T` to the ledger.
-fn charge<T>(meter: &mut Meter, ledger: &mut usize, n: usize) -> Result<(), Error> {
-    let bytes = n.saturating_mul(std::mem::size_of::<T>());
-    meter.charge(bytes)?;
-    *ledger = ledger.saturating_add(bytes);
-    Ok(())
-}
-
 /// Where a removable result is defined.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Def {
@@ -318,13 +310,13 @@ fn plan(
 ) -> Result<Dead, Error> {
     // Which functions are pure: read once, one state and at most one stack entry each.
     let nf = m.functions().len();
-    charge::<(bool, [usize; 4])>(meter, ledger, nf)?;
+    meter.hold::<(bool, [usize; 4])>(ledger, nf)?;
     meter.tick(u32::try_from(m.blocks().len()).unwrap_or(u32::MAX))?;
     let pure = pure_functions(m);
     let n = m.values().len();
-    charge::<u32>(meter, ledger, n)?;
+    meter.hold::<u32>(ledger, n)?;
     let mut uses = vec![0u32; n];
-    charge::<Def>(meter, ledger, n)?;
+    meter.hold::<Def>(ledger, n)?;
     let mut defs = vec![Def::None; n];
     let count = |uses: &mut Vec<u32>, v: Value| {
         if let Some(u) = uses.get_mut(v.index()) {
@@ -401,7 +393,7 @@ fn plan(
     }
     // An array type's length is read only where the type stays, which is known last: a length
     // nothing else reads leaves here, and comes back where its type stays (`unread_types`).
-    charge::<bool>(meter, ledger, n)?;
+    meter.hold::<bool>(ledger, n)?;
     let live = defs.iter().map(|d| *d != Def::None).collect();
     let mut sim = Sim {
         m,
@@ -421,7 +413,7 @@ fn plan(
         }
     }
     // The functions no call that stays reaches leave, and so does what only they read.
-    charge::<bool>(meter, ledger, nf)?;
+    meter.hold::<bool>(ledger, nf)?;
     let gone = sim.unreached(meter, ledger)?;
     sim.release(&gone, meter)?;
     let copies = sim.weigh(offers, meter, ledger)?;
@@ -443,18 +435,18 @@ fn plan(
             Def::None => {}
             Def::Inst(at) | Def::Copy { at, .. } => {
                 if !in_gone(at.block) {
-                    charge::<InstAt>(meter, ledger, 1)?;
+                    meter.hold::<InstAt>(ledger, 1)?;
                     insts.push(at);
                 }
             }
             Def::Phi { block, index } => {
                 if !in_gone(block) {
-                    charge::<(BlockId, usize)>(meter, ledger, 1)?;
+                    meter.hold::<(BlockId, usize)>(ledger, 1)?;
                     phis.push((block, index));
                 }
             }
             Def::Const(c) => {
-                charge::<ConstId>(meter, ledger, 1)?;
+                meter.hold::<ConstId>(ledger, 1)?;
                 consts.push(c);
             }
         }
@@ -463,7 +455,7 @@ fn plan(
     let mut funcs = Vec::new();
     for (fi, g) in gone.iter().enumerate() {
         if *g {
-            charge::<FuncId>(meter, ledger, 1)?;
+            meter.hold::<FuncId>(ledger, 1)?;
             funcs.push(FuncId::new(
                 u32::try_from(fi).map_err(|_| invariant("function count"))?,
             ));
@@ -493,7 +485,7 @@ fn unread_types(
 ) -> Result<Vec<TypeId>, Error> {
     let m = sim.m;
     let n = m.types().len();
-    charge::<bool>(meter, ledger, n)?;
+    meter.hold::<bool>(ledger, n)?;
     let mut used = vec![false; n];
     let mut stack: Vec<TypeId> = Vec::new();
     let mut mark = |t: TypeId, stack: &mut Vec<TypeId>| {
@@ -549,14 +541,14 @@ fn unread_types(
             }
         }
     }
-    charge::<TypeId>(meter, ledger, n)?;
+    meter.hold::<TypeId>(ledger, n)?;
     while let Some(t) = stack.pop() {
         meter.tick(1)?;
         match m.types().get(t)? {
             Type::Array { elem, len, .. } => {
                 mark(*elem, &mut stack);
                 mark(m.consts().get(*len)?.ty, &mut stack);
-                charge::<Value>(meter, ledger, 1)?;
+                meter.hold::<Value>(ledger, 1)?;
                 lengths.push(m.const_value(*len)?);
             }
             Type::Vector { elem, .. } | Type::RuntimeArray { elem, .. } => mark(*elem, &mut stack),
@@ -588,7 +580,7 @@ fn unread_types(
     for d in m.decls() {
         if let Decl::Type(t) = d {
             if !used.get(t.index()).copied().unwrap_or(true) {
-                charge::<TypeId>(meter, ledger, 1)?;
+                meter.hold::<TypeId>(ledger, 1)?;
                 out.push(*t);
             }
         }
@@ -769,7 +761,7 @@ impl Sim<'_> {
         let m = self.m;
         let nf = m.functions().len();
         let mut reached = vec![false; nf];
-        charge::<FuncId>(meter, ledger, nf)?;
+        meter.hold::<FuncId>(ledger, nf)?;
         let mut stack = vec![m.entry().func];
         if let Some(r) = reached.get_mut(m.entry().func.index()) {
             *r = true;
@@ -915,7 +907,7 @@ impl Sim<'_> {
         ledger: &mut usize,
     ) -> Result<Vec<(InstAt, Value)>, Error> {
         let mut order: Vec<&Offer> = offers.iter().collect();
-        charge::<&Offer>(meter, ledger, order.len())?;
+        meter.hold::<&Offer>(ledger, order.len())?;
         order.sort_by_key(|o| std::cmp::Reverse(o.group));
         let mut kept: Vec<(Value, InstAt, Value)> = Vec::new();
         // The undo log and the work stack, charged as they grow.
@@ -1014,7 +1006,7 @@ impl Sim<'_> {
                     }
                 }
             } else {
-                charge::<(Value, InstAt, Value)>(meter, ledger, made.len())?;
+                meter.hold::<(Value, InstAt, Value)>(ledger, made.len())?;
                 kept.extend(made);
             }
             let now = self
@@ -1027,12 +1019,12 @@ impl Sim<'_> {
                         .saturating_mul(std::mem::size_of::<Value>()),
                 );
             if now > held {
-                charge::<u8>(meter, ledger, now - held)?;
+                meter.hold::<u8>(ledger, now - held)?;
                 held = now;
             }
             self.log.clear();
         }
-        charge::<(InstAt, Value)>(meter, ledger, kept.len())?;
+        meter.hold::<(InstAt, Value)>(ledger, kept.len())?;
         Ok(kept
             .into_iter()
             .filter(|(from, _, _)| self.live(*from))

@@ -455,8 +455,7 @@ fn plan(
 
 fn charge<T>(n: usize, m: &mut Meter, held: &mut usize) -> Result<(), Error> {
     let bytes = n.saturating_mul(std::mem::size_of::<T>() * 2);
-    m.charge(bytes)?;
-    *held = held.saturating_add(bytes);
+    m.hold::<u8>(held, bytes)?;
     Ok(())
 }
 

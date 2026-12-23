@@ -72,14 +72,7 @@ fn units(n: usize) -> u32 {
     u32::try_from(n).unwrap_or(u32::MAX)
 }
 
-/// Charge `bytes` to the ledger for a table [`hold`] holds until it returns, counted in `ledger`.
-fn charge(meter: &mut Meter, ledger: &mut usize, bytes: usize) -> Result<(), Error> {
-    meter.charge(bytes)?;
-    *ledger = ledger.saturating_add(bytes);
-    Ok(())
-}
-
-/// Return `bytes` that [`charge`] counted in `ledger`, for a table dropped before [`hold`] returns.
+/// Return `bytes` that [`Meter::hold`] counted in `ledger`, for a table dropped before [`hold`] returns.
 fn discharge(meter: &mut Meter, ledger: &mut usize, bytes: usize) {
     meter.release(bytes);
     *ledger = ledger.saturating_sub(bytes);
@@ -438,7 +431,7 @@ fn folds(
         return Ok(out);
     }
     let read = tree_bytes(constructs.len(), std::mem::size_of::<(Value, &[Value])>());
-    charge(meter, ledger, read)?;
+    meter.hold::<u8>(ledger, read)?;
     for node in m.blocks.iter().flat_map(|b| &b.insts) {
         if let (Inst::CompositeExtract { composite, indices }, Some(r)) = (&node.inst, node.result)
         {
@@ -452,8 +445,7 @@ fn folds(
         }
     }
     discharge(meter, ledger, read);
-    charge(
-        meter,
+    meter.hold::<u8>(
         ledger,
         tree_bytes(out.len(), std::mem::size_of::<(Value, Value)>()),
     )?;
@@ -541,26 +533,24 @@ fn exact_halves(
 fn analyse(m: &TypedModule, meter: &mut Meter, ledger: &mut usize) -> Result<Facts, Error> {
     let roots = |len: usize| tree_bytes(len, std::mem::size_of::<Root>());
     let mut places = places(m, meter)?;
-    charge(
-        meter,
+    meter.hold::<u8>(
         ledger,
         tree_bytes(places.len(), std::mem::size_of::<(Value, Root)>()),
     )?;
     let gone = escaped(m, &places);
-    charge(meter, ledger, roots(gone.len()))?;
+    meter.hold::<u8>(ledger, roots(gone.len()))?;
     places.retain(|_, root| !gone.contains(root));
     discharge(meter, ledger, roots(gone.len()));
     let folds = folds(m, meter, ledger)?;
     let n = m.values.len();
-    charge(
-        meter,
+    meter.hold::<u8>(
         ledger,
         m.blocks.len().saturating_mul(std::mem::size_of::<usize>()),
     )?;
     let pos = positions(m);
     // The exact halves with every candidate held, then without each one a store of another value
     // refutes, until none does: each round holds fewer variables, and one table of exact halves.
-    charge(meter, ledger, n.saturating_mul(std::mem::size_of::<bool>()))?;
+    meter.hold::<bool>(ledger, n)?;
     let half = loop {
         let half = exact_halves(m, &places, &folds, &pos, meter)?;
         let mut refuted = BTreeSet::new();
@@ -574,15 +564,15 @@ fn analyse(m: &TypedModule, meter: &mut Meter, ledger: &mut usize) -> Result<Fac
         if refuted.is_empty() {
             break half;
         }
-        charge(meter, ledger, roots(refuted.len()))?;
+        meter.hold::<u8>(ledger, roots(refuted.len()))?;
         places.retain(|_, root| !refuted.contains(root));
         discharge(meter, ledger, roots(refuted.len()));
     };
     // Each value's uses that read the `f32`: not a narrowing's, nor one that reads its twin.
     let counts = n.saturating_mul(std::mem::size_of::<u32>());
-    charge(meter, ledger, counts)?;
+    meter.hold::<u8>(ledger, counts)?;
     let mut wide = vec![0u32; n];
-    charge(meter, ledger, counts)?;
+    meter.hold::<u8>(ledger, counts)?;
     let mut narrows = vec![0u32; n];
     for block in &m.blocks {
         meter.tick(units(block.insts.len()))?;
@@ -619,7 +609,7 @@ fn analyse(m: &TypedModule, meter: &mut Meter, ledger: &mut usize) -> Result<Fac
         block.term.for_each_value(|v| bump(&mut wide, v));
     }
     // The operations computed in `float` of exact halves, every use a narrowing.
-    charge(meter, ledger, n.saturating_mul(std::mem::size_of::<bool>()))?;
+    meter.hold::<bool>(ledger, n)?;
     let mut rounded = vec![false; n];
     for node in m.blocks.iter().flat_map(|b| &b.insts) {
         let Some(r) = node.result.filter(|r| is_f32(m, *r)) else {
@@ -637,7 +627,7 @@ fn analyse(m: &TypedModule, meter: &mut Meter, ledger: &mut usize) -> Result<Fac
         .any(|(n, (h, r))| *n > 0 && (*h || *r));
     discharge(meter, ledger, counts);
     let held: BTreeSet<Root> = places.values().copied().collect();
-    charge(meter, ledger, roots(held.len()))?;
+    meter.hold::<u8>(ledger, roots(held.len()))?;
     Ok(Facts {
         half,
         rounded,
@@ -1043,7 +1033,7 @@ fn rewrite(
         .iter()
         .flat_map(|f| f.blocks.iter().copied())
         .collect();
-    charge(meter, ledger, vec_bytes(&order))?;
+    meter.hold::<u8>(ledger, vec_bytes(&order))?;
     let mut maps = 0usize;
     for block in order {
         let replaced = m
@@ -1057,7 +1047,7 @@ fn rewrite(
             tw.twin.len().saturating_add(tw.replaced.len()),
             std::mem::size_of::<(Value, Value)>(),
         );
-        charge(meter, ledger, now.saturating_sub(maps))?;
+        meter.hold::<u8>(ledger, now.saturating_sub(maps))?;
         maps = maps.max(now);
         let b = m
             .blocks

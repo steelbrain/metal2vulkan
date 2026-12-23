@@ -5952,6 +5952,7 @@ method	metal2vulkan-air::budget::Meter::bound	pub fn bound(&self, limit: Limit, 
 method	metal2vulkan-air::budget::Meter::cap	pub fn cap(&self, limit: Limit, value: u64) -> Result<(), Error>
 method	metal2vulkan-air::budget::Meter::charge	pub fn charge(&mut self, bytes: usize) -> Result<(), Error>
 method	metal2vulkan-air::budget::Meter::grow	pub fn grow<T>(&mut self, v: &mut Vec<T>, additional: usize) -> Result<(), Error>
+method	metal2vulkan-air::budget::Meter::hold	pub fn hold<T>(&mut self, held: &mut usize, n: usize) -> Result<(), Error>
 method	metal2vulkan-air::budget::Meter::ledger	pub fn ledger(&self) -> u64
 method	metal2vulkan-air::budget::Meter::ledger_peak	pub fn ledger_peak(&self) -> u64
 method	metal2vulkan-air::budget::Meter::measured	pub fn measured<T, E>(&mut self, f: impl FnOnce(&mut Meter) -> Result<T, E>) -> Result<(T, Spent), E>

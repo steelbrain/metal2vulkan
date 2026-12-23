@@ -90,8 +90,7 @@ pub(super) fn expand(
             .map(|(&p, &size)| (p, size))
             .collect();
         let bytes = own.len() * std::mem::size_of::<(u32, u64)>() * 2;
-        m.charge(bytes)?;
-        *held = held.saturating_add(bytes);
+        m.hold::<u8>(held, bytes)?;
         let cx = Cx {
             objects: &own,
             ..cx
@@ -110,8 +109,7 @@ pub(super) fn expand(
             if let InstKind::Load { speculative, .. } = &mut kind {
                 *speculative = true;
                 let bytes = std::mem::size_of::<(InstId, InstKind)>() * 2;
-                m.charge(bytes)?;
-                *held = held.saturating_add(bytes);
+                m.hold::<u8>(held, bytes)?;
                 edit.rewrite.insert(id, kind);
             }
         }
@@ -324,8 +322,7 @@ impl Cx<'_> {
                 for s in steps.into_iter().chain([id]) {
                     if moved.insert(s, entry).is_none() {
                         let bytes = std::mem::size_of::<(InstId, BlockId)>() * 2;
-                        m.charge(bytes)?;
-                        *held = held.saturating_add(bytes);
+                        m.hold::<u8>(held, bytes)?;
                     }
                 }
             }

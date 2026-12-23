@@ -467,13 +467,6 @@ fn block_mut(m: &mut TypedModule, b: BlockId) -> Result<&mut Block, Error> {
         .ok_or_else(|| invariant("block"))
 }
 
-fn charge<T>(meter: &mut Meter, ledger: &mut usize, n: usize) -> Result<(), Error> {
-    let bytes = n.saturating_mul(std::mem::size_of::<T>());
-    meter.charge(bytes)?;
-    *ledger = ledger.saturating_add(bytes);
-    Ok(())
-}
-
 /// The structural key of an instruction: the instruction with its value operands erased, and
 /// its result's type. The spine takes each instruction's once ([`Spine::keys`]).
 fn inst_key(m: &TypedModule, node: &InstNode) -> Result<u64, Error> {
@@ -570,9 +563,9 @@ fn spine(
         .functions
         .get(func.index())
         .ok_or_else(|| invariant("function"))?;
-    charge::<BlockId>(meter, ledger, f.blocks.len())?;
+    meter.hold::<BlockId>(ledger, f.blocks.len())?;
     let layout = f.blocks.clone();
-    charge::<u32>(meter, ledger, m.blocks.len())?;
+    meter.hold::<u32>(ledger, m.blocks.len())?;
     let mut pos = vec![u32::MAX; m.blocks.len()];
     for (i, b) in layout.iter().enumerate() {
         if let Some(p) = pos.get_mut(b.index()) {
@@ -586,7 +579,7 @@ fn spine(
         let insts = &block(m, *b)?.insts;
         most = most.saturating_add(insts.len()).saturating_add(3);
         meter.tick(u32::try_from(insts.len()).unwrap_or(u32::MAX))?;
-        charge::<u64>(meter, ledger, insts.len())?;
+        meter.hold::<u64>(ledger, insts.len())?;
         let mut k = Vec::with_capacity(insts.len());
         for node in insts {
             k.push(if is_copy(node) {
@@ -597,7 +590,7 @@ fn spine(
         }
         keys.push(k.into_boxed_slice());
     }
-    charge::<Item>(meter, ledger, most)?;
+    meter.hold::<Item>(ledger, most)?;
     let mut sp = Spine {
         pos,
         layout,
@@ -610,7 +603,7 @@ fn spine(
     };
     // The sequences to walk: the first block, the layout position the sequence stays below
     // (its construct's merge), and its depth.
-    charge::<bool>(meter, ledger, sp.layout.len())?;
+    meter.hold::<bool>(ledger, sp.layout.len())?;
     let mut begun = vec![false; sp.layout.len()];
     if let Some(x) = begun.first_mut() {
         *x = true;
@@ -689,7 +682,7 @@ fn spine(
                             .for_each_value(|v| all_fixed &= fixed(m, &sp, lo, &inv, v));
                     }
                     if let (Some(r), true) = (node.result, all_fixed) {
-                        charge::<Value>(meter, ledger, 1)?;
+                        meter.hold::<Value>(ledger, 1)?;
                         inv.insert(r);
                     }
                     if copy {
@@ -768,7 +761,7 @@ fn find(
     // function its entry calls (a fragment function's in the routine its entry point calls
     // between reading its inputs and writing its outputs).
     let n = m.functions.len();
-    charge::<bool>(meter, ledger, n)?;
+    meter.hold::<bool>(ledger, n)?;
     let mut reached = vec![false; n];
     let mut stack = vec![m.entry.func];
     let mut funcs = Vec::new();
@@ -828,7 +821,7 @@ fn find_in(
     let sp = spine(m, (func, w), cache, meter, ledger)?;
     let n = sp.items.len();
     // What each value of the function is through its copies.
-    charge::<u32>(meter, ledger, m.values.len())?;
+    meter.hold::<u32>(ledger, m.values.len())?;
     let mut canon: Vec<u32> = (0..m.values.len())
         .map(|i| u32::try_from(i).unwrap_or(u32::MAX))
         .collect();
@@ -848,7 +841,7 @@ fn find_in(
         return Ok(None);
     }
     let key = |i: usize| sp.items.get(i).map(|it| it.key);
-    charge::<u64>(meter, ledger, n + 1)?;
+    meter.hold::<u64>(ledger, n + 1)?;
     let mut pw = Vec::with_capacity(n + 1);
     pw.push(0u64);
     for it in &sp.items {
@@ -1722,7 +1715,7 @@ fn var_uses(
         }
         b.term.for_each_value(|v| note(v, None));
     }
-    charge::<VarUse>(meter, ledger, out.len())?;
+    meter.hold::<VarUse>(ledger, out.len())?;
     Ok(out)
 }
 
@@ -1773,8 +1766,8 @@ fn verify(
     let g = Geometry { k, first, cut, n };
     let fst = |j: usize| g.first.get(j).copied().unwrap_or(usize::MAX);
     let nvalues = m.values.len();
-    charge::<u16>(meter, ledger, nvalues)?;
-    charge::<u32>(meter, ledger, nvalues)?;
+    meter.hold::<u16>(ledger, nvalues)?;
+    meter.hold::<u32>(ledger, nvalues)?;
     let mut cmp = Compare {
         m,
         k,
@@ -1856,7 +1849,7 @@ fn verify(
             let Some(order) = align(m, &mut cmp, (&xs, kx), (&ys, ky), &mut hoists)? else {
                 return Ok(None);
             };
-            charge::<(usize, usize)>(meter, ledger, order.len())?;
+            meter.hold::<(usize, usize)>(ledger, order.len())?;
             for &(xi, yi) in &order {
                 let (Some((_, x)), Some((_, y))) = (xs.get(xi), ys.get(yi)) else {
                     return Err(invariant("aligned instruction"));

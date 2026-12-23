@@ -195,8 +195,7 @@ fn plan(
             *slot = k;
         }
         let entry = 2 * lens.len() * std::mem::size_of::<u64>() + std::mem::size_of::<Array>();
-        m.charge(entry)?;
-        *held = held.saturating_add(entry);
+        m.hold::<u8>(held, entry)?;
         arrays.push(Array {
             inst: i,
             ty: *ty,

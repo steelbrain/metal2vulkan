@@ -1294,8 +1294,7 @@ impl Planner<'_> {
                                 let bytes = elems
                                     .len()
                                     .saturating_mul(2 * std::mem::size_of::<(ConstId, TypeId)>());
-                                m.charge(bytes)?;
-                                held = held.saturating_add(bytes);
+                                m.hold::<u8>(&mut held, bytes)?;
                                 let at = self.parts_at(ty, elems.len())?;
                                 elems
                                     .iter()
@@ -1321,8 +1320,7 @@ impl Planner<'_> {
                         .map(|&p| n.saturating_add(p))
                         .ok_or_else(|| invariant("a constant's part was not walked"))
                 })?;
-                m.charge(entry)?;
-                held = held.saturating_add(entry);
+                m.hold::<u8>(&mut held, entry)?;
                 nodes.insert(key, below);
             }
             nodes

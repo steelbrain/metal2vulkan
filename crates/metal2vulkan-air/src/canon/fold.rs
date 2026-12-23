@@ -803,8 +803,7 @@ impl Folder<'_> {
             };
             let children = v.children();
             let bytes = entry.saturating_mul(children.len().max(1));
-            m.charge(bytes)?;
-            *held = held.saturating_add(bytes);
+            m.hold::<u8>(held, bytes)?;
             stack.extend_from_slice(children);
         }
         Ok(false)

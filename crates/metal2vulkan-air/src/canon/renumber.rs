@@ -132,8 +132,7 @@ pub(super) fn bodies(types: &TypeTable, m: &mut Meter, held: &mut usize) -> Resu
                 out.entry((fields.clone(), *packed))
             {
                 let bytes = body_bytes(fields);
-                m.charge(bytes)?;
-                *held = held.saturating_add(bytes);
+                m.hold::<u8>(held, bytes)?;
                 e.insert(id);
             }
         }

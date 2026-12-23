@@ -151,13 +151,6 @@ fn ends(
     r
 }
 
-/// Charge `bytes` to `meter`, held until [`ends`] returns.
-fn hold(meter: &mut Meter, held: &mut usize, bytes: usize) -> Result<(), Error> {
-    meter.charge(bytes)?;
-    *held = held.saturating_add(bytes);
-    Ok(())
-}
-
 #[cfg(test)]
 mod tests;
 
@@ -234,7 +227,7 @@ fn select(
         .saturating_add(edges.saturating_mul(2 * 4))
         .saturating_add(insts.saturating_mul(std::mem::size_of::<Event>() + 4))
         .saturating_add(marked.len().saturating_mul(MAP_ENTRY + 2 * vec + 1));
-    hold(meter, held, bytes)?;
+    meter.hold::<u8>(held, bytes)?;
 
     // Local block numbers, in layout order.
     let mut local = vec![NONE; m.blocks.len()];
@@ -313,7 +306,7 @@ fn select(
             tick(meter, 1 + p.len())?;
             stack.extend(p.iter().map(|&p| p as usize));
         }
-        hold(meter, held, body.len().saturating_mul(4))?;
+        meter.hold::<u8>(held, body.len().saturating_mul(4))?;
         for x in body {
             if let Some(of) = loops_of.get_mut(x) {
                 of.push(l);

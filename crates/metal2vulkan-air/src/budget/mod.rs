@@ -330,6 +330,15 @@ impl Meter {
         Ok(())
     }
 
+    /// Charge `n` elements of `T`, and count their bytes in `held`, which the caller releases when
+    /// it returns.
+    pub fn hold<T>(&mut self, held: &mut usize, n: usize) -> Result<(), Error> {
+        let bytes = n.saturating_mul(std::mem::size_of::<T>());
+        self.charge(bytes)?;
+        *held = held.saturating_add(bytes);
+        Ok(())
+    }
+
     /// Return `bytes` to the ledger when the container that was charged for them is dropped.
     pub fn release(&mut self, bytes: usize) {
         let bytes = u64::try_from(bytes).unwrap_or(u64::MAX);
