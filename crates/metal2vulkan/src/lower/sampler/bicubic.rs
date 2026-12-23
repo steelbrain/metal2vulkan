@@ -89,7 +89,7 @@ use crate::lower::texture::TexelConv;
 use crate::metal::bicubic::BicubicTexels;
 use crate::metal::sampler::SamplerWord;
 use crate::metal::{SamplerAddressMode, SamplerBorderColor};
-use crate::pipeline::sym::{PushField, SamplerRef};
+use crate::pipeline::sym::PushField;
 use crate::spirv::builder::ops::arith::RemainderSign;
 use crate::spirv::builder::FunctionBuilder;
 use crate::spirv::error::{BResult, BuildError, OperandRule};
@@ -184,13 +184,9 @@ const SMALL_WORDS: u32 = 256;
 /// the level's tests and the selects of the fraction and the four taps.
 const PINNED_WORDS: u32 = 96;
 
-/// The decoded state of sampler `r` when it is a constexpr sampler with Metal's bicubic filter.
-pub(super) fn state(r: SamplerRef) -> Result<Option<SamplerState>, Error> {
-    let SamplerRef::Constexpr(words) = r else {
-        return Ok(None);
-    };
-    let s = super::state_of(words)?;
-    Ok((s.min_filter == Filter::Bicubic || s.mag_filter == Filter::Bicubic).then_some(s))
+/// Whether a constexpr sampler's state has Metal's bicubic filter.
+pub(super) fn filters(s: &SamplerState) -> bool {
+    s.min_filter == Filter::Bicubic || s.mag_filter == Filter::Bicubic
 }
 
 /// The checks every operation through bicubic sampler `s` passes, on a texture of dimension

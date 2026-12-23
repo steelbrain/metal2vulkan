@@ -1,7 +1,7 @@
 //! Selection of the sampling operations: the sampler operand, the level of detail per stage,
 //! operand legality per profile, and the texture's use.
 
-use crate::air::abi::{AddressMode, Coordinates, Filter, MipFilter};
+use crate::air::abi::{AddressMode, Coordinates, Filter, MipFilter, SamplerState};
 use crate::air::intrinsics::{ImageDim, ImageShape, LodMode, TexOp, TexRole, Texture};
 use crate::air::ir::{BinOp, Const, Inst, InstId, InstKind, Value, ValueId};
 use crate::budget::Meter;
@@ -76,10 +76,10 @@ fn bias_reach(
     let max_bias_bits = cx.profile.fields().limits.max_sampler_lod_bias_bits;
     let own = own_bias(sampler)?;
     // A sampler with a bias of its own is a constexpr one, whose state states its anisotropy.
-    let SamplerArg::Static(SamplerRef::Constexpr(words), _) = sampler else {
+    let Some(state) = sampler.state()? else {
         return Err(cx.invariant("a runtime sampler's own bias"));
     };
-    let anisotropic = super::state_of(words)?.max_anisotropy > 1;
+    let anisotropic = state.max_anisotropy > 1;
     let either = BiasReach::Either {
         max_bias_bits,
         sampler_bias_bits: own.to_bits(),
@@ -103,12 +103,7 @@ fn bias_reach(
 /// The bias of `sampler`'s own: a constexpr sampler's `lod_bias`. A runtime sampler, bound or an
 /// argument buffer's, has none (an `MTLSamplerDescriptor` states none).
 fn own_bias(sampler: SamplerArg) -> Result<f32, Error> {
-    Ok(match sampler {
-        SamplerArg::Static(SamplerRef::Constexpr(words), _) => {
-            super::state_of(words)?.lod_bias.to_f32()
-        }
-        SamplerArg::Static(SamplerRef::Slot(_), _) | SamplerArg::Heap(_) => 0.0,
-    })
+    Ok(sampler.state()?.map_or(0.0, |s| s.lod_bias.to_f32()))
 }
 
 /// Whether fragment bias sampled through `sampler` goes to the device's sampler whole: the
@@ -170,6 +165,23 @@ enum SamplerArg {
     Heap(ValueId),
 }
 
+impl SamplerArg {
+    /// A constexpr sampler's state; `None` for a runtime slot's and an argument buffer's, whose
+    /// state the run alone knows.
+    fn state(self) -> Result<Option<SamplerState>, Error> {
+        match self {
+            SamplerArg::Static(SamplerRef::Constexpr(words), _) => super::state_of(words).map(Some),
+            SamplerArg::Static(SamplerRef::Slot(_), _) | SamplerArg::Heap(_) => Ok(None),
+        }
+    }
+
+    /// The state of a constexpr sampler with Metal's bicubic filter. No other sampler has it: a
+    /// `Cubic` descriptor filters as nearest (`docs/RESOURCE-ID.md`).
+    fn bicubic(self) -> Result<Option<SamplerState>, Error> {
+        Ok(self.state()?.filter(super::bicubic::filters))
+    }
+}
+
 /// The sampler a static sampler candidate names: a runtime `[[sampler(n)]]` slot (normalized, or
 /// pixel by its `SamplerCoordinates` specialization) or a constexpr sampler.
 fn sampler_of(cx: &SelectCx<'_>, c: Candidate) -> Result<SamplerArg, Error> {
@@ -209,10 +221,10 @@ pub(crate) fn argument_form(
     c: Candidate,
 ) -> Result<Option<([u64; 2], crate::metal::sampler::SamplerWord)>, Error> {
     let sampler = sampler_of(cx, c)?;
-    let SamplerArg::Static(r @ SamplerRef::Constexpr(words), _) = sampler else {
+    let SamplerArg::Static(SamplerRef::Constexpr(words), _) = sampler else {
         return Err(cx.invariant("a constexpr sampler candidate of another kind"));
     };
-    if own_bias(sampler)? != 0.0 || super::bicubic::state(r)?.is_some() {
+    if own_bias(sampler)? != 0.0 || sampler.bicubic()?.is_some() {
         return Ok(None);
     }
     Ok(Some((words, super::constexpr::word(words)?)))
@@ -238,7 +250,7 @@ fn query_level_measured(cx: &SelectCx<'_>, shape: ImageShape, integer: bool) -> 
     }
 }
 
-/// The level a clamped LOD query outside a fragment function answers through `stat` before the
+/// The level a clamped LOD query outside a fragment function answers through `sampler` before the
 /// texture's last level bounds it: a constexpr sampler's from its state, a runtime slot's by the
 /// word of its pushed resource ID ([`MinLevel::Slot`]). An argument buffer's sampler states its clamp in no table the
 /// function reads, so its query is not implemented.
@@ -246,18 +258,22 @@ fn query_min_level(
     cx: &mut SelectCx<'_>,
     shape: ImageShape,
     integer: bool,
-    stat: Option<(SamplerRef, Coordinates)>,
+    sampler: SamplerArg,
 ) -> Result<MinLevel, Error> {
     query_level_measured(cx, shape, integer)?;
-    match stat {
-        Some((SamplerRef::Constexpr(words), _)) => Ok(MinLevel::Const(
+    match sampler {
+        SamplerArg::Static(SamplerRef::Constexpr(words), _) => Ok(MinLevel::Const(
             super::constexpr::query_min_level(&super::state_of(words)?)?,
         )),
-        Some((SamplerRef::Slot(n), _)) => match cx.families.sampler.slots.contains_key(&n) {
-            true => Ok(MinLevel::Slot(n)),
-            false => Err(cx.invariant("an unplanned sampler slot")),
-        },
-        None => Err(Unsupported::not_implemented(Feature::ImplicitLodOutsideFragment).into()),
+        SamplerArg::Static(SamplerRef::Slot(n), _) => {
+            match cx.families.sampler.slots.contains_key(&n) {
+                true => Ok(MinLevel::Slot(n)),
+                false => Err(cx.invariant("an unplanned sampler slot")),
+            }
+        }
+        SamplerArg::Heap(_) => {
+            Err(Unsupported::not_implemented(Feature::ImplicitLodOutsideFragment).into())
+        }
     }
 }
 
@@ -338,40 +354,62 @@ pub fn select_sampling(
     }
     let (tex_handle, textures) = split(texture);
     let (smp_handle, samplers) = split(sampler);
-    let combinations = textures.len().saturating_mul(samplers.len());
-    let (hoist, queries) = tangled(cx, &ops, combinations)?;
-    let mut arms = Vec::with_capacity(combinations);
-    for tc in &textures {
-        let index = match *tc {
-            Candidate::Texture(index) => Some(index),
-            // The absent texture's arms are absent reads.
-            Candidate::Absent => None,
-            _ => return Err(cx.invariant("a texture operand with a sampler candidate")),
-        };
-        for sc in &samplers {
-            let one = match (index, sc) {
-                (Some(index), sc) if *sc != Candidate::Absent => {
-                    let s = sampler_of(cx, *sc)?;
-                    select_slot(cx, call, index, s, Some(hoist.is_some()))?
-                }
-                // The absent texture, or the absent sampler.
-                _ => AbsentArgument::select(cx, at, inst)?,
-            };
-            let mut lits = Vec::with_capacity(2);
-            if tex_handle.is_some() {
-                lits.push(tc.handle());
-            }
-            if smp_handle.is_some() {
-                lits.push(sc.handle());
-            }
-            arms.push((lits, one));
+    let mut cands = Vec::with_capacity(textures.len().saturating_mul(samplers.len()));
+    for &tc in &textures {
+        for &sc in &samplers {
+            let lits = [
+                tex_handle.map(|_| tc.handle()),
+                smp_handle.map(|_| sc.handle()),
+            ];
+            cands.push((lits.into_iter().flatten().collect(), (tc, sc)));
         }
     }
-    let prelude = prelude(cx, (hoist, queries), &arms, &ops, &samplers)?;
+    let handles = tex_handle.into_iter().chain(smp_handle).collect();
+    switch(
+        cx,
+        call,
+        handles,
+        cands,
+        &samplers,
+        |cx, (tc, sc), hoisted| match (tc, sc) {
+            (Candidate::Absent, _) | (Candidate::Texture(_), Candidate::Absent) => {
+                AbsentArgument::select(cx, at, inst)
+            }
+            (Candidate::Texture(index), sc) => {
+                let s = sampler_of(cx, sc)?;
+                select_slot(cx, call, index, s, Some(hoisted))
+            }
+            _ => Err(cx.invariant("a texture operand with a sampler candidate")),
+        },
+    )
+}
+
+/// Sampling `call` as a switch-at-use on `handles`: an arm for each of `cands`, the handle values
+/// that choose it and what `arm` selects its sampling from, told whether the gradients are hoisted
+/// before the switch. Every other handle value is the null arm, zero. A tangled use is planned by
+/// [`tangled`], and `samplers` are the sampler candidates the prelude's notes read ([`prelude`]).
+fn switch<A>(
+    cx: &mut SelectCx<'_>,
+    call: Call<'_>,
+    handles: Vec<ValueId>,
+    cands: Vec<(Vec<u32>, A)>,
+    samplers: &[Candidate],
+    mut arm: impl FnMut(&mut SelectCx<'_>, A, bool) -> Result<TextureStrategy, Error>,
+) -> Result<TextureStrategy, Error> {
+    let ops = Operands {
+        t: call.t,
+        args: call.args,
+    };
+    let (hoist, queries) = tangled(cx, &ops, cands.len())?;
+    let mut arms = Vec::with_capacity(cands.len());
+    for (lits, cand) in cands {
+        arms.push((lits, arm(cx, cand, hoist.is_some())?));
+    }
+    let prelude = prelude(cx, (hoist, queries), &arms, &ops, samplers)?;
     Ok(TextureStrategy::Switch(Box::new(Switch {
-        handles: tex_handle.into_iter().chain(smp_handle).collect(),
+        handles,
         arms,
-        null: NullArm::Zero(cx.lowered_repr(Value::Inst(at), inst.ty)?),
+        null: NullArm::Zero(cx.lowered_repr(Value::Inst(call.at), call.inst.ty)?),
         prelude,
     })))
 }
@@ -396,7 +434,7 @@ fn select_slot_sampler(
     texture: HandleTarget,
     sampler: ValueId,
 ) -> Result<TextureStrategy, Error> {
-    let Call { at, inst, t, args } = call;
+    let Call { at, inst, .. } = call;
     let sampler = SamplerArg::Heap(sampler);
     let (handle, textures) = match texture {
         HandleTarget::Null => return null_texture(cx, at, inst),
@@ -406,26 +444,19 @@ fn select_slot_sampler(
         HandleTarget::One(_) => return Err(cx.invariant("a texture operand of a sampler")),
         HandleTarget::Switch { handle, cands } => (handle, cands),
     };
-    let ops = Operands { t, args };
-    let (hoist, queries) = tangled(cx, &ops, textures.len())?;
-    let mut arms = Vec::with_capacity(textures.len());
-    for c in &textures {
-        let one = match *c {
-            Candidate::Texture(index) => {
-                select_slot(cx, call, index, sampler, Some(hoist.is_some()))?
-            }
-            Candidate::Absent => AbsentArgument::select(cx, at, inst)?,
-            _ => return Err(cx.invariant("a texture operand with a sampler candidate")),
-        };
-        arms.push((vec![c.handle()], one));
-    }
-    let prelude = prelude(cx, (hoist, queries), &arms, &ops, &[])?;
-    Ok(TextureStrategy::Switch(Box::new(Switch {
-        handles: vec![handle],
-        arms,
-        null: NullArm::Zero(cx.lowered_repr(Value::Inst(at), inst.ty)?),
-        prelude,
-    })))
+    let cands = textures.iter().map(|c| (vec![c.handle()], *c)).collect();
+    switch(
+        cx,
+        call,
+        vec![handle],
+        cands,
+        &[],
+        |cx, c, hoisted| match c {
+            Candidate::Texture(index) => select_slot(cx, call, index, sampler, Some(hoisted)),
+            Candidate::Absent => AbsentArgument::select(cx, at, inst),
+            _ => Err(cx.invariant("a texture operand with a sampler candidate")),
+        },
+    )
 }
 
 /// How sampling call `ops` sits in a switch-at-use of `combinations` arms: the gradients a
@@ -581,29 +612,21 @@ fn select_heap_switch(
     }
     // The switch's arms count their own texel-offset arms.
     cx.families.sampler.offset_arms = counted;
-    let ops = Operands {
-        t: call.t,
-        args: call.args,
-    };
-    let (hoist, queries) = tangled(cx, &ops, cands.len())?;
-    let mut arms = Vec::with_capacity(cands.len());
-    for &c in cands {
-        let one = match c {
-            Candidate::Absent => AbsentArgument::select(cx, call.at, call.inst)?,
+    let of = cands.iter().map(|c| (vec![c.handle()], *c)).collect();
+    switch(
+        cx,
+        call,
+        vec![smp_handle],
+        of,
+        cands,
+        |cx, c, hoisted| match c {
+            Candidate::Absent => AbsentArgument::select(cx, call.at, call.inst),
             c => {
                 let s = sampler_of(cx, c)?;
-                select_heap_arm(cx, call, heap, s, Some(hoist.is_some()))?
+                select_heap_arm(cx, call, heap, s, Some(hoisted))
             }
-        };
-        arms.push((vec![c.handle()], one));
-    }
-    let prelude = prelude(cx, (hoist, queries), &arms, &ops, cands)?;
-    Ok(TextureStrategy::Switch(Box::new(Switch {
-        handles: vec![smp_handle],
-        arms,
-        null: NullArm::Zero(cx.lowered_repr(Value::Inst(call.at), call.inst.ty)?),
-        prelude,
-    })))
+        },
+    )
 }
 
 /// A heap image sampled through one of the constexpr samplers `cands`, chosen by handle
@@ -754,6 +777,11 @@ fn float_class(cx: &SelectCx<'_>, t: &Texture, group: u32) -> Result<bool, Error
             .and_then(|h| h.texel)
             .is_none_or(|c| c == TexelClass::Float),
     })
+}
+
+/// The channel a gather reads: red unless its call names another.
+fn channel(component: Option<crate::air::intrinsics::Component>) -> u32 {
+    component.map_or(0, |c| c as u32)
 }
 
 /// The texel form of a sampling result: `lanes` components of the named texel.
@@ -1220,13 +1248,7 @@ fn select_extended(
             compare: false,
             offset,
         } if !matches!(form, crate::metal::format::ExtendedRange::Planes { .. }) => {
-            use crate::air::intrinsics::Component as C;
-            let component = match component {
-                None | Some(C::X) => 0,
-                Some(C::Y) => 1,
-                Some(C::Z) => 2,
-                Some(C::W) => 3,
-            };
+            let component = channel(component);
             (offset, Some(component), LevelAt::Explicit(None))
         }
         _ => return Err(refused()),
@@ -1268,13 +1290,7 @@ fn select_extended(
     if volume && (shape.array || gather.is_some() || !measured) {
         return Err(refused());
     }
-    // Metal's bicubic filter: a constexpr bicubic sampler's. A runtime sampler's is never one: a
-    // `Cubic` descriptor filters as nearest (`docs/RESOURCE-ID.md`).
-    let cubic = match sampler {
-        SamplerArg::Static(SamplerRef::Slot(_), _) => None,
-        SamplerArg::Static(r, _) => super::bicubic::state(r)?,
-        SamplerArg::Heap(_) => None,
-    };
+    let cubic = sampler.bicubic()?;
     let slot = cx
         .families
         .texture
@@ -1513,11 +1529,6 @@ fn select_one(
     if !sampled {
         return Err(refuse());
     }
-    // The static sampler, when it is one; an argument buffer's has no constexpr state.
-    let stat = match sampler {
-        SamplerArg::Static(r, c) => Some((r, c)),
-        SamplerArg::Heap(_) => None,
-    };
     if let Some(w) = ops.get(TexRole::DepthWord) {
         // The depth word's only observed value is 1; any other is not modelled.
         if cx.entry.module.int(w) != Some(1) {
@@ -1538,13 +1549,8 @@ fn select_one(
     // so it is not tangled. The texture's numeric type (an LOD query has no texel and never
     // fetches).
     let integer = texel(t, 4).is_ok_and(|(_, class)| class != TexelClass::Float);
-    // Metal's bicubic filter: every operation through such a sampler passes its checks. A runtime
-    // sampler is never one (a `Cubic` descriptor filters as nearest).
-    let bicubic = match stat {
-        Some((SamplerRef::Slot(_), _)) => None,
-        Some((r, _)) => super::bicubic::state(r)?,
-        None => None,
-    };
+    // Metal's bicubic filter: every operation through such a sampler passes its checks.
+    let bicubic = sampler.bicubic()?;
     if let Some(b) = &bicubic {
         let sample = matches!(
             t.op,
@@ -1710,12 +1716,7 @@ fn select_one(
             // function hands Metal's own, exactly; through MoltenVK's graphics fixup, the form
             // that fixup hands Metal on the stage's identity.
             let lod = if shape.dim == ImageDim::Cube {
-                let anisotropic = match sampler {
-                    SamplerArg::Static(SamplerRef::Constexpr(words), _) => {
-                        Some(super::state_of(words)?.max_anisotropy > 1)
-                    }
-                    SamplerArg::Static(SamplerRef::Slot(_), _) | SamplerArg::Heap(_) => None,
-                };
+                let anisotropic = sampler.state()?.map(|s| s.max_anisotropy > 1);
                 // Vulkan's rule: the device's own reading of the form handed to it
                 // (`PrecisionNote::CubeGradientFootprint`).
                 let form = match anisotropic {
@@ -1744,13 +1745,7 @@ fn select_one(
             compare,
             offset: has_offset,
         } => {
-            use crate::air::intrinsics::Component as C;
-            let component = match component {
-                None | Some(C::X) => 0,
-                Some(C::Y) => 1,
-                Some(C::Z) => 2,
-                Some(C::W) => 3,
-            };
+            let component = channel(component);
             let dref = compare_ref(cx, &ops, compare)?;
             let off = offset(cx, &ops, has_offset, lanes, false)?;
             let (form, class) = texel(t, 4)?;
@@ -1772,7 +1767,7 @@ fn select_one(
         // answer was measured, and is the query's own level.
         TexOp::CalculateLod { clamped } => {
             let min = if clamped {
-                Some(query_min_level(cx, shape, integer, stat)?)
+                Some(query_min_level(cx, shape, integer, sampler)?)
             } else {
                 query_level_measured(cx, shape, integer)?;
                 None
@@ -1808,12 +1803,7 @@ fn select_one(
         ImageRef::Heap { .. } => cx.inputs.chroma_handles,
     };
     if decodes && plane && !integer && matches!(op, SampleOp::Sample { dref: None, .. }) {
-        let nearest = match sampler {
-            SamplerArg::Static(SamplerRef::Constexpr(words), _) => {
-                super::state_of(words)?.mag_filter != crate::air::abi::Filter::Linear
-            }
-            SamplerArg::Static(SamplerRef::Slot(_), _) | SamplerArg::Heap(_) => false,
-        };
+        let nearest = (sampler.state()?).is_some_and(|s| s.mag_filter != Filter::Linear);
         if !nearest {
             cx.precision.insert(PrecisionNote::BicubicFilterArithmetic);
         }
@@ -1885,14 +1875,9 @@ fn select_one(
         }
         match op {
             SampleOp::Sample { dref: None, .. } => {
-                let nearest = match sampler {
-                    SamplerArg::Static(SamplerRef::Constexpr(words), _) => {
-                        let state = super::state_of(words)?;
-                        let linear = crate::air::abi::Filter::Linear;
-                        state.min_filter != linear && state.mag_filter != linear
-                    }
-                    SamplerArg::Static(SamplerRef::Slot(_), _) | SamplerArg::Heap(_) => false,
-                };
+                let nearest = sampler.state()?.is_some_and(|s| {
+                    s.min_filter != Filter::Linear && s.mag_filter != Filter::Linear
+                });
                 if !nearest {
                     cx.precision.insert(PrecisionNote::PlaneSampleConversion);
                 }
@@ -1934,7 +1919,7 @@ fn select_one(
     // where an offset moves that texel off the edge the clamp sends both to. The note holds where
     // the centre can be the sample's coordinate under a mode that reads texel -1 apart from texel
     // 0 (`centre_denormals`).
-    let when = centre_denormals(pixel, position, stat.map(|(r, _)| r))?;
+    let when = centre_denormals(pixel, position, sampler)?;
     cx.note_when(PrecisionNote::DeviceDenormals, when);
     // So does a centre a dynamic offset moves.
     if matches!(
@@ -2024,12 +2009,8 @@ fn select_one(
     }
     // A `float` texel that may be one texel's is the device's conversion of its codes: not a
     // bicubic sample's, or an LOD query's; nor a depth comparison's, whose result is no texel.
-    let comparison = matches!(
-        op,
-        SampleOp::Sample { dref: Some(_), .. } | SampleOp::Gather { dref: Some(_), .. }
-    );
     if form.is_some_and(|f| f.conv == TexelConv::F32)
-        && !comparison
+        && !compare
         && !matches!(
             op,
             SampleOp::Bicubic(_) | SampleOp::Lod { .. } | SampleOp::QueryLevel { .. }
@@ -2111,7 +2092,7 @@ fn select_one(
         cx.tangled.insert(value);
         cx.derivatives.insert(value);
     }
-    let clamp_reference = clamps_reference(cx, comparison, sampler)?;
+    let clamp_reference = clamps_reference(cx, compare, sampler)?;
     let sampling = Sampling {
         source,
         padded,
@@ -2196,7 +2177,7 @@ fn pixel_note(pixel: Pixel, position: PixelPosition) -> bool {
     }
 }
 
-/// Where a sampling through a sampler of pixel coordinates `pixel` (the static sampler `stat`) at
+/// Where a sampling through a sampler of pixel coordinates `pixel` (`sampler`) at
 /// `position` may hand the device its texel's centre, `floor(x) + 0.5`, whose `floor` reads a
 /// subnormal `x` by the device's float controls (`PrecisionNote::DeviceDenormals`). Metal's
 /// sampler reads a negative subnormal as texel -1, and a `floor` that reads it as a zero makes it
@@ -2213,18 +2194,13 @@ fn pixel_note(pixel: Pixel, position: PixelPosition) -> bool {
 fn centre_denormals(
     pixel: Pixel,
     position: PixelPosition,
-    stat: Option<SamplerRef>,
+    sampler: SamplerArg,
 ) -> Result<bool, Error> {
     Ok(match (pixel, position) {
         (Pixel::Spec(_), PixelPosition::Texel | PixelPosition::TexelBySpec) => true,
         (Pixel::Heap(_), _) => false,
-        (_, PixelPosition::Texel) => match stat {
-            Some(SamplerRef::Constexpr(words)) => {
-                let s = super::state_of(words)?;
-                centre_parts(s.address_s) || centre_parts(s.address_t)
-            }
-            _ => true,
-        },
+        (_, PixelPosition::Texel) => (sampler.state()?)
+            .is_none_or(|s| centre_parts(s.address_s) || centre_parts(s.address_t)),
         _ => false,
     })
 }
@@ -2276,12 +2252,7 @@ fn one_texel(op: &SampleOp, sampler: SamplerArg, cube: bool) -> Result<bool, Err
     Ok(match op {
         SampleOp::Gather { .. } => !cube,
         SampleOp::PixelFetch { .. } => true,
-        SampleOp::Sample { .. } => match sampler {
-            SamplerArg::Static(SamplerRef::Constexpr(words), _) => {
-                super::linear::unfiltered(&super::state_of(words)?)
-            }
-            SamplerArg::Static(SamplerRef::Slot(_), _) | SamplerArg::Heap(_) => true,
-        },
+        SampleOp::Sample { .. } => (sampler.state()?).is_none_or(|s| super::linear::unfiltered(&s)),
         SampleOp::Bicubic(_) | SampleOp::Lod { .. } | SampleOp::QueryLevel { .. } => false,
     })
 }
