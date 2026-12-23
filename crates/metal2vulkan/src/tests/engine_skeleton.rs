@@ -29,7 +29,6 @@ use crate::pipeline::testing::{
     compile, engine_dir, fixtures_dir, link_and_validate, llvm_assemble, metal_assemble, meter,
     profile, zero_relocations, AssembleError, Scratch,
 };
-use crate::spirv::testing::check_words_valid;
 use crate::vk;
 use std::collections::BTreeSet;
 
@@ -431,9 +430,7 @@ fn every_public_fixture_compiles_or_refuses_without_an_internal_error() {
             );
             match r {
                 Ok(a) => {
-                    let (_, words) =
-                        link_and_validate(&a, &p).unwrap_or_else(|e| panic!("{ll:?}: {e}"));
-                    check_words_valid(&words, &a.requirements, &p).expect("valid");
+                    link_and_validate(&a, &p).unwrap_or_else(|e| panic!("{ll:?}: {e}"));
                     ok += 1;
                 }
                 Err(Error::Internal(e)) => {

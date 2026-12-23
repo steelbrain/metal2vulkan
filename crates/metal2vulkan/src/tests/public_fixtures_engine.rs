@@ -7,7 +7,8 @@
 //! and the outcome is recorded:
 //!
 //! - `ok`: compiled, linked, relocated, and passed L3 (requirements within the profile and
-//!   `spirv-val` under the profile's environment; `G-val`);
+//!   `spirv-val` under the profile's environment; `G-val`), and its module takes nothing of
+//!   `VK_KHR_workgroup_memory_explicit_layout` (`engine_workgroup_layout`);
 //! - `Unsupported{feature; needs}`, `NeedsInput{input}`, `InvalidInput{kind}`,
 //!   `LimitExceeded{limit}`: the typed refusal, without its input location.
 //!
@@ -57,6 +58,7 @@ use crate::pipeline::testing::{
     AssembleError,
 };
 use crate::spirv::testing::committed_profiles;
+use crate::tests::engine_workgroup_layout::assert_no_explicit_layout;
 use crate::tests::golden_hashes::parallel;
 
 /// The committed table, relative to the crate root; [`EXPECTED`] is its text.
@@ -124,6 +126,7 @@ pub(super) fn refusal(e: &Error) -> Option<String> {
 fn cell(bitcode: &[u8], fixture: &str, entry: &str, stem: &str, p: &DeviceProfile) -> String {
     match compile(bitcode, entry, p) {
         Ok(a) => {
+            assert_no_explicit_layout(&format!("{fixture} {entry} on {stem}"), &a);
             link_and_validate(&a, p)
                 .unwrap_or_else(|why| panic!("{fixture} {entry} on {stem}: L3 failed: {why}"));
             "ok".to_owned()

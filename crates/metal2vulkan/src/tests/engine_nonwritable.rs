@@ -31,8 +31,8 @@
 //! every other buffer is reached at its device address. The other direction is not checked: a
 //! reported access wider than the module's is legal.
 //!
-//! The sweeps compile every entry point of every committed opaque-pointer fixture on three
-//! profiles each.
+//! One sweep ([`check_part`]) compiles every entry point of every committed opaque-pointer fixture
+//! once on each of its four profiles, and holds each module to the rules its profile is there for.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -40,7 +40,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use crate::device::requirements::VkFeature;
 use crate::device::{Device, DeviceDescription};
-use crate::library::{FunctionStage, Library};
+use crate::library::{CompiledFunction, FunctionStage, Library};
 use crate::metal::format::storage_image_choice;
 use crate::metal::PixelFormat;
 use crate::pipeline::sym::{ResourceKind, ResourceSlot};
@@ -495,40 +495,27 @@ fn assemble(text: &str) -> Result<Vec<u8>, AssembleError> {
     assembled
 }
 
-/// Each entry point of `library` that compiles on `device`, with its final words. A kernel becomes
-/// a compute pipeline, any other stage is linked alone (as `src/tests/golden_hashes.rs` does).
-/// Refusals are skipped: the suites that own those inputs report on them.
-fn compiled(library: &Library, device: &Device) -> Vec<(String, Vec<u32>)> {
-    let budget = Budget::default();
-    let mut out = Vec::new();
-    for (index, info) in (0u32..).zip(library.functions()) {
-        if info.stage == FunctionStage::Visible {
-            continue;
-        }
-        let Ok(function) = library.function_at(index) else {
-            continue;
-        };
-        let function = FunctionDescriptor::new(function);
-        let Ok(compiled) = device.compile_function(&function, &LoweringInputs::new(), &budget)
-        else {
-            continue;
-        };
-        let module = if info.stage == FunctionStage::Kernel {
-            let descriptor = ComputePipelineDescriptor::new(StageSource::Compiled(compiled));
-            device
-                .compile_compute_pipeline(&descriptor, &budget)
-                .ok()
-                .map(|p| p.stage.spirv.to_vec())
-        } else {
-            link_standalone(compiled.artifact(), device.profile())
-                .ok()
-                .map(|(_, words)| words)
-        };
-        if let Some(words) = module {
-            out.push((info.name.to_owned(), words));
-        }
-    }
-    out
+/// Each entry point of `library` that compiles on `device`, by name and stage. Refusals are skipped:
+/// the suites that own those inputs report on them.
+fn compiled(library: &Library, device: &Device) -> Vec<(String, FunctionStage, CompiledFunction)> {
+    (0u32..)
+        .zip(library.functions())
+        .filter(|(_, info)| info.stage != FunctionStage::Visible)
+        .filter_map(|(index, info)| {
+            let function = FunctionDescriptor::new(library.function_at(index).ok()?);
+            let compiled =
+                device.compile_function(&function, &LoweringInputs::new(), &Budget::default());
+            Some((info.name.to_owned(), info.stage, compiled.ok()?))
+        })
+        .collect()
+}
+
+/// The final words of `compiled` as a compute pipeline makes them of a kernel, or `None` where the
+/// pipeline is refused.
+fn kernel_words(compiled: CompiledFunction, device: &Device) -> Option<Vec<u32>> {
+    let descriptor = ComputePipelineDescriptor::new(StageSource::Compiled(compiled));
+    let pipeline = device.compile_compute_pipeline(&descriptor, &Budget::default());
+    Some(pipeline.ok()?.stage.spirv.to_vec())
 }
 
 // ---- Authored inputs ----
@@ -679,81 +666,6 @@ fn a_fragment_function_that_only_reads_compiles_without_the_stores_feature() {
     let _ = authored_module("the read-only fragment function", READ_ONLY, BARE, &[0]);
 }
 
-// ---- The fixture sweep ----
-
-/// The committed opaque-pointer fixtures: the `.ll` files of `validation/fixtures/public` and its
-/// `engine/` directory, without the typed-pointer `.air.ll` ones (`xcrun metal-as`).
-fn fixtures() -> Vec<PathBuf> {
-    let mut paths = Vec::new();
-    for dir in [fixtures_dir(), engine_dir()] {
-        for entry in std::fs::read_dir(&dir).unwrap_or_else(|e| panic!("{}: {e}", dir.display())) {
-            let path = entry.expect("fixture directory entry").path();
-            let name = path.file_name().map(|n| n.to_string_lossy().into_owned());
-            if name.is_some_and(|n| n.ends_with(".ll") && !n.ends_with(".air.ll")) {
-                paths.push(path);
-            }
-        }
-    }
-    paths.sort();
-    paths
-}
-
-/// Every entry point of every committed fixture that compiles, on each profile, keeps both rules.
-#[test]
-fn every_public_fixture_decorates_only_what_it_never_writes() {
-    let devices: Vec<(&str, bool, Device)> = PROFILES
-        .iter()
-        .map(|&(stem, stores)| (stem, stores, device(stem)))
-        .collect();
-    let mut total = Counts::default();
-    let mut modules = 0usize;
-    for path in fixtures() {
-        let label = path
-            .strip_prefix(fixtures_dir())
-            .unwrap_or(&path)
-            .display()
-            .to_string();
-        let bitcode = match llvm_assemble(&path) {
-            Ok(bitcode) => bitcode,
-            Err(AssembleError::Missing(why)) => {
-                eprintln!("SKIPPED: {why}");
-                return;
-            }
-            Err(AssembleError::Rejected(why)) => {
-                eprintln!("{label}: this llvm-as rejects it, so it is not checked: {why}");
-                continue;
-            }
-        };
-        let Ok(library) = Library::from_air(&bitcode) else {
-            continue;
-        };
-        for (stem, stores, device) in &devices {
-            for (entry, words) in compiled(&library, device) {
-                let counts = check(&format!("{label} {entry} on {stem}"), &words, *stores);
-                modules += 1;
-                total.graphics += counts.graphics;
-                total.decorated += counts.decorated;
-                total.written_storage += counts.written_storage;
-                total.without_stores += counts.without_stores;
-            }
-        }
-    }
-    eprintln!(
-        "{modules} modules checked: {} graphics, {} NonWritable variables, {} written storage \
-         resources; {} graphics modules with a storage resource on a profile without the stores",
-        total.graphics, total.decorated, total.written_storage, total.without_stores
-    );
-    // 1538 modules, 268 graphics, 48 decorated variables at this guard's introduction; the floors
-    // leave room for fixtures to come and go.
-    assert!(
-        modules >= 1000 && total.graphics >= 200 && total.decorated >= 30,
-        "the sweep checked far fewer modules than it did: {modules} modules, {} graphics, {} \
-         decorated variables",
-        total.graphics,
-        total.decorated
-    );
-}
-
 // ---- The reported access ----
 
 /// What [`check_access`] counted in one module.
@@ -807,12 +719,6 @@ fn check_access(
     }
     counts
 }
-
-/// The profiles of the access sweep, beside [`bare_with_16_bit`]: each binds a kernel's buffers by
-/// descriptor, so each such slot's memory is a variable of the module. They differ in which narrow
-/// units a slot's views hold, and so in which stores merge into their words: [`BARE`] has no 8- or
-/// 16-bit storage access, [`BARE_WITH_16_BIT`] no 8-bit access, and [`BINDS`] both widths.
-const BOUND_PROFILES: [&str; 2] = [BARE, BINDS];
 
 /// A kernel whose four buffers AIR declares `air.write` (the most storage buffers the runtime's
 /// floor gives a stage): a byte at `gid` of `bytes`, a `ushort` at `gid` of `halves`, a `uint` at `gid`
@@ -1052,19 +958,66 @@ fn an_escaped_slot_reports_what_loaded_pointers_may_do_to_it() {
     }
 }
 
-/// Every entry point of every committed fixture that compiles, linked alone on each bound
-/// profile, reports an access that covers its module's.
-#[test]
-fn every_public_fixture_reports_an_access_covering_its_module() {
-    let mut devices: Vec<(&str, Device)> = BOUND_PROFILES
-        .iter()
-        .map(|&stem| (stem, device(stem)))
-        .collect();
-    devices.push((BARE_WITH_16_BIT, bare_with_16_bit()));
-    let budget = Budget::default();
-    let mut total = AccessCounts::default();
-    let mut modules = 0usize;
-    for path in fixtures() {
+// ---- The fixture sweep ----
+
+/// The committed opaque-pointer fixtures: the `.ll` files of `validation/fixtures/public` and its
+/// `engine/` directory, without the typed-pointer `.air.ll` ones (`xcrun metal-as`).
+fn fixtures() -> Vec<PathBuf> {
+    let mut paths = Vec::new();
+    for dir in [fixtures_dir(), engine_dir()] {
+        for entry in std::fs::read_dir(&dir).unwrap_or_else(|e| panic!("{}: {e}", dir.display())) {
+            let path = entry.expect("fixture directory entry").path();
+            let name = path.file_name().map(|n| n.to_string_lossy().into_owned());
+            if name.is_some_and(|n| n.ends_with(".ll") && !n.ends_with(".air.ll")) {
+                paths.push(path);
+            }
+        }
+    }
+    paths.sort();
+    paths
+}
+
+/// One profile of the sweep, and the rules its modules are held to.
+struct Swept {
+    stem: &'static str,
+    device: Device,
+    /// The decoration's rules ([`check`]), with whether the profile enables the graphics stages'
+    /// stores and atomics.
+    decoration: Option<bool>,
+    /// The reported access ([`check_access`]).
+    access: bool,
+}
+
+/// The sweep's profiles: [`PROFILES`] for the decoration's rules, and for the reported access those
+/// that bind a kernel's buffers by descriptor, so each such slot's memory is a variable of the
+/// module. These differ in which narrow units a slot's views hold, and so in which stores merge
+/// into their words: [`BARE`] has no 8- or 16-bit storage access, [`BARE_WITH_16_BIT`] no 8-bit
+/// access, and [`BINDS`] both widths.
+fn swept() -> Vec<Swept> {
+    let decorated = PROFILES.iter().map(|&(stem, stores)| Swept {
+        stem,
+        device: device(stem),
+        decoration: Some(stores),
+        access: [BARE, BINDS].contains(&stem),
+    });
+    let reported = Swept {
+        stem: BARE_WITH_16_BIT,
+        device: bare_with_16_bit(),
+        decoration: None,
+        access: true,
+    };
+    decorated.chain([reported]).collect()
+}
+
+/// Part `part` of `of`: every entry point of every fixture whose position is `part` modulo `of`,
+/// compiled once on each of [`swept`]'s profiles. Its module keeps the decoration's rules (a
+/// kernel's as a compute pipeline links it, any other stage's linked alone), and the access it
+/// reports covers what its module, linked alone, does.
+fn check_part(part: usize, of: usize) {
+    let profiles = swept();
+    let (mut total, mut reported) = (Counts::default(), AccessCounts::default());
+    let (mut decorated_modules, mut reported_modules) = (0usize, 0usize);
+    for path in fixtures().into_iter().skip(part).step_by(of) {
         let label = path
             .strip_prefix(fixtures_dir())
             .unwrap_or(&path)
@@ -1084,50 +1037,79 @@ fn every_public_fixture_reports_an_access_covering_its_module() {
         let Ok(library) = Library::from_air(&bitcode) else {
             continue;
         };
-        for (stem, device) in &devices {
-            for (index, info) in (0u32..).zip(library.functions()) {
-                if info.stage == FunctionStage::Visible {
-                    continue;
+        for on in &profiles {
+            for (entry, stage, compiled) in compiled(&library, &on.device) {
+                let label = format!("{label} {entry} on {}", on.stem);
+                let alone = link_standalone(compiled.artifact(), on.device.profile()).ok();
+                if let (true, Some((table, words))) = (on.access, &alone) {
+                    let slots = &compiled.artifact().interface.slots;
+                    let counts = check_access(&label, words, &table.bindings, slots);
+                    reported_modules += 1;
+                    reported.buffers += counts.buffers;
+                    reported.written += counts.written;
+                    reported.read += counts.read;
+                    reported.narrower.extend(counts.narrower);
                 }
-                let Ok(function) = library.function_at(index) else {
+                let Some(stores) = on.decoration else {
                     continue;
                 };
-                let function = FunctionDescriptor::new(function);
-                let Ok(compiled) =
-                    device.compile_function(&function, &LoweringInputs::new(), &budget)
-                else {
-                    continue;
+                let words = if stage == FunctionStage::Kernel {
+                    kernel_words(compiled, &on.device)
+                } else {
+                    alone.map(|(_, words)| words)
                 };
-                let Ok((table, words)) = link_standalone(compiled.artifact(), device.profile())
-                else {
-                    continue;
-                };
-                let counts = check_access(
-                    &format!("{label} {} on {stem}", info.name),
-                    &words,
-                    &table.bindings,
-                    &compiled.artifact().interface.slots,
-                );
-                modules += 1;
-                total.buffers += counts.buffers;
-                total.written += counts.written;
-                total.read += counts.read;
-                total.narrower.extend(counts.narrower);
+                if let Some(words) = words {
+                    let counts = check(&label, &words, stores);
+                    decorated_modules += 1;
+                    total.graphics += counts.graphics;
+                    total.decorated += counts.decorated;
+                    total.written_storage += counts.written_storage;
+                    total.without_stores += counts.without_stores;
+                }
             }
         }
     }
     eprintln!(
-        "{modules} modules checked: {} buffer slots; {} written, {} read",
-        total.buffers, total.written, total.read
+        "part {} of {of}: {decorated_modules} modules checked for the decoration: {} graphics, {} \
+         NonWritable variables, {} written storage resources; {} graphics modules with a storage \
+         resource on a profile without the stores. {reported_modules} modules checked for the \
+         reported access: {} buffer slots; {} written, {} read",
+        part + 1,
+        total.graphics,
+        total.decorated,
+        total.written_storage,
+        total.without_stores,
+        reported.buffers,
+        reported.written,
+        reported.read
     );
     assert!(
-        total.narrower.is_empty(),
+        reported.narrower.is_empty(),
         "{} slots report an access narrower than their module's:\n{}",
-        total.narrower.len(),
-        total.narrower.join("\n")
+        reported.narrower.len(),
+        reported.narrower.join("\n")
     );
+    // The floors leave room for fixtures to come and go.
     assert!(
-        modules >= 1000 && total.buffers >= 1000,
-        "the sweep checked far fewer than expected: {total:?} in {modules} modules"
+        decorated_modules >= 1000 / of
+            && total.graphics >= 200 / of
+            && total.decorated >= 30 / of
+            && reported_modules >= 1000 / of
+            && reported.buffers >= 1000 / of,
+        "the sweep checked far fewer modules than expected: {decorated_modules} modules, {} \
+         graphics, {} decorated variables; {reported_modules} modules, {} buffer slots",
+        total.graphics,
+        total.decorated,
+        reported.buffers
     );
+}
+
+#[test]
+fn every_public_fixture_keeps_both_rules_part_1_of_2() {
+    check_part(0, 2);
+}
+
+#[test]
+fn every_public_fixture_keeps_both_rules_part_2_of_2() {
+    check_part(1, 2);
 }
