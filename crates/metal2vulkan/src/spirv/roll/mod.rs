@@ -398,14 +398,6 @@ impl Hasher for Fnv {
     fn write_i32(&mut self, x: i32) {
         self.mix(x as u64);
     }
-
-    fn write_i64(&mut self, x: i64) {
-        self.mix(x as u64);
-    }
-
-    fn write_isize(&mut self, x: isize) {
-        self.mix(x as u64);
-    }
 }
 
 /// An item of the spine: instruction `inst` of spine block `spine`, or ([`TAIL`]) the construct

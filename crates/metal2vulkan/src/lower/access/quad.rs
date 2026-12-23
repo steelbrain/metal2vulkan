@@ -170,7 +170,7 @@ impl Address {
 
 /// Whether `kind` reads and writes no memory and orders nothing: arithmetic, comparisons, casts,
 /// selects, vector and aggregate element operations, and address arithmetic.
-fn pure(kind: &InstKind) -> bool {
+pub(crate) fn pure(kind: &InstKind) -> bool {
     matches!(
         kind,
         InstKind::BinOp { .. }

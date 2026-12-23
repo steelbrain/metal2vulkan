@@ -21,14 +21,14 @@ use crate::budget::Meter;
 use crate::device::requirements::Requirements;
 use crate::device::DeviceProfile;
 use crate::error::{Error, Feature, RuntimeInput};
+use crate::lower::mesh::bounded_grid;
 use crate::pipeline::artifact::StageModule;
 use crate::pipeline::interface::{PlacedField, PushLoc, PushPlacement, StageInterface};
 use crate::pipeline::layout::PushConstantRange;
 use crate::pipeline::sym::{PushField, Stage};
-use crate::spirv::builder::{FunctionBuilder, ModuleBuilder};
+use crate::spirv::builder::ModuleBuilder;
 use crate::spirv::error::BResult;
-use crate::spirv::ids::Value;
-use crate::spirv::ir::{BinOp, ExecMode, ExecModel, GlslOp, MemAccess, Type, TypedModule};
+use crate::spirv::ir::{BinOp, ExecMode, ExecModel, MemAccess, Type, TypedModule};
 use crate::spirv::serialize::SymbolTable;
 use crate::vk;
 
@@ -170,7 +170,7 @@ impl Launcher {
             };
             counts.push(fb.load(place, access)?);
         }
-        let [x, y, z] = self.bounded(&mut fb, [counts[0], counts[1], counts[2]])?;
+        let [x, y, z] = bounded_grid(&mut fb, [counts[0], counts[1], counts[2]], self.limits)?;
         fb.emit_mesh_tasks(x, y, z, payload)?;
         let f = fb.finish()?;
         mb.entry(
@@ -179,35 +179,5 @@ impl Launcher {
             vec![ExecMode::LocalSize { x: 1, y: 1, z: 1 }],
         )?;
         mb.finalize()
-    }
-
-    /// The grid `g` where it lies within [`limits`](Self::limits), and none past them: each axis
-    /// at most its count, and the product at most the total, tested as `x ≤ total / max(y, 1)`
-    /// then `x·y ≤ total / max(z, 1)`, so the product compared wraps only where the first test
-    /// fails.
-    fn bounded(&self, fb: &mut FunctionBuilder<'_>, g: [Value; 3]) -> BResult<[Value; 3]> {
-        let (count, total) = self.limits;
-        let one = fb.u32_value(1)?;
-        let [x, y, z] = g;
-        let total = fb.u32_value(total)?;
-        let ny = fb.glsl(GlslOp::UMax, &[y, one])?;
-        let room = fb.binary(BinOp::UDiv, total, ny)?;
-        let mut all = fb.binary(BinOp::ULessThanEqual, x, room)?;
-        let xy = fb.binary(BinOp::IMul, x, y)?;
-        let nz = fb.glsl(GlslOp::UMax, &[z, one])?;
-        let room = fb.binary(BinOp::UDiv, total, nz)?;
-        let within = fb.binary(BinOp::ULessThanEqual, xy, room)?;
-        all = fb.binary(BinOp::LogicalAnd, all, within)?;
-        for (v, max) in g.into_iter().zip(count) {
-            let max = fb.u32_value(max)?;
-            let within = fb.binary(BinOp::ULessThanEqual, v, max)?;
-            all = fb.binary(BinOp::LogicalAnd, all, within)?;
-        }
-        let zero = fb.u32_value(0)?;
-        Ok([
-            fb.select(all, x, zero)?,
-            fb.select(all, y, zero)?,
-            fb.select(all, z, zero)?,
-        ])
     }
 }

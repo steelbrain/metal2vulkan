@@ -303,15 +303,13 @@ pub(crate) enum SlotMemo {
 }
 
 impl<'a> EmitCx<'a> {
-    /// A context for a new function of the module (an entry wrapper): the same entry, plan, and
-    /// declarations, with no value bound and nothing remembered, so no value of another function is
-    /// recalled. It calls the extended-range routines the module holds.
-    pub(crate) fn for_new_function(&self) -> EmitCx<'a> {
+    /// A context with no value bound and nothing remembered.
+    fn new(entry: &'a Entry, body: &'a Body, plan: &'a Plan, decl: &'a Declared) -> EmitCx<'a> {
         EmitCx {
-            entry: self.entry,
-            body: self.body,
-            plan: self.plan,
-            decl: self.decl,
+            entry,
+            body,
+            plan,
+            decl,
             env: Vec::new(),
             bound: Vec::new(),
             memo: Vec::new(),
@@ -327,9 +325,20 @@ impl<'a> EmitCx<'a> {
             fence_words: Vec::new(),
             fault: None,
             sampling: Default::default(),
+            xr_transfers: Default::default(),
+            xr_filters: Default::default(),
+            quad: Default::default(),
+        }
+    }
+
+    /// A context for a new function of the module (an entry wrapper): the same entry, plan, and
+    /// declarations, with no value bound and nothing remembered, so no value of another function is
+    /// recalled. It calls the extended-range routines the module holds.
+    pub(crate) fn for_new_function(&self) -> EmitCx<'a> {
+        EmitCx {
             xr_transfers: self.xr_transfers.clone(),
             xr_filters: self.xr_filters.clone(),
-            quad: Default::default(),
+            ..EmitCx::new(self.entry, self.body, self.plan, self.decl)
         }
     }
 
@@ -1023,28 +1032,8 @@ impl<'a> Emitter<'a> {
         let lists = lists_bytes(&phis) + lists_bytes(&imports);
         Emitter {
             cx: EmitCx {
-                entry,
-                body,
-                plan,
-                decl,
                 env: vec![None; plan.values.len()],
-                bound: Vec::new(),
-                memo: Vec::new(),
-                spine: Vec::new(),
-                entry_block: None,
-                hooks_block: None,
-                draw_block: None,
-                live: None,
-                active: None,
-                entry_live: None,
-                entry_threads: None,
-                merged: BTreeSet::new(),
-                fence_words: Vec::new(),
-                fault: None,
-                sampling: Default::default(),
-                xr_transfers: Default::default(),
-                xr_filters: Default::default(),
-                quad: Default::default(),
+                ..EmitCx::new(entry, body, plan, decl)
             },
             vars: None,
             phis,

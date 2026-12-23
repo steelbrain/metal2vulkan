@@ -2558,30 +2558,7 @@ fn instanced_attributes(
     let (Some(projection), Some(desc)) = (&inputs.vertex_fetch, desc) else {
         return Ok(BTreeSet::new());
     };
-    let stepped: BTreeSet<u32> = projection
-        .attributes
-        .iter()
-        .filter(|(_, f)| {
-            use crate::pipeline::lower_inputs::VertexFetch;
-            matches!(
-                f,
-                VertexFetch::FixedFunction | VertexFetch::SignedFixedFunction
-            )
-        })
-        .filter(|(a, _)| {
-            desc.attributes
-                .get(a)
-                .and_then(|attr| desc.layouts.get(&attr.buffer_index))
-                .is_some_and(|l| {
-                    matches!(
-                        l.step_function,
-                        crate::metal::VertexStepFunction::PerInstance
-                            | crate::metal::VertexStepFunction::Constant
-                    )
-                })
-        })
-        .map(|(a, _)| *a)
-        .collect();
+    let stepped: BTreeSet<u32> = projection.stepped(desc).collect();
     if stepped.is_empty() {
         return Ok(stepped);
     }

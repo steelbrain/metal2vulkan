@@ -543,7 +543,7 @@ pub(super) fn emit(
                 }
                 None => v,
             };
-            let v = super::emit::with_word(cx, fb, &r.result, v, None)?;
+            let v = super::emit::with_word(cx, fb, &r.result, v)?;
             Ok(ArmEnd::FallThrough(vec![v]))
         }),
         (TextureStrategy::Write(wr), Some(f)) => Box::new(move |fb, cx| {
@@ -806,6 +806,15 @@ fn prologue(
     })
 }
 
+/// The four-lane vector a texel of `class` is held in.
+fn texel_type(mb: &mut ModuleBuilder, class: TexelClass) -> BResult<TypeId> {
+    let elem = match class {
+        TexelClass::Float => mb.f32_ty()?,
+        _ => mb.uint_ty(32)?,
+    };
+    mb.ty(SType::Vector { elem, len: 4 })
+}
+
 /// Define the read routine of `class` through `array`, a case for each format of `codes`.
 fn define_read(
     mb: &mut ModuleBuilder,
@@ -814,13 +823,7 @@ fn define_read(
     (coherence, volatile): (Coherence, bool),
 ) -> BResult<FuncId> {
     let u = mb.uint_ty(32)?;
-    let ret = match class {
-        TexelClass::Float => {
-            let f = mb.f32_ty()?;
-            mb.ty(SType::Vector { elem: f, len: 4 })?
-        }
-        _ => mb.ty(SType::Vector { elem: u, len: 4 })?,
-    };
+    let ret = texel_type(mb, class)?;
     let mut fb = mb.kept_routine(ret)?;
     let element = fb.param(u)?;
     let word = fb.param(u)?;
@@ -897,13 +900,7 @@ fn define_write(
     (coherence, volatile): (Coherence, bool),
 ) -> BResult<FuncId> {
     let u = mb.uint_ty(32)?;
-    let value = match class {
-        TexelClass::Float => {
-            let f = mb.f32_ty()?;
-            mb.ty(SType::Vector { elem: f, len: 4 })?
-        }
-        _ => mb.ty(SType::Vector { elem: u, len: 4 })?,
-    };
+    let value = texel_type(mb, class)?;
     let void = mb.ty(SType::Void)?;
     let mut fb = mb.kept_routine(void)?;
     let element = fb.param(u)?;

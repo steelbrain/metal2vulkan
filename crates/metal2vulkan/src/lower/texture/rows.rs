@@ -468,7 +468,7 @@ pub(super) fn emit(
                 let oob = out_of_bounds_texel(cx, fb, &decl, &image, true, flagged)?;
                 let texel = fb.select(inb, texel, oob)?;
                 let texel = from_image(fb, &decl, read.texel, texel)?;
-                let texel = with_word(cx, fb, &read.result, texel, None)?;
+                let texel = with_word(cx, fb, &read.result, texel)?;
                 Ok(ArmEnd::FallThrough(vec![texel]))
             }
             TextureStrategy::Write(w) => {

@@ -932,12 +932,12 @@ pub(super) fn from_image(
                 true => x_channel_read(fb, decl, x)?,
                 false => x,
             };
-            return srgb_texel(fb, form, x, SRGB_TEXEL);
+            return srgb_texel(fb, form, x);
         }
         // `BGRA8Unorm_sRGB`'s codes through an rgba8 view: red and blue exchanged, then decoded.
         StorageImageClass::SrgbEncodeBgra => {
             let x = swizzle_bgra(fb, x)?;
-            return srgb_texel(fb, form, x, SRGB_TEXEL);
+            return srgb_texel(fb, form, x);
         }
         StorageImageClass::RotateArgb => rotate_argb(fb, x, true)?,
         StorageImageClass::AlphaInRed => alpha_in_red(fb, x, true)?,
@@ -962,18 +962,16 @@ pub(super) fn from_image(
 /// device's filter of such codes. A color lane is decoded by the MSL transfer through the device's
 /// division and `Pow` (`pack::srgb_decode_texel`), an alpha lane kept, and a `half` result is the
 /// `float` value rounded to nearest even. Metal decodes each code through its twelve-bit table
-/// and filters the decoded values (`PrecisionNote::SrgbTexelDecode`). `color` says which lanes are
-/// color: a texel's first three, every lane of a gather of a color channel, none of a gather of
-/// alpha. A format of fewer channels reads 0 for green and blue and 1 for alpha through its view,
+/// and filters the decoded values (`PrecisionNote::SrgbTexelDecode`). The
+/// color lanes are red, green and blue. A format of fewer channels reads 0 for green and blue and 1 for alpha through its view,
 /// which decode to the same.
 pub(crate) fn srgb_texel(
     fb: &mut FunctionBuilder<'_>,
     form: TexelForm,
     x: SValue,
-    color: [bool; 4],
 ) -> BResult<SValue> {
     use crate::lower::arith::legal::{FloatFmt, Form, Held};
-    let d = crate::lower::arith::pack::srgb_decode_texel(fb, x, color)?;
+    let d = crate::lower::arith::pack::srgb_decode_texel(fb, x, [true, true, true, false])?;
     let d = match form.conv {
         TexelConv::F16 => {
             let half = Form {
@@ -990,9 +988,6 @@ pub(crate) fn srgb_texel(
         Ok(d)
     }
 }
-
-/// The color lanes of an sRGB texel ([`srgb_texel`]): red, green, and blue.
-pub(crate) const SRGB_TEXEL: [bool; 4] = [true, true, true, false];
 
 /// The words [`srgb_texel`] emits, at most: the transfer's steps, a `half` result's rounding, and
 /// the lane's extraction.
@@ -1448,24 +1443,20 @@ pub(super) fn out_of_bounds_texel(
     fb.composite_construct(ty, &[zero, zero, zero, alpha])
 }
 
-/// The `{T, i8}` value of `texel` with status word `word` (0 where none is given), or the texel
+/// The `{T, i8}` value of `texel` with status word 0, Metal's for a resident access, or the texel
 /// itself where `result` is no such struct.
 pub(crate) fn with_word(
     cx: &mut EmitCx<'_>,
     fb: &mut FunctionBuilder<'_>,
     result: &crate::spirv::ids::DemoteTy,
     texel: SValue,
-    word: Option<SValue>,
 ) -> BResult<SValue> {
     let Some(ty) = crate::lower::arith::spirv_type(fb.module(), result)? else {
         return Err(cx.fail("a texel result without a lowered type"));
     };
     match fb.module().types().get(ty)? {
         SType::Struct { .. } => {
-            let word = match word {
-                Some(w) => w,
-                None => u32s(fb, 1, 0)?,
-            };
+            let word = u32s(fb, 1, 0)?;
             fb.composite_construct(ty, &[texel, word])
         }
         _ => Ok(texel),
@@ -1474,8 +1465,7 @@ pub(crate) fn with_word(
 
 fn read(cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>, r: &Read) -> BResult<SValue> {
     let texel = read_texel(cx, fb, r)?;
-    // `{T, i8}`: the status word is 0, Metal's for a resident access.
-    with_word(cx, fb, &r.result, texel, None)
+    with_word(cx, fb, &r.result, texel)
 }
 
 /// Under the identity domains, read `r` of a sampled cube or cube array slot, a depth one's

@@ -23,7 +23,7 @@ use crate::error::Error;
 use crate::pipeline::sym::PushField;
 use crate::spirv::builder::{FunctionBuilder, ModuleBuilder};
 use crate::spirv::error::BResult;
-use crate::spirv::ids::{TypeId, Value};
+use crate::spirv::ids::{GlobalId, TypeId, Value};
 use crate::spirv::ir::{BinOp, ConvOp, ExecMode, ExecModel, IoDir, MemAccess, Type, TypedModule};
 
 /// A kernel of a consumer's own work.
@@ -125,15 +125,18 @@ fn word(fb: &mut FunctionBuilder<'_>, u32_: TypeId, address: Value, offset: u32)
     fb.load(place, access)
 }
 
-/// The lesser of `a` and `b`, unsigned.
-fn umin(fb: &mut FunctionBuilder<'_>, a: Value, b: Value) -> BResult<Value> {
-    let less = fb.binary(BinOp::ULessThan, a, b)?;
-    fb.select(less, a, b)
+/// What a kernel of the crate's own starts with.
+struct Open {
+    u32_: TypeId,
+    u64_: TypeId,
+    /// `WorkgroupId`.
+    group: GlobalId,
+    /// The device address its one push field holds, of the block it reads.
+    block: Value,
 }
 
-/// [`OwnKernel::ExecutionCounts`].
-fn execution_counts() -> BResult<TypedModule> {
-    let mut mb = ModuleBuilder::new();
+/// Start a kernel of the crate's own.
+fn open(mb: &mut ModuleBuilder) -> BResult<(FunctionBuilder<'_>, Open)> {
     let u32_ = mb.uint_ty(32)?;
     let u64_ = mb.uint_ty(64)?;
     let uvec3 = mb.ty(Type::Vector { elem: u32_, len: 3 })?;
@@ -146,6 +149,35 @@ fn execution_counts() -> BResult<TypedModule> {
     let member = fb.u32_value(field.index)?;
     let at = fb.access_chain(base, &[member])?;
     let block = fb.load(at, MemAccess::default())?;
+    let open = Open {
+        u32_,
+        u64_,
+        group,
+        block,
+    };
+    Ok((fb, open))
+}
+
+impl Open {
+    /// The part of the dispatch this threadgroup does: its position along the first axis.
+    fn part(&self, fb: &mut FunctionBuilder<'_>) -> BResult<Value> {
+        let group = fb.module().global_value(self.group)?;
+        let group = fb.load(group, MemAccess::default())?;
+        fb.composite_extract(group, &[0])
+    }
+}
+
+/// The lesser of `a` and `b`, unsigned.
+fn umin(fb: &mut FunctionBuilder<'_>, a: Value, b: Value) -> BResult<Value> {
+    let less = fb.binary(BinOp::ULessThan, a, b)?;
+    fb.select(less, a, b)
+}
+
+/// [`OwnKernel::ExecutionCounts`].
+fn execution_counts() -> BResult<TypedModule> {
+    let mut mb = ModuleBuilder::new();
+    let (mut fb, open) = open(&mut mb)?;
+    let (u32_, u64_, block) = (open.u32_, open.u64_, open.block);
     let range_at = fb.device_place_read_only(block, u64_)?;
     let eight = MemAccess {
         aligned: Some(8),
@@ -157,9 +189,7 @@ fn execution_counts() -> BResult<TypedModule> {
     let run = word(&mut fb, u32_, block, ExecutionCounts::FIRST_AT)?;
     let location = word(&mut fb, u32_, range, 0)?;
     let length = word(&mut fb, u32_, range, 4)?;
-    let group = fb.module().global_value(group)?;
-    let group = fb.load(group, MemAccess::default())?;
-    let p = fb.composite_extract(group, &[0])?;
+    let p = open.part(&mut fb)?;
     // The range, clamped to the run's end: `[first, end)`.
     let first = umin(&mut fb, location, capacity)?;
     let room = fb.binary(BinOp::ISub, capacity, first)?;

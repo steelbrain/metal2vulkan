@@ -16,8 +16,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use crate::metal;
 use crate::metal::resource_word::TextureWord;
 use crate::metal::sampler::SamplerWord;
+use crate::metal::VertexStepFunction;
 use crate::pipeline::descriptor::{
-    StageInputDescriptor, VertexAttributeDescriptor, VertexBufferLayoutDescriptor,
+    StageInputDescriptor, VertexAttributeDescriptor, VertexBufferLayoutDescriptor, VertexDescriptor,
 };
 use crate::pipeline::sym::{SampledType, SlotRef, VaryingKey};
 use crate::vk;
@@ -1275,6 +1276,32 @@ impl VertexFetchProjection {
     /// No attributes.
     pub fn new() -> VertexFetchProjection {
         VertexFetchProjection::default()
+    }
+
+    /// The attributes fixed function fetches from a layout `desc` steps per instance or at a
+    /// constant step, lowest first.
+    pub(crate) fn stepped<'a>(
+        &'a self,
+        desc: &'a VertexDescriptor,
+    ) -> impl Iterator<Item = u32> + 'a {
+        let held = |f: &VertexFetch| {
+            matches!(
+                f,
+                VertexFetch::FixedFunction | VertexFetch::SignedFixedFunction
+            )
+        };
+        let fixed = self.attributes.iter().filter(move |(_, f)| held(f));
+        fixed.map(|(a, _)| *a).filter(|a| {
+            let layout = desc.attributes.get(a);
+            layout
+                .and_then(|attr| desc.layouts.get(&attr.buffer_index))
+                .is_some_and(|l| {
+                    matches!(
+                        l.step_function,
+                        VertexStepFunction::PerInstance | VertexStepFunction::Constant
+                    )
+                })
+        })
     }
 }
 

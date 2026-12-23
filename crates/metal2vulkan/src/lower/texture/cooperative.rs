@@ -63,6 +63,7 @@ use crate::air::ir::{
 use crate::budget::Meter;
 use crate::error::Error;
 use crate::graph::LoopForest;
+use crate::lower::access::quad::pure;
 use crate::lower::select::SelectCx;
 use crate::lower::simd::uniform::Uniformity;
 use crate::lower::sync::barrier::workgroup_scope;
@@ -145,19 +146,7 @@ fn only_branch_uses(body: &Body, cond: InstId, p: BlockId, m: &mut Meter) -> Res
 /// arithmetic, a load of `constant` memory, and the imageblock's data pointer.
 fn effect_free(cx: &SelectCx<'_>, kind: &InstKind) -> bool {
     match kind {
-        InstKind::BinOp { .. }
-        | InstKind::FNeg { .. }
-        | InstKind::Cast { .. }
-        | InstKind::ICmp { .. }
-        | InstKind::FCmp { .. }
-        | InstKind::Select { .. }
-        | InstKind::Freeze(_)
-        | InstKind::ExtractElement { .. }
-        | InstKind::InsertElement { .. }
-        | InstKind::ShuffleVector { .. }
-        | InstKind::ExtractValue { .. }
-        | InstKind::InsertValue { .. }
-        | InstKind::Gep { .. } => true,
+        kind if pure(kind) => true,
         InstKind::Load {
             ptr,
             volatile: false,
@@ -217,30 +206,12 @@ fn after_barrier(body: &Body, p: BlockId, m: &mut Meter) -> Result<bool, Error> 
                 }
             }
         }
-        if !pure_kind(&inst.kind) {
+        // Arithmetic and lane operations alone.
+        if !pure(&inst.kind) || matches!(inst.kind, InstKind::Gep { .. }) {
             return Ok(false);
         }
     }
     Ok(false)
-}
-
-/// Arithmetic and lane operations alone (no memory access, no call).
-fn pure_kind(kind: &InstKind) -> bool {
-    matches!(
-        kind,
-        InstKind::BinOp { .. }
-            | InstKind::FNeg { .. }
-            | InstKind::Cast { .. }
-            | InstKind::ICmp { .. }
-            | InstKind::FCmp { .. }
-            | InstKind::Select { .. }
-            | InstKind::Freeze(_)
-            | InstKind::ExtractElement { .. }
-            | InstKind::InsertElement { .. }
-            | InstKind::ShuffleVector { .. }
-            | InstKind::ExtractValue { .. }
-            | InstKind::InsertValue { .. }
-    )
 }
 
 /// Whether no phi of block `merge` has an incoming edge from block `a`.

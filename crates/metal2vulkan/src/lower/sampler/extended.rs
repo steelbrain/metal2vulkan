@@ -407,7 +407,7 @@ pub(crate) fn emit(
         }
     };
     let x = fb.call(f, &args)?.ok_or_else(missing_routine)?;
-    crate::lower::texture::with_word(cx, fb, &e.result, x, None)
+    crate::lower::texture::with_word(cx, fb, &e.result, x)
 }
 
 /// The level sample `e` (its coordinate `coord`) reads at, as its sampler's mip filter takes it:
@@ -629,7 +629,7 @@ pub(super) fn padded_sample(
         }
     };
     let x = fb.call(f, &args)?.ok_or_else(missing_routine)?;
-    crate::lower::texture::with_word(cx, fb, &s.result, x, None)
+    crate::lower::texture::with_word(cx, fb, &s.result, x)
 }
 
 /// Define routine `r` ([`Padded`]) in `mb`, its parameters of types `tys` in [`padded_sample`]'s

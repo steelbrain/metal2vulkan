@@ -546,32 +546,7 @@ impl Device {
             .vertex_fetch
             .as_ref()
             .zip(d.vertex_descriptor.as_ref())
-            .map(|(projection, vd)| {
-                projection
-                    .attributes
-                    .iter()
-                    .filter(|(_, f)| {
-                        use crate::pipeline::lower_inputs::VertexFetch;
-                        matches!(
-                            f,
-                            VertexFetch::FixedFunction | VertexFetch::SignedFixedFunction
-                        )
-                    })
-                    .filter(|(idx, _)| {
-                        vd.attributes
-                            .get(idx)
-                            .and_then(|attr| vd.layouts.get(&attr.buffer_index))
-                            .is_some_and(|l| {
-                                matches!(
-                                    l.step_function,
-                                    crate::metal::VertexStepFunction::PerInstance
-                                        | crate::metal::VertexStepFunction::Constant
-                                )
-                            })
-                    })
-                    .map(|(&idx, _)| idx)
-                    .collect()
-            })
+            .map(|(projection, desc)| projection.stepped(desc).collect())
             .unwrap_or_default();
         let from = vertex_inputs_from(d, v, vertex.primitive_id, &vertex.widened);
         let end = entries.push_end(key, &stepped, &mut Meter::new(b), |m| {

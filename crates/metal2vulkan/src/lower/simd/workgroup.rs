@@ -1269,20 +1269,19 @@ fn tree_scan(
     post(fb, g, acc)
 }
 
-/// In a divergent block, the word of the active lanes of the `span` (at most 32) lanes from `first`
-/// (bit `j` is lane `first + j`), from the active flags `ex` published.
+/// In a divergent block, the word of the active lanes of the quad from lane `first` (bit `j` is lane
+/// `first + j`), from the active flags `ex` published.
 fn active_bits(
     fb: &mut FunctionBuilder<'_>,
     ln: &Lane,
     e: &Emu,
     ex: &Exchange,
     first: SValue,
-    span: u32,
 ) -> BResult<SValue> {
     let p = published(ex)?;
     let zero = fb.u32_value(0)?;
     let mut a = zero;
-    for j in 0..span {
+    for j in 0..4 {
         let src = bin_k(fb, BinOp::IAdd, first, j)?;
         let on = e.on(fb, ln.l, p, src)?;
         let bit = fb.u32_value(1 << j)?;
@@ -1491,7 +1490,7 @@ pub(super) fn quad_op(
         G::BroadcastFirst => match e.active {
             Some(_) => {
                 let ex = ln.exchange(fb, &[v()?])?;
-                let act = active_bits(fb, ln, e, &ex, qbase, 4)?;
+                let act = active_bits(fb, ln, e, &ex, qbase)?;
                 let first = fb.glsl(GlslOp::FindILsb, &[act])?;
                 let at = fb.binary(BinOp::IAdd, qbase, first)?;
                 let zero = fb.u32_value(0)?;
@@ -1534,7 +1533,7 @@ pub(super) fn quad_op(
         // In a divergent block the quad's active lanes are published.
         G::IsFirst | G::ActiveThreadsMask if e.active.is_some() => {
             let ex = ln.exchange(fb, &[])?;
-            let act = active_bits(fb, ln, e, &ex, qbase, 4)?;
+            let act = active_bits(fb, ln, e, &ex, qbase)?;
             ln.close(fb, ex)?;
             if g.op == G::ActiveThreadsMask {
                 return Ok(act);

@@ -823,7 +823,7 @@ fn sampled_native(
         // The routines return the held texel, a `half` result already rounded; the word is 0.
         let x = super::bicubic::emit(cx, fb, s, si, image, b)?;
         let x = super::chroma::sampled(cx, fb, s, image, x)?;
-        return with_word(cx, fb, &s.result, x, None);
+        return with_word(cx, fb, &s.result, x);
     }
     let (mut coord, mut grad) = plane_and_gradients(cx, fb, s, grads)?;
     // Pixel coordinates: the plane coordinate (or its texel's centre) and any gradient over the
@@ -879,7 +879,7 @@ fn sampled_native(
                 });
                 let texel = super::xr_srgb::chosen(cx, fb, s, (site, coord), device)?;
                 let held = held_form(cx, fb, s, image, texel)?;
-                return with_word(cx, fb, &s.result, held, None);
+                return with_word(cx, fb, &s.result, held);
             }
             sampled = Some((coord, ops));
             let x = device_sample(cx, fb, s, si, (coord, ops, dref, beyond))?;
@@ -1957,7 +1957,7 @@ pub(super) fn texel_value(
     texel: SValue,
 ) -> BResult<SValue> {
     let held = held_value(cx, fb, s, image, texel)?;
-    with_word(cx, fb, &s.result, held, None)
+    with_word(cx, fb, &s.result, held)
 }
 
 /// The held texel of sampling `s`'s image texel `texel`: an 8-bit sRGB texel's raw code decoded

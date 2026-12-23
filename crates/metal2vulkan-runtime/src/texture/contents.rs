@@ -491,7 +491,7 @@ impl TextureInner {
                 let copies = (piece.parts.iter())
                     .filter(|part| part.plane == plane)
                     .map(|part| {
-                        let copy = part.copy.buffer_image_copy(offset + part.staged, 0, 0);
+                        let copy = part.copy.buffer_image_copy(offset + part.staged);
                         (part.copy.unit, copy)
                     });
                 if import {

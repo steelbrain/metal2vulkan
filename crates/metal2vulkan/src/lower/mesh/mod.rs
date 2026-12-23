@@ -1277,21 +1277,18 @@ fn barrier(cx: &EmitCx<'_>, fb: &mut FunctionBuilder<'_>) -> BResult<()> {
     fb.control_barrier(Scope::Workgroup, Scope::Workgroup, sem)
 }
 
-/// The mesh grid an object function launches for the grid `g` it set: `g` where it lies within
-/// [`MeshPlan::grid_limits`], and none past them. Those are Metal's limits on a mesh grid
+/// The mesh grid launched for grid `g`, which an object function set or a draw names: `g` where it
+/// lies within the limits (`count` along each axis, `total` in all), and none past them. Those are Metal's limits on a mesh grid
 /// (`bind::METAL_MESH_GRID_AXIS` along an axis, `bind::METAL_MESH_GRID_TOTAL` in all: past them
 /// Metal launches no mesh threadgroup from the object threadgroup, measured on the M3 Max), held
 /// within the device's mesh limits where the stages are native (`maxMeshWorkGroupCount` on each
 /// axis, `maxMeshWorkGroupTotalCount` in all), which Vulkan requires of every grid a task shader
 /// emits.
-fn bounded_grid(
-    cx: &mut EmitCx<'_>,
+pub(crate) fn bounded_grid(
     fb: &mut FunctionBuilder<'_>,
     g: [SValue; 3],
+    (count, total): ([u32; 3], u32),
 ) -> BResult<[SValue; 3]> {
-    let Some((count, total)) = cx.plan.families.mesh.grid_limits else {
-        return Err(cx.fail("an object wrapper without its grid limits"));
-    };
     let one = fb.u32_value(1)?;
     let [x, y, z] = g;
     // `x·y ≤ total` as `x ≤ total / max(y, 1)`, then `x·y·z ≤ total` as `x·y ≤ total / max(z,
@@ -1372,7 +1369,10 @@ pub fn wrap_entry(cx: &mut EmitCx<'_>, mb: &mut ModuleBuilder, body: FuncId) -> 
         let access = word_access(coherence, &mut fb, false)?;
         let grid = fb.load(p, access)?;
         let [x, y, z] = [0, 1, 2].map(|i| fb.composite_extract(grid, &[i]));
-        let [x, y, z] = bounded_grid(cx, &mut fb, [x?, y?, z?])?;
+        let Some(limits) = mp.grid_limits else {
+            return Err(cx.fail("an object wrapper without its grid limits"));
+        };
+        let [x, y, z] = bounded_grid(&mut fb, [x?, y?, z?], limits)?;
         let payload = cx.decl.families.access.local.payload.and_then(|d| d.global);
         fb.emit_mesh_tasks(x, y, z, payload)?;
         return fb.finish();

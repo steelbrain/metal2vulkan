@@ -125,7 +125,7 @@ pub(crate) fn shared_value(
         return Err(cx.fail("a shared switch's facts without their values"));
     };
     let x = super::bicubic::emit_shared(cx, fb, first, (size, image), b, bits, c)?;
-    let x = with_word(cx, fb, &first.result, x, None)?;
+    let x = with_word(cx, fb, &first.result, x)?;
     let [n] = null(cx, fb)?[..] else {
         return Err(cx.fail("a shared switch without its null value"));
     };

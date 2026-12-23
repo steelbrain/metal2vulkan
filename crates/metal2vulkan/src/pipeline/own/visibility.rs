@@ -7,14 +7,11 @@
 //! [`VisibilityResults::ADD`] or [`VisibilityResults::OR`]). It adds the counts in a loop and
 //! stores the word once. No two records of one dispatch name one word.
 
-use crate::pipeline::sym::PushField;
 use crate::spirv::builder::constructs::{ArmEnd, ArmFn, LoopFn, LoopSpec};
 use crate::spirv::builder::{FunctionBuilder, ModuleBuilder};
 use crate::spirv::error::BResult;
 use crate::spirv::ids::{TypeId, Value};
-use crate::spirv::ir::{
-    BinOp, ConvOp, ExecMode, ExecModel, IoDir, MemAccess, Type, TypedModule, Unrolling,
-};
+use crate::spirv::ir::{BinOp, ConvOp, ExecMode, ExecModel, MemAccess, TypedModule, Unrolling};
 
 /// The parameter block of [`OwnKernel::VisibilityResults`](super::OwnKernel::VisibilityResults):
 /// records of [`RECORD`](Self::RECORD) bytes each, 8-byte aligned, record `r` at `RECORD * r`;
@@ -87,21 +84,9 @@ fn aligned(bytes: u32) -> MemAccess {
 /// [`OwnKernel::VisibilityResults`](super::OwnKernel::VisibilityResults).
 pub(super) fn visibility_results() -> BResult<TypedModule> {
     let mut mb = ModuleBuilder::new();
-    let u32_ = mb.uint_ty(32)?;
-    let u64_ = mb.uint_ty(64)?;
-    let uvec3 = mb.ty(Type::Vector { elem: u32_, len: 3 })?;
-    let void = mb.ty(Type::Void)?;
-    let member = mb.push_member(PushField::ArgumentTableAddress, u64_, 0)?;
-    let push = mb.push_global()?;
-    let group = mb.builtin(crate::spv::BuiltIn::WorkgroupId, IoDir::Input, uvec3)?;
-    let mut fb = mb.function(void)?;
-    let base = fb.module().global_value(push)?;
-    let index = fb.u32_value(member.index)?;
-    let at = fb.access_chain(base, &[index])?;
-    let block = fb.load(at, MemAccess::default())?;
-    let group = fb.module().global_value(group)?;
-    let group = fb.load(group, MemAccess::default())?;
-    let r = fb.composite_extract(group, &[0])?;
+    let (mut fb, open) = super::open(&mut mb)?;
+    let (u32_, u64_, block) = (open.u32_, open.u64_, open.block);
+    let r = open.part(&mut fb)?;
     let size = fb.u32_value(VisibilityResults::RECORD)?;
     let offset = fb.binary(BinOp::IMul, r, size)?;
     let record = advance(&mut fb, u64_, block, offset)?;

@@ -7662,18 +7662,12 @@ impl Transfer {
         })
     }
 
-    /// The copy of the region at `offset` in a buffer, its rows `row_length` and its images
-    /// `image_height` texels apart there (0 for packed).
-    fn buffer_image_copy(
-        &self,
-        offset: u64,
-        row_length: u32,
-        image_height: u32,
-    ) -> vk::BufferImageCopy {
+    /// The copy of the region at `offset` in a buffer, its rows and images packed there.
+    fn buffer_image_copy(&self, offset: u64) -> vk::BufferImageCopy {
         vk::BufferImageCopy {
             buffer_offset: offset,
-            buffer_row_length: row_length,
-            buffer_image_height: image_height,
+            buffer_row_length: 0,
+            buffer_image_height: 0,
             image_subresource: self.placed.layers(self.unit.aspect),
             image_offset: self.placed.offset(),
             image_extent: self.placed.extent(),
@@ -9484,7 +9478,7 @@ impl Texture {
                     if let Some(place) = inner.placement() {
                         crate::alias::host_write(core, command, place);
                     }
-                    let region = band.buffer_image_copy(stage.offset, 0, 0);
+                    let region = band.buffer_image_copy(stage.offset);
                     inner.record(
                         device,
                         &core.counters,
@@ -9629,7 +9623,7 @@ impl Texture {
                     if let Some(place) = inner.placement() {
                         crate::alias::host_read(core, command, place);
                     }
-                    let region = band.buffer_image_copy(stage.offset, 0, 0);
+                    let region = band.buffer_image_copy(stage.offset);
                     inner.record(
                         device,
                         &core.counters,

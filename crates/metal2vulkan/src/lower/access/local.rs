@@ -1062,67 +1062,19 @@ pub(super) fn local_ptr(cx: &SelectCx<'_>, v: Value, home: Home) -> Result<Local
         .get(c)
         .ok_or_else(|| refuse(AccessCause::ConstantOperand))?;
     match (&k.value, home) {
-        (Const::GlobalAddr(g), Home::Constant(i))
-            if cx
-                .memory
-                .const_globals
-                .get(i as usize)
-                .is_some_and(|c| c.global == *g) =>
+        (Const::GlobalAddr(_) | Const::Expr(_), Home::Constant(_) | Home::Shared(_))
+            if addressed_global(cx, c).is_some_and(|g| home_global(cx, home) == Some(g)) =>
         {
-            Ok(LocalPtr::Offset(0))
-        }
-        // A constant `getelementptr` or cast of the global: its exact displacement.
-        (Const::Expr(_), Home::Constant(i))
-            if addressed_global(cx, c).is_some_and(|g| {
-                cx.memory
-                    .const_globals
-                    .get(i as usize)
-                    .is_some_and(|c| c.global == g)
-            }) =>
-        {
-            let displacement = cx
-                .memory
-                .offset(v)
-                .and_then(OffsetRange::exact)
-                .ok_or_else(|| refuse(AccessCause::DynamicOffset))?;
-            Ok(LocalPtr::Offset(offset32(
-                u64::try_from(displacement).map_err(|_| refuse(AccessCause::OffsetWidth))?,
-            )?))
-        }
-        (Const::GlobalAddr(g), Home::Shared(i))
-            if cx
-                .memory
-                .typed_shared
-                .get(i as usize)
-                .is_some_and(|s| s.global == *g) =>
-        {
-            Ok(LocalPtr::Offset(0))
-        }
-        // A constant `getelementptr` or cast of the object: its exact displacement.
-        (Const::Expr(_), Home::Shared(i))
-            if addressed_global(cx, c).is_some_and(|g| {
-                cx.memory
-                    .typed_shared
-                    .get(i as usize)
-                    .is_some_and(|s| s.global == g)
-            }) =>
-        {
-            let displacement = cx
-                .memory
-                .offset(v)
-                .and_then(OffsetRange::exact)
-                .ok_or_else(|| refuse(AccessCause::DynamicOffset))?;
-            Ok(LocalPtr::Offset(offset32(
-                u64::try_from(displacement).map_err(|_| refuse(AccessCause::OffsetWidth))?,
-            )?))
+            if matches!(k.value, Const::GlobalAddr(_)) {
+                return Ok(LocalPtr::Offset(0));
+            }
+            let displacement = u64::try_from(displacement(cx, v)?);
+            let displacement = displacement.map_err(|_| refuse(AccessCause::OffsetWidth))?;
+            Ok(LocalPtr::Offset(offset32(displacement)?))
         }
         (Const::GlobalAddr(_) | Const::Expr(_), Home::Arena(Arena::Threadgroup)) => {
             let g = addressed_global(cx, c).ok_or_else(|| threadgroup_constant_refusal(cx, c))?;
-            let displacement = cx
-                .memory
-                .offset(v)
-                .and_then(OffsetRange::exact)
-                .ok_or_else(|| refuse(AccessCause::DynamicOffset))?;
+            let displacement = displacement(cx, v)?;
             let e = cx
                 .memory
                 .tg_arena
@@ -1141,6 +1093,23 @@ pub(super) fn local_ptr(cx: &SelectCx<'_>, v: Value, home: Home) -> Result<Local
         }
         _ => Err(refuse(AccessCause::ConstantOperand)),
     }
+}
+
+/// The one global whose bytes `home` is: a constant's or a typed threadgroup object's.
+fn home_global(cx: &SelectCx<'_>, home: Home) -> Option<AirGlobalId> {
+    match home {
+        Home::Constant(i) => cx.memory.const_globals.get(i as usize).map(|c| c.global),
+        Home::Shared(i) => cx.memory.typed_shared.get(i as usize).map(|s| s.global),
+        _ => None,
+    }
+}
+
+/// The exact displacement the memory plan gives constant pointer `v` from its global.
+fn displacement(cx: &SelectCx<'_>, v: Value) -> Result<i64, Error> {
+    cx.memory
+        .offset(v)
+        .and_then(OffsetRange::exact)
+        .ok_or_else(|| refuse(AccessCause::DynamicOffset))
 }
 
 /// Whether `arena` keeps its first word for the null pointer, so a pointer into it that may be
