@@ -34,7 +34,9 @@
 //! does: a read is checked as a write is, below. A host read of it (`Texture::get_bytes`) moves
 //! it in the read's upload, ahead of its copy, as a host write's does ([`host_read`]).
 //! A `useHeap:` is a read of each unmoved texture of the heap ([`unmoved`]), as a kernel or a draw
-//! may then reach it through an address with no declaration. Each heap lists its unmoved textures,
+//! may then reach it through an address with no declaration, but for one whose bytes a link was
+//! written over since it was placed: they are the other's, and a read of the texture there finds
+//! what Metal leaves undefined. Each heap lists its unmoved textures,
 //! and each leaves the list as it moves or is released, so a `useHeap:` of a heap with none looks
 //! at no texture, and one on a device with none locks nothing.
 //!
@@ -47,9 +49,11 @@
 //! buffer of its own ahead of the segment's, in its submit info ([`stage`]). The first use in the
 //! command buffer of a texture unmoved as it is encoded, a read among them, is such a check too,
 //! which finds a move owed where the texture is still unmoved as the segment is staged. A segment
-//! that read one of the placement's links before the use ends first, so the move never goes ahead
-//! of that read; inside a rendering nothing ends, and the check goes at the head of the segment
-//! the pass is in. Then the segment's writes apply, in their order.
+//! that used one of the placement's links before the use ends first, so the move never goes ahead
+//! of that use; inside a rendering nothing ends, and the check goes at the head of the segment
+//! the pass is in. Each heap placement keeps the number of the last segment that used it
+//! ([`Placement::used_by`]), linked or not, so a use made before the link is found too. Then the
+//! segment's writes apply, in their order.
 //!
 //! A segment whose submission the submit thread withdraws, its calls having failed for want of
 //! memory (`CommandBufferError::OutOfMemory`), never runs, though its writes applied as it was
@@ -67,7 +71,7 @@ use crate::record::{end_own, memory_barrier, next_own, Reach, Recorder};
 use ash::vk;
 use std::collections::HashMap;
 use std::hash::{BuildHasherDefault, DefaultHasher};
-use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
 use std::sync::{Arc, Mutex, PoisonError, Weak};
 
 /// One image of a heap texture, which its move from undefined names: the image, the home layout
@@ -125,11 +129,27 @@ impl Moved {
     }
 }
 
-/// A link to a placement whose bytes meet another's: the placement, held weakly, and its
-/// staleness, which a write of the other sets.
+/// What a placement shares with the placements its bytes meet, which reach it through their links.
+#[derive(Default)]
+struct Shared {
+    /// As the submit thread has staged the segments: a link was written since its own last write,
+    /// or it was placed over another's bytes and is not yet written. A texture's alone is read.
+    stale: AtomicBool,
+    /// As the submit thread has staged the segments: a link was written since it was placed. Read
+    /// only of a texture still unmoved.
+    over: AtomicBool,
+    /// The last segment whose commands used it, by [`HeapIds::number`], the highest
+    /// where several command buffers use it; 0 before the first.
+    ///
+    /// [`HeapIds::number`]: crate::hazard::HeapIds::number
+    used: AtomicU64,
+}
+
+/// A link to a placement whose bytes meet another's: the placement, held weakly, and what it
+/// shares.
 struct Link {
     place: Weak<Placement>,
-    stale: Arc<AtomicBool>,
+    shared: Arc<Shared>,
 }
 
 /// A placement's links: to textures, which its writes make stale, and a texture's to buffers,
@@ -212,9 +232,7 @@ pub(crate) struct Placement {
     /// ([`Placement::owes_move`]). The one test a placement that does not pays, read without the
     /// lock, and changed under its links' lock.
     linked: AtomicBool,
-    /// As the submit thread has staged the segments: a link was written since its own last write,
-    /// or it was placed over another's bytes and is not yet written. A texture's alone is read.
-    stale: Arc<AtomicBool>,
+    shared: Arc<Shared>,
     /// A texture placed over another's bytes whose image has not yet moved from the undefined
     /// layout it is made in, as the submit thread has staged the segments (or as a host read or
     /// write recorded its upload): its first use moves it. Clear for every other placement, and
@@ -238,7 +256,7 @@ impl Placement {
             moved,
             links: Mutex::new(Links::default()),
             linked: AtomicBool::new(false),
-            stale: Arc::new(AtomicBool::new(false)),
+            shared: Arc::default(),
             unmoved: AtomicBool::new(false),
         });
         let texture = moved.is_some();
@@ -260,22 +278,20 @@ impl Placement {
             let mut theirs = lock(&other.links);
             let link = Link {
                 place: Arc::downgrade(&place),
-                stale: Arc::clone(&place.stale),
+                shared: Arc::clone(&place.shared),
             };
             theirs.push(link, texture);
-            if !other.linked.swap(true, Relaxed) {
-                heap.linked(true);
-            }
+            other.linked.store(true, Relaxed);
             let link = Link {
                 place: Arc::downgrade(other),
-                stale: Arc::clone(&other.stale),
+                shared: Arc::clone(&other.shared),
             };
             links.push(link, other.moved.is_some());
         }
         if !met.is_empty() {
-            place.stale.store(texture, Relaxed);
+            place.shared.stale.store(texture, Relaxed);
             place.linked.store(true, Relaxed);
-            heap.linked(true);
+            heap.met();
             *lock(&place.links) = links;
             if texture {
                 place.unmoved.store(true, Relaxed);
@@ -304,13 +320,21 @@ impl Placement {
     /// A texture that is stale, as the submit thread has staged the segments: its next write
     /// moves it, whether or not a link is left.
     pub(crate) fn owes_move(&self) -> bool {
-        self.moved.is_some() && self.stale.load(Relaxed)
+        self.moved.is_some() && self.shared.stale.load(Relaxed)
     }
 
     /// A texture placed over another's bytes whose image has not yet moved from the undefined
     /// layout it is made in: its first use moves it, and no upload does.
     pub(crate) fn unmoved(&self) -> bool {
         self.unmoved.load(Relaxed)
+    }
+
+    /// A command of the segment numbered `number` uses it ([`Shared::used`]): one load where the
+    /// segment used it before.
+    pub(crate) fn used_by(&self, number: u64) {
+        if self.shared.used.load(Relaxed) < number {
+            self.shared.used.fetch_max(number, Relaxed);
+        }
     }
 
     pub(crate) fn key(&self) -> usize {
@@ -333,10 +357,9 @@ impl Placement {
     /// in flight.
     pub(crate) fn overwritten(&self) {
         let _links = lock(&self.links);
-        self.stale.store(true, Relaxed);
-        if !self.linked.swap(true, Relaxed) {
-            self.heap.linked(true);
-        }
+        self.shared.stale.store(true, Relaxed);
+        self.linked.store(true, Relaxed);
+        self.heap.met();
     }
 
     /// Its write, in the order the device's one queue runs it, after its move where it owed one:
@@ -344,13 +367,14 @@ impl Placement {
     /// that took part only for the move it owed takes none once written.
     fn written(&self) {
         self.left_undefined();
-        self.stale.store(false, Relaxed);
+        self.shared.stale.store(false, Relaxed);
         let links = lock(&self.links);
         for link in links.textures.iter() {
-            link.stale.store(true, Relaxed);
+            link.shared.stale.store(true, Relaxed);
+            link.shared.over.store(true, Relaxed);
         }
-        if !links.take_part() && self.linked.swap(false, Relaxed) {
-            self.heap.linked(false);
+        if !links.take_part() {
+            self.linked.store(false, Relaxed);
         }
     }
 }
@@ -373,9 +397,6 @@ impl Drop for Placement {
                 .filter_map(|link| link.place.upgrade())
                 .collect()
         };
-        if *self.linked.get_mut() {
-            self.heap.linked(false);
-        }
         if unmoved {
             self.heap.unmoved(false);
         }
@@ -383,20 +404,42 @@ impl Drop for Placement {
             let mut links = lock(&other.links);
             links.drop_to(me, texture);
             let linked = links.take_part() || other.owes_move();
-            if other.linked.swap(linked, Relaxed) && !linked {
-                self.heap.linked(false);
-            }
+            other.linked.store(linked, Relaxed);
         }
     }
 }
 
-/// Of the uses `uses` of resources, the ones of placements that take part, with their accesses:
-/// the uses a command's marks and moves look at. Empty, and nothing allocated, where none does.
+/// How a command uses a placement, in the order the checks take them: a check of two uses is the
+/// later's.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) enum Use {
+    /// A `useHeap:` of its heap, which names no texture: a kernel may read it next through an
+    /// address, and may not write it.
+    Heap,
+    /// A command that names it reads it.
+    Read,
+    /// A command that names it may write it.
+    Write,
+}
+
+/// Of the uses `uses` of resources, the ones of placements that take part: the uses a command's
+/// marks and moves look at. Empty, and nothing allocated, where none does. Each heap placement
+/// among them, one that takes no part included, keeps `number`, its segment's
+/// (`crate::command::Building::number`): a placement over its bytes later finds the use there.
 pub(crate) fn uses<'a>(
     uses: impl Iterator<Item = (Option<&'a Arc<Placement>>, Access)>,
-) -> Vec<(&'a Arc<Placement>, Access)> {
-    uses.filter_map(|(place, access)| Some((place.filter(|p| p.linked())?, access)))
-        .collect()
+    number: u64,
+) -> Vec<(&'a Arc<Placement>, Use)> {
+    uses.filter_map(|(place, access)| {
+        let place = place?;
+        place.used_by(number);
+        let how = match access.writes() {
+            true => Use::Write,
+            false => Use::Read,
+        };
+        place.linked().then_some((place, how))
+    })
+    .collect()
 }
 
 /// What a placement's state is in a command buffer, as its commands so far leave it.
@@ -415,11 +458,9 @@ struct Mark {
     /// Held so its address names no other placement while the mark lives.
     _place: Weak<Placement>,
     state: State,
-    /// The segment, from 1, whose commands last read it; 0 where none did.
-    read: usize,
-    /// A command of the command buffer used it, read or write: its first use, which moves it
-    /// where it is unmoved, is behind.
-    used: bool,
+    /// The latest of the ways the command buffer used it: its first use by name, which moves it
+    /// where it is unmoved, is behind from [`Use::Read`] on.
+    used: Option<Use>,
 }
 
 /// What a command buffer's commands did to the linked placements they touched, by placement's
@@ -434,8 +475,7 @@ impl Marks {
         self.marks.entry(key).or_insert_with(|| Mark {
             _place: place(),
             state: State::Untouched,
-            read: 0,
-            used: false,
+            used: None,
         })
     }
 
@@ -445,56 +485,53 @@ impl Marks {
             .map_or(State::Untouched, |mark| mark.state)
     }
 
-    /// Whether a use of texture `place`, a write where `writes`, adds a check at the head of its
-    /// segment: a write of one that nothing in the command buffer wrote, nor any of its links; or
-    /// a read of one unmoved as it is encoded that no command of the command buffer used before.
-    fn checks(&self, place: &Placement, writes: bool) -> bool {
-        match writes {
-            true => self.state(place) == State::Untouched,
-            false => {
-                place.unmoved() && !(self.marks.get(&place.key())).is_some_and(|mark| mark.used)
-            }
+    /// Whether the use `how` of texture `place` adds a check at the head of its segment: a write
+    /// of one that nothing in the command buffer wrote, nor any of its links; a read of one
+    /// unmoved as it is encoded that no command of the command buffer named before; or the first
+    /// declaration of the heap of one unmoved that no link was written over in the command buffer.
+    fn checks(&self, place: &Placement, how: Use) -> bool {
+        let used = || self.marks.get(&place.key()).and_then(|mark| mark.used);
+        match how {
+            Use::Write => self.state(place) == State::Untouched,
+            Use::Read => place.unmoved() && used() < Some(Use::Read),
+            Use::Heap => place.unmoved() && used().is_none() && self.state(place) != State::Stale,
         }
     }
 
-    /// For a command whose uses of linked placements are `uses`, in segment `segment` (from 0):
-    /// whether a check it adds must go at the head of a segment of its own, a link of the
-    /// placement checked having been read in this one.
-    pub(crate) fn splits(&self, uses: &[(&Arc<Placement>, Access)], segment: usize) -> bool {
-        let read_here = |link: &Link| {
-            (self.marks.get(&(link.place.as_ptr() as usize)))
-                .is_some_and(|mark| mark.read == segment + 1)
-        };
+    /// For a command whose uses of linked placements are `uses`: whether a check it adds must go
+    /// at the head of a segment of its own, a link of the placement checked having been used in
+    /// this one, whose number is `segment`. `None` for a segment begun before the device's first
+    /// links, whose commands kept no number: any link may have been used in it.
+    pub(crate) fn splits(&self, uses: &[(&Arc<Placement>, Use)], segment: Option<u64>) -> bool {
+        let used_here =
+            |link: &Link| segment.is_none_or(|segment| link.shared.used.load(Relaxed) >= segment);
         (uses.iter())
-            .filter(|(place, access)| place.moved.is_some() && self.checks(place, access.writes()))
-            .any(|(place, _)| lock(&place.links).all().any(read_here))
+            .filter(|(place, how)| place.moved.is_some() && self.checks(place, *how))
+            .any(|(place, _)| lock(&place.links).all().any(used_here))
     }
 
-    /// The command's uses `uses` in segment `segment` (from 0), whose part is `part`: the checks
-    /// it adds there and its writes, its marks, and the moves it records in place before it, a
-    /// texture's once.
+    /// The command's uses `uses` in the segment whose part is `part`: the checks it adds there and
+    /// its writes, its marks, and the moves it records in place before it, a texture's once.
     pub(crate) fn used(
         &mut self,
-        uses: &[(&Arc<Placement>, Access)],
-        segment: usize,
+        uses: &[(&Arc<Placement>, Use)],
         part: &mut Aliased,
     ) -> Vec<vk::ImageMemoryBarrier2<'static>> {
         let mut moves: Vec<vk::ImageMemoryBarrier2<'static>> = Vec::new();
-        for (place, access) in uses {
+        for (place, how) in uses {
             let Some(moved) = place.moved else {
                 continue;
             };
-            let writes = access.writes();
-            if writes && self.state(place) == State::Stale {
+            if *how == Use::Write && self.state(place) == State::Stale {
                 if !moves.iter().any(|m| m.image == moved.own.image) {
                     moves.extend(moved.barriers());
                 }
-            } else if self.checks(place, writes) {
-                part.check(place, writes);
+            } else if self.checks(place, *how) {
+                part.check(place, *how);
             }
         }
-        for (place, access) in uses {
-            if access.writes() && self.state(place) != State::Fresh {
+        for (place, how) in uses {
+            if *how == Use::Write && self.state(place) != State::Fresh {
                 self.mark(place.key(), || Arc::downgrade(place)).state = State::Fresh;
                 let links = lock(&place.links);
                 for link in links.textures.iter() {
@@ -511,35 +548,31 @@ impl Marks {
                 part.writes.push(Arc::clone(place));
             }
             let mark = self.mark(place.key(), || Arc::downgrade(place));
-            mark.used = true;
-            if access.reads() {
-                mark.read = segment + 1;
-            }
+            mark.used = mark.used.max(Some(*how));
         }
         part.moves.extend_from_slice(&moves);
         moves
     }
 }
 
-/// A segment's part: the checks at its head, each with whether a write added it (else a first
-/// read of an unmoved texture), its writes of linked placements, in order, and the moves its
-/// commands record in place ([`Marks::used`]), which the runtime records in its stead where the
+/// A segment's part: the checks at its head, each with the use that added it, its writes of linked
+/// placements, in order, and the moves its commands record in place ([`Marks::used`]), which the runtime records in its stead where the
 /// segment never runs (`crate::submit`'s withdrawal, `CommandBufferError::OutOfMemory`): its
 /// writes applied as it was staged.
 #[derive(Default)]
 pub(crate) struct Aliased {
-    checks: Vec<(Arc<Placement>, bool)>,
+    checks: Vec<(Arc<Placement>, Use)>,
     writes: Vec<Arc<Placement>>,
     pub(crate) moves: Vec<vk::ImageMemoryBarrier2<'static>>,
 }
 
 impl Aliased {
-    /// A check of `place` at the segment's head, a write's where `writes`: one for each
-    /// placement, a write's where any is.
-    fn check(&mut self, place: &Arc<Placement>, writes: bool) {
+    /// A check of `place` at the segment's head for the use `how`: one for each placement, the
+    /// latest of its uses'.
+    fn check(&mut self, place: &Arc<Placement>, how: Use) {
         match self.checks.iter_mut().find(|(p, _)| Arc::ptr_eq(p, place)) {
-            Some((_, by_write)) => *by_write |= writes,
-            None => self.checks.push((Arc::clone(place), writes)),
+            Some((_, by)) => *by = how.max(*by),
+            None => self.checks.push((Arc::clone(place), how)),
         }
     }
 }
@@ -576,9 +609,21 @@ impl Aliased {
     }
 }
 
-/// As the submit thread stages a segment whose part is `part`: the moves its checks find owed (a
-/// write's where its texture is stale, any where its texture is unmoved), recorded into a command
-/// buffer of `recorder` that goes ahead of the segment's, each counted (`Metrics::heap_moves`);
+/// Whether a check of texture `place` for the use `how` finds a move owed, as the submit thread has
+/// staged the segments: a write's where it is stale; a read's where it is unmoved; a heap
+/// declaration's where it is unmoved and nothing wrote over its bytes since it was placed. Of one
+/// written over since, those bytes are the other's, live until a command writes the texture, and
+/// a read of it through the heap finds what Metal leaves undefined.
+fn owed(place: &Placement, how: Use) -> bool {
+    match how {
+        Use::Write => place.unmoved() || place.shared.stale.load(Relaxed),
+        Use::Read => place.unmoved(),
+        Use::Heap => place.unmoved() && !place.shared.over.load(Relaxed),
+    }
+}
+
+/// As the submit thread stages a segment whose part is `part`: the moves its checks find owed
+/// ([`owed`]), recorded into a command buffer of `recorder` that goes ahead of the segment's, each counted (`Metrics::heap_moves`);
 /// then its writes, applied in order. `None` where nothing is owed. It records under the work lock
 /// (`WorkState::step`), which the block-maker thread's pass takes to answer a free of idle memory
 /// (`Pool::free_idle_now`), so a call of the recording that fails for want of memory is not made
@@ -591,7 +636,7 @@ pub(crate) fn stage(
     part: &Aliased,
 ) -> Result<Option<vk::CommandBuffer>, DeviceLoss> {
     let owed: Vec<&Arc<Placement>> = (part.checks.iter())
-        .filter(|(place, writes)| place.unmoved() || (*writes && place.stale.load(Relaxed)))
+        .filter(|(place, how)| owed(place, *how))
         .map(|(place, _)| place)
         .collect();
     let moves: Vec<vk::ImageMemoryBarrier2<'static>> = (owed.iter())
@@ -691,8 +736,7 @@ pub(crate) unsafe fn host_read(core: &Core, command: vk::CommandBuffer, place: &
     place.left_undefined();
 }
 
-/// The unmoved textures of the heaps in `block` (a `useHeap:`'s), each of which a command may
-/// reach next through the heap with no declaration: nothing, with no lock taken, where the device
+/// The unmoved textures of the heaps in `block` (a `useHeap:`'s), each of which a command may read next through the heap with no declaration: nothing, with no lock taken, where the device
 /// has none.
 pub(crate) fn unmoved(core: &Core, block: BlockId) -> Vec<Arc<Placement>> {
     if !core.heap_ids.any_unmoved() {

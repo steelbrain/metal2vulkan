@@ -1,7 +1,7 @@
 //! Command buffers: recorded at once into segments that event waits and signals split, and their
 //! states from creation to retirement.
 
-use crate::alias::{Aliased, Marks, Placement};
+use crate::alias::{Aliased, Marks, Placement, Use};
 use crate::buffer::{Buffer, BufferInner, BufferObject};
 use crate::capture;
 use crate::coherence::{self, Ranges};
@@ -415,6 +415,12 @@ pub(crate) struct Building {
     /// What its commands did to the heap placements with links they touched (`crate::alias`),
     /// from the first such touch.
     marks: Option<Box<Marks>>,
+    /// The current segment's number among the device's, which the heap placements its commands use
+    /// keep ([`number`](Self::number)); 0 until its first such command.
+    segment: u64,
+    /// The current segment's command buffer began once heap placements of the device had met, so
+    /// each heap placement its commands used kept its number.
+    segment_kept: bool,
     /// From its first execution or copy of commands that set their own pipeline states until its
     /// commit ends the recording (`crate::command_states`).
     uncommitted: Option<Arc<Uncommitted>>,
@@ -906,6 +912,8 @@ impl CommandBuffer {
                         presents: Vec::new(),
                         shadow_levels: None,
                         marks: None,
+                        segment: 0,
+                        segment_kept: false,
                         uncommitted: None,
                     })),
                     ended: None,
@@ -1948,6 +1956,7 @@ impl Building {
             }
         }
         self.last().command = Some(command);
+        self.segment_kept = self.aliased();
         self.forget_bindings();
         #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
         self.loop_log.push(LoopEvent::Begin);
@@ -2069,6 +2078,8 @@ impl Building {
     fn split(&mut self) -> Result<(), Error> {
         self.close(&[], None)?;
         self.shadow_levels = None;
+        self.segment = 0;
+        self.segment_kept = self.aliased();
         self.gpu.segments.push(Segment::default());
         Ok(())
     }
@@ -2253,21 +2264,23 @@ impl Building {
 
     /// A command's uses of heap placements with links, `uses` (`crate::alias`), before it is
     /// recorded: its marks, the checks it adds at its segment's head, a segment ended first where
-    /// a check would go ahead of a read of one of the placement's links in it, and the moves owed
+    /// a check would go ahead of a use of one of the placement's links in it, and the moves owed
     /// in place, which the caller records before the command ([`record_moves`](Self::record_moves),
     /// or inside a rendering between its end and its new beginning). Inside a rendering
     /// (`rendering`) nothing ends: the check goes at the head of the segment the pass is in.
     pub(crate) fn aliases(
         &mut self,
-        uses: &[(&Arc<Placement>, Access)],
+        uses: &[(&Arc<Placement>, Use)],
         rendering: bool,
     ) -> Result<Vec<vk::ImageMemoryBarrier2<'static>>, Error> {
         if !rendering && !self.last().signals.is_empty() {
             self.split()?;
         }
-        let segment = self.gpu.segments.len() - 1;
+        let kept = self.segment_kept.then(|| self.number());
         let marks = self.marks.get_or_insert_with(Box::default);
-        if !rendering && self.gpu.segments[segment].command.is_some() && marks.splits(uses, segment)
+        if !rendering
+            && (self.gpu.segments.last()).is_some_and(|segment| segment.command.is_some())
+            && marks.splits(uses, kept)
         {
             self.split()?;
         }
@@ -2279,20 +2292,18 @@ impl Building {
     /// a segment first where one must end).
     pub(crate) fn alias_marks(
         &mut self,
-        uses: &[(&Arc<Placement>, Access)],
+        uses: &[(&Arc<Placement>, Use)],
     ) -> Vec<vk::ImageMemoryBarrier2<'static>> {
-        let segment = self.gpu.segments.len() - 1;
-        let part = self.gpu.segments[segment]
-            .aliased
-            .get_or_insert_with(Box::default);
+        let segment = (self.gpu.segments.last_mut()).expect("a command buffer holds a segment");
+        let part = segment.aliased.get_or_insert_with(Box::default);
         let marks = self.marks.get_or_insert_with(Box::default);
-        let moves = marks.used(uses, segment, part);
+        let moves = marks.used(uses, part);
         if self.shadow_levels.is_some_and(|(_, _, pk)| {
             pk.is_some_and(|k| {
                 !moves.is_empty()
                     || uses
                         .iter()
-                        .any(|(place, access)| access.writes() && place.key() != k)
+                        .any(|(place, how)| *how == Use::Write && place.key() != k)
             })
         }) {
             self.shadow_levels = None;
@@ -2300,7 +2311,16 @@ impl Building {
         moves
     }
 
-    /// Whether a heap placement of the device has links (`crate::alias`): where none has, a
+    /// The current segment's number, taken at its first use, which the heap placements its commands
+    /// use keep (`crate::alias::Placement::used_by`).
+    pub(crate) fn number(&mut self) -> u64 {
+        if self.segment == 0 {
+            self.segment = self.device.core().heap_ids.number();
+        }
+        self.segment
+    }
+
+    /// Whether a heap placement of the device has or had links (`crate::alias`): until one has, a
     /// command's uses look at no placement.
     pub(crate) fn aliased(&self) -> bool {
         self.device.core().heap_ids.any_linked()
@@ -2311,13 +2331,21 @@ impl Building {
     /// with links.
     pub(crate) fn places<'a>(
         &mut self,
-        uses: impl Iterator<Item = (Option<&'a Arc<Placement>>, Access)>,
+        uses: impl Iterator<Item = (Option<&'a Arc<Placement>>, Access)> + Clone,
     ) -> Result<(), Error> {
-        let uses = crate::alias::uses(uses);
-        if uses.is_empty() {
+        let number = self.number();
+        let linked = crate::alias::uses(uses.clone(), number);
+        if linked.is_empty() {
             return Ok(());
         }
-        let moves = self.aliases(&uses, false)?;
+        let moves = self.aliases(&linked, false)?;
+        // Where the segment ended, the command goes in the next: its uses are that one's.
+        let next = self.number();
+        if next != number {
+            for place in uses.filter_map(|(place, _)| place) {
+                place.used_by(next);
+            }
+        }
         self.record_moves(&moves)
     }
 

@@ -4278,8 +4278,9 @@ same colour with the larger mantissas.
   the texture's memory, as AMDVLK's does on a Radeon 780M (RADV's and ANV's left an alias's texels
   as written), so an older texture's bytes may change where a newer texture placed over them is
   read before it is ever written, and where the older one is read through a heap declaration
-  (`use_heap`, which moves the heap's unmoved textures where it is) after the newer one was made
-  and before that one is written.
+  (`use_heap`, which moves the heap's unmoved textures ahead of its segment, but for one whose
+  bytes another resource wrote since it was placed) after the newer one was made and before that
+  one is written.
 - A heap buffer's use that may write it (a bound slot its kernel or draw does not read only, or a
   declared write) makes every heap texture over its bytes stale, though the use wrote other bytes
   or none: that texture's next write moves its whole image from undefined, so on a device whose

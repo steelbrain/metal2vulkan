@@ -1,6 +1,6 @@
 //! Compute command encoders: their binding state, their dispatches, and where barriers go.
 
-use crate::alias::Placement;
+use crate::alias::{Placement, Use};
 use crate::arena;
 use crate::away::{self, Away};
 use crate::bound::{null, Descriptor};
@@ -1242,7 +1242,9 @@ impl ComputeCommandEncoder {
         building.keep_block(&block);
         let unmoved = crate::alias::unmoved(building.device.core(), heap);
         if !unmoved.is_empty() {
-            building.places(unmoved.iter().map(|place| (Some(place), Access::Read)))?;
+            let uses: Vec<_> = unmoved.iter().map(|place| (place, Use::Heap)).collect();
+            // A declaration moves nothing in place: its checks lead the segment.
+            building.aliases(&uses, false)?;
         }
         self.heaps = true;
         Ok(())
@@ -3101,7 +3103,7 @@ impl Accesses<'_> {
     pub(crate) fn places<'b>(
         &'b self,
         interface: &'b Interface,
-    ) -> impl Iterator<Item = (Option<&'b Arc<Placement>>, Access)> + 'b {
+    ) -> impl Iterator<Item = (Option<&'b Arc<Placement>>, Access)> + Clone + 'b {
         let slots = (interface.buffers.iter()).filter_map(move |&(slot, access)| {
             match self.slots.get(slot as usize) {
                 Some(Slot::Buffer { buffer, .. }) => {

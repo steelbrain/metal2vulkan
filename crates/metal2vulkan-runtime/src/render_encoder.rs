@@ -2106,7 +2106,9 @@ fn begin(
 /// made in ([`RenderCommandEncoder::use_heap`]).
 fn read_unmoved(building: &mut Building, heap: BlockId) -> Result<(), Error> {
     let unmoved = alias::unmoved(building.device.core(), heap);
-    let uses = alias::uses(unmoved.iter().map(|place| (Some(place), Access::Read)));
+    let uses: Vec<_> = (unmoved.iter())
+        .map(|place| (place, alias::Use::Heap))
+        .collect();
     if !uses.is_empty() {
         // A read moves nothing in place, so the rendering goes on.
         building.aliases(&uses, true)?;
@@ -3652,7 +3654,8 @@ impl RenderCommandEncoder {
         // A write of the heap memory it lies in, which leaves each texture over the same bytes
         // stale (`crate::alias`). A buffer moves nothing.
         if building.aliased() {
-            let uses = alias::uses(std::iter::once((buffer.placement(), self.results_access())));
+            let result = std::iter::once((buffer.placement(), self.results_access()));
+            let uses = alias::uses(result, building.number());
             if !uses.is_empty() {
                 building.alias_marks(&uses);
             }
@@ -7169,12 +7172,13 @@ impl RenderCommandEncoder {
             .chain(reads.into_iter().flatten().map(BufferObject::object))
             .chain(factors)
             .map(|buffer| (buffer.placement(), Access::Read));
-        let uses = alias::uses(bound.chain(textures).chain(declared).chain(read));
+        let building = (self.building.as_deref_mut())
+            .expect("an encoder holds its command buffer's recording until it ends");
+        let all = bound.chain(textures).chain(declared).chain(read);
+        let uses = alias::uses(all, building.number());
         if uses.is_empty() {
             return Ok(());
         }
-        let building = (self.building.as_deref_mut())
-            .expect("an encoder holds its command buffer's recording until it ends");
         let mut moves = building.aliases(&uses, true)?;
         drop(uses);
         // An attachment of the pass is in the layout the pass renders it in, which a move from

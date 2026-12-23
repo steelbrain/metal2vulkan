@@ -10,7 +10,7 @@ use crate::device::Core;
 use crate::memory::BlockId;
 use metal2vulkan::metal::BindingAccess;
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering::Relaxed};
 use std::sync::{Arc, Mutex, Weak};
 
 /// How a dispatch uses a resource.
@@ -332,13 +332,14 @@ impl HeapId {
         &self.places
     }
 
-    /// A placement of the heap began to take part (`gained`) or ceased to (`crate::alias`).
-    pub(crate) fn linked(&self, gained: bool) {
+    /// Placements of the heap met (`crate::alias`): from here on the device's commands look at the
+    /// placements they use. Read before it is written, as a program that aliases calls it at each
+    /// placement.
+    pub(crate) fn met(&self) {
         let linked = &self.core.heap_ids.linked;
-        match gained {
-            true => linked.fetch_add(1, Relaxed),
-            false => linked.fetch_sub(1, Relaxed),
-        };
+        if !linked.load(Relaxed) {
+            linked.store(true, Relaxed);
+        }
     }
 
     /// A texture of the heap was placed unmoved (`gained`), or moved or was released unmoved
@@ -365,9 +366,11 @@ impl Drop for HeapId {
 #[derive(Default)]
 pub(crate) struct HeapIds {
     state: Mutex<HeapIdState>,
-    /// The device's heap placements that take part (`crate::alias`): while none does, a command's
-    /// uses look at no placement.
-    linked: AtomicUsize,
+    /// A heap placement of the device met another (`crate::alias`), now or before: until one does,
+    /// a command's uses look at no placement.
+    linked: AtomicBool,
+    /// The last number taken ([`number`](Self::number)).
+    numbers: AtomicU64,
     /// The device's unmoved heap textures (`crate::alias`): while none is, a `useHeap:` looks at no
     /// heap.
     unmoved: AtomicUsize,
@@ -383,9 +386,15 @@ struct HeapIdState {
 const HEAP_IDS_PRUNE: usize = 64;
 
 impl HeapIds {
-    /// Whether a heap placement of the device has links.
+    /// Whether a heap placement of the device has or had links.
     pub(crate) fn any_linked(&self) -> bool {
-        self.linked.load(Relaxed) != 0
+        self.linked.load(Relaxed)
+    }
+
+    /// A number for commands that use heap placements, above every earlier one
+    /// (`crate::command::Building::number`).
+    pub(crate) fn number(&self) -> u64 {
+        self.numbers.fetch_add(1, Relaxed) + 1
     }
 
     /// Whether a heap texture of the device is unmoved.
