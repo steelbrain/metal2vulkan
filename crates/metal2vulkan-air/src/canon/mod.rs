@@ -588,9 +588,16 @@ pub fn specialize_dynamic(
     let call_stack = recursion
         .as_ref()
         .and_then(recursion::Recursion::call_stack);
-    // `matmul2d` and tensor objects: each call modeled gets a body of its own, inlined, before SCCP
-    // folds the sizes of the storage it allocates.
-    let (body, lanes) = matmul2d::expand(body, &mut parts, ep, m)?;
+    // `matmul2d` and tensor objects: each call modeled gets a body of its own, inlined, once SCCP
+    // has made the arguments that decide it literals, and before SCCP folds the sizes of the
+    // storage it allocates.
+    let mut undefined_reads = BTreeSet::new();
+    let (body, lanes) = if matmul2d::declares_sites(&parts, m)? {
+        let body = solve(body, &mut parts, (&fcs, &name), &mut undefined_reads, m)?;
+        matmul2d::expand(body, &mut parts, ep, m)?
+    } else {
+        (body, None)
+    };
     // A kernel's simdgroup asynchronous copies complete when their calls return, shared by the
     // simdgroup's lanes, and each wait is a simdgroup barrier.
     let body = async_copy::expand(body, &mut parts, ep, m)?;
@@ -607,7 +614,6 @@ pub fn specialize_dynamic(
     };
 
     // SCCP. The body it read is freed as soon as it has run.
-    let mut undefined_reads = BTreeSet::new();
     let body = solve(body, &mut parts, (&fcs, &name), &mut undefined_reads, m)?;
     // Thread-memory fields that one store wrote, read as its value, and the objects no read is
     // left of removed: a closure's captured addresses are the captured objects' own (`forward`).

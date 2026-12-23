@@ -5151,6 +5151,34 @@ fn arguments_at_overlapping_slots_of_one_table_are_an_invalid_request() {
     );
 }
 
+/// An argument that decides a tensor operation's lowering is read once SCCP has solved the entry, so
+/// any operation SCCP folds may compute it: the size of a tensor object of rank `4 / 2` (a signed
+/// division), indexed by `i32`, is the constant 24.
+#[test]
+fn a_tensor_operations_argument_may_be_any_constant_expression() {
+    let mut m = ModuleBuilder::new();
+    let void = m.void();
+    let i16t = m.int(16);
+    let dev = m.ptr(AddrSpace::Device);
+    let name = "air.get_descriptor_size_tensor";
+    let size_ty = m.fn_ty(i16t, &[i16t, i16t]);
+    let decl = m.declare(name, size_ty);
+    let op = AirIntrinsic::parse(name).unwrap();
+    let (two, four) = (m.const_int(i16t, 2), m.const_int(i16t, 4));
+    let fty = m.fn_ty(void, &[dev]);
+    let mut f = m.define("k", fty);
+    let rank = f.bin(BinOp::SDiv, four, two);
+    let size = call(&mut f, i16t, Callee::Air { decl, op }, &[rank, four]);
+    store(&mut f, size, arg(0));
+    f.ret(None);
+    let k = f.finish();
+    let module = m.finish().unwrap();
+    let abi = abi(vec![kernel(k, vec![buffer(0, 0)])], Vec::new());
+    let e = specialize(module, &abi, &request(&[]), &mut meter()).unwrap();
+    let text = body_text(&e);
+    assert!(text.contains("store i16 24"), "{text}");
+}
+
 /// A site of the `matmul2d` lowering calls a `matmul2d` ABI declaration or a tensor intrinsic, so
 /// in a module that declares neither, the expansion and the refusal of what is left read no
 /// instruction: each costs one step per function, however long the entry. A module that declares
@@ -5182,8 +5210,13 @@ fn the_matmul2d_passes_skip_a_module_without_their_declarations() {
             .unwrap();
         let ep = kernel(k, Vec::new());
         let mut meter = meter();
-        let (body, lanes) = matmul2d::expand(body, &mut parts, &ep, &mut meter).unwrap();
-        assert!(lanes.is_none());
+        let body = if matmul2d::declares_sites(&parts, &mut meter).unwrap() {
+            let (body, lanes) = matmul2d::expand(body, &mut parts, &ep, &mut meter).unwrap();
+            assert!(lanes.is_none());
+            body
+        } else {
+            body
+        };
         matmul2d::refuse_left(&body, &parts, &ep.stage, &ep.name, &mut meter).unwrap();
         meter.work()
     };

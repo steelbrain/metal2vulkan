@@ -3,7 +3,7 @@
 //! Each lowered call becomes a call to a function built here, whose parameters are the call's
 //! arguments followed, when the body reads them ([`needs_lanes`]), by the lane's index in its
 //! simdgroup and the simdgroup's index in the threadgroup. An argument the call site knows (a
-//! constant, or an integer [`super::eval`] reads) is that constant in the body. The inliner then
+//! constant) is that constant in the body. The inliner then
 //! takes the function like any other callee. What a body decides from the call's constant
 //! arguments (the descriptor, the operand, the element types, the scope) is decided by
 //! [`Helper::of_call`] and [`Run::of_call`], from the caller's values.
@@ -120,7 +120,7 @@ fn fp8_measured(
     Ok(())
 }
 
-/// The simdgroups of a scope of `threads` threads (`air.get_simdgroup_size` is 32).
+/// The simdgroups of a scope of `threads` threads, 32 to a simdgroup.
 fn scope(threads: u64) -> Result<u32, Error> {
     match threads {
         32 => Ok(1),
