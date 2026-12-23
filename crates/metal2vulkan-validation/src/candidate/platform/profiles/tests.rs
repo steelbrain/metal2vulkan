@@ -354,7 +354,6 @@ fn a_restricted_context_runs_only_on_a_device_that_has_and_reports_its_profile()
     queried.device_type = native.device_type;
     queried.float_controls.denorm_independence = native.float_controls.denorm_independence;
     queried.float_controls.rounding_independence = native.float_controls.rounding_independence;
-    queried.rgba4_opaque_black_swizzled = native.rgba4_opaque_black_swizzled;
     assert_ne!(
         queried.float_controls.denorm_independence,
         profile.float_controls.denorm_independence

@@ -391,7 +391,7 @@ fn facts(ext: VkExtension) -> ExtensionFacts {
         // Enabled only as another extension's requirement.
         E::ExtCustomBorderColor => fact(false, None, &[]),
         // Described, never enabled: a depth bias counts the device's own unit
-        // (`metal::state::depth_bias`), so the core reads none of its features.
+        // (`PrecisionNote::DeviceDepthBias`), so the core reads none of its features.
         E::ExtDepthBiasControl => fact(false, None, &[]),
         // Described, never enabled: a depth comparison records `RestrictedDepthRange` on every
         // device (`lower::texture::depth_comparison`), and Vulkan clamps a fragment depth itself.

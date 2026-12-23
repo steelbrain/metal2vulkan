@@ -154,42 +154,6 @@ unsafe impl avk::TaggedStructure for ShaderFloat8Features {
 // SAFETY: the registry lists `VkPhysicalDeviceFeatures2` in the structure's `structextends`.
 unsafe impl avk::ExtendsPhysicalDeviceFeatures2 for ShaderFloat8Features {}
 
-/// `VkPhysicalDeviceMaintenance10PropertiesKHR`, which `ash 0.38` predates, laid out as the
-/// registry defines it (`vk.xml`: `sType`, `pNext`, `VkBool32 rgba4OpaqueBlackSwizzled`,
-/// `resolveSrgbFormatAppliesTransferFunction`, `resolveSrgbFormatSupportsTransferFunctionControl`;
-/// extension number 631, so its structure type is `1000000000 + 630 * 1000 + 1`). It extends
-/// `VkPhysicalDeviceProperties2`.
-#[repr(C)]
-#[derive(Clone, Copy)]
-pub(crate) struct Maintenance10Properties {
-    s_type: avk::StructureType,
-    p_next: *mut std::ffi::c_void,
-    pub(crate) rgba4_opaque_black_swizzled: avk::Bool32,
-    resolve_srgb_format_applies_transfer_function: avk::Bool32,
-    resolve_srgb_format_supports_transfer_function_control: avk::Bool32,
-}
-
-impl Default for Maintenance10Properties {
-    fn default() -> Self {
-        Maintenance10Properties {
-            s_type: <Self as avk::TaggedStructure>::STRUCTURE_TYPE,
-            p_next: std::ptr::null_mut(),
-            rgba4_opaque_black_swizzled: avk::FALSE,
-            resolve_srgb_format_applies_transfer_function: avk::FALSE,
-            resolve_srgb_format_supports_transfer_function_control: avk::FALSE,
-        }
-    }
-}
-
-// SAFETY: the layout is the registry's `VkPhysicalDeviceMaintenance10PropertiesKHR`, which begins
-// with `sType` and `pNext` as every chained structure must, and this is its structure type.
-unsafe impl avk::TaggedStructure for Maintenance10Properties {
-    const STRUCTURE_TYPE: avk::StructureType = avk::StructureType::from_raw(1_000_630_001);
-}
-
-// SAFETY: the registry lists `VkPhysicalDeviceProperties2` in the structure's `structextends`.
-unsafe impl avk::ExtendsPhysicalDeviceProperties2 for Maintenance10Properties {}
-
 /// `VkPhysicalDeviceDepthClampControlFeaturesEXT`, which `ash 0.38` predates, laid out as the
 /// registry defines it (`vk.xml`: `sType`, `pNext`, `VkBool32 depthClampControl`; extension
 /// number 583, so its structure type is `1000000000 + 582 * 1000`). It extends
@@ -770,7 +734,6 @@ struct PropertyChain {
     divisor_khr: avk::PhysicalDeviceVertexAttributeDivisorPropertiesKHR<'static>,
     divisor_ext: avk::PhysicalDeviceVertexAttributeDivisorPropertiesEXT<'static>,
     portability: avk::PhysicalDevicePortabilitySubsetPropertiesKHR<'static>,
-    maintenance10: Maintenance10Properties,
     acceleration_structure: avk::PhysicalDeviceAccelerationStructurePropertiesKHR<'static>,
     mesh_shader: avk::PhysicalDeviceMeshShaderPropertiesEXT<'static>,
     maintenance5: avk::PhysicalDeviceMaintenance5PropertiesKHR<'static>,
@@ -787,7 +750,6 @@ struct PropertiesChained {
     divisor_khr: bool,
     divisor_ext: bool,
     portability: bool,
-    maintenance10: bool,
     acceleration_structure: bool,
     mesh_shader: bool,
     maintenance5: bool,
@@ -806,7 +768,6 @@ impl PropertiesChained {
             divisor_khr,
             divisor_ext: !divisor_khr && x.ext(&["VK_EXT_vertex_attribute_divisor"]),
             portability: x.ext(&["VK_KHR_portability_subset"]),
-            maintenance10: x.ext(&["VK_KHR_maintenance10"]),
             acceleration_structure: x.ext(EXT_ACCELERATION_STRUCTURE),
             mesh_shader: x.ext(EXT_MESH_SHADER),
             maintenance5: x.promoted(EXT_MAINTENANCE5, Some(4)),
@@ -845,7 +806,6 @@ impl PropertyChain {
                 divisor_khr,
                 divisor_ext,
                 portability,
-                maintenance10,
                 acceleration_structure,
                 mesh_shader,
                 maintenance5,
@@ -953,7 +913,6 @@ impl DeviceDescription {
         desc.float_controls = float_controls(&properties.v12);
         desc.filter_minmax_single_component_formats =
             on(properties.v12.filter_minmax_single_component_formats);
-        desc.rgba4_opaque_black_swizzled = on(properties.maintenance10.rgba4_opaque_black_swizzled);
         // No query reports where a driver departs from the specifications, and translation reads
         // no driver identity (`Device::from_queries`). `VkFormatProperties3` where the effective
         // version or an available extension has it, whose storage-without-format bits decide per

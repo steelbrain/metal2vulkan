@@ -209,7 +209,6 @@ fn sampler_desc_equality_is_total() {
         max_lod: 1000.0,
         border_color: BorderColor::FLOAT_TRANSPARENT_BLACK,
         reduction: SamplerReductionMode::WEIGHTED_AVERAGE,
-        border_components: None,
     };
     assert_eq!(desc, desc);
     let set: HashSet<SamplerDesc> = [desc, desc].into_iter().collect();
@@ -219,12 +218,6 @@ fn sampler_desc_equality_is_total() {
         ..desc
     };
     assert_ne!(desc, other);
-    // A sampler made for one view mapping is another sampler.
-    let mapped = SamplerDesc {
-        border_components: Some(ComponentMapping::IDENTITY),
-        ..desc
-    };
-    assert_ne!(desc, mapped);
     assert_eq!(ComponentMapping::default(), ComponentMapping::IDENTITY);
 }
 

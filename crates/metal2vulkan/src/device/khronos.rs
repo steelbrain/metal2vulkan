@@ -382,13 +382,6 @@ impl Merged {
         desc.float_controls = float_controls(&p)?;
         desc.filter_minmax_single_component_formats =
             p.bool_any(&["filterMinmaxSingleComponentFormats"])?;
-        // `VK_KHR_maintenance10`'s property, read where the extension is exposed.
-        desc.rgba4_opaque_black_swizzled =
-            if Route::Ext(&["VK_KHR_maintenance10"], None).exposed(api_version, &self.extensions) {
-                p.bool("rgba4OpaqueBlackSwizzled")?
-            } else {
-                false
-            };
         // `VkFormatProperties3` is core in 1.3 and the extension's before.
         desc.khr_format_feature_flags2 = self.extensions.contains("VK_KHR_format_feature_flags2");
         let mut formats = FormatSupport::default();
@@ -1067,7 +1060,6 @@ const PROPERTY_STRUCTS: &[&str] = &[
     "VkPhysicalDeviceVertexAttributeDivisorPropertiesKHR",
     "VkPhysicalDeviceVertexAttributeDivisorPropertiesEXT",
     "VkPhysicalDevicePortabilitySubsetPropertiesKHR",
-    "VkPhysicalDeviceMaintenance10PropertiesKHR",
     "VkPhysicalDeviceAccelerationStructurePropertiesKHR",
     "VkPhysicalDeviceDepthStencilResolveProperties",
     "VkPhysicalDeviceDepthStencilResolvePropertiesKHR",

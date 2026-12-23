@@ -585,10 +585,6 @@ pub enum VkProperty {
     RoundingIndependence32BitOnly,
     /// `roundingModeIndependence` is `ALL`.
     RoundingIndependenceAll,
-    /// `rgba4OpaqueBlackSwizzled` (`VK_KHR_maintenance10`): an opaque-black built-in border
-    /// color reads as opaque black through `R4G4B4A4_UNORM_PACK16` and `B4G4R4A4_UNORM_PACK16`
-    /// views, where otherwise the implementation may swap alpha with red or blue.
-    Rgba4OpaqueBlackSwizzled,
     /// `framebufferColorSampleCounts` has this sample count: every float or fixed-point color
     /// attachment supports it.
     FramebufferColorSampleCount(u32),

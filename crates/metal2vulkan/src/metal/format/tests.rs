@@ -1227,10 +1227,26 @@ fn padded_formats_are_held_raw() {
     }
 }
 
+/// The device's opaque-black border texel through a view of mapping `view`, `[r, g, b, a]` each 0
+/// or 1: Vulkan replaces the texel with `(0, 0, 0, 1)` in the view format's channels, a missing
+/// alpha 1, then maps it.
+fn device_opaque_black(view: vk::ComponentMapping) -> [bool; 4] {
+    use vk::ComponentSwizzle as S;
+    [
+        (view.r, S::R),
+        (view.g, S::G),
+        (view.b, S::B),
+        (view.a, S::A),
+    ]
+    .map(|(c, own)| {
+        let c = if c == S::IDENTITY { own } else { c };
+        c == S::A || c == S::ONE
+    })
+}
+
 /// Every swizzled sampling view reads Metal's opaque-black border texel where the device applies
 /// its mapping to the border (the red/blue twins exchange two zeros; `A8Unorm` through `R8_UNORM`
-/// reads the border's red, 0, as alpha, as Metal does), so `metal::sampler::check_border_view`
-/// asks only for the border-swizzle features there.
+/// reads the border's red, 0, as alpha, as Metal does), so no value differs there.
 #[test]
 fn swizzled_views_read_metal_s_opaque_black_border() {
     let mut views = 0;
@@ -1246,7 +1262,7 @@ fn swizzled_views_read_metal_s_opaque_black_border() {
                     | FormatEmulation::AlphaInRed
             )
         }) {
-            let device = crate::metal::sampler::device_opaque_black(c.components);
+            let device = device_opaque_black(c.components);
             // Metal's: alpha 1, the color's or a missing channel's, but `A8Unorm`'s, the red,
             // and `ARGB8Unorm`'s, whose border passes through its byte rotation: blue 1
             // (measured on the M3 Max, and an M4).

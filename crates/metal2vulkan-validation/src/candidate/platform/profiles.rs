@@ -69,10 +69,9 @@ const SIMULATED: [&CStr; 5] = [
 /// follow the identity (`driverID`, `vendorID`, `driverVersion`), which the layer keeps from the
 /// device, so the context translates with the executing driver's, as it takes that driver's
 /// workarounds.
-pub(super) const KEPT: [&str; 3] = [
+pub(super) const KEPT: [&str; 2] = [
     "float_controls.denorm_independence",
     "float_controls.rounding_independence",
-    "rgba4_opaque_black_swizzled",
 ];
 
 /// A committed device profile a context is restricted to.
@@ -958,9 +957,7 @@ fn bound(path: &[String]) -> Option<Bound> {
         ["subgroup", "quad_operations_in_all_stages"] => Bound::Implies,
         ["float_controls", "f16" | "f32" | "f64", _] => Bound::Implies,
         ["float_controls", "denorm_independence" | "rounding_independence"] => Bound::Independence,
-        ["filter_minmax_single_component_formats"
-        | "rgba4_opaque_black_swizzled"
-        | "khr_format_feature_flags2"] => Bound::Implies,
+        ["filter_minmax_single_component_formats" | "khr_format_feature_flags2"] => Bound::Implies,
         _ => return None,
     })
 }

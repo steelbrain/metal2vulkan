@@ -604,17 +604,12 @@ surface! {
     "metal::sampler" => metal2vulkan::metal::sampler {
         struct SamplerUse N;
         struct SamplerWord E;
-        enum OpaqueBlackBorder N;
         enum DeviceLodBias N;
         const NOT_MIPMAPPED_MAX_LOD;
         fn check_sampler;
         fn vk_sampler;
         fn device_lod_bias;
         fn lod_clamps_read_alike;
-        fn check_border_swizzle;
-        fn check_border_view;
-        fn opaque_black_reads_transparent;
-        fn opaque_black_border;
         fn border_color;
         fn compare_op;
     }
@@ -622,7 +617,6 @@ surface! {
         fn blend_factor;
         fn blend_op;
         fn color_write_mask;
-        fn blend_state;
         fn stencil_op;
         struct StencilDescriptor N;
         struct DepthStencilDescriptor N;
@@ -633,8 +627,6 @@ surface! {
         fn index_type;
         fn polygon_mode;
         fn depth_clamp_enable;
-        struct DepthBias N;
-        fn depth_bias;
     }
     "metal::vertex" => metal2vulkan::metal::vertex {
         fn vk_vertex_format;

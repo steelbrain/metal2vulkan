@@ -3,11 +3,11 @@
 //! [`GraphicsState`](crate::pipeline::GraphicsState) holds the results as plain `vk::` values;
 //! Metal's depth/stencil state is a separate encoder object and maps here to [`DepthStencilState`].
 //!
-//! The render encoder's triangle fill mode, depth clip mode, and depth bias are not inputs of a
-//! render pipeline: Metal sets them per encoder, so the consumer owns them and maps them here,
-//! each with the device feature it needs ([`polygon_mode`], [`depth_clamp_enable`],
-//! [`depth_bias`]). The first two are static Vulkan pipeline state (pipeline variants); the depth
-//! bias factors are dynamic state on every render pipeline (`GraphicsState::dynamic_states`).
+//! The render encoder's triangle fill mode and depth clip mode are not inputs of a render
+//! pipeline: Metal sets them per encoder, so the consumer owns them and maps them here, each with
+//! the device feature it needs ([`polygon_mode`], [`depth_clamp_enable`]). Both are static Vulkan
+//! pipeline state (pipeline variants). The depth bias factors are dynamic state on every render
+//! pipeline (`GraphicsState::dynamic_states`) and take Metal's three values as they are.
 
 use crate::device::requirements::VkFeature;
 use crate::device::DeviceProfile;
@@ -118,25 +118,9 @@ pub fn color_write_mask(mask: ColorWriteMask) -> Result<vk::ColorComponentFlags,
 /// factors and operations are then ignored, placeholders included).
 ///
 /// Where blending is on, Metal 4's specialization placeholders are resolved to their slot's own
-/// default first ([`ColorAttachmentDescriptor::specialized`]), as plain Metal blends them.
-///
-/// A portability-subset device without `constantAlphaColorBlendFactors` cannot take `BlendAlpha`
-/// or `OneMinusBlendAlpha` as an RGB factor: refused as `Unsupported{ConstantAlphaBlendFactor,
-/// Feature(ConstantAlphaColorBlendFactors)}`. Link applies the check only to an attachment the draw
-/// can write.
-pub fn blend_state(
-    attachment: &ColorAttachmentDescriptor,
-    profile: &DeviceProfile,
-) -> Result<Option<BlendState>, Error> {
-    let state = blend_factors(attachment, profile)?;
-    if let Some(s) = &state {
-        check_constant_alpha(s, profile)?;
-    }
-    Ok(state)
-}
-
-/// [`blend_state`] without the portability subset's constant-alpha check, which link applies only
-/// to an attachment the draw can write.
+/// default first ([`ColorAttachmentDescriptor::specialized`]), as plain Metal blends them. Link
+/// refuses a constant-alpha factor the portability subset withholds
+/// ([`check_constant_alpha`]) only of an attachment the draw can write.
 ///
 /// An `A8Unorm` attachment has no color channel, so its color equation blends nothing: it takes
 /// the alpha operation there too, which a driver that blends the format's one channel by the
@@ -416,81 +400,6 @@ pub fn depth_clamp_enable(mode: DepthClipMode, profile: &DeviceProfile) -> Resul
     })
 }
 
-/// The render encoder's depth bias (`setDepthBias:slopeScale:clamp:`) as Vulkan's: see
-/// [`depth_bias`].
-#[non_exhaustive]
-#[derive(Clone, Copy, Debug, PartialEq)]
-#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
-pub struct DepthBias {
-    /// `VkPipelineRasterizationStateCreateInfo::depthBiasEnable`: whether the pipeline's
-    /// primitives take a bias at all. It follows the topology only, never the bias values, so one
-    /// pipeline serves every bias the encoder sets.
-    pub enable: bool,
-    /// `depthBiasConstantFactor`: Metal's `depthBias`, in the device's unit `r` for the depth
-    /// attachment's format.
-    pub constant_factor: f32,
-    /// `depthBiasClamp`: Metal's `clamp` (0 does not clamp in either API).
-    pub clamp: f32,
-    /// `depthBiasSlopeFactor`: Metal's `slopeScale`.
-    pub slope_factor: f32,
-}
-
-/// The Vulkan depth bias of the render encoder's `setDepthBias:slopeScale:clamp:` for a pipeline
-/// of `topology` (`GraphicsState::topology`, or the draw's from [`input_assembly`]). `DEPTH_BIAS`
-/// is dynamic state on every render pipeline: create the pipeline with `enable` and record the
-/// three factors with `vkCmdSetDepthBias` (Metal's default is no bias, all three 0).
-///
-/// Metal biases triangles only, never points or lines; Vulkan biases triangles (a tessellation
-/// pipeline's included) and may bias points and lines, so `enable` is set for triangle and patch
-/// topologies alone, and the factors of another topology are 0. A nonzero clamp needs
-/// `depthBiasClamp` (`VUID-vkCmdSetDepthBias-depthBiasClamp-00790`) unless both bias factors are
-/// 0, when no bias exists to clamp and the clamp is dropped.
-///
-/// The constant factor counts the device's own unit `r` on every depth format. A float depth
-/// format's is Metal's (`2^(e - n)` of the primitive's largest exponent). A `Depth16Unorm` depth's
-/// is the device's: Vulkan leaves a fixed-point format's `r` to the implementation, at most
-/// `2 × 2^-16` ("Depth Bias"), where Metal biases by its own rule (measured on an Apple M3 Max and
-/// an M4, plain and validated, and on the M3 Max under macOS 27.0.1 with slopes too): wherever the
-/// constant `c` (finite) or the slope factor is nonzero, by `c + 1` units of 1/65535 for `c` of 0
-/// or more and `c - 1` below, as `float` (so a slope alone brings one unit), added to the depth
-/// rounded toward zero, and the sum stored rounded to nearest. The runtime's render encoder
-/// records the device's bias there (`PrecisionNote::DeviceDepthBias`).
-pub fn depth_bias(
-    topology: vk::PrimitiveTopology,
-    depth_bias: f32,
-    slope_scale: f32,
-    clamp: f32,
-    profile: &DeviceProfile,
-) -> Result<DepthBias, Error> {
-    use vk::PrimitiveTopology as T;
-    let enable = matches!(
-        topology,
-        T::TRIANGLE_LIST
-            | T::TRIANGLE_STRIP
-            | T::TRIANGLE_FAN
-            | T::TRIANGLE_LIST_WITH_ADJACENCY
-            | T::TRIANGLE_STRIP_WITH_ADJACENCY
-            | T::PATCH_LIST
-    );
-    if !enable || (depth_bias == 0.0 && slope_scale == 0.0) {
-        return Ok(DepthBias {
-            enable,
-            constant_factor: 0.0,
-            clamp: 0.0,
-            slope_factor: 0.0,
-        });
-    }
-    if clamp != 0.0 {
-        require(profile, VkFeature::DepthBiasClamp, Feature::DepthBiasClamp)?;
-    }
-    Ok(DepthBias {
-        enable,
-        constant_factor: depth_bias,
-        clamp,
-        slope_factor: slope_scale,
-    })
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -540,11 +449,11 @@ mod tests {
             }
         }
         let mut att = ColorAttachmentDescriptor::new(PixelFormat::RGBA8Unorm);
-        assert_eq!(blend_state(&att, without.profile()), Ok(None));
+        assert_eq!(blend_factors(&att, without.profile()), Ok(None));
         att.blending_enabled = true;
         att.source_rgb_blend_factor = BlendFactor::SourceAlpha;
         att.destination_rgb_blend_factor = BlendFactor::OneMinusSourceAlpha;
-        let b = blend_state(&att, without.profile()).unwrap().unwrap();
+        let b = blend_factors(&att, without.profile()).unwrap().unwrap();
         assert_eq!(
             (b.src_color, b.dst_color, b.color_op),
             (
@@ -557,7 +466,7 @@ mod tests {
         // both equations.
         att.pixel_format = PixelFormat::A8Unorm;
         att.alpha_blend_operation = BlendOperation::ReverseSubtract;
-        let b = blend_state(&att, without.profile()).unwrap().unwrap();
+        let b = blend_factors(&att, without.profile()).unwrap().unwrap();
         assert_eq!(
             (b.color_op, b.alpha_op),
             (vk::BlendOp::REVERSE_SUBTRACT, vk::BlendOp::REVERSE_SUBTRACT)
@@ -701,95 +610,6 @@ mod tests {
             depth_clamp_enable(DepthClipMode::Clamp, lavapipe.profile()),
             Ok(true)
         );
-
-        let triangles = vk::PrimitiveTopology::TRIANGLE_LIST;
-        let bias = |enable, constant_factor, clamp, slope_factor| {
-            Ok(DepthBias {
-                enable,
-                constant_factor,
-                clamp,
-                slope_factor,
-            })
-        };
-        assert_eq!(
-            depth_bias(triangles, 1.0, 2.0, 0.0, floor.profile()),
-            bias(true, 1.0, 0.0, 2.0)
-        );
-        assert_eq!(
-            depth_bias(triangles, 1.0, 2.0, 0.5, floor.profile()),
-            bias(true, 1.0, 0.5, 2.0)
-        );
-        let below = committed_without("runtime-floor", &[VkFeature::DepthBiasClamp]);
-        assert_eq!(
-            depth_bias(triangles, 1.0, 2.0, 0.5, below.profile()),
-            Err(needs(Feature::DepthBiasClamp, VkFeature::DepthBiasClamp))
-        );
-        assert_eq!(
-            depth_bias(triangles, 1.0, 2.0, -0.5, lavapipe.profile()),
-            bias(true, 1.0, -0.5, 2.0)
-        );
-        // No bias to clamp: the clamp is dropped on any device.
-        assert_eq!(
-            depth_bias(triangles, 0.0, 0.0, 0.5, floor.profile()),
-            bias(true, 0.0, 0.0, 0.0)
-        );
-        assert_eq!(
-            depth_bias(
-                vk::PrimitiveTopology::PATCH_LIST,
-                1.0,
-                0.0,
-                0.0,
-                floor.profile()
-            ),
-            bias(true, 1.0, 0.0, 0.0)
-        );
-        // Metal never biases points or lines; Vulkan may, so the pipeline does not enable it.
-        for &ty in PrimitiveType::ALL {
-            let (topology, _) = input_assembly(ty);
-            let triangle = matches!(ty, PrimitiveType::Triangle | PrimitiveType::TriangleStrip);
-            let mapped = depth_bias(topology, 1.0, 2.0, 0.5, lavapipe.profile()).unwrap();
-            assert_eq!(mapped.enable, triangle, "{ty:?}");
-            if !triangle {
-                assert_eq!(
-                    mapped,
-                    DepthBias {
-                        enable: false,
-                        constant_factor: 0.0,
-                        clamp: 0.0,
-                        slope_factor: 0.0,
-                    }
-                );
-                assert!(depth_bias(topology, 1.0, 2.0, 0.5, floor.profile()).is_ok());
-            }
-        }
-    }
-
-    /// A constant bias is Metal's constant in the device's own unit on every device: a
-    /// `Depth16Unorm` depth takes no unit of Metal's (`c ± 1` units of 1/65535) through
-    /// `depthBiasExact` where the device supports it (lavapipe's and NVIDIA's do), nor one for a
-    /// slope alone.
-    #[test]
-    fn a_unorm_depth_bias_is_metals_constant_in_the_devices_unit() {
-        let triangles = vk::PrimitiveTopology::TRIANGLE_LIST;
-        for stem in ["lavapipe", "nvidia-rtx5080-laptop", "moltenvk-m3"] {
-            let device = committed(stem);
-            for constant in [3.0f32, -3.0, 0.5, -1000.0, 0.0, f32::INFINITY] {
-                let bias = depth_bias(triangles, constant, 0.5, 0.0, device.profile()).unwrap();
-                assert_eq!(
-                    (bias.constant_factor, bias.slope_factor),
-                    (constant, 0.5),
-                    "{stem} {constant}"
-                );
-            }
-            let none = depth_bias(triangles, 0.0, 0.0, 0.0, device.profile()).unwrap();
-            assert_eq!(none.constant_factor, 0.0, "{stem}");
-        }
-        // Lavapipe and NVIDIA's devices support `depthBiasExact`, which no bias pins.
-        for (stem, desc) in committed_descriptions() {
-            if stem == "lavapipe" || stem == "nvidia-rtx5080-laptop" {
-                assert!(desc.features.contains(&VkFeature::DepthBiasExact), "{stem}");
-            }
-        }
     }
 
     #[test]

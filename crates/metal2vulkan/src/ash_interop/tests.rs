@@ -11,8 +11,8 @@ use ash::vk::{Handle, TaggedStructure};
 
 use super::convert::sampler_create_info;
 use super::query::{
-    DepthClampControlFeatures, Maintenance10Properties, Maintenance8Features, ShaderFloat8Features,
-    ShaderFmaFeatures, ALL_FEATURES,
+    DepthClampControlFeatures, Maintenance8Features, ShaderFloat8Features, ShaderFmaFeatures,
+    ALL_FEATURES,
 };
 use crate::device::description::FormatProperties;
 use crate::device::profile::Independence;
@@ -38,7 +38,6 @@ struct FakeDevice {
     divisor_khr: avk::PhysicalDeviceVertexAttributeDivisorPropertiesKHR<'static>,
     divisor_ext: avk::PhysicalDeviceVertexAttributeDivisorPropertiesEXT<'static>,
     portability: avk::PhysicalDevicePortabilitySubsetPropertiesKHR<'static>,
-    maintenance10: Maintenance10Properties,
     acceleration_structure: avk::PhysicalDeviceAccelerationStructurePropertiesKHR<'static>,
     formats: BTreeMap<i32, avk::FormatProperties>,
     /// The bits only `VkFormatProperties3` carries, per format: `(optimal, buffer)`.
@@ -77,7 +76,6 @@ impl FakeDevice {
             divisor_khr: Default::default(),
             divisor_ext: Default::default(),
             portability: Default::default(),
-            maintenance10: Default::default(),
             acceleration_structure: Default::default(),
             formats: BTreeMap::new(),
             formats3: BTreeMap::new(),
@@ -261,8 +259,6 @@ unsafe extern "system" fn fake_get_physical_device_properties2(
             copy_keeping_next(next, &dev.divisor_ext);
         } else if ty == avk::PhysicalDevicePortabilitySubsetPropertiesKHR::STRUCTURE_TYPE {
             copy_keeping_next(next, &dev.portability);
-        } else if ty == Maintenance10Properties::STRUCTURE_TYPE {
-            copy_keeping_next(next, &dev.maintenance10);
         } else if ty == avk::PhysicalDeviceAccelerationStructurePropertiesKHR::STRUCTURE_TYPE {
             copy_keeping_next(next, &dev.acceleration_structure);
         }
@@ -934,24 +930,6 @@ fn acceleration_structure_limits_are_read() {
     assert!(!dev.property_chain.borrow().contains(&ty));
 }
 
-/// `rgba4OpaqueBlackSwizzled` is read exactly where `VK_KHR_maintenance10` is exposed (the
-/// hand-declared structure `ash 0.38` lacks); elsewhere it is false.
-#[test]
-fn rgba4_opaque_black_swizzled_is_read() {
-    let ty = Maintenance10Properties::STRUCTURE_TYPE.as_raw();
-    let mut dev = FakeDevice::new(ApiVersion::V1_2);
-    dev.extensions = vec![c"VK_KHR_maintenance10"];
-    dev.maintenance10.rgba4_opaque_black_swizzled = avk::TRUE;
-    let d = dev.query().unwrap();
-    assert!(d.rgba4_opaque_black_swizzled);
-    assert!(dev.property_chain.borrow().contains(&ty));
-    let mut dev = FakeDevice::new(ApiVersion::V1_2);
-    dev.maintenance10.rgba4_opaque_black_swizzled = avk::TRUE;
-    let d = dev.query().unwrap();
-    assert!(!d.rgba4_opaque_black_swizzled);
-    assert!(!dev.property_chain.borrow().contains(&ty));
-}
-
 /// Exactly the formats `FormatSupport::queries_for` the device's version and available
 /// extensions is asked about, and formats without features are omitted.
 #[test]
@@ -1215,11 +1193,9 @@ fn sampler_create_info_chains_reduction_only_when_needed() {
         max_lod: 4.0,
         border_color: vk::BorderColor::FLOAT_OPAQUE_WHITE,
         reduction: vk::SamplerReductionMode::WEIGHTED_AVERAGE,
-        border_components: None,
     };
     let mut reduction = avk::SamplerReductionModeCreateInfo::default();
-    let mut border = avk::SamplerBorderColorComponentMappingCreateInfoEXT::default();
-    let info = sampler_create_info(&desc, &mut reduction, &mut border);
+    let info = sampler_create_info(&desc, &mut reduction);
     assert!(info.p_next.is_null());
     assert_eq!(info.mag_filter.as_raw(), avk::Filter::LINEAR.as_raw());
     assert_eq!(
@@ -1241,8 +1217,7 @@ fn sampler_create_info_chains_reduction_only_when_needed() {
         ..desc
     };
     let mut reduction = avk::SamplerReductionModeCreateInfo::default();
-    let mut border = avk::SamplerBorderColorComponentMappingCreateInfoEXT::default();
-    let info = sampler_create_info(&min, &mut reduction, &mut border);
+    let info = sampler_create_info(&min, &mut reduction);
     assert!(!info.p_next.is_null());
     assert_eq!(info.compare_enable, avk::FALSE);
     let chained = info
@@ -1251,32 +1226,4 @@ fn sampler_create_info_chains_reduction_only_when_needed() {
     // SAFETY: `p_next` points at `reduction`, alive for this scope.
     let mode = unsafe { (*chained).reduction_mode };
     assert_eq!(mode.as_raw(), avk::SamplerReductionMode::MIN.as_raw());
-    // A border mapping is chained with `srgb` false.
-    let argb = vk::ComponentMapping {
-        r: vk::ComponentSwizzle::A,
-        g: vk::ComponentSwizzle::R,
-        b: vk::ComponentSwizzle::G,
-        a: vk::ComponentSwizzle::B,
-    };
-    let mapped = vk::SamplerDesc {
-        border_color: vk::BorderColor::FLOAT_OPAQUE_BLACK,
-        border_components: Some(argb),
-        ..desc
-    };
-    let mut reduction = avk::SamplerReductionModeCreateInfo::default();
-    let mut border = avk::SamplerBorderColorComponentMappingCreateInfoEXT::default();
-    let info = sampler_create_info(&mapped, &mut reduction, &mut border);
-    let chained = info
-        .p_next
-        .cast::<avk::SamplerBorderColorComponentMappingCreateInfoEXT<'_>>();
-    // SAFETY: `p_next` points at `border`, alive for this scope.
-    let (s_type, components, srgb) =
-        unsafe { ((*chained).s_type, (*chained).components, (*chained).srgb) };
-    // `ash`'s types here have no `Debug`.
-    assert!(s_type == avk::StructureType::SAMPLER_BORDER_COLOR_COMPONENT_MAPPING_CREATE_INFO_EXT);
-    assert!(components.r == avk::ComponentSwizzle::A);
-    assert!(components.g == avk::ComponentSwizzle::R);
-    assert!(components.b == avk::ComponentSwizzle::G);
-    assert!(components.a == avk::ComponentSwizzle::B);
-    assert_eq!(srgb, avk::FALSE);
 }

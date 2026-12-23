@@ -121,7 +121,6 @@ pub(crate) fn canonical(mut desc: SamplerDesc) -> SamplerDesc {
     ];
     if !modes.contains(&SamplerAddressMode::CLAMP_TO_BORDER) {
         desc.border_color = BorderColor::FLOAT_TRANSPARENT_BLACK;
-        desc.border_components = None;
     }
     desc
 }
@@ -512,8 +511,7 @@ impl Device {
 /// Makes the `VkSampler` of `desc`.
 fn make(core: &Core, desc: &SamplerDesc) -> Result<vk::Sampler, Error> {
     let mut reduction = vk::SamplerReductionModeCreateInfo::default();
-    let mut border = vk::SamplerBorderColorComponentMappingCreateInfoEXT::default();
-    let info = metal2vulkan::ash_interop::sampler_create_info(desc, &mut reduction, &mut border);
+    let info = metal2vulkan::ash_interop::sampler_create_info(desc, &mut reduction);
     // SAFETY: the translator's create info of the device's profile, whose features device
     // creation enabled.
     let sampler = unsafe { core.device.create_sampler(&info, None) }

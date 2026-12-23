@@ -127,7 +127,10 @@ pub struct SamplerShape {
     pub mirror_clamp_to_edge: bool,
     /// The LOD clamps are numbers and `lod_min_clamp <= lod_max_clamp`.
     pub valid_lod_clamps: bool,
-    /// The border the sampler replaces texels with is opaque black: whether it reads exactly
-    /// through a texture's view depends on the view (`metal::sampler::check_border_view`).
+    /// The border the sampler replaces texels with is opaque black: through a view whose mapping
+    /// is not the identity, its texel is the device's own
+    /// ([`PrecisionNote::SwizzledOpaqueBlackBorder`]).
+    ///
+    /// [`PrecisionNote::SwizzledOpaqueBlackBorder`]: crate::pipeline::PrecisionNote::SwizzledOpaqueBlackBorder
     pub opaque_black_border: bool,
 }

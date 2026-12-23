@@ -1903,7 +1903,12 @@ pub enum PrecisionNote {
     /// derivatives' magnitudes), and the unit `r` is `2^(e - n)` of the primitive's largest depth
     /// exponent for a float depth attachment and the device's for a fixed-point one (at most
     /// `2 × 2^-n`); a biased depth past the viewport's depth range is undefined there ("Depth
-    /// Clamping and Range Adjustment"). Static per operation: no pipeline stage records it;
+    /// Clamping and Range Adjustment"). Into a `Depth16Unorm` depth Metal biases by a rule of its
+    /// own (measured on an M3 Max and an M4, plain and validated, and on the M3 Max under macOS
+    /// 27.0.1 with slopes too): where the constant `c` (finite) or the slope scale is nonzero, by
+    /// `c + 1` units of 1/65535 for `c` of 0 or more and `c - 1` below, as `float`, added to the
+    /// depth rounded toward zero, and the sum stored rounded to nearest. Static per operation: no
+    /// pipeline stage records it;
     /// `metal2vulkan-runtime`'s render encoder carries it (`RenderCommandEncoder::DEPTH_BIAS_NOTE`).
     ///
     /// Validation derives no tolerance from it: a difference is noted, the device's own answer,

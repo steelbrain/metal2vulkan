@@ -183,37 +183,6 @@ fn divisor_first_instance_support_follows_exposure() {
     }
 }
 
-/// `rgba4OpaqueBlackSwizzled` is read where `VK_KHR_maintenance10` is exposed and is an enabled
-/// property when true (lavapipe's); MoltenVK's capture has no maintenance10, so it is false there.
-#[test]
-fn rgba4_opaque_black_swizzled_follows_exposure() {
-    use crate::device::requirements::VkProperty;
-    assert!(profile("lavapipe").rgba4_opaque_black_swizzled);
-    assert!(!profile("moltenvk-m3").rgba4_opaque_black_swizzled);
-    let props = r#""properties": {"VkPhysicalDeviceMaintenance10PropertiesKHR":
-        {"rgba4OpaqueBlackSwizzled": true}}"#;
-    let with = doc(
-        "1.2.0",
-        r#""a""#,
-        &format!(r#""a": {{"extensions": {{"VK_KHR_maintenance10": 1}}, {props}}}"#),
-    );
-    let d = DeviceDescription::from_khronos_json(&with, None).unwrap();
-    assert!(d.rgba4_opaque_black_swizzled);
-    let dev = crate::device::Device::from_queries(profile("lavapipe")).unwrap();
-    assert!(dev
-        .profile()
-        .fields()
-        .enabled
-        .properties
-        .contains(&VkProperty::Rgba4OpaqueBlackSwizzled));
-    let without = doc("1.2.0", r#""a""#, &format!(r#""a": {{{props}}}"#));
-    assert!(
-        !DeviceDescription::from_khronos_json(&without, None)
-            .unwrap()
-            .rgba4_opaque_black_swizzled
-    );
-}
-
 /// A device that exposes only the ARM spelling of rasterization-order attachment access has the
 /// same feature as one exposing the EXT spelling: the extension and its feature structure map to
 /// one vocabulary entry.

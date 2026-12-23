@@ -517,9 +517,6 @@ fn enabled_caps(desc: &DeviceDescription) -> EnabledCaps {
     if desc.filter_minmax_single_component_formats {
         properties.insert(VkProperty::FilterMinmaxSingleComponentFormats);
     }
-    if desc.rgba4_opaque_black_swizzled {
-        properties.insert(VkProperty::Rgba4OpaqueBlackSwizzled);
-    }
     // `InterpolateAtOffset` reads from the pixel's center, as GLSL.std.450 states, and the device
     // samples natively.
     properties.insert(VkProperty::InterpolateAtOffsetCentered);

@@ -92,9 +92,9 @@ pub enum FormatEmulation {
     /// order, and [`FormatMapping::components`] moves the channels back. Exact for sampling, except
     /// that Vulkan leaves an opaque-black border read through a non-identity mapping undefined
     /// unless the device swizzles borders
-    /// ([`check_border_swizzle`](crate::metal::sampler::check_border_swizzle)); admitted only for
-    /// sampled-image usages, because texel buffers, storage images, and attachments ignore the
-    /// component mapping.
+    /// ([`PrecisionNote::SwizzledOpaqueBlackBorder`](crate::pipeline::PrecisionNote::SwizzledOpaqueBlackBorder));
+    /// admitted only for sampled-image usages, because texel buffers, storage images, and
+    /// attachments ignore the component mapping.
     SwizzledView,
     /// `A8Unorm`'s byte held in `R8_UNORM`, on a device without `A8_UNORM` for the usages (it is
     /// core only from Vulkan 1.4, else `VK_KHR_maintenance5`): sampled through

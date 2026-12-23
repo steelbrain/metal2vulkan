@@ -224,13 +224,6 @@ pub struct SamplerDesc {
     pub border_color: BorderColor,
     /// `VkSamplerReductionModeCreateInfo::reductionMode`.
     pub reduction: SamplerReductionMode,
-    /// `VkSamplerBorderColorComponentMappingCreateInfoEXT::components` (`srgb` false), chained
-    /// when set: the image view's component mapping, which an opaque-black border needs on a
-    /// device with `borderColorSwizzle` and without `borderColorSwizzleFromImage` to read through
-    /// a view of another mapping as any texel does. The sampler then reads only views of this
-    /// mapping. Never set for a layout's immutable sampler.
-    #[cfg_attr(feature = "serde", serde(default))]
-    pub border_components: Option<ComponentMapping>,
 }
 
 /// A [`SamplerDesc`] with floats as bit patterns, so equality is total.
@@ -245,7 +238,6 @@ struct SamplerKey {
     lods: [u32; 2],
     border_color: BorderColor,
     reduction: SamplerReductionMode,
-    border_components: Option<ComponentMapping>,
 }
 
 impl SamplerDesc {
@@ -264,7 +256,6 @@ impl SamplerDesc {
             lods: [self.min_lod.to_bits(), self.max_lod.to_bits()],
             border_color: self.border_color,
             reduction: self.reduction,
-            border_components: self.border_components,
         }
     }
 }

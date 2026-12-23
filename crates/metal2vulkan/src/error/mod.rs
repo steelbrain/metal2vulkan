@@ -771,8 +771,6 @@ pub enum Feature {
     /// A sampler of `maxAnisotropy` above 1 for a use that filters, on a device without
     /// `samplerAnisotropy` (`metal::sampler::check_sampler`).
     SamplerAnisotropy,
-    /// Sampler border colors Vulkan cannot express.
-    SamplerBorderColor,
     /// Sampler LOD bias.
     SamplerLodBias,
     /// Sampler compare functions outside what Vulkan allows for the image.
@@ -983,9 +981,6 @@ pub enum Feature {
     /// The render encoder's `MTLDepthClipModeClamp` (`depthClampEnable`) on a device without
     /// `depthClamp`.
     DepthClipClamp,
-    /// The render encoder's depth bias clamp, nonzero with a nonzero bias, on a device without
-    /// `depthBiasClamp`.
-    DepthBiasClamp,
     /// `CONSTANT_ALPHA` or `ONE_MINUS_CONSTANT_ALPHA` (Metal's `BlendAlpha` factors) as a color
     /// blend factor on a portability-subset device without `constantAlphaColorBlendFactors`.
     ConstantAlphaBlendFactor,

@@ -813,7 +813,6 @@ codec_struct! {
     SamplerDesc {
         mag_filter, min_filter, mipmap_mode, address_mode_u, address_mode_v, address_mode_w,
         mip_lod_bias, max_anisotropy, compare, min_lod, max_lod, border_color, reduction,
-        border_components,
     }
     ComponentMapping { r, g, b, a }
 }
@@ -1018,7 +1017,7 @@ codec_enum! {
         SubgroupStage(f0), SubgroupOperation(f0), SubgroupQuadOperationsInAllStages,
         RequiredSubgroupSizeStage(f0), FloatControl(f0, f1), FilterMinmaxSingleComponentFormats,
         DenormIndependence32BitOnly, DenormIndependenceAll, RoundingIndependence32BitOnly,
-        RoundingIndependenceAll, Rgba4OpaqueBlackSwizzled, FramebufferColorSampleCount(f0),
+        RoundingIndependenceAll, FramebufferColorSampleCount(f0),
         FramebufferIntegerColorSampleCount(f0), FramebufferDepthSampleCount(f0),
         FramebufferStencilSampleCount(f0), FramebufferNoAttachmentsSampleCount(f0),
         InterpolateAtOffsetCentered, StorageImageSampleCount(f0),

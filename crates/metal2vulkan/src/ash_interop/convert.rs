@@ -123,15 +123,10 @@ impl From<vk::SpecializationMapEntry> for ash::vk::SpecializationMapEntry {
 }
 
 /// The `VkSamplerCreateInfo` of a sampler description, with the reduction mode chained through
-/// `reduction` when it is not the default weighted average, and the border's component mapping
-/// through `border` when the description has one
-/// (`SamplerDesc::border_components`).
-///
-/// `reduction` and `border` are caller storage: they must outlive the returned structure.
+/// `reduction`, the caller's storage, when it is not the default weighted average.
 pub fn sampler_create_info<'a>(
     desc: &vk::SamplerDesc,
     reduction: &'a mut ash::vk::SamplerReductionModeCreateInfo<'static>,
-    border: &'a mut ash::vk::SamplerBorderColorComponentMappingCreateInfoEXT<'static>,
 ) -> ash::vk::SamplerCreateInfo<'a> {
     let mut info = ash::vk::SamplerCreateInfo::default()
         .mag_filter(desc.mag_filter.into())
@@ -152,12 +147,6 @@ pub fn sampler_create_info<'a>(
         *reduction = ash::vk::SamplerReductionModeCreateInfo::default()
             .reduction_mode(desc.reduction.into());
         info = info.push_next(reduction);
-    }
-    if let Some(components) = desc.border_components {
-        *border = ash::vk::SamplerBorderColorComponentMappingCreateInfoEXT::default()
-            .components(components.into())
-            .srgb(false);
-        info = info.push_next(border);
     }
     info
 }
