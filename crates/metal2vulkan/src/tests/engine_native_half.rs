@@ -1486,22 +1486,19 @@ fn half_arithmetic_on_the_device_takes_the_airs_contraction() {
     );
 }
 
-/// A `half` division computed in `float`, on every profile without `shaderFloat16`, is one
-/// `OpFDiv` with no product beside it: only a divisor past `2^126` is scaled, and a widened `half`
-/// is at most 65504. On the interpreter each quotient is the exact one rounded once to `half`.
+/// A `half` division, on every profile, is one `OpFDiv` of `float`s with no comparison, choice or
+/// product beside it: only a divisor past `2^126` is scaled, and a widened `half` is at most
+/// 65504. On the interpreter each quotient is the exact one rounded once to `half`.
 #[test]
-fn a_half_division_in_float_scales_no_operand() {
+fn a_half_division_is_one_float_division_with_nothing_scaled() {
     const DIVISION: [(&str, &str); 1] = [(
         "half_quotient",
         "  %ha = fptrunc float %a to half\n  %hb = fptrunc float %b to half\n  %hq = fdiv half %ha, %hb\n  %r = fpext half %hq to float\n",
     )];
     let bc = llvm_assemble_text(&module_of(&DIVISION));
-    let mut seen = 0;
+    let mut seen = [0; 2];
     for (stem, p) in &committed_profiles().expect("profiles") {
-        if p.fields().leaf.float16 {
-            continue;
-        }
-        seen += 1;
+        seen[usize::from(p.fields().leaf.float16)] += 1;
         let (_, m) = typed_module(&bc, "half_quotient", p).expect("compile");
         let count = |op: BinOp| {
             let insts = m.blocks().iter().flat_map(|b| &b.insts);
@@ -1509,7 +1506,18 @@ fn a_half_division_in_float_scales_no_operand() {
                 .filter(|n| matches!(n.inst, Inst::Binary { op: o, .. } if o == op))
                 .count()
         };
-        assert_eq!((count(BinOp::FDiv), count(BinOp::FMul)), (1, 0), "{stem}");
+        let beside = [BinOp::FMul, BinOp::FOrdGreaterThan, BinOp::FOrdLessThan].map(count);
+        let selects = m
+            .blocks()
+            .iter()
+            .flat_map(|b| &b.insts)
+            .filter(|n| matches!(n.inst, Inst::Select { .. }))
+            .count();
+        assert_eq!(
+            (count(BinOp::FDiv), beside, selects),
+            (1, [0; 3], 0),
+            "{stem}"
+        );
         for (x, y, q) in [
             (1.0, 3.0, 0.333_251_95),
             (65504.0, 65504.0, 1.0),
@@ -1517,10 +1525,19 @@ fn a_half_division_in_float_scales_no_operand() {
             (1.0, 2f32.powi(-14), 16384.0),
             (65504.0, 0.5, f32::INFINITY),
             (-1.0, 0.0, f32::NEG_INFINITY),
+            (0.0, 2f32.powi(-24), 0.0),
+            (1.0, 2f32.powi(-15), 32768.0),
         ] {
+            // Without 16-bit floats the operands' own narrowing makes a half denormal a zero.
+            if y != 0.0 && y < 2f32.powi(-14) && !p.fields().leaf.float16 {
+                continue;
+            }
             let r = interpret(&bc, "half_quotient", p, [x, y]);
             assert_eq!(r, q, "{x} / {y} on {stem}");
         }
     }
-    assert!(seen > 0, "a committed profile lacks shaderFloat16");
+    assert!(
+        seen.iter().all(|&n| n > 0),
+        "committed profiles with shaderFloat16 and without: {seen:?}"
+    );
 }
