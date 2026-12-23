@@ -54,6 +54,7 @@ pub mod border_swizzles;
 pub mod buffer_bind_off_alignment;
 pub mod buffer_blits;
 pub mod buffer_depth_samples;
+pub mod buffer_sibling_reads;
 pub mod buffer_tails;
 pub mod buffer_target_clears;
 pub mod buffer_texture_blits;
@@ -652,6 +653,7 @@ pub fn all() -> Vec<Box<dyn Case>> {
     cases.extend(buffer_tails::all());
     cases.push(Box::new(texture_buffer_tails::TextureBufferTails));
     cases.extend(buffer_textures::all());
+    cases.extend(buffer_sibling_reads::all());
     cases.extend(buffer_target_clears::all());
     cases.push(Box::new(host_detach::detach_in_a_completed_handler()));
     cases.extend(host_page_writes::all());
