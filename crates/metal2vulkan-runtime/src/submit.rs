@@ -27,7 +27,7 @@
 //! a group while none of the queue's retires, so command buffers that turn long all at once join
 //! no more than that many on the estimate of the short ones before them. A segment that
 //! signals an event ends its group, which goes at once, so a command buffer that signals waits
-//! unstaged until its queue has room for it ([`WorkState::waits_for_room`]): a signal staged is
+//! unstaged until its queue has room for it ([`Awaits::Room`]): a signal staged is
 //! one its waiters take as submitted. One that waits on a semaphore leads a new
 //! group, the one held going first. A group is one submission with one signal of the progress
 //! semaphore, or member by member one a member, which the completion thread follows in commit
@@ -72,7 +72,7 @@
 
 use crate::alias;
 use crate::buffer::{BufferInner, BufferObject, DeviceCopy};
-use crate::capture::{self, Changes, CopyIn, Modified};
+use crate::capture::{self, Captured, Changes, CopyIn, Modified};
 use crate::coherence::{self, Point, Range, Ranges};
 use crate::command::{self, CbInner, CommandBufferError, DeviceLoss, Handler, Pending, Segment};
 use crate::complete;
@@ -2708,15 +2708,14 @@ impl WorkState {
     /// event's value neither set nor promised by a submitted signal is held from `now`, where it
     /// was not held already ([`Metrics::event_holds`](crate::Metrics::event_holds)).
     fn mark_holds(&mut self, now: u64) {
-        for fifo in &mut self.fifos {
-            let Some(pending) = fifo.entries.front().and_then(Entry::runs) else {
-                continue;
+        for index in 0..self.fifos.len() {
+            let wait = match self.awaits(&self.fifos[index]) {
+                Awaits::Event(wait) => wait,
+                Awaits::Commit | Awaits::Room | Awaits::Nothing => continue,
             };
-            let at = (pending.seq, pending.next);
-            if (fifo.held_since).is_some_and(|hold| hold.at == at) {
-                continue;
-            }
-            if let Some(wait) = unmet(&pending.gpu.segments[pending.next]) {
+            let fifo = &mut self.fifos[index];
+            let at = fifo.head().map(|head| (head.seq, head.next));
+            if let Some(at) = at.filter(|&at| fifo.held_since.is_none_or(|hold| hold.at != at)) {
                 fifo.held_since = Some(Hold {
                     at,
                     wait,
@@ -2748,23 +2747,25 @@ impl WorkState {
     /// host wait for it would send it ([`Work::send`]); the next after the limit again.
     fn send_overdue(&mut self) {
         self.stood = None;
-        let held = |fifo: &Fifo| match &fifo.group {
-            Some(group) => Some(group.first),
-            None => (fifo.entries.front().filter(|_| fifo.may_wait())).map(|head| head.place),
-        };
-        let first = (self.fifos.iter_mut())
-            .filter_map(|fifo| held(fifo).map(|place| (place, fifo)))
-            // Its queue goes through to it already: it waits for something else.
-            .filter(|(place, fifo)| fifo.send_through < *place)
-            .min_by_key(|&(place, _)| place);
-        if let Some((place, fifo)) = first {
-            fifo.send_through = fifo.send_through.max(place);
+        let first = (self.fifos.iter().enumerate())
+            .filter(|(_, fifo)| self.may_go_for_room(fifo))
+            .filter_map(|(index, fifo)| {
+                let place = match &fifo.group {
+                    Some(group) => group.first,
+                    None => fifo.entries.front()?.place,
+                };
+                // Its queue goes through to it already: it waits for something else.
+                (fifo.send_through < place).then_some((place, index))
+            })
+            .min();
+        if let Some((place, index)) = first {
+            self.fifos[index].send_through = place;
         }
         self.dirty = true;
     }
 
     /// The FIFO whose command buffer goes next, and whether its head waits for room
-    /// ([`waits_for_room`](Self::waits_for_room)). First a head scheduled while held for room that
+    /// ([`Awaits::Room`]). First a head scheduled while held for room that
     /// no longer waits, the earliest held: it was scheduled before anything that comes next.
     /// Else, of the committed heads that are ended or whose next segment is ready, and of the
     /// first command buffers not yet scheduled behind heads that wait, ended or with every
@@ -2773,57 +2774,58 @@ impl WorkState {
         let mut held: Option<(u64, usize)> = None;
         let mut best: Option<(usize, bool, u64)> = None;
         for (index, fifo) in self.fifos.iter().enumerate() {
-            let waits = self.waits_for_room(fifo);
-            if let (false, Some(at)) = (waits, fifo.entries.front().and_then(Entry::held)) {
-                held = held.filter(|&(first, _)| first < at).or(Some((at, index)));
-                continue;
-            }
-            let entry = match waits {
-                true => fifo.entries.iter().find(|entry| entry.held().is_none()),
-                false => fifo.entries.front(),
+            let (entry, waits) = match self.awaits(fifo) {
+                Awaits::Commit | Awaits::Event(_) => continue,
+                Awaits::Nothing => (fifo.entries.front(), false),
+                Awaits::Room => (
+                    fifo.entries.iter().find(|entry| entry.held().is_none()),
+                    true,
+                ),
             };
             let Some(pending) = entry.and_then(Entry::pending) else {
                 continue;
             };
+            if let (false, Some(at)) = (waits, pending.held) {
+                held = held.filter(|&(first, _)| first < at).or(Some((at, index)));
+                continue;
+            }
             if best.is_some_and(|(.., seq)| seq < pending.seq) {
                 continue;
             }
-            let from = if waits { 0 } else { pending.next };
-            let to = if waits {
-                pending.gpu.segments.len()
-            } else {
-                from + 1
-            };
-            if pending.error.is_some() || pending.gpu.segments[from..to].iter().all(ready) {
+            // One behind the head is scheduled only with every segment's waits met.
+            if !waits || pending.error.is_some() || pending.gpu.segments.iter().all(ready) {
                 best = Some((index, waits, pending.seq));
             }
         }
         (held.map(|(_, index)| (index, false))).or(best.map(|(index, waits, _)| (index, waits)))
     }
 
-    /// Whether the head of `fifo` waits in its list, not staged, for room: committed, with
-    /// commands or a copy-in for the GPU, its first segment not yet staged, behind a group held
-    /// that does not go ([`Fifo::goes`]) nor conflict with it, and that does not take it
-    /// ([`Batch::takes`]) or would go at its signal. With no group held, one that signals an event
-    /// in any segment, which would send its group at once, waits where its queue has no room for
-    /// it. The command buffers behind it wait with it.
-    fn waits_for_room(&self, fifo: &Fifo) -> bool {
-        let Some(head) = fifo.entries.front() else {
-            return false;
+    /// What the head of `fifo` waits for. For room, it is committed, with commands or a copy-in for
+    /// the GPU, its first segment ready and not yet staged, behind a group held that does not go
+    /// ([`Fifo::goes`]) nor conflict with it, and that does not take it ([`Batch::takes`]) or would
+    /// go at its signal. With no group held, one that signals an event in any segment, which would
+    /// send its group at once, waits where its queue has no room for it. The command buffers behind
+    /// it wait with it. The queue's expected run, which the completion thread changes at any time,
+    /// is read here: a head that waited for room may answer [`Awaits::Nothing`] at the next look.
+    fn awaits(&self, fifo: &Fifo) -> Awaits {
+        let (Some(head), Some(pending)) = (fifo.entries.front(), fifo.head()) else {
+            return Awaits::Commit;
         };
-        let Some(pending) = head.runs() else {
-            return false;
-        };
-        let empty = pending.gpu.is_empty() && !self.changes.captured.waits_for(pending.seq);
-        if pending.next != 0 || empty {
-            return false;
+        if pending.error.is_some() {
+            return Awaits::Nothing;
         }
         let segments = &pending.gpu.segments;
+        if let Some(wait) = unmet(&segments[pending.next]) {
+            return Awaits::Event(wait);
+        }
+        if pending.next != 0 || takes_none(&self.changes.captured, pending) {
+            return Awaits::Nothing;
+        }
         let signals = (segments.iter()).any(|segment| !segment.signals.is_empty());
-        let (segment, run) = (&segments[0], fifo.queue.expected_run());
-        match &fifo.group {
+        let run = fifo.queue.expected_run();
+        let waits = match &fifo.group {
             Some(group) => {
-                !group.leans.conflicts(&segment.overs)
+                !group.leans.conflicts(&segments[0].overs)
                     && (signals || !group.takes(run, fifo.queue.retired()))
                     && !fifo.goes(self.closed)
             }
@@ -2831,7 +2833,33 @@ impl WorkState {
                 let room = room(&fifo.in_flight, run.unwrap_or(u64::MAX));
                 signals && !(self.closed || fifo.send_through >= head.place || room)
             }
+        };
+        match waits {
+            true => Awaits::Room,
+            false => Awaits::Nothing,
         }
+    }
+
+    /// Whether `fifo`, as a pass ends, holds a group or a head that goes with room. A head that
+    /// waits for nothing now waited for room when the pass looked, its queue's expected run having
+    /// fallen since ([`awaits`](Self::awaits)): nothing else leaves one there.
+    fn may_go_for_room(&self, fifo: &Fifo) -> bool {
+        fifo.group.is_some()
+            || match self.awaits(fifo) {
+                Awaits::Commit | Awaits::Event(_) => false,
+                Awaits::Room | Awaits::Nothing => true,
+            }
+    }
+
+    /// The completion that wakes the submit thread, as a pass ends ([`Work::completed`]): what a
+    /// queue holds goes once its first submission in flight completes, so completions short of that
+    /// one, as a group's members before its last, wake nothing. `u64::MAX` where none holds any.
+    fn wakes_at(&self) -> u64 {
+        (self.fifos.iter())
+            .filter(|fifo| self.may_go_for_room(fifo))
+            .map(|fifo| (fifo.in_flight.front()).map_or(0, |&(value, _)| value))
+            .min()
+            .unwrap_or(u64::MAX)
     }
 
     /// The first command buffer not yet scheduled of the FIFO at `index`, whose head waits for
@@ -2848,7 +2876,7 @@ impl WorkState {
         let Some((cb, pending)) = &mut entry.committed else {
             return;
         };
-        let empty = pending.gpu.is_empty() && !captured.waits_for(pending.seq);
+        let empty = takes_none(captured, pending);
         if pending.error.is_some() || empty || pending.gpu.presents() {
             fifo.send_through = fifo.send_through.max(entry.place);
             return;
@@ -2987,7 +3015,7 @@ impl WorkState {
         // A command buffer with nothing for the GPU takes no submission: it is scheduled now, and
         // completes with its queue's work before it. One that a copy-in waits for goes on below,
         // as one with commands does, so the copy-in is its submission and it completes after it.
-        if pending.gpu.is_empty() && !self.changes.captured.waits_for(pending.seq) {
+        if takes_none(&self.changes.captured, pending) {
             if let Some(Entry {
                 committed: Some((cb, mut pending)),
                 ..
@@ -3440,19 +3468,6 @@ impl Fifo {
         })
     }
 
-    /// Whether its head, with no group held, waits for room or may since have waited for it
-    /// ([`WorkState::waits_for_room`]): committed, no segment of it staged, one that signals an
-    /// event, behind two submissions or more. It asks nothing of the queue's expected run, which the
-    /// completion thread changes at any time: a head found waiting is one of these still at the
-    /// pass's end.
-    fn may_wait(&self) -> bool {
-        self.in_flight.len() >= 2
-            && self.head().is_some_and(|head| {
-                let mut segments = head.gpu.segments.iter();
-                head.next == 0 && segments.any(|segment| !segment.signals.is_empty())
-            })
-    }
-
     /// The place in the commit order of the first command buffer its group holds: the first that
     /// finished in it, else its head, whose segments it holds; `u64::MAX` with no group.
     fn first_committed(&self) -> u64 {
@@ -3527,9 +3542,30 @@ impl Fifo {
     }
 }
 
+/// What a queue's head waits for as a pass looks at it ([`WorkState::awaits`]), and so what ends the
+/// wait. Each reader names every one of them.
+#[derive(Clone, Copy)]
+enum Awaits {
+    /// Its commit, or, with nothing in the list, any.
+    Commit,
+    /// The event of this wait of its next segment, the first not met: a host value
+    /// ([`Work::poke`]) or a signal staged in a pass meets it.
+    Event(usize),
+    /// Room ([`room`]), no segment of it staged: a completion leaves it ([`WorkState::wakes_at`]),
+    /// or the queue goes through to it (a host wait, a fence's waiter, [`ROOM_LIMIT`]) or stops.
+    Room,
+    /// Nothing: it goes on in this pass.
+    Nothing,
+}
+
 /// Whether every wait of `segment` is met by the host's value or by a submitted signal.
 fn ready(segment: &Segment) -> bool {
     unmet(segment).is_none()
+}
+
+/// Whether `pending` takes no submission: nothing for the GPU, and no copy-in waits for it.
+fn takes_none(captured: &Captured, pending: &Pending) -> bool {
+    pending.gpu.is_empty() && !captured.waits_for(pending.seq)
 }
 
 /// The first wait of `segment` met by neither the host's value nor a submitted signal.
@@ -3784,16 +3820,8 @@ fn pass<'a>(core: &'a Core, mut state: MutexGuard<'a, WorkState>) -> MutexGuard<
             state.busy = Some((last, gone.met));
         }
     }
-    // What a queue holds goes once its first submission in flight completes, so completions
-    // short of that one, as a group's members before its last, wake nothing. One during the pass
-    // saw the mark of 0 and wakes the thread again. A head that waits for room counts scheduled or
-    // not (`WorkState::hold`): a wait of a later segment of its may be one its own signal answers.
-    let wake_at = (state.fifos.iter())
-        .filter(|fifo| fifo.group.is_some() || fifo.may_wait())
-        .map(|fifo| (fifo.in_flight.front()).map_or(0, |&(value, _)| value))
-        .min()
-        .unwrap_or(u64::MAX);
-    work.wake_at.store(wake_at, Ordering::SeqCst);
+    // A completion during the pass saw the mark of 0 and wakes the thread again.
+    work.wake_at.store(state.wakes_at(), Ordering::SeqCst);
     state.count_unsubmitted(&core.counters);
     if !joined.is_empty() || !ended.is_empty() {
         let handlers = !joined.is_empty();
