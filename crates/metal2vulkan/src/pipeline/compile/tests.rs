@@ -449,6 +449,47 @@ fn values_for_undeclared_constants_are_ignored() {
     );
 }
 
+/// The key a `StageEntries` keeps a stage under is told apart by everything that specializes the
+/// stage, and by nothing else: the same bytes loaded again answer to it.
+#[test]
+fn a_stage_s_key_covers_what_specializes_it() {
+    use super::StageAsk;
+    let (Some(gated), Some(other)) = (fixture("stage_io_gated"), fixture("simd_divergent")) else {
+        return;
+    };
+    let stage = |air: &[u8], name: &str| {
+        let library = Library::from_air(air).expect("library");
+        FunctionDescriptor::new(library.function(name).expect("function"))
+    };
+    let base = || stage(&gated, "stage_io_vertex_gated");
+    let given = |consts| FunctionDescriptor {
+        constants: consts,
+        ..base()
+    };
+    let mut linked = base();
+    linked.linked = linked.linked.with_private_function(base().function);
+    let stages = [
+        base(),
+        given(has_tint(true)),
+        given(has_tint(false)),
+        linked,
+        stage(&other, "branch_k"),
+        stage(&other, "break_k"),
+    ];
+    let asks = (stages.iter().map(|fd| (fd, 1, false)))
+        .chain([(&stages[0], 2, false), (&stages[0], 1, true)])
+        .map(|(fd, depth, open_cl)| StageAsk::of(fd, depth, open_cl));
+    let asks: Vec<_> = asks.collect();
+    let keys: Vec<_> = asks.iter().map(StageAsk::key).collect();
+    for (a, ask) in asks.iter().enumerate() {
+        for (k, key) in keys.iter().enumerate() {
+            assert_eq!(ask.is(key), a == k, "ask {a} of key {k}");
+        }
+    }
+    let again = base();
+    assert!(StageAsk::of(&again, 0, false).is(&keys[0]), "loaded again");
+}
+
 /// The key covers the constants, the profile, and the lowering inputs, and needs no decode; an
 /// empty vertex-fetch projection is the canonical "none".
 #[test]
@@ -701,7 +742,7 @@ fn concurrent_compiles_of_one_function_agree() {
 #[test]
 fn a_lowering_reads_the_ordered_entry_its_object_holds() {
     use super::{
-        analyze_one, kernel_observes_partition, with_request_shared, InputsFrom, Shared,
+        analyze_one, kernel_observes_partition, with_request_shared, InputsFrom, Shared, StageAsk,
         StageEntries,
     };
     let Some(bc) = fixture("store_const") else {
@@ -720,7 +761,7 @@ fn a_lowering_reads_the_ordered_entry_its_object_holds() {
     kernel_observes_partition(&fd, InputsFrom::Given(&inputs), &entries, &mut m)
         .expect("the partition check");
     let kept = entries
-        .ordered(&fd, 1, false, &mut m)
+        .ordered(StageAsk::of(&fd, 1, false), &mut m)
         .expect("the order the check kept");
     // Two lowerings of one creation, as a kernel's partial-threadgroups variant and its plain
     // module are.
@@ -730,7 +771,7 @@ fn a_lowering_reads_the_ordered_entry_its_object_holds() {
             &fd.constants,
             (&fd.linked, &fd.libraries),
             InputsFrom::Given(&inputs),
-            Shared::Entry(&entries, &fd),
+            Shared::Entry(&entries, StageAsk::of(&fd, 1, false)),
             |r| {
                 let analyzed = analyze_one(r, dev.profile(), &mut m)?;
                 assert!(
@@ -754,7 +795,7 @@ fn a_lowering_reads_the_ordered_entry_its_object_holds() {
 /// module. Each is charged what a lowering that finds nothing kept is charged.
 #[test]
 fn a_kernels_lowerings_read_one_memory_analysis() {
-    use super::{analyze_one, with_request_shared, InputsFrom, Shared, StageEntries};
+    use super::{analyze_one, with_request_shared, InputsFrom, Shared, StageAsk, StageEntries};
     use crate::memory::plan::ANALYSES;
     let Some(bc) = fixture("store_const") else {
         return;
@@ -770,7 +811,7 @@ fn a_kernels_lowerings_read_one_memory_analysis() {
     let charged = |entries: &StageEntries, inputs: &LoweringInputs| {
         let mut m = Meter::new(&Budget::standard());
         let links = (&fd.linked, &fd.libraries);
-        let shared = Shared::Entry(entries, &fd);
+        let shared = Shared::Entry(entries, StageAsk::of(&fd, 1, false));
         let given = InputsFrom::Given(inputs);
         with_request_shared(&fd.function, &fd.constants, links, given, shared, |r| {
             analyze_one(r, dev.profile(), &mut m).map(drop)

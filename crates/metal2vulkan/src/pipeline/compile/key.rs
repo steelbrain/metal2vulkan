@@ -21,9 +21,9 @@ use crate::cache::{Hash256, PipelineKey, SEMANTICS_VERSION};
 use crate::library::{FunctionCompileKey, FunctionConstantValues};
 use crate::lower::select::LowerInputs;
 use crate::pipeline::descriptor::{
-    ColorAttachmentDescriptor, LinkedList, PrivateRenderState, RenderPipelineDescriptor,
-    StageInputDescriptor, StageSource, TessellationDescriptor, VertexAttributeDescriptor,
-    VertexBufferLayoutDescriptor, VertexDescriptor,
+    ColorAttachmentDescriptor, FunctionDescriptor, LinkedList, PrivateRenderState,
+    RenderPipelineDescriptor, StageInputDescriptor, StageSource, TessellationDescriptor,
+    VertexAttributeDescriptor, VertexBufferLayoutDescriptor, VertexDescriptor,
 };
 use crate::pipeline::XrSrgbState;
 
@@ -179,6 +179,24 @@ pub fn function_key(
     // `LoweringInputs` holds plain enums, integers and ordered maps and sets of them, so its derived
     // `Debug` form is a total encoding of it, as the profile fingerprint's is of the profile.
     h.bytes(format!("{:?}", canonical_inputs(inputs)).as_bytes());
+    links(&mut h, linked, dynamic);
+    FunctionCompileKey::new(h.finish())
+}
+
+/// The digest of what stage `fd` links, its functions and the dynamic libraries its imports are
+/// searched in; `None` where it links nothing.
+pub(crate) fn links_key(fd: &FunctionDescriptor) -> Option<Hash256> {
+    let dynamic = super::dynamic_order(&fd.function, &fd.linked, &fd.libraries);
+    if fd.linked.is_empty() && dynamic.libraries.is_empty() && dynamic.unloaded.is_none() {
+        return None;
+    }
+    let mut h = KeyHasher::new(b"metal2vulkan/stage-links-key/v1");
+    links(&mut h, &super::linked_keys(&fd.linked), &dynamic.key());
+    Some(h.finish())
+}
+
+/// The functions and dynamic libraries a stage links.
+fn links(h: &mut KeyHasher, linked: &[LinkedKey<'_>], dynamic: &DynamicKey<'_>) {
     // Each part only where it is present: its tag's length prefix keeps the encoding unambiguous.
     if !linked.is_empty() {
         h.bytes(b"linked-functions").u64(linked.len() as u64);
@@ -195,7 +213,7 @@ pub fn function_key(
                 Some(name) => h.u64(1).bytes(name.as_bytes()),
             };
             h.u64(u64::from(l.specialized));
-            constants(&mut h, l.constants);
+            constants(h, l.constants);
         }
     }
     if !dynamic.libraries.is_empty() || dynamic.unloaded.is_some() {
@@ -208,7 +226,6 @@ pub fn function_key(
             h.bytes(b"unloaded").bytes(name.as_bytes());
         }
     }
-    FunctionCompileKey::new(h.finish())
 }
 
 /// The `PipelineKey` of a pipeline of `kind` for the profile of fingerprint `profile`, with its

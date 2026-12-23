@@ -44,6 +44,9 @@
 //!   `HASH` is verified against its bitcode when the container is parsed
 //!   ([`a_librarys_stated_air_hash_is_the_hash_of_the_bitcode_a_compile_reads`],
 //!   [`a_metallib_whose_stated_hash_is_not_its_bitcodes_is_refused`]).
+//! - **No bitcode of a function that is gone.** What it keeps, it keeps under digests: a function
+//!   dropped with its library leaves its bitcode held by nothing
+//!   ([`an_object_keeps_no_bitcode_of_a_function_that_is_gone`]).
 //! - **Bounded.** Filled past its bounds, it keeps the most recently used entries and no more,
 //!   and what it holds stays within its byte bounds
 //!   ([`an_object_filled_past_its_bounds_keeps_only_the_most_recent`]); asked past its decode
@@ -305,6 +308,64 @@ fn a_linked_function_s_module_is_decoded_once_for_the_kernels_that_link_it() {
             decodes,
             "{name}: decodes read, and found"
         );
+    }
+}
+
+/// The object keeps no function a program let go of: a vertex function, whose varyings alike at
+/// every vertex of a primitive it finds too, and a kernel with the functions it links, each
+/// compiled through one object and dropped with its library, leave their bitcode held by nothing.
+/// What it keeps of them still answers: the same bytes loaded again specialize nothing.
+#[test]
+fn an_object_keeps_no_bitcode_of_a_function_that_is_gone() {
+    let (Some(vertex), Some(callers), Some(functions)) = (
+        fixture("examples/runtime_examples"),
+        fixture("engine/linked_visible_caller"),
+        fixture("engine/linked_visible_functions"),
+    ) else {
+        return;
+    };
+    let device = device();
+    let entries = StageEntries::new();
+    let load = || {
+        let [vertex, callers, functions] =
+            [&vertex, &callers, &functions].map(|air| Library::from_air(air).expect("library"));
+        let mut linked = LinkedFunctions::new();
+        for name in ["linked_scale", "linked_blend", "linked_sample"] {
+            linked = linked.with_private_function(functions.function(name).expect(name));
+        }
+        linked = linked.with_private_function(callers.function("linked_offset").expect("offset"));
+        let mut caller = callers
+            .function("linked_visible_caller")
+            .map(FunctionDescriptor::new);
+        caller.as_mut().expect("the caller").linked = linked;
+        let vertex = vertex
+            .function("colored_vertex")
+            .map(FunctionDescriptor::new);
+        [
+            vertex.expect("the vertex function"),
+            caller.expect("the caller"),
+        ]
+    };
+    for round in 0..2 {
+        let stages = load();
+        for fd in &stages {
+            from_entries(fd, &device, &entries, &alone(fd, &device));
+        }
+        assert_eq!(
+            (entries.counts(), entries.uniform_varyings_counts()),
+            ((2, 2 * round), (1, round)),
+            "two entries and one vertex function's varyings, made once"
+        );
+        let own = stages.iter().map(|fd| &fd.function);
+        let linked = stages.iter().flat_map(|fd| &fd.linked.private_functions);
+        let held: Vec<_> = (own.chain(linked.map(|linked| &linked.function)))
+            .map(|f| (f.info().name.to_owned(), f.module_held()))
+            .collect();
+        assert_eq!(held.len(), 6);
+        drop(stages);
+        for (name, held) in held {
+            assert!(!held(), "the object holds the bitcode of {name}");
+        }
     }
 }
 

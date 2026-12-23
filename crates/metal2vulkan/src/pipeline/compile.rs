@@ -563,7 +563,7 @@ pub(crate) fn compile_stage_from(
             &fd.constants,
             (&fd.linked, &fd.libraries),
             inputs,
-            Shared::Entry(entries, fd),
+            Shared::Entry(entries, StageAsk::under(fd, inputs)),
             |r| compile_one(r, p, m, SPIRV_WORDS).map(CompiledFunction::new),
         )
     })
@@ -581,19 +581,12 @@ pub fn stage_inputs(
     m: &mut Meter,
 ) -> Result<StageInputs, Error> {
     guarded(|| {
-        let open_cl = inputs.open_cl_mode();
-        let depth = inputs.call_stack_depth();
-        let specialized = entries.specialized(fd, depth, open_cl, m)?;
+        let ask = StageAsk::under(fd, inputs);
+        let specialized = entries.entry(ask, m)?;
         color_inputs_attached(&specialized.spec, inputs)?;
         let spec = &specialized.spec;
-        let cache = UniformCache {
-            entries,
-            fd,
-            depth,
-            open_cl,
-        };
-        let inputs = lower_inputs_with(spec, inputs, p, Some(cache), m)?;
-        let uniform = cache.uniform_varyings(spec, &inputs, m)?;
+        let inputs = lower_inputs_with(spec, inputs, p, Some((entries, ask)), m)?;
+        let uniform = entries.uniform_varyings(ask, spec, &inputs, m)?;
         let writes = raw_indices_written(spec, &inputs);
         Ok(StageInputs {
             inputs,
@@ -623,7 +616,7 @@ pub(crate) fn vertex_push_end(
             &fd.constants,
             (&fd.linked, &fd.libraries),
             inputs,
-            Shared::Entry(entries, fd),
+            Shared::Entry(entries, StageAsk::under(fd, inputs)),
             |r| {
                 m.weighted(weights::REST, |m| {
                     let analyzed = analyze_one(r, p, m)?;
@@ -779,8 +772,9 @@ pub(crate) fn stage_reflection(
 /// object across its devices). So a consumer that keeps one object and gives it to every creation
 /// specializes each stage once however many states it makes of it -- a sweep of pipeline states
 /// over one vertex-and-fragment pair decodes and specializes its two functions once rather than
-/// twice a state. Entries are told apart by their function descriptor and depth, so one object
-/// given to steps of different descriptors stays exact.
+/// twice a state. Entries are told apart by what specializing them reads, their functions and
+/// libraries by hash, so one object given to steps of different descriptors stays exact, and one
+/// that outlives a program's functions keeps none of their bitcode.
 ///
 /// **The module decodes too.** Decoding a module reads its bitcode and nothing else: which entry
 /// of it is being compiled, and with which constants and linked functions, reaches no part of the
@@ -864,8 +858,8 @@ pub(crate) const KEPT_DECODE_BYTES: u64 = 32 << 20;
 /// specialized AIR entries rotate.
 pub(crate) const KEPT_PUSH_ENDS: usize = 128;
 
-/// The most uniform-varying sets one [`StageEntries`] keeps: each entry is only the specialized
-/// stage key, stepped vertex parameter indices, the small `BTreeSet<VaryingKey>` result, and `Spent`,
+/// The most uniform-varying sets one [`StageEntries`] keeps: each entry is only the stage's
+/// key, stepped vertex parameter indices, the small `BTreeSet<VaryingKey>` result, and `Spent`,
 /// so keeping more than [`KEPT_ENTRIES`] avoids re-running `Uniformity::among_primitive` across
 /// pipeline state sweeps.
 pub(crate) const KEPT_UNIFORM_VARYINGS: usize = 128;
@@ -983,12 +977,14 @@ impl<K, V: Clone> Kept<K, V> {
     }
 }
 
-/// What tells one stage's entry from another's.
+/// What tells one stage's entry from another's: everything that specializes it, its functions and
+/// libraries by hash, so what is kept under it holds no module of the program's.
 struct StageKey {
-    /// The function's AIR hash, which tells entries apart without comparing their descriptors:
-    /// the library's own table states it, so a scan reads it without decoding anything.
-    air_hash: Hash256,
-    function: FunctionDescriptor,
+    /// The content hash of the function's library, and the function's index in it.
+    function: (Hash256, u32),
+    constants: FunctionConstantValues,
+    /// Its [`key::links_key`].
+    links: Option<Hash256>,
     depth: u32,
     /// Specialized as the kernel of a compute pipeline of OpenCL mode.
     open_cl_mode: bool,
@@ -997,8 +993,8 @@ struct StageKey {
 /// An ask for a stage: its [`StageKey`], the function borrowed.
 #[derive(Clone, Copy)]
 struct StageAsk<'a> {
-    air_hash: Hash256,
     fd: &'a FunctionDescriptor,
+    links: Option<Hash256>,
     depth: u32,
     open_cl_mode: bool,
 }
@@ -1008,26 +1004,35 @@ impl<'a> StageAsk<'a> {
     /// Metal's default), as the kernel of a pipeline of OpenCL mode where `open_cl_mode` says so.
     fn of(fd: &'a FunctionDescriptor, depth: u32, open_cl_mode: bool) -> StageAsk<'a> {
         StageAsk {
-            // The library's table states it without decoding (`Function::info`).
-            air_hash: fd.function.info().air_hash,
             fd,
+            links: key::links_key(fd),
             depth: depth.max(1),
             open_cl_mode,
         }
     }
 
-    /// Whether `key` is the stage's. A descriptor is read only where the rest agrees.
+    /// Stage `fd` as a compile under `inputs` specializes it.
+    fn under(fd: &'a FunctionDescriptor, inputs: InputsFrom<'_>) -> StageAsk<'a> {
+        StageAsk::of(fd, inputs.call_stack_depth(), inputs.open_cl_mode())
+    }
+
+    /// Whether `key` is the stage's.
     fn is(&self, key: &StageKey) -> bool {
+        let (library, index) = self.fd.function.place();
         key.depth == self.depth
             && key.open_cl_mode == self.open_cl_mode
-            && key.air_hash == self.air_hash
-            && key.function == *self.fd
+            && key.function.1 == index
+            && key.function.0 == *library
+            && key.links == self.links
+            && key.constants == self.fd.constants
     }
 
     fn key(&self) -> StageKey {
+        let (library, index) = self.fd.function.place();
         StageKey {
-            air_hash: self.air_hash,
-            function: self.fd.clone(),
+            function: (*library, index),
+            constants: self.fd.constants.clone(),
+            links: self.links,
             depth: self.depth,
             open_cl_mode: self.open_cl_mode,
         }
@@ -1044,28 +1049,6 @@ struct StageEntry {
     /// What a lowering reads of the ordered entry whatever inputs it lowers under, for the last
     /// profile that asked, by the profile's fingerprint.
     analysis: Option<((Hash256, Arc<EntryAnalysis>), Spent)>,
-}
-
-/// Borrowing context for caching `uniform_varyings` lookups inside `StageEntries`.
-#[derive(Clone, Copy)]
-struct UniformCache<'a> {
-    entries: &'a StageEntries,
-    fd: &'a FunctionDescriptor,
-    depth: u32,
-    open_cl: bool,
-}
-
-impl UniformCache<'_> {
-    /// [`StageEntries::uniform_varyings`] of the stage this is made for.
-    fn uniform_varyings(
-        &self,
-        spec: &air::Entry,
-        inputs: &LowerInputs,
-        m: &mut Meter,
-    ) -> Result<BTreeSet<VaryingKey>, Error> {
-        let stage = (self.fd, self.depth, self.open_cl);
-        self.entries.uniform_varyings(stage, spec, inputs, m)
-    }
 }
 
 impl std::fmt::Debug for StageEntries {
@@ -1140,15 +1123,19 @@ impl StageEntries {
         open_cl_mode: bool,
         m: &mut Meter,
     ) -> Result<Arc<Specialized>, Error> {
-        let ask = StageAsk::of(fd, depth, open_cl_mode);
+        self.entry(StageAsk::of(fd, depth, open_cl_mode), m)
+    }
+
+    /// [`StageEntries::specialized`] of the stage `ask` names.
+    fn entry(&self, ask: StageAsk<'_>, m: &mut Meter) -> Result<Arc<Specialized>, Error> {
         let make = |m: &mut Meter| -> Result<StageEntry, Error> {
             let mut inputs = LowerInputs::new();
             inputs.max_call_stack_depth = call_stack_input(ask.depth);
-            inputs.open_cl_mode = open_cl_mode;
+            inputs.open_cl_mode = ask.open_cl_mode;
             let specialized = with_request_shared(
-                &fd.function,
-                &fd.constants,
-                (&fd.linked, &fd.libraries),
+                &ask.fd.function,
+                &ask.fd.constants,
+                (&ask.fd.linked, &ask.fd.libraries),
                 InputsFrom::Given(&inputs),
                 Shared::Decode(self),
                 |r| specialize_one(r, m),
@@ -1202,21 +1189,14 @@ impl StageEntries {
         Ok(value)
     }
 
-    /// The entry of stage `fd` as [`StageEntries::specialized`] gives it, ordered
+    /// The entry of the stage `ask` names as [`StageEntries::entry`] gives it, ordered
     /// ([`order_specialized`]): the one ordered before, charged to `m` what specializing and
     /// ordering it charged, else ordered now under `m` and kept beside the specialized entry. A
     /// creation's check of the partition its kernel observes ([`kernel_observes_partition`]) and
     /// its compile ask for it alike, so the compile orders nothing again. A refusal is not kept:
     /// the next ask orders it again.
-    fn ordered(
-        &self,
-        fd: &FunctionDescriptor,
-        depth: u32,
-        open_cl: bool,
-        m: &mut Meter,
-    ) -> Result<Arc<Specialized>, Error> {
-        let ask = StageAsk::of(fd, depth, open_cl);
-        let specialized = self.specialized(fd, depth, open_cl, m)?;
+    fn ordered(&self, ask: StageAsk<'_>, m: &mut Meter) -> Result<Arc<Specialized>, Error> {
+        let specialized = self.entry(ask, m)?;
         let ordered = self.beside(
             ask,
             m,
@@ -1234,21 +1214,21 @@ impl StageEntries {
         Ok(ordered)
     }
 
-    /// What a lowering for profile `p` reads of the entry [`StageEntries::ordered`] gave for stage
-    /// `fd`, `spec`, whatever inputs it lowers under ([`EntryAnalysis`]): the one made before,
-    /// charged to `m` what making it charged, else made now under `m` and kept beside the ordered
-    /// entry. A kernel's variants and its plain module, and a function's lowerings for several
-    /// states, read one. A refusal is not kept.
+    /// What a lowering for profile `p` reads of the entry [`StageEntries::ordered`] gave for the
+    /// stage `ask` names, `spec`, whatever inputs it lowers under ([`EntryAnalysis`]): the one made
+    /// before, charged to `m` what making it charged, else made now under `m` and kept beside the
+    /// ordered entry. A kernel's variants and its plain module, and a function's lowerings for
+    /// several states, read one. A refusal is not kept.
     fn analysis(
         &self,
-        (fd, depth, open_cl): (&FunctionDescriptor, u32, bool),
+        ask: StageAsk<'_>,
         spec: &air::Entry,
         p: &DeviceProfile,
         m: &mut Meter,
     ) -> Result<Arc<EntryAnalysis>, Error> {
         let profile = p.fingerprint();
         let (_, analysis) = self.beside(
-            StageAsk::of(fd, depth, open_cl),
+            ask,
             m,
             |entry| &mut entry.analysis,
             |(of, _)| *of == profile,
@@ -1292,13 +1272,13 @@ impl StageEntries {
         self.push_ends.counts()
     }
 
-    /// The uniform user varyings written by `spec` under `inputs`, cached by the stage `(fd, depth,
-    /// open_cl_mode)` and the stepped attributes with exact [`Meter`] charge replay, the work
+    /// The uniform user varyings written by `spec` under `inputs`, cached by the stage `ask`
+    /// names and the stepped attributes with exact [`Meter`] charge replay, the work
     /// weighing [`weights::REST`] whoever asks. Skips locking when `spec` has no uniform-varying
     /// candidates (e.g. non-vertex stages or void/bodyless functions).
-    pub(crate) fn uniform_varyings(
+    fn uniform_varyings(
         &self,
-        (fd, depth, open_cl_mode): (&FunctionDescriptor, u32, bool),
+        ask: StageAsk<'_>,
         spec: &air::Entry,
         inputs: &LowerInputs,
         m: &mut Meter,
@@ -1306,7 +1286,6 @@ impl StageEntries {
         if !crate::lower::stage_io::has_uniform_varying_candidates(spec) {
             return Ok(BTreeSet::new());
         }
-        let ask = StageAsk::of(fd, depth, open_cl_mode);
         let stepped = crate::lower::stage_io::uniform_varyings_stepped(spec, inputs);
         self.uniform_varyings.get_or_make(
             |(key, of)| *of == stepped && ask.is(key),
@@ -1833,10 +1812,10 @@ enum Shared<'a> {
     /// Nothing: the request decodes and specializes for itself alone.
     #[default]
     Nothing,
-    /// The creation's specialized entries, with the stage's function descriptor: the compile reads
+    /// The creation's specialized entries, with the ask for the stage's: the compile reads
     /// its ordered entry there, the one a check or key of the creation made, else one made there
     /// now ([`ordered_entry`]).
-    Entry(&'a StageEntries, &'a FunctionDescriptor),
+    Entry(&'a StageEntries, StageAsk<'a>),
     /// The creation's module decodes: the request specializes here, reading the module's decode
     /// from the creation's object, so the entries of one module decode it once
     /// ([`StageEntries::module`]).
@@ -2297,7 +2276,7 @@ pub(crate) fn kernel_observes_partition(
             &fd.constants,
             (&fd.linked, &fd.libraries),
             inputs,
-            Shared::Entry(entries, fd),
+            Shared::Entry(entries, StageAsk::under(fd, inputs)),
             |r| {
                 let ordered = ordered_entry(r, m)?;
                 Ok(partition::observes(&ordered.spec))
@@ -2401,7 +2380,7 @@ fn instanced_attributes(
     spec: &air::Entry,
     inputs: &LowerInputs,
     desc: Option<&VertexDescriptor>,
-    cache: Option<UniformCache<'_>>,
+    cache: Option<(&StageEntries, StageAsk<'_>)>,
     m: &mut Meter,
 ) -> Result<BTreeSet<u32>, Error> {
     let (Some(projection), Some(desc)) = (&inputs.vertex_fetch, desc) else {
@@ -2412,7 +2391,7 @@ fn instanced_attributes(
         return Ok(stepped);
     }
     let query = |li: &LowerInputs, m: &mut Meter| match cache {
-        Some(c) => c.uniform_varyings(spec, li, m),
+        Some((entries, ask)) => entries.uniform_varyings(ask, spec, li, m),
         None => uniform_varyings(spec, li, m),
     };
     let without = query(inputs, m)?;
@@ -2462,7 +2441,7 @@ fn lower_inputs_with(
     spec: &air::Entry,
     inputs: InputsFrom<'_>,
     p: &DeviceProfile,
-    cache: Option<UniformCache<'_>>,
+    cache: Option<(&StageEntries, StageAsk<'_>)>,
     m: &mut Meter,
 ) -> Result<LowerInputs, Error> {
     match inputs {
@@ -2657,10 +2636,8 @@ fn decoded_module(r: &Request<'_>, m: &mut Meter) -> Result<air::Decoded, Error>
 /// read one ordered entry, the one the object holds and not a copy of it, so a lowering holds no
 /// code of the stage beside the object's. A request that shares nothing holds its entry alone.
 fn ordered_entry(r: &Request<'_>, m: &mut Meter) -> Result<Arc<Specialized>, Error> {
-    if let Shared::Entry(entries, fd) = r.shared {
-        let open_cl = r.inputs.open_cl_mode();
-        let depth = r.inputs.call_stack_depth();
-        return entries.ordered(fd, depth, open_cl, m);
+    if let Shared::Entry(entries, ask) = r.shared {
+        return entries.ordered(ask, m);
     }
     let specialized = specialize_one(r, m)?;
     order_specialized(specialized, m).map(Arc::new)
@@ -2818,17 +2795,12 @@ fn analyze_one(r: &Request<'_>, p: &DeviceProfile, m: &mut Meter) -> Result<Anal
     let spec = &ordered.spec;
     color_inputs_attached(spec, r.inputs)?;
     let cache = match r.shared {
-        Shared::Entry(entries, fd) => Some(UniformCache {
-            entries,
-            fd,
-            depth: r.inputs.call_stack_depth(),
-            open_cl: r.inputs.open_cl_mode(),
-        }),
+        Shared::Entry(entries, ask) => Some((entries, ask)),
         _ => None,
     };
     let inputs = lower_inputs_with(spec, r.inputs, p, cache, m)?;
     let uniform = match cache {
-        Some(c) => c.uniform_varyings(spec, &inputs, m)?,
+        Some((entries, ask)) => entries.uniform_varyings(ask, spec, &inputs, m)?,
         None => uniform_varyings(spec, &inputs, m)?,
     };
     // A partial threadgroups variant runs a kernel's direct `dispatchThreads`, whose invocations
@@ -2846,12 +2818,9 @@ fn analyze_one(r: &Request<'_>, p: &DeviceProfile, m: &mut Meter) -> Result<Anal
         &inputs,
         (&linked, &r.dynamic.key()),
     );
-    let analysis = match r.shared {
-        Shared::Entry(entries, fd) => {
-            let stage = (fd, r.inputs.call_stack_depth(), r.inputs.open_cl_mode());
-            entries.analysis(stage, spec, p, m)?
-        }
-        _ => Arc::new(EntryAnalysis::of(spec, p, m)?),
+    let analysis = match cache {
+        Some((entries, ask)) => entries.analysis(ask, spec, p, m)?,
+        None => Arc::new(EntryAnalysis::of(spec, p, m)?),
     };
     Ok(Analyzed {
         key,
@@ -3552,6 +3521,7 @@ mod uniform_varyings_tests {
         let budget = Budget::standard();
         let spec = vertex_entry_returning_constant();
         let fd1 = fd_tag(1);
+        let ask1 = StageAsk::of(&fd1, 0, false);
         let inputs_plain = LowerInputs::new();
 
         // Non-vertex stages bypass the cache entirely without populating entries.
@@ -3560,12 +3530,7 @@ mod uniform_varyings_tests {
             early_fragment_tests: false,
         };
         let frag_res = entries
-            .uniform_varyings(
-                (&fd1, 0, false),
-                &frag_spec,
-                &inputs_plain,
-                &mut Meter::new(&budget),
-            )
+            .uniform_varyings(ask1, &frag_spec, &inputs_plain, &mut Meter::new(&budget))
             .expect("fragment fast-path");
         assert!(frag_res.is_empty());
         assert_eq!(entries.uniform_varyings_counts(), (0, 0));
@@ -3573,14 +3538,14 @@ mod uniform_varyings_tests {
         // Vertex miss -> hit must return equal VaryingKey set and replay exact Meter charges.
         let mut m1 = Meter::new(&budget);
         let u1 = entries
-            .uniform_varyings((&fd1, 0, false), &spec, &inputs_plain, &mut m1)
+            .uniform_varyings(ask1, &spec, &inputs_plain, &mut m1)
             .expect("first miss");
         assert!(u1.contains(&VaryingKey::user(b"color")));
         assert_eq!(entries.uniform_varyings_counts(), (1, 0));
 
         let mut m2 = Meter::new(&budget);
         let u2 = entries
-            .uniform_varyings((&fd1, 0, false), &spec, &inputs_plain, &mut m2)
+            .uniform_varyings(ask1, &spec, &inputs_plain, &mut m2)
             .expect("cached hit");
         assert_eq!(u1, u2);
         assert_eq!(entries.uniform_varyings_counts(), (1, 1));
@@ -3592,7 +3557,7 @@ mod uniform_varyings_tests {
         let mut m3 = Meter::new(&budget);
         let u3 = m3
             .weighted(weights::SELECT, |m| {
-                entries.uniform_varyings((&fd1, 0, false), &spec, &inputs_plain, m)
+                entries.uniform_varyings(ask1, &spec, &inputs_plain, m)
             })
             .expect("a compile's hit");
         assert_eq!(u3, u1);
@@ -3603,12 +3568,7 @@ mod uniform_varyings_tests {
         let mut inputs_inst = LowerInputs::new();
         inputs_inst.instanced_attributes.insert(0);
         let u_inst = entries
-            .uniform_varyings(
-                (&fd1, 0, false),
-                &spec,
-                &inputs_inst,
-                &mut Meter::new(&budget),
-            )
+            .uniform_varyings(ask1, &spec, &inputs_inst, &mut Meter::new(&budget))
             .expect("instanced miss");
         assert_eq!(u_inst, u1);
         assert_eq!(entries.uniform_varyings_counts(), (2, 2));
@@ -3616,18 +3576,13 @@ mod uniform_varyings_tests {
         // Filling past KEPT_UNIFORM_VARYINGS evicts the LRU entry (`fd1` plain after `fd1` inst
         // was added; touch `fd1` inst so `fd1` plain is oldest).
         let _ = entries
-            .uniform_varyings(
-                (&fd1, 0, false),
-                &spec,
-                &inputs_inst,
-                &mut Meter::new(&budget),
-            )
+            .uniform_varyings(ask1, &spec, &inputs_inst, &mut Meter::new(&budget))
             .expect("touch instanced");
         for i in 0..KEPT_UNIFORM_VARYINGS {
             let fdi = fd_tag(100 + i);
             let _ = entries
                 .uniform_varyings(
-                    (&fdi, 0, false),
+                    StageAsk::of(&fdi, 0, false),
                     &spec,
                     &inputs_plain,
                     &mut Meter::new(&budget),
@@ -3636,12 +3591,7 @@ mod uniform_varyings_tests {
         }
         let made_before = entries.uniform_varyings_counts().0;
         let _ = entries
-            .uniform_varyings(
-                (&fd1, 0, false),
-                &spec,
-                &inputs_plain,
-                &mut Meter::new(&budget),
-            )
+            .uniform_varyings(ask1, &spec, &inputs_plain, &mut Meter::new(&budget))
             .expect("recomputed after LRU eviction");
         assert_eq!(entries.uniform_varyings_counts().0, made_before + 1);
     }

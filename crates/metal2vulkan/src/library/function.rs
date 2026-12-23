@@ -653,6 +653,11 @@ impl Function {
         &self.module.table.content_hash
     }
 
+    /// Which function it is, whatever holds it: its library's content hash and its index there.
+    pub(crate) fn place(&self) -> (&Hash256, u32) {
+        (&self.module.table.content_hash, self.index)
+    }
+
     /// No Metal counterpart: the bitcode module that defines the function, as a pipeline links it.
     /// For a metallib's function, its own wrapped module (one module that other functions of the
     /// library may share, as a Core Image kernel library's do); for a function of a bare module (a
@@ -1013,6 +1018,13 @@ impl FunctionConstantValue {
 
 #[cfg(test)]
 impl Function {
+    /// Whether the function's module is still held, by this function or anything else: asked after
+    /// the function is dropped, whether something kept it.
+    pub(crate) fn module_held(&self) -> impl Fn() -> bool {
+        let module = Arc::downgrade(&self.module);
+        move || module.strong_count() > 0
+    }
+
     /// Synthetic vertex [`Function`] carrying `name` and `air_hash` without bitcode parsing, for
     /// offline cache unit tests on hosts without `llvm-as`.
     pub(crate) fn synthetic(name: &str, air_hash: Hash256) -> Function {
