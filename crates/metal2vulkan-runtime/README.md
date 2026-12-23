@@ -5621,9 +5621,10 @@ while the driver's exit handler waited on a lock, with every runtime thread alre
 
 - `CommandBuffer::compute_command_encoder(DispatchType)` is `computeCommandEncoderWithDispatchType:`.
   While it is open, the encoder holds the command buffer's recording: another encoder, an encode
-  call and `commit` are refused (`Refusal::EncoderOpen`). Handlers and `enqueue` are taken, as
-  Metal takes them (an Apple M3 Max, macOS 27.0.1, job 111457). `end_encoding`, or dropping the
-  encoder, gives the recording back.
+  call and `commit` are refused (`Refusal::EncoderOpen`). Handlers, `enqueue` and
+  `present_drawable` are taken, as Metal takes them (an Apple M3 Max, macOS 27.0.1, jobs 111457 and
+  111699); a second encoder, `encodeSignalEvent:value:` and `encodeWaitForEvent:value:` end a
+  program there. `end_encoding`, or dropping the encoder, gives the recording back.
 - `set_texture` (128 slots, `Refusal::TextureArgumentIndex` past them;
   `Refusal::TextureWithoutIndex` for a texture reached through its views alone, which has no
   index a slot could push) and `set_sampler_state` (16 slots, `Refusal::SamplerArgumentIndex`)

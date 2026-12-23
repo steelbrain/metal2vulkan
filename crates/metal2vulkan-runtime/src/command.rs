@@ -231,6 +231,11 @@ pub(crate) struct CbState {
     scheduled_ran: bool,
     /// Until commit: its handlers, which it takes while an encoder holds `building` too.
     handlers: Option<Handlers>,
+    /// The drawables presented while an encoder held `building`, which its end adds to what that
+    /// presents ([`CommandBuffer::close_encoder`]).
+    presents: Vec<Presented>,
+    /// The consumer's semaphores its drawables' acquires wait on and its presents signal.
+    drawable_semaphores: Vec<vk::Semaphore>,
     /// Until commit: what is recorded, and the device, boxed once at the command buffer's making,
     /// so that an encoder's open and close move its box alone.
     pub(crate) building: Option<Box<Building>>,
@@ -331,6 +336,10 @@ impl Owed {
     }
 }
 
+/// A drawable a command buffer presents, with the consumer's semaphore its end signals and the
+/// drawable's acquisition generation.
+type Presented = (Texture, vk::Semaphore, u64);
+
 /// What a command buffer records until its commit; an open encoder holds it.
 pub(crate) struct Building {
     pub(crate) device: Device,
@@ -418,7 +427,7 @@ pub(crate) struct Building {
     acquires: Vec<(Texture, bool, u64)>,
     /// The drawables it presents, each with the consumer's semaphore its end signals and the
     /// acquisition generation it matched ([`CommandBuffer::present_drawable`]).
-    presents: Vec<(Texture, vk::Semaphore, u64)>,
+    presents: Vec<Presented>,
     /// The shadow the last encoder in this segment left up to date at the levels
     /// of a bit mask, alongside its heap placement key where placed on a heap.
     /// Its attachment keeps the image, shadow and placement alive.
@@ -896,6 +905,8 @@ impl CommandBuffer {
                     finished: false,
                     scheduled_ran: false,
                     handlers: Some(Handlers::default()),
+                    presents: Vec::new(),
+                    drawable_semaphores: Vec::new(),
                     building: Some(Box::new(Building {
                         device,
                         #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
@@ -1001,9 +1012,13 @@ impl CommandBuffer {
 
     /// Gives back what an encoder recorded into, adding what it counted to the device's counters:
     /// once an encoder, so that no command it recorded wrote a counter the device's threads share.
+    /// It presents the drawables presented meanwhile.
     pub(crate) fn close_encoder(&self, mut building: Box<Building>) {
         (building.device.core().counters).add(&mut building.tally);
         let mut state = self.state();
+        for presented in state.presents.drain(..) {
+            building.present(presented);
+        }
         state.building = Some(building);
         state.encoding = false;
     }
@@ -1057,6 +1072,11 @@ impl CommandBuffer {
     /// the drawable itself once the command buffer is scheduled; the present, its pacing and the
     /// window stay the consumer's here.
     ///
+    /// It may be called while an encoder of the command buffer is open, which goes on encoding, its
+    /// commands presented too: an Apple M3 Max (macOS 27.0.1, job 111699) takes `presentDrawable:`,
+    /// its `atTime:` and its `afterMinimumDuration:` with a blit, a compute or a render encoder
+    /// open, plain and under Metal's debug layer.
+    ///
     /// A command buffer may present several drawables, each signalling a semaphore of its own. The
     /// drawable is presented at the commit: from then it is the presentation engine's, until the
     /// consumer acquires it again ([`Texture::drawable_acquired`] or
@@ -1068,7 +1088,7 @@ impl CommandBuffer {
     /// its scheduled handlers run as it retires, and the image stays acquired, in its home layout
     /// or not yet moved there; the consumer presents nothing and makes its swapchain again.
     ///
-    /// Err: [`Refusal::Committed`]; [`Refusal::EncoderOpen`]; [`Refusal::OtherDevice`] for
+    /// Err: [`Refusal::Committed`]; [`Refusal::OtherDevice`] for
     /// another device's texture; [`Refusal::NotDrawable`] for a texture not over a swapchain's
     /// image; [`Refusal::DrawableNotAcquired`] for a drawable not acquired since its last
     /// present, or one a command buffer already presents, this one included;
@@ -1092,20 +1112,24 @@ impl CommandBuffer {
         drawable: &Texture,
         ready: vk::Semaphore,
     ) -> Result<(), Error> {
-        self.building(|building| {
-            if !drawable.is_of(building.device.core()) {
-                return Err(Error::Refused(Refusal::OtherDevice));
-            }
-            if building.drawable_semaphore_used(ready) {
-                return Err(Error::Refused(Refusal::DrawableSemaphoreRepeated));
-            }
-            let generation = drawable.present_turn()?;
-            building.keep_texture(drawable);
-            building
-                .presents
-                .push((drawable.clone(), ready, generation));
-            Ok(())
-        })
+        // Its recording, an open encoder's too, keeps the device until its commit.
+        let core = (self.inner.queue.core()).ok_or(Error::Refused(Refusal::Committed))?;
+        let mut state = self.state();
+        state.uncommitted()?;
+        if !drawable.is_of(&core) {
+            return Err(Error::Refused(Refusal::OtherDevice));
+        }
+        if state.drawable_semaphores.contains(&ready) {
+            return Err(Error::Refused(Refusal::DrawableSemaphoreRepeated));
+        }
+        let presented = (drawable.clone(), ready, drawable.present_turn()?);
+        state.drawable_semaphores.push(ready);
+        match state.building.as_mut() {
+            Some(building) => building.present(presented),
+            // An encoder is open.
+            None => state.presents.push(presented),
+        }
+        Ok(())
     }
 
     /// No Metal counterpart: the GPU-waited form of `CAMetalLayer`'s `nextDrawable`, for a
@@ -1154,36 +1178,38 @@ impl CommandBuffer {
     ) -> Result<(), Error> {
         let stage =
             vk::PipelineStageFlags2::COLOR_ATTACHMENT_OUTPUT | vk::PipelineStageFlags2::TRANSFER;
-        self.building(|building| {
-            if !drawable.is_of(building.device.core()) {
-                return Err(Error::Refused(Refusal::OtherDevice));
-            }
-            if building.drawable_semaphore_used(wait) {
-                return Err(Error::Refused(Refusal::DrawableSemaphoreRepeated));
-            }
-            let (from_present, generation) = drawable.turn_acquire()?;
-            let command = building
-                .current()
-                .inspect_err(|_| drawable.unacquire(from_present, generation))?;
-            let barrier = [drawable.acquire_barrier(from_present)];
-            let dependency = vk::DependencyInfo::default().image_memory_barriers(&barrier);
-            // SAFETY: `command` records outside a render pass; `drawable` is kept below until
-            // retirement, and `from_present` matches its layout by the caller's contract.
-            unsafe {
-                building
-                    .device
-                    .core()
-                    .device
-                    .cmd_pipeline_barrier2(command, &dependency);
-            }
-            building.tally.count(Metric::OtherBarriers);
-            building.keep_texture(drawable);
-            building.last().binary_waits.push((wait, stage));
+        let mut state = self.state();
+        let repeated = state.drawable_semaphores.contains(&wait);
+        let building = state.open()?;
+        if !drawable.is_of(building.device.core()) {
+            return Err(Error::Refused(Refusal::OtherDevice));
+        }
+        if repeated {
+            return Err(Error::Refused(Refusal::DrawableSemaphoreRepeated));
+        }
+        let (from_present, generation) = drawable.turn_acquire()?;
+        let command = building
+            .current()
+            .inspect_err(|_| drawable.unacquire(from_present, generation))?;
+        let barrier = [drawable.acquire_barrier(from_present)];
+        let dependency = vk::DependencyInfo::default().image_memory_barriers(&barrier);
+        // SAFETY: `command` records outside a render pass; `drawable` is kept below until
+        // retirement, and `from_present` matches its layout by the caller's contract.
+        unsafe {
             building
-                .acquires
-                .push((drawable.clone(), from_present, generation));
-            Ok(())
-        })
+                .device
+                .core()
+                .device
+                .cmd_pipeline_barrier2(command, &dependency);
+        }
+        building.tally.count(Metric::OtherBarriers);
+        building.keep_texture(drawable);
+        building.last().binary_waits.push((wait, stage));
+        building
+            .acquires
+            .push((drawable.clone(), from_present, generation));
+        state.drawable_semaphores.push(wait);
+        Ok(())
     }
 
     /// No Metal counterpart: reports per semaphore whether `wait`, registered by
@@ -2081,18 +2107,10 @@ impl Building {
         }
     }
 
-    /// Whether this command buffer already uses `semaphore` for a drawable's acquire wait or
-    /// present signal.
-    fn drawable_semaphore_used(&self, semaphore: vk::Semaphore) -> bool {
-        self.presents
-            .iter()
-            .any(|&(_, signalled, _)| signalled == semaphore)
-            || self
-                .gpu
-                .segments
-                .iter()
-                .flat_map(|segment| &segment.binary_waits)
-                .any(|&(waited, _)| waited == semaphore)
+    /// Presents `presented` at the command buffer's end, and keeps its drawable.
+    fn present(&mut self, presented: Presented) {
+        self.keep_texture(&presented.0);
+        self.presents.push(presented);
     }
 
     /// Starts a new segment after the last one. What it hands over is listed at the commit

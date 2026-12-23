@@ -469,8 +469,9 @@ pub enum Refusal {
     /// Basis: ours (its first `commandBuffer` call would wait forever).
     NoCommandBuffers,
     /// A second encoder, an encode call or a commit while an encoder of the command buffer is
-    /// open. A handler and an [`enqueue`](crate::CommandBuffer::enqueue) are taken there, as
-    /// Metal takes them ([`add_scheduled_handler`](crate::CommandBuffer::add_scheduled_handler)).
+    /// open. A handler, an [`enqueue`](crate::CommandBuffer::enqueue) and a
+    /// [`present_drawable`](crate::CommandBuffer::present_drawable) are taken there, as Metal takes
+    /// them ([`add_scheduled_handler`](crate::CommandBuffer::add_scheduled_handler)).
     ///
     /// Basis: metal-documented (a command buffer has one active encoder at a time, ended by
     /// `endEncoding` before another is made or the command buffer is committed).
