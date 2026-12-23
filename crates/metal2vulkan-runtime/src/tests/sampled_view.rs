@@ -781,7 +781,7 @@ mod on_device {
                     )
                 };
                 let sampled = |texture: &Texture| {
-                    let usage = texture.inner.imaged().made_usage;
+                    let usage = texture.inner.imaged().usage;
                     (
                         usage.contains(vk::ImageUsageFlags::SAMPLED),
                         usage.contains(vk::ImageUsageFlags::ATTACHMENT_FEEDBACK_LOOP_EXT),

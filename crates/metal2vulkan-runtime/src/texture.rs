@@ -410,14 +410,14 @@ impl PlaneFetch {
             return Ok(Some(taken));
         }
         let (core, image) = (&plane.core, plane.imaged());
-        if !image.looped() || !image.made_usage.contains(vk::ImageUsageFlags::SAMPLED) {
+        if !image.looped() || !image.usage.contains(vk::ImageUsageFlags::SAMPLED) {
             return Ok(None);
         }
         let mut placed = lock(&self.placed);
         if let Some((element, _)) = *placed {
             return Ok(Some(element));
         }
-        let usage = sampled_view_usage(image.made_usage, None, self.components);
+        let usage = sampled_view_usage(image.usage, None, self.components);
         // SAFETY: the plane's image is bound, of its format, of one level and layer, with the
         // sampled usage.
         let view = unsafe {
@@ -794,11 +794,11 @@ impl UnswizzledFetch {
         let target = match img.attachment_reads {
             true if img.looped() => Some((
                 img.image,
-                img.made_usage,
+                img.usage,
                 vk::ImageLayout::ATTACHMENT_FEEDBACK_LOOP_OPTIMAL_EXT,
             )),
             true => img.shadow()?.map(|(s, su)| (s, su, home)),
-            false => Some((img.image, img.made_usage, img.home)),
+            false => Some((img.image, img.usage, img.home)),
         };
         let Some((vk_img, usage, layout)) =
             target.filter(|(_, u, _)| u.contains(vk::ImageUsageFlags::SAMPLED))
@@ -1094,14 +1094,11 @@ pub(crate) struct Image {
     resolving: Option<Box<Resolving>>,
     /// Every aspect of the image's format, which a change of layout names.
     aspects: vk::ImageAspectFlags,
-    /// The image's format and usage, and the formats it lists for views of another format (empty
-    /// where it is not mutable).
+    /// The image's format, the usage it was made with, and the formats it lists for views of
+    /// another format (empty where it is not mutable).
     format: vk::Format,
     usage: vk::ImageUsageFlags,
     view_formats: Vec<vk::Format>,
-    /// The usage the image was made with, which its views of its own format take: where `usage`
-    /// is its plan's, a linear image in place over a buffer was made with its plan's linear usage.
-    made_usage: vk::ImageUsageFlags,
     /// The image is cube-compatible ([`Plan`]'s `cube`), so a cube view takes six of its layers.
     cube: bool,
     /// Of a surface plane's `LINEAR` image whose format renders only through
@@ -1887,13 +1884,13 @@ impl Image {
         };
         let mut shadow = lock(&shadowing.shadow);
         if let Some(made) = &*shadow {
-            return Ok(Some((made.image, made.made_usage)));
+            return Ok(Some((made.image, made.usage)));
         }
         let core = &self.core;
         let (d, shape, plan) = &shadowing.made;
         // SAFETY: the device is live, and the texture's plan checked the shadow's usage against
         // its image format query for the shape (`plan`).
-        let (image, backing, bytes, made_usage, _, _) =
+        let (image, backing, bytes, usage, _, _) =
             unsafe { make(core, d, shape, plan, Bind::Pooled) }
                 .map_err(|unmade| unmade.error(d))?;
         core.counters.rise(Gauge::Shadows);
@@ -1912,9 +1909,8 @@ impl Image {
             resolving: None,
             aspects: self.aspects,
             format: plan.image_format(),
-            usage: plan.usage,
+            usage,
             view_formats: plan.view_formats.clone(),
-            made_usage,
             cube: plan.cube,
             stand_ins: None,
             first: vk::ImageLayout::UNDEFINED,
@@ -1930,7 +1926,7 @@ impl Image {
         });
         core.work.home(core, &made)?;
         *shadow = Some(made);
-        Ok(Some((image, made_usage)))
+        Ok(Some((image, usage)))
     }
 }
 
@@ -2843,7 +2839,6 @@ impl Device {
             format: plan.format,
             usage: swapchain.image_usage,
             view_formats: Vec::new(),
-            made_usage: swapchain.image_usage,
             cube: false,
             stand_ins: None,
             first: vk::ImageLayout::UNDEFINED,
@@ -3297,19 +3292,8 @@ impl Device {
             resolving,
             aspects: plan.aspects,
             format: plan.image_format(),
-            // A linear image in place takes the attachment usage for its resolves where they stay
-            // within reach, and the input attachment usage where its query took it
-            // (`Plan::linear_usage`).
-            usage: match (laid_over, resolved) {
-                (true, true) => linear_input_usage(
-                    plan.usage | vk::ImageUsageFlags::COLOR_ATTACHMENT,
-                    plan.linear_inputs,
-                ),
-                (true, false) => linear_input_usage(plan.usage, plan.linear_inputs),
-                (false, _) => plan.image_usage(),
-            },
+            usage: made_usage,
             view_formats: plan.view_formats.clone(),
-            made_usage,
             cube: plan.cube,
             stand_ins: None,
             first,
@@ -5975,7 +5959,7 @@ fn whole(aspects: vk::ImageAspectFlags) -> vk::ImageSubresourceRange {
     }
 }
 
-/// The image, its memory, bytes, `made_usage`, and views (sampled and storage).
+/// The image, its memory, bytes, usage, and views (sampled and storage).
 type Objects = (
     vk::Image,
     Backing,
@@ -6253,7 +6237,7 @@ fn second_plane(
     size_within(shape.extent, shape.layers, &properties)?;
     // SAFETY: the device is live, and its image format query makes the plan's image over the
     // shape.
-    let (image, backing, bytes, made_usage, sampled, _) =
+    let (image, backing, bytes, usage, sampled, _) =
         unsafe { make(core, d, shape, plan, bind) }.map_err(|unmade| unmade.error(d))?;
     core.counters.rise(Gauge::Textures);
     let plane = Arc::new(Image {
@@ -6270,9 +6254,8 @@ fn second_plane(
         resolving: None,
         aspects: plan.aspects,
         format,
-        usage: plan.usage,
+        usage,
         view_formats: Vec::new(),
-        made_usage,
         cube: false,
         stand_ins: None,
         first: vk::ImageLayout::UNDEFINED,
@@ -6287,15 +6270,6 @@ fn second_plane(
         _under: None,
     });
     Ok(plane)
-}
-
-/// `usage` with the input attachment usage where a linear image in place took it (`inputs`,
-/// `Plan::linear_inputs`), and without it else.
-fn linear_input_usage(usage: vk::ImageUsageFlags, inputs: bool) -> vk::ImageUsageFlags {
-    match inputs {
-        true => usage | vk::ImageUsageFlags::INPUT_ATTACHMENT,
-        false => usage & !vk::ImageUsageFlags::INPUT_ATTACHMENT,
-    }
 }
 
 /// Retry a linear image without optional attachment usages before copying. A resolve-only
@@ -8822,7 +8796,7 @@ impl Texture {
             base_array_layer: base[1],
             layer_count: shape.layers,
         };
-        let (made_usage, image) = (image.made_usage, image.image);
+        let (made_usage, image) = (image.usage, image.image);
         let make = |(components, aspect, role): (_, _, vk::ImageUsageFlags)| {
             let stored = role == vk::ImageUsageFlags::STORAGE;
             let view_type = match stored {
@@ -8864,7 +8838,7 @@ impl Texture {
         let planes = alpha.filter(|_| own_plane && (plan.read || root.unasked.is_some()));
         let plane = planes.zip(plan.second_of(&d).and_then(|second| second.sampled));
         let plane_view = |(plane, (components, aspect)): (&Arc<Image>, _)| {
-            let usage = sampled_view_usage(plane.made_usage, None, components);
+            let usage = sampled_view_usage(plane.usage, None, components);
             // SAFETY: the plane is bound, of its format, with the sampled usage where shaders read
             // the texture, and holds the texture's levels and layers, the view's among them.
             let view = unsafe {
@@ -9714,7 +9688,7 @@ pub(crate) trait TextureObject {
             };
             let own = (object.views_usage).map(|usage| usage & vk::ImageUsageFlags::SAMPLED);
             let whole = vk::ComponentMapping::default();
-            let usage = sampled_view_usage(image.made_usage, own, whole);
+            let usage = sampled_view_usage(image.usage, own, whole);
             // SAFETY: the image is bound, of the view's format or listing it, with the sampled
             // usage, and holds the texture's levels and layers.
             let view = unsafe {
@@ -10021,7 +9995,7 @@ pub(crate) trait TextureObject {
             word: None,
             samples: vk::SampleCountFlags::TYPE_1,
             linear: false,
-            view_usage: image.made_usage,
+            view_usage: image.usage,
         }
     }
 
@@ -10281,7 +10255,7 @@ pub(crate) trait TextureObject {
         // (Vulkan's `VK_RENDERING_ATTACHMENT_INPUT_ATTACHMENT_FEEDBACK_BIT_KHR`, implied there),
         // for which a driver may prepare the image as each rendering begins.
         let input = vk::ImageUsageFlags::INPUT_ATTACHMENT;
-        let usage = match usage.unwrap_or(image.made_usage) {
+        let usage = match usage.unwrap_or(image.usage) {
             viewed if self.object().core.feedback_loop && viewed.contains(input) => {
                 Some(viewed & !input)
             }
@@ -10358,7 +10332,7 @@ pub(crate) trait TextureObject {
             word,
             samples: vk::SampleCountFlags::from_raw(d.sample_count),
             linear: image.stand_ins.is_some(),
-            view_usage: usage.unwrap_or(image.made_usage),
+            view_usage: usage.unwrap_or(image.usage),
         })
     }
 
@@ -10440,7 +10414,7 @@ pub(crate) trait TextureObject {
             word: None,
             linear: false,
             volume: false,
-            view_usage: plane.made_usage,
+            view_usage: plane.usage,
             ..*attachment
         }))
     }
@@ -11874,7 +11848,7 @@ impl Buffer {
         let mapped = mapped.filter(|_| read);
         let element = match (mapped, image.sampled) {
             (Some((components, aspect)), Some(_)) => {
-                let usage = sampled_view_usage(image.made_usage, None, components);
+                let usage = sampled_view_usage(image.usage, None, components);
                 // SAFETY: the alpha plane's image is bound, of its format, of one level and
                 // layer, with the sampled usage.
                 let view = unsafe {
@@ -12758,7 +12732,6 @@ impl Device {
             aspects: plan.aspects,
             format: made.format,
             usage: made.usage,
-            made_usage: made.usage,
             view_formats: made.view_formats,
             cube: false,
             stand_ins: made.linear_attachment.then(Box::default),

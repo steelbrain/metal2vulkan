@@ -562,7 +562,7 @@ impl TextureInner {
         // SAFETY: the device is live, and its image format query makes the plan's image over the
         // shape at the texture's samples (`passing_samples`).
         let made = unsafe { make(core, &d, &shape, &plan, Bind::Pooled) };
-        let (image, backing, bytes, made_usage, ..) = made.map_err(|unmade| unmade.error(&d))?;
+        let (image, backing, bytes, usage, ..) = made.map_err(|unmade| unmade.error(&d))?;
         core.counters.rise(Gauge::Textures);
         let mut passing = Image {
             core: Arc::clone(core),
@@ -578,9 +578,8 @@ impl TextureInner {
             resolving: None,
             aspects: held.aspects,
             format: plan.format,
-            usage: plan.usage,
+            usage,
             view_formats: plan.view_formats,
-            made_usage,
             cube: false,
             stand_ins: None,
             first: vk::ImageLayout::UNDEFINED,
