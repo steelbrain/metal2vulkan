@@ -869,7 +869,9 @@ impl Upload {
     }
 }
 
-/// One queue's group: what one `vkQueueSubmit2` submits of it.
+/// One queue's group: what one `vkQueueSubmit2` submits of it. The empty one ([`Default`]) is a
+/// submission of no command buffer's: an upload alone.
+#[derive(Default)]
 struct Batch {
     /// The place of the first command buffer with a segment in it.
     first: u64,
@@ -2800,30 +2802,7 @@ impl WorkState {
         let place = entry.place;
         let group = fifo.group.get_or_insert_with(|| Batch {
             first: place,
-            segments: Vec::new(),
-            finished: Vec::new(),
-            parts_of: Vec::new(),
-            count: 0,
-            partial: false,
-            run: 0,
-            starts: Vec::new(),
-            leads: Vec::new(),
-            copy_ins: Vec::new(),
-            seen: 0,
-            unseen: 0,
-            apart: false,
-            held: false,
-            watch: Vec::new(),
-            leans: Leans::default(),
-            overs: Vec::new(),
-            backs: Vec::new(),
-            written: Vec::new(),
-            wrote: Vec::new(),
-            reached: Vec::new(),
-            released: Vec::new(),
-            handed: Vec::new(),
-            flushes: None,
-            lost: None,
+            ..Batch::default()
         });
         if leads {
             group.run = group.run.saturating_add(run.unwrap_or(u64::MAX));
@@ -3523,7 +3502,7 @@ fn pass<'a>(core: &'a Core, mut state: MutexGuard<'a, WorkState>) -> MutexGuard<
         if !uploads.is_empty() {
             state.progress = value;
             drop(state);
-            submit(core, (earlier, value), None, uploads, Batch::empty());
+            submit(core, (earlier, value), None, uploads, Batch::default());
             state = work.lock();
         }
     }
@@ -3562,37 +3541,6 @@ impl Batch {
         };
         let kept = put_ahead(&mut self.segments, &mut self.starts, taken, part);
         self.copy_ins.extend(kept);
-    }
-
-    /// A submission of no command buffer's: an upload alone.
-    fn empty() -> Batch {
-        Batch {
-            first: 0,
-            segments: Vec::new(),
-            finished: Vec::new(),
-            parts_of: Vec::new(),
-            count: 0,
-            partial: false,
-            run: 0,
-            starts: Vec::new(),
-            leads: Vec::new(),
-            copy_ins: Vec::new(),
-            seen: 0,
-            unseen: 0,
-            apart: false,
-            held: false,
-            watch: Vec::new(),
-            leans: Leans::default(),
-            overs: Vec::new(),
-            backs: Vec::new(),
-            written: Vec::new(),
-            wrote: Vec::new(),
-            reached: Vec::new(),
-            released: Vec::new(),
-            handed: Vec::new(),
-            flushes: None,
-            lost: None,
-        }
     }
 }
 
