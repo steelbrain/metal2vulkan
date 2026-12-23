@@ -699,7 +699,20 @@ pub(crate) mod on_device {
     /// The tiling kernel of the engine fixture `a1_bool_from_float.ll`, whose one `VkPipeline` the
     /// state's make makes; None where `llvm-as` is missing.
     fn tiled() -> Option<ComputePipelineDescriptor> {
-        let name = "a1_bool_from_float";
+        kernel("a1_bool_from_float", "a1_bool_from_float")
+    }
+
+    /// The kernel of the engine fixture `compute_thread_limit.ll` that observes its threadgroups
+    /// and takes no threadgroup memory, required to run in threadgroups of `size`; None where
+    /// `llvm-as` is missing.
+    fn observing(size: [u32; 3]) -> Option<ComputePipelineDescriptor> {
+        let mut descriptor = kernel("compute_thread_limit", "compute_thread_limit_plain")?;
+        descriptor.required_threads_per_threadgroup = Some(size);
+        Some(descriptor)
+    }
+
+    /// The kernel `entry` of the engine fixture `name.ll`; None where `llvm-as` is missing.
+    fn kernel(name: &str, entry: &str) -> Option<ComputePipelineDescriptor> {
         let bitcode = match llvm_assemble(&engine_dir().join(format!("{name}.ll"))) {
             Ok(bitcode) => bitcode,
             Err(AssembleError::Missing(why)) => {
@@ -709,7 +722,7 @@ pub(crate) mod on_device {
             Err(error) => panic!("{name}: {error:?}"),
         };
         let library = Library::from_air(&bitcode).expect("the library");
-        let function = library.function(name).expect("the kernel");
+        let function = library.function(entry).expect("the kernel");
         Some(ComputePipelineDescriptor::new(StageSource::Function(
             FunctionDescriptor::new(function),
         )))
@@ -1017,6 +1030,131 @@ pub(crate) mod on_device {
         });
         served.1.expect("the helper's pipes");
         (served.0).unwrap_or_else(|fill| panic!("{name}: the fill: {fill}"))
+    }
+
+    /// A state asks for one fill: with the stage bound below every kernel's weight, an observing
+    /// kernel of a required threadgroup size has two pipelines at that size, its whole grids' and
+    /// its ragged ones', each a fill of its own. The make is refused unfilled for the first alone,
+    /// and made again after that fill it answers the state. A ragged grid's `prepare_dispatch` and
+    /// its dispatch are refused for the second, with one request, while a whole grid's dispatch
+    /// runs, and both go once that is filled. A breach kept for the second refuses no state of a
+    /// later device: the ragged grid alone.
+    #[test]
+    fn a_state_past_the_stage_bound_asks_for_its_whole_grids_fill_alone() {
+        let size = [64, 1, 1];
+        let Some(descriptor) = observing(size) else {
+            return;
+        };
+        let (whole, ragged) = ([128, 1, 1], [131, 1, 1]);
+        let instance = crate::tests::validation::instance(&[]);
+        let devices = devices_of_the_cfgs_kind(&instance);
+        assert!(!devices.is_empty(), "no device of this cfg's kind");
+        let make = |device: &Device| {
+            device.new_compute_pipeline_state(&descriptor, crate::tests::no_constexpr_samplers)
+        };
+        // Asked while the kernel is within the bound and compiles in this process.
+        let keeps = (devices.iter())
+            .map(|(name, physical)| {
+                keeps_creations(name, physical, |device| {
+                    let state = make(device).unwrap_or_else(|error| panic!("{name}: {error}"));
+                    (state.finish_pipeline())
+                        .unwrap_or_else(|error| panic!("{name}: finished: {error}"));
+                })
+            })
+            .collect::<Vec<_>>();
+        crate::stage::TEST_BOUND.store(1, Relaxed);
+        for ((name, physical), keeps) in devices.iter().zip(keeps) {
+            let scratch = Scratch::new("stage-ragged");
+            let device = on(name, physical, Some(&scratch.0), 0);
+            if !crate::tests::keeps_a_blob(name, &device) || !keeps {
+                println!("{name}: SKIPPED: no entry of its driver's data makes a pipeline");
+                continue;
+            }
+            let first = match make(&device) {
+                Err(Error::StageUnfilled(request)) => request,
+                other => panic!("{name}: {:?}", other.err()),
+            };
+            fill(name, &instance, &device, &first);
+            let state = make(&device)
+                .unwrap_or_else(|error| panic!("{name}: made again after its fill: {error}"));
+            let queue = device.new_command_queue(1).expect("a queue");
+            let dispatch = |grid: [u32; 3]| {
+                let command_buffer = queue.command_buffer().expect("a command buffer");
+                let mut encoder = (command_buffer.compute_command_encoder(DispatchType::Serial))
+                    .expect("an encoder");
+                encoder.set_compute_pipeline_state(&state).expect("a state");
+                let dispatched = encoder.dispatch_threads(grid, size);
+                encoder.end_encoding();
+                dispatched
+            };
+            let prepare = |state: &crate::ComputePipelineState| {
+                state.prepare_dispatch(Dispatch::Threads(ragged), size, &[], [1, 1])
+            };
+            dispatch(whole).unwrap_or_else(|error| panic!("{name}: a whole grid: {error}"));
+            let second = match prepare(&state).map(|_| ()) {
+                Err(Error::StageUnfilled(request)) => request,
+                other => panic!("{name}: a ragged grid prepared: {other:?}"),
+            };
+            assert_ne!(second, first, "{name}: the ragged grids' pipeline");
+            match dispatch(ragged) {
+                Err(Error::StageUnfilled(request)) => assert_eq!(request, second, "{name}"),
+                other => panic!("{name}: a ragged grid: {other:?}"),
+            }
+            fill(name, &instance, &device, &second);
+            prepare(&state).unwrap_or_else(|error| panic!("{name}: prepared: {error}"));
+            dispatch(ragged).unwrap_or_else(|error| panic!("{name}: a ragged grid: {error}"));
+            let metrics = device.counters().metrics();
+            let made = (metrics.stage_fills, metrics.pipelines_from_stage_fills);
+            assert_eq!(made, (2, 2), "{name}");
+            device.record_stage_breach(&second, StageBreach::Memory);
+            drop((queue, state, device));
+            let device = on(name, physical, Some(&scratch.0), 0);
+            let state = make(&device)
+                .unwrap_or_else(|error| panic!("{name}: with the ragged grids' refused: {error}"));
+            let refused = prepare(&state).map(|_| ());
+            assert!(
+                matches!(refused, Err(Error::Unsupported(Gap::StageSize { .. }))),
+                "{name}: {refused:?}"
+            );
+            println!("{name}: a state after one fill, its ragged grids after their own");
+        }
+    }
+
+    /// A declared bound of threads is no size to fill at: with the stage bound below every kernel's
+    /// weight, an observing kernel's state of a `maxTotalThreadsPerThreadgroup` of 512 and no
+    /// required size is made with no fill asked, and a dispatch at 64 threads a threadgroup is
+    /// refused for the pipeline at 64, unfilled where the device keeps stage entries; the one at
+    /// the bound is another.
+    #[test]
+    fn a_state_past_the_stage_bound_asks_for_no_fill_at_a_bound_of_threads() {
+        let Some(mut descriptor) = observing([1, 1, 1]) else {
+            return;
+        };
+        descriptor.required_threads_per_threadgroup = None;
+        descriptor.max_total_threads_per_threadgroup = Some(512);
+        let instance = crate::tests::validation::instance(&[]);
+        let devices = devices_of_the_cfgs_kind(&instance);
+        assert!(!devices.is_empty(), "no device of this cfg's kind");
+        crate::stage::TEST_BOUND.store(1, Relaxed);
+        for (name, physical) in &devices {
+            let scratch = Scratch::new("stage-declared");
+            let device = on(name, physical, Some(&scratch.0), 0);
+            let kept = crate::tests::keeps_a_blob(name, &device);
+            let state = device
+                .new_compute_pipeline_state(&descriptor, crate::tests::no_constexpr_samplers)
+                .unwrap_or_else(|error| panic!("{name}: the state: {error}"));
+            let at = |width: u32| {
+                let grid = Dispatch::Threadgroups([2, 1, 1]);
+                match state.prepare_dispatch(grid, [width, 1, 1], &[], [1, 1]) {
+                    Err(Error::StageUnfilled(request)) if kept => Some(request),
+                    Err(Error::Unsupported(Gap::StageSize { .. })) if !kept => None,
+                    other => panic!("{name}: {width} threads: {:?}", other.map(|_| ())),
+                }
+            };
+            let requests = [at(64), at(512)];
+            assert!(!kept || requests[0] != requests[1], "{name}: {requests:?}");
+            println!("{name}: a state of a bound of threads asks for no fill; entries kept {kept}");
+        }
     }
 
     /// The digest of `device`'s enables as it is without the presenting extensions' exception:

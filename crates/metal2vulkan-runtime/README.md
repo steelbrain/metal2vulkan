@@ -6321,8 +6321,10 @@ while the driver's exit handler waited on a lock, with every runtime thread alre
   `[[max_total_threads_per_threadgroup(n)]]`), at `[N, 1, 1]`, `N` the state's
   `maxTotalThreadsPerThreadgroup`. The device's own limit is no declared bound, and a kernel's
   bound of Metal's own 1024 is not told apart from none. The consumer's `finish_pipeline` call
-  makes it after the answer (below); a kernel past the stage bound makes it at the creation
-  (Kernels past the stage bound, below). A kernel's `VkPipeline` at a threadgroup size,
+  makes it after the answer (below); a kernel past the stage bound makes it at the creation, but
+  for an observing kernel's at a declared bound of threads, which names no size the program
+  dispatches, and for its ragged grids', a fill of its own: the first `prepare_dispatch` or dispatch
+  that needs one asks for it, and its refusal is that dispatch's (Kernels past the stage bound, below). A kernel's `VkPipeline` at a threadgroup size,
   threadgroup memory lengths and an explicit imageblock's size only a dispatch gives is made at
   the consumer's `prepare_dispatch` call (below) or at the dispatch: one per module, threadgroup
   size, threadgroup memory lengths (each rounded up, Compute encoders above) and imageblock

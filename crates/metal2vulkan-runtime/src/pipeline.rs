@@ -235,11 +235,13 @@ pub(crate) struct Compiled {
     /// ([`ComputePipelineState::function_handle`]): none for a kernel the consumer compiled.
     pub(crate) linked: LinkedFunctions,
     /// The key of the content's main pipeline ([`Compiled::main_key`]), which a state's
-    /// [`ComputePipelineState::finish_pipeline`] makes, or its creation for a kernel past the
-    /// stage bound; none where its descriptor holds no key of a `VkPipeline`.
+    /// [`ComputePipelineState::finish_pipeline`] makes, or, for a kernel past the stage bound, its
+    /// creation, but at a size that is only a declared bound of threads, where its first
+    /// `prepare_dispatch` or dispatch asks for it; none where its descriptor holds no key of a `VkPipeline`.
     main: Option<DispatchVariant>,
     /// The key of an observing kernel's ragged grids at its main pipeline's size, on its
-    /// partial-threadgroups variant ([`Compiled::ragged_key`]), made with the main pipeline.
+    /// partial-threadgroups variant ([`Compiled::ragged_key`]), made with the main pipeline, but
+    /// past the stage bound, where the first `prepare_dispatch` or dispatch of one asks for it.
     ragged: Option<DispatchVariant>,
 }
 
@@ -1614,11 +1616,18 @@ impl Compiled {
         if let StageSource::Function(function) = &descriptor.kernel {
             compiled.linked = function.linked.clone();
         }
-        // A kernel past the stage bound makes its main pipelines here, so that a make the stage
+        // A kernel past the stage bound makes its main pipeline here, so that a make the stage
         // bound refuses refuses the state's, which the consumer's helper then fills. Every other
         // error of the make is the dispatch's that makes it again, as a failed
-        // `finish_pipeline`'s is.
-        for (kernel, variant) in compiled.ahead().filter(|(kernel, _)| kernel.is_heavy()) {
+        // `finish_pipeline`'s is. The ragged grids' is not made: it is another fill, for grids
+        // the program may never dispatch, and a state asks for one fill at most. Nor is one at a
+        // declared bound of threads, which is no size the program said it dispatches: a fill's
+        // memory grows with the size, and one refused at the bound may fit at a dispatch's.
+        let stated = !matches!(compiled.form, Form::Sized)
+            || descriptor.required_threads_per_threadgroup.is_some();
+        let main = (compiled.main.filter(|_| stated))
+            .and_then(|variant| Some((compiled.kernel_of(variant.module)?, variant)));
+        if let Some((kernel, variant)) = main.filter(|(kernel, _)| kernel.is_heavy()) {
             match kernel.make_ahead(&compiled.core, variant, VariantStart::State) {
                 Err(error) if past_stage_bound(&error) => return Err(error),
                 Ok(_) | Err(_) => {}
