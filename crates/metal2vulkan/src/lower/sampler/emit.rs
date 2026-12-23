@@ -1,7 +1,7 @@
 //! Emission of the sampling strategies.
 
 use crate::lower::emit::EmitCx;
-use crate::lower::texture::{held_texel, live_or_zero, sampled_heap_element, with_word};
+use crate::lower::texture::{held_texel, sampled_heap_element, with_word};
 use crate::spirv::builder::constructs::{ArmEnd, ArmFn, Merged};
 use crate::spirv::builder::ops::image::ArmedOffset;
 use crate::spirv::builder::FunctionBuilder;
@@ -583,16 +583,15 @@ pub(super) fn by_anisotropy(
     ))
 }
 
-/// The sampled image of `source`, its image facts, and for a heap element whether its handle is
-/// live (not the null element): a combined binding's, or a heap element's image (`NonUniform`) with
-/// its heap sampler.
+/// The sampled image of `source` and its image facts: a combined binding's, or a heap element's
+/// image (`NonUniform`) with its heap sampler.
 pub(super) fn sampled_image(
     cx: &mut EmitCx<'_>,
     fb: &mut FunctionBuilder<'_>,
     source: Source,
-) -> BResult<(SValue, CombinedImage, Option<SValue>)> {
-    let (parts, image, live) = sampled_parts(cx, fb, source, false)?;
-    Ok((fb.sampled_image(parts.img, parts.sampler)?, image, live))
+) -> BResult<(SValue, CombinedImage)> {
+    let (parts, image) = sampled_parts(cx, fb, source, false)?;
+    Ok((fb.sampled_image(parts.img, parts.sampler)?, image))
 }
 
 /// The image and the sampler a sampling of a source reads ([`sampled_parts`]).
@@ -602,20 +601,20 @@ pub(super) struct Parts {
     pub(super) sampler: SValue,
 }
 
-/// [`sampled_image`]'s image and sampler, before `OpSampledImage` joins them, its image facts and
-/// whether a heap element's handle is live. Where `padded`, a handle that names a padded plane
+/// [`sampled_image`]'s image and sampler, before `OpSampledImage` joins them, and its image facts.
+/// Where `padded`, a handle that names a padded plane
 /// reads the null element (`texture::sampled_heap_element`).
 pub(super) fn sampled_parts(
     cx: &mut EmitCx<'_>,
     fb: &mut FunctionBuilder<'_>,
     source: Source,
     padded: bool,
-) -> BResult<(Parts, CombinedImage, Option<SValue>)> {
+) -> BResult<(Parts, CombinedImage)> {
     match source {
         Source::Combined(key) => {
             let (img, i) = identity_image(cx, fb, key)?;
             let sampler = identity_sampler(cx, fb, key.sampler, i.use_)?;
-            Ok((Parts { img, sampler }, i.combined(), None))
+            Ok((Parts { img, sampler }, i.combined()))
         }
         // The slot's image, through the element of the sampler handle's table entry.
         Source::SlotSampler { key, sampler } => {
@@ -628,7 +627,7 @@ pub(super) fn sampled_parts(
             };
             let img = slot_image(cx, fb, key.texture, i.class)?;
             let sampler = heap_sampler(cx, fb, sampler, g)?;
-            Ok((Parts { img, sampler }, i.combined(), None))
+            Ok((Parts { img, sampler }, i.combined()))
         }
         // The heap element through the slot's or constexpr sampler's element of the set-1 sampler
         // array of the use, as a texture slot's sampling reads it.
@@ -647,7 +646,7 @@ pub(super) fn sampled_parts(
                 img: element.img,
                 sampler,
             };
-            Ok((parts, image, element.live))
+            Ok((parts, image))
         }
         Source::HeapSampler {
             handle,
@@ -668,7 +667,7 @@ pub(super) fn sampled_parts(
                 img: element.img,
                 sampler,
             };
-            Ok((parts, image, element.live))
+            Ok((parts, image))
         }
         // The heap element through the set-1 sampler array's element at the pushed index of the
         // candidate the handle names.
@@ -703,7 +702,7 @@ pub(super) fn sampled_parts(
                 img: element.img,
                 sampler,
             };
-            Ok((parts, image, element.live))
+            Ok((parts, image))
         }
     }
 }
@@ -835,11 +834,10 @@ fn sampled_native(
     s: &Sampling,
     grads: Option<(SValue, SValue)>,
 ) -> BResult<SValue> {
-    let (parts, image, live) = sampled_parts(cx, fb, s.source, s.padded.is_some())?;
+    let (parts, image) = sampled_parts(cx, fb, s.source, s.padded.is_some())?;
     let si = fb.sampled_image(parts.img, parts.sampler)?;
     if let SampleOp::QueryLevel { min } = &s.op {
-        let x = query_level(cx, fb, si, *min)?;
-        return live_or_zero(fb, live, x);
+        return query_level(cx, fb, si, *min);
     }
     if let SampleOp::PixelFetch { offset } = &s.op {
         let (x, at) = pixel_fetch(cx, fb, s, si, image, offset.as_ref())?;
@@ -847,14 +845,12 @@ fn sampled_native(
         let x = super::chroma::sampled(cx, fb, s, image, x)?;
         // A texture held as its planes: the texel converted from both (`super::planes`).
         let x = super::planes::fetched(cx, fb, s, image, at, x)?;
-        let x = live_or_zero(fb, live, x)?;
         return texel_value(cx, fb, s, image, x);
     }
     if let SampleOp::Bicubic(b) = &s.op {
         // The routines return the held texel, a `half` result already rounded; the word is 0.
         let x = super::bicubic::emit(cx, fb, s, si, image, b)?;
         let x = super::chroma::sampled(cx, fb, s, image, x)?;
-        let x = live_or_zero(fb, live, x)?;
         return with_word(cx, fb, &s.result, x, None);
     }
     let (mut coord, mut grad) = plane_and_gradients(cx, fb, s, grads)?;
@@ -904,14 +900,13 @@ fn sampled_native(
             // (`super::xr_srgb`): the device samples in the arm that keeps its value alone.
             if let Some(site) = super::xr_srgb::site(cx, fb, s, image, (plane, &ops))? {
                 let device: ArmFn<'_, EmitCx<'_>> = Box::new(move |fb, cx| {
-                    let (si, _, _) = sampled_image(cx, fb, s.source)?;
+                    let (si, _) = sampled_image(cx, fb, s.source)?;
                     let x = device_sample(cx, fb, s, si, (coord, ops, dref, beyond))?;
                     let x = super::chroma::sampled(cx, fb, s, image, x)?;
                     let x = super::planes::sampled(cx, fb, s, (image, parts), (coord, ops), x)?;
                     Ok(ArmEnd::FallThrough(vec![x]))
                 });
                 let texel = super::xr_srgb::chosen(cx, fb, s, (site, coord), device)?;
-                let texel = live_or_zero(fb, live, texel)?;
                 let held = held_form(cx, fb, s, image, texel)?;
                 return with_word(cx, fb, &s.result, held, None);
             }
@@ -948,8 +943,7 @@ fn sampled_native(
             // `x` is the level the sampler would access (clamped), `y` the level relative to the
             // base (unclamped).
             let l = fb.query_lod(si, coord)?;
-            let l = fb.composite_extract(l, &[if *clamped { 0 } else { 1 }])?;
-            return live_or_zero(fb, live, l);
+            return fb.composite_extract(l, &[if *clamped { 0 } else { 1 }]);
         }
         SampleOp::PixelFetch { .. } | SampleOp::Bicubic(_) | SampleOp::QueryLevel { .. } => {
             return Err(cx.fail("a fetching sample or level query past its own path"))
@@ -964,7 +958,6 @@ fn sampled_native(
         Some(sampled) => super::planes::sampled(cx, fb, s, (image, parts), sampled, texel)?,
         None => texel,
     };
-    let texel = live_or_zero(fb, live, texel)?;
     texel_value(cx, fb, s, image, texel)
 }
 
@@ -990,7 +983,7 @@ fn device_sample(
     grad_ops.grad = Some(grads);
     let past: ArmFn<'_, EmitCx<'_>> = Box::new(|fb, cx| {
         // A sampled image is consumed in the block that makes it.
-        let (si, _, _) = sampled_image(cx, fb, s.source)?;
+        let (si, _) = sampled_image(cx, fb, s.source)?;
         let x = fb.sample(si, coord, dref, false, &grad_ops)?;
         Ok(ArmEnd::FallThrough(vec![x]))
     });
@@ -1610,7 +1603,7 @@ pub(super) fn sample_operands(
                 let axes = match reach {
                     BiasReach::Axes if unshared => {
                         // A sampled image is consumed in the block that makes it.
-                        let (si, image, _) = sampled_image(cx, fb, s.source)?;
+                        let (si, image) = sampled_image(cx, fb, s.source)?;
                         let img = fb.image(si)?;
                         let zero = fb.u32_const(0)?;
                         let zero = fb.module().const_value(zero)?;

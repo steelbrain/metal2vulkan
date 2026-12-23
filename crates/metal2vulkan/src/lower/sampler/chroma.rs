@@ -361,7 +361,7 @@ fn decoded(
     bgrg: SValue,
 ) -> BResult<SValue> {
     // A sampled image is consumed in the block that makes it: the arm makes its own.
-    let (si, _, _) = super::emit::sampled_image(cx, fb, s.source)?;
+    let (si, _) = super::emit::sampled_image(cx, fb, s.source)?;
     let img = fb.image(si)?;
     let im = Image::new(fb, img, bgrg)?;
     let t = Tys::new(fb)?;
