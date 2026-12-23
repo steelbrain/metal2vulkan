@@ -1162,6 +1162,7 @@ labels! {
     ResolveDepth = "resolve_depth",
     ResolveDrawless = "resolve_drawless",
     ResolveDrawlessStays = "resolve_drawless_stays",
+    ResolveOneAspect = "resolve_one_aspect",
     ResolveOver = "resolve_over",
     ResolveOverRow = "resolve_over_row",
     ResolveOverView = "resolve_over_view",

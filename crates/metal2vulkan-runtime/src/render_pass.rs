@@ -665,7 +665,8 @@ impl RenderPasses {
     /// For the device tests: this thread's begins since [`log_begins`], whose log ends here, while
     /// the device still keeps their objects. Each reads as its contents, `inline` or `secondary`,
     /// then each attachment's load and store, in the object's order: the colours by index with the
-    /// holes skipped, then depth and stencil (the two stores in that order), then the resolves.
+    /// holes skipped, then depth and stencil (the two stores in that order), then the resolves;
+    /// after a depth and stencil resolve's, its stencil's where they are not its depth's.
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     pub(crate) fn begins(&self) -> Vec<String> {
         let kept = lock(&self.kept);
@@ -684,14 +685,22 @@ impl RenderPasses {
                     vk::AttachmentStoreOp::DONT_CARE => "/discard",
                     _ => "/none",
                 };
+                let load = |op| match op {
+                    vk::AttachmentLoadOp::LOAD => " load",
+                    vk::AttachmentLoadOp::CLEAR => " clear",
+                    _ => " any",
+                };
                 for (at, a) in shape.attachments.iter().enumerate() {
-                    text.push_str(match a.load {
-                        vk::AttachmentLoadOp::LOAD => " load",
-                        vk::AttachmentLoadOp::CLEAR => " clear",
-                        _ => " any",
-                    });
+                    text.push_str(load(a.load));
                     text.push_str(store(a.store));
                     if shape.depth_stencil == Some(at as u32) {
+                        text.push_str(store(a.stencil_store));
+                    }
+                    let into = shape.depth_stencil_resolve.map(|(at, _, _)| at);
+                    let stencil = (a.stencil_load, a.stencil_store);
+                    if into == Some(at as u32) && stencil != (a.load, a.store) {
+                        text.push_str(" stencil");
+                        text.push_str(load(a.stencil_load));
                         text.push_str(store(a.stencil_store));
                     }
                 }

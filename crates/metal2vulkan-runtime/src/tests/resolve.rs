@@ -15,6 +15,12 @@
 //!   covered keeps sample 0's depth, the least or the greatest. A stencil resolve by
 //!   `DepthResolvedSample` is `ResolveFilter`. A pass that resolves nothing walks no resolve as
 //!   its encoder begins and ends; one that resolves walks its resolves.
+//! - Under a device cfg, on every device of the cfg's kind and through render pass objects where it
+//!   renders otherwise: a pass that attaches the depth alone, or the stencil alone, of a 4-sample
+//!   `Depth32Float_Stencil8` and resolves it into a texture of the format writes that aspect, and
+//!   the texture's other aspect keeps what an earlier pass resolved into it. A render pass object
+//!   loads that aspect and stores nothing, and is `ResolveFilter` where the device's
+//!   `independentResolveNone` is false.
 //! - Under a device cfg, on every device of the cfg's kind, as Metal resolves into a texture of
 //!   any usage (probe `resolve_texture_usage.m`): a 4-sample `BGRA8Unorm_sRGB` attachment
 //!   cleared to (0.25, 0.5, 0.75, 1) resolves into a one-sample Shared texture of `ShaderRead`
@@ -99,7 +105,8 @@ fn a_resolving_action_needs_a_resolve_texture_and_unknown_resolves_where_one_is_
 pub(crate) mod on_device {
     use crate::floor::DriverBug;
     use crate::tests::command::on_device::{
-        each_device, each_device_in_both_forms, each_device_in_both_forms_with, each_device_with,
+        each_device, each_device_and_without, each_device_in_both_forms,
+        each_device_in_both_forms_with, each_device_with, Without,
     };
     use crate::tests::draw::on_device::{
         descriptor, examples, floats, pass, run, state, target, Buffers, SIDE,
@@ -107,11 +114,11 @@ pub(crate) mod on_device {
     use crate::tests::labels::Label;
     use crate::texture::TextureObject;
     use crate::{
-        ClearColor, CullMode, DepthStencilDescriptor, Device, Error, Gap, IndexClass, Instance,
-        LoadAction, MemoryClass, MultisampleDepthResolveFilter, MultisampleStencilResolveFilter,
-        PixelFormat, PrecisionNote, PrimitiveType, Refusal, Region, RenderPassKind, Resource,
-        StorageMode, StoreAction, Texture, TextureDescriptor, TextureType, TextureUsage,
-        VisibilityResultMode,
+        BlitOption, Buffer, BufferLayout, ClearColor, CullMode, DepthStencilDescriptor, Device,
+        Error, Gap, IndexClass, Instance, LoadAction, MemoryClass, MultisampleDepthResolveFilter,
+        MultisampleStencilResolveFilter, PixelFormat, PrecisionNote, PrimitiveType, Refusal,
+        Region, RenderPassKind, Resource, StorageMode, StoreAction, Texture, TextureDescriptor,
+        TexturePlace, TextureType, TextureUsage, VisibilityResultMode,
     };
     use ash::vk;
 
@@ -581,6 +588,122 @@ pub(crate) mod on_device {
                     refused(&device, &p).map(|e| e.to_string()),
                     Some(gap(RenderPassKind::ResolveFilter).to_string()),
                     "{name}: DepthResolvedSample"
+                );
+            }
+        });
+    }
+
+    /// The depths and stencils of `texture`, a `Depth32Float_Stencil8` one `SIDE` a side.
+    fn both_aspects(name: &str, device: &Device, texture: &Texture) -> (Vec<f32>, Vec<u8>) {
+        let texels = (SIDE * SIDE) as usize;
+        let mut buffers = Buffers::new(device);
+        let depths = buffers.of(device, &vec![0xee; 4 * texels]);
+        let stencils = buffers.of(device, &vec![0xee; texels]);
+        let queue = device.new_command_queue(1).expect("a queue");
+        let command_buffer = queue.command_buffer().expect("a command buffer");
+        let mut blit = (command_buffer.blit_command_encoder())
+            .unwrap_or_else(|error| panic!("{name}: {error}"));
+        for (into, option, unit) in [
+            (&depths, BlitOption::DepthFromDepthStencil, 4),
+            (&stencils, BlitOption::StencilFromDepthStencil, 1),
+        ] {
+            let at = TexturePlace {
+                slice: 0,
+                level: 0,
+                origin: [0; 3],
+            };
+            let layout = BufferLayout {
+                offset: 0,
+                bytes_per_row: u64::from(SIDE) * unit,
+                bytes_per_image: u64::from(SIDE * SIDE) * unit,
+            };
+            let size = [SIDE, SIDE, 1];
+            (blit
+                .copy_from_texture_to_buffer_with_options(texture, at, size, into, layout, option))
+            .unwrap_or_else(|error| panic!("{name}: {option:?}: {error}"));
+        }
+        blit.end_encoding();
+        run(name, &command_buffer);
+        let bytes = |buffer: &Buffer| {
+            let contents = buffer.contents().expect("a Shared buffer");
+            // SAFETY: the buffer is alive, `length` bytes long, and no GPU work uses it.
+            unsafe { std::slice::from_raw_parts(contents.as_ptr(), buffer.length() as usize) }
+                .to_vec()
+        };
+        let depths = (bytes(&depths).chunks_exact(4))
+            .map(|depth| f32::from_le_bytes(depth.try_into().unwrap()))
+            .collect();
+        (depths, bytes(&stencils))
+    }
+
+    /// In Metal an attachment's resolve texture is written where that attachment's store action
+    /// resolves, so a pass that attaches one aspect and resolves it into a texture of both leaves
+    /// the other as it was (conformance recording `resolve-one-aspect-of-both`). One pass resolves
+    /// both aspects of cleared samples, and a second clears and resolves one. A render pass object
+    /// of a device that pairs no such resolves is refused.
+    #[test]
+    fn every_device_keeps_the_aspect_of_a_resolve_texture_its_pass_does_not_resolve() {
+        const FORMAT: PixelFormat = PixelFormat::Depth32FloatStencil8;
+        let test = Label::ResolveOneAspect;
+        each_device_and_without(test, Without::FeedbackLoop, |name, _, device| {
+            let Ok(samples) = four(name, &device, FORMAT) else {
+                return;
+            };
+            let objects = !device.core().feedback_loop;
+            // A pass that clears each aspect it attaches and resolves it into `into`.
+            let resolving = |[depth, stencil]: [bool; 2], to: (f64, u32), into: &Texture| {
+                let mut p = crate::RenderPassDescriptor::default();
+                let z = &mut p.depth_attachment;
+                z.texture = depth.then(|| samples.clone());
+                (z.load_action, z.clear_depth) = (LoadAction::Clear, to.0);
+                z.store_action = StoreAction::MultisampleResolve;
+                z.resolve_texture = Some(into.clone());
+                let s = &mut p.stencil_attachment;
+                s.texture = stencil.then(|| samples.clone());
+                (s.load_action, s.clear_stencil) = (LoadAction::Clear, to.1);
+                s.store_action = StoreAction::MultisampleResolve;
+                s.resolve_texture = Some(into.clone());
+                p
+            };
+            for (case, attached, (depth, stencil), ops) in [
+                (
+                    "the depth alone",
+                    [true, false],
+                    (0.75, 5),
+                    " any/store stencil load/none",
+                ),
+                (
+                    "the stencil alone",
+                    [false, true],
+                    (0.25, 9),
+                    " load/none stencil any/store",
+                ),
+            ] {
+                let into = target(&device, FORMAT, TextureUsage::RENDER_TARGET);
+                let both = resolving([true; 2], (0.25, 5), &into);
+                passes(name, &device, &[&both]);
+                let one = resolving(attached, (0.75, 9), &into);
+                let paired = device.core().resolve_modes.independent_none;
+                let error = refused(&device, &one).map(|error| error.to_string());
+                let unpaired = gap(RenderPassKind::ResolveFilter).to_string();
+                let refusal = (objects && !paired).then_some(unpaired);
+                assert_eq!(error, refusal, "{name}: {case}");
+                if refusal.is_some() {
+                    println!("{name}: {case}: refused, as the device pairs no such resolves");
+                    continue;
+                }
+                crate::render_pass::log_begins();
+                passes(name, &device, &[&one]);
+                let begins = device.core().render_passes.begins();
+                let (depths, stencils) = both_aspects(name, &device, &into);
+                let differ = (depths.iter().filter(|&&got| got != depth)).count()
+                    + (stencils.iter().filter(|&&got| got != stencil)).count();
+                println!("{name}: {case}: {differ} texels differ; begins {begins:?}");
+                assert_eq!(differ, 0, "{name}: {case}: {depths:?} {stencils:?}");
+                assert_eq!(begins.len(), usize::from(objects), "{name}: {case}");
+                assert!(
+                    begins.iter().all(|begin| begin.ends_with(ops)),
+                    "{name}: {case}: {begins:?} do not end with{ops}"
                 );
             }
         });
