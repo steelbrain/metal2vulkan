@@ -1359,21 +1359,30 @@ fn check_compute_maxima(d: &ComputePipelineDescriptor, a: &FunctionArtifact) -> 
     }
 }
 
-/// Metal's refusal of compute descriptor `d`'s required size before any compile, where its
-/// descriptor validation ends the process: more than 1024 threads
-/// ([`ComputePipelineProblem::RequiredOverLimit`]).
+/// Metal's refusals of compute descriptor `d`'s required size before any compile, where its
+/// descriptor validation ends the process ([`ComputePipelineProblem`]): an axis of 0, more than 1024
+/// threads, more than the descriptor's maximum.
 fn check_required_threads(d: &ComputePipelineDescriptor) -> Result<(), Error> {
-    let threads = d.required_threads_per_threadgroup.map_or(0, total_count);
-    if threads > u64::from(METAL_MAX_THREADS) {
-        let problem = ComputePipelineProblem::RequiredOverLimit {
+    let Some(required) = required_size(d.required_threads_per_threadgroup) else {
+        return Ok(());
+    };
+    let threads = total_count(required);
+    let max = d.max_total_threads_per_threadgroup.filter(|&max| max > 0);
+    let problem = if threads == 0 {
+        ComputePipelineProblem::RequiredEmptyAxis { required }
+    } else if threads > u64::from(METAL_MAX_THREADS) {
+        ComputePipelineProblem::RequiredOverLimit {
             threads,
             limit: METAL_MAX_THREADS,
-        };
-        return Err(Error::InvalidDescriptor(DescriptorError::ComputePipeline {
-            problem,
-        }));
-    }
-    Ok(())
+        }
+    } else if let Some(max) = max.filter(|&max| threads > u64::from(max)) {
+        ComputePipelineProblem::RequiredOverMax { threads, max }
+    } else {
+        return Ok(());
+    };
+    Err(Error::InvalidDescriptor(DescriptorError::ComputePipeline {
+        problem,
+    }))
 }
 
 /// `required`, with Metal's all-zero size as none.

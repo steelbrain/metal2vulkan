@@ -1495,8 +1495,9 @@ pub enum DescriptorError {
 /// its descriptor validation ends the process at, plain. The limit is Metal's 1024, not a lower one
 /// of this device's (the compiled pipeline's
 /// [`ComputePipelineMetalInfo`](crate::pipeline::ComputePipelineMetalInfo) answers that one). Metal
-/// refuses more of a required size, which is not refused here yet: an axis of 0, though not every
-/// axis, and threads other than the descriptor's maximum or above the kernel's own.
+/// also fails its first compile of a kernel, code 3, over a required size of fewer threads than the
+/// descriptor's maximum, and over one of more than the kernel's own, which a later compile of the
+/// same kernel makes: neither is refused here.
 #[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum ComputePipelineProblem {

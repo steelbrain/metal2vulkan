@@ -947,9 +947,9 @@ through buffer arguments it reads at any index.
 - **Binary functions, required threadgroup sizes, buffer mutability.** Whether a binary function
   was compiled to a binary (`LinkedFunction::precompiled`), required threadgroup sizes and buffer
   mutability change no translation and are in no compile key. A compute or mesh descriptor's
-  required size of more than Metal's 1024 threads is refused
-  (`ComputePipelineProblem::RequiredOverLimit`, `MeshPipelineProblem::RequiredOverLimit`); the
-  runtime checks the binary functions and the mutability as Metal does.
+  required size with an axis of 0, of more than Metal's 1024 threads or of more than the
+  descriptor's maximum is refused (`ComputePipelineProblem`, `MeshPipelineProblem`); the runtime
+  checks the binary functions and the mutability as Metal does.
 - **Dynamic libraries.** `DynamicLibrary::new(library, &budget)` checks a dynamic metallib as
   Metal's `newDynamicLibrary:` does; pipelines link its exported functions.
 - **OpenCL C kernels.** Metal compiles OpenCL C (`newLibraryWithSource` with the compile options'

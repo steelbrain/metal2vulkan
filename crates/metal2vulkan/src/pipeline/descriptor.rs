@@ -644,8 +644,9 @@ pub struct ComputePipelineDescriptor {
     pub max_call_stack_depth: u32,
     /// `requiredThreadsPerThreadgroup`: `None` for Metal's zero size, no requirement. A dispatch
     /// of another threadgroup size runs at the size it gives, as plain Metal runs it (Metal's API
-    /// validation stops it; measured on an M3 Max, `compute_pipeline_limits.m`). One of more than
-    /// 1024 threads is refused, as Metal's descriptor validation ends the process at it
+    /// validation stops it; measured on an M3 Max, `compute_pipeline_limits.m`). One with an
+    /// axis of 0, of more than 1024 threads or of more than the descriptor's maximum is refused, as
+    /// Metal's descriptor validation ends the process at it
     /// ([`ComputePipelineProblem`](crate::error::ComputePipelineProblem)). The
     /// compiled pipeline does not depend on it, so it is not part of the key, and its
     /// `metal_info` answers the kernel's limit. The runtime's state answers the size's threads as
