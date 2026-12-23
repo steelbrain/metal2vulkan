@@ -10,7 +10,7 @@ use ash::vk as avk;
 use ash::vk::{Handle, TaggedStructure};
 
 use super::convert::sampler_create_info;
-use super::query::{Maintenance8Features, ALL_FEATURES};
+use super::query::Maintenance8Features;
 use crate::device::description::FormatProperties;
 use crate::device::profile::Independence;
 use crate::device::requirements::{ApiVersion, VkExtension, VkFeature};
@@ -458,8 +458,8 @@ fn every_feature_has_a_source() {
     dev.extensions = EVERY_EXTENSION.to_vec();
     dev.all_features = true;
     let desc = dev.query().unwrap();
-    let all: BTreeSet<VkFeature> = ALL_FEATURES.iter().copied().collect();
-    assert_eq!(all.len(), ALL_FEATURES.len(), "a feature is listed twice");
+    let all: BTreeSet<VkFeature> = VkFeature::ALL.iter().copied().collect();
+    assert_eq!(all.len(), VkFeature::ALL.len(), "a feature is listed twice");
     assert_eq!(desc.features, all);
     let chain = dev.feature_chain.borrow();
     assert!(duplicates(&chain).is_empty(), "{chain:?}");

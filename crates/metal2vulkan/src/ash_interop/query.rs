@@ -48,9 +48,14 @@ impl Exposure {
         names.iter().any(|n| self.extensions.contains(*n))
     }
 
-    /// An extension structure promoted to core `1.minor` (`None`: never promoted).
-    fn promoted(&self, names: &[&str], minor: Option<u32>) -> bool {
-        self.ext(names) || minor.is_some_and(|m| self.core(m))
+    /// An extension structure promoted to core `1.minor`.
+    fn promoted(&self, names: &[&str], minor: u32) -> bool {
+        self.ext(names) || self.core(minor)
+    }
+
+    /// An extension structure whose members a structure of core `1.minor` holds, below it.
+    fn before(&self, minor: u32, names: &[&str]) -> bool {
+        !self.core(minor) && self.ext(names)
     }
 }
 
@@ -85,254 +90,136 @@ unsafe impl avk::TaggedStructure for Maintenance8Features {
 // SAFETY: the registry lists `VkPhysicalDeviceFeatures2` in the structure's `structextends`.
 unsafe impl avk::ExtendsPhysicalDeviceFeatures2 for Maintenance8Features {}
 
-/// Every feature structure the core reads. Structures that were not chained stay zeroed.
-#[derive(Default)]
-struct FeatureChain {
-    core: avk::PhysicalDeviceFeatures,
-    v11: avk::PhysicalDeviceVulkan11Features<'static>,
-    v12: avk::PhysicalDeviceVulkan12Features<'static>,
-    v13: avk::PhysicalDeviceVulkan13Features<'static>,
-    // Promoted to 1.3: read only below 1.3.
-    image_robustness: avk::PhysicalDeviceImageRobustnessFeatures<'static>,
-    subgroup_size_control: avk::PhysicalDeviceSubgroupSizeControlFeatures<'static>,
-    demote: avk::PhysicalDeviceShaderDemoteToHelperInvocationFeatures<'static>,
-    terminate: avk::PhysicalDeviceShaderTerminateInvocationFeatures<'static>,
-    zero_init: avk::PhysicalDeviceZeroInitializeWorkgroupMemoryFeatures<'static>,
-    sync2: avk::PhysicalDeviceSynchronization2Features<'static>,
-    maintenance4: avk::PhysicalDeviceMaintenance4Features<'static>,
-    // Promoted to 1.4 (no `Vulkan14Features` in `ash 0.38`): read through their own structures.
-    local_read: avk::PhysicalDeviceDynamicRenderingLocalReadFeaturesKHR<'static>,
-    divisor: avk::PhysicalDeviceVertexAttributeDivisorFeaturesKHR<'static>,
-    maintenance5: avk::PhysicalDeviceMaintenance5FeaturesKHR<'static>,
-    pipeline_robustness: avk::PhysicalDevicePipelineRobustnessFeaturesEXT<'static>,
-    // Extension-only.
-    robustness2: avk::PhysicalDeviceRobustness2FeaturesEXT<'static>,
-    atomic_float: avk::PhysicalDeviceShaderAtomicFloatFeaturesEXT<'static>,
-    atomic_float2: avk::PhysicalDeviceShaderAtomicFloat2FeaturesEXT<'static>,
-    image_atomic_int64: avk::PhysicalDeviceShaderImageAtomicInt64FeaturesEXT<'static>,
-    maximal_reconvergence: avk::PhysicalDeviceShaderMaximalReconvergenceFeaturesKHR<'static>,
-    quad_control: avk::PhysicalDeviceShaderQuadControlFeaturesKHR<'static>,
-    uniform_control_flow: avk::PhysicalDeviceShaderSubgroupUniformControlFlowFeaturesKHR<'static>,
-    derivatives: avk::PhysicalDeviceComputeShaderDerivativesFeaturesNV<'static>,
-    barycentric: avk::PhysicalDeviceFragmentShaderBarycentricFeaturesKHR<'static>,
-    interlock: avk::PhysicalDeviceFragmentShaderInterlockFeaturesEXT<'static>,
-    raster_order: avk::PhysicalDeviceRasterizationOrderAttachmentAccessFeaturesEXT<'static>,
-    dynamic_state: avk::PhysicalDeviceExtendedDynamicStateFeaturesEXT<'static>,
-    dynamic_state2: avk::PhysicalDeviceExtendedDynamicState2FeaturesEXT<'static>,
-    feedback_loop: avk::PhysicalDeviceAttachmentFeedbackLoopLayoutFeaturesEXT<'static>,
-    tile_image: avk::PhysicalDeviceShaderTileImageFeaturesEXT<'static>,
-    maintenance8: Maintenance8Features,
-    border_color_swizzle: avk::PhysicalDeviceBorderColorSwizzleFeaturesEXT<'static>,
-    line_rasterization: avk::PhysicalDeviceLineRasterizationFeaturesEXT<'static>,
-    ray_query: avk::PhysicalDeviceRayQueryFeaturesKHR<'static>,
-    acceleration_structure: avk::PhysicalDeviceAccelerationStructureFeaturesKHR<'static>,
-    portability_subset: avk::PhysicalDevicePortabilitySubsetFeaturesKHR<'static>,
-    mesh_shader: avk::PhysicalDeviceMeshShaderFeaturesEXT<'static>,
-}
-
-const EXT_IMAGE_ROBUSTNESS: &[&str] = &["VK_EXT_image_robustness"];
-const EXT_SUBGROUP_SIZE_CONTROL: &[&str] = &["VK_EXT_subgroup_size_control"];
-const EXT_DEMOTE: &[&str] = &["VK_EXT_shader_demote_to_helper_invocation"];
-const EXT_TERMINATE: &[&str] = &["VK_KHR_shader_terminate_invocation"];
-const EXT_ZERO_INIT: &[&str] = &["VK_KHR_zero_initialize_workgroup_memory"];
-const EXT_SYNC2: &[&str] = &["VK_KHR_synchronization2"];
-const EXT_MAINTENANCE4: &[&str] = &["VK_KHR_maintenance4"];
-const EXT_LOCAL_READ: &[&str] = &["VK_KHR_dynamic_rendering_local_read"];
-const EXT_MAINTENANCE5: &[&str] = &["VK_KHR_maintenance5"];
-const EXT_PIPELINE_ROBUSTNESS: &[&str] = &["VK_EXT_pipeline_robustness"];
-const EXT_DIVISOR: &[&str] = &[
-    "VK_KHR_vertex_attribute_divisor",
-    "VK_EXT_vertex_attribute_divisor",
-];
-const EXT_ROBUSTNESS2: &[&str] = &["VK_EXT_robustness2", "VK_KHR_robustness2"];
-const EXT_ATOMIC_FLOAT: &[&str] = &["VK_EXT_shader_atomic_float"];
-const EXT_ATOMIC_FLOAT2: &[&str] = &["VK_EXT_shader_atomic_float2"];
-const EXT_IMAGE_ATOMIC_INT64: &[&str] = &["VK_EXT_shader_image_atomic_int64"];
-const EXT_MAXIMAL_RECONVERGENCE: &[&str] = &["VK_KHR_shader_maximal_reconvergence"];
-const EXT_QUAD_CONTROL: &[&str] = &["VK_KHR_shader_quad_control"];
-const EXT_UNIFORM_CONTROL_FLOW: &[&str] = &["VK_KHR_shader_subgroup_uniform_control_flow"];
-const EXT_DERIVATIVES: &[&str] = &[
-    "VK_KHR_compute_shader_derivatives",
-    "VK_NV_compute_shader_derivatives",
-];
-const EXT_BARYCENTRIC: &[&str] = &["VK_KHR_fragment_shader_barycentric"];
-const EXT_INTERLOCK: &[&str] = &["VK_EXT_fragment_shader_interlock"];
-const EXT_RASTER_ORDER: &[&str] = &[
-    "VK_EXT_rasterization_order_attachment_access",
-    "VK_ARM_rasterization_order_attachment_access",
-];
-const EXT_DYNAMIC_STATE: &[&str] = &["VK_EXT_extended_dynamic_state"];
-const EXT_DYNAMIC_STATE2: &[&str] = &["VK_EXT_extended_dynamic_state2"];
-const EXT_FEEDBACK_LOOP: &[&str] = &["VK_EXT_attachment_feedback_loop_layout"];
-const EXT_MAINTENANCE8: &[&str] = &["VK_KHR_maintenance8"];
-const EXT_BORDER_COLOR_SWIZZLE: &[&str] = &["VK_EXT_border_color_swizzle"];
-const EXT_LINE_RASTERIZATION: &[&str] = &["VK_EXT_line_rasterization", "VK_KHR_line_rasterization"];
-const EXT_RAY_QUERY: &[&str] = &["VK_KHR_ray_query"];
-const EXT_ACCELERATION_STRUCTURE: &[&str] = &["VK_KHR_acceleration_structure"];
-const EXT_PORTABILITY_SUBSET: &[&str] = &["VK_KHR_portability_subset"];
-const EXT_MESH_SHADER: &[&str] = &["VK_EXT_mesh_shader"];
-const EXT_TILE_IMAGE: &[&str] = &["VK_EXT_shader_tile_image"];
-
-/// Which feature structures are chained on a device.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(crate) struct Chained {
-    v13: bool,
-    image_robustness: bool,
-    subgroup_size_control: bool,
-    demote: bool,
-    terminate: bool,
-    zero_init: bool,
-    sync2: bool,
-    maintenance4: bool,
-    local_read: bool,
-    divisor: bool,
-    maintenance5: bool,
-    pipeline_robustness: bool,
-    robustness2: bool,
-    atomic_float: bool,
-    atomic_float2: bool,
-    image_atomic_int64: bool,
-    maximal_reconvergence: bool,
-    quad_control: bool,
-    uniform_control_flow: bool,
-    derivatives: bool,
-    barycentric: bool,
-    interlock: bool,
-    raster_order: bool,
-    dynamic_state: bool,
-    dynamic_state2: bool,
-    feedback_loop: bool,
-    tile_image: bool,
-    maintenance8: bool,
-    border_color_swizzle: bool,
-    line_rasterization: bool,
-    ray_query: bool,
-    acceleration_structure: bool,
-    portability_subset: bool,
-    mesh_shader: bool,
-}
-
-impl Chained {
-    fn of(x: &Exposure) -> Chained {
-        let v13 = x.core(3);
-        let pre13 = |names: &[&str]| !v13 && x.ext(names);
-        Chained {
-            v13,
-            image_robustness: pre13(EXT_IMAGE_ROBUSTNESS),
-            subgroup_size_control: pre13(EXT_SUBGROUP_SIZE_CONTROL),
-            demote: pre13(EXT_DEMOTE),
-            terminate: pre13(EXT_TERMINATE),
-            zero_init: pre13(EXT_ZERO_INIT),
-            sync2: pre13(EXT_SYNC2),
-            maintenance4: pre13(EXT_MAINTENANCE4),
-            local_read: x.promoted(EXT_LOCAL_READ, Some(4)),
-            divisor: x.promoted(EXT_DIVISOR, Some(4)),
-            maintenance5: x.promoted(EXT_MAINTENANCE5, Some(4)),
-            pipeline_robustness: x.promoted(EXT_PIPELINE_ROBUSTNESS, Some(4)),
-            robustness2: x.ext(EXT_ROBUSTNESS2),
-            atomic_float: x.ext(EXT_ATOMIC_FLOAT),
-            atomic_float2: x.ext(EXT_ATOMIC_FLOAT2),
-            image_atomic_int64: x.ext(EXT_IMAGE_ATOMIC_INT64),
-            maximal_reconvergence: x.ext(EXT_MAXIMAL_RECONVERGENCE),
-            quad_control: x.ext(EXT_QUAD_CONTROL),
-            uniform_control_flow: x.ext(EXT_UNIFORM_CONTROL_FLOW),
-            derivatives: x.ext(EXT_DERIVATIVES),
-            barycentric: x.ext(EXT_BARYCENTRIC),
-            interlock: x.ext(EXT_INTERLOCK),
-            raster_order: x.ext(EXT_RASTER_ORDER),
-            // Core in 1.3 without a feature bit.
-            dynamic_state: !v13 && x.ext(EXT_DYNAMIC_STATE),
-            dynamic_state2: !v13 && x.ext(EXT_DYNAMIC_STATE2),
-            feedback_loop: x.ext(EXT_FEEDBACK_LOOP),
-            maintenance8: x.ext(EXT_MAINTENANCE8),
-            border_color_swizzle: x.ext(EXT_BORDER_COLOR_SWIZZLE),
-            line_rasterization: x.ext(EXT_LINE_RASTERIZATION),
-            ray_query: x.ext(EXT_RAY_QUERY),
-            acceleration_structure: x.ext(EXT_ACCELERATION_STRUCTURE),
-            portability_subset: x.ext(EXT_PORTABILITY_SUBSET),
-            mesh_shader: x.ext(EXT_MESH_SHADER),
-            tile_image: x.ext(EXT_TILE_IMAGE),
+/// Defines a chain of structures from one table: for each, its field, its type, and whether the
+/// device `x` describes exposes it. The core structure and those of Vulkan 1.1 and 1.2 are always
+/// read; a structure the device does not expose is not chained, and stays zeroed.
+macro_rules! chain {
+    (
+        $(#[$doc:meta])*
+        $chain:ident: $head:ident.$member:ident by $read:ident, $core:ident, $v11:ident, $v12:ident;
+        $x:ident; $($field:ident: $ty:ty => $exposed:expr;)*
+    ) => {
+        $(#[$doc])*
+        #[derive(Default)]
+        struct $chain {
+            core: avk::$core,
+            v11: avk::$v11<'static>,
+            v12: avk::$v12<'static>,
+            $($field: $ty,)*
         }
-    }
+
+        impl $chain {
+            /// Reads the structures the device exposes.
+            ///
+            /// # Safety
+            /// `pd` is a physical device of `instance`, and `x` holds its extensions and an
+            /// effective version (`min(instance, device)`) of at least 1.2.
+            unsafe fn query(
+                instance: &ash::Instance,
+                pd: avk::PhysicalDevice,
+                $x: &Exposure,
+            ) -> $chain {
+                let mut c = $chain::default();
+                c.core = {
+                    let mut head = avk::$head::default()
+                        .push_next(&mut c.v11)
+                        .push_next(&mut c.v12);
+                    $(if $exposed {
+                        head = head.push_next(&mut c.$field);
+                    })*
+                    // SAFETY: the caller guarantees `pd` belongs to `instance` at version ≥ 1.2;
+                    // every chained structure is exposed and lives until the call returns.
+                    unsafe { instance.$read(pd, &mut head) };
+                    head.$member
+                };
+                c
+            }
+        }
+    };
 }
 
-impl FeatureChain {
-    /// Runs `vkGetPhysicalDeviceFeatures2` with the structures `chained` selects.
-    ///
-    /// # Safety
-    /// `pd` is a physical device of `instance`, and `chained` was built from an effective version
-    /// (`min(instance, device)`) of at least 1.2.
-    unsafe fn query(
-        instance: &ash::Instance,
-        pd: avk::PhysicalDevice,
-        chained: Chained,
-    ) -> FeatureChain {
-        let mut c = FeatureChain::default();
-        let core = {
-            let mut f2 = avk::PhysicalDeviceFeatures2::default()
-                .push_next(&mut c.v11)
-                .push_next(&mut c.v12);
-            macro_rules! link {
-                ($($field:ident),*) => {
-                    $(if chained.$field {
-                        f2 = f2.push_next(&mut c.$field);
-                    })*
-                };
-            }
-            link!(
-                v13,
-                image_robustness,
-                subgroup_size_control,
-                demote,
-                terminate,
-                zero_init,
-                sync2,
-                maintenance4,
-                local_read,
-                divisor,
-                maintenance5,
-                pipeline_robustness,
-                robustness2,
-                atomic_float,
-                atomic_float2,
-                image_atomic_int64,
-                maximal_reconvergence,
-                quad_control,
-                uniform_control_flow,
-                derivatives,
-                barycentric,
-                interlock,
-                raster_order,
-                dynamic_state,
-                dynamic_state2,
-                feedback_loop,
-                tile_image,
-                maintenance8,
-                border_color_swizzle,
-                line_rasterization,
-                ray_query,
-                acceleration_structure,
-                portability_subset,
-                mesh_shader
-            );
-            // SAFETY: the caller guarantees `pd` belongs to `instance` at version ≥ 1.2; every
-            // chained structure is exposed (`Chained::of`) and lives until the call returns.
-            unsafe { instance.get_physical_device_features2(pd, &mut f2) };
-            f2.features
-        };
-        c.core = core;
-        c
-    }
+chain! {
+    /// Every feature structure the core reads.
+    FeatureChain: PhysicalDeviceFeatures2.features by get_physical_device_features2,
+        PhysicalDeviceFeatures, PhysicalDeviceVulkan11Features, PhysicalDeviceVulkan12Features;
+    x;
+    v13: avk::PhysicalDeviceVulkan13Features<'static> => x.core(3);
+    // Promoted to 1.3: read only below 1.3.
+    image_robustness: avk::PhysicalDeviceImageRobustnessFeatures<'static> =>
+        x.before(3, &["VK_EXT_image_robustness"]);
+    subgroup_size_control: avk::PhysicalDeviceSubgroupSizeControlFeatures<'static> =>
+        x.before(3, &["VK_EXT_subgroup_size_control"]);
+    demote: avk::PhysicalDeviceShaderDemoteToHelperInvocationFeatures<'static> =>
+        x.before(3, &["VK_EXT_shader_demote_to_helper_invocation"]);
+    terminate: avk::PhysicalDeviceShaderTerminateInvocationFeatures<'static> =>
+        x.before(3, &["VK_KHR_shader_terminate_invocation"]);
+    zero_init: avk::PhysicalDeviceZeroInitializeWorkgroupMemoryFeatures<'static> =>
+        x.before(3, &["VK_KHR_zero_initialize_workgroup_memory"]);
+    sync2: avk::PhysicalDeviceSynchronization2Features<'static> =>
+        x.before(3, &["VK_KHR_synchronization2"]);
+    maintenance4: avk::PhysicalDeviceMaintenance4Features<'static> =>
+        x.before(3, &["VK_KHR_maintenance4"]);
+    // Promoted to 1.4 (no `Vulkan14Features` in `ash 0.38`): read through their own structures.
+    local_read: avk::PhysicalDeviceDynamicRenderingLocalReadFeaturesKHR<'static> =>
+        x.promoted(&["VK_KHR_dynamic_rendering_local_read"], 4);
+    divisor: avk::PhysicalDeviceVertexAttributeDivisorFeaturesKHR<'static> =>
+        x.promoted(&["VK_KHR_vertex_attribute_divisor", "VK_EXT_vertex_attribute_divisor"], 4);
+    maintenance5: avk::PhysicalDeviceMaintenance5FeaturesKHR<'static> =>
+        x.promoted(&["VK_KHR_maintenance5"], 4);
+    pipeline_robustness: avk::PhysicalDevicePipelineRobustnessFeaturesEXT<'static> =>
+        x.promoted(&["VK_EXT_pipeline_robustness"], 4);
+    // Extension-only.
+    robustness2: avk::PhysicalDeviceRobustness2FeaturesEXT<'static> =>
+        x.ext(&["VK_EXT_robustness2", "VK_KHR_robustness2"]);
+    atomic_float: avk::PhysicalDeviceShaderAtomicFloatFeaturesEXT<'static> =>
+        x.ext(&["VK_EXT_shader_atomic_float"]);
+    atomic_float2: avk::PhysicalDeviceShaderAtomicFloat2FeaturesEXT<'static> =>
+        x.ext(&["VK_EXT_shader_atomic_float2"]);
+    image_atomic_int64: avk::PhysicalDeviceShaderImageAtomicInt64FeaturesEXT<'static> =>
+        x.ext(&["VK_EXT_shader_image_atomic_int64"]);
+    maximal_reconvergence: avk::PhysicalDeviceShaderMaximalReconvergenceFeaturesKHR<'static> =>
+        x.ext(&["VK_KHR_shader_maximal_reconvergence"]);
+    quad_control: avk::PhysicalDeviceShaderQuadControlFeaturesKHR<'static> =>
+        x.ext(&["VK_KHR_shader_quad_control"]);
+    uniform_control_flow: avk::PhysicalDeviceShaderSubgroupUniformControlFlowFeaturesKHR<'static> =>
+        x.ext(&["VK_KHR_shader_subgroup_uniform_control_flow"]);
+    derivatives: avk::PhysicalDeviceComputeShaderDerivativesFeaturesNV<'static> =>
+        x.ext(&["VK_KHR_compute_shader_derivatives", "VK_NV_compute_shader_derivatives"]);
+    barycentric: avk::PhysicalDeviceFragmentShaderBarycentricFeaturesKHR<'static> =>
+        x.ext(&["VK_KHR_fragment_shader_barycentric"]);
+    interlock: avk::PhysicalDeviceFragmentShaderInterlockFeaturesEXT<'static> =>
+        x.ext(&["VK_EXT_fragment_shader_interlock"]);
+    raster_order: avk::PhysicalDeviceRasterizationOrderAttachmentAccessFeaturesEXT<'static> =>
+        x.ext(&[
+            "VK_EXT_rasterization_order_attachment_access",
+            "VK_ARM_rasterization_order_attachment_access",
+        ]);
+    dynamic_state: avk::PhysicalDeviceExtendedDynamicStateFeaturesEXT<'static> =>
+        x.before(3, &["VK_EXT_extended_dynamic_state"]);
+    dynamic_state2: avk::PhysicalDeviceExtendedDynamicState2FeaturesEXT<'static> =>
+        x.before(3, &["VK_EXT_extended_dynamic_state2"]);
+    feedback_loop: avk::PhysicalDeviceAttachmentFeedbackLoopLayoutFeaturesEXT<'static> =>
+        x.ext(&["VK_EXT_attachment_feedback_loop_layout"]);
+    tile_image: avk::PhysicalDeviceShaderTileImageFeaturesEXT<'static> =>
+        x.ext(&["VK_EXT_shader_tile_image"]);
+    maintenance8: Maintenance8Features => x.ext(&["VK_KHR_maintenance8"]);
+    border_color_swizzle: avk::PhysicalDeviceBorderColorSwizzleFeaturesEXT<'static> =>
+        x.ext(&["VK_EXT_border_color_swizzle"]);
+    line_rasterization: avk::PhysicalDeviceLineRasterizationFeaturesEXT<'static> =>
+        x.ext(&["VK_EXT_line_rasterization", "VK_KHR_line_rasterization"]);
+    ray_query: avk::PhysicalDeviceRayQueryFeaturesKHR<'static> => x.ext(&["VK_KHR_ray_query"]);
+    acceleration_structure: avk::PhysicalDeviceAccelerationStructureFeaturesKHR<'static> =>
+        x.ext(&["VK_KHR_acceleration_structure"]);
+    portability_subset: avk::PhysicalDevicePortabilitySubsetFeaturesKHR<'static> =>
+        x.ext(&["VK_KHR_portability_subset"]);
+    mesh_shader: avk::PhysicalDeviceMeshShaderFeaturesEXT<'static> =>
+        x.ext(&["VK_EXT_mesh_shader"]);
 }
 
 /// The feature table: one source per [`VkFeature`]. The generated `match` has no wildcard, so
-/// adding a `VkFeature` variant without a source here is a compile error, and [`ALL_FEATURES`]
-/// is generated from the same arms.
+/// adding a `VkFeature` variant without a source here is a compile error.
 macro_rules! feature_sources {
     ($c:ident, $x:ident; $($feature:ident => $source:expr;)*) => {
-        /// Every `VkFeature`, in table order.
-        pub(crate) const ALL_FEATURES: &[VkFeature] = &[$(VkFeature::$feature),*];
-
         /// Whether the device supports `feature`, from the queried structures.
         fn supports(feature: VkFeature, $c: &FeatureChain, $x: &Exposure) -> bool {
             match feature {
@@ -512,99 +399,32 @@ feature_sources! { c, x;
     ShaderTileImageColorReadAccess => on(c.tile_image.shader_tile_image_color_read_access);
 }
 
-/// The property structures read.
-#[derive(Default)]
-struct PropertyChain {
-    core: avk::PhysicalDeviceProperties,
-    v11: avk::PhysicalDeviceVulkan11Properties<'static>,
-    v12: avk::PhysicalDeviceVulkan12Properties<'static>,
-    v13: avk::PhysicalDeviceVulkan13Properties<'static>,
-    subgroup_size_control: avk::PhysicalDeviceSubgroupSizeControlProperties<'static>,
-    maintenance4: avk::PhysicalDeviceMaintenance4Properties<'static>,
-    divisor_khr: avk::PhysicalDeviceVertexAttributeDivisorPropertiesKHR<'static>,
-    divisor_ext: avk::PhysicalDeviceVertexAttributeDivisorPropertiesEXT<'static>,
-    portability: avk::PhysicalDevicePortabilitySubsetPropertiesKHR<'static>,
-    acceleration_structure: avk::PhysicalDeviceAccelerationStructurePropertiesKHR<'static>,
-    mesh_shader: avk::PhysicalDeviceMeshShaderPropertiesEXT<'static>,
-    maintenance5: avk::PhysicalDeviceMaintenance5PropertiesKHR<'static>,
-    robustness2: avk::PhysicalDeviceRobustness2PropertiesEXT<'static>,
-}
-
-/// Which property structures are chained.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-struct PropertiesChained {
-    v13: bool,
-    subgroup_size_control: bool,
-    maintenance4: bool,
-    divisor_khr: bool,
-    divisor_ext: bool,
-    portability: bool,
-    acceleration_structure: bool,
-    mesh_shader: bool,
-    maintenance5: bool,
-    robustness2: bool,
-}
-
-impl PropertiesChained {
-    fn of(x: &Exposure) -> PropertiesChained {
-        let v13 = x.core(3);
-        let divisor_khr = x.promoted(&["VK_KHR_vertex_attribute_divisor"], Some(4));
-        PropertiesChained {
-            v13,
-            subgroup_size_control: !v13 && x.ext(EXT_SUBGROUP_SIZE_CONTROL),
-            maintenance4: !v13 && x.ext(EXT_MAINTENANCE4),
-            divisor_khr,
-            divisor_ext: !divisor_khr && x.ext(&["VK_EXT_vertex_attribute_divisor"]),
-            portability: x.ext(&["VK_KHR_portability_subset"]),
-            acceleration_structure: x.ext(EXT_ACCELERATION_STRUCTURE),
-            mesh_shader: x.ext(EXT_MESH_SHADER),
-            maintenance5: x.promoted(EXT_MAINTENANCE5, Some(4)),
-            robustness2: x.ext(EXT_ROBUSTNESS2),
-        }
-    }
-}
-
-impl PropertyChain {
-    /// Runs `vkGetPhysicalDeviceProperties2`.
-    ///
-    /// # Safety
-    /// As [`FeatureChain::query`].
-    unsafe fn query(
-        instance: &ash::Instance,
-        pd: avk::PhysicalDevice,
-        chained: PropertiesChained,
-    ) -> PropertyChain {
-        let mut c = PropertyChain::default();
-        let core = {
-            let mut p2 = avk::PhysicalDeviceProperties2::default()
-                .push_next(&mut c.v11)
-                .push_next(&mut c.v12);
-            macro_rules! link {
-                ($($field:ident),*) => {
-                    $(if chained.$field {
-                        p2 = p2.push_next(&mut c.$field);
-                    })*
-                };
-            }
-            link!(
-                v13,
-                subgroup_size_control,
-                maintenance4,
-                divisor_khr,
-                divisor_ext,
-                portability,
-                acceleration_structure,
-                mesh_shader,
-                maintenance5,
-                robustness2
-            );
-            // SAFETY: as in `FeatureChain::query`.
-            unsafe { instance.get_physical_device_properties2(pd, &mut p2) };
-            p2.properties
-        };
-        c.core = core;
-        c
-    }
+chain! {
+    /// The property structures read.
+    PropertyChain: PhysicalDeviceProperties2.properties by get_physical_device_properties2,
+        PhysicalDeviceProperties, PhysicalDeviceVulkan11Properties,
+        PhysicalDeviceVulkan12Properties;
+    x;
+    v13: avk::PhysicalDeviceVulkan13Properties<'static> => x.core(3);
+    subgroup_size_control: avk::PhysicalDeviceSubgroupSizeControlProperties<'static> =>
+        x.before(3, &["VK_EXT_subgroup_size_control"]);
+    maintenance4: avk::PhysicalDeviceMaintenance4Properties<'static> =>
+        x.before(3, &["VK_KHR_maintenance4"]);
+    divisor_khr: avk::PhysicalDeviceVertexAttributeDivisorPropertiesKHR<'static> =>
+        x.promoted(&["VK_KHR_vertex_attribute_divisor"], 4);
+    divisor_ext: avk::PhysicalDeviceVertexAttributeDivisorPropertiesEXT<'static> =>
+        !x.promoted(&["VK_KHR_vertex_attribute_divisor"], 4)
+        && x.ext(&["VK_EXT_vertex_attribute_divisor"]);
+    portability: avk::PhysicalDevicePortabilitySubsetPropertiesKHR<'static> =>
+        x.ext(&["VK_KHR_portability_subset"]);
+    acceleration_structure: avk::PhysicalDeviceAccelerationStructurePropertiesKHR<'static> =>
+        x.ext(&["VK_KHR_acceleration_structure"]);
+    mesh_shader: avk::PhysicalDeviceMeshShaderPropertiesEXT<'static> =>
+        x.ext(&["VK_EXT_mesh_shader"]);
+    maintenance5: avk::PhysicalDeviceMaintenance5PropertiesKHR<'static> =>
+        x.promoted(&["VK_KHR_maintenance5"], 4);
+    robustness2: avk::PhysicalDeviceRobustness2PropertiesEXT<'static> =>
+        x.ext(&["VK_EXT_robustness2", "VK_KHR_robustness2"]);
 }
 
 impl DeviceDescription {
@@ -659,13 +479,10 @@ impl DeviceDescription {
             .collect();
         let exposure = Exposure { api, extensions };
 
-        // SAFETY: the caller's contract; the chains follow `Chained::of`.
-        let features =
-            unsafe { FeatureChain::query(instance, physical_device, Chained::of(&exposure)) };
+        // SAFETY: the caller's contract, with the extensions and the version read above.
+        let features = unsafe { FeatureChain::query(instance, physical_device, &exposure) };
         // SAFETY: as above.
-        let properties = unsafe {
-            PropertyChain::query(instance, physical_device, PropertiesChained::of(&exposure))
-        };
+        let properties = unsafe { PropertyChain::query(instance, physical_device, &exposure) };
 
         let mut desc = DeviceDescription::new(api);
         desc.driver_version = props.driver_version;
@@ -682,21 +499,17 @@ impl DeviceDescription {
             .iter()
             .filter_map(|n| extension_from_name(n))
             .collect();
-        desc.features = ALL_FEATURES
+        desc.features = VkFeature::ALL
             .iter()
             .copied()
             .filter(|&f| supports(f, &features, &exposure))
             .collect();
-        desc.limits = limits(
-            &props.limits,
-            &properties,
-            &PropertiesChained::of(&exposure),
-        );
+        desc.limits = limits(&props.limits, &properties, &exposure);
         // Supported, not enabled: a pipeline may name it without the feature
         // (`Limits::robust_buffer_access2`); `false` where the structure is not chained.
         desc.limits.robust_buffer_access2 = on(features.robustness2.robust_buffer_access2);
-        desc.allocation = allocation(&properties, &PropertiesChained::of(&exposure));
-        desc.subgroup = subgroup(&properties, &PropertiesChained::of(&exposure));
+        desc.allocation = allocation(&properties);
+        desc.subgroup = subgroup(&properties, &exposure);
         desc.float_controls = float_controls(&properties.v12);
         // No query reports where a driver departs from the specifications, and translation reads
         // no driver identity (`Device::from_queries`). `VkFormatProperties3` where the effective
@@ -752,16 +565,11 @@ impl DeviceDescription {
 
 /// The device's allocation sizes: `maxMemoryAllocationSize`, and `maxBufferSize` where Vulkan 1.3
 /// or `VK_KHR_maintenance4` reports it (0 otherwise).
-fn allocation(p: &PropertyChain, chained: &PropertiesChained) -> AllocationLimits {
+fn allocation(p: &PropertyChain) -> AllocationLimits {
     AllocationLimits::new(
         p.v11.max_memory_allocation_size,
-        if chained.v13 {
-            p.v13.max_buffer_size
-        } else if chained.maintenance4 {
-            p.maintenance4.max_buffer_size
-        } else {
-            0
-        },
+        // At most one of the two is chained.
+        p.v13.max_buffer_size.max(p.maintenance4.max_buffer_size),
     )
 }
 
@@ -815,7 +623,8 @@ unsafe fn color_attachment_sample_counts(
     }
 }
 
-fn limits(l: &avk::PhysicalDeviceLimits, p: &PropertyChain, chained: &PropertiesChained) -> Limits {
+/// The device's limits; one of a structure it does not expose is 0 (or `false`).
+fn limits(l: &avk::PhysicalDeviceLimits, p: &PropertyChain, x: &Exposure) -> Limits {
     let v12 = &p.v12;
     Limits {
         max_compute_work_group_size: l.max_compute_work_group_size,
@@ -872,31 +681,20 @@ fn limits(l: &avk::PhysicalDeviceLimits, p: &PropertyChain, chained: &Properties
         max_clip_distances: l.max_clip_distances,
         max_cull_distances: l.max_cull_distances,
         max_combined_clip_and_cull_distances: l.max_combined_clip_and_cull_distances,
-        max_vertex_attrib_divisor: if chained.divisor_khr {
-            p.divisor_khr.max_vertex_attrib_divisor
-        } else if chained.divisor_ext {
-            p.divisor_ext.max_vertex_attrib_divisor
-        } else {
-            0
-        },
-        max_per_stage_descriptor_acceleration_structures: if chained.acceleration_structure {
-            p.acceleration_structure
-                .max_per_stage_descriptor_acceleration_structures
-        } else {
-            0
-        },
-        max_descriptor_set_acceleration_structures: if chained.acceleration_structure {
-            p.acceleration_structure
-                .max_descriptor_set_acceleration_structures
-        } else {
-            0
-        },
+        // At most one of the two is chained.
+        max_vertex_attrib_divisor: (p.divisor_khr.max_vertex_attrib_divisor)
+            .max(p.divisor_ext.max_vertex_attrib_divisor),
+        max_per_stage_descriptor_acceleration_structures: p
+            .acceleration_structure
+            .max_per_stage_descriptor_acceleration_structures,
+        max_descriptor_set_acceleration_structures: p
+            .acceleration_structure
+            .max_descriptor_set_acceleration_structures,
         // The KHR (1.4) property; an EXT-only divisor cannot report it and reads `false`.
-        supports_non_zero_first_instance: chained.divisor_khr
-            && on(p.divisor_khr.supports_non_zero_first_instance),
+        supports_non_zero_first_instance: on(p.divisor_khr.supports_non_zero_first_instance),
         // The portability subset's stride rule (exposed means enabled).
-        min_vertex_input_binding_stride_alignment: chained
-            .portability
+        min_vertex_input_binding_stride_alignment: x
+            .ext(&["VK_KHR_portability_subset"])
             .then_some(p.portability.min_vertex_input_binding_stride_alignment),
         framebuffer_color_sample_counts: vk::SampleCountFlags::from_raw(
             l.framebuffer_color_sample_counts.as_raw(),
@@ -914,17 +712,14 @@ fn limits(l: &avk::PhysicalDeviceLimits, p: &PropertyChain, chained: &Properties
         framebuffer_no_attachments_sample_counts: vk::SampleCountFlags::from_raw(
             l.framebuffer_no_attachments_sample_counts.as_raw(),
         ),
-        // Zero where `VK_EXT_mesh_shader` is not listed (the structure is not chained).
         mesh: mesh_limits(&p.mesh_shader),
         max_point_size: crate::device::whole_point_size(l.point_size_range[1]),
         line_width_range_bits: l.line_width_range.map(f32::to_bits),
         line_width_granularity_bits: l.line_width_granularity.to_bits(),
         strict_lines: on(l.strict_lines),
-        // `false` where `VK_KHR_maintenance5` is not exposed (the structure is not chained).
         non_strict_wide_lines_use_parallelogram: on(p
             .maintenance5
             .non_strict_wide_lines_use_parallelogram),
-        // `false` where `VK_KHR_maintenance5` is not exposed (the structure is not chained).
         early_fragment_multisample_coverage_after_sample_counting: on(p
             .maintenance5
             .early_fragment_multisample_coverage_after_sample_counting),
@@ -932,7 +727,6 @@ fn limits(l: &avk::PhysicalDeviceLimits, p: &PropertyChain, chained: &Properties
         // A feature, set where the description reads its features (`DeviceDescription::query`).
         robust_buffer_access2: false,
         robust_buffer_access_update_after_bind: on(v12.robust_buffer_access_update_after_bind),
-        // 0 where `VK_EXT_robustness2` is not exposed (the structure is not chained).
         robust_storage_buffer_access_size_alignment: p
             .robustness2
             .robust_storage_buffer_access_size_alignment,
@@ -940,7 +734,6 @@ fn limits(l: &avk::PhysicalDeviceLimits, p: &PropertyChain, chained: &Properties
             .max_per_stage_descriptor_update_after_bind_storage_buffers,
         max_descriptor_set_update_after_bind_storage_buffers: v12
             .max_descriptor_set_update_after_bind_storage_buffers,
-        // 0 where `VK_EXT_robustness2` is not exposed (the structure is not chained).
         robust_uniform_buffer_access_size_alignment: p
             .robustness2
             .robust_uniform_buffer_access_size_alignment,
@@ -976,10 +769,10 @@ fn mesh_limits(m: &avk::PhysicalDeviceMeshShaderPropertiesEXT<'_>) -> MeshLimits
     }
 }
 
-fn subgroup(p: &PropertyChain, chained: &PropertiesChained) -> SubgroupProperties {
+fn subgroup(p: &PropertyChain, x: &Exposure) -> SubgroupProperties {
     let v11 = &p.v11;
     // Subgroup size control properties: 1.3 core, or the extension structure below 1.3.
-    let (min_size, max_size, max_wg_subgroups, required) = if chained.v13 {
+    let (min_size, max_size, max_wg_subgroups, required) = if x.core(3) {
         let v = &p.v13;
         (
             v.min_subgroup_size,
@@ -987,7 +780,7 @@ fn subgroup(p: &PropertyChain, chained: &PropertiesChained) -> SubgroupPropertie
             v.max_compute_workgroup_subgroups,
             v.required_subgroup_size_stages,
         )
-    } else if chained.subgroup_size_control {
+    } else {
         let v = &p.subgroup_size_control;
         (
             v.min_subgroup_size,
@@ -995,8 +788,6 @@ fn subgroup(p: &PropertyChain, chained: &PropertiesChained) -> SubgroupPropertie
             v.max_compute_workgroup_subgroups,
             v.required_subgroup_size_stages,
         )
-    } else {
-        (0, 0, 0, avk::ShaderStageFlags::empty())
     };
     SubgroupProperties {
         size: v11.subgroup_size,
