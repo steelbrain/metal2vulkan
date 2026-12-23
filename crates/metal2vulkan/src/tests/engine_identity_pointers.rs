@@ -816,7 +816,8 @@ declare void @llvm.memcpy.p1.p2.i64(ptr addrspace(1), ptr addrspace(2), i64, i1)
 /// The ways [`constant_loads_kernel`] loads `%x`: whether it is an element of the `device`
 /// buffer, and how many of the kernel's device-address loads go through a `NonWritable` place and
 /// how many through a writable one. The two pointers' own loads, of a `constant` slot, are
-/// `NonWritable`, and `%y`'s, through a `device` pointer, is writable.
+/// `NonWritable` (the third way uses `%d` alone, so `%c`'s load is not emitted), and `%y`'s,
+/// through a `device` pointer, is writable.
 const CONSTANT_LOADS: [(&str, &str, bool, (usize, usize)); 6] = [
     (
         "a load",
@@ -834,7 +835,7 @@ const CONSTANT_LOADS: [(&str, &str, bool, (usize, usize)); 6] = [
         "a load through a constant pointer made of a device one's address",
         "  %a = ptrtoint ptr addrspace(1) %dp to i64\n  %q = inttoptr i64 %a to ptr addrspace(2)\n  %x = load i32, ptr addrspace(2) %q, align 4\n  store i32 %x, ptr addrspace(1) %o, align 4\n",
         true,
-        (3, 1),
+        (2, 1),
     ),
     (
         "a load through a device pointer made of a constant one's address",
