@@ -2001,6 +2001,13 @@ fn begin(
         })
     };
     building.overs_before_pass(overs_before(), whole)?;
+    // Set 2, which the load reads, bound before what is owed is paid and before anything is marked
+    // or moved: nothing after fails, so the barrier that pays it is recorded.
+    if planes_in {
+        let command = building.current()?;
+        // SAFETY: `command` is the current segment's, recording outside any rendering.
+        unsafe { building.bind_planes(core, command, vk::PipelineBindPoint::GRAPHICS) }?;
+    }
     // An attachment in place over a Managed buffer's device copy reaches it as a buffer slot does:
     // the copies back of the textures over it go first, and it owes them their copies in
     // (`crate::over::ManagedOvers`). While no such texture lives, none is looked at.
@@ -2025,11 +2032,6 @@ fn begin(
     // where they may have written any memory.
     if building.unordered().is_memory() {
         building.reached();
-    }
-    // Set 2, which the load reads, bound before anything is marked or moved: nothing after fails.
-    if planes_in {
-        // SAFETY: `command` is the current segment's, recording outside any rendering.
-        unsafe { building.bind_planes(core, command, vk::PipelineBindPoint::GRAPHICS) }?;
     }
     // The attachments and resolve textures the pass writes, marked in the pass's own segment
     // (`crate::over::ManagedOvers`, but for YCbCr planes, marked in `end()` after the store
@@ -6868,6 +6870,32 @@ impl RenderCommandEncoder {
     ) -> Result<(), Error> {
         use metal2vulkan::pipeline::{ExecutionCounts, OwnKernel};
         let pipeline = (self.core.own).pipeline(&self.core, OwnKernel::ExecutionCounts)?;
+        let each = PartCounts::block(self.core.limits.max_group_count[0]);
+        let parts =
+            |commands: &Range<u32>, part: u32| (commands.end - commands.start).div_ceil(part);
+        // Each run's blocks, written before the rendering ends: the ring may have no more room, and
+        // the rendering that begins again waits for the one before it by the barrier after the
+        // kernels alone.
+        for (commands, part, counts) in runs.iter_mut() {
+            let parts = parts(commands, *part);
+            let mut bytes = Vec::new();
+            for first in (0..parts).step_by(each as usize) {
+                let block = bytes.len();
+                let counts = 4 * (parts - first).min(each) as usize;
+                bytes.resize(block + ExecutionCounts::COUNTS_AT as usize + counts, 0);
+                for (at, word) in [
+                    (ExecutionCounts::RANGE_AT, range as u32),
+                    (ExecutionCounts::RANGE_AT + 4, (range >> 32) as u32),
+                    (ExecutionCounts::CAPACITY_AT, commands.end),
+                    (ExecutionCounts::PART_AT, *part),
+                    (ExecutionCounts::FIRST_AT, commands.start + first * *part),
+                ] {
+                    bytes[block + at as usize..][..4].copy_from_slice(&word.to_le_bytes());
+                }
+            }
+            let placed = self.building().write_ring_placed(&bytes)?;
+            *counts = Some(PartCounts::new(placed, each));
+        }
         // The commands fetch what the draws before them left of a colour, which the first of them
         // would find by `drew`: what a shadow holds of it is out of date from here.
         if self.drew {
@@ -6882,27 +6910,11 @@ impl RenderCommandEncoder {
         self.flush_away();
         self.interrupt(false, |building, core, _| {
             let command = building.ordered_command()?;
-            for (commands, part, counts) in runs.iter_mut() {
-                let parts = (commands.end - commands.start).div_ceil(*part);
-                let each = PartCounts::block(core.limits.max_group_count[0]);
-                let mut bytes = Vec::new();
-                for first in (0..parts).step_by(each as usize) {
-                    let block = bytes.len();
-                    let counts = 4 * (parts - first).min(each) as usize;
-                    bytes.resize(block + ExecutionCounts::COUNTS_AT as usize + counts, 0);
-                    for (at, word) in [
-                        (ExecutionCounts::RANGE_AT, range as u32),
-                        (ExecutionCounts::RANGE_AT + 4, (range >> 32) as u32),
-                        (ExecutionCounts::CAPACITY_AT, commands.end),
-                        (ExecutionCounts::PART_AT, *part),
-                        (ExecutionCounts::FIRST_AT, commands.start + first * *part),
-                    ] {
-                        bytes[block + at as usize..][..4].copy_from_slice(&word.to_le_bytes());
-                    }
-                }
-                let placed = building.write_ring_placed(&bytes)?;
-                let at = PartCounts::new(placed, each);
-                *counts = Some(at);
+            for (commands, part, counts) in runs.iter() {
+                let Some(at) = counts else {
+                    continue;
+                };
+                let parts = parts(commands, *part);
                 // SAFETY: the command buffer is the current segment's and records outside any
                 // rendering; the pipeline is the device's, of its layout, the kernel's push field
                 // lies in the layout's one push range, of `PUSH_STAGES`, and its block in the

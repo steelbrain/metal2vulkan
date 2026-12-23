@@ -283,15 +283,24 @@ impl BlitCommandEncoder {
             }
         };
         let building = self.building();
+        // A segment of its own past a signal, which `touch` marks what the copy does in.
+        building.open_segment()?;
+        // The ring's blocks of the kernel, or of each draw, written before anything is marked and
+        // before what is owed is paid: the ring may have no more room.
+        let blocks: Vec<u64> = match &work {
+            Work::Dispatch(_, element) => vec![building.write_ring(&samples.block(*element, 0))?],
+            Work::Draw(_, key, _) => (key.draws().iter())
+                .map(|&(bit, ..)| building.write_ring(&samples.block(0, bit)))
+                .collect::<Result<_, _>>()?,
+        };
         let samples_of = (texture, Reached::Texture(texture.object()));
         let command = building.touch(&sides(samples_of, buffer, into_image))?;
         building.wrote_memory();
         let earlier = [memory_barrier(Reach::Commands)];
         let device = &core.device;
         match work {
-            Work::Dispatch(pipeline, element) => {
-                let placed = building.write_ring_placed(&samples.block(element, 0))?;
-                let push = placed.address.to_le_bytes();
+            Work::Dispatch(pipeline, _) => {
+                let push = blocks[0].to_le_bytes();
                 let units = samples.placed.size[0] * samples.samples;
                 // SAFETY: the command buffer records outside any rendering and keeps the texture
                 // and the buffer until it retires; the pipeline is the device's own kernel, of
@@ -339,10 +348,6 @@ impl BlitCommandEncoder {
                         vk::AccessFlags2::MEMORY_READ | vk::AccessFlags2::MEMORY_WRITE,
                     )];
                 let draws = key.draws();
-                let mut blocks = Vec::with_capacity(draws.len());
-                for &(bit, ..) in &draws {
-                    blocks.push(building.write_ring_placed(&samples.block(0, bit))?.address);
-                }
                 let [x, y, _] = samples.placed.origin;
                 let [width, height, _] = samples.placed.size;
                 // Inside a level, whose extent the image format query bounds far below 2^31.
