@@ -5587,10 +5587,10 @@ while the driver's exit handler waited on a lock, with every runtime thread alre
 - An encoder that wrote anything owes one barrier at its end. The next command records it, or the
   segment's own end barrier pays it, so a command buffer of one writing encoder has one barrier.
 - A barrier within a segment orders dispatches after dispatches: compute shader writes before it,
-  compute shader reads and writes after it, and indirect argument reads only where the dispatch
-  after it is indirect. An indirect dispatch after a write that no barrier since has ordered
-  before indirect argument reads gets one that does, in either kind of encoder. The other
-  commands a segment records that touch memory, blit copies, order themselves against everything
+  compute shader reads (uniform reads among them) and writes after it, and indirect argument reads
+  only where the dispatch after it is indirect. An indirect dispatch after a write that no barrier
+  since has ordered before indirect argument reads gets one that does, in either kind of encoder. The
+  other commands a segment records that touch memory, blit copies, order themselves against everything
   before and after them; the barrier at a segment's end takes every command and the host.
 - A dispatch whose kernel reaches a buffer bound where its address, its `gpuAddress` plus the
   offset, is not a multiple of the kernel argument's alignment (`air.arg_type_align_size`, at

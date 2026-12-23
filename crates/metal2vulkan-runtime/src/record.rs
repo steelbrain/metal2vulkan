@@ -252,9 +252,10 @@ pub(crate) fn fails(left: &std::sync::atomic::AtomicU32) -> bool {
 #[derive(Clone, Copy)]
 pub(crate) enum Reach {
     /// Within a segment: the dispatches after it after the dispatches before it, their shader
-    /// reads and writes seeing the earlier shader writes, and where `indirect` (the dispatch that
-    /// follows it reads its arguments from a buffer), their indirect argument reads too. The
-    /// other commands a segment records that read or write memory, blit copies and render
+    /// reads and writes seeing the earlier shader writes, uniform reads (`Core::constant_views`)
+    /// among them, which Vulkan's shader read access leaves out, and where `indirect` (the
+    /// dispatch that follows it reads its arguments from a buffer), their indirect argument reads
+    /// too. The other commands a segment records that read or write memory, blit copies and render
     /// passes, order themselves against every command before and after them with barriers of
     /// their own, a pass's after it owed where it moves no attachment and recorded as
     /// [`Reach::Commands`] whatever reach pays it (`Building::owe_pass`), so it orders the
@@ -306,13 +307,16 @@ pub(crate) fn memory_barrier(reach: Reach) -> vk::MemoryBarrier2<'static> {
             vk::PipelineStageFlags2::COMPUTE_SHADER,
             vk::AccessFlags2::SHADER_WRITE,
             vk::PipelineStageFlags2::COMPUTE_SHADER,
-            vk::AccessFlags2::SHADER_READ | vk::AccessFlags2::SHADER_WRITE,
+            vk::AccessFlags2::SHADER_READ
+                | vk::AccessFlags2::UNIFORM_READ
+                | vk::AccessFlags2::SHADER_WRITE,
         ),
         Reach::Dispatches { indirect: true } => (
             vk::PipelineStageFlags2::COMPUTE_SHADER,
             vk::AccessFlags2::SHADER_WRITE,
             vk::PipelineStageFlags2::COMPUTE_SHADER | vk::PipelineStageFlags2::DRAW_INDIRECT,
             vk::AccessFlags2::SHADER_READ
+                | vk::AccessFlags2::UNIFORM_READ
                 | vk::AccessFlags2::SHADER_WRITE
                 | vk::AccessFlags2::INDIRECT_COMMAND_READ,
         ),

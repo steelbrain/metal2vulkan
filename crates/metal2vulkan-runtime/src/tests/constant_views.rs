@@ -58,7 +58,8 @@
 //! of it writes the table's first 4 KiB from another table, and a third folds the table again, in
 //! turn eight times, in one serial encoder and with an encoder a dispatch. Each fold reads the
 //! words the dispatch before it wrote, as Metal's serial encoders order them, with no variant made
-//! at a dispatch, and the validation layer's synchronization validation finds each read ordered.
+//! at a dispatch. It does not show that the barrier between them names the uniform read: with a
+//! barrier that did not, the validation layer reported nothing and lavapipe read the new words.
 //!
 //! With no device, the barrier between two dispatches makes the writes before it visible to uniform
 //! reads, which Vulkan's shader read access leaves out. And on the limits of a device of Vulkan's
