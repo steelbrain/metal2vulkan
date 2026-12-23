@@ -1334,6 +1334,7 @@ labels! {
     SettleOwn = "settle_own",
     SettleQuiesce = "settle_quiesce",
     SettleRefused = "settle_refused",
+    SettleRefusedAtTheEnd = "settle_refused_at_the_end",
     SettleUnmapped = "settle_unmapped",
     SettleUnmappedBusy = "settle_unmapped_busy",
     SettleUsed = "settle_used",

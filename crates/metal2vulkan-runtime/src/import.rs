@@ -1201,9 +1201,9 @@ impl Device {
     /// made has completed. The work that used the block is one; an import given back with none
     /// takes a submission of the runtime's own, which imports given back together share
     /// ([`Metrics::import_settles`](crate::Metrics::import_settles)) and which completes behind
-    /// the work already on the queue. Where the device is lost or refuses that submission, the
-    /// memory is freed at once. Each import is one `VkDeviceMemory` allocation and counts against
-    /// the device's `maxMemoryAllocationCount`.
+    /// the work already on the queue, and is made again where it fails for want of memory. Where
+    /// the device is lost, the memory is freed at once. Each import is one `VkDeviceMemory`
+    /// allocation and counts against the device's `maxMemoryAllocationCount`.
     ///
     /// Err: [`Limit::NoImport`] where the device does not import host
     /// memory; [`Limit::ImportType`] where the rule takes no type;

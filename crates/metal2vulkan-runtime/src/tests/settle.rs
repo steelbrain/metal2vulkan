@@ -8,9 +8,12 @@ mod on_device {
     use crate::device::Core;
     use crate::memory::Release;
     use crate::tests::command::on_device::{each_device, finished, within, Busy};
+    use crate::tests::devices_of_the_cfgs_kind;
     use crate::tests::import::on_device::{free, host_memory, releasing};
     use crate::tests::labels::Label;
-    use crate::{Block, Buffer, CommandBuffer, CommandQueue, Device, DeviceLoss, MemoryClass};
+    use crate::{
+        Block, Buffer, CommandBuffer, CommandQueue, Device, DeviceLoss, DeviceOptions, MemoryClass,
+    };
     use ash::vk;
     use std::alloc::Layout;
     use std::ptr::NonNull;
@@ -341,33 +344,67 @@ mod on_device {
         });
     }
 
-    /// Where the driver refuses the runtime's own submission, the import is freed and its release
-    /// runs at once, with nothing counted.
+    /// Where the runtime's own submission fails for want of memory, the import is held, and the
+    /// block-maker thread makes the submission again: the release runs once that one completed.
     #[test]
-    fn every_device_releases_an_unused_import_whose_submission_is_refused() {
+    fn every_device_settles_an_unused_import_again_after_a_submission_short_of_memory() {
         each_device(Label::SettleRefused, |name, _, device| {
             let Some(shape) = length("settle refused", name, &device) else {
                 return;
             };
-            device
-                .core()
-                .stands
-                .fail_submits
-                .store(1, Ordering::Relaxed);
+            let fails = &device.core().stands.fail_submits;
+            fails.store(3, Ordering::Relaxed);
             let (release, ran) = releasing();
             let (block, mapping) = import(name, &device, shape, release);
             drop(block);
             within("the release", || ran.load(Ordering::SeqCst));
             assert_eq!(
-                (
-                    device.core().stands.fail_submits.load(Ordering::Relaxed),
-                    settles(&device)
-                ),
-                (0, 0),
-                "{name}: the submission was tried and refused"
+                (fails.load(Ordering::Relaxed), settles(&device)),
+                (0, 1),
+                "{name}: the submissions left to fail, and those that settled the import"
             );
             free(mapping);
-            println!("settle: {name}: released at once where the submission was refused");
+            println!("settle: {name}: settled by the fourth submission, three short of memory");
+        });
+    }
+
+    /// As [`every_device_settles_an_unused_import_again_after_a_submission_short_of_memory`], for
+    /// an import left to a quiesce, on the calling thread; and at the device's drop, where every
+    /// submission fails so, the release runs all the same.
+    #[test]
+    fn every_device_ends_with_its_imports_settled_again_where_memory_was_short() {
+        each_device(Label::SettleRefusedAtTheEnd, |name, instance, device| {
+            let Some(shape) = length("settle refused at the end", name, &device) else {
+                return;
+            };
+            let (ran, mappings) = left_waiting(name, &device, shape);
+            let fails = &device.core().stands.fail_submits;
+            let before = settles(&device);
+            fails.store(3, Ordering::Relaxed);
+            assert!(device.quiesce(Duration::from_secs(30)), "{name}: a quiesce");
+            assert!(ran.load(Ordering::SeqCst), "{name}: the release ran");
+            assert_eq!(
+                (fails.load(Ordering::Relaxed), settles(&device) - before),
+                (0, 1),
+                "{name}: the submissions left to fail, and those that settled the import"
+            );
+            mappings.into_iter().for_each(free);
+            drop(device);
+
+            let (_, physical) = (devices_of_the_cfgs_kind(instance).into_iter())
+                .find(|(each, _)| each == name)
+                .unwrap_or_else(|| panic!("{name}: the device again"));
+            let device = Device::new(&physical, DeviceOptions::default())
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let (ran, mappings) = left_waiting(name, &device, shape);
+            (device.core().stands.fail_submits).store(u32::MAX, Ordering::Relaxed);
+            drop(device);
+            assert!(
+                ran.load(Ordering::SeqCst),
+                "{name}: the release had not run as the drop returned"
+            );
+            mappings.into_iter().for_each(free);
+            println!("settle: {name}: settled again at a quiesce, and given up at a drop");
         });
     }
 

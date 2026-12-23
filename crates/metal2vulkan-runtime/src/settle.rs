@@ -23,7 +23,8 @@
 //! submission of the runtime's own, of one command buffer that holds one barrier
 //! ([`Metrics::import_settles`](crate::Metrics::import_settles)), made as the block-maker thread
 //! first meets the import given back; imports given back together share it. The thread waits for
-//! neither: it looks again each millisecond (`crate::memory::run`).
+//! neither: it looks again each millisecond (`crate::memory::run`), and submits again then where
+//! the submission failed for want of memory.
 //!
 //! The same submission asks a device that has completed nothing for a while whether it is lost
 //! ([`Settle::ask`]), from the completion thread.
@@ -32,12 +33,17 @@ use ash::vk;
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, TryLockError};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use crate::command::DeviceLoss;
 use crate::counters::Metric;
 use crate::device::{lock, Core};
 use crate::error::Error;
+use crate::submit::short_of_memory;
+
+/// The submissions of the runtime's own that a wait with no deadline, the teardown's, makes where
+/// each fails for want of memory, a millisecond apart.
+const TRIES: u32 = 100;
 
 /// The makings of host memory's imports, and the submissions that settle them.
 #[derive(Default)]
@@ -133,7 +139,8 @@ impl Settle {
     /// Whether the import whose making had the number `made` is settled, or never will be: a
     /// device that is lost, or that takes no submission of the runtime's own, gives the pages back
     /// at once. Where no submission followed the making, one of the runtime's own does now, or, where
-    /// another thread is submitting, as the caller asks again. Waits for nothing.
+    /// another thread is submitting or it fails for want of memory, as the caller asks again. Waits
+    /// for nothing.
     pub(crate) fn over(&self, core: &Core, made: u64) -> bool {
         {
             let mut steps = lock(&self.steps);
@@ -154,28 +161,44 @@ impl Settle {
             Err(TryLockError::Poisoned(poisoned)) => poisoned.into_inner(),
             Err(TryLockError::WouldBlock) => return false,
         };
-        self.submit(core, *queue, Metric::ImportSettles).is_err()
+        (self.submit(core, *queue, Metric::ImportSettles)).is_err_and(|error| !short(&error))
     }
 
     /// As [`over`](Self::over), waiting on the calling thread until it is, up to `deadline`: for
-    /// the imports left as the device stops or goes. False at the deadline.
+    /// the imports left as the device stops or goes. False at the deadline; with none, true too
+    /// once [`TRIES`] submissions failed for want of memory.
     pub(crate) fn now(&self, core: &Core, made: u64, deadline: Option<Instant>) -> bool {
-        if self.over(core, made) {
-            return true;
+        let mut tries = 0;
+        loop {
+            if self.over(core, made) {
+                return true;
+            }
+            let step = match self.step(core, made) {
+                Some(step) => Ok(step),
+                None => self.submit(core, *lock(&core.queue), Metric::ImportSettles),
+            };
+            match step {
+                Ok((timeline, value)) => return core.wait_timeline(timeline, value, deadline),
+                Err(error) if !short(&error) => return true,
+                Err(_) => tries += 1,
+            }
+            match deadline {
+                Some(deadline) if Instant::now() >= deadline => return false,
+                None if tries == TRIES => return true,
+                _ => std::thread::sleep(Duration::from_millis(1)),
+            }
         }
-        let step = {
-            let steps = lock(&self.steps);
-            let own = steps.own.as_ref().map(|own| own.timeline);
-            let after = steps.pending.iter().find(|(makings, _)| *makings >= made);
-            after.and_then(|&(_, step)| match step {
-                Step::Work(value) => Some((core.done.progress, value)),
-                Step::Own(value) => own.map(|timeline| (timeline, value)),
-            })
-        };
-        let step =
-            step.or_else(|| (self.submit(core, *lock(&core.queue), Metric::ImportSettles)).ok());
-        // Refused, it has nothing to wait for.
-        step.is_none_or(|(timeline, value)| core.wait_timeline(timeline, value, deadline))
+    }
+
+    /// The step submitted that settles the making numbered `made`, as the timeline and the value
+    /// that complete with it.
+    fn step(&self, core: &Core, made: u64) -> Option<(vk::Semaphore, u64)> {
+        let steps = lock(&self.steps);
+        let after = steps.pending.iter().find(|(makings, _)| *makings >= made);
+        match after?.1 {
+            Step::Work(value) => Some((core.done.progress, value)),
+            Step::Own(value) => steps.own.as_ref().map(|own| (own.timeline, value)),
+        }
     }
 
     /// Asks a device that has completed nothing for a while whether it is lost, by the runtime's own
@@ -253,6 +276,11 @@ impl Settle {
             }
         }
     }
+}
+
+/// Whether the runtime's own submission, or what it takes, failed for want of memory.
+fn short(error: &Error) -> bool {
+    matches!(error, Error::Vulkan { result, .. } if short_of_memory(*result))
 }
 
 impl Steps {

@@ -1260,14 +1260,15 @@ in the driver. `Metrics::imports_held` counts the imports given back before any 
 completed, and `Metrics::imports_held_max` and `Metrics::imports_held_bytes_max` the most of them,
 and of their bytes, held at once. The submission completes behind the work already on the queue, so
 a `release` can wait for work committed after its block was given back; a consumer signals no event
-that such work waits for only from the `release`. Where the device is lost, or refuses that
-submission, the memory is freed and `release` runs at once. `Device::quiesce` frees what was given
-back before it, and the device's teardown the rest, so no `release` is left once the last handle's
-drop returned. The rule is the same on every device, as no Vulkan query names the drivers that need
-it: Intel's driver for Windows (101.2140, on a UHD Graphics 630) loses the device where the pages
-of an import that no completed submission followed are unmapped within some tens of microseconds
-of its making, with other work in flight or before the queue's first submission, though
-`vkFreeMemory` has returned.
+that such work waits for only from the `release`. Where that submission fails for want of memory,
+the thread makes it again at its next look; the teardown makes it a hundred times at most, a
+millisecond apart. Where the device is lost, the memory is freed and `release` runs at once.
+`Device::quiesce` frees what was given back before it, and the device's teardown the rest, so no
+`release` is left once the last handle's drop returned. The rule is the same on every device, as no
+Vulkan query names the drivers that need it: Intel's driver for Windows (101.2140, on a UHD Graphics
+630) loses the device where the pages of an import that no completed submission followed are
+unmapped within some tens of microseconds of its making, with other work in flight or before the
+queue's first submission, though `vkFreeMemory` has returned.
 
 Each live import costs every submission host time in the driver, whether that submission uses it
 or not. On Mesa's AMD driver (RADV), every imported or exportable allocation is on a device-wide
