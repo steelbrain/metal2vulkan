@@ -702,6 +702,33 @@ impl Memory {
         self.spilled
     }
 
+    /// What a block of `len` bytes with an allocation of its own, `own`, of memory type `index`
+    /// starts as: from its allocation's first byte and never mapped, its memory, buffer and address
+    /// left for the caller to name.
+    fn own(
+        core: &Core,
+        class: MemoryClass,
+        len: u64,
+        (id, allocation): (BlockId, AllocationId),
+        index: u32,
+        own: Own,
+    ) -> Memory {
+        Memory {
+            id,
+            class,
+            len,
+            allocation,
+            memory: vk::DeviceMemory::null(),
+            base: 0,
+            buffer: vk::Buffer::null(),
+            address: 0,
+            mapping: None,
+            device_local: core.device_local & (1 << index) != 0,
+            spilled: false,
+            own: Some(own),
+        }
+    }
+
     /// Whether it is memory the consumer brought: one import, or several behind one buffer.
     pub(crate) fn imported(&self) -> bool {
         match self.own {
@@ -915,27 +942,16 @@ impl Block {
 
     /// An import's block ([`import`]), whose `release` runs once its memory is freed.
     pub(crate) fn imported(memory: Memory, core: Arc<Core>, release: Option<Release>) -> Block {
-        note(&core, &memory);
-        let made = match memory.own {
-            Some(Own::Import {
-                handle: crate::ImportHandle::HostMemory,
-                ..
-            }) => core.settle.made(),
-            _ => 0,
-        };
-        Block {
-            memory,
-            core,
-            release: Mutex::new(release),
-            made,
-            _under: None,
-            _chunks: Vec::new(),
-            addressed: None,
-            unseen_writers: AtomicBool::new(false),
-            aliases: None,
-            #[cfg(unix)]
-            dma_buf: None,
+        let mut block = Block::new(memory, core);
+        if let Some(Own::Import {
+            handle: crate::ImportHandle::HostMemory,
+            ..
+        }) = memory.own
+        {
+            block.made = block.core.settle.made();
         }
+        block.release = Mutex::new(release);
+        block
     }
 
     /// This dma-buf import's block, holding `fd`, a duplicate of the dma-buf's fd
@@ -948,20 +964,9 @@ impl Block {
 
     /// A surface's buffer on the allocation `under` holds ([`surface_view`]).
     fn over(memory: Memory, core: Arc<Core>, under: Arc<Block>) -> Block {
-        note(&core, &memory);
-        Block {
-            memory,
-            core,
-            release: Mutex::new(None),
-            made: 0,
-            _under: Some(under),
-            _chunks: Vec::new(),
-            addressed: None,
-            unseen_writers: AtomicBool::new(false),
-            aliases: None,
-            #[cfg(unix)]
-            dma_buf: None,
-        }
+        let mut block = Block::new(memory, core);
+        block._under = Some(under);
+        block
     }
 }
 
@@ -1710,7 +1715,7 @@ impl Carve {
 
 impl Pool {
     /// The alignment of a buffer of the pool's usage, which Vulkan's memory requirements gave at
-    /// the device's making ([`buffer_alignment`]).
+    /// the device's making ([`floor::buffer_requirements`]).
     pub(crate) fn alignment(&self) -> u64 {
         self.alignment
     }
@@ -3661,19 +3666,6 @@ fn allocation_number(state: &mut State) -> AllocationId {
     AllocationId(id)
 }
 
-/// The alignment of a buffer of the pool's usage on `device`, the same for every such buffer.
-pub(crate) fn buffer_alignment(device: &ash::Device) -> u64 {
-    let buffer = vk::BufferCreateInfo::default()
-        .size(GRANULE)
-        .usage(floor::BUFFER_USAGE)
-        .sharing_mode(vk::SharingMode::EXCLUSIVE);
-    let of = vk::DeviceBufferMemoryRequirements::default().create_info(&buffer);
-    let mut needs = vk::MemoryRequirements2::default();
-    // SAFETY: the device is live, and the create info valid.
-    unsafe { device.get_device_buffer_memory_requirements(&of, &mut needs) };
-    needs.memory_requirements.alignment
-}
-
 /// Makes an allocation ahead of need of `class`, and has the consumer map it: the allocation, or
 /// `Err` where it was not made or not mapped, with the host charge it met where the consumer's
 /// limit refused it ([`Limit::HostMemory`]).
@@ -4750,26 +4742,44 @@ fn make_allocation(
     Ok(allocation)
 }
 
-/// The memory requirements of an import's buffer of `len` bytes for `handle`.
+/// The create info of a buffer of `len` bytes and the floor's usage whose memory another API
+/// shares, by the handle types `external` holds.
+fn external_buffer<'a>(
+    len: u64,
+    external: &'a mut vk::ExternalMemoryBufferCreateInfo<'_>,
+) -> vk::BufferCreateInfo<'a> {
+    vk::BufferCreateInfo::default()
+        .size(len)
+        .usage(floor::BUFFER_USAGE)
+        .sharing_mode(vk::SharingMode::EXCLUSIVE)
+        .push_next(external)
+}
+
+/// The memory requirements of an import's own buffer of `len` bytes for `handle`.
 pub(crate) fn import_requirements(
     core: &Core,
     len: u64,
     handle: vk::ExternalMemoryHandleTypeFlags,
 ) -> vk::MemoryRequirements {
+    external_requirements(&core.device, len, handle, vk::BufferCreateFlags::empty())
+}
+
+/// The memory requirements of a buffer of `len` bytes for `handle`, made with `flags`.
+pub(crate) fn external_requirements(
+    device: &ash::Device,
+    len: u64,
+    handle: vk::ExternalMemoryHandleTypeFlags,
+    flags: vk::BufferCreateFlags,
+) -> vk::MemoryRequirements {
     let mut external = vk::ExternalMemoryBufferCreateInfo::default().handle_types(handle);
-    let buffer = vk::BufferCreateInfo::default()
-        .size(len)
-        .usage(floor::BUFFER_USAGE)
-        .sharing_mode(vk::SharingMode::EXCLUSIVE)
-        .push_next(&mut external);
+    let buffer = external_buffer(len, &mut external).flags(flags);
     let of = vk::DeviceBufferMemoryRequirements::default().create_info(&buffer);
     let mut needs = vk::MemoryRequirements2::default();
     // SAFETY: the device is live, and the create info valid: `len` is at most its
-    // `maxBufferSize`, and its buffers import `handle` ([`crate::import`]).
-    unsafe {
-        core.device
-            .get_device_buffer_memory_requirements(&of, &mut needs)
-    };
+    // `maxBufferSize`, its buffers import `handle` ([`crate::import`]), and a sparse one is asked
+    // only of a device made with `sparseBinding`, and one for capture and replay with that feature
+    // too ([`crate::import::binds_dma_bufs`], for the same flags).
+    unsafe { device.get_device_buffer_memory_requirements(&of, &mut needs) };
     needs.memory_requirements
 }
 
@@ -4814,12 +4824,8 @@ pub(crate) unsafe fn import(
     let device = &core.device;
     let len = info.allocation_size;
     let mut external = vk::ExternalMemoryBufferCreateInfo::default().handle_types(handle);
-    let buffer = vk::BufferCreateInfo::default()
-        .size(len)
-        .usage(floor::BUFFER_USAGE)
-        .sharing_mode(vk::SharingMode::EXCLUSIVE)
-        .push_next(&mut external);
-    // SAFETY: as for `import_requirements`.
+    let buffer = external_buffer(len, &mut external);
+    // SAFETY: as for `external_requirements`.
     let buffer = unsafe { device.create_buffer(&buffer, None) }.map_err(|result| {
         ImportFailed::Before(Error::Vulkan {
             call: "vkCreateBuffer",
@@ -4836,24 +4842,10 @@ pub(crate) unsafe fn import(
             return Err(ImportFailed::Before(error));
         }
     };
-    let undo = |error: Error| {
-        // SAFETY: nothing uses the buffer or the memory.
-        unsafe {
-            device.destroy_buffer(buffer, None);
-            device.free_memory(memory, None);
-        }
-        core.counters.fall(Gauge::Blocks);
-        ImportFailed::After(error)
-    };
     // SAFETY: the memory is of a type the buffer can use, and at least its size
     // ([`crate::import`] checks both), and no other buffer is bound to it.
-    if let Err(result) = unsafe { device.bind_buffer_memory(buffer, memory, 0) } {
-        return Err(undo(Error::Vulkan {
-            call: "vkBindBufferMemory",
-            result,
-        }));
-    }
-    let (id, allocation) = core.pool.own_numbers();
+    unsafe { bind_own(core, buffer, memory) }.map_err(ImportFailed::After)?;
+    let numbers = core.pool.own_numbers();
     // SAFETY: the buffer has device-address usage and is bound.
     let address = unsafe { address_of(core, buffer) };
     let class = match own {
@@ -4868,19 +4860,38 @@ pub(crate) unsafe fn import(
             MemoryClass::Private
         }
     };
+    let index = info.memory_type_index;
     Ok(Memory {
-        id,
-        class,
-        len: block_len,
-        allocation,
         memory,
-        base: 0,
         buffer,
         address,
         mapping,
-        device_local: core.device_local & (1 << info.memory_type_index) != 0,
-        spilled: false,
-        own: Some(own),
+        ..Memory::own(core, class, block_len, numbers, index, own)
+    })
+}
+
+/// Binds `buffer` at the first byte of `memory`, its own allocation; where that fails, destroys
+/// the one and frees the other.
+///
+/// Err: [`Error::Vulkan`] where the binding fails.
+///
+/// # Safety
+///
+/// The memory is of a type `buffer` can use and at least its size, and nothing uses either yet.
+unsafe fn bind_own(core: &Core, buffer: vk::Buffer, memory: vk::DeviceMemory) -> Result<(), Error> {
+    let device = &core.device;
+    // SAFETY: the caller's.
+    unsafe { device.bind_buffer_memory(buffer, memory, 0) }.map_err(|result| {
+        // SAFETY: nothing uses the buffer or the memory.
+        unsafe {
+            device.destroy_buffer(buffer, None);
+            device.free_memory(memory, None);
+        }
+        core.counters.fall(Gauge::Blocks);
+        Error::Vulkan {
+            call: "vkBindBufferMemory",
+            result,
+        }
     })
 }
 
@@ -5010,28 +5021,21 @@ pub(crate) fn bound_block(core: &Arc<Core>, parts: SparseParts, release: Option<
         chunks,
         index,
         bound,
-        numbers: (id, allocation),
+        numbers,
     } = parts;
     let (memory, bytes) = chunks.first().copied().unwrap_or_default();
+    let own = Own::Import {
+        handle: crate::ImportHandle::DmaBuf,
+        memory_type: index,
+        bytes,
+        bound: Ok(bound),
+    };
     let memory = Memory {
-        id,
-        class: MemoryClass::Shared,
-        len,
-        allocation,
         memory,
-        base: 0,
         buffer,
         // SAFETY: the buffer has device-address usage, and it is sparse.
         address: unsafe { address_of(core, buffer) },
-        mapping: None,
-        device_local: core.device_local & (1 << index) != 0,
-        spilled: false,
-        own: Some(Own::Import {
-            handle: crate::ImportHandle::DmaBuf,
-            memory_type: index,
-            bytes,
-            bound: Ok(bound),
-        }),
+        ..Memory::own(core, MemoryClass::Shared, len, numbers, index, own)
     };
     Block::imported(memory, Arc::clone(core), release)
 }
@@ -5052,29 +5056,17 @@ pub(crate) fn sparse_block(
         chunks,
         index,
         bound,
-        numbers: (id, allocation),
+        numbers,
     } = parts;
     // SAFETY: the buffer has device-address usage, and it is sparse. Its addresses run over its
     // whole size (`VUID-VkDeviceAddress-size-11364`), across its chunks.
     let address = unsafe { address_of(core, buffer) };
-    let device_local = core.device_local & (1 << index) != 0;
-    let memory =
-        |memory: vk::DeviceMemory, len: u64, buffer: vk::Buffer, address: u64, own: Own| Memory {
-            id,
-            class: MemoryClass::Shared,
-            len,
-            allocation,
+    let own = |len, own| Memory::own(core, MemoryClass::Shared, len, numbers, index, own);
+    let chunk = |(memory, len): (vk::DeviceMemory, u64), release: Option<Release>| {
+        let held = Memory {
             memory,
-            base: 0,
-            buffer,
-            address,
-            mapping: None,
-            device_local,
-            spilled: false,
-            own: Some(own),
+            ..own(len, Own::Chunk)
         };
-    let chunk = |(memory_of, chunk_len): (vk::DeviceMemory, u64), release: Option<Release>| {
-        let held = memory(memory_of, chunk_len, vk::Buffer::null(), 0, Own::Chunk);
         Block::imported(held, Arc::clone(core), release)
     };
     let bytes = chunks.iter().map(|&(_, bytes)| bytes).sum();
@@ -5085,22 +5077,14 @@ pub(crate) fn sparse_block(
             .collect(),
         None => Vec::new(),
     };
-    let own = Own::Sparse { bytes, bound };
-    let memory = memory(vk::DeviceMemory::null(), len, buffer, address, own);
-    note(core, &memory);
-    Block {
-        memory,
-        core: Arc::clone(core),
-        release: Mutex::new(None),
-        made: 0,
-        _under: None,
-        _chunks: chunks,
-        addressed: None,
-        unseen_writers: AtomicBool::new(false),
-        aliases: None,
-        #[cfg(unix)]
-        dma_buf: None,
-    }
+    let memory = Memory {
+        buffer,
+        address,
+        ..own(len, Own::Sparse { bytes, bound })
+    };
+    let mut block = Block::new(memory, Arc::clone(core));
+    block._chunks = chunks;
+    block
 }
 
 /// The allocate flags of every allocation of a payload that another allocation of the device may
@@ -5141,11 +5125,7 @@ pub(crate) unsafe fn export(
     let handle_type = handle.vk();
     let len = round(len, GRANULE, core.max_block_len)?;
     let mut external = vk::ExternalMemoryBufferCreateInfo::default().handle_types(handle_type);
-    let info = vk::BufferCreateInfo::default()
-        .size(len)
-        .usage(floor::BUFFER_USAGE)
-        .sharing_mode(vk::SharingMode::EXCLUSIVE)
-        .push_next(&mut external);
+    let info = external_buffer(len, &mut external);
     // SAFETY: `len` is at most `maxBufferSize` (`round`), and the buffers export `handle` (the
     // caller's).
     let buffer =
@@ -5186,43 +5166,19 @@ pub(crate) unsafe fn export(
         };
     let nanos = crate::host_time() - started;
     (core.counters).timed(Part::ExportAllocation, needs.size, nanos, true);
-    let undo = |error: Error| {
-        // SAFETY: nothing uses the buffer or the memory.
-        unsafe {
-            device.destroy_buffer(buffer, None);
-            device.free_memory(memory, None);
-        }
-        core.counters.fall(Gauge::Blocks);
-        error
-    };
     // SAFETY: the memory is the buffer's dedicated allocation, of its size and a type it lists.
-    if let Err(result) = unsafe { device.bind_buffer_memory(buffer, memory, 0) } {
-        return Err(undo(Error::Vulkan {
-            call: "vkBindBufferMemory",
-            result,
-        }));
-    }
-    let (id, allocation) = core.pool.own_numbers();
-    let address = vk::BufferDeviceAddressInfo::default().buffer(buffer);
+    unsafe { bind_own(core, buffer, memory) }?;
+    let numbers = core.pool.own_numbers();
     // SAFETY: the buffer has device-address usage and is bound.
-    let address = unsafe { device.get_buffer_device_address(&address) };
+    let address = unsafe { address_of(core, buffer) };
     core.counters.exported(needs.size);
+    let bytes = needs.size;
+    let own = Own::Export { handle, bytes };
     let memory = Memory {
-        id,
-        class: MemoryClass::Private,
-        len,
-        allocation,
         memory,
-        base: 0,
         buffer,
         address,
-        mapping: None,
-        device_local: core.device_local & (1 << index) != 0,
-        spilled: false,
-        own: Some(Own::Export {
-            handle,
-            bytes: needs.size,
-        }),
+        ..Memory::own(core, MemoryClass::Private, len, numbers, index, own)
     };
     Ok((memory, needs.size))
 }
@@ -5272,21 +5228,12 @@ pub(crate) unsafe fn export_surface(
     let memory = unsafe { allocate(device, &core.counters, core.max_allocations, &info, None) }?;
     let nanos = crate::host_time() - started;
     (core.counters).timed(Part::SurfaceAllocation, len, nanos, true);
-    let (id, allocation) = core.pool.own_numbers();
+    let numbers = core.pool.own_numbers();
     core.counters.exported(len);
+    let own = Own::Export { handle, bytes: len };
     Ok(Memory {
-        id,
-        class: MemoryClass::Private,
-        len,
-        allocation,
         memory,
-        base: 0,
-        buffer: vk::Buffer::null(),
-        address: 0,
-        mapping: None,
-        device_local: core.device_local & (1 << index) != 0,
-        spilled: false,
-        own: Some(Own::Export { handle, bytes: len }),
+        ..Memory::own(core, MemoryClass::Private, len, numbers, index, own)
     })
 }
 
@@ -5313,11 +5260,7 @@ pub(crate) unsafe fn surface_view(
     let device = &core.device;
     let len = under.memory.len;
     let mut external = vk::ExternalMemoryBufferCreateInfo::default().handle_types(handle.vk());
-    let info = vk::BufferCreateInfo::default()
-        .size(len)
-        .usage(floor::BUFFER_USAGE)
-        .sharing_mode(vk::SharingMode::EXCLUSIVE)
-        .push_next(&mut external);
+    let info = external_buffer(len, &mut external);
     // SAFETY: `len` is the allocation's, at most `maxBufferSize` (`export_surface` rounds it), and
     // the device's buffers export `handle` (`crate::Device::new_exported_surface` checked it).
     let buffer =
@@ -5354,27 +5297,19 @@ pub(crate) unsafe fn surface_view(
             result,
         });
     }
-    let (id, allocation) = core.pool.own_numbers();
-    let address = vk::BufferDeviceAddressInfo::default().buffer(buffer);
+    let numbers = core.pool.own_numbers();
     // SAFETY: the buffer has device-address usage and is bound.
-    let address = unsafe { device.get_buffer_device_address(&address) };
+    let address = unsafe { address_of(core, buffer) };
     core.counters.rise(Gauge::SurfaceBuffers);
+    let own = Own::Surface {
+        import: false,
+        family: handle.family(),
+    };
     let memory = Memory {
-        id,
-        class: MemoryClass::Private,
-        len,
-        allocation,
         memory: under.memory.memory,
-        base: 0,
         buffer,
         address,
-        mapping: None,
-        device_local: under.memory.device_local,
-        spilled: false,
-        own: Some(Own::Surface {
-            import: false,
-            family: handle.family(),
-        }),
+        ..Memory::own(core, MemoryClass::Private, len, numbers, index, own)
     };
     Ok(Block::over(memory, Arc::clone(core), Arc::clone(under)))
 }

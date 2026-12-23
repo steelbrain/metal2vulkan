@@ -1345,7 +1345,8 @@ impl Device {
         let lazily_allocated = crate::texture::lazily_allocated_memory_types(&capabilities.memory);
 
         let work = Work::new();
-        let alignment = memory::buffer_alignment(&device);
+        // SAFETY: the device was created with the floor's features.
+        let alignment = unsafe { floor::buffer_requirements(&device) }.alignment;
         let pool = Pool::new(
             options.block_mappings,
             counters.clone(),

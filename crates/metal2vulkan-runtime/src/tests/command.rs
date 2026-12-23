@@ -244,7 +244,7 @@ fn draws_push_only_words_between_the_first_and_last_change() {
 pub(crate) mod on_device {
     use crate::buffer::BufferObject;
     use crate::device::{lock, Core};
-    use crate::floor::{buffer_memory_bits, choose, BelowFloor};
+    use crate::floor::{buffer_requirements, choose, BelowFloor};
     use crate::memory::{AheadHold, IdleClockHold};
     use crate::submit::{GROUP_RUN, IN_FLIGHT, UNSEEN_JOINS};
     use crate::tests::devices_of_the_cfgs_kind;
@@ -631,7 +631,7 @@ pub(crate) mod on_device {
             let device = Device::new(physical, DeviceOptions::default())
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             // SAFETY: the device is live, made with the floor's features.
-            let usable = unsafe { buffer_memory_bits(device.raw().device) };
+            let usable = unsafe { buffer_requirements(device.raw().device) }.memory_type_bits;
             drop(device);
             // SAFETY: `physical` is one of the instance's.
             let mut memory =

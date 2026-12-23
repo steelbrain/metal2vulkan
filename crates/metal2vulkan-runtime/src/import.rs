@@ -372,7 +372,7 @@ impl Sparse {
         // SAFETY: `sysconf` reads a constant of the host.
         let page = u64::try_from(unsafe { libc::sysconf(libc::_SC_PAGESIZE) }).ok()?;
         let handle = ImportHandle::DmaBufs.vk();
-        let of = |flags| requirements(device, crate::memory::GRANULE, handle, flags);
+        let of = |flags| memory::external_requirements(device, memory::GRANULE, handle, flags);
         let plain = of(vk::BufferCreateFlags::empty());
         let sparse = of(sparse_flags(replays));
         Some(Sparse {
@@ -434,7 +434,7 @@ impl Sparse {
     /// the sparse address space they name taken for it. Err: [`Limit::SparseAddressSpace`].
     fn reserve(&self, device: &ash::Device, len: u64) -> Result<Reserved<'_>, Limit> {
         let handle = ImportHandle::DmaBufs.vk();
-        let needs = requirements(device, len, handle, sparse_flags(self.replays));
+        let needs = memory::external_requirements(device, len, handle, sparse_flags(self.replays));
         let len = needs.size;
         (self.live)
             .try_update(Relaxed, Relaxed, |live| {
@@ -668,30 +668,6 @@ pub(crate) fn granule(
     let granule = (alignment.checked_next_multiple_of(page))
         .filter(|granule| granule.is_multiple_of(alignment))?;
     (plain.memory_type_bits & coherent & !sparse.memory_type_bits == 0).then_some(granule)
-}
-
-/// The memory requirements of a buffer of `len` bytes, the floor's usage and `flags` for `handle`.
-#[cfg(unix)]
-fn requirements(
-    device: &ash::Device,
-    len: u64,
-    handle: vk::ExternalMemoryHandleTypeFlags,
-    flags: vk::BufferCreateFlags,
-) -> vk::MemoryRequirements {
-    let mut external = vk::ExternalMemoryBufferCreateInfo::default().handle_types(handle);
-    let buffer = vk::BufferCreateInfo::default()
-        .flags(flags)
-        .size(len)
-        .usage(floor::BUFFER_USAGE)
-        .sharing_mode(vk::SharingMode::EXCLUSIVE)
-        .push_next(&mut external);
-    let of = vk::DeviceBufferMemoryRequirements::default().create_info(&buffer);
-    let mut needs = vk::MemoryRequirements2::default();
-    // SAFETY: the device is live and the create info valid: its buffers import `handle`, and a
-    // sparse one is asked only of a device made with `sparseBinding`, and one for capture and
-    // replay with that feature too ([`binds_dma_bufs`], for the same flags).
-    unsafe { device.get_device_buffer_memory_requirements(&of, &mut needs) };
-    needs.memory_requirements
 }
 
 /// The flags both rules ask of an import's memory type.

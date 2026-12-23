@@ -2344,18 +2344,19 @@ pub(crate) unsafe fn memory_types(
     capabilities: &Capabilities,
 ) -> Result<MemoryTypes, BelowFloor> {
     // SAFETY: the caller's contract.
-    let usable = unsafe { buffer_memory_bits(device) };
+    let usable = unsafe { buffer_requirements(device) }.memory_type_bits;
     choose(&capabilities.memory, usable).map_err(|missing| BelowFloor { missing })
 }
 
-/// The memory types a buffer of [`BUFFER_USAGE`] can use on `device`, as its `memoryTypeBits`.
+/// What Vulkan asks of the memory of a buffer of [`BUFFER_USAGE`] on `device`, its memory types and
+/// alignment the same for every such buffer, asked of one of a granule.
 ///
 /// # Safety
 ///
 /// `device` was created with the floor's features.
-pub(crate) unsafe fn buffer_memory_bits(device: &ash::Device) -> u32 {
+pub(crate) unsafe fn buffer_requirements(device: &ash::Device) -> vk::MemoryRequirements {
     let buffer = vk::BufferCreateInfo::default()
-        .size(65_536)
+        .size(crate::memory::GRANULE)
         .usage(BUFFER_USAGE)
         .sharing_mode(vk::SharingMode::EXCLUSIVE);
     let question = vk::DeviceBufferMemoryRequirements::default().create_info(&buffer);
@@ -2363,7 +2364,7 @@ pub(crate) unsafe fn buffer_memory_bits(device: &ash::Device) -> u32 {
     // SAFETY: the caller's contract; `BUFFER_USAGE`'s device addresses need
     // `bufferDeviceAddress`, which the floor requires.
     unsafe { device.get_device_buffer_memory_requirements(&question, &mut answer) };
-    answer.memory_requirements.memory_type_bits
+    answer.memory_requirements
 }
 
 /// For each of [`MemoryTypes`], the first memory type with its flags whose bit is set in `usable`,
