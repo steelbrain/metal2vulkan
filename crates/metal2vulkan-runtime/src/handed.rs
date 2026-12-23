@@ -210,17 +210,29 @@ fn block_barrier(
         .buffer(buffer)
         .offset(0)
         .size(vk::WHOLE_SIZE);
-    let all = vk::PipelineStageFlags2::ALL_COMMANDS;
+    let (stage, access) = masks(acquire);
     match acquire {
         true => (barrier.src_queue_family_index(other))
             .dst_queue_family_index(family)
-            .dst_stage_mask(all)
-            .dst_access_mask(vk::AccessFlags2::MEMORY_READ | vk::AccessFlags2::MEMORY_WRITE),
+            .dst_stage_mask(stage)
+            .dst_access_mask(access),
         false => (barrier.src_queue_family_index(family))
             .dst_queue_family_index(other)
-            .src_stage_mask(all)
-            .src_access_mask(vk::AccessFlags2::MEMORY_WRITE),
+            .src_stage_mask(stage)
+            .src_access_mask(access),
     }
+}
+
+/// The runtime's own half of a hand-over's barrier, a block's or an image's: an acquire is made
+/// visible to every later command, and a release follows every earlier command's writes. The other
+/// half is the other API's, which Vulkan ignores.
+pub(crate) fn masks(acquire: bool) -> (vk::PipelineStageFlags2, vk::AccessFlags2) {
+    let write = vk::AccessFlags2::MEMORY_WRITE;
+    let access = match acquire {
+        true => write | vk::AccessFlags2::MEMORY_READ,
+        false => write,
+    };
+    (vk::PipelineStageFlags2::ALL_COMMANDS, access)
 }
 
 /// The moves of `handed`'s images that their making still owes, out of the undefined layout they

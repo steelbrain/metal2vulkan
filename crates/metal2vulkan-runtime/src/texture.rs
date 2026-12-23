@@ -1788,10 +1788,7 @@ impl Image {
     /// moved to the general layout and released at its making ([`making_move`](Self::making_move)), so its
     /// every acquire follows a release of its own. Recorded on the submit thread.
     pub(crate) fn handed(&self, family: u32, acquire: bool) -> vk::ImageMemoryBarrier2<'static> {
-        let (all, access) = (
-            vk::PipelineStageFlags2::ALL_COMMANDS,
-            vk::AccessFlags2::MEMORY_READ | vk::AccessFlags2::MEMORY_WRITE,
-        );
+        let (stage, access) = crate::handed::masks(acquire);
         let other = match self._under {
             Some(Under::Surface { family, .. }) => family,
             _ => vk::QUEUE_FAMILY_EXTERNAL,
@@ -1804,12 +1801,12 @@ impl Image {
         match acquire {
             true => (barrier.src_queue_family_index(other))
                 .dst_queue_family_index(family)
-                .dst_stage_mask(all)
+                .dst_stage_mask(stage)
                 .dst_access_mask(access),
             false => (barrier.src_queue_family_index(family))
                 .dst_queue_family_index(other)
-                .src_stage_mask(all)
-                .src_access_mask(vk::AccessFlags2::MEMORY_WRITE),
+                .src_stage_mask(stage)
+                .src_access_mask(access),
         }
     }
 
