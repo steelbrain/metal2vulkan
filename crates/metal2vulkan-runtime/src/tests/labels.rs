@@ -1048,6 +1048,7 @@ labels! {
     PassCountsRepeatedSets = "pass_counts_repeated_sets",
     PassCut = "pass_cut",
     PassCutBytes = "pass_cut_bytes",
+    PassCutBytesOfTwo = "pass_cut_bytes_of_two",
     PassCutFences = "pass_cut_fences",
     PassCutInstructions = "pass_cut_instructions",
     PassCutManaged = "pass_cut_managed",

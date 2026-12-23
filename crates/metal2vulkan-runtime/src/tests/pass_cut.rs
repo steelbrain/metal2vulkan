@@ -25,7 +25,7 @@
 //! - Inline bytes bound before a cut, in a chunk of the ring and in a block of their own, are read
 //!   after the first command buffer completed and dropped and every chunk of the ring was written
 //!   again, and also where the first command buffer drops uncommitted; 200 cuts leave the ring no
-//!   larger than 100 did.
+//!   larger than 100 did. So are those of two passes that go on in one command buffer.
 //! - A Managed buffer bound before a cut and not again has its named range taken by each piece's
 //!   commit.
 //! - `reads_unbound` and `writes_unbound` answer for each command buffer's own draws, and
@@ -790,6 +790,70 @@ mod on_device {
                     "{name}: the update, once the last piece completed"
                 );
             });
+        });
+    }
+
+    /// Two passes of command buffers of their own go on in one third, one after the other, each
+    /// drawing there with inline bytes bound before its cut. The two first ones run and drop, and
+    /// every chunk of the ring is written again, before the third commits. 100 more of them leave
+    /// the ring no larger than 100 did.
+    #[test]
+    fn every_device_reads_the_inline_bytes_of_two_passes_that_go_on_in_one_buffer() {
+        let Some(library) = examples() else {
+            return;
+        };
+        let d = descriptor(&library, "colored_fragment", PixelFormat::RGBA8Unorm);
+        each_device(Label::PassCutBytesOfTwo, |name, _, device| {
+            let state = state(name, &device, &d);
+            let color = [(); 3].map(|()| {
+                target(
+                    &device,
+                    PixelFormat::RGBA8Unorm,
+                    TextureUsage::RENDER_TARGET,
+                )
+            });
+            let whole = floats(&[-1.0, -1.0, 3.0, -1.0, -1.0, 3.0]);
+            let queue = device.new_command_queue(4).expect("a queue");
+            let two = |rewrites: bool| {
+                let third = queue.command_buffer().expect("a command buffer");
+                for (at, to) in [BLUE, GREEN].into_iter().enumerate() {
+                    let first = queue.command_buffer().expect("a command buffer");
+                    let mut encoder =
+                        ok(name, first.render_command_encoder(&pass(&color[at], None)));
+                    ok(name, encoder.set_render_pipeline_state(&state));
+                    ok(name, encoder.set_vertex_bytes(&whole, 0));
+                    ok(
+                        name,
+                        encoder.set_vertex_bytes(&floats(&[to; 3].concat()), 1),
+                    );
+                    assert_eq!(ok(name, encoder.continue_in(&third)), PassCut::Cut);
+                    ok(name, encoder.draw_primitives(TRIANGLE, 0, 3, 1, 0));
+                    encoder.end_encoding();
+                    run(name, &first);
+                }
+                if rewrites {
+                    write_the_ring(name, &device, &color[2]);
+                }
+                run(name, &third);
+            };
+            two(true);
+            for (at, to) in [BLUE, GREEN].into_iter().enumerate() {
+                assert_eq!(
+                    read(&color[at], 4),
+                    texels(|_, _| to),
+                    "{name}: the pass {at} that went on"
+                );
+            }
+            let mut held = 0;
+            for turn in 0..200 {
+                two(false);
+                let blocks = device.counters().gauges().ring_blocks;
+                match turn {
+                    100 => held = blocks,
+                    199 => assert!(blocks <= held, "{name}: {held} ring blocks, then {blocks}"),
+                    _ => {}
+                }
+            }
         });
     }
 

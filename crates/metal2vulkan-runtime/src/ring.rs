@@ -765,8 +765,12 @@ pub(crate) struct Writes {
     /// Bytes used of the last chunk.
     used: u64,
     /// The blocks of the writes longer than a chunk, each given back to the block-maker thread
-    /// to free once the command buffer retired or never ran, and what it shares with another.
+    /// to free once the command buffer retired or never ran, and what it shares with others past
+    /// the first (`shared`).
     own: Vec<Own>,
+    /// What it shares with one other ([`Writes::share`]): a pass cut in two shares once in each of
+    /// its command buffers, which make no list for it.
+    shared: Option<Arc<Writes>>,
 }
 
 /// What a command buffer's part of the ring holds beside its own chunks.
@@ -938,7 +942,7 @@ impl Writes {
         if !self.chunks.is_empty() {
             core.ring.give_back(core, self.chunks);
         }
-        for own in self.own {
+        for own in (self.shared.map(Own::Shared).into_iter()).chain(self.own) {
             match own {
                 // SAFETY: the command buffer that wrote the block retired or never ran, and so
                 // did one that shares its writes, so no pending work reads it, and the block's
@@ -958,7 +962,15 @@ impl Writes {
     /// new chunk.
     pub(crate) fn share(&mut self, next: &mut Writes) {
         let shared = Arc::new(std::mem::take(self));
-        next.own.push(Own::Shared(Arc::clone(&shared)));
-        self.own.push(Own::Shared(shared));
+        next.hold(Arc::clone(&shared));
+        self.hold(shared);
+    }
+
+    /// Holds `shared` until its command buffer retired or dropped.
+    fn hold(&mut self, shared: Arc<Writes>) {
+        match self.shared {
+            None => self.shared = Some(shared),
+            Some(_) => self.own.push(Own::Shared(shared)),
+        }
     }
 }
