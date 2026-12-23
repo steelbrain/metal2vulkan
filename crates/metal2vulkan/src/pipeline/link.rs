@@ -1079,98 +1079,36 @@ fn limit_error(limit: VkLimit, required: u64, available: u64) -> Error {
     .into()
 }
 
-const SAMPLERS: usize = 0;
-const UNIFORM: usize = 1;
-const STORAGE: usize = 2;
-const SAMPLED: usize = 3;
-const IMAGES: usize = 4;
-
-/// The descriptors of `bindings` per kind (samplers, uniform buffers, storage buffers, sampled
-/// images, storage images), counted as Vulkan counts them: uniform texel buffers as sampled images,
-/// storage texel buffers as storage images.
-fn kind_counts<'a>(
-    bindings: impl Iterator<Item = &'a DescriptorBinding>,
-) -> Result<[u64; 5], Error> {
-    let mut n = [0u64; 5];
-    for b in bindings {
-        let c = u64::from(b.count);
-        let kinds: &[usize] = match b.ty {
-            vk::DescriptorType::SAMPLER => &[SAMPLERS],
-            vk::DescriptorType::SAMPLED_IMAGE | vk::DescriptorType::UNIFORM_TEXEL_BUFFER => {
-                &[SAMPLED]
-            }
-            vk::DescriptorType::STORAGE_IMAGE | vk::DescriptorType::STORAGE_TEXEL_BUFFER => {
-                &[IMAGES]
-            }
-            vk::DescriptorType::UNIFORM_BUFFER | vk::DescriptorType::UNIFORM_BUFFER_DYNAMIC => {
-                &[UNIFORM]
-            }
-            vk::DescriptorType::STORAGE_BUFFER | vk::DescriptorType::STORAGE_BUFFER_DYNAMIC => {
-                &[STORAGE]
-            }
-            // Counted by their own limits ([`check_set_limits`]), none of these.
-            vk::DescriptorType::ACCELERATION_STRUCTURE_KHR => &[],
-            other => {
-                return Err(crate::error::invariant(format!(
-                    "descriptor type {other:?} outside the link contract"
-                )))
-            }
-        };
-        for k in kinds {
-            n[*k] = n[*k].saturating_add(c);
-        }
-    }
-    Ok(n)
-}
-
-/// The `maxDescriptorSet*` sums of one set ([`kind_counts`], and the acceleration structures).
+/// The `maxDescriptorSet*` sums of set 0, whose bindings are the buffers and acceleration
+/// structures bound at buffer slots: every texture and sampler is in set 1's arrays.
 fn check_set_limits(bindings: &[DescriptorBinding], p: &DeviceProfile) -> Result<(), Error> {
     let l = &p.fields().limits;
-    let n = kind_counts(bindings.iter())?;
-    let accel: u64 = bindings
-        .iter()
-        .filter(|b| b.ty == vk::DescriptorType::ACCELERATION_STRUCTURE_KHR)
-        .map(|b| u64::from(b.count))
-        .sum();
-    let checks = [
+    for (limit, ty, max) in [
         (
             VkLimit::MaxDescriptorSetAccelerationStructures,
-            accel,
+            vk::DescriptorType::ACCELERATION_STRUCTURE_KHR,
             l.max_descriptor_set_acceleration_structures,
         ),
         (
-            VkLimit::MaxDescriptorSetSamplers,
-            n[SAMPLERS],
-            l.max_descriptor_set_samplers,
-        ),
-        (
             VkLimit::MaxDescriptorSetUniformBuffers,
-            n[UNIFORM],
+            vk::DescriptorType::UNIFORM_BUFFER,
             l.max_descriptor_set_uniform_buffers,
         ),
         (
             VkLimit::MaxDescriptorSetStorageBuffers,
-            n[STORAGE],
+            vk::DescriptorType::STORAGE_BUFFER,
             l.max_descriptor_set_storage_buffers,
         ),
-        (
-            VkLimit::MaxDescriptorSetSampledImages,
-            n[SAMPLED],
-            l.max_descriptor_set_sampled_images,
-        ),
-        (
-            VkLimit::MaxDescriptorSetStorageImages,
-            n[IMAGES],
-            l.max_descriptor_set_storage_images,
-        ),
-    ];
-    match checks
-        .into_iter()
-        .find(|(_, need, max)| *need > u64::from(*max))
-    {
-        Some((limit, need, max)) => Err(limit_error(limit, need, u64::from(max))),
-        None => Ok(()),
+    ] {
+        let need: u64 = (bindings.iter())
+            .filter(|b| b.ty == ty)
+            .map(|b| u64::from(b.count))
+            .sum();
+        if need > u64::from(max) {
+            return Err(limit_error(limit, need, u64::from(max)));
+        }
     }
+    Ok(())
 }
 
 /// Number every specialization key densely over the pipeline and give each stage its layout.
