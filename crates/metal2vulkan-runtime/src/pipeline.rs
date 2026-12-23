@@ -61,11 +61,11 @@ use crate::counters::{FirstUse, Gauge, Metric, Origin, TranslatorCall, VariantMa
 use crate::device::{lock, Core};
 use crate::encoder::{
     decide, imageblock_checked, size_checked, threadgroup_memory, Dispatch, Lengths, Module, Sizes,
-    BUFFER_SLOTS, TEXTURE_SLOTS,
+    BUFFER_SLOTS,
 };
 use crate::error::{Error, Gap, IndirectCommandsKind, KernelInputKind, Refusal};
 use crate::hazard::Access;
-use crate::kernel_map::{Aliases, Chroma, KernelKey, Memo};
+use crate::kernel_map::{bound_slots, under_bindings, Aliases, Chroma, KernelKey, Memo};
 use crate::reaper::{Free, Job};
 use crate::ring::CHUNK;
 use crate::sampler::{canonical, constexpr_notes, hold_constexpr, release_constexpr};
@@ -88,7 +88,6 @@ use metal2vulkan::pipeline::{
     INPUT_ATTACHMENT_SET, IN_PLACE_COLORS, SECOND_PLANE_SET,
 };
 use metal2vulkan::Budget;
-use std::collections::BTreeSet;
 use std::ffi::CString;
 use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock, PoisonError};
@@ -1397,20 +1396,6 @@ impl crate::Device {
     }
 }
 
-/// The texture slots of `stage` that `mask` names, bit `i` slot `i`: those a content lowers for
-/// a 4:2:2 texture (`LoweringInputs::chroma_pairs`), one held in two planes
-/// (`LoweringInputs::two_plane_slots`) or one of `BGR10_XR_sRGB` (`LoweringInputs::xr_srgb_slots`).
-pub(crate) fn chroma_slots(stage: Stage, mask: u128) -> BTreeSet<SlotRef> {
-    (0..TEXTURE_SLOTS)
-        .filter(|&index| mask >> index & 1 == 1)
-        .map(|index| SlotRef {
-            stage,
-            class: SlotClass::Texture,
-            index,
-        })
-        .collect()
-}
-
 impl Compiled {
     /// The translation of `descriptor`, every variant lowered, with the `VkPipeline`s whose key
     /// the descriptor holds; a function kernel's under its texture slots of `aliases`' first
@@ -1435,44 +1420,15 @@ impl Compiled {
             StageSource::Function(function) => {
                 let entries = &core.entries;
                 let mut inputs = descriptor.lowering_inputs();
-                inputs
-                    .storage_images
-                    .extend(aliases.choices(0, Stage::Kernel));
-                inputs
-                    .extended_range
-                    .extend(aliases.codes(0, Stage::Kernel));
-                inputs.word_bound_buffers = (0..BUFFER_SLOTS)
-                    .filter(|&index| words >> index & 1 == 1)
-                    .map(|index| SlotRef {
-                        stage: Stage::Kernel,
-                        class: SlotClass::Buffer,
-                        index,
-                    })
-                    .collect();
-                inputs.chroma_pairs = chroma_slots(Stage::Kernel, chroma.pairs(0));
-                inputs.chroma_handles = chroma.kinds.pairs();
-                inputs.two_plane_slots = chroma_slots(Stage::Kernel, chroma.second_planes(0));
-                inputs.two_plane_handles = chroma.kinds.planes();
-                inputs.xr_srgb_slots = chroma_slots(Stage::Kernel, chroma.srgb(0));
-                inputs.xr_srgb_state = chroma.kinds.state(0);
-                inputs.xr_srgb_handles = chroma.kinds.srgb();
-                inputs.padded_handles = chroma.kinds.padded();
-                inputs.no_extended_slots = !chroma.kinds.maps();
-                inputs.no_extended_handles = !chroma.kinds.maps();
+                under_bindings(&mut inputs, Stage::Kernel, words as u32, aliases, chroma);
                 inputs.texture_rows = rows;
                 // Constant-space slots through uniform buffers where the device binds them so,
                 // which this state can lower again as storage buffers for a dispatch that needs
                 // it (`LoweringInputs::uniform_constant_buffers`); the slots no uniform range
                 // holds, in the high half (`LoweringInputs::storage_constant_buffers`).
                 inputs.uniform_constant_buffers = core.constant_views;
-                inputs.storage_constant_buffers = (0..BUFFER_SLOTS)
-                    .filter(|&index| words >> (32 + index) & 1 == 1)
-                    .map(|index| SlotRef {
-                        stage: Stage::Kernel,
-                        class: SlotClass::Buffer,
-                        index,
-                    })
-                    .collect();
+                inputs.storage_constant_buffers =
+                    bound_slots(Stage::Kernel, SlotClass::Buffer, words >> 32);
                 let plain = translating(&core, TranslatorCall::Kernel, |budget| {
                     translator.kernel_inputs_read(function, &inputs, budget, entries)
                 })

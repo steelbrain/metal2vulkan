@@ -113,7 +113,7 @@ use crate::error::{
     DrawInputCause, Error, Gap, Refusal, RenderPipelineKind, StageGap, WorkGroupLimit,
 };
 use crate::hazard::Access;
-use crate::kernel_map::{Aliases, Chroma, KernelKey, Kinds, Memo};
+use crate::kernel_map::{under_bindings, Aliases, Chroma, KernelKey, Memo};
 use crate::pass::Pass;
 use crate::pipeline::{
     access, created_through_cache, extended_slot, loaded, lower, made_through_cache,
@@ -2671,56 +2671,13 @@ pub(crate) fn lowered_content(
     })
     .map_err(Error::translation)?;
     let (arrays, words, chroma) = (*arrays, *words, *chroma);
-    let word_bound = |stage, first: u32| {
-        (0..BUFFER_SLOTS)
-            .filter(|&index| words >> (first + index) & 1 == 1)
-            .map(|index| SlotRef {
-                stage,
-                class: SlotClass::Buffer,
-                index,
-            })
-            .collect()
-    };
     if let Some(inputs) = stages.vertex.as_mut() {
-        inputs.word_bound_buffers = word_bound(Stage::Vertex, 0);
-        inputs
-            .storage_images
-            .extend(aliases.choices(0, Stage::Vertex));
-        inputs
-            .extended_range
-            .extend(aliases.codes(0, Stage::Vertex));
-        inputs.chroma_pairs = crate::pipeline::chroma_slots(Stage::Vertex, chroma.pairs(0));
-        inputs.chroma_handles = chroma.kinds.pairs();
-        inputs.two_plane_slots =
-            crate::pipeline::chroma_slots(Stage::Vertex, chroma.second_planes(0));
-        inputs.two_plane_handles = chroma.kinds.planes();
-        inputs.xr_srgb_slots = crate::pipeline::chroma_slots(Stage::Vertex, chroma.srgb(0));
-        inputs.xr_srgb_state = chroma.kinds.state(0);
-        inputs.xr_srgb_handles = chroma.kinds.srgb();
-        inputs.padded_handles = chroma.kinds.padded();
-        inputs.no_extended_slots = !chroma.kinds.maps();
-        inputs.no_extended_handles = !chroma.kinds.maps();
+        under_bindings(inputs, Stage::Vertex, words as u32, aliases, chroma);
     }
     if let Some(inputs) = stages.fragment.as_mut() {
         inputs.arrayed_fetches = (0..8).filter(|&color| arrays >> color & 1 == 1).collect();
-        inputs.word_bound_buffers = word_bound(Stage::Fragment, 32);
-        inputs
-            .storage_images
-            .extend(aliases.choices(1, Stage::Fragment));
-        inputs
-            .extended_range
-            .extend(aliases.codes(1, Stage::Fragment));
-        inputs.chroma_pairs = crate::pipeline::chroma_slots(Stage::Fragment, chroma.pairs(1));
-        inputs.chroma_handles = chroma.kinds.pairs();
-        inputs.two_plane_slots =
-            crate::pipeline::chroma_slots(Stage::Fragment, chroma.second_planes(1));
-        inputs.two_plane_handles = chroma.kinds.planes();
-        inputs.xr_srgb_slots = crate::pipeline::chroma_slots(Stage::Fragment, chroma.srgb(1));
-        inputs.xr_srgb_state = chroma.kinds.state(1);
-        inputs.xr_srgb_handles = chroma.kinds.srgb();
-        inputs.padded_handles = chroma.kinds.padded();
-        inputs.no_extended_slots = !chroma.kinds.maps();
-        inputs.no_extended_handles = !chroma.kinds.maps();
+        let words = (words >> 32) as u32;
+        under_bindings(inputs, Stage::Fragment, words, aliases, chroma);
     }
     let lowered = lower_stages(core, descriptor, stages, entries);
     core.note_entries();

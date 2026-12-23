@@ -18,10 +18,10 @@ use metal2vulkan::metal::format::ExtendedRange;
 use metal2vulkan::metal::resource_word::TextureWord;
 use metal2vulkan::metal::sampler::SamplerWord;
 use metal2vulkan::pipeline::{
-    SlotClass, SlotRef, Stage, StorageImageChoice, StorageImageClass, XrSrgbSamplers, XrSrgbState,
+    LoweringInputs, SlotClass, SlotRef, Stage, StorageImageChoice, StorageImageClass,
+    XrSrgbSamplers, XrSrgbState,
 };
-use std::collections::BTreeMap;
-use std::collections::HashMap;
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::hash::Hash;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -355,6 +355,54 @@ impl Chroma {
     pub(crate) fn srgb(self, of: usize) -> u128 {
         self.slots[of] & self.planes[of]
     }
+}
+
+/// The slots of `stage` in `class` that `mask` names, bit `i` slot `i`.
+pub(crate) fn bound_slots(
+    stage: Stage,
+    class: SlotClass,
+    mask: impl Into<u128>,
+) -> BTreeSet<SlotRef> {
+    let mask = mask.into();
+    (0..u128::BITS)
+        .filter(|&index| mask >> index & 1 == 1)
+        .map(|index| SlotRef {
+            stage,
+            class,
+            index,
+        })
+        .collect()
+}
+
+/// `inputs`, `stage`'s function's, under what a content is made for of its bindings: its buffer
+/// slots of `words`, bit `i` slot `i`, bound at a multiple of 4 below their argument's alignment
+/// (`LoweringInputs::word_bound_buffers`); its texture slots of `aliases`, bound to a texture
+/// written through its storage alias; and the textures `chroma` reaches. The one place that
+/// writes them, for a kernel, a vertex function and a fragment function alike.
+pub(crate) fn under_bindings(
+    inputs: &mut LoweringInputs,
+    stage: Stage,
+    words: u32,
+    aliases: &Aliases,
+    chroma: Chroma,
+) {
+    // The half of `aliases` and `chroma` that is the function's.
+    let of = usize::from(stage == Stage::Fragment);
+    let textures = |mask| bound_slots(stage, SlotClass::Texture, mask);
+    inputs.word_bound_buffers = bound_slots(stage, SlotClass::Buffer, words);
+    inputs.storage_images.extend(aliases.choices(of, stage));
+    inputs.extended_range.extend(aliases.codes(of, stage));
+    inputs.chroma_pairs = textures(chroma.pairs(of));
+    inputs.two_plane_slots = textures(chroma.second_planes(of));
+    inputs.xr_srgb_slots = textures(chroma.srgb(of));
+    let kinds = chroma.kinds;
+    inputs.chroma_handles = kinds.pairs();
+    inputs.two_plane_handles = kinds.planes();
+    inputs.xr_srgb_state = kinds.state(of);
+    inputs.xr_srgb_handles = kinds.srgb();
+    inputs.padded_handles = kinds.padded();
+    inputs.no_extended_slots = !kinds.maps();
+    inputs.no_extended_handles = !kinds.maps();
 }
 
 /// The state the `BGR10_XR_sRGB` textures at the texture slots `slots` of a function are sampled
