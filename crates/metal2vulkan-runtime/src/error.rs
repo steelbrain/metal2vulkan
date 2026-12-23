@@ -842,8 +842,8 @@ pub enum Refusal {
     /// them.
     ///
     /// Basis: metal-measured (an Apple M3 Max, macOS 27.0.1: plain Metal asserts "depth/stencil
-    /// pixel formats require texture type of MTLTextureType2D[Array] or MTLTextureTypeCube[Array]"
-    /// for `Depth16Unorm`, `Depth32Float`, `Stencil8` and `Depth32Float_Stencil8`, of a device, of a
+    /// pixel formats require texture type of `MTLTextureType2D[Array]` or
+    /// `MTLTextureTypeCube[Array]`" for `Depth16Unorm`, `Depth32Float`, `Stencil8` and `Depth32Float_Stencil8`, of a device, of a
     /// heap and in the heap's size query alike; probe `depth_stencil_texture_types.m`).
     DepthStencilTextureType {
         /// The texture's pixel format.
