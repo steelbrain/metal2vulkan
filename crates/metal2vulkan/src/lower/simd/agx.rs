@@ -48,12 +48,11 @@ use crate::device::subgroup::OpBits;
 use crate::error::{Error, Feature, Unsupported};
 use crate::lower::access::copy::{self, Delta, Endpoint};
 use crate::lower::access::AccessPlan;
-use crate::lower::arith::legal::{form_on, FloatFmt, Form, Held, LoweredConst};
-use crate::lower::arith::{self, narrow, ops};
+use crate::lower::arith::legal::{form_on, FloatFmt, Form, LoweredConst};
+use crate::lower::arith::{narrow, ops};
 use crate::lower::emit::EmitCx;
 use crate::lower::select::SelectCx;
 use crate::memory::leaf::{Leaf, Path};
-use crate::pipeline::artifact::PrecisionNote;
 use crate::spirv::builder::constructs::{ArmEnd, ArmFn, Merged};
 use crate::spirv::builder::FunctionBuilder;
 use crate::spirv::error::BResult;
@@ -61,7 +60,7 @@ use crate::spirv::ids::Value as SValue;
 use crate::spirv::ir::BinOp;
 
 use super::group::{args, bin_k, lane, nth};
-use super::matrix::{tile_mad, TileMad};
+use super::matrix::{product, tile_mad, TileMad};
 use super::{arg, check_operands, value_id};
 
 /// The refusal of an AGX operation without a modeled contract.
@@ -200,24 +199,13 @@ fn select_matmad(
     if form.float_fmt() != Some(fmt) || form.lanes != 2 {
         return Err(cx.invariant("an AGX matrix multiply-add outside its signature"));
     }
-    let id = cx
-        .values
-        .inst(at)
-        .ok_or_else(|| cx.invariant("an instruction out of the value range"))?;
-    cx.precision.insert(PrecisionNote::ReductionOrder);
-    cx.precision.insert(PrecisionNote::DeviceArithmetic);
-    // The steps are `f32` `Fma`s, as the matrix form's.
-    arith::fp_env(cx, call.fmf, form.with(Held::Float(FloatFmt::F32)));
-    if fmt == FloatFmt::Half {
-        cx.precision.insert(PrecisionNote::F16FmaDoubleRounding);
-    }
+    product(cx, at, call, fmt == FloatFmt::Half)?;
     let simd = &mut cx.families.simd;
     simd.direct_ops = simd.direct_ops.union(OpBits::SHUFFLE);
     simd.cluster_ops = simd.cluster_ops.union(OpBits::SHUFFLE);
     simd.groups = true;
     simd.observes_lanes = true;
     simd.simdgroup_members = true;
-    cx.tangled.insert(id);
     Ok(AgxStrategy::MatMad(MatMad { form, dim }))
 }
 

@@ -344,19 +344,7 @@ pub(super) fn select(
                 .map_err(|_| cx.invariant("a matrix product without three operands"))?;
             let half_steps =
                 result == FloatFmt::Half && cells.iter().all(|c| *c == Cell::Float(FloatFmt::Half));
-            cx.precision.insert(PrecisionNote::ReductionOrder);
-            cx.precision.insert(PrecisionNote::DeviceArithmetic);
-            // Every step is an `f32` `Fma` (each format is held widened): without all of `nnan`,
-            // `ninf`, and `nsz` on the call, the entry keeps their signed zeros.
-            arith::fp_env(cx, call.fmf, fmt_form(FloatFmt::F32));
-            if half_steps {
-                cx.precision.insert(PrecisionNote::F16FmaDoubleRounding);
-            }
-            let id = cx
-                .values
-                .inst(at)
-                .ok_or_else(|| cx.invariant("an instruction out of the value range"))?;
-            cx.tangled.insert(id);
+            product(cx, at, call, half_steps)?;
             let mac = Mac {
                 result,
                 cells,
@@ -570,6 +558,30 @@ pub(super) fn kept_bits(dim: u32) -> (u32, u32) {
     } else {
         (0x16, 0x09)
     }
+}
+
+/// Record what multiply-add `call` (instruction `at`) needs where [`tile_mad`] computes it, its
+/// steps rounded to `half` where `half`.
+pub(super) fn product(
+    cx: &mut SelectCx<'_>,
+    at: InstId,
+    call: &Call,
+    half: bool,
+) -> Result<(), Error> {
+    cx.precision.insert(PrecisionNote::ReductionOrder);
+    cx.precision.insert(PrecisionNote::DeviceArithmetic);
+    // Every step is an `f32` `Fma` (each format is held widened): without all of `nnan`, `ninf`,
+    // and `nsz` on the call, the entry keeps their signed zeros.
+    arith::fp_env(cx, call.fmf, fmt_form(FloatFmt::F32));
+    if half {
+        cx.precision.insert(PrecisionNote::F16FmaDoubleRounding);
+    }
+    let id = cx
+        .values
+        .inst(at)
+        .ok_or_else(|| cx.invariant("an instruction out of the value range"))?;
+    cx.tangled.insert(id);
+    Ok(())
 }
 
 /// How [`tile_mad`] multiplies.
@@ -1003,7 +1015,9 @@ fn store(cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>, ln: &Lane, b: &Block
 
 #[cfg(test)]
 mod tests {
-    use super::{block_steps, kept_bits, owner_bits};
+    use super::{block_steps, kept_bits, owner_bits, owner_bits_of};
+    use crate::spirv::builder::ModuleBuilder;
+    use crate::spirv::ir::Type;
 
     /// The storage mapping of the distributed 8x8 tile (device-measured): lane `L` owns row
     /// `r(L)` and the columns `c(L)`, `c(L) + 1`.
@@ -1036,6 +1050,27 @@ mod tests {
                     assert_eq!(br, quad_row + k, "b row, lane {l} step {k}");
                     assert_eq!(bc, col(l), "b column, lane {l} step {k}");
                 }
+            }
+        }
+    }
+
+    /// The owner bits a loop's trip computes are the written-out step's.
+    #[test]
+    fn a_trip_computes_the_owner_bits_of_its_step() {
+        let mut module = ModuleBuilder::new();
+        let void = module.ty(Type::Void).unwrap();
+        let mut fb = module.function(void).unwrap();
+        for dim in [4u32, 8] {
+            for k in 0..dim {
+                let step = fb.u32_value(k).unwrap();
+                let (a, b) = owner_bits_of(&mut fb, dim, step).unwrap();
+                let bits = [a, b].map(|v| fb.const_scalar(v).unwrap());
+                let (va, vb) = owner_bits(dim, k);
+                assert_eq!(
+                    bits,
+                    [va, vb].map(|v| Some(u64::from(v))),
+                    "{dim}, step {k}"
+                );
             }
         }
     }
