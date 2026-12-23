@@ -5535,7 +5535,12 @@ impl RenderCommandEncoder {
                 .expect("an encoder holds its command buffer's recording until it ends");
             let updated = self.facts.held
                 && self.push_filled
-                && matches!(call, Call::Direct { .. } | Call::Indexed { .. })
+                && matches!(
+                    call,
+                    Call::Direct { .. }
+                        | Call::Indexed { .. }
+                        | Call::Indirect { patches: None, .. }
+                )
                 && !self.facts.attachments
                 && draws.offsets.as_ref().is_some_and(|layout| {
                     !layout.writes(self.dirty_offsets)
