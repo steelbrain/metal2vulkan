@@ -2769,7 +2769,8 @@ pub enum AttachmentReadCause {
     /// the device's image format query does not make the image with the feedback usage or the
     /// shadow's usage at its sample count, a linear image in place over a buffer takes neither,
     /// or the image is a drawable's, a swapchain's image, which takes no feedback usage; and a
-    /// texture buffer whose bytes are a buffer that a texture the pass renders lies in place in.
+    /// texture buffer whose bytes meet those of a texture the pass renders in place over the same
+    /// buffer. A texture over other bytes of that buffer reads no attachment and is not refused.
     /// Metal's counterpart is a colour render target bound as a texture.
     ImageWithoutReads,
     /// On a device without the attachment feedback loop, or for an image that takes no feedback
@@ -2791,11 +2792,13 @@ pub enum AttachmentReadCause {
     /// texture the pass renders.
     MeshRead,
     /// Two attachments of the pass that share the texture's hazards: two planes of one surface,
-    /// two textures in place over one buffer or heap range, two depth planes of a 3D texture, or
-    /// two attachments of one image that overlap. Two attachments at different levels or layers of
-    /// one image are read through the feedback loop by any view, and without it by a view of one
-    /// level and one slice that is no cube; another view is refused so there. Metal's counterpart is
-    /// a texture bound beside two render targets that share its storage.
+    /// two textures in place over one buffer whose bytes meet, two over one heap range, two depth
+    /// planes of a 3D texture, or two attachments of one image that overlap. Two attachments at
+    /// different levels or layers of one image are read through the feedback loop by any view, and
+    /// without it by a view of one level and one slice that is no cube; another view is refused so
+    /// there. Without the loop, also one attachment whose bytes in a buffer meet the texture's but
+    /// whose rows are not the texture's own: a shadow of it holds its texels at its own places.
+    /// Metal's counterpart is a texture bound beside a render target that shares its storage.
     SharedImage,
     /// Through a shadow, a layered attachment read by a cube or by a view of more than one level or
     /// slice: a shadow's copy is of one layer. Metal's counterpart is a render target of a layered

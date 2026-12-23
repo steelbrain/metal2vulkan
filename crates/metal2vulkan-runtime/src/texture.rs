@@ -1007,6 +1007,68 @@ impl Named {
     }
 }
 
+/// What a pass compares its attachments with the textures its draws read by
+/// ([`TextureObject::texel_bytes_in`]): whether a read of one texture can be a read of another.
+/// The textures over one buffer in place share a hazard id, the buffer's, and are the bytes of
+/// their rows there: two with no byte of a row in common are apart.
+#[derive(Clone, Copy)]
+pub(crate) struct TexelBytes {
+    /// The texture's hazard id ([`TextureObject::hazard_id`]).
+    pub(crate) hazard: u32,
+    /// Its rows in the buffer it is over in place; `None` for any other texture, which every
+    /// texture of its hazard id meets.
+    rows: Option<TexelRowBytes>,
+}
+
+impl TexelBytes {
+    /// Whether `texture` has a byte of these.
+    pub(crate) fn meet(&self, texture: &impl TextureObject) -> bool {
+        self.hazard == texture.hazard_id()
+            && (self.rows.zip(texture.rows_in_place())).is_none_or(|(rows, other)| rows.meet(other))
+    }
+
+    /// Whether `texture`, over the same buffer in place, has the very rows, so its texel at a
+    /// place is these bytes' there.
+    pub(crate) fn same_rows(&self, texture: &impl TextureObject) -> bool {
+        self.hazard == texture.hazard_id() && self.rows == texture.rows_in_place()
+    }
+}
+
+/// The rows of a texture over a buffer in place: `count` of them, at `start` and each `pitch`
+/// bytes after, of texels of `texel` bytes to `len` bytes a row.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) struct TexelRowBytes {
+    start: u64,
+    pitch: u64,
+    len: u64,
+    count: u64,
+    texel: u32,
+}
+
+impl TexelRowBytes {
+    /// Whether a row of these and one of `other` have a byte in common. Where the two spans meet,
+    /// each row of the one of fewer is held against the other's rows, which lie apart from each
+    /// other: the last to start before the row's end is the one that can reach it.
+    fn meet(self, other: TexelRowBytes) -> bool {
+        let end = |rows: TexelRowBytes| rows.start + (rows.count - 1) * rows.pitch + rows.len;
+        if end(self) <= other.start || end(other) <= self.start {
+            return false;
+        }
+        let (few, many) = match self.count <= other.count {
+            true => (self, other),
+            false => (other, self),
+        };
+        (0..few.count).any(|y| {
+            let start = few.start + y * few.pitch;
+            let Some(before) = (start + few.len - 1).checked_sub(many.start) else {
+                return false;
+            };
+            let last = (before.checked_div(many.pitch).unwrap_or(0)).min(many.count - 1);
+            many.start + last * many.pitch + many.len > start
+        })
+    }
+}
+
 /// How a texture's image holds its named bytes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Form {
@@ -9996,6 +10058,11 @@ pub(crate) trait TextureObject {
         self.object().unit.map_or(0, |unit| u64::from(unit.bytes))
     }
 
+    /// Its image's home layout, which it is in between the commands that move it.
+    fn home(&self) -> vk::ImageLayout {
+        self.object().imaged().home
+    }
+
     /// Every level and layer of its image, every aspect.
     fn whole(&self) -> vk::ImageSubresourceRange {
         let root = match &self.object().view {
@@ -10588,6 +10655,29 @@ pub(crate) trait TextureObject {
         match &self.object().named {
             Some(named) if named.form == Form::InPlace => named.buffer.id(),
             _ => self.object().id,
+        }
+    }
+
+    /// Of a texture over a buffer in place, its rows there; `None` for any other texture.
+    fn rows_in_place(&self) -> Option<TexelRowBytes> {
+        let inner = self.object();
+        let named = (inner.named.as_ref()).filter(|named| named.form == Form::InPlace)?;
+        let (unit, d) = (inner.unit?, &inner.descriptor);
+        Some(TexelRowBytes {
+            start: named.place.offset,
+            pitch: named.place.bytes_per_row,
+            len: u64::from(d.width) * u64::from(unit.bytes),
+            count: u64::from(d.height),
+            texel: unit.bytes,
+        })
+    }
+
+    /// The bytes its texels lie in, as a pass tells its attachments and the textures its draws
+    /// read apart.
+    fn texel_bytes_in(&self) -> TexelBytes {
+        TexelBytes {
+            hazard: self.hazard_id(),
+            rows: self.rows_in_place(),
         }
     }
 

@@ -186,7 +186,9 @@ use crate::render::{
 use crate::ring::Placed;
 use crate::sampler::SamplerState;
 use crate::shadow::{self, Area, Copied, Held, Planned};
-use crate::texture::{live_padded_plane, StorageGap, Texture, TextureInner, TextureObject};
+use crate::texture::{
+    live_padded_plane, StorageGap, TexelBytes, Texture, TextureInner, TextureObject,
+};
 use crate::visibility::Results;
 use ash::vk;
 use metal2vulkan::bind::{alpha_test_code, tessellation_factor_scale};
@@ -315,8 +317,6 @@ const ALL: u32 = 511;
 
 /// An image the pass moved whole to the feedback layout, which its second barrier moves home.
 struct Moved {
-    /// Its textures' hazard id.
-    hazard: u32,
     image: vk::Image,
     /// Every level and layer of it.
     whole: vk::ImageSubresourceRange,
@@ -326,8 +326,8 @@ struct Moved {
 /// An image the pass's draws read as an attachment through its shadow, on a device without the
 /// feedback loop (`crate::shadow`), and what the shadow holds of it.
 struct Shadowed {
-    /// Its textures' hazard id.
-    hazard: u32,
+    /// The bytes its texture's texels lie in.
+    bytes: TexelBytes,
     image: vk::Image,
     shadow: vk::Image,
     aspects: vk::ImageAspectFlags,
@@ -554,8 +554,8 @@ impl Facts {
             || !draws.in_place_colors.is_empty()
             || odd_slots(draws, tables).any(|(table, slot, _)| {
                 tables[table].texture(slot).is_some_and(|texture| {
-                    let hazard = texture.hazard_id();
-                    pass.targets().any(|t| t.texture.hazard_id() == hazard)
+                    let bytes = texture.texel_bytes_in();
+                    pass.targets().any(|t| bytes.meet(&t.texture))
                 })
             });
         let copied = |buffer: &Arc<BufferInner>| buffer.held().1.is_some();
@@ -4360,7 +4360,7 @@ impl RenderCommandEncoder {
                     true => m.home,
                     false => t.layout,
                 };
-                t.at_home = false;
+                (t.at_home, t.layout) = (false, looped);
                 let range = t.range();
                 images.push(layout_barrier(m.image, range, from, looped));
                 rest = (rest.into_iter())
@@ -4369,16 +4369,6 @@ impl RenderCommandEncoder {
             }
             for range in rest {
                 images.push(layout_barrier(m.image, range, m.home, looped));
-            }
-        }
-        for t in self.pass.colors.iter_mut().flatten() {
-            if (moves.iter()).any(|m| m.hazard == t.texture.hazard_id()) {
-                t.layout = looped;
-            }
-        }
-        for t in &mut self.pass.planes {
-            if (moves.iter()).any(|m| m.image == t.attachment.image) {
-                t.layout = looped;
             }
         }
         // A read declaration that covers an attachment now held out of its home layout.
@@ -4515,14 +4505,16 @@ impl RenderCommandEncoder {
             let Some(shadow) = texture.shadow()? else {
                 return Err(attachment_read(AttachmentReadCause::NoShadowView));
             };
-            let hazard = texture.hazard_id();
+            // By its own shadow, which its slot names: two textures over the very same rows have
+            // an image and a shadow each.
             let known =
-                (self.shadowed.iter()).position(|s| s.hazard == hazard && s.rendered == rendered);
+                (self.shadowed.iter()).position(|s| s.shadow == shadow && s.rendered == rendered);
             let place = match known {
                 Some(place) => place,
                 None => {
+                    let bytes = texture.texel_bytes_in();
                     let target = (self.pass.targets())
-                        .find(|t| t.texture.hazard_id() == hazard && t.renders(rendered))
+                        .find(|t| bytes.meet(&t.texture) && t.renders(rendered))
                         .expect("an attachment a draw reads is one of its pass's");
                     let a = &target.attachment;
                     let cleared = target.clear_color().filter(|color| {
@@ -4533,7 +4525,7 @@ impl RenderCommandEncoder {
                     let resolved = self.pass.resolving
                         && (self.pass.resolves()).any(|r| r.attachment.image == a.image);
                     self.shadowed.push(Shadowed {
-                        hazard,
+                        bytes: target.texture.texel_bytes_in(),
                         image: a.image,
                         shadow,
                         aspects: a.aspects,
@@ -5749,7 +5741,7 @@ impl RenderCommandEncoder {
                                 .colors
                                 .get(color as usize)
                                 .and_then(Option::as_ref)
-                                .is_some_and(|target| target.texture.hazard_id() == shadowed.hazard)
+                                .is_some_and(|target| shadowed.bytes.meet(&target.texture))
                         });
                     if hit {
                         shadowed.barrier();
@@ -7006,11 +6998,11 @@ impl RenderCommandEncoder {
             && texture.read_elsewhere().is_none()
     }
 
-    /// Whether the pass's attachments of the textures of hazard id `hazard` all render one image,
+    /// Whether the pass's attachments whose texels lie in `bytes` all render one image,
     /// no two of them a level and layer in common: the feedback layout, which the whole image moves
     /// to, then holds each of them beside a read of any part of it.
-    fn rendered_apart(&self, hazard: u32) -> bool {
-        let rendered = || (self.pass.targets()).filter(move |t| t.texture.hazard_id() == hazard);
+    fn rendered_apart(&self, bytes: TexelBytes) -> bool {
+        let rendered = || (self.pass.targets()).filter(move |t| bytes.meet(&t.texture));
         rendered().enumerate().all(|(at, t)| {
             let a = &t.attachment;
             rendered().skip(at + 1).all(|other| {
@@ -7022,6 +7014,11 @@ impl RenderCommandEncoder {
                         || b.layer + b.layers <= a.layer)
             })
         })
+    }
+
+    /// Whether the pass moved `image` to the feedback layout, or the draw does by `moves`.
+    fn moves(&self, moves: &[Moved], image: vk::Image) -> bool {
+        self.moved.iter().chain(moves).any(|m| m.image == image)
     }
 
     /// What a draw of `draws` reads of its pass's attachments through textures. A texture of the
@@ -7077,8 +7074,8 @@ impl RenderCommandEncoder {
             let Some(texture) = tables[table].texture(slot) else {
                 continue;
             };
-            let hazard = texture.hazard_id();
-            let shared = || (self.pass.targets()).filter(move |t| t.texture.hazard_id() == hazard);
+            let bytes = texture.texel_bytes_in();
+            let shared = || (self.pass.targets()).filter(move |t| bytes.meet(&t.texture));
             // A plane the pass renders in its stand-in (`crate::pass::StandIn`) holds what the
             // pass rendered only at its end: a read of that plane through a texture is refused. A
             // read of another of the surface's planes (which share one hazard id) does not reach
@@ -7109,8 +7106,8 @@ impl RenderCommandEncoder {
             let reaches = reached.is_some();
             let target = reached.unwrap_or(first);
             let a = &target.attachment;
-            let moved = (self.moved.iter()).any(|m| m.hazard == hazard)
-                || (found.moves.iter()).any(|m| m.hazard == hazard);
+            // A texture buffer has no image to move.
+            let moved = image.is_some_and(|image| self.moves(&found.moves, image));
             // One whose element names another layout than the image's home, in which the pass
             // renders it, is read through the loop whatever it reaches (`crate::away`).
             if !reaches && !moved && texture.read_elsewhere().is_none() {
@@ -7135,8 +7132,11 @@ impl RenderCommandEncoder {
                         || !Self::fixed_slice(texture, target))
             };
             let shares = || match texture.looped() {
-                true => rendered().nth(1).is_some() && !self.rendered_apart(hazard),
-                false => rendered().any(conflicts),
+                true => rendered().nth(1).is_some() && !self.rendered_apart(bytes),
+                false => {
+                    let own = texture.image() != a.image && !bytes.same_rows(&target.texture);
+                    own || rendered().any(conflicts)
+                }
             };
             if let Some(color) = self
                 .in_place_color(draws, (table, slot, access), texture, target)
@@ -7195,13 +7195,17 @@ impl RenderCommandEncoder {
                     found.sampled |= u8::from(read) << color;
                 }
             }
-            if !moved {
-                found.moves.push(Moved {
-                    hazard,
-                    image: a.image,
-                    whole: texture.whole(),
-                    home: a.home,
-                });
+            // The attachment's image, and the texture's own where it is another over the same
+            // bytes of a buffer: its second element names the feedback layout too.
+            for of in [TextureObject::object(&target.texture), texture] {
+                let image = of.image();
+                if !self.moves(&found.moves, image) {
+                    found.moves.push(Moved {
+                        image,
+                        whole: of.whole(),
+                        home: of.home(),
+                    });
+                }
             }
         }
         // Each colour attachment the fragment function reads (`[[color(n)]]`), through its
@@ -7264,9 +7268,9 @@ impl RenderCommandEncoder {
             }
             let texture = &target.texture;
             let a = &target.attachment;
-            let hazard = texture.hazard_id();
+            let bytes = texture.texel_bytes_in();
             let planes = (self.pass.planes.iter())
-                .filter(|p| p.texture.hazard_id() == hazard)
+                .filter(|p| bytes.meet(&p.texture))
                 .count();
             let arrayed = draws.arrays & 1 << color != 0;
             let shaped = match texture.descriptor().texture_type {
@@ -7283,10 +7287,10 @@ impl RenderCommandEncoder {
                 && texture.base() == [a.level, a.layer]
                 && texture.second_resource_id().index != 0
                 && ((self.pass.targets())
-                    .filter(|t| t.texture.hazard_id() == hazard)
+                    .filter(|t| bytes.meet(&t.texture))
                     .count()
                     == 1 + planes
-                    || self.rendered_apart(hazard)
+                    || self.rendered_apart(bytes)
                         && (texture.looped()
                             || Self::fixed_slice(TextureObject::object(texture), target)));
             if !readable {
@@ -7305,8 +7309,7 @@ impl RenderCommandEncoder {
                 let looped = vk::ImageLayout::ATTACHMENT_FEEDBACK_LOOP_OPTIMAL_EXT;
                 match TextureObject::object(texture).alpha_plane() {
                     None => {
-                        let plane =
-                            (self.pass.planes.iter()).find(|p| p.texture.hazard_id() == hazard);
+                        let plane = (self.pass.planes.iter()).find(|p| bytes.meet(&p.texture));
                         if plane.is_none_or(|p| p.layout != looped) {
                             return fetched();
                         }
@@ -7319,7 +7322,6 @@ impl RenderCommandEncoder {
                             return fetched();
                         };
                         plane_move = (p.layout != looped).then(|| Moved {
-                            hazard: p.texture.hazard_id(),
                             image,
                             whole: alpha.whole(),
                             home: p.attachment.home,
@@ -7342,17 +7344,14 @@ impl RenderCommandEncoder {
             found.looped = true;
             found.fetched |= 1 << color;
             found.beyond |= !regions;
-            let moved = (self.moved.iter()).any(|m| m.hazard == hazard)
-                || (found.moves.iter()).any(|m| m.hazard == hazard);
-            if !moved {
+            if !self.moves(&found.moves, a.image) {
                 found.moves.push(Moved {
-                    hazard,
                     image: a.image,
                     whole: texture.whole(),
                     home: a.home,
                 });
             }
-            // After its colour plane's, whose hazard id it shares over one buffer.
+            // After its colour plane's.
             found.moves.extend(plane_move);
         }
         // In-place-only colour reads (such as 32-bit float shader blends) have no pushed sampled
@@ -7563,10 +7562,10 @@ impl RenderCommandEncoder {
             .filter_map(|(_, _, texture, ..)| texture.as_deref());
         let pass = &self.pass;
         let sampled = slots.chain(declared).filter(|texture| {
-            let hazard = texture.hazard_id();
+            let bytes = texture.texel_bytes_in();
             let attached = (pass.targets().map(|t| &t.texture))
                 .chain(pass.resolves().map(|r| &r.texture))
-                .any(|attached| attached.hazard_id() == hazard);
+                .any(|attached| bytes.meet(attached));
             !attached
         });
         let owed = self.away.owed(sampled);
@@ -8450,7 +8449,9 @@ impl RenderCommandEncoder {
         }
         // Read off the pass, which goes back below.
         building.shadow_levels = match self.shadowed.as_slice() {
-            [s] if s.held.pyramid != 0 && !(s.placement.is_some() && self.wrote_over(s.hazard)) => {
+            [s] if s.held.pyramid != 0
+                && !(s.placement.is_some() && self.wrote_over(s.bytes.hazard)) =>
+            {
                 Some((s.shadow, s.held.pyramid, s.placement))
             }
             _ => None,
@@ -8816,7 +8817,7 @@ fn fill_push(
                         id.index = in_place_word(id.index, color);
                         return id.to_bits();
                     }
-                    let second = (moved.iter()).any(|m| m.hazard == t.hazard_id())
+                    let second = (moved.iter()).any(|m| !t.texels() && m.image == t.image())
                         || shadow_slots.contains(&(table, slot));
                     match second {
                         true => t.second_resource_id().to_bits(),

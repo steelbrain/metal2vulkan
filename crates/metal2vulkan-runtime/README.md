@@ -8860,10 +8860,12 @@ cache is answered compile-required on both.
   and stencil state writes it (`DepthStencil`; a draw that does not write it reads it, Render
   encoders),
   one of a texture that shares its storage with another attachment (`SharedImage`): two planes of
-  one surface, two textures over one buffer or heap range, two depth planes of a 3D texture, two
-  attachments of one image that overlap, and, without the feedback loop, two attachments of one
-  image at different levels or layers read through a view of more than one level or slice; one of a surface plane the pass renders in
-  its stand-in (below) and one of a two-plane texture's plane the pass stores as it ends; on a
+  one surface, two textures in place over one buffer whose bytes meet (one over other bytes of the
+  buffer than the attachments' reads its own, and none of them), two over one heap range, two depth
+  planes of a 3D texture, two attachments of one image that overlap, and, without the feedback
+  loop, two attachments of one image at different levels or layers read through a view of more than
+  one level or slice, and an attachment over a buffer whose bytes meet the texture's but whose rows
+  are not the texture's own; one of a surface plane the pass renders in its stand-in (below) and one of a two-plane texture's plane the pass stores as it ends; on a
   device whose format query takes neither the feedback usage nor a shadow for the image (its
   format's image, or in place over a buffer its linear image), and for a drawable's texture, any
   read. A shadow read of a layered attachment requires a view of one level and one slice that is
