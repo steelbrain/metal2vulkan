@@ -711,7 +711,7 @@ impl Plan {
             usage,
             samples: vk::SampleCountFlags::from_raw(samples),
             sampled: None,
-            natural: vk::ComponentMapping::default(),
+            natural: ComponentMapping::IDENTITY,
             swizzled: false,
             read: false,
             storage: false,

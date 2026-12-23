@@ -266,3 +266,24 @@ fn serde_round_trips_and_rejects_unknown_bits() {
     assert_eq!(back, usage);
     assert!(serde_json::from_str::<TextureUsage>("1024").is_err());
 }
+
+/// A swizzle composes over the channels its format's mapping gives: a constant whatever the mapping
+/// holds, and the channel the mapping gives where a swizzle names one, as `A8Unorm` held in red
+/// gives its red for every alpha read.
+#[test]
+fn a_swizzle_composes_over_its_format_s_mapping() {
+    use crate::vk::{ComponentMapping, ComponentSwizzle as S};
+    use TextureSwizzle::{Alpha, Blue, One, Red, Zero};
+    let mapping = |r, g, b, a| ComponentMapping { r, g, b, a };
+    let identity = ComponentMapping::IDENTITY;
+    assert_eq!(TextureSwizzleChannels::DEFAULT.compose(identity), identity);
+    assert_eq!(
+        TextureSwizzleChannels::new(Blue, Zero, One, Red).compose(identity),
+        mapping(S::B, S::ZERO, S::ONE, S::R)
+    );
+    let alpha_in_red = mapping(S::ZERO, S::ZERO, S::ZERO, S::R);
+    assert_eq!(
+        TextureSwizzleChannels::new(Alpha, Alpha, Red, One).compose(alpha_in_red),
+        mapping(S::IDENTITY, S::R, S::ZERO, S::ONE)
+    );
+}

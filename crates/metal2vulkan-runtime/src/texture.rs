@@ -75,6 +75,7 @@ use metal2vulkan::metal::{
     PixelFormat, TextureSwizzle, TextureSwizzleChannels, TextureType, TextureUsage,
 };
 use metal2vulkan::pipeline::{ConvertedLayout, ConvertedPlanes, PrecisionNote, StorageImageChoice};
+use metal2vulkan::vk::ComponentMapping;
 use std::ops::Range;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -745,6 +746,7 @@ impl ShadowView {
         range: impl FnOnce(vk::ImageAspectFlags) -> vk::ImageSubresourceRange,
     ) -> Option<ShadowView> {
         let (components, aspect) = plan.sampled?;
+        let components = vk::ComponentMapping::from(components);
         index?;
         let can_read = image.attachment_reads && (image.looped() || image.shadowing.is_some());
         let ms_red_changed = !matches!(
@@ -757,7 +759,7 @@ impl ShadowView {
             && image.usage.contains(vk::ImageUsageFlags::SAMPLED);
         let fetch =
             (plan.swizzled_sampled() && (can_read || ms_sample_copy)).then(|| UnswizzledFetch {
-                natural: plan.natural,
+                natural: plan.natural.into(),
                 element: std::sync::atomic::AtomicU32::new(0),
                 placed: Mutex::new(None),
             });
@@ -2040,6 +2042,7 @@ pub(crate) enum Backing {
 /// The unit of a copy between an image and bytes or another image: the aspect, an element's
 /// bytes and the texels an element covers.
 #[derive(Clone, Copy)]
+#[cfg_attr(all(test, any(m2v_gpu, m2v_cpu_icd)), derive(PartialEq))]
 pub(crate) struct CopyUnit {
     pub(crate) aspect: vk::ImageAspectFlags,
     pub(crate) bytes: u32,
@@ -3649,6 +3652,7 @@ impl Device {
 
 /// What a texture is made of, decided before anything is made.
 #[derive(Clone)]
+#[cfg_attr(all(test, any(m2v_gpu, m2v_cpu_icd)), derive(PartialEq))]
 pub(crate) struct Plan {
     format: vk::Format,
     usage: vk::ImageUsageFlags,
@@ -3657,8 +3661,8 @@ pub(crate) struct Plan {
     /// a colour render target, where a draw may read it as an attachment of its own pass
     /// ([`Plan::reads_attachments`]); `plan` drops it from a colour render target whose draws
     /// read no attachment through it.
-    sampled: Option<(vk::ComponentMapping, vk::ImageAspectFlags)>,
-    natural: vk::ComponentMapping,
+    sampled: Option<(ComponentMapping, vk::ImageAspectFlags)>,
+    natural: ComponentMapping,
     swizzled: bool,
     /// Whether shaders read the texture: its sampled view is its sampled-texture element. A
     /// colour render target not read has the view for its second element alone, and its element
@@ -3891,7 +3895,7 @@ impl Plan {
     /// where a pass renders it, of the color attachment usage. It is cleared in its move home.
     /// Its home is the feedback layout under `plane_loop`, else shader-read-only where shaders
     /// read it, else general for an input attachment and the attachment layout otherwise.
-    fn second_plane(&self, format: vk::Format, components: vk::ComponentMapping) -> Plan {
+    fn second_plane(&self, format: vk::Format, components: ComponentMapping) -> Plan {
         let render = self.usage.contains(vk::ImageUsageFlags::COLOR_ATTACHMENT);
         let looped = render && self.plane_loop;
         let inputs = render && self.plane_inputs;
@@ -3951,7 +3955,7 @@ impl Plan {
     fn second_of(&self, d: &TextureDescriptor) -> Option<Plan> {
         let (format, components) = formats::second_plane(d.pixel_format)?;
         let render = self.usage.contains(vk::ImageUsageFlags::COLOR_ATTACHMENT);
-        (self.read || render).then(|| self.second_plane(format.into(), components.into()))
+        (self.read || render).then(|| self.second_plane(format.into(), components))
     }
 
     /// Whether a padded 10-bit plane whose storage alias is `alias` has a storage element, which a
@@ -4066,88 +4070,6 @@ impl Plan {
             flags,
             view_formats: self.view_formats.clone(),
         }
-    }
-
-    /// For the device tests: panics where `asked`, a plan of `d` from answers asked now, differs
-    /// from this one, of the kept answers, in any field.
-    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-    fn assert_same(&self, asked: &Plan, d: &TextureDescriptor) {
-        let Plan {
-            format,
-            usage,
-            samples,
-            sampled,
-            natural: _,
-            swizzled: _,
-            read,
-            storage,
-            alias,
-            storage_reads,
-            home,
-            extended,
-            attachment_word,
-            attachment_reads,
-            aspects,
-            unit,
-            word,
-            emulation,
-            class,
-            supported,
-            view_formats,
-            cube,
-            resolves,
-            linear_resolves,
-            linear_loop,
-            linear_samples,
-            linear_inputs,
-            plane_loop,
-            plane_inputs,
-        } = self;
-        let mapping = |m: &vk::ComponentMapping| [m.r, m.g, m.b, m.a];
-        let sampled_of = |s: &Option<(vk::ComponentMapping, vk::ImageAspectFlags)>| {
-            s.as_ref().map(|(m, aspect)| (mapping(m), *aspect))
-        };
-        let unit_of = |u: &Option<CopyUnit>| u.map(|u| (u.aspect, u.bytes, u.block));
-        let fields = [
-            ("format", *format == asked.format),
-            ("usage", *usage == asked.usage),
-            ("samples", *samples == asked.samples),
-            ("sampled", sampled_of(sampled) == sampled_of(&asked.sampled)),
-            ("read", *read == asked.read),
-            ("storage", *storage == asked.storage),
-            ("alias", *alias == asked.alias),
-            ("storage_reads", *storage_reads == asked.storage_reads),
-            ("home", *home == asked.home),
-            ("extended", *extended == asked.extended),
-            ("attachment_word", *attachment_word == asked.attachment_word),
-            (
-                "attachment_reads",
-                *attachment_reads == asked.attachment_reads,
-            ),
-            ("aspects", *aspects == asked.aspects),
-            ("unit", unit_of(unit) == unit_of(&asked.unit)),
-            ("word", *word == asked.word),
-            ("emulation", *emulation == asked.emulation),
-            ("class", *class == asked.class),
-            ("supported", *supported == asked.supported),
-            ("view_formats", *view_formats == asked.view_formats),
-            ("cube", *cube == asked.cube),
-            ("resolves", *resolves == asked.resolves),
-            ("linear_resolves", *linear_resolves == asked.linear_resolves),
-            ("linear_loop", *linear_loop == asked.linear_loop),
-            ("linear_samples", *linear_samples == asked.linear_samples),
-            ("linear_inputs", *linear_inputs == asked.linear_inputs),
-            ("plane_loop", *plane_loop == asked.plane_loop),
-            ("plane_inputs", *plane_inputs == asked.plane_inputs),
-        ];
-        let differ: Vec<&str> = (fields.iter())
-            .filter(|(_, same)| !same)
-            .map(|(name, _)| *name)
-            .collect();
-        assert!(
-            differ.is_empty(),
-            "a plan of {d:?} from the kept answers differs from one asked now in {differ:?}"
-        );
     }
 }
 
@@ -5128,7 +5050,7 @@ fn plan(
         plan_from(core, kept, d, usage, shape)
     });
     // The device tests compare every plan made from the kept answers with one made from answers
-    // asked now, field by field.
+    // asked now.
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     {
         let fresh = crate::facts::Facts::new();
@@ -5137,15 +5059,10 @@ fn plan(
             counters: None,
         };
         let asked = plan_from(core, fresh, d, usage, shape);
-        match (&planned, &asked) {
-            (Ok(kept), Ok(asked)) => kept.assert_same(asked, d),
-            (Err(_), Err(_)) => {}
-            _ => panic!(
-                "a plan of {d:?} from the kept answers is {}, from answers asked now {}",
-                planned.is_ok(),
-                asked.is_ok()
-            ),
-        }
+        assert!(
+            planned.as_ref().ok() == asked.as_ref().ok(),
+            "a plan of {d:?} from the kept answers is not the one asked now"
+        );
     }
     planned
 }
@@ -5803,16 +5720,12 @@ fn form(
         vk::ImageAspectFlags::COLOR
     };
     let unit = copy_unit(pf, format, metal_aspects, block.size, d.sample_count);
-    let natural: vk::ComponentMapping = mapping.components.into();
     let swizzled = !formats::swizzle_reads_unchanged(pf, d.swizzle);
     // A colour render target has a sampled view where shaders read it or a draw may read it as an
     // attachment of its own pass; `plan` gives an image the sampled usage for the second.
     let color_target = image_usage.contains(vk::ImageUsageFlags::COLOR_ATTACHMENT);
     let sampled = match read || color_target {
-        true => Some((
-            components(natural, d.swizzle).ok_or_else(|| gap(TextureFormatCause::Swizzle))?,
-            view_aspect,
-        )),
+        true => Some((d.swizzle.compose(mapping.components), view_aspect)),
         false => None,
     };
     Ok(Plan {
@@ -5820,7 +5733,7 @@ fn form(
         usage: image_usage,
         samples,
         sampled,
-        natural,
+        natural: mapping.components,
         swizzled,
         read,
         storage,
@@ -5877,35 +5790,6 @@ pub(crate) fn copy_unit(
         aspect,
         bytes,
         block: formats::block_extent(pf).unwrap_or([1, 1]),
-    })
-}
-
-/// The view's component mapping: Metal's `swizzle` over the format's own `mapping`; `None` for a
-/// swizzle source this crate does not know.
-pub(crate) fn components(
-    mapping: vk::ComponentMapping,
-    swizzle: TextureSwizzleChannels,
-) -> Option<vk::ComponentMapping> {
-    use vk::ComponentSwizzle as C;
-    let own = [mapping.r, mapping.g, mapping.b, mapping.a];
-    let base = |channel: usize| match own[channel] {
-        C::IDENTITY => [C::R, C::G, C::B, C::A][channel],
-        other => other,
-    };
-    let pick = |source: TextureSwizzle| match source {
-        TextureSwizzle::Zero => Some(C::ZERO),
-        TextureSwizzle::One => Some(C::ONE),
-        TextureSwizzle::Red => Some(base(0)),
-        TextureSwizzle::Green => Some(base(1)),
-        TextureSwizzle::Blue => Some(base(2)),
-        TextureSwizzle::Alpha => Some(base(3)),
-        _ => None,
-    };
-    Some(vk::ComponentMapping {
-        r: pick(swizzle.red)?,
-        g: pick(swizzle.green)?,
-        b: pick(swizzle.blue)?,
-        a: pick(swizzle.alpha)?,
     })
 }
 
@@ -7380,12 +7264,11 @@ impl Made {
             Ok::<_, Error>(view)
         };
         let sampled = match plan.sampled {
-            Some((c, aspect)) if usage.contains(vk::ImageUsageFlags::SAMPLED) => Some(view(
-                shape.view_type,
-                (plan.format, sampled_view_usage(usage, own, c)),
-                c,
-                aspect,
-            )?),
+            Some((c, aspect)) if usage.contains(vk::ImageUsageFlags::SAMPLED) => {
+                let c = c.into();
+                let format = (plan.format, sampled_view_usage(usage, own, c));
+                Some(view(shape.view_type, format, c, aspect)?)
+            }
             _ => None,
         };
         // A storage alias has its own run of level elements for slots. A padded plane can
@@ -8984,7 +8867,7 @@ impl Texture {
             vk::ImageUsageFlags::SAMPLED | vk::ImageUsageFlags::ATTACHMENT_FEEDBACK_LOOP_EXT;
         let sampled = (plan.sampled)
             .filter(|_| made_usage.contains(vk::ImageUsageFlags::SAMPLED))
-            .map(|(components, aspect)| (components, aspect, sampled_role));
+            .map(|(components, aspect)| (components.into(), aspect, sampled_role));
         let storage = plan.storage.then_some((
             vk::ComponentMapping::default(),
             vk::ImageAspectFlags::COLOR,
@@ -8995,7 +8878,8 @@ impl Texture {
         // as the texture's element is.
         let planes = alpha.filter(|_| own_plane && (plan.read || root.unasked.is_some()));
         let plane = planes.zip(plan.second_of(&d).and_then(|second| second.sampled));
-        let plane_view = |(plane, (components, aspect)): (&Arc<Image>, _)| {
+        let plane_view = |(plane, (components, aspect)): (&Arc<Image>, (ComponentMapping, _))| {
+            let components = components.into();
             let usage = sampled_view_usage(plane.usage, None, components);
             // SAFETY: the plane is bound, of its format, with the sampled usage where shaders read
             // the texture, and holds the texture's levels and layers, the view's among them.
@@ -11928,7 +11812,8 @@ impl Buffer {
         // but the runtime reads it all the same, its plane at home in a layout an element names.
         let read =
             taken.contains(TextureUsage::SHADER_READ) || alpha.inner.unasked == Some(image.home);
-        let mapped = plan.second_of(d).and_then(|second| second.sampled);
+        let mapped = (plan.second_of(d).and_then(|second| second.sampled))
+            .map(|(components, aspect)| (vk::ComponentMapping::from(components), aspect));
         let fetch = mapped.map(|(components, _)| PlaneFetch {
             components,
             element: std::sync::atomic::AtomicU32::new(0),

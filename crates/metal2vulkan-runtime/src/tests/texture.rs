@@ -40,7 +40,7 @@
 
 use crate::arrays::Grants;
 use crate::error::{Error, Limit, Refusal};
-use crate::texture::{combined, components, linear_rounding, plane_within, shape};
+use crate::texture::{combined, linear_rounding, plane_within, shape};
 use crate::{IndexClass, PixelFormat, TextureDescriptor, TextureType};
 use ash::vk;
 use metal2vulkan::metal::format as formats;
@@ -272,43 +272,6 @@ fn an_index_has_one_owner_the_object_placed_there_last() {
             class: IndexClass::Sampler,
             index: 2
         }
-    );
-}
-
-#[test]
-fn a_views_components_are_the_swizzle_over_the_formats_mapping() {
-    use vk::ComponentSwizzle as C;
-    let mapping = |r, g, b, a| vk::ComponentMapping { r, g, b, a };
-    // `ash`'s mapping has no `PartialEq`: compare its four parts.
-    let parts =
-        |m: Option<vk::ComponentMapping>| m.map(|m| [m.r, m.g, m.b, m.a].map(|c| c.as_raw()));
-    let components = |m, swizzle| parts(components(m, swizzle));
-    let identity = vk::ComponentMapping::default();
-    assert_eq!(
-        components(identity, TextureSwizzleChannels::DEFAULT),
-        parts(Some(mapping(C::R, C::G, C::B, C::A)))
-    );
-    let swizzle = TextureSwizzleChannels::new(
-        TextureSwizzle::Blue,
-        TextureSwizzle::Zero,
-        TextureSwizzle::One,
-        TextureSwizzle::Red,
-    );
-    assert_eq!(
-        components(identity, swizzle),
-        parts(Some(mapping(C::B, C::ZERO, C::ONE, C::R)))
-    );
-    // `A8Unorm` held in red: Metal's alpha is the image's red.
-    let alpha_in_red = mapping(C::ZERO, C::ZERO, C::ZERO, C::R);
-    let alpha_everywhere = TextureSwizzleChannels::new(
-        TextureSwizzle::Alpha,
-        TextureSwizzle::Alpha,
-        TextureSwizzle::Red,
-        TextureSwizzle::One,
-    );
-    assert_eq!(
-        components(alpha_in_red, alpha_everywhere),
-        parts(Some(mapping(C::R, C::R, C::ZERO, C::ONE)))
     );
 }
 

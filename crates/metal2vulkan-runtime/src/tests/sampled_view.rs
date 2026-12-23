@@ -279,26 +279,31 @@ fn render_target_only_linear_plan_and_swizzled_natural_components() {
     let sh = U::SAMPLED | U::TRANSFER_DST | U::STORAGE;
     assert!(!lin.read && lin.sampled.is_some() && !lin.swizzled_sampled());
     assert!(!lm.contains(U::SAMPLED) && lm.contains(U::COLOR_ATTACHMENT));
-    assert!(sampled_view_usage(lm, None, lin.sampled.unwrap().0).is_none());
-    assert!(sampled_view_usage(sh, None, lin.natural).is_none());
+    assert!(sampled_view_usage(lm, None, lin.sampled.unwrap().0.into()).is_none());
+    assert!(sampled_view_usage(sh, None, lin.natural.into()).is_none());
     for sw in [def, swz([R, G, B, A])] {
         for pf in [RGBA, R8, A8] {
             let p = mk(pf, rw, sw);
-            assert!(!p.swizzled_sampled() && same_components(p.sampled.unwrap().0, p.natural));
+            let sampled = p.sampled.unwrap().0.into();
+            assert!(!p.swizzled_sampled() && same_components(sampled, p.natural.into()));
         }
     }
     let r8 = mk(R8, rw, swz([R, Z, Z, One]));
-    let rs = r8.sampled.unwrap().0;
+    let rs = ash::vk::ComponentMapping::from(r8.sampled.unwrap().0);
     assert!(!r8.swizzled_sampled() && !mk(R8, rw, swz([R, G, B, One])).swizzled_sampled());
-    assert!(same_components(r8.natural, Default::default()));
-    assert!([rs.r, rs.g, rs.b, rs.a] == [C::R, C::ZERO, C::ZERO, C::ONE]);
+    assert!(same_components(r8.natural.into(), Default::default()));
+    assert!([rs.r, rs.g, rs.b, rs.a] == [C::IDENTITY, C::ZERO, C::ZERO, C::ONE]);
     assert!(mk(R8, rw, swz([R, R, R, One])).swizzled_sampled());
     assert!(mk(RGBA, rw, swz([R, Z, Z, One])).swizzled_sampled());
     let a8 = mk(A8, rw, swz([A, A, A, One]));
     assert!(a8.swizzled_sampled());
     let sfb = U::SAMPLED | U::ATTACHMENT_FEEDBACK_LOOP_EXT;
-    if !same_components(a8.natural, Default::default()) {
-        let got = sampled_view_usage(sfb | U::COLOR_ATTACHMENT | U::STORAGE, None, a8.natural);
+    if !same_components(a8.natural.into(), Default::default()) {
+        let got = sampled_view_usage(
+            sfb | U::COLOR_ATTACHMENT | U::STORAGE,
+            None,
+            a8.natural.into(),
+        );
         assert_eq!(got.map(U::as_raw), Some(sfb.as_raw()));
     }
 }
