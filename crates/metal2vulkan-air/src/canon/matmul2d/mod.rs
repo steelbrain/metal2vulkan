@@ -33,7 +33,8 @@
 //! a product of 8-bit floats over another descriptor, relaxed precision, more simdgroups, or a
 //! cooperative input,
 //! the forms `get_element_index`, the copies, conversions, reductions, the single-thread runs, a
-//! `_v2` run's tensor with scale factors or a static extent, and any stage but a kernel.
+//! `_v2` run's tensor with scale factors or a static extent, every `_v3` form (a deployment target
+//! of 27.3), and any stage but a kernel.
 
 mod layout;
 mod synth;

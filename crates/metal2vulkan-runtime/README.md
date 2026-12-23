@@ -7091,6 +7091,10 @@ cache is answered compile-required on both.
   `Unsupported{ImageAtomics}`, not implemented. Its one exact form is a 64-bit image atomic
   (`shaderImageInt64Atomics`), which device creation does not enable; no form over 32-bit
   atomics is exact.
+- A kernel that calls `mpp::tensor_ops::matmul2d` and was compiled for a deployment target of macOS
+  27.3 is refused (`Tensors`, not implemented): that target's header calls the `_v3` forms of
+  the functions, which the translator does not read. The forms of 27.0 and before are read, within
+  what the translator models of them.
 - A derivative in a kernel (`dfdx`, `dfdy`, `fwidth` and their `fast_` spellings) is refused on
   every device: a state over a function that calls one is `Error::Translation` of
   `Unsupported{ComputeDerivatives}`, needing `computeDerivativeGroupLinear`. The translator lowers

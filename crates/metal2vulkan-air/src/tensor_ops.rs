@@ -29,6 +29,11 @@
 //!   tensor operand's scale type, scale block sizes, and static extents. The last argument of a
 //!   simdgroup-scope `run` is the scope's thread count.
 //!
+//! For a deployment target of 27.3 the header spells every helper and every `run` in a `_v3` form,
+//! with one more last argument (`const thread __matmul2d_ext &`: a version, the three operands'
+//! layouts and flags). None is modeled: each parses as
+//! [`MatMul2dFn::Unmodeled`], and the kernel that calls one is refused.
+//!
 //! The cooperative tensors' layout across threads is the implementation's (the header: "the
 //! layout of data among lanes is implementation defined"): a guest reaches an element only
 //! through these helpers, so a translation chooses its own.
