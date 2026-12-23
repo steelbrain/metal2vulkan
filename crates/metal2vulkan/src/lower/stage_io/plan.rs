@@ -1375,6 +1375,7 @@ fn rotated_second(
     cx.descriptors.color_attachments = cx.descriptors.color_attachments.saturating_add(1);
     Ok(RotatedSecond {
         field,
+        opaque: attachment == 0 && cx.inputs.opaque_color,
         link: Link {
             object,
             place: Place::Whole,
@@ -1385,11 +1386,12 @@ fn rotated_second(
 }
 
 /// The output a fragment function writes beside its first output, the returned field `field` of
-/// form `form`, to the alpha plane of the `RGB10A8_2P_XR10` attachment `e`
-/// (`ExtendedUnormColor::plane`): an output variable of four `float`s at the plane's Vulkan color
-/// attachment, which the interface lists as a color output there.
+/// form `form`, to the alpha plane of the `RGB10A8_2P_XR10` attachment `attachment`, whose colors
+/// are `e` (`ExtendedUnormColor::plane`): an output variable of four `float`s at the plane's
+/// Vulkan color attachment, which the interface lists as a color output there.
 fn alpha_plane(
     cx: &mut SelectCx<'_>,
+    attachment: u32,
     (field, form): (u32, Form),
     e: crate::pipeline::lower_inputs::ExtendedUnormColor,
 ) -> Result<AlphaPlane, Error> {
@@ -1428,6 +1430,7 @@ fn alpha_plane(
     cx.descriptors.color_attachments = cx.descriptors.color_attachments.saturating_add(1);
     Ok(AlphaPlane {
         field,
+        opaque: attachment == 0 && cx.inputs.opaque_color,
         form,
         link: Link {
             object,
@@ -2184,6 +2187,7 @@ pub fn entry(cx: &mut SelectCx<'_>) -> Result<(), Error> {
                 color: None,
                 rotated: false,
                 alpha_red: false,
+                opaque: false,
                 offset: offset(field),
                 unwritten,
             });
@@ -2396,6 +2400,9 @@ pub fn entry(cx: &mut SelectCx<'_>) -> Result<(), Error> {
                 }
             }
         }
+        // Metal's alpha to one replaces color 0's alpha, in the function's first output there.
+        let opaque = color == Some(0) && cx.inputs.opaque_color;
+        cx.families.stage_io.interface.opaque_color |= opaque;
         let added = raw.and_then(|(_, _, field)| offset(field));
         cx.families.stage_io.outputs.push(PlannedOutput {
             field: o.field,
@@ -2404,6 +2411,7 @@ pub fn entry(cx: &mut SelectCx<'_>) -> Result<(), Error> {
             color,
             rotated,
             alpha_red,
+            opaque,
             offset: added,
             unwritten,
         });
@@ -2421,6 +2429,7 @@ pub fn entry(cx: &mut SelectCx<'_>) -> Result<(), Error> {
                 color: None,
                 rotated: false,
                 alpha_red: false,
+                opaque: false,
                 offset: added,
                 unwritten,
             });
@@ -2432,7 +2441,7 @@ pub fn entry(cx: &mut SelectCx<'_>) -> Result<(), Error> {
         cx.families.stage_io.rotated_seconds.push(second);
     }
     for (attachment, field, form, e) in planes {
-        let plane = alpha_plane(cx, (field, form), e)
+        let plane = alpha_plane(cx, attachment, (field, form), e)
             .map_err(|e| e.at_attachment(Attachment::Color(attachment)))?;
         cx.families.stage_io.alpha_planes.push(plane);
     }

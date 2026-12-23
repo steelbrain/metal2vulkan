@@ -562,6 +562,17 @@ pub struct LoweringInputs {
     /// `NeedsInput(ColorWrites)`. Empty for any other function.
     #[cfg_attr(feature = "serde", serde(default))]
     pub alpha_in_red_colors: BTreeSet<u32>,
+    /// The fragment function's render pipeline sets `alphaToOneEnabled`, and Vulkan's
+    /// `alphaToOneEnable`, which replaces the alpha lane of the function's output 0, would not give
+    /// Metal's answer (`color_writes::opaque_color`): color 0 is an extended-range format, whose
+    /// codes the function stores, a word attachment with an alpha field (`word_colors`), or an
+    /// attachment that holds Metal's alpha in another lane (`rotated_colors`). The function takes
+    /// its first output's alpha to color 0 as one ahead of its own conversions, rotation and
+    /// blend. Alpha to coverage and the private alpha test read the alpha it returned.
+    /// `Device::compile_render_pipeline` sets it for a `Function` fragment stage, and link refuses
+    /// a fragment compiled otherwise as `NeedsInput(ColorWrites)`. False for any other function.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub opaque_color: bool,
     /// The second output (`[[color(n), index(1)]]`) the fragment function writes for an
     /// attachment of `rotated_colors` whose blend reads a value no channel of the image holds where
     /// Vulkan's factors read it (Metal's source alpha in a color factor), by color index: per
@@ -976,8 +987,8 @@ impl ExtendedUnormColor {
 
 /// Metal's blend at an extended UNORM color attachment
 /// ([`ExtendedUnormColor::blend`]): its factors and operations with Metal's placeholders
-/// resolved. For a shader blend of either `BGR10_XR` format on attachment zero, the pipeline
-/// folds alpha to one into the RGB factors before the function plans its destination read.
+/// resolved. Under alpha to one, color 0's factors are those of a source alpha of one
+/// (`LoweringInputs::opaque_color`).
 #[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]

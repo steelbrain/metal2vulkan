@@ -326,6 +326,9 @@ pub struct PlannedOutput {
     /// too, not Metal's blue, so alpha to coverage reads Metal's alpha (the image keeps only its
     /// red).
     pub alpha_red: bool,
+    /// A fragment function's first output to color 0, whose alpha Metal's alpha to one replaces
+    /// before the function converts, rotates or blends it (`LoweringInputs::opaque_color`).
+    pub opaque: bool,
     /// The `u32` push field added to the part before `below` holds it: under
     /// `LoweringInputs::amplification_draws`, the amplification's offset added to a vertex
     /// function's viewport and render target slice indices, in their builtins and raw varyings
@@ -554,6 +557,8 @@ pub struct CapturedIndex {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct RotatedSecond {
     pub field: u32,
+    /// The first output's alpha is one ([`PlannedOutput::opaque`]).
+    pub opaque: bool,
     pub link: Link,
     pub lanes: [crate::pipeline::lower_inputs::FactorLane; 4],
 }
@@ -565,6 +570,8 @@ pub struct RotatedSecond {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct AlphaPlane {
     pub field: u32,
+    /// The first output's alpha is one ([`PlannedOutput::opaque`]).
+    pub opaque: bool,
     pub form: crate::lower::arith::Form,
     pub link: Link,
     pub e: crate::pipeline::lower_inputs::ExtendedUnormColor,
@@ -1996,6 +2003,10 @@ pub fn emit_return(
                     Returned::Struct => fb.composite_extract(x, &[s.field])?,
                     Returned::Value | Returned::Void => x,
                 };
+                let first = match s.opaque {
+                    true => opaque(fb, s.link.form, first)?,
+                    false => first,
+                };
                 let second = rotated_second(fb, s, first)?;
                 store(cx, fb, &s.link, second)?;
             }
@@ -2003,6 +2014,10 @@ pub fn emit_return(
                 let first = match returned {
                     Returned::Struct => fb.composite_extract(x, &[plane.field])?,
                     Returned::Value | Returned::Void => x,
+                };
+                let first = match plane.opaque {
+                    true => opaque(fb, plane.form, first)?,
+                    false => first,
                 };
                 let alpha = extended_unorm_color::plane_value(fb, plane.e, plane.form, first)?;
                 store(cx, fb, &plane.link, alpha)?;
@@ -2362,6 +2377,12 @@ fn output_part(
         Some(count) => below_count(cx, fb, part, count)?,
         None => part,
     };
+    // A rotated output's alpha is replaced as its channels rotate, below.
+    let form = o.link.form;
+    let part = match o.opaque && !o.rotated {
+        true => opaque(fb, form, part)?,
+        false => part,
+    };
     let part = match o.color {
         Some(color) => match (
             cx.plan.families.stage_io.words_written.get(&color).copied(),
@@ -2373,23 +2394,46 @@ fn output_part(
                 .get(&color)
                 .copied(),
         ) {
-            (Some(w), _, _) => word_color::encode(fb, w, (o.link.form, part))?,
-            (None, Some(e), _) => extended_color::encode(fb, e, o.link.form, part)?,
-            (None, None, Some(e)) => {
-                extended_unorm_color::encode(cx, fb, color, e, o.link.form, part)?
-            }
-            (None, None, None) => color_write::round(cx, fb, color, o.link.form, part)?,
+            (Some(w), _, _) => word_color::encode(fb, w, (form, part))?,
+            (None, Some(e), _) => extended_color::encode(fb, e, form, part)?,
+            (None, None, Some(e)) => extended_unorm_color::encode(cx, fb, color, e, form, part)?,
+            (None, None, None) => color_write::round(cx, fb, color, form, part)?,
         },
         None => part,
     };
     // Metal's red, green, blue and alpha, held as the image's green, blue, alpha and red; an
-    // image holding Metal's alpha in red takes that alpha in its alpha lane as well.
+    // image holding Metal's alpha in red takes that alpha in its alpha lane as well. Under alpha to
+    // one the image's red takes one, and that alpha lane the function's alpha, which alpha to
+    // coverage reads.
+    let (red, alpha) = match o.opaque {
+        true => (ops::splat(fb, form, one_bits(form))?, 4),
+        false => (part, 3),
+    };
     let part = match (o.rotated, o.alpha_red) {
-        (true, false) => fb.vector_shuffle(part, part, &[3, 0, 1, 2])?,
-        (true, true) => fb.vector_shuffle(part, part, &[3, 0, 1, 3])?,
+        (true, false) => fb.vector_shuffle(part, red, &[alpha, 0, 1, 2])?,
+        (true, true) => fb.vector_shuffle(part, red, &[alpha, 0, 1, 3])?,
         (false, _) => part,
     };
     Ok(part)
+}
+
+/// The bits [`ops::splat`] takes for 1 in a floating-point `form`.
+fn one_bits(form: Form) -> u64 {
+    match form.float_fmt() {
+        Some(crate::lower::arith::FloatFmt::F64) => 1.0f64.to_bits(),
+        _ => u64::from(1.0f32.to_bits()),
+    }
+}
+
+/// The color output `x` of `form` with Metal's alpha to one applied. An output of fewer lanes than
+/// four returns no alpha: the formats that take one fill it with one as they store
+/// (`extended_color::four_lanes`).
+fn opaque(fb: &mut FunctionBuilder<'_>, form: Form, x: SValue) -> BResult<SValue> {
+    if form.lanes != 4 {
+        return Ok(x);
+    }
+    let ones = ops::splat(fb, form, one_bits(form))?;
+    fb.vector_shuffle(x, ones, &[0, 1, 2, 7])
 }
 
 /// The second output `s` holds beside the first output `first`, as the function returns it
@@ -2400,15 +2444,10 @@ fn rotated_second(
     s: &RotatedSecond,
     first: SValue,
 ) -> BResult<SValue> {
-    use crate::lower::arith::FloatFmt;
     use crate::pipeline::lower_inputs::FactorLane;
-    let one = match s.link.form.float_fmt() {
-        Some(FloatFmt::F64) => 1.0f64.to_bits(),
-        _ => u64::from(1.0f32.to_bits()),
-    };
     // `(0, 1, 0, 0)`, whose first two lanes the shuffle below reads as 4 and 5.
     let zero = ops::splat(fb, s.link.form, 0)?;
-    let ones = ops::splat(fb, s.link.form, one)?;
+    let ones = ops::splat(fb, s.link.form, one_bits(s.link.form))?;
     let constants = fb.vector_shuffle(zero, ones, &[0, 4, 0, 0])?;
     let lanes = s.lanes.map(|l| match l {
         FactorLane::Zero => 4,

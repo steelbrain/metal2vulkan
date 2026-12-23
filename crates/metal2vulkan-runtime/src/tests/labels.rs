@@ -149,6 +149,7 @@ labels! {
     AllocationRetryShared = "allocation_retry_shared",
     AllocationSites = "allocation_sites",
     AlphaTest = "alpha_test",
+    AlphaToOne = "alpha_to_one",
     ArgumentSampling = "argument_sampling",
     ArgumentSamplingAlike = "argument_sampling_alike",
     ArgumentSamplingConstexprTable = "argument_sampling_constexpr_table",

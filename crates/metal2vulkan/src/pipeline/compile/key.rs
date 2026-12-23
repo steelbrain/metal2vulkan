@@ -236,6 +236,10 @@ pub fn function_key(
         h.bytes(b"alpha-in-red-colors")
             .bytes(format!("{:?}", inputs.alpha_in_red_colors).as_bytes());
     }
+    // Appended only when set.
+    if inputs.opaque_color {
+        h.bytes(b"opaque-color");
+    }
     // Appended only when set, as `signed_color_attachments`.
     if !inputs.rotated_factors.is_empty() {
         h.bytes(b"rotated-factors")

@@ -249,6 +249,7 @@ mod serde_round_trips {
             depth_compare_clamp_mask: 0x8000_0005,
             rotated_colors: BTreeSet::from([4]),
             alpha_in_red_colors: BTreeSet::from([4]),
+            opaque_color: true,
             rotated_factors: BTreeMap::from([(
                 4,
                 [

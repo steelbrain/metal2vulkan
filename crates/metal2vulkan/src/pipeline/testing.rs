@@ -210,6 +210,9 @@ pub fn fragment_inputs(
     p: &DeviceProfile,
 ) -> LowerInputs {
     let mut inputs = LowerInputs::new();
+    let opaque = r.opaque(p);
+    inputs.opaque_color = opaque.is_some();
+    let r = opaque.as_ref().unwrap_or(r);
     inputs.color_writes = crate::pipeline::color_writes::color_writes(
         0..r.color_attachments.len() as u32,
         &r.color_attachments,
@@ -224,11 +227,8 @@ pub fn fragment_inputs(
         &r.color_attachments,
         r.texture_write_rounding_mode,
     );
-    inputs.extended_unorm_colors = crate::pipeline::color_writes::extended_unorm_colors(
-        &r.color_attachments,
-        r.alpha_to_one,
-        p,
-    );
+    inputs.extended_unorm_colors =
+        crate::pipeline::color_writes::extended_unorm_colors(&r.color_attachments, p);
     inputs.word_colors =
         crate::pipeline::color_writes::word_colors(&r.color_attachments, r.alpha_to_coverage, p);
     inputs.rotated_colors = crate::pipeline::color_writes::rotated_colors(&r.color_attachments, p);

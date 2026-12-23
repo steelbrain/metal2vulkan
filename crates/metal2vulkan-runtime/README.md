@@ -7688,7 +7688,8 @@ cache is answered compile-required on both.
   KosmicKrisp on the M3 Max report it.
 - On a device without `alphaToOne` (Alpha to one, under Floor), a render pipeline whose descriptor
   sets `alphaToOneEnabled` is refused at creation, an `Error::Translation` naming `AlphaToOne` and
-  `alphaToOne`: the translator has no other form, and Metal has no query for it. A Radeon under
+  `alphaToOne`, except at the colour 0 formats whose fragment function writes the alpha itself
+  (Alpha to one): Metal has no query for it. A Radeon under
   AMD's own drivers reports no `alphaToOne`: AMD's open Linux driver (AMDVLK 2025.Q2.1) on the
   Radeon 780M (`vulkaninfo`), and AMD's Windows driver by a user's report. No replay stream sets it:
   0 of the 58,976 render states of the nine streams' states-only plays on lavapipe.
@@ -10044,7 +10045,13 @@ render encoders). The fill mode of raw value 2, which no SDK header declares, is
 
 ### Alpha to one
 
-A render pipeline's `alphaToOneEnabled` has one form, the pipeline's own `alphaToOneEnable`. Where
+A render pipeline's `alphaToOneEnabled` is the pipeline's own `alphaToOneEnable`, which replaces
+the image's alpha channel after the fragment function has run. Colour 0's format decides alone
+where that is not Metal's alpha: the extended-range formats and the formats held as an integer
+word, whose texel the function computes, `ARGB8Unorm`, whose alpha the image holds in red, and
+`A8Unorm` held in `R8_UNORM`. There the fragment function takes its alpha as 1 before it converts,
+rotates or blends, the blend factors are those of a source alpha of 1, and the pipeline needs no
+feature. At every other format, where
 the device reports the feature below, device creation enables it, and the translator builds the
 state; elsewhere it refuses the state at creation, an `Error::Translation` naming `AlphaToOne` and
 `alphaToOne` (Known gaps of render pipeline states).

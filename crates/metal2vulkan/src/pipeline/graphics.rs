@@ -46,7 +46,8 @@ pub struct GraphicsState {
     /// `VkPipelineMultisampleStateCreateInfo::alphaToOneEnable`: both replace the fragment's
     /// alpha with one before the blend reads it and before the write mask decides what is stored,
     /// and neither changes the alpha [`alpha_to_coverage`](GraphicsState::alpha_to_coverage)
-    /// reads. The pipeline's requirements name `alphaToOne`.
+    /// reads. The pipeline's requirements name `alphaToOne`. False where the fragment function
+    /// writes color 0's alpha as one itself (`StageIo::opaque_color`).
     pub alpha_to_one: bool,
     /// `rasterizationEnabled = NO`: the pipeline has no fragment stage and discards primitives.
     pub rasterizer_discard: bool,

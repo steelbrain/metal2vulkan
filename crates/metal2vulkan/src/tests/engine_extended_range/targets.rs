@@ -309,7 +309,8 @@ fn xr_srgb_alpha_to_one_affects_only_the_first_attachment() {
             .any(|e| matches!(e.field, PushField::FetchedColor { color: 0, .. }));
         assert_eq!(fetch, !enabled);
         let linked = link(&[&v, &f], &render(&r), &p).expect("matching factors");
-        assert_eq!(linked.graphics.as_ref().unwrap().alpha_to_one, enabled);
+        assert_eq!(f.interface.io.opaque_color, enabled);
+        assert!(!linked.graphics.as_ref().unwrap().alpha_to_one);
         let words = relocate(&f, &linked.table).expect("relocate");
         check_words_valid(&words, &f.requirements, &p).expect("valid fragment");
         r.alpha_to_one = !enabled;
@@ -317,6 +318,90 @@ fn xr_srgb_alpha_to_one_affects_only_the_first_attachment() {
             link(&[&v, &f], &render(&r), &p).unwrap_err(),
             Error::NeedsInput(RuntimeInput::ColorWrites)
         );
+    }
+}
+
+/// Alpha to one is the fragment function's where color 0's image does not hold Metal's alpha as its
+/// own alpha: the state's switch is off, the pipeline needs no feature, source-over keeps no
+/// destination term, and a fragment compiled without it does not link, nor one with it into a
+/// pipeline without alpha to one. Everywhere else, color 0 of an ordinary format or another
+/// attachment of one of these, the switch is Vulkan's.
+#[test]
+fn alpha_to_one_is_the_functions_where_the_image_does_not_hold_metal_s_alpha() {
+    use crate::device::VkFeature;
+    use crate::metal::BlendFactor as F;
+    use PixelFormat as P;
+    let Some(bc) = fixture() else { return };
+    for feature in [true, false] {
+        let mut desc = crate::pipeline::testing::description("lavapipe").unwrap();
+        if !feature {
+            assert!(desc.features.remove(&VkFeature::AlphaToOne));
+        }
+        let device = crate::device::Device::from_queries(desc).unwrap();
+        let p = device.profile();
+        let v = compile(&bc, "rt6_fill_vertex", p).expect("vertex");
+        for (pf, blended) in [
+            (P::BGRA10XR, true),
+            (P::BGR10XR, true),
+            (P::RGB10A82PXR10, true),
+            (P::ARGB8Unorm, true),
+            (P::BGRA10XRSRGB, false),
+        ] {
+            for over in [false, true] {
+                let what = format!("feature {feature} {pf:?} over {over}");
+                if over && !blended {
+                    continue;
+                }
+                let mut r = pipeline_of(pf, ColorWriteMask::ALL, over);
+                let c = r.color_attachments[0].as_mut().unwrap();
+                c.destination_rgb_blend_factor = F::OneMinusSourceAlpha;
+                c.destination_alpha_blend_factor = F::OneMinusSourceAlpha;
+                let plain = compile_with(&bc, "rt6_fill_rgba32float", p, &fragment_inputs(&r, p))
+                    .unwrap_or_else(|e| panic!("{what}: {e}"));
+                r.alpha_to_one = true;
+                let inputs = fragment_inputs(&r, p);
+                let f = compile_with(&bc, "rt6_fill_rgba32float", p, &inputs)
+                    .unwrap_or_else(|e| panic!("{what}: {e}"));
+                assert!(f.interface.io.opaque_color, "{what}");
+                assert!(f.interface.io.rotated_factors.is_empty(), "{what}");
+                let l = link(&[&v, &f], &render(&r), p).unwrap_or_else(|e| panic!("{what}: {e}"));
+                let g = l.graphics.as_ref().unwrap();
+                assert!(!g.alpha_to_one, "{what}");
+                assert!(!g.multisample_features().contains(&VkFeature::AlphaToOne));
+                let factors = g.color_attachments[0].unwrap().blend.map(|b| b.dst_color);
+                assert!(
+                    factors.is_none_or(|f| f == vk::BlendFactor::ZERO),
+                    "{what}: {factors:?}"
+                );
+                let words = relocate(&f, &l.table).expect("relocate");
+                check_words_valid(&words, &f.requirements, p)
+                    .unwrap_or_else(|e| panic!("{what}: {e}"));
+                let needs = Error::NeedsInput(RuntimeInput::ColorWrites);
+                let e = link(&[&v, &plain], &render(&r), p).unwrap_err();
+                assert_eq!(e, needs, "{what}: compiled without");
+                r.alpha_to_one = false;
+                if !over {
+                    let e = link(&[&v, &f], &render(&r), p).unwrap_err();
+                    assert_eq!(e, needs, "{what}: linked without");
+                }
+            }
+        }
+        // Color 1 of such a format beside an ordinary color 0 keeps its own alpha.
+        let mut r = pipeline_of(P::RGBA8Unorm, ColorWriteMask::ALL, false);
+        r.color_attachments[1] =
+            pipeline_of(P::ARGB8Unorm, ColorWriteMask::ALL, false).color_attachments[0];
+        r.alpha_to_one = true;
+        let inputs = fragment_inputs(&r, p);
+        assert!(!inputs.opaque_color, "feature {feature}");
+        let f = compile_with(&bc, "rt6_fill_rgba32float", p, &inputs).expect("fragment");
+        assert!(!f.interface.io.opaque_color, "feature {feature}");
+        match link(&[&v, &f], &render(&r), p) {
+            Ok(l) => assert!(feature && l.graphics.as_ref().unwrap().alpha_to_one),
+            Err(Error::Unsupported(u)) => {
+                assert!(!feature && u.feature == Feature::AlphaToOne, "{u:?}");
+            }
+            Err(e) => panic!("feature {feature}: {e}"),
+        }
     }
 }
 
@@ -2438,17 +2523,7 @@ fn bgr10_xr_source_color_blends_in_the_function_follow_the_pipeline_state() {
         r.color_attachments[1] = r.color_attachments[0];
         r.alpha_to_one = true;
         let inputs = fragment_inputs(&r, p);
-        for (color, source) in [
-            (
-                0,
-                if dual {
-                    F::OneMinusSourceAlpha
-                } else {
-                    F::Zero
-                },
-            ),
-            (1, F::OneMinusSourceAlpha),
-        ] {
+        for (color, source) in [(0, F::Zero), (1, F::OneMinusSourceAlpha)] {
             let b = inputs.extended_unorm_colors[&color].blend.expect("blend");
             assert_eq!(
                 (b.source_rgb, b.destination_rgb),

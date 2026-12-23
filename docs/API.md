@@ -1230,6 +1230,11 @@ Where Metal's rules differ from Vulkan's, the pipeline gives Metal's answer:
   (`Unsupported{Format}` at color attachment 0, naming its cause
   `FormatCause::ExtendedRangeCoverage`): the function writes raw texels or codes there, whose alpha
   the device's coverage cannot read.
+  `alphaToOneEnabled` over a color attachment 0 whose image does not hold Metal's alpha as its own
+  alpha (an extended-range format, a word attachment with an alpha field, `ARGB8Unorm`, `A8Unorm`
+  held in red) is the fragment function's: `LoweringInputs::opaque_color` makes it take color 0's
+  alpha as one before it converts, rotates or blends, the attachment's blend factors are those of a
+  source alpha of one, `GraphicsState::alpha_to_one` is false, and the device needs no `alphaToOne`.
   A `BGR10_XR_sRGB` attachment uses the same UNORM image as `BGR10_XR`. Clears and stores
   encode the signed sRGB color channels. A fetch decodes them and clamps them to
   `[-0.7529, 1.2510]`, the values of `BGR10_XR`'s codes 0 and 1022, before rounding to `half`: the

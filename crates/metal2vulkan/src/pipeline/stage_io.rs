@@ -241,6 +241,12 @@ pub struct StageIo {
     /// (`NeedsInput(ColorWrites)`).
     #[cfg_attr(feature = "serde", serde(default))]
     pub alpha_in_red_colors: std::collections::BTreeSet<u32>,
+    /// The function writes color 0's alpha as one, ahead of its own conversions
+    /// (`LoweringInputs::opaque_color`): link leaves Vulkan's alpha to one off, and refuses a stage
+    /// that does so where the pipeline does not, or the other way round
+    /// (`NeedsInput(ColorWrites)`).
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub opaque_color: bool,
     /// The second outputs the fragment function writes for attachments held with their channels
     /// rotated (`LoweringInputs::rotated_factors`), by color index: those of the attachments it
     /// writes through a first output, each with what it holds in each channel of the image. Link

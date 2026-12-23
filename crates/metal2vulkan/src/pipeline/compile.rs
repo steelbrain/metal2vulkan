@@ -2720,6 +2720,19 @@ pub(crate) fn fragment_inputs(
     let mut out = v.lowering_inputs(crate::pipeline::sym::Stage::Fragment);
     out.multisampled = d.raster_sample_count > 1 && d.rasterization_enabled;
     out.max_call_stack_depth = call_stack_input(d.max_call_stack_depth);
+    // Where the function writes color 0's alpha as one, it goes by the attachments that gives.
+    let opaque = (d.alpha_to_one)
+        .then(|| {
+            let colors = d.color_attachments;
+            crate::pipeline::color_writes::opaque_color(colors, d.alpha_to_coverage, p)
+        })
+        .flatten();
+    out.opaque_color = opaque.is_some();
+    let d = FragmentPass {
+        color_attachments: opaque.as_ref().unwrap_or(d.color_attachments),
+        alpha_to_one: d.alpha_to_one && opaque.is_none(),
+        ..d
+    };
     // Every attachment's, whether the function writes it or not: the map needs no decode, and the
     // function records the entries of those it writes.
     let modes = (
@@ -2737,11 +2750,8 @@ pub(crate) fn fragment_inputs(
         d.color_attachments,
         d.texture_write_rounding_mode,
     );
-    out.extended_unorm_colors = crate::pipeline::color_writes::extended_unorm_colors(
-        d.color_attachments,
-        d.alpha_to_one,
-        p,
-    );
+    out.extended_unorm_colors =
+        crate::pipeline::color_writes::extended_unorm_colors(d.color_attachments, p);
     out.word_colors =
         crate::pipeline::color_writes::word_colors(d.color_attachments, d.alpha_to_coverage, p);
     if v.input_attachments || v.tile_image_attachments {

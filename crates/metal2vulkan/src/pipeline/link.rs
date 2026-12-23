@@ -212,6 +212,24 @@ impl RenderLinkInputs {
             line_band: None,
         }
     }
+
+    /// These inputs as link reads them where the fragment function writes color 0's alpha as one
+    /// itself (`color_writes::opaque_color`): Vulkan's alpha to one off, and color 0's blend
+    /// factors those of a source alpha of one. `None` where Vulkan's alpha to one is Metal's, or
+    /// the pipeline has none.
+    pub(crate) fn opaque(&self, p: &DeviceProfile) -> Option<RenderLinkInputs> {
+        if !self.alpha_to_one {
+            return None;
+        }
+        let colors = &self.color_attachments;
+        let color_attachments =
+            crate::pipeline::color_writes::opaque_color(colors, self.alpha_to_coverage, p)?;
+        Some(RenderLinkInputs {
+            color_attachments,
+            alpha_to_one: false,
+            ..self.clone()
+        })
+    }
 }
 
 impl Default for RenderLinkInputs {
@@ -445,7 +463,9 @@ pub fn link(
             };
             let ts = control.map(|(plan, offset)| plan.state(offset));
             let fragment = stages.get(1).copied();
-            let mut gs = render_state(r, vs, fragment, &vi, ts, p)?;
+            let opaque = r.opaque(p);
+            let (r, opaque) = (opaque.as_ref().unwrap_or(r), opaque.is_some());
+            let mut gs = render_state((r, opaque), vs, fragment, &vi, ts, p)?;
             fragment_notes = conversion_notes(r, fragment, p);
             // A band variant draws each primitive as a patch of its vertices, which no draw
             // changes.
@@ -473,7 +493,9 @@ pub fn link(
                 .ok_or_else(|| missing_stage(Stage::Mesh))?;
             let vi = VertexInputState::default();
             let fragment = stages.get(at + 1).copied();
-            let gs = render_state(r, ifaces[at], fragment, &vi, None, p)?;
+            let opaque = r.opaque(p);
+            let (r, opaque) = (opaque.as_ref().unwrap_or(r), opaque.is_some());
+            let gs = render_state((r, opaque), ifaces[at], fragment, &vi, None, p)?;
             fragment_notes = conversion_notes(r, fragment, p);
             (vi, Some(gs))
         }
@@ -514,9 +536,10 @@ pub fn link(
 }
 
 /// The graphics state of a render or mesh render pipeline whose geometry stage (its vertex or
-/// mesh stage) is `geometry`, with its fragment stage's.
+/// mesh stage) is `geometry`, with its fragment stage's; `opaque` where the fragment function writes
+/// color 0's alpha as one (`RenderLinkInputs::opaque`, whose inputs `r` then is).
 fn render_state(
-    r: &RenderLinkInputs,
+    (r, opaque): (&RenderLinkInputs, bool),
     geometry: &StageInterface,
     fragment: Option<&FunctionArtifact>,
     vi: &VertexInputState,
@@ -527,7 +550,7 @@ fn render_state(
     let mut gs = graphics::graphics_state(r, (geometry, fs), vi, ts, p)?;
     // The color writes the fragment rounds against this pipeline's attachments, once the
     // descriptor's checks of its outputs passed.
-    crate::pipeline::color_writes::check(fragment, r, p)?;
+    crate::pipeline::color_writes::check(fragment, r, opaque, p)?;
     gs.color_outputs = color_outputs(fs)?;
     gs.interpolates_at_sample =
         fragment.is_some_and(|f| graphics::interpolates_at_sample(&f.module.words));

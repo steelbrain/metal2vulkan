@@ -755,6 +755,7 @@ fn the_inputs_encoding_is_the_earlier_derived_debug() {
                 .replace(", read_only_tests: false", "")
                 .replace(", rotated_colors: {}", "")
                 .replace(", alpha_in_red_colors: {}", "")
+                .replace(", opaque_color: false", "")
                 .replace(", rotated_factors: {}", "")
                 .replace(", threadgroup_size_matches_tile_size: false", "")
                 .replace(", rotated_blends: {}", "")

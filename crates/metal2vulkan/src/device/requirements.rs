@@ -337,7 +337,8 @@ pub enum VkFeature {
     /// `alphaToOne` (Vulkan 1.0): `VkPipelineMultisampleStateCreateInfo::alphaToOneEnable`, which
     /// replaces the fragment's alpha with one before the blend reads it
     /// (`VUID-VkPipelineMultisampleStateCreateInfo-alphaToOneEnable-00785`). A render pipeline
-    /// whose descriptor sets `alphaToOneEnabled` requires it (`GraphicsState::alpha_to_one`).
+    /// whose descriptor sets `alphaToOneEnabled` requires it (`GraphicsState::alpha_to_one`),
+    /// except where its fragment function writes the one itself (`StageIo::opaque_color`).
     AlphaToOne,
     // Appended.
     /// `VK_EXT_line_rasterization`'s `bresenhamLines`: a pipeline whose rasterization state chains

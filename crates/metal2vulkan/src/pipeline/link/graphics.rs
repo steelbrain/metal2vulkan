@@ -157,7 +157,10 @@
 //!   (`VUID-VkPipelineMultisampleStateCreateInfo-alphaToOneEnable-00785`), so the pipeline's
 //!   requirements name the feature (`GraphicsState::multisample_features`) and a device without
 //!   it is refused `Unsupported{AlphaToOne, Feature(AlphaToOne)}`: a device gap, never a refusal
-//!   of the field itself.
+//!   of the field itself. Vulkan replaces the alpha lane the function wrote, so where that lane is
+//!   not Metal's alpha (an extended-range or word attachment at color 0, whose codes the function
+//!   stores, `ARGB8Unorm`, `A8Unorm` held in red) the function writes Metal's alpha as one itself
+//!   (`StageIo::opaque_color`), the state stays off and the pipeline needs no feature.
 //! - **Vertex amplification**: `maxVertexAmplificationCount` above 1 makes a pipeline whose draws
 //!   may be multiview, which needs `multiview`; its draws of more amplifications than the device's
 //!   `maxMultiviewViewCount` are draws of one amplification each. A count of 0 is an invalid
