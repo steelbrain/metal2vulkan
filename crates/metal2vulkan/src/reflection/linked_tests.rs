@@ -57,7 +57,7 @@ fn a_vertex_function_returns_a_value_where_its_type_is_not_void() {
     ] {
         let mut descriptor = RenderPipelineDescriptor::new(source(&library, vertex_function));
         descriptor.rasterization_enabled = false;
-        // Twice through one object: the second ask reads the answer the first read, and the two
+        // Twice through one object: the second ask reads the decode the first kept, and the two
         // agree, as a creation of the same function after another gets it.
         let entries = StageEntries::new();
         for _ in 0..2 {
@@ -70,7 +70,7 @@ fn a_vertex_function_returns_a_value_where_its_type_is_not_void() {
         assert_eq!(
             format!("{entries:?}"),
             "StageEntries { made: 0 }",
-            "a plain answer keeps no specialized entry"
+            "the question keeps no specialized entry"
         );
     }
 }

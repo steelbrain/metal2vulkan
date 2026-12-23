@@ -17,10 +17,10 @@
 //!   pipelines, read **one** decode between them
 //!   ([`the_entries_of_one_library_decode_its_module_once`]). An object each, which is what a
 //!   consumer that shares nothing does, reads six.
-//! - **A plain answer and the entry share it too.** A render creation asks whether its vertex
-//!   stage returns a value before it compiles it, and both the question and the compile need the
-//!   module's decode: through one object they read it once
-//!   ([`a_plain_answer_and_the_stages_entry_decode_the_module_once`]).
+//! - **A question of the entry's type and the entry share it too.** A render creation of OpenGL
+//!   mode asks whether its vertex stage returns a value before it compiles it, and both the
+//!   question and the compile need the module's decode: through one object they read it once
+//!   ([`whether_a_stage_returns_a_value_and_its_entry_decode_the_module_once`]).
 //! - **A partition check and the compile share one order.** A compute creation asks whether its
 //!   kernel observes the threadgroup partition before it compiles it, and both read the kernel's
 //!   specialized entry ordered for the device: through one object the entry is ordered once, and
@@ -47,8 +47,8 @@
 //! - **Bounded.** Filled past its bounds, it keeps the most recently used entries and no more,
 //!   and what it holds stays within its byte bounds
 //!   ([`an_object_filled_past_its_bounds_keeps_only_the_most_recent`]); asked past its decode
-//!   and answer bounds, it keeps the most recent decodes and answers and no more
-//!   ([`an_object_asked_past_its_decode_and_answer_bounds_keeps_only_the_most_recent`]).
+//!   bound, it keeps the most recent decodes and no more
+//!   ([`an_object_asked_past_its_decode_bound_keeps_only_the_most_recent`]).
 //! - **What holding it costs.** The headline part reports what one decode charges the ledger and
 //!   holds four of the largest committed module's to the object's byte bound, so a bound that
 //!   could not hold a library's one decode would fail here.
@@ -361,13 +361,11 @@ fn two_libraries_decode_their_modules_apart() {
     );
 }
 
-/// A render creation asks a plain question of its vertex stage before it compiles it
-/// (`RenderPipelineDescriptor::vertex_returns_value`), and both the question and the compile need
-/// the module's decode. Through one object they read it once; the question's answer and the
-/// stage's entry are still each made once, so what the sharing removed is a decode and nothing
-/// else.
+/// A render creation of OpenGL mode asks whether its vertex stage returns a value before it compiles
+/// it, and both the question and the compile need the module's decode. Through one object they read
+/// it once, and the question specializes nothing.
 #[test]
-fn a_plain_answer_and_the_stages_entry_decode_the_module_once() {
+fn whether_a_stage_returns_a_value_and_its_entry_decode_the_module_once() {
     let Some(bitcode) = fixture(MANY) else { return };
     let device = device();
     let library = Library::from_air(&bitcode).expect("library");
@@ -377,22 +375,22 @@ fn a_plain_answer_and_the_stages_entry_decode_the_module_once() {
     let entries = StageEntries::new();
     let mut meter = Meter::new(&Budget::standard());
     crate::pipeline::compile::stage_returns_value(&fd, &entries, &mut meter)
-        .expect("the plain answer");
+        .expect("the entry's type");
     assert_eq!(
         entries.decodes(),
         (1, 0),
-        "the plain answer reads the module's decode"
+        "the question reads the module's decode"
     );
     from_entries(&fd, &device, &entries, &expected);
     assert_eq!(
         entries.decodes(),
         (1, 1),
-        "the stage's compile copies the decode the plain answer read, rather than reading it again"
+        "the stage's compile copies the decode the question read, rather than reading it again"
     );
     assert_eq!(
         entries.counts(),
-        (2, 0),
-        "the answer and the entry are each made once: nothing else was shared"
+        (1, 0),
+        "the compile alone specializes the entry"
     );
 }
 
@@ -576,18 +574,16 @@ fn an_object_filled_past_its_bounds_keeps_only_the_most_recent() {
     assert!(entries.held().0 <= kept, "asking again keeps the bound");
 }
 
-/// Asked past its decode and answer bounds, the object keeps the most recently used and no more:
-/// the plain answers of every stage of `KEPT_DECODES + 1` libraries of different bytes (the
-/// multi-entry fixture's module under distinct source file names, six stages each), asked through
-/// one object, read `KEPT_DECODES + 1` decodes and leave [`KEPT_DECODES`] decodes and
-/// [`KEPT_ENTRIES`] answers held. The last answer is found again, reading nothing; the first
-/// library's first, gone past both bounds, is read again, and its module's decode with it.
+/// Asked past its decode bound, the object keeps the most recently used and no more: whether every
+/// stage of `KEPT_DECODES + 1` libraries of different bytes returns a value (the multi-entry
+/// fixture's module under distinct source file names, six stages each), asked through one object,
+/// reads `KEPT_DECODES + 1` decodes and leaves [`KEPT_DECODES`] held. The last library's is found
+/// again; the first's, gone past the bound, is read again.
 ///
 /// [`KEPT_DECODES`]: crate::pipeline::compile::KEPT_DECODES
-/// [`KEPT_ENTRIES`]: crate::pipeline::compile::KEPT_ENTRIES
 #[test]
-fn an_object_asked_past_its_decode_and_answer_bounds_keeps_only_the_most_recent() {
-    use crate::pipeline::compile::{stage_returns_value, KEPT_DECODES, KEPT_ENTRIES};
+fn an_object_asked_past_its_decode_bound_keeps_only_the_most_recent() {
+    use crate::pipeline::compile::{stage_returns_value, KEPT_DECODES};
     use crate::pipeline::testing::llvm_assemble_text;
     const LIBRARIES: usize = KEPT_DECODES + 1;
     let text = std::fs::read_to_string(fixtures_dir().join(format!("{MANY}.ll")))
@@ -616,60 +612,41 @@ fn an_object_asked_past_its_decode_and_answer_bounds_keeps_only_the_most_recent(
         LIBRARIES,
         "distinct libraries of different bytes"
     );
-    let per = stages[0].len();
-    let asked = (per * LIBRARIES) as u64;
+    let asked: u64 = stages.iter().map(|library| library.len() as u64).sum();
     let libraries = LIBRARIES as u64;
-    assert!(
-        per * LIBRARIES > KEPT_ENTRIES && LIBRARIES > KEPT_DECODES,
-        "{per} stages of {LIBRARIES} libraries must ask past both bounds"
-    );
 
     let entries = StageEntries::new();
     let ask = |fd: &FunctionDescriptor| {
         let mut meter = Meter::new(&Budget::standard());
-        stage_returns_value(fd, &entries, &mut meter).expect("the plain answer");
+        stage_returns_value(fd, &entries, &mut meter).expect("the entry's type");
     };
     for fd in stages.iter().flatten() {
         ask(fd);
     }
-    assert_eq!(entries.counts(), (asked, 0), "each answer made once");
     assert_eq!(
         entries.decodes(),
         (libraries, asked - libraries),
-        "a decode read for each library, copied by its other stages"
+        "a decode read for each library, found by its other stages"
     );
-    let held = || (entries.held().1, entries.answers_held());
+    let held = || entries.held().1;
     assert_eq!(
         held(),
-        (KEPT_DECODES as u64, KEPT_ENTRIES as u64),
-        "the decodes and the answers held, each at its bound"
+        KEPT_DECODES as u64,
+        "the decodes held, at the bound"
     );
 
     ask(stages[LIBRARIES - 1].last().expect("a stage"));
     assert_eq!(
-        entries.counts(),
-        (asked, 1),
-        "the last answer is found again"
-    );
-    assert_eq!(
         entries.decodes(),
-        (libraries, asked - libraries),
-        "finding it reads no decode"
+        (libraries, asked - libraries + 1),
+        "the last library's decode is found again"
     );
     ask(&stages[0][0]);
     assert_eq!(
-        entries.counts(),
-        (asked + 1, 1),
-        "the first answer, gone past the bound, is made again"
-    );
-    assert_eq!(
         entries.decodes().0,
         libraries + 1,
-        "and its module's decode, gone past the bound, is read again"
+        "the first library's, gone past the bound, is read again"
     );
-    assert_eq!(
-        held(),
-        (KEPT_DECODES as u64, KEPT_ENTRIES as u64),
-        "asking again keeps both bounds"
-    );
+    assert_eq!(held(), KEPT_DECODES as u64, "asking again keeps the bound");
+    assert_eq!(entries.counts(), (0, 0), "and nothing was specialized");
 }

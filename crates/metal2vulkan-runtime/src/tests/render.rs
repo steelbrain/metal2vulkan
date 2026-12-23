@@ -551,15 +551,15 @@ mod on_device {
         within("the teardown", || counters.gauges() == Gauges::default());
     }
 
-    /// A device on a cache directory a device before it made a render content in takes the
-    /// content by its record: it reads the two lowerings the record names, and reads neither
-    /// function's AIR (the translator's stage entries count no read of a stage, to specialize it
-    /// or for a plain answer). The negative control: with the record removed, a device reads the
-    /// same two lowerings but reads both functions' AIR again, and keeps the record again. A record
-    /// whose fragment lowering was removed is stale, counted, and the device lowers that function
-    /// again and reads the vertex function's lowering. The record names the lowerings of the
-    /// translator's keys of the content (`Device::render_variant_key`), whose fragment inputs start
-    /// its push fields at the vertex function's end, as the lowering does.
+    /// A device on a cache directory a device before it made a render content in takes the content
+    /// by its record: it reads the two lowerings the record names, and reads neither function's
+    /// AIR (the translator's stage entries count no stage specialized). The negative control: with
+    /// the record removed, a device reads the same two lowerings but reads both functions' AIR
+    /// again, and keeps the record again. A record whose fragment lowering was removed is stale,
+    /// counted, and the device lowers that function again and reads the vertex function's
+    /// lowering. The record names the lowerings of the translator's keys of the content
+    /// (`Device::render_variant_key`), whose fragment inputs start its push fields at the vertex
+    /// function's end, as the lowering does.
     #[test]
     fn every_device_takes_a_render_content_by_its_record_without_specializing() {
         let Some(library) = library() else {

@@ -782,13 +782,6 @@ pub(crate) fn stage_reflection(
 /// twice a state. Entries are told apart by their function descriptor and depth, so one object
 /// given to steps of different descriptors stays exact.
 ///
-/// **The plain answers too.** A creation also reads answers of a stage's AIR that need no
-/// specialization and so are not worth keeping a specialized entry for: whether its entry returns
-/// a value, which Metal's creation refuses with rasterization disabled
-/// ([`RenderPipelineDescriptor::vertex_returns_value`]). Each is a function of the stage's
-/// descriptor alone, so the object keeps it beside the entries and a sweep of states decodes for
-/// it once.
-///
 /// **The module decodes too.** Decoding a module reads its bitcode and nothing else: which entry
 /// of it is being compiled, and with which constants and linked functions, reaches no part of the
 /// decode. So the object keeps the decode of each module it reads, by the module's AIR hash (the
@@ -796,29 +789,26 @@ pub(crate) fn stage_reflection(
 /// later ask over the same bytes copies that decode instead of reading the bitstream, the bitcode
 /// records and the AIR metadata ABI again. A library of six entries decodes once rather than six
 /// times, and the same function asked for at two call-stack depths, with two sets of constants,
-/// or for a plain answer and then an entry, decodes once rather than twice. The same work happens
+/// or for whether its entry returns a value ([`RenderPipelineDescriptor::vertex_returns_value`])
+/// and then an entry, decodes once rather than twice. The same work happens
 /// at the same time for the same inputs: the whole module is decoded, with every entry's argument
 /// metadata, by the first ask that needs it.
 ///
 /// **Charged as made.** An ask that finds what an earlier ask made is charged what making it
 /// charged (`Spent`: its work units, its ledger peak and the ledger bytes it holds), though
 /// nothing is made again. So the object spares time and never budget: a compile's answer under
-/// its budget, a refusal at a cap included, is the same whether its entry, its decode or its
-/// answer was made or found, and the same as a compile's that shares nothing
+/// its budget, a refusal at a cap included, is the same whether its entry or its decode was made
+/// or found, and the same as a compile's that shares nothing
 /// (`Device::compile_function`).
 ///
 /// **Bounded.** It keeps at most 32 specialized entries and at most 64 MiB of them (each entry
-/// counted as the ledger bytes specializing it held), at most 32 plain answers, and at most 16
-/// module decodes and 32 MiB of them (each counted as the ledger bytes decoding it held), and at
-/// most 128 vertex push-end placements and 128 vertex uniform-varying sets; past any of those,
+/// counted as the ledger bytes specializing it held), at most 64 module decodes and 32 MiB of
+/// them (each counted as the ledger bytes decoding it held), and at most 128 vertex push-end placements and 128 vertex uniform-varying sets; past any of those,
 /// the least recently used go, so an object that outlives one creation never grows without bound.
 /// A refusal is not kept: the next ask makes it again.
 pub struct StageEntries {
     /// The specialized entries, each with what a compile makes of it beside it.
     entries: KeptList<StageKey, StageEntry>,
-    /// Whether the entry of each stage returns a value ([`stage_returns_value`]), read of its AIR
-    /// without specializing it: the stage's descriptor alone decides it.
-    answers: KeptList<StageKey, bool>,
     /// The module decodes, by the SHA-256 of the module's bitcode: the function's AIR hash, which
     /// its library states without decoding anything (a metallib's verified `HASH`, or a module's
     /// own hash, which every entry of it carries), and which decides the decode completely.
@@ -839,7 +829,6 @@ impl Default for StageEntries {
     fn default() -> StageEntries {
         StageEntries {
             entries: KeptList::new(KEPT_ENTRIES, KEPT_ENTRY_BYTES),
-            answers: KeptList::new(KEPT_ENTRIES, u64::MAX),
             decodes: KeptList::new(KEPT_DECODES, KEPT_DECODE_BYTES),
             push_ends: KeptList::new(KEPT_PUSH_ENDS, u64::MAX),
             uniform_varyings: KeptList::new(KEPT_UNIFORM_VARYINGS, u64::MAX),
@@ -1092,13 +1081,11 @@ impl StageEntries {
         StageEntries::default()
     }
 
-    /// How many times it has read a stage's AIR -- to specialize an entry, or alone for a
-    /// plain answer -- and how many asks found what an earlier one read, over its whole life
-    /// (neither ever falls). A consumer that gives one object to every pipeline creation reads
-    /// the entries it spared in the second.
+    /// How many entries it has specialized, and how many asks found one an earlier ask made, over
+    /// its whole life (neither ever falls). A consumer that gives one object to every pipeline
+    /// creation reads the entries it spared in the second.
     pub fn counts(&self) -> (u64, u64) {
-        let (entries, answers) = (self.entries.counts(), self.answers.counts());
-        (entries.0 + answers.0, entries.1 + answers.1)
+        self.entries.counts()
     }
 
     /// What it holds now: its specialized entries, its module decodes, and the bytes both hold
@@ -1112,15 +1099,9 @@ impl StageEntries {
         (held, decodes.rows.len() as u64, bytes + decodes.bytes)
     }
 
-    /// The plain answers it holds now, which fall as the least recently used go.
-    #[cfg(test)]
-    pub(crate) fn answers_held(&self) -> u64 {
-        self.answers.lock().rows.len() as u64
-    }
-
     /// How many module decodes it has read of bitcode, and how many asks copied a decode an
     /// earlier ask had read, over its whole life (neither ever falls). Every entry it specializes
-    /// and every plain answer it reads needs the decode of its module, so the entries of one
+    /// and every read of whether one returns a value needs its module's decode, so the entries of one
     /// library, and the descriptors and depths of one function, read one decode between them.
     #[cfg(test)]
     pub(crate) fn decodes(&self) -> (u64, u64) {
@@ -1142,20 +1123,6 @@ impl StageEntries {
             m,
             |m| Ok(Arc::new(air::decode(bitcode, m)?)),
         )
-    }
-
-    /// Whether the entry of stage `fd` returns a value: the answer an earlier ask read, charged to
-    /// `m` what reading it charged, else read now under `m` by `read`, which decodes the stage's
-    /// AIR and specializes nothing ([`stage_returns_value`]). The stage's descriptor alone decides
-    /// it. A refusal is not kept.
-    fn returns_value(
-        &self,
-        fd: &FunctionDescriptor,
-        m: &mut Meter,
-        read: impl FnOnce(&StageEntries, &mut Meter) -> Result<bool, Error>,
-    ) -> Result<bool, Error> {
-        let ask = StageAsk::of(fd, 1, false);
-        (self.answers).get_or_make(|key| ask.is(key), || ask.key(), m, |m| read(self, m))
     }
 
     /// The entry of stage `fd`, its calls nesting `depth` deep through visible functions (0 is
@@ -1368,17 +1335,6 @@ fn uniform_varyings(
     })
 }
 
-/// Whether the entry of stage `fd` returns a value: its function's return type is not `void`.
-/// It decodes the AIR, and specializes nothing; `entries` keeps the answer, which the stage's
-/// descriptor alone decides, so however many states are made of one function it decodes once.
-pub(crate) fn stage_returns_value(
-    fd: &FunctionDescriptor,
-    entries: &StageEntries,
-    m: &mut Meter,
-) -> Result<bool, Error> {
-    entries.returns_value(fd, m, |shared, m| stage_returns_value_read(fd, shared, m))
-}
-
 /// [`FunctionDescriptor::needs_specialization`] under `m`: a module function's constants read
 /// from `entries`' module decode, whose code a compile of the stage through the same object copies.
 pub(crate) fn stage_needs_specialization(
@@ -1396,12 +1352,12 @@ pub(crate) fn stage_needs_specialization(
     Ok(!constants.is_empty())
 }
 
-/// [`stage_returns_value`]'s own read of the AIR, which [`StageEntries`] keeps the answer of. It
-/// reads the module's decode from `shared`, the same object, so the answer and the stage's entry
-/// decode the module once between them.
-fn stage_returns_value_read(
+/// Whether the entry of stage `fd` returns a value: its function's return type is not `void`. It
+/// reads the decode `entries` holds of the module, or decodes it there now, and specializes
+/// nothing, so the stage's compile through the same object decodes nothing again.
+pub(crate) fn stage_returns_value(
     fd: &FunctionDescriptor,
-    shared: &StageEntries,
+    entries: &StageEntries,
     m: &mut Meter,
 ) -> Result<bool, Error> {
     let inputs = LowerInputs::new();
@@ -1411,10 +1367,15 @@ fn stage_returns_value_read(
             &fd.constants,
             (&fd.linked, &fd.libraries),
             InputsFrom::Given(&inputs),
-            Shared::Decode(shared),
+            Shared::Decode(entries),
             |r| {
-                let (decoded, req) = opened(r, m)?;
-                let ep = air::canon::select(&decoded.module, &decoded.abi, &req.entry)?;
+                let decoded = r.shared.decode(&r.air_hash, r.bitcode, m)?;
+                if let Some(c) = r.container {
+                    // The check records the container's constant types, in a copy nothing reads.
+                    (decoded.abi.clone()).check_container(&decoded.module, c, m)?;
+                }
+                let entry = spec_request(&decoded, r.entry, r.consts)?.entry;
+                let ep = air::canon::select(&decoded.module, &decoded.abi, &entry)?;
                 let types = decoded.module.types();
                 match decoded.module.func(ep.func).and_then(|f| types.get(f.ty)) {
                     Some(air::ir::Type::Function { ret, .. }) => {
