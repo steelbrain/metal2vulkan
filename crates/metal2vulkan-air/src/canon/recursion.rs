@@ -1407,16 +1407,29 @@ impl Draft {
         Ok(())
     }
 
-    fn push(
+    /// A new instruction placed in no block yet.
+    fn make(
         &mut self,
-        b: BlockId,
-        (ty, kind): (TypeId, InstKind),
+        ty: TypeId,
+        kind: InstKind,
         m: &mut Meter,
         held: &mut usize,
-    ) -> Result<Value, Error> {
+    ) -> Result<u32, Error> {
         let id = u32::try_from(self.insts.len()).map_err(|_| invariant("instruction ids"))?;
         hold(m, held, std::mem::size_of::<Inst>() + kind.heap_bytes())?;
         self.insts.push(Inst { ty, kind });
+        Ok(id)
+    }
+
+    fn push(
+        &mut self,
+        b: BlockId,
+        ty: TypeId,
+        kind: InstKind,
+        m: &mut Meter,
+        held: &mut usize,
+    ) -> Result<Value, Error> {
+        let id = self.make(ty, kind, m, held)?;
         self.place(b, id, m, held)?;
         Ok(Value::Inst(InstId::new(id)))
     }
@@ -1510,30 +1523,6 @@ fn frame_bytes(parts: &ModuleParts, slots: &[TypeId], m: &mut Meter) -> Result<u
     let spent = usize::try_from(m.ledger().saturating_sub(before)).unwrap_or(usize::MAX);
     m.release(spent);
     bytes
-}
-
-/// A dense bit set.
-#[derive(Clone)]
-struct Bits(Vec<u64>);
-
-impl Bits {
-    fn new(n: usize) -> Bits {
-        Bits(vec![0; n.div_ceil(64)])
-    }
-
-    fn set(&mut self, i: u32) {
-        if let Some(w) = self.0.get_mut((i / 64) as usize) {
-            *w |= 1 << (i % 64);
-        }
-    }
-
-    fn ones(&self) -> impl Iterator<Item = u32> + '_ {
-        self.0.iter().enumerate().flat_map(|(k, &w)| {
-            (0..64u32)
-                .filter(move |b| w & (1 << b) != 0)
-                .map(move |b| k as u32 * 64 + b)
-        })
-    }
 }
 
 impl Recursion {
@@ -1787,20 +1776,21 @@ impl Recursion {
         }
         let bytes = values.len() * std::mem::size_of::<(InstId, u32)>() * 3;
         hold(m, held, bytes)?;
-        // The values a use at an operand needs: the value, or an address's indices.
-        let effective = |v: Value, out: &mut Vec<u32>| {
+        // The values a use at an operand in segment `s` needs, noted in `out`: the value, or an
+        // address's indices.
+        let effective = |v: Value, s: usize, out: &mut Vec<(u32, usize)>| {
             let mut v = v;
             for _ in 0..=body.insts.len() {
                 let Some(x) = mine(v) else { return };
                 if let Some(&n) = index.get(&x) {
-                    out.push(n);
+                    out.push((n, s));
                     return;
                 }
                 match body.insts.get(x).map(|i| &i.kind) {
                     Some(InstKind::Gep { base, indices, .. }) => {
                         for &i in indices.iter() {
                             if let Some(n) = mine(i).and_then(|i| index.get(&i)) {
-                                out.push(*n);
+                                out.push((*n, s));
                             }
                         }
                         v = *base;
@@ -1813,8 +1803,6 @@ impl Recursion {
         // Segments: each block cut after each recursive call.
         struct Seg {
             block: BlockId,
-            uses: Vec<u32>,
-            defs: Vec<u32>,
             /// Ends with a recursive call: its one successor is the next segment.
             call: bool,
         }
@@ -1822,14 +1810,14 @@ impl Recursion {
         let mut first_seg: BTreeMap<BlockId, usize> = BTreeMap::new();
         let mut last_seg: BTreeMap<BlockId, usize> = BTreeMap::new();
         let mut def_seg: Vec<usize> = filled(m, held, values.len(), usize::MAX)?;
+        // Each value a use needs, with the use's segment.
+        let mut uses: Vec<(u32, usize)> = Vec::new();
         let mut phi_uses: Vec<(BlockId, Value)> = Vec::new();
         for &b in blocks {
             let block = body.blocks.get(b).ok_or_else(|| invariant("block"))?;
             first_seg.insert(b, segs.len());
             segs.push(Seg {
                 block: b,
-                uses: Vec::new(),
-                defs: Vec::new(),
                 call: false,
             });
             let mut carried: Option<InstId> = None;
@@ -1842,32 +1830,24 @@ impl Recursion {
                         if let Some(d) = def_seg.get_mut(n as usize) {
                             *d = s;
                         }
-                        if let Some(seg) = segs.get_mut(s) {
-                            seg.defs.push(n);
-                        }
                     }
                 }
-                let mut used = Vec::new();
                 if let InstKind::Phi { incoming, .. } = &inst.kind {
                     for &(v, p) in incoming.iter() {
                         phi_uses.push((p, v));
                     }
                 } else {
-                    inst.kind.for_each_value(|v| effective(v, &mut used));
+                    inst.kind.for_each_value(|v| effective(v, s, &mut uses));
                 }
-                let seg = segs.get_mut(s).ok_or_else(|| invariant("segment"))?;
-                seg.uses.extend(used);
                 if calls.contains(&x) {
+                    let seg = segs.get_mut(s).ok_or_else(|| invariant("segment"))?;
                     seg.call = true;
                     carried = Some(x);
                     segs.push(Seg {
                         block: b,
-                        uses: Vec::new(),
-                        defs: Vec::new(),
                         call: false,
                     });
                 } else if let Some(&n) = index.get(&x) {
-                    seg.defs.push(n);
                     if let Some(d) = def_seg.get_mut(n as usize) {
                         *d = s;
                     }
@@ -1880,82 +1860,60 @@ impl Recursion {
             last_seg.insert(b, segs.len() - 1);
         }
         for (p, v) in phi_uses {
-            let mut used = Vec::new();
-            effective(v, &mut used);
             let s = *last_seg
                 .get(&p)
                 .ok_or_else(|| invariant("a phi's predecessor"))?;
-            if let Some(seg) = segs.get_mut(s) {
-                seg.uses.extend(used);
-            }
+            effective(v, s, &mut uses);
         }
         // A use in its value's own segment follows the definition.
-        for (s, seg) in segs.iter_mut().enumerate() {
-            seg.uses.retain(|&n| def_seg.get(n as usize) != Some(&s));
-            seg.uses.sort_unstable();
-            seg.uses.dedup();
-        }
-        let succs: Vec<Vec<usize>> = segs
-            .iter()
-            .enumerate()
-            .map(|(s, seg)| {
-                if seg.call {
-                    vec![s + 1]
-                } else {
-                    body.successors(seg.block)
-                        .filter_map(|b| first_seg.get(&b).copied())
-                        .collect()
-                }
-            })
-            .collect();
-        let words = values.len().div_ceil(64);
-        hold(m, held, segs.len().saturating_mul(words * 8 + 64))?;
-        let mut live: Vec<Bits> = vec![Bits::new(values.len()); segs.len()];
-        loop {
-            let mut changed = false;
-            for s in (0..segs.len()).rev() {
-                m.tick(1)?;
-                let mut out = Bits::new(values.len());
-                for &t in succs.get(s).into_iter().flatten() {
-                    if let Some(l) = live.get(t) {
-                        for (o, w) in out.0.iter_mut().zip(&l.0) {
-                            *o |= w;
-                        }
-                    }
-                }
-                let seg = segs.get(s).ok_or_else(|| invariant("segment"))?;
-                for &n in &seg.defs {
-                    if let Some(w) = out.0.get_mut((n / 64) as usize) {
-                        *w &= !(1 << (n % 64));
-                    }
-                }
-                for &n in &seg.uses {
-                    out.set(n);
-                }
-                if let Some(l) = live.get_mut(s) {
-                    if l.0 != out.0 {
-                        *l = out;
-                        changed = true;
-                    }
-                }
+        uses.retain(|&(n, s)| def_seg.get(n as usize) != Some(&s));
+        uses.sort_unstable();
+        uses.dedup();
+        hold(m, held, segs.len().saturating_mul(64))?;
+        let mut preds: Vec<Vec<usize>> = vec![Vec::new(); segs.len()];
+        let mut edge = |from: usize, to: usize| {
+            if let Some(p) = preds.get_mut(to) {
+                p.push(from);
             }
-            if !changed {
-                break;
-            }
-        }
-        // The values live into a continuation: stored in the frame.
-        let mut stored = Bits::new(values.len());
+        };
         for (s, seg) in segs.iter().enumerate() {
+            m.tick(1)?;
             if seg.call {
-                if let Some(l) = live.get(s + 1) {
-                    for (o, w) in stored.0.iter_mut().zip(&l.0) {
-                        *o |= w;
-                    }
+                edge(s, s + 1);
+                continue;
+            }
+            for b in body.successors(seg.block) {
+                if let Some(&to) = first_seg.get(&b) {
+                    edge(s, to);
                 }
             }
         }
-        for n in stored.ones() {
-            let x = *values.get(n as usize).ok_or_else(|| invariant("value"))?;
+        // The values live into a continuation, stored in the frame: those a walk from a use back
+        // to the definition takes over a recursive call.
+        let mut walked: Vec<u32> = filled(m, held, segs.len(), u32::MAX)?;
+        let mut work: Vec<usize> = Vec::new();
+        let mut uses = uses.into_iter().peekable();
+        for ((n, &x), &def) in (0u32..).zip(&values).zip(&def_seg) {
+            work.clear();
+            while let Some((_, s)) = uses.next_if(|&(v, _)| v == n) {
+                work.push(s);
+            }
+            let stored = loop {
+                let Some(s) = work.pop() else { break false };
+                m.tick(1)?;
+                match walked.get_mut(s) {
+                    Some(w) if *w != n => *w = n,
+                    _ => continue,
+                }
+                let from = preds.get(s).into_iter().flatten().copied();
+                if from.clone().any(|p| segs.get(p).is_some_and(|p| p.call)) {
+                    break true;
+                }
+                work.extend(from.filter(|&p| p != def));
+            };
+            if !stored {
+                continue;
+            }
             let ty = body
                 .insts
                 .get(x)
@@ -2071,37 +2029,21 @@ impl Recursion {
         // Each region's depth and stack, allocated first in the entry block, and its blocks.
         let mut allocas = Vec::new();
         for (r, mc) in machines.iter().enumerate() {
-            let one = w.one;
-            let depth = a.make(
-                (
-                    w.ptr,
-                    InstKind::Alloca {
-                        ty: w.i32,
-                        count: one,
-                        align: None,
-                    },
-                ),
-                m,
-                held,
-            )?;
-            let stack = a.make(
-                (
-                    w.ptr,
-                    InstKind::Alloca {
-                        ty: mc.stack_ty,
-                        count: one,
-                        align: None,
-                    },
-                ),
-                m,
-                held,
-            )?;
+            let mut alloca = |ty| {
+                let kind = InstKind::Alloca {
+                    ty,
+                    count: w.one,
+                    align: None,
+                };
+                a.d.make(w.ptr, kind, m, held)
+            };
+            let (depth, stack) = (alloca(w.i32)?, alloca(mc.stack_ty)?);
             allocas.push(depth);
             allocas.push(stack);
             a.depth.push(Value::Inst(InstId::new(depth)));
             a.stack.push(Value::Inst(InstId::new(stack)));
             let unreach = a.d.block(m, held)?;
-            a.d.push(unreach, (w.void, InstKind::Unreachable), m, held)?;
+            a.d.push(unreach, w.void, InstKind::Unreachable, m, held)?;
             a.unreach.push(unreach);
             let comp = self
                 .regions
@@ -2143,31 +2085,6 @@ impl Recursion {
 }
 
 impl Asm<'_> {
-    /// A new instruction placed in no block yet.
-    fn make(
-        &mut self,
-        (ty, kind): (TypeId, InstKind),
-        m: &mut Meter,
-        held: &mut usize,
-    ) -> Result<u32, Error> {
-        let id = u32::try_from(self.d.insts.len()).map_err(|_| invariant("instruction ids"))?;
-        let bytes = std::mem::size_of::<Inst>() + kind.heap_bytes();
-        hold(m, held, bytes)?;
-        self.d.insts.push(Inst { ty, kind });
-        Ok(id)
-    }
-
-    fn push(
-        &mut self,
-        b: BlockId,
-        ty: TypeId,
-        kind: InstKind,
-        m: &mut Meter,
-        held: &mut usize,
-    ) -> Result<Value, Error> {
-        self.d.push(b, (ty, kind), m, held)
-    }
-
     /// Region `r`'s return blocks for type `ty`.
     fn rets_block(
         &mut self,
@@ -2184,7 +2101,7 @@ impl Asm<'_> {
         let value = if ty == w.void {
             None
         } else {
-            let phi = self.push(
+            let phi = self.d.push(
                 ret,
                 ty,
                 InstKind::Phi {
@@ -2198,8 +2115,10 @@ impl Asm<'_> {
         };
         let depth = *self.depth.get(r).ok_or_else(|| invariant("region"))?;
         let stack = *self.stack.get(r).ok_or_else(|| invariant("region"))?;
-        let d = self.push(ret, w.i32, InstKind::load(depth, None), m, held)?;
-        let top = self.push(
+        let d = self
+            .d
+            .push(ret, w.i32, InstKind::load(depth, None), m, held)?;
+        let top = self.d.push(
             ret,
             w.i1,
             InstKind::ICmp {
@@ -2210,7 +2129,7 @@ impl Asm<'_> {
             m,
             held,
         )?;
-        self.push(
+        self.d.push(
             ret,
             w.void,
             InstKind::CondBr {
@@ -2223,11 +2142,14 @@ impl Asm<'_> {
             held,
         )?;
         let at = self.field(parts, (r, stack, d), 0, pop, m, held)?;
-        let id = self.push(pop, w.i32, InstKind::load(at, None), m, held)?;
-        let below = self.push(pop, w.i32, InstKind::bin(BinOp::Sub, d, w.one), m, held)?;
-        self.push(pop, w.void, InstKind::store(below, depth, None), m, held)?;
+        let id = self.d.push(pop, w.i32, InstKind::load(at, None), m, held)?;
+        let below = self
+            .d
+            .push(pop, w.i32, InstKind::bin(BinOp::Sub, d, w.one), m, held)?;
+        self.d
+            .push(pop, w.void, InstKind::store(below, depth, None), m, held)?;
         let unreach = *self.unreach.get(r).ok_or_else(|| invariant("region"))?;
-        let switch = self.push(
+        let switch = self.d.push(
             pop,
             w.void,
             InstKind::Switch {
@@ -2267,7 +2189,7 @@ impl Asm<'_> {
             .map(|mc| mc.stack_ty)
             .ok_or_else(|| invariant("region"))?;
         let f = int(parts, self.w.i32, u64::from(f), m)?;
-        self.push(
+        self.d.push(
             b,
             self.w.ptr,
             InstKind::Gep {
@@ -2293,7 +2215,9 @@ impl Asm<'_> {
     ) -> Result<Value, Error> {
         let depth = *self.depth.get(r).ok_or_else(|| invariant("region"))?;
         let stack = *self.stack.get(r).ok_or_else(|| invariant("region"))?;
-        let d = self.push(b, self.w.i32, InstKind::load(depth, None), m, held)?;
+        let d = self
+            .d
+            .push(b, self.w.i32, InstKind::load(depth, None), m, held)?;
         self.field(parts, (r, stack, d), f, b, m, held)
     }
 
@@ -2328,7 +2252,7 @@ impl Asm<'_> {
                     .map(|i| i.ty)
                     .ok_or_else(|| invariant("value"))?;
                 let at = self.current(parts, r, f, b, m, held)?;
-                self.push(b, ty, InstKind::load(at, None), m, held)
+                self.d.push(b, ty, InstKind::load(at, None), m, held)
             }
             Some(Reach::Alloca(f)) => self.current(parts, r, f, b, m, held),
             Some(Reach::Remat) => {
@@ -2385,7 +2309,7 @@ impl Asm<'_> {
                         InstKind::Cast { op, .. } => InstKind::Cast { op: *op, v },
                         _ => return Err(invariant("an address that is no chain")),
                     };
-                    v = self.push(b, ty, kind, m, held)?;
+                    v = self.d.push(b, ty, kind, m, held)?;
                 }
                 Ok(v)
             }
@@ -2404,7 +2328,8 @@ impl Asm<'_> {
     ) -> Result<(), Error> {
         if let (Some(Reach::Slot(f)), Some((r, _))) = (self.reach.get(&x).copied(), copy) {
             let at = self.current(parts, r, f, b, m, held)?;
-            self.push(b, self.w.void, InstKind::store(v, at, None), m, held)?;
+            self.d
+                .push(b, self.w.void, InstKind::store(v, at, None), m, held)?;
         }
         Ok(())
     }
@@ -2446,7 +2371,7 @@ impl Asm<'_> {
             match marker {
                 Some(Marker::Head { .. }) => {}
                 Some(Marker::Param { .. }) => {
-                    let phi = self.push(
+                    let phi = self.d.push(
                         cur,
                         inst.ty,
                         InstKind::Phi {
@@ -2474,8 +2399,7 @@ impl Asm<'_> {
                         Some(v) => Some(self.fix(parts, v, copy, cur, m, held)?),
                         None => None,
                     };
-                    self.edge_values(parts, b, copy, cur, m, held)?;
-                    self.push(
+                    self.d.push(
                         cur,
                         self.w.void,
                         InstKind::Br {
@@ -2664,7 +2588,7 @@ impl Asm<'_> {
             hold(m, held, std::mem::size_of::<(Value, BlockId)>())?;
             self.params.entry(param).or_default().push((v, b));
         }
-        self.push(b, self.w.void, kind, m, held)?;
+        self.d.push(b, self.w.void, kind, m, held)?;
         Ok(())
     }
 
@@ -2706,10 +2630,14 @@ impl Asm<'_> {
         let w = self.w;
         let depth = *self.depth.get(r).ok_or_else(|| invariant("region"))?;
         let stack = *self.stack.get(r).ok_or_else(|| invariant("region"))?;
-        let d = self.push(cur, w.i32, InstKind::load(depth, None), m, held)?;
-        let next = self.push(cur, w.i32, InstKind::bin(BinOp::Add, d, w.one), m, held)?;
+        let d = self
+            .d
+            .push(cur, w.i32, InstKind::load(depth, None), m, held)?;
+        let next = self
+            .d
+            .push(cur, w.i32, InstKind::bin(BinOp::Add, d, w.one), m, held)?;
         let n = int(parts, w.i32, frames, m)?;
-        let room = self.push(
+        let room = self.d.push(
             cur,
             w.i1,
             InstKind::ICmp {
@@ -2723,7 +2651,7 @@ impl Asm<'_> {
         let push = self.d.block(m, held)?;
         let over = self.d.block(m, held)?;
         let cont = self.d.block(m, held)?;
-        self.push(
+        self.d.push(
             cur,
             w.void,
             InstKind::CondBr {
@@ -2737,10 +2665,12 @@ impl Asm<'_> {
         )?;
         let at = self.field(parts, (r, stack, next), 0, push, m, held)?;
         let id = int(parts, w.i32, number as u64, m)?;
-        self.push(push, w.void, InstKind::store(id, at, None), m, held)?;
-        self.push(push, w.void, InstKind::store(next, depth, None), m, held)?;
+        self.d
+            .push(push, w.void, InstKind::store(id, at, None), m, held)?;
+        self.d
+            .push(push, w.void, InstKind::store(next, depth, None), m, held)?;
         self.enter(r, marker, &args, push, m, held)?;
-        self.push(
+        self.d.push(
             over,
             w.void,
             InstKind::Br {
@@ -2756,7 +2686,7 @@ impl Asm<'_> {
             .ok_or_else(|| invariant("a call's return type"))?;
         if let Some(value) = rets.value {
             let zero = zero_of(parts, ty, m)?;
-            let phi = self.push(
+            let phi = self.d.push(
                 cont,
                 ty,
                 InstKind::Phi {
@@ -2807,7 +2737,7 @@ impl Asm<'_> {
             .map(|g| g.root)
             .ok_or_else(|| invariant("region"))?;
         let depth = *self.depth.get(r).ok_or_else(|| invariant("region"))?;
-        self.push(
+        self.d.push(
             cur,
             self.w.void,
             InstKind::store(self.w.zero, depth, None),
@@ -2821,7 +2751,7 @@ impl Asm<'_> {
             .get(&(r, ty))
             .ok_or_else(|| invariant("a root's return type"))?;
         if let Some(value) = rets.value {
-            let phi = self.push(
+            let phi = self.d.push(
                 cont,
                 ty,
                 InstKind::Phi {
@@ -2862,7 +2792,7 @@ impl Asm<'_> {
                 },
                 _ => InstKind::Unreachable,
             };
-            d.push(rets.exit, (w.void, kind), m, held)?;
+            d.push(rets.exit, w.void, kind, m, held)?;
         }
         for (switch, list) in cases {
             if let Some(InstKind::Switch { cases, .. }) =
