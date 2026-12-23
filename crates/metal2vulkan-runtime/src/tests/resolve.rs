@@ -23,8 +23,9 @@
 //!   beside a 4-sample `Depth32Float_Stencil8`, of what an earlier pass cleared. So does a 600 x
 //!   600 such pass into a `ShaderRead` texture over a Managed and over a Shared buffer (and over a
 //!   Shared one that ends at the texture's last texel, past which nothing is written), at tight
-//!   rows, at its row rounded up to the device's linear alignment (where it lies in place on
-//!   every device) and at 2,560 bytes: in place, its linear image took the attachment usage where
+//!   rows, at its row rounded up to the device's linear alignment and at 2,560 bytes. At the
+//!   rounded row, check the buffer's memory type against the linear image's requirements.
+//!   In place, its linear image took the attachment usage where
 //!   the device's linear tiling renders the format, and the pass copies nothing; where it took
 //!   none, the pass resolves into the texture's resolve image and copies its texels into the
 //!   buffer, one copy of 1,440,000 bytes counted. The buffer reads the clear within one code and
@@ -634,6 +635,79 @@ pub(crate) mod on_device {
         run(name, &command_buffer);
     }
 
+    /// Exercise the drawless resolve row on every driver. Resolve part of a level
+    /// into the second slice, then the same samples into the first. The first
+    /// resolve must preserve both the source and the destination outside the reach.
+    #[test]
+    fn a_loaded_colour_resolves_only_its_reach_and_keeps_the_samples_for_a_second_resolve() {
+        each_device_with(
+            Label::ResolveDrawless,
+            || crate::DeviceOptions {
+                drawless_resolve: true,
+                ..Default::default()
+            },
+            |name, _, device| {
+                const HALF: u32 = crate::pass::REACH;
+                const SIZE: u32 = 2 * HALF;
+                let format = PixelFormat::RGBA8Unorm;
+                let source = four_of(name, &device, format, SIZE).expect("four samples");
+                let mut d =
+                    TextureDescriptor::new(TextureType::Type2DArray, format, 2 * SIZE, 2 * SIZE);
+                d.mipmap_level_count = 2;
+                d.array_length = 2;
+                d.usage = TextureUsage::RENDER_TARGET | TextureUsage::SHADER_READ;
+                d.storage_mode = StorageMode::Shared;
+                let into = device.new_texture_for_views(&d).expect("a resolve target");
+                let mut fill = pass(&into, None);
+                let colour = &mut fill.color_attachments[0];
+                colour.level = 1;
+                colour.slice = 1;
+                colour.clear_color = ClearColor::new(1., 0., 1., 1.);
+                colour.store_action = StoreAction::Store;
+                let mut first = pass(&source, None);
+                first.color_attachments[0].clear_color = ClearColor::new(0., 1., 0., 1.);
+                first.color_attachments[0].store_action = StoreAction::Store;
+                let mut partial = pass(&source, None);
+                let colour = &mut partial.color_attachments[0];
+                colour.load_action = LoadAction::Load;
+                colour.store_action = StoreAction::StoreAndMultisampleResolve;
+                colour.resolve_texture = Some(into.clone());
+                colour.resolve_level = 1;
+                colour.resolve_slice = 1;
+                let mut full = partial.clone();
+                full.color_attachments[0].resolve_slice = 0;
+                full.color_attachments[0].store_action = StoreAction::MultisampleResolve;
+                partial.render_target_width = HALF - 1;
+                partial.render_target_height = HALF - 1;
+                let before = device.counters().metrics();
+                passes(name, &device, &[&fill, &first, &partial, &full]);
+                let after = device.counters().metrics();
+                assert_eq!(after.resolves - before.resolves, 2, "{name}");
+                for slice in [1, 0] {
+                    let pixels = read_at(&into, SIZE, 4, 1, slice);
+                    for (i, &pixel) in pixels.as_chunks::<4>().0.iter().enumerate() {
+                        let (x, y) = (i as u32 % SIZE, i as u32 / SIZE);
+                        let want = if slice == 0 || (x < HALF && y < HALF) {
+                            [0, 255, 0, 255]
+                        } else {
+                            [255, 0, 255, 255]
+                        };
+                        assert_eq!(pixel, want, "{name}: slice {slice}, ({x}, {y})");
+                    }
+                    assert!(
+                        read_at(&into, 2 * SIZE, 4, 0, slice)
+                            .iter()
+                            .all(|&v| v == 0),
+                        "{name}"
+                    );
+                }
+                let omitted = after.renderings_not_begun - before.renderings_not_begun;
+                assert_eq!(omitted, 2, "{name}: only the two clears began renderings");
+                println!("{name}: level 1, slice 1 {HALF} x {HALF}, slice 0 {SIZE} x {SIZE}, {omitted} explicit resolves");
+            },
+        );
+    }
+
     /// Probe `resolve_texture_usage.m`'s case, which Metal resolves: a 4-sample
     /// `BGRA8Unorm_sRGB` attachment cleared to (0.25, 0.5, 0.75, 1) resolves into a one-sample
     /// Shared texture of `ShaderRead` usage, and of `ShaderRead | ShaderWrite`, whose image took
@@ -760,11 +834,12 @@ pub(crate) mod on_device {
     /// at the texture's last texel (whose linear image's subresource reaches past it where the rows
     /// are padded), at offset 0, its rows 2,400 bytes apart (tight), its row rounded up to the
     /// device's linear alignment, and 2,560; no resolve writes a byte of the block past the buffer.
-    /// At the rounded row the texture lies in place on every device. In place, its linear image
-    /// took the attachment usage where the device's linear tiling renders its format, and the
-    /// pass copies nothing; where it took none, the pass resolves into the texture's resolve
-    /// image and copies its 600 x 600 texels into the buffer, one copy counted; copied, the copies
-    /// are counted. The buffer's bytes read the clear within one code, and the bytes past each
+    /// At the rounded row over a full buffer it lies in place if the linear image takes the
+    /// buffer's memory type. In place, it took the attachment usage where the device's linear
+    /// tiling renders its format, and the pass copies nothing. Where it took none, the pass
+    /// resolves into the texture's resolve image and copies its 600 x 600 texels into the
+    /// buffer, one copy counted. Check the copies of a copied texture too. The buffer's
+    /// bytes read the clear within one code, and the bytes past each
     /// row's texels keep the host's. A pass after it in the same command buffer reads the texture
     /// at each pixel, its centre the clear within one code. A second resolve into the texture, in
     /// a command buffer of its own, makes no image and no allocation. A pass of a 300 x 300 area
@@ -878,10 +953,19 @@ pub(crate) mod on_device {
                         .unwrap_or_else(|error| panic!("{name}: {kind} at {pitch}: {error}"));
                     index += 1;
                     let in_place = over.copied_over().is_none();
-                    assert!(
-                        in_place || pitch != rounded || short,
-                        "{name}: {kind}: at its row rounded up to {align}, in place"
-                    );
+                    if pitch == rounded && !short {
+                        let compatible = device
+                            .linear_takes_buffer_memory(&buffer, &td)
+                            .expect("the linear image");
+                        assert_eq!(in_place, compatible, "{name}: {kind} at {pitch}");
+                        if !compatible {
+                            assert_eq!(
+                                buffer.texture_copy_cause(&td, 0, pitch).expect("the cause"),
+                                Some(crate::OverCause::ImageMemory),
+                                "{name}: {kind} at {pitch}"
+                            );
+                        }
+                    }
                     let renders = over
                         .object()
                         .image_usage()

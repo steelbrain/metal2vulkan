@@ -3753,8 +3753,8 @@ pub struct Metrics {
     /// Of [`barriers`](Self::barriers), the first barrier of each render pass, before it: it pays
     /// what is owed and moves the attachments from their home layouts to the pass's (none where
     /// the pass opens its command buffer and moves nothing, where a copy or a move its first draw
-    /// needs goes ahead of it and leaves nothing to move, or where the pass begins no rendering:
-    /// [`renderings_not_begun`](Self::renderings_not_begun)).
+    /// needs goes ahead of it and leaves nothing to move, or where the pass neither
+    /// begins a rendering nor resolves an image directly).
     pub pass_start_barriers: u64,
     /// Of [`barriers`](Self::barriers), the barrier at a render pass's end that moves its
     /// attachments back to their home layouts. A pass that moves none home owes its barrier: the
@@ -5265,12 +5265,11 @@ pub struct Metrics {
     /// The most bytes they held at once, by their blocks' lengths; the maximum's own, which need
     /// not be of the moment [`imports_held_max`](Self::imports_held_max) was.
     pub imports_held_bytes_max: u64,
-    /// Resolves of render passes' multisample attachments, each by Vulkan's resolve in the pass's
-    /// rendering as it ends (`MTLStoreActionMultisampleResolve` and
-    /// `MTLStoreActionStoreAndMultisampleResolve`): one per attachment a pass resolves, once per
-    /// rendering that ends with the resolve, so 1 + interrupts: each rendering its encoder ends
-    /// early and begins again ([`rendering_interrupts`](Self::rendering_interrupts)) resolves as
-    /// it ends, and the encoder's last as the encoder ends.
+    /// Resolves of render passes' multisample attachments (`MTLStoreActionMultisampleResolve`
+    /// and `MTLStoreActionStoreAndMultisampleResolve`). One per attachment each time a rendering
+    /// ends, including each [`rendering_interrupts`](Self::rendering_interrupts) interruption.
+    /// A direct image resolve counts once per attachment
+    /// ([`DriverBug::DrawlessResolve`](crate::floor::DriverBug::DrawlessResolve)).
     pub resolves: u64,
     /// No Metal counterpart: preprocess regions of indirect command buffers' executions made
     /// within a second after the device freed an idle one past its bound of idle regions (128
@@ -5470,7 +5469,9 @@ pub struct Metrics {
     /// a render pass object's begin and end), as such a rendering would leave nothing Metal
     /// defines changed: its loads keep the texels, its stores store them, and a `DontCare` load
     /// or store leaves them undefined. Its barriers, and the copies its attachments owe, are
-    /// recorded as any other pass's. No Metal counterpart: a Metal render encoder is one pass.
+    /// recorded as any other pass's. This also counts a pass that resolves its colour images
+    /// directly ([`DriverBug::DrawlessResolve`](crate::floor::DriverBug::DrawlessResolve)).
+    /// No Metal counterpart: a Metal render encoder is one pass.
     pub renderings_not_begun: u64,
     /// The runtime's draws that load an `RGB8_444_2P`, `RGB8_420_2P`, `YCBCR8_420_2P`,
     /// `YCBCR8_444_2P` or `YCBCR10_420_2P` attachment's planes into its image of floats

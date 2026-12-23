@@ -213,6 +213,17 @@ const ROWS: &[Row] = rows! {
         versions: 0x8032_0040..,
         repro: "crates/metal2vulkan-devtools/examples/raster_order_repro.rs",
     },
+    // Qualcomm's driver: a rendering that loads the samples and ends
+    // without a draw leaves the resolve target unchanged. On an Adreno 840
+    // at 0x8034a003 all 4,096 texels kept the old magenta. A separate image
+    // resolve wrote green to every texel. Earlier versions are unmeasured
+    // and no fixed version is known, so the range stays open.
+    DriverBug {
+        bug: DriverBug::DrawlessResolve,
+        driver: vk::DriverId::QUALCOMM_PROPRIETARY,
+        versions: 0x8034_a003..,
+        repro: "crates/metal2vulkan-devtools/examples/drawless_resolve_repro.rs",
+    },
 };
 
 /// The bugs of the rows that apply to a driver of ID `driver` at version `version`, in the table's

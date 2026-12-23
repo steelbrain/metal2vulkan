@@ -9498,6 +9498,7 @@ variant	metal2vulkan-runtime::YCbCrRange::Video	Video
 variant	metal2vulkan-runtime::ZerosRefused::Capture	Capture
 variant	metal2vulkan-runtime::ZerosRefused::Made	Made
 variant	metal2vulkan-runtime::floor::DriverBug::CaptureReplay	CaptureReplay
+variant	metal2vulkan-runtime::floor::DriverBug::DrawlessResolve	DrawlessResolve
 variant	metal2vulkan-runtime::floor::DriverBug::IndirectPatchInstances	IndirectPatchInstances
 variant	metal2vulkan-runtime::floor::DriverBug::InputAttachmentReads	InputAttachmentReads
 variant	metal2vulkan-runtime::floor::DriverBug::LinearPlanePitch	LinearPlanePitch

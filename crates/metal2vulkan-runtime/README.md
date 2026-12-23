@@ -7924,7 +7924,8 @@ cache is answered compile-required on both.
   into a shadow or of a texture over a buffer) goes ahead of it, but where it reads or writes an
   image the pass's load clears or resolves into, for which the rendering begins first. An encoder
   that draws nothing, clears nothing, resolves nothing and holds no query records no rendering,
-  its loads and stores changing nothing (`Metrics::renderings_not_begun`).
+  its loads and stores changing nothing (`Metrics::renderings_not_begun`). The same counter
+  includes a pass that resolves directly on a driver that drops a drawless resolve (below).
 - `RenderCommandEncoder::continue_in(&next)` has no Metal counterpart: it cuts the open pass in two
   between two command buffers of one queue, so the GPU can start on the first piece while the
   second is encoded. The pass so far ends in the encoder's command buffer, every attachment
@@ -7996,11 +7997,12 @@ cache is answered compile-required on both.
   0, as Metal's. A rotated format's clear color, and `A8Unorm`'s held in `R8_UNORM`, go through
   the format's rotation. A clear stencil keeps its low 8 bits.
 - A store action that resolves (`MultisampleResolve`, `StoreAndMultisampleResolve`, and `Unknown`
-  where the attachment names a resolve texture) resolves by Vulkan's own resolve, in the same
-  rendering: the attachment's `VkRenderingAttachmentInfo` names a view of the resolve texture's
-  `resolve_level` and `resolve_slice` and a resolve mode, so no pass, copy or barrier of its own
-  is added; a resolve texture whose home is shader-read-only moves to the attachment layout and
-  back with the pass, as an attachment does (on a device with unified image layouts its home is
+  where the attachment names a resolve texture) uses Vulkan's own resolve. Except for the
+  drawless colour resolve below, the attachment's `VkRenderingAttachmentInfo` names a view
+  of the resolve texture's `resolve_level` and `resolve_slice` and a resolve mode. This adds
+  no extra pass, copy or barrier. A resolve texture whose home is shader-read-only moves to
+  the attachment layout and back with the pass, as an attachment does (on a device with
+  unified image layouts its home is
   general, which the pass resolves into). A rendering the encoder ends early stores all samples
   for the next rendering to load. Each rendering resolves as it ends, so the last resolve holds
   the whole pass. `Metrics::resolves` counts each resolve the GPU runs:
@@ -8102,8 +8104,8 @@ cache is answered compile-required on both.
   recorded as the pass's rendering begins. Where the first draw reads an attachment the pass loads,
   the move to the feedback layout or the copy into the shadow goes ahead of the rendering, and its
   own barrier orders every earlier command and takes the attachment from home: with no other
-  attachment to move, the pass records no first barrier. Nor does a pass that begins no rendering
-  (`Metrics::renderings_not_begun`). A pass that
+  attachment to move, the pass records no first barrier. A pass that begins no rendering
+  needs no first barrier unless it resolves an image directly. A pass that
   opens its command buffer (its command buffer's first command, or the first after an event's
   signal or wait) and moves no attachment records no first barrier: every command before it is
   in a command buffer that ended with a barrier ordering it before every later command on the
@@ -9165,14 +9167,19 @@ cache is answered compile-required on both.
   ran so on lavapipe, the RX 550, the RX 7900 XTX, the Iris Xe and the RTX 2080, and through a
   plane's stand-in, which only NVIDIA's driver makes a pass take, on the RTX 2080. A late change of
   whether to resolve still gets `RenderPassKind::LateStore`.
-- On an Adreno 840 a pass whose every load is `Load`, that draws nothing and that resolves its
-  4-sample colour leaves the resolve texture as it was, by a contributor's report (driver version
-  not given): the tests
-  `every_device_resolves_a_loaded_pass_beside_depth_and_stencil_into_a_shader_read_texture` and
-  `every_device_resolves_a_loaded_pass_into_a_shader_read_texture_over_a_buffer` fail there. We have
-  no such device and have not repeated it. The runtime begins that pass and ends it, and in Vulkan
-  "ending a render pass instance performs any multisample resolve operations on the final subpass",
-  with or without a draw, so by reading the driver drops them.
+- On Qualcomm's proprietary driver from `0x8034a003`
+  (`floor::DriverBug::DrawlessResolve`), a pass that loads every attachment, draws nothing
+  and resolves its colour can leave the resolve texture unchanged. On an Adreno 840 at that
+  version both dynamic rendering and a render pass object dropped the resolve. Earlier
+  versions are unmeasured. The encoder uses `vkCmdResolveImage` over the pass's Vulkan render
+  area, levels and layers when the rendering has yet to begin and only colour resolves are
+  owed. Its usual barriers take the images to transfer layouts and back, keeping the general
+  layout where it is already in use. A resolve image's copy into the buffer follows as usual.
+  An open visibility query, stand-in, second plane or converted attachment keeps the resolve
+  in the rendering. So does a linked heap placement, an earlier move to a different rendering
+  layout or a missing transfer usage. An image resolve uses the underlying format, so both
+  images must have the format of their views. Outside these conditions the driver can still
+  drop the resolve.
 - On a device without unified image layouts (`unifiedImageLayouts`, `VK_KHR_unified_image_layouts`;
   Floor: Image layouts), an attachment whose home layout is read-only (a texture of
   shader-read and render-target usage) is moved to the attachment layout and back by every pass that

@@ -1396,6 +1396,11 @@ pub enum DriverBug {
     /// can miss an earlier colour write even across a by-region barrier. A pass that reads
     /// such an input references it again in a second subpass that records no draws.
     InputAttachmentReads,
+    /// Qualcomm's driver (`VK_DRIVER_ID_QUALCOMM_PROPRIETARY`) from 0x8034a003
+    /// can leave the resolve image unchanged when a pass loads its samples and
+    /// draws nothing. The encoder resolves such colours by `vkCmdResolveImage`
+    /// where both images support the transfer in the attachment format.
+    DrawlessResolve,
 }
 
 /// No Metal counterpart: one item of the floor that a device lacks.
