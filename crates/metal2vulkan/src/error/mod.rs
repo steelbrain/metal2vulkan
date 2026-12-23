@@ -1513,6 +1513,12 @@ pub enum ComputePipelineProblem {
     /// The required threads per threadgroup, `threads` in all (`u64::MAX` where they pass 64
     /// bits), above Metal's `limit`: the process ends, "must be <= 1024 (device limit)".
     RequiredOverLimit { threads: u64, limit: u32 },
+    /// The required threads per threadgroup with an axis of 0, though not every axis (all three 0
+    /// is no requirement): the process ends, "must not be 0".
+    RequiredEmptyAxis { required: [u32; 3] },
+    /// The required threads per threadgroup, `threads` in all, above the descriptor's maximum
+    /// `max`: the process ends, "must be <= maxTotalThreadsPerThreadgroup (32)".
+    RequiredOverMax { threads: u64, max: u32 },
 }
 
 /// A field of a mesh render pipeline descriptor (`MTLMeshRenderPipelineDescriptor`) that Metal
