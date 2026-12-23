@@ -9,7 +9,7 @@ use crate::command::Building;
 use crate::counters::Metric;
 use crate::encoder::{Resource, ResourceUsage};
 use crate::error::{Error, Refusal};
-use crate::hazard::Access;
+use crate::hazard::{Access, OVER};
 use crate::kept::{AddressHasher, Lent};
 use crate::over::{self, Through};
 use crate::texture::{StorageGap, Texture, TextureObject};
@@ -19,7 +19,9 @@ use std::sync::Arc;
 
 /// A `use_resource` declaration, by resource id: its own and its id in the hazard sets; its
 /// access; the texture or the buffer, where the resource is one; and its placement, where it lies
-/// in a heap.
+/// in a heap. A compute encoder's declaration of a buffer over an older one's bytes, or of a texture
+/// in place over such a buffer, declares its access of the older one too, by [`OVER`] and that one's
+/// id alone ([`DeclaredResources::add_older`]).
 pub(crate) type Declared = (
     [u32; 2],
     Access,
@@ -282,26 +284,14 @@ impl DeclaredResources {
                 self.unstored_write = unstored;
             }
         }
+        self.apart.placed |= place.is_some();
+        let (at, more, first) = self.join((id, access, texture, buffer, place));
+        changed |= more;
         let mut counts = [0; 2];
-        let at = match self.find(id) {
-            Some(at) => {
-                let each = &mut self.each[at].1;
-                let merged = merge(*each, access);
-                changed |= *each != merged;
-                *each = merged;
-                at
-            }
-            None => {
-                changed = true;
-                self.apart.placed |= place.is_some();
-                counts = [
-                    over::copied(texture.as_deref()),
-                    away::moves(texture.as_deref()),
-                ];
-                self.push((id, access, texture, buffer, place));
-                self.each.len() - 1
-            }
-        };
+        if first {
+            let texture = self.each[at].2.as_deref();
+            counts = [over::copied(texture), away::moves(texture)];
+        }
         let mut managed = false;
         if changed {
             self.apart.left = None;
@@ -316,6 +306,41 @@ impl DeclaredResources {
             managed,
             counts,
         }))
+    }
+
+    /// The access `access` of `resource`, just declared ([`add`](Self::add)), is one of each older
+    /// buffer whose bytes the resource lies over too, which the declarations name themselves, so no
+    /// dispatch looks for them. Whether they say more than they did.
+    pub(crate) fn add_older(&mut self, resource: Resource<'_>, access: Access) -> bool {
+        let older = match resource {
+            Resource::Buffer(buffer) if buffer.used() => buffer.older(),
+            Resource::Texture(texture) if texture.used() => texture.older(),
+            _ => &[],
+        };
+        let mut changed = false;
+        for id in older.iter().map(|&older| [OVER, older]) {
+            changed |= self.join((id, access, None, None, None)).1;
+        }
+        changed
+    }
+
+    /// Joins `new` to the declarations, by its ids: its place among them, whether they say more
+    /// than they did, and whether its resource is declared first.
+    #[inline(always)]
+    fn join(&mut self, new: Declared) -> (usize, bool, bool) {
+        match self.find(new.0) {
+            Some(at) => {
+                let each = &mut self.each[at].1;
+                let merged = merge(*each, new.1);
+                let changed = *each != merged;
+                *each = merged;
+                (at, changed, false)
+            }
+            None => {
+                self.push(new);
+                (self.each.len() - 1, true, true)
+            }
+        }
     }
 }
 

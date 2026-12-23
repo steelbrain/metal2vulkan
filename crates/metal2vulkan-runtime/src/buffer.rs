@@ -14,7 +14,7 @@ use crate::texture::{HeapRange, SizeAndAlign};
 use ash::vk;
 use std::ptr::NonNull;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 /// The longest buffer [`Device::new_buffer`] makes: 2 GiB. A shader reaches a buffer argument's
 /// bytes by 32-bit offsets from its bind address, which the translator may read as signed, 2 GiB
@@ -72,6 +72,13 @@ pub(crate) struct BufferInner {
     core: Arc<Core>,
     /// Its resource id, for the hazard sets.
     id: u32,
+    /// Whether a dispatch's use of it has nothing to look up: a dispatch used it and lies over no
+    /// older one ([`BufferObject::older`]).
+    alone: AtomicBool,
+    /// Of one in no heap, from a dispatch's first use of it: the ids of the buffers and heaps over
+    /// any of its bytes that a dispatch had used
+    /// ([`Ids::first_use`](crate::hazard::Ids::first_use)). One in a heap takes the heap's.
+    older: OnceLock<Box<[u32]>>,
     /// The heap the consumer placed it in ([`Device::new_heap_buffer`]), whose id its uses take in
     /// the hazard sets.
     heap: Option<Arc<HeapId>>,
@@ -207,6 +214,10 @@ impl BufferInner {
 impl Drop for BufferInner {
     fn drop(&mut self) {
         let core = &self.core;
+        if self.older.get().is_some() {
+            let (block, start) = self.reached();
+            core.ids.last_use(self.id, block, start);
+        }
         core.ids.give_back(self.id);
         core.counters.fall(Gauge::Buffers);
         let gauge = self.block.memory.class.buffer_gauge();
@@ -290,7 +301,7 @@ impl Device {
                 heap_len: heap.len,
             }));
         }
-        let id = (self.core().heap_ids).of(self.core(), heap.block, heap.offset);
+        let id = (self.core().heap_ids).of(self.core(), &heap);
         let at = heap.offset.saturating_add(offset);
         self.placed_buffer(heap.block, at, length, None, Some(id))
     }
@@ -713,6 +724,8 @@ impl BufferInner {
         Arc::new(BufferInner {
             core: Arc::clone(core),
             id: core.ids.take(),
+            alone: AtomicBool::new(false),
+            older: OnceLock::new(),
             heap,
             place,
             block,
@@ -723,6 +736,32 @@ impl BufferInner {
             copy: managed.flatten(),
             overs: Arc::new(ManagedOvers::new(core.counters.clone())),
         })
+    }
+
+    /// Where the bytes shaders reach start: in its device copy, where it has one.
+    fn reached(&self) -> (BlockId, u64) {
+        match &self.copy {
+            Some(copy) => (copy.block.memory.id, copy.offset),
+            None => (self.block.memory.id, self.offset),
+        }
+    }
+
+    /// [`BufferObject::used`], but for one found alone before.
+    #[cold]
+    #[inline(never)]
+    fn lies_over(&self) -> bool {
+        let older = match &self.heap {
+            Some(heap) => heap.older(),
+            None => self.older.get_or_init(|| {
+                let (block, start) = self.reached();
+                let end = start.saturating_add(self.length);
+                (self.core.ids).first_use(self.id, block, start, end)
+            }),
+        };
+        if older.is_empty() {
+            self.alone.store(true, Ordering::Relaxed);
+        }
+        !older.is_empty()
     }
 }
 
@@ -1082,6 +1121,30 @@ pub(crate) trait BufferObject {
     fn tracked_id(&self) -> u32 {
         let inner = self.object();
         (inner.heap.as_ref()).map_or(inner.id, |heap| heap.get())
+    }
+
+    /// A dispatch may use it from here on: whether its bytes belong to a buffer one used before it
+    /// too, whose ids [`older`](Self::older) then has. Every buffer a dispatch marks in the hazard
+    /// sets passes here first, as it is bound or declared.
+    #[inline(always)]
+    fn used(&self) -> bool {
+        let inner = self.object();
+        !inner.alone.load(Ordering::Relaxed) && inner.lies_over()
+    }
+
+    /// The ids of the buffers and heaps over any of its bytes, or of its heap's, that a dispatch
+    /// used before it.
+    fn older(&self) -> &[u32] {
+        let inner = self.object();
+        if let Some(heap) = &inner.heap {
+            return heap.older();
+        }
+        let older = inner.older.get();
+        debug_assert!(
+            older.is_some(),
+            "a buffer a dispatch reaches was looked up at its first use"
+        );
+        older.map_or(&[], |older| older)
     }
 
     /// Whether `core` is the device this buffer was made on.

@@ -9,13 +9,14 @@
 use crate::alias::Places;
 use crate::device::Core;
 use crate::memory::BlockId;
+use crate::texture::HeapRange;
 use metal2vulkan::metal::BindingAccess;
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::atomic::{
     AtomicU64, AtomicUsize,
     Ordering::{Acquire, Relaxed, Release},
 };
-use std::sync::{Arc, Mutex, Weak};
+use std::sync::{Arc, Mutex, OnceLock, Weak};
 
 /// How a dispatch uses a resource.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -44,6 +45,10 @@ impl Access {
     }
 }
 
+/// The own id [`Accesses::each`](crate::encoder::Accesses::each) gives with the id of an older
+/// buffer whose bytes the buffer reached lies over: no resource's id.
+pub(crate) const OVER: u32 = u32::MAX;
+
 /// What an access depends on in the sets ([`Hazards::dependency`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Dependency {
@@ -70,6 +75,10 @@ pub(crate) struct Hazards {
     /// Per resource id, the generations it was last read and last written in; a mark of an older
     /// generation is in neither set.
     marks: Vec<[u32; 2]>,
+    /// The same marks of the accesses made of a resource's bytes through the buffers over them that
+    /// a dispatch used later ([`Ids::first_use`]), by the id that resource has in `marks`: its own
+    /// uses depend on them, and two such buffers that share no byte stay apart.
+    over: Vec<[u32; 2]>,
     /// The bytes of the marks of resources that take a shared id in `marks` (a heap's,
     /// [`HeapId`]), of the generation `spanned`, at most [`SPANS`], a mark within an earlier one
     /// left out; of an older generation, none. A conflict through a shared id stands where the
@@ -140,6 +149,7 @@ impl Default for Hazards {
     fn default() -> Hazards {
         Hazards {
             marks: Vec::new(),
+            over: Vec::new(),
             spans: Vec::new(),
             overflowed: false,
             spanned: 0,
@@ -169,32 +179,30 @@ impl Hazards {
     /// reads or writes a resource in the written set (`Write`), or writes one in the read set
     /// alone (`Read`).
     pub(crate) fn dependency(&self, id: u32, access: Access) -> Option<Dependency> {
-        let &[read, written] = self.marks.get(id as usize)?;
-        if written == self.generation {
-            Some(Dependency::Write)
-        } else if access.writes() && read == self.generation {
-            Some(Dependency::Read)
-        } else {
-            None
-        }
+        depends(&self.marks, self.generation, id, access)
+    }
+
+    /// [`dependency`](Self::dependency) on what was done to the resource's bytes through a buffer
+    /// over them that a dispatch used later ([`mark_over`](Self::mark_over)).
+    pub(crate) fn over_dependency(&self, id: u32, access: Access) -> Option<Dependency> {
+        depends(&self.over, self.generation, id, access)
     }
 
     /// Adds `access` of resource `id` to the sets.
     pub(crate) fn mark(&mut self, id: u32, access: Access) {
         self.changes += 1;
-        let index = id as usize;
-        if index >= self.marks.len() {
-            self.marks.resize(index + 1, [0, 0]);
-        }
-        let mark = &mut self.marks[index];
-        if access.reads() {
-            mark[0] = self.generation;
-        }
+        set(&mut self.marks, self.generation, id, access);
         if access.writes() {
-            mark[1] = self.generation;
             self.wrote = true;
         }
         self.touched = true;
+    }
+
+    /// Adds `access`, made through a buffer over its bytes, of the older resource `id`, beside the
+    /// buffer's own [`mark`](Self::mark).
+    pub(crate) fn mark_over(&mut self, id: u32, access: Access) {
+        self.changes += 1;
+        set(&mut self.over, self.generation, id, access);
     }
 
     /// Adds the bytes `[start, end)` of an access of a resource that takes the shared id `id`, in
@@ -259,12 +267,16 @@ impl Hazards {
         self.read_wild = true;
     }
 
-    /// Whether an indirect dispatch's arguments in resource `id` may hold a write that no barrier
-    /// since has ordered before their read.
-    pub(crate) fn arguments_unordered(&self, id: u32) -> bool {
+    /// Whether an indirect dispatch's arguments in resource `id`, which lies over the buffers
+    /// `older`, may hold a write that no barrier since has ordered before their read.
+    pub(crate) fn arguments_unordered(&self, id: u32, older: &[u32]) -> bool {
+        let written = |marks: &[[u32; 2]], id: u32| {
+            (marks.get(id as usize)).is_some_and(|&[_, written]| written >= self.arguments_from)
+        };
         self.arguments_wild
-            || (self.marks.get(id as usize))
-                .is_some_and(|&[_, written]| written >= self.arguments_from)
+            || written(&self.marks, id)
+            || written(&self.over, id)
+            || older.iter().any(|&id| written(&self.marks, id))
     }
 
     /// Whether anything was written since the last barrier.
@@ -299,17 +311,24 @@ impl Hazards {
     /// For the checks of an unoptimised build: whether the sets hold each access of `accesses`, by
     /// its id there ([`mark`](Self::mark)), and, where `alone`, no other resource.
     #[cfg(debug_assertions)]
-    pub(crate) fn hold(&self, accesses: impl Iterator<Item = (u32, Access)>, alone: bool) -> bool {
-        let marked = |id: u32, access: Access| {
-            self.marks.get(id as usize).is_some_and(|&[read, written]| {
+    pub(crate) fn hold(
+        &self,
+        accesses: impl Iterator<Item = ([u32; 2], Access)>,
+        alone: bool,
+    ) -> bool {
+        let marked = |marks: &[[u32; 2]], id: u32, access: Access| {
+            marks.get(id as usize).is_some_and(|&[read, written]| {
                 (!access.reads() || read == self.generation)
                     && (!access.writes() || written == self.generation)
             })
         };
         let mut ids = std::collections::HashSet::new();
-        let each = accesses.fold(true, |held, (id, access)| {
-            ids.insert(id);
-            held && marked(id, access)
+        let each = accesses.fold(true, |held, ([tracked, own], access)| {
+            if own == OVER {
+                return held && marked(&self.over, tracked, access);
+            }
+            ids.insert(tracked);
+            held && marked(&self.marks, tracked, access)
         });
         let now = |mark: &[u32; 2]| mark.contains(&self.generation);
         each && (!alone || self.marks.iter().filter(|mark| now(mark)).count() == ids.len())
@@ -318,13 +337,14 @@ impl Hazards {
     /// For the device tests: whether the sets hold a table of marks.
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     pub(crate) fn holds_table(&self) -> bool {
-        self.marks.capacity() > 0
+        self.marks.capacity() + self.over.capacity() > 0
     }
 
     /// Starts both sets again, at a barrier.
     pub(crate) fn clear(&mut self) {
         if self.generation == u32::MAX {
             self.marks.fill([0, 0]);
+            self.over.fill([0, 0]);
             self.spanned = 0;
             self.generation = 0;
             self.arguments_from = 1;
@@ -352,8 +372,8 @@ impl Hazards {
     /// A barrier owed to the commands after it, whatever they name (a memory barrier, an
     /// encoder's end), was paid by one that did not reach indirect argument reads, before the sets
     /// start again at it. It orders the bytes written, not the resources they were written
-    /// through, and two buffers over the same bytes have an id each: any buffer may hold arguments
-    /// written since the last barrier that reached such reads.
+    /// through, and two blocks imported from one memory hold buffers that know nothing of each
+    /// other: any buffer may hold arguments written since the last barrier that reached such reads.
     pub(crate) fn paid(&mut self) {
         self.arguments_wild |= self.wrote || self.arguments_behind;
     }
@@ -362,11 +382,50 @@ impl Hazards {
 /// The bytes of a resource where they are not known.
 const ANY: [u64; 2] = [0, u64::MAX];
 
+/// What `access` of resource `id` depends on in `marks` at `generation`: a write of it, or a read
+/// of it alone where the access writes.
+fn depends(marks: &[[u32; 2]], generation: u32, id: u32, access: Access) -> Option<Dependency> {
+    let &[read, written] = marks.get(id as usize)?;
+    if written == generation {
+        Some(Dependency::Write)
+    } else if access.writes() && read == generation {
+        Some(Dependency::Read)
+    } else {
+        None
+    }
+}
+
+/// Marks `access` of resource `id` in `marks` at `generation`.
+fn set(marks: &mut Vec<[u32; 2]>, generation: u32, id: u32, access: Access) {
+    let index = id as usize;
+    if index >= marks.len() {
+        marks.resize(index + 1, [0, 0]);
+    }
+    let mark = &mut marks[index];
+    if access.reads() {
+        mark[0] = generation;
+    }
+    if access.writes() {
+        mark[1] = generation;
+    }
+}
+
 /// Resource ids: small and dense, so the sets' table stays short; an id is reused once its
 /// resource is gone. A reused id can only add a barrier, never lose one.
 pub(crate) struct Ids {
     state: std::sync::Mutex<IdState>,
+    /// The bytes of the live buffers in no heap that a dispatch used ([`first_use`]), as shaders
+    /// reach them, and those of each heap one used a buffer of: by block and first byte, their end
+    /// and the id. Those of one map are disjoint, and each buffer is in the first map that holds
+    /// none of its bytes, so there are as many maps as buffers lay over one another. Behind a lock
+    /// of their own, which no making takes.
+    ///
+    /// [`first_use`]: Self::first_use
+    used: Mutex<Vec<Used>>,
 }
+
+/// By block and first byte, a buffer's end and its id.
+type Used = BTreeMap<(BlockId, u64), (u64, u32)>;
 
 struct IdState {
     next: u32,
@@ -380,6 +439,7 @@ impl Ids {
                 next: 0,
                 free: Vec::new(),
             }),
+            used: Mutex::new(Vec::new()),
         }
     }
 
@@ -397,6 +457,48 @@ impl Ids {
     pub(crate) fn give_back(&self, id: u32) {
         crate::device::lock(&self.state).free.push(id);
     }
+
+    /// A dispatch uses buffer `id`, over the bytes from `start` to `end` of `block`, for the first
+    /// time: the ids of the live buffers a dispatch used before it that any of those bytes belong
+    /// to. An access through it depends on what was done through each of those, and theirs on what
+    /// was done through it; two buffers that only share a third's bytes stay apart, whatever that
+    /// one covers. A buffer no dispatch used is in no hazard sets, so of any two in them over one
+    /// byte, the one used later has the other's id, whichever was made first. A heap stands here as
+    /// one buffer of all its bytes, by its id: its buffers lie over each other by their placements.
+    pub(crate) fn first_use(&self, id: u32, block: BlockId, start: u64, end: u64) -> Box<[u32]> {
+        // One of no byte takes its place as one of a byte.
+        let end = end.max(start.saturating_add(1));
+        let mut used = crate::device::lock(&self.used);
+        let mut before = Vec::new();
+        let mut free = None;
+        for (at, ranges) in used.iter().enumerate() {
+            let found = before.len();
+            let met = (ranges.range((block, 0)..(block, end)).rev())
+                .take_while(|(_, &(its_end, _))| its_end > start);
+            before.extend(met.map(|(_, &(_, id))| id));
+            if before.len() == found {
+                free = free.or(Some(at));
+            }
+        }
+        let at = free.unwrap_or_else(|| {
+            used.push(Used::new());
+            used.len() - 1
+        });
+        used[at].insert((block, start), (end, id));
+        before.into()
+    }
+
+    /// Buffer `id`, over `block`'s bytes from `start`, which a dispatch used, is gone: ahead of its
+    /// id ([`give_back`](Self::give_back)). One used after it keeps the id, which can only add a
+    /// barrier.
+    pub(crate) fn last_use(&self, id: u32, block: BlockId, start: u64) {
+        let mut used = crate::device::lock(&self.used);
+        let of =
+            |ranges: &&mut Used| (ranges.get(&(block, start))).is_some_and(|&(_, its)| its == id);
+        if let Some(ranges) = used.iter_mut().find(of) {
+            ranges.remove(&(block, start));
+        }
+    }
 }
 
 /// A heap's id in the hazard sets, which every resource placed in the heap takes there in place
@@ -409,16 +511,36 @@ pub(crate) struct HeapId {
     id: u32,
     /// Its resources' live placements, whose bytes meeting link them (`crate::alias`).
     places: Mutex<Places>,
+    /// The heap's block and its bytes there; `None` of an exported surface's id.
+    bytes: Option<(BlockId, [u64; 2])>,
+    /// From a dispatch's first use of a buffer of the heap: the ids of the buffers in no heap over
+    /// any of its bytes that a dispatch had used ([`Ids::first_use`]).
+    older: OnceLock<Box<[u32]>>,
 }
 
 impl HeapId {
     /// A new id that resources over one memory take as one: an exported surface's planes in
     /// place and its buffer ([`crate::Surface::buffer`]).
     pub(crate) fn unit(core: &Arc<Core>) -> Arc<HeapId> {
+        HeapId::new(core, None)
+    }
+
+    fn new(core: &Arc<Core>, bytes: Option<(BlockId, [u64; 2])>) -> Arc<HeapId> {
         Arc::new(HeapId {
             core: Arc::clone(core),
             id: core.ids.take(),
             places: Mutex::new(Places::default()),
+            bytes,
+            older: OnceLock::new(),
+        })
+    }
+
+    /// The ids of the buffers in no heap over any of the heap's bytes that a dispatch used before
+    /// it used a buffer of the heap, as it does now.
+    pub(crate) fn older(&self) -> &[u32] {
+        self.older.get_or_init(|| match self.bytes {
+            Some((block, [start, end])) => self.core.ids.first_use(self.id, block, start, end),
+            None => Box::default(),
         })
     }
 
@@ -475,6 +597,9 @@ impl HeapId {
 
 impl Drop for HeapId {
     fn drop(&mut self) {
+        if let (Some(_), Some((block, [start, _]))) = (self.older.get(), self.bytes) {
+            self.core.ids.last_use(self.id, block, start);
+        }
         self.core.ids.give_back(self.id);
     }
 }
@@ -550,8 +675,9 @@ impl HeapIds {
             .collect()
     }
 
-    /// The id of the heap at `offset` in `block`, a new one where no resource of it lives.
-    pub(crate) fn of(&self, core: &Arc<Core>, block: BlockId, offset: u64) -> Arc<HeapId> {
+    /// The id of `heap`, a new one where no resource of it lives.
+    pub(crate) fn of(&self, core: &Arc<Core>, heap: &HeapRange) -> Arc<HeapId> {
+        let HeapRange { block, offset, len } = *heap;
         let mut state = crate::device::lock(&self.state);
         if let Some(id) = (state.heaps.get(&(block, offset))).and_then(Weak::upgrade) {
             return id;
@@ -560,11 +686,7 @@ impl HeapIds {
             state.heaps.retain(|_, id| id.strong_count() > 0);
             state.prune_at = state.heaps.len() * 2;
         }
-        let id = Arc::new(HeapId {
-            core: Arc::clone(core),
-            id: core.ids.take(),
-            places: Mutex::new(Places::default()),
-        });
+        let id = HeapId::new(core, Some((block, [offset, offset.saturating_add(len)])));
         state.heaps.insert((block, offset), Arc::downgrade(&id));
         id
     }

@@ -3107,12 +3107,10 @@ impl Device {
         // the heap's block is its placement's.
         let (heap_id, heap_at) = match &source {
             Source::Heap(_, heap, offset) => (
-                Some(core.heap_ids.of(core, heap.block, heap.offset)),
+                Some(core.heap_ids.of(core, heap)),
                 Some(heap.offset.saturating_add(*offset)),
             ),
-            Source::HeapOwn(_, heap) => {
-                (Some(core.heap_ids.of(core, heap.block, heap.offset)), None)
-            }
+            Source::HeapOwn(_, heap) => (Some(core.heap_ids.of(core, heap)), None),
             _ => (None, None),
         };
         // Over a buffer in place, the memory its image lies in (`check_over`).
@@ -10476,6 +10474,21 @@ pub(crate) trait TextureObject {
             (Some(heap), _) => heap.get(),
             (None, Some(named)) if named.form == Form::InPlace => named.buffer.tracked_id(),
             _ => self.object().id,
+        }
+    }
+
+    /// A dispatch may use it from here on: whether the bytes of the buffer it lies over belong to
+    /// one a dispatch used before it too ([`Buffer::used`](BufferObject::used)).
+    fn used(&self) -> bool {
+        self.over_buffer().is_some_and(|buffer| buffer.used())
+    }
+
+    /// Of a texture in place over a buffer, the ids of the older buffers its buffer lies over
+    /// ([`Buffer::older`](BufferObject::older)).
+    fn older(&self) -> &[u32] {
+        match &self.object().named {
+            Some(named) if named.form == Form::InPlace => named.buffer.older(),
+            _ => &[],
         }
     }
 

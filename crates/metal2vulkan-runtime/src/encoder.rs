@@ -16,7 +16,7 @@ use crate::error::{
 use crate::fence::Fence;
 use crate::floor;
 use crate::function_table::VisibleFunctionTable;
-use crate::hazard::{Access, Dependency, Hazards, Marked};
+use crate::hazard::{Access, Dependency, Hazards, Marked, OVER};
 use crate::indirect::IndirectCommandBuffer;
 use crate::kept::{Handle, Lent, Uncounted};
 use crate::kernel_map::{Aliases, Chroma, Kinds};
@@ -330,6 +330,9 @@ pub struct ComputeCommandEncoder {
     parameters: Parameters,
     /// Whether a dispatch of the encoder wrote anything.
     wrote: bool,
+    /// A buffer bound, or an indirect dispatch's, lies over bytes of one a dispatch used before it
+    /// ([`BufferObject::used`]).
+    over: bool,
     /// What a dispatch of the pipeline state reaches of the bound resources.
     facts: DispatchFacts,
     /// The stage-in region set ([`ComputeCommandEncoder::set_stage_in_region`]), as the bytes of
@@ -641,6 +644,7 @@ impl CommandBuffer {
             twin: vk::Pipeline::null(),
             parameters: Parameters::default(),
             wrote: false,
+            over: false,
             facts: DispatchFacts::default(),
             stage_in_region: None,
         })
@@ -756,10 +760,14 @@ impl ComputeCommandEncoder {
                 if !buffer.is_of(building.device.core()) {
                     return Err(Error::Refused(Refusal::OtherDevice));
                 }
+                // SAFETY: the encoder's slot holds the borrow, and it ends before its command
+                // buffer commits.
+                let lent = unsafe { building.lend_buffer(buffer) };
+                if buffer.used() {
+                    self.over = true;
+                }
                 Slot::Buffer {
-                    // SAFETY: the encoder's slot holds the borrow, and it ends before its command
-                    // buffer commits.
-                    buffer: unsafe { building.lend_buffer(buffer) },
+                    buffer: lent,
                     offset,
                     stride,
                 }
@@ -824,7 +832,11 @@ impl ComputeCommandEncoder {
                 }
                 // SAFETY: the encoder's slot holds the borrow, and it ends before its command
                 // buffer commits.
-                Some(unsafe { building.lend_slot_texture(texture) })
+                let lent = unsafe { building.lend_slot_texture(texture) };
+                if texture.used() {
+                    self.over = true;
+                }
+                Some(lent)
             }
             None => None,
         };
@@ -1180,9 +1192,10 @@ impl ComputeCommandEncoder {
         };
         self.copied += added.counts[0];
         self.samples_away += added.counts[1];
+        let older = self.declared.add_older(resource, added.resource.1);
         // A declaration that adds nothing to those made leaves the next dispatch's facts as they
         // are.
-        if added.changed {
+        if added.changed || older {
             self.changed();
         }
         Ok(())
@@ -1688,6 +1701,9 @@ impl ComputeCommandEncoder {
         }
         if let Grid::Indirect(buffer, _) = &grid {
             recording(&mut self.building).keep(buffer);
+            if buffer.used() {
+                self.over = true;
+            }
         }
         let direct = match &grid {
             &Grid::Direct(direct) => Some(direct),
@@ -1825,11 +1841,13 @@ impl ComputeCommandEncoder {
             indirect: match grid {
                 Grid::Indirect(buffer, _) => Some((
                     [buffer.id(), buffer.tracked_id()],
+                    buffer.older(),
                     buffer.span(),
                     BufferObject::object(buffer).placement(),
                 )),
                 Grid::Direct(_) => None,
             },
+            over: self.over,
         };
         let wrote = {
             let building = recording(&mut self.building);
@@ -2953,8 +2971,9 @@ impl Drop for ComputeCommandEncoder {
 }
 
 /// An indirect dispatch's buffer, which it reads its counts from: its own id and its id in the
-/// hazard sets, its memory, and its placement where it lies in a heap.
-type Arguments<'a> = ([u32; 2], Span, Option<&'a Arc<Placement>>);
+/// hazard sets, the older ones it lies over, its memory, and its placement where it lies in a
+/// heap.
+type Arguments<'a> = ([u32; 2], &'a [u32], Span, Option<&'a Arc<Placement>>);
 
 /// What a dispatch of a kernel of `interface` reaches through its buffer and texture slots `slots`
 /// and `textures`, with its access, the texture slots `rows` (bit `i` slot `i`) by their textures'
@@ -2993,13 +3012,16 @@ pub(crate) struct Accesses<'a> {
     rows: u128,
     /// An indirect dispatch's buffer.
     indirect: Option<Arguments<'a>>,
+    /// Whether a bound buffer or the indirect dispatch's may lie over an older one's bytes.
+    over: bool,
 }
 
 impl Accesses<'_> {
     /// Each resource the dispatch of a kernel of `interface` touches, with its access, by its id
     /// in the hazard sets ([`Buffer::tracked_id`], [`Texture::tracked_id`]: a heap's resources
     /// take the heap's) and its own as bytes ([`Buffer::id`], [`Texture::hazard_id`]), the two
-    /// equal but for a resource that takes a shared id.
+    /// equal but for a resource that takes a shared id; and, with each buffer over an older one's
+    /// bytes, the older one's id and [`OVER`].
     pub(crate) fn each<'b>(
         &'b self,
         interface: &'b Interface,
@@ -3030,6 +3052,33 @@ impl Accesses<'_> {
                     .map(move |&([own, tracked], access, ..)| ([tracked, own], access)),
             )
             .chain((self.indirect).map(|([own, tracked], ..)| ([tracked, own], Access::Read)))
+            .chain((self.over.then(|| self.older(interface)).into_iter()).flatten())
+    }
+
+    /// The older buffers the slots' buffers and an indirect dispatch's arguments lie over, for
+    /// [`each`](Self::each): the declarations name theirs themselves.
+    fn older<'b>(
+        &'b self,
+        interface: &'b Interface,
+    ) -> impl Iterator<Item = ([u32; 2], Access)> + 'b {
+        let slots = (interface.buffers.iter()).filter_map(move |&(slot, access)| {
+            match self.slots.get(slot as usize) {
+                Some(Slot::Buffer { buffer, .. }) => Some((buffer.older(), access)),
+                _ => None,
+            }
+        });
+        let textures = (interface.textures.iter()).filter_map(move |&(slot, access)| {
+            let texture = self.textures.get(slot as usize)?.as_deref()?;
+            match (self.rows >> slot & 1 == 1, texture.texel_rows()) {
+                (true, Some((_, buffer))) => Some((buffer.older(), access)),
+                _ => Some((texture.older(), access)),
+            }
+        });
+        let indirect = (self.indirect).map(|(_, older, ..)| (older, Access::Read));
+        slots
+            .chain(textures)
+            .chain(indirect)
+            .flat_map(|(older, access)| older.iter().map(move |&id| ([id, OVER], access)))
     }
 
     /// Each resource the dispatch of a kernel of `interface` reaches, as the copies over buffers
@@ -3065,7 +3114,7 @@ impl Accesses<'_> {
             });
         let indirect = (self.indirect)
             .filter(|_| buffers && !written)
-            .map(|(_, span, _)| (Reached::Buffer(span), Access::Read));
+            .map(|(.., span, _)| (Reached::Buffer(span), Access::Read));
         slots.chain(textures).chain(declared).chain(indirect)
     }
 
@@ -3110,7 +3159,7 @@ impl Accesses<'_> {
         to: &mut dyn FnMut(u32, Option<[u64; 2]>, Access) -> bool,
     ) -> bool {
         let mut one = |tracked: u32, own: u32, place: Option<&Arc<Placement>>, access: Access| {
-            tracked != own && to(tracked, place.map(|place| place.bytes()), access)
+            tracked != own && own != OVER && to(tracked, place.map(|place| place.bytes()), access)
         };
         for &(slot, access) in &interface.buffers {
             if let Some(Slot::Buffer { buffer, .. }) = self.slots.get(slot as usize) {
@@ -3145,7 +3194,7 @@ impl Accesses<'_> {
             }
         }
         (self.indirect)
-            .is_some_and(|([own, tracked], _, place)| one(tracked, own, place, Access::Read))
+            .is_some_and(|([own, tracked], .., place)| one(tracked, own, place, Access::Read))
     }
 
     /// Whether an access of a resource that takes a shared id conflicts in `hazards` with one
@@ -3172,9 +3221,10 @@ impl Accesses<'_> {
 /// What a dispatch depends on in the hazard sets, where Metal orders it after what they hold.
 #[derive(Default)]
 struct Depends {
-    /// It reads or writes a resource written, which takes no shared id.
+    /// It reads or writes a resource written, which takes no shared id, or whose bytes were written
+    /// through a buffer over them.
     write: bool,
-    /// It writes a resource only read, which takes no shared id.
+    /// It writes one only read so.
     read: bool,
     /// It conflicts through a shared id ([`HeapId`](crate::hazard::HeapId)): with a use of the same
     /// resource, of another of its heap whose bytes meet, or of its exported surface.
@@ -3182,6 +3232,15 @@ struct Depends {
 }
 
 impl Depends {
+    /// Adds what one access depends on, by the id of a resource that shares it with none.
+    fn on(&mut self, found: Option<Dependency>) {
+        match found {
+            Some(Dependency::Write) => self.write = true,
+            Some(Dependency::Read) => self.read = true,
+            None => {}
+        }
+    }
+
     fn any(&self) -> bool {
         self.write || self.read || self.shared
     }
@@ -3241,7 +3300,7 @@ impl Building {
         // In either kind of encoder: the barriers since a write of the arguments may have left
         // indirect argument reads out.
         let args = (accesses.indirect)
-            .is_some_and(|([_, tracked], ..)| hazards.arguments_unordered(tracked));
+            .is_some_and(|([_, tracked], older, ..)| hazards.arguments_unordered(tracked, older));
         // Metal orders the dispatch after what the sets hold in a serial encoder, and after what
         // an owed barrier orders in either kind.
         let ordered = serial || owed.is_some();
@@ -3258,10 +3317,7 @@ impl Building {
         if let Some(again) = again.filter(|again| !ordered || known(again)) {
             #[cfg(debug_assertions)]
             assert!(
-                hazards.hold(
-                    (accesses.each(interface)).map(|([tracked, _], access)| (tracked, access)),
-                    again.alone()
-                ),
+                hazards.hold(accesses.each(interface), again.alone()),
                 "a dispatch's accesses, marked by the one before it"
             );
             if ordered {
@@ -3287,11 +3343,16 @@ impl Building {
         if ordered && hazards.touched() {
             for ([tracked, own], access) in accesses.each(interface) {
                 writes |= access.writes();
-                match hazards.dependency(tracked, access) {
-                    None => {}
-                    Some(_) if own != tracked => depends.shared = true,
-                    Some(Dependency::Write) => depends.write = true,
-                    Some(Dependency::Read) => depends.read = true,
+                let found = hazards.dependency(tracked, access);
+                if own != tracked && own != OVER {
+                    depends.shared |= found.is_some();
+                } else {
+                    depends.on(found);
+                }
+                // What was done to its bytes through a buffer over them that a dispatch used
+                // later, which names it too.
+                if own != OVER {
+                    depends.on(hazards.over_dependency(tracked, access));
                 }
             }
         }
@@ -3313,11 +3374,19 @@ impl Building {
     /// Adds what a dispatch of a kernel of `interface` touches to the hazard sets, which the
     /// encoder's next dispatch may find so ([`Again::marked`]). True where it writes.
     fn mark_dispatch(&mut self, interface: &Interface, accesses: &Accesses<'_>) -> bool {
+        // Every buffer marked was looked up at its first use, which this asserts of each.
+        #[cfg(debug_assertions)]
+        accesses.older(interface).for_each(drop);
         let hazards = self.hazards();
         // An indirect dispatch marks its arguments too, which the next need not read.
         let alone = !hazards.touched() && accesses.indirect.is_none();
         let (mut writes, mut shares, mut shared) = (false, false, false);
         for ([tracked, own], access) in accesses.each(interface) {
+            // The buffer that names it is among the accesses itself.
+            if own == OVER {
+                hazards.mark_over(tracked, access);
+                continue;
+            }
             hazards.mark(tracked, access);
             if own == tracked {
                 writes |= access.writes();

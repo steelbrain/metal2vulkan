@@ -1912,6 +1912,10 @@ exported block, an exported surface in either form, and a Direct3D 11 import.
 
 ### Known gaps of memory blocks
 
+- Two blocks imported from one memory (the same host pages, or one dma-buf, imported twice) are
+  two memories to the runtime, so a dispatch does not wait for one of the same encoder that reached
+  the bytes through the other: a program imports the memory once and places both buffers in that
+  block, or states a memory barrier between the two dispatches.
 - A free waits for every command buffer committed before it that may reach past what it keeps (a
   pipeline state whose functions may reach a resource through something other than their bound
   slots, an execution of an indirect command buffer), whatever memory or object it frees: such a
@@ -5757,7 +5761,15 @@ while the driver's exit handler waited on a lock, with every runtime thread alre
   granularity of the heap", `MTLHeap.h`'s `hazardTrackingMode`); two that share no byte see no
   difference, and a kernel that reaches one through an address alone conflicts with every write
   (below). The sets hold the bytes of 32 accesses of heap resources since the last barrier; past
-  them every resource of a heap conflicts with the heap's others. They are a table indexed by
+  them every resource of a heap conflicts with the heap's others. Buffers in no heap whose
+  bytes meet order each other: each has an id of its own, and an access through either depends on
+  what was done through the other, so two buffers that share no byte stay apart though a third
+  covers both. The bytes are those shaders reach, by block and offset. A buffer is looked up once,
+  as a compute encoder first binds or declares it: it then keeps the ids of the live buffers over
+  its bytes that one used before it, so of any two the one used later knows the other, whichever
+  was made first, and one no dispatch uses is never looked up. A heap stands there as one buffer
+  over all its bytes, from the first use of a buffer of it: a buffer in no heap over some of them
+  and every resource of the heap order each other. The sets are a table indexed by
   a small resource id with a generation counter, so clearing them is one increment. They carry
   across the encoders of a command buffer until a barrier. A dispatch after one of the same
   pipeline, slots and declarations that finds them as that one's marks left them walks none of its
@@ -5774,11 +5786,11 @@ while the driver's exit handler waited on a lock, with every runtime thread alre
 - A barrier within a segment orders dispatches after dispatches: compute shader writes before it,
   compute shader reads (uniform reads among them) and writes after it, and indirect argument reads
   only where the dispatch after it is indirect. An indirect dispatch whose arguments buffer, or
-  another resource of its heap, was written, or after a write through an address outside every
-  resource, that no barrier since has ordered before indirect argument reads gets one that does, in
+  a buffer over its bytes or another resource of its heap, was written, or after a write through an
+  address outside every resource, that no barrier since has ordered before indirect argument reads gets one that does, in
   either kind of encoder. So does one after a barrier owed to every write before it (a
   `memory_barrier`, an encoder's end) that a direct dispatch paid, whatever buffer the write
-  named: two buffers may lie over the same bytes. A write of anything else orders no indirect
+  named: a memory imported twice is two to the runtime. A write of anything else orders no indirect
   dispatch after it. The
   other commands a segment records that touch memory, blit copies, order themselves against everything
   before and after them; the barrier at a segment's end takes every command and the host.
