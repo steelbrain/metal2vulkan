@@ -221,6 +221,9 @@ struct Record {
     global_barriers: HashMap<vk::Device, u64>,
     /// Each recorded device's image barriers, in the order recorded ([`image_barriers`]).
     image_barriers: HashMap<vk::Device, Vec<ImageBarrier>>,
+    /// The calls recorded for a device whose image barriers have the fragment stages alone wait
+    /// ([`fragment_barriers`]).
+    fragment_barriers: HashMap<vk::Device, u64>,
     /// Each recorded device's image barriers that move an image out of its home layout or back
     /// ([`home_moves`]).
     home_moves: HashMap<vk::Device, u64>,
@@ -494,6 +497,16 @@ pub(crate) struct ImageBarrier {
 /// The image barriers recorded for `device` so far, in the order recorded.
 pub(crate) fn image_barriers(device: vk::Device) -> Vec<ImageBarrier> {
     (record().image_barriers.get(&device).cloned()).unwrap_or_default()
+}
+
+/// Of [`barriers`], those recorded for `device` so far that make no stage before the fragments,
+/// no kernel and no copy wait (`crate::unordered`).
+pub(crate) fn fragment_barriers(device: vk::Device) -> u64 {
+    record()
+        .fragment_barriers
+        .get(&device)
+        .copied()
+        .unwrap_or(0)
 }
 
 /// The image barriers recorded for `device` so far that move an image out of its home layout or
@@ -1253,6 +1266,14 @@ unsafe extern "system" fn cmd_pipeline_barrier2(
                 writes: b.src_access_mask,
             }
         }));
+        type Stage = vk::PipelineStageFlags2;
+        let fragments = Stage::EARLY_FRAGMENT_TESTS
+            | Stage::LATE_FRAGMENT_TESTS
+            | Stage::FRAGMENT_SHADER
+            | Stage::COLOR_ATTACHMENT_OUTPUT;
+        if !barriers.is_empty() && barriers.iter().all(|b| b.dst_stage_mask == fragments) {
+            *record.fragment_barriers.entry(device).or_default() += 1;
+        }
         *record.home_moves.entry(device).or_default() += crate::counters::home_moves(barriers);
         *record.feedback_moves.entry(device).or_default() += feedback;
     }
@@ -1301,6 +1322,22 @@ unsafe extern "system" fn cmd_pipeline_barrier2(
     unsafe { (driver.cmd_pipeline_barrier2)(command_buffer, info) }
 }
 
+/// Whether one of `regions`, each a level, an offset and a size of the image made as `image`,
+/// covers its whole first level.
+fn covers_first_level(
+    image: (vk::Device, vk::Image),
+    mut regions: impl Iterator<Item = (u32, vk::Offset3D, vk::Extent3D)>,
+) -> bool {
+    let whole = record().extents.get(&image).copied();
+    regions.any(|(level, at, size)| {
+        level == 0
+            && [at.x, at.y, at.z] == [0; 3]
+            && whole.is_some_and(|whole| {
+                [size.width, size.height, size.depth] == [whole.width, whole.height, whole.depth]
+            })
+    })
+}
+
 unsafe extern "system" fn cmd_copy_image(
     command_buffer: vk::CommandBuffer,
     source: vk::Image,
@@ -1334,17 +1371,12 @@ unsafe extern "system" fn cmd_copy_image(
             ),
         ],
     );
-    let extent = record().extents.get(&(device, destination)).copied();
     // SAFETY: the caller's `count` regions.
-    let whole = unsafe { slice(regions, count) }.iter().any(|region| {
-        let at = region.dst_offset;
-        region.dst_subresource.mip_level == 0
-            && [at.x, at.y, at.z] == [0; 3]
-            && extent.is_some_and(|extent| {
-                let size = region.extent;
-                [size.width, size.height, size.depth] == [extent.width, extent.height, extent.depth]
-            })
-    });
+    let regions_of = unsafe { slice(regions, count) }.iter();
+    let whole = covers_first_level(
+        (device, destination),
+        regions_of.map(|r| (r.dst_subresource.mip_level, r.dst_offset, r.extent)),
+    );
     // The destination's step first: a copy between two levels of one image, its destination
     // level moved from undefined, names the image as its source too, which is no step between
     // the discard and the copy that makes it good.
@@ -1492,11 +1524,17 @@ unsafe extern "system" fn cmd_resolve_image(
             ("a resolve's destination", destination, destination_layout),
         ],
     );
+    // SAFETY: the caller's `count` regions.
+    let regions_of = unsafe { slice(regions, count) }.iter();
+    let whole = covers_first_level(
+        (device, destination),
+        regions_of.map(|r| (r.dst_subresource.mip_level, r.dst_offset, r.extent)),
+    );
     step(
         command_buffer,
         [
+            (destination, Step::ImageCopyIn { whole }),
             (source, Step::Use("a resolve's source")),
-            (destination, Step::Use("a resolve's destination")),
         ],
     );
     // SAFETY: the caller's arguments, passed on.

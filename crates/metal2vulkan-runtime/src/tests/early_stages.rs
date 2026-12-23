@@ -1,0 +1,638 @@
+//! What a pass's stages before its fragments see of the passes before it (`crate::unordered`).
+//!
+//! Between two passes that wrote their images alone the fragment stages wait and the others run
+//! ahead, unless a render pipeline state is alive a stage of which could tell: then every stage
+//! waits. Each kind of thing such a stage can tell is read back here behind a pass long enough that
+//! a stage that did not wait reads what was there before: an image the pass before renders, read
+//! through a texture; a buffer its fragment function writes, read as vertices and as an indirect
+//! draw's arguments; and the reverse, a buffer its fragments read that a vertex function writes.
+//! The states alive decide it as the pass begins, so a state made since, by any thread, is the case
+//! of a draw that finds the pass too far ahead: the rendering ends for it once. A copy after such
+//! passes waits for all of them, and nothing is left waiting past a command buffer's end; so does a
+//! resolve with no rendering, which is a transfer. Without unified image layouts the barrier that
+//! moves a pass's images home at its end has every stage wait, so nothing runs ahead there and the
+//! values alone are held.
+//!
+//! `llvm-as` assembles the shaders; without it the tests skip visibly.
+
+#[cfg(any(m2v_gpu, m2v_cpu_icd))]
+mod on_device {
+    use crate::tests::command::on_device::{each_device, each_device_with};
+    use crate::tests::draw::on_device::{
+        examples, floats, library, run, state, Buffers, BLUE, GREEN,
+    };
+    use crate::tests::labels::Label;
+    use crate::tests::layouts::{fragment_barriers, Recording};
+    use crate::{
+        Buffer, BufferLayout, ColorAttachmentDescriptor, CommandBuffer, CullMode, Device,
+        DeviceOptions, Error, FunctionDescriptor, IndexClass, Library, LoadAction, PixelFormat,
+        PrimitiveType, RenderPassDescriptor, RenderPipelineDescriptor, RenderPipelineState,
+        ScissorRect, StageSource, StorageMode, StoreAction, Texture, TextureDescriptor,
+        TexturePlace, TextureType, TextureUsage,
+    };
+    use metal2vulkan::metal::ColorWriteMask;
+    use metal2vulkan_devtools::{engine_dir, fixtures_dir};
+
+    const FORMAT: PixelFormat = PixelFormat::RGBA8Unorm;
+    /// The long pass's target, texels a side, and how many times it is drawn over.
+    const LONG: u32 = 512;
+    const TIMES: u32 = 256;
+    /// The corners of clip space, as `var_rect` takes them.
+    const WHOLE: [f32; 4] = [-1.0, -1.0, 1.0, 1.0];
+
+    fn done<T>(name: &str, result: Result<T, Error>) -> T {
+        result.unwrap_or_else(|error| panic!("{name}: {error}"))
+    }
+
+    fn function(library: &Library, name: &str) -> StageSource {
+        StageSource::Function(FunctionDescriptor::new(
+            library.function(name).expect("the function"),
+        ))
+    }
+
+    /// A pipeline of `vertex` and `fragment` that renders `colors` attachments and, past the first,
+    /// writes them where `writes`.
+    fn pipeline(
+        library: &Library,
+        [vertex, fragment]: [&str; 2],
+        (colors, samples): (usize, u32),
+        writes: bool,
+    ) -> RenderPipelineDescriptor {
+        let mut d = RenderPipelineDescriptor::new(function(library, vertex));
+        d.fragment = Some(function(library, fragment));
+        d.raster_sample_count = samples;
+        for (at, c) in d.color_attachments.iter_mut().take(colors).enumerate() {
+            let mut color = ColorAttachmentDescriptor::new(FORMAT);
+            if at > 0 && !writes {
+                color.write_mask = ColorWriteMask::NONE;
+            }
+            *c = Some(color);
+        }
+        d
+    }
+
+    /// A Private target of `side` texels a side, which shaders read through index `index`.
+    fn target(device: &Device, side: u32, index: Option<u32>) -> Texture {
+        let mut d = TextureDescriptor::new(TextureType::Type2D, FORMAT, side, side);
+        d.usage = TextureUsage::RENDER_TARGET | TextureUsage::SHADER_READ;
+        d.storage_mode = StorageMode::Private;
+        match index {
+            Some(_) => device.new_texture(&d, index),
+            None => device.new_texture_for_views(&d),
+        }
+        .unwrap_or_else(|error| panic!("a target: {error}"))
+    }
+
+    /// A pass over `colors` that clears each to blue and stores it.
+    fn blue(colors: &[Texture]) -> RenderPassDescriptor {
+        let mut d = RenderPassDescriptor::default();
+        for (c, texture) in d.color_attachments.iter_mut().zip(colors) {
+            c.texture = Some(texture.clone());
+            c.load_action = LoadAction::Clear;
+            c.store_action = StoreAction::Store;
+            let [red, green, blue, alpha] = BLUE.map(f64::from);
+            c.clear_color = crate::ClearColor::new(red, green, blue, alpha);
+        }
+        d
+    }
+
+    /// The long pass: `color` cleared blue, then drawn over green [`TIMES`] times, the colour read
+    /// from `from` where it is given.
+    fn long(
+        name: &str,
+        cb: &CommandBuffer,
+        color: &Texture,
+        solid: &RenderPipelineState,
+        from: Option<&Buffer>,
+    ) {
+        let mut encoder = done(
+            name,
+            cb.render_command_encoder(&blue(std::slice::from_ref(color))),
+        );
+        done(name, encoder.set_render_pipeline_state(solid));
+        done(name, encoder.set_vertex_bytes(&floats(&WHOLE), 0));
+        match from {
+            Some(_) => done(name, encoder.set_fragment_buffer(from, 0, 0)),
+            None => done(name, encoder.set_fragment_bytes(&floats(&GREEN), 0)),
+        }
+        done(
+            name,
+            encoder.draw_primitives(PrimitiveType::Triangle, 0, 6, TIMES, 0),
+        );
+        encoder.end_encoding();
+    }
+
+    /// Texel `at` of `texture`, copied by a command buffer of its own.
+    fn texel(name: &str, device: &Device, texture: &Texture, at: u32) -> [u8; 4] {
+        let mut buffers = Buffers::new(device);
+        let into = buffers.of(device, &[7; 256]);
+        let queue = device.new_command_queue(1).expect("a queue");
+        let cb = queue.command_buffer().expect("a command buffer");
+        copy(name, &cb, texture, at, &into);
+        run(name, &cb);
+        first(&into)
+    }
+
+    /// Records the copy of texel `at` of `texture` to the start of `into`.
+    fn copy(name: &str, cb: &CommandBuffer, texture: &Texture, at: u32, into: &Buffer) {
+        let mut blit = done(name, cb.blit_command_encoder());
+        let from = TexturePlace {
+            origin: [at, at, 0],
+            ..TexturePlace::default()
+        };
+        let layout = BufferLayout {
+            offset: 0,
+            bytes_per_row: 256,
+            bytes_per_image: 256,
+        };
+        done(
+            name,
+            blit.copy_from_texture_to_buffer(texture, from, [1, 1, 1], into, layout),
+        );
+        blit.end_encoding();
+    }
+
+    fn first(buffer: &Buffer) -> [u8; 4] {
+        let held = buffer.contents().expect("a Shared buffer");
+        // SAFETY: the buffer is alive, at least 4 bytes long, and no pending command reaches it.
+        unsafe { held.cast::<[u8; 4]>().as_ptr().read() }
+    }
+
+    const GREEN8: [u8; 4] = [0, 255, 0, 255];
+
+    /// The barriers of the fragment stages alone before `passes` passes, the first of which finds
+    /// nothing unordered. Without unified image layouts each pass moves its target from home by one
+    /// such barrier, the first too, and its end moves it back by a barrier of every stage.
+    fn ahead_of(device: &Device, passes: u64) -> u64 {
+        match device.core().unified_layouts {
+            true => passes - 1,
+            false => passes,
+        }
+    }
+
+    /// The draw whose vertex function reads the long pass's last texel through a texture and whose
+    /// fragments write it to the pass's second colour.
+    fn read_last(
+        name: &str,
+        encoder: &mut crate::RenderCommandEncoder,
+        reading: &RenderPipelineState,
+        fresh: &Texture,
+    ) {
+        let mut probe = floats(&WHOLE);
+        probe.extend(([LONG - 1, LONG - 1, 0, 0].iter()).flat_map(|word| word.to_le_bytes()));
+        done(name, encoder.set_render_pipeline_state(reading));
+        done(name, encoder.set_vertex_bytes(&probe, 0));
+        done(name, encoder.set_vertex_texture(Some(fresh), 0));
+        done(name, encoder.set_fragment_bytes(&floats(&GREEN), 0));
+        done(
+            name,
+            encoder.draw_primitives(PrimitiveType::Triangle, 0, 6, 1, 0),
+        );
+    }
+
+    /// A vertex function samples what the last pass drew: a state that reads so is alive, so no
+    /// barrier leaves its stage out, in this pass or any; once it is gone, they do again.
+    #[test]
+    fn every_device_reads_the_last_pass_s_image_from_a_vertex_function() {
+        let Some(library) = library(&engine_dir().join("var_reads.ll")) else {
+            return;
+        };
+        let solid = pipeline(&library, ["var_rect", "var_solid"], (1, 1), true);
+        let reading = pipeline(&library, ["var_probe_read", "var_seen"], (2, 1), true);
+        let _recording = Recording::start();
+        each_device(Label::EarlyStagesReads, |name, _, device| {
+            let handle = device.core().device.handle();
+            done(name, device.grant_indices(IndexClass::Texture, 4096, 1));
+            let solid = state(name, &device, &solid);
+            let reading = state(name, &device, &reading);
+            let fresh = target(&device, LONG, Some(4096));
+            let seen = [0; 2].map(|_: i32| target(&device, 8, None));
+            let queue = device.new_command_queue(4).expect("a queue");
+            let before = fragment_barriers(handle);
+            let cb = queue.command_buffer().expect("a command buffer");
+            long(name, &cb, &fresh, &solid, None);
+            let mut encoder = done(name, cb.render_command_encoder(&blue(&seen)));
+            read_last(name, &mut encoder, &reading, &fresh);
+            encoder.end_encoding();
+            run(name, &cb);
+            drop(cb);
+            let ahead = fragment_barriers(handle) - before;
+            assert_eq!(
+                texel(name, &device, &seen[1], 0),
+                GREEN8,
+                "{name}: what the vertex function read"
+            );
+            assert_eq!(ahead, 0, "{name}: barriers of the fragment stages alone");
+            drop(reading);
+        });
+    }
+
+    /// The same read by a state made once the pass began, behind a draw of it: the pass began
+    /// with its vertex stage ahead, so its rendering ends once for the draw, in one of plain
+    /// attachments and in a multisampled memoryless one that resolves.
+    #[test]
+    fn every_device_ends_a_rendering_for_a_state_made_since_that_reads_before_the_fragments() {
+        let Some(library) = library(&engine_dir().join("var_reads.ll")) else {
+            return;
+        };
+        let _recording = Recording::start();
+        each_device(Label::EarlyStagesLate, |name, _, device| {
+            let handle = device.core().device.handle();
+            done(name, device.grant_indices(IndexClass::Texture, 4096, 1));
+            let long_state = pipeline(&library, ["var_rect", "var_solid"], (1, 1), true);
+            let long_state = state(name, &device, &long_state);
+            let fresh = target(&device, LONG, Some(4096));
+            let queue = device.new_command_queue(4).expect("a queue");
+            for samples in [1, 4] {
+                let of = |names, writes| pipeline(&library, names, (2, samples), writes);
+                let solid = state(name, &device, &of(["var_rect", "var_solid"], false));
+                let seen = [0; 2].map(|_: i32| target(&device, 8, None));
+                let mut d = blue(&seen);
+                if samples > 1 {
+                    for c in d.color_attachments.iter_mut().take(2) {
+                        let mut many =
+                            TextureDescriptor::new(TextureType::Type2DMultisample, FORMAT, 8, 8);
+                        many.sample_count = samples;
+                        many.usage = TextureUsage::RENDER_TARGET;
+                        many.storage_mode = StorageMode::Memoryless;
+                        let many = done(name, device.new_texture_for_views(&many));
+                        c.resolve_texture = c.texture.replace(many);
+                        c.store_action = StoreAction::MultisampleResolve;
+                    }
+                }
+                let before = fragment_barriers(handle);
+                let interrupts = || device.counters().metrics().rendering_interrupts;
+                let cb = queue.command_buffer().expect("a command buffer");
+                long(name, &cb, &fresh, &long_state, None);
+                let mut encoder = done(name, cb.render_command_encoder(&d));
+                done(name, encoder.set_render_pipeline_state(&solid));
+                done(name, encoder.set_vertex_bytes(&floats(&WHOLE), 0));
+                done(name, encoder.set_fragment_bytes(&floats(&BLUE), 0));
+                let triangle = PrimitiveType::Triangle;
+                done(name, encoder.draw_primitives(triangle, 0, 6, 1, 0));
+                let ahead = fragment_barriers(handle) - before;
+                // Another thread makes the state.
+                let reading = std::thread::scope(|scope| {
+                    let made = scope
+                        .spawn(|| state(name, &device, &of(["var_probe_read", "var_seen"], true)));
+                    made.join().expect("the state's thread")
+                });
+                done(name, encoder.memory_barrier());
+                let interrupted = interrupts();
+                read_last(name, &mut encoder, &reading, &fresh);
+                read_last(name, &mut encoder, &reading, &fresh);
+                encoder.end_encoding();
+                run(name, &cb);
+                drop(cb);
+                let interrupted = interrupts() - interrupted;
+                assert_eq!(
+                    texel(name, &device, &seen[1], 0),
+                    GREEN8,
+                    "{name}: {samples} samples: what the vertex function read"
+                );
+                assert_eq!(
+                    texel(name, &device, &seen[0], 0),
+                    GREEN8,
+                    "{name}: {samples} samples: the pass's first colour"
+                );
+                assert_eq!(
+                    ahead,
+                    ahead_of(&device, 2),
+                    "{name}: {samples} samples: the pass's first barrier"
+                );
+                assert_eq!(
+                    interrupted, 1,
+                    "{name}: {samples} samples: renderings ended for the two draws"
+                );
+                drop(reading);
+            }
+        });
+    }
+
+    /// A pass's fragment function writes a buffer the next pass's vertex function reads its
+    /// positions from, and one an indirect draw takes its arguments from: each is the draw the
+    /// write left. The function runs once, at the end of a long pass, and adds 1 to a word.
+    #[test]
+    fn every_device_draws_by_the_vertices_and_arguments_the_last_pass_wrote() {
+        let (Some(reads), Some(writes), Some(examples)) = (
+            library(&engine_dir().join("var_reads.ll")),
+            library(&fixtures_dir().join("examples/lost_writes.ll")),
+            examples(),
+        ) else {
+            return;
+        };
+        let solid = pipeline(&reads, ["var_rect", "var_solid"], (1, 1), true);
+        let counting = pipeline(&writes, ["lw_cover", "lw_late_write"], (1, 1), true);
+        let colored = pipeline(
+            &examples,
+            ["colored_vertex", "colored_fragment"],
+            (1, 1),
+            true,
+        );
+        let _recording = Recording::start();
+        each_device(Label::EarlyStagesMemory, |name, _, device| {
+            done(name, device.grant_indices(IndexClass::Texture, 4096, 1));
+            let solid = state(name, &device, &solid);
+            let counting = state(name, &device, &counting);
+            let colored = state(name, &device, &colored);
+            let mut d = TextureDescriptor::new(TextureType::Type2D, FORMAT, LONG, LONG);
+            d.usage = TextureUsage::SHADER_WRITE;
+            d.storage_mode = StorageMode::Private;
+            let stored = done(name, device.new_texture(&d, Some(4096)));
+            let (counted, drawn) = (target(&device, LONG, None), target(&device, 8, None));
+            let mut buffers = Buffers::new(&device);
+            // A triangle of no area at vertex 0 and one over the whole target at vertex 1, one x
+            // of which is no number until 1 is added to its word.
+            let corners = [-6.0, -1.0, -6.0, -1.0, 0.0, 5.0, 6.0, -1.0];
+            let colors = buffers.of(&device, &floats(&[GREEN; 6].concat()));
+            let queue = device.new_command_queue(4).expect("a queue");
+            for indirect in [false, true] {
+                let mut positions = floats(&corners);
+                if !indirect {
+                    positions[16..20].copy_from_slice(&u32::MAX.to_le_bytes());
+                }
+                // Three vertices, one instance, from vertex 0, which becomes 1.
+                let arguments = [3u32, 1, 0, 0];
+                let positions = buffers.of(&device, &positions);
+                let words: Vec<u8> = arguments.iter().flat_map(|w| w.to_le_bytes()).collect();
+                let arguments = buffers.of(&device, &words);
+                let (written, at) = match indirect {
+                    true => (&arguments, 8),
+                    false => (&positions, 16),
+                };
+                let cb = queue.command_buffer().expect("a command buffer");
+                let pass = blue(std::slice::from_ref(&counted));
+                let mut encoder = done(name, cb.render_command_encoder(&pass));
+                encoder.set_cull_mode(CullMode::None);
+                done(name, encoder.set_render_pipeline_state(&solid));
+                done(name, encoder.set_vertex_bytes(&floats(&WHOLE), 0));
+                done(name, encoder.set_fragment_bytes(&floats(&GREEN), 0));
+                let triangle = PrimitiveType::Triangle;
+                done(name, encoder.draw_primitives(triangle, 0, 6, TIMES, 0));
+                let one = ScissorRect {
+                    x: 0,
+                    y: 0,
+                    width: 1,
+                    height: 1,
+                };
+                encoder.set_scissor_rect(one);
+                done(name, encoder.set_render_pipeline_state(&counting));
+                done(name, encoder.set_fragment_texture(Some(&stored), 0));
+                done(name, encoder.set_fragment_buffer(Some(written), at, 0));
+                done(name, encoder.draw_primitives(triangle, 0, 3, 1, 0));
+                encoder.end_encoding();
+                let pass = blue(std::slice::from_ref(&drawn));
+                let mut encoder = done(name, cb.render_command_encoder(&pass));
+                encoder.set_cull_mode(CullMode::None);
+                done(name, encoder.set_render_pipeline_state(&colored));
+                done(name, encoder.set_vertex_buffer(Some(&positions), 0, 0));
+                done(name, encoder.set_vertex_buffer(Some(&colors), 0, 1));
+                match indirect {
+                    true => done(
+                        name,
+                        encoder.draw_primitives_indirect(triangle, &arguments, 0),
+                    ),
+                    false => done(name, encoder.draw_primitives(triangle, 1, 3, 1, 0)),
+                }
+                encoder.end_encoding();
+                run(name, &cb);
+                for at in [0, 7] {
+                    assert_eq!(
+                        texel(name, &device, &drawn, at),
+                        GREEN8,
+                        "{name}: indirect {indirect}: texel {at} of the draw"
+                    );
+                }
+            }
+        });
+    }
+
+    /// A pass's fragments read their colour from a buffer the next pass's vertex function writes,
+    /// with no barrier of the program's between the two: every fragment reads what was there
+    /// before.
+    #[test]
+    fn every_device_writes_a_buffer_from_a_vertex_function_after_the_last_pass_read_it() {
+        let (Some(reads), Some(bases)) = (
+            library(&engine_dir().join("var_reads.ll")),
+            library(&engine_dir().join("rvc_draw_bases.ll")),
+        ) else {
+            return;
+        };
+        let solid = pipeline(&reads, ["var_rect", "var_solid"], (1, 1), true);
+        let mut writing =
+            RenderPipelineDescriptor::new(function(&bases, "draw_bases_in_a_vertex_function"));
+        writing.color_attachments[0] = Some(ColorAttachmentDescriptor::new(FORMAT));
+        writing.rasterization_enabled = false;
+        let _recording = Recording::start();
+        each_device(Label::EarlyStagesWrites, |name, _, device| {
+            let solid = state(name, &device, &solid);
+            let writing = state(name, &device, &writing);
+            let (drawn, other) = (target(&device, LONG, None), target(&device, 8, None));
+            let mut buffers = Buffers::new(&device);
+            let color = buffers.of(&device, &floats(&[GREEN; 32].concat()));
+            let handle = device.core().device.handle();
+            let queue = device.new_command_queue(4).expect("a queue");
+            let before = fragment_barriers(handle);
+            let cb = queue.command_buffer().expect("a command buffer");
+            long(name, &cb, &drawn, &solid, Some(&color));
+            let pass = blue(std::slice::from_ref(&other));
+            let mut encoder = done(name, cb.render_command_encoder(&pass));
+            done(name, encoder.set_render_pipeline_state(&writing));
+            done(name, encoder.set_vertex_buffer(Some(&color), 0, 0));
+            done(
+                name,
+                encoder.draw_primitives(PrimitiveType::Triangle, 0, 6, 4, 0),
+            );
+            encoder.end_encoding();
+            run(name, &cb);
+            assert_ne!(
+                first(&color),
+                1.0f32.to_le_bytes(),
+                "{name}: the vertex function wrote the buffer"
+            );
+            for at in [0, LONG / 2, LONG - 1] {
+                assert_eq!(
+                    texel(name, &device, &drawn, at),
+                    GREEN8,
+                    "{name}: texel {at}, whose fragments read the buffer before"
+                );
+            }
+            let ahead = fragment_barriers(handle) - before;
+            assert_eq!(ahead, 0, "{name}: barriers of the fragment stages alone");
+        });
+    }
+
+    /// Two long passes with nothing alive that reads before the fragments: the second's vertex
+    /// stage does not wait. The copies after them wait for both, whose images a barrier of every
+    /// stage names, and the next command buffer has nothing left to wait for.
+    #[test]
+    fn every_device_copies_the_images_of_two_passes_whose_vertex_stages_ran_ahead() {
+        let Some(library) = library(&engine_dir().join("var_reads.ll")) else {
+            return;
+        };
+        let solid = pipeline(&library, ["var_rect", "var_solid"], (1, 1), true);
+        let _recording = Recording::start();
+        each_device(Label::EarlyStagesCopies, |name, _, device| {
+            let handle = device.core().device.handle();
+            let solid = state(name, &device, &solid);
+            let colors = [0; 3].map(|_: i32| target(&device, LONG, None));
+            let mut buffers = Buffers::new(&device);
+            let into = [0; 3].map(|_: i32| buffers.of(&device, &[7; 256]));
+            let queue = device.new_command_queue(4).expect("a queue");
+            let before = fragment_barriers(handle);
+            let cb = queue.command_buffer().expect("a command buffer");
+            for color in &colors {
+                long(name, &cb, color, &solid, None);
+            }
+            for (color, into) in colors.iter().zip(&into) {
+                copy(name, &cb, color, LONG - 1, into);
+            }
+            run(name, &cb);
+            let ahead = fragment_barriers(handle) - before;
+            println!("early stages: {name}: {ahead} barriers of the fragment stages alone");
+            for (at, into) in into.iter().enumerate() {
+                assert_eq!(first(into), GREEN8, "{name}: pass {at}'s last texel");
+            }
+            assert_eq!(
+                ahead,
+                ahead_of(&device, 3),
+                "{name}: barriers of the fragment stages alone"
+            );
+            let next = queue.command_buffer().expect("a command buffer");
+            long(name, &next, &colors[0], &solid, None);
+            long(name, &next, &colors[1], &solid, None);
+            run(name, &next);
+            let next = queue.command_buffer().expect("a command buffer");
+            copy(name, &next, &colors[1], LONG - 1, &into[0]);
+            run(name, &next);
+            assert_eq!(
+                first(&into[0]),
+                GREEN8,
+                "{name}: from the next command buffer"
+            );
+        });
+    }
+
+    /// A pass that resolves what the long pass drew and draws nothing, on a device that resolves it
+    /// with no rendering (`DriverBug::DrawlessResolve`): the resolve is a transfer, which waits
+    /// though no state reads before the fragments.
+    #[test]
+    fn every_device_resolves_what_the_last_pass_drew_with_no_rendering() {
+        let Some(library) = library(&engine_dir().join("var_reads.ll")) else {
+            return;
+        };
+        let solid = pipeline(&library, ["var_rect", "var_solid"], (1, 4), true);
+        let direct = || DeviceOptions {
+            drawless_resolve: true,
+            ..Default::default()
+        };
+        let _recording = Recording::start();
+        each_device_with(Label::EarlyStagesResolve, direct, |name, _, device| {
+            let handle = device.core().device.handle();
+            let solid = state(name, &device, &solid);
+            let mut d = TextureDescriptor::new(TextureType::Type2DMultisample, FORMAT, LONG, LONG);
+            d.sample_count = 4;
+            d.usage = TextureUsage::RENDER_TARGET;
+            d.storage_mode = StorageMode::Private;
+            let many = done(name, device.new_texture_for_views(&d));
+            let resolved = target(&device, LONG, None);
+            let mut pass = blue(std::slice::from_ref(&many));
+            pass.color_attachments[0].load_action = LoadAction::Load;
+            pass.color_attachments[0].store_action = StoreAction::MultisampleResolve;
+            pass.color_attachments[0].resolve_texture = Some(resolved.clone());
+            let queue = device.new_command_queue(4).expect("a queue");
+            let skipped = || device.counters().metrics().renderings_not_begun;
+            let (before, begun) = (fragment_barriers(handle), skipped());
+            let cb = queue.command_buffer().expect("a command buffer");
+            long(name, &cb, &many, &solid, None);
+            done(name, cb.render_command_encoder(&pass)).end_encoding();
+            run(name, &cb);
+            for at in [0, LONG - 1] {
+                assert_eq!(
+                    texel(name, &device, &resolved, at),
+                    GREEN8,
+                    "{name}: texel {at} of the resolve"
+                );
+            }
+            assert_eq!(skipped() - begun, 1, "{name}: a resolve with no rendering");
+            let ahead = fragment_barriers(handle) - before;
+            assert_eq!(ahead, 0, "{name}: barriers of the fragment stages alone");
+        });
+    }
+
+    /// Waits that chain through a vertex stage: a pass that waits for the long pass's fence before
+    /// it and updates another, which the last encoder waits for, a copy of the long pass's image
+    /// or a pass whose vertex function reads it. The last sees the long pass whole, whether the
+    /// pass between them waited or ran ahead.
+    #[test]
+    fn every_device_chains_fences_through_a_pass_between_two_others() {
+        let Some(library) = library(&engine_dir().join("var_reads.ll")) else {
+            return;
+        };
+        let solid = pipeline(&library, ["var_rect", "var_solid"], (1, 1), true);
+        let reading = pipeline(&library, ["var_probe_read", "var_seen"], (2, 1), true);
+        let _recording = Recording::start();
+        each_device(Label::EarlyStagesFences, |name, _, device| {
+            let handle = device.core().device.handle();
+            done(name, device.grant_indices(IndexClass::Texture, 4096, 1));
+            let solid = state(name, &device, &solid);
+            let fresh = target(&device, LONG, Some(4096));
+            let between = target(&device, 8, None);
+            let seen = [0; 2].map(|_: i32| target(&device, 8, None));
+            let mut buffers = Buffers::new(&device);
+            let into = buffers.of(&device, &[7; 256]);
+            let queue = device.new_command_queue(4).expect("a queue");
+            for copies in [true, false] {
+                let reading = (!copies).then(|| state(name, &device, &reading));
+                let fences = [0; 2].map(|_: i32| device.new_fence());
+                let before = fragment_barriers(handle);
+                let cb = queue.command_buffer().expect("a command buffer");
+                let pass = blue(std::slice::from_ref(&fresh));
+                let mut encoder = done(name, cb.render_command_encoder(&pass));
+                done(name, encoder.set_render_pipeline_state(&solid));
+                done(name, encoder.set_vertex_bytes(&floats(&WHOLE), 0));
+                done(name, encoder.set_fragment_bytes(&floats(&GREEN), 0));
+                let triangle = PrimitiveType::Triangle;
+                done(name, encoder.draw_primitives(triangle, 0, 6, TIMES, 0));
+                done(name, encoder.update_fence(&fences[0]));
+                encoder.end_encoding();
+                let pass = blue(std::slice::from_ref(&between));
+                let mut encoder = done(name, cb.render_command_encoder(&pass));
+                done(name, encoder.wait_for_fence(&fences[0]));
+                done(name, encoder.set_render_pipeline_state(&solid));
+                done(name, encoder.set_vertex_bytes(&floats(&WHOLE), 0));
+                done(name, encoder.set_fragment_bytes(&floats(&BLUE), 0));
+                done(name, encoder.draw_primitives(triangle, 0, 6, 1, 0));
+                done(name, encoder.update_fence(&fences[1]));
+                encoder.end_encoding();
+                let ahead = fragment_barriers(handle) - before;
+                match &reading {
+                    None => {
+                        let mut blit = done(name, cb.blit_command_encoder());
+                        done(name, blit.wait_for_fence(&fences[1]));
+                        blit.end_encoding();
+                        copy(name, &cb, &fresh, LONG - 1, &into);
+                    }
+                    Some(reading) => {
+                        let mut encoder = done(name, cb.render_command_encoder(&blue(&seen)));
+                        done(name, encoder.wait_for_fence(&fences[1]));
+                        read_last(name, &mut encoder, reading, &fresh);
+                        encoder.end_encoding();
+                    }
+                }
+                run(name, &cb);
+                let got = match copies {
+                    true => first(&into),
+                    false => texel(name, &device, &seen[1], 0),
+                };
+                assert_eq!(
+                    got, GREEN8,
+                    "{name}: the long pass's last texel, copied {copies}"
+                );
+                // The state that reads early is alive as the second kind's passes begin.
+                let expected = if copies { ahead_of(&device, 2) } else { 0 };
+                assert_eq!(ahead, expected, "{name}: ahead, copied {copies}");
+            }
+        });
+    }
+}
