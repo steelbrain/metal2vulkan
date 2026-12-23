@@ -5,7 +5,7 @@
 //! The modules are LLVM text written here, assembled with `llvm-as`; a run without it skips.
 
 use super::*;
-use crate::intrinsics::{BarrierName, MemFlags, MemoryOrder, Sync, ThreadScope};
+use crate::intrinsics::{MemFlags, MemoryOrder, Sync, ThreadScope};
 
 const HEAD: &str = "target datalayout = \"e-p:64:64:64-i1:8:8-i8:8:8-i16:16:16-i32:32:32-i64:64:64-f32:32:32-f64:64:64-v16:16:16-v24:32:32-v32:32:32-v48:64:64-v64:64:64-v96:128:128-v128:128:128-v192:256:256-v256:256:256-v512:512:512-v1024:1024:1024-n8:16:32\"\n\
 target triple = \"air64_v28-apple-macosx26.0.0\"\n";
@@ -101,7 +101,6 @@ fn a_barrier_whose_flags_are_its_callers_binds_each_call_site_with_its_own() {
     let entry = entry.expect("specialized");
     let scope = ThreadScope::from_raw(1).expect("scope");
     let barrier = |raw| Sync::Barrier {
-        name: BarrierName::Threadgroup,
         flags: flags(raw),
         order: None,
         scope,

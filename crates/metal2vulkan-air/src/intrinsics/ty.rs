@@ -1,10 +1,30 @@
-//! Numeric type tokens shared by every intrinsic family.
+//! Numeric type and address space tokens shared by every intrinsic family.
 //!
 //! AIR and LLVM spell an intrinsic's overload types in its name: `f32`, `v4f16`, `i1`, `bf16`.
 //! [`NumTy::parse`] reads one such token; [`NumTy::of`] reads the same shape from an IR type, so a
 //! name and its declaration are compared structurally, never as strings.
 
-use crate::ir::{Type, TypeId, TypeTable};
+use crate::ir::{AddrSpace, Type, TypeId, TypeTable};
+
+/// The address space a name spells in a word: `global` (device), `constant`, `local` (threadgroup)
+/// or `private` (thread). A family refuses the ones its names do not have.
+pub(super) fn space(token: &str) -> Option<AddrSpace> {
+    Some(match token {
+        "global" => AddrSpace::Device,
+        "constant" => AddrSpace::Constant,
+        "local" => AddrSpace::Threadgroup,
+        "private" => AddrSpace::Thread,
+        _ => return None,
+    })
+}
+
+/// The address space and the pointee of a pointer's overload token, `p<space>[<pointee>]`.
+pub(super) fn pointer(token: &str) -> Option<(AddrSpace, &str)> {
+    let digits = token.strip_prefix('p')?;
+    let n = digits.bytes().take_while(u8::is_ascii_digit).count();
+    let (space, pointee) = digits.split_at_checked(n)?;
+    Some((AddrSpace::from_raw(space.parse().ok()?).ok()?, pointee))
+}
 
 /// The scalar element of an intrinsic's numeric type.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]

@@ -570,12 +570,9 @@ enum	metal2vulkan-air::intrinsics::AccelerationStructure	#[derive(Clone, Copy, D
 enum	metal2vulkan-air::intrinsics::Access	#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] pub enum Access
 enum	metal2vulkan-air::intrinsics::AccessKind	#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] pub enum AccessKind
 enum	metal2vulkan-air::intrinsics::AgxOp	#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] pub enum AgxOp
-enum	metal2vulkan-air::intrinsics::AgxSpace	#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] pub enum AgxSpace
 enum	metal2vulkan-air::intrinsics::AirIntrinsic	#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] pub enum AirIntrinsic
 enum	metal2vulkan-air::intrinsics::AsyncCopy	#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] pub enum AsyncCopy
 enum	metal2vulkan-air::intrinsics::AtomicOp	#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] pub enum AtomicOp
-enum	metal2vulkan-air::intrinsics::AtomicSpace	#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] pub enum AtomicSpace
-enum	metal2vulkan-air::intrinsics::BarrierName	#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] pub enum BarrierName
 enum	metal2vulkan-air::intrinsics::Bound	#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] pub enum Bound
 enum	metal2vulkan-air::intrinsics::CommandStage	#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] pub enum CommandStage
 enum	metal2vulkan-air::intrinsics::Component	#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] pub enum Component
@@ -590,7 +587,6 @@ enum	metal2vulkan-air::intrinsics::FunctionTable	#[derive(Clone, Copy, Debug, Pa
 enum	metal2vulkan-air::intrinsics::GlobalVar	#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] pub enum GlobalVar
 enum	metal2vulkan-air::intrinsics::GroupOp	#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] pub enum GroupOp
 enum	metal2vulkan-air::intrinsics::GroupScope	#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] pub enum GroupScope
-enum	metal2vulkan-air::intrinsics::HalfRounding	#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] pub enum HalfRounding
 enum	metal2vulkan-air::intrinsics::HandleKind	#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] pub enum HandleKind
 enum	metal2vulkan-air::intrinsics::ImageDim	#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] pub enum ImageDim
 enum	metal2vulkan-air::intrinsics::Imageblock	#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] pub enum Imageblock
@@ -656,7 +652,6 @@ enum	metal2vulkan-air::tensor_ops::MatMul2dFn	#[derive(Clone, Copy, Debug, Parti
 enum	metal2vulkan-air::tensor_ops::Mode	#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] pub enum Mode
 enum	metal2vulkan-air::tensor_ops::OperandForm	#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] pub enum OperandForm
 enum	metal2vulkan-air::tensor_ops::OperandIndex	#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] pub enum OperandIndex
-enum	metal2vulkan-air::tensor_ops::TensorSpace	#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] pub enum TensorSpace
 enum	metal2vulkan-runtime::AttachmentReadCause	#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] #[non_exhaustive] pub enum AttachmentReadCause
 enum	metal2vulkan-runtime::AttachmentUsageCause	#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] #[non_exhaustive] pub enum AttachmentUsageCause
 enum	metal2vulkan-runtime::BlitOption	#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)] pub enum BlitOption
@@ -1137,7 +1132,7 @@ field	metal2vulkan-air::intrinsics::Atomic.op	pub op: AtomicOp
 field	metal2vulkan-air::intrinsics::Atomic.order	pub order: MemoryOrder
 field	metal2vulkan-air::intrinsics::Atomic.scope	pub scope: ThreadScope
 field	metal2vulkan-air::intrinsics::Atomic.sign	pub sign: Option<Sign>
-field	metal2vulkan-air::intrinsics::Atomic.space	pub space: AtomicSpace
+field	metal2vulkan-air::intrinsics::Atomic.space	pub space: AddrSpace
 field	metal2vulkan-air::intrinsics::Atomic.stated_volatile	pub stated_volatile: bool
 field	metal2vulkan-air::intrinsics::Atomic.ty	pub ty: NumTy
 field	metal2vulkan-air::intrinsics::Atomic.volatile	pub volatile: bool
@@ -5883,12 +5878,10 @@ method	metal2vulkan-air::graph::Sccs::ledger_bytes	pub fn ledger_bytes(&self) ->
 method	metal2vulkan-air::graph::Sccs::len	pub fn len(&self) -> usize
 method	metal2vulkan-air::graph::Sccs::members	pub fn members(&self, c: u32) -> impl ExactSizeIterator<Item = N> + '_
 method	metal2vulkan-air::intrinsics::AccelerationStructure::signature	pub fn signature(&self) -> Signature
-method	metal2vulkan-air::intrinsics::AgxSpace::space	pub const fn space(self) -> AddrSpace
 method	metal2vulkan-air::intrinsics::AirIntrinsic::parse	pub fn parse(name: &str) -> Option<AirIntrinsic>
 method	metal2vulkan-air::intrinsics::AirIntrinsic::signature	pub fn signature(&self) -> Signature
 method	metal2vulkan-air::intrinsics::AsyncCopy::signature	pub fn signature(&self) -> Signature
 method	metal2vulkan-air::intrinsics::Atomic::signature	pub fn signature(&self) -> Signature
-method	metal2vulkan-air::intrinsics::AtomicSpace::space	pub const fn space(self) -> AddrSpace
 method	metal2vulkan-air::intrinsics::BoolReduce::signature	pub fn signature(&self) -> Signature
 method	metal2vulkan-air::intrinsics::Coherent::signature	pub fn signature(&self) -> Signature
 method	metal2vulkan-air::intrinsics::Convert::signature	pub fn signature(&self) -> Signature
@@ -8059,13 +8052,11 @@ variant	metal2vulkan-air::intrinsics::AccessKind::Load	Load
 variant	metal2vulkan-air::intrinsics::AccessKind::Store	Store
 variant	metal2vulkan-air::intrinsics::AgxOp::ClusterNum	ClusterNum
 variant	metal2vulkan-air::intrinsics::AgxOp::EdgeCheck	EdgeCheck
-variant	metal2vulkan-air::intrinsics::AgxOp::LoadEmask	LoadEmask { space: AgxSpace, ty: NumTy }
+variant	metal2vulkan-air::intrinsics::AgxOp::LoadEmask	LoadEmask { space: AddrSpace, ty: NumTy }
 variant	metal2vulkan-air::intrinsics::AgxOp::MatMad	MatMad { elem: Elem, dim: u8 }
 variant	metal2vulkan-air::intrinsics::AgxOp::Shfl	Shfl
-variant	metal2vulkan-air::intrinsics::AgxOp::StoreEmask	StoreEmask { space: AgxSpace, ty: NumTy }
+variant	metal2vulkan-air::intrinsics::AgxOp::StoreEmask	StoreEmask { space: AddrSpace, ty: NumTy }
 variant	metal2vulkan-air::intrinsics::AgxOp::Unmodeled	Unmodeled(Sym)
-variant	metal2vulkan-air::intrinsics::AgxSpace::Global	Global
-variant	metal2vulkan-air::intrinsics::AgxSpace::Local	Local
 variant	metal2vulkan-air::intrinsics::AirIntrinsic::AccelerationStructure	AccelerationStructure(AccelerationStructure)
 variant	metal2vulkan-air::intrinsics::AirIntrinsic::AsyncCopy	AsyncCopy(AsyncCopy)
 variant	metal2vulkan-air::intrinsics::AirIntrinsic::Atomic	Atomic(Atomic)
@@ -8111,11 +8102,6 @@ variant	metal2vulkan-air::intrinsics::AtomicOp::Store	Store
 variant	metal2vulkan-air::intrinsics::AtomicOp::Sub	Sub
 variant	metal2vulkan-air::intrinsics::AtomicOp::Xchg	Xchg
 variant	metal2vulkan-air::intrinsics::AtomicOp::Xor	Xor
-variant	metal2vulkan-air::intrinsics::AtomicSpace::Global	Global
-variant	metal2vulkan-air::intrinsics::AtomicSpace::Local	Local
-variant	metal2vulkan-air::intrinsics::AtomicSpace::Private	Private
-variant	metal2vulkan-air::intrinsics::BarrierName::Simdgroup	Simdgroup
-variant	metal2vulkan-air::intrinsics::BarrierName::Threadgroup	Threadgroup
 variant	metal2vulkan-air::intrinsics::Bound::Air	Air(AirIntrinsic)
 variant	metal2vulkan-air::intrinsics::Bound::Llvm	Llvm(LlvmIntrinsic)
 variant	metal2vulkan-air::intrinsics::Bound::Unknown	Unknown
@@ -8218,10 +8204,6 @@ variant	metal2vulkan-air::intrinsics::GroupOp::Sum	Sum
 variant	metal2vulkan-air::intrinsics::GroupOp::Xor	Xor
 variant	metal2vulkan-air::intrinsics::GroupScope::Quad	Quad
 variant	metal2vulkan-air::intrinsics::GroupScope::Simdgroup	Simdgroup
-variant	metal2vulkan-air::intrinsics::HalfRounding::Rte	Rte
-variant	metal2vulkan-air::intrinsics::HalfRounding::Rtn	Rtn
-variant	metal2vulkan-air::intrinsics::HalfRounding::Rtp	Rtp
-variant	metal2vulkan-air::intrinsics::HalfRounding::Rtz	Rtz
 variant	metal2vulkan-air::intrinsics::HandleKind::AccelerationStructure	AccelerationStructure
 variant	metal2vulkan-air::intrinsics::HandleKind::Command	Command
 variant	metal2vulkan-air::intrinsics::HandleKind::ComputePipelineState	ComputePipelineState
@@ -8515,7 +8497,7 @@ variant	metal2vulkan-air::intrinsics::SimdMatrix::MultiplyAccumulate16	MultiplyA
 variant	metal2vulkan-air::intrinsics::SimdMatrix::MultiplyAccumulate8x8	MultiplyAccumulate8x8 { result: MatElem, lhs: MatElem, rhs: MatElem, acc: MatElem }
 variant	metal2vulkan-air::intrinsics::SimdMatrix::Store8x8	Store8x8 { elem: MatElem, space: AddrSpace }
 variant	metal2vulkan-air::intrinsics::SimdMatrix::Store8x8Legacy	Store8x8Legacy { elem: MatElem, space: AddrSpace }
-variant	metal2vulkan-air::intrinsics::Sync::Barrier	Barrier { name: BarrierName, flags: MemFlags, order: Option<MemoryOrder>, scope: ThreadScope, memory: ThreadScope }
+variant	metal2vulkan-air::intrinsics::Sync::Barrier	Barrier { flags: MemFlags, order: Option<MemoryOrder>, scope: ThreadScope, memory: ThreadScope }
 variant	metal2vulkan-air::intrinsics::Sync::Fence	Fence { flags: MemFlags, order: MemoryOrder, scope: ThreadScope }
 variant	metal2vulkan-air::intrinsics::Template::Air	Air(AirIntrinsic)
 variant	metal2vulkan-air::intrinsics::Template::Llvm	Llvm(LlvmIntrinsic)
@@ -8571,7 +8553,7 @@ variant	metal2vulkan-air::intrinsics::ThreadScope::Threadgroup	Threadgroup
 variant	metal2vulkan-air::intrinsics::VectorDataOp::Load	Load
 variant	metal2vulkan-air::intrinsics::VectorDataOp::LoadHalf	LoadHalf { aligned: bool }
 variant	metal2vulkan-air::intrinsics::VectorDataOp::Store	Store
-variant	metal2vulkan-air::intrinsics::VectorDataOp::StoreHalf	StoreHalf { aligned: bool, rounding: HalfRounding }
+variant	metal2vulkan-air::intrinsics::VectorDataOp::StoreHalf	StoreHalf { aligned: bool }
 variant	metal2vulkan-air::intrinsics::WorkItem::GlobalOffset	GlobalOffset
 variant	metal2vulkan-air::intrinsics::WorkItem::WorkDim	WorkDim
 variant	metal2vulkan-air::ir::AddrSpace::Constant	Constant = 2
@@ -8801,13 +8783,10 @@ variant	metal2vulkan-air::tensor_ops::MatMul2dFn::Unmodeled	Unmodeled
 variant	metal2vulkan-air::tensor_ops::Mode::Multiply	Multiply
 variant	metal2vulkan-air::tensor_ops::Mode::MultiplyAccumulate	MultiplyAccumulate
 variant	metal2vulkan-air::tensor_ops::OperandForm::Cooperative	Cooperative { elem: DataType }
-variant	metal2vulkan-air::tensor_ops::OperandForm::Tensor	Tensor { space: TensorSpace, elem: DataType }
+variant	metal2vulkan-air::tensor_ops::OperandForm::Tensor	Tensor { space: AddrSpace, elem: DataType }
 variant	metal2vulkan-air::tensor_ops::OperandIndex::Destination	Destination
 variant	metal2vulkan-air::tensor_ops::OperandIndex::Left	Left
 variant	metal2vulkan-air::tensor_ops::OperandIndex::Right	Right
-variant	metal2vulkan-air::tensor_ops::TensorSpace::Device	Device
-variant	metal2vulkan-air::tensor_ops::TensorSpace::Thread	Thread
-variant	metal2vulkan-air::tensor_ops::TensorSpace::Threadgroup	Threadgroup
 variant	metal2vulkan-runtime::AttachmentReadCause::DepthPlaneShadow	DepthPlaneShadow
 variant	metal2vulkan-runtime::AttachmentReadCause::DepthStencil	DepthStencil
 variant	metal2vulkan-runtime::AttachmentReadCause::ImageWithoutReads	ImageWithoutReads

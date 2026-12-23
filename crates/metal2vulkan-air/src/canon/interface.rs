@@ -57,11 +57,11 @@ use crate::abi::{AbiInt, AirAbi, EntryPoint, OutputRole, ParamRole, PatchInput, 
 use crate::abi::{MemberKind, OutputBinding, ParamBinding, Slot, StructInfo};
 use crate::budget::Meter;
 use crate::error::{AbiError, DiagName, InputError, InputErrorKind, Location};
-use crate::intrinsics::{AbsentAccess, AtomicSpace, NumTy, Texture};
+use crate::intrinsics::{AbsentAccess, NumTy, Texture};
 use crate::intrinsics::{AirIntrinsic, FunctionConstant, LlvmIntrinsic, Operand, TexOp, TexRole};
 use crate::ir::TypeTable;
+use crate::ir::{AddrSpace, CastOp, Inst, TypeLayouts, Value};
 use crate::ir::{Arena, ArgIdx, Body, Callee, Const, ConstId, ConstTable, Constant, FuncId};
-use crate::ir::{CastOp, Inst, TypeLayouts, Value};
 use crate::ir::{Global, GlobalId, Idx, InstId, InstKind, Layout, ModuleParts, Type, TypeId};
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -612,7 +612,7 @@ fn absent_memory(
                 Callee::Air {
                     op: op @ AirIntrinsic::Atomic(at),
                     ..
-                } if at.space == AtomicSpace::Local => {
+                } if at.space == AddrSpace::Threadgroup => {
                     // The derived operand is the atomic's only pointer: a compare-exchange's
                     // `expected` is thread memory it writes, which dropping it would lose.
                     let sig = op.signature();

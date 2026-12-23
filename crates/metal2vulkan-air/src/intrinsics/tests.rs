@@ -1077,7 +1077,7 @@ fn llvm_bases_decode_against_their_declarations() {
             &[p1, i16s, i16s, i16s]
         ),
         DeclClass::Llvm(LlvmIntrinsic::Agx(AgxOp::LoadEmask {
-            space: AgxSpace::Global,
+            space: AddrSpace::Device,
             ty
         }))
     );
@@ -1088,7 +1088,7 @@ fn llvm_bases_decode_against_their_declarations() {
             &[p3, v4i32, i16s, i16s, i16s]
         ),
         DeclClass::Llvm(LlvmIntrinsic::Agx(AgxOp::StoreEmask {
-            space: AgxSpace::Local,
+            space: AddrSpace::Threadgroup,
             ty
         }))
     );
@@ -1570,40 +1570,28 @@ fn opencl_vector_data_functions_decode_with_their_strides() {
         ),
         (
             "air.vstore_half.global.rtz.f32",
-            VectorDataOp::StoreHalf {
-                aligned: false,
-                rounding: HalfRounding::Rtz,
-            },
+            VectorDataOp::StoreHalf { aligned: false },
             G,
             n(Elem::F32, 1),
             1,
         ),
         (
             "air.vstore_half.private.rtp.v3f32",
-            VectorDataOp::StoreHalf {
-                aligned: false,
-                rounding: HalfRounding::Rtp,
-            },
+            VectorDataOp::StoreHalf { aligned: false },
             P,
             n(Elem::F32, 3),
             3,
         ),
         (
             "air.vstorea_half.global.rtn.v3f32",
-            VectorDataOp::StoreHalf {
-                aligned: true,
-                rounding: HalfRounding::Rtn,
-            },
+            VectorDataOp::StoreHalf { aligned: true },
             G,
             n(Elem::F32, 3),
             4,
         ),
         (
             "air.vstorea_half.local.rte.v16f32",
-            VectorDataOp::StoreHalf {
-                aligned: true,
-                rounding: HalfRounding::Rte,
-            },
+            VectorDataOp::StoreHalf { aligned: true },
             L,
             n(Elem::F32, 16),
             16,

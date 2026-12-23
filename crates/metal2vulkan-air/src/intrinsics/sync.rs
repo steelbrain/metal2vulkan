@@ -74,39 +74,19 @@ impl MemFlags {
     }
 }
 
-/// Which intrinsic a barrier was spelled with: its execution scope.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub enum BarrierName {
-    /// `air.wg.barrier`.
-    Threadgroup,
-    /// `air.simdgroup.barrier`.
-    Simdgroup,
-}
-
-impl BarrierName {
-    /// The execution scope of a barrier of this name.
-    fn scope(self) -> ThreadScope {
-        match self {
-            BarrierName::Threadgroup => ThreadScope::Threadgroup,
-            BarrierName::Simdgroup => ThreadScope::Simdgroup,
-        }
-    }
-}
-
 /// A decoded barrier or fence.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Sync {
     /// An execution barrier over `scope` (threadgroup or simdgroup) that orders `flags`' memories
     /// among the threads of `memory`.
     Barrier {
-        /// The intrinsic the barrier was spelled with.
-        name: BarrierName,
         /// The `mem_flags` immediate: the memories the barrier orders.
         flags: MemFlags,
         /// The AIR 2.9 form's `memory_order` immediate; `None` for the AIR 2.8 form, which has
         /// no such operand and orders as `seq_cst` ([`Sync::barrier_order`]).
         order: Option<MemoryOrder>,
-        /// The execution scope: the name's.
+        /// The execution scope: `air.wg.barrier`'s is the threadgroup, `air.simdgroup.barrier`'s the
+        /// SIMD-group.
         scope: ThreadScope,
         /// The memory scope: the scope operand.
         memory: ThreadScope,
@@ -125,9 +105,9 @@ pub enum Sync {
 impl Sync {
     pub(super) fn parse(rest: &str) -> Option<Sync> {
         let placeholder = (MemFlags::default(), ThreadScope::Threadgroup);
-        let name = match rest {
-            "wg.barrier" => BarrierName::Threadgroup,
-            "simdgroup.barrier" => BarrierName::Simdgroup,
+        let scope = match rest {
+            "wg.barrier" => ThreadScope::Threadgroup,
+            "simdgroup.barrier" => ThreadScope::Simdgroup,
             "atomic.fence" => {
                 return Some(Sync::Fence {
                     flags: placeholder.0,
@@ -138,10 +118,9 @@ impl Sync {
             _ => return None,
         };
         Some(Sync::Barrier {
-            name,
             flags: placeholder.0,
             order: None,
-            scope: placeholder.1,
+            scope,
             memory: placeholder.1,
         })
     }
@@ -150,13 +129,11 @@ impl Sync {
     pub(super) fn alternative(self) -> Option<Sync> {
         match self {
             Sync::Barrier {
-                name,
                 flags,
                 order: None,
                 scope,
                 memory,
             } => Some(Sync::Barrier {
-                name,
                 flags,
                 order: Some(MemoryOrder::SeqCst),
                 scope,
@@ -195,7 +172,7 @@ impl Sync {
         Ok(match self {
             // The AIR 2.8 form: the memory scope follows the flags.
             Sync::Barrier {
-                name, order: None, ..
+                scope, order: None, ..
             } => match ThreadScope::from_raw(imm.get(1)?) {
                 Some(
                     memory @ (ThreadScope::Thread
@@ -203,17 +180,16 @@ impl Sync {
                     | ThreadScope::Device
                     | ThreadScope::Simdgroup),
                 ) => Some(Sync::Barrier {
-                    name,
                     flags,
                     order: None,
-                    scope: name.scope(),
+                    scope,
                     memory,
                 }),
                 _ => None,
             },
             // The AIR 2.9 form: the order sits between the flags and the memory scope.
             Sync::Barrier {
-                name,
+                scope,
                 order: Some(_),
                 ..
             } => match (
@@ -221,10 +197,9 @@ impl Sync {
                 ThreadScope::from_raw(imm.get(2)?),
             ) {
                 (Some(order), Some(memory)) => Some(Sync::Barrier {
-                    name,
                     flags,
                     order: Some(order),
-                    scope: name.scope(),
+                    scope,
                     memory,
                 }),
                 _ => None,

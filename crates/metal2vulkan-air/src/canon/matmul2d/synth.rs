@@ -17,7 +17,7 @@ use crate::ir::{
 };
 use crate::tensor_ops::{
     DataType, Descriptor, DescriptorType, Inner, MatMul2dFn, Mode, OperandForm, OperandIndex,
-    RunForm, TensorSpace, DYNAMIC_EXTENT, NO_SCALE, RESERVED_INDEX,
+    RunForm, DYNAMIC_EXTENT, NO_SCALE, RESERVED_INDEX,
 };
 
 use super::super::out::Out;
@@ -296,7 +296,7 @@ impl Run {
         let [left, right, dest] = form.operand_args();
         for (operand, at) in [(form.left, left), (form.right, right)] {
             if let OperandForm::Tensor { space, .. } = operand {
-                if space == TensorSpace::Thread {
+                if space == AddrSpace::Thread {
                     return Err(refuse("a matmul2d tensor in thread memory"));
                 }
                 let kind = args.get(at + 1).copied().and_then(eval);
@@ -703,15 +703,10 @@ impl TensorView {
     fn read(
         out: &mut Out<'_>,
         obj: Value,
-        space: TensorSpace,
+        space: AddrSpace,
         elem: DataType,
         m: &mut Meter,
     ) -> Result<TensorView, Error> {
-        let space = match space {
-            TensorSpace::Device => AddrSpace::Device,
-            TensorSpace::Threadgroup => AddrSpace::Threadgroup,
-            TensorSpace::Thread => return Err(invariant("a lowered tensor in thread memory")),
-        };
         let ptr = out.ptr_ty(space, m)?;
         let data = out.load(ptr, obj, tensor::ALIGN, m)?;
         let i32t = out.int_ty(32, m)?;

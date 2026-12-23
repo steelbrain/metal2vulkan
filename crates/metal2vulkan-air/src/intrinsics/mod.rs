@@ -61,12 +61,12 @@ mod intersect_tests;
 #[cfg(test)]
 mod tests;
 
-pub use atomic::{AccessKind, Atomic, AtomicOp, AtomicSpace, Coherent, MemoryOrder, ThreadScope};
+pub use atomic::{AccessKind, Atomic, AtomicOp, Coherent, MemoryOrder, ThreadScope};
 pub use convert::{Convert, Fp8, NumKind, Pack, PackDir, PackFormat, Rounding};
 pub use generic::PointerSpace;
 pub use intersect::{Instancing, Intersect, IntersectTags, ResultField, Role as IntersectRole};
 pub use layout::Layout;
-pub use llvm::{dropped_family, AgxSpace};
+pub use llvm::dropped_family;
 pub use llvm::{AgxOp, Dropped, LlvmFloatOp, LlvmIntOp, LlvmIntrinsic};
 pub use math::{Math, MathFn, Precision};
 pub use matrix::{MatElem, SimdMatrix};
@@ -83,13 +83,13 @@ pub use stage::Imageblock;
 pub use stage::{AbsentAccess, BoolReduce, Derivative, DerivativeOp, Fragment, FunctionConstant};
 pub use stage::{GlobalBuiltin, GlobalVar, WorkItem};
 pub use stage::{Interpolate, InterpolateAt};
-pub use sync::{BarrierName, MemFlags, Sync};
+pub use sync::{MemFlags, Sync};
 #[cfg(test)]
 pub use texture::Form;
 pub use texture::{Access, Component, LodMode, Query, SamplerOp, TexOp, TexRole, Texture};
 pub use ty::NumTy;
 pub use ty::{Elem, Sign};
-pub use vector_data::{HalfRounding, VectorData, VectorDataOp};
+pub use vector_data::{VectorData, VectorDataOp};
 
 use crate::error::Feature;
 use crate::error::IntrinsicError;

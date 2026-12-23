@@ -7,7 +7,7 @@
 //! only the space is checked, pointees being decode-only.
 
 use super::sig::{ImmKind, Immediates, Operand, Signature};
-use super::ty::{Elem, NumTy};
+use super::ty::{self, Elem, NumTy};
 use crate::error::IntrinsicError;
 use crate::ir::{AddrSpace, Sym, Type, TypeId, TypeTable};
 
@@ -68,25 +68,6 @@ pub enum LlvmIntOp {
     SSubSat,
 }
 
-/// The memory an AGX emask access names: `global` (device) or `local` (threadgroup).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub enum AgxSpace {
-    /// `global`: device memory.
-    Global,
-    /// `local`: threadgroup memory.
-    Local,
-}
-
-impl AgxSpace {
-    /// The pointer operand's address space.
-    pub const fn space(self) -> AddrSpace {
-        match self {
-            AgxSpace::Global => AddrSpace::Device,
-            AgxSpace::Local => AddrSpace::Threadgroup,
-        }
-    }
-}
-
 /// An Apple GPU (`llvm.agx<N>.*`) operation.
 ///
 /// The modeled operations are those whose contract was measured on device (the old engine's
@@ -117,7 +98,7 @@ pub enum AgxOp {
     /// `llvm.agx3.load.with.emask.<space>.<T>`: `T (ptr, i16 mask, i16 shape, i16 stride)`.
     LoadEmask {
         /// The memory the name spells: `global` (device) or `local` (threadgroup).
-        space: AgxSpace,
+        space: AddrSpace,
         /// The loaded type: a 2- or 4-lane vector of `i8`, `i16`, or `i32`.
         ty: NumTy,
     },
@@ -125,7 +106,7 @@ pub enum AgxOp {
     /// stride)`.
     StoreEmask {
         /// The memory the name spells: `global` (device) or `local` (threadgroup).
-        space: AgxSpace,
+        space: AddrSpace,
         /// The stored type: a 2- or 4-lane vector of `i8`, `i16`, or `i32`.
         ty: NumTy,
     },
@@ -174,11 +155,8 @@ impl AgxOp {
             (false, rest.strip_prefix("store.with.emask.")?)
         };
         let (space, ty) = rest.split_once('.')?;
-        let space = match space {
-            "global" => AgxSpace::Global,
-            "local" => AgxSpace::Local,
-            _ => return None,
-        };
+        let space =
+            ty::space(space).filter(|s| matches!(s, AddrSpace::Device | AddrSpace::Threadgroup))?;
         let ty = NumTy::parse(ty)?;
         let ok = matches!(ty.elem, Elem::I8 | Elem::I16 | Elem::I32) && matches!(ty.lanes, 2 | 4);
         ok.then_some(if load {
@@ -199,19 +177,12 @@ impl AgxOp {
                 Signature::new(v2, &[v2, v2, v2])
             }
             AgxOp::EdgeCheck => Signature::new(i16s, &[i32s, i32s, i32s]),
-            AgxOp::LoadEmask { space, ty } => Signature::new(
-                Operand::Num(ty),
-                &[Operand::Ptr(space.space()), i16s, i16s, i16s],
-            ),
+            AgxOp::LoadEmask { space, ty } => {
+                Signature::new(Operand::Num(ty), &[Operand::Ptr(space), i16s, i16s, i16s])
+            }
             AgxOp::StoreEmask { space, ty } => Signature::new(
                 Operand::Void,
-                &[
-                    Operand::Ptr(space.space()),
-                    Operand::Num(ty),
-                    i16s,
-                    i16s,
-                    i16s,
-                ],
+                &[Operand::Ptr(space), Operand::Num(ty), i16s, i16s, i16s],
             ),
             AgxOp::Unmodeled(_) => return None,
         })
@@ -510,12 +481,7 @@ pub(super) fn parse(
     let count = |n: usize| check(suffix.map_or(0, |s| s.split('.').count()) == n);
     let spells = |i: usize, ty: NumTy| check(token(i).and_then(NumTy::parse) == Some(ty));
     let spells_ptr = |i: usize, want: AddrSpace| {
-        let t = token(i)
-            .and_then(|t| t.strip_prefix('p'))
-            .unwrap_or_default();
-        let n = t.bytes().take_while(u8::is_ascii_digit).count();
-        let got = t.get(..n).and_then(|d| d.parse::<u32>().ok());
-        check(got == Some(want.raw()))
+        check(token(i).and_then(ty::pointer).map(|(space, _)| space) == Some(want))
     };
     let op = match base {
         Base::Float(op) => {

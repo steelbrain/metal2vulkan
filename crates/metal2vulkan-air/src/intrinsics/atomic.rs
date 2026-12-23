@@ -39,31 +39,9 @@
 
 use super::sig::{ImmKind, Immediates, Operand, Signature};
 use super::sync::MemFlags;
-use super::ty::{Elem, NumTy, Sign};
+use super::ty::{self, Elem, NumTy, Sign};
 use crate::error::IntrinsicError;
 use crate::ir::AddrSpace;
-
-/// The memory an atomic names: `global` (device), `local` (threadgroup), or `private` (thread).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub enum AtomicSpace {
-    /// `global`: device memory.
-    Global,
-    /// `local`: threadgroup memory.
-    Local,
-    /// `private`: thread memory (AIR 2.9 only).
-    Private,
-}
-
-impl AtomicSpace {
-    /// The pointer operand's address space.
-    pub const fn space(self) -> AddrSpace {
-        match self {
-            AtomicSpace::Global => AddrSpace::Device,
-            AtomicSpace::Local => AddrSpace::Threadgroup,
-            AtomicSpace::Private => AddrSpace::Thread,
-        }
-    }
-}
 
 /// The operation of an [`Atomic`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -172,7 +150,7 @@ impl ThreadScope {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Atomic {
     /// The memory the name spells, which gives the pointer operand's address space.
-    pub space: AtomicSpace,
+    pub space: AddrSpace,
     /// The operation.
     pub op: AtomicOp,
     /// The sign token, when the name spells one (required for integer `min`/`max`).
@@ -203,13 +181,9 @@ pub struct Atomic {
 impl Atomic {
     /// Parse the part of a name after `air.atomic.`.
     pub(super) fn parse(rest: &str) -> Option<Atomic> {
-        let (space, rest) = match rest.split_once('.')? {
-            ("global", r) => (AtomicSpace::Global, r),
-            ("local", r) => (AtomicSpace::Local, r),
-            ("private", r) => (AtomicSpace::Private, r),
-            _ => return None,
-        };
-        let private = space == AtomicSpace::Private;
+        let (space, rest) = rest.split_once('.')?;
+        let space = ty::space(space).filter(|&s| s != AddrSpace::Constant)?;
+        let private = space == AddrSpace::Thread;
         let (op, rest) = OPS.iter().find_map(|&(name, op)| {
             let r = rest.strip_prefix(name)?.strip_prefix('.')?;
             Some((op, r))
@@ -278,7 +252,7 @@ impl Atomic {
         // than AIR 2.0, so this is a test of the name's own type and memory, not of a version.
         if self.stated_volatile
             && self.ty == NumTy::scalar(Elem::I32)
-            && matches!(self.space, AtomicSpace::Global | AtomicSpace::Local)
+            && matches!(self.space, AddrSpace::Device | AddrSpace::Threadgroup)
         {
             return Some(Atomic {
                 flags: None,
@@ -286,7 +260,7 @@ impl Atomic {
                 ..self
             });
         }
-        let ulong_min_max = self.space == AtomicSpace::Global
+        let ulong_min_max = self.space == AddrSpace::Device
             && matches!(self.op, AtomicOp::Min | AtomicOp::Max)
             && self.sign == Some(Sign::Unsigned)
             && self.ty == NumTy::scalar(Elem::I64);
@@ -300,7 +274,7 @@ impl Atomic {
     /// The typed signature: the AIR 2.9 form inserts the `mem_flags` immediate before the
     /// volatile flag.
     pub fn signature(&self) -> Signature {
-        let ptr = Operand::Ptr(self.space.space());
+        let ptr = Operand::Ptr(self.space);
         let t = Operand::Num(self.ty);
         let i32s = Operand::Imm(ImmKind::I32);
         let flag = Operand::Imm(ImmKind::Bool);
@@ -421,15 +395,13 @@ impl Coherent {
             None => (false, rest),
         };
         let (ty, ptr) = rest.split_once('.')?;
-        let digits = ptr.strip_prefix('p')?;
-        let n = digits.bytes().take_while(u8::is_ascii_digit).count();
-        let space: u32 = digits.get(..n)?.parse().ok()?;
+        let (space, _) = ty::pointer(ptr)?;
         Some(Coherent {
             kind,
             coherence,
             volatile,
             ty: NumTy::parse(ty)?,
-            space: AddrSpace::from_raw(space).ok()?,
+            space,
         })
     }
 

@@ -8,7 +8,7 @@
 //! two factors; those positions are typed operands whose meaning lowering owns.
 
 use super::sig::{Operand, Signature};
-use super::ty::{Elem, NumTy, Sign};
+use super::ty::{self, Elem, NumTy, Sign};
 use crate::ir::AddrSpace;
 
 /// A matrix element format.
@@ -165,14 +165,8 @@ impl SimdMatrix {
                     matches!(elem, MatElem::F16 | MatElem::F32 | MatElem::BF16).then_some(())?;
                     // `p<space><pointee>`: the pointee must be the element (only the space is typed
                     // in IR).
-                    let digits = p.strip_prefix('p')?;
-                    let n = digits.bytes().take_while(u8::is_ascii_digit).count();
-                    let (space, pointee) = digits.split_at_checked(n)?;
-                    let space = match space {
-                        "1" => AddrSpace::Device,
-                        "3" => AddrSpace::Threadgroup,
-                        _ => return None,
-                    };
+                    let (space, pointee) = ty::pointer(p)
+                        .filter(|(s, _)| matches!(s, AddrSpace::Device | AddrSpace::Threadgroup))?;
                     (MatElem::parse_float(pointee)? == elem).then_some(())?;
                     Some(if kind == "load" {
                         SimdMatrix::Load8x8 { elem, space }

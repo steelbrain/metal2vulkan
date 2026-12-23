@@ -40,6 +40,8 @@
 
 use std::fmt;
 
+use crate::ir::AddrSpace;
+
 /// The section every `matmul2d` ABI declaration carries.
 pub const SECTION: &[u8] = b"air.externally_defined";
 
@@ -218,17 +220,6 @@ impl DataType {
     }
 }
 
-/// The address space of a tensor operand (`dv`, `tg`, `th` in a `run` symbol).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub enum TensorSpace {
-    /// `dv`: device memory.
-    Device,
-    /// `tg`: threadgroup memory.
-    Threadgroup,
-    /// `th`: thread memory.
-    Thread,
-}
-
 /// `__tensor_ops_tensor_descriptor_type`: how a tensor operand's descriptor object is formed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum DescriptorType {
@@ -260,8 +251,8 @@ impl DescriptorType {
 pub enum OperandForm {
     /// A tensor in `space`, passed as its descriptor object and descriptor type.
     Tensor {
-        /// The tensor's address space.
-        space: TensorSpace,
+        /// The tensor's address space: device (`dv`), threadgroup (`tg`) or thread (`th`) memory.
+        space: AddrSpace,
         /// Its element type.
         elem: DataType,
     },
@@ -446,9 +437,9 @@ fn parse_run(rest: &str) -> Option<RunForm> {
     for slot in &mut operands {
         let first = tokens.next()?;
         let space = match first {
-            "dv" => Some(TensorSpace::Device),
-            "tg" => Some(TensorSpace::Threadgroup),
-            "th" => Some(TensorSpace::Thread),
+            "dv" => Some(AddrSpace::Device),
+            "tg" => Some(AddrSpace::Threadgroup),
+            "th" => Some(AddrSpace::Thread),
             _ => None,
         };
         *slot = Some(match space {

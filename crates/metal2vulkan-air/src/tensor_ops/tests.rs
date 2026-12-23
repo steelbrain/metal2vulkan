@@ -4,7 +4,7 @@ fn of(name: &str) -> Option<MatMul2dFn> {
     MatMul2dFn::of_declaration(name.as_bytes(), Some(SECTION))
 }
 
-fn tensor(space: TensorSpace, elem: DataType) -> OperandForm {
+fn tensor(space: AddrSpace, elem: DataType) -> OperandForm {
     OperandForm::Tensor { space, elem }
 }
 
@@ -47,8 +47,8 @@ fn a_declaration_is_the_abi_only_in_its_section_and_under_its_prefix() {
 /// arities the corpus declarations carry).
 #[test]
 fn the_corpus_run_forms_parse_with_their_arity() {
+    use AddrSpace::{Device as D, Threadgroup as T};
     use DataType::{BFloat16 as B, Float16 as H, Float32 as F};
-    use TensorSpace::{Device as D, Threadgroup as T};
     let cases = [
         (
             "run_cooperative_dv_f32_tg_f32_f32",
@@ -107,8 +107,8 @@ fn the_corpus_run_forms_parse_with_their_arity() {
 
 #[test]
 fn run_forms_and_their_argument_positions() {
+    use AddrSpace::{Device as D, Thread};
     use DataType::{Float32 as F, Int32, Int8};
-    use TensorSpace::{Device as D, Thread};
     let run = |name: &str| match of(&format!("__tensorops_impl_matmul2d_op_run_{name}")) {
         Some(MatMul2dFn::Run(r)) => r,
         other => panic!("{name}: {other:?}"),

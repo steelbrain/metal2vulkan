@@ -13,34 +13,10 @@
 //! `vstorea_half`), whose data is `half`. Canonicalization makes each call its element accesses
 //! (`canon::vector_data`).
 
+use super::convert::Rounding;
 use super::sig::{Operand, Signature};
-use super::ty::{Elem, NumTy};
+use super::ty::{self, Elem, NumTy};
 use crate::ir::AddrSpace;
-
-/// The rounding a store to `half` data names.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub enum HalfRounding {
-    /// `rte`: to nearest, ties to even.
-    Rte,
-    /// `rtz`: toward zero.
-    Rtz,
-    /// `rtp`: toward positive infinity.
-    Rtp,
-    /// `rtn`: toward negative infinity.
-    Rtn,
-}
-
-impl HalfRounding {
-    fn parse(token: &str) -> Option<HalfRounding> {
-        Some(match token {
-            "rte" => HalfRounding::Rte,
-            "rtz" => HalfRounding::Rtz,
-            "rtp" => HalfRounding::Rtp,
-            "rtn" => HalfRounding::Rtn,
-            _ => return None,
-        })
-    }
-}
 
 /// What a vector data function does.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -60,8 +36,6 @@ pub enum VectorDataOp {
     StoreHalf {
         /// `vstorea_half`.
         aligned: bool,
-        /// The rounding the name spells.
-        rounding: HalfRounding,
     },
 }
 
@@ -88,19 +62,16 @@ impl VectorData {
             "vload_half" | "vloada_half" => VectorDataOp::LoadHalf {
                 aligned: head == "vloada_half",
             },
-            "vstore_half" | "vstorea_half" => VectorDataOp::StoreHalf {
-                aligned: head == "vstorea_half",
-                rounding: HalfRounding::parse(t.next()?)?,
-            },
+            // The device narrows as it converts, whatever rounding the name spells.
+            "vstore_half" | "vstorea_half" => {
+                Rounding::parse(t.next()?)?;
+                VectorDataOp::StoreHalf {
+                    aligned: head == "vstorea_half",
+                }
+            }
             _ => return None,
         };
-        let space = match space {
-            "global" => AddrSpace::Device,
-            "constant" if load => AddrSpace::Constant,
-            "local" => AddrSpace::Threadgroup,
-            "private" => AddrSpace::Thread,
-            _ => return None,
-        };
+        let space = ty::space(space).filter(|&s| load || s != AddrSpace::Constant)?;
         let ty = NumTy::parse(t.next()?)?;
         if t.next().is_some() || !matches!(ty.lanes, 1 | 2 | 3 | 4 | 8 | 16) {
             return None;
@@ -113,7 +84,7 @@ impl VectorData {
                         Elem::I8 | Elem::I16 | Elem::I32 | Elem::I64 | Elem::F32
                     )
             }
-            VectorDataOp::LoadHalf { aligned } | VectorDataOp::StoreHalf { aligned, .. } => {
+            VectorDataOp::LoadHalf { aligned } | VectorDataOp::StoreHalf { aligned } => {
                 ty.elem == Elem::F32 && !(aligned && ty.lanes == 1)
             }
         };
@@ -148,7 +119,7 @@ impl VectorData {
     pub fn stride(&self) -> u32 {
         match self.op {
             VectorDataOp::LoadHalf { aligned: true }
-            | VectorDataOp::StoreHalf { aligned: true, .. }
+            | VectorDataOp::StoreHalf { aligned: true }
                 if self.ty.lanes == 3 =>
             {
                 4

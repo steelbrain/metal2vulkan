@@ -2495,17 +2495,9 @@ fn texture_immediates_bind() {
 #[test]
 fn an_air_2_8_barrier_s_operand_is_its_memory_scope() {
     let mut c = Consts::new();
-    for (name, barrier, own) in [
-        (
-            "air.wg.barrier",
-            BarrierName::Threadgroup,
-            ThreadScope::Threadgroup,
-        ),
-        (
-            "air.simdgroup.barrier",
-            BarrierName::Simdgroup,
-            ThreadScope::Simdgroup,
-        ),
+    for (name, own) in [
+        ("air.wg.barrier", ThreadScope::Threadgroup),
+        ("air.simdgroup.barrier", ThreadScope::Simdgroup),
     ] {
         let decl = DeclClass::Air(air(name));
         for (raw, memory) in [
@@ -2521,7 +2513,6 @@ fn an_air_2_8_barrier_s_operand_is_its_memory_scope() {
             assert_eq!(
                 s,
                 Sync::Barrier {
-                    name: barrier,
                     flags: MemFlags {
                         threadgroup: true,
                         ..MemFlags::default()
@@ -2553,7 +2544,6 @@ fn barrier_and_fence_immediates_bind() {
     assert_eq!(
         s,
         Sync::Barrier {
-            name: BarrierName::Threadgroup,
             flags,
             order: None,
             scope: ThreadScope::Threadgroup,
@@ -2955,12 +2945,8 @@ fn thread_atomics_have_the_air_2_9_form_alone() {
         panic!("add.u.i32");
     };
     assert_eq!(
-        (a.space, a.flags, a.space.space()),
-        (
-            AtomicSpace::Private,
-            Some(MemFlags::default()),
-            AddrSpace::Thread
-        )
+        (a.space, a.flags),
+        (AddrSpace::Thread, Some(MemFlags::default()))
     );
     // No AIR 2.8 form, nor another memory's pointer.
     for (name, decl) in [
@@ -3037,17 +3023,9 @@ fn thread_atomics_have_the_air_2_9_form_alone() {
 /// mismatches.
 #[test]
 fn air_2_9_barriers_read_their_order() {
-    for (name, barrier, own) in [
-        (
-            "air.wg.barrier",
-            BarrierName::Threadgroup,
-            ThreadScope::Threadgroup,
-        ),
-        (
-            "air.simdgroup.barrier",
-            BarrierName::Simdgroup,
-            ThreadScope::Simdgroup,
-        ),
+    for (name, own) in [
+        ("air.wg.barrier", ThreadScope::Threadgroup),
+        ("air.simdgroup.barrier", ThreadScope::Simdgroup),
     ] {
         let old = declared(name, "void (i32, i32)");
         let new = declared(name, "void (i32, i32, i32)");
@@ -3081,7 +3059,6 @@ fn air_2_9_barriers_read_their_order() {
             assert_eq!(
                 s,
                 Sync::Barrier {
-                    name: barrier,
                     flags: MemFlags {
                         threadgroup: true,
                         ..MemFlags::default()

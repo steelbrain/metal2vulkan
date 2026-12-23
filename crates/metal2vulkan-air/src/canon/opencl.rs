@@ -73,8 +73,8 @@ use crate::abi::{
 };
 use crate::budget::Meter;
 use crate::error::{DiagName, Error};
-use crate::intrinsics::{AirIntrinsic, BarrierName, Elem, GlobalBuiltin, GlobalVar, MemFlags};
-use crate::intrinsics::{Query, Sync, TexOp, WorkItem};
+use crate::intrinsics::{AirIntrinsic, Elem, GlobalBuiltin, GlobalVar, MemFlags};
+use crate::intrinsics::{Query, Sync, TexOp, ThreadScope, WorkItem};
 use crate::ir::{
     AddrSpace, Align, ArgIdx, BinOp, Body, Call, Callee, CastOp, Const, Constant, FuncId, Idx,
     Inst, InstKind, IntPredicate, ModuleParts, Type, TypeId, Value,
@@ -541,9 +541,8 @@ pub(super) fn barriers(mut body: Body, parts: &ModuleParts, m: &mut Meter) -> Re
             decl,
             op:
                 AirIntrinsic::Sync(Sync::Barrier {
-                    name: BarrierName::Threadgroup,
                     order,
-                    scope,
+                    scope: scope @ ThreadScope::Threadgroup,
                     memory,
                     ..
                 }),
@@ -558,7 +557,6 @@ pub(super) fn barriers(mut body: Body, parts: &ModuleParts, m: &mut Meter) -> Re
             Some(flags) => Callee::Air {
                 decl,
                 op: AirIntrinsic::Sync(Sync::Barrier {
-                    name: BarrierName::Threadgroup,
                     flags,
                     order,
                     scope,

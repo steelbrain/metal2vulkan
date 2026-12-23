@@ -90,7 +90,7 @@ pub enum Rounding {
 }
 
 impl Rounding {
-    fn parse(token: &str) -> Option<Rounding> {
+    pub(super) fn parse(token: &str) -> Option<Rounding> {
         Some(match token {
             "rte" => Rounding::Even,
             "rtz" => Rounding::Zero,

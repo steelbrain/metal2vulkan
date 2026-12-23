@@ -99,11 +99,12 @@
 use std::borrow::Cow;
 
 use crate::air::intrinsics::{
-    AirIntrinsic, Atomic as AirAtomic, AtomicOp as AirOp, AtomicSpace, Elem, MemFlags,
-    MemoryOrder as AirOrder, Sign,
+    AirIntrinsic, Atomic as AirAtomic, AtomicOp as AirOp, Elem, MemFlags, MemoryOrder as AirOrder,
+    Sign,
 };
 use crate::air::ir::{
-    Align, AtomicRmwOp, Callee, Inst, InstId, InstKind, Ordering, Type, TypeId, Value, ValueId,
+    AddrSpace, Align, AtomicRmwOp, Callee, Inst, InstId, InstKind, Ordering, Type, TypeId, Value,
+    ValueId,
 };
 use crate::budget::Meter;
 use crate::device::requirements::VkFeature;
@@ -448,7 +449,7 @@ fn value_id(cx: &SelectCx<'_>, v: Value) -> Result<ValueId, Error> {
 /// Which memory an atomic names: `air`'s space, or none for an LLVM atomic (its pointer's).
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Named {
-    Air(AtomicSpace),
+    Air(AddrSpace),
     Llvm,
 }
 
@@ -621,11 +622,11 @@ pub fn select(
         return Ok(None);
     };
     let (threadgroup, through_root) = match (cx.memory.repr(r.ptr), r.named) {
-        (Some(Repr::TgPtr), Named::Air(AtomicSpace::Local) | Named::Llvm) => (true, false),
-        (Some(Repr::BufPtr { wide, .. }), Named::Air(AtomicSpace::Global) | Named::Llvm) => {
+        (Some(Repr::TgPtr), Named::Air(AddrSpace::Threadgroup) | Named::Llvm) => (true, false),
+        (Some(Repr::BufPtr { wide, .. }), Named::Air(AddrSpace::Device) | Named::Llvm) => {
             (false, wide)
         }
-        (Some(Repr::PrivPtr(PrivForm::Arena)), Named::Air(AtomicSpace::Private)) => {
+        (Some(Repr::PrivPtr(PrivForm::Arena)), Named::Air(AddrSpace::Thread)) => {
             return private(cx, inst, r).map(Some);
         }
         _ => return Err(refuse(AccessCause::AtomicMemory)),
