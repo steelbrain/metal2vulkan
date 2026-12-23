@@ -37,7 +37,6 @@ mod command_states;
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod completion_orders;
 mod compute;
-mod compute_tables;
 mod constant_views;
 mod content_memo;
 mod copy_cause;

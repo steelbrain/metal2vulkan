@@ -878,9 +878,9 @@ entry:
     /// The most user-space instructions a dispatch of four textures and eight buffers after one
     /// buffer's offset moved may retire past one after no change, the `setBufferOffset:atIndex:`
     /// and the dispatch together, on a device that reaches a kernel's buffers at their addresses,
-    /// in an optimised build: lavapipe's 1 296 (2 648 less 1 352; llvmpipe, LLVM 23.1.7, 128 bits, on
-    /// an AMD Zen 4), plus a tenth, rounded up.
-    const MOVED_OFFSET_INSTRUCTIONS: u64 = 1_426;
+    /// in an optimised build: lavapipe's 1 319 (2 664 less 1 345; llvmpipe, LLVM 23.1.4, 128 bits, on
+    /// an Intel Raptor Lake), plus a tenth, rounded up.
+    const MOVED_OFFSET_INSTRUCTIONS: u64 = 1_451;
 
     /// The user-space instructions a dispatch retires on the encoding thread, 512 dispatches in
     /// one encoder after its slots are set once, of a kernel of four textures and eight buffers and

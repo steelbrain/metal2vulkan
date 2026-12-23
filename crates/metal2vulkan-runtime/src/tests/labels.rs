@@ -367,7 +367,6 @@ labels! {
     ComputeThreadgroupStart = "compute_threadgroup_start",
     ComputeTo2Gib = "compute_to_2_gib",
     ComputeTranslated = "compute_translated",
-    ComputeTables = "compute_tables",
     ComputeTwelveSlotsInstructions = "compute_twelve_slots_instructions",
     ComputeUnboundRead = "compute_unbound_read",
     ComputeUnboundReadThenRead = "compute_unbound_read_then_read",
