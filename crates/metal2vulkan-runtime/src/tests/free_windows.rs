@@ -375,7 +375,10 @@ fn every_device_releases_views_after_the_index_taken_from_the_queue() {
             event.set_signaled_value(1);
             finished(name, &cb);
             assert_eq!(cb.error(), None);
-            assert!(pool.await_retired(Some(Instant::now() + PATIENCE)));
+            assert!(matches!(
+                pool.await_retired(Some(Instant::now() + PATIENCE), false),
+                Ok(true)
+            ));
             at_held
                 .recv_timeout(PATIENCE)
                 .expect("index out of the queue");
@@ -445,7 +448,10 @@ fn every_device_hands_on_every_ready_release_before_it_frees_idle_memory() {
         event.set_signaled_value(1);
         finished(name, &command_buffer);
         assert_eq!(command_buffer.error(), None, "{name}: the command buffer");
-        assert!(pool.await_retired(Some(Instant::now() + PATIENCE)));
+        assert!(matches!(
+            pool.await_retired(Some(Instant::now() + PATIENCE), false),
+            Ok(true)
+        ));
         (at_held.recv_timeout(PATIENCE)).expect("the first release out of the queue");
         let released = pool.releases_queued();
         assert!(

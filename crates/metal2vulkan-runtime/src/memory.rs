@@ -1224,6 +1224,8 @@ pub(crate) enum GateAt {
     /// An imported or exported block's memory freed ([`free_own`]), before the allocation leaves the
     /// count of those live.
     Counted,
+    /// A wait for no command buffer in flight ([`Pool::await_retired`]), as it begins.
+    Retired,
     /// The release of an object the function holds true for ([`Pool::release_marked`]), as it
     /// begins.
     Release(fn(&Free) -> bool),
@@ -1873,19 +1875,32 @@ impl Pool {
 
     /// Waits, up to `deadline`, until no command buffer committed is in flight
     /// ([`in_flight`](Self::in_flight)): true once none is, false at the deadline. Woken by the
-    /// last one's end ([`ended`](Self::ended)), which takes the pool's lock to wake it.
-    pub(crate) fn await_retired(&self, deadline: Option<Instant>) -> bool {
+    /// last one's end ([`ended`](Self::ended)), which takes the pool's lock to wake it. `own`: on
+    /// the thread that would retire them.
+    ///
+    /// Err: [`Refusal::WaitOnOwnThread`] on that thread while one is in flight, one committed
+    /// during the call too.
+    pub(crate) fn await_retired(
+        &self,
+        deadline: Option<Instant>,
+        own: bool,
+    ) -> Result<bool, Error> {
+        #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+        self.meet(|at| matches!(at, GateAt::Retired));
         self.awaiting_retired.fetch_add(1, Ordering::SeqCst);
         let mut state = self.lock();
         let retired = loop {
             if self.in_flight() == 0 {
-                break true;
+                break Ok(true);
+            }
+            if own {
+                break Err(Error::Refused(Refusal::WaitOnOwnThread));
             }
             state = match deadline {
                 None => self.wait(state),
                 Some(deadline) => match deadline.checked_duration_since(Instant::now()) {
                     Some(left) if !left.is_zero() => self.wait_for(state, left),
-                    _ => break false,
+                    _ => break Ok(false),
                 },
             };
         };

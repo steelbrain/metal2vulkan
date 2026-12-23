@@ -1456,15 +1456,13 @@ impl Device {
     pub fn wait_idle(&self, timeout: Duration) -> Result<bool, Error> {
         crate::command::not_in_scheduled_handler()?;
         let core = &self.shared.core;
-        if on_completion_thread(core) && core.pool.in_flight() > 0 {
-            return Err(Error::Refused(Refusal::WaitOnOwnThread));
-        }
         if core.closed() {
             return Err(Error::Quiesced);
         }
         let deadline = Instant::now().checked_add(timeout);
         let uploads = core.work.flush();
-        let idle = core.pool.await_retired(deadline)
+        let own = on_completion_thread(core);
+        let idle = core.pool.await_retired(deadline, own)?
             && core.wait_progress(core.work.progress().max(uploads), deadline);
         match self.loss() {
             Some(loss) => Err(Error::Vulkan {

@@ -4,9 +4,10 @@
 //! queue, run at once on the host thread meanwhile; the two threads run one round at a time, so no
 //! handler or listener runs beside another, and each comes in the order one thread gave; the
 //! device answers a loss before the host thread ends what it lost; a device that completes nothing
-//! is asked by a submission whether it is lost, and one that completes work never; and the device's
-//! last handle dropped in a listener on the host thread is torn down by the reaper. On macOS the
-//! threads that run handlers and listeners have the user-initiated class.
+//! is asked by a submission whether it is lost, and one that completes work never; the device's last
+//! handle dropped in a listener on the host thread is torn down by the reaper; and a wait for an
+//! idle device in a handler is refused where work is committed during it. On macOS the threads that
+//! run handlers and listeners have the user-initiated class.
 //!
 //! The GPU work stays pending while a test looks: a [`Busy`] gate submitted ahead of it holds every
 //! later command of the device's one `VkQueue` until the test opens it.
@@ -17,8 +18,8 @@ use crate::tests::command::on_device::{
 };
 use crate::tests::labels::Label;
 use crate::{
-    Buffer, CommandBuffer, CommandBufferError, CommandBufferStatus, CommandQueue, Device, Gauges,
-    SharedEvent,
+    Buffer, CommandBuffer, CommandBufferError, CommandBufferStatus, CommandQueue, Device, Error,
+    Gauges, Refusal, SharedEvent,
 };
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::SeqCst};
 use std::sync::{mpsc, Arc, Mutex};
@@ -640,5 +641,40 @@ fn the_threads_that_run_handlers_have_the_user_initiated_class() {
         );
         println!("{name}: three threads at the user-initiated class");
         drop((busy, event, command_buffer, queue, target, arena, device));
+    });
+}
+
+/// A wait for an idle device in a completed handler, begun with nothing in flight and held there by
+/// the test's gate (`GateAt::Retired`) while another thread commits a command buffer: it is refused
+/// with `WaitOnOwnThread`, as one begun after that commit is, never false at its timeout.
+#[test]
+fn a_wait_for_an_idle_device_in_a_handler_refuses_work_committed_during_it() {
+    each_device(Label::OwnThreadIdleWait, |name, _, device| {
+        let (queue, event) = (queue(&device), shared_event(&device));
+        let command_buffer = queue.command_buffer().expect("a command buffer");
+        let (answers, answered) = mpsc::channel();
+        let waited = device.clone();
+        (command_buffer.add_completed_handler(move |_| {
+            let _ = answers.send(waited.wait_idle(Duration::from_secs(2)));
+        }))
+        .expect("a handler");
+        let held = queue.command_buffer().expect("a command buffer");
+        (held.encode_wait_for_event(event.as_event(), 1)).expect("a wait");
+        let (arrives, arrived) = mpsc::channel();
+        let (go, gate) = mpsc::channel();
+        (device.core().pool).gate(GateAt::Retired, (arrives, gate));
+        command_buffer.commit().expect("a commit");
+        (arrived.recv_timeout(PATIENCE)).expect("the handler's wait begins");
+        assert_eq!(device.core().pool.in_flight(), 0, "{name}: none in flight");
+        held.commit().expect("a commit");
+        go.send(()).expect("the wait is held");
+        let answer = answered.recv_timeout(PATIENCE);
+        event.set_signaled_value(1);
+        finished(name, &held);
+        assert!(
+            matches!(answer, Ok(Err(Error::Refused(Refusal::WaitOnOwnThread)))),
+            "{name}: {answer:?}"
+        );
+        drop((held, command_buffer, event, queue, device));
     });
 }
