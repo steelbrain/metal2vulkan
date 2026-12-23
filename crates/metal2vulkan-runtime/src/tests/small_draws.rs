@@ -1324,7 +1324,7 @@ declare {{ <4 x float>, i8 }} @air.read_texture_2d.v4f32(ptr addrspace(1), ptr a
     /// The most user-space instructions a draw and the pipeline state set before it may retire, two
     /// states in turn whose fragment function reads so many textures: lavapipe's count in the
     /// lavapipe image, as [`CHANGES`]' bars.
-    const STATES: [(usize, u64); 2] = [(1, 2_444), (16, 4_607)];
+    const STATES: [(usize, u64); 2] = [(1, 2_429), (16, 4_279)];
 
     /// The user-space instructions a draw and the pipeline state set before it retire on the
     /// encoding thread, two states of one layout in turn, the textures bound once and ordinary:

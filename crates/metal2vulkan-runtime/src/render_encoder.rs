@@ -2536,7 +2536,6 @@ impl RenderCommandEncoder {
         let Some(base) = self.base.clone() else {
             return Ok(());
         };
-        let lowers = base.word_slots();
         let lowered = base.lowered_stages();
         let draws = &base.inner.compiled.draws;
         // The texture slots bound to a 4:2:2 texture, to one held in two planes or to one of
@@ -2637,10 +2636,8 @@ impl RenderCommandEncoder {
             }
         }
         let mut words = 0;
-        for &(_, table, value) in (!binds).then_some(&draws.fields).into_iter().flatten() {
-            let FieldValue::BufferAddress { slot, mask } = value else {
-                continue;
-            };
+        let slots = &draws.addresses.slots;
+        for &(table, slot, mask) in (!binds).then_some(slots).into_iter().flatten() {
             if let Some(Bound::Buffer { buffer, offset, .. }) =
                 self.tables[table].buffers.get(slot as usize)
             {
@@ -2652,7 +2649,6 @@ impl RenderCommandEncoder {
                 }
             }
         }
-        let words = words & lowers;
         // A stride a bind set that Vulkan's vertex input does not fetch at: the shader fetches.
         let most = self.core.limits.max_vertex_stride;
         let pulled = draws.strides
@@ -5774,21 +5770,21 @@ impl RenderCommandEncoder {
             // execution's commands bind themselves are neither read nor checked for it, and the
             // next draw checks them.
             let (mut nil, mut zero, mut whole) = (0, 0, 0);
-            for &(_, table, value) in &draws.fields {
-                match value {
-                    FieldValue::BufferAddress { slot, mask } => {
-                        match self.tables[table].buffers.get(slot as usize) {
-                            Some(Bound::Buffer { buffer, offset, .. }) if !binds => {
-                                check_alignment(slot, mask, buffer, *offset)?
-                            }
-                            Some(Bound::Buffer { .. } | Bound::Bytes(..)) => {}
-                            Some(Bound::Empty) | None => nil = self.core.ring.nil(&self.core)?,
-                        }
+            let addresses = &draws.addresses;
+            for &(table, slot, mask) in &addresses.slots {
+                match self.tables[table].buffers.get(slot as usize) {
+                    Some(Bound::Buffer { buffer, offset, .. }) if !binds => {
+                        check_alignment(slot, mask, buffer, *offset)?
                     }
-                    FieldValue::ZeroAddress => zero = self.core.ring.zero(&self.core)?,
-                    FieldValue::IndirectRange => whole = self.core.ring.whole(&self.core)?,
-                    _ => {}
+                    Some(Bound::Buffer { .. } | Bound::Bytes(..)) => {}
+                    Some(Bound::Empty) | None => nil = self.core.ring.nil(&self.core)?,
                 }
+            }
+            if addresses.zero {
+                zero = self.core.ring.zero(&self.core)?;
+            }
+            if addresses.whole {
+                whole = self.core.ring.whole(&self.core)?;
             }
             self.facts.nil = (nil, zero, whole);
             self.facts.held = !executes && !draws.copies_commands;

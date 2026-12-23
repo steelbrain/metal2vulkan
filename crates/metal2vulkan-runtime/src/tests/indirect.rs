@@ -107,7 +107,7 @@
 
 use crate::indirect::{tokens, CommandDraw, Commands, Tokens, UNCHECKED_BOUNDS};
 use crate::pipeline::FieldValue;
-use crate::render::{BindingStride, DrawBinding, DrawPlace, Draws, FRAGMENT, VERTEX};
+use crate::render::{Addresses, BindingStride, DrawBinding, DrawPlace, Draws, FRAGMENT, VERTEX};
 use crate::IndirectCommandsKind;
 use metal2vulkan::pipeline::IndirectDrawLayout;
 
@@ -145,6 +145,7 @@ fn draws(fields: Vec<(DrawPlace, usize, FieldValue)>) -> Draws {
         reaches_unbound: false,
         writes_memory: false,
         push_len: 128,
+        addresses: Addresses::of(&fields),
         fields,
         offsets: None,
         pushes_levels: false,

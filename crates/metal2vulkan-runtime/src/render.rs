@@ -491,6 +491,34 @@ impl BindingStride {
     }
 }
 
+/// The fields of a content ([`Draws::fields`]) that hold an address a draw looks at where its
+/// bindings or its pipeline state changed, apart from the rest: a draw that reads many textures
+/// has few of them.
+#[derive(Default)]
+pub(crate) struct Addresses {
+    /// Each [`FieldValue::BufferAddress`], in the fields' order: its table, slot and mask.
+    pub(crate) slots: Vec<(usize, u32, u64)>,
+    /// A field is [`FieldValue::ZeroAddress`].
+    pub(crate) zero: bool,
+    /// A field is [`FieldValue::IndirectRange`].
+    pub(crate) whole: bool,
+}
+
+impl Addresses {
+    pub(crate) fn of(fields: &[(DrawPlace, usize, FieldValue)]) -> Addresses {
+        let mut of = Addresses::default();
+        for &(_, table, value) in fields {
+            match value {
+                FieldValue::BufferAddress { slot, mask } => of.slots.push((table, slot, mask)),
+                FieldValue::ZeroAddress => of.zero = true,
+                FieldValue::IndirectRange => of.whole = true,
+                _ => {}
+            }
+        }
+        of
+    }
+}
+
 /// What a draw of a content supplies, from the translator.
 pub(crate) struct Draws {
     /// Each buffer slot a function uses: its function's table ([`VERTEX`], [`FRAGMENT`],
@@ -620,6 +648,8 @@ pub(crate) struct Draws {
     pub(crate) push_len: u32,
     /// Each field: where it goes, the tables it reads, and its value.
     pub(crate) fields: Vec<(DrawPlace, usize, FieldValue)>,
+    /// The addresses among them that a draw looks at before it fills its push bytes.
+    pub(crate) addresses: Addresses,
     /// Offset-dependent push fields and vertex bindings of a draw with no spilled block.
     pub(crate) offsets: Option<Box<OffsetLayout>>,
     /// Where such a draw's push range holds its textures' and its sampler states' IDs.
@@ -2263,6 +2293,7 @@ fn draws(
             FieldValue::TextureLevels(_) | FieldValue::TextureLevelBase(_)
         )
     });
+    let addresses = Addresses::of(&fields);
     let pushed = blocks == [None; TABLES];
     let offsets = pushed.then(|| Box::new(OffsetLayout::new(&fields, &bindings, &buffers)));
     let ids = pushed.then(|| Box::new(IdLayout::new(&fields, &usages, &in_place_textures)));
@@ -2300,6 +2331,7 @@ fn draws(
         writes_memory: translated.writes_memory,
         push_len,
         fields,
+        addresses,
         offsets,
         pushes_levels,
         ids,
@@ -4293,17 +4325,6 @@ impl RenderPipelineState {
             ],
             None => [false; TABLES],
         }
-    }
-
-    /// The buffer slots a content for its draws' bindings can hold to 4
-    /// ([`for_draws`](Self::for_draws)): bit `i` the vertex function's slot `i`, bit `32 + i` the
-    /// fragment function's, of each function the state lowers from its AIR
-    /// ([`lowered_stages`](Self::lowered_stages)). None of a function the consumer compiled: its
-    /// own module's checks refuse such a bind.
-    pub(crate) fn word_slots(&self) -> u64 {
-        let all = (1u64 << BUFFER_SLOTS) - 1;
-        let [vertex, fragment, ..] = self.lowered_stages();
-        (if vertex { all } else { 0 }) | (if fragment { all << 32 } else { 0 })
     }
 
     /// The state of this state's content for draws whose buffer slots of `words` (bit `i` the
