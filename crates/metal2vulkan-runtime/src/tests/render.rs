@@ -745,18 +745,23 @@ mod on_device {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// A fragment function made for two colour formats whose writes lower to the same words
-    /// lowers once: `colored_fragment`'s `float4` into `BGRA8Unorm` and into `RGBA16Float`, each
-    /// stored by the device's conversion at Metal's default rounding. A device on the cache
-    /// directory of a device that made the `BGRA8Unorm` state reads the fragment function's
-    /// lowering for the `RGBA16Float` one and lowers none (`Metrics::fragment_lowerings`). Each
-    /// state keeps its own format's notes: the half-float attachment stores the output's NaN as
-    /// the device encodes it (`PrecisionNote::DeviceNanEncoding`), the 8-bit one stores none, and
-    /// both convert by the device's rule (`PrecisionNote::DeviceColorConversion`).
+    /// A fragment function made for colour formats whose writes lower to the same words lowers
+    /// once: `colored_fragment`'s `float4` into `BGRA8Unorm`, into `RGBA16Float` and into `R8Unorm`,
+    /// which holds one of its channels, each stored by the device's conversion at Metal's default
+    /// rounding. A device on the cache directory of a device that made the `BGRA8Unorm` state reads
+    /// the fragment function's lowering for each other one and lowers none
+    /// (`Metrics::fragment_lowerings`). Each state keeps its own format's notes: the half-float
+    /// attachment stores the output's NaN as the device encodes it
+    /// (`PrecisionNote::DeviceNanEncoding`), the 8-bit ones store none, and all convert by the
+    /// device's rule (`PrecisionNote::DeviceColorConversion`).
     #[test]
-    fn a_fragment_function_lowers_once_for_two_formats_of_the_same_words() {
+    fn a_fragment_function_lowers_once_for_formats_of_the_same_words() {
         let library = library();
-        let formats = [PixelFormat::BGRA8Unorm, PixelFormat::RGBA16Float];
+        let formats = [
+            PixelFormat::BGRA8Unorm,
+            PixelFormat::RGBA16Float,
+            PixelFormat::R8Unorm,
+        ];
         let ds = formats.map(|format| descriptor(&library, "colored_fragment", format));
         let instance = crate::tests::validation::instance(&[]);
         let devices = devices_of_the_cfgs_kind(&instance);
@@ -781,13 +786,16 @@ mod on_device {
             let _ = std::fs::remove_dir_all(&dir);
             assert_eq!(
                 lowerings,
-                [1, 0],
+                [1, 0, 0],
                 "{name}: the fragment lowerings for {formats:?}"
             );
-            assert_eq!(nans, [false, true], "{name}: DeviceNanEncoding by format");
             assert_eq!(
-                converted,
-                [true, true],
+                nans,
+                [false, true, false],
+                "{name}: DeviceNanEncoding by format"
+            );
+            assert_eq!(
+                converted, [true; 3],
                 "{name}: DeviceColorConversion by format"
             );
             println!("{name}: one fragment lowering for {formats:?}, each format's notes");
