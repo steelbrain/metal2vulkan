@@ -9,7 +9,7 @@
 //! driver and 12.4 s on lavapipe, each over the 5-second creation ceiling; written once, about half
 //! the time on each.
 //!
-//! On every profile, when the entry's inlined size ([`entry_weight`]: what a driver that inlines
+//! On every profile, when the entry's inlined size ([`weights`]: what a driver that inlines
 //! every call compiles, each call counted as its callee's body) is above [`ROLL_ABOVE`], the pass
 //! finds a run of `k` (2 to [`MAX_TRIPS`]) consecutive regions of one structured sequence that
 //! are the same code, and writes the first once as the body of a loop of `k` trips, deleting the
@@ -89,7 +89,7 @@ use crate::spirv::ir::{
     ValueOrigin,
 };
 
-/// The entry's inlined size, in instructions ([`entry_weight`]), above which runs are rolled:
+/// The entry's inlined size, in instructions ([`weights`]), above which runs are rolled:
 /// about what Metal compiles in 2.5 seconds on an M3 Max (the 69a35b6f measurement: about 10
 /// instructions a millisecond on M4, 8 on M3 Max). A module below it is written as it was.
 pub const ROLL_ABOVE: u64 = 24_576;
@@ -154,18 +154,18 @@ fn roll_kept(
     cache: &mut KeyCache,
     meter: &mut Meter,
 ) -> Result<u32, Error> {
-    let mut weight = entry_weight(m, meter)?;
+    let mut w = weights(m, 1, meter)?;
     let mut loops = 0u32;
-    while weight > above && loops < MAX_LOOPS {
+    while of_entry(m, &w) > above && loops < MAX_LOOPS {
         let mut ledger = 0usize;
-        let found = find(m, min_chunk, cache, meter, &mut ledger);
+        let found = find(m, (&w, min_chunk), cache, meter, &mut ledger);
         meter.release(ledger);
         let Some(plan) = found? else {
             break;
         };
         apply(m, &plan)?;
         loops += 1;
-        weight = entry_weight(m, meter)?;
+        w = weights(m, 1, meter)?;
     }
     Ok(loops)
 }
@@ -217,29 +217,33 @@ impl KeyCache {
     }
 }
 
-/// The instructions Metal compiles for `m`'s entry: each block's label and terminator, its
-/// phis, and its instructions, a call counting as its callee's whole body (SPIRV-Cross writes
-/// every function inlined at each call).
+/// The weight of `m`'s entry, each instruction counted once ([`weights`]).
+#[cfg(test)]
 pub fn entry_weight(m: &TypedModule, meter: &mut Meter) -> Result<u64, Error> {
-    let w = weights(m, 1, meter)?;
-    Ok(w.get(m.entry.func.index()).copied().unwrap_or(0))
+    Ok(of_entry(m, &weights(m, 1, meter)?))
 }
 
-/// What the stage bound weighs `m`'s entry at: [`entry_weight`] with each subgroup instruction
+/// What the stage bound weighs `m`'s entry at: its [`weights`] with each subgroup instruction
 /// (`OpGroupNonUniform*`) counted as [`SUBGROUP_WEIGHT`] instructions. The two weights answer two
-/// questions: [`entry_weight`] what a driver compiles, which decides where the roll writes a
-/// region once, and this one what a driver's compile takes, which grows with every subgroup
+/// questions: the one that counts it once what a driver compiles, which decides where the roll
+/// writes a region once, and this one what a driver's compile takes, which grows with every subgroup
 /// instruction many times faster than with any other.
 pub fn bound_weight(m: &TypedModule, meter: &mut Meter) -> Result<u64, Error> {
-    let w = weights(m, SUBGROUP_WEIGHT, meter)?;
-    Ok(w.get(m.entry.func.index()).copied().unwrap_or(0))
+    Ok(of_entry(m, &weights(m, SUBGROUP_WEIGHT, meter)?))
+}
+
+/// The weight of `m`'s entry among its functions' `w`.
+fn of_entry(m: &TypedModule, w: &[u64]) -> u64 {
+    w.get(m.entry.func.index()).copied().unwrap_or(0)
 }
 
 /// The instructions one subgroup instruction counts as in [`bound_weight`].
 pub const SUBGROUP_WEIGHT: u64 = 64;
 
-/// The weight of every function: [`entry_weight`]'s, with each subgroup instruction counted as
-/// `group` instructions.
+/// The weight of every function, the instructions Metal compiles for it: each block's label and
+/// terminator, its phis, and its instructions, a call counting as its callee's whole body
+/// (SPIRV-Cross writes every function inlined at each call) and a subgroup instruction as `group`
+/// instructions.
 fn weights(m: &TypedModule, group: u64, meter: &mut Meter) -> Result<Vec<u64>, Error> {
     let n = m.functions.len();
     let mut w = vec![0u64; n];
@@ -733,15 +737,14 @@ struct Cand {
     saving: u64,
 }
 
-/// The best run of `m`'s entry that rolls, if any.
+/// The best run of `m`'s entry that rolls, if any, its functions weighing `w`.
 fn find(
     m: &TypedModule,
-    min_chunk: u64,
+    (w, min_chunk): (&[u64], u64),
     cache: &mut KeyCache,
     meter: &mut Meter,
     ledger: &mut usize,
 ) -> Result<Option<Plan>, Error> {
-    let w = weights(m, 1, meter)?;
     // The entry and every function it calls, heaviest first: a stage's code may sit in a
     // function its entry calls (a fragment function's in the routine its entry point calls
     // between reading its inputs and writing its outputs).
@@ -777,7 +780,7 @@ fn find(
         let mut fledger = 0usize;
         let r = find_in(
             m,
-            (f, &w, min_chunk),
+            (f, w, min_chunk),
             cache,
             meter,
             &mut fledger,
