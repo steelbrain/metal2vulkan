@@ -1889,8 +1889,9 @@ exported block, an exported surface in either form, and a Direct3D 11 import.
 
 - Two blocks imported from one memory (the same host pages, or one dma-buf, imported twice) are
   two memories to the runtime, so a dispatch does not wait for one of the same encoder that reached
-  the bytes through the other: a program imports the memory once and places both buffers in that
-  block, or states a memory barrier between the two dispatches.
+  the bytes through the other, nor a copy between buffers for such a copy: a program imports the
+  memory once and places both buffers in that block, or states a memory barrier between the two
+  dispatches, or ends the encoder between the two copies.
 - A free waits for every command buffer committed before it that may reach past what it keeps (a
   pipeline state whose functions may reach a resource through something other than their bound
   slots, an execution of an indirect command buffer), whatever memory or object it frees: such a
@@ -5172,10 +5173,11 @@ same colour with the larger mantissas.
   well, where Metal may run it at once.
 - `barrier_after_queue_stages` on compute, render and blit encoders is
   `barrierAfterQueueStages:beforeStages:`, taking no stages. It closes a blit encoder's run of
-  fills and adds no barrier of its own. Every encoder already runs after all the queue's earlier
+  fills or of copies between buffers and adds no barrier of its own. Every encoder already runs after all the queue's earlier
   work, all stages after all stages. An encoder that wrote owes a barrier at its end. A
   `Serial` dispatch takes one at a hazard and a `Concurrent` encoder begins with one. A render
-  pass, a run of fills and each other blit command that reads or writes memory run after every
+  pass, a run of fills or of copies between buffers and each other blit command that reads or
+  writes memory run after every
   earlier command and before every later one, through barriers of their own or a command
   buffer's end barrier. Each Vulkan command buffer ends with a barrier, which
   orders it before the later ones on the device's one `VkQueue`.
@@ -5894,8 +5896,8 @@ while the driver's exit handler waited on a lock, with every runtime thread alre
   hazard tracking and leaves none: a command buffer of one copy that moves a texture has three
   barriers, the segment's end among them. Where the first would move no image and every earlier
   command is ordered already, behind another copy's second barrier or as the command buffer's first
-  command, it is not recorded: N copies between buffers in a row have N + 1 barriers after other
-  work. The encoder owes nothing at its end.
+  command, it is not recorded: N copies in a row have N + 1 barriers after other work. Copies
+  between buffers that share no byte any of them writes run between one pair (below). The encoder owes nothing at its end.
 - A texture of `Memoryless` storage on either side of any blit, of any size, and its mipmaps of
   more than one level, record nothing and fail the command buffer with
   `CommandBufferError::InvalidResource`, as plain Metal fails it (`MTLResource.h`: "Blit
@@ -6057,7 +6059,11 @@ while the driver's exit handler waited on a lock, with every runtime thread alre
   (`VUID-vkCmdCopyBuffer-pRegions-00117`), so the copy goes in chunks no longer than the shift
   between the two ranges, one `vkCmdCopyBuffer` a chunk, the chunk at the end the shift points to
   first, a barrier between two: a shift of n bytes takes the size over n commands,
-  rounded up. Two ranges on the same bytes copy nothing.
+  rounded up. Two ranges on the same bytes copy nothing. Copies in a row, each writing no byte
+  another of them reads or writes, share one pair of barriers and may run at once: the first that
+  meets one of them, or any other command, waits for them all. Such a run holds 32 ranges, those
+  that go on where another ends counted as one, and the copy past them starts the next run. Two
+  ranges meet where they share a byte of one block, through one buffer or two.
 - `fill_buffer` is `fillBuffer:range:value:`: one `vkCmdFillBuffer` of the byte in each whole 4-byte
   word of the range in the bytes shaders reach (in one shape the first word by a
   `vkCmdUpdateBuffer`, in the known gaps below), and, where the range starts or ends off a word, one

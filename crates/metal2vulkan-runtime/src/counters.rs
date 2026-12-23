@@ -3303,7 +3303,8 @@ pub struct Metrics {
     pub pass_home_barriers: u64,
     /// Of [`barriers`](Self::barriers), those of blit commands: the two around each copy,
     /// synchronize copy and indirect command buffer reset, the two around a run of fills of one
-    /// buffer that no alias or texture copy interrupts (further fills of the run record none), one
+    /// buffer that no alias or texture copy interrupts and around a run of copies between buffers
+    /// that meet nowhere (further fills and copies of the run record none), one
     /// between two slabs of a copy between textures, and a mipmap chain's, one a level. The first
     /// of a command's two is not recorded behind the second of the command before it, nor where it
     /// opens its command buffer, unless it moves an image: N in a row record N + 1.

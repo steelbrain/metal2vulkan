@@ -225,7 +225,9 @@ enum Ordered {
 /// Every function of the runtime that records a write outside a pass's rendering, by its file.
 const WRITES: &[(&str, &str, Ordered)] = &[
     ("blit.rs", "record_texture_copies", Ordered::Ended),
-    ("blit.rs", "copy_into", Ordered::Ended),
+    // A run of copies between buffers, which the encoder closes with its barrier.
+    ("blit.rs", "copy_beside", Ordered::Marked),
+    ("blit.rs", "copy_into", Ordered::Marked),
     ("blit.rs", "record_buffer_copies", Ordered::Ended),
     ("blit.rs", "write_commands", Ordered::Ended),
     ("blit.rs", "generate_mipmaps", Ordered::Ended),

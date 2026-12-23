@@ -27,16 +27,22 @@
 //! the texture in place over them; a write into a Shared buffer is also visible to the host. A
 //! mipmap chain ends on the same kind of barrier.
 //!
-//! A copy between buffers is one `vkCmdCopyBuffer` region between the bytes shaders reach, and a
-//! fill the commands [`crate::fill::record`] records. Ascending, disjoint fills of one buffer
+//! A copy between buffers is one `vkCmdCopyBuffer` region between the bytes shaders reach. Copies
+//! one after another that write no byte another of them reads or writes run between one pair of
+//! barriers ([`CopyRun`]): the first that meets one of them, or any other command, waits for them
+//! all. Two ranges meet where they share a byte of one `VkBuffer`. Two blocks imported from one
+//! memory are two memories here, as they are in a dispatch's hazards (the README's known gaps of
+//! memory blocks).
+//!
+//! A fill is the commands [`crate::fill::record`] records. Ascending, disjoint fills of one buffer
 //! can share their pair of barriers when no alias or texture copies intervene. Adjacent whole-word
 //! ranges of the same value are recorded as one fill, and the fill waits in the encoder until the
 //! next one cannot extend it, a copy comes, or the encoder ends. The first barrier runs after
 //! every earlier command, as a copy's, the second making its writes visible to every later command.
 //!
 //! The first barrier of any of them is [`Building::order`]'s: after another's second barrier it has
-//! nothing to order, and records nothing unless it moves an image. So of N in a row N + 1 barriers
-//! are recorded.
+//! nothing to order, and records nothing unless it moves an image. So of N in a row, each run of
+//! copies between buffers or of fills one of them, N + 1 barriers are recorded.
 //!
 //! A synchronize of a Managed buffer with a device copy, or of a texture over one, is one
 //! `vkCmdCopyBuffer` of the copy into the consumer's bytes between the same two barriers, which
@@ -131,7 +137,9 @@ enum Way {
 }
 
 /// `MTLBlitCommandEncoder`: records each copy into its command buffer at once and keeps buffer
-/// fills pending until the encoder ends or a copy or a fill that does not extend them comes.
+/// fills pending until the encoder ends or a copy or a fill that does not extend them comes. The
+/// barrier behind copies between buffers waits the same way, until a copy that meets one of them
+/// or another command comes: copies apart may run at once.
 ///
 /// A copy runs after every earlier command of its command buffer, and every later command runs
 /// after it, with the writes on either side visible across it: a blit needs no hazard tracking of
@@ -146,7 +154,89 @@ pub struct BlitCommandEncoder {
     core: Arc<Core>,
     /// What the command buffer records, held while the encoder is open.
     building: Option<Box<Building>>,
-    fills: Option<FillRun>,
+    run: Option<Run>,
+}
+
+/// The commands no barrier follows yet: every other command records it first, and the encoder's
+/// end.
+enum Run {
+    Fills(FillRun),
+    Copies(CopyRun),
+}
+
+/// Copies between buffers, recorded, that no barrier orders among themselves: each writes no byte
+/// another reads or writes.
+struct CopyRun {
+    command: vk::CommandBuffer,
+    /// What the first copy reads and writes.
+    first: [Reach; 2],
+    /// What they all do, at most [`COPY_REACHES`]; none while the first is alone.
+    all: Vec<Reach>,
+}
+
+/// The most apart ranges a run of copies holds, reads and writes each their own: one more ends
+/// it.
+const COPY_REACHES: usize = 32;
+
+/// The bytes `start..end` of `buffer`, which copies read, or write.
+#[derive(Clone, Copy)]
+struct Reach {
+    buffer: vk::Buffer,
+    start: u64,
+    end: u64,
+    written: bool,
+}
+
+/// What the copy `chunks` between `buffers` reads and what it writes.
+fn reaches(buffers: (vk::Buffer, vk::Buffer), chunks: BufferChunks) -> [Reach; 2] {
+    [
+        (buffers.0, chunks.from, false),
+        (buffers.1, chunks.to, true),
+    ]
+    .map(|(buffer, start, written)| Reach {
+        buffer,
+        start,
+        end: start + chunks.size,
+        written,
+    })
+}
+
+impl CopyRun {
+    /// Whether a copy that reaches `sides` may run at once with those of the run, whose it is from
+    /// here on. Not where it writes bytes one of them reads or writes, reads bytes one writes, or
+    /// is one range too many.
+    fn takes(&mut self, sides: [Reach; 2]) -> bool {
+        if self.all.is_empty() {
+            self.all.reserve_exact(COPY_REACHES);
+            self.all.extend(self.first);
+        }
+        // The range each side goes on, where the run reached the bytes before it the same way.
+        let mut grown = [None; 2];
+        for (n, held) in self.all.iter().enumerate() {
+            for (side, grown) in sides.iter().zip(&mut grown) {
+                if held.buffer != side.buffer {
+                    continue;
+                }
+                if held.start < side.end && side.start < held.end && (held.written || side.written)
+                {
+                    return false;
+                }
+                if held.written == side.written && (held.start..=held.end).contains(&side.start) {
+                    *grown = Some(n);
+                }
+            }
+        }
+        if self.all.len() + grown.iter().filter(|n| n.is_none()).count() > COPY_REACHES {
+            return false;
+        }
+        for (side, grown) in sides.into_iter().zip(grown) {
+            match grown {
+                Some(n) => self.all[n].end = self.all[n].end.max(side.end),
+                None => self.all.push(side),
+            }
+        }
+        true
+    }
 }
 
 /// The open recording keeps this buffer. Its pending fill is recorded when the next one cannot
@@ -192,18 +282,25 @@ impl CommandBuffer {
             command_buffer: self.clone(),
             core: Arc::clone(building.device.core()),
             building: Some(building),
-            fills: None,
+            run: None,
         })
     }
 }
 
 impl BlitCommandEncoder {
-    fn finish_fills(&mut self) {
-        if let Some(run) = self.fills.take() {
-            run.record(&self.core.device);
+    /// Records the pending fill and the barrier behind the open run.
+    fn finish_run(&mut self) {
+        if let Some(run) = self.run.take() {
+            let command = match run {
+                Run::Fills(run) => {
+                    run.record(&self.core.device);
+                    run.command
+                }
+                Run::Copies(run) => run.command,
+            };
             let building = self.building.as_deref_mut().expect("an open encoder");
             // SAFETY: parts and end close the run before any other recording or segment change.
-            unsafe { close(&self.core, building, run.command, &[], false) };
+            unsafe { close(&self.core, building, command, &[], false) };
         }
     }
 
@@ -213,7 +310,7 @@ impl BlitCommandEncoder {
 
     /// The device and the recording, borrowed apart.
     fn parts(&mut self) -> (&Arc<Core>, &mut Building) {
-        self.finish_fills();
+        self.finish_run();
         let building = recording(&mut self.building);
         (&self.core, building)
     }
@@ -872,14 +969,65 @@ impl BlitCommandEncoder {
             return Ok(());
         };
         let between = (from.buffer, to.buffer);
+        // SAFETY: as below.
+        if unsafe { self.copy_beside(source, destination, between, chunks) } {
+            return Ok(());
+        }
         // SAFETY: each chunk's region lies in each buffer's device range and its source and
         // destination share no byte (`buffer_to_buffer`).
         unsafe { self.copy_into(Some(source), destination, between, chunks) }
     }
 
-    /// Records `chunks` from the first of `buffers` into the second, `destination`'s, between a
-    /// fill's two barriers: from `source`, or, where that is none, from a block the command buffer
-    /// keeps already. It keeps both buffers until it retires.
+    /// Records the copy `chunks` from `source` to `destination`, whose `VkBuffer`s are `buffers`,
+    /// into the open run of copies, with no barrier, where it may run at once with them
+    /// ([`CopyRun::takes`]); false, and nothing is recorded, where it may not, where it takes more
+    /// than one command, and where a texture over a buffer or a heap's alias may need commands of
+    /// its own first, which [`copy_into`](Self::copy_into) records. What a run's first copy did
+    /// for the segment holds for this one.
+    ///
+    /// # Safety
+    ///
+    /// As [`copy_into`](Self::copy_into).
+    unsafe fn copy_beside(
+        &mut self,
+        source: &Buffer,
+        destination: &Buffer,
+        buffers: (vk::Buffer, vk::Buffer),
+        chunks: BufferChunks,
+    ) -> bool {
+        let Some(Run::Copies(run)) = &mut self.run else {
+            return false;
+        };
+        let building = self.building.as_deref_mut().expect("an open encoder");
+        let apart = chunks.chunk == chunks.size
+            && !building.aliased()
+            && !building.copies_over()
+            && source.managed_overs().is_none()
+            && destination.managed_overs().is_none();
+        if !apart || !run.takes(reaches(buffers, chunks)) {
+            return false;
+        }
+        building.keep(source);
+        building.keep(destination);
+        if destination.is_shared() {
+            building.wrote_host();
+        }
+        building.wrote_buffer(destination);
+        for region in chunks.regions() {
+            // SAFETY: the run's command buffer records outside any render pass and keeps both
+            // buffers until it retires; the rest is the caller's.
+            unsafe {
+                (self.core.device).cmd_copy_buffer(run.command, buffers.0, buffers.1, &[region]);
+            }
+        }
+        building.wrote_memory();
+        true
+    }
+
+    /// Records `chunks` from the first of `buffers` into the second, `destination`'s, behind a
+    /// fill's first barrier: from `source`, or, where that is none, from a block the command
+    /// buffer keeps already. It keeps both buffers until it retires. The barrier behind it is its
+    /// run's, which it opens.
     ///
     /// Err: [`Error::Vulkan`] where the command buffer cannot record.
     ///
@@ -911,8 +1059,14 @@ impl BlitCommandEncoder {
                 }
                 device.cmd_copy_buffer(command, buffers.0, buffers.1, &[region]);
             }
-            close(core, building, command, &[], false);
         }
+        // Until the run closes.
+        building.wrote_memory();
+        self.run = Some(Run::Copies(CopyRun {
+            command,
+            first: reaches(buffers, chunks),
+            all: Vec::new(),
+        }));
         Ok(())
     }
 
@@ -1142,7 +1296,7 @@ impl BlitCommandEncoder {
         // Keeping the buffer, marking its writes (for the textures over its bytes in images of
         // their own too) and recording its coherence range apply to the entire buffer. Recheck
         // for textures made over its device copy since the previous call.
-        if let Some(run) = &mut self.fills {
+        if let Some(Run::Fills(run)) = &mut self.run {
             if run.id == buffer.id() && offset >= run.end && buffer.managed_overs().is_none() {
                 if offset != run.end
                     || value != run.value
@@ -1164,7 +1318,7 @@ impl BlitCommandEncoder {
         // Until the run of fills closes.
         building.wrote_memory();
         let single = buffer.object().placement().is_some() || buffer.managed_overs().is_some();
-        self.fills = Some(FillRun {
+        self.run = Some(Run::Fills(FillRun {
             command,
             buffer: vk_buffer,
             id: buffer.id(),
@@ -1172,9 +1326,9 @@ impl BlitCommandEncoder {
             end,
             value,
             source,
-        });
+        }));
         if single {
-            self.finish_fills();
+            self.finish_run();
         }
         Ok(())
     }
@@ -1648,13 +1802,13 @@ impl BlitCommandEncoder {
 
     /// `barrierAfterQueueStages:beforeStages:`, which takes no stages here: the encoder's later
     /// commands run after the queue's work encoded before the encoder, whatever its stages. It
-    /// closes a run of fills. Each run and every other command that reads or writes memory
+    /// closes a run of fills or of copies. Each run and every other command that reads or writes memory
     /// begins with a global barrier after every earlier command, and each of the command buffer's
     /// Vulkan command buffers ends with one, so the work of earlier command buffers, of this
     /// queue or another (each goes to the device's one `VkQueue`), runs before it. Metal's stage
     /// masks narrow the wait; this one never waits for less.
     pub fn barrier_after_queue_stages(&mut self) {
-        self.finish_fills();
+        self.finish_run();
     }
 
     /// `endEncoding`. Records the last pending fill and closes its barrier pair.
@@ -1663,7 +1817,7 @@ impl BlitCommandEncoder {
     }
 
     fn end(&mut self) {
-        self.finish_fills();
+        self.finish_run();
         if let Some(building) = self.building.take() {
             self.command_buffer.close_encoder(building);
         }
