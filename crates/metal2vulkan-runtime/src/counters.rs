@@ -698,8 +698,11 @@ impl Tally {
         self.count_by(metric, 1);
     }
 
-    /// Counts `n` more of `metric`.
+    /// Counts `n` more of `metric`; none leaves it uncounted.
     pub(crate) fn count_by(&mut self, metric: Metric, n: u64) {
+        if n == 0 {
+            return;
+        }
         let at = metric as usize;
         self.counts[at] += n;
         self.counted[at / 64] |= 1 << (at % 64);

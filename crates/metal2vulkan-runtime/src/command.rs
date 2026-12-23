@@ -1025,8 +1025,10 @@ impl CommandBuffer {
     pub(crate) fn close_encoder(&self, mut building: Box<Building>) {
         (building.device.core().counters).add(&mut building.tally);
         let mut state = self.state();
-        for presented in state.presents.drain(..) {
-            building.present(presented);
+        if !state.presents.is_empty() {
+            for presented in state.presents.drain(..) {
+                building.present(presented);
+            }
         }
         state.building = Some(building);
         state.encoding = false;
