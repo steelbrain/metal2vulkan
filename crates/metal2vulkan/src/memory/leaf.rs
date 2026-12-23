@@ -672,31 +672,11 @@ pub fn known(fb: &mut FunctionBuilder<'_>, v: Value) -> BResult<Option<u32>> {
     })
 }
 
-/// `a op b` of two known `u32`s, for the operations whose result SPIR-V defines for every
-/// operand (a shift by 32 or more is undefined, so it is never folded).
-fn fold(op: BinOp, a: u32, b: u32) -> Option<u32> {
-    Some(match op {
-        BinOp::IAdd => a.wrapping_add(b),
-        BinOp::ISub => a.wrapping_sub(b),
-        BinOp::IMul => a.wrapping_mul(b),
-        BinOp::BitwiseAnd => a & b,
-        BinOp::BitwiseOr => a | b,
-        BinOp::BitwiseXor => a ^ b,
-        BinOp::ShiftLeftLogical if b < 32 => a << b,
-        BinOp::ShiftRightLogical if b < 32 => a >> b,
-        _ => return None,
-    })
-}
-
-/// `a op b` on `u32` values: a constant when both are known, an operand when the other is the
-/// operation's identity (or its absorbing zero), and the instruction otherwise.
+/// `a op b` on `u32` values: an operand when the other is the operation's identity, zero when the
+/// other is its absorbing zero, and otherwise the builder's answer, which is a constant when both
+/// are known.
 pub fn u32_op(fb: &mut FunctionBuilder<'_>, op: BinOp, a: Value, b: Value) -> BResult<Value> {
     let (x, y) = (known(fb, a)?, known(fb, b)?);
-    if let (Some(x), Some(y)) = (x, y) {
-        if let Some(r) = fold(op, x, y) {
-            return fb.u32_value(r);
-        }
-    }
     let shift = matches!(op, BinOp::ShiftLeftLogical | BinOp::ShiftRightLogical);
     match (op, x, y) {
         (BinOp::IAdd | BinOp::ISub | BinOp::BitwiseOr | BinOp::BitwiseXor, _, Some(0)) => Ok(a),
