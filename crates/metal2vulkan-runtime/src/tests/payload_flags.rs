@@ -191,7 +191,7 @@ fn every_import_and_export_takes_its_allocate_flags_from_the_one_place() {
             .unwrap_or_else(|| panic!("no product source {file}"));
         text
     };
-    for file in ["import.rs", "surface.rs", "memory.rs"] {
+    for file in ["import.rs", "memory.rs"] {
         let seen = chains(text(file))
             .iter()
             .any(|chain| !chain.payload.is_empty() && chain.one_place);

@@ -4747,7 +4747,7 @@ pub(crate) fn sparse_block(
 }
 
 /// The allocate flags of every allocation of a payload that another allocation of the device may
-/// make or import: each export's allocation ([`export`], [`export_surface`], a dma-buf surface's),
+/// make or import: each export's allocation ([`allocate_exportable`]),
 /// and each import of a dma-buf or of host memory, a texture's own import of a block's dma-buf
 /// included. Device addresses, which an import's buffer needs
 /// (`VUID-vkBindBufferMemory-bufferDeviceAddress-03339`). Vulkan lets one payload be imported many
@@ -4757,6 +4757,38 @@ pub(crate) fn sparse_block(
 /// these.
 pub(crate) fn payload_flags() -> vk::MemoryAllocateFlagsInfo<'static> {
     vk::MemoryAllocateFlagsInfo::default().flags(vk::MemoryAllocateFlags::DEVICE_ADDRESS)
+}
+
+/// An allocation of `len` bytes of memory type `index`, exportable as `handle`, dedicated to what
+/// `dedicated` names where it is given, with the payload's allocate flags ([`payload_flags`]),
+/// counted against the device's allocations ([`allocate`]).
+///
+/// Err: as [`allocate`].
+///
+/// # Safety
+///
+/// The device's buffers or images export `handle`, its extensions enabled ([`crate::export`]);
+/// `len` is at least the requirement of the resource `dedicated` names, which takes the type.
+pub(crate) unsafe fn allocate_exportable(
+    core: &Core,
+    (len, index): (u64, u32),
+    handle: crate::ExportHandle,
+    dedicated: Option<vk::MemoryDedicatedAllocateInfo<'_>>,
+) -> Result<vk::DeviceMemory, Error> {
+    let mut export = vk::ExportMemoryAllocateInfo::default().handle_types(handle.vk());
+    let mut resource = dedicated.unwrap_or_default();
+    let mut flags = payload_flags();
+    let mut info = vk::MemoryAllocateInfo::default()
+        .allocation_size(len)
+        .memory_type_index(index)
+        .push_next(&mut export)
+        .push_next(&mut flags);
+    if dedicated.is_some() {
+        info = info.push_next(&mut resource);
+    }
+    let max = core.max_allocations;
+    // SAFETY: the caller's.
+    unsafe { allocate(&core.device, &core.counters, max, &info, None) }
 }
 
 /// Makes an export's block: a buffer of `len` bytes rounded up to 64 KiB, as a take's are, that
@@ -4803,25 +4835,12 @@ pub(crate) unsafe fn export(
             listed: Some(needs.memory_type_bits),
         }));
     }
-    let mut export = vk::ExportMemoryAllocateInfo::default().handle_types(handle_type);
-    let mut dedicated = vk::MemoryDedicatedAllocateInfo::default().buffer(buffer);
-    let mut flags = payload_flags();
-    let info = vk::MemoryAllocateInfo::default()
-        .allocation_size(needs.size)
-        .memory_type_index(index)
-        .push_next(&mut export)
-        .push_next(&mut dedicated)
-        .push_next(&mut flags);
+    let dedicated = vk::MemoryDedicatedAllocateInfo::default().buffer(buffer);
+    let place = (needs.size, index);
     // SAFETY: a dedicated allocation of the buffer's size in a type it lists, exportable as a
     // handle its buffers export.
-    let memory =
-        match unsafe { allocate(device, &core.counters, core.max_allocations, &info, None) } {
-            Ok(memory) => memory,
-            Err(error) => {
-                destroy();
-                return Err(error);
-            }
-        };
+    let memory = unsafe { allocate_exportable(core, place, handle, Some(dedicated)) }
+        .inspect_err(|_| destroy())?;
     // SAFETY: the memory is the buffer's dedicated allocation, of its size and a type it lists.
     unsafe { bind_own(core, buffer, memory) }?;
     let numbers = core.pool.own_numbers();
@@ -4861,22 +4880,10 @@ pub(crate) unsafe fn export_surface(
     handle: crate::ExportHandle,
     dedicated: Option<vk::Image>,
 ) -> Result<Memory, Error> {
-    let device = &core.device;
     let len = round(len, GRANULE, core.max_block_len)?;
-    let mut export = vk::ExportMemoryAllocateInfo::default().handle_types(handle.vk());
-    let mut image = vk::MemoryDedicatedAllocateInfo::default();
-    let mut flags = payload_flags();
-    let mut info = vk::MemoryAllocateInfo::default()
-        .allocation_size(len)
-        .memory_type_index(index)
-        .push_next(&mut export)
-        .push_next(&mut flags);
-    if let Some(dedicated) = dedicated {
-        image = image.image(dedicated);
-        info = info.push_next(&mut image);
-    }
+    let dedicated = dedicated.map(|image| vk::MemoryDedicatedAllocateInfo::default().image(image));
     // SAFETY: the caller's; the type is the images'.
-    let memory = unsafe { allocate(device, &core.counters, core.max_allocations, &info, None) }?;
+    let memory = unsafe { allocate_exportable(core, (len, index), handle, dedicated) }?;
     let numbers = core.pool.own_numbers();
     core.counters.exported(len);
     let own = Own::Export { handle, bytes: len };

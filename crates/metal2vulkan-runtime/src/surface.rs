@@ -1507,21 +1507,9 @@ impl Device {
             .collect();
         let len = sizes.iter().copied().fold(end, u64::max);
         let len = memory::round(len, memory::GRANULE, core.max_block_len)?;
-        let mut export = vk::ExportMemoryAllocateInfo::default().handle_types(spec.handle.vk());
-        // The allocation and each plane's import take `memory::payload_flags`: one payload's
-        // allocations in one device take one set of flags (ANV, of Mesa 26.2, refused a buffer's
-        // import with device addresses beside planes' imports without them,
-        // `VK_ERROR_INVALID_EXTERNAL_HANDLE`).
-        let mut flags = memory::payload_flags();
-        let info = vk::MemoryAllocateInfo::default()
-            .allocation_size(len)
-            .memory_type_index(index)
-            .push_next(&mut export)
-            .push_next(&mut flags);
         // SAFETY: an exportable allocation of a type every image takes, bound to nothing.
         let block = unsafe {
-            let max = core.max_allocations;
-            let raw = memory::allocate(device, &core.counters, max, &info, None)?;
+            let raw = memory::allocate_exportable(core, (len, index), spec.handle, None)?;
             OwnedMemory::exportable(core, raw)
         };
         let raw = block.raw;
