@@ -2722,7 +2722,6 @@ field	metal2vulkan::pipeline::DescriptorBinding.flags	pub flags: vk::DescriptorB
 field	metal2vulkan::pipeline::DescriptorBinding.source	pub source: BindingSource
 field	metal2vulkan::pipeline::DescriptorBinding.stages	pub stages: vk::ShaderStageFlags
 field	metal2vulkan::pipeline::DescriptorBinding.ty	pub ty: vk::DescriptorType
-field	metal2vulkan::pipeline::DescriptorBinding.variables	pub variables: u32
 field	metal2vulkan::pipeline::DescriptorSetLayout.bindings	pub bindings: Vec<DescriptorBinding>
 field	metal2vulkan::pipeline::DescriptorSetLayout.flags	pub flags: vk::DescriptorSetLayoutCreateFlags
 field	metal2vulkan::pipeline::DescriptorSetLayout.set	pub set: u32

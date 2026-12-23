@@ -45,16 +45,6 @@ pub struct DescriptorBinding {
     pub source: BindingSource,
     /// Binding flags (`PARTIALLY_BOUND`, `UPDATE_AFTER_BIND`, `VARIABLE_DESCRIPTOR_COUNT`).
     pub flags: vk::DescriptorBindingFlags,
-    /// The most variables one stage's entry point uses at the binding (those its `OpEntryPoint`
-    /// lists): a function that reaches a buffer through several types uses a variable of each
-    /// type at the buffer's binding (each `Aliased` where it is writable). 0 where only a stage
-    /// the pipeline adds at its creation uses it (a tessellation pipeline's control stage), whose
-    /// module the layout does not see, or no stage uses it. A
-    /// translator from SPIR-V to another language may handle a binding of several variables
-    /// apart: MoltenVK 1.4.1's SPIRV-Cross writes Metal that does not compile for a dynamic buffer
-    /// binding of more than one.
-    #[cfg_attr(feature = "serde", serde(default))]
-    pub variables: u32,
 }
 
 /// What feeds a [`DescriptorBinding`].

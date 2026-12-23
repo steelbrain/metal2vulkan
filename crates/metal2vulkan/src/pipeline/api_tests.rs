@@ -281,7 +281,6 @@ mod serde_round_trips {
                         stages: vk::ShaderStageFlags::FRAGMENT,
                         source: BindingSource::Buffer(buffer(0)),
                         flags: vk::DescriptorBindingFlags::empty(),
-                        variables: 1,
                     },
                     DescriptorBinding {
                         binding: 1,
@@ -290,7 +289,6 @@ mod serde_round_trips {
                         stages: vk::ShaderStageFlags::FRAGMENT,
                         source: BindingSource::Buffer(buffer(1)),
                         flags: vk::DescriptorBindingFlags::empty(),
-                        variables: 1,
                     },
                 ],
                 flags: vk::DescriptorSetLayoutCreateFlags::empty(),

@@ -1643,17 +1643,12 @@ for dependency in &pipeline.dependencies {
   (`shaderSampledImageArrayNonUniformIndexing`, which heap textures already need), and the
   sampling reads a float class without comparison and in normalized coordinates; otherwise it
   switches over the candidates, each through the constexpr sampler the consumer pushes.
-- Each binding's `variables` is the most variables one stage's entry point uses at it (those its
-  `OpEntryPoint` lists): a function that reaches a buffer through several types uses a variable of
-  each type at the buffer's binding. A set-0 uniform or storage buffer binding may be created as its dynamic type
+- A set-0 uniform or storage buffer binding may be created as its dynamic type
   (`VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC`, `..._STORAGE_BUFFER_DYNAMIC`), its descriptor
   written at offset 0 and its range's offset bound as the dynamic offset: the module reads the same
-  bytes, and commands that differ only in offsets can bind one set. The runtime does so for each
-  such binding of one descriptor and one variable that no stage the pipeline adds reads, in binding
-  order within `maxDescriptorSetUniformBuffersDynamic` and `maxDescriptorSetStorageBuffersDynamic`,
-  where it does not push set 0; the rest stay of their own types. Keep a binding of several
-  variables static on MoltenVK 1.4.1: its SPIRV-Cross writes Metal that does not compile for a
-  dynamic buffer an entry point uses through more than one variable.
+  bytes, and commands that differ only in offsets can bind one set. On MoltenVK 1.4.1 this fails
+  for a buffer an entry point uses through several variables (a function that reaches it through
+  several types): its SPIRV-Cross writes Metal that does not compile.
 - On MoltenVK, push set 0 (a push descriptor set layout) for a pipeline whose fragment stage writes
   a storage buffer of set 0 inside its interlock (an interlock execution mode, and a `StorageBuffer`
   variable of set 0 not decorated `NonWritable`): binding through Metal argument buffers, MoltenVK

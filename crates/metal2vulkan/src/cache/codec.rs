@@ -1284,7 +1284,7 @@ codec_struct! {
     PipelineLayout { sets, push_constants }
     DescriptorSetLayout { set, bindings, flags }
     DescriptorBinding {
-        binding, ty, count, stages, source, flags, variables,
+        binding, ty, count, stages, source, flags,
     }
     PushConstantRange { stages, offset, size }
     VertexInputState { bindings, attributes, pulled }
