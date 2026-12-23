@@ -336,9 +336,15 @@ impl Comparison {
         self.differences.iter().map(Difference::uncovered).sum()
     }
 
-    /// Whether the plays agree: no differing word outside every cover, every dump in both plays,
-    /// each read by both, and of the same copy.
+    /// Whether the plays agree: at least one buffer compared, no differing word outside every
+    /// cover, every dump in both plays, each read by both, and of the same copy.
     pub fn agrees(&self) -> bool {
+        self.compared > 0 && self.alike()
+    }
+
+    /// Whether nothing the comparison holds tells the plays apart, which it also is where neither
+    /// play dumped anything.
+    fn alike(&self) -> bool {
         self.uncovered() == 0
             && self.only_one.is_empty()
             && self.unread.is_empty()
@@ -388,9 +394,10 @@ impl Comparison {
             self.only_one.len(),
             self.unread.len(),
             self.copies.len(),
-            match self.agrees() {
-                true => "agree",
-                false => "DIFFER",
+            match (self.agrees(), self.alike()) {
+                (true, _) => "agree",
+                (false, true) => "NOTHING COMPARED",
+                (false, false) => "DIFFER",
             }
         ));
         lines

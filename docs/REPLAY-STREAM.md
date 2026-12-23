@@ -1481,9 +1481,11 @@ cbC-objO` for a dump one play lacks, `unread in a|b: cbC-objO: WHY`, `copies dif
 read its COPY, b its COPY` for a buffer the two plays read different copies of (`one copy` where a
 dump holds no `.copy` file), which it does not compare, then `compared N buffers (C as both plays'
 CPU copies, V as their device copies, read back): D differ, U words outside every cover, M
-covered; O dumps in one play only, R unread, X of different copies: agree|DIFFER`.
-Its exit status is 0 for `agree`, 1 for `DIFFER` and 2 for a bad command line or an unreadable
-dump. This compare says whether two plays of a range of command buffers agree; a whole-object
+covered; O dumps in one play only, R unread, X of different copies: agree|DIFFER|NOTHING COMPARED`,
+the last where neither play dumped a buffer (a `LIST` that names no command buffer the stream
+commits, or a wrong directory). Its exit status is 0 for `agree`, 1 for `DIFFER` and `NOTHING
+COMPARED`, and 2 for a bad command line or an unreadable dump.
+This compare says whether two plays of a range of command buffers agree; a whole-object
 checksum does not, as a buffer partly under a cover would differ under it and a difference outside
 the cover would show only as the same mismatch.
 

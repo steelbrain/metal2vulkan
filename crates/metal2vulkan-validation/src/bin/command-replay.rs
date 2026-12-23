@@ -117,8 +117,9 @@
 //! `command-replay compare-dumps --a DIR --b DIR` compares two plays' dumps word by word, leaving
 //! out the words either play held covered, and prints a line per buffer that differs outside every
 //! cover, per dump only one play has, per dump a play could not read and per buffer the two plays
-//! read different copies of, then a summary ending `agree` or `DIFFER`. The exit status is 0 where they agree, 1 where they differ, 2 for a bad
-//! command line or an unreadable dump.
+//! read different copies of, then a summary ending `agree`, `DIFFER` or, where neither play dumped a
+//! buffer, `NOTHING COMPARED`. The exit status is 0 where they agree, 1 where they differ or
+//! nothing was compared, 2 for a bad command line or an unreadable dump.
 //!
 //! `command-replay dump --stream FILE [--blobs DIR]` prints each call record as a line (a blob as
 //! its hash), then `cut SEGMENT OFFSET` where the last segment ends in a record cut short.
@@ -276,7 +277,7 @@ fn options(
 }
 
 /// `compare-dumps`: two plays' dumps compared, a line each, then the summary; 0 where they agree,
-/// 1 where they differ, 2 where a dump cannot be read.
+/// 1 where they differ or neither play dumped a buffer, 2 where a dump cannot be read.
 fn compare(options: &BTreeMap<String, String>) -> i32 {
     let (a, b) = (PathBuf::from(&options["a"]), PathBuf::from(&options["b"]));
     match compare_dumps(&a, &b) {
