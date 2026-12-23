@@ -247,8 +247,9 @@ impl SharedEvent {
     /// reaches `value`, false when `timeout` passes first.
     ///
     /// Also false once the device is lost while the signals the wait needs are pending. A wait
-    /// that no submitted signal can meet is met only by the host. It waits for no completed handler
-    /// or listener of the device that runs meanwhile.
+    /// that no submitted signal can meet is met only by the host. Once the signal that meets it is
+    /// submitted, it waits for no completed handler or listener of the device that runs meanwhile;
+    /// a signal its queue holds for room is submitted once those have returned.
     ///
     /// Err: [`Refusal::InScheduledHandler`](crate::Refusal::InScheduledHandler) in a scheduled
     /// handler; [`Refusal::WaitOnOwnThread`](crate::Refusal::WaitOnOwnThread) in a completed
