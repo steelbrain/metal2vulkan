@@ -53,10 +53,12 @@
 //!   does not read as a change in each of its arguments.
 //! - `#[cfg]`: a gated item is read as present, with its gate kept in the signature, so a gate
 //!   that moves reads as a changed signature rather than as an item that came and went.
-//! - A name two types share. Where a surface name's spelling also names a private type in the
-//!   same crate, or a type of another published crate whose items this one re-exports, their
-//!   records merge: twenty-one keys carry two. That over-reports — a change to the namesake shows
-//!   against the surface name — and never under-reports.
+//! - The second path of an item that two modules export. It is recorded at the first path, the
+//!   crate root's or the first module's by name, so a second path that goes is not a removal here.
+//!   Two items that share a name are two records: a declaration, a re-export and an impl's own type
+//!   are each followed through the `use` items of their module to the file that declares them, and
+//!   `--check` refuses an exported name it can follow to none.
+//! - An item or an impl inside a braced `mod` of a file, not in a file of its own.
 //! - `#[doc(hidden)]`, which `api_surface` calls public but not API: the runtime's
 //!   `generated_commands`, `Execution` and `CommandsRecorded` are not pinned here.
 //! - `Send`, `Sync` and anything else the type system implies. `api_surface` and the runtime's
@@ -134,9 +136,8 @@ fn the_derivation_still_sees_what_it_claims() {
 /// `--check` holds the table to the derivation, and holds the derivation to a floor. Neither
 /// notices a table that was truncated and blessed while the derivation was truncated the same
 /// way, so the committed file is read here on its own terms: every crate it pins is in it, in
-/// quantity, and each kind of record it claims to carry is present. The floor is far under the
-/// real counts and says only that a table of a few items is wrong rather than quiet; the new
-/// runtime's is low because its surface is new.
+/// quantity, and each kind of record it claims to carry is present. The floors are the
+/// derivation's own.
 #[test]
 fn the_table_covers_every_crate_it_pins() {
     let path = table_path();
@@ -160,9 +161,9 @@ fn the_table_covers_every_crate_it_pins() {
             .or_default() += 1;
     }
     for (name, least) in [
-        ("metal2vulkan", 1000),
-        ("metal2vulkan-air", 1000),
-        ("metal2vulkan-runtime", 20),
+        ("metal2vulkan", 5100),
+        ("metal2vulkan-air", 2500),
+        ("metal2vulkan-runtime", 2700),
     ] {
         let got = per_crate.get(name).copied().unwrap_or_default();
         assert!(

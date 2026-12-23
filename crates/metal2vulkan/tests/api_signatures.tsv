@@ -41,7 +41,7 @@ assoc-const	metal2vulkan-air::ir::Align::MAX_LOG2	pub const MAX_LOG2: u8
 assoc-const	metal2vulkan-air::ir::BinOp::ALL	pub const ALL: [BinOp; 18]
 assoc-const	metal2vulkan-air::ir::FloatPredicate::ALL	pub const ALL: [FloatPredicate; 16]
 assoc-const	metal2vulkan-air::ir::IntPredicate::ALL	pub const ALL: [IntPredicate; 10]
-assoc-const	metal2vulkan-air::metal::DataType::ALL	pub const ALL: [DataType; 17]
+assoc-const	metal2vulkan-air::tensor_ops::DataType::ALL	pub const ALL: [DataType; 17]
 assoc-const	metal2vulkan-runtime::BlitCommandEncoder::GENERATE_MIPMAPS_NOTE	pub const GENERATE_MIPMAPS_NOTE: PrecisionNote
 assoc-const	metal2vulkan-runtime::Buffer::TILED_LEVELS_NOTE	pub const TILED_LEVELS_NOTE: PrecisionNote
 assoc-const	metal2vulkan-runtime::FunctionHandle::NULL_WORD	pub const NULL_WORD: u32
@@ -79,7 +79,6 @@ assoc-const	metal2vulkan::device::OpBits::SHUFFLE	pub const SHUFFLE: OpBits
 assoc-const	metal2vulkan::device::OpBits::SHUFFLE_RELATIVE	pub const SHUFFLE_RELATIVE: OpBits
 assoc-const	metal2vulkan::device::OpBits::VOTE	pub const VOTE: OpBits
 assoc-const	metal2vulkan::device::ResolveMode::ALL	pub const ALL: [ResolveMode; 4]
-assoc-const	metal2vulkan::metal::DataType::ALL	pub const ALL: [DataType; 17]
 assoc-const	metal2vulkan::metal::TextureSwizzleChannels::DEFAULT	pub const DEFAULT: TextureSwizzleChannels
 assoc-const	metal2vulkan::metal::resource_word::TextureWord::BORDER_TEXELS	pub const BORDER_TEXELS: u32
 assoc-const	metal2vulkan::metal::resource_word::TextureWord::OUT_OF_BOUNDS_ALPHA_ONE	pub const OUT_OF_BOUNDS_ALPHA_ONE: u32
@@ -227,7 +226,7 @@ assoc-const-value	metal2vulkan-air::ir::Align::MAX_LOG2	32
 assoc-const-value	metal2vulkan-air::ir::BinOp::ALL	[BinOp::Add, BinOp::Sub, BinOp::Mul, BinOp::UDiv, BinOp::SDiv, BinOp::URem, BinOp::SRem, BinOp::Shl, BinOp::LShr, BinOp::AShr, BinOp::And, BinOp::Or, BinOp::Xor, BinOp::FAdd, BinOp::FSub, BinOp::FMul, BinOp::FDiv, BinOp::FRem]
 assoc-const-value	metal2vulkan-air::ir::FloatPredicate::ALL	[FloatPredicate::False, FloatPredicate::Oeq, FloatPredicate::Ogt, FloatPredicate::Oge, FloatPredicate::Olt, FloatPredicate::Ole, FloatPredicate::One, FloatPredicate::Ord, FloatPredicate::Uno, FloatPredicate::Ueq, FloatPredicate::Ugt, FloatPredicate::Uge, FloatPredicate::Ult, FloatPredicate::Ule, FloatPredicate::Une, FloatPredicate::True]
 assoc-const-value	metal2vulkan-air::ir::IntPredicate::ALL	[IntPredicate::Eq, IntPredicate::Ne, IntPredicate::Ugt, IntPredicate::Uge, IntPredicate::Ult, IntPredicate::Ule, IntPredicate::Sgt, IntPredicate::Sge, IntPredicate::Slt, IntPredicate::Sle]
-assoc-const-value	metal2vulkan-air::metal::DataType::ALL	[DataType::Float32, DataType::Float16, DataType::BFloat16, DataType::Int2, DataType::Int4, DataType::Int8, DataType::Int16, DataType::Int32, DataType::UInt2, DataType::UInt4, DataType::UInt8, DataType::UInt16, DataType::UInt32, DataType::Fp4E2M1, DataType::Fp8E4M3, DataType::Fp8E5M2, DataType::Fp8UE8M0]
+assoc-const-value	metal2vulkan-air::tensor_ops::DataType::ALL	[DataType::Float32, DataType::Float16, DataType::BFloat16, DataType::Int2, DataType::Int4, DataType::Int8, DataType::Int16, DataType::Int32, DataType::UInt2, DataType::UInt4, DataType::UInt8, DataType::UInt16, DataType::UInt32, DataType::Fp4E2M1, DataType::Fp8E4M3, DataType::Fp8E5M2, DataType::Fp8UE8M0]
 assoc-const-value	metal2vulkan-runtime::BlitCommandEncoder::GENERATE_MIPMAPS_NOTE	PrecisionNote::DeviceFilteredMipmaps
 assoc-const-value	metal2vulkan-runtime::Buffer::TILED_LEVELS_NOTE	PrecisionNote::GpuDefinedTiledLevels
 assoc-const-value	metal2vulkan-runtime::FunctionHandle::NULL_WORD	0
@@ -265,7 +264,6 @@ assoc-const-value	metal2vulkan::device::OpBits::SHUFFLE	OpBits(1 <<4)
 assoc-const-value	metal2vulkan::device::OpBits::SHUFFLE_RELATIVE	OpBits(1 <<5)
 assoc-const-value	metal2vulkan::device::OpBits::VOTE	OpBits(1 <<1)
 assoc-const-value	metal2vulkan::device::ResolveMode::ALL	[ResolveMode::SampleZero, ResolveMode::Average, ResolveMode::Min, ResolveMode::Max]
-assoc-const-value	metal2vulkan::metal::DataType::ALL	[DataType::Float32, DataType::Float16, DataType::BFloat16, DataType::Int2, DataType::Int4, DataType::Int8, DataType::Int16, DataType::Int32, DataType::UInt2, DataType::UInt4, DataType::UInt8, DataType::UInt16, DataType::UInt32, DataType::Fp4E2M1, DataType::Fp8E4M3, DataType::Fp8E5M2, DataType::Fp8UE8M0]
 assoc-const-value	metal2vulkan::metal::TextureSwizzleChannels::DEFAULT	TextureSwizzleChannels
 assoc-const-value	metal2vulkan::metal::resource_word::TextureWord::BORDER_TEXELS	0xfff
 assoc-const-value	metal2vulkan::metal::resource_word::TextureWord::OUT_OF_BOUNDS_ALPHA_ONE	1 <<12
@@ -551,6 +549,7 @@ enum	metal2vulkan-air::abi::Stage	#[derive(Clone, Copy, Debug, PartialEq, Eq, Ha
 enum	metal2vulkan-air::abi::VisibleParamKind	#[derive(Clone, Debug, PartialEq, Eq)] pub enum VisibleParamKind
 enum	metal2vulkan-air::abi::VisibleTarget	#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] pub enum VisibleTarget
 enum	metal2vulkan-air::bitstream::AbbrevOp	#[derive(Clone, Copy, Debug, PartialEq, Eq)] pub enum AbbrevOp
+enum	metal2vulkan-air::bitstream::Entry	#[derive(Clone, Copy, Debug, PartialEq, Eq)] pub enum Entry<'r, 'a>
 enum	metal2vulkan-air::container::FunctionStage	#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] #[non_exhaustive] pub enum FunctionStage
 enum	metal2vulkan-air::container::Library	#[derive(Clone, Debug, PartialEq, Eq)] pub enum Library<'a>
 enum	metal2vulkan-air::container::LibraryType	#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] #[non_exhaustive] pub enum LibraryType
@@ -575,6 +574,7 @@ enum	metal2vulkan-air::error::MissingInput	#[derive(Clone, Debug, PartialEq, Eq,
 enum	metal2vulkan-air::error::RequestError	#[derive(Clone, Debug, PartialEq, Eq)] pub enum RequestError
 enum	metal2vulkan-air::error::VerifyError	#[derive(Clone, Debug, PartialEq, Eq)] #[non_exhaustive] pub enum VerifyError
 enum	metal2vulkan-air::intrinsics::AccelerationStructure	#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] pub enum AccelerationStructure
+enum	metal2vulkan-air::intrinsics::Access	#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] pub enum Access
 enum	metal2vulkan-air::intrinsics::AccessKind	#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] pub enum AccessKind
 enum	metal2vulkan-air::intrinsics::AgxOp	#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] pub enum AgxOp
 enum	metal2vulkan-air::intrinsics::AgxSpace	#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] pub enum AgxSpace
@@ -656,6 +656,7 @@ enum	metal2vulkan-air::ir::UnnamedAddr	#[derive(Clone, Copy, Debug, Default, Par
 enum	metal2vulkan-air::ir::Unroll	#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)] pub enum Unroll
 enum	metal2vulkan-air::ir::Value	#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] pub enum Value
 enum	metal2vulkan-air::ir::Visibility	#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)] pub enum Visibility
+enum	metal2vulkan-air::tensor_ops::DataType	#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] pub enum DataType
 enum	metal2vulkan-air::tensor_ops::DescriptorType	#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] pub enum DescriptorType
 enum	metal2vulkan-air::tensor_ops::Inner	#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] pub enum Inner
 enum	metal2vulkan-air::tensor_ops::MatMul2dFn	#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] pub enum MatMul2dFn
@@ -672,7 +673,6 @@ enum	metal2vulkan-runtime::ChromaPairsGap	#[derive(Clone, Copy, Debug, PartialEq
 enum	metal2vulkan-runtime::ChromaPairsRule	#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] #[non_exhaustive] pub enum ChromaPairsRule
 enum	metal2vulkan-runtime::CommandBufferError	#[derive(Clone, Copy, Debug, PartialEq, Eq)] #[non_exhaustive] pub enum CommandBufferError
 enum	metal2vulkan-runtime::CommandBufferStatus	#[derive(Clone, Copy, Debug, PartialEq, Eq)] pub enum CommandBufferStatus
-enum	metal2vulkan-runtime::CompareFunction	#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] pub enum CompareFunction
 enum	metal2vulkan-runtime::ConsumerFeature	#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] #[non_exhaustive] pub enum ConsumerFeature
 enum	metal2vulkan-runtime::Dispatch	#[derive(Clone, Copy, Debug, PartialEq, Eq)] pub enum Dispatch
 enum	metal2vulkan-runtime::DispatchType	#[derive(Clone, Copy, Debug, PartialEq, Eq)] pub enum DispatchType
@@ -806,7 +806,6 @@ enum	metal2vulkan::error::VaryingCause	#[derive(Clone, Copy, Debug, PartialEq, E
 enum	metal2vulkan::error::VerifyError	#[derive(Clone, Debug, PartialEq, Eq)] #[non_exhaustive] pub enum VerifyError
 enum	metal2vulkan::library::FunctionStage	#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] #[non_exhaustive] pub enum FunctionStage
 enum	metal2vulkan::library::LibraryType	#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] #[non_exhaustive] pub enum LibraryType
-enum	metal2vulkan::metal::DataType	#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] pub enum DataType
 enum	metal2vulkan::metal::TextureWriteRoundingMode	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)] #[non_exhaustive] pub enum TextureWriteRoundingMode
 enum	metal2vulkan::metal::format::ChromaSubsampling	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] #[non_exhaustive] pub enum ChromaSubsampling
 enum	metal2vulkan::metal::format::ExtendedRange	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] #[non_exhaustive] pub enum ExtendedRange
@@ -823,6 +822,7 @@ enum	metal2vulkan::metal::sampler::DeviceLodBias	#[derive(Clone, Copy, Debug, Pa
 enum	metal2vulkan::metal::sampler::OpaqueBlackBorder	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] #[non_exhaustive] pub enum OpaqueBlackBorder
 enum	metal2vulkan::metal::vertex::AttributeFetch	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] #[non_exhaustive] pub enum AttributeFetch
 enum	metal2vulkan::pipeline::AccelerationStructureLevel	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] #[non_exhaustive] pub enum AccelerationStructureLevel
+enum	metal2vulkan::pipeline::AttributeFetch	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] pub enum AttributeFetch
 enum	metal2vulkan::pipeline::Axis	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] #[non_exhaustive] pub enum Axis
 enum	metal2vulkan::pipeline::BindingSource	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] #[non_exhaustive] pub enum BindingSource
 enum	metal2vulkan::pipeline::BufferForm	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] #[non_exhaustive] pub enum BufferForm
@@ -1228,6 +1228,8 @@ field	metal2vulkan-air::intrinsics::Texture.texel	pub texel: Option<Texel>
 field	metal2vulkan-air::intrinsics::VectorData.op	pub op: VectorDataOp
 field	metal2vulkan-air::intrinsics::VectorData.space	pub space: AddrSpace
 field	metal2vulkan-air::intrinsics::VectorData.ty	pub ty: NumTy
+field	metal2vulkan-air::ir::Atomic.ordering	pub ordering: Ordering
+field	metal2vulkan-air::ir::Atomic.scope	pub scope: SyncScope
 field	metal2vulkan-air::ir::Block.end	pub end: InstId
 field	metal2vulkan-air::ir::Block.name	pub name: Option<Sym>
 field	metal2vulkan-air::ir::Block.start	pub start: InstId
@@ -1293,6 +1295,9 @@ field	metal2vulkan-air::ir::InlineAsm.side_effects	pub side_effects: bool
 field	metal2vulkan-air::ir::InlineAsm.template	pub template: Box<[u8]>
 field	metal2vulkan-air::ir::Inst.kind	pub kind: InstKind
 field	metal2vulkan-air::ir::Inst.ty	pub ty: TypeId
+field	metal2vulkan-air::ir::Layout.abi_align	pub abi_align: u64
+field	metal2vulkan-air::ir::Layout.alloc_size	pub alloc_size: u64
+field	metal2vulkan-air::ir::Layout.store_size	pub store_size: u64
 field	metal2vulkan-air::ir::LoopHints.must_progress	pub must_progress: bool
 field	metal2vulkan-air::ir::LoopHints.unroll	pub unroll: Unroll
 field	metal2vulkan-air::ir::MemoryEffects.argmem	pub argmem: ModRef
@@ -3138,6 +3143,7 @@ field	metal2vulkan::vk::SpecializationMapEntry.constant_id	pub constant_id: u32
 field	metal2vulkan::vk::SpecializationMapEntry.offset	pub offset: u32
 field	metal2vulkan::vk::SpecializationMapEntry.size	pub size: u32
 fn	metal2vulkan-air::abi::data_type_is	pub fn data_type_is(m: &Module, ty: DataType, ir: TypeId) -> bool
+fn	metal2vulkan-air::abi::decode	pub fn decode(module: &Module, pointees: &PointeeTable, meter: &mut Meter) -> Result<AirAbi, Error>
 fn	metal2vulkan-air::bitcode::decode_module	pub fn decode_module(stream: &[u8], opts: DecodeOptions, meter: &mut Meter) -> Result<ModuleTables, Error>
 fn	metal2vulkan-air::bitcode::decode_with	pub fn decode_with(bitcode: &[u8], opts: DecodeOptions, m: &mut Meter) -> Result<Decoded, Error>
 fn	metal2vulkan-air::budget::map_bytes	pub fn map_bytes<K, V, S>(m: &std::collections::HashMap<K, V, S>) -> usize
@@ -3147,6 +3153,9 @@ fn	metal2vulkan-air::budget::vec_bytes	pub fn vec_bytes<T>(v: &Vec<T>) -> usize
 fn	metal2vulkan-air::canon::constants_read	pub fn constants_read(module: &Module, abi: &AirAbi, func: FuncId, m: &mut Meter) -> Result<Option<Vec<ConstantRead>>, Error>
 fn	metal2vulkan-air::canon::imports_dynamically	pub fn imports_dynamically(module: &Module) -> bool
 fn	metal2vulkan-air::canon::select	pub fn select<'a>(module: &Module, abi: &'a AirAbi, entry: &str) -> Result<&'a EntryPoint, Error>
+fn	metal2vulkan-air::canon::specialize	pub fn specialize(module: Module, abi: &AirAbi, req: &SpecRequest, m: &mut Meter) -> Result<Entry, Error>
+fn	metal2vulkan-air::canon::specialize_dynamic	pub fn specialize_dynamic(module: Module, abi: &AirAbi, req: &SpecRequest, (linked, dynamic): (&[LinkedModule], &DynamicLinks), m: &mut Meter) -> Result<Entry, Error>
+fn	metal2vulkan-air::canon::specialize_linked	pub fn specialize_linked(module: Module, abi: &AirAbi, req: &SpecRequest, linked: &[LinkedModule], m: &mut Meter) -> Result<Entry, Error>
 fn	metal2vulkan-air::canon::static_values	pub fn static_values(module: Module, abi: &AirAbi, constants: &BTreeMap<u32, ConstValue>, globals: &[GlobalId], m: &mut Meter) -> Result<Vec<Result<u64, Error>>, Error>
 fn	metal2vulkan-air::container::bitcode_stream	pub fn bitcode_stream(bytes: &[u8]) -> Result<(Option<WrapperHeader>, &[u8]), Error>
 fn	metal2vulkan-air::container::parse	pub fn parse(bytes: &[u8]) -> Result<Library<'_>, Error>
@@ -3251,20 +3260,15 @@ fn	metal2vulkan::pipeline::region_bytes	pub fn region_bytes(base: [u32; 3], thre
 fn	metal2vulkan::pipeline::specialize	pub fn specialize(words: &[u32], values: &[(u32, u64)]) -> Result<Vec<u32>, Error>
 fn	metal2vulkan::pipeline::threadgroup_constants	pub fn threadgroup_constants(size: [u32; 3]) -> [(SpecKey, u64); 8]
 macro-decl	metal2vulkan-air::ir::ArgIdx	ir_id! ArgIdx
-macro-decl	metal2vulkan-air::ir::BlockId	id_type! BlockId
 macro-decl	metal2vulkan-air::ir::BlockId	ir_id! BlockId
-macro-decl	metal2vulkan-air::ir::ConstId	id_type! ConstId
 macro-decl	metal2vulkan-air::ir::ConstId	ir_id! ConstId
 macro-decl	metal2vulkan-air::ir::FastMath	flag_set! FastMath
-macro-decl	metal2vulkan-air::ir::FuncId	id_type! FuncId
 macro-decl	metal2vulkan-air::ir::FuncId	ir_id! FuncId
-macro-decl	metal2vulkan-air::ir::GlobalId	id_type! GlobalId
 macro-decl	metal2vulkan-air::ir::GlobalId	ir_id! GlobalId
 macro-decl	metal2vulkan-air::ir::InstId	ir_id! InstId
 macro-decl	metal2vulkan-air::ir::IntFlags	flag_set! IntFlags
 macro-decl	metal2vulkan-air::ir::MdId	ir_id! MdId
 macro-decl	metal2vulkan-air::ir::Sym	ir_id! Sym
-macro-decl	metal2vulkan-air::ir::TypeId	id_type! TypeId
 macro-decl	metal2vulkan-air::ir::TypeId	ir_id! TypeId
 macro-decl	metal2vulkan-air::metal::DataType	metal_enum! DataType
 macro-decl	metal2vulkan-runtime::ArgumentBuffersTier	metal_enum! ArgumentBuffersTier
@@ -3273,17 +3277,14 @@ macro-decl	metal2vulkan-runtime::CompareFunction	metal_enum! CompareFunction
 macro-decl	metal2vulkan-runtime::CullMode	metal_enum! CullMode
 macro-decl	metal2vulkan-runtime::DepthClipMode	metal_enum! DepthClipMode
 macro-decl	metal2vulkan-runtime::IndexType	metal_enum! IndexType
-macro-decl	metal2vulkan-runtime::IndexType	vk_enum! IndexType
 macro-decl	metal2vulkan-runtime::PixelFormat	metal_enum! PixelFormat
 macro-decl	metal2vulkan-runtime::PrimitiveType	metal_enum! PrimitiveType
 macro-decl	metal2vulkan-runtime::ReadWriteTextureTier	metal_enum! ReadWriteTextureTier
 macro-decl	metal2vulkan-runtime::SamplerAddressMode	metal_enum! SamplerAddressMode
-macro-decl	metal2vulkan-runtime::SamplerAddressMode	vk_enum! SamplerAddressMode
 macro-decl	metal2vulkan-runtime::SamplerBorderColor	metal_enum! SamplerBorderColor
 macro-decl	metal2vulkan-runtime::SamplerMinMagFilter	metal_enum! SamplerMinMagFilter
 macro-decl	metal2vulkan-runtime::SamplerMipFilter	metal_enum! SamplerMipFilter
 macro-decl	metal2vulkan-runtime::SamplerReductionMode	metal_enum! SamplerReductionMode
-macro-decl	metal2vulkan-runtime::SamplerReductionMode	vk_enum! SamplerReductionMode
 macro-decl	metal2vulkan-runtime::StencilOperation	metal_enum! StencilOperation
 macro-decl	metal2vulkan-runtime::TextureSwizzle	metal_enum! TextureSwizzle
 macro-decl	metal2vulkan-runtime::TextureType	metal_enum! TextureType
@@ -3296,7 +3297,6 @@ macro-decl	metal2vulkan::metal::BarrierScope	metal_flags! BarrierScope
 macro-decl	metal2vulkan::metal::BindingAccess	metal_enum! BindingAccess
 macro-decl	metal2vulkan::metal::BindingType	metal_enum! BindingType
 macro-decl	metal2vulkan::metal::BlendFactor	metal_enum! BlendFactor
-macro-decl	metal2vulkan::metal::BlendFactor	vk_enum! BlendFactor
 macro-decl	metal2vulkan::metal::BlendOperation	metal_enum! BlendOperation
 macro-decl	metal2vulkan::metal::ColorWriteMask	metal_flags! ColorWriteMask
 macro-decl	metal2vulkan::metal::CompareFunction	metal_enum! CompareFunction
@@ -3307,7 +3307,6 @@ macro-decl	metal2vulkan::metal::DispatchType	metal_enum! DispatchType
 macro-decl	metal2vulkan::metal::FunctionOptions	metal_flags! FunctionOptions
 macro-decl	metal2vulkan::metal::FunctionType	metal_enum! FunctionType
 macro-decl	metal2vulkan::metal::IndexType	metal_enum! IndexType
-macro-decl	metal2vulkan::metal::IndexType	vk_enum! IndexType
 macro-decl	metal2vulkan::metal::IndirectCommandType	metal_flags! IndirectCommandType
 macro-decl	metal2vulkan::metal::Mutability	metal_enum! Mutability
 macro-decl	metal2vulkan::metal::PatchType	metal_enum! PatchType
@@ -3318,12 +3317,10 @@ macro-decl	metal2vulkan::metal::ReadWriteTextureTier	metal_enum! ReadWriteTextur
 macro-decl	metal2vulkan::metal::RenderStages	metal_flags! RenderStages
 macro-decl	metal2vulkan::metal::ResourceUsage	metal_flags! ResourceUsage
 macro-decl	metal2vulkan::metal::SamplerAddressMode	metal_enum! SamplerAddressMode
-macro-decl	metal2vulkan::metal::SamplerAddressMode	vk_enum! SamplerAddressMode
 macro-decl	metal2vulkan::metal::SamplerBorderColor	metal_enum! SamplerBorderColor
 macro-decl	metal2vulkan::metal::SamplerMinMagFilter	metal_enum! SamplerMinMagFilter
 macro-decl	metal2vulkan::metal::SamplerMipFilter	metal_enum! SamplerMipFilter
 macro-decl	metal2vulkan::metal::SamplerReductionMode	metal_enum! SamplerReductionMode
-macro-decl	metal2vulkan::metal::SamplerReductionMode	vk_enum! SamplerReductionMode
 macro-decl	metal2vulkan::metal::StencilOperation	metal_enum! StencilOperation
 macro-decl	metal2vulkan::metal::StepFunction	metal_enum! StepFunction
 macro-decl	metal2vulkan::metal::TessellationControlPointIndexType	metal_enum! TessellationControlPointIndexType
@@ -3339,6 +3336,7 @@ macro-decl	metal2vulkan::metal::VertexStepFunction	metal_enum! VertexStepFunctio
 macro-decl	metal2vulkan::metal::Winding	metal_enum! Winding
 macro-decl	metal2vulkan::vk::AccessFlags	vk_flags! AccessFlags
 macro-decl	metal2vulkan::vk::AccessFlags2	vk_flags! AccessFlags2
+macro-decl	metal2vulkan::vk::BlendFactor	vk_enum! BlendFactor
 macro-decl	metal2vulkan::vk::BlendOp	vk_enum! BlendOp
 macro-decl	metal2vulkan::vk::BorderColor	vk_enum! BorderColor
 macro-decl	metal2vulkan::vk::BufferUsageFlags	vk_flags! BufferUsageFlags
@@ -3363,6 +3361,7 @@ macro-decl	metal2vulkan::vk::ImageTiling	vk_enum! ImageTiling
 macro-decl	metal2vulkan::vk::ImageType	vk_enum! ImageType
 macro-decl	metal2vulkan::vk::ImageUsageFlags	vk_flags! ImageUsageFlags
 macro-decl	metal2vulkan::vk::ImageViewType	vk_enum! ImageViewType
+macro-decl	metal2vulkan::vk::IndexType	vk_enum! IndexType
 macro-decl	metal2vulkan::vk::LogicOp	vk_enum! LogicOp
 macro-decl	metal2vulkan::vk::PhysicalDeviceType	vk_enum! PhysicalDeviceType
 macro-decl	metal2vulkan::vk::PipelineShaderStageCreateFlags	vk_flags! PipelineShaderStageCreateFlags
@@ -3372,7 +3371,9 @@ macro-decl	metal2vulkan::vk::PolygonMode	vk_enum! PolygonMode
 macro-decl	metal2vulkan::vk::PrimitiveTopology	vk_enum! PrimitiveTopology
 macro-decl	metal2vulkan::vk::ResolveModeFlags	vk_flags! ResolveModeFlags
 macro-decl	metal2vulkan::vk::SampleCountFlags	vk_flags! SampleCountFlags
+macro-decl	metal2vulkan::vk::SamplerAddressMode	vk_enum! SamplerAddressMode
 macro-decl	metal2vulkan::vk::SamplerMipmapMode	vk_enum! SamplerMipmapMode
+macro-decl	metal2vulkan::vk::SamplerReductionMode	vk_enum! SamplerReductionMode
 macro-decl	metal2vulkan::vk::ShaderFloatControlsIndependence	vk_enum! ShaderFloatControlsIndependence
 macro-decl	metal2vulkan::vk::ShaderStage	vk_bit! ShaderStage
 macro-decl	metal2vulkan::vk::ShaderStageFlags	vk_flags! ShaderStageFlags
@@ -3380,9 +3381,7 @@ macro-decl	metal2vulkan::vk::StencilOp	vk_enum! StencilOp
 macro-decl	metal2vulkan::vk::SubgroupFeatureFlags	vk_flags! SubgroupFeatureFlags
 macro-decl	metal2vulkan::vk::VertexInputRate	vk_enum! VertexInputRate
 macro-member	metal2vulkan-air::ir::ArgIdx::ArgIdx	ArgIdx, "a"
-macro-member	metal2vulkan-air::ir::BlockId::BlockId	BlockId
 macro-member	metal2vulkan-air::ir::BlockId::BlockId	BlockId, "bb"
-macro-member	metal2vulkan-air::ir::ConstId::ConstId	ConstId
 macro-member	metal2vulkan-air::ir::ConstId::ConstId	ConstId, "c"
 macro-member	metal2vulkan-air::ir::FastMath::AFN	AFN = 64,
 macro-member	metal2vulkan-air::ir::FastMath::ALL	ALL
@@ -3393,9 +3392,7 @@ macro-member	metal2vulkan-air::ir::FastMath::NINF	NINF = 4,
 macro-member	metal2vulkan-air::ir::FastMath::NNAN	NNAN = 2,
 macro-member	metal2vulkan-air::ir::FastMath::NSZ	NSZ = 8,
 macro-member	metal2vulkan-air::ir::FastMath::REASSOC	REASSOC = 1,
-macro-member	metal2vulkan-air::ir::FuncId::FuncId	FuncId
 macro-member	metal2vulkan-air::ir::FuncId::FuncId	FuncId, "f"
-macro-member	metal2vulkan-air::ir::GlobalId::GlobalId	GlobalId
 macro-member	metal2vulkan-air::ir::GlobalId::GlobalId	GlobalId, "g"
 macro-member	metal2vulkan-air::ir::InstId::InstId	InstId, "i"
 macro-member	metal2vulkan-air::ir::IntFlags::ALL	ALL
@@ -3406,7 +3403,6 @@ macro-member	metal2vulkan-air::ir::IntFlags::NSW	NSW = 2,
 macro-member	metal2vulkan-air::ir::IntFlags::NUW	NUW = 1,
 macro-member	metal2vulkan-air::ir::MdId::MdId	MdId, "md"
 macro-member	metal2vulkan-air::ir::Sym::Sym	Sym, "s"
-macro-member	metal2vulkan-air::ir::TypeId::TypeId	TypeId
 macro-member	metal2vulkan-air::ir::TypeId::TypeId	TypeId, "t"
 macro-member	metal2vulkan-air::metal::DataType::Array	Array = 2, "MTLDataTypeArray";
 macro-member	metal2vulkan-air::metal::DataType::BFloat	BFloat = 121, "MTLDataTypeBFloat";
@@ -3536,11 +3532,6 @@ macro-member	metal2vulkan-runtime::DepthClipMode::Clip	Clip = 0, "MTLDepthClipMo
 macro-member	metal2vulkan-runtime::DepthClipMode::DepthClipMode	DepthClipMode = "MTLDepthClipMode"
 macro-member	metal2vulkan-runtime::DepthClipMode::aliases	aliases
 macro-member	metal2vulkan-runtime::IndexType::IndexType	IndexType = "MTLIndexType"
-macro-member	metal2vulkan-runtime::IndexType::IndexType	IndexType(i32) = "VkIndexType"
-macro-member	metal2vulkan-runtime::IndexType::NONE_KHR	NONE_KHR = 1000165000, "VK_INDEX_TYPE_NONE_KHR";
-macro-member	metal2vulkan-runtime::IndexType::UINT16	UINT16 = 0, "VK_INDEX_TYPE_UINT16";
-macro-member	metal2vulkan-runtime::IndexType::UINT32	UINT32 = 1, "VK_INDEX_TYPE_UINT32";
-macro-member	metal2vulkan-runtime::IndexType::UINT8	UINT8 = 1000265000, "VK_INDEX_TYPE_UINT8";
 macro-member	metal2vulkan-runtime::IndexType::UInt16	UInt16 = 0, "MTLIndexTypeUInt16";
 macro-member	metal2vulkan-runtime::IndexType::UInt32	UInt32 = 1, "MTLIndexTypeUInt32";
 macro-member	metal2vulkan-runtime::IndexType::aliases	aliases
@@ -3859,19 +3850,13 @@ macro-member	metal2vulkan-runtime::ReadWriteTextureTier::ReadWriteTextureTier	Re
 macro-member	metal2vulkan-runtime::ReadWriteTextureTier::Tier1	Tier1 = 1, "MTLReadWriteTextureTier1";
 macro-member	metal2vulkan-runtime::ReadWriteTextureTier::Tier2	Tier2 = 2, "MTLReadWriteTextureTier2";
 macro-member	metal2vulkan-runtime::ReadWriteTextureTier::aliases	aliases
-macro-member	metal2vulkan-runtime::SamplerAddressMode::CLAMP_TO_BORDER	CLAMP_TO_BORDER = 3, "VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_BORDER";
-macro-member	metal2vulkan-runtime::SamplerAddressMode::CLAMP_TO_EDGE	CLAMP_TO_EDGE = 2, "VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE";
 macro-member	metal2vulkan-runtime::SamplerAddressMode::ClampToBorderColor	ClampToBorderColor = 5, "MTLSamplerAddressModeClampToBorderColor";
 macro-member	metal2vulkan-runtime::SamplerAddressMode::ClampToEdge	ClampToEdge = 0, "MTLSamplerAddressModeClampToEdge";
 macro-member	metal2vulkan-runtime::SamplerAddressMode::ClampToZero	ClampToZero = 4, "MTLSamplerAddressModeClampToZero";
-macro-member	metal2vulkan-runtime::SamplerAddressMode::MIRRORED_REPEAT	MIRRORED_REPEAT = 1, "VK_SAMPLER_ADDRESS_MODE_MIRRORED_REPEAT";
-macro-member	metal2vulkan-runtime::SamplerAddressMode::MIRROR_CLAMP_TO_EDGE	MIRROR_CLAMP_TO_EDGE = 4, "VK_SAMPLER_ADDRESS_MODE_MIRROR_CLAMP_TO_EDGE";
 macro-member	metal2vulkan-runtime::SamplerAddressMode::MirrorClampToEdge	MirrorClampToEdge = 1, "MTLSamplerAddressModeMirrorClampToEdge";
 macro-member	metal2vulkan-runtime::SamplerAddressMode::MirrorRepeat	MirrorRepeat = 3, "MTLSamplerAddressModeMirrorRepeat";
-macro-member	metal2vulkan-runtime::SamplerAddressMode::REPEAT	REPEAT = 0, "VK_SAMPLER_ADDRESS_MODE_REPEAT";
 macro-member	metal2vulkan-runtime::SamplerAddressMode::Repeat	Repeat = 2, "MTLSamplerAddressModeRepeat";
 macro-member	metal2vulkan-runtime::SamplerAddressMode::SamplerAddressMode	SamplerAddressMode = "MTLSamplerAddressMode"
-macro-member	metal2vulkan-runtime::SamplerAddressMode::SamplerAddressMode	SamplerAddressMode(i32) = "VkSamplerAddressMode"
 macro-member	metal2vulkan-runtime::SamplerAddressMode::aliases	aliases
 macro-member	metal2vulkan-runtime::SamplerBorderColor::OpaqueBlack	OpaqueBlack = 1, "MTLSamplerBorderColorOpaqueBlack";
 macro-member	metal2vulkan-runtime::SamplerBorderColor::OpaqueWhite	OpaqueWhite = 2, "MTLSamplerBorderColorOpaqueWhite";
@@ -3888,14 +3873,9 @@ macro-member	metal2vulkan-runtime::SamplerMipFilter::Nearest	Nearest = 1, "MTLSa
 macro-member	metal2vulkan-runtime::SamplerMipFilter::NotMipmapped	NotMipmapped = 0, "MTLSamplerMipFilterNotMipmapped";
 macro-member	metal2vulkan-runtime::SamplerMipFilter::SamplerMipFilter	SamplerMipFilter = "MTLSamplerMipFilter"
 macro-member	metal2vulkan-runtime::SamplerMipFilter::aliases	aliases
-macro-member	metal2vulkan-runtime::SamplerReductionMode::MAX	MAX = 2, "VK_SAMPLER_REDUCTION_MODE_MAX";
-macro-member	metal2vulkan-runtime::SamplerReductionMode::MIN	MIN = 1, "VK_SAMPLER_REDUCTION_MODE_MIN";
 macro-member	metal2vulkan-runtime::SamplerReductionMode::Maximum	Maximum = 2, "MTLSamplerReductionModeMaximum";
 macro-member	metal2vulkan-runtime::SamplerReductionMode::Minimum	Minimum = 1, "MTLSamplerReductionModeMinimum";
 macro-member	metal2vulkan-runtime::SamplerReductionMode::SamplerReductionMode	SamplerReductionMode = "MTLSamplerReductionMode"
-macro-member	metal2vulkan-runtime::SamplerReductionMode::SamplerReductionMode	SamplerReductionMode(i32) = "VkSamplerReductionMode"
-macro-member	metal2vulkan-runtime::SamplerReductionMode::WEIGHTED_AVERAGE	WEIGHTED_AVERAGE = 0, "VK_SAMPLER_REDUCTION_MODE_WEIGHTED_AVERAGE";
-macro-member	metal2vulkan-runtime::SamplerReductionMode::WEIGHTED_AVERAGE_RANGECLAMP_QCOM	WEIGHTED_AVERAGE_RANGECLAMP_QCOM = 1000521000, "VK_SAMPLER_REDUCTION_MODE_WEIGHTED_AVERAGE_RANGECLAMP_QCOM";
 macro-member	metal2vulkan-runtime::SamplerReductionMode::WeightedAverage	WeightedAverage = 0, "MTLSamplerReductionModeWeightedAverage";
 macro-member	metal2vulkan-runtime::SamplerReductionMode::aliases	aliases
 macro-member	metal2vulkan-runtime::StencilOperation::DecrementClamp	DecrementClamp = 4, "MTLStencilOperationDecrementClamp";
@@ -4037,22 +4017,8 @@ macro-member	metal2vulkan::metal::BindingType::aliases	aliases
 macro-member	metal2vulkan::metal::BlendFactor::BlendAlpha	BlendAlpha = 13, "MTLBlendFactorBlendAlpha";
 macro-member	metal2vulkan::metal::BlendFactor::BlendColor	BlendColor = 11, "MTLBlendFactorBlendColor";
 macro-member	metal2vulkan::metal::BlendFactor::BlendFactor	BlendFactor = "MTLBlendFactor"
-macro-member	metal2vulkan::metal::BlendFactor::BlendFactor	BlendFactor(i32) = "VkBlendFactor"
-macro-member	metal2vulkan::metal::BlendFactor::CONSTANT_ALPHA	CONSTANT_ALPHA = 12, "VK_BLEND_FACTOR_CONSTANT_ALPHA";
-macro-member	metal2vulkan::metal::BlendFactor::CONSTANT_COLOR	CONSTANT_COLOR = 10, "VK_BLEND_FACTOR_CONSTANT_COLOR";
-macro-member	metal2vulkan::metal::BlendFactor::DST_ALPHA	DST_ALPHA = 8, "VK_BLEND_FACTOR_DST_ALPHA";
-macro-member	metal2vulkan::metal::BlendFactor::DST_COLOR	DST_COLOR = 4, "VK_BLEND_FACTOR_DST_COLOR";
 macro-member	metal2vulkan::metal::BlendFactor::DestinationAlpha	DestinationAlpha = 8, "MTLBlendFactorDestinationAlpha";
 macro-member	metal2vulkan::metal::BlendFactor::DestinationColor	DestinationColor = 6, "MTLBlendFactorDestinationColor";
-macro-member	metal2vulkan::metal::BlendFactor::ONE	ONE = 1, "VK_BLEND_FACTOR_ONE";
-macro-member	metal2vulkan::metal::BlendFactor::ONE_MINUS_CONSTANT_ALPHA	ONE_MINUS_CONSTANT_ALPHA = 13, "VK_BLEND_FACTOR_ONE_MINUS_CONSTANT_ALPHA";
-macro-member	metal2vulkan::metal::BlendFactor::ONE_MINUS_CONSTANT_COLOR	ONE_MINUS_CONSTANT_COLOR = 11, "VK_BLEND_FACTOR_ONE_MINUS_CONSTANT_COLOR";
-macro-member	metal2vulkan::metal::BlendFactor::ONE_MINUS_DST_ALPHA	ONE_MINUS_DST_ALPHA = 9, "VK_BLEND_FACTOR_ONE_MINUS_DST_ALPHA";
-macro-member	metal2vulkan::metal::BlendFactor::ONE_MINUS_DST_COLOR	ONE_MINUS_DST_COLOR = 5, "VK_BLEND_FACTOR_ONE_MINUS_DST_COLOR";
-macro-member	metal2vulkan::metal::BlendFactor::ONE_MINUS_SRC1_ALPHA	ONE_MINUS_SRC1_ALPHA = 18, "VK_BLEND_FACTOR_ONE_MINUS_SRC1_ALPHA";
-macro-member	metal2vulkan::metal::BlendFactor::ONE_MINUS_SRC1_COLOR	ONE_MINUS_SRC1_COLOR = 16, "VK_BLEND_FACTOR_ONE_MINUS_SRC1_COLOR";
-macro-member	metal2vulkan::metal::BlendFactor::ONE_MINUS_SRC_ALPHA	ONE_MINUS_SRC_ALPHA = 7, "VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA";
-macro-member	metal2vulkan::metal::BlendFactor::ONE_MINUS_SRC_COLOR	ONE_MINUS_SRC_COLOR = 3, "VK_BLEND_FACTOR_ONE_MINUS_SRC_COLOR";
 macro-member	metal2vulkan::metal::BlendFactor::One	One = 1, "MTLBlendFactorOne";
 macro-member	metal2vulkan::metal::BlendFactor::OneMinusBlendAlpha	OneMinusBlendAlpha = 14, "MTLBlendFactorOneMinusBlendAlpha";
 macro-member	metal2vulkan::metal::BlendFactor::OneMinusBlendColor	OneMinusBlendColor = 12, "MTLBlendFactorOneMinusBlendColor";
@@ -4062,18 +4028,12 @@ macro-member	metal2vulkan::metal::BlendFactor::OneMinusSource1Alpha	OneMinusSour
 macro-member	metal2vulkan::metal::BlendFactor::OneMinusSource1Color	OneMinusSource1Color = 16, "MTLBlendFactorOneMinusSource1Color";
 macro-member	metal2vulkan::metal::BlendFactor::OneMinusSourceAlpha	OneMinusSourceAlpha = 5, "MTLBlendFactorOneMinusSourceAlpha";
 macro-member	metal2vulkan::metal::BlendFactor::OneMinusSourceColor	OneMinusSourceColor = 3, "MTLBlendFactorOneMinusSourceColor";
-macro-member	metal2vulkan::metal::BlendFactor::SRC1_ALPHA	SRC1_ALPHA = 17, "VK_BLEND_FACTOR_SRC1_ALPHA";
-macro-member	metal2vulkan::metal::BlendFactor::SRC1_COLOR	SRC1_COLOR = 15, "VK_BLEND_FACTOR_SRC1_COLOR";
-macro-member	metal2vulkan::metal::BlendFactor::SRC_ALPHA	SRC_ALPHA = 6, "VK_BLEND_FACTOR_SRC_ALPHA";
-macro-member	metal2vulkan::metal::BlendFactor::SRC_ALPHA_SATURATE	SRC_ALPHA_SATURATE = 14, "VK_BLEND_FACTOR_SRC_ALPHA_SATURATE";
-macro-member	metal2vulkan::metal::BlendFactor::SRC_COLOR	SRC_COLOR = 2, "VK_BLEND_FACTOR_SRC_COLOR";
 macro-member	metal2vulkan::metal::BlendFactor::Source1Alpha	Source1Alpha = 17, "MTLBlendFactorSource1Alpha";
 macro-member	metal2vulkan::metal::BlendFactor::Source1Color	Source1Color = 15, "MTLBlendFactorSource1Color";
 macro-member	metal2vulkan::metal::BlendFactor::SourceAlpha	SourceAlpha = 4, "MTLBlendFactorSourceAlpha";
 macro-member	metal2vulkan::metal::BlendFactor::SourceAlphaSaturated	SourceAlphaSaturated = 10, "MTLBlendFactorSourceAlphaSaturated";
 macro-member	metal2vulkan::metal::BlendFactor::SourceColor	SourceColor = 2, "MTLBlendFactorSourceColor";
 macro-member	metal2vulkan::metal::BlendFactor::Unspecialized	Unspecialized = 19, "MTLBlendFactorUnspecialized";
-macro-member	metal2vulkan::metal::BlendFactor::ZERO	ZERO = 0, "VK_BLEND_FACTOR_ZERO";
 macro-member	metal2vulkan::metal::BlendFactor::Zero	Zero = 0, "MTLBlendFactorZero";
 macro-member	metal2vulkan::metal::BlendFactor::aliases	aliases
 macro-member	metal2vulkan::metal::BlendOperation::Add	Add = 0, "MTLBlendOperationAdd";
@@ -4235,11 +4195,6 @@ macro-member	metal2vulkan::metal::FunctionType::Vertex	Vertex = 1, "MTLFunctionT
 macro-member	metal2vulkan::metal::FunctionType::Visible	Visible = 5, "MTLFunctionTypeVisible";
 macro-member	metal2vulkan::metal::FunctionType::aliases	aliases
 macro-member	metal2vulkan::metal::IndexType::IndexType	IndexType = "MTLIndexType"
-macro-member	metal2vulkan::metal::IndexType::IndexType	IndexType(i32) = "VkIndexType"
-macro-member	metal2vulkan::metal::IndexType::NONE_KHR	NONE_KHR = 1000165000, "VK_INDEX_TYPE_NONE_KHR";
-macro-member	metal2vulkan::metal::IndexType::UINT16	UINT16 = 0, "VK_INDEX_TYPE_UINT16";
-macro-member	metal2vulkan::metal::IndexType::UINT32	UINT32 = 1, "VK_INDEX_TYPE_UINT32";
-macro-member	metal2vulkan::metal::IndexType::UINT8	UINT8 = 1000265000, "VK_INDEX_TYPE_UINT8";
 macro-member	metal2vulkan::metal::IndexType::UInt16	UInt16 = 0, "MTLIndexTypeUInt16";
 macro-member	metal2vulkan::metal::IndexType::UInt32	UInt32 = 1, "MTLIndexTypeUInt32";
 macro-member	metal2vulkan::metal::IndexType::aliases	aliases
@@ -4599,19 +4554,13 @@ macro-member	metal2vulkan::metal::ResourceUsage::SAMPLE	SAMPLE = 0x4, "MTLResour
 macro-member	metal2vulkan::metal::ResourceUsage::WRITE	WRITE = 0x2, "MTLResourceUsageWrite";
 macro-member	metal2vulkan::metal::ResourceUsage::aliases	aliases
 macro-member	metal2vulkan::metal::ResourceUsage::dropped	dropped
-macro-member	metal2vulkan::metal::SamplerAddressMode::CLAMP_TO_BORDER	CLAMP_TO_BORDER = 3, "VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_BORDER";
-macro-member	metal2vulkan::metal::SamplerAddressMode::CLAMP_TO_EDGE	CLAMP_TO_EDGE = 2, "VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE";
 macro-member	metal2vulkan::metal::SamplerAddressMode::ClampToBorderColor	ClampToBorderColor = 5, "MTLSamplerAddressModeClampToBorderColor";
 macro-member	metal2vulkan::metal::SamplerAddressMode::ClampToEdge	ClampToEdge = 0, "MTLSamplerAddressModeClampToEdge";
 macro-member	metal2vulkan::metal::SamplerAddressMode::ClampToZero	ClampToZero = 4, "MTLSamplerAddressModeClampToZero";
-macro-member	metal2vulkan::metal::SamplerAddressMode::MIRRORED_REPEAT	MIRRORED_REPEAT = 1, "VK_SAMPLER_ADDRESS_MODE_MIRRORED_REPEAT";
-macro-member	metal2vulkan::metal::SamplerAddressMode::MIRROR_CLAMP_TO_EDGE	MIRROR_CLAMP_TO_EDGE = 4, "VK_SAMPLER_ADDRESS_MODE_MIRROR_CLAMP_TO_EDGE";
 macro-member	metal2vulkan::metal::SamplerAddressMode::MirrorClampToEdge	MirrorClampToEdge = 1, "MTLSamplerAddressModeMirrorClampToEdge";
 macro-member	metal2vulkan::metal::SamplerAddressMode::MirrorRepeat	MirrorRepeat = 3, "MTLSamplerAddressModeMirrorRepeat";
-macro-member	metal2vulkan::metal::SamplerAddressMode::REPEAT	REPEAT = 0, "VK_SAMPLER_ADDRESS_MODE_REPEAT";
 macro-member	metal2vulkan::metal::SamplerAddressMode::Repeat	Repeat = 2, "MTLSamplerAddressModeRepeat";
 macro-member	metal2vulkan::metal::SamplerAddressMode::SamplerAddressMode	SamplerAddressMode = "MTLSamplerAddressMode"
-macro-member	metal2vulkan::metal::SamplerAddressMode::SamplerAddressMode	SamplerAddressMode(i32) = "VkSamplerAddressMode"
 macro-member	metal2vulkan::metal::SamplerAddressMode::aliases	aliases
 macro-member	metal2vulkan::metal::SamplerBorderColor::OpaqueBlack	OpaqueBlack = 1, "MTLSamplerBorderColorOpaqueBlack";
 macro-member	metal2vulkan::metal::SamplerBorderColor::OpaqueWhite	OpaqueWhite = 2, "MTLSamplerBorderColorOpaqueWhite";
@@ -4628,14 +4577,9 @@ macro-member	metal2vulkan::metal::SamplerMipFilter::Nearest	Nearest = 1, "MTLSam
 macro-member	metal2vulkan::metal::SamplerMipFilter::NotMipmapped	NotMipmapped = 0, "MTLSamplerMipFilterNotMipmapped";
 macro-member	metal2vulkan::metal::SamplerMipFilter::SamplerMipFilter	SamplerMipFilter = "MTLSamplerMipFilter"
 macro-member	metal2vulkan::metal::SamplerMipFilter::aliases	aliases
-macro-member	metal2vulkan::metal::SamplerReductionMode::MAX	MAX = 2, "VK_SAMPLER_REDUCTION_MODE_MAX";
-macro-member	metal2vulkan::metal::SamplerReductionMode::MIN	MIN = 1, "VK_SAMPLER_REDUCTION_MODE_MIN";
 macro-member	metal2vulkan::metal::SamplerReductionMode::Maximum	Maximum = 2, "MTLSamplerReductionModeMaximum";
 macro-member	metal2vulkan::metal::SamplerReductionMode::Minimum	Minimum = 1, "MTLSamplerReductionModeMinimum";
 macro-member	metal2vulkan::metal::SamplerReductionMode::SamplerReductionMode	SamplerReductionMode = "MTLSamplerReductionMode"
-macro-member	metal2vulkan::metal::SamplerReductionMode::SamplerReductionMode	SamplerReductionMode(i32) = "VkSamplerReductionMode"
-macro-member	metal2vulkan::metal::SamplerReductionMode::WEIGHTED_AVERAGE	WEIGHTED_AVERAGE = 0, "VK_SAMPLER_REDUCTION_MODE_WEIGHTED_AVERAGE";
-macro-member	metal2vulkan::metal::SamplerReductionMode::WEIGHTED_AVERAGE_RANGECLAMP_QCOM	WEIGHTED_AVERAGE_RANGECLAMP_QCOM = 1000521000, "VK_SAMPLER_REDUCTION_MODE_WEIGHTED_AVERAGE_RANGECLAMP_QCOM";
 macro-member	metal2vulkan::metal::SamplerReductionMode::WeightedAverage	WeightedAverage = 0, "MTLSamplerReductionModeWeightedAverage";
 macro-member	metal2vulkan::metal::SamplerReductionMode::aliases	aliases
 macro-member	metal2vulkan::metal::StencilOperation::DecrementClamp	DecrementClamp = 4, "MTLStencilOperationDecrementClamp";
@@ -4867,6 +4811,27 @@ macro-member	metal2vulkan::vk::AccessFlags::TRANSFORM_FEEDBACK_WRITE_EXT	TRANSFO
 macro-member	metal2vulkan::vk::AccessFlags::UNIFORM_READ	UNIFORM_READ = 0x00000008, "VK_ACCESS_UNIFORM_READ_BIT";
 macro-member	metal2vulkan::vk::AccessFlags::VERTEX_ATTRIBUTE_READ	VERTEX_ATTRIBUTE_READ = 0x00000004, "VK_ACCESS_VERTEX_ATTRIBUTE_READ_BIT";
 macro-member	metal2vulkan::vk::AccessFlags::aliases	aliases
+macro-member	metal2vulkan::vk::BlendFactor::BlendFactor	BlendFactor(i32) = "VkBlendFactor"
+macro-member	metal2vulkan::vk::BlendFactor::CONSTANT_ALPHA	CONSTANT_ALPHA = 12, "VK_BLEND_FACTOR_CONSTANT_ALPHA";
+macro-member	metal2vulkan::vk::BlendFactor::CONSTANT_COLOR	CONSTANT_COLOR = 10, "VK_BLEND_FACTOR_CONSTANT_COLOR";
+macro-member	metal2vulkan::vk::BlendFactor::DST_ALPHA	DST_ALPHA = 8, "VK_BLEND_FACTOR_DST_ALPHA";
+macro-member	metal2vulkan::vk::BlendFactor::DST_COLOR	DST_COLOR = 4, "VK_BLEND_FACTOR_DST_COLOR";
+macro-member	metal2vulkan::vk::BlendFactor::ONE	ONE = 1, "VK_BLEND_FACTOR_ONE";
+macro-member	metal2vulkan::vk::BlendFactor::ONE_MINUS_CONSTANT_ALPHA	ONE_MINUS_CONSTANT_ALPHA = 13, "VK_BLEND_FACTOR_ONE_MINUS_CONSTANT_ALPHA";
+macro-member	metal2vulkan::vk::BlendFactor::ONE_MINUS_CONSTANT_COLOR	ONE_MINUS_CONSTANT_COLOR = 11, "VK_BLEND_FACTOR_ONE_MINUS_CONSTANT_COLOR";
+macro-member	metal2vulkan::vk::BlendFactor::ONE_MINUS_DST_ALPHA	ONE_MINUS_DST_ALPHA = 9, "VK_BLEND_FACTOR_ONE_MINUS_DST_ALPHA";
+macro-member	metal2vulkan::vk::BlendFactor::ONE_MINUS_DST_COLOR	ONE_MINUS_DST_COLOR = 5, "VK_BLEND_FACTOR_ONE_MINUS_DST_COLOR";
+macro-member	metal2vulkan::vk::BlendFactor::ONE_MINUS_SRC1_ALPHA	ONE_MINUS_SRC1_ALPHA = 18, "VK_BLEND_FACTOR_ONE_MINUS_SRC1_ALPHA";
+macro-member	metal2vulkan::vk::BlendFactor::ONE_MINUS_SRC1_COLOR	ONE_MINUS_SRC1_COLOR = 16, "VK_BLEND_FACTOR_ONE_MINUS_SRC1_COLOR";
+macro-member	metal2vulkan::vk::BlendFactor::ONE_MINUS_SRC_ALPHA	ONE_MINUS_SRC_ALPHA = 7, "VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA";
+macro-member	metal2vulkan::vk::BlendFactor::ONE_MINUS_SRC_COLOR	ONE_MINUS_SRC_COLOR = 3, "VK_BLEND_FACTOR_ONE_MINUS_SRC_COLOR";
+macro-member	metal2vulkan::vk::BlendFactor::SRC1_ALPHA	SRC1_ALPHA = 17, "VK_BLEND_FACTOR_SRC1_ALPHA";
+macro-member	metal2vulkan::vk::BlendFactor::SRC1_COLOR	SRC1_COLOR = 15, "VK_BLEND_FACTOR_SRC1_COLOR";
+macro-member	metal2vulkan::vk::BlendFactor::SRC_ALPHA	SRC_ALPHA = 6, "VK_BLEND_FACTOR_SRC_ALPHA";
+macro-member	metal2vulkan::vk::BlendFactor::SRC_ALPHA_SATURATE	SRC_ALPHA_SATURATE = 14, "VK_BLEND_FACTOR_SRC_ALPHA_SATURATE";
+macro-member	metal2vulkan::vk::BlendFactor::SRC_COLOR	SRC_COLOR = 2, "VK_BLEND_FACTOR_SRC_COLOR";
+macro-member	metal2vulkan::vk::BlendFactor::ZERO	ZERO = 0, "VK_BLEND_FACTOR_ZERO";
+macro-member	metal2vulkan::vk::BlendFactor::aliases	aliases
 macro-member	metal2vulkan::vk::BlendOp::ADD	ADD = 0, "VK_BLEND_OP_ADD";
 macro-member	metal2vulkan::vk::BlendOp::BLUE_EXT	BLUE_EXT = 1000148045, "VK_BLEND_OP_BLUE_EXT";
 macro-member	metal2vulkan::vk::BlendOp::BlendOp	BlendOp(i32) = "VkBlendOp"
@@ -5642,6 +5607,12 @@ macro-member	metal2vulkan::vk::ImageViewType::TYPE_2D	TYPE_2D = 1, "VK_IMAGE_VIE
 macro-member	metal2vulkan::vk::ImageViewType::TYPE_2D_ARRAY	TYPE_2D_ARRAY = 5, "VK_IMAGE_VIEW_TYPE_2D_ARRAY";
 macro-member	metal2vulkan::vk::ImageViewType::TYPE_3D	TYPE_3D = 2, "VK_IMAGE_VIEW_TYPE_3D";
 macro-member	metal2vulkan::vk::ImageViewType::aliases	aliases
+macro-member	metal2vulkan::vk::IndexType::IndexType	IndexType(i32) = "VkIndexType"
+macro-member	metal2vulkan::vk::IndexType::NONE_KHR	NONE_KHR = 1000165000, "VK_INDEX_TYPE_NONE_KHR";
+macro-member	metal2vulkan::vk::IndexType::UINT16	UINT16 = 0, "VK_INDEX_TYPE_UINT16";
+macro-member	metal2vulkan::vk::IndexType::UINT32	UINT32 = 1, "VK_INDEX_TYPE_UINT32";
+macro-member	metal2vulkan::vk::IndexType::UINT8	UINT8 = 1000265000, "VK_INDEX_TYPE_UINT8";
+macro-member	metal2vulkan::vk::IndexType::aliases	aliases
 macro-member	metal2vulkan::vk::LogicOp::AND	AND = 1, "VK_LOGIC_OP_AND";
 macro-member	metal2vulkan::vk::LogicOp::AND_INVERTED	AND_INVERTED = 4, "VK_LOGIC_OP_AND_INVERTED";
 macro-member	metal2vulkan::vk::LogicOp::AND_REVERSE	AND_REVERSE = 2, "VK_LOGIC_OP_AND_REVERSE";
@@ -5785,10 +5756,23 @@ macro-member	metal2vulkan::vk::SampleCountFlags::COUNT_64	COUNT_64 = 0x00000040,
 macro-member	metal2vulkan::vk::SampleCountFlags::COUNT_8	COUNT_8 = 0x00000008, "VK_SAMPLE_COUNT_8_BIT";
 macro-member	metal2vulkan::vk::SampleCountFlags::SampleCountFlags	SampleCountFlags(u32) = "VkSampleCountFlags"
 macro-member	metal2vulkan::vk::SampleCountFlags::aliases	aliases
+macro-member	metal2vulkan::vk::SamplerAddressMode::CLAMP_TO_BORDER	CLAMP_TO_BORDER = 3, "VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_BORDER";
+macro-member	metal2vulkan::vk::SamplerAddressMode::CLAMP_TO_EDGE	CLAMP_TO_EDGE = 2, "VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE";
+macro-member	metal2vulkan::vk::SamplerAddressMode::MIRRORED_REPEAT	MIRRORED_REPEAT = 1, "VK_SAMPLER_ADDRESS_MODE_MIRRORED_REPEAT";
+macro-member	metal2vulkan::vk::SamplerAddressMode::MIRROR_CLAMP_TO_EDGE	MIRROR_CLAMP_TO_EDGE = 4, "VK_SAMPLER_ADDRESS_MODE_MIRROR_CLAMP_TO_EDGE";
+macro-member	metal2vulkan::vk::SamplerAddressMode::REPEAT	REPEAT = 0, "VK_SAMPLER_ADDRESS_MODE_REPEAT";
+macro-member	metal2vulkan::vk::SamplerAddressMode::SamplerAddressMode	SamplerAddressMode(i32) = "VkSamplerAddressMode"
+macro-member	metal2vulkan::vk::SamplerAddressMode::aliases	aliases
 macro-member	metal2vulkan::vk::SamplerMipmapMode::LINEAR	LINEAR = 1, "VK_SAMPLER_MIPMAP_MODE_LINEAR";
 macro-member	metal2vulkan::vk::SamplerMipmapMode::NEAREST	NEAREST = 0, "VK_SAMPLER_MIPMAP_MODE_NEAREST";
 macro-member	metal2vulkan::vk::SamplerMipmapMode::SamplerMipmapMode	SamplerMipmapMode(i32) = "VkSamplerMipmapMode"
 macro-member	metal2vulkan::vk::SamplerMipmapMode::aliases	aliases
+macro-member	metal2vulkan::vk::SamplerReductionMode::MAX	MAX = 2, "VK_SAMPLER_REDUCTION_MODE_MAX";
+macro-member	metal2vulkan::vk::SamplerReductionMode::MIN	MIN = 1, "VK_SAMPLER_REDUCTION_MODE_MIN";
+macro-member	metal2vulkan::vk::SamplerReductionMode::SamplerReductionMode	SamplerReductionMode(i32) = "VkSamplerReductionMode"
+macro-member	metal2vulkan::vk::SamplerReductionMode::WEIGHTED_AVERAGE	WEIGHTED_AVERAGE = 0, "VK_SAMPLER_REDUCTION_MODE_WEIGHTED_AVERAGE";
+macro-member	metal2vulkan::vk::SamplerReductionMode::WEIGHTED_AVERAGE_RANGECLAMP_QCOM	WEIGHTED_AVERAGE_RANGECLAMP_QCOM = 1000521000, "VK_SAMPLER_REDUCTION_MODE_WEIGHTED_AVERAGE_RANGECLAMP_QCOM";
+macro-member	metal2vulkan::vk::SamplerReductionMode::aliases	aliases
 macro-member	metal2vulkan::vk::ShaderFloatControlsIndependence::ALL	ALL = 1, "VK_SHADER_FLOAT_CONTROLS_INDEPENDENCE_ALL";
 macro-member	metal2vulkan::vk::ShaderFloatControlsIndependence::INDEPENDENCE_32_BIT_ONLY	INDEPENDENCE_32_BIT_ONLY = 0, "VK_SHADER_FLOAT_CONTROLS_INDEPENDENCE_32_BIT_ONLY";
 macro-member	metal2vulkan::vk::ShaderFloatControlsIndependence::NONE	NONE = 2, "VK_SHADER_FLOAT_CONTROLS_INDEPENDENCE_NONE";
@@ -5859,16 +5843,9 @@ macro-member	metal2vulkan::vk::VertexInputRate::INSTANCE	INSTANCE = 1, "VK_VERTE
 macro-member	metal2vulkan::vk::VertexInputRate::VERTEX	VERTEX = 0, "VK_VERTEX_INPUT_RATE_VERTEX";
 macro-member	metal2vulkan::vk::VertexInputRate::VertexInputRate	VertexInputRate(i32) = "VkVertexInputRate"
 macro-member	metal2vulkan::vk::VertexInputRate::aliases	aliases
-macro-template	metal2vulkan-air::exposures!	($($exposure:expr => [$($feature:ident),* $(,)?];)*) => { impl VkFeature { pub const ALL: &'static [VkFeature] = &[$($(VkFeature::$feature),*),*]; pub fn exposure(self) -> Exposure { match self { $($(VkFeature::$feature)|* => $exposure,)* } } } };
 macro-template	metal2vulkan-air::flag_set!	( $(#[$doc:meta])* $name:ident { $($(#[$fdoc:meta])* $flag:ident = $bit:expr),* $(,)? } $(#[$all:meta])* ALL ) => { $(#[$doc])* #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)] pub struct $name(u8); impl $name { pub const NONE: $name = $name(0); $($(#[$fdoc])* pub const $flag: $name = $name($bit);)* $(#[$all])* pub const ALL: &'static [($name, &'static str)] = &[$(($name::$flag, stringify!($flag))),*]; pub const fn union(self, other: $name) -> $name { $name(self.0 | other.0) } pub const fn contains(self, other: $name) -> bool { self.0 & other.0 == other.0 } #[cfg(test)] pub const fn bits(self) -> u8 { self.0 } } };
-macro-template	metal2vulkan-air::id_type!	($(#[$doc:meta])* $name:ident) => { $(#[$doc])* #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] pub struct $name(pub u32); impl $name { pub const fn new(index: u32) -> $name { $name(index) } pub const fn index(self) -> usize { self.0 as usize } } };
 macro-template	metal2vulkan-air::ir_id!	($(#[$doc:meta])* $name:ident, $prefix:literal) => { $(#[$doc])* #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)] pub struct $name(u32); impl $name { pub const fn new(index: u32) -> $name { $name(index) } pub const fn raw(self) -> u32 { self.0 } } impl Idx for $name { fn from_index(index: usize) -> Option<$name> { u32::try_from(index).ok().map($name::new) } fn index(self) -> usize { self.raw() as usize } } impl fmt::Debug for $name { fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result { write!(f, concat!($prefix, "{}"), self.0) } } };
-macro-template	metal2vulkan-air::metal_enum!	( $(#[$meta:meta])* $name:ident = $metal:literal { $($(#[$vmeta:meta])* $variant:ident = $value:literal, $mname:literal;)* } aliases { $($alias:literal => $target:ident;)* } ) => { $(#[$meta])* #[repr(u32)] #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] pub enum $name { $( #[doc = concat!("`", $mname, "`.")] $(#[$vmeta])* $variant = $value, )* } impl $name { pub const METAL_NAME: &'static str = $metal; pub const ALL: &'static [$name] = &[$($name::$variant),*]; const ALIASES: &'static [(&'static str, $name)] = &[$(($alias, $name::$target)),*]; pub const fn as_raw(self) -> u32 { self as u32 } pub const fn name(self) -> &'static str { match self { $($name::$variant => $mname,)* } } pub fn from_name(name: &str) -> Option<$name> { Self::ALL .iter() .copied() .find(|v| v.name() == name) .or_else(|| Self::ALIASES.iter().find(|(n, _)| *n == name).map(|(_, v)| *v)) } } impl From<$name> for u32 { fn from(value: $name) -> u32 { value.as_raw() } } impl TryFrom<u32> for $name { type Error = $crate::error::Error; fn try_from(value: u32) -> Result<$name, $crate::error::Error> { match value { $($value => Ok($name::$variant),)* _ => Err($crate::metal::unknown($metal, value)), } } } };
 macro-template	metal2vulkan-air::metal_enum!	( $(#[$meta:meta])* $name:ident = $metal:literal { $($variant:ident = $value:literal, $mname:literal;)* } aliases { $($alias:literal => $target:ident;)* } ) => { $(#[$meta])* #[repr(u32)] #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] pub enum $name { $( #[doc = concat!("`", $mname, "`.")] $variant = $value, )* } impl $name { pub const METAL_NAME: &'static str = $metal; pub const ALL: &'static [$name] = &[$($name::$variant),*]; const ALIASES: &'static [(&'static str, $name)] = &[$(($alias, $name::$target)),*]; pub const fn as_raw(self) -> u32 { self as u32 } pub const fn name(self) -> &'static str { match self { $($name::$variant => $mname,)* } } pub fn from_name(name: &str) -> Option<$name> { Self::ALL .iter() .copied() .find(|v| v.name() == name) .or_else(|| Self::ALIASES.iter().find(|(n, _)| *n == name).map(|(_, v)| *v)) } } impl From<$name> for u32 { fn from(value: $name) -> u32 { value.as_raw() } } impl TryFrom<u32> for $name { type Error = $crate::error::Error; fn try_from(value: u32) -> Result<$name, $crate::error::Error> { match value { $($value => Ok($name::$variant),)* _ => Err($crate::error::Error::InvalidRequest( $crate::error::RequestError::UnknownEnumValue { ty: $metal, value }, )), } } } };
-macro-template	metal2vulkan-air::metal_flags!	( $(#[$meta:meta])* $name:ident = $metal:literal { $($konst:ident = $value:literal, $mname:literal;)* } aliases { $($alias:literal => $target:ident;)* } dropped { $($dropped:literal;)* } ) => { $(#[$meta])* #[repr(transparent)] #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Default)] #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[cfg_attr(feature = "serde", serde(try_from = "u32", into = "u32"))] pub struct $name(u32); impl $name { $( #[doc = concat!("`", $mname, "`.")] pub const $konst: $name = $name($value); )* pub const METAL_NAME: &'static str = $metal; pub const KNOWN: &'static [($name, &'static str)] = &[$(($name::$konst, $mname)),*]; const ALIASES: &'static [(&'static str, $name)] = &[$(($alias, $name::$target)),*]; pub const ALL_KNOWN: $name = $name(0 $(| $value)*); pub const DROPPED: u32 = 0 $(| $dropped)*; pub const fn empty() -> $name { $name(0) } pub const fn as_raw(self) -> u32 { self.0 } pub const fn is_empty(self) -> bool { self.0 == 0 } pub const fn without_dropped(self) -> $name { $name(self.0 & !Self::DROPPED) } pub const fn contains(self, other: $name) -> bool { self.0 & other.0 == other.0 } pub const fn intersects(self, other: $name) -> bool { self.0 & other.0 != 0 } pub const fn union(self, other: $name) -> $name { $name(self.0 | other.0) } pub const fn intersection(self, other: $name) -> $name { $name(self.0 & other.0) } pub const fn difference(self, other: $name) -> $name { $name(self.0 & !other.0) } pub fn from_name(name: &str) -> Option<$name> { Self::KNOWN .iter() .find(|(_, n)| *n == name) .map(|(v, _)| *v) .or_else(|| Self::ALIASES.iter().find(|(n, _)| *n == name).map(|(_, v)| *v)) } } impl From<$name> for u32 { fn from(value: $name) -> u32 { value.as_raw() } } impl TryFrom<u32> for $name { type Error = $crate::error::Error; fn try_from(value: u32) -> Result<$name, $crate::error::Error> { if value & !($name::ALL_KNOWN.0 | $name::DROPPED) == 0 { Ok($name(value)) } else { Err($crate::metal::unknown($metal, value)) } } } impl ::std::ops::BitOr for $name { type Output = $name; fn bitor(self, rhs: $name) -> $name { self.union(rhs) } } impl ::std::ops::BitOrAssign for $name { fn bitor_assign(&mut self, rhs: $name) { *self = self.union(rhs); } } impl ::std::ops::BitAnd for $name { type Output = $name; fn bitand(self, rhs: $name) -> $name { self.intersection(rhs) } } impl ::std::ops::BitAndAssign for $name { fn bitand_assign(&mut self, rhs: $name) { *self = self.intersection(rhs); } } impl ::std::fmt::Debug for $name { fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result { if let Some((_, name)) = Self::KNOWN.iter().find(|(v, _)| v == self) { return f.write_str(name); } let mut rest = self.0; let mut first = true; for (v, n) in Self::KNOWN { if v.0.count_ones() == 1 && rest & v.0 != 0 { if !first { f.write_str(" | ")?; } f.write_str(n)?; rest &= !v.0; first = false; } } if rest != 0 || first { if !first { f.write_str(" | ")?; } write!(f, "{:#x}", rest)?; } Ok(()) } } };
-macro-template	metal2vulkan-air::vk_bit!	( $(#[$meta:meta])* $name:ident($raw:ty) = $vk:literal in $flags:ident { $($konst:ident = $value:literal, $vkname:literal;)* } aliases { $($alias:literal => $target:ident;)* } ) => { $(#[$meta])* #[repr(transparent)] #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)] #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[cfg_attr(feature = "serde", serde(try_from = "u32", into = "u32"))] pub struct $name($raw); impl $name { $( #[doc = concat!("`", $vkname, "`.")] pub const $konst: $name = $name($value); )* pub const VK_NAME: &'static str = $vk; pub const KNOWN: &'static [$name] = &[$($name::$konst),*]; const NAMES: &'static [($name, &'static str)] = &[$(($name::$konst, $vkname)),*]; const ALIASES: &'static [(&'static str, $name)] = &[$(($alias, $name::$target)),*]; pub const fn from_raw(raw: $raw) -> Option<$name> { let mut i = 0; while i < Self::KNOWN.len() { if Self::KNOWN[i].0 == raw { return Some(Self::KNOWN[i]); } i += 1; } None } pub const fn from_flags(flags: $flags) -> Option<$name> { Self::from_raw(flags.as_raw()) } pub const fn as_raw(self) -> $raw { self.0 } pub const fn flags(self) -> $flags { $flags::from_raw(self.0) } pub fn name(self) -> &'static str { Self::NAMES .iter() .find(|(v, _)| *v == self) .map(|(_, n)| *n) .expect("a single-bit value is always a named bit") } pub fn from_name(name: &str) -> Option<$name> { Self::NAMES .iter() .find(|(_, n)| *n == name) .map(|(v, _)| *v) .or_else(|| Self::ALIASES.iter().find(|(n, _)| *n == name).map(|(_, v)| *v)) } } impl ::std::convert::TryFrom<$raw> for $name { type Error = $raw; fn try_from(raw: $raw) -> Result<$name, $raw> { $name::from_raw(raw).ok_or(raw) } } impl From<$name> for $raw { fn from(bit: $name) -> $raw { bit.0 } } impl From<$name> for $flags { fn from(bit: $name) -> $flags { bit.flags() } } impl ::std::fmt::Debug for $name { fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result { f.write_str(self.name()) } } };
-macro-template	metal2vulkan-air::vk_enum!	( $(#[$meta:meta])* $name:ident($raw:ty) = $vk:literal { $($konst:ident = $value:literal, $vkname:literal;)* } aliases { $($alias:literal => $target:ident;)* } ) => { $(#[$meta])* #[repr(transparent)] #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)] #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[cfg_attr(feature = "serde", serde(transparent))] pub struct $name($raw); impl $name { $( #[doc = concat!("`", $vkname, "`.")] pub const $konst: $name = $name($value); )* pub const VK_NAME: &'static str = $vk; pub const KNOWN: &'static [$name] = &[$($name::$konst),*]; const NAMES: &'static [($name, &'static str)] = &[$(($name::$konst, $vkname)),*]; const ALIASES: &'static [(&'static str, $name)] = &[$(($alias, $name::$target)),*]; pub const fn from_raw(raw: $raw) -> $name { $name(raw) } pub const fn as_raw(self) -> $raw { self.0 } pub fn name(self) -> Option<&'static str> { Self::NAMES.iter().find(|(v, _)| *v == self).map(|(_, n)| *n) } pub fn is_known(self) -> bool { self.name().is_some() } pub fn from_name(name: &str) -> Option<$name> { Self::NAMES .iter() .find(|(_, n)| *n == name) .map(|(v, _)| *v) .or_else(|| Self::ALIASES.iter().find(|(n, _)| *n == name).map(|(_, v)| *v)) } } impl ::std::fmt::Debug for $name { fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result { match self.name() { Some(name) => f.write_str(name), None => write!(f, "{}({})", $vk, self.0), } } } };
-macro-template	metal2vulkan-air::vk_flags!	( $(#[$meta:meta])* $name:ident($raw:ty) = $vk:literal { $($konst:ident = $value:literal, $vkname:literal;)* } aliases { $($alias:literal => $target:ident;)* } ) => { $(#[$meta])* #[repr(transparent)] #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Default)] #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[cfg_attr(feature = "serde", serde(transparent))] pub struct $name($raw); impl $name { $( #[doc = concat!("`", $vkname, "`.")] pub const $konst: $name = $name($value); )* pub const VK_NAME: &'static str = $vk; pub const KNOWN: &'static [($name, &'static str)] = &[$(($name::$konst, $vkname)),*]; const ALIASES: &'static [(&'static str, $name)] = &[$(($alias, $name::$target)),*]; pub const fn empty() -> $name { $name(0) } pub const fn from_raw(raw: $raw) -> $name { $name(raw) } pub const fn as_raw(self) -> $raw { self.0 } pub const fn is_empty(self) -> bool { self.0 == 0 } pub const fn contains(self, other: $name) -> bool { self.0 & other.0 == other.0 } pub const fn intersects(self, other: $name) -> bool { self.0 & other.0 != 0 } pub const fn union(self, other: $name) -> $name { $name(self.0 | other.0) } pub const fn intersection(self, other: $name) -> $name { $name(self.0 & other.0) } pub const fn difference(self, other: $name) -> $name { $name(self.0 & !other.0) } pub const fn known_bits() -> $name { let mut bits: $raw = 0; let mut i = 0; while i < Self::KNOWN.len() { let v = Self::KNOWN[i].0 .0; if v.count_ones() == 1 { bits |= v; } i += 1; } $name(bits) } pub fn name(self) -> Option<&'static str> { Self::KNOWN.iter().find(|(v, _)| *v == self).map(|(_, n)| *n) } pub fn from_name(name: &str) -> Option<$name> { Self::KNOWN .iter() .find(|(_, n)| *n == name) .map(|(v, _)| *v) .or_else(|| Self::ALIASES.iter().find(|(n, _)| *n == name).map(|(_, v)| *v)) } } impl ::std::ops::BitOr for $name { type Output = $name; fn bitor(self, rhs: $name) -> $name { self.union(rhs) } } impl ::std::ops::BitOrAssign for $name { fn bitor_assign(&mut self, rhs: $name) { *self = self.union(rhs); } } impl ::std::ops::BitAnd for $name { type Output = $name; fn bitand(self, rhs: $name) -> $name { self.intersection(rhs) } } impl ::std::ops::BitAndAssign for $name { fn bitand_assign(&mut self, rhs: $name) { *self = self.intersection(rhs); } } impl ::std::fmt::Debug for $name { fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result { if let Some(name) = self.name() { return f.write_str(name); } let mut rest = self.0; let mut first = true; for (v, n) in Self::KNOWN { if v.0.count_ones() == 1 && rest & v.0 != 0 { if !first { f.write_str(" | ")?; } f.write_str(n)?; rest &= !v.0; first = false; } } if rest != 0 || first { if !first { f.write_str(" | ")?; } write!(f, "{:#x}", rest)?; } Ok(()) } } };
 macro-template	metal2vulkan-runtime::exposures!	($($exposure:expr => [$($feature:ident),* $(,)?];)*) => { impl VkFeature { pub const ALL: &'static [VkFeature] = &[$($(VkFeature::$feature),*),*]; pub fn exposure(self) -> Exposure { match self { $($(VkFeature::$feature)|* => $exposure,)* } } } };
 macro-template	metal2vulkan-runtime::flag_set!	( $(#[$doc:meta])* $name:ident { $($(#[$fdoc:meta])* $flag:ident = $bit:expr),* $(,)? } $(#[$all:meta])* ALL ) => { $(#[$doc])* #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)] pub struct $name(u8); impl $name { pub const NONE: $name = $name(0); $($(#[$fdoc])* pub const $flag: $name = $name($bit);)* $(#[$all])* pub const ALL: &'static [($name, &'static str)] = &[$(($name::$flag, stringify!($flag))),*]; pub const fn union(self, other: $name) -> $name { $name(self.0 | other.0) } pub const fn contains(self, other: $name) -> bool { self.0 & other.0 == other.0 } #[cfg(test)] pub const fn bits(self) -> u8 { self.0 } } };
 macro-template	metal2vulkan-runtime::id_type!	($(#[$doc:meta])* $name:ident) => { $(#[$doc])* #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] pub struct $name(pub u32); impl $name { pub const fn new(index: u32) -> $name { $name(index) } pub const fn index(self) -> usize { self.0 as usize } } };
@@ -6189,6 +6166,18 @@ method	metal2vulkan-air::ir::InstKind::successors	pub fn successors(&self) -> im
 method	metal2vulkan-air::ir::IntPredicate::mnemonic	pub fn mnemonic(self) -> &'static str
 method	metal2vulkan-air::ir::Linkage::keyword	pub fn keyword(self) -> &'static str
 method	metal2vulkan-air::ir::MemoryEffects::uniform	pub const fn uniform(m: ModRef) -> MemoryEffects
+method	metal2vulkan-air::ir::Module::consts	pub fn consts(&self) -> &ConstTable
+method	metal2vulkan-air::ir::Module::data_layout	pub fn data_layout(&self) -> &DataLayout
+method	metal2vulkan-air::ir::Module::func	pub fn func(&self, id: FuncId) -> Option<&Function>
+method	metal2vulkan-air::ir::Module::global	pub fn global(&self, id: GlobalId) -> Option<&Global>
+method	metal2vulkan-air::ir::Module::into_parts	pub fn into_parts(self) -> ModuleParts
+method	metal2vulkan-air::ir::Module::md	pub fn md(&self, id: super::MdId) -> Option<&Md>
+method	metal2vulkan-air::ir::Module::named_md	pub fn named_md(&self) -> &[NamedMd]
+method	metal2vulkan-air::ir::Module::new	pub fn new(parts: ModuleParts, meter: &mut Meter) -> Result<Module, Error>
+method	metal2vulkan-air::ir::Module::parts	pub fn parts(&self) -> &ModuleParts
+method	metal2vulkan-air::ir::Module::symbols	pub fn symbols(&self) -> &Symbols
+method	metal2vulkan-air::ir::Module::types	pub fn types(&self) -> &TypeTable
+method	metal2vulkan-air::ir::Module::value_ty	pub fn value_ty(&self, func: FuncId, v: Value) -> Option<TypeId>
 method	metal2vulkan-air::ir::Ordering::mnemonic	pub fn mnemonic(self) -> &'static str
 method	metal2vulkan-air::ir::ParamAttrs::heap_bytes	pub fn heap_bytes(&self) -> usize
 method	metal2vulkan-air::ir::ParamAttrs::syms	pub fn syms(&self) -> impl Iterator<Item = Sym> + '_
@@ -6238,10 +6227,10 @@ method	metal2vulkan-air::ir::ValueIndex::len	pub fn len(&self) -> usize
 method	metal2vulkan-air::ir::ValueIndex::new	pub fn new(args: usize, insts: usize, consts: usize) -> Option<ValueIndex>
 method	metal2vulkan-air::ir::ValueIndex::value	pub fn value(&self, id: ValueId) -> Option<Value>
 method	metal2vulkan-air::ir::Visibility::keyword	pub fn keyword(self) -> &'static str
-method	metal2vulkan-air::metal::DataType::bits	pub const fn bits(self) -> u32
-method	metal2vulkan-air::metal::DataType::from_raw	pub fn from_raw(raw: u64) -> Option<DataType>
-method	metal2vulkan-air::metal::DataType::from_token	pub fn from_token(token: &str) -> Option<DataType>
-method	metal2vulkan-air::metal::DataType::is_integer	pub const fn is_integer(self) -> bool
+method	metal2vulkan-air::tensor_ops::DataType::bits	pub const fn bits(self) -> u32
+method	metal2vulkan-air::tensor_ops::DataType::from_raw	pub fn from_raw(raw: u64) -> Option<DataType>
+method	metal2vulkan-air::tensor_ops::DataType::from_token	pub fn from_token(token: &str) -> Option<DataType>
+method	metal2vulkan-air::tensor_ops::DataType::is_integer	pub const fn is_integer(self) -> bool
 method	metal2vulkan-air::tensor_ops::Descriptor::from_fields	pub fn from_fields(fields: [u64; 7]) -> Option<Descriptor>
 method	metal2vulkan-air::tensor_ops::DescriptorType::from_raw	pub fn from_raw(raw: u64) -> Option<DescriptorType>
 method	metal2vulkan-air::tensor_ops::MatMul2dFn::arity	pub fn arity(&self) -> Option<usize>
@@ -6415,6 +6404,7 @@ method	metal2vulkan-runtime::Device::minimum_texture_buffer_alignment	pub fn min
 method	metal2vulkan-runtime::Device::new	pub fn new(physical: &PhysicalDevice, options: DeviceOptions) -> Result<Device, Error>
 method	metal2vulkan-runtime::Device::new_buffer	pub fn new_buffer(&self, block: BlockId, offset: u64, length: u64, zero_from: Option<u64>) -> Result<Buffer, Error>
 method	metal2vulkan-runtime::Device::new_command_queue	pub fn new_command_queue(&self, max_command_buffer_count: u32) -> Result<CommandQueue, Error>
+method	metal2vulkan-runtime::Device::new_compute_pipeline_state	pub fn new_compute_pipeline_state(&self, descriptor: &ComputePipelineDescriptor, sampler_ids: impl FnOnce(&[NumberedSampler]) -> Result<Vec<u32>, Error>) -> Result<ComputePipelineState, Error>
 method	metal2vulkan-runtime::Device::new_depth_stencil_state	pub fn new_depth_stencil_state(&self, descriptor: &DepthStencilDescriptor) -> DepthStencilState
 method	metal2vulkan-runtime::Device::new_drawable_texture	pub unsafe fn new_drawable_texture(&self, descriptor: &TextureDescriptor, index: Option<u32>, image: vk::Image, swapchain: &vk::SwapchainCreateInfoKHR<'_>) -> Result<Texture, Error>
 method	metal2vulkan-runtime::Device::new_event	pub fn new_event(&self) -> Result<Event, Error>
@@ -6427,6 +6417,8 @@ method	metal2vulkan-runtime::Device::new_heap_texture_for_views	pub fn new_heap_
 method	metal2vulkan-runtime::Device::new_indirect_command_buffer	pub fn new_indirect_command_buffer(&self, descriptor: &IndirectCommandBufferDescriptor, max_command_count: u32) -> Result<IndirectCommandBuffer, Error>
 method	metal2vulkan-runtime::Device::new_indirect_command_buffer_in	pub fn new_indirect_command_buffer_in(&self, descriptor: &IndirectCommandBufferDescriptor, max_command_count: u32, block: BlockId, offset: u64) -> Result<IndirectCommandBuffer, Error>
 method	metal2vulkan-runtime::Device::new_managed_buffer	pub fn new_managed_buffer(&self, bytes: (BlockId, u64), copy: Option<(BlockId, u64)>, length: u64, copied: u64) -> Result<Buffer, Error>
+method	metal2vulkan-runtime::Device::new_mesh_render_pipeline_state	pub fn new_mesh_render_pipeline_state(&self, descriptor: &MeshPipelineDescriptor, sampler_ids: impl FnOnce(&[NumberedSampler]) -> Result<Vec<u32>, Error>) -> Result<RenderPipelineState, Error>
+method	metal2vulkan-runtime::Device::new_render_pipeline_state	pub fn new_render_pipeline_state(&self, descriptor: &RenderPipelineDescriptor, sampler_ids: impl FnOnce(&[NumberedSampler]) -> Result<Vec<u32>, Error>) -> Result<RenderPipelineState, Error>
 method	metal2vulkan-runtime::Device::new_sampler_state	pub fn new_sampler_state(&self, descriptor: &SamplerDescriptor, index: u32) -> Result<SamplerState, Error>
 method	metal2vulkan-runtime::Device::new_shared_event	pub fn new_shared_event(&self) -> Result<SharedEvent, Error>
 method	metal2vulkan-runtime::Device::new_texture	pub fn new_texture(&self, descriptor: &TextureDescriptor, index: Option<u32>) -> Result<Texture, Error>
@@ -6891,10 +6883,6 @@ method	metal2vulkan::library::Library::is_empty	pub fn is_empty(&self) -> bool
 method	metal2vulkan::library::Library::len	pub fn len(&self) -> u32
 method	metal2vulkan::library::Library::library_type	pub fn library_type(&self) -> LibraryType
 method	metal2vulkan::library::Library::parse	pub fn parse(bytes: &[u8]) -> Result<Library, Error>
-method	metal2vulkan::metal::DataType::bits	pub const fn bits(self) -> u32
-method	metal2vulkan::metal::DataType::from_raw	pub fn from_raw(raw: u64) -> Option<DataType>
-method	metal2vulkan::metal::DataType::from_token	pub fn from_token(token: &str) -> Option<DataType>
-method	metal2vulkan::metal::DataType::is_integer	pub const fn is_integer(self) -> bool
 method	metal2vulkan::metal::TextureSwizzleChannels::compose	pub fn compose(self, format: crate::vk::ComponentMapping) -> crate::vk::ComponentMapping
 method	metal2vulkan::metal::TextureSwizzleChannels::is_default	pub fn is_default(self) -> bool
 method	metal2vulkan::metal::TextureSwizzleChannels::new	pub fn new(red: TextureSwizzle, green: TextureSwizzle, blue: TextureSwizzle, alpha: TextureSwizzle) -> TextureSwizzleChannels
@@ -7098,6 +7086,10 @@ method	metal2vulkan::reflection::BufferBinding::buffer_data_type	pub fn buffer_d
 method	metal2vulkan::reflection::BufferBinding::buffer_pointer_type	pub fn buffer_pointer_type(&self) -> Option<&PointerType>
 method	metal2vulkan::reflection::BufferBinding::buffer_struct_type	pub fn buffer_struct_type(&self) -> Option<&StructType>
 method	metal2vulkan::reflection::ComputePipelineReflection::bindings	pub fn bindings(&self) -> &[Binding]
+method	metal2vulkan::reflection::FunctionConstant::data_type	pub fn data_type(&self) -> DataType
+method	metal2vulkan::reflection::FunctionConstant::index	pub fn index(&self) -> u32
+method	metal2vulkan::reflection::FunctionConstant::is_required	pub fn is_required(&self) -> bool
+method	metal2vulkan::reflection::FunctionConstant::name	pub fn name(&self) -> &str
 method	metal2vulkan::reflection::FunctionProperties::function_type	pub fn function_type(&self) -> FunctionType
 method	metal2vulkan::reflection::FunctionProperties::patch_control_point_count	pub fn patch_control_point_count(&self) -> Option<u32>
 method	metal2vulkan::reflection::FunctionProperties::patch_type	pub fn patch_type(&self) -> PatchType
@@ -7105,6 +7097,8 @@ method	metal2vulkan::reflection::FunctionProperties::stage_input_attributes	pub 
 method	metal2vulkan::reflection::FunctionProperties::vertex_attributes	pub fn vertex_attributes(&self) -> Option<&[Attribute]>
 method	metal2vulkan::reflection::FunctionReflection::bindings	pub fn bindings(&self) -> &[Binding]
 method	metal2vulkan::reflection::FunctionReflection::user_annotation	pub fn user_annotation(&self) -> Option<&str>
+method	metal2vulkan::reflection::LinkedUseAnswers::from_bytes_for_key	pub fn from_bytes_for_key(bytes: &[u8], key: &PipelineKey, device: &Device) -> Result<crate::reflection::LinkedUseAnswers, ArtifactError>
+method	metal2vulkan::reflection::LinkedUseAnswers::to_bytes	pub fn to_bytes(&self, key: &PipelineKey, device: &Device) -> Vec<u8>
 method	metal2vulkan::reflection::ObjectPayloadBinding::object_payload_alignment	pub fn object_payload_alignment(&self) -> u64
 method	metal2vulkan::reflection::ObjectPayloadBinding::object_payload_data_size	pub fn object_payload_data_size(&self) -> u64
 method	metal2vulkan::reflection::PointerType::access	pub fn access(&self) -> BindingAccess
@@ -7115,9 +7109,11 @@ method	metal2vulkan::reflection::PointerType::element_is_argument_buffer	pub fn 
 method	metal2vulkan::reflection::PointerType::element_struct_type	pub fn element_struct_type(&self) -> Option<&StructType>
 method	metal2vulkan::reflection::PointerType::element_type	pub fn element_type(&self) -> DataType
 method	metal2vulkan::reflection::RenderPipelineReflection::fragment_bindings	pub fn fragment_bindings(&self) -> &[Binding]
+method	metal2vulkan::reflection::RenderPipelineReflection::from_bytes_for_key	pub fn from_bytes_for_key(bytes: &[u8], key: &PipelineKey, device: &Device) -> Result<crate::reflection::RenderPipelineReflection, ArtifactError>
 method	metal2vulkan::reflection::RenderPipelineReflection::mesh_bindings	pub fn mesh_bindings(&self) -> &[Binding]
 method	metal2vulkan::reflection::RenderPipelineReflection::object_bindings	pub fn object_bindings(&self) -> &[Binding]
 method	metal2vulkan::reflection::RenderPipelineReflection::tile_bindings	pub fn tile_bindings(&self) -> &[Binding]
+method	metal2vulkan::reflection::RenderPipelineReflection::to_bytes	pub fn to_bytes(&self, key: &PipelineKey, device: &Device) -> Vec<u8>
 method	metal2vulkan::reflection::RenderPipelineReflection::vertex_bindings	pub fn vertex_bindings(&self) -> &[Binding]
 method	metal2vulkan::reflection::SlotWritability::gap	pub fn gap(self) -> Option<SlotWriteGap>
 method	metal2vulkan::reflection::SlotWritability::is_never	pub fn is_never(self) -> bool
@@ -7147,7 +7143,7 @@ method	metal2vulkan::reflection::TextureReferenceType::texture_data_type	pub fn 
 method	metal2vulkan::reflection::TextureReferenceType::texture_type	pub fn texture_type(&self) -> TextureType
 method	metal2vulkan::reflection::ThreadgroupBinding::threadgroup_memory_alignment	pub fn threadgroup_memory_alignment(&self) -> u64
 method	metal2vulkan::reflection::ThreadgroupBinding::threadgroup_memory_data_size	pub fn threadgroup_memory_data_size(&self) -> u64
-method	metal2vulkan::vk::DescriptorType::from_raw	pub fn from_raw(raw: u64) -> Option<DescriptorType>
+method	metal2vulkan::vk::Format::numeric_type	pub const fn numeric_type(self) -> Option<NumericType>
 method	metal2vulkan::vk::FormatBlock::vertex_alignment	pub const fn vertex_alignment(self) -> Option<u32>
 method	metal2vulkan::vk::FormatExposure::exposed	pub fn exposed(&self, api: super::ApiVersion, has_extension: impl Fn(&str) -> bool) -> bool
 method	metal2vulkan::vk::NumericFormat::numeric_type	pub const fn numeric_type(self) -> NumericType
@@ -7269,6 +7265,7 @@ struct	metal2vulkan-air::intrinsics::Texture	#[derive(Clone, Copy, Debug, Partia
 struct	metal2vulkan-air::intrinsics::VectorData	#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] pub struct VectorData
 struct	metal2vulkan-air::ir::Align	#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] pub struct Align(u8)
 struct	metal2vulkan-air::ir::Arena	#[derive(Clone, PartialEq, Eq, Hash)] pub struct Arena<I, T>
+struct	metal2vulkan-air::ir::Atomic	#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] pub struct Atomic
 struct	metal2vulkan-air::ir::Block	#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] pub struct Block
 struct	metal2vulkan-air::ir::Body	#[derive(Clone, Debug, Default, PartialEq, Eq, Hash)] pub struct Body
 struct	metal2vulkan-air::ir::Call	#[derive(Clone, Debug, PartialEq, Eq, Hash)] pub struct Call
@@ -7281,8 +7278,10 @@ struct	metal2vulkan-air::ir::Function	#[derive(Clone, Debug, PartialEq, Eq, Hash
 struct	metal2vulkan-air::ir::Global	#[derive(Clone, Debug, PartialEq, Eq, Hash)] pub struct Global
 struct	metal2vulkan-air::ir::InlineAsm	#[derive(Clone, Debug, PartialEq, Eq, Hash)] pub struct InlineAsm
 struct	metal2vulkan-air::ir::Inst	#[derive(Clone, Debug, PartialEq, Eq, Hash)] pub struct Inst
+struct	metal2vulkan-air::ir::Layout	#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] pub struct Layout
 struct	metal2vulkan-air::ir::LoopHints	#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)] pub struct LoopHints
 struct	metal2vulkan-air::ir::MemoryEffects	#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] pub struct MemoryEffects
+struct	metal2vulkan-air::ir::Module	#[derive(Clone, Debug, PartialEq, Eq)] pub struct Module
 struct	metal2vulkan-air::ir::ModuleParts	#[derive(Clone, Debug, Default, PartialEq, Eq)] pub struct ModuleParts
 struct	metal2vulkan-air::ir::NamedMd	#[derive(Clone, Debug, PartialEq, Eq, Hash)] pub struct NamedMd
 struct	metal2vulkan-air::ir::Param	#[derive(Clone, Debug, Default, PartialEq, Eq, Hash)] pub struct Param
@@ -7564,6 +7563,7 @@ struct	metal2vulkan::reflection::Binding	#[cfg_attr(feature = "serde", derive(se
 struct	metal2vulkan::reflection::BufferBinding	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Debug, PartialEq, Eq, Hash)] #[non_exhaustive] pub struct BufferBinding
 struct	metal2vulkan::reflection::ComputePipelineReflection	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Debug, PartialEq, Eq, Hash)] #[non_exhaustive] pub struct ComputePipelineReflection
 struct	metal2vulkan::reflection::DirectArgumentUse	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] #[non_exhaustive] pub struct DirectArgumentUse
+struct	metal2vulkan::reflection::FunctionConstant	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Debug, PartialEq, Eq, Hash)] #[non_exhaustive] pub struct FunctionConstant
 struct	metal2vulkan::reflection::FunctionProperties	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Debug, PartialEq, Eq, Hash)] #[non_exhaustive] pub struct FunctionProperties
 struct	metal2vulkan::reflection::FunctionReflection	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Debug, PartialEq, Eq, Hash)] #[non_exhaustive] pub struct FunctionReflection
 struct	metal2vulkan::reflection::LinkedUseAnswers	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Debug, Default, PartialEq, Eq, Hash)] #[non_exhaustive] pub struct LinkedUseAnswers
@@ -7614,7 +7614,6 @@ trait-impl	metal2vulkan-runtime::AllocationInfo impl fe impl Send	unsafe impl Se
 trait-impl	metal2vulkan-runtime::AllocationInfo impl fe impl Sync	unsafe impl Sync for AllocationInfo
 trait-impl	metal2vulkan-runtime::BlitCommandEncoder impl Drop	impl Drop for BlitCommandEncoder
 trait-impl	metal2vulkan-runtime::Block impl Deref	impl Deref for Block
-trait-impl	metal2vulkan-runtime::Block impl Drop	impl Drop for Block
 trait-impl	metal2vulkan-runtime::Block impl fmt::Debug	impl fmt::Debug for Block
 trait-impl	metal2vulkan-runtime::BlockInfo impl fe impl Send	unsafe impl Send for BlockInfo
 trait-impl	metal2vulkan-runtime::BlockInfo impl fe impl Sync	unsafe impl Sync for BlockInfo
@@ -7695,8 +7694,10 @@ trait-impl	metal2vulkan::error::Cause impl fmt::Display	impl fmt::Display for Ca
 trait-impl	metal2vulkan::error::DescriptorError impl From<RequestError>	impl From<RequestError> for DescriptorError
 trait-impl	metal2vulkan::error::DiagName impl fmt::Debug	impl fmt::Debug for DiagName
 trait-impl	metal2vulkan::error::DiagName impl fmt::Display	impl fmt::Display for DiagName
+trait-impl	metal2vulkan::error::Error impl From<BuildError>	impl From<BuildError> for Error
 trait-impl	metal2vulkan::error::Error impl From<InputError>	impl From<InputError> for Error
 trait-impl	metal2vulkan::error::Error impl From<Unsupported>	impl From<Unsupported> for Error
+trait-impl	metal2vulkan::error::Error impl From<VerifyError>	impl From<VerifyError> for Error
 trait-impl	metal2vulkan::error::Error impl From<crate::air::error::Error>	impl From<crate::air::error::Error> for Error
 trait-impl	metal2vulkan::error::Error impl From<crate::air::error::Unsupported>	impl From<crate::air::error::Unsupported> for Error
 trait-impl	metal2vulkan::error::Error impl fmt::Display	impl fmt::Display for Error
@@ -7710,13 +7711,6 @@ trait-impl	metal2vulkan::error::Location impl fmt::Display	impl fmt::Display for
 trait-impl	metal2vulkan::error::RuntimeInput impl From<MissingInput>	impl From<MissingInput> for RuntimeInput
 trait-impl	metal2vulkan::error::Unsupported impl From<crate::air::error::Unsupported>	impl From<crate::air::error::Unsupported> for Unsupported
 trait-impl	metal2vulkan::error::Unsupported impl fmt::Display	impl fmt::Display for Unsupported
-trait-impl	metal2vulkan::error::VerifyError impl From<BuildError>	impl From<BuildError> for VerifyError
-trait-impl	metal2vulkan::error::VerifyError impl From<Dangling>	impl From<Dangling> for VerifyError
-trait-impl	metal2vulkan::error::VerifyError impl From<Error>	impl From<Error> for VerifyError
-trait-impl	metal2vulkan::error::VerifyError impl From<Violation>	impl From<Violation> for VerifyError
-trait-impl	metal2vulkan::error::VerifyError impl From<crate::air::error::Error>	impl From<crate::air::error::Error> for VerifyError
-trait-impl	metal2vulkan::error::VerifyError impl fmt::Display	impl fmt::Display for VerifyError
-trait-impl	metal2vulkan::error::VerifyError impl std::error::Error	impl std::error::Error for VerifyError
 trait-impl	metal2vulkan::library::CompiledFunction impl Eq	impl Eq for CompiledFunction
 trait-impl	metal2vulkan::library::CompiledFunction impl PartialEq	impl PartialEq for CompiledFunction
 trait-impl	metal2vulkan::library::CompiledFunction impl fmt::Debug	impl fmt::Debug for CompiledFunction
@@ -7739,9 +7733,12 @@ trait-impl	metal2vulkan::pipeline::StageEntries impl std::fmt::Debug	impl std::f
 trait-impl	metal2vulkan::pipeline::StageInputDescriptor impl Default	impl Default for StageInputDescriptor
 trait-impl	metal2vulkan::pipeline::TessellationDescriptor impl Default	impl Default for TessellationDescriptor
 trait-impl	metal2vulkan::vk::ComponentMapping impl Default	impl Default for ComponentMapping
+trait-impl	metal2vulkan::vk::ComponentMapping impl From<ash::vk::ComponentMapping>	impl From<ash::vk::ComponentMapping> for vk::ComponentMapping
 trait-impl	metal2vulkan::vk::SamplerDesc impl Eq	impl Eq for SamplerDesc
 trait-impl	metal2vulkan::vk::SamplerDesc impl Hash	impl Hash for SamplerDesc
 trait-impl	metal2vulkan::vk::SamplerDesc impl PartialEq	impl PartialEq for SamplerDesc
+trait-impl	metal2vulkan::vk::ShaderStage impl Codec	impl Codec for vk::ShaderStage
+trait-impl	metal2vulkan::vk::ShaderStage impl TryFrom<ash::vk::ShaderStageFlags>	impl TryFrom<ash::vk::ShaderStageFlags> for vk::ShaderStage
 trait-item	metal2vulkan-air::graph::Graph::Node	type Node: NodeId
 trait-item	metal2vulkan-air::graph::Graph::entry	fn entry(&self) -> Self::Node
 trait-item	metal2vulkan-air::graph::Graph::node_count	fn node_count(&self) -> usize
@@ -7931,6 +7928,10 @@ variant	metal2vulkan-air::bitstream::AbbrevOp::Array	Array(ScalarOp)
 variant	metal2vulkan-air::bitstream::AbbrevOp::Blob	Blob
 variant	metal2vulkan-air::bitstream::AbbrevOp::Literal	Literal(u64)
 variant	metal2vulkan-air::bitstream::AbbrevOp::Scalar	Scalar(ScalarOp)
+variant	metal2vulkan-air::bitstream::Entry::End	End
+variant	metal2vulkan-air::bitstream::Entry::EndBlock	EndBlock { id: u32 }
+variant	metal2vulkan-air::bitstream::Entry::Record	Record(Record<'r, 'a>)
+variant	metal2vulkan-air::bitstream::Entry::SubBlock	SubBlock { id: u32 }
 variant	metal2vulkan-air::container::FunctionStage::Exported	Exported
 variant	metal2vulkan-air::container::FunctionStage::Extern	Extern
 variant	metal2vulkan-air::container::FunctionStage::Fragment	Fragment
@@ -8118,6 +8119,10 @@ variant	metal2vulkan-air::error::VerifyError::UseNotDominated	UseNotDominated
 variant	metal2vulkan-air::intrinsics::AccelerationStructure::DataPointer	DataPointer
 variant	metal2vulkan-air::intrinsics::AccelerationStructure::InstanceCount	InstanceCount
 variant	metal2vulkan-air::intrinsics::AccelerationStructure::PrimitiveStructure	PrimitiveStructure
+variant	metal2vulkan-air::intrinsics::Access::Read	Read
+variant	metal2vulkan-air::intrinsics::Access::ReadWrite	ReadWrite
+variant	metal2vulkan-air::intrinsics::Access::Sample	Sample
+variant	metal2vulkan-air::intrinsics::Access::Write	Write
 variant	metal2vulkan-air::intrinsics::AccessKind::Load	Load
 variant	metal2vulkan-air::intrinsics::AccessKind::Store	Store
 variant	metal2vulkan-air::intrinsics::AgxOp::ClusterNum	ClusterNum
@@ -8829,6 +8834,23 @@ variant	metal2vulkan-air::ir::Value::Inst	Inst(InstId)
 variant	metal2vulkan-air::ir::Visibility::Default	Default
 variant	metal2vulkan-air::ir::Visibility::Hidden	Hidden
 variant	metal2vulkan-air::ir::Visibility::Protected	Protected
+variant	metal2vulkan-air::tensor_ops::DataType::BFloat16	BFloat16
+variant	metal2vulkan-air::tensor_ops::DataType::Float16	Float16
+variant	metal2vulkan-air::tensor_ops::DataType::Float32	Float32
+variant	metal2vulkan-air::tensor_ops::DataType::Fp4E2M1	Fp4E2M1
+variant	metal2vulkan-air::tensor_ops::DataType::Fp8E4M3	Fp8E4M3
+variant	metal2vulkan-air::tensor_ops::DataType::Fp8E5M2	Fp8E5M2
+variant	metal2vulkan-air::tensor_ops::DataType::Fp8UE8M0	Fp8UE8M0
+variant	metal2vulkan-air::tensor_ops::DataType::Int16	Int16
+variant	metal2vulkan-air::tensor_ops::DataType::Int2	Int2
+variant	metal2vulkan-air::tensor_ops::DataType::Int32	Int32
+variant	metal2vulkan-air::tensor_ops::DataType::Int4	Int4
+variant	metal2vulkan-air::tensor_ops::DataType::Int8	Int8
+variant	metal2vulkan-air::tensor_ops::DataType::UInt16	UInt16
+variant	metal2vulkan-air::tensor_ops::DataType::UInt2	UInt2
+variant	metal2vulkan-air::tensor_ops::DataType::UInt32	UInt32
+variant	metal2vulkan-air::tensor_ops::DataType::UInt4	UInt4
+variant	metal2vulkan-air::tensor_ops::DataType::UInt8	UInt8
 variant	metal2vulkan-air::tensor_ops::DescriptorType::Handle	Handle
 variant	metal2vulkan-air::tensor_ops::DescriptorType::Inline	Inline
 variant	metal2vulkan-air::tensor_ops::DescriptorType::None	None
@@ -8895,15 +8917,6 @@ variant	metal2vulkan-runtime::CommandBufferStatus::Enqueued	Enqueued
 variant	metal2vulkan-runtime::CommandBufferStatus::Error	Error
 variant	metal2vulkan-runtime::CommandBufferStatus::NotEnqueued	NotEnqueued
 variant	metal2vulkan-runtime::CommandBufferStatus::Scheduled	Scheduled
-variant	metal2vulkan-runtime::CompareFunction::Always	Always
-variant	metal2vulkan-runtime::CompareFunction::Equal	Equal
-variant	metal2vulkan-runtime::CompareFunction::Greater	Greater
-variant	metal2vulkan-runtime::CompareFunction::GreaterEqual	GreaterEqual
-variant	metal2vulkan-runtime::CompareFunction::Less	Less
-variant	metal2vulkan-runtime::CompareFunction::LessEqual	LessEqual
-variant	metal2vulkan-runtime::CompareFunction::Never	Never
-variant	metal2vulkan-runtime::CompareFunction::None	None
-variant	metal2vulkan-runtime::CompareFunction::NotEqual	NotEqual
 variant	metal2vulkan-runtime::ConsumerFeature::SamplerYcbcrConversion	SamplerYcbcrConversion
 variant	metal2vulkan-runtime::Dispatch::Indirect	Indirect
 variant	metal2vulkan-runtime::Dispatch::Threadgroups	Threadgroups([u32; 3])
@@ -10405,9 +10418,20 @@ variant	metal2vulkan::error::VaryingCause::BitWidth	BitWidth
 variant	metal2vulkan::error::VaryingCause::ComponentCount	ComponentCount
 variant	metal2vulkan::error::VaryingCause::KeyUnwritten	KeyUnwritten
 variant	metal2vulkan::error::VaryingCause::NumericClass	NumericClass
-variant	metal2vulkan::error::VerifyError::Budget	Budget(Error)
-variant	metal2vulkan::error::VerifyError::ExceedsProfile	ExceedsProfile(Capability)
-variant	metal2vulkan::error::VerifyError::Rule	Rule(Violation)
+variant	metal2vulkan::error::VerifyError::BadBlockRef	BadBlockRef
+variant	metal2vulkan::error::VerifyError::BadValueRef	BadValueRef
+variant	metal2vulkan::error::VerifyError::EntryBlockHasPredecessors	EntryBlockHasPredecessors
+variant	metal2vulkan::error::VerifyError::MalformedConstant	MalformedConstant
+variant	metal2vulkan::error::VerifyError::MalformedFunction	MalformedFunction
+variant	metal2vulkan::error::VerifyError::MalformedGlobal	MalformedGlobal
+variant	metal2vulkan::error::VerifyError::MalformedMetadata	MalformedMetadata
+variant	metal2vulkan::error::VerifyError::MalformedType	MalformedType
+variant	metal2vulkan::error::VerifyError::MissingTerminator	MissingTerminator
+variant	metal2vulkan::error::VerifyError::OperandType	OperandType
+variant	metal2vulkan::error::VerifyError::PhiPredecessors	PhiPredecessors
+variant	metal2vulkan::error::VerifyError::ResultType	ResultType
+variant	metal2vulkan::error::VerifyError::TerminatorNotLast	TerminatorNotLast
+variant	metal2vulkan::error::VerifyError::UseNotDominated	UseNotDominated
 variant	metal2vulkan::library::FunctionStage::Exported	Exported
 variant	metal2vulkan::library::FunctionStage::Extern	Extern
 variant	metal2vulkan::library::FunctionStage::Fragment	Fragment
@@ -10420,23 +10444,6 @@ variant	metal2vulkan::library::FunctionStage::Vertex	Vertex
 variant	metal2vulkan::library::FunctionStage::Visible	Visible
 variant	metal2vulkan::library::LibraryType::Dynamic	Dynamic
 variant	metal2vulkan::library::LibraryType::Executable	Executable
-variant	metal2vulkan::metal::DataType::BFloat16	BFloat16
-variant	metal2vulkan::metal::DataType::Float16	Float16
-variant	metal2vulkan::metal::DataType::Float32	Float32
-variant	metal2vulkan::metal::DataType::Fp4E2M1	Fp4E2M1
-variant	metal2vulkan::metal::DataType::Fp8E4M3	Fp8E4M3
-variant	metal2vulkan::metal::DataType::Fp8E5M2	Fp8E5M2
-variant	metal2vulkan::metal::DataType::Fp8UE8M0	Fp8UE8M0
-variant	metal2vulkan::metal::DataType::Int16	Int16
-variant	metal2vulkan::metal::DataType::Int2	Int2
-variant	metal2vulkan::metal::DataType::Int32	Int32
-variant	metal2vulkan::metal::DataType::Int4	Int4
-variant	metal2vulkan::metal::DataType::Int8	Int8
-variant	metal2vulkan::metal::DataType::UInt16	UInt16
-variant	metal2vulkan::metal::DataType::UInt2	UInt2
-variant	metal2vulkan::metal::DataType::UInt32	UInt32
-variant	metal2vulkan::metal::DataType::UInt4	UInt4
-variant	metal2vulkan::metal::DataType::UInt8	UInt8
 variant	metal2vulkan::metal::TextureWriteRoundingMode::NearestEven	NearestEven
 variant	metal2vulkan::metal::TextureWriteRoundingMode::TowardZero	TowardZero
 variant	metal2vulkan::metal::format::ChromaSubsampling::Chroma420	Chroma420
@@ -10510,6 +10517,8 @@ variant	metal2vulkan::metal::vertex::AttributeFetch::FixedFunction	FixedFunction
 variant	metal2vulkan::metal::vertex::AttributeFetch::Pulled	Pulled
 variant	metal2vulkan::pipeline::AccelerationStructureLevel::Instance	Instance
 variant	metal2vulkan::pipeline::AccelerationStructureLevel::Primitive	Primitive
+variant	metal2vulkan::pipeline::AttributeFetch::FixedFunction	FixedFunction
+variant	metal2vulkan::pipeline::AttributeFetch::Pulled	Pulled { buffer_index: u32 }
 variant	metal2vulkan::pipeline::Axis::X	X
 variant	metal2vulkan::pipeline::Axis::Y	Y
 variant	metal2vulkan::pipeline::Axis::Z	Z

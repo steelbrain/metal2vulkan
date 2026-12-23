@@ -326,7 +326,7 @@ SKIP = re.compile(r"(^|/)tests?(/|\.rs$)|_tests\.rs$|(^|/)test_")
 class Crate:
     def __init__(self, src, name):
         self.src, self.name = src, name
-        self.cache = {}
+        self.cache, self.used, self.found = {}, {}, {}
         self.sources = [p for p in sorted(src.rglob("*.rs"))
                         if not SKIP.search(str(p.relative_to(src)))]
 
@@ -337,6 +337,22 @@ class Crate:
             code, m = strip(text)
             got = (code, m, items(code, m, 0, len(code), 0))
             self.cache[path] = got
+        return got
+
+    def module_of(self, path):
+        """The module segments of a source file."""
+        segs = list(path.relative_to(self.src).with_suffix("").parts)
+        return tuple(segs[:-1] if segs[-1] in ("lib", "mod") else segs)
+
+    def uses(self, segs):
+        """(path, name) of every leaf the module's own `use` items import, at any visibility."""
+        got = self.used.get(segs)
+        if got is None:
+            got, path = [], self.module_file(segs)
+            for it in self.read(path)[2] if path is not None else ():
+                if it.kind == "use" and not it.test_only():
+                    use_leaves([], norm(it.decl)[len("use "):], got)
+            self.used[segs] = got
         return got
 
     def module_file(self, segs):
@@ -425,7 +441,7 @@ def call_declares(it, code, macros):
 # ---------------------------------------------------------------- the surface names
 
 def root_names(crate, segs, macros, seen=None):
-    """name -> (kind, item) at the root of module `segs`."""
+    """name -> kind at the root of module `segs`."""
     seen = set() if seen is None else seen
     if tuple(segs) in seen:
         return {}
@@ -440,7 +456,7 @@ def root_names(crate, segs, macros, seen=None):
             continue
         if it.kind == "macrocall":
             for nm in call_declares(it, code, macros):
-                names[nm] = ("macro:" + it.name, it, nm)
+                names[nm] = "macro:" + it.name
             continue
         if it.vis != "pub":
             continue
@@ -449,37 +465,48 @@ def root_names(crate, segs, macros, seen=None):
             use_leaves([], norm(it.decl)[len("use "):], leaves)
             for p, nm in leaves:
                 if nm == "*":
-                    target = resolve_mod(crate, segs, p[:-1])
-                    if target is not None:
-                        names.update(root_names(crate, target, macros, seen))
+                    target = resolve_mod(crate, tuple(segs), p[:-1])
+                    if target is not None and target[0] is crate:
+                        names.update(root_names(crate, target[1], macros, seen))
                 elif not it.hidden():
-                    names[nm] = ("use", it, p[-1] if p else nm)
+                    names[nm] = "use"
         elif it.kind == "mod":
             if not it.hidden():
-                names[it.name] = ("mod", it, it.name)
+                names[it.name] = "mod"
         elif it.kind in ("fn", "struct", "enum", "trait", "type", "const", "static", "union"):
             if not it.hidden():
-                names[it.name] = (it.kind, it, it.name)
+                names[it.name] = it.kind
     return names
 
 
-def resolve_mod(crate, here, segs):
-    if not segs:
-        return list(here)
-    first = segs[0]
-    if first == "crate":
-        segs = segs[1:]
-    elif first == "self":
-        segs = list(here) + segs[1:]
-    elif first == "super":
-        segs = list(here[:-1]) + segs[1:]
-    elif first == crate.name.replace("-", "_"):
-        segs = segs[1:]
-    else:
-        cand = list(here) + segs
-        if crate.module_file(cand) is not None:
-            return cand
-    return segs if crate.module_file(segs) is not None else None
+# How many `use` items a name is followed through: far past any real chain, and an end to a loop.
+MAX_HOPS = 16
+
+
+def resolve_mod(crate, here, path, hops=0):
+    """(crate, module segments) of the module `path` names in module `here`, or None where it is
+    no module of the published crates."""
+    if hops > MAX_HOPS:
+        return None
+    at = (crate, tuple(here))
+    for n, seg in enumerate(path):
+        crate, segs = at
+        if seg == "crate":
+            at = (crate, ())
+        elif seg == "super":
+            at = (crate, segs[:-1])
+        elif seg == "self":
+            continue
+        elif crate.module_file(segs + (seg,)) is not None:
+            at = (crate, segs + (seg,))
+        elif n == 0 and seg.replace("_", "-") in crate.crates:
+            at = (crate.crates[seg.replace("_", "-")], ())
+        else:
+            leaf = next((p for p, nm in crate.uses(segs) if nm == seg and p != [seg]), None)
+            at = resolve_mod(crate, segs, leaf, hops + 1) if leaf is not None else None
+            if at is None:
+                return None
+    return at
 
 
 TABLE_MOD = re.compile(r'^\s*"([^"]*)" =>')
@@ -517,83 +544,72 @@ def table_modules(tree):
     return mods
 
 
-def definition_file(crate, segs, name, macros, depth=0):
-    """The file that declares `name` as module `segs` names it, following `pub use`."""
-    if depth > 16:
+def definition(crate, segs, name, hops=0):
+    """The item `name` is in module `segs`, through the `use` items there, as the crate, the file
+    and the name that declare it. None where no published crate declares it."""
+    if hops > MAX_HOPS:
         return None
+    known = (tuple(segs), name)
+    if hops == 0 and known in crate.found:
+        return crate.found[known]
+    got = find_definition(crate, tuple(segs), name, hops)
+    if hops == 0:
+        crate.found[known] = got
+    return got
+
+
+def find_definition(crate, segs, name, hops):
     path = crate.module_file(segs)
     if path is None:
         return None
     code, m, decls = crate.read(path)
-    globs = []
     for it in decls:
         if it.test_only():
             continue
-        if it.kind in DECL_KINDS and it.name == name:
-            return path
-        if it.kind == "macrocall" and name in call_declares(it, code, macros):
-            return path
-        if it.kind == "use" and it.vis == "pub":
-            leaves = []
-            use_leaves([], norm(it.decl)[len("use "):], leaves)
-            for pth, nm in leaves:
-                if nm == name:
-                    target = resolve_mod(crate, segs, pth[:-1])
-                    if target is None:
-                        return None
-                    return definition_file(crate, target, pth[-1], macros, depth + 1)
-                if nm == "*":
-                    globs.append(pth[:-1])
-    for pth in globs:
-        target = resolve_mod(crate, segs, pth)
-        if target is None:
+        if ((it.kind in DECL_KINDS and it.name == name)
+                or (it.kind == "macrocall" and name in call_declares(it, code, crate.macros))):
+            return crate.name, path, name
+    uses = crate.uses(segs)
+    for p, nm in [u for u in uses if u[1] == name] + [u for u in uses if u[1] == "*"]:
+        target = resolve_mod(crate, segs, p[:-1])
+        if target is None or target == (crate, segs) and nm == "*":
             continue
-        got = definition_file(crate, target, name, macros, depth + 1)
+        got = definition(*target, name if nm == "*" else p[-1], hops + 1)
         if got is not None:
             return got
     return None
 
 
-def declared_in(crate):
-    """name -> the files of the crate that declare it, at any visibility."""
-    out = {}
-    for path in crate.sources:
-        _, _, decls = crate.read(path)
-        for it in decls:
-            if it.kind in DECL_KINDS and not it.test_only():
-                out.setdefault(it.name, set()).add(path)
-    return out
-
-
 def surface_names(crate, macros, roots=None):
-    """name -> the path a consumer writes it at, for one crate.
+    """The names a consumer may write of one crate, and the path it writes each item at, by the
+    item's `definition`: two modules may each export an item of one name.
 
     `roots` names the surface modules (the committed table's, for the translator); without it the
     crate root and its own `pub mod` roots are the surface, which is the shape of the runtime's
-    and the front end's.
+    and the front end's. An item with two paths is recorded at the first. A name whose item no
+    published crate declares has no record, and is listed for `check` to refuse.
     """
-    out = {}
     if roots is None:
-        roots = [[]]
-        for nm, (kind, it, defname) in sorted(root_names(crate, [], macros).items()):
-            if kind == "mod":
-                roots.append([nm])
-    real, home = {}, {}
+        root = root_names(crate, [], macros)
+        roots = [[]] + [[nm] for nm, kind in sorted(root.items()) if kind == "mod"]
+    names, paths, lost = set(), {}, []
     for segs in roots:
-        for nm, (kind, it, defname) in sorted(root_names(crate, segs, macros).items()):
+        for nm, kind in sorted(root_names(crate, segs, macros).items()):
             if kind == "mod":
                 continue
-            if nm not in out:
-                out[nm] = "::".join(segs + [nm]) if segs else nm
-                real[defname] = nm
-                home[nm] = definition_file(crate, segs, defname, macros)
-    return out, real, home
+            names.add(nm)
+            item = definition(crate, segs, nm)
+            if item is None:
+                lost.append("::".join([crate.name] + segs + [nm]))
+            else:
+                paths.setdefault(item, "::".join(segs + [nm]))
+    return names, paths, lost
 
 
 # ---------------------------------------------------------------- the signatures
 
 DECL_KINDS = ("struct", "enum", "trait", "type", "const", "static", "union", "fn")
-SELF_TY = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
+SELF_TY = re.compile(r"[A-Za-z_]\w*(?:::[A-Za-z_]\w*)*")
 
 # The constants whose value this repository moves on purpose, several times a day: AGENTS.md
 # requires the matching bump whenever behaviour, an encoding or a run changes. Their declarations
@@ -609,7 +625,7 @@ VOLATILE_VALUES = (
 
 
 def impl_self(header):
-    """(trait, base type) of an impl header."""
+    """(trait, the path of the base type) of an impl header."""
     h = norm(header)[len("impl"):].strip()
     if h.startswith("<"):
         h = h[match_pair(h, 0, "<", ">"):].strip()
@@ -619,7 +635,7 @@ def impl_self(header):
     tr, ty = (parts[0].strip(), parts[1].strip()) if len(parts) == 2 else (None, h)
     ty = re.sub(r"^&\s*('[A-Za-z_]\w*\s*)?(mut\s+)?", "", ty.strip())
     mo = SELF_TY.search(ty)
-    return tr, (mo.group(0) if mo else None)
+    return tr, (mo.group(0).split("::") if mo else None)
 
 
 def body_parts(code, m, body):
@@ -645,16 +661,10 @@ def body_parts(code, m, body):
     return cleaned
 
 
-def collect(crate, names, real, home, extra=()):
-    """Every signature the sources state for a surface name, keyed by its consumer path.
-
-    The crate's own sources answer first; another crate's (the front end's, whose items this one
-    re-exports) answer only for a name the crate itself never declares, so a private type of the
-    same name elsewhere never joins a surface name's record.
-    """
-    recs, defs = {}, {}
-    live = dict(names)
-    elsewhere = declared_in(crate)
+def collect(crate, paths, trees):
+    """Every signature the sources of `trees` state for a surface item, keyed by the path of
+    `paths` a consumer writes it at."""
+    recs = {}
 
     def add(kind, k, signature):
         """One record. A constant's value becomes a second record under `<kind>-value`.
@@ -671,69 +681,39 @@ def collect(crate, names, real, home, extra=()):
             return
         recs.setdefault((kind, k), set()).add(signature)
 
-    def surface(defined):
-        """The surface name a definition answers for, through a `pub use ... as` if need be."""
-        if defined in live:
-            return defined
-        nm = real.get(defined)
-        return nm if nm in live else None
-
-    def key(name, suffix=""):
-        return crate.name + "::" + names[name] + suffix
-
-    def mine(name, path, own):
-        """Whether a declaration or impl in `path` is the surface name's, not a namesake's.
-
-        A name the crate declares in one place alone takes its impls from anywhere, which is where
-        they live: `RenderPipelineDescriptor`'s sit in `reflection/`. A name the crate declares in
-        several places takes them only from the module that defines the surface one.
-        """
-        if not own:
-            return True
-        at = home.get(name)
-        if at is None or len(elsewhere.get(name, ())) < 2:
-            return True
-        return path == at or at.parent in path.parents
+    def key(item, suffix=""):
+        return crate.name + "::" + paths[item] + suffix
 
     macros = crate.macros
-    for tree in [crate] + list(extra):
-        if tree is not crate:
-            live = {n: p for n, p in live.items() if n not in defs}
-            if not live:
-                break
+    for tree in trees:
         for path in tree.sources:
             code, m, decls = tree.read(path)
-            rel = str(path.relative_to(tree.src))
             for it in decls:
                 if it.test_only() or (it.kind == "mod" and it.name in ("tests", "test")):
                     continue
-                nm = surface(it.name) if it.kind in DECL_KINDS else None
-                if nm is not None and home.get(nm) is not None and path != home[nm]:
-                    nm = None          # a namesake elsewhere in the crate, not the surface's
-                if nm is not None and it.vis == "pub":
-                    defs.setdefault(nm, []).append(rel)
-                    it = it
-                    add(it.kind, key(nm), sig(it))
-                    nm2 = nm
+                item = (tree.name, path, it.name)
+                if it.kind in DECL_KINDS and it.vis == "pub" and item in paths:
+                    add(it.kind, key(item), sig(it))
                     if it.kind == "struct" and it.body:
                         for p in body_parts(code, m, it.body):
                             if p.startswith("pub "):
                                 nm = IDENT.search(p[4:])
                                 if nm:
-                                    add("field", key(nm2, "." + nm.group(0)), p)
+                                    add("field", key(item, "." + nm.group(0)), p)
                     elif it.kind == "enum" and it.body:
                         for p in body_parts(code, m, it.body):
                             nm = IDENT.match(p)
                             if nm:
-                                add("variant", key(nm2, "::" + nm.group(0)), p)
+                                add("variant", key(item, "::" + nm.group(0)), p)
                     elif it.kind == "trait" and it.body:
                         for t in items(code, m, it.body[0], it.body[1], 4):
                             if t.kind in ("fn", "type", "const"):
-                                add("trait-item", key(nm2, "::" + t.name), sig(t))
+                                add("trait-item", key(item, "::" + t.name), sig(t))
                 elif it.kind == "impl":
                     tr, base = impl_self(it.header)
-                    base = surface(base) if base else None
-                    if base is None or not mine(base, path, tree is crate):
+                    at = base and resolve_mod(tree, tree.module_of(path), base[:-1])
+                    base = at and definition(*at, base[-1])
+                    if base not in paths:
                         continue
                     if tr is not None:
                         add("trait-impl", key(base, " impl " + norm(tr)), sig(it))
@@ -753,10 +733,10 @@ def collect(crate, names, real, home, extra=()):
                         add("macro-template", crate.name + "::" + it.name + "!", norm(body))
                 elif it.kind == "macrocall" and it.body:
                     for nm in call_declares(it, code, macros):
-                        nm = surface(nm)
-                        if nm is None:
+                        item = (tree.name, path, nm)
+                        if item not in paths:
                             continue
-                        add("macro-decl", key(nm), it.name + "! " + nm)
+                        add("macro-decl", key(item), it.name + "! " + nm)
                         # A member is a line that starts with an identifier. Where `cargo fmt`
                         # wrapped a call one argument per line, a member line that is only its
                         # identifier and a comma takes the literal on the next line with it:
@@ -775,25 +755,27 @@ def collect(crate, names, real, home, extra=()):
                                 if mo and line not in ("}", "{"):
                                     if member:
                                         add("macro-member", *member)
-                                    member = [key(nm, "::" + mo.group(0)), line]
+                                    member = [key(item, "::" + mo.group(0)), line]
                             elif (member and BARE_ARG.fullmatch(member[1]) and not bare.strip()
                                   and raw.lstrip().startswith(('"', "'", 'r"', "r#", 'b"'))):
                                 member[1] += " " + norm(raw)
                             at = eol + 1
                         if member:
                             add("macro-member", *member)
-    return recs, defs
+    return recs
 
 
 # ---------------------------------------------------------------- driver
 
 CRATES = ["metal2vulkan", "metal2vulkan-air", "metal2vulkan-runtime"]
+BUILT_ON = {"metal2vulkan": ["metal2vulkan-air"], "metal2vulkan-air": [],
+            "metal2vulkan-runtime": ["metal2vulkan", "metal2vulkan-air"]}
 
 # A floor on each crate's record count. The table is the pin, so a parse that went blind shows as
 # thousands of removals and fails on its own; the floor is what makes a *blessed* collapse loud as
-# well, so a table of four items cannot pass quietly. It is a long way under the real counts and
-# is raised only when a crate's surface grows past it.
-FLOORS = {"metal2vulkan": 5000, "metal2vulkan-air": 1800, "metal2vulkan-runtime": 25}
+# well, so a table that lost a class of items cannot pass quietly. It is a few hundredths under the
+# real counts, so a commit that takes many items off a crate's surface states its new floor.
+FLOORS = {"metal2vulkan": 5100, "metal2vulkan-air": 2500, "metal2vulkan-runtime": 2700}
 
 HEADER = """\
 # The signature-level public surface of metal2vulkan, metal2vulkan-air and metal2vulkan-runtime: one
@@ -807,7 +789,7 @@ HEADER = """\
 
 
 def build(tree, want):
-    """crate name -> (its surface names, its records, where each name is defined).
+    """crate name -> (its surface names, its records, its names with no record).
 
     `metal2vulkan`'s surface modules come from its own committed table
     (`crates/metal2vulkan/tests/api_surface.rs`), which is the crate's statement of which module
@@ -821,8 +803,7 @@ def build(tree, want):
             crates[name] = Crate(src, name)
     macros = declaring_macros(crates.values())
     for c in crates.values():
-        c.macros = macros
-    air = crates.get("metal2vulkan-air")
+        c.macros, c.crates = macros, crates
     table = table_modules(tree)
     out = {}
     for name in want:
@@ -832,26 +813,26 @@ def build(tree, want):
         roots = None
         if name == "metal2vulkan" and table:
             roots = [[s for s in k.split("::") if s] for k in sorted(table)]
-        names, real, home = surface_names(crate, macros, roots)
-        # A crate's surface may re-export another's item (the runtime re-exports the translator's,
-        # both re-export the front end's), so those trees answer for a name this crate never
-        # declares itself.
-        extra = [c for c in (crates.get("metal2vulkan"), air)
-                 if c is not None and c is not crate]
-        out[name] = (names,) + collect(crate, names, real, home, extra)
+        names, paths, lost = surface_names(crate, macros, roots)
+        # A crate's surface may re-export the items of a crate it is built on (the runtime the
+        # translator's, both the front end's), so those trees answer too.
+        trees = [crate] + [crates[n] for n in BUILT_ON[name] if n in crates]
+        out[name] = (names, collect(crate, paths, trees), lost)
     return out
 
 
 def records(root, want=None):
-    """{(kind, key): {signature}}, the per-crate record counts, and the per-crate surface names."""
+    """{(kind, key): {signature}}, the per-crate record counts, the per-crate surface names, and
+    the names no source declares."""
     built = build(root, want or CRATES)
-    recs, counts, surface = {}, {}, {}
-    for name, (names, got, _defs) in built.items():
+    recs, counts, surface, lost = {}, {}, {}, []
+    for name, (names, got, gone) in built.items():
+        lost += gone
         counts[name] = len(got)
-        surface[name] = set(names)
+        surface[name] = names
         for k, sigs in got.items():
             recs.setdefault(k, set()).update(sigs)
-    return recs, counts, surface
+    return recs, counts, surface, lost
 
 
 def lines_of(recs):
@@ -922,8 +903,10 @@ def report(old, new, out):
 def check(root, table_path):
     """The table is what the sources derive. The report, and whether it holds."""
     out = []
-    recs, counts, surface = records(root)
-    ok = True
+    recs, counts, surface, lost = records(root)
+    ok = not lost
+    out += [f"{name} is exported, and no published crate's source was found to declare it, so the "
+            f"table would not hold it" for name in lost]
 
     have = {key for (_kind, key) in recs}
     for name in VOLATILE_VALUES:
@@ -985,7 +968,7 @@ def bless(root, table_path):
     removed or changed line is a breaking change of a published crate that the commit means.
     """
     out = []
-    recs, counts, _surface = records(root)
+    recs, counts, _surface, _lost = records(root)
     pinned = load_table(table_path)
     if pinned is not None:
         report(pinned, recs, out)
@@ -1207,6 +1190,103 @@ pub struct Awkward {
          "struct\tmetal2vulkan-runtime::Interop\tpub struct Interop(u32)",
          "struct\tmetal2vulkan-runtime::Awkward\tpub struct Awkward"],
     ),
+    (
+        "an impl that names its type by a path, and one of another crate's type",
+        {"crates/metal2vulkan-runtime/src/lib.rs": """\
+mod device;
+mod render;
+pub use device::{Device, Format};
+""",
+         "crates/metal2vulkan-runtime/src/device.rs": """\
+/// A device.
+pub struct Device(u32);
+
+/// A format.
+pub struct Format(i32);
+""",
+         "crates/metal2vulkan-runtime/src/render.rs": """\
+use crate::device as made;
+
+impl crate::Device {
+    /// Makes a state.
+    pub fn new_state(&self) -> u32 {
+        0
+    }
+}
+
+impl super::Format {
+    /// Its number.
+    pub fn number(&self) -> i32 {
+        self.0
+    }
+}
+
+impl From<u32> for made::Device {
+    fn from(n: u32) -> Self {
+        made::Device(n)
+    }
+}
+
+impl From<crate::Format> for ash::vk::Format {
+    fn from(format: crate::Format) -> Self {
+        Self(format.0)
+    }
+}
+"""},
+        ["method\tmetal2vulkan-runtime::Device::new_state\tpub fn new_state(&self) -> u32",
+         "method\tmetal2vulkan-runtime::Format::number\tpub fn number(&self) -> i32",
+         "trait-impl\tmetal2vulkan-runtime::Device impl From<u32>\t"
+         "impl From<u32> for made::Device"],
+        ["trait-impl\tmetal2vulkan-runtime::Format impl From<crate::Format>\t"
+         "impl From<crate::Format> for ash::vk::Format"],
+    ),
+    (
+        "two modules that each export an item of one name",
+        {"crates/metal2vulkan-runtime/src/lib.rs": """\
+pub mod buffer;
+pub mod texture;
+""",
+         "crates/metal2vulkan-runtime/src/buffer.rs": """\
+/// A buffer's access.
+pub struct Access {
+    /// Whether it is written.
+    pub written: bool,
+}
+
+/// Decodes one.
+pub fn decode(word: u32) -> Access {
+    Access { written: word != 0 }
+}
+""",
+         "crates/metal2vulkan-runtime/src/texture.rs": """\
+/// A texture's access.
+pub enum Access {
+    /// Sampled.
+    Sample,
+}
+
+impl Access {
+    /// Whether it is written.
+    pub fn writes(&self) -> bool {
+        false
+    }
+}
+
+/// Decodes one.
+pub fn decode(word: u64) -> Option<Access> {
+    None
+}
+"""},
+        ["struct\tmetal2vulkan-runtime::buffer::Access\tpub struct Access",
+         "field\tmetal2vulkan-runtime::buffer::Access.written\tpub written: bool",
+         "fn\tmetal2vulkan-runtime::buffer::decode\tpub fn decode(word: u32) -> Access",
+         "enum\tmetal2vulkan-runtime::texture::Access\tpub enum Access",
+         "variant\tmetal2vulkan-runtime::texture::Access::Sample\tSample",
+         "method\tmetal2vulkan-runtime::texture::Access::writes\tpub fn writes(&self) -> bool",
+         "fn\tmetal2vulkan-runtime::texture::decode\t"
+         "pub fn decode(word: u64) -> Option<Access>"],
+        ["method\tmetal2vulkan-runtime::buffer::Access::writes\tpub fn writes(&self) -> bool"],
+    ),
 ]
 
 
@@ -1221,7 +1301,7 @@ def selftest():
                 path = tree / rel
                 path.parent.mkdir(parents=True, exist_ok=True)
                 path.write_text(text, encoding="utf-8")
-            recs, _counts, _surface = records(tree, ["metal2vulkan-runtime"])
+            recs, _counts, _surface, _lost = records(tree, ["metal2vulkan-runtime"])
             got = set(lines_of(recs))
             missing = [r for r in want if r not in got]
             present = [r for r in unwanted if r in got]
@@ -1265,7 +1345,7 @@ def main():
         sys.exit(0 if ok else 1)
     if not args.show:
         ap.error("one of --check, --bless, --print, --selftest")
-    recs, _counts, _surface = records(root)
+    recs, _counts, _surface, _lost = records(root)
     for line in lines_of(recs):
         print(line)
 
