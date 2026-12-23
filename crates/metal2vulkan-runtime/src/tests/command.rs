@@ -4040,6 +4040,70 @@ pub(crate) mod on_device {
         });
     }
 
+    /// A group sent member by member that ends in a command buffer's part is seen complete at its
+    /// last progress value with nothing submitted after it: behind three running submissions, a
+    /// fill and the first half of a second command buffer, about 10 ms of copies, which then waits
+    /// for an event the host has not set, go as two submissions. The value the part signals is the
+    /// group's own, which its queue keeps until it is seen, so its next commit finds room as soon
+    /// as the part ends, and the queue's expected run takes the fill's run then. A fill of another
+    /// queue, submitted while the group is held, shows that the submit thread has taken the second
+    /// in. On lavapipe the fill retires no earlier than the copies end, so its completion thread
+    /// sees both values in either case: what holds there is that the submission leaves its own
+    /// value in flight (`Done::submitted`).
+    #[test]
+    fn every_device_sees_a_group_sent_member_by_member_complete_at_the_part_it_ends_in() {
+        // The part's GPU run aimed at, and how long the completion thread is given to see it end.
+        const RUN: u64 = 10_000_000;
+        const SEEN: Duration = Duration::from_secs(5);
+        each_device(Label::CommandGroupApartPart, |name, _, device| {
+            let mut arena = Arena::new(&device);
+            let (buffer, other) = (arena.buffer(), arena.buffer());
+            let big = private(&device);
+            let event = device.new_shared_event().expect("a shared event");
+            let copies = halves_for(name, &queue(&device), &big, RUN);
+            let (queue, elsewhere) = (queue(&device), queue(&device));
+            let core = device.core();
+            behind_busy(name, &device, &queue, |busy, before, _| {
+                let whole = queue_fill(&queue, &buffer, 1);
+                let split = halves(&queue, &big, copies);
+                split
+                    .encode_wait_for_event(event.as_event(), 1)
+                    .expect("a wait");
+                fill(&split, &buffer, 2);
+                split.commit().expect("a commit");
+                let count = || device.counters().metrics().submissions - before;
+                let aside = queue_fill(&elsewhere, &other, 5);
+                within(name, || count() == AHEAD + 1);
+                // A long run seen before the group goes: it goes member by member.
+                split.queue().ran(1_000_000_000);
+                let retired = split.queue().retired();
+                let ahead = core.work.progress();
+                busy.open();
+                within(name, || count() == AHEAD + 3);
+                let last = core.work.progress();
+                let deadline = Instant::now() + SEEN;
+                while core.done.completed() < last && Instant::now() < deadline {
+                    thread::sleep(Duration::from_millis(1));
+                }
+                let (seen, sent) = (core.done.completed(), count());
+                let stall = core.done.stall(core);
+                event.set_signaled_value(1);
+                for command_buffer in [&whole, &split, &aside] {
+                    finished(name, command_buffer);
+                }
+                assert_eq!(word(&buffer), 2, "{name}");
+                println!(
+                    "{name}: group apart: seen complete at {seen} of {last}, the values up to \
+                     {ahead} ahead of the group; {} runs taken since",
+                    split.queue().retired() - retired
+                );
+                assert_eq!(sent, AHEAD + 3, "{name}: nothing submitted behind the part");
+                assert_eq!(seen, last, "{name}: the part seen complete; {stall}");
+            });
+            drop((buffer, other, big, event, arena, queue, elsewhere, device));
+        });
+    }
+
     /// At most `UNSEEN_JOINS` command buffers join a group while none of their queue's retires:
     /// behind three running submissions, on a queue whose command buffers ran 1 ms, that many
     /// fills and two more go as two groups before the busy work ends, each held until the queue

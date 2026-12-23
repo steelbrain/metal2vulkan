@@ -538,12 +538,12 @@ impl Done {
     }
 
     /// From the submit thread: a submission passed to `vkQueueSubmit2` (`sent`). Its command
-    /// buffers retire in order, each once its own progress value is reached (the submission's,
-    /// or where it goes member by member its part's), each ended one with its error; its uploads
-    /// and the copy-ins it took once the submission completes. One with none of these, a command
-    /// buffer's part, is still seen complete ([`Item::Part`]). An event of `watch` signals with the
-    /// submission's own progress value, so a thread that waits for an earlier one is left to wait
-    /// ([`wake`](Self::wake)) and reads the event as it wakes for that.
+    /// buffers retire in order, each once its own progress value is reached (the submission's, or
+    /// where it goes member by member its part's), each ended one with its error; its uploads and
+    /// the copy-ins it took once the submission completes. One whose own value none of these has,
+    /// as it ends in a command buffer's part, is still seen complete ([`Item::Part`]). An event of
+    /// `watch` signals with the submission's own progress value, so a thread that waits for an
+    /// earlier one is left to wait ([`wake`](Self::wake)) and reads the event as it wakes for that.
     pub(crate) fn submitted(
         &self,
         core: &Core,
@@ -555,7 +555,8 @@ impl Done {
     ) {
         let Sent { value, held } = sent;
         let (held, last) = (held.then_some(value), value);
-        let part = uploads.is_empty() && copy_ins.is_empty() && finished.is_empty();
+        let ends = |(_, pending, _): &Finished| pending.value == value;
+        let part = uploads.is_empty() && copy_ins.is_empty() && !finished.iter().any(ends);
         let mut state = self.lock();
         state.cbs_in_flight += finished.len() as u64;
         if part {
@@ -609,6 +610,12 @@ impl Done {
                 },
             );
         }
+        let back = state.flight.back().map(|retiree| retiree.value);
+        debug_assert_eq!(
+            back,
+            Some(value),
+            "the last value in flight is the submission's"
+        );
         state.watched.extend(watch);
         self.wake(&mut state, core, true);
     }

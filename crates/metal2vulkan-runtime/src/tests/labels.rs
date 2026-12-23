@@ -255,6 +255,7 @@ labels! {
     CommandFloor = "command_floor",
     CommandGroupApart = "command_group_apart",
     CommandGroupApartFeedsLate = "command_group_apart_feeds_late",
+    CommandGroupApartPart = "command_group_apart_part",
     CommandGroupApartPokes = "command_group_apart_pokes",
     CommandGroupApartSettles = "command_group_apart_settles",
     CommandGroupApartSettlesUnderTheView = "command_group_apart_settles_under_the_view",
