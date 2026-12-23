@@ -2,7 +2,8 @@
 //! of the cfg's kind, through the tests' stand-ins for that failure (`Core::fail_wakes`,
 //! `Core::fail_waits`): a wake of the completion thread whose `vkSignalSemaphore` fails is owed,
 //! and the next wake of any kind delivers it; a host wait on what the GPU has pending whose call
-//! fails is made again, so it returns only once the GPU is done: the device's idle wait, and a
+//! fails is made again, so it returns only once the GPU is done: the device's idle wait, the
+//! consumer's (`Device::wait_idle`), which answers false where its timeout passed first, and a
 //! restoring make's wait for its batch, whose write-back of the host's bytes so never runs after
 //! the make returns.
 //!
@@ -135,6 +136,44 @@ fn a_failed_idle_wait_is_made_again() {
         waiter.join().expect("the waiting thread");
         finished(name, &command_buffer);
         drop((command_buffer, busy, queue, target, arena, device));
+    });
+}
+
+/// With a texture's upload in flight behind the gate, [`Device::wait_idle`], whose first call of
+/// the driver's wait fails, answers false at its timeout, as the upload still runs, and true once
+/// the gate opened.
+#[test]
+fn a_failed_device_idle_wait_is_made_again() {
+    each_device(Label::FailedDeviceIdleWait, |name, _, device| {
+        let first = IndexClass::Texture.range().start;
+        (device.grant_indices(IndexClass::Texture, first, 1)).expect("a grant");
+        let d = TextureDescriptor::new(TextureType::Type2D, PixelFormat::RGBA8Unorm, 16, 16);
+        let busy = Busy::new(&device);
+        // Its zeroing and its move home are the upload.
+        let texture =
+            (device.new_texture(&d, Some(first))).unwrap_or_else(|error| panic!("{name}: {error}"));
+        let core = device.core();
+        core.fail_waits.store(1, Relaxed);
+        let before = device.counters().metrics().submissions;
+        let idle = device.wait_idle(QUIET);
+        assert_eq!(
+            core.fail_waits.load(Relaxed),
+            0,
+            "{name}: the wait's first call failed"
+        );
+        assert_eq!(
+            device.counters().metrics().submissions - before,
+            1,
+            "{name}: the upload went, behind the gate"
+        );
+        assert!(
+            matches!(idle, Ok(false)),
+            "{name}: {idle:?} while the gate held the upload"
+        );
+        busy.open();
+        let idle = device.wait_idle(PATIENCE);
+        assert!(matches!(idle, Ok(true)), "{name}: {idle:?} past the gate");
+        drop((texture, busy, device));
     });
 }
 

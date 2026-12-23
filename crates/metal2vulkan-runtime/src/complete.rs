@@ -1263,6 +1263,12 @@ impl Core {
         });
         // SAFETY: the progress semaphore is the device's.
         let result = unsafe { self.device.wait_semaphores(&wait, nanos) };
+        // For the device tests: the call failed for want of memory (`Core::fail_waits`).
+        #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+        let result = match crate::record::fails(&self.fail_waits) {
+            true => Err(vk::Result::ERROR_OUT_OF_HOST_MEMORY),
+            false => result,
+        };
         result != Err(vk::Result::TIMEOUT)
     }
 }

@@ -53,12 +53,39 @@
 //! owes a command buffer committed after the bytes it accesses are noted (`MTLBuffer.h`,
 //! `didModifyRange:`), and no variant is made at a dispatch.
 //!
-//! With no device, on the limits of a device of Vulkan's least `maxUniformBufferRange`, 16384
-//! bytes, a `set_bytes` copy over a copy changes a dispatch's facts (`Bases::copy_changes_facts`)
-//! where a uniform view holds one of the two copies and not the other; on a device whose range is
-//! 64 KiB or more, a uniform view holds every copy, so such a copy changes nothing.
+//! A table the GPU writes and a kernel then reads through a uniform view, dispatch after dispatch,
+//! on the device described with that raised range: `cv_fields` folds the table, a second dispatch
+//! of it writes the table's first 4 KiB from another table, and a third folds the table again, in
+//! turn eight times, in one serial encoder and with an encoder a dispatch. Each fold reads the
+//! words the dispatch before it wrote, as Metal's serial encoders order them, with no variant made
+//! at a dispatch, and the validation layer's synchronization validation finds each read ordered.
+//!
+//! With no device, the barrier between two dispatches makes the writes before it visible to uniform
+//! reads, which Vulkan's shader read access leaves out. And on the limits of a device of Vulkan's
+//! least `maxUniformBufferRange`, 16384 bytes, a `set_bytes` copy over a copy changes a dispatch's
+//! facts (`Bases::copy_changes_facts`) where a uniform view holds one of the two copies and not the
+//! other; on a device whose range is 64 KiB or more, a uniform view holds every copy, so such a
+//! copy changes nothing.
 
 use crate::encoder::Bases;
+use crate::record::{memory_barrier, Reach};
+use ash::vk;
+
+/// The barrier between dispatches reaches a uniform view's reads, `VK_ACCESS_2_UNIFORM_READ_BIT`,
+/// as well as the storage and sampled reads `VK_ACCESS_2_SHADER_READ_BIT` names (Vulkan 1.4,
+/// section 7.1.3), whether or not the dispatch after it is indirect.
+#[test]
+fn the_barrier_between_dispatches_reaches_uniform_reads() {
+    let reads = vk::AccessFlags2::SHADER_READ | vk::AccessFlags2::UNIFORM_READ;
+    for indirect in [false, true] {
+        let barrier = memory_barrier(Reach::Dispatches { indirect });
+        assert!(
+            barrier.dst_access_mask.contains(reads),
+            "indirect {indirect}: {:?}",
+            barrier.dst_access_mask
+        );
+    }
+}
 
 /// The limits of a device of Vulkan's least `maxUniformBufferRange`.
 const LEAST: Bases = Bases {
@@ -103,7 +130,8 @@ fn a_copy_past_the_uniform_range_changes_the_dispatch_facts() {
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
     use crate::tests::command::on_device::{
-        each_device, each_device_in_both_forms, each_device_in_both_forms_with, finished,
+        each_device, each_device_in_both_forms, each_device_in_both_forms_with, each_device_with,
+        finished,
     };
     use crate::tests::draw::on_device::library;
     use crate::tests::labels::Label;
@@ -140,9 +168,13 @@ mod on_device {
     /// whose words are [`entry`]'s.
     fn fold(index: u32, offset: u64) -> u32 {
         let first = (offset / 4) as u32;
+        fold_words(index, |word| entry(first + word))
+    }
+
+    /// Thread `index`'s fold, as `cv_fields` makes it, of the table whose word `i` is `word(i)`.
+    fn fold_words(index: u32, word: impl Fn(u32) -> u32) -> u32 {
         FIELDS.iter().fold(index, |folded, &k| {
-            let at = first + 4 * k;
-            let [x, y, z, w] = [0, 1, 2, 3].map(|c| entry(at + c));
+            let [x, y, z, w] = [0, 1, 2, 3].map(|c| word(4 * k + c));
             (folded ^ x ^ y).wrapping_add(z ^ w)
         })
     }
@@ -738,6 +770,95 @@ entry:
                 return;
             }
             chunk_case(name, &device, &library);
+        });
+    }
+
+    /// A table a dispatch writes between two dispatches that read it through a uniform view, over
+    /// and over: each read sees the write before it, in one serial encoder, and with an encoder a
+    /// dispatch, where the writing encoder's end owes the barrier the next one's dispatch pays.
+    #[test]
+    fn every_device_reads_what_a_dispatch_wrote_through_a_uniform_view() {
+        const ROUNDS: u64 = 8;
+        const FOLDS: u64 = THREADS as u64 * 4;
+        let Some(fixture) = fixture() else {
+            return;
+        };
+        let test = Label::ConstantViewsWritten;
+        each_device_with(test, storage_range_raised, |name, _, device| {
+            if !binds(name, &device) {
+                return;
+            }
+            let state = lowered(name, &device, &fixture);
+            // The bind offset of the source table a round's write folds.
+            let from = |round: u64| 1024 * round;
+            let source = table(name, &device, from(ROUNDS) + TABLE);
+            for encoder_a_dispatch in [false, true] {
+                let written = table(name, &device, TABLE);
+                let out = shared(name, &device, (ROUNDS + 1) * FOLDS);
+                // Each dispatch's table and destination, with their offsets.
+                let mut dispatches = vec![((&written, 0), (&out, 0))];
+                for round in 1..=ROUNDS {
+                    dispatches.push(((&source, from(round)), (&written, 0)));
+                    dispatches.push(((&written, 0), (&out, round * FOLDS)));
+                }
+                let before = device.counters().metrics();
+                let queue = device.new_command_queue(1).expect("a queue");
+                let command_buffer = queue.command_buffer().expect("a command buffer");
+                let runs = match encoder_a_dispatch {
+                    true => 1,
+                    false => dispatches.len(),
+                };
+                for run in dispatches.chunks(runs) {
+                    let mut encoder = (command_buffer
+                        .compute_command_encoder(DispatchType::Serial))
+                    .expect("an encoder");
+                    encoder.set_compute_pipeline_state(&state).expect("a state");
+                    for &((table, at), (destination, to)) in run {
+                        (encoder.set_buffer(Some(table), at, 0)).expect("the table");
+                        (encoder.set_buffer(Some(destination), to, 1)).expect("the destination");
+                        (encoder.dispatch_threads([THREADS, 1, 1], [64, 1, 1]))
+                            .unwrap_or_else(|error| panic!("{name}: {error}"));
+                    }
+                    encoder.end_encoding();
+                }
+                command_buffer.commit().expect("a commit");
+                finished(name, &command_buffer);
+                assert_eq!(command_buffer.error(), None, "{name}");
+                let after = device.counters().metrics();
+                let contents = out.contents().expect("a Shared buffer").cast::<u32>();
+                let wrong: Vec<u64> = (0..=ROUNDS)
+                    .filter(|&round| {
+                        // The round's table: its first words the folds its write made.
+                        let word = |i: u32| match round > 0 && i < THREADS {
+                            true => fold(i, from(round)),
+                            false => entry(i),
+                        };
+                        (0..THREADS).any(|index| {
+                            let at = (round * u64::from(THREADS)) as usize + index as usize;
+                            // SAFETY: the word lies in the buffer, whose work completed.
+                            let read = unsafe { contents.as_ptr().add(at).read_volatile() };
+                            read != fold_words(index, word)
+                        })
+                    })
+                    .collect();
+                println!(
+                    "{name}: a table written between reads: an encoder a dispatch \
+                     {encoder_a_dispatch}: uniform views {}, {} hazard barriers, {} at an \
+                     encoder's end, rounds wrong {wrong:?}",
+                    device.core().constant_views,
+                    after.dispatch_hazard_barriers - before.dispatch_hazard_barriers,
+                    after.dispatch_encoder_end_barriers - before.dispatch_encoder_end_barriers,
+                );
+                assert_eq!(
+                    after.translations_at_encode, before.translations_at_encode,
+                    "{name}: a variant made at a dispatch"
+                );
+                assert!(
+                    wrong.is_empty(),
+                    "{name}: an encoder a dispatch {encoder_a_dispatch}: rounds {wrong:?} read \
+                     other words"
+                );
+            }
         });
     }
 }

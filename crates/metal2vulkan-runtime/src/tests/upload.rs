@@ -24,6 +24,9 @@
 //!   completion thread to end alone once the copy completes, and the device then frees itself;
 //! - a `replace_region` and a new texture made after a commit held at an event wait go in the
 //!   submission of the next commit, so the held one copies out the bytes from before the call;
+//! - the first `replace_region` of a texture made before a commit, called after that commit, leaves
+//!   what the committed command buffer writes elsewhere in the texture: its slice, its level, and
+//!   its region of the same slice;
 //! - two copies into one texture in two uploads of one submission leave the later one's bytes;
 //! - the runtime's own command buffers (an upload, a Managed copy-in, an upload gone alone) are
 //!   counted as they go and timed as they retire;
@@ -731,6 +734,141 @@ mod on_device {
             drop((
                 first, next, event, queue, made, texture, first_out, next_out,
             ));
+            (device.release_block(block)).unwrap_or_else(|error| panic!("{name}: {error}"));
+        });
+    }
+
+    /// A part of a texture: a level, a slice and a region of it.
+    struct Part {
+        level: u32,
+        slice: u32,
+        region: Region,
+    }
+
+    /// `replaceRegion:` writes its region alone (`MTLTexture.h`: "Copy a block of pixel data from
+    /// the caller's pointer into a texture slice"), so one made after a commit leaves what the
+    /// committed command buffer writes in the rest of the texture. Each texture is new, its zeroing
+    /// and its move home still owed as a command buffer that copies 0xA1 into one part of it is
+    /// committed, held at an event wait; then the texture's first `replace_region` writes 0xB2 into
+    /// another part, and the event is set. Once the command buffer completed, with no read before,
+    /// the one part holds its bytes and the other the call's: two slices, two levels, and two
+    /// regions of one slice.
+    #[test]
+    fn every_device_keeps_a_committed_write_past_the_texture_s_first_replace_region() {
+        const SIDE: u32 = 16;
+        let part = |level: u32, slice: u32, y: u32, size: [u32; 2]| Part {
+            level,
+            slice,
+            region: Region {
+                origin: [0, y, 0],
+                size: [size[0], size[1], 1],
+            },
+        };
+        let (half, full) = ([SIDE, SIDE / 2], [SIDE; 2]);
+        // Each case's name, levels and slices, the part the command buffer writes and the part the
+        // call replaces.
+        let cases = [
+            ("two slices", 1, 2, part(0, 0, 0, full), part(0, 1, 0, full)),
+            (
+                "two levels",
+                2,
+                1,
+                part(0, 0, 0, full),
+                part(1, 0, 0, [SIDE / 2; 2]),
+            ),
+            (
+                "two regions",
+                1,
+                1,
+                part(0, 0, 0, half),
+                part(0, 0, SIDE / 2, half),
+            ),
+        ];
+        each_device(Label::UploadLateReplace, |name, _, device| {
+            device
+                .grant_indices(IndexClass::Texture, 4096, cases.len() as u32)
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let whole = u64::from(SIDE * SIDE * 4);
+            let block = (device.take_block(MemoryClass::Shared, whole))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let source = (device.new_buffer(block.id, 0, whole, None))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let contents = source.contents().expect("a Shared buffer");
+            // SAFETY: the buffer is alive, `whole` bytes long, and no GPU work uses it yet.
+            unsafe { contents.as_ptr().write_bytes(0xA1, whole as usize) };
+            let queue = device.new_command_queue(4).expect("a queue");
+            let mut wrong = Vec::new();
+            for (index, (case, levels, slices, written, replaced)) in cases.iter().enumerate() {
+                let mut d = square(SIDE);
+                d.mipmap_level_count = *levels;
+                d.array_length = *slices;
+                if *slices > 1 {
+                    d.texture_type = TextureType::Type2DArray;
+                }
+                let texture = (device.new_texture(&d, Some(4096 + index as u32)))
+                    .unwrap_or_else(|error| panic!("{name}: {case}: {error}"));
+                let event = device.new_shared_event().expect("an event");
+                let command_buffer = queue.command_buffer().expect("a command buffer");
+                (command_buffer.encode_wait_for_event(event.as_event(), 1)).expect("a wait");
+                let mut blit = command_buffer.blit_command_encoder().expect("an encoder");
+                let layout = BufferLayout {
+                    offset: 0,
+                    bytes_per_row: u64::from(SIDE * 4),
+                    bytes_per_image: whole,
+                };
+                let to = TexturePlace {
+                    slice: written.slice,
+                    level: written.level,
+                    origin: written.region.origin,
+                };
+                (blit.copy_from_buffer(&source, layout, written.region.size, &texture, to))
+                    .unwrap_or_else(|error| panic!("{name}: {case}: {error}"));
+                blit.end_encoding();
+                command_buffer.commit().expect("a commit");
+                let row = |part: &Part| u64::from(part.region.size[0] * 4);
+                let len = |part: &Part| row(part) * u64::from(part.region.size[1]);
+                let bytes = vec![0xB2; len(replaced) as usize];
+                (texture.replace_region(
+                    replaced.region,
+                    replaced.level,
+                    replaced.slice,
+                    crate::HostBytes::from(&bytes[..]),
+                    row(replaced),
+                    len(replaced),
+                ))
+                .unwrap_or_else(|error| panic!("{name}: {case}: {error}"));
+                assert_eq!(
+                    command_buffer.status(),
+                    CommandBufferStatus::Committed,
+                    "{name}: {case}: held at its wait past the call"
+                );
+                event.set_signaled_value(1);
+                finished(name, &command_buffer);
+                assert_eq!(command_buffer.error(), None, "{name}: {case}");
+                for (what, part, byte) in [
+                    ("the command buffer's", written, 0xA1),
+                    ("the call's", replaced, 0xB2),
+                ] {
+                    let mut read = vec![0; len(part) as usize];
+                    (texture.get_bytes(
+                        &mut read,
+                        row(part),
+                        len(part),
+                        part.region,
+                        part.level,
+                        part.slice,
+                    ))
+                    .unwrap_or_else(|error| panic!("{name}: {case}: {error}"));
+                    let other = read.iter().find(|&&read| read != byte);
+                    println!("late replace: {name}: {case}: {what} bytes: {other:02x?} of others");
+                    if let Some(other) = other {
+                        wrong.push(format!("{case}: {what} bytes read {other:#04x}"));
+                    }
+                }
+                drop((command_buffer, event, texture));
+            }
+            assert!(wrong.is_empty(), "{name}: {wrong:?}");
+            drop((queue, source));
             (device.release_block(block)).unwrap_or_else(|error| panic!("{name}: {error}"));
         });
     }

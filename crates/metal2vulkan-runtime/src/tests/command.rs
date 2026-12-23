@@ -1,6 +1,7 @@
 //! Command queues, command buffers and events, under a device cfg on every device of the cfg's
 //! kind: states, handlers and refusals; holds per segment; the host floor; host values racing GPU
-//! signals; listeners; abandon; quiesce and its second call; teardown from a handler, waited for,
+//! signals; listeners; abandon; quiesce and its second call, with a group held for room, and with
+//! threads waiting for a queue's place; teardown from a handler, waited for,
 //! and with work held, which holds no handle of the device; refusals of what has started; a loss; a released block kept until its last
 //! command buffer retires; a block whose last handle drops freed once its last command buffer
 //! retires; a block's clones, one dropped giving nothing back, and a handle outliving its
@@ -4887,6 +4888,89 @@ pub(crate) mod on_device {
             assert_eq!(word(&a), 9, "{name}");
             assert!(!device.quiesce(PATIENCE), "{name}: a later call's answer");
             drop((a, arena, queue, command_buffer, device));
+            within("the teardown", || counters.gauges() == Gauges::default());
+        });
+    }
+
+    /// Quiesce in the scheduled handler of a command buffer its queue holds, with no room for it:
+    /// the submit thread runs the handler after its pass staged the group, and once the handler
+    /// returns it submits what is ready before it ends ([`Device::quiesce`]). So the held command
+    /// buffer runs and completes, and its completed handler with it, and the device tears down with
+    /// nothing left.
+    #[test]
+    fn every_device_runs_a_held_command_buffer_whose_scheduled_handler_quiesces() {
+        each_device(Label::ScheduledQuiesceHeld, |name, _, device| {
+            let counters = device.counters();
+            let mut arena = Arena::new(&device);
+            let a = arena.buffer();
+            let queue = queue(&device);
+            behind_busy(name, &device, &queue, |busy, _, _| {
+                let held = queue.command_buffer().expect("a command buffer");
+                fill(&held, &a, 9);
+                let (answered, answer) = mpsc::channel();
+                let quiescing = device.clone();
+                held.add_scheduled_handler(move |_| {
+                    let _ = answered.send(quiescing.quiesce(PATIENCE * 10));
+                })
+                .expect("a handler");
+                let (completed, completion) = mpsc::channel();
+                held.add_completed_handler(move |held| {
+                    let _ = completed.send(held.error());
+                })
+                .expect("a handler");
+                held.commit().expect("a commit");
+                let idle = (answer.recv_timeout(PATIENCE))
+                    .expect("the handler's answer, before its deadline");
+                assert!(!idle, "{name}: false in a scheduled handler");
+                busy.open();
+                assert_eq!(
+                    completion.recv_timeout(PATIENCE),
+                    Ok(None),
+                    "{name}: the held command buffer ran, its completed handler with it"
+                );
+                finished(name, &held);
+                assert_eq!(word(&a), 9, "{name}: its fill");
+            });
+            drop((a, arena, queue, device));
+            within("the teardown", || counters.gauges() == Gauges::default());
+        });
+    }
+
+    /// Two threads wait in [`CommandQueue::command_buffer`] for the one place of a queue whose
+    /// command buffer is never committed. Quiesce ends both waits: each call returns
+    /// [`Error::Quiesced`], as every later call that needs a runtime thread does.
+    #[test]
+    fn every_device_ends_the_waits_for_a_queue_s_place_at_a_quiesce() {
+        const WAITERS: u32 = 2;
+        each_device(Label::QueueRoomQuiesce, |name, _, device| {
+            let counters = device.counters();
+            let queue = device.new_command_queue(1).expect("a queue");
+            let open = queue.command_buffer().expect("a command buffer");
+            let (answered, answers) = mpsc::channel();
+            let waiters: Vec<_> = (0..WAITERS)
+                .map(|_| {
+                    let (queue, answered) = (queue.clone(), answered.clone());
+                    thread::spawn(move || {
+                        let _ = answered.send(queue.command_buffer().err());
+                    })
+                })
+                .collect();
+            within("both threads' waits", || {
+                queue.waiting_for_test() == WAITERS
+            });
+            assert!(device.quiesce(PATIENCE), "{name}: idle within the timeout");
+            for _ in 0..WAITERS {
+                let answer = (answers.recv_timeout(PATIENCE))
+                    .unwrap_or_else(|_| panic!("{name}: a thread still waits past the quiesce"));
+                assert!(
+                    matches!(answer, Some(Error::Quiesced)),
+                    "{name}: {answer:?}"
+                );
+            }
+            for waiter in waiters {
+                waiter.join().expect("a waiting thread");
+            }
+            drop((open, queue, device));
             within("the teardown", || counters.gauges() == Gauges::default());
         });
     }
