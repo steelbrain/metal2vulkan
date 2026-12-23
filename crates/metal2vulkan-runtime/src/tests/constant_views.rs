@@ -81,8 +81,8 @@ fn the_barrier_between_dispatches_reaches_uniform_reads() {
         let barrier = memory_barrier(Reach::Dispatches { indirect });
         assert!(
             barrier.dst_access_mask.contains(reads),
-            "indirect {indirect}: {:?}",
-            barrier.dst_access_mask
+            "indirect {indirect}: access {:#x}",
+            barrier.dst_access_mask.as_raw()
         );
     }
 }
