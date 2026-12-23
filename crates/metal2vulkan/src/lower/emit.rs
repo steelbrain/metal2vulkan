@@ -512,14 +512,6 @@ impl<'a> EmitCx<'a> {
     /// `stage_io::emit_draw_entry` reads it in the function's first block, which dominates every block of the function, the
     /// merge of the restart test it then closes included.
     pub(crate) fn captured_index(&mut self, fb: &mut FunctionBuilder<'_>) -> BResult<SValue> {
-        let first = fb.entry_block();
-        let read = self
-            .memo
-            .iter()
-            .find(|(k, _, at)| *k == Invariant::CapturedIndex && Some(*at) == first);
-        if let Some(&(_, v, _)) = read {
-            return Ok(v);
-        }
         if let Some(v) = self.recall(fb, Invariant::CapturedIndex) {
             return Ok(v);
         }
@@ -531,14 +523,6 @@ impl<'a> EmitCx<'a> {
     /// The private list form's base vertex, read once where it dominates, as
     /// [`EmitCx::captured_index`] reads the index.
     pub(crate) fn listed_base(&mut self, fb: &mut FunctionBuilder<'_>) -> BResult<SValue> {
-        let first = fb.entry_block();
-        let read = self
-            .memo
-            .iter()
-            .find(|(k, _, at)| *k == Invariant::ListedBase && Some(*at) == first);
-        if let Some(&(_, v, _)) = read {
-            return Ok(v);
-        }
         if let Some(v) = self.recall(fb, Invariant::ListedBase) {
             return Ok(v);
         }
@@ -983,7 +967,7 @@ fn block_values(
     cross: &[(ValueId, DemoteTy)],
     families: &FamilyPlans,
 ) -> (BlockValues, BlockValues, usize) {
-    // ---- number, not sorted maps; the scratch charged is still the maps' ----
+    // Lists by value and block number, not sorted maps; the scratch charged is still the maps'.
     // Whether each value crosses blocks, and the block defining each that does (`u32::MAX`: none).
     let mut crossing = vec![false; values.len()];
     let mut crossing_count = 0usize;
@@ -1496,9 +1480,6 @@ impl CodeEmitter for Emitter<'_> {
         poll: &mut Poll<'_>,
     ) -> BResult<()> {
         let vars = self.vars()?;
-        if self.cx.entry_block.is_none() {
-            self.cx.entry_block = fb.entry_block();
-        }
         self.cx.open_block();
         self.cx.on_spine(fb);
         let body = self.cx.body;
@@ -1588,9 +1569,6 @@ impl CodeEmitter for Emitter<'_> {
             return self.block(b, fb, poll);
         };
         let vars = self.vars()?;
-        if self.cx.entry_block.is_none() {
-            self.cx.entry_block = fb.entry_block();
-        }
         self.cx.open_block();
         self.cx.on_spine(fb);
         let body = self.cx.body;

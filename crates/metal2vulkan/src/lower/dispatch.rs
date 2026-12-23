@@ -721,6 +721,17 @@ pub fn select_param(cx: &mut SelectCx<'_>, b: &ParamBinding) -> Result<(), Error
     Ok(())
 }
 
+/// Return from the function where `runs` fails.
+fn return_unless(fb: &mut FunctionBuilder<'_>, runs: SValue) -> BResult<()> {
+    let past = fb.unary(UnOp::LogicalNot, runs)?;
+    let leave: ArmFn<'_, ()> = Box::new(|fb, _| {
+        fb.ret(None)?;
+        Ok(ArmEnd::Exits)
+    });
+    fb.if_(&mut (), past, leave, None)?;
+    Ok(())
+}
+
 /// The work before the body, in the function's first block: derive each dispatch builtin parameter
 /// the body reads ([`DispatchPlan::params`]) once and hold it for every block, which that block
 /// dominates. Where the body first uses a parameter never moves its derivation, so a use that
@@ -743,12 +754,7 @@ pub fn emit_entry(cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>) -> BResult<
         };
         let (_, inside) =
             decl.folded(fb, &mut |fb| cx.push_field(fb, PushField::DispatchRegion))?;
-        let past = fb.unary(UnOp::LogicalNot, inside)?;
-        let leave: ArmFn<'_, ()> = Box::new(|fb, _| {
-            fb.ret(None)?;
-            Ok(ArmEnd::Exits)
-        });
-        fb.if_(&mut (), past, leave, None)?;
+        return_unless(fb, inside)?;
     }
     // An invocation past a partial threadgroup's threads, or past the grid on a grid edge, returns
     // before the body, or, where the body is walked predicated for its barriers, walks it never
@@ -772,12 +778,7 @@ pub fn emit_entry(cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>) -> BResult<
                 let last = decl.edge_last(fb, &mut region)?;
                 let below = fb.binary(BinOp::ULessThanEqual, pos, last)?;
                 let inside = fb.unary(UnOp::All, below)?;
-                let past = fb.unary(UnOp::LogicalNot, inside)?;
-                let leave: ArmFn<'_, ()> = Box::new(|fb, _| {
-                    fb.ret(None)?;
-                    Ok(ArmEnd::Exits)
-                });
-                fb.if_(&mut (), past, leave, None)?;
+                return_unless(fb, inside)?;
                 Ok(ArmEnd::FallThrough(Vec::new()))
             });
             fb.if_(&mut (), ragged, test, None)?;
@@ -793,12 +794,7 @@ pub fn emit_entry(cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>) -> BResult<
                 cx.entry_live = Some(live);
                 cx.entry_threads = Some(threads);
             } else {
-                let past = fb.unary(UnOp::LogicalNot, live)?;
-                let leave: ArmFn<'_, ()> = Box::new(|fb, _| {
-                    fb.ret(None)?;
-                    Ok(ArmEnd::Exits)
-                });
-                fb.if_(&mut (), past, leave, None)?;
+                return_unless(fb, live)?;
             }
         }
     }
