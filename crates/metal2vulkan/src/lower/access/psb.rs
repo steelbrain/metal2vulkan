@@ -303,8 +303,8 @@ impl PsbMem {
     }
 
     /// The same words, loaded through `NonWritable` places where `read_only`: memory nothing
-    /// writes while the module runs (`AccessPlan`'s unwritten slots), so the device may read it as
-    /// read-only memory.
+    /// writes while the module runs (`AccessPlan`'s unwritten slots, and what a load through a
+    /// loaded `constant` pointer reads), so the device may read it as read-only memory.
     pub fn read_only(self, read_only: bool) -> PsbMem {
         PsbMem { read_only, ..self }
     }

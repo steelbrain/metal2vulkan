@@ -1159,13 +1159,7 @@ fn lookup(
     };
     let access = match cx.memory.repr(ptr) {
         // A nested argument buffer's member: its address was loaded from memory.
-        Some(Repr::BufPtr { wide: true, .. }) => IdLoad::Wide(WideAccess {
-            ptr: super::dynamic::plan_deref(cx, ptr)?,
-            value: None,
-            leaf,
-            coherence: None,
-            volatile: false,
-        }),
+        Some(Repr::BufPtr { wide: true, .. }) => IdLoad::Wide(WideAccess::of(cx, ptr, leaf)?),
         _ => {
             let (targets, null, in_blob) = super::buffer_roots(cx, ptr, m)?;
             if in_blob {

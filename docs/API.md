@@ -3912,10 +3912,13 @@ named states the rule in full.
   back as: its views are decorated `NonWritable`, and under the identity domains (the runtime)
   its device-address loads go through `NonWritable` places. Under the identity domains a `constant`
   buffer argument is read-only memory too, whether or not the AIR declares it unaliased: Metal's
-  `constant` address space is read-only. A dispatch that binds memory to such an argument and to
-  an argument the kernel writes may read those bytes as they were before its own writes, where the
-  device reads read-only memory through another path (RADV reads a uniform address of it with a
-  scalar load). The attribute states that no other argument reaches that memory.
+  `constant` address space is read-only. So is the memory any function loads through a `constant`
+  pointer it loaded from memory (a member of an argument buffer), by the type of the load's own
+  pointer: such a load goes through a `NonWritable` place unless it is volatile, atomic or coherent.
+  A dispatch that binds memory to such an argument, or reaches it through such a pointer, and
+  writes it through another argument or pointer may read those bytes as they were before its own
+  writes, where the device reads read-only memory through another path (RADV reads a uniform
+  address of it with a scalar load). The attribute states that no other argument reaches that memory.
 - **A dispatch that reaches a buffer bound off its argument's alignment is refused** (the
   alignment the kernel's AIR states for the argument, `air.arg_type_align_size`, at most 16;
   `RuntimeFact::AddressAlignment`): the runtime refuses the dispatch

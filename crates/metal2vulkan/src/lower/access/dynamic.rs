@@ -127,6 +127,10 @@ pub struct WideAccess {
     pub coherence: Option<Coherence>,
     /// A volatile access: every word it loads or stores carries `Volatile`.
     pub volatile: bool,
+    /// The access's own pointer is a `constant` one: Metal's `constant` address space is
+    /// read-only, so no write of a Metal program lands on what a load through it reads
+    /// ([`WideAccess::unwritten`]).
+    pub constant: bool,
 }
 
 /// Where a loaded pointer's guest address is read from, or a stored one's is written to (its
@@ -240,6 +244,26 @@ const ADDRESS_WORDS: u32 = 72;
 pub const BASE_WORDS: u32 = 256;
 
 impl WideAccess {
+    /// A plain load of `leaf` through wide pointer `ptr`, in `ptr`'s own address space whatever
+    /// its roots' are; an access that stores, or is volatile or coherent, says so over it.
+    pub(super) fn of(cx: &mut SelectCx<'_>, ptr: Value, leaf: Leaf) -> Result<WideAccess, Error> {
+        Ok(WideAccess {
+            constant: matches!(space(cx, ptr), Some(AddrSpace::Constant)),
+            ptr: plan_deref(cx, ptr)?,
+            value: None,
+            leaf,
+            coherence: None,
+            volatile: false,
+        })
+    }
+
+    /// Whether the access's loads read memory nothing writes while the module runs, so they go
+    /// through `NonWritable` places (`psb::PsbMem::read_only`): those through a `constant` pointer
+    /// that are neither volatile nor coherent.
+    fn unwritten(&self) -> bool {
+        self.constant && !self.volatile && self.coherence.is_none()
+    }
+
     /// An upper estimate of the SPIR-V words of the access.
     pub(super) fn words(&self) -> u32 {
         self.leaf.cost().saturating_add(ACCESS_WORDS)
@@ -611,13 +635,9 @@ pub fn select(
                 Some(Repr::BufPtr { wide: false, .. }) => {
                     Source::Static(static_access(cx, *ptr, leaf, (false, *speculative), m)?)
                 }
-                Some(Repr::BufPtr { wide: true, .. }) => Source::Wide(WideAccess {
-                    ptr: plan_deref(cx, *ptr)?,
-                    value: None,
-                    leaf,
-                    coherence: None,
-                    volatile: false,
-                }),
+                Some(Repr::BufPtr { wide: true, .. }) => {
+                    Source::Wide(WideAccess::of(cx, *ptr, leaf)?)
+                }
                 // A pointer cell in threadgroup or private memory.
                 _ => Source::Arena(cell(cx, *ptr, leaf, false)?),
             };
@@ -671,13 +691,7 @@ pub fn select(
                 align_of(*align),
                 cx.memory.proven_align(cx.entry, *ptr),
             )?;
-            DynStrategy::Load(WideAccess {
-                ptr: plan_deref(cx, *ptr)?,
-                value: None,
-                leaf,
-                coherence: None,
-                volatile: false,
-            })
+            DynStrategy::Load(WideAccess::of(cx, *ptr, leaf)?)
         }
         InstKind::Store {
             val,
@@ -702,11 +716,8 @@ pub fn select(
             )?;
             let value = stored_value(cx, *val)?;
             DynStrategy::Store(WideAccess {
-                ptr: plan_deref(cx, *ptr)?,
                 value: Some(value),
-                leaf,
-                coherence: None,
-                volatile: false,
+                ..WideAccess::of(cx, *ptr, leaf)?
             })
         }
         InstKind::ICmp { pred, a, b } if wide(cx, *a).is_some() || wide(cx, *b).is_some() => {
@@ -831,11 +842,10 @@ fn coherent(
         None => None,
     };
     let a = WideAccess {
-        ptr: plan_deref(cx, ptr)?,
         value,
-        leaf,
         coherence: Some(Coherence::Device),
         volatile: c.volatile,
+        ..WideAccess::of(cx, ptr, leaf)?
     };
     crate::lower::sync::memory_model::require_vulkan(cx);
     Ok(Some(match c.kind {
@@ -853,33 +863,33 @@ pub(super) fn memory_endpoint(
     if wide(cx, v).is_none() {
         return Ok(None);
     }
-    Ok(Some(WideAccess {
-        ptr: plan_deref(cx, v)?,
-        value: None,
-        leaf: leaf::Leaf {
-            form: Form {
-                held: Held::Int {
-                    bits: 8,
-                    container: 32,
-                },
-                lanes: 1,
+    let leaf = leaf::Leaf {
+        form: Form {
+            held: Held::Int {
+                bits: 8,
+                container: 32,
             },
-            bytes: 1,
-            path: Path::OneWord,
+            lanes: 1,
         },
-        coherence: None,
-        volatile: false,
-    }))
+        bytes: 1,
+        path: Path::OneWord,
+    };
+    WideAccess::of(cx, v, leaf).map(Some)
+}
+
+/// The address space of the buffer pointer `v`'s own type; `None` for any other value.
+fn space(cx: &SelectCx<'_>, v: Value) -> Option<AddrSpace> {
+    match cx.value_ty(v).and_then(|t| cx.entry.module.types().get(t)) {
+        Some(Type::Ptr {
+            space: space @ (AddrSpace::Device | AddrSpace::Constant),
+        }) => Some(*space),
+        _ => None,
+    }
 }
 
 /// Whether `v` is a device or constant pointer (a buffer pointer, whatever its roots).
 fn is_buffer_ptr(cx: &SelectCx<'_>, v: Value) -> bool {
-    matches!(
-        cx.value_ty(v).and_then(|t| cx.entry.module.types().get(t)),
-        Some(Type::Ptr {
-            space: AddrSpace::Device | AddrSpace::Constant
-        })
-    )
+    space(cx, v).is_some()
 }
 
 /// A buffer pointer stored or converted to an integer: the null constant, or a wide pointer (every
@@ -904,13 +914,7 @@ pub(super) fn store_destination(
         Some(Repr::BufPtr { wide: false, .. }) => {
             return Err(cx.invariant("a static-root destination of a stored pointer"))
         }
-        Some(Repr::BufPtr { wide: true, .. }) => Source::Wide(WideAccess {
-            ptr: plan_deref(cx, ptr)?,
-            value: None,
-            leaf,
-            coherence: None,
-            volatile: false,
-        }),
+        Some(Repr::BufPtr { wide: true, .. }) => Source::Wide(WideAccess::of(cx, ptr, leaf)?),
         _ => Source::Arena(cell(cx, ptr, leaf, true)?),
     })
 }
@@ -1005,25 +1009,18 @@ pub struct WideBase {
     ops: WordOps,
     /// The narrow units the profile stores and loads directly (`psb::narrow_units`).
     units: Units,
+    /// Its loads go through `NonWritable` places ([`WideAccess::unwritten`]).
+    read_only: bool,
 }
 
 /// Resolve wide pointer value `p` (a `u64`) for the accesses of `a`: with its
-/// coherence (a `*_coherent` access's, or the function's own) and volatility.
+/// coherence (a `*_coherent` access's, or the function's own) and volatility, its loads those of
+/// memory nothing writes where `a` reads such ([`WideAccess::unwritten`]).
 pub(super) fn wide_base(
     cx: &mut EmitCx<'_>,
     fb: &mut FunctionBuilder<'_>,
     p: SValue,
     a: &WideAccess,
-) -> BResult<WideBase> {
-    base_with(cx, fb, p, (a.coherence, a.volatile))
-}
-
-/// [`wide_base`] with the coherence (`None`: the function's own) and volatility `ops`.
-fn base_with(
-    cx: &mut EmitCx<'_>,
-    fb: &mut FunctionBuilder<'_>,
-    p: SValue,
-    ops: (Option<Coherence>, bool),
 ) -> BResult<WideBase> {
     let zero = match cx.plan.families.access.dynamic.derefs {
         true => Some(cx.push_field(fb, PushField::ZeroAddress)?),
@@ -1033,11 +1030,11 @@ fn base_with(
         at: p,
         zero,
         units: cx.plan.families.access.psb_units,
+        read_only: a.unwritten(),
         ops: WordOps {
-            coherence: ops
-                .0
+            coherence: (a.coherence)
                 .unwrap_or_else(|| crate::lower::sync::memory_model::coherence(cx.plan)),
-            volatile: ops.1,
+            volatile: a.volatile,
         },
     })
 }
@@ -1056,7 +1053,10 @@ pub(super) fn wide_at(
         None => b.at,
     };
     let (aligned, low) = super::psb::split_word(fb, at)?;
-    let mut mem = PsbMem::at(aligned).with(b.ops).with_units(b.units);
+    let mut mem = PsbMem::at(aligned)
+        .with(b.ops)
+        .with_units(b.units)
+        .read_only(b.read_only);
     // Under the null floor a load reads each unit at the zero range, and a store runs nothing.
     let live = match b.zero {
         Some(zero) => {
@@ -1289,13 +1289,7 @@ pub(super) fn plan_word(
         Some(Repr::BufPtr { wide: false, .. }) => {
             Source::Static(static_access(cx, ptr, leaf, (false, false), m)?)
         }
-        Some(Repr::BufPtr { wide: true, .. }) => Source::Wide(WideAccess {
-            ptr: plan_deref(cx, ptr)?,
-            value: None,
-            leaf,
-            coherence: None,
-            volatile: false,
-        }),
+        Some(Repr::BufPtr { wide: true, .. }) => Source::Wide(WideAccess::of(cx, ptr, leaf)?),
         _ => return Err(refuse(AccessCause::PointerForm)),
     })
 }
