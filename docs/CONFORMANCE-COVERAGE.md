@@ -43,7 +43,7 @@ Its limits, measured rather than asserted:
 | committed recordings | 1686 |
 | distinct SDK items the Metal leg reaches, of any status | 818 |
 | of those, reached only where this cannot name the family | 3 |
-| ledger rows (a case whose gap is recorded) | 9799 |
+| ledger rows (a case whose gap is recorded) | 9802 |
 | declared crossings of the option space (pairs put to Metal at once) | 26 |
 | declared crossings that are no pair of it (a boolean or numeric field, or one type in two slots) | 31 |
 
@@ -5959,6 +5959,7 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `xr-blend-bgr10xr-exclusion` | The fragment function's own blend (`PrecisionNote::ExtendedRangeBlend`, docs/API.md), the source by one minus the destination's color, the destination by one mi… |
 | `xr-blend-bgr10xr-exclusion` | The fragment function's own blend (`PrecisionNote::ExtendedRangeBlend`, docs/API.md), the source by one minus the destination's color, the destination by one mi… |
 | `xr-blend-bgr10xr-exclusion` | The fragment function's own blend (`PrecisionNote::ExtendedRangeBlend`, docs/API.md), the source by one minus the destination's color, the destination by one mi… |
+| `xr-blend-bgr10xr-exclusion` | The fragment function's own blend (`PrecisionNote::ExtendedRangeBlend`, docs/API.md), the source by one minus the destination's color, the destination by one mi… |
 | `xr-blend-bgr10xr-modulate` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend` and `PrecisionNote::ExtendedRangeBlendWindow`, docs/API.md): modulate, zero and the source'… |
 | `xr-blend-bgr10xr-modulate` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend` and `PrecisionNote::ExtendedRangeBlendWindow`, docs/API.md), as the case's llvmpipe row rec… |
 | `xr-blend-bgr10xr-modulate` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend` and `PrecisionNote::ExtendedRangeBlendWindow`, docs/API.md), as the case's llvmpipe row rec… |
@@ -5966,6 +5967,7 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `xr-blend-bgr10xr-modulate` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend` and `PrecisionNote::ExtendedRangeBlendWindow`, docs/API.md), as the case's llvmpipe row rec… |
 | `xr-blend-bgr10xr-modulate` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend` and `PrecisionNote::ExtendedRangeBlendWindow`, docs/API.md), as the case's llvmpipe row rec… |
 | `xr-blend-bgr10xr-modulate` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend` and `PrecisionNote::ExtendedRangeBlendWindow`, docs/API.md), as the case's llvmpipe row rec… |
+| `xr-blend-bgr10xr-multiply` | The fragment function's own blend (`PrecisionNote::ExtendedRangeBlend`, docs/API.md), the source by the destination's color, the destination by zero: it blends … |
 | `xr-blend-bgr10xr-multiply` | The fragment function's own blend (`PrecisionNote::ExtendedRangeBlend`, docs/API.md), the source by the destination's color, the destination by zero: it blends … |
 | `xr-blend-bgr10xr-multiply` | The fragment function's own blend (`PrecisionNote::ExtendedRangeBlend`, docs/API.md), the source by the destination's color, the destination by zero: it blends … |
 | `xr-blend-bgr10xr-multiply` | The fragment function's own blend (`PrecisionNote::ExtendedRangeBlend`, docs/API.md), the source by the destination's color, the destination by zero: it blends … |
@@ -5985,6 +5987,7 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `xr-blend-bgr10xr-premul` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend` and `PrecisionNote::ExtendedRangeBlendWindow`, docs/API.md), as the case's llvmpipe row rec… |
 | `xr-blend-bgr10xr-premul` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend` and `PrecisionNote::ExtendedRangeBlendWindow`, docs/API.md), as the case's llvmpipe row rec… |
 | `xr-blend-bgr10xr-premul` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend` and `PrecisionNote::ExtendedRangeBlendWindow`, docs/API.md), as the case's llvmpipe row rec… |
+| `xr-blend-bgr10xr-reverse` | The fragment function's own blend (`PrecisionNote::ExtendedRangeBlend`, docs/API.md), the destination less the source: it blends in `float` on the values the de… |
 | `xr-blend-bgr10xr-reverse` | The fragment function's own blend (`PrecisionNote::ExtendedRangeBlend`, docs/API.md), the destination less the source: it blends in `float` on the values the de… |
 | `xr-blend-bgr10xr-reverse` | The fragment function's own blend (`PrecisionNote::ExtendedRangeBlend`, docs/API.md), the destination less the source: it blends in `float` on the values the de… |
 | `xr-blend-bgr10xr-reverse` | The fragment function's own blend (`PrecisionNote::ExtendedRangeBlend`, docs/API.md), the destination less the source: it blends in `float` on the values the de… |
