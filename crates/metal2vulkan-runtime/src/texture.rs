@@ -638,6 +638,38 @@ pub(crate) struct TexelRows {
     pub(crate) span: Span,
 }
 
+/// The view of `range` bytes of texels of `format` from the byte `at` of a buffer.
+///
+/// # Safety
+///
+/// The buffer is `core`'s, of both texel-buffer usages, whose features `format` holds; the range
+/// lies in it at the alignment both usages take, with no more texels than
+/// `maxTexelBufferElements`.
+unsafe fn texel_view(
+    core: &Core,
+    format: vk::Format,
+    (buffer, at): (vk::Buffer, u64),
+    range: u64,
+) -> Result<vk::BufferView, Error> {
+    let info = vk::BufferViewCreateInfo::default()
+        .buffer(buffer)
+        .format(format)
+        .offset(at)
+        .range(range);
+    // SAFETY: the caller's.
+    unsafe { core.device.create_buffer_view(&info, None) }
+        .map_err(Error::vulkan("vkCreateBufferView"))
+}
+
+/// `view` for each of an index's uniform and storage texel-buffer elements that holds it, else
+/// null.
+fn texel_elements(view: vk::BufferView, elements: [bool; 2]) -> [vk::BufferView; 2] {
+    elements.map(|held| match held {
+        true => view,
+        false => vk::BufferView::null(),
+    })
+}
+
 impl TexelRows {
     /// The rows of a texture of `d` made over `named` in an image of its own, of `usage`, which
     /// shaders reach at an index: where its copy's cause is its pitch ([`OverCause::Pitch`], or
@@ -715,17 +747,11 @@ impl TexelRows {
             supports(FormatUsage::StorageTexelBufferWriteWithoutFormat),
             supports(FormatUsage::StorageTexelBufferReadWithoutFormat),
         ];
-        let info = vk::BufferViewCreateInfo::default()
-            .buffer(of)
-            .format(format.into())
-            .offset(at)
-            .range(range);
         // SAFETY: the buffer is the device's, of both texel-buffer usages, and the format the
         // view of a texture buffer of its usage takes (`texel_form`), whose buffer features it
         // holds; the range lies in the memory shaders reach, at the alignment both usages take,
         // its texels no more than `maxTexelBufferElements`.
-        let view = unsafe { core.device.create_buffer_view(&info, None) }
-            .map_err(Error::vulkan("vkCreateBufferView"))?;
+        let view = unsafe { texel_view(core, format.into(), (of, at), range) }?;
         core.counters.rise(Gauge::RowsViews);
         let whole = buffer.span();
         Ok(Some(TexelRows {
@@ -745,10 +771,7 @@ impl TexelRows {
 
     /// Its index's texel-buffer elements: the view where it holds one, else null.
     fn views(&self) -> [vk::BufferView; 2] {
-        self.elements.map(|held| match held {
-            true => self.view,
-            false => vk::BufferView::null(),
-        })
+        texel_elements(self.view, self.elements)
     }
 
     /// Whether a slot of a kernel that takes texture rows, `storage` where the function declares
@@ -7504,7 +7527,7 @@ impl TextureInner {
     /// plane or an alpha plane. A view in the texture's own format shares its alpha plane.
     /// Even a view of a view keeps the texture that owns both planes as its parent.
     fn surface_plane(&self) -> Option<&Texture> {
-        let root = self.view.as_ref().map_or(self, |view| &view.parent);
+        let root = self.root();
         root.planes
             .as_ref()
             .filter(|_| self.descriptor.pixel_format == root.descriptor.pixel_format)
@@ -7546,8 +7569,8 @@ impl TextureInner {
 
     /// Its alpha plane's [`PlaneFetch`], of the texture that holds both planes.
     fn plane_fetches(&self) -> Option<&PlaneFetch> {
-        let root = self.view.as_ref().map_or(self, |view| &view.parent);
-        root.planes
+        self.root()
+            .planes
             .as_ref()
             .and_then(|planes| planes.fetch.as_ref())
     }
@@ -8074,6 +8097,28 @@ impl TextureInner {
     pub(crate) fn handed_block(&self) -> Option<&Arc<Block>> {
         let (block, _) = self.over()?.held();
         block.memory.handed_family().is_some().then_some(block)
+    }
+
+    /// The texture itself, or a view's parent, which a view of a view has too.
+    fn root(&self) -> &TextureInner {
+        (self.view.as_ref()).map_or(self, |view| &view.parent)
+    }
+
+    /// A drawable's presentation ([`Device::new_drawable_texture`]); `None` for any other texture.
+    fn drawable(&self) -> Option<&Drawable> {
+        self.image_of()?.drawable.as_ref()
+    }
+
+    /// The block of a heap and the byte of it where its image is placed; `None` for an image of
+    /// memory of its own, over a buffer or of another API's.
+    fn heap_place(&self) -> Option<(&Arc<Block>, u64)> {
+        match &self.image_of()?._under {
+            Some(Under::Heap {
+                block,
+                at: Some(at),
+            }) => Some((block, *at)),
+            _ => None,
+        }
     }
 
     /// Its image: its own, or a view's parent's; `None` for a texture buffer.
@@ -8687,10 +8732,8 @@ impl Texture {
         plane_read(&d, &plan)?;
         // The texture's own format, which its image is of but where it renders through its word
         // (`Plan::image_format`).
-        let own = (inner.view.as_ref())
-            .map_or(inner, |view| &view.parent)
-            .format;
-        if own_format_only && plan.format != own {
+        let root = inner.root();
+        if own_format_only && plan.format != root.format {
             return refused();
         }
         // Another format is built where the image lists it; its views take the image's usage
@@ -8723,7 +8766,6 @@ impl Texture {
             && image.view_formats.contains(&plan.format)
             && !image.surface();
         // Whether this view needs the parent image extended for storage in its own format.
-        let root = (inner.view.as_ref()).map_or(inner, |view| &view.parent);
         let extended = plan.storage && (image.storage.is_none() || root.alias.is_some());
         // A view whose own format the device does not store is written through a view of its
         // format's storage alias, where the image is of the alias's format or lists it and takes
@@ -9021,8 +9063,7 @@ impl Texture {
     pub(crate) fn turn_acquire(&self) -> Result<(bool, u64), Error> {
         let drawable = self
             .inner
-            .image_of()
-            .and_then(|image| image.drawable.as_ref())
+            .drawable()
             .ok_or(Error::Refused(Refusal::NotDrawable))?;
         let mut state = lock(&drawable.turn);
         let from_present = match state.turn {
@@ -9047,11 +9088,7 @@ impl Texture {
             true => Turn::Engine,
             false => Turn::New,
         };
-        if let Some(drawable) = self
-            .inner
-            .image_of()
-            .and_then(|image| image.drawable.as_ref())
-        {
+        if let Some(drawable) = self.inner.drawable() {
             let mut state = lock(&drawable.turn);
             if state.generation == generation
                 && matches!(state.turn, Turn::Acquired | Turn::Presenting)
@@ -9813,10 +9850,7 @@ pub(crate) trait TextureObject {
 
     /// The width and height of level 0 of the root image backing this texture's shadow.
     fn shadow_base_extent(&self) -> [u32; 2] {
-        let root = match &self.object().view {
-            Some(view) => &view.parent.descriptor,
-            None => &self.object().descriptor,
-        };
+        let root = &self.object().root().descriptor;
         [root.width, root.height]
     }
 
@@ -9834,11 +9868,7 @@ pub(crate) trait TextureObject {
                 scissor,
             )],
             None => {
-                let root = match &self.object().view {
-                    Some(view) => &view.parent.descriptor,
-                    None => d,
-                };
-                let size = [root.width, root.height];
+                let size = self.shadow_base_extent();
                 shadow::whole(level, d.mipmap_level_count, layer, slices(d), size)
             }
         }
@@ -9856,10 +9886,7 @@ pub(crate) trait TextureObject {
 
     /// Every level and layer of its image, every aspect.
     fn whole(&self) -> vk::ImageSubresourceRange {
-        let root = match &self.object().view {
-            Some(view) => &view.parent.descriptor,
-            None => &self.object().descriptor,
-        };
+        let root = &self.object().root().descriptor;
         let volume = root.texture_type == TextureType::Type3D;
         let [base_array_layer, layer_count] = barrier_layers(volume, 0, slices(root));
         vk::ImageSubresourceRange {
@@ -10379,8 +10406,7 @@ pub(crate) trait TextureObject {
     fn present_turn(&self) -> Result<u64, Error> {
         let drawable = self
             .object()
-            .image_of()
-            .and_then(|image| image.drawable.as_ref())
+            .drawable()
             .ok_or(Error::Refused(Refusal::NotDrawable))?;
         let mut state = lock(&drawable.turn);
         if state.turn != Turn::Acquired {
@@ -10393,11 +10419,7 @@ pub(crate) trait TextureObject {
     /// The command buffer that presents the drawable was dropped uncommitted: it is acquired
     /// again, for another present, if `generation` still matches the pending present.
     fn unpresent(&self, generation: u64) {
-        if let Some(drawable) = self
-            .object()
-            .image_of()
-            .and_then(|image| image.drawable.as_ref())
-        {
+        if let Some(drawable) = self.object().drawable() {
             let mut state = lock(&drawable.turn);
             if state.turn == Turn::Presenting && state.generation == generation {
                 state.turn = Turn::Acquired;
@@ -10408,11 +10430,7 @@ pub(crate) trait TextureObject {
     /// The command buffer that presents the drawable is committed: the image is the presentation
     /// engine's once that command buffer has run, in the present layout.
     fn presented(&self, generation: u64) {
-        if let Some(drawable) = self
-            .object()
-            .image_of()
-            .and_then(|image| image.drawable.as_ref())
-        {
+        if let Some(drawable) = self.object().drawable() {
             let mut state = lock(&drawable.turn);
             if state.turn == Turn::Presenting && state.generation == generation {
                 state.turn = Turn::Engine;
@@ -10640,10 +10658,7 @@ pub(crate) trait TextureObject {
     /// heap's own texture buffer's are its heap's, as Metal answers its `buffer` with nil; a
     /// view's are its parent's.
     fn backing(&self) -> TextureBacking {
-        let inner = match &self.object().view {
-            Some(view) => &view.parent,
-            None => self.object(),
-        };
+        let inner = self.object().root();
         let over_buffer = inner.named.is_some();
         match &inner.body {
             Body::Texels(_) if inner.heap.is_some() => TextureBacking::Texture,
@@ -10883,16 +10898,9 @@ pub(crate) trait TextureObject {
         if let Some(named) = &self.object().named {
             return named.buffer.shared_range(atom);
         }
-        if let Body::Image(image) = &self.object().body {
-            if let Some(Under::Heap {
-                block,
-                at: Some(at),
-            }) = &image._under
-            {
-                return crate::coherence::Range::of_block(&block.memory, *at, image.bytes, atom);
-            }
-        }
-        None
+        let (block, at) = self.object().heap_place()?;
+        let len = self.object().imaged().bytes;
+        crate::coherence::Range::of_block(&block.memory, at, len, atom)
     }
 
     /// The block of the Shared memory a command that writes it writes: the Shared buffer's it
@@ -10902,12 +10910,8 @@ pub(crate) trait TextureObject {
         if let Some(named) = &self.object().named {
             return named.buffer.shared_block();
         }
-        if let Body::Image(image) = &self.object().body {
-            if let Some(Under::Heap { block, at: Some(_) }) = &image._under {
-                return (block.memory.class == MemoryClass::Shared).then_some(block.memory.id);
-            }
-        }
-        None
+        let (block, _) = self.object().heap_place()?;
+        (block.memory.class == MemoryClass::Shared).then_some(block.memory.id)
     }
 
     /// Whether the host reads the GPU's writes to it with no copy: a texture in place over a
@@ -11035,10 +11039,7 @@ pub(crate) trait TextureObject {
     /// (`crate::tiled`). `None` for any other texture.
     fn fill(&self) -> Option<Fill> {
         // A view's is its parent's: the image's every level, from the first.
-        let inner: &TextureInner = match &self.object().view {
-            Some(view) => &view.parent,
-            None => self.object(),
-        };
+        let inner = self.object().root();
         let named = (inner.named.as_ref()).filter(|named| named.form == Form::Tiled)?;
         let unit = inner.unit?;
         let d = &inner.descriptor;
@@ -12308,16 +12309,10 @@ impl Device {
                 pixel_format: d.pixel_format,
             }));
         }
-        let info = vk::BufferViewCreateInfo::default()
-            .buffer(of)
-            .format(form.format)
-            .offset(base + offset)
-            .range(range);
         // SAFETY: the buffer is the device's, of both texel-buffer usages, whose format features
         // the format holds (`texel_form`); the range lies in its block's bytes, at the alignment
         // both usages take, its elements no more than `maxTexelBufferElements`.
-        let view = unsafe { core.device.create_buffer_view(&info, None) }
-            .map_err(Error::vulkan("vkCreateBufferView"))?;
+        let view = unsafe { texel_view(core, form.format, (of, base + offset), range) }?;
         core.counters.rise(Gauge::Textures);
         // The uniform element where shaders read it, the storage one where they write it: the
         // format holds the storage texel buffer (`texel_form`), which a slot declared with a
@@ -12328,10 +12323,7 @@ impl Device {
         ];
         let index = match index {
             Some(index) => {
-                let views = elements.map(|held| match held {
-                    true => view,
-                    false => vk::BufferView::null(),
-                });
+                let views = texel_elements(view, elements);
                 // SAFETY: the view lives until the reaper frees it, once the texture buffer's
                 // elements are null or another object's.
                 let placed = unsafe {
