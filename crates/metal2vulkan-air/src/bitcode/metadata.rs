@@ -47,6 +47,7 @@ use std::collections::{HashMap, HashSet};
 use super::codes::*;
 use super::stream::Stream;
 use super::types::grow;
+use crate::bitstream::Cursor;
 use crate::budget::Meter;
 use crate::error::BitcodeError;
 use crate::error::{Error, Feature, Limit};
@@ -447,13 +448,10 @@ fn strings(
         Limit::MetadataNodes,
         (u64::from(cx.base) + cx.metadata.len() as u64).saturating_add(count),
     )?;
-    let mut bits = Vbr6 {
-        bytes: lengths,
-        pos: 0,
-    };
+    let mut bits = Cursor::new(lengths);
     for _ in 0..count {
         m.tick(1)?;
-        let len = bits.next().ok_or_else(bad)?;
+        let len = bits.vbr(6).map_err(|_| bad())?;
         let len = usize::try_from(len).map_err(|_| bad())?;
         if len > chars.len() {
             return Err(bad());
@@ -464,47 +462,6 @@ fn strings(
         push(s, cx, Md::String(sym), m)?;
     }
     Ok(())
-}
-
-/// A VBR6 reader over a little-endian, LSB-first bit sequence.
-struct Vbr6<'b> {
-    bytes: &'b [u8],
-    pos: u64,
-}
-
-impl Vbr6<'_> {
-    fn bit(&mut self) -> Option<u64> {
-        let byte = self.bytes.get(usize::try_from(self.pos / 8).ok()?)?;
-        let b = (byte >> (self.pos % 8)) & 1;
-        self.pos += 1;
-        Some(u64::from(b))
-    }
-
-    fn chunk(&mut self) -> Option<u64> {
-        let mut v = 0;
-        for i in 0..6 {
-            v |= self.bit()? << i;
-        }
-        Some(v)
-    }
-
-    fn next(&mut self) -> Option<u64> {
-        let mut value = 0u64;
-        let mut shift = 0u32;
-        loop {
-            let chunk = self.chunk()?;
-            let payload = chunk & 0x1F;
-            let part = payload.checked_shl(shift)?;
-            if part >> shift != payload {
-                return None;
-            }
-            value |= part;
-            if chunk & 0x20 == 0 {
-                return Some(value);
-            }
-            shift += 5;
-        }
-    }
 }
 
 /// Decode a `METADATA_KIND` block that was just entered.

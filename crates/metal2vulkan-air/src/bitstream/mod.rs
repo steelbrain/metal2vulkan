@@ -30,7 +30,7 @@ pub use abbrev::{Abbrev, AbbrevOp};
 use crate::budget::Meter;
 use crate::error::{BitstreamError, InputError, InputErrorKind, Location};
 use crate::error::{Error, InternalError, InternalKind, Limit};
-use cursor::Cursor;
+pub(crate) use cursor::Cursor;
 
 /// The block id of `BLOCKINFO`.
 pub const BLOCKINFO_BLOCK_ID: u32 = 0;

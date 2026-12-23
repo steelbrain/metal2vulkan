@@ -12,7 +12,7 @@ pub(super) const MAX_FIXED_WIDTH: u32 = 64;
 pub(super) const MAX_VBR_WIDTH: u32 = 32;
 
 #[derive(Debug)]
-pub(super) struct Cursor<'a> {
+pub(crate) struct Cursor<'a> {
     data: &'a [u8],
     pos: u64,
     limit: u64,
@@ -20,7 +20,7 @@ pub(super) struct Cursor<'a> {
 
 impl<'a> Cursor<'a> {
     /// A cursor over all of `data`, starting at bit 0.
-    pub(super) fn new(data: &'a [u8]) -> Cursor<'a> {
+    pub(crate) fn new(data: &'a [u8]) -> Cursor<'a> {
         let limit = (data.len() as u64).saturating_mul(8);
         Cursor {
             data,
@@ -130,7 +130,7 @@ impl<'a> Cursor<'a> {
 
     /// Read a variable-width integer made of `width`-bit chunks (`2 <= width <= 32`). A value that
     /// does not fit 64 bits is [`BitstreamError::BadVbr`].
-    pub(super) fn vbr(&mut self, width: u32) -> Result<u64, BitstreamError> {
+    pub(crate) fn vbr(&mut self, width: u32) -> Result<u64, BitstreamError> {
         if !(2..=MAX_VBR_WIDTH).contains(&width) {
             return Err(BitstreamError::BadAbbrev);
         }
