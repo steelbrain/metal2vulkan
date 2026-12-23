@@ -464,12 +464,20 @@ impl Pair {
 /// The device's timestamp pools, which every queue's command buffers take their pairs from: made
 /// on demand, [`POOL_QUERIES`] queries each, kept until the device's teardown, so their count is
 /// the most command buffers ever timed at once over 2,048. A pair given back is taken again before
-/// any of a pool not yet taken, and a new pool is made only once every pair is taken. Once the
-/// device refuses a pool, none is asked for again: a command buffer that then finds no pair free
-/// runs untimed (`Metrics::untimed_command_buffers`).
+/// any of a pool not yet taken, and a new pool is made only once every pair is taken. A command
+/// buffer that finds no pair free where the device refuses a pool runs untimed
+/// (`Metrics::untimed_command_buffers`), and so does each after it for [`REFUSED_PERIOD`]; the
+/// next asks the device again.
 pub(crate) struct StampPools {
     state: Mutex<PoolsState>,
+    /// For the device tests: how many more makings of a pool the device refuses.
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    pub(crate) fail: std::sync::atomic::AtomicU32,
 }
+
+/// How long after the device refused a timestamp pool none is asked for: a driver at a limit of its
+/// own refuses each, so that its refusal costs a call a second, not one a command buffer.
+pub(crate) const REFUSED_PERIOD: u64 = 1_000_000_000;
 
 #[derive(Default)]
 struct PoolsState {
@@ -478,20 +486,22 @@ struct PoolsState {
     free: Vec<Pair>,
     /// The pairs of the newest pool below it have been taken.
     next: u32,
-    /// The device refused a pool.
-    refused: bool,
+    /// The host time ([`host_time`]) at which the device last refused a pool.
+    refused: Option<u64>,
 }
 
 impl StampPools {
     pub(crate) fn new() -> StampPools {
         StampPools {
             state: Mutex::new(PoolsState::default()),
+            #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+            fail: std::sync::atomic::AtomicU32::new(0),
         }
     }
 
     /// A free pair, both its queries reset: one given back, else the next of the newest pool, else
     /// the first of a new pool; `None` where every pair is taken and the device refuses a pool, or
-    /// refused one before. A new pool is counted ([`Gauge::TimestampPools`]).
+    /// refused one within [`REFUSED_PERIOD`]. A new pool is counted ([`Gauge::TimestampPools`]).
     pub(crate) fn take(&self, device: &ash::Device, counters: &Counters) -> Option<Pair> {
         let mut state = lock(&self.state);
         if let Some(pair) = state.free.pop() {
@@ -504,15 +514,20 @@ impl StampPools {
                 return Some(Pair { pool, first });
             }
         }
-        if state.refused {
+        if (state.refused).is_some_and(|at| host_time().saturating_sub(at) < REFUSED_PERIOD) {
             return None;
         }
         let info = vk::QueryPoolCreateInfo::default()
             .query_type(vk::QueryType::TIMESTAMP)
             .query_count(POOL_QUERIES);
+        #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+        if crate::record::fails(&self.fail) {
+            state.refused = Some(host_time());
+            return None;
+        }
         // SAFETY: the info is complete.
         let Ok(pool) = (unsafe { device.create_query_pool(&info, None) }) else {
-            state.refused = true;
+            state.refused = Some(host_time());
             return None;
         };
         reset(device, pool, 0, POOL_QUERIES);

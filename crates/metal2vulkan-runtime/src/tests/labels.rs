@@ -297,6 +297,7 @@ labels! {
     CommandSendNow = "command_send_now",
     CommandSignalParts = "command_signal_parts",
     CommandStageHistograms = "command_stage_histograms",
+    CommandStampsRefused = "command_stamps_refused",
     CommandStates = "command_states",
     CommandSubmittedHandler = "command_submitted_handler",
     CommandTimes = "command_times",

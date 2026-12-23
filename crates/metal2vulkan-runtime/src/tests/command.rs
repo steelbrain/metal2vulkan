@@ -3819,6 +3819,47 @@ pub(crate) mod on_device {
         });
     }
 
+    /// The device refuses the first pool of timestamp queries, once: the command buffer that asked
+    /// for it runs untimed, its GPU times 0, and one that finds no pair [`REFUSED_PERIOD`] later
+    /// or after has its times. No earlier one asks.
+    ///
+    /// [`REFUSED_PERIOD`]: crate::times::REFUSED_PERIOD
+    #[test]
+    fn every_device_times_command_buffers_again_after_a_refused_query_pool() {
+        each_device(Label::CommandStampsRefused, |name, _, device| {
+            let mut arena = Arena::new(&device);
+            let buffer = arena.buffer();
+            let queue = queue(&device);
+            let stamps = &device.core().stamps;
+            stamps.fail.store(1, Ordering::Relaxed);
+            let times = || {
+                let command_buffer = queue.command_buffer().expect("a command buffer");
+                fill(&command_buffer, &buffer, 3);
+                command_buffer.commit().expect("a commit");
+                finished(name, &command_buffer);
+                let times = (
+                    command_buffer.gpu_start_time(),
+                    command_buffer.gpu_end_time(),
+                );
+                drop(command_buffer);
+                times
+            };
+            let began = host_time();
+            assert_eq!(times(), (0, 0), "{name}: the one refused its pool");
+            assert_eq!(stamps.fail.load(Ordering::Relaxed), 0, "{name}");
+            let refused = device.counters().metrics().untimed_command_buffers;
+            within("a timed command buffer", || times() != (0, 0));
+            let waited = host_time() - began;
+            assert!(waited >= crate::times::REFUSED_PERIOD, "{name}: {waited}");
+            let untimed = device.counters().metrics().untimed_command_buffers;
+            println!(
+                "command stamps refused: {name}: timed after {waited} ns, {} untimed",
+                untimed - refused + 1
+            );
+            drop((buffer, arena, queue, device));
+        });
+    }
+
     /// A submission's wait for the runtime's queue lock and its `vkQueueSubmit2` calls are timed:
     /// one made while the test holds the lock counts at least the time from the start of its
     /// count to the lock's release, here 20 ms or more, and the calls count a time of their own,

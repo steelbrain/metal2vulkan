@@ -4364,7 +4364,7 @@ pub struct Metrics {
     /// Command buffers that ran untimed, their GPU start and end times 0
     /// ([`CommandBuffer::gpu_start_time`](crate::CommandBuffer::gpu_start_time)): at their first
     /// record, every pair of the device's timestamp pools was taken and the device made no new
-    /// pool ([`Gauges::timestamp_pools`]), or they were made so
+    /// pool ([`Gauges::timestamp_pools`]) or refused one in the second before, or they were made so
     /// ([`CommandQueue::untimed_command_buffer`](crate::CommandQueue::untimed_command_buffer)).
     pub untimed_command_buffers: u64,
     /// Elements of set 1's sampler arrays written (`vkUpdateDescriptorSets`): a sampler state's or
