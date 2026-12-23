@@ -305,18 +305,6 @@ pub fn controlled_modes(p: &DeviceProfile, strict: bool) -> Vec<ExecMode> {
 /// result, which is no such pair. Two passes over the instructions, with one bit per value of the
 /// module charged to `meter` while they run.
 pub fn rounds_by_conversion(m: &TypedModule, meter: &mut Meter) -> Result<bool, Error> {
-    // The width of `v`'s float lanes, if it is a float or a vector of floats.
-    let width = |v: Value| -> Option<u8> {
-        let ty = m.value(v).ok()?.ty;
-        let ty = match m.types().get(ty).ok()? {
-            Type::Vector { elem, .. } => *elem,
-            _ => ty,
-        };
-        match m.types().get(ty).ok()? {
-            Type::Float { width } => Some(*width),
-            _ => None,
-        }
-    };
     let fconverts = || {
         m.blocks()
             .iter()
@@ -338,19 +326,12 @@ pub fn rounds_by_conversion(m: &TypedModule, meter: &mut Meter) -> Result<bool, 
     let mut narrowed = vec![0u64; words];
     let mut any = false;
     for (a, r) in fconverts() {
-        if width(a) == Some(32) && width(r) == Some(16) {
-            if let Some(w) = narrowed.get_mut(r.index() / 64) {
-                *w |= 1 << (r.index() % 64);
-                any = true;
-            }
+        if holds_floats(m, a, 32) && holds_floats(m, r, 16) {
+            set_bit(&mut narrowed, r);
+            any = true;
         }
     }
-    let is_narrowed = |v: Value| {
-        narrowed
-            .get(v.index() / 64)
-            .is_some_and(|w| w & (1 << (v.index() % 64)) != 0)
-    };
-    let found = any && fconverts().any(|(a, r)| is_narrowed(a) && width(r) == Some(32));
+    let found = any && fconverts().any(|(a, r)| has_bit(&narrowed, a) && holds_floats(m, r, 32));
     drop(narrowed);
     meter.release(8 * words);
     Ok(found)
@@ -590,10 +571,7 @@ fn known_bits(
     f: Form,
     x: Value,
 ) -> BResult<Option<Value>> {
-    let mut x = x;
-    while let Some(member) = fb.member_source(x) {
-        x = member;
-    }
+    let x = member(fb, x);
     if let Some((bits, dirty)) = fb.bits_of(fmt, x) {
         return clean(fb, fmt, f, x, bits, dirty).map(Some);
     }
@@ -609,7 +587,20 @@ fn known_bits(
     Ok(None)
 }
 
-/// Where one part of a vector construct gets its bits from, for [`constructed_bits`].
+/// The value `x` was read from through the struct members the module built, else `x`.
+fn member(fb: &FunctionBuilder<'_>, mut x: Value) -> Value {
+    while let Some(member) = fb.member_source(x) {
+        x = member;
+    }
+    x
+}
+
+/// A bit for each of `lanes` lanes.
+fn every_lane(lanes: u8) -> u32 {
+    u32::MAX >> (32 - u32::from(lanes).clamp(1, 32))
+}
+
+/// Where one part of a vector gets its bits from.
 enum PartBits {
     /// Noted bits, and their dirty lanes.
     Noted(Value, u32),
@@ -617,6 +608,37 @@ enum PartBits {
     Const(Vec<u64>),
     /// Lane `.2` of a vector's noted bits (dirty in the lanes `.1` has a bit for).
     Of(Value, u32, u32),
+}
+
+impl PartBits {
+    /// The known bits of `p`, a value of form `part`, without emitting anything.
+    fn of(
+        fb: &mut FunctionBuilder<'_>,
+        fmt: NarrowFmt,
+        part: Form,
+        p: Value,
+    ) -> BResult<Option<PartBits>> {
+        if let Some((b, d)) = fb.bits_of(fmt, p) {
+            return Ok(Some(PartBits::Noted(b, d)));
+        }
+        if let Some(k) = constant_lanes(fb, part, p)? {
+            return Ok(Some(PartBits::Const(k)));
+        }
+        let lane = fb.lane_of(p).filter(|_| part.lanes == 1);
+        Ok(lane.and_then(|(w, j)| {
+            let (wb, wd) = fb.bits_of(fmt, w)?;
+            Some(PartBits::Of(wb, wd, j))
+        }))
+    }
+
+    /// The bits of the part of form `part`, and its dirty lanes.
+    fn emit(self, fb: &mut FunctionBuilder<'_>, part: Form) -> BResult<(Value, u32)> {
+        Ok(match self {
+            PartBits::Noted(b, d) => (b, d),
+            PartBits::Const(k) => (materialize(fb, part, &k)?, 0),
+            PartBits::Of(wb, wd, j) => (fb.composite_extract(wb, &[j])?, wd >> j & 1),
+        })
+    }
 }
 
 /// The bits of vector `x` (form `f`) built by one `OpCompositeConstruct` of parts
@@ -636,35 +658,19 @@ fn constructed_bits(
         return Ok(None);
     };
     let mut known = Vec::with_capacity(parts.len());
-    for mut p in parts {
-        while let Some(member) = fb.member_source(p) {
-            p = member;
-        }
+    for p in parts {
+        let p = member(fb, p);
         let lanes = vector_lanes(fb, p)?.unwrap_or(1);
         let part = Form { lanes, ..f };
-        let bits = if let Some((b, d)) = fb.bits_of(fmt, p) {
-            PartBits::Noted(b, d)
-        } else if let Some(k) = constant_lanes(fb, part, p)? {
-            PartBits::Const(k)
-        } else if let (1, Some((w, j))) = (lanes, fb.lane_of(p)) {
-            match fb.bits_of(fmt, w) {
-                Some((wb, wd)) => PartBits::Of(wb, wd, j),
-                None => return Ok(None),
-            }
-        } else {
+        let Some(bits) = PartBits::of(fb, fmt, part, p)? else {
             return Ok(None);
         };
         known.push((bits, part));
     }
     let (mut part_bits, mut dirty, mut at) = (Vec::with_capacity(known.len()), 0u32, 0u32);
     for (bits, part) in known {
-        let (b, d) = match bits {
-            PartBits::Noted(b, d) => (b, d),
-            PartBits::Const(k) => (materialize(fb, part, &k)?, 0),
-            PartBits::Of(wb, wd, j) => (fb.composite_extract(wb, &[j])?, wd >> j & 1),
-        };
-        let own = u32::MAX >> (32 - u32::from(part.lanes).clamp(1, 32));
-        dirty |= (d & own).checked_shl(at).unwrap_or(0);
+        let (b, d) = bits.emit(fb, part)?;
+        dirty |= (d & every_lane(part.lanes)).checked_shl(at).unwrap_or(0);
         at += u32::from(part.lanes);
         part_bits.push(b);
     }
@@ -697,16 +703,6 @@ fn clean(
 /// is encoded, [`encode`]).
 const MAX_INSERTS: usize = 16;
 
-/// Where a lane insert's bits come from.
-enum LaneBits {
-    /// Noted bits, dirty or not.
-    Noted(Value, bool),
-    /// A constant's bits.
-    Const(u64),
-    /// Lane `.2` of a vector's noted bits (dirty in the lanes `.1` has a bit for).
-    Of(Value, u32, u32),
-}
-
 /// Where the first vector of a chain of lane inserts gets its bits from.
 enum BaseBits {
     Noted(Value, u32),
@@ -726,8 +722,9 @@ fn inserted_bits(
     f: Form,
     x: Value,
 ) -> BResult<Option<Value>> {
-    let mut steps: Vec<(LaneBits, u32)> = Vec::new();
+    let mut steps: Vec<(PartBits, u32)> = Vec::new();
     let mut at = x;
+    let lane = Form { lanes: 1, ..f };
     let base = loop {
         if !steps.is_empty() {
             if let Some((b, d)) = fb.bits_of(fmt, at) {
@@ -746,23 +743,13 @@ fn inserted_bits(
         let Some((v, e, i)) = fb.insert_of(at) else {
             return Ok(None);
         };
-        let lane = Form { lanes: 1, ..f };
-        let e_bits = if let Some((b, d)) = fb.bits_of(fmt, e) {
-            LaneBits::Noted(b, d != 0)
-        } else if let Some(k) = constant_lanes(fb, lane, e)? {
-            LaneBits::Const(k.first().copied().unwrap_or(0))
-        } else if let Some((w, j)) = fb.lane_of(e) {
-            match fb.bits_of(fmt, w) {
-                Some((wb, wd)) => LaneBits::Of(wb, wd, j),
-                None => return Ok(None),
-            }
-        } else {
+        let Some(e_bits) = PartBits::of(fb, fmt, lane, e)? else {
             return Ok(None);
         };
         steps.push((e_bits, i));
         at = v;
     };
-    let all = u32::MAX >> (32 - u32::from(f.lanes).clamp(1, 32));
+    let all = every_lane(f.lanes);
     let (mut rb, mut dirty) = match base {
         BaseBits::Noted(b, d) => (b, d),
         BaseBits::Undef => {
@@ -772,14 +759,10 @@ fn inserted_bits(
         BaseBits::Const(k) => (materialize(fb, f, &k)?, 0),
     };
     for (e_bits, i) in steps.into_iter().rev() {
-        let (eb, d) = match e_bits {
-            LaneBits::Noted(b, d) => (b, d),
-            LaneBits::Const(k) => (splat(fb, u32_form(Form { lanes: 1, ..f }), k)?, false),
-            LaneBits::Of(wb, wd, j) => (fb.composite_extract(wb, &[j])?, wd >> j & 1 != 0),
-        };
+        let (eb, d) = e_bits.emit(fb, lane)?;
         rb = fb.composite_insert(eb, rb, &[i])?;
         let bit = 1u32.checked_shl(i).unwrap_or(0);
-        dirty = if d { dirty | bit } else { dirty & !bit };
+        dirty = if d != 0 { dirty | bit } else { dirty & !bit };
     }
     fb.note_bits(fmt, x, rb, dirty, false);
     clean(fb, fmt, f, x, rb, dirty).map(Some)
@@ -845,7 +828,7 @@ fn decoded_insert(
             held: Held::Float(held),
             lanes: n,
         };
-        let all = u32::MAX >> (32 - u32::from(n).clamp(1, 32));
+        let all = every_lane(n);
         let (vb, vd) = if let Some(noted) = fb.decoded_from(fmt, v) {
             noted
         } else if fb.is_undef(v) {
@@ -1032,33 +1015,11 @@ pub fn encodes_bits(m: &TypedModule, meter: &mut Meter) -> Result<bool, Error> {
     if packs {
         return Ok(true);
     }
-    // The width of `v`'s float lanes, if it is a float or a vector of floats; integers are `0`.
-    let width = |v: Value| -> Option<u8> {
-        let ty = m.value(v).ok()?.ty;
-        let ty = match m.types().get(ty).ok()? {
-            Type::Vector { elem, .. } => *elem,
-            _ => ty,
-        };
-        match m.types().get(ty).ok()? {
-            Type::Float { width } => Some(*width),
-            Type::Int { .. } => Some(0),
-            _ => None,
-        }
-    };
     let insts = || m.blocks().iter().flat_map(|b| &b.insts);
     let words = m.values().len().div_ceil(64);
     meter.charge(16 * words)?;
     let mut narrowed = vec![0u64; words];
     let mut gathered = vec![0u64; words];
-    let set = |bits: &mut [u64], v: Value| {
-        if let Some(w) = bits.get_mut(v.index() / 64) {
-            *w |= 1 << (v.index() % 64);
-        }
-    };
-    let has = |bits: &[u64], v: Value| {
-        bits.get(v.index() / 64)
-            .is_some_and(|w| w & (1 << (v.index() % 64)) != 0)
-    };
     for n in insts() {
         if let (
             Inst::Convert {
@@ -1069,19 +1030,19 @@ pub fn encodes_bits(m: &TypedModule, meter: &mut Meter) -> Result<bool, Error> {
             Some(r),
         ) = (&n.inst, n.result)
         {
-            if width(*a) == Some(32) && width(r) == Some(16) {
-                set(&mut narrowed, r);
+            if holds_floats(m, *a, 32) && holds_floats(m, r, 16) {
+                set_bit(&mut narrowed, r);
             }
         }
     }
     for n in insts() {
         let taken = match &n.inst {
-            Inst::CompositeConstruct { parts } => parts.iter().any(|p| has(&narrowed, *p)),
-            Inst::VectorShuffle { a, b, .. } => has(&narrowed, *a) || has(&narrowed, *b),
+            Inst::CompositeConstruct { parts } => parts.iter().any(|p| has_bit(&narrowed, *p)),
+            Inst::VectorShuffle { a, b, .. } => has_bit(&narrowed, *a) || has_bit(&narrowed, *b),
             _ => false,
         };
         if let (true, Some(r)) = (taken, n.result) {
-            set(&mut gathered, r);
+            set_bit(&mut gathered, r);
         }
     }
     let found = insts().any(|n| match (&n.inst, n.result) {
@@ -1092,7 +1053,10 @@ pub fn encodes_bits(m: &TypedModule, meter: &mut Meter) -> Result<bool, Error> {
                 ..
             },
             Some(r),
-        ) => (has(&narrowed, *a) || has(&gathered, *a)) && width(r) == Some(0),
+        ) => {
+            (has_bit(&narrowed, *a) || has_bit(&gathered, *a))
+                && matches!(lane_type(m, r), Some(Type::Int { .. }))
+        }
         _ => false,
     });
     drop((narrowed, gathered));
@@ -1192,7 +1156,7 @@ pub fn from_bits(fb: &mut FunctionBuilder<'_>, f: Form, h: Value) -> BResult<Val
         }
     };
     if let Some(fmt) = narrow_fmt(f) {
-        let all = u32::MAX >> (32 - u32::from(f.lanes).clamp(1, 32));
+        let all = every_lane(f.lanes);
         fb.note_bits(fmt, x, h, all, true);
     }
     Ok(x)
@@ -1211,10 +1175,7 @@ pub fn select_zero(
     x: Value,
     zero: Value,
 ) -> BResult<Value> {
-    let mut at = x;
-    while let Some(member) = fb.member_source(at) {
-        at = member;
-    }
+    let at = member(fb, x);
     let decoded = narrow_fmt(f).and_then(|fmt| Some((fmt, fb.decoded_from(fmt, at)?)));
     let Some((fmt, (bits, dirty))) = decoded else {
         return fb.select(c, x, zero);
@@ -1234,10 +1195,7 @@ pub fn moved_bits(fb: &mut FunctionBuilder<'_>, f: Form, x: Value) -> BResult<Va
     let Some(fmt) = narrow_fmt(f) else {
         return to_bits(fb, f, x);
     };
-    let mut at = x;
-    while let Some(member) = fb.member_source(at) {
-        at = member;
-    }
+    let at = member(fb, x);
     match fb.bits_of(fmt, at) {
         Some((bits, _)) => Ok(bits),
         None => to_bits(fb, f, x),
@@ -1251,7 +1209,7 @@ pub fn moved_bits(fb: &mut FunctionBuilder<'_>, f: Form, x: Value) -> BResult<Va
 /// carried, a NaN's payload included.
 pub fn note_moved(fb: &mut FunctionBuilder<'_>, f: Form, x: Value, bits: Value) {
     if let Some(fmt) = narrow_fmt(f) {
-        let all = u32::MAX >> (32 - u32::from(f.lanes).clamp(1, 32));
+        let all = every_lane(f.lanes);
         fb.note_bits(fmt, x, bits, all, true);
     }
 }
@@ -1285,8 +1243,7 @@ pub fn from_word_halves(
         QuantizeForm::Device => unpacked_words(fb, f, words, first)?,
         QuantizeForm::Converted | QuantizeForm::Controlled => converted_words(fb, f, words, first)?,
     };
-    let all = u32::MAX >> (32 - lanes.clamp(1, 32));
-    fb.note_bits(NarrowFmt::Half, x, h, all, true);
+    fb.note_bits(NarrowFmt::Half, x, h, every_lane(f.lanes), true);
     Ok(x)
 }
 
@@ -1473,15 +1430,6 @@ pub fn widens_bits(m: &TypedModule, meter: &mut Meter) -> Result<bool, Error> {
 fn widenings(m: &TypedModule, meter: &mut Meter) -> Result<Vec<u64>, Error> {
     let words = m.values().len().div_ceil(64);
     let mut found = vec![0u64; words];
-    // Whether `ty` is a 16-bit float or a vector of them (`halves`), or a 32-bit one.
-    let is = |ty, halves: bool| -> bool {
-        let lane = match m.types().get(ty) {
-            Ok(Type::Vector { elem, .. }) => *elem,
-            _ => ty,
-        };
-        let width = if halves { 16 } else { 32 };
-        matches!(m.types().get(lane), Ok(Type::Float { width: w }) if *w == width)
-    };
     let insts = || m.blocks().iter().flat_map(|b| &b.insts);
     meter.charge(16 * words)?;
     let mut halves = vec![0u64; words];
@@ -1501,7 +1449,7 @@ fn widenings(m: &TypedModule, meter: &mut Meter) -> Result<Vec<u64>, Error> {
                     ..
                 },
                 Some(r),
-            ) if m.value(r).is_ok_and(|v| is(v.ty, true)) => set_bit(&mut halves, r),
+            ) if holds_floats(m, r, 16) => set_bit(&mut halves, r),
             _ => {}
         }
     }
@@ -1526,7 +1474,7 @@ fn widenings(m: &TypedModule, meter: &mut Meter) -> Result<Vec<u64>, Error> {
         ) = (&n.inst, n.result)
         {
             let from = has_bit(&lanes, *a) || has_bit(&halves, *a);
-            if from && m.value(r).is_ok_and(|v| is(v.ty, false)) {
+            if from && holds_floats(m, r, 32) {
                 set_bit(&mut found, r);
             }
         }
@@ -1534,6 +1482,19 @@ fn widenings(m: &TypedModule, meter: &mut Meter) -> Result<Vec<u64>, Error> {
     drop((halves, lanes));
     meter.release(16 * words);
     Ok(found)
+}
+
+/// The type of `v`'s lanes: its own, or its elements' where it is a vector.
+fn lane_type(m: &TypedModule, v: Value) -> Option<&Type> {
+    match m.types().get(m.value(v).ok()?.ty).ok()? {
+        Type::Vector { elem, .. } => m.types().get(*elem).ok(),
+        ty => Some(ty),
+    }
+}
+
+/// Whether `v` is a float of `bits` bits or a vector of them.
+fn holds_floats(m: &TypedModule, v: Value, bits: u8) -> bool {
+    matches!(lane_type(m, v), Some(Type::Float { width }) if *width == bits)
 }
 
 /// Set value `v`'s bit in `bits`.
@@ -1574,16 +1535,6 @@ pub fn computes_half_arithmetic(m: &TypedModule) -> bool {
 /// `OpFDiv`, or a `GLSL.std.450 Fma`; and a `Sqrt` where `sqrt`, an `OpVectorTimesScalar` where
 /// not.
 fn sixteen_bit_arithmetic(m: &TypedModule, sqrt: bool) -> bool {
-    let half = |v: Value| -> bool {
-        let Ok(ty) = m.value(v).map(|v| v.ty) else {
-            return false;
-        };
-        let ty = match m.types().get(ty) {
-            Ok(Type::Vector { elem, .. }) => *elem,
-            _ => ty,
-        };
-        matches!(m.types().get(ty), Ok(Type::Float { width: 16 }))
-    };
     m.blocks().iter().flat_map(|b| &b.insts).any(|n| {
         let arithmetic = match &n.inst {
             Inst::Binary { op, .. } => {
@@ -1593,7 +1544,7 @@ fn sixteen_bit_arithmetic(m: &TypedModule, sqrt: bool) -> bool {
             Inst::Glsl { op, .. } => *op == GlslOp::Fma || (sqrt && *op == GlslOp::Sqrt),
             _ => false,
         };
-        arithmetic && n.result.is_some_and(half)
+        arithmetic && n.result.is_some_and(|r| holds_floats(m, r, 16))
     })
 }
 
