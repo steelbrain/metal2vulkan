@@ -7829,7 +7829,6 @@ impl TextureInner {
         write: Option<&Placed>,
     ) {
         use vk::AccessFlags2 as Access;
-        use vk::PipelineStageFlags2 as Stage;
         let to_image = write.is_some();
         let (layout, access) = match to_image {
             true => (
@@ -7847,11 +7846,7 @@ impl TextureInner {
         let home = [self.back(&copy.placed, layout)];
         let image = self.imaged();
         let named = image.copy_layout(layout);
-        let host = [vk::MemoryBarrier2::default()
-            .src_stage_mask(Stage::COPY)
-            .src_access_mask(Access::TRANSFER_WRITE)
-            .dst_stage_mask(Stage::HOST)
-            .dst_access_mask(Access::HOST_READ)];
+        let host = [contents::to_host()];
         let back = vk::DependencyInfo::default().image_memory_barriers(&home);
         let back = match to_image {
             true => back,

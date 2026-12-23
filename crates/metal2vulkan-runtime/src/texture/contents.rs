@@ -673,7 +673,7 @@ fn every_slice(
 }
 
 /// The barrier that makes what the copies wrote the host's to read.
-fn to_host() -> vk::MemoryBarrier2<'static> {
+pub(super) fn to_host() -> vk::MemoryBarrier2<'static> {
     use vk::AccessFlags2 as Access;
     use vk::PipelineStageFlags2 as Stage;
     between(

@@ -67,7 +67,7 @@ fn texel_call(kind: &InstKind) -> bool {
 
 /// The operands a copy passes through whole: a `phi`'s incoming values, a `select`'s two
 /// values, and a `freeze`'s operand.
-fn copied(kind: &InstKind) -> Option<Vec<Value>> {
+pub(super) fn copied(kind: &InstKind) -> Option<Vec<Value>> {
     Some(match kind {
         InstKind::Phi { incoming, .. } => incoming.iter().map(|(v, _)| *v).collect(),
         InstKind::Select { t, f, .. } => vec![*t, *f],

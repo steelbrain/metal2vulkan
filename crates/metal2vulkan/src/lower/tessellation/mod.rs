@@ -369,14 +369,7 @@ pub fn attributes_read(e: &Entry) -> BTreeMap<u32, IoNumeric> {
             IoNumeric::Uint
         }
     };
-    let mut used = BTreeSet::new();
-    for inst in body.insts.values() {
-        inst.kind.for_each_value(|v| {
-            if let Value::Arg(a) = v {
-                used.insert(a.raw());
-            }
-        });
-    }
+    let used = crate::lower::users::params_used(body);
     for b in &e.ep.params {
         let ParamRole::PatchInput(PatchInput::Patch { location }) = &b.role else {
             continue;

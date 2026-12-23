@@ -38,7 +38,7 @@
 //! address gives: a `PhysicalStorageBuffer` pointer to the type at the word's address. Such an
 //! atomic moves every slot it reaches to its device address (`AccessPlan::typed_slots`, read by
 //! `finish_slots`), on profiles with device addresses; through a wide pointer it is at a device
-//! address already. Every device-address atomic takes its pointer from one function (`device_ptr`).
+//! address already.
 //! A 64-bit atomic is then one `u64` SPIR-V atomic (`Int64Atomics`). An `f32` atomic is a
 //! compare-and-swap loop on its word's bits in every memory.
 //!
@@ -342,9 +342,8 @@ fn llvm_order(o: Ordering) -> MemoryOrder {
     }
 }
 
-/// The operation of an integer read-modify-write (or any `xchg`).
-fn int_op(op: AirOp, sign: Option<Sign>) -> Option<AtomicOp> {
-    let signed = sign == Some(Sign::Signed);
+/// The operation of an integer read-modify-write (or any `xchg`) of a `signed` or unsigned word.
+pub(crate) fn int_op(op: AirOp, signed: bool) -> Option<AtomicOp> {
     Some(match op {
         AirOp::Add => AtomicOp::IAdd,
         AirOp::Sub => AtomicOp::ISub,
@@ -370,7 +369,10 @@ fn air_kind(a: &AirAtomic) -> Result<AtomicKind, Error> {
         AirOp::Sub if float => AtomicKind::Cas(CasOp::FSub),
         AirOp::Min if float => AtomicKind::Cas(CasOp::FMin),
         AirOp::Max if float => AtomicKind::Cas(CasOp::FMax),
-        op => AtomicKind::Rmw(int_op(op, a.sign).ok_or_else(|| refuse(AccessCause::AtomicForm))?),
+        op => {
+            let signed = a.sign == Some(Sign::Signed);
+            AtomicKind::Rmw(int_op(op, signed).ok_or_else(|| refuse(AccessCause::AtomicForm))?)
+        }
     })
 }
 
@@ -1131,14 +1133,6 @@ fn field_shift(fb: &mut FunctionBuilder<'_>, o: Op, off: SValue) -> BResult<Opti
     }
 }
 
-/// The pointer an atomic operates on at device address `addr` (a `u64`), to a `pointee`: a place
-/// (the member of a one-member block at `addr`, which MoltenVK's SPIRV-Cross can take the address
-/// of, unlike a bare converted pointer). Every atomic this family emits through a device address
-/// takes its pointer here.
-fn device_ptr(fb: &mut FunctionBuilder<'_>, addr: SValue, pointee: STypeId) -> BResult<SValue> {
-    fb.device_place(addr, pointee)
-}
-
 /// Emit atomic `a`, defining value `vid` with its result.
 pub fn emit(
     cx: &mut EmitCx<'_>,
@@ -1305,7 +1299,9 @@ pub fn emit(
         AtomicMem::Wide { ptr, .. } => {
             let w = super::dynamic::atomic_address(cx, fb, *ptr, bytes)?;
             let at = At {
-                p: device_ptr(fb, w.addr, typed.unwrap_or(word))?,
+                // A place (the member of a one-member block at the address), which MoltenVK's
+                // SPIRV-Cross can take the address of, unlike a bare converted pointer.
+                p: fb.device_place(w.addr, typed.unwrap_or(word))?,
                 shift: match w.byte {
                     Some(b) => field_shift(fb, o, b)?,
                     None => None,

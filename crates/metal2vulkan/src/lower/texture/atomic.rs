@@ -194,23 +194,6 @@ pub(super) fn select(
     }))
 }
 
-/// The SPIR-V operation of read-modify-write `op` on a texel of `signed`ness.
-fn rmw(op: AirOp, signed: bool) -> Option<AtomicOp> {
-    Some(match op {
-        AirOp::Add => AtomicOp::IAdd,
-        AirOp::Sub => AtomicOp::ISub,
-        AirOp::And => AtomicOp::And,
-        AirOp::Or => AtomicOp::Or,
-        AirOp::Xor => AtomicOp::Xor,
-        AirOp::Min if signed => AtomicOp::SMin,
-        AirOp::Min => AtomicOp::UMin,
-        AirOp::Max if signed => AtomicOp::SMax,
-        AirOp::Max => AtomicOp::UMax,
-        AirOp::Xchg => AtomicOp::Exchange,
-        AirOp::Load | AirOp::Store | AirOp::CmpXchgWeak => return None,
-    })
-}
-
 /// Emit texture atomic `a`: its result value (`None` for a store).
 pub(super) fn emit(
     cx: &mut EmitCx<'_>,
@@ -310,7 +293,7 @@ pub(super) fn emit(
                 let equal = fb.binary(BinOp::IEqual, old, c)?;
                 vec![old, equal]
             }
-            (op, Some(x), _) => match rmw(op, signed) {
+            (op, Some(x), _) => match crate::lower::access::atomic::int_op(op, signed) {
                 Some(o) => {
                     let old = fb.atomic(o, p, Scope::Device, sem, x)?;
                     if returns {

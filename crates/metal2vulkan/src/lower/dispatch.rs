@@ -1396,11 +1396,7 @@ impl KernelDecl {
                         let index = self.load(fb, self.local_index)?;
                         let sx = fb.module().const_value(self.size[0])?;
                         let sy = fb.module().const_value(self.size[1])?;
-                        let x = fb.binary(BinOp::UMod, index, sx)?;
-                        let row = fb.binary(BinOp::UDiv, index, sx)?;
-                        let y = fb.binary(BinOp::UMod, row, sy)?;
-                        let z = fb.binary(BinOp::UDiv, row, sy)?;
-                        let at = fb.composite_construct(self.uvec3, &[x, y, z])?;
+                        let at = self.position(fb, index, [sx, sy])?;
                         let deep = fb.module().const_value(deep)?;
                         fb.select(deep, at, id)?
                     }
@@ -1411,11 +1407,7 @@ impl KernelDecl {
                 let lin = self.lin(fb)?;
                 let sx = fb.module().const_value(self.size[0])?;
                 let sy = fb.module().const_value(self.size[1])?;
-                let x = fb.binary(BinOp::UMod, lin, sx)?;
-                let row = fb.binary(BinOp::UDiv, lin, sx)?;
-                let y = fb.binary(BinOp::UMod, row, sy)?;
-                let z = fb.binary(BinOp::UDiv, row, sy)?;
-                fb.composite_construct(self.uvec3, &[x, y, z])?
+                self.position(fb, lin, [sx, sy])?
             }
         };
         let Some((partial, threads)) = self.partial_threads(fb, region)? else {
@@ -1440,8 +1432,19 @@ impl KernelDecl {
             fb.glsl(GlslOp::UMax, &[n, one])
         };
         let (sx, sy) = (axis(fb, 0)?, axis(fb, 1)?);
-        let x = fb.binary(BinOp::UMod, lin, sx)?;
-        let row = fb.binary(BinOp::UDiv, lin, sx)?;
+        self.position(fb, lin, [sx, sy])
+    }
+
+    /// The position of thread `at` of a threadgroup of `sx` by `sy` threads in each layer, `x`
+    /// fastest.
+    fn position(
+        &self,
+        fb: &mut FunctionBuilder<'_>,
+        at: SValue,
+        [sx, sy]: [SValue; 2],
+    ) -> BResult<SValue> {
+        let x = fb.binary(BinOp::UMod, at, sx)?;
+        let row = fb.binary(BinOp::UDiv, at, sx)?;
         let y = fb.binary(BinOp::UMod, row, sy)?;
         let z = fb.binary(BinOp::UDiv, row, sy)?;
         fb.composite_construct(self.uvec3, &[x, y, z])
@@ -1464,11 +1467,7 @@ impl KernelDecl {
         let mr = self.selected(fb, region)?;
         let r = region(fb)?;
         let r1 = fb.composite_extract(r, &[1])?;
-        let flags = fb.composite_extract(r1, &[3])?;
-        let bit = fb.u32_value(NONUNIFORM)?;
-        let flag = fb.binary(BinOp::BitwiseAnd, flags, bit)?;
-        let zero = fb.u32_value(0)?;
-        let flagged = fb.binary(BinOp::INotEqual, flag, zero)?;
+        let flagged = Self::nonuniform(fb, r1)?;
         let no = Self::flag(fb, false)?;
         let partial = fb.select(mr, flagged, no)?;
         // The threadgroup's position and `L`: an object function's from its count, every other's
@@ -1586,6 +1585,11 @@ impl KernelDecl {
         };
         let r = region(fb)?;
         let r1 = fb.composite_extract(r, &[1])?;
+        Self::nonuniform(fb, r1)
+    }
+
+    /// Whether region word 1, `r1`, is flagged [`NONUNIFORM`] (a `bool`).
+    fn nonuniform(fb: &mut FunctionBuilder<'_>, r1: SValue) -> BResult<SValue> {
         let flags = fb.composite_extract(r1, &[3])?;
         let bit = fb.u32_value(NONUNIFORM)?;
         let flag = fb.binary(BinOp::BitwiseAnd, flags, bit)?;

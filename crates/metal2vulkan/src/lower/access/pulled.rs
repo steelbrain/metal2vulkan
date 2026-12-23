@@ -38,7 +38,6 @@ use crate::pipeline::sym::{PushField, SlotRef};
 use crate::spirv::builder::FunctionBuilder;
 use crate::spirv::error::{BResult, BuildError, Dangling};
 use crate::spirv::ids::Value as SValue;
-use crate::spirv::ir::BinOp;
 
 use super::psb::{self, PsbMem};
 use super::{AccessPlan, SlotLowering};
@@ -228,12 +227,8 @@ pub fn prepare_within(
     let zero = fb.u32_value(0)?;
     let m = fb.select(fits, m, zero)?;
     let read = address_read(cx, fb, address, m, (n, check))?;
-    let inb = match read.inb {
-        Some(inb) => fb.binary(BinOp::LogicalAnd, inb, fits)?,
-        None => fits,
-    };
     Ok(SourceRead {
-        inb: Some(inb),
+        inb: Some(fits),
         ..read
     })
 }

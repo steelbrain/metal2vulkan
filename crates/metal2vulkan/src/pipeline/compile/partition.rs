@@ -25,12 +25,10 @@
 //! `air.all` and `air.any` of a boolean vector (a thread's own vector), and `quad_is_helper_thread`
 //! and `simd_is_helper_thread`, which no kernel thread is.
 
-use std::collections::BTreeSet;
-
 use crate::air;
 use crate::air::abi::{Builtin, ParamRole, Stage as AbiStage};
 use crate::air::intrinsics::{AirIntrinsic, Fragment, Sync, ThreadScope};
-use crate::air::ir::{AddrSpace, Callee, InstKind, Type, Value};
+use crate::air::ir::{AddrSpace, Callee, InstKind, Type};
 
 /// Whether kernel `e` observes its threadgroup partition (see the module). Any other stage, and an
 /// entry without a body, observes it.
@@ -50,7 +48,6 @@ pub(crate) fn observes(e: &air::Entry) -> bool {
         return true;
     }
     let types = e.module.types();
-    let mut read = BTreeSet::new();
     for inst in body.insts.values() {
         if matches!(types.get(inst.ty), Some(Type::Ptr { space }) if partitioned(*space)) {
             return true;
@@ -60,12 +57,8 @@ pub(crate) fn observes(e: &air::Entry) -> bool {
                 return true;
             }
         }
-        inst.kind.for_each_value(|v| {
-            if let Value::Arg(a) = v {
-                read.insert(a.raw());
-            }
-        });
     }
+    let read = crate::lower::users::params_used(body);
     let mut params = e.ep.params.iter().filter(|b| read.contains(&b.param));
     params.any(|b| role_observes(&b.role))
 }

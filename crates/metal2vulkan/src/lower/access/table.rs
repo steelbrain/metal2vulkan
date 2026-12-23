@@ -22,12 +22,13 @@ pub fn spills(stage: Stage, (base, bytes): (u32, u32), fields: &BTreeSet<PushFie
     push::spills(stage, base, bytes, fields)
 }
 
-/// The SPIR-V type of a push field of shape `sh` (the same type the push block gives it).
-fn shape_type(mb: &mut ModuleBuilder, sh: FieldShape) -> BResult<TypeId> {
+/// The SPIR-V type of a push field of shape `sh`, in the push block and in the parameter block.
+pub(crate) fn shape_type(mb: &mut ModuleBuilder, sh: FieldShape) -> BResult<TypeId> {
     let u32_ = mb.uint_ty(32)?;
     match sh {
         FieldShape::U32 => Ok(u32_),
-        // Only address fields are 64-bit.
+        // Only address fields are 64-bit; interned only when placed, as a 64-bit type requires
+        // `shaderInt64`.
         FieldShape::U64 => mb.uint_ty(64),
         FieldShape::UVec2 => mb.ty(Type::Vector { elem: u32_, len: 2 }),
         FieldShape::UVec4Array(n) => {

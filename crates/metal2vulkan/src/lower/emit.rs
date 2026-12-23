@@ -117,21 +117,7 @@ fn declare(mb: &mut ModuleBuilder, plan: &Plan) -> BResult<Declared> {
         let PushLoc::Push { offset } = f.loc else {
             continue;
         };
-        let ty = match crate::lower::push::shape(f.field) {
-            crate::lower::push::FieldShape::U32 => u32_,
-            // Interned only when placed: a 64-bit type requires `shaderInt64`.
-            crate::lower::push::FieldShape::U64 => mb.uint_ty(64)?,
-            crate::lower::push::FieldShape::UVec2 => mb.ty(Type::Vector { elem: u32_, len: 2 })?,
-            crate::lower::push::FieldShape::UVec4Array(n) => {
-                let v4 = mb.ty(Type::Vector { elem: u32_, len: 4 })?;
-                let len = mb.scalar_const(u32_, u64::from(n))?;
-                mb.ty(Type::Array {
-                    elem: v4,
-                    len,
-                    stride: Some(16),
-                })?
-            }
-        };
+        let ty = access::table::shape_type(mb, crate::lower::push::shape(f.field))?;
         d.push.push(mb.push_member(f.field, ty, offset)?);
     }
     // The floor's tail word, above every placed field (`PushPlacement::tail_word`).

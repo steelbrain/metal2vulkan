@@ -20,6 +20,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use super::status::copied;
 use crate::air::intrinsics::{AirIntrinsic, TexOp};
 use crate::air::ir::{Body, Callee, InstId, InstKind, Users, Value};
 use crate::lower::select::SelectCx;
@@ -54,17 +55,6 @@ fn four_lane_read(kind: &InstKind) -> Option<Carried> {
         false => Carried::Texel,
     };
     four_lane.then_some(carried)
-}
-
-/// The operands a copy passes through whole: a `phi`'s incoming values, a `select`'s two
-/// values, and a `freeze`'s operand.
-fn copied(kind: &InstKind) -> Option<Vec<Value>> {
-    Some(match kind {
-        InstKind::Phi { incoming, .. } => incoming.iter().map(|(v, _)| *v).collect(),
-        InstKind::Select { t, f, .. } => vec![*t, *f],
-        InstKind::Freeze(v) => vec![*v],
-        _ => return None,
-    })
 }
 
 /// The four-lane texture reads of `body` whose texel's alpha is observed.

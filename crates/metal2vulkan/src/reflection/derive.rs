@@ -15,7 +15,7 @@ use crate::air::abi::{
     StructInfo, StructRef,
 };
 use crate::air::error::{DiagName, Location};
-use crate::air::ir::{AddrSpace, FuncId, Module, Value};
+use crate::air::ir::{AddrSpace, FuncId, Module};
 use crate::error::{Error, Feature, Unsupported};
 use crate::metal::{BindingAccess, BindingType, DataType};
 
@@ -140,17 +140,9 @@ impl UnspecializedReads {
 
 /// The parameters (by index) that the instructions of function `func`'s body in `module` name.
 fn args_read(module: &Module, func: FuncId) -> BTreeSet<u32> {
-    let mut read = BTreeSet::new();
-    if let Some(body) = module.func(func).and_then(|f| f.body.as_ref()) {
-        for inst in body.insts.values() {
-            inst.kind.for_each_value(|v| {
-                if let Value::Arg(a) = v {
-                    read.insert(a.raw());
-                }
-            });
-        }
-    }
-    read
+    let body = module.func(func).and_then(|f| f.body.as_ref());
+    body.map(|b| crate::lower::users::params_used(b))
+        .unwrap_or_default()
 }
 
 /// The specialized entry `spec`'s entry point, each argument its code read before specialization

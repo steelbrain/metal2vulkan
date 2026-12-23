@@ -187,15 +187,11 @@ pub(super) fn select_param(cx: &mut SelectCx<'_>, b: &ParamBinding) -> Result<Co
     // A fetch of one of Apple's extended-range forms reads the codes an earlier draw of the pass
     // stored, where Metal's tile holds that draw's `half` (`fetch::codes_round_the_tile`): not
     // implemented. An integer read of it is Metal's pipeline error.
-    if extended.is_some_and(|e| super::fetch::codes_round_the_tile(e.form)) {
-        if !form.is_float() {
-            return Err(Error::InvalidDescriptor(DescriptorError::ColorAttachment {
-                index: color,
-                metal: MetalAnswer::NilWithError,
-            }));
-        }
-        let refused = Unsupported::format_use(FormatCause::ExtendedRangeRead);
-        return Err(refused.at_attachment(Attachment::Color(color)).into());
+    if !form.is_float() && extended.is_some_and(|e| super::fetch::codes_round_the_tile(e.form)) {
+        return Err(Error::InvalidDescriptor(DescriptorError::ColorAttachment {
+            index: color,
+            metal: MetalAnswer::NilWithError,
+        }));
     }
     let input = ColorInput {
         param: b.param,

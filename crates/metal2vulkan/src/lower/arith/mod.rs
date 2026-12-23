@@ -1111,7 +1111,7 @@ pub fn float_binop_notes(
             held: Held::Float(FloatFmt::F32),
             lanes: 1,
         };
-        return float_call(FloatFn::Fmod, true, fmf, f, FloatFacts::on(p)).map(|l| l.notes);
+        return float_call(FloatFn::Fmod, true, fmf, f, fma::routes(p)).map(|l| l.notes);
     }
     // A fast `float` division is the device's `OpFDiv`, its `f32` denormals the device's: no
     // device is measured to read a quotient's as Metal does.
@@ -1878,8 +1878,7 @@ fn select_float_fn(
     fmf: FastMath,
     f: Form,
 ) -> Result<ArithStrategy, Error> {
-    let facts = FloatFacts::on(cx.profile);
-    let lowered = float_call(op, fast, fmf, f, facts).ok_or_else(not_lowered)?;
+    let lowered = float_call(op, fast, fmf, f, fma::routes(cx.profile)).ok_or_else(not_lowered)?;
     cx.precision.extend(lowered.notes);
     fp_env(cx, fmf, f);
     if let FloatLowering::Fn(op) = lowered.how {
@@ -1995,22 +1994,6 @@ struct FloatCall {
     nan: Option<nan::NanAnswer>,
 }
 
-/// The facts of a profile a float function call's lowering and notes read.
-#[derive(Clone, Copy, Debug)]
-struct FloatFacts {
-    /// The fused multiply-add routes ([`fma::routes`]).
-    routes: fma::Routes,
-}
-
-impl FloatFacts {
-    /// Profile `p`'s.
-    fn on(p: &DeviceProfile) -> FloatFacts {
-        FloatFacts {
-            routes: fma::routes(p),
-        }
-    }
-}
-
 /// The notes of a call of float function `op` on form `f` lowered as the function itself: the
 /// device's precision where the call takes the device's instruction for one of Metal's functions,
 /// `fabs`, `sign`, `fract` and `fast::sqrt` included ([`FloatFn::native_instruction`],
@@ -2058,8 +2041,8 @@ fn native_fma() -> BTreeSet<PrecisionNote> {
 }
 
 /// The lowering of float function `op` called with the `fast_` prefix if `fast` and with
-/// fast-math flags `fmf`, on operands of form `f`, on a profile with float facts `facts`
-/// ([`FloatFacts`]); `None` where the form refuses the function (it is not a float, or a `double`
+/// fast-math flags `fmf`, on operands of form `f`, on a profile whose fused multiply-adds take
+/// `routes` ([`fma::routes`]); `None` where the form refuses the function (it is not a float, or a `double`
 /// the function does not take). A Metal NaN the call answers is the device's, noted
 /// `NativeNanEncoding` (as [`with_nan`] records it), and Metal's minimum and maximum functions are
 /// the device's, noted `NativeMinMax` ([`native_min_max`]); the `f32` denormals the device reads
@@ -2070,9 +2053,9 @@ fn float_call(
     fast: bool,
     fmf: FastMath,
     f: Form,
-    facts: FloatFacts,
+    routes: fma::Routes,
 ) -> Option<FloatCall> {
-    let mut call = float_call_of(op, fast, fmf, f, facts)?;
+    let mut call = float_call_of(op, fast, fmf, f, routes)?;
     let mut native = BTreeSet::new();
     if call.nan.is_some() {
         native.insert(PrecisionNote::NativeNanEncoding);
@@ -2096,12 +2079,11 @@ fn float_call_of(
     fast: bool,
     fmf: FastMath,
     f: Form,
-    facts: FloatFacts,
+    routes: fma::Routes,
 ) -> Option<FloatCall> {
     if !f.is_float() || (f.bits() == 64 && !op.allows_f64()) {
         return None;
     }
-    let routes = facts.routes;
     let op = refine_float(op, fast, fmf, f);
     // `float` and `half` fused multiply-adds take the profile's route ([`fma`]); a `bfloat` one
     // corrects its tie, and a `double` one is `GLSL.std.450 Fma` at the device's precision.
@@ -2230,7 +2212,7 @@ pub fn float_call_notes(
         lanes: u8::try_from(call.ty.lanes).ok()?,
     };
     let fast = call.precision == crate::air::intrinsics::Precision::Fast;
-    float_call(op, fast, fmf, f, FloatFacts::on(p)).map(|lowered| lowered.notes)
+    float_call(op, fast, fmf, f, fma::routes(p)).map(|lowered| lowered.notes)
 }
 
 impl PrecisionNote {
