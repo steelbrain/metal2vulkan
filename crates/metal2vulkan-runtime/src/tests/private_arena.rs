@@ -19,7 +19,8 @@
 //! A third test takes a new arena block while the consumer's map hook (`BlockMappings::map`)
 //! holds the dispatching thread, and checks that a dispatch on another thread goes on.
 //!
-//! On the host alone: the starts of a split grid's pieces (`encoder::next_piece`).
+//! On the host alone: the starts of a split grid's pieces (`encoder::next_piece`), how many there
+//! are, and the grid of more than one dispatch records (`encoder::pieces`).
 //!
 //! `llvm-as` assembles the kernels; without it the tests skip visibly.
 
@@ -47,6 +48,40 @@ fn a_split_grid_s_pieces_start_a_limit_apart_along_x_then_y_then_z() {
     }
     let half = 1 << 31;
     assert!(starts([half; 3], [u32::MAX, 1, 1]).eq([[0; 3], [half, 0, 0]]));
+}
+
+/// A grid within the device's group counts is one piece, one past them as many as the starts
+/// above, and a grid of more than 2^20 is refused, so no call records without a bound: one of
+/// 32-bit counts along two axes is 4.3 billion pieces where the device takes 65,535 along each.
+#[test]
+fn a_grid_of_more_pieces_than_one_call_records_is_refused() {
+    use crate::encoder::pieces;
+    use crate::error::Error;
+    const WIDE: [u32; 3] = [u32::MAX, 65_535, 65_535];
+    for (groups, limit, count) in [
+        ([65_535; 3], WIDE, 1),
+        ([1, 65_536, 1], WIDE, 2),
+        // Every count along one axis, at the least count Vulkan lets a device take.
+        ([u32::MAX, 1, 1], [65_535; 3], 65_537),
+        ([5, 4, 3], [2, 4, 1], 9),
+        ([1 << 10, 1 << 10, 1], [1; 3], 1 << 20),
+    ] {
+        match pieces(groups, limit) {
+            Ok(got) => assert_eq!(got, count, "{groups:?} at {limit:?}"),
+            Err(error) => panic!("{groups:?} at {limit:?}: {error}"),
+        }
+    }
+    for (groups, limit) in [
+        ([1, u32::MAX, u32::MAX], WIDE),
+        ([(1 << 20) + 1, 1, 1], [1; 3]),
+        ([u32::MAX; 3], [1; 3]),
+    ] {
+        let got = pieces(groups, limit);
+        assert!(
+            matches!(got, Err(Error::Limit(_))),
+            "{groups:?} at {limit:?}: {got:?}"
+        );
+    }
 }
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
