@@ -5565,6 +5565,14 @@ impl RenderCommandEncoder {
         if self.early.is_some() {
             self.early_ordered()?;
         }
+        // Generated commands execute in a primary command buffer alone
+        // (`VUID-vkCmdExecuteGeneratedCommandsEXT-bufferlevel`), and a rendering takes its commands
+        // from secondaries or inline, not both: an execution ends a transient resolve's secondary,
+        // and what follows it records inline.
+        let generated = matches!(execution, Some(Execution::Generated(..)));
+        if generated && self.secondary {
+            self.ordered()?;
+        }
         if deferred && own_inputs {
             self.use_inputs()?;
         }
@@ -5603,9 +5611,10 @@ impl RenderCommandEncoder {
             self.inputs_written()?;
         }
         // The rendering begins at the encoder's first draw, after what that draw records outside
-        // it first. Only a draw can need a secondary. An early interruption and a pass
-        // that only clears and resolves stay inline.
-        if !self.begun && self.discard {
+        // it first. Only a draw can need a secondary. An early interruption, a pass
+        // that only clears and resolves and one whose first draw is a generated execution stay
+        // inline.
+        if !self.begun && self.discard && !generated {
             // The pass's first barrier goes into the primary, ahead of the rendering.
             self.flush_away();
             let objects = self.pass.objects.as_ref().expect("a transient resolve");

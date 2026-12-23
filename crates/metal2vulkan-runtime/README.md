@@ -8191,7 +8191,9 @@ cache is answered compile-required on both.
   The first draw starts a secondary command buffer. When the encoder ends, the primary begins
   a compatible render pass that stores only the resolve targets, then executes the secondary.
   A late store action or an interruption keeps every sample. The resumed rendering records
-  inline, as does a pass with no draw. If the secondary or the compatible render pass cannot
+  inline, as does a pass with no draw. Generated commands execute in a primary command buffer
+  alone: an execution as the pass's first draw keeps the pass inline, and one behind a draw
+  interrupts it. If the secondary or the compatible render pass cannot
   be allocated, the pass keeps the usual stores.
 - A depth attachment is loaded, cleared and stored as a color attachment is, its clear depth a
   `float`: an optimal image in its real layout, of the Vulkan format the translator's format table

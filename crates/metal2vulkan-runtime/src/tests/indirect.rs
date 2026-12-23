@@ -2493,6 +2493,164 @@ pub(crate) mod on_device {
         });
     }
 
+    /// Two executions of one buffer's commands, the second as its pass's last command with nothing
+    /// set since the first, draw as their draws direct: with a memory barrier between them that
+    /// ends the rendering, as a draw before them wrote memory, and with none.
+    #[test]
+    fn every_device_draws_an_execution_behind_an_interruption_with_nothing_set_again() {
+        each_form(Label::IcbInterrupted, |name, _, device| {
+            executes_across_an_interruption(name, &device, false);
+        });
+    }
+
+    /// [`every_device_draws_an_execution_behind_an_interruption_with_nothing_set_again`]'s passes
+    /// over transient samples, whose first rendering records into a secondary command buffer. As
+    /// draws over the records, the first execution lies in the secondary and the one behind the
+    /// interruption in the primary. A generated one lies in the primary alone: it ends the
+    /// secondary that a draw before it opened, and opens none (the validation layer names each
+    /// that lies in one, `VUID-vkCmdExecuteGeneratedCommandsEXT-bufferlevel`).
+    #[test]
+    fn every_device_draws_executions_in_a_transient_resolve_s_secondary() {
+        /// [`crate::floor::ATTACHMENT_READ_EXTENSIONS`] and generated commands.
+        const RECORDS: &[&std::ffi::CStr] = &[
+            ash::ext::attachment_feedback_loop_layout::NAME,
+            ash::ext::attachment_feedback_loop_dynamic_state::NAME,
+            ash::khr::dynamic_rendering_local_read::NAME,
+            crate::dgc::NAME,
+        ];
+        let arms: [(Label, Options); 2] = [
+            (
+                Label::IcbInterruptedTransient,
+                crate::tests::resolve::on_device::transient_options,
+            ),
+            (Label::IcbInterruptedTransientDraws, || DeviceOptions {
+                without: RECORDS,
+                ..DeviceOptions::default()
+            }),
+        ];
+        for (test, options) in arms {
+            each_device_with(test, options, |name, _, device| {
+                let simulated = &device.core().stands.simulate_lazily_allocated;
+                simulated.store(true, Ordering::Relaxed);
+                executes_across_an_interruption(name, &device, true);
+            });
+        }
+    }
+
+    /// Commands 1 and 3 executed in one pass, each in an execution of its own, with an
+    /// interruption between the two and without; `resolved`, over transient samples that the pass
+    /// resolves, in one colour.
+    fn executes_across_an_interruption(name: &str, device: &Device, resolved: bool) {
+        use crate::render_pass::log_begins;
+        use crate::tests::transient_resolve::{black, resolving, samples, storing, STORED};
+        let Some(indexed) = library(&engine_dir().join("icb_merged_indexed.ll")) else {
+            return;
+        };
+        let Some(constant) = library(&fixtures_dir().join("fragment_constant_color.ll")) else {
+            return;
+        };
+        let (format, fragment, count) = match resolved {
+            true => (
+                PixelFormat::RGBA8Unorm,
+                function(&constant, "fragment_constant_color"),
+                4,
+            ),
+            false => (
+                PixelFormat::RGBA32Uint,
+                function(&indexed, "icb_indexed_fragment"),
+                1,
+            ),
+        };
+        let Some(mut storing) = storing(format) else {
+            return;
+        };
+        storing.raster_sample_count = count;
+        let Some(commands) = commands(name, device, &descriptor(3, 1), N) else {
+            return;
+        };
+        let mut d = RenderPipelineDescriptor::new(function(&indexed, "icb_indexed_vertex"));
+        d.fragment = Some(fragment);
+        d.color_attachments[0] = Some(ColorAttachmentDescriptor::new(format));
+        d.raster_sample_count = count;
+        d.support_indirect_command_buffers = true;
+        let [executing, storing] = [&d, &storing].map(|d| state(name, device, d));
+        let encoding = kernel(name, device, &indexed, "icb_indexed_16");
+        let mut buffers = Buffers::new(device);
+        let s = Scene::new(device, &mut buffers, &commands);
+        let at = (&s, &s.xy, 0);
+        encode(name, device, &encoding, &commands, at, N);
+        let out = buffers.of(device, &STORED);
+        let queue = device.new_command_queue(4).expect("a queue");
+        let interrupts = || device.counters().metrics().rendering_interrupts;
+        let generated = generates(name, device);
+        // `opens`: its first draw opens a secondary, where the samples are transient.
+        let render = |what: &str, opens: bool, body: &dyn Fn(&mut RenderCommandEncoder)| {
+            let into = target(device, format, TextureUsage::RENDER_TARGET);
+            let mut d = pass(&into, None);
+            if resolved {
+                let source = samples(device, format, crate::StorageMode::Memoryless);
+                resolving(&mut d, 0, (&source, &into), black());
+                log_begins();
+            }
+            let before = interrupts();
+            let command_buffer = queue.command_buffer().expect("a command buffer");
+            let mut e = ok(name, command_buffer.render_command_encoder(&d));
+            e.set_cull_mode(CullMode::None);
+            body(&mut e);
+            e.end_encoding();
+            if resolved {
+                let begins = device.core().render_passes.begins();
+                println!("{name}: {what}: {begins:?}");
+                let at: Vec<usize> = (begins.iter().enumerate())
+                    .filter(|(_, begin)| begin.starts_with("secondary"))
+                    .map(|(at, _)| at)
+                    .collect();
+                let first: &[usize] = if opens { &[0] } else { &[] };
+                assert_eq!(at, first, "{name}: {what}: {begins:?}");
+            }
+            let interrupted = interrupts() - before;
+            run(name, &command_buffer);
+            (read(&into, if resolved { 4 } else { 16 }), interrupted)
+        };
+        let (want, _) = render("the draws direct", true, &|e| {
+            ok(name, e.set_render_pipeline_state(&executing));
+            for i in [1, 3] {
+                direct(name, e, at, i, 4 * i as i32);
+            }
+        });
+        let row = want.len() / 8;
+        let empty = |y: usize| want[y * row..][..row] == want[..row];
+        assert_eq!(
+            [0, 1, 2, 3, 4, 5, 6, 7].map(empty),
+            [true, true, false, false, true, true, false, false],
+            "{name}: the rows the two draws cover"
+        );
+        // The generated execution that ends the secondary leaves the memory barrier behind it
+        // nothing to order: one interruption either way.
+        for interrupted in [true, false] {
+            let what = match interrupted {
+                true => "two executions around an interruption",
+                false => "two executions",
+            };
+            let (got, interrupts) = render(what, interrupted || !generated, &|e| {
+                if interrupted {
+                    ok(name, e.set_render_pipeline_state(&storing));
+                    ok(name, e.set_vertex_buffer(Some(&out), 0, 0));
+                    ok(name, e.draw_primitives(PrimitiveType::Point, 0, 3, 1, 0));
+                }
+                ok(name, e.set_render_pipeline_state(&executing));
+                ok(name, e.execute_commands_in_buffer(&commands, 1..2));
+                if interrupted {
+                    ok(name, e.memory_barrier());
+                }
+                ok(name, e.execute_commands_in_buffer(&commands, 3..4));
+            });
+            assert_eq!(interrupts, u64::from(interrupted), "{name}: {what}");
+            assert_eq!(got, want, "{name}: {what}");
+        }
+        println!("{name}: executions around an interruption draw as their draws direct");
+    }
+
     /// An execution over a range that a texture over its buffer wrote, in an image of its own,
     /// reads the texture's texels: the copy back goes before the count kernel. The buffer's own
     /// bytes name no command, the texels a blit wrote before the pass name all four.

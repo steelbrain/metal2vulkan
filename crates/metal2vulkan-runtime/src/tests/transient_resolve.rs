@@ -109,7 +109,7 @@ fn colored(examples: &crate::Library) -> RenderPipelineDescriptor {
 
 /// A state of `color` at four samples whose vertex function writes buffer 0 and which draws
 /// nothing: the draw before a memory barrier that ends the rendering. `None` without `llvm-as`.
-fn storing(color: PixelFormat) -> Option<RenderPipelineDescriptor> {
+pub(super) fn storing(color: PixelFormat) -> Option<RenderPipelineDescriptor> {
     let engine = library(&metal2vulkan_devtools::engine_dir().join("rvc_draw_bases.ll"))?;
     let function = (engine.function("draw_bases_in_a_vertex_function")).expect("the function");
     let vertex = StageSource::Function(FunctionDescriptor::new(function));
@@ -121,7 +121,7 @@ fn storing(color: PixelFormat) -> Option<RenderPipelineDescriptor> {
 }
 
 /// The bytes [`storing`]'s draw writes at most.
-const STORED: [u8; 32 * 16] = [0; 32 * 16];
+pub(super) const STORED: [u8; 32 * 16] = [0; 32 * 16];
 
 fn triangles(encoder: &mut RenderCommandEncoder, first: u32, count: u32) {
     (encoder.draw_primitives(PrimitiveType::Triangle, first, count, 1, 0)).expect("a draw");
