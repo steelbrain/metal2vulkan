@@ -884,7 +884,8 @@ fn looping_interpolant(read: &str) -> String {
         r#"target triple = "air64-apple-macosx14.0.0"
 
 define <4 x float> @looped(ptr addrspace(1) %color, i32 %mask, i32 %sample) {{
-{read}  %m = uitofp i32 %mask to float
+{read}  %b = or i32 %mask, %sample
+  %m = uitofp i32 %b to float
   %c = insertelement <4 x float> %v, float %m, i64 3
   ret <4 x float> %c
 }}

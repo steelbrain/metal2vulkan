@@ -322,10 +322,20 @@ fn a_selected_lod_query_queries_every_candidate_before_its_switch() {
 /// through `sampler` (`%s`, the runtime sampler argument, or `@__air_sampler_state`, a constexpr
 /// one), with the bias, offset and `min_lod_clamp` operands given as AIR text.
 fn chosen_sample(sampler: &str, bias: &str, offset: &str, clamp: &str) -> Option<Vec<u8>> {
+    chosen_sample_through(0x007b_ff00_0008_0892, sampler, bias, (offset, clamp))
+}
+
+/// [`chosen_sample`], its constexpr sampler's words' first `state`.
+fn chosen_sample_through(
+    state: u64,
+    sampler: &str,
+    bias: &str,
+    (offset, clamp): (&str, &str),
+) -> Option<Vec<u8>> {
     assemble(
         "chosen_sample",
         &format!(
-            r#"@__air_sampler_state = internal addrspace(2) constant [2 x i64] [i64 34901797601020050, i64 0], align 8
+            r#"@__air_sampler_state = internal addrspace(2) constant [2 x i64] [i64 {state}, i64 0], align 8
 
 define <4 x float> @chosen_sample(<4 x float> %pos, ptr addrspace(1) %a, ptr addrspace(1) %b, ptr addrspace(2) %s) {{
   %x = extractelement <4 x float> %pos, i64 0
@@ -3891,8 +3901,8 @@ fn an_argument_sampler_is_read_through_the_identity_sampler_arrays() {
 /// padded 10-bit plane (`LoweringInputs::extended_range`), which the shader filters itself
 /// (`sampler::extended`): the plane's arm takes its level from the derivatives the switch hoists, as
 /// the other's sample does, so no derivative lies inside the switch. Through the runtime sampler and
-/// a constexpr one, with and without a bias, on every committed profile. The same function of one
-/// texture keeps its derivatives where the sample stands.
+/// a constexpr one of a linear filter and a nearest mip filter, with and without a bias, on every
+/// committed profile.
 #[test]
 fn a_chosen_sample_of_a_padded_plane_hoists_its_derivatives() {
     use crate::lower::select::LowerInputs;
@@ -3904,7 +3914,9 @@ fn a_chosen_sample_of_a_padded_plane_hoists_its_derivatives() {
         ("%s", "5.000000e-01"),
         ("@__air_sampler_state", zero),
     ] {
-        let Some(bc) = chosen_sample(sampler, bias, "zeroinitializer", zero) else {
+        let linear = 0x007b_ff00_0008_2a92;
+        let offset = ("zeroinitializer", zero);
+        let Some(bc) = chosen_sample_through(linear, sampler, bias, offset) else {
             return;
         };
         for (stem, p) in committed_profiles().expect("profiles") {
