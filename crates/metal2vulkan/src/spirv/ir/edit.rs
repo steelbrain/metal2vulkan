@@ -109,8 +109,7 @@ impl TypedModule {
             }
             i += n;
         }
-        // Loads become copies in place (indices do not move); stores are removed afterwards,
-        // highest index first within each block.
+        // Loads become copies in place (indices do not move); stores are removed afterwards.
         let mut removals = Vec::with_capacity(promotions.len());
         for (p, value) in promotions.iter().zip(&stored) {
             for at in &p.loads {
@@ -122,16 +121,7 @@ impl TypedModule {
             removals.push(p.store);
         }
         removals.sort_unstable();
-        for at in removals.iter().rev() {
-            let block = self
-                .blocks
-                .get_mut(at.block.index())
-                .ok_or(BuildError::Dangling(Dangling::Block(at.block)))?;
-            if at.index >= block.insts.len() {
-                return Err(BuildError::Dangling(Dangling::Block(at.block)));
-            }
-            block.insts.remove(at.index);
-        }
+        self.drop_insts(&removals)?;
         for (fi, f) in self.functions.iter_mut().enumerate() {
             let func = FuncId::new(u32::try_from(fi).unwrap_or(u32::MAX));
             if vars.binary_search_by_key(&func, |x| x.0).is_ok() {
@@ -288,15 +278,10 @@ impl TypedModule {
                 a: *to,
             };
         }
-        // Highest index first within each block, so the lower indices do not move.
-        for at in insts.iter().rev() {
-            if let Some(b) = self.blocks.get_mut(at.block.index()) {
-                b.insts.remove(at.index);
-            }
-        }
-        for (block, index) in phis.iter().rev() {
-            if let Some(b) = self.blocks.get_mut(block.index()) {
-                b.phis.remove(*index);
+        self.drop_insts(&insts)?;
+        for gone in phis.chunk_by(|a, b| a.0 == b.0) {
+            if let Some(b) = (gone.first()).and_then(|(b, _)| self.blocks.get_mut(b.index())) {
+                drop_at(&mut b.phis, gone.iter().map(|(_, index)| *index));
             }
         }
         if !consts.is_empty() {
@@ -317,6 +302,22 @@ impl TypedModule {
             self.drop_functions(&funcs);
         }
         self.rederive()
+    }
+
+    /// Remove the instructions at `insts`, sorted, each named once.
+    fn drop_insts(&mut self, insts: &[InstAt]) -> BResult<()> {
+        for gone in insts.chunk_by(|a, b| a.block == b.block) {
+            let Some(first) = gone.first() else { continue };
+            let block = self
+                .blocks
+                .get_mut(first.block.index())
+                .ok_or(BuildError::Dangling(Dangling::Block(first.block)))?;
+            if (gone.last()).is_some_and(|at| at.index >= block.insts.len()) {
+                return Err(BuildError::Dangling(Dangling::Block(first.block)));
+            }
+            drop_at(&mut block.insts, gone.iter().map(|at| at.index));
+        }
+        Ok(())
     }
 
     /// Remove the functions `funcs` (sorted, checked by [`TypedModule::remove_dead`]) with
@@ -536,5 +537,40 @@ fn operand(op: crate::spv::Op) -> BuildError {
     BuildError::Operand {
         op,
         rule: OperandRule::Category(0),
+    }
+}
+
+/// Remove the elements of `list` at the ascending indices `gone`, in one pass: an element that
+/// stays moves once at most, however many leave before it.
+fn drop_at<T>(list: &mut Vec<T>, gone: impl IntoIterator<Item = usize>) {
+    let mut gone = gone.into_iter().peekable();
+    let mut at = 0usize;
+    list.retain(|_| {
+        let stays = gone.next_if_eq(&at).is_none();
+        at += 1;
+        stays
+    });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::drop_at;
+
+    /// The elements named leave, first, last and neighbours included; the others keep their order.
+    #[test]
+    fn drop_at_removes_the_named_elements() {
+        for gone in [
+            &[][..],
+            &[0],
+            &[9],
+            &[0, 1, 2],
+            &[3, 5, 6, 9],
+            &[0, 1, 2, 3, 4, 5, 6, 7, 8, 9],
+        ] {
+            let mut list: Vec<usize> = (0..10).collect();
+            drop_at(&mut list, gone.iter().copied());
+            let want: Vec<usize> = (0..10).filter(|i| !gone.contains(i)).collect();
+            assert_eq!(list, want, "{gone:?}");
+        }
     }
 }
