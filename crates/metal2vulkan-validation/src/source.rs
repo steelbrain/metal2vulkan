@@ -1450,19 +1450,6 @@ fn public_module_rows(
     }
 }
 
-/// The row of entry `entry` of the public module at `path`, labelled `label`, with text `air_ll`,
-/// built as [`public_source_set`] builds it; `None` when the module declares no such entry.
-pub fn public_entry_row(
-    path: &Path,
-    label: String,
-    air_ll: String,
-    entry: &str,
-) -> Result<Option<SourceRow>, String> {
-    Ok(public_module_rows(path, label, air_ll)?
-        .into_iter()
-        .find(|row| row.entry == entry))
-}
-
 /// The rows of a public module that declares several entry points: one per entry, in the order
 /// [`crate::air::module_entries`] lists them, each with the whole module's text and hash and keyed
 /// by its entry ([`SourceRow::key`]).

@@ -572,14 +572,6 @@ impl Transcript {
         }
     }
 
-    /// What the venue lacks at `path`, where it lacks anything.
-    pub fn device_gap_at(&self, path: &str) -> Option<&str> {
-        self.device_gaps
-            .iter()
-            .find(|(site, _)| site == path)
-            .map(|(_, needs)| needs.as_str())
-    }
-
     /// Every degrade notice the transcript records, by code, with how many times it was
     /// announced: the `counts` child of each site [`Sites::notices`] emitted, wherever it sits in
     /// the tree.

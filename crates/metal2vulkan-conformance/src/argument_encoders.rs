@@ -103,13 +103,6 @@ impl ArgumentDescriptorSpec {
         self
     }
 
-    /// The descriptor with `textureType`.
-    #[must_use]
-    pub const fn of_texture_type(mut self, texture_type: TextureType) -> Self {
-        self.texture_type = texture_type;
-        self
-    }
-
     /// The descriptor with `constantBlockAlignment`.
     #[must_use]
     pub const fn block_aligned(mut self, alignment: u32) -> Self {

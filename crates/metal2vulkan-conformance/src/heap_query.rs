@@ -477,21 +477,6 @@ impl ResourceFacts {
     }
 }
 
-/// The purgeable-state chain every case of this module asks, in order.
-///
-/// It is a chain and not a set because `setPurgeableState:` answers the state **before** the call:
-/// `Volatile` tells what the object was when it was made, `Empty` tells that `Volatile` took, and
-/// `KeepCurrent` — a query that changes nothing — tells that `Empty` took. Three answers that only
-/// a run can give, and no two of them are the argument handed in.
-///
-/// `Empty` is third rather than last so that `KeepCurrent` can read it back; nothing is read
-/// through the object after the chain but the chain's own answers.
-pub const PURGEABLE_CHAIN: [PurgeableState; 3] = [
-    PurgeableState::Volatile,
-    PurgeableState::Empty,
-    PurgeableState::KeepCurrent,
-];
-
 /// The three states `setPurgeableState:` can **put** an object in.
 ///
 /// `MTLPurgeableState` has four values and this is all of them but `KeepCurrent`, which is not a

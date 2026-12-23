@@ -36,8 +36,22 @@
 //! Metal's validation would stop shows up as a typed `Invalid` and a descriptor Metal answers nil
 //! for as a typed `Nil`. It earned its place at once: the level-count table first held counts past
 //! the mip chain, and the guard named all three as descriptors Metal's validation stops, which
-//! record mode would have died on. The textures left out by construction, and why, are named in the
-//! `EXCLUDED` constant's own documentation.
+//! record mode would have died on. The textures left out by construction are named
+//! below.
+//!
+//! # What this family leaves out, and why
+//!
+//! - **1D, 1D array and texture-buffer types.** A sparse heap makes no texture of them: Metal
+//!   answers nil and the runtime answers a typed `Nil`. That is a fact worth a case, but it is a
+//!   case about what a descriptor *makes*, which is `heap_metal_sizes`' subject, not this one's.
+//! - **Level counts past a shape's own mip chain.** Metal's validation stops the descriptor.
+//! - **The two-plane extended-range pair.** The runtime refuses it for a sparse heap
+//!   (`NotImplemented(Format)`), so a case over it would be a `Refused` row standing for an open
+//!   product question rather than a measurement of Metal's tail arithmetic.
+//! - **Depth and stencil formats.** The runtime refuses a dual-plane format outright. Their *tile*
+//!   is recorded in [`crate::cases::sparse_tiles`], where no texture is made.
+//! - **Sample counts other than 1, 2 and 4**, and a multisample texture of more than one level,
+//!   which Metal describes none of.
 
 use crate::case::{Abort, Case, Handle, Input, MetalSource, Side};
 use crate::sparse_query::{SparseHeapSpec, SparseTextureSpec as T};
@@ -61,21 +75,6 @@ const HEAP: SparseHeapSpec = SparseHeapSpec::new(1 << 20);
 /// the sweep, and a release where Apple stops making one fails the case rather than passing under a
 /// skip.
 const PADDED_FORMATS: [PixelFormat; 2] = [PixelFormat::BGR10XR, PixelFormat::BGRA10XR];
-
-/// What this family leaves out, and why. The guard holds the tables to it.
-///
-/// - **1D, 1D array and texture-buffer types.** A sparse heap makes no texture of them: Metal
-///   answers nil and the runtime answers a typed `Nil`. That is a fact worth a case, but it is a
-///   case about what a descriptor *makes*, which is `heap_metal_sizes`' subject, not this one's.
-/// - **Level counts past a shape's own mip chain.** Metal's validation stops the descriptor.
-/// - **The two-plane extended-range pair.** The runtime refuses it for a sparse heap
-///   (`NotImplemented(Format)`), so a case over it would be a `Refused` row standing for an open
-///   product question rather than a measurement of Metal's tail arithmetic.
-/// - **Depth and stencil formats.** The runtime refuses a dual-plane format outright. Their *tile*
-///   is recorded in [`crate::cases::sparse_tiles`], where no texture is made.
-/// - **Sample counts other than 1, 2 and 4**, and a multisample texture of more than one level,
-///   which Metal describes none of.
-pub const EXCLUDED: &str = "see this module's documentation";
 
 /// The texture types a sparse heap makes a single-sampled texture of.
 const SINGLE_SAMPLED_TYPES: [TextureType; 5] = [

@@ -511,9 +511,6 @@ pub fn stated_clear_color(at: u32) -> [f64; 4] {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Numbers(pub [u64; 8]);
 
-/// Metal's defaults for the pass's own numbers: every one of them 0.
-pub const DEFAULT_NUMBERS: Numbers = Numbers([0; 8]);
-
 /// What [`Shape::Set`] states for the pass's own numbers: no two equal, each away from 0, and none
 /// of them a value [`NUMBER_SWEEPS`] states for its own field.
 ///

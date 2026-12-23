@@ -162,11 +162,6 @@ impl Pointees {
         }
         slot.params[index] = pointee;
     }
-
-    /// Record the pointee of `func`'s return value.
-    pub fn set_ret(&mut self, func: FuncId, pointee: Option<TypeId>) {
-        self.slot(func).ret = pointee;
-    }
 }
 
 /// Decode `bitcode` for this writer: keeping the enum attributes the IR does not carry, which the

@@ -451,14 +451,6 @@ impl Report {
     }
 }
 
-/// Whether `verdict` is one the suite's own tests may let stand, with its words for a failure.
-pub fn must_hold(verdict: &Verdict) -> Result<(), String> {
-    if verdict.is_compliant() {
-        return Ok(());
-    }
-    Err(verdict.to_string())
-}
-
 /// The device's native notes ([`crate::replay::NATIVE_NOTES`]) `row`'s own run announced, by code.
 ///
 /// The suite declares them for every case and they loosen no value, so a value the device's

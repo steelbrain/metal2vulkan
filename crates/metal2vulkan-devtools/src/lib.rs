@@ -214,12 +214,3 @@ pub fn tool_version(cmd: &str) -> Result<String, AssembleError> {
         Err(e) => Err(AssembleError::Rejected(e.to_string())),
     }
 }
-
-/// The pipeline creation the product tests' `pipeline::testing::moltenvk_msl_args` reproduces:
-/// MoltenVK 1.4.1 (the Homebrew bottle, built with Xcode 26.2) on an Apple M3 Max under macOS 26,
-/// the device of the committed `moltenvk-m3` profile.
-pub const MOLTENVK_MSL_TARGET: &str = "MoltenVK 1.4.1 on Apple M3 Max, macOS 26: MSL 4.0";
-
-/// The SPIRV-Cross commit MoltenVK 1.4.1 links (its `ExternalRevisions/SPIRV-Cross_repo_revision`).
-/// A `spirv-cross` built from another commit converts as that commit does.
-pub const MOLTENVK_SPIRV_CROSS_REVISION: &str = "adec7acbf41a988713cdb85f93f26c8ca5ea863e";

@@ -38,8 +38,6 @@ pub const CONTROL_POINT_INDEX_TYPE: metal::TessellationControlPointIndexType =
 pub const FACTOR_OFFSET: u64 = 0;
 /// The factor buffer's `instanceStride`.
 pub const FACTOR_INSTANCE_STRIDE: u64 = 0;
-/// `setTessellationFactorScale:` is never called: Metal's default.
-pub const FACTOR_SCALE: f32 = 1.0;
 /// The draw's `patchStart`.
 pub const PATCH_START: u32 = 0;
 /// The draw's `baseInstance`.

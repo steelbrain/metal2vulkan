@@ -140,13 +140,6 @@ impl SparseHeapSpec {
         }
     }
 
-    /// The heap with `page` as its `sparsePageSize`.
-    #[must_use]
-    pub const fn in_page(mut self, page: SparsePageSize) -> Self {
-        self.page = page;
-        self
-    }
-
     /// The word the site's name carries.
     pub fn word(&self) -> String {
         format!("heap-{}-{}", self.size, page_word(Some(self.page)))

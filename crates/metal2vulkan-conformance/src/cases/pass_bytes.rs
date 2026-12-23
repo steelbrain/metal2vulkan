@@ -117,11 +117,6 @@ pub fn all() -> Vec<PassBytes> {
     ]
 }
 
-/// The first case of the family, which the suite's own tests use.
-pub fn srgb_decode_all_bytes() -> PassBytes {
-    all().swap_remove(0)
-}
-
 impl PassBytes {
     /// A case of `fixture`, whose entry point is the fixture's own name, over `threads` threads
     /// each writing `words_per_thread` words.

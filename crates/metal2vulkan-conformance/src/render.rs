@@ -373,13 +373,6 @@ impl AttachmentPlace {
         self
     }
 
-    /// The place with the resolve texture's `plane` as well.
-    #[must_use]
-    pub const fn resolving_plane(mut self, plane: u32) -> Self {
-        self.resolve_depth_plane = plane;
-        self
-    }
-
     /// The words a case's input fingerprint covers, **empty** at Metal's own default so an
     /// attachment that states no place fingerprints to exactly the bytes it always had and every
     /// recording already committed still reads. A place that IS stated reaches the key in full,
@@ -2121,17 +2114,6 @@ impl RenderStep {
         Self::Draw {
             primitive: PrimitiveType::Triangle,
             first: 0,
-            count: 3,
-            instances: 1,
-        }
-    }
-
-    /// The same triangle from vertex 3, which covers no pixel: how a visibility case asks what a
-    /// draw that passes no sample writes.
-    pub const fn no_triangle() -> Self {
-        Self::Draw {
-            primitive: PrimitiveType::Triangle,
-            first: 3,
             count: 3,
             instances: 1,
         }

@@ -37,8 +37,6 @@ pub use samplers::{
 /// Entries of the Metal threadgroup-buffer argument table (`air.max_threadgroup_buffers` is 31, so
 /// indices run 0..=30). A threadgroup buffer takes no descriptor.
 pub const THREADGROUP_BUFFER_ARGUMENT_COUNT: u32 = 31;
-pub const THREADGROUP_BUFFER_ARGUMENT_COUNT_USIZE: usize =
-    THREADGROUP_BUFFER_ARGUMENT_COUNT as usize;
 
 /// AIR address space 3, threadgroup memory: a `[[buffer(n)]]` in it consumes no descriptor.
 const ADDRESS_SPACE_THREADGROUP: u32 = 3;

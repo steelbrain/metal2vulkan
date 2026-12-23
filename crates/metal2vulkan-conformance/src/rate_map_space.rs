@@ -540,19 +540,6 @@ pub const GRID: CoordinateGrid = CoordinateGrid {
     physical: &[(0.0, 0.0), (0.5, 0.5), (1.0, 1.0)],
 };
 
-/// The site a mapped answer sits at, as `<direction>-<index>`.
-pub fn mapped_site(direction: &str, index: usize) -> String {
-    format!("{direction}-{index}")
-}
-
-/// `screen-to-physical`, the direction Metal refuses over a map of no layers and over a map of a
-/// zero screen extent.
-pub const SCREEN_TO_PHYSICAL: &str = "screen-to-physical";
-
-/// `physical-to-screen`, which Metal answers over a map of a zero screen extent and ends its
-/// process over a map of no layers.
-pub const PHYSICAL_TO_SCREEN: &str = "physical-to-screen";
-
 /// One layer whose quality is `quality` on both axes.
 pub fn uniform_layer(quality: f32) -> RateMapLayer {
     RateMapLayer::uniform(quality, quality)
