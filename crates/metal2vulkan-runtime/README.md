@@ -9168,7 +9168,9 @@ cache is answered compile-required on both.
   texture does not, nor a texture in place over a dma-buf's import, nor a view whose format
   cannot render into the resolve image. The usage grows a 1920 x 1080 `RGBA8Unorm`
   optimal image of one level 1.0056 times on the Radeon 780M and changes no linear image's layout,
-  `RenderPassKind::ResolveUsage` has the measures),
+  `RenderPassKind::ResolveUsage` has the measures; on an RX 7900 XTX a recorded workload whose
+  textures took it for resolves alone, and made none, ran in the same GPU time without it, 0.2%
+  apart where its plays spread by 0.3%),
   a depth or stencil resolve the device's resolve modes do not offer (`ResolveFilter`: `Min` or
   `Max` where `supportedDepthResolveModes` lacks it, the stencil filter `DepthResolvedSample`,
   which no Vulkan resolve mode is, and two aspects paired where `independentResolve` or
