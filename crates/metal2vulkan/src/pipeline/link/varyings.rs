@@ -69,6 +69,13 @@
 //!   `maxTessellationEvaluationOutputComponents / 4` (the Vulkan specification's table of shader
 //!   input and output locations), and every fragment input location must be below
 //!   `maxFragmentInputComponents / 4`.
+//!   A mesh function's outputs must fit `maxMeshOutputMemorySize` bytes, and with its payload
+//!   `maxMeshPayloadAndOutputMemorySize`: 16 bytes for each location its user outputs take here
+//!   and its built-in outputs take (`StageInterface::mesh_outputs`; its indices take none), at
+//!   each vertex its module declares, or at each primitive for those written per primitive, each
+//!   count rounded up to the device's `meshOutputPerVertexGranularity` or
+//!   `meshOutputPerPrimitiveGranularity` (the Vulkan specification's mesh shader output size).
+//!   Past either the pipeline is `Unsupported{MeshShading}` naming the limit.
 //! - **Packing.** The varyings of a render pipeline share locations, so that a vertex or mesh
 //!   function writes and a fragment function interpolates no more of them than the values need (a
 //!   device counts a mesh function's output memory by the locations it writes): a driver
@@ -88,6 +95,7 @@ use crate::device::requirements::{VkFeature, VkLimit};
 use crate::device::DeviceProfile;
 use crate::error::{Capability, Cause, Error, Feature, RuntimeInput, Unsupported, VaryingCause};
 use crate::library::FunctionArtifact;
+use crate::pipeline::interface::StageInterface;
 use crate::pipeline::stage_io::{Interpolation, IoNumeric, IoRole, IoType, StageBuiltin, StageIo};
 use crate::pipeline::sym::{Stage, Symbol, VaryingKey};
 
@@ -452,6 +460,9 @@ pub fn assign(stages: &[&FunctionArtifact], p: &DeviceProfile) -> Result<Locatio
         (0..varyings.len()).map(|i| (i as u32, 0)).collect()
     };
     check_limits(&varyings, &placed, output_limit(stages, p), p)?;
+    if let Some(m) = stages.iter().find(|a| a.interface.stage == Stage::Mesh) {
+        check_mesh_memory(&m.interface, &varyings, &placed, p)?;
+    }
     for (v, at) in varyings.iter().zip(placed) {
         table.insert(v.key.clone(), at);
     }
@@ -611,6 +622,70 @@ fn check_limits(
             need,
             l.max_fragment_input_components,
         ));
+    }
+    Ok(())
+}
+
+/// The mesh function `m`'s outputs, its user ones `placed` (one `(location, component)` per
+/// varying), fit the device's mesh output memory, alone and with its payload (see the module
+/// docs).
+fn check_mesh_memory(
+    m: &StageInterface,
+    varyings: &[Varying<'_>],
+    placed: &[(u32, u32)],
+    p: &DeviceProfile,
+) -> Result<(), Error> {
+    let l = &p.fields().limits.mesh;
+    let Some(shape) = m.mesh_outputs else {
+        return Err(invariant("a mesh function without its output shape"));
+    };
+    let bytes = |per_primitive: bool, builtins: u32, count: u32, granularity: u32| {
+        let user: BTreeSet<u32> = (varyings.iter().zip(placed))
+            .filter(|(v, _)| v.per_primitive == per_primitive)
+            .map(|(_, at)| at.0)
+            .collect();
+        let slots = u64::from(count).next_multiple_of(u64::from(granularity.max(1)));
+        (user.len() as u64)
+            .saturating_add(u64::from(builtins))
+            .saturating_mul(16)
+            .saturating_mul(slots)
+    };
+    let output = bytes(
+        false,
+        shape.vertex_builtins,
+        shape.vertices,
+        l.mesh_output_per_vertex_granularity,
+    )
+    .saturating_add(bytes(
+        true,
+        shape.primitive_builtins,
+        shape.primitives,
+        l.mesh_output_per_primitive_granularity,
+    ));
+    let payload = u64::from(m.payload.unwrap_or(0));
+    for (limit, required, available) in [
+        (
+            VkLimit::MaxMeshOutputMemorySize,
+            output,
+            l.max_mesh_output_memory_size,
+        ),
+        (
+            VkLimit::MaxMeshPayloadAndOutputMemorySize,
+            output.saturating_add(payload),
+            l.max_mesh_payload_and_output_memory_size,
+        ),
+    ] {
+        if required > u64::from(available) {
+            return Err(Unsupported::needs(
+                Feature::MeshShading,
+                Capability::Limit {
+                    limit,
+                    required,
+                    available: u64::from(available),
+                },
+            )
+            .into());
+        }
     }
     Ok(())
 }

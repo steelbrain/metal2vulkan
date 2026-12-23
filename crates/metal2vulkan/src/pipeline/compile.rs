@@ -3419,6 +3419,7 @@ fn stage_interface(
         tessellation: crate::lower::tessellation::interface(plan),
         writes_memory,
         payload: plan.families.mesh.payload,
+        mesh_outputs: plan.families.mesh.output_shape(),
         reaches_command_buffers,
         command_writes,
         writes_textures,

@@ -2502,6 +2502,8 @@ field	metal2vulkan::device::MeshLimits.max_task_work_group_count	pub max_task_wo
 field	metal2vulkan::device::MeshLimits.max_task_work_group_invocations	pub max_task_work_group_invocations: u32
 field	metal2vulkan::device::MeshLimits.max_task_work_group_size	pub max_task_work_group_size: [u32; 3]
 field	metal2vulkan::device::MeshLimits.max_task_work_group_total_count	pub max_task_work_group_total_count: u32
+field	metal2vulkan::device::MeshLimits.mesh_output_per_primitive_granularity	pub mesh_output_per_primitive_granularity: u32
+field	metal2vulkan::device::MeshLimits.mesh_output_per_vertex_granularity	pub mesh_output_per_vertex_granularity: u32
 field	metal2vulkan::device::MetalDeviceProperties.argument_buffers_tier	pub argument_buffers_tier: ArgumentBuffersTier
 field	metal2vulkan::device::MetalDeviceProperties.max_buffer_length	pub max_buffer_length: u64
 field	metal2vulkan::device::MetalDeviceProperties.max_texture_dimension_2d	pub max_texture_dimension_2d: u32
@@ -9804,8 +9806,10 @@ variant	metal2vulkan::device::VkLimit::MaxFragmentInputComponents	MaxFragmentInp
 variant	metal2vulkan::device::VkLimit::MaxFragmentOutputAttachments	MaxFragmentOutputAttachments
 variant	metal2vulkan::device::VkLimit::MaxMeshOutputComponents	MaxMeshOutputComponents
 variant	metal2vulkan::device::VkLimit::MaxMeshOutputLayers	MaxMeshOutputLayers
+variant	metal2vulkan::device::VkLimit::MaxMeshOutputMemorySize	MaxMeshOutputMemorySize
 variant	metal2vulkan::device::VkLimit::MaxMeshOutputPrimitives	MaxMeshOutputPrimitives
 variant	metal2vulkan::device::VkLimit::MaxMeshOutputVertices	MaxMeshOutputVertices
+variant	metal2vulkan::device::VkLimit::MaxMeshPayloadAndOutputMemorySize	MaxMeshPayloadAndOutputMemorySize
 variant	metal2vulkan::device::VkLimit::MaxMeshPayloadAndSharedMemorySize	MaxMeshPayloadAndSharedMemorySize
 variant	metal2vulkan::device::VkLimit::MaxMeshSharedMemorySize	MaxMeshSharedMemorySize
 variant	metal2vulkan::device::VkLimit::MaxMultiviewViewCount	MaxMultiviewViewCount

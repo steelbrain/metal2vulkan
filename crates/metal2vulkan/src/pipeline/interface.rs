@@ -359,6 +359,10 @@ pub struct StageInterface {
     /// object function's (`NeedsInput(ObjectPayload)`).
     #[cfg_attr(feature = "serde", serde(default))]
     pub payload: Option<u32>,
+    /// A mesh function's declared vertices and primitives and what its built-in outputs take at
+    /// each, which link holds its outputs' memory to the device's by; `None` for any other stage.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub mesh_outputs: Option<MeshOutputShape>,
     /// The function may reach an indirect command buffer, of the entry its function constants
     /// specialized (a constant that gates an argument or a path off leaves it out); `false` only
     /// where the function provably touches none. It is `true` where the function takes one
@@ -586,6 +590,24 @@ impl StageInterface {
             .builtins
             .contains(&crate::pipeline::stage_io::StageBuiltin::PointSize { default: false })
     }
+}
+
+/// What a mesh function's output memory is counted from, beside the locations link gives its user
+/// outputs (`StageInterface::mesh_outputs`).
+#[non_exhaustive]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct MeshOutputShape {
+    /// The vertices the module declares, the mesh type's `NV`.
+    pub vertices: u32,
+    /// The primitives the module declares, the mesh type's `NP`.
+    pub primitives: u32,
+    /// The locations its built-in outputs take at each vertex (position, point size, clip
+    /// distances).
+    pub vertex_builtins: u32,
+    /// The locations its built-in outputs take at each primitive (whether it is culled, its ID,
+    /// its render target slice and viewport), its indices apart.
+    pub primitive_builtins: u32,
 }
 
 /// One descriptor binding a function's module declares: link numbers it in set 0 and lists it in

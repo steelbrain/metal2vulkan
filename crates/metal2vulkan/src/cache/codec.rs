@@ -42,10 +42,10 @@ use crate::pipeline::graphics::{
     BlendState, ColorAttachmentState, GraphicsState, TessellationState,
 };
 use crate::pipeline::interface::{
-    AccessSet, BufferForm, BufferKind, BufferSlot, CommandWrites, NumberedSampler, PatchDomain,
-    PipelineInterface, PlacedField, PushLoc, PushPlacement, SamplerSlot, SlotInterface,
-    StageDescriptor, StageInterface, StageSpec, TessellationStage, TextureAccess, TextureSlot,
-    ThreadgroupArgument, Window,
+    AccessSet, BufferForm, BufferKind, BufferSlot, CommandWrites, MeshOutputShape, NumberedSampler,
+    PatchDomain, PipelineInterface, PlacedField, PushLoc, PushPlacement, SamplerSlot,
+    SlotInterface, StageDescriptor, StageInterface, StageSpec, TessellationStage, TextureAccess,
+    TextureSlot, ThreadgroupArgument, Window,
 };
 use crate::pipeline::layout::{
     BindingSource, DescriptorBinding, DescriptorSetLayout, PipelineLayout, PushConstantRange,
@@ -1000,6 +1000,7 @@ codec_enum! {
         MaxMeshOutputVertices, MaxMeshOutputPrimitives, MaxMeshOutputComponents,
         MaxTaskSharedMemorySize, MaxMeshSharedMemorySize, MaxMeshOutputLayers, MaxTaskPayloadSize,
         MaxTaskPayloadAndSharedMemorySize, MaxMeshPayloadAndSharedMemorySize,
+        MaxMeshOutputMemorySize, MaxMeshPayloadAndOutputMemorySize,
     }
     FormatUsage {
         VertexBuffer, UniformTexelBuffer, StorageTexelBuffer, StorageTexelBufferAtomic,
@@ -1035,8 +1036,9 @@ codec_struct! {
         reads_unbound_resources, writes_unbound_resources, unbound_storage_textures,
         reaches_unbound_handles, numbered_samplers, own_pixel_textures,
         private_bytes, handle_float_images, handle_float_writes, in_place_colors,
-        in_place_textures, handle_image_writes,
+        in_place_textures, handle_image_writes, mesh_outputs,
     }
+    MeshOutputShape { vertices, primitives, vertex_builtins, primitive_builtins }
     TessellationStage { domain, control_points }
     TessellationDescriptor {
         max_tessellation_factor, partition_mode, factor_format, factor_step_function,

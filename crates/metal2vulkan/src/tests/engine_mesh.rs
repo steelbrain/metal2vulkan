@@ -4,7 +4,8 @@
 //! and fragment functions the Metal probes ran; `engine/mesh_gated` and
 //! `engine/mesh_amplified` what Apple's VFX particle meshes declare (members and an
 //! amplification id under function constants, a primitive's render target slice and viewport);
-//! `engine/mesh_simd` object and mesh functions of SIMD-group and quad-group operations.
+//! `engine/mesh_simd` object and mesh functions of SIMD-group and quad-group operations; and
+//! `mesh_memory/mesh_memory` a mesh function whose outputs fill the device's output memory.
 //! Each mesh function that lowers compiles, on every committed profile whose device lists
 //! `VK_EXT_mesh_shader` (which enables it with `taskShader` and `meshShader`, beside
 //! `multiDrawIndirect`), to a `MeshEXT`
@@ -613,6 +614,104 @@ fn a_mesh_pipeline_states_its_thread_maxima_by_metal_s_rule() {
             "{stem} {object:?} {mesh} required {required:?} maxima {maxima:?}"
         );
     }
+}
+
+/// The bytes a mesh function's outputs take are held to the device's (`mesh_memory`, whose outputs
+/// take exactly the 32,768 bytes every committed profile with the extension allows, where its small
+/// outputs share locations and it writes no primitive ID). It draws behind a fragment function that
+/// reads its outputs, and behind none; behind one that reads `[[primitive_id]]`, which adds 16
+/// bytes at each of its 128 primitives, the pipeline is `Unsupported{MeshShading}` naming
+/// `maxMeshOutputMemorySize`, as it is of a mesh function compiled alone, which writes the ID for
+/// any fragment function. A mesh function compiled without the ID is `NeedsInput(PrimitiveId)`
+/// behind a fragment function that reads it.
+#[test]
+fn a_mesh_functions_outputs_are_held_to_the_devices_output_memory() {
+    use crate::budget::Budget;
+    use crate::device::requirements::VkLimit;
+    use crate::error::RuntimeInput;
+    use crate::library::Library;
+    use crate::pipeline::descriptor::{
+        ColorAttachmentDescriptor, FunctionDescriptor, MeshPipelineDescriptor, StageSource,
+    };
+    use crate::spirv::testing::check_words_valid;
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../metal2vulkan-validation/fixtures/public/mesh_memory/mesh_memory.ll");
+    let air = match llvm_assemble(&path) {
+        Ok(air) => air,
+        Err(AssembleError::Missing(why)) => {
+            eprintln!("SKIPPED: {why}");
+            return;
+        }
+        Err(AssembleError::Rejected(why)) => panic!("llvm-as rejected mesh_memory.ll: {why}"),
+    };
+    let library = Library::from_air(&air).expect("library");
+    let descriptor =
+        |name: &str| FunctionDescriptor::new(library.function(name).expect("function"));
+    let stage = |name: &str| StageSource::Function(descriptor(name));
+    let mut met = 0;
+    for (stem, _) in threadgroup_profiles().expect("committed profiles") {
+        if !lists_mesh_shader(&stem) {
+            continue;
+        }
+        met += 1;
+        let dev = device(&stem);
+        assert_eq!(
+            dev.profile().limits().mesh.max_mesh_output_memory_size,
+            32768,
+            "{stem}"
+        );
+        let past = Needs::AnyOf(vec![vec![Capability::Limit {
+            limit: VkLimit::MaxMeshOutputMemorySize,
+            required: 32768 + 16 * 128,
+            available: 32768,
+        }]]);
+        let compiled = |mesh: StageSource, fragment: Option<&str>| {
+            let mut d = MeshPipelineDescriptor::new(mesh);
+            d.rasterization_enabled = fragment.is_some();
+            d.fragment = fragment.map(stage);
+            for slot in d.color_attachments.iter_mut().take(2) {
+                *slot = Some(ColorAttachmentDescriptor::new(
+                    crate::metal::PixelFormat::RGBA32Uint,
+                ));
+            }
+            dev.compile_mesh_pipeline(&d, &Budget::standard())
+        };
+        let mesh = || stage("mesh_memory_mesh");
+        for fragment in [None, Some("mesh_memory_fragment")] {
+            let p =
+                compiled(mesh(), fragment).unwrap_or_else(|e| panic!("{stem} {fragment:?}: {e}"));
+            for m in &p.stages {
+                check_words_valid(&m.spirv, &p.requirements, dev.profile())
+                    .unwrap_or_else(|e| panic!("{stem} {fragment:?} {:?}: L3: {e}", m.stage));
+            }
+        }
+        let alone = |inputs: &LoweringInputs| {
+            StageSource::Compiled(
+                dev.compile_function(&descriptor("mesh_memory_mesh"), inputs, &Budget::standard())
+                    .unwrap_or_else(|e| panic!("{stem}: {e}")),
+            )
+        };
+        for (mesh, fragment) in [
+            (mesh(), "mesh_memory_fragment_id"),
+            (alone(&LoweringInputs::new()), "mesh_memory_fragment"),
+        ] {
+            match compiled(mesh, Some(fragment)) {
+                Err(Error::Unsupported(u)) => assert_eq!(
+                    (u.feature, &u.needs),
+                    (Feature::MeshShading, &past),
+                    "{stem} {fragment}"
+                ),
+                other => panic!("{stem} {fragment}: {:?}", other.map(|_| ())),
+            }
+        }
+        let mut without = LoweringInputs::new();
+        without.unread_primitive_id = true;
+        match compiled(alone(&without), Some("mesh_memory_fragment_id")) {
+            Err(Error::NeedsInput(RuntimeInput::PrimitiveId)) => {}
+            other => panic!("{stem}: {:?}", other.map(|_| ())),
+        }
+    }
+    assert!(met > 0, "no committed profile lists the extension");
 }
 
 /// A mesh render pipeline's state names the list of what its mesh function emits

@@ -442,6 +442,8 @@ fn the_version_180_members_round_trip() {
         VkLimit::MaxTaskSharedMemorySize,
         VkLimit::MaxMeshSharedMemorySize,
         VkLimit::MaxMeshOutputLayers,
+        VkLimit::MaxMeshOutputMemorySize,
+        VkLimit::MaxMeshPayloadAndOutputMemorySize,
     ] {
         assert_eq!(decode::<VkLimit>(&encode(&limit)), Ok(limit));
     }

@@ -550,6 +550,13 @@ pub enum VkLimit {
     /// `maxMeshOutputComponents`: the scalar components of a mesh entry's user outputs, per
     /// vertex and per primitive together.
     MaxMeshOutputComponents,
+    /// `maxMeshOutputMemorySize`: the bytes of a mesh entry's outputs, 16 for each location its
+    /// user outputs and its built-in outputs take, at each vertex it declares, and at each
+    /// primitive for those written per primitive, each count rounded up to the device's
+    /// granularity.
+    MaxMeshOutputMemorySize,
+    /// `maxMeshPayloadAndOutputMemorySize`: those bytes and the mesh function's payload.
+    MaxMeshPayloadAndOutputMemorySize,
     /// `maxTaskSharedMemorySize`: the bytes of workgroup memory an object function's entry may
     /// declare, its threadgroup memory and its mesh grid.
     MaxTaskSharedMemorySize,

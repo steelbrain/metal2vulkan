@@ -14,7 +14,7 @@ use crate::error::{Cause, InternalKind, Needs, RefusalBasis, VaryingCause};
 use crate::library::FunctionCompileKey;
 use crate::lower::push::MOST_BYTES as MOST;
 use crate::pipeline::artifact::{Reconvergence, StrategyCensus};
-use crate::pipeline::interface::{StageDescriptor, StageSpec};
+use crate::pipeline::interface::{MeshOutputShape, StageDescriptor, StageSpec};
 use crate::pipeline::stage_io::{
     Interpolation, IoNumeric, IoRole, IoType, IoVariable, Sampling, StageBuiltin, StageIo,
 };
@@ -143,6 +143,12 @@ pub(super) fn iface(
         tessellation: None,
         writes_memory: false,
         payload: None,
+        mesh_outputs: (stage == Stage::Mesh).then_some(MeshOutputShape {
+            vertices: 3,
+            primitives: 1,
+            vertex_builtins: 1,
+            primitive_builtins: 2,
+        }),
         reaches_command_buffers: false,
         command_writes: Default::default(),
         writes_textures: false,
@@ -1743,6 +1749,72 @@ fn a_mesh_functions_outputs_share_locations_by_vertex_and_by_primitive() {
             );
         }
         other => panic!("{other:?}"),
+    }
+}
+
+/// A mesh function's outputs fit the device's output memory: 16 bytes for each location of its
+/// user outputs and its built-in ones, at each vertex and at each primitive it declares, each count
+/// rounded up to the device's granularity (the specification's mesh shader output size); and with
+/// its payload the limit on the two. One byte past either is refused naming it.
+#[test]
+fn a_mesh_functions_outputs_fit_the_devices_output_memory() {
+    let f = |n| io_ty(IoNumeric::Float, n);
+    let outputs = vec![
+        varying("a", f(4), None),
+        varying("b", f(3), None),
+        varying("c", f(1), None),
+        primitive_varying("d", f(2)),
+    ];
+    let mut ms = io_stage(Stage::Mesh, stage_io(vec![], outputs));
+    ms.interface.mesh_outputs = Some(MeshOutputShape {
+        vertices: 33,
+        primitives: 5,
+        vertex_builtins: 4,
+        primitive_builtins: 2,
+    });
+    ms.interface.payload = Some(64);
+    let mut discard = RenderLinkInputs::new();
+    discard.rasterization_enabled = false;
+    let discard = LinkInputs::Mesh(Box::new(discard));
+    // Two user locations at each vertex and one at each primitive.
+    for (granularity, vertices, primitives) in [(0, 33, 5), (1, 33, 5), (8, 40, 8), (32, 64, 32)] {
+        let bytes = (2 + 4) * 16 * vertices + (1 + 2) * 16 * primitives;
+        let refused = |output: u32, payload: u32| {
+            let mut p = profile("lavapipe");
+            p.edit(|x| {
+                let mesh = &mut x.limits.mesh;
+                mesh.mesh_output_per_vertex_granularity = granularity;
+                mesh.mesh_output_per_primitive_granularity = granularity;
+                mesh.max_mesh_output_memory_size = output;
+                mesh.max_mesh_payload_and_output_memory_size = payload;
+            });
+            match link(&[&ms], &discard, &p) {
+                Ok(_) => None,
+                Err(Error::Unsupported(u)) => {
+                    assert_eq!(u.feature, Feature::MeshShading);
+                    Some(u.needs)
+                }
+                Err(other) => panic!("granularity {granularity}: {other:?}"),
+            }
+        };
+        let past = |limit, required: u32| {
+            Some(Needs::AnyOf(vec![vec![Capability::Limit {
+                limit,
+                required: u64::from(required),
+                available: u64::from(required - 1),
+            }]]))
+        };
+        assert_eq!(refused(bytes, bytes + 64), None, "{granularity}");
+        assert_eq!(
+            refused(bytes - 1, bytes + 64),
+            past(VkLimit::MaxMeshOutputMemorySize, bytes),
+            "{granularity}"
+        );
+        assert_eq!(
+            refused(bytes, bytes + 63),
+            past(VkLimit::MaxMeshPayloadAndOutputMemorySize, bytes + 64),
+            "{granularity}"
+        );
     }
 }
 

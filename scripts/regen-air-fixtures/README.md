@@ -9,7 +9,8 @@ stage-bound fixture, `unmatched_varyings/` the conformance case `unmatched-varyi
 own-pixel reads of fragment functions that push more than one field, `constant_views/` the
 constant-space reads that decide a kernel's uniform views, `repeated_frames/` the frames the
 runtime's device tests draw over and over, `layer_reads/` the draws into one layer of a target that
-read another, `rows/` the textures that may be rows
+read another, `mesh_memory/` the mesh function whose outputs fill the device's output memory,
+`rows/` the textures that may be rows
 of their buffers and the uses that keep a texture its image, and `debug_info/` one source compiled
 with and without full debug info, which the translator's fixture sweeps do not read.
 

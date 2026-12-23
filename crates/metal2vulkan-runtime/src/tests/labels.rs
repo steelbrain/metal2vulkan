@@ -946,6 +946,7 @@ labels! {
     MeshLines = "mesh_lines",
     MeshPieces = "mesh_pieces",
     MeshLayers = "mesh_layers",
+    MeshMemory = "mesh_memory",
     MeshState = "mesh_state",
     MeshStateDrawn = "mesh_state_drawn",
     MinLod = "min_lod",

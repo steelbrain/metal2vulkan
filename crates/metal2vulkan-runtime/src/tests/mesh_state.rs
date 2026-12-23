@@ -22,6 +22,9 @@
 //! `[[render_target_array_index]]`, in a pass of more layers than the device's
 //! `maxMeshOutputLayers`.
 //!
+//! A mesh function whose outputs fill the device's output memory (`mesh_memory/mesh_memory`) draws
+//! what it writes, its small outputs in locations they share.
+//!
 //! `llvm-as` assembles the functions; without it the test skips visibly.
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
@@ -39,7 +42,7 @@ mod on_device {
     };
     use metal2vulkan::error::Feature;
     use metal2vulkan::library::Library;
-    use metal2vulkan_devtools::engine_dir;
+    use metal2vulkan_devtools::{engine_dir, fixtures_dir};
 
     /// Metal's `maxTotalThreadgroupsPerMeshGrid` where the descriptor states 0.
     const METAL_GRID: u32 = 1 << 20;
@@ -880,6 +883,99 @@ mod on_device {
                 "{name}: {refused:?}"
             );
             assert!(!slices.contains(&true), "{name}: nothing drawn: {slices:?}");
+        });
+    }
+
+    /// The mesh function of `mesh_memory` declares 256 vertices and 128 primitives whose outputs take
+    /// 32,768 bytes with its small outputs in shared locations and no primitive ID. Every pixel of
+    /// its draw holds each output's own value. Behind a fragment function that reads
+    /// `[[primitive_id]]` they take 34,816: the state is made where the device's
+    /// `maxMeshOutputMemorySize` holds them, each pixel then reading the slot of its primitive, 126
+    /// or 127, and refused naming `MeshShading` where it does not.
+    #[test]
+    fn a_mesh_function_that_fills_the_output_memory_draws_each_output() {
+        let Some(memory) = library(&fixtures_dir().join("mesh_memory/mesh_memory.ll")) else {
+            return;
+        };
+        each_device(Label::MeshMemory, |name, _, device| {
+            let listed = (device.extensions().iter())
+                .any(|enabled| enabled.as_c_str() == ash::ext::mesh_shader::NAME);
+            let descriptor = |fragment: &str| {
+                let mut d = MeshPipelineDescriptor::new(function(&memory, "mesh_memory_mesh"));
+                d.fragment = Some(function(&memory, fragment));
+                for slot in d.color_attachments.iter_mut().take(2) {
+                    *slot = Some(ColorAttachmentDescriptor::new(PixelFormat::RGBA32Uint));
+                }
+                d
+            };
+            let Some(state) = made(name, &device, &descriptor("mesh_memory_fragment"), listed)
+            else {
+                println!("mesh_memory: {name}: no mesh set; the state is refused");
+                return;
+            };
+            let queue = device.new_command_queue(4).expect("a queue");
+            // The two words' texels of a draw of `state` over the whole target.
+            let draw = |state: &RenderPipelineState| {
+                let colors = [0, 1].map(|_| {
+                    target(
+                        &device,
+                        PixelFormat::RGBA32Uint,
+                        TextureUsage::RENDER_TARGET,
+                    )
+                });
+                let command_buffer = queue.command_buffer().expect("a command buffer");
+                let mut encoder = (command_buffer.render_command_encoder(&two_colors(&colors)))
+                    .unwrap_or_else(|error| panic!("{name}: {error}"));
+                (encoder.set_render_pipeline_state(state))
+                    .and_then(|()| encoder.draw_mesh_threadgroups([1; 3], [1; 3], [4, 1, 1]))
+                    .unwrap_or_else(|error| panic!("{name}: {error}"));
+                encoder.end_encoding();
+                run(name, &command_buffer);
+                colors.map(|color| {
+                    let texels = read(&color, 16);
+                    (texels.as_chunks::<16>().0.iter())
+                        .map(|t| {
+                            std::array::from_fn(|c| u32::from_le_bytes(t.as_chunks::<4>().0[c]))
+                        })
+                        .collect::<Vec<[u32; 4]>>()
+                })
+            };
+            let first = [0x0403_0201, 0x0807_0605, 0x0C0B_0A09, 0x100F_0E0D];
+            let second = [0x1413_1211, 0x1817_1615, 0x1C1B_1A19];
+            let pixels = (SIDE * SIDE) as usize;
+            let [a, b] = draw(&state);
+            assert_eq!(a, vec![first; pixels], "{name}");
+            assert_eq!(
+                b,
+                vec![[second[0], second[1], second[2], 0]; pixels],
+                "{name}"
+            );
+            let max =
+                (device.core().translator.profile().limits().mesh).max_mesh_output_memory_size;
+            let with_id = descriptor("mesh_memory_fragment_id");
+            match device
+                .new_mesh_render_pipeline_state(&with_id, crate::tests::no_constexpr_samplers)
+            {
+                Ok(state) => {
+                    assert!(max >= 34_816, "{name}: made at {max} bytes");
+                    let [a, b] = draw(&state);
+                    assert_eq!(a, vec![first; pixels], "{name}");
+                    for word in b {
+                        assert_eq!(word[..3], second, "{name}");
+                        assert!([126, 127].contains(&word[3]), "{name}: {word:?}");
+                    }
+                    println!("mesh_memory: {name}: of {max} bytes, drawn with and without the ID");
+                }
+                Err(Error::Translation {
+                    error: metal2vulkan::error::Error::Unsupported(u),
+                    ..
+                }) => {
+                    assert!(max < 34_816, "{name}: refused at {max} bytes: {u:?}");
+                    assert_eq!(u.feature, Feature::MeshShading, "{name}: {u:?}");
+                    println!("mesh_memory: {name}: of {max} bytes, drawn, refused with the ID");
+                }
+                Err(error) => panic!("{name}: {error}"),
+            }
         });
     }
 

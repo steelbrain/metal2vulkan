@@ -7948,7 +7948,13 @@ cache is answered compile-required on both.
   `Limit::MeshOutputLayers`, though the function may choose only layers below it, as the index is
   the GPU's and Vulkan leaves every layer undefined past the limit. Metal draws it. By their sources
   (Mesa 26.3.1), RADV on RDNA2 packs the layer into three bits below the viewport's, so layer 8
-  would render layer 0 through viewport 1, while RADV on RDNA3 and lavapipe would take it. An
+  would render layer 0 through viewport 1, while RADV on RDNA3 and lavapipe would take it. A mesh
+  state whose mesh function's outputs take more than the device's `maxMeshOutputMemorySize` (32,768
+  bytes on every committed profile with mesh shading), or with its payload more than its
+  `maxMeshPayloadAndOutputMemorySize`, is refused as `MeshShading`, where Metal makes it: 16 bytes
+  for each location its outputs take, at each vertex and each primitive its mesh type declares, so
+  a mesh of 256 vertices and 256 primitives holds its position and six `float4`s. Its small outputs
+  share locations, and it writes a primitive ID only where the fragment function reads one. An
   indirect mesh draw of a state with an object function is refused at the draw (`Gap::Draw` of
   `DrawKind::IndirectObjectGrid`), where Metal draws it: its object grid is the GPU's, and one past
   the device's task limits runs in pieces whose number only the counts decide, which the runtime

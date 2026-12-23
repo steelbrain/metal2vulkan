@@ -871,9 +871,8 @@ pub struct Limits {
 }
 
 /// The limits of `VK_EXT_mesh_shader` (`VkPhysicalDeviceMeshShaderPropertiesEXT`) the task and mesh
-/// stages are held to; the preference hints and the output granularities (which only the output
-/// memory size, not held yet, would read) are not read. Each field is the structure's member of the
-/// same name (`max_mesh_output_vertices` is `maxMeshOutputVertices`).
+/// stages are held to; the preference hints are not read. Each field is the structure's member of
+/// the same name (`max_mesh_output_vertices` is `maxMeshOutputVertices`).
 #[non_exhaustive]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
@@ -897,6 +896,8 @@ pub struct MeshLimits {
     pub max_mesh_output_vertices: u32,
     pub max_mesh_output_primitives: u32,
     pub max_mesh_output_layers: u32,
+    pub mesh_output_per_vertex_granularity: u32,
+    pub mesh_output_per_primitive_granularity: u32,
 }
 
 impl Limits {

@@ -116,6 +116,7 @@ use crate::lower::sync::memory_model::coherence;
 use crate::memory::arena::{self, WorkgroupLimit};
 use crate::memory::leaf::Coherence;
 use crate::pipeline::facts::RuntimeFact;
+use crate::pipeline::interface::MeshOutputShape;
 use crate::pipeline::stage_io::{IoNumeric, IoRole, IoType, IoVariable, StageBuiltin};
 use crate::pipeline::sym::{AirUserKey, PushField, Stage, VaryingKey};
 use crate::spirv::builder::constructs::{ArmEnd, ArmFn};
@@ -249,6 +250,30 @@ impl MeshPlan {
                 self.outputs.len() - 1
             }
         }
+    }
+
+    /// The mesh entry's declared vertices and primitives and the locations its built-in outputs
+    /// take at each (`StageInterface::mesh_outputs`): one each, and an array of clip distances one
+    /// for each element, as Vulkan's location assignment rules give an array.
+    pub fn output_shape(&self) -> Option<MeshOutputShape> {
+        let shape = self.mesh?;
+        let locations = |per_primitive: bool| {
+            (self.outputs.iter())
+                .filter(|o| {
+                    o.per_primitive == per_primitive && matches!(o.kind, OutputKind::Builtin(_))
+                })
+                .map(|o| match o.element {
+                    Element::Floats(n) => n,
+                    Element::Num { .. } | Element::Bool => 1,
+                })
+                .sum::<u32>()
+        };
+        Some(MeshOutputShape {
+            vertices: shape.vertices,
+            primitives: shape.primitives,
+            vertex_builtins: locations(false),
+            primitive_builtins: locations(true),
+        })
     }
 
     /// The index of builtin output `b`, if the plan has it.

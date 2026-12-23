@@ -223,6 +223,10 @@ impl DeviceProfile {
             VkLimit::MaxTaskSharedMemorySize => up(l.mesh.max_task_shared_memory_size),
             VkLimit::MaxMeshSharedMemorySize => up(l.mesh.max_mesh_shared_memory_size),
             VkLimit::MaxMeshOutputLayers => up(l.mesh.max_mesh_output_layers),
+            VkLimit::MaxMeshOutputMemorySize => up(l.mesh.max_mesh_output_memory_size),
+            VkLimit::MaxMeshPayloadAndOutputMemorySize => {
+                up(l.mesh.max_mesh_payload_and_output_memory_size)
+            }
             VkLimit::MaxTaskPayloadSize => up(l.mesh.max_task_payload_size),
             VkLimit::MaxTaskPayloadAndSharedMemorySize => {
                 up(l.mesh.max_task_payload_and_shared_memory_size)

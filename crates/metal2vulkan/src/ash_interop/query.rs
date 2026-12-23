@@ -766,6 +766,8 @@ fn mesh_limits(m: &avk::PhysicalDeviceMeshShaderPropertiesEXT<'_>) -> MeshLimits
         max_mesh_output_vertices: m.max_mesh_output_vertices,
         max_mesh_output_primitives: m.max_mesh_output_primitives,
         max_mesh_output_layers: m.max_mesh_output_layers,
+        mesh_output_per_vertex_granularity: m.mesh_output_per_vertex_granularity,
+        mesh_output_per_primitive_granularity: m.mesh_output_per_primitive_granularity,
     }
 }
 
