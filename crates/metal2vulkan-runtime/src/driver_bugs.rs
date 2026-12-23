@@ -169,11 +169,12 @@ const ROWS: &[Row] = rows! {
     // performing the read" (8.10.5, Synchronization Options). On an Adreno 840 at 512.842.3
     // (0x8034a003), reported in pull request 134, the runtime's reads after a draw without the flag
     // gave the colour from before it, at every texel of a 48x48 pass of two colours
-    // (`tests::in_place_reads`), and the right one with a by-region barrier before each. Not
-    // measured: the repro, which has run on llvmpipe alone, where it reads right; and every other
-    // version, so the range is the whole of the driver, as a missed one draws a wrong picture and
-    // one too many costs a barrier. No fixed driver is known. Mesa's Turnip, which drives the
-    // same GPUs, has an ID of its own and no row. There such a read records that barrier.
+    // (`tests::in_place_reads`), and the right one with a by-region barrier before each. The
+    // repro's blended draws missed all 46,080 texels there, none with the barrier or with both
+    // flags. Every other version is unmeasured. The range is the whole of the driver, as a
+    // missed one draws a wrong picture and one too many costs a barrier. No fixed driver is
+    // known. Mesa's Turnip, which drives the same GPUs, has an ID of its own and no row.
+    // On an affected driver such a read records that barrier.
     DriverBug {
         bug: DriverBug::RasterOrderWrites,
         driver: vk::DriverId::QUALCOMM_PROPRIETARY,
@@ -198,6 +199,19 @@ const ROWS: &[Row] = rows! {
         driver: vk::DriverId::from_raw(28),
         versions: 0..,
         repro: "crates/metal2vulkan-devtools/examples/indirect_patch_instances_repro.rs",
+    },
+    // Qualcomm's driver: even with the by-region barrier before every read, a read through
+    // an input attachment can miss the preceding colour write. On an Adreno 840 (0x8034a003)
+    // each_pixel_reads_the_colour_drawn_inside_its_scissor missed blue at all 1,024 pixels.
+    // A second subpass referencing the inputs read them all right. The first report is of a
+    // loaded attachment on an Adreno 830 (0x80320040). Other versions are unmeasured and no
+    // fixed one is known. A single-sample pass that reads in place keeps the inputs in use
+    // through an empty final subpass.
+    DriverBug {
+        bug: DriverBug::InputAttachmentReads,
+        driver: vk::DriverId::QUALCOMM_PROPRIETARY,
+        versions: 0x8032_0040..,
+        repro: "crates/metal2vulkan-devtools/examples/raster_order_repro.rs",
     },
 };
 

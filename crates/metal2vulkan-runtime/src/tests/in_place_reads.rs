@@ -56,6 +56,115 @@ mod on_device {
     /// Every texel at the pass's end: blue read through the texture, plus green.
     const READ_PLUS_GREEN: [u8; 4] = [0, 255, 255, 255];
 
+    /// In a small pass a draw writes blue, then another reads the attachment at its own
+    /// pixel and adds green. Move the scissor a pixel at a time. On an Adreno 840 the read
+    /// in a single subpass can miss blue even with a by-region barrier before every read.
+    /// Exercise the input attachment reads row on every device. A plain draw takes one
+    /// subpass. The first read changes the rendering's form once, and the next 1,023 stay
+    /// in the same rendering. Check every pixel, the restart and the empty final subpass.
+    #[test]
+    fn each_pixel_reads_the_colour_drawn_inside_its_scissor() {
+        const WIDTH: u32 = 32;
+        let Some(library) = examples() else {
+            return;
+        };
+        let format = PixelFormat::RGBA8Unorm;
+        let plain = descriptor(&library, "colored_fragment", format);
+        let own = descriptor(&library, "own_pixel_fragment", format);
+        crate::tests::command::on_device::each_device_with(
+            Label::ScissoredInput,
+            || crate::DeviceOptions {
+                without: &[ash::ext::attachment_feedback_loop_layout::NAME],
+                separate_input_stores: true,
+                ..crate::DeviceOptions::default()
+            },
+            |name, _, device| {
+                assert!(!device.core().feedback_loop);
+                (device.grant_indices(IndexClass::Texture, 4096, 1))
+                    .unwrap_or_else(|error| panic!("{name}: {error}"));
+                let mut d = TextureDescriptor::new(TextureType::Type2D, format, WIDTH, WIDTH);
+                d.usage = TextureUsage::RENDER_TARGET | TextureUsage::SHADER_READ;
+                d.storage_mode = StorageMode::Shared;
+                let color = (device.new_texture(&d, Some(4096)))
+                    .unwrap_or_else(|error| panic!("{name}: {error}"));
+                if !color.takes_input() {
+                    println!("SKIPPED: {name}: the colour does not take input attachment reads");
+                    return;
+                }
+                let (blue, add) = (state(name, &device, &plain), state(name, &device, &own));
+                let mut buffers = Buffers::new(&device);
+                let whole = [-1.0, -1.0, 3.0, -1.0, -1.0, 3.0];
+                let positions = buffers.of(&device, &floats(&[whole; 2].concat()));
+                let colors = [BLUE, [0.0, 1.0, 0.0, 0.0]].map(|c| [c; 3].concat());
+                let colors = buffers.of(&device, &floats(&colors.concat()));
+                let mut pass = crate::tests::draw::on_device::pass(&color, None);
+                pass.color_attachments[0].store_action = StoreAction::Store;
+                let queue = device.new_command_queue(4).expect("a queue");
+                let command = queue.command_buffer().expect("a command buffer");
+                let before = device.counters().metrics();
+                let stores_before = crate::render_pass::STORE_SUBPASSES.get();
+                let mut encoder = (command.render_command_encoder(&pass))
+                    .unwrap_or_else(|error| panic!("{name}: {error}"));
+                let draw = |r: Result<(), Error>| r.unwrap_or_else(|e| panic!("{name}: {e}"));
+                draw(encoder.set_vertex_buffer(Some(&positions), 0, 0));
+                draw(encoder.set_vertex_buffer(Some(&colors), 0, 1));
+                draw(encoder.set_fragment_texture(Some(&color), 0));
+                for y in 0..u64::from(WIDTH) {
+                    for x in 0..u64::from(WIDTH) {
+                        encoder.set_scissor_rect(crate::ScissorRect {
+                            x,
+                            y,
+                            width: 1,
+                            height: 1,
+                        });
+                        draw(encoder.set_render_pipeline_state(&blue));
+                        draw(encoder.draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0));
+                        draw(encoder.memory_barrier());
+                        draw(encoder.set_render_pipeline_state(&add));
+                        draw(encoder.draw_primitives(PrimitiveType::Triangle, 3, 3, 1, 0));
+                    }
+                }
+                encoder.end_encoding();
+                run(name, &command);
+                let after = device.counters().metrics();
+                let reads = after.attachment_in_place_reads - before.attachment_in_place_reads;
+                let barriers = after.in_pass_barriers - before.in_pass_barriers;
+                let mut bytes = vec![0; (WIDTH * WIDTH * 4) as usize];
+                let region = Region {
+                    origin: [0; 3],
+                    size: [WIDTH, WIDTH, 1],
+                };
+                let row = u64::from(WIDTH) * 4;
+                (color.get_bytes(&mut bytes, row, row * u64::from(WIDTH), region, 0, 0))
+                    .expect("get_bytes");
+                let wrong = bytes
+                    .as_chunks::<4>()
+                    .0
+                    .iter()
+                    .filter(|t| **t != READ_PLUS_GREEN)
+                    .count();
+                let stores = crate::render_pass::STORE_SUBPASSES.get() - stores_before;
+                let restarts = after.rendering_interrupts - before.rendering_interrupts;
+                assert_eq!([stores, restarts], [1, 1], "{name}");
+                assert_eq!(
+                    after.attachment_read_copies, before.attachment_read_copies,
+                    "{name}"
+                );
+                println!(
+                    "scissored_input: {name}: reads {reads}, in-pass barriers {barriers}, \
+                     store subpasses {stores}, restarts {restarts}, {wrong} pixels differ"
+                );
+                assert_eq!(reads, u64::from(WIDTH * WIDTH), "{name}");
+                assert_eq!(
+                    barriers,
+                    if orders(&device) { 0 } else { reads - 1 },
+                    "{name}"
+                );
+                assert_eq!(wrong, 0, "{name}: the read after the write at each pixel");
+            },
+        );
+    }
+
     /// A pass over a shader-read `RGBA8Unorm` render target, cleared to black, draws reading the
     /// target through a texture (at the fragment's own pixel, or at its first texel), then blue
     /// over it, then, after a memory barrier, each pixel read plus green: every texel is then blue
@@ -436,7 +545,8 @@ mod on_device {
     /// blended writes after the first read. Check every pixel, and the barrier before each read; but
     /// where the reading pipeline orders its reads (`floor::Capabilities::raster_order`) a pass
     /// records the clear's alone, and one before each read again under the driver-bug row
-    /// `floor::DriverBug::RasterOrderWrites`, which each such device runs too.
+    /// `floor::DriverBug::RasterOrderWrites`, which each such device runs too. Where the first
+    /// read switches the form, one global barrier takes the place of its in-pass one.
     #[test]
     fn every_device_reads_in_place_what_the_blended_draws_before_wrote() {
         const ROUNDS: u32 = 40;
@@ -536,17 +646,18 @@ mod on_device {
                             .count();
                         assert_eq!(wrong, 0, "{name}: pass {round}: texels that are not {want}");
                         if in_place {
+                            let reads =
+                                after.attachment_in_place_reads - before.attachment_in_place_reads;
+                            assert_eq!(reads, u64::from(ROUNDS), "{name}: pass {round}");
+                            let switch = u64::from(device.core().separate_input_stores);
+                            let barriers = if ordered { 1 } else { reads };
+                            let ends = after.rendering_interrupts - before.rendering_interrupts;
+                            let within = after.in_pass_barriers - before.in_pass_barriers;
                             assert_eq!(
-                            after.attachment_in_place_reads - before.attachment_in_place_reads,
-                            u64::from(ROUNDS),
-                            "{name}: pass {round}: only the last draw of each round reads in place"
-                        );
-                            assert_eq!(
-                            after.in_pass_barriers - before.in_pass_barriers,
-                            if ordered { 1 } else { u64::from(ROUNDS) },
-                            "{name}: pass {round}: one barrier before each read of blended writes, \
-                             or the clear's alone (ordered {ordered})"
-                        );
+                                [ends, within],
+                                [switch, barriers - switch],
+                                "{name}: pass {round}: switches and barriers"
+                            );
                         }
                     }
                 });
@@ -568,6 +679,7 @@ mod on_device {
     /// read of colour 0 alone records a barrier: the read of colour 1 leaves it owed, the next read
     /// follows a pipeline with the flag, and the last a new rendering. Where the pipeline orders
     /// every read the pass records none, and where none does, one before each of the four.
+    /// A switch of form after the first draw orders it before the reads of both colours.
     #[test]
     fn every_device_orders_the_colour_a_read_in_place_meets_unordered() {
         let Some(library) = examples() else {
@@ -661,10 +773,11 @@ mod on_device {
                     if !in_place {
                         return;
                     }
+                    let switch = u64::from(device.core().separate_input_stores);
                     let barriers = match (ordered, row_applies) {
                         (true, _) => 0,
-                        (false, true) => 1,
-                        (false, false) => 4,
+                        (false, true) => 1 - switch,
+                        (false, false) => 4 - switch,
                     };
                     assert_eq!(
                         [
@@ -672,7 +785,7 @@ mod on_device {
                             after.rendering_interrupts - before.rendering_interrupts,
                             after.in_pass_barriers - before.in_pass_barriers,
                         ],
-                        [4, 1, barriers],
+                        [4, 1 + switch, barriers],
                         "{name}: in-place reads, renderings ended and begun again and in-pass \
                          barriers, ordered {ordered}, under the row {row_applies}"
                     );

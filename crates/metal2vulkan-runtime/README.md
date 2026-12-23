@@ -8329,9 +8329,9 @@ cache is answered compile-required on both.
   map of contents as any content, and by the state among the last two it took, which a later such
   set takes, as for a pass that lacks the state's colours (below). The state's own content is the same as
   without it.
-- On a device without the feedback loop, every pass renders through a render pass object of one
-  subpass (`vkCmdBeginRenderPass2`), with a framebuffer of its views, in place of a dynamic
-  rendering. In the own inputs form, the subpass also takes each colour attachment below
+- On a device without the feedback loop, every pass renders through a render pass object
+  (`vkCmdBeginRenderPass2`), with a framebuffer of its views, in place of a dynamic rendering.
+  In the own inputs form, the drawing subpass also takes each colour attachment below
   index 4 as an input attachment at the same index. This includes an `RGB10A8_2P_XR10`
   alpha plane below that bound. The translator's `IN_PLACE_COLORS` is 4, Vulkan's minimum
   for both `maxPerStageDescriptorInputAttachments` and `maxDescriptorSetInputAttachments`.
@@ -8341,6 +8341,17 @@ cache is answered compile-required on both.
   attachment below 4 has the input attachment usage and the pass renders it in place.
   Every other pass takes the no inputs form, with no input attachment or self-dependency.
   Its draws read attachments by the copy form above where one exists.
+  Where `floor::DriverBug::InputAttachmentReads` applies, a single-sample pass with a colour
+  input references its inputs again in a second subpass. This subpass draws nothing. A
+  by-region dependency orders it after the drawing subpass. On an Adreno 840 with Qualcomm's
+  driver 0x8034a003 a single subpass can miss a write under a one-pixel scissor even with a
+  by-region barrier before every read. The row starts at the first reported version,
+  0x80320040. Other passes keep one subpass, including every pass with a resolve.
+  To avoid the cost of the second subpass on passes that never read in place, a pass
+  without transient attachments, second planes or a visibility result buffer starts in
+  the no inputs form. It changes once, at a draw that needs inputs or an execution of
+  indirect commands. If rendering has begun this costs one interruption to store and
+  reload across a global barrier (`Metrics::rendering_interrupts`).
   A colour render target's image takes the input attachment usage where its image
   format query offers it beside the rest, a linear image in place (a texture over a buffer, a
   surface plane) where its linear tiling's features hold the colour attachment and its query

@@ -1143,6 +1143,7 @@ labels! {
     ScheduledQuiesceHeld = "scheduled_quiesce_held",
     ScheduledQuiesceRead = "scheduled_quiesce_read",
     ScheduledRefusals = "scheduled_refusals",
+    ScissoredInput = "scissored_input",
     SecondQuiesce = "second_quiesce",
     SeededBeforeTheBody = "seeded_before_the_body",
     SegmentEncodeChild = "segment_encode_child",

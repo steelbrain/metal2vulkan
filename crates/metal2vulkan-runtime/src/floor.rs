@@ -1392,6 +1392,10 @@ pub enum DriverBug {
     /// buffer there ([`IndirectCommandForm::Draws`]'s `tessellation_stages` is false), which are
     /// refused ([`IndirectCommandsKind::TessellationStages`](crate::IndirectCommandsKind)).
     IndirectPatchInstances,
+    /// Qualcomm's driver from version 0x80320040: a single-sample input attachment read
+    /// can miss an earlier colour write even across a by-region barrier. A pass that reads
+    /// such an input references it again in a second subpass that records no draws.
+    InputAttachmentReads,
 }
 
 /// No Metal counterpart: one item of the floor that a device lacks.

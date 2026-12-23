@@ -27,6 +27,9 @@ const fn nvidia(major: u32, minor: u32, patch: u32) -> u32 {
 /// row starts: the build's first number above 14 bits of its second.
 const INTEL_101_2140: u32 = (101 << 14) | 2140;
 
+/// The first reported version of the input attachment reads row, 0x80320040.
+const QUALCOMM_512_800_64: u32 = (512 << 22) | (800 << 12) | 64;
+
 /// The `driverVersion` of Qualcomm's driver 512.842.3, where the raster-order writes row was
 /// measured, 0x8034a003: `VK_MAKE_VERSION(512, 842, 3)`.
 const QUALCOMM_512_842_3: u32 = (512 << 22) | (842 << 12) | 3;
@@ -39,7 +42,8 @@ const MESA_KOSMICKRISP: vk::DriverId = vk::DriverId::from_raw(28);
 /// capture-replay rows on NVIDIA's proprietary driver and Intel's for Windows, each at every
 /// version; the multisample stencil copy row on Intel's for Windows from [`INTEL_101_2140`] on; the
 /// raster-order writes row on Qualcomm's and the indirect patch instances row on KosmicKrisp, each
-/// at every version; none elsewhere.
+/// at every version, and the input attachment reads row on Qualcomm's from
+/// [`QUALCOMM_512_800_64`] on; none elsewhere.
 fn rows_of(driver: vk::DriverId, version: u32) -> &'static [DriverBug] {
     match driver {
         vk::DriverId::NVIDIA_PROPRIETARY => &[DriverBug::CaptureReplay],
@@ -53,6 +57,10 @@ fn rows_of(driver: vk::DriverId, version: u32) -> &'static [DriverBug] {
             &[DriverBug::PipelineLibraries]
         }
         vk::DriverId::MESA_RADV => &[DriverBug::LinearPlanePitch],
+        vk::DriverId::QUALCOMM_PROPRIETARY if version >= QUALCOMM_512_800_64 => &[
+            DriverBug::RasterOrderWrites,
+            DriverBug::InputAttachmentReads,
+        ],
         vk::DriverId::QUALCOMM_PROPRIETARY => &[DriverBug::RasterOrderWrites],
         MESA_KOSMICKRISP => &[DriverBug::IndirectPatchInstances],
         _ => &[],
@@ -98,6 +106,9 @@ fn each_row_applies_to_its_own_driver_alone() {
         INTEL_101_2140 - 1,
         INTEL_101_2140,
         INTEL_101_2140 + 1,
+        QUALCOMM_512_800_64 - 1,
+        QUALCOMM_512_800_64,
+        QUALCOMM_512_800_64 + 1,
         QUALCOMM_512_842_3 - 1,
         QUALCOMM_512_842_3,
         QUALCOMM_512_842_3 + 1,
@@ -190,8 +201,9 @@ fn the_linear_plane_pitch_row_misreads_a_slice_off_its_alignment() {
 /// graphics pipeline libraries where Vulkan names AMD's open-source or proprietary driver, the
 /// linear plane pitch row where it names RADV, the capture-replay row and no capture and replay
 /// where it names NVIDIA's proprietary driver or Intel's for Windows, the raster-order writes row
-/// where it names Qualcomm's, the indirect patch instances row where it names KosmicKrisp, and no
-/// row elsewhere. Its capabilities line is printed, for the leg's log.
+/// where it names Qualcomm's, the input attachment reads row there from 512.800.64, the indirect
+/// patch instances row where it names KosmicKrisp, and no row elsewhere. Its capabilities line is
+/// printed, for the leg's log.
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 #[test]
 fn every_device_of_the_cfgs_kind_holds_its_drivers_rows() {

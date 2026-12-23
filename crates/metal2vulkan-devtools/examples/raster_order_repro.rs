@@ -17,8 +17,14 @@
 //!   reads, which the subpass's dependency on itself allows;
 //! - both pipelines have the flag, with no barrier.
 //!
+//! Then a single colour and no blending. At each pixel a draw scissored to it writes 1 and
+//! another reads it and writes it plus 1. The same three forms again, with and without a second
+//! subpass that takes the colour as an input but records no draws. Every texel should be 2.
+//!
 //! It prints each form's wrong texels, of all its passes, and exits 1 where any form has one.
-//! It has run on llvmpipe alone, where every texel is right.
+//! On an Adreno 840 at 512.842.3 the blended draws missed every texel with the reader's flag
+//! alone. Under the scissor even a barrier before every read missed every texel in one subpass.
+//! In two subpasses with the barrier every texel was right.
 
 #[cfg(any(target_os = "android", target_os = "linux", windows))]
 fn main() -> Result<std::process::ExitCode, Box<dyn std::error::Error>> {
@@ -211,8 +217,9 @@ mod repro {
             }
         }
 
-        /// The render pass: one subpass, whose dependency on itself allows the barrier.
-        fn pass(&self) -> Result<vk::RenderPass> {
+        /// The drawing subpass has a dependency on itself for the barrier. With `separate`
+        /// the colour's last use, hence its store, is in the next subpass.
+        fn pass(&self, count: usize, separate: bool) -> Result<vk::RenderPass> {
             let attachment = |format, layout| {
                 vk::AttachmentDescription::default()
                     .format(format)
@@ -228,29 +235,36 @@ mod repro {
                     .layout(GENERAL)
             };
             let (colors, inputs) = ([refer(0), refer(1)], [refer(0)]);
-            let subpasses = [vk::SubpassDescription::default()
+            let drawing = vk::SubpassDescription::default()
                 .flags(vk::SubpassDescriptionFlags::RASTERIZATION_ORDER_ATTACHMENT_COLOR_ACCESS_EXT)
                 .pipeline_bind_point(vk::PipelineBindPoint::GRAPHICS)
-                .color_attachments(&colors)
-                .input_attachments(&inputs)];
+                .color_attachments(&colors[..count])
+                .input_attachments(&inputs);
+            let stores = vk::SubpassDescription::default()
+                .pipeline_bind_point(vk::PipelineBindPoint::GRAPHICS)
+                .input_attachments(&inputs);
+            let subpasses = [drawing, stores];
+            let reads = vk::SubpassDependency::default()
+                .src_stage_mask(vk::PipelineStageFlags::COLOR_ATTACHMENT_OUTPUT)
+                .dst_stage_mask(vk::PipelineStageFlags::FRAGMENT_SHADER)
+                .src_access_mask(vk::AccessFlags::COLOR_ATTACHMENT_WRITE)
+                .dst_access_mask(vk::AccessFlags::INPUT_ATTACHMENT_READ)
+                .dependency_flags(vk::DependencyFlags::BY_REGION);
             let dependencies = [
+                reads,
                 vk::SubpassDependency::default()
-                    .src_stage_mask(vk::PipelineStageFlags::COLOR_ATTACHMENT_OUTPUT)
-                    .dst_stage_mask(vk::PipelineStageFlags::FRAGMENT_SHADER)
-                    .src_access_mask(vk::AccessFlags::COLOR_ATTACHMENT_WRITE)
-                    .dst_access_mask(vk::AccessFlags::INPUT_ATTACHMENT_READ)
-                    .dependency_flags(vk::DependencyFlags::BY_REGION),
-                vk::SubpassDependency::default()
+                    .src_subpass(u32::from(separate))
                     .dst_subpass(vk::SUBPASS_EXTERNAL)
                     .src_stage_mask(vk::PipelineStageFlags::COLOR_ATTACHMENT_OUTPUT)
                     .dst_stage_mask(vk::PipelineStageFlags::TRANSFER)
                     .src_access_mask(vk::AccessFlags::COLOR_ATTACHMENT_WRITE)
                     .dst_access_mask(vk::AccessFlags::TRANSFER_READ),
+                reads.dst_subpass(1),
             ];
             let info = vk::RenderPassCreateInfo::default()
-                .attachments(&attachments)
-                .subpasses(&subpasses)
-                .dependencies(&dependencies);
+                .attachments(&attachments[..count])
+                .subpasses(&subpasses[..1 + usize::from(separate)])
+                .dependencies(&dependencies[..2 + usize::from(separate)]);
             // SAFETY: the infos live through the call.
             Ok(unsafe { self.device.create_render_pass(&info, None)? })
         }
@@ -259,7 +273,7 @@ mod repro {
         /// reads where `flag`.
         fn pipeline(
             &self,
-            (pass, layout): (vk::RenderPass, vk::PipelineLayout),
+            (pass, layout, count): (vk::RenderPass, vk::PipelineLayout, usize),
             fragment: &[u32],
             adds: bool,
             flag: bool,
@@ -314,8 +328,10 @@ mod repro {
             };
             let blend = vk::PipelineColorBlendStateCreateInfo::default()
                 .flags(flags)
-                .attachments(&blends);
-            let info = vk::GraphicsPipelineCreateInfo::default()
+                .attachments(&blends[..count]);
+            let dynamic = vk::PipelineDynamicStateCreateInfo::default()
+                .dynamic_states(&[vk::DynamicState::SCISSOR]);
+            let mut info = vk::GraphicsPipelineCreateInfo::default()
                 .stages(&stages)
                 .vertex_input_state(&vertices)
                 .input_assembly_state(&assembly)
@@ -325,6 +341,9 @@ mod repro {
                 .color_blend_state(&blend)
                 .layout(layout)
                 .render_pass(pass);
+            if count == 1 {
+                info = info.dynamic_state(&dynamic);
+            }
             // SAFETY: the infos live through the call.
             let made = unsafe {
                 (self.device).create_graphics_pipelines(vk::PipelineCache::null(), &[info], None)
@@ -399,11 +418,28 @@ mod repro {
                 device: instance.create_device(physical, &info, None)?,
             }
         };
+        let mut right = true;
+        for (name, scissored, separate) in [
+            ("two colours, blended", false, false),
+            ("one colour, one-pixel scissors", true, false),
+            ("one colour, one-pixel scissors, second subpass", true, true),
+        ] {
+            println!("  {name}");
+            right &= draw(&gpu, scissored, separate)?;
+        }
+        Ok(Some(right))
+    }
+
+    /// Draws each form with the same pipelines and framebuffer.
+    fn draw(gpu: &Gpu, scissored: bool, separate: bool) -> Result<bool> {
         let device = &gpu.device;
         let used = vk::ImageUsageFlags::INPUT_ATTACHMENT | vk::ImageUsageFlags::TRANSFER_SRC;
         let (image, view) = gpu.color(COLOR, used)?;
-        let (_, other) = gpu.color(OTHER, vk::ImageUsageFlags::empty())?;
-        let pass = gpu.pass()?;
+        let mut views = vec![view];
+        if !scissored {
+            views.push(gpu.color(OTHER, vk::ImageUsageFlags::empty())?.1);
+        }
+        let pass = gpu.pass(views.len(), separate)?;
         let size = TEXELS as u64 * 4;
         // SAFETY: each info lives through its call, and what is made lives until the process ends.
         let (queue, command, framebuffer, set, layout, buffer, read) = unsafe {
@@ -413,7 +449,6 @@ mod repro {
                 .command_pool(device.create_command_pool(&info, None)?)
                 .command_buffer_count(1);
             let command = device.allocate_command_buffers(&info)?[0];
-            let views = [view, other];
             let info = vk::FramebufferCreateInfo::default()
                 .render_pass(pass)
                 .attachments(&views)
@@ -462,11 +497,15 @@ mod repro {
             let read = read.cast::<f32>();
             (queue, command, framebuffer, set, layout, buffer, read)
         };
-        let made = (pass, layout);
-        let adding = gpu.pipeline(made, &ONE_FRAG, true, false)?;
-        let adding_flagged = gpu.pipeline(made, &ONE_FRAG, true, true)?;
+        let made = (pass, layout, views.len());
+        let adding = gpu.pipeline(made, &ONE_FRAG, !scissored, false)?;
+        let adding_flagged = gpu.pipeline(made, &ONE_FRAG, !scissored, true)?;
         let reading = gpu.pipeline(made, &READ_PLUS_ONE_FRAG, false, true)?;
-        let want = (4 * ROUNDS) as f32;
+        let (rounds, writes, want) = if scissored {
+            (SIDE * SIDE, 1, 2.0)
+        } else {
+            (ROUNDS, 3, (4 * ROUNDS) as f32)
+        };
         let mut right = true;
         for (form, name) in [
             (Form::ReaderFlag, "the reader's flag alone"),
@@ -517,9 +556,22 @@ mod repro {
                     device.begin_command_buffer(command, &once)?;
                     device.cmd_begin_render_pass(command, &begin, vk::SubpassContents::INLINE);
                     device.cmd_bind_descriptor_sets(command, graphics, layout, 0, &[set], &[]);
-                    for _ in 0..ROUNDS {
+                    for i in 0..rounds {
+                        if scissored {
+                            let pixel = vk::Rect2D {
+                                offset: vk::Offset2D {
+                                    x: (i % SIDE) as i32,
+                                    y: (i / SIDE) as i32,
+                                },
+                                extent: vk::Extent2D {
+                                    width: 1,
+                                    height: 1,
+                                },
+                            };
+                            device.cmd_set_scissor(command, 0, &[pixel]);
+                        }
                         device.cmd_bind_pipeline(command, graphics, adding);
-                        for _ in 0..3 {
+                        for _ in 0..writes {
                             device.cmd_draw(command, 3, 1, 0, 0);
                         }
                         if form == Form::ReaderFlagAndBarrier {
@@ -535,6 +587,9 @@ mod repro {
                         }
                         device.cmd_bind_pipeline(command, graphics, reading);
                         device.cmd_draw(command, 3, 1, 0, 0);
+                    }
+                    if separate {
+                        device.cmd_next_subpass(command, vk::SubpassContents::INLINE);
                     }
                     device.cmd_end_render_pass(command);
                     device.cmd_copy_image_to_buffer(command, image, GENERAL, buffer, &[copy]);
@@ -559,7 +614,7 @@ mod repro {
             println!("  {name}: {wrong} of {all} texels are not {want}");
             right &= wrong == 0;
         }
-        Ok(Some(right))
+        Ok(right)
     }
 
     /// Runs every device that offers the feature, and answers whether every texel was right.
