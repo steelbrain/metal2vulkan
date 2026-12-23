@@ -84,7 +84,7 @@ impl StageBounds {
 /// mode's pin's emulation passed `bounds`, planned again keeping the pin and the lighter of the two
 /// modules taken (the module docs); and where the fragment function's render pass takes input
 /// attachments (`LoweringInputs::input_attachments`) and its module reads such slots of a class an
-/// input has, planned again reading them in place ([`in_place`]).
+/// input has, emitted again reading them in place ([`in_place`]).
 pub(super) fn emit(
     r: &Request<'_>,
     p: &DeviceProfile,
@@ -92,13 +92,8 @@ pub(super) fn emit(
     m: &mut Meter,
 ) -> Result<(Planned, Emitted, u64, Option<Vec<u32>>), Error> {
     let analyzed = analyze_one(r, p, m)?;
-    let weighed = made(
-        &analyzed,
-        p,
-        (WidestPin::Weighed, bounds),
-        &BTreeMap::new(),
-        m,
-    )?;
+    let before = m.ledger();
+    let weighed = made(&analyzed, p, (WidestPin::Weighed, bounds), m)?;
     if weighed.plan.stage == Stage::Fragment {
         let own = crate::spirv::requirements::own_pixel_textures(
             &weighed.emitted.module,
@@ -110,11 +105,23 @@ pub(super) fn emit(
             let (planned, emitted, weight) = weighed.planned(analyzed);
             return Ok((planned, emitted, weight, Some(own)));
         }
-        // The module emitted without the in-place reads goes, and what it holds of the ledger.
-        let held = weighed.held;
-        drop(weighed);
-        m.release(usize::try_from(held).unwrap_or(usize::MAX));
-        let read = made(&analyzed, p, (WidestPin::Weighed, bounds), &reads, m)?;
+        // The module emitted without the in-place reads goes, and what it holds of the ledger; its
+        // plan is emitted again with them.
+        let Made {
+            mut plan, kernel, ..
+        } = weighed;
+        drop(weighed.emitted);
+        m.release(usize::try_from(weighed.module).unwrap_or(usize::MAX));
+        // The own-pixel slots read in place, and the inputs of their colors.
+        for (index, colors) in reads {
+            for &color in &colors {
+                if let Some(&class) = analyzed.inputs.input_attachments.get(&color) {
+                    plan.families.fragment.inputs.insert(color, class);
+                }
+            }
+            plan.families.texture.in_place.insert(index, colors);
+        }
+        let read = module_of(&analyzed, (plan, kernel), (bounds, before), m)?;
         let (planned, emitted, weight) = read.planned(analyzed);
         return Ok((planned, emitted, weight, Some(own)));
     }
@@ -124,7 +131,7 @@ pub(super) fn emit(
     }
     // Past the bound only as the pin's emulation: the plan keeping the pin, both held.
     let emulated = weighed;
-    let pinned = made(&analyzed, p, (WidestPin::Kept, bounds), &BTreeMap::new(), m)?;
+    let pinned = made(&analyzed, p, (WidestPin::Kept, bounds), m)?;
     let (on, off) = if pinned.weight < emulated.weight {
         (pinned, emulated)
     } else {
@@ -179,18 +186,26 @@ fn in_place(
         .collect()
 }
 
-/// One plan of an analyzed kernel, its module, the module's bound weight, and what the plan and
-/// module hold of the ledger.
+/// One plan of an analyzed kernel, its module, the module's bound weight, and what they hold of
+/// the ledger.
 struct Made {
     plan: Plan,
     kernel: KernelFacts,
     emitted: Emitted,
     weight: u64,
+    /// What the plan and the module hold.
     held: u64,
+    /// What the module holds of it.
+    module: u64,
+    /// The module is emitted without the plan's filter of decoded texels, which the bound took.
+    unfiltered: bool,
 }
 
 impl Made {
-    fn planned(self, analyzed: Analyzed) -> (Planned, Emitted, u64) {
+    fn planned(mut self, analyzed: Analyzed) -> (Planned, Emitted, u64) {
+        if self.unfiltered {
+            crate::lower::sampler::xr_srgb::without(&mut self.plan);
+        }
         (
             analyzed.planned(self.plan, self.kernel),
             self.emitted,
@@ -199,37 +214,39 @@ impl Made {
     }
 }
 
-/// `analyzed` planned keeping the widest mode's pin or weighing it as `widest` says, reading the
-/// own-pixel texture slots of `reads` in place through their colors' input attachments
-/// ([`in_place`]), emitted with its repeated regions rolled, and weighed; past `bounds` with a
-/// filter of decoded texels (`lower::sampler::xr_srgb`), emitted without it.
+/// `analyzed` planned keeping the widest mode's pin or weighing it as `widest` says, and its module
+/// ([`module_of`]).
 fn made(
     analyzed: &Analyzed,
     p: &DeviceProfile,
     (widest, bounds): (WidestPin, StageBounds),
-    reads: &BTreeMap<u32, Vec<u32>>,
     m: &mut Meter,
 ) -> Result<Made, Error> {
     let before = m.ledger();
-    let (mut plan, kernel) = analyzed.select(p, widest, m)?;
-    // The own-pixel slots read in place, and the inputs of their colors.
-    for (&index, colors) in reads {
-        for &color in colors {
-            if let Some(&class) = analyzed.inputs.input_attachments.get(&color) {
-                plan.families.fragment.inputs.insert(color, class);
-            }
-        }
-        plan.families.texture.in_place.insert(index, colors.clone());
-    }
+    let planned = analyzed.select(p, widest, m)?;
+    module_of(analyzed, planned, (bounds, before), m)
+}
+
+/// `plan` of `analyzed`, made since the ledger held `before`, emitted with its repeated regions
+/// rolled, and weighed; past `bounds` with a filter of decoded texels (`lower::sampler::xr_srgb`),
+/// emitted without it.
+fn module_of(
+    analyzed: &Analyzed,
+    (mut plan, kernel): (Plan, KernelFacts),
+    (bounds, before): (StageBounds, u64),
+    m: &mut Meter,
+) -> Result<Made, Error> {
     let planned = m.ledger();
     let (mut emitted, mut weight) = weighed_module(analyzed, &plan, m)?;
-    if weight > bounds.compiled && plan.families.sampler.decoded_filter.is_some() {
+    let unfiltered = weight > bounds.compiled && plan.families.sampler.decoded_filter.is_some();
+    if unfiltered {
         // The module goes, and with it what it holds of the ledger.
         drop(emitted);
         let held = m.ledger().saturating_sub(planned);
         m.release(usize::try_from(held).unwrap_or(usize::MAX));
-        crate::lower::sampler::xr_srgb::without(&mut plan);
+        let filter = plan.families.sampler.decoded_filter.take();
         (emitted, weight) = weighed_module(analyzed, &plan, m)?;
+        plan.families.sampler.decoded_filter = filter;
     }
     Ok(Made {
         plan,
@@ -237,6 +254,8 @@ fn made(
         emitted,
         weight,
         held: m.ledger().saturating_sub(before),
+        module: m.ledger().saturating_sub(planned),
+        unfiltered,
     })
 }
 
