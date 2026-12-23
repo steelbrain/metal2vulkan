@@ -432,13 +432,18 @@ impl KernelMap {
 
     /// The kernel the map holds under `key`: the one it holds already (another thread compiled
     /// the content first), or `compiled`, kept now. Past the cap, the least recently used entry
-    /// is forgotten, and goes once no state holds it.
+    /// is forgotten, and goes once no state holds it. A kernel with a variant whose making ended by
+    /// an error that passes ([`Compiled::holds_a_passing_error`]) is not kept: it is its state's
+    /// alone, and the content's next state compiles it again.
     pub(crate) fn keep(
         &self,
         key: KernelKey,
         compiled: Arc<Compiled>,
         counters: &Counters,
     ) -> Arc<Compiled> {
+        if compiled.holds_a_passing_error() {
+            return compiled;
+        }
         match self.keep_content(key, Content::Kernel(Arc::clone(&compiled)), counters) {
             Content::Kernel(kept) => kept,
             Content::Render(_) => compiled,

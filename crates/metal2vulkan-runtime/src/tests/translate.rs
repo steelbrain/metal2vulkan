@@ -2162,7 +2162,9 @@ attributes #1 = { convergent nounwind willreturn }
     /// `Metrics::translations_at_encode`, and its second lowers nothing more;
     /// `k8_s48`'s `prepare_dispatch` of the dispatches' shape, as a consumer's pre-pass calls it,
     /// lowers it, so its dispatches count none, though the lowering of a first call of it passed
-    /// the translator's deadline: the variant holds nothing of that error. Elsewhere the variant
+    /// the translator's deadline: the variant holds nothing of that error. A state whose make of
+    /// the partial-threadgroups variant passed the deadline answers that error for the variant, and
+    /// the next state of the content has it, as the device's map keeps no such content. Elsewhere the variant
     /// emulates its SIMD groups already and runs the grid itself, and nothing is lowered at a
     /// dispatch. Every thread of a whole SIMD group has the CPU's words (a partial SIMD group's
     /// shuffles read lanes past it, which Metal does not promise, MSL 4.1 section 6.10.2), and
@@ -2200,6 +2202,12 @@ attributes #1 = { convergent nounwind willreturn }
                 let refused = |_: crate::pipeline::VariantRefusal| -> Error {
                     panic!("{name}: the partial-threadgroups variant is refused")
                 };
+                crate::pipeline::EXPIRED.set(true);
+                let late = state(name, &device, &descriptor);
+                match late.inner.compiled.variant_kernel(Which::Partial, refused) {
+                    Err(Error::Translation { error, .. }) if crate::pipeline::passes(&error) => {}
+                    other => panic!("{name}: past the deadline: {:?}", other.err()),
+                }
                 let state = state(name, &device, &descriptor);
                 let partial = (state.inner.compiled.variant_kernel(Which::Partial, refused))
                     .unwrap_or_else(|error| panic!("{name}: {error}"));

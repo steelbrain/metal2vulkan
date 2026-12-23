@@ -3322,6 +3322,14 @@ impl Compiled {
         }
     }
 
+    /// Whether a variant lowered with the content ended by an error that passes ([`passes`]): the
+    /// next making of the content may have the variant.
+    pub(crate) fn holds_a_passing_error(&self) -> bool {
+        [Which::Partial, Which::Emulated].into_iter().any(|which| {
+            matches!(self.variant(which), Some(Lowered::Translation(error)) if passes(error))
+        })
+    }
+
     /// The kernel whose module a dispatch of `module` runs, where the content has it made: the
     /// content's own for its whole module and its tiles, else its variant's.
     fn kernel_of(&self, module: Module) -> Option<&Kernel> {
