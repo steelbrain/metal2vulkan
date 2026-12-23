@@ -571,9 +571,7 @@ surface! {
         fn image_view_type;
         fn image_type;
         fn storage_image_choice;
-        fn storage_view_formats;
         fn ycbcr;
-        fn writes_dropped;
         fn ycbcr_renders;
         fn ycbcr_pass_refused;
         fn ycbcr_clear;

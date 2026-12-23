@@ -165,7 +165,7 @@ pub enum FormatEmulation {
     /// `A2B10G10R10_UNORM_PACK32` of the codes. Exact for a sampled image a function reads or
     /// fetches from; a linear sample is the device's filter of the texels, noted, off their grid
     /// (`metal::texel_format::PackedTexels::YCbCr2048` and `YCbCr8192`). Admitted for sampling
-    /// only: Metal drops a function's writes to a 4:2:0 or 4:2:2 format ([`writes_dropped`]),
+    /// only: Metal drops a function's writes to a 4:2:0, 4:2:2 or packed format,
     /// stores a 4:4:4 one's into both planes (refused here, `storage_choice`), and renders into
     /// such a texture by an inverse conversion, for which a pipeline into one of [`ycbcr_renders`]
     /// is made through [`FormatEmulation::YCbCrRendered`] (a packed one's too,
@@ -1916,7 +1916,8 @@ pub fn bicubic_texels_word(pf: PixelFormat, swizzle: TextureSwizzleChannels) -> 
 pub const BICUBIC_TEXELS_UNBOUND: u32 = crate::metal::bicubic::BicubicTexels::NEUTRAL.0;
 
 /// The class of pixel format `pf` (`metal::texel_format::TexelFormat`'s word, as its `half`
-/// conversion takes it).
+/// conversion takes it). It is that table's only caller: the table keeps what was measured of how
+/// Metal converts and filters each format's texels, and this is how a consumer reads it.
 pub fn bound_texel_format(pf: PixelFormat) -> u32 {
     crate::metal::texel_format::texel_format(pf).0
 }
@@ -2096,25 +2097,6 @@ pub fn second_plane_attachments(formats: &[Option<PixelFormat>]) -> Vec<(u32, u3
         .enumerate()
         .map(|(k, (index, _))| (index as u32, used + k as u32))
         .collect()
-}
-
-/// Whether Metal completes a function's writes to a texture of `pf` and stores nothing: the
-/// 4:2:2 formats, the YCbCr formats ([`ycbcr`]) whose chroma is subsampled, 4:2:0 and 4:2:2 (a
-/// kernel's write leaves both planes' bytes as they were, and Metal's validation stops the
-/// binding), and the packed ones, `YCBCR10_444_2P_PACKED` and its `_sRGB` twin among them (the
-/// M3 Max under macOS 27.0.1, our probe `ycw` over `p444` and `pf44` surfaces: every byte of both
-/// planes kept, the command buffer completed; an Apple M4 stores them). A heap's storage class
-/// holds such a texture as its neutral (an argument buffer's texture, whose
-/// writes Metal drops alike: the M3 Max under macOS 27.0.1, `YCBCR8_420_2P`), which the writes
-/// leave as Metal leaves the texture.
-///
-/// An unpacked 4:4:4 YCbCr format's writes are not dropped: Metal stores each texel's codes into
-/// both planes, and a slot that writes one is refused (`storage_choice`).
-pub fn writes_dropped(pf: PixelFormat) -> bool {
-    matches!(pf, PixelFormat::GBGR422 | PixelFormat::BGRG422)
-        || (ycbcr(pf)
-            && ycbcr_format(pf)
-                .is_some_and(|f| f.subsampling != ChromaSubsampling::Chroma444 || f.packed))
 }
 
 /// Whether a render pass stores its color attachment of a two-plane YCbCr texture of `pf`
@@ -3035,9 +3017,12 @@ fn held_storage_choice(
         return Err(Unsupported::not_representable(Feature::Format).into());
     }
     // A YCbCr texture's image holds converted values, not the planes' bytes a write would store
-    // into: Metal drops a write-only slot's writes to a 4:2:0 or 4:2:2 format
-    // ([`writes_dropped`]); the 4:4:4 formats' writes, which Metal stores into both planes, and a
-    // slot that reads and writes any of them, are not modelled.
+    // into. Metal completes a function's writes to a 4:2:0 or 4:2:2 format and to a packed one,
+    // `YCBCR10_444_2P_PACKED` and its `_sRGB` twin among them, and stores nothing: both planes'
+    // bytes stay as they were (the M3 Max under macOS 27.0.1; an Apple M4 stores the packed 4:4:4
+    // ones), an argument buffer's texture alike (`YCBCR8_420_2P` there). An unpacked 4:4:4 format's
+    // writes it stores into both planes. None of these writes is modelled, nor a slot that reads
+    // and writes any of them.
     // Nor does a function write a texture held for copies alone ([`copies_only`]), nor, through a
     // choice, one held as the UNORM codes of an extended-range format's bits, whose slot reads and
     // writes its raw texels instead ([`ExtendedRange::of_codes`]).
@@ -3131,32 +3116,6 @@ fn held_storage_choice(
     let mut alternatives = vec![lacks(image)];
     alternatives.extend(alias.into_iter().chain(second).map(|(view, _)| lacks(view)));
     Err(Unsupported::needs_any_of(Feature::Format, alternatives).into())
-}
-
-/// The formats a storage binding views a texture of `pf` as on `profile`, for any use: the
-/// read-and-write choice's ([`storage_image_choice`]: its alias view's format, else the direct
-/// format) and a written-only one's where it differs. A texture's image lists each among its view
-/// formats. Empty where the device stores no texture of `pf`.
-pub fn storage_view_formats(pf: PixelFormat, profile: &DeviceProfile) -> Vec<vk::Format> {
-    let mut formats = Vec::new();
-    for use_ in [
-        StorageUse::READ_WRITE_TEXTURE,
-        StorageUse::texture(false, true),
-    ] {
-        let Ok(choice) = storage_choice(pf, use_, profile) else {
-            continue;
-        };
-        let format = match (choice.alias, choice.class) {
-            (Some(_), _) | (None, StorageImageClass::AlphaInRed) => Some(choice.vk_format),
-            (None, _) => direct_format(pf),
-        };
-        if let Some(format) = format {
-            if !formats.contains(&format) {
-                formats.push(format);
-            }
-        }
-    }
-    formats
 }
 
 /// The SPIR-V `Image Format` a storage image of Vulkan format `format` is declared with (Vulkan

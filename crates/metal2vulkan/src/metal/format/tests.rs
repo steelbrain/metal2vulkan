@@ -742,10 +742,6 @@ fn a8_storage_is_its_red_image_without_a8_unorm() {
     assert_eq!(c.vk_format, vk::Format::R8_UNORM);
     assert_eq!(c.class, StorageImageClass::AlphaInRed);
     assert_eq!(c.alias, None);
-    assert_eq!(
-        storage_view_formats(PixelFormat::A8Unorm, floor.profile()),
-        vec![vk::Format::R8_UNORM]
-    );
 }
 
 /// A `BGRA8Unorm_sRGB` storage texture is its `B8G8R8A8_UNORM` twin's encode view where the device
@@ -753,7 +749,7 @@ fn a8_storage_is_its_red_image_without_a8_unorm() {
 /// `R8G8B8A8_UNORM` view that encodes and exchanges red and blue (`SrgbEncodeBgra`), which every
 /// committed profile stores: ARL's and Pascal's profiles state no `VkFormatProperties3`, so their
 /// twin takes neither access without a format, and the Iris Xe's ANV reads no storage image
-/// without one. Its texture lists the view among its formats.
+/// without one.
 #[test]
 fn bgra8_srgb_storage_takes_an_rgba8_view_where_its_twin_is_not_declarable() {
     let mut swizzled = Vec::new();
@@ -781,10 +777,6 @@ fn bgra8_srgb_storage_takes_an_rgba8_view_where_its_twin_is_not_declarable() {
                 assert_eq!(
                     c.alias,
                     Some(AliasView::new(vk::Format::B8G8R8A8_SRGB)),
-                    "{name}"
-                );
-                assert!(
-                    storage_view_formats(pf, p).contains(&vk::Format::R8G8B8A8_UNORM),
                     "{name}"
                 );
                 swizzled.push(name);
@@ -2275,27 +2267,6 @@ fn ycbcr_formats_are_the_two_plane_family_as_named() {
         );
     }
     assert_eq!(described, 69);
-}
-
-/// Metal drops a function's writes to a 4:2:0, 4:2:2 or packed two-plane YCbCr format and
-/// stores an unpacked 4:4:4 one's into both planes: only the subsampled and packed formats'
-/// writes are dropped.
-#[test]
-fn only_subsampled_and_packed_ycbcr_formats_drop_writes() {
-    let mut four_four_four = 0;
-    for &pf in PixelFormat::ALL {
-        let Some(f) = ycbcr_format(pf).filter(|_| ycbcr(pf)) else {
-            continue;
-        };
-        let stored = f.subsampling == ChromaSubsampling::Chroma444 && !f.packed;
-        assert_eq!(writes_dropped(pf), !stored, "{pf:?}");
-        four_four_four += usize::from(stored);
-    }
-    assert!(four_four_four >= 6, "{four_four_four}");
-    assert!(writes_dropped(PixelFormat::GBGR422) && writes_dropped(PixelFormat::YCBCR84202P));
-    assert!(writes_dropped(PixelFormat::YCBCR104442PPACKED));
-    assert!(writes_dropped(PixelFormat::YCBCR104442PPACKEDSRGB));
-    assert!(!writes_dropped(PixelFormat::YCBCR84442P) && !writes_dropped(PixelFormat::RGB104442P));
 }
 
 /// A pass renders exactly the YCbCr formats whose store a rule matches (the 8- and 10-bit
