@@ -1278,10 +1278,8 @@ fn strided_member<'s>(
 pub struct HeapGroups {
     /// The group of each instruction defining a heap texture handle.
     group: BTreeMap<InstId, u32>,
-    /// Each group's heap array access.
-    access: Vec<ImageAccess>,
-    /// Whether some member of each group is declared `write` alone.
-    write_only: Vec<bool>,
+    /// Each group's heap array access, and whether some member of it is declared `write` alone.
+    access: Vec<(ImageAccess, bool)>,
     /// The texture slots each group's merges take beside its heap handles, as `(group, slot)`.
     slots: BTreeSet<(u32, u32)>,
     /// The stores of slots' textures into thread memory held as data, each read by some group.
@@ -1338,13 +1336,13 @@ impl HeapGroups {
 
     /// The heap array access of group `g`.
     pub fn access(&self, g: u32) -> Option<ImageAccess> {
-        self.access.get(g as usize).copied()
+        self.access.get(g as usize).map(|(access, _)| *access)
     }
 
     /// Whether some member group `g` loads is declared `write` alone, so the texture it holds
     /// need not have been made for shader reads.
     pub fn write_only(&self, g: u32) -> bool {
-        self.write_only.get(g as usize).copied().unwrap_or(false)
+        (self.access.get(g as usize)).is_some_and(|(_, write_only)| *write_only)
     }
 
     /// The number of groups.
@@ -1360,14 +1358,8 @@ struct Working {
     /// The union-find index of each heap handle, in instruction order.
     index: BTreeMap<InstId, u32>,
     uf: UnionFind,
-    /// The access each handle's load reads.
-    seed: Vec<Option<ImageAccess>>,
-    /// Whether each handle's load reads a member declared `write` alone.
-    seed_write_only: Vec<bool>,
-    /// Whether each handle's load reads a plain buffer's bytes ([`LoadKey::Bytes`]).
-    seed_plain: Vec<bool>,
-    /// The accesses the texture operations on each handle state.
-    stated: Vec<Stated>,
+    /// What the load of each handle and the operations on it say of its texture.
+    seed: Vec<Seed>,
     /// The pairs of handles a merge or a load of one member joins.
     links: Vec<(u32, u32)>,
     /// The texture slots each merge takes, as `(merge, slot)`.
@@ -1391,6 +1383,11 @@ impl Working {
         Ok(())
     }
 
+    /// What is known of handle `me`.
+    fn seed_of(&mut self, me: u32) -> Result<&mut Seed, Error> {
+        (self.seed.get_mut(me as usize)).ok_or_else(|| invariant("a heap handle without a seed"))
+    }
+
     fn group(
         &mut self,
         e: &Entry,
@@ -1403,10 +1400,7 @@ impl Working {
             if is_heap(mp, Value::Inst(id)) {
                 self.charge(map_entry_bytes::<InstId, u32>(), m)?;
                 let i = self.uf.push(m)?;
-                push_working(&mut self.seed, None, &mut self.charged, m)?;
-                push_working(&mut self.seed_write_only, false, &mut self.charged, m)?;
-                push_working(&mut self.seed_plain, false, &mut self.charged, m)?;
-                push_working(&mut self.stated, Stated::default(), &mut self.charged, m)?;
+                push_working(&mut self.seed, Seed::default(), &mut self.charged, m)?;
                 self.index.insert(id, i);
             }
         }
@@ -1428,9 +1422,8 @@ impl Working {
                 .and_then(|i| call.args.get(i));
             if let Some(Value::Inst(d)) = operand {
                 if let Some(&me) = self.index.get(d) {
-                    if let Some(s) = self.stated.get_mut(me as usize) {
-                        *s = s.join(Stated::of(t));
-                    }
+                    let seed = self.seed_of(me)?;
+                    seed.stated = seed.stated.join(Stated::of(t));
                 }
             }
         }
@@ -1460,24 +1453,15 @@ impl Working {
                     } else if matches!(mp.repr(ptr), Some(Repr::PrivPtr(_))) {
                         push_working(&mut self.thread_loads, (me, ptr), &mut self.charged, m)?;
                     }
+                    let seed = self.seed_of(me)?;
                     match member.access {
-                        Some(MemberHandle::Texture(access)) => {
-                            if let Some(s) = self.seed.get_mut(me as usize) {
-                                *s = Some(access);
-                            }
-                        }
+                        Some(MemberHandle::Texture(access)) => seed.access = Some(access),
                         Some(MemberHandle::Sampler) => return Err(refused(Abc::MemberKind)),
                         // A plain buffer's bytes, or thread memory's: the group's operations
                         // state the access.
-                        None => {
-                            if let Some(p) = self.seed_plain.get_mut(me as usize) {
-                                *p = true;
-                            }
-                        }
+                        None => seed.plain = true,
                     }
-                    if let Some(w) = self.seed_write_only.get_mut(me as usize) {
-                        *w |= member.write_only;
-                    }
+                    seed.write_only |= member.write_only;
                     // Joined with every place it may read (a member, or a run of them, in each
                     // argument buffer it may read; or each offset of a plain buffer).
                     for key in member.keys {
@@ -1535,13 +1519,8 @@ impl Working {
             k += 1;
         }
         // Number the groups densely in the order of their first handle, and join their accesses.
-        let mut access: Vec<Option<ImageAccess>> = Vec::new();
-        let mut write_only: Vec<bool> = Vec::new();
-        // Each group's plain-buffer loads and the accesses its operations state.
-        let mut plain: Vec<bool> = Vec::new();
-        let mut stated: Vec<Stated> = Vec::new();
+        let mut joined: Vec<Seed> = Vec::new();
         let mut group = BTreeMap::new();
-        let mut retained = 0usize;
         let mut at = self.index.iter().next().map(|(k, v)| (*k, *v));
         while let Some((id, me)) = at {
             m.tick(1)?;
@@ -1556,31 +1535,14 @@ impl Working {
                     g
                 }
             };
-            if g as usize == access.len() {
-                push_working(&mut access, None, &mut retained, m)?;
-                push_working(&mut write_only, false, &mut retained, m)?;
-                push_working(&mut plain, false, &mut self.charged, m)?;
-                push_working(&mut stated, Stated::default(), &mut self.charged, m)?;
+            if g as usize == joined.len() {
+                push_working(&mut joined, Seed::default(), &mut self.charged, m)?;
             }
-            if let (Some(p), Some(s)) = (plain.get_mut(g as usize), stated.get_mut(g as usize)) {
-                *p |= self.seed_plain.get(me as usize).copied().unwrap_or(false);
-                *s = s.join(self.stated.get(me as usize).copied().unwrap_or_default());
-            }
-            if let Some(w) = write_only.get_mut(g as usize) {
-                *w |= self
-                    .seed_write_only
-                    .get(me as usize)
-                    .copied()
-                    .unwrap_or(false);
-            }
-            let slot = access
+            let seed = *self.seed_of(me)?;
+            let slot = joined
                 .get_mut(g as usize)
                 .ok_or_else(|| invariant("a heap group out of range"))?;
-            match (*slot, self.seed.get(me as usize).copied().flatten()) {
-                (Some(a), Some(b)) if a != b => return Err(refused(Abc::MixedAccess)),
-                (None, b) => *slot = b,
-                _ => {}
-            }
+            *slot = slot.join(seed)?;
             m.charge(map_entry_bytes::<InstId, u32>())?;
             group.insert(id, g);
             at = self
@@ -1589,22 +1551,11 @@ impl Working {
                 .next()
                 .map(|(k, v)| (*k, *v));
         }
-        // A group that loads a plain buffer's bytes takes the access its operations state, which
-        // a member it also loads must share.
-        for (g, slot) in access.iter_mut().enumerate() {
+        m.charge(std::mem::size_of::<(ImageAccess, bool)>().saturating_mul(joined.len()))?;
+        let mut access = Vec::with_capacity(joined.len());
+        for seed in joined {
             m.tick(1)?;
-            if !plain.get(g).copied().unwrap_or(false) {
-                continue;
-            }
-            let s = stated.get(g).copied().unwrap_or_default();
-            let used = s.access()?;
-            match *slot {
-                Some(a) if a != used => return Err(refused(Abc::MixedAccess)),
-                _ => *slot = Some(used),
-            }
-            if let Some(w) = write_only.get_mut(g) {
-                *w |= s.write && !s.read_write && !s.sampled;
-            }
+            access.push(seed.access()?);
         }
         let mut slots = BTreeSet::new();
         let mut k = 0;
@@ -1619,15 +1570,9 @@ impl Working {
             ))?;
             slots.insert((g, slot));
         }
-        // A group with no load merges only null handles, which the domain calls static.
-        let access = access
-            .into_iter()
-            .map(|a| a.ok_or_else(|| invariant("a heap handle group without a load")))
-            .collect::<Result<Vec<_>, _>>()?;
         Ok(HeapGroups {
             group,
             access,
-            write_only,
             slots,
             placed: self.placed.clone(),
         })
@@ -1704,16 +1649,12 @@ impl Working {
             };
             let (access, write_only) =
                 slot_access(e, slot).ok_or_else(|| invariant("a texture slot of no parameter"))?;
-            if let (Some(s), Some(w)) = (
-                self.seed.get_mut(me as usize),
-                self.seed_write_only.get_mut(me as usize),
-            ) {
-                if s.is_some_and(|s| s != access) {
-                    return Err(refused(Abc::MixedAccess));
-                }
-                *s = Some(access);
-                *w |= write_only;
-            }
+            let seed = self.seed_of(me)?;
+            *seed = seed.join(Seed {
+                access: Some(access),
+                write_only,
+                ..Seed::default()
+            })?;
             push_working(&mut self.sides, (me, slot), &mut self.charged, m)?;
         }
         Ok(())
@@ -1758,6 +1699,53 @@ fn may_meet(mp: &MemoryPlan, a: Value, b: Value) -> bool {
             (Some(a), Some(b)) => a.abs_diff(b) < 8,
             _ => true,
         }
+}
+
+/// What the loads and operations of a heap handle, or of a group of them, say of its texture.
+#[derive(Clone, Copy, Default)]
+struct Seed {
+    /// The access of the members the loads read.
+    access: Option<ImageAccess>,
+    /// Whether a load reads a member declared `write` alone.
+    write_only: bool,
+    /// Whether a load reads a plain buffer's bytes ([`LoadKey::Bytes`]).
+    plain: bool,
+    /// The accesses the texture operations state.
+    stated: Stated,
+}
+
+impl Seed {
+    /// Both handles': members of two accesses are `MixedAccess`.
+    fn join(self, o: Seed) -> Result<Seed, Error> {
+        if matches!((self.access, o.access), (Some(a), Some(b)) if a != b) {
+            return Err(refused(Abc::MixedAccess));
+        }
+        Ok(Seed {
+            access: self.access.or(o.access),
+            write_only: self.write_only || o.write_only,
+            plain: self.plain || o.plain,
+            stated: self.stated.join(o.stated),
+        })
+    }
+
+    /// The heap array access of a group, and whether it is declared `write` alone. A group that
+    /// loads a plain buffer's bytes takes the access its operations state, which a member it also
+    /// loads must share.
+    fn access(self) -> Result<(ImageAccess, bool), Error> {
+        if !self.plain {
+            // A group with no load merges only null handles, which the domain calls static.
+            let access =
+                (self.access).ok_or_else(|| invariant("a heap handle group without a load"))?;
+            return Ok((access, self.write_only));
+        }
+        let s = self.stated;
+        let used = s.access()?;
+        if self.access.is_some_and(|a| a != used) {
+            return Err(refused(Abc::MixedAccess));
+        }
+        let write_only = s.write && !s.read_write && !s.sampled;
+        Ok((used, self.write_only || write_only))
+    }
 }
 
 /// The accesses the texture operations on a heap handle state: the access-qualifier immediate of
