@@ -14,16 +14,23 @@
 //! surface in the copy form, read by four such submissions, is copied in once, and the count reads
 //! 0; once its buffer's `gpu_address` is read, it reads 1, and each submission after the next
 //! copies the plane in again.
+//!
+//! A texture over the buffer of a surface in place (`Surface::buffer`) lies in an image of its own,
+//! and shares the plane's bytes: a blit's write of the plane is what a later read of the texture
+//! finds, in the write's command buffer and in the next one of its submission, and a write of the
+//! texture is what a later read of the plane finds.
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 pub(crate) mod on_device {
     use crate::tests::command::on_device::{each_device, finished};
     use crate::tests::labels::Label;
+    use crate::texture::TextureObject;
     use crate::{
-        Block, Buffer, BufferLayout, CommandQueue, ComputePipelineDescriptor, ComputePipelineState,
-        Device, DispatchType, ExportHandle, FunctionDescriptor, IndexClass, Library, MemoryClass,
-        PixelFormat, PlaneSpec, Resource, ResourceUsage, StageSource, StorageMode, SurfaceForm,
-        SurfaceSpec, Texture, TextureDescriptor, TexturePlace, TextureType, TextureUsage,
+        Block, Buffer, BufferLayout, CommandBuffer, CommandQueue, ComputePipelineDescriptor,
+        ComputePipelineState, Device, DispatchType, ExportHandle, FunctionDescriptor, IndexClass,
+        Library, MemoryClass, PixelFormat, PlaneSpec, Resource, ResourceUsage, StageSource,
+        StorageMode, SurfaceForm, SurfaceSpec, Texture, TextureDescriptor, TexturePlace,
+        TextureType, TextureUsage,
     };
     use metal2vulkan_devtools::{llvm_assemble_text, AssembleError};
 
@@ -295,6 +302,135 @@ entry:
         let after = written_reads(name, at, over, writer, 3, 0x3c);
         assert_eq!(after, [0, 1, 1], "{name}: the block's address out");
         Some((before, after, export.form))
+    }
+
+    /// A texture over a surface's buffer at a plane's place, and the plane in place: one
+    /// storage, as two textures over one IOSurface are, so a read of either finds the last write
+    /// of the other. For each handle the device exports in place, after a submission that writes
+    /// the plane: the plane written and the texture read in one command buffer, and in two of one
+    /// submission; the texture written and the plane read in one command buffer. Each write and
+    /// read is a blit of the whole. The first byte each read found is printed.
+    #[test]
+    fn a_texture_over_a_surface_s_buffer_reads_and_writes_its_plane_in_place() {
+        each_device(Label::ExportedOversInPlace, |name, _, device| {
+            let first = IndexClass::Texture.range().start;
+            let count = ExportHandle::ALL.len() as u32;
+            let _grant = (device.grant_indices(IndexClass::Texture, first, count))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let mut d =
+                TextureDescriptor::new(TextureType::Type2D, PixelFormat::RGBA8Unorm, WIDTH, HEIGHT);
+            d.usage = TextureUsage::SHADER_READ;
+            d.storage_mode = StorageMode::Private;
+            let align = (device.minimum_linear_texture_alignment(d.pixel_format))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let len = ROW * u64::from(HEIGHT);
+            let block = (device.take_block(MemoryClass::Shared, 3 * len))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let [old, new, out] = [0, 1, 2].map(|at| {
+                (device.new_buffer(block.id, at * len, len, Some(0)))
+                    .unwrap_or_else(|error| panic!("{name}: {error}"))
+            });
+            let set = |buffer: &Buffer, byte: u8| {
+                let contents = buffer.contents().expect("Shared");
+                // SAFETY: the buffer is `len` bytes long, and no pending command reaches it.
+                unsafe { contents.as_ptr().write_bytes(byte, len as usize) };
+            };
+            let queue = device.new_command_queue(4).expect("a queue");
+            let (size, at) = ([WIDTH, HEIGHT, 1], TexturePlace::default());
+            // A copy of the whole of `from` into `onto`, or of `onto` into `from`.
+            let blit = |command_buffer: &CommandBuffer, texture: &Texture, buffer, writes: bool| {
+                let mut encoder = command_buffer.blit_command_encoder().expect("an encoder");
+                match writes {
+                    true => encoder.copy_from_buffer(buffer, LAYOUT, size, texture, at),
+                    false => encoder.copy_from_texture_to_buffer(texture, at, size, buffer, LAYOUT),
+                }
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+                encoder.end_encoding();
+            };
+            let exports = &device.core().exports;
+            let (mut ran, mut wrong) = (0, Vec::new());
+            for (index, handle) in (first..).zip(ExportHandle::ALL) {
+                if !exports.offers(handle) || (handle.foreign() && !exports.foreign) {
+                    continue;
+                }
+                let what = format!("{name}: {handle:?}");
+                let planes = [PlaneSpec {
+                    descriptor: d,
+                    index: None,
+                    rows_below: 0,
+                }];
+                let mut spec = SurfaceSpec::new(handle, &planes);
+                spec.pitch_multiple = align;
+                let (surface, export) = match device.new_exported_surface(&spec) {
+                    Ok(made) => made,
+                    Err(error) => {
+                        println!("exported_overs: {what}: no surface: {error}");
+                        continue;
+                    }
+                };
+                (surface.wait_until_ready()).unwrap_or_else(|error| panic!("{what}: {error}"));
+                if export.form != SurfaceForm::InPlace {
+                    println!("exported_overs: {what}: {:?}", export.form);
+                    continue;
+                }
+                ran += 1;
+                let plane = &surface.planes()[0];
+                let buffer = surface
+                    .buffer()
+                    .unwrap_or_else(|error| panic!("{what}: {error}"));
+                let laid = export.planes[0];
+                let over = (buffer.new_texture(&d, Some(index), laid.offset, laid.row_pitch))
+                    .unwrap_or_else(|error| panic!("{what}: a texture over it: {error}"));
+                assert!(over.copied_over().is_some(), "{what}: an image of its own");
+                let cases = [
+                    ("the plane written, the texture read", plane, &over, false),
+                    ("the same in two command buffers", plane, &over, true),
+                    ("the texture written, the plane read", &over, plane, false),
+                ];
+                for (byte, (case, written, read, two)) in (1u8..).zip(cases) {
+                    let (before, after) = (0x10 + byte, 0x80 + byte);
+                    set(&old, before);
+                    set(&new, after);
+                    set(&out, 0);
+                    let fill = queue.command_buffer().expect("a command buffer");
+                    blit(&fill, plane, &old, true);
+                    fill.commit().expect("a commit");
+                    finished(name, &fill);
+                    device.core().work.pause();
+                    let writer = queue.command_buffer().expect("a command buffer");
+                    blit(&writer, written, &new, true);
+                    let mut reader = None;
+                    if two {
+                        writer.commit().expect("a commit");
+                        reader = Some(queue.command_buffer().expect("a command buffer"));
+                    }
+                    let last = reader.as_ref().unwrap_or(&writer);
+                    blit(last, read, &out, false);
+                    last.commit().expect("a commit");
+                    device.core().work.resume();
+                    finished(name, last);
+                    assert_eq!(last.error(), None, "{what}: {case}");
+                    let contents = out.contents().expect("Shared");
+                    // SAFETY: the buffer is `len` bytes long, and the read has completed.
+                    let bytes =
+                        unsafe { std::slice::from_raw_parts(contents.as_ptr(), len as usize) };
+                    let found = bytes[0];
+                    println!(
+                        "exported_overs: {what}: {case}: {found:#x} for {after:#x}, over {before:#x}"
+                    );
+                    if bytes.iter().any(|&b| b != after) {
+                        wrong.push((handle, case, found, after));
+                    }
+                }
+            }
+            if ran == 0 {
+                println!("SKIPPED: exported_overs: {name}: no surface in place");
+            }
+            assert!(
+                wrong.is_empty(),
+                "{name}: reads that miss the last write, what they found and it: {wrong:x?}"
+            );
+        });
     }
 
     #[test]

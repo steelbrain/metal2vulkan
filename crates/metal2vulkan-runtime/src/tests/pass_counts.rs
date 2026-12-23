@@ -36,7 +36,8 @@
 //!   and all in one submission, over a Shared, a Private and a Managed buffer (with one copy and
 //!   with two): a target cleared whole takes no copy in, for the reads neither, though its store
 //!   does not care; one cleared in part, or read before the clear, takes the one it needs, and
-//!   every read finds the texels it is owed.
+//!   every read finds the texels it is owed. So too of a blit into the texture, from a texture or
+//!   a buffer, whole or in part.
 //!
 //! `examples/runtime_examples`' `own_pixel_fragment` reads its texture at the fragment's own
 //! pixel and `colored_fragment` writes the vertices' colour. `llvm-as` assembles them; without it
@@ -726,23 +727,36 @@ mod on_device {
         });
     }
 
-    /// The byte of every host-written texel of [`cleared_in_one_submission`]'s buffers.
+    /// The byte of every host-written texel of [`written_in_one_submission`]'s buffers.
     const HOST: u8 = 0x5A;
 
+    /// What a command buffer of [`written_in_one_submission`] does: clears the texture to red,
+    /// `whole` or 8 pixels wide, and stores it or does not care to; copies red texels into it out
+    /// of a texture, or out of a buffer (`bytes`), `whole` or 8 pixels wide; or reads it.
+    #[derive(Clone, Copy)]
+    enum Does {
+        Clears { whole: bool, stores: bool },
+        Blits { whole: bool, bytes: bool },
+        Reads,
+    }
+
+    /// A case of [`written_in_one_submission`]: its name, its command buffers and the copies in it
+    /// is owed.
+    type Written = (&'static str, &'static [Does], u64);
+
     /// Whether a texture over a buffer of storage mode `mode`, new, in an image of its own, takes
-    /// a copy in where a pass clears it and later command buffers of the same submission read it,
-    /// of a buffer whose every byte is [`HOST`]. Each case is a texture and a buffer of its own:
-    /// cleared whole and read (no copy in); cleared whole with a store that does not care, and
-    /// read (none); cleared in part, 8 pixels wide, and read (one, the texels past the pass's
-    /// reach the buffer's); read, cleared whole and read (one, the first read's texels the
-    /// buffer's). Beside those, one copy back a pass at its segment's end, but over a Managed
-    /// buffer's device copy, whose copy back waits for a reader of the buffer. The rows' padding
-    /// stays the buffer's. Answers each case with the copies in and back it made and those it owed.
-    fn cleared_in_one_submission(
+    /// a copy in where a command buffer writes it and later ones of the same submission read it,
+    /// of a buffer whose every byte is [`HOST`]. Each of `cases` is a texture and a buffer of its
+    /// own, the texels a write in part does not reach the buffer's in the reads after it. Beside
+    /// the copies in, one copy back a write at its segment's end, but over a Managed buffer's
+    /// device copy, whose copy back waits for a reader of the buffer. The rows' padding stays the
+    /// buffer's. Answers each case with the copies in and back it made and those it owed.
+    fn written_in_one_submission(
         name: &str,
         device: &Device,
         mode: StorageMode,
         first: u32,
+        cases: &[Written],
     ) -> Vec<(String, u64, u64)> {
         let format = PixelFormat::RGBA8Unorm;
         let align = (device.minimum_linear_texture_alignment(format))
@@ -763,24 +777,34 @@ mod on_device {
         d.usage = TextureUsage::RENDER_TARGET;
         let red = [0xff, 0, 0, 0xff];
         let host = [HOST; 4];
-        // What each command buffer does: clears the texture, `whole` or 8 pixels wide, and stores
-        // it or does not care to, or reads it.
-        #[derive(Clone, Copy)]
-        enum Does {
-            Clears { whole: bool, stores: bool },
-            Reads,
+        use Does::{Blits, Clears, Reads};
+        // The blits' sources, red throughout: a buffer, and a texture filled from it.
+        let (red_block, red_bytes) = shared();
+        let contents = red_bytes.contents().expect("a Shared buffer");
+        // SAFETY: the buffer is `len` bytes long, at least `ROWS` rows, and no command reaches it.
+        let written = unsafe { std::slice::from_raw_parts_mut(contents.as_ptr(), len as usize) };
+        for texel in written.as_chunks_mut::<4>().0 {
+            *texel = red;
         }
-        use Does::{Clears, Reads};
-        let clears = |whole, stores| Clears { whole, stores };
-        let cases = [
-            ("cleared whole", vec![clears(true, true), Reads], 0),
-            ("cleared, not stored", vec![clears(true, false), Reads], 0),
-            ("cleared in part", vec![clears(false, true), Reads], 1),
-            ("read first", vec![Reads, clears(true, true), Reads], 1),
-        ];
+        let packed = BufferLayout {
+            offset: 0,
+            bytes_per_row: row,
+            bytes_per_image: 0,
+        };
+        let mut plain = d;
+        plain.storage_mode = StorageMode::Private;
+        let red_texture = (device.new_texture_for_views(&plain))
+            .unwrap_or_else(|error| panic!("{name}: {error}"));
+        let filled = queue.command_buffer().expect("a command buffer");
+        let mut blit = filled.blit_command_encoder().expect("an encoder");
+        let (origin, all) = (TexturePlace::default(), [WIDE, ROWS, 1]);
+        (blit.copy_from_buffer(&red_bytes, packed, all, &red_texture, origin))
+            .unwrap_or_else(|error| panic!("{name}: {error}"));
+        blit.end_encoding();
+        run(name, &filled);
         let mut kept = Vec::new();
         let mut counts = Vec::new();
-        for (index, (what, does, copies_in)) in (first..).zip(cases) {
+        for (index, &(what, does, copies_in)) in (first..).zip(cases) {
             let what = format!("{name}: {mode:?}: {what}");
             let class = match mode {
                 StorageMode::Private => MemoryClass::Private,
@@ -841,6 +865,23 @@ mod on_device {
                             }
                             encode(&what, &command_buffer, &pass);
                         }
+                        Blits { whole, bytes } => {
+                            let mut blit = command_buffer.blit_command_encoder().expect("one");
+                            let size = [if whole { WIDE } else { 8 }, ROWS, 1];
+                            match bytes {
+                                true => blit
+                                    .copy_from_buffer(&red_bytes, packed, size, &texture, origin),
+                                false => blit.copy_from_texture(
+                                    &red_texture,
+                                    origin,
+                                    size,
+                                    &texture,
+                                    origin,
+                                ),
+                            }
+                            .unwrap_or_else(|error| panic!("{what}: the blit: {error}"));
+                            blit.end_encoding();
+                        }
                         Reads => {
                             let out = shared();
                             let mut blit = command_buffer.blit_command_encoder().expect("one");
@@ -883,8 +924,11 @@ mod on_device {
             let mut texels = vec![host; WIDE as usize];
             let mut read = reads.iter();
             let mut known = true;
-            for does in &does {
+            for does in does {
                 match does {
+                    Blits { whole, .. } => {
+                        texels[..if *whole { WIDE as usize } else { 8 }].fill(red);
+                    }
                     Clears { whole, stores } => {
                         known = *stores;
                         let reach = if *whole { WIDE as usize } else { 32 };
@@ -918,25 +962,27 @@ mod on_device {
         for (what, copies, owed) in &counts {
             println!("pass_counts: {what}: {copies} copies in and back, {owed} owed");
         }
+        drop((red_texture, red_bytes, red_block));
         counts
     }
 
-    #[test]
-    fn every_device_copies_nothing_into_a_target_cleared_earlier_in_its_submission() {
+    /// [`written_in_one_submission`] of `cases` under `label`, over a buffer of each storage mode,
+    /// in both forms of a Managed buffer: every case makes the copies it is owed.
+    fn copies_owed(label: Label, cases: &[Written]) {
         let mut wrong = Vec::new();
-        each_device_in_both_forms(Label::PassCountsClearedBefore, |name, _, device| {
+        each_device_in_both_forms(label, |name, _, device| {
             let modes = [
                 StorageMode::Shared,
                 StorageMode::Private,
                 StorageMode::Managed,
             ];
             let first = IndexClass::Texture.range().start;
-            let _grant = (device.grant_indices(IndexClass::Texture, first, 4 * modes.len() as u32))
+            let each = cases.len() as u32;
+            let _grant = (device.grant_indices(IndexClass::Texture, first, each * 3))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
-            for (first, mode) in (first..).step_by(4).zip(modes) {
-                let counts = cleared_in_one_submission(name, &device, mode, first);
+            for (at, mode) in (0..).zip(modes) {
                 wrong.extend(
-                    counts
+                    written_in_one_submission(name, &device, mode, first + each * at, cases)
                         .into_iter()
                         .filter(|(_, copies, owed)| copies != owed),
                 );
@@ -945,6 +991,50 @@ mod on_device {
         assert!(
             wrong.is_empty(),
             "copies in and back, and those owed: {wrong:?}"
+        );
+    }
+
+    /// A target cleared whole and read takes no copy in, its store caring or not; one cleared in
+    /// part, or read first, takes one ([`written_in_one_submission`]).
+    #[test]
+    fn every_device_copies_nothing_into_a_target_cleared_earlier_in_its_submission() {
+        use Does::{Clears, Reads};
+        const fn clears(whole: bool, stores: bool) -> Does {
+            Clears { whole, stores }
+        }
+        copies_owed(
+            Label::PassCountsClearedBefore,
+            &[
+                ("cleared whole", &[clears(true, true), Reads], 0),
+                ("cleared, not stored", &[clears(true, false), Reads], 0),
+                ("cleared in part", &[clears(false, true), Reads], 1),
+                ("read first", &[Reads, clears(true, true), Reads], 1),
+            ],
+        );
+    }
+
+    /// A texture a blit writes whole, from a texture or from a buffer, and later command buffers
+    /// read takes no copy in: the blit writes every texel one would bring. One a blit writes in
+    /// part, or read before the blit, takes one ([`written_in_one_submission`]).
+    #[test]
+    fn every_device_copies_nothing_into_a_texture_blitted_whole_earlier_in_its_submission() {
+        use Does::{Blits, Reads};
+        const fn blits(whole: bool, bytes: bool) -> Does {
+            Blits { whole, bytes }
+        }
+        copies_owed(
+            Label::PassCountsBlittedBefore,
+            &[
+                ("a texture's blit whole", &[blits(true, false), Reads], 0),
+                ("a buffer's blit whole", &[blits(true, true), Reads], 0),
+                ("a texture's blit in part", &[blits(false, false), Reads], 1),
+                ("a buffer's blit in part", &[blits(false, true), Reads], 1),
+                (
+                    "a read, then a blit",
+                    &[Reads, blits(true, false), Reads],
+                    1,
+                ),
+            ],
         );
     }
 
@@ -978,10 +1068,12 @@ mod on_device {
     /// (`Metrics::over_copies_before_clears` 0, and the two copies back at the end), and both
     /// planes take their copy in before a pass that clears part of it (8 pixels wide) after a fill
     /// (2 copies in, 2 back). The buffer's bytes: the clear's in both planes after the whole clear;
-    /// after the part, the clear's within its reach, 32 pixels wide, and the fill's past it. The
-    /// texture counts among those held in two planes that shaders read where its usage has
-    /// `ShaderRead`, and one of render-target usage alone not while no encoder declares a read of it
-    /// (`Gauges::two_plane_textures` rises by one, or by none).
+    /// after the part, the clear's within its reach, 32 pixels wide, and the fill's past it. A blit
+    /// that then writes the colour words whole leaves the alpha bytes a fill before it wrote,
+    /// which a pass that loads the texture stores again. The texture counts among those held in two
+    /// planes that shaders read where its usage has `ShaderRead`, and one of render-target usage
+    /// alone not while no encoder declares a read of it (`Gauges::two_plane_textures` rises by one,
+    /// or by none).
     fn alpha_plane_copies(label: Label, usage: TextureUsage) {
         use metal2vulkan::metal::format::ExtendedRange;
         each_device(label, |name, _, device| {
@@ -1101,6 +1193,38 @@ mod on_device {
                     filled
                 }
             });
+
+            // A blit writes the colour words whole and no alpha byte, so the alpha plane still
+            // takes its copy in, for the pass after it to load: both planes in and both back.
+            let mut words = Buffers::sized(&device, u64::from(WIDE * ROWS * 4));
+            let texels = (WIDE * ROWS) as usize;
+            let source = words.of(&device, &0x1234_5678u32.to_le_bytes().repeat(texels));
+            let command_buffer = queue.command_buffer().expect("a command buffer");
+            fill(&command_buffer);
+            let mut blit = (command_buffer.blit_command_encoder())
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let layout = BufferLayout {
+                offset: 0,
+                bytes_per_row: u64::from(WIDE) * 4,
+                bytes_per_image: 0,
+            };
+            let (size, to) = ([WIDE, ROWS, 1], TexturePlace::default());
+            (blit.copy_from_buffer(&source, layout, size, &surfaced, to))
+                .unwrap_or_else(|error| panic!("{name}: the blit: {error}"));
+            blit.end_encoding();
+            encode(name, &command_buffer, &pass_of(&surfaced, LoadAction::Load));
+            run(name, &command_buffer);
+            let blitted = counters.metrics();
+            assert_eq!(
+                counted(&parted, &blitted),
+                [0, 0, 4],
+                "{name}: a whole blit of the colour words after a fill: copies in before a whole \
+                 clear, their bytes, and all copies"
+            );
+            check("the blit's words, the fill's alpha", &|_| {
+                (0x1234_5678u32.to_le_bytes(), 0x5A)
+            });
+            drop((source, words));
             println!(
                 "pass_counts: {name}: an RGB10A8_2P_XR10 surface's planes in images of their own, \
                  {usage:?}: no copy in before a whole clear, 2 before a part's; an element of set \

@@ -9,7 +9,9 @@
 //! - so whichever way the encoder names the plane: `use_resource`, `use_heap` of the heap that
 //!   holds it, or a slot of another function;
 //! - a plane made between two dispatches of one encoder that change nothing else is noticed;
-//! - a function that writes integer textures alone through handles makes no content for a plane.
+//! - a function that writes integer textures alone through handles makes no content for a plane;
+//! - an exported surface's plane made at an index counts among the living planes, as a texture
+//!   does, and no longer once the surface is gone.
 //!
 //! Each of these kernels may reach a texture (`Interface::reaches_textures`), so its dispatches look
 //! for the content a plane asks of it, whatever the encoder bound.
@@ -24,11 +26,12 @@ mod on_device {
     use crate::texture::live_padded_plane;
     use crate::{
         BufferLayout, ColorAttachmentDescriptor, ComputePipelineDescriptor, ComputePipelineState,
-        Device, DispatchType, FunctionDescriptor, HeapRange, HostBytes, IndexClass, Library,
-        MemoryClass, PixelFormat, PrimitiveType, Region, RenderPipelineDescriptor, Resource,
-        ResourceUsage, SamplerAddressMode, SamplerBorderColor, SamplerDescriptor,
-        SamplerMinMagFilter as Filter, SamplerState, StageSource, StorageMode, Texture,
-        TextureDescriptor, TexturePlace, TextureType, TextureUsage,
+        Device, DispatchType, ExportHandle, FunctionDescriptor, HeapRange, HostBytes, IndexClass,
+        Library, MemoryClass, PixelFormat, PlaneSpec, PrimitiveType, Region,
+        RenderPipelineDescriptor, Resource, ResourceUsage, SamplerAddressMode, SamplerBorderColor,
+        SamplerDescriptor, SamplerMinMagFilter as Filter, SamplerState, StageSource, StorageMode,
+        SurfaceForm, SurfaceSpec, Texture, TextureDescriptor, TexturePlace, TextureType,
+        TextureUsage,
     };
     use metal2vulkan_devtools::engine_dir;
 
@@ -505,6 +508,63 @@ mod on_device {
             assert_eq!(dispatch(None), 0, "{name}: none again");
             encoder.end_encoding();
             run(name, &command);
+        });
+    }
+
+    /// A padded plane of an exported surface made at an index, which a handle may name, is a
+    /// living plane from its make to the surface's drop, in place and in the copy form: for each
+    /// handle the device exports and each padded format, the plane alive while the surface lives
+    /// and once it is gone, printed with the surface's form.
+    #[test]
+    fn a_surface_s_padded_plane_at_an_index_counts_while_it_lives() {
+        each_device(Label::PaddedPhotoSurface, |name, _, device| {
+            let _textures = device.grant_indices(IndexClass::Texture, 1, 1).unwrap();
+            let live = || live_padded_plane(&device.core().counters);
+            let exports = &device.core().exports;
+            let (mut in_place, mut wrong) = (0, Vec::new());
+            for handle in ExportHandle::ALL {
+                if !exports.offers(handle) || (handle.foreign() && !exports.foreign) {
+                    continue;
+                }
+                for format in [PixelFormat::R10UnormX6, PixelFormat::RG10UnormX12] {
+                    let what = format!("{name}: {handle:?} {format:?}");
+                    let mut d = TextureDescriptor::new(TextureType::Type2D, format, 256, 64);
+                    d.usage = TextureUsage::SHADER_READ;
+                    d.storage_mode = StorageMode::Private;
+                    let planes = [PlaneSpec {
+                        descriptor: d,
+                        index: Some(1),
+                        rows_below: 0,
+                    }];
+                    let spec = SurfaceSpec::new(handle, &planes);
+                    let (surface, export) = match device.new_exported_surface(&spec) {
+                        Ok(made) => made,
+                        Err(error) => {
+                            println!("padded surface: {what}: no surface: {error}");
+                            continue;
+                        }
+                    };
+                    (surface.wait_until_ready()).unwrap_or_else(|error| panic!("{what}: {error}"));
+                    let alive = live();
+                    drop(surface);
+                    let gone = live();
+                    println!(
+                        "padded surface: {what}: {:?}: a plane lives {alive:?}, then {gone:?}",
+                        export.form
+                    );
+                    in_place += u32::from(export.form == SurfaceForm::InPlace);
+                    if (alive, gone) != (Some(format), None) {
+                        wrong.push((what, alive, gone));
+                    }
+                }
+            }
+            if in_place == 0 {
+                println!("SKIPPED: padded surface: {name}: no padded plane in place");
+            }
+            assert!(
+                wrong.is_empty(),
+                "planes that live while their surface does, and after it: {wrong:?}"
+            );
         });
     }
 

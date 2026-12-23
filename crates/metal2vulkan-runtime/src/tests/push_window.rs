@@ -14,7 +14,9 @@
 //! addresses, and the other 6 and 24, the zero range's and the bounds go to a block. Each kernel
 //! with a block writes it once for its three dispatches, which take it at one address and so push
 //! once. All answer the fold of their inputs, and each counts the same with every slot set again
-//! before each dispatch to the buffer and offset it holds.
+//! before each dispatch to the buffer and offset it holds. A setter that leaves an encoder as it is
+//! (an offset, a declaration, a threadgroup memory length it holds) leaves it what its last
+//! dispatch found, and one that changes it does not.
 //!
 //! On a device whose translator binds a kernel's buffers (`DeviceProfile::binds_kernel_buffers`)
 //! the same kernels push no address and no check: each buffer is a view of set 0 whose bind
@@ -28,11 +30,13 @@
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
     use crate::pipeline::{FieldValue, Place};
-    use crate::tests::command::on_device::{each_device_with, finished, push_window_128, Options};
+    use crate::tests::command::on_device::{
+        each_device, each_device_with, finished, push_window_128, Options,
+    };
     use crate::tests::labels::Label;
     use crate::{
-        ComputePipelineDescriptor, DeviceOptions, DispatchType, FunctionDescriptor, Library,
-        MemoryClass, StageSource,
+        ComputeCommandEncoder, ComputePipelineDescriptor, DeviceOptions, DispatchType, Error,
+        FunctionDescriptor, Library, MemoryClass, Resource, ResourceUsage, StageSource,
     };
     use metal2vulkan_devtools::{llvm_assemble_text, AssembleError};
 
@@ -159,6 +163,128 @@ define void @wide({}) {{\nentry:\n{body}  %out = getelementptr inbounds i32, ptr
                 }
             });
         }
+    }
+
+    /// What an encoder keeps of its last dispatch past one setter, as Metal's program calls it
+    /// again before each dispatch: the bound resources' facts, the filled parameters and the
+    /// pipeline. A `setBufferOffset:atIndex:` of the offset the slot has, a `useResource:usage:` of
+    /// a resource and an access the encoder holds, and a `setThreadgroupMemoryLength:atIndex:` of
+    /// the index's own length leave all three; a stride of its own drops the parameters alone; an
+    /// offset, a declaration or an access new to the encoder drops the facts and the parameters,
+    /// and a length of its own the pipeline. A dispatch follows each setter.
+    #[test]
+    fn every_device_keeps_its_last_dispatch_s_work_past_a_setter_of_what_it_holds() {
+        let bitcode = match llvm_assemble_text(&kernel(3)) {
+            Ok(bitcode) => bitcode,
+            Err(AssembleError::Missing(why)) => {
+                eprintln!("SKIPPED: {why}");
+                return;
+            }
+            Err(error) => panic!("wide: {error:?}"),
+        };
+        let library = Library::from_air(&bitcode).expect("the library");
+        let descriptor = ComputePipelineDescriptor::new(StageSource::Function(
+            FunctionDescriptor::new(library.function("wide").expect("the kernel")),
+        ));
+        type Encoder<'a> = &'a mut ComputeCommandEncoder;
+        each_device(Label::PushWindowHeld, |name, _, device| {
+            let state = device
+                .new_compute_pipeline_state(&descriptor, crate::tests::no_constexpr_samplers)
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let len = u64::from(THREADS * 4);
+            // Each buffer has room for the threads past an offset of one word.
+            let block = (device.take_block(MemoryClass::Shared, 6 * len)).expect("a Shared block");
+            let buffers = [0, 1, 2].map(|k| {
+                (device.new_buffer(block.id, 2 * k * len, 2 * len, Some(0))).expect("a buffer")
+            });
+            let read = Resource::Buffer(&buffers[0]);
+            type Set<'a> = &'a dyn Fn(Encoder<'_>) -> Result<(), Error>;
+            let steps: [(&str, Set<'_>, [bool; 3]); 11] = [
+                ("the offset held", &|e| e.set_buffer_offset(0, 0), [true; 3]),
+                (
+                    "a stride",
+                    &|e| e.set_buffer_offset_with_attribute_stride(0, 16, 0),
+                    [true, false, true],
+                ),
+                (
+                    "the offset and stride held",
+                    &|e| e.set_buffer_offset_with_attribute_stride(0, 16, 0),
+                    [true; 3],
+                ),
+                (
+                    "an offset",
+                    &|e| e.set_buffer_offset(4, 0),
+                    [false, false, true],
+                ),
+                (
+                    "a declaration",
+                    &|e| e.use_resource(read, ResourceUsage::READ),
+                    [false, false, true],
+                ),
+                (
+                    "the declaration held",
+                    &|e| e.use_resource(read, ResourceUsage::READ),
+                    [true; 3],
+                ),
+                (
+                    "its write",
+                    &|e| e.use_resource(read, ResourceUsage::WRITE),
+                    [false, false, true],
+                ),
+                (
+                    "its read, held with the write",
+                    &|e| e.use_resource(read, ResourceUsage::READ),
+                    [true; 3],
+                ),
+                (
+                    "a threadgroup length",
+                    &|e| e.set_threadgroup_memory_length(64, 0),
+                    [true, true, false],
+                ),
+                (
+                    "the length held",
+                    &|e| e.set_threadgroup_memory_length(64, 0),
+                    [true; 3],
+                ),
+                (
+                    "another length",
+                    &|e| e.set_threadgroup_memory_length(128, 0),
+                    [true, true, false],
+                ),
+            ];
+            let queue = device.new_command_queue(1).expect("a queue");
+            let command_buffer = queue.command_buffer().expect("a command buffer");
+            let mut encoder =
+                (command_buffer.compute_command_encoder(DispatchType::Serial)).expect("an encoder");
+            encoder.set_compute_pipeline_state(&state).expect("a state");
+            for (slot, buffer) in (0..).zip(&buffers) {
+                (encoder.set_buffer(Some(buffer), 0, slot)).expect("a buffer");
+            }
+            let grid = [THREADS, 1, 1];
+            encoder.dispatch_threads(grid, grid).expect("a dispatch");
+            let mut wrong = Vec::new();
+            for (what, set, want) in steps {
+                set(&mut encoder).unwrap_or_else(|error| panic!("{name}: {what}: {error}"));
+                let kept = [
+                    encoder.facts_held(),
+                    encoder.keeps(),
+                    encoder.variant_held(),
+                ];
+                println!("{name}: after {what}: the facts, the parameters, the pipeline {kept:?}");
+                if kept != want {
+                    wrong.push((what, kept, want));
+                }
+                encoder.dispatch_threads(grid, grid).expect("a dispatch");
+            }
+            encoder.end_encoding();
+            command_buffer.commit().expect("a commit");
+            finished(name, &command_buffer);
+            assert_eq!(command_buffer.error(), None, "{name}");
+            assert!(
+                wrong.is_empty(),
+                "{name}: what the encoder keeps past a setter, and what it is to keep: {wrong:?}"
+            );
+        });
     }
 
     /// Kernel `wide` of `buffers` buffers on `device`, its push window `window` bytes: its

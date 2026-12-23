@@ -46,7 +46,8 @@
 //! committed once it completed reads what it wrote. A fill of the buffer encoded right after an
 //! event signal reaches a later reader of the texture, and a copy of the buffer that fails at its
 //! command buffer's begin leaves the copy back a write of the texture owes to the same copy
-//! encoded again.
+//! encoded again. An indirect dispatch whose arguments lie in the buffer runs by the counts a
+//! write of the texture before it left there, in the write's command buffer and in a later one.
 
 use crate::capture::{merge, taker, Captured};
 use crate::submit::put_ahead;
@@ -3258,6 +3259,80 @@ pub(crate) mod on_device {
             }
             drop((texture, managed, w_read, r_read, arena));
             drop((writer, reader, queue, event));
+            (device.release_block(cpu)).unwrap_or_else(|error| panic!("{name}: {error}"));
+        });
+    }
+
+    /// An indirect dispatch reads its arguments in a Managed buffer it names at no slot, as Metal
+    /// reads them: from the storage the buffer shares with a texture over it in an image of its
+    /// own ([`over_texture`]). The buffer first holds counts of one threadgroup, written through
+    /// the texture and read out of the buffer; then a copy writes counts of four threadgroups into
+    /// the texture, and the dispatch runs four, encoded in the copy's command buffer and, over
+    /// again, in one committed once the copy completed. The form and the words each dispatch wrote,
+    /// 16 a threadgroup, are printed.
+    #[test]
+    fn every_device_dispatches_by_counts_written_through_a_texture_over_a_managed_buffer() {
+        let test = Label::ManagedIndirectOver;
+        each_device_in_both_forms(test, |name, _, device| {
+            let cpu = (device.take_block(MemoryClass::Shared, 1))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let (managed, _, texture, form) = over_texture(name, &device, cpu.id, true);
+            let mut arena = Arena::new(&device);
+            let (one, four) = (arena.buffer(), arena.buffer());
+            let (word, zero, out) = (arena.buffer(), arena.buffer(), arena.buffer());
+            for (buffer, words) in [(&one, [1u32, 1, 1]), (&four, [4, 1, 1])] {
+                write(buffer, 0, &[0; 256]);
+                write(buffer, 0, &words.map(u32::to_le_bytes).concat());
+            }
+            write(&word, 0, &[0x11; 256]);
+            write(&zero, 0, &[0; 256]);
+            let held = (device.new_buffer(cpu.id, OVER_LEN, OVER_LEN, Some(0)))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let state = add(&device);
+            let queue = device.new_command_queue(4).expect("a queue");
+            let run = |command_buffer: &CommandBuffer| {
+                command_buffer.commit().expect("a commit");
+                finished(name, command_buffer);
+                assert_eq!(command_buffer.error(), None, "{name}");
+            };
+            let ran = [false, true].map(|later| {
+                let first = queue.command_buffer().expect("a command buffer");
+                write_over(&first, &texture, &one);
+                read_whole(&first, &managed, &held);
+                run(&first);
+                assert!(
+                    read(&held, 12) == [1u32, 1, 1].map(u32::to_le_bytes).concat(),
+                    "{name}: the buffer holds the first counts"
+                );
+                write(&out, 0, &[0; 256]);
+                let writer = queue.command_buffer().expect("a command buffer");
+                write_over(&writer, &texture, &four);
+                let mut next = None;
+                if later {
+                    run(&writer);
+                    next = Some(queue.command_buffer().expect("a command buffer"));
+                }
+                let last = next.as_ref().unwrap_or(&writer);
+                let mut encoder =
+                    (last.compute_command_encoder(DispatchType::Serial)).expect("an encoder");
+                encoder.set_compute_pipeline_state(&state).expect("a state");
+                for (slot, buffer) in (0..).zip([&word, &zero, &out]) {
+                    (encoder.set_buffer(Some(buffer), 0, slot)).expect("a buffer");
+                }
+                (encoder.dispatch_threadgroups_with_indirect_buffer(&managed, 0, [16, 1, 1]))
+                    .expect("a dispatch");
+                encoder.end_encoding();
+                run(last);
+                let words = read(&out, 256);
+                words.chunks(4).filter(|word| *word == [0x11; 4]).count()
+            });
+            println!(
+                "{test}: {name}: {form}; words written by the counts of the copy's own command \
+                 buffer and of one before: {ran:?} of {WORDS}"
+            );
+            assert_eq!(ran, [WORDS; 2], "{name}: four threadgroups of 16 words");
+            drop((texture, managed, one, four, word, zero, out, held, arena));
+            drop((state, queue));
             (device.release_block(cpu)).unwrap_or_else(|error| panic!("{name}: {error}"));
         });
     }

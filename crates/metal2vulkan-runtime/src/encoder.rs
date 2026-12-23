@@ -2707,6 +2707,12 @@ impl ComputeCommandEncoder {
         self.facts.aligned
     }
 
+    /// Whether the encoder's next dispatch may take its last one's pipeline with no look at the
+    /// kernel's variants (`tests::push_window`).
+    pub(crate) fn variant_held(&self) -> bool {
+        self.last.is_some()
+    }
+
     /// Drops all the encoder keeps for its next dispatch from its last, as a changed binding does
     /// (`tests::repeats`).
     pub(crate) fn forget(&mut self) {

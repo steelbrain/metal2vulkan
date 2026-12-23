@@ -6,7 +6,9 @@
 //!   its submission, copies it in once, the host's writes between them reaching the image; a use
 //!   after a fill of the buffer takes the filled bytes, in the fill's command buffer or the next
 //!   one's; a blit's write to the texture is in the buffer for the host once the command buffer
-//!   completes.
+//!   completes, a blit of the whole texture taking no copy in first. A blit between two parts of
+//!   one texture takes its copy in, one of the whole texture onto itself copies nothing, and one
+//!   between two textures over the same bytes takes the first's texels.
 //! - Such textures' images are counted as each is made and, as each goes, by the copies it took:
 //!   three over one Shared buffer, copied 0, 5 and 11 times, fall one in each of the three counts.
 //! - Over a Managed buffer's device copy, where the device keeps one (and, on a device that keeps
@@ -307,17 +309,93 @@ pub(crate) mod on_device {
             );
             now.fill(0x3C);
 
-            // A blit's write goes back to the buffer at the segment's end: one copy in, one back.
+            // A blit's write goes back to the buffer at the segment's end, with no copy in, as it
+            // writes the texture whole.
             let source = plain(name, &device, &texels(0x5A));
             let before = copies(&device);
             run(name, &queue, |cb| blit(cb, &source, &texture));
-            assert_eq!(copies(&device) - before, 2, "{name}: in and back");
+            assert_eq!(copies(&device) - before, 1, "{name}: back alone");
             lay(&mut now, &texels(0x5A), 0, pitch);
             assert!(
                 held(&buffer) == now,
                 "{name}: the texture's write in the buffer"
             );
             drop((texture, scratch, source, buffer, queue));
+            (device.release_block(cpu)).unwrap_or_else(|e| panic!("{name}: {e}"));
+        });
+    }
+
+    /// Blits whose source and destination are one storage, over a Shared buffer the host wrote. One
+    /// of a texture's left half onto its right takes the copy in the source reads, and its copy
+    /// back; one of the whole texture onto itself, every texel already its own, copies nothing.
+    /// Then in one command buffer a plain texture into the first of two textures over the same
+    /// bytes, whole, and the first into the second, whole: the first's copy back alone goes before
+    /// the second blit, and the second's after it, and both show the plain texture's texels.
+    #[test]
+    fn every_device_blits_within_the_bytes_of_one_buffer_with_the_copies_it_needs() {
+        each_device(Label::OverSelf, |name, _, device| {
+            let pitch = pitch(&device);
+            let cpu = (device.take_block(MemoryClass::Shared, 1))
+                .unwrap_or_else(|e| panic!("{name}: {e}"));
+            let buffer = (device.new_buffer(cpu.id, 0, LEN, Some(0)))
+                .unwrap_or_else(|e| panic!("{name}: {e}"));
+            let mut now: Vec<u8> = (0..LEN).map(|i| (i % 251) as u8).collect();
+            write(&buffer, &now);
+            let _grant = (device.grant_indices(IndexClass::Texture, 4096, 2)).expect("a grant");
+            let [first, second] = [4096, 4097].map(|index| {
+                let texture = (buffer.new_texture(&descriptor(), Some(index), 0, pitch))
+                    .unwrap_or_else(|e| panic!("{name}: {e}"));
+                assert!(
+                    texture.copied_over().is_some(),
+                    "{name}: an image of its own"
+                );
+                texture
+            });
+            let queue = device.new_command_queue(4).expect("a queue");
+            let counted = |record: &dyn Fn(&CommandBuffer)| {
+                let before = copies(&device);
+                run(name, &queue, record);
+                copies(&device) - before
+            };
+            let halves = counted(&|cb| {
+                let mut encoder = cb.blit_command_encoder().expect("an encoder");
+                let from = TexturePlace::default();
+                let mut to = from;
+                to.origin[0] = WIDTH / 2;
+                (encoder.copy_from_texture(&first, from, [WIDTH / 2, HEIGHT, 1], &first, to))
+                    .expect("a copy");
+                encoder.end_encoding();
+            });
+            for row in 0..u64::from(HEIGHT) {
+                let at = (row * pitch) as usize;
+                now.copy_within(at..at + ROW as usize / 2, at + ROW as usize / 2);
+            }
+            assert!(held(&buffer) == now, "{name}: the left half on the right");
+            let itself = counted(&|cb| blit(cb, &first, &first));
+            assert!(held(&buffer) == now, "{name}: the texture onto itself");
+            let source = plain(name, &device, &texels(0x2D));
+            let scratch = plain(name, &device, &texels(0));
+            let chained = counted(&|cb| {
+                blit(cb, &source, &first);
+                blit(cb, &first, &second);
+                blit(cb, &second, &scratch);
+            });
+            println!(
+                "over self: {name}: copies: a half onto the other {halves}, the whole onto itself \
+                 {itself}, through two textures over the same bytes {chained}"
+            );
+            lay(&mut now, &texels(0x2D), 0, pitch);
+            assert!(held(&buffer) == now, "{name}: the texels in the buffer");
+            assert!(
+                image(name, &scratch) == texels(0x2D),
+                "{name}: the second's texels"
+            );
+            assert_eq!(
+                [halves, itself, chained],
+                [2, 0, 2],
+                "{name}: the copies of each"
+            );
+            drop((first, second, source, scratch, buffer, queue));
             (device.release_block(cpu)).unwrap_or_else(|e| panic!("{name}: {e}"));
         });
     }
