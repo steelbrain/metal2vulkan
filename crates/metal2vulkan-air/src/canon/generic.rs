@@ -99,6 +99,25 @@ struct Cx<'a> {
     params: &'a [TypeId],
 }
 
+/// [`Cx`] without the module's tables, for a rewrite that changes them between its questions.
+#[derive(Clone, Copy)]
+struct Entry<'a> {
+    name: &'a DiagName,
+    body: &'a Body,
+    params: &'a [TypeId],
+}
+
+impl Entry<'_> {
+    fn of<'a>(&'a self, parts: &'a ModuleParts) -> Cx<'a> {
+        Cx {
+            name: self.name,
+            body: self.body,
+            parts,
+            params: self.params,
+        }
+    }
+}
+
 impl Cx<'_> {
     /// A generic pointer refused for `how`, at instruction `at` of the entry.
     fn refuse(&self, how: GenericPointer, at: InstId) -> Error {
@@ -422,6 +441,7 @@ fn rewrite(
     m: &mut Meter,
     held: &mut usize,
 ) -> Result<Body, Error> {
+    let entry = Entry { name, body, params };
     let mut edit = BodyEdit::keep_all(body, m, held)?;
     let mut interned = Interned { ptrs: Vec::new() };
     let i1 = parts.types.intern(Type::Int(1), m)?;
@@ -436,25 +456,7 @@ fn rewrite(
     };
     for (i, inst) in body.insts.iter() {
         m.tick(1)?;
-        let generic_of = |parts: &ModuleParts, v: Value| -> bool {
-            let ty = match v {
-                Value::Inst(j) => body.insts.get(j).map(|x| x.ty),
-                Value::Const(c) => parts.consts.ty(c),
-                Value::Arg(a) => params.get(a.index()).copied(),
-            };
-            matches!(
-                ty.and_then(|t| parts.types.get(t)),
-                Some(Type::Ptr {
-                    space: AddrSpace::Generic
-                })
-            )
-        };
-        let result_generic = matches!(
-            parts.types.get(inst.ty),
-            Some(Type::Ptr {
-                space: AddrSpace::Generic
-            })
-        );
+        let result_generic = entry.of(parts).generic(inst.ty);
         let own = plan.space.get(i.index()).copied().unwrap_or(Space::Unseen);
         // An aggregate or a vector that holds generic pointers: its leaves' spaces.
         if let Some(leaves) = plan.leaves.as_ref() {
@@ -473,7 +475,7 @@ fn rewrite(
             v,
         } = inst.kind
         {
-            let from_generic = generic_of(parts, v);
+            let from_generic = entry.of(parts).is_generic(v);
             if result_generic {
                 let s = taken(own);
                 let v = match v {
@@ -494,47 +496,25 @@ fn rewrite(
                 };
                 let group = match v {
                     Value::Inst(j) => plan.space.get(j.index()).copied().unwrap_or(Space::Unseen),
-                    Value::Const(c) => {
-                        Cx {
-                            name,
-                            body,
-                            parts,
-                            params,
-                        }
-                        .constant(c, 0)?
-                        .0
-                    }
+                    Value::Const(c) => entry.of(parts).constant(c, 0)?.0,
                     Value::Arg(_) => return Err(refused(GenericPointer::Call)),
                 };
-                let value = match group {
+                let poison = match group {
                     // A pointer computed from no pointer, made a pointer of another space.
-                    Space::Unseen if to != AddrSpace::Thread && matches!(v, Value::Inst(_)) => {
-                        let poison = parts.consts.intern(
-                            Constant {
-                                ty: inst.ty,
-                                value: Const::Poison,
-                            },
-                            m,
-                        )?;
-                        Value::Const(poison)
-                    }
-                    Space::One(s) if s != to => {
-                        let poison = parts.consts.intern(
-                            Constant {
-                                ty: inst.ty,
-                                value: Const::Poison,
-                            },
-                            m,
-                        )?;
-                        Value::Const(poison)
-                    }
+                    Space::Unseen => to != AddrSpace::Thread && matches!(v, Value::Inst(_)),
+                    Space::One(s) => s != to,
                     Space::Many(how, _) => return Err(refused(how)),
-                    _ => match v {
-                        Value::Const(c) => {
-                            Value::Const(retyped(parts, &mut interned, c, to, 0, m)?)
-                        }
-                        other => other,
-                    },
+                };
+                let value = match v {
+                    _ if poison => Value::Const(parts.consts.intern(
+                        Constant {
+                            ty: inst.ty,
+                            value: Const::Poison,
+                        },
+                        m,
+                    )?),
+                    Value::Const(c) => Value::Const(retyped(parts, &mut interned, c, to, 0, m)?),
+                    other => other,
                 };
                 edit.replace(i, value);
                 continue;
@@ -556,22 +536,10 @@ fn rewrite(
                         plan.space.get(j.index()).copied().unwrap_or(Space::Unseen),
                         plan.null.get(j.index()).copied().unwrap_or(true),
                     ),
-                    Value::Const(c) => Cx {
-                        name,
-                        body,
-                        parts,
-                        params,
-                    }
-                    .constant(c, 0)?,
+                    Value::Const(c) => entry.of(parts).constant(c, 0)?,
                     Value::Arg(_) => return Err(refused(GenericPointer::Call)),
                 };
-                let decided = Cx {
-                    name,
-                    body,
-                    parts,
-                    params,
-                }
-                .not_null(p);
+                let decided = entry.of(parts).not_null(p);
                 match (s, decided) {
                     (Space::One(s), NotNull::Is(b)) if s == q.space && nullable => {
                         edit.replace(i, Value::Const(boolean(parts, b, m)?));
@@ -616,35 +584,28 @@ fn rewrite(
         // that type's, and each aggregate constant holding generic pointers each the space its
         // leaf brings.
         let holds = |parts: &ModuleParts, v: Value| match (v, plan.leaves.as_ref()) {
-            (Value::Const(c), Some(l)) => parts
-                .consts
-                .ty(c)
-                .is_some_and(|t| !generic_of(parts, v) && l.counted(parts, t).unwrap_or(0) > 0),
+            (Value::Const(c), Some(l)) => parts.consts.ty(c).is_some_and(|t| {
+                !entry.of(parts).is_generic(v) && l.counted(parts, t).unwrap_or(0) > 0
+            }),
             _ => false,
         };
         let mut constants = false;
         inst.kind.for_each_value(|v| {
-            constants |= matches!(v, Value::Const(_)) && (generic_of(parts, v) || holds(parts, v));
+            constants |=
+                matches!(v, Value::Const(_)) && (entry.of(parts).is_generic(v) || holds(parts, v));
         });
-        let shared = result_generic || shares_in(parts, body, (name, params), &inst.kind);
+        let shared = result_generic || shares(&entry.of(parts), &inst.kind);
         if constants {
             let mut kind = inst.kind.clone();
             let mut failed = None;
             let mut values: Vec<(Value, AddrSpace)> = Vec::new();
             kind.for_each_value(|v| {
                 if let Value::Const(c) = v {
-                    if generic_of(parts, v) {
+                    if entry.of(parts).is_generic(v) {
                         let s = if shared {
                             taken(own)
                         } else {
-                            match (Cx {
-                                name,
-                                body,
-                                parts,
-                                params,
-                            })
-                            .constant(c, 0)
-                            {
+                            match entry.of(parts).constant(c, 0) {
                                 Ok((Space::Many(how, _), _)) => {
                                     failed.get_or_insert(refused(how));
                                     AddrSpace::Thread
@@ -684,13 +645,7 @@ fn rewrite(
                 let (Some(leaves), Some(old)) = (plan.leaves.as_ref(), parts.consts.ty(c)) else {
                     continue;
                 };
-                let cx = Cx {
-                    name,
-                    body,
-                    parts,
-                    params,
-                };
-                let Some(spaces) = leaves::own_spaces(&cx, leaves, c)? else {
+                let Some(spaces) = leaves::own_spaces(&entry.of(parts), leaves, c)? else {
                     continue;
                 };
                 let mut r = leaves::Retyped {
@@ -828,23 +783,5 @@ fn retyped_null(
             value: Const::Null,
         },
         m,
-    )
-}
-
-/// [`shares`] over the module's tables alone.
-fn shares_in(
-    parts: &ModuleParts,
-    body: &Body,
-    (name, params): (&DiagName, &[TypeId]),
-    kind: &InstKind,
-) -> bool {
-    shares(
-        &Cx {
-            name,
-            body,
-            parts,
-            params,
-        },
-        kind,
     )
 }
