@@ -79,7 +79,7 @@ pub(super) fn guard(
     if !matches!(e.ep.stage, Stage::Kernel { .. }) || !explicit_imageblock(cx) {
         return Ok(None);
     }
-    let Some(a) = block_of(body, call) else {
+    let Some(a) = body.block_of(call) else {
         return Ok(None);
     };
     let mut preds = e.cfg.predecessors(a);
@@ -122,14 +122,6 @@ fn explicit_imageblock(cx: &SelectCx<'_>) -> bool {
         ParamRole::Imageblock(arg) => arg.kind == ImageblockKind::Explicit && !arg.alias_implicit,
         _ => false,
     })
-}
-
-/// The block holding instruction `id` (blocks tile the instruction arena in order).
-fn block_of(body: &Body, id: InstId) -> Option<BlockId> {
-    body.blocks
-        .iter()
-        .find(|(_, k)| k.start.raw() <= id.raw() && id.raw() < k.end.raw())
-        .map(|(b, _)| b)
 }
 
 /// Whether `cond`'s only user is block `p`'s terminator.

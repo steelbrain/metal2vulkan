@@ -21,7 +21,7 @@ use crate::device::DeviceProfile;
 use crate::lower::emit::emit_module;
 use crate::lower::select::{select, LowerInputs};
 use crate::lower::simd::WidestPin;
-use crate::memory::static_root::analyze_memory;
+use crate::memory::plan::analyze_memory;
 use crate::pipeline::sym::{ResourceKind, ResourceSlot, Stage};
 use crate::pipeline::testing::{
     compile, compile_with, link_and_validate, llvm_assemble_text, meter, AssembleError,

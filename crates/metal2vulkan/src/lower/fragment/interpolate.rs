@@ -61,10 +61,6 @@ use crate::pipeline::sym::Stage;
 
 use super::FragmentStrategy;
 
-/// Metal's offset origin in the coordinates of `InterpolateAtOffset` on a device that reads from
-/// the pixel center: `(0.5, 0.5)` from the corner.
-const CENTER_ORIGIN: f32 = 0.5;
-
 /// Select interpolation function `i`, a call with operands `args`: its interpolant must be an
 /// interpolant parameter itself, which `lower::stage_io` planned, and its result is of the
 /// interpolant's form (every call of one interpolant returns one type, which the plan checked).
@@ -145,12 +141,7 @@ pub(super) fn select(
             );
             cx.precision
                 .insert(PrecisionNote::DeviceInterpolationOffset);
-            InterpolantAt::Offset {
-                offset,
-                origin: CENTER_ORIGIN.to_bits(),
-                min,
-                max,
-            }
+            InterpolantAt::Offset { offset, min, max }
         }
     };
     let read = InterpolantRead { param, at };

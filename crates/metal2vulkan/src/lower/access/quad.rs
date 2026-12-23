@@ -72,7 +72,7 @@ use crate::lower::emit::EmitCx;
 use crate::lower::select::SelectCx;
 use crate::lower::strategy::Strategy;
 use crate::memory::leaf::{self, Path, Units, WordMem, WordOps};
-use crate::memory::provenance::Root;
+use crate::memory::provenance::{self, Root};
 use crate::pipeline::sym::Stage;
 use crate::spirv::builder::constructs::{ArmEnd, ArmFn};
 use crate::spirv::builder::FunctionBuilder;
@@ -246,37 +246,6 @@ impl Shapes<'_> {
         matches!(self.ty(*val), Some(Type::Int(32) | Type::Float)).then_some((*val, *ptr))
     }
 
-    /// The trailing bits of `i32` or `i64` value `v` known to be zero, at most 32.
-    fn zeros(&self, v: Value, depth: u32) -> u32 {
-        if let Some(x) = self.int(v) {
-            return (x as u32).trailing_zeros();
-        }
-        if depth == 0 || !self.word_or_wide(v) {
-            return 0;
-        }
-        let d = depth - 1;
-        match self.inst(v).map(|i| &i.kind) {
-            Some(InstKind::BinOp { op, a, b, .. }) => match op {
-                BinOp::Shl => match self.int(*b) {
-                    Some(k) if k < 32 => (self.zeros(*a, d) + k as u32).min(32),
-                    Some(_) => 32,
-                    None => 0,
-                },
-                BinOp::Mul => (self.zeros(*a, d) + self.zeros(*b, d)).min(32),
-                BinOp::And => self.zeros(*a, d).max(self.zeros(*b, d)),
-                BinOp::Add | BinOp::Sub | BinOp::Or | BinOp::Xor => {
-                    self.zeros(*a, d).min(self.zeros(*b, d))
-                }
-                _ => 0,
-            },
-            Some(InstKind::Cast {
-                op: CastOp::ZExt | CastOp::SExt | CastOp::Trunc,
-                v: x,
-            }) if self.word_or_wide(*x) => self.zeros(*x, d),
-            _ => 0,
-        }
-    }
-
     /// `i32` or `i64` value `v` modulo 2^32 ([`Linear`]).
     fn linear(&self, v: Value, depth: u32) -> Linear {
         if let Some(x) = self.int(v) {
@@ -315,8 +284,7 @@ impl Shapes<'_> {
 
     /// Whether constant `k` has no bit that `v` may have set.
     fn disjoint(&self, v: Value, k: u64, depth: u32) -> bool {
-        let z = self.zeros(v, depth);
-        z >= 64 || k >> z == 0
+        k >> provenance::low_zeros(self.e, v, depth, 32) == 0
     }
 
     /// Pointer `p` as its base pointer's byte offset: through GEPs whose every index is an `i32` or

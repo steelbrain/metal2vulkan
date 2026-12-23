@@ -6053,6 +6053,7 @@ method	metal2vulkan-air::ir::Block::is_empty	pub fn is_empty(&self) -> bool
 method	metal2vulkan-air::ir::Block::last	pub fn last(&self) -> Option<InstId>
 method	metal2vulkan-air::ir::Block::len	pub fn len(&self) -> usize
 method	metal2vulkan-air::ir::Body::block_insts	pub fn block_insts(&self, block: BlockId) -> impl Iterator<Item = (InstId, &Inst)> + '_
+method	metal2vulkan-air::ir::Body::block_of	pub fn block_of(&self, id: InstId) -> Option<BlockId>
 method	metal2vulkan-air::ir::Body::footprint	pub fn footprint(&self) -> usize
 method	metal2vulkan-air::ir::Body::push_inst	pub fn push_inst(&mut self, inst: Inst, m: &mut Meter) -> Result<InstId, Error>
 method	metal2vulkan-air::ir::Body::release	pub fn release(self, m: &mut Meter)

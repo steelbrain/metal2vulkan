@@ -102,12 +102,7 @@ struct Cx<'a> {
 impl Cx<'_> {
     /// A generic pointer refused for `how`, at instruction `at` of the entry.
     fn refuse(&self, how: GenericPointer, at: InstId) -> Error {
-        let block = self
-            .body
-            .blocks
-            .iter()
-            .find(|(_, b)| b.start <= at && at < b.end)
-            .map(|(b, _)| b.raw());
+        let block = self.body.block_of(at).map(|b| b.raw());
         Unsupported::not_implemented(Feature::GenericPointer(how))
             .at(Location::function(self.name.clone(), block, Some(at.raw())))
             .into()

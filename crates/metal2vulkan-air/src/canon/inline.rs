@@ -198,11 +198,7 @@ impl Sizes {
                         let bytes = funcs.get(f).and_then(|f| symbols.get(f.name));
                         DiagName::new(String::from_utf8_lossy(bytes.unwrap_or(b"?")))
                     };
-                    let block = body
-                        .blocks
-                        .iter()
-                        .find(|(_, b)| b.start <= at && at < b.end)
-                        .map(|(b, _)| b.raw());
+                    let block = body.block_of(at).map(|b| b.raw());
                     Unsupported::not_implemented(feature)
                         .naming(name(g))
                         .at(Location::function(name(f), block, Some(at.raw())))

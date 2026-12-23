@@ -23,7 +23,7 @@ use crate::device::DeviceProfile;
 use crate::error::{Error, Limit};
 use crate::lower::access::index::index_values;
 use crate::lower::select::Plan;
-use crate::memory::static_root::analyze_memory;
+use crate::memory::plan::analyze_memory;
 use crate::pipeline::interface::PushLoc;
 use crate::pipeline::sym::{ResourceKind, ResourceSlot, Stage};
 use crate::pipeline::testing::{

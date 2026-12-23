@@ -239,14 +239,6 @@ impl Between {
     }
 }
 
-/// The block holding instruction `id`.
-fn block_of(body: &Body, id: InstId) -> Option<BlockId> {
-    body.blocks
-        .iter()
-        .find(|(_, k)| k.start.raw() <= id.raw() && id.raw() < k.end.raw())
-        .map(|(b, _)| b)
-}
-
 /// Where Metal places the non-quad simdgroup operation `op` (in block `home`) relative to the
 /// first discard after it (the module docs).
 ///
@@ -335,7 +327,7 @@ pub fn placement(f: &Facts, body: &Body, op: InstId, home: BlockId) -> Placement
         let mut defined = true;
         inst.kind.for_each_value(|v| {
             if let Value::Inst(d) = v {
-                defined &= block_of(body, d).is_some_and(|b| f.dom.dominates(b, next));
+                defined &= body.block_of(d).is_some_and(|b| f.dom.dominates(b, next));
             }
         });
         if !f.dom.dominates(home, next)

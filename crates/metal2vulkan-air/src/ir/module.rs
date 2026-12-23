@@ -327,6 +327,14 @@ impl Body {
             .filter_map(|id| Some((id, self.insts.get(id)?)))
     }
 
+    /// The block holding instruction `id`.
+    pub fn block_of(&self, id: InstId) -> Option<BlockId> {
+        self.blocks
+            .iter()
+            .find(|(_, k)| k.start <= id && id < k.end)
+            .map(|(b, _)| b)
+    }
+
     /// The terminator of `block`.
     pub fn terminator(&self, block: BlockId) -> Option<&Inst> {
         self.insts.get(self.blocks.get(block)?.last()?)

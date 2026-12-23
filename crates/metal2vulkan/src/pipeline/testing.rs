@@ -407,7 +407,7 @@ fn typed_module_of(
     let m = &mut meter();
     let spec =
         specialized_bitcode_entry(bitcode, EntryRef::Name(entry), (consts, linked, inputs), m)?;
-    let memory = crate::memory::static_root::analyze_memory(&spec, p, m)?;
+    let memory = crate::memory::plan::analyze_memory(&spec, p, m)?;
     let widest = crate::lower::simd::WidestPin::Weighed;
     let uniform = crate::lower::stage_io::uniform_varyings(&spec, inputs, m)?;
     let plan = crate::lower::select::select(&spec, &memory, p, (inputs, &uniform, widest), m)?;

@@ -62,7 +62,7 @@ use crate::lower::{
     access, arith, dispatch, fragment, mesh, raytracing, sampler, simd, stage_io, sync,
     tessellation, texture,
 };
-use crate::memory::static_root::{self, MemoryPlan};
+use crate::memory::plan::{stage_of, MemoryPlan};
 use crate::pipeline::artifact::PrecisionNote;
 use crate::pipeline::facts::RuntimeFact;
 use crate::pipeline::interface::{AccessSet, BufferForm, PushLoc, PushPlacement, Window};
@@ -1054,7 +1054,7 @@ fn function_storage(
     if mp.priv_arena.static_size > crate::budget::PRIVATE_ARENA_BYTES {
         return Ok(None);
     }
-    let available = function_storage::ceiling(storage, static_root::stage_of(e));
+    let available = function_storage::ceiling(storage, stage_of(e));
     if required > available {
         let feature = match e.call_stack {
             Some(_) => Feature::Recursion,
@@ -1088,7 +1088,7 @@ pub fn select(
         .as_ref()
         .ok_or_else(|| invariant("the entry function has no body"))?;
     let storage_note = function_storage(e, mp, p)?;
-    let stage = static_root::stage_of(e);
+    let stage = stage_of(e);
     let observed = observed_results(body, m)?;
     let observed_bytes = observed.len();
     let root_sets = match access::root_sets::plan(e, mp, m) {

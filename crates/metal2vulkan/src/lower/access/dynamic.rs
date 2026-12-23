@@ -497,7 +497,7 @@ fn param_slot(entry: &crate::air::Entry, b: &ParamBinding) -> Option<SlotRef> {
     match &b.role {
         ParamRole::Buffer(arg) | ParamRole::ArgumentBuffer(arg) => match arg.location.index {
             AbiInt::Const(index) => Some(SlotRef {
-                stage: crate::memory::static_root::stage_of(entry),
+                stage: crate::memory::plan::stage_of(entry),
                 class: SlotClass::Buffer,
                 index,
             }),

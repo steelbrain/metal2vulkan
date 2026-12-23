@@ -1309,17 +1309,17 @@ pub enum InterpolantAt {
     /// `2^32 - 1` read sample `index mod n`), where Vulkan leaves the position of a sample the
     /// pipeline lacks undefined.
     Sample(ValueId),
-    /// `interpolate_at_offset(offset)`: `InterpolateAtOffset` at `offset - origin`, Metal's offset
-    /// from the pixel's upper-left corner moved to the device's origin, clamped to `[min, max]`,
-    /// the device's `[minInterpolationOffset, maxInterpolationOffset]` (each the `f32`'s bits; a
-    /// NaN to `min`), as Vulkan requires (`PrecisionNote::DeviceInterpolationOffset`).
-    Offset {
-        offset: ValueId,
-        origin: u32,
-        min: u32,
-        max: u32,
-    },
+    /// `interpolate_at_offset(offset)`: `InterpolateAtOffset` at `offset`, Metal's offset from the
+    /// pixel's upper-left corner, moved to the device's origin ([`CENTER_ORIGIN`]) and clamped to
+    /// `[min, max]`, the device's `[minInterpolationOffset, maxInterpolationOffset]` (each the
+    /// `f32`'s bits; a NaN to `min`), as Vulkan requires
+    /// (`PrecisionNote::DeviceInterpolationOffset`).
+    Offset { offset: ValueId, min: u32, max: u32 },
 }
+
+/// Metal's offset origin in the coordinates of `InterpolateAtOffset` on a device that reads from
+/// the pixel center: `(0.5, 0.5)` from the corner.
+const CENTER_ORIGIN: f32 = 0.5;
 
 /// One interpolation function's read of the interpolant parameter `param`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1396,14 +1396,9 @@ pub fn interpolate(
             let p = pointer(cx, fb, &link)?;
             fb.glsl(GlslOp::InterpolateAtSample, &[p, s])?
         }
-        InterpolantAt::Offset {
-            offset,
-            origin,
-            min,
-            max,
-        } => {
+        InterpolantAt::Offset { offset, min, max } => {
             let o = cx.operand(fb, offset)?;
-            let origin = ops::splat(fb, f32x2, u64::from(origin))?;
+            let origin = ops::splat(fb, f32x2, u64::from(CENTER_ORIGIN.to_bits()))?;
             let moved = fb.binary(BinOp::FSub, o, origin)?;
             let min = ops::splat(fb, f32x2, u64::from(min))?;
             let max = ops::splat(fb, f32x2, u64::from(max))?;

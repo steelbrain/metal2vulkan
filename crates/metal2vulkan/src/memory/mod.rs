@@ -7,17 +7,14 @@
 pub mod abi_index;
 pub mod alloca;
 pub mod arena;
-pub mod atomic;
 pub mod blob;
 pub mod contain;
-pub mod copy;
 pub mod fragment;
 pub mod handles;
 pub mod leaf;
 pub mod plan;
 pub mod provenance;
 pub mod roots;
-pub mod static_root;
 pub(crate) mod union_find;
 pub mod views;
 pub mod window;

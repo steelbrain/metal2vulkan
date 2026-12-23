@@ -24,7 +24,7 @@ use crate::lower::arith::narrow::{
 use crate::lower::emit::emit_module;
 use crate::lower::select::{select, LowerInputs};
 use crate::lower::simd::WidestPin;
-use crate::memory::static_root::analyze_memory;
+use crate::memory::plan::analyze_memory;
 use crate::pipeline::sym::{ResourceKind, ResourceSlot, Stage};
 use crate::pipeline::testing::{
     compile, compile_kept, device_nan_bits, link_and_validate, llvm_assemble, meter, profile,

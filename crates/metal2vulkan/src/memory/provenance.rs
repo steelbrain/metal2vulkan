@@ -293,11 +293,12 @@ pub const ALIGN_LOG_CAP: u8 = 4;
 /// The base-2 logarithm of the greatest power of two, up to [`ALIGN_LOG_CAP`], that divides `x`
 /// (the cap for 0, which every power divides).
 pub fn twos(x: i128) -> u8 {
-    if x == 0 {
-        ALIGN_LOG_CAP
-    } else {
-        (x.trailing_zeros() as u8).min(ALIGN_LOG_CAP)
-    }
+    low_zeros_of(x, ALIGN_LOG_CAP)
+}
+
+/// The low zero bits of `x`, at most `cap` (`cap` for 0).
+fn low_zeros_of(x: i128, cap: u8) -> u8 {
+    x.trailing_zeros().min(u32::from(cap)) as u8
 }
 
 /// The analysis fact of one pointer value.
@@ -309,7 +310,7 @@ pub struct PtrFact {
     /// The base-2 logarithm of a power of two (at most [`ALIGN_LOG_CAP`]) that divides every
     /// offset the value may take from its root: the least over the values a `phi` or `select`
     /// merges, and over a GEP's base and terms, a dynamic index's stride times the factor of two
-    /// its index is known to carry ([`known_twos`]). It is never widened: it only falls, and has
+    /// its index is known to carry ([`low_zeros`]). It is never widened: it only falls, and has
     /// five values.
     pub align: u8,
 }
@@ -927,7 +928,7 @@ fn array_geps(
 /// The base-2 logarithm of the alignment (at most [`ALIGN_LOG_CAP`]) that the displacement of
 /// `getelementptr src_ty, _, idx..` is known to have: the least over its terms, a constant index's
 /// displacement and a dynamic index's stride times the factor of two its index carries
-/// ([`known_twos`]). The walk is [`gep_displacement`]'s, which refuses what it cannot size first; a
+/// ([`low_zeros`]). The walk is [`gep_displacement`]'s, which refuses what it cannot size first; a
 /// term it cannot read here counts as unaligned.
 fn gep_twos(e: &Entry, layouts: &TypeLayouts, src_ty: TypeId, idx: &[Value]) -> u8 {
     let mut least = ALIGN_LOG_CAP;
@@ -944,7 +945,7 @@ fn gep_twos(e: &Entry, layouts: &TypeLayouts, src_ty: TypeId, idx: &[Value]) -> 
                 match konst {
                     Some(k) => twos(i128::from(k) * i128::from(scale)),
                     None => twos(i128::from(scale))
-                        .saturating_add(known_twos(e, index, KNOWN_TWOS_DEPTH))
+                        .saturating_add(low_zeros(e, index, KNOWN_TWOS_DEPTH, ALIGN_LOG_CAP))
                         .min(ALIGN_LOG_CAP),
                 }
             }
@@ -954,19 +955,18 @@ fn gep_twos(e: &Entry, layouts: &TypeLayouts, src_ty: TypeId, idx: &[Value]) -> 
     least
 }
 
-/// How deep [`known_twos`] reads an index's definition.
-const KNOWN_TWOS_DEPTH: u8 = 4;
+/// How deep [`low_zeros`] reads an index's definition.
+const KNOWN_TWOS_DEPTH: u32 = 4;
 
-/// The base-2 logarithm of a power of two (at most [`ALIGN_LOG_CAP`]) that divides integer `v` in
-/// every execution, read from its definition up to `depth` instructions deep: a constant's own; a
-/// shift left by a constant adds the shift and a product adds its factors'; an `and` keeps the
-/// larger of its operands', a sum, difference, `or`, `xor` or `select` the smaller; an extension or
-/// truncation keeps its operand's (the cap is below every integer width but `i1`, whose values
-/// 0 and 1 a truncation to it would not keep, so that one is 0). Anything else is 0.
-fn known_twos(e: &Entry, v: Value, depth: u8) -> u8 {
+/// How many of integer `v`'s low bits, at most `cap`, are zero in every execution, read from its
+/// definition up to `depth` instructions deep: a constant's own; a shift left by a constant adds
+/// the shift and a product adds its factors'; an `and` keeps the larger of its operands', a sum,
+/// difference, `or`, `xor` or `select` the smaller; an extension or truncation keeps its operand's
+/// (more zero bits than its type has are the value 0). Anything else is 0.
+pub(crate) fn low_zeros(e: &Entry, v: Value, depth: u32, cap: u8) -> u8 {
     use crate::air::ir::BinOp as IntOp;
     if let Some(k) = e.module.signed_int(v) {
-        return twos(i128::from(k));
+        return low_zeros_of(i128::from(k), cap);
     }
     let Value::Inst(id) = v else { return 0 };
     if depth == 0 {
@@ -976,45 +976,23 @@ fn known_twos(e: &Entry, v: Value, depth: u8) -> u8 {
     let Some(inst) = body.and_then(|b| b.insts.get(id)) else {
         return 0;
     };
-    let d = depth - 1;
-    let of = |x: Value| known_twos(e, x, d);
+    let of = |x: Value| low_zeros(e, x, depth - 1, cap);
     match &inst.kind {
-        InstKind::BinOp {
-            op: IntOp::Shl,
-            a,
-            b,
-            ..
-        } => match e.module.signed_int(*b).and_then(|s| u8::try_from(s).ok()) {
-            Some(s) => of(*a).saturating_add(s).min(ALIGN_LOG_CAP),
-            None => 0,
+        InstKind::BinOp { op, a, b, .. } => match op {
+            IntOp::Shl => match e.module.int(*b) {
+                Some(s) => (u64::from(of(*a)).saturating_add(s)).min(u64::from(cap)) as u8,
+                None => 0,
+            },
+            IntOp::Mul => of(*a).saturating_add(of(*b)).min(cap),
+            IntOp::And => of(*a).max(of(*b)),
+            IntOp::Add | IntOp::Sub | IntOp::Or | IntOp::Xor => of(*a).min(of(*b)),
+            _ => 0,
         },
-        InstKind::BinOp {
-            op: IntOp::Mul,
-            a,
-            b,
-            ..
-        } => of(*a).saturating_add(of(*b)).min(ALIGN_LOG_CAP),
-        InstKind::BinOp {
-            op: IntOp::And,
-            a,
-            b,
-            ..
-        } => of(*a).max(of(*b)),
-        InstKind::BinOp {
-            op: IntOp::Add | IntOp::Sub | IntOp::Or | IntOp::Xor,
-            a,
-            b,
-            ..
-        } => of(*a).min(of(*b)),
         InstKind::Select { t, f, .. } => of(*t).min(of(*f)),
         InstKind::Cast {
-            op: CastOp::ZExt | CastOp::SExt,
+            op: CastOp::ZExt | CastOp::SExt | CastOp::Trunc,
             v,
         } => of(*v),
-        InstKind::Cast {
-            op: CastOp::Trunc,
-            v,
-        } if !matches!(e.module.types().get(inst.ty), Some(Type::Int(1))) => of(*v),
         _ => 0,
     }
 }
@@ -2353,7 +2331,7 @@ pub fn analyze(e: &Entry, layouts: &TypeLayouts, m: &mut Meter) -> Result<Proven
                 if cx.space_of(inst.ty).is_some() {
                     let x =
                         resolve_extract(e, body, *agg, indices, &mut chains, m).map_err(|err| {
-                            match block_of(body, id) {
+                            match body.block_of(id) {
                                 Some(b) => located(err, e, b, id),
                                 None => err,
                             }
@@ -2399,7 +2377,7 @@ pub fn analyze(e: &Entry, layouts: &TypeLayouts, m: &mut Meter) -> Result<Proven
         } => f(*v),
         _ => {}
     };
-    let at = |err: Error, id: InstId| match block_of(body, id) {
+    let at = |err: Error, id: InstId| match body.block_of(id) {
         Some(b) => located(err, e, b, id),
         None => err,
     };
@@ -2694,12 +2672,10 @@ fn classify(
                 _ => None,
             });
         let err: Error = Unsupported::not_representable(Feature::HandleAsPointer).into();
-        return Err(
-            match at.and_then(|id| block_of(body, id).map(|b| (b, id))) {
-                Some((b, id)) => located(err, e, b, id),
-                None => err,
-            },
-        );
+        return Err(match at.and_then(|id| body.block_of(id).map(|b| (b, id))) {
+            Some((b, id)) => located(err, e, b, id),
+            None => err,
+        });
     }
     let mut resolved: Vec<Class> = Vec::new();
     m.reserve(&mut resolved, n)?;
@@ -2866,13 +2842,6 @@ fn fixpoint(
     m.release(work_bytes);
     m.release(n.saturating_mul(std::mem::size_of::<bool>()));
     Ok(())
-}
-
-fn block_of(body: &crate::air::ir::Body, id: InstId) -> Option<BlockId> {
-    body.blocks
-        .iter()
-        .find(|(_, blk)| blk.start <= id && id < blk.end)
-        .map(|(b, _)| b)
 }
 
 /// Attach the instruction's location to an unlocated refusal.

@@ -47,7 +47,7 @@ use super::provenance::{
     ALIGN_LOG_CAP,
 };
 use super::window;
-use crate::air::abi::{AbiInt, ImageblockArg, ImageblockKind, ParamRole};
+use crate::air::abi::{self, AbiInt, ImageblockArg, ImageblockKind, ParamRole};
 use crate::air::ir::{
     AddrSpace, Const, ConstId, Global, GlobalId, InstId, InstKind, Type, TypeId, TypeLayouts,
     Value, ValueId, ValueIndex,
@@ -57,7 +57,7 @@ use crate::budget::{tree_bytes, vec_bytes, Meter};
 use crate::device::DeviceProfile;
 use crate::error::{invariant, AccessCause, Error, Feature, ImageblockCause, Limit, Unsupported};
 use crate::pipeline::interface::{AccessSet, Window};
-use crate::pipeline::sym::{SlotClass, SlotRef};
+use crate::pipeline::sym::{SlotClass, SlotRef, Stage};
 
 /// One buffer slot the entry reaches.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -697,6 +697,17 @@ fn round_up(value: u64, align: u64) -> Option<u64> {
     value.checked_next_multiple_of(align)
 }
 
+/// The pipeline stage of an AIR entry point.
+pub fn stage_of(e: &Entry) -> Stage {
+    match e.ep.stage {
+        abi::Stage::Kernel { .. } => Stage::Kernel,
+        abi::Stage::Vertex { .. } => Stage::Vertex,
+        abi::Stage::Fragment { .. } => Stage::Fragment,
+        abi::Stage::Object { .. } => Stage::Object,
+        abi::Stage::Mesh { .. } => Stage::Mesh,
+    }
+}
+
 /// Analyze the memory of `e` for profile `p`.
 ///
 /// Every table the analysis builds is charged to the ledger before it is reserved. The working
@@ -876,7 +887,7 @@ impl Planner<'_> {
         let start = *room;
         let (arena, typed, values) = self.allocas(room, false, m)?;
         let bytes = self.private_bytes(&arena, &typed, const_bytes, m)?;
-        let kernel = super::static_root::stage_of(self.e) == crate::pipeline::sym::Stage::Kernel;
+        let kernel = stage_of(self.e) == Stage::Kernel;
         let floor = crate::device::function_storage::FLOOR;
         if !kernel || self.e.call_stack.is_some() || bytes <= floor {
             return Ok((arena, typed, values, bytes));
@@ -1022,7 +1033,7 @@ impl Planner<'_> {
     }
 
     fn slots(&self, dynamic: bool, m: &mut Meter) -> Result<Vec<SlotPlan>, Error> {
-        let stage = super::static_root::stage_of(self.e);
+        let stage = stage_of(self.e);
         let mut slots = Vec::new();
         for b in &self.e.ep.params {
             let (arg, argument_buffer) = match &b.role {
