@@ -2797,8 +2797,9 @@ category, and says what makes an operation carry the note and what may differ. E
   extrapolated, a NaN or infinite offset NaN). The device reads at the offset moved to its origin,
   the pixel center, and clamped to its `[minInterpolationOffset,
   maxInterpolationOffset]`, which Vulkan requires, a NaN to the minimum, and rounds it to its
-  `subPixelInterpolationOffsetBits` (at least sixteenths): within the range the read lies within
-  half a step of Metal's, past it at the range's nearer end.
+  `subPixelInterpolationOffsetBits` (at least sixteenths): on a device that reads the offset from
+  the pixel's center, as GLSL.std.450 states, the read lies within half a step of Metal's within the
+  range, and past it at the range's nearer end.
 - `metal2vulkan-degrade-extrapolated-interpolation` (precision).
   `PrecisionNote::ExtrapolatedInterpolation`: A fragment function reads a perspective input at a
   sample or an offset (`interpolate_at_sample`, `interpolate_at_offset`, or a sample-qualified
