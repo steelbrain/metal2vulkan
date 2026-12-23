@@ -9,7 +9,7 @@
 //! encoding of a command's draw and the CPU's of its buffers are both there. Each field is
 //! written as a kernel's encoding writes it (the translator's `lower/access/icb.rs`).
 
-use std::collections::BTreeMap;
+use std::collections::btree_map::{BTreeMap, Entry};
 use std::ops::Range;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, Weak};
@@ -52,13 +52,23 @@ struct Pending {
     records: BTreeMap<u32, Record>,
 }
 
-/// A device's buffers whose commands the CPU set since the last commit, each by its records'
-/// device address.
+/// The buffers whose commands the CPU set since the last commit, each by its records' device
+/// address.
+#[derive(Default)]
+struct Buffers {
+    pending: BTreeMap<u64, Pending>,
+    /// The address of the one a commit took and records, until it is recorded or another buffer is
+    /// made at the address: what was set of it goes back to `pending` where the recording fails.
+    recording: Option<u64>,
+}
+
+/// A device's buffers whose commands the CPU set since the last commit.
 #[derive(Default)]
 pub(crate) struct Encoded {
-    /// Whether `buffers` holds one, which a commit looks at without the lock.
+    /// Whether `buffers` holds one, or a commit records one, which a commit looks at without the
+    /// lock.
     any: AtomicBool,
-    buffers: Mutex<BTreeMap<u64, Pending>>,
+    buffers: Mutex<Buffers>,
     /// Held by the commit that writes the commands into their records, from its first buffer to its
     /// last: another that finds `any` waits for it, so that what was set before a commit lies in an
     /// upload ahead of it, whichever commit takes it. The encoding calls take `buffers` alone.
@@ -92,7 +102,7 @@ impl Encoded {
     fn write(&self, buffer: &IndirectCommandBuffer, range: Range<u32>, fields: &[(u32, &[u8])]) {
         let layout = buffer.layout();
         let mut buffers = lock(&self.buffers);
-        let pending = buffers
+        let pending = (buffers.pending)
             .entry(buffer.gpu_resource_id())
             .or_insert_with(|| Pending {
                 block: Arc::downgrade(buffer.block()),
@@ -117,7 +127,9 @@ impl Encoded {
     /// Forgets what was set of a buffer whose records lay at `address`, where another is made.
     pub(crate) fn forget(&self, address: u64) {
         if self.any.load(Ordering::Acquire) {
-            lock(&self.buffers).remove(&address);
+            let mut buffers = lock(&self.buffers);
+            buffers.pending.remove(&address);
+            buffers.recording.take_if(|recording| *recording == address);
         }
     }
 
@@ -125,8 +137,8 @@ impl Encoded {
     /// commit that calls it, ordered after the upload's earlier writes of them. Where another commit
     /// is writing some, the call returns once those are in an upload too.
     ///
-    /// Err: as [`Work::write`](crate::submit::Work::write): what was set of the buffer it was
-    /// recording is lost.
+    /// Err: as [`Work::write`](crate::submit::Work::write): nothing of the buffer it was recording
+    /// is written, and what was set of it waits for the next commit, under what was set since.
     pub(crate) fn upload(&self, core: &Core) -> Result<(), Error> {
         // Past a loss the command buffer ends as it is committed, and nothing executes.
         if !self.any.load(Ordering::Acquire) || core.work.lock().lost() {
@@ -139,22 +151,57 @@ impl Encoded {
         let _writing = lock(&self.writing);
         loop {
             // Off the lock while it records, which may wait for the GPU.
-            let pending = {
+            let (address, pending) = {
                 let mut buffers = lock(&self.buffers);
-                let Some((_, pending)) = buffers.pop_first() else {
+                let first = buffers.pending.pop_first();
+                buffers.recording = first.as_ref().map(|&(address, _)| address);
+                let Some(first) = first else {
                     self.any.store(false, Ordering::Release);
                     return Ok(());
                 };
-                pending
+                first
             };
             #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
             at(&self.taken);
-            pending.record(core)?;
+            if let Err(error) = pending.record(core) {
+                let mut buffers = lock(&self.buffers);
+                if buffers.recording.take().is_some() {
+                    match buffers.pending.entry(address) {
+                        Entry::Vacant(entry) => {
+                            entry.insert(pending);
+                        }
+                        Entry::Occupied(mut entry) => entry.get_mut().over(pending),
+                    }
+                }
+                return Err(error);
+            }
         }
     }
 }
 
 impl Pending {
+    /// Takes the words `earlier`, set of the same buffer before these, holds and these do not.
+    fn over(&mut self, earlier: Pending) {
+        for (command, earlier) in earlier.records {
+            match self.records.entry(command) {
+                Entry::Vacant(entry) => {
+                    entry.insert(earlier);
+                }
+                Entry::Occupied(mut entry) => {
+                    let record = entry.get_mut();
+                    let words = (record.bytes.as_chunks_mut::<4>().0.iter_mut())
+                        .zip(earlier.bytes.as_chunks::<4>().0)
+                        .zip(record.set.iter_mut().zip(earlier.set));
+                    for ((word, held), (set, earlier)) in words {
+                        if earlier && !*set {
+                            (*word, *set) = (*held, true);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     /// The runs of bytes set, in order: each its first byte's offset in the block and its bytes.
     fn runs(&self) -> Vec<(u64, Vec<u8>)> {
         let mut runs: Vec<(u64, Vec<u8>)> = Vec::new();

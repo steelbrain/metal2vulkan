@@ -9336,6 +9336,8 @@ of its command buffer reads: a render pass's end orders its writes before every 
   Private, so the bytes wait on the device, at most one record a command, and the next commit of
   any command buffer writes them into the records in its upload, ahead of every command buffer
   committed after the call: one `vkCmdUpdateBuffer` for each run of bytes set, at most 64 KiB each.
+  A commit that fails as it makes that upload leaves the bytes waiting, for that command buffer's
+  commit again or any other's.
   A command named by an execution encoded before the call and committed after it draws what the
   call set, as with Metal's writes. A buffer nothing keeps by then takes none.
 - Commands of a buffer made with `inheritBuffers` draw with the buffers the encoder has bound at the
