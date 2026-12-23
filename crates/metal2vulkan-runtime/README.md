@@ -4001,13 +4001,17 @@ same colour with the larger mantissas.
   `texture_buffer_made_after_use_heap.m` in the conformance crate, an Apple M3 Max).
 - A draw or dispatch that may come to need the words twin only for a heap its encoder declared is
   recorded twice, one of the two running nothing: a second pipeline bind and two indirect commands
-  in place of one direct one. GPU time against the plain pipeline alone, over four processes a side
-  (harness rows `texel_buffer_heap_r8_512`, 512 dispatches of 256 threads that each read 16 texels,
-  and `texel_buffer_heap_r8_read`, one dispatch of 2^20 threads): on an RTX 2080 the small
-  dispatches took 5.4% more (1,216.4 us, 1,215.8 to 1,217.6, against 1,153.7 us, 1,146.4 to
-  1,154.4), 122 ns each, and the large one the same (79.8 us both, 79.4 to 80.4); on a Radeon 780M
-  3.7% more (835.5 us, 834.6 to 836.7, against 805.7 us, 805.0 to 807.5), 58 ns each, and 0.1% less
-  (240.2 us, 239.9 to 240.6, against 240.5 us, 240.3 to 241.2). No other card was measured.
+  in place of one direct one. The encoding thread retires more instructions for it (llvmpipe, an
+  optimised build): 2,027 a dispatch against 1,542 for one recorded with one pipeline, and 1,852 a
+  draw against 1,100, so 485 and 752 more a call, where the twin recorded alone took 104 us more GPU
+  time for the one large dispatch below on an RTX 2080. GPU time against the plain pipeline alone,
+  over four processes a side (harness rows `texel_buffer_heap_r8_512`, 512 dispatches of 256 threads
+  that each read 16 texels, and `texel_buffer_heap_r8_read`, one dispatch of 2^20 threads): on an
+  RTX 2080 the small dispatches took 5.4% more (1,216.4 us, 1,215.8 to 1,217.6, against 1,153.7 us,
+  1,146.4 to 1,154.4), 122 ns each, and the large one the same (79.8 us both, 79.4 to 80.4); on a
+  Radeon 780M 3.7% more (835.5 us, 834.6 to 836.7, against 805.7 us, 805.0 to 807.5), 58 ns each,
+  and 0.1% less (240.2 us, 239.9 to 240.6, against 240.5 us, 240.3 to 241.2). No other card was
+  measured.
 - One whose counts lie in a buffer (an indirect draw or dispatch), a mesh draw, a draw that writes
   its stencil by bits and an execution of an indirect command buffer has no count for its submission
   to take away, so in an encoder that declared a heap it runs the words twin alone, each access
