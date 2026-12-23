@@ -27,8 +27,8 @@
 //!   `signaledValue` or a wait for it. The flush first keeps the host's own writes to those ranges, which Vulkan leaves
 //!   undefined when a range written by the host is invalidated without a flush.
 //! - **The runtime's own host accesses** of the Shared type: the bytes `replace_region` writes into
-//!   a staging span are flushed before the copy is recorded; those a copy into a span wrote are
-//!   invalidated before `get_bytes` reads them; and the zero source is flushed once, at its make.
+//!   a staging span are flushed before the copy is recorded, and those a copy into a span wrote are
+//!   invalidated before `get_bytes` reads them.
 //!
 //! What a command buffer may write ([`Writes`]): each Shared buffer a command writes, or a texture
 //! over one or placed in a Shared heap's block, as the command names it (a blit's destination, a
@@ -320,7 +320,7 @@ impl Coherence {
             return;
         }
         // SAFETY: each range is of an allocation the runtime maps whole and keeps while the range
-        // is named (a block a command buffer or upload keeps, a staging region, the zero source),
+        // is named (a block a command buffer or upload keeps, a staging region),
         // its ends at atoms or the allocation's end.
         let (failed, nanos) = with_mapped(ranges, |mapped| unsafe {
             let called = host_time();
@@ -393,8 +393,8 @@ pub(crate) enum Point {
     /// Before the host sees a shared event's value a GPU signal raised, over what every command
     /// buffer in flight may write (`shared_event_flushed_bytes`).
     EventSeen,
-    /// The runtime's own host accesses: `replace_region`'s staging span, `get_bytes`'s staging
-    /// span and the zero source (`shared_staging_flushed_bytes`).
+    /// The runtime's own host accesses: `replace_region`'s staging span and `get_bytes`'s staging
+    /// span (`shared_staging_flushed_bytes`).
     Staging,
 }
 

@@ -33,9 +33,6 @@ pub(crate) fn record_calls() -> u64 {
 /// The source's length: [`ZEROS`] bytes of zeros, then [`RUN`] bytes of each of the 256 byte
 /// values in order.
 const SOURCE: u64 = ZEROS + 256 * RUN;
-// The source's flush names its whole mapping, whose end is then a multiple of every
-// `nonCoherentAtomSize`, which Vulkan holds at most 256.
-const _: () = assert!(SOURCE.is_multiple_of(256));
 
 /// The offset in the source of [`RUN`] bytes that each read `value`: inside the zeros for 0.
 fn run_of(value: u8) -> u64 {
@@ -231,18 +228,20 @@ pub(crate) fn made(core: &Core) -> vk::Buffer {
 /// call's own thread where that thread made none. One made while another call's was kept first is
 /// destroyed.
 ///
+/// Its memory is the parameter ring's type: device-local, so a copy of it crosses no host link on a
+/// discrete GPU, and host-visible and host-coherent, so the host writes it in place with no flush.
+///
 /// Err: what [`Filler::new`] returns.
 pub(crate) fn make(core: &Core) -> Result<(), Error> {
     if core.filler.get().is_some() {
         return Ok(());
     }
-    // SAFETY: the device is live; the Shared type is host-visible, and the floor chose it for
-    // buffers of every usage.
+    // SAFETY: the device is live; the ring's type is host-visible and host-coherent, and the
+    // floor chose it for buffers of every usage.
     let filler = unsafe {
         Filler::new(
             &core.device,
-            core.memory_types.shared,
-            core.coherence.is_some(),
+            core.memory_types.ring,
             &core.counters,
             core.max_allocations,
         )
@@ -269,23 +268,21 @@ pub(crate) struct Filler {
 
 impl Filler {
     /// Makes the zero source, whose allocation counts against `max_allocations`, the device's
-    /// `maxMemoryAllocationCount` ([`memory::allocate`]); `flush` where `host_type` is not
-    /// host-coherent, so its zeros are flushed (`crate::coherence`).
+    /// `maxMemoryAllocationCount` ([`memory::allocate`]).
     ///
     /// # Safety
     ///
-    /// `device` is live; `host_type` is a host-visible memory type that buffers of every usage
-    /// can use.
+    /// `device` is live; `host_type` is a host-visible, host-coherent memory type that buffers of
+    /// every usage can use.
     pub(crate) unsafe fn new(
         device: &ash::Device,
         host_type: u32,
-        flush: bool,
         counters: &Counters,
         max_allocations: u32,
     ) -> Result<Filler, Error> {
         let mut filler = Filler::default();
         // SAFETY: the caller's contract.
-        match unsafe { filler.make(device, host_type, flush, counters, max_allocations) } {
+        match unsafe { filler.make(device, host_type, counters, max_allocations) } {
             Ok(()) => Ok(filler),
             Err(error) => {
                 // SAFETY: nothing made is in use.
@@ -329,7 +326,6 @@ impl Filler {
         &mut self,
         device: &ash::Device,
         host_type: u32,
-        flush: bool,
         counters: &Counters,
         max_allocations: u32,
     ) -> Result<(), Error> {
@@ -365,25 +361,11 @@ impl Filler {
             let pointer = device
                 .map_memory(self.zeros_memory, 0, SOURCE, vk::MemoryMapFlags::empty())
                 .map_err(Error::vulkan("vkMapMemory"))?;
-            // A new allocation's contents are undefined. Where the Shared type is not
-            // host-coherent, the bytes are flushed before the memory is unmapped
-            // (`crate::coherence`): the mapping's end, a multiple of 256 bytes, is a multiple of
-            // every atom, so the whole of it is named.
+            // A new allocation's contents are undefined.
             let bytes = pointer.cast::<u8>();
             bytes.write_bytes(0, ZEROS as usize);
             for value in 1..=u8::MAX {
                 (bytes.add(run_of(value) as usize)).write_bytes(value, RUN as usize);
-            }
-            if flush {
-                let zeros = [vk::MappedMemoryRange::default()
-                    .memory(self.zeros_memory)
-                    .offset(0)
-                    .size(vk::WHOLE_SIZE)];
-                let called = crate::times::host_time();
-                let flushed = device.flush_mapped_memory_ranges(&zeros);
-                let nanos = crate::times::host_time().saturating_sub(called);
-                let call = crate::coherence::Call::Flush(crate::coherence::Point::Staging);
-                counters.coherence(call, SOURCE, nanos, flushed.is_err());
             }
             device.unmap_memory(self.zeros_memory);
         }

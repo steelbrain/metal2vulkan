@@ -3518,8 +3518,8 @@ pub struct Metrics {
     pub submit_infos: u64,
     /// `vkFlushMappedMemoryRanges` calls over Shared memory: one before each submission whose
     /// command buffers or copy-ins reach Shared memory, one before each invalidate
-    /// ([`shared_invalidates`](Self::shared_invalidates)), one after each `replace_region` through
-    /// a staging span, and one at the zero source's make. Only a device whose Shared type is not host-coherent makes them; on
+    /// ([`shared_invalidates`](Self::shared_invalidates)), and one after each `replace_region`
+    /// through a staging span. Only a device whose Shared type is not host-coherent makes them; on
     /// one whose type is, this and the ten after it stay 0 (the runtime README, "Shared memory's
     /// coherence").
     pub shared_flushes: u64,
@@ -3566,9 +3566,8 @@ pub struct Metrics {
     pub shared_event_flushed_bytes: u64,
     /// No Metal counterpart, the runtime's own measure: of
     /// [`shared_flushed_bytes`](Self::shared_flushed_bytes), those the runtime's own host
-    /// accesses named: the staging span `Texture::replace_region` writes, the staging span
-    /// `Texture::get_bytes` reads (flushed, then invalidated) and the zero source of fills, at its
-    /// make.
+    /// accesses named: the staging span `Texture::replace_region` writes and the staging span
+    /// `Texture::get_bytes` reads (flushed, then invalidated).
     pub shared_staging_flushed_bytes: u64,
     /// No Metal counterpart, the runtime's own measure: the nanoseconds of
     /// [`host_time`](crate::host_time) the `vkFlushMappedMemoryRanges` calls over Shared memory

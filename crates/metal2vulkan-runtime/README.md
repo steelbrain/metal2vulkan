@@ -425,7 +425,8 @@ in its memory.
 - The runtime's fixed-size internals but the staging regions are made by the block-maker thread,
   never on a caller's thread and never inside `Device::new`: its first work once `Device::new`
   starts it is the zero source (64 KiB of zeros, then 8 bytes of each other byte value, which a fill
-  off whole words copies) and the parameter ring's first block (2 MiB). The staging regions (16 MiB
+  off whole words copies; in the ring's memory type, so a copy of it crosses no host link on a
+  discrete GPU) and the parameter ring's first block (2 MiB). The staging regions (16 MiB
   each) are made by the copies that need them, on their threads (below). The ring's next block is
   made one ahead: when a take leaves fewer free chunks than a block holds (32 of 64 KiB), the
   block-maker thread makes the next, so the ring holds at most one block more than the most chunks
@@ -994,7 +995,7 @@ at these points:
   it and it is invalidated without a flush.
 - Around its own host accesses: the bytes `Texture::replace_region` stages are flushed before
   their copy; the bytes a copy stages for `Texture::get_bytes` are flushed and
-  invalidated before it reads them; the zero source of fills is flushed once, when it is made.
+  invalidated before it reads them.
 
 Four calls of a command buffer, none with a Metal counterpart, answer what its commands reach,
 on every device, whether or not its Shared memory is host-coherent. Before its commit,
@@ -10260,7 +10261,7 @@ the device lists.
 |---|---|---|
 | Private | `VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT` | Private storage, which only the GPU reads and writes |
 | Shared | `VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT`, `VK_MEMORY_PROPERTY_HOST_CACHED_BIT` | Shared storage, which the host maps and reads |
-| ring | `VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT`, `VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT`, `VK_MEMORY_PROPERTY_HOST_COHERENT_BIT` | the parameter ring, which the host writes with no flush and the GPU reads |
+| ring | `VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT`, `VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT`, `VK_MEMORY_PROPERTY_HOST_COHERENT_BIT` | the parameter ring and the zero source, which the host writes with no flush and the GPU reads |
 
 Where the device also lists a memory type carrying `VK_MEMORY_PROPERTY_LAZILY_ALLOCATED_BIT`
 without `HOST_VISIBLE` or `PROTECTED`, eligible standalone `Memoryless` render-target attachments

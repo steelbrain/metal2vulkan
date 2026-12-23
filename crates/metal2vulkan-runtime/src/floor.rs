@@ -534,8 +534,8 @@ pub(crate) const SHARED_MEMORY: vk::MemoryPropertyFlags = vk::MemoryPropertyFlag
     vk::MemoryPropertyFlags::HOST_VISIBLE.as_raw() | vk::MemoryPropertyFlags::HOST_CACHED.as_raw(),
 );
 
-/// The flags of the memory type the parameter ring lives in: memory the GPU reads at its own speed
-/// and the host writes without a flush.
+/// The flags of the memory type the parameter ring and the zero source live in: memory the GPU reads
+/// at its own speed and the host writes without a flush.
 pub(crate) const RING_MEMORY: vk::MemoryPropertyFlags = vk::MemoryPropertyFlags::from_raw(
     vk::MemoryPropertyFlags::DEVICE_LOCAL.as_raw()
         | vk::MemoryPropertyFlags::HOST_VISIBLE.as_raw()
@@ -1720,7 +1720,7 @@ pub struct MemoryTypes {
     /// Host-visible and host-cached, the first that is host-coherent too where one is: Shared
     /// storage.
     pub shared: u32,
-    /// Device-local, host-visible and host-coherent: the parameter ring.
+    /// Device-local, host-visible and host-coherent: the parameter ring and the zero source.
     pub ring: u32,
 }
 
