@@ -274,6 +274,47 @@ pub(super) enum Becomes {
     Nothing,
 }
 
+/// What `emit` makes over a scratch body, and the number of instructions it pushes.
+pub(super) fn measured<T>(
+    m: &mut Meter,
+    emit: impl FnOnce(&mut Body, &mut Meter) -> Result<T, Error>,
+) -> Result<(T, u64), Error> {
+    let mut scratch = Body::default();
+    let made = emit(&mut scratch, m)?;
+    let len = scratch.insts.len() as u64;
+    scratch.release(m);
+    Ok((made, len))
+}
+
+/// How many instructions a call of each key becomes, measured at the first.
+pub(super) struct Lengths<K>(Vec<(K, u64)>);
+
+impl<K: Copy + PartialEq> Lengths<K> {
+    pub fn new() -> Lengths<K> {
+        Lengths(Vec::new())
+    }
+
+    /// What a call of `key` becomes: the instructions `emit` pushes for it.
+    pub fn of(
+        &mut self,
+        key: K,
+        m: &mut Meter,
+        emit: impl FnOnce(&mut Body, &mut Meter) -> Result<(), Error>,
+    ) -> Result<Becomes, Error> {
+        if let Some(&(_, n)) = self.0.iter().find(|(k, _)| *k == key) {
+            return Ok(Becomes::Insts(n));
+        }
+        let ((), n) = measured(m, emit)?;
+        m.grow(&mut self.0, 1)?;
+        self.0.push((key, n));
+        Ok(Becomes::Insts(n))
+    }
+
+    pub fn release(self, m: &mut Meter) {
+        m.release(self.0.capacity() * std::mem::size_of::<(K, u64)>());
+    }
+}
+
 /// The value each instruction of the old body has in the new one.
 pub(super) struct Renamed(Vec<Option<Value>>);
 

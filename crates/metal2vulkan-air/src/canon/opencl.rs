@@ -423,16 +423,15 @@ fn measure(
     (r, call, ty, d): (Read, &Call, TypeId, Dim),
     m: &mut Meter,
 ) -> Result<Becomes, Error> {
-    let mut scratch = Body::default();
-    let mut s = Sink {
-        out: &mut scratch,
-        parts,
-        offsets,
-        table,
-    };
-    let v = s.emit(r, call, ty, d, m)?;
-    let len = scratch.insts.len() as u64;
-    scratch.release(m);
+    let (v, len) = rewrite::measured(m, |out, m| {
+        let mut s = Sink {
+            out,
+            parts,
+            offsets,
+            table,
+        };
+        s.emit(r, call, ty, d, m)
+    })?;
     Ok(match len {
         0 => Becomes::Constant(v),
         n => Becomes::Insts(n),
