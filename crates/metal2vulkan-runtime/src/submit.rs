@@ -3386,6 +3386,11 @@ pub(crate) fn run(core: Arc<Core>) {
     let work = &core.work;
     let mut state = work.lock();
     loop {
+        // Read before the pass: only a pass that began with the stop set sends every group a queue
+        // holds. One that comes while a pass has given the lock up (for scheduled handlers, or
+        // around a submission) is the next round's, and so are the uploads a flush asks for then,
+        // for a call that waits for them: each sets `dirty`, so that round follows at once.
+        let stop = state.stop;
         if state.lost() {
             let submitted = state.progress;
             let error = |pending: Option<&Pending>| CommandBufferError::DeviceLost {
@@ -3414,7 +3419,7 @@ pub(crate) fn run(core: Arc<Core>) {
         } else {
             state = pass(&core, state);
         }
-        if state.stop {
+        if stop && state.flush == 0 {
             let ended: Vec<Ended> = (state.fifos.drain(..))
                 .flat_map(|fifo| end(fifo.entries, |_| CommandBufferError::NotRun))
                 .collect();
