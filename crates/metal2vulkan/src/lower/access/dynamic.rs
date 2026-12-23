@@ -981,31 +981,6 @@ fn index_u64(fb: &mut FunctionBuilder<'_>, x: SValue, form: IndexForm) -> BResul
     }
 }
 
-/// The wide pointer of fields `parts` (`[root, at, host, size]`): a pointer has no root entry
-/// (every field but `at` is 0), so it is the address `at` alone.
-fn wide_of(parts: [SValue; 4]) -> SValue {
-    parts[1]
-}
-
-/// The fields of wide pointer value `p`, the address it holds: `[0, p, 0, 0]`, the constant zeros
-/// folding where they are used ([`add64`]).
-fn fields(fb: &mut FunctionBuilder<'_>, p: SValue) -> BResult<[SValue; 4]> {
-    let zero = k64(fb, 0)?;
-    Ok([zero, p, zero, zero])
-}
-
-/// `a + b` in `u64`: the other operand where one is the constant 0 (the `host` of an identity
-/// wide pointer, [`fields`]).
-fn add64(fb: &mut FunctionBuilder<'_>, a: SValue, b: SValue) -> BResult<SValue> {
-    if fb.const_scalar(a)? == Some(0) {
-        return Ok(b);
-    }
-    if fb.const_scalar(b)? == Some(0) {
-        return Ok(a);
-    }
-    fb.binary(BinOp::IAdd, a, b)
-}
-
 /// The access `a` through its wide pointer: the loaded value, or the stored value's store.
 pub(super) fn wide_access(
     cx: &mut EmitCx<'_>,
@@ -1022,8 +997,6 @@ pub(super) fn wide_access(
 /// intrinsic's units).
 #[derive(Clone, Copy, Debug)]
 pub struct WideBase {
-    /// The pointer's `host`, always 0 ([`fields`]).
-    host: SValue,
     /// The address the pointer holds (a `u64`).
     at: SValue,
     /// The zero range's address (`PushField::ZeroAddress`), where the function's accesses take the
@@ -1052,14 +1025,12 @@ fn base_with(
     p: SValue,
     ops: (Option<Coherence>, bool),
 ) -> BResult<WideBase> {
-    let [_, at, host, _] = fields(fb, p)?;
     let zero = match cx.plan.families.access.dynamic.derefs {
         true => Some(cx.push_field(fb, PushField::ZeroAddress)?),
         false => None,
     };
     Ok(WideBase {
-        host,
-        at,
+        at: p,
         zero,
         units: cx.plan.families.access.psb_units,
         ops: WordOps {
@@ -1085,8 +1056,7 @@ pub(super) fn wide_at(
         None => b.at,
     };
     let (aligned, low) = super::psb::split_word(fb, at)?;
-    let base = add64(fb, b.host, aligned)?;
-    let mut mem = PsbMem::at(base).with(b.ops).with_units(b.units);
+    let mut mem = PsbMem::at(aligned).with(b.ops).with_units(b.units);
     // Under the null floor a load reads each unit at the zero range, and a store runs nothing.
     let live = match b.zero {
         Some(zero) => {
@@ -1142,12 +1112,10 @@ pub(super) fn atomic_address(
     ptr: ValueId,
     n: u32,
 ) -> BResult<AtomicAddress> {
-    let p = cx.operand(fb, ptr)?;
-    let [_, at, host, _] = fields(fb, p)?;
+    let at = cx.operand(fb, ptr)?;
     let word = u64::from(n.max(4));
     let mask = k64(fb, !(word - 1))?;
-    let aligned = fb.binary(BinOp::BitwiseAnd, at, mask)?;
-    let addr = add64(fb, host, aligned)?;
+    let addr = fb.binary(BinOp::BitwiseAnd, at, mask)?;
     let byte = if n < 4 {
         let three = k64(fb, 3)?;
         let low = fb.binary(BinOp::BitwiseAnd, at, three)?;
@@ -1218,11 +1186,10 @@ pub fn emit(
 ) -> BResult<()> {
     let r = match s {
         DynStrategy::Gep { base, konst, terms } => {
-            let p = cx.operand(fb, *base)?;
-            let [root, mut off, host, size] = fields(fb, p)?;
+            let mut at = cx.operand(fb, *base)?;
             if *konst != 0 {
                 let c = k64(fb, *konst)?;
-                off = fb.binary(BinOp::IAdd, off, c)?;
+                at = fb.binary(BinOp::IAdd, at, c)?;
             }
             for (v, stride, form) in terms {
                 let x = cx.operand(fb, *v)?;
@@ -1231,9 +1198,9 @@ pub fn emit(
                     let s = k64(fb, *stride)?;
                     x = fb.binary(BinOp::IMul, x, s)?;
                 }
-                off = fb.binary(BinOp::IAdd, off, x)?;
+                at = fb.binary(BinOp::IAdd, at, x)?;
             }
-            wide_of([root, off, host, size])
+            at
         }
         DynStrategy::Copy { of } => cx.operand(fb, *of)?,
         DynStrategy::Select { c, t, f } => {
