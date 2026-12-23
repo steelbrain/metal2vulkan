@@ -460,13 +460,19 @@ in its memory.
   `Gauges::idle_recorder_command_buffers` those of the idle ones. A recorder
   whose work completed goes idle for the next. The device keeps at most 64 idle, and destroys one given back
   past them. While fewer than 48 idle recorders kept their pools' memory, the reset that idles
-  one keeps its pool's memory and its table for its next use; past them the reset releases both,
-  so those recorders hold neither while idle (what memory the driver gets back is not measured).
+  one keeps its pool's memory and its table for its next use; past them the recorder drops its
+  table and the reset asks the driver to release the pool's memory, which Mesa's RADV does not do
+  (Mesa 26.3.2, by its source: it keeps a buffer of 80 KiB and one of 16 KiB or more, or what they
+  grew to, for each command buffer).
   A take takes one that kept its memory first. The 48 is the most recorders measured idle at once
   in a steady play, 36, plus a third: 36 on an RTX 5080, 31 on a Radeon RX 7900 XTX and 28 on an
   Iris Xe, so in those plays no recorder of steady use took the releasing reset. Its CPU cost per
   frame is not resolved: on the Iris Xe the instructions per frame moved less than the plays' own
-  spread of 22%.
+  spread of 22%. A recorder keeps
+  a command buffer for each segment of its largest use while the device is in use; once the device
+  is quiet (below), the block-maker thread cuts each idle recorder to the first command buffer of
+  each of its pools and trims the pool (`vkTrimCommandPool`), so the driver's memory behind the
+  others goes back too.
 - An allocation of the pool, a texture's allocation of its own, or an execution's preprocess region
   (Indirect command buffers), whose call in its own memory type fails for want of memory (out of
   device memory; a Shared one's out of host memory too; or the device's `maxMemoryAllocationCount`
@@ -565,7 +571,8 @@ in its memory.
   length again within 1,024 events keeps its allocation however slowly the device runs each
   frame. Once the device is quiet, with no command buffer in flight and no event for a second,
   the thread frees everything idle at once, the staging regions past the first, the ring's idle
-  blocks past the first and the idle preprocess regions included, and makes nothing ahead of need
+  blocks past the first, the idle preprocess regions and the command buffers past the first of
+  each idle recorder (above) included, and makes nothing ahead of need
   until the next event. It keeps the reserve (below) of a class that holds a block, and the first
   staging region while the device holds a block of the pool (a block the consumer took, a texture
   block, or one of the runtime's own): at most 16 MiB a class and 16 MiB of staging, 48 MiB a
