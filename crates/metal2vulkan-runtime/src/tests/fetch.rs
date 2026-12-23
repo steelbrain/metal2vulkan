@@ -10,7 +10,7 @@
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 pub(crate) mod on_device {
-    use crate::floor::ATTACHMENT_READ_EXTENSIONS;
+    use crate::floor::{DriverBug, ATTACHMENT_READ_EXTENSIONS};
     use crate::tests::blit::on_device::settled;
     use crate::tests::command::on_device::{
         each_device, each_device_and_without, each_device_with, Without,
@@ -1083,12 +1083,9 @@ pub(crate) mod on_device {
 
     /// Hide the feedback loop and 32-bit float native blending, keeping the
     /// device's rasterization order feature and its actual attachment formats.
-    #[test]
-    fn ordered_inputs_accumulate_r32_when_its_format_cannot_blend() {
-        use metal2vulkan::metal::{BlendFactor as F, BlendOperation as O, ColorWriteMask as M};
+    fn no_native_float_blend() -> DeviceOptions {
         use metal2vulkan::vk::{Format, FormatFeatureFlags2};
-        let Some(library) = examples() else { return };
-        let options = || DeviceOptions {
+        DeviceOptions {
             without: ATTACHMENT_READ_EXTENSIONS,
             described: Some(|mut d| {
                 for fmt in [
@@ -1105,7 +1102,169 @@ pub(crate) mod on_device {
                 d
             }),
             ..DeviceOptions::default()
+        }
+    }
+
+    /// A blend the fragment function computes over its input attachment, in a 2D array target:
+    /// each fragment reads the slice it renders, as Vulkan reads an input attachment at the
+    /// fragment's own layer. `n` instances of one draw into a slice leave what they leave on a 2D
+    /// texture, every texel, in a one-slice array of a layered pass, in slice 1 of two that a pass
+    /// renders alone, and in both slices of one pass, whose vertex function sends three instances
+    /// to slice 1 and one to slice 0. Each draw reads in place, and each state draws with its own
+    /// content, a `BGR10_XR` one's, whose destination is a pushed fetch too, among them.
+    #[test]
+    fn ordered_inputs_blend_each_fragments_own_slice_of_a_2d_array() {
+        use metal2vulkan::metal::{BlendFactor as F, ColorWriteMask as M, PrimitiveTopologyClass};
+        let of = |stem: &str| library(&engine_dir().join(format!("{stem}.ll")));
+        let (Some(plain), Some(layered), Some(solid)) = (
+            of("cfb_rate_layers"),
+            of("rt6_layered"),
+            of("var_slot_reads"),
+        ) else {
+            return;
         };
+        let options = no_native_float_blend;
+        each_device_with(Label::FetchOrderedSlices, options, |name, _, device| {
+            #[cfg(m2v_cpu_icd)]
+            assert!(
+                device.core().capabilities.raster_order,
+                "{name}: lavapipe offers raster order"
+            );
+            if !device.core().capabilities.raster_order {
+                println!("SKIPPED: {name}: no rasterization-order colour attachment reads");
+                return;
+            }
+            device.grant_indices(IndexClass::Texture, 4096, 64).unwrap();
+            let mut indices = 4096..;
+            let queue = device.new_command_queue(4).unwrap();
+            let counters = device.counters();
+            for (format, unit, source) in [
+                (PixelFormat::R32Float, 4, F::One),
+                (PixelFormat::RG32Float, 8, F::One),
+                (PixelFormat::RGBA32Float, 16, F::One),
+                (PixelFormat::BGR10XR, 4, F::DestinationColor),
+            ] {
+                let what = format!("{name}: {format:?}");
+                let made = |vertex: &Library, entry: &str| {
+                    let stage = |library: &Library, entry: &str| {
+                        let function = library.function(entry).expect("the function");
+                        StageSource::Function(FunctionDescriptor::new(function))
+                    };
+                    let mut d = RenderPipelineDescriptor::new(stage(vertex, entry));
+                    d.fragment = Some(stage(&solid, "vsr_solid"));
+                    d.input_primitive_topology = PrimitiveTopologyClass::Triangle;
+                    let mut c = crate::ColorAttachmentDescriptor::new(format);
+                    c.blending_enabled = true;
+                    c.source_rgb_blend_factor = source;
+                    c.destination_rgb_blend_factor = F::One;
+                    c.write_mask = M::RED | M::GREEN | M::BLUE;
+                    d.color_attachments[0] = Some(c);
+                    state(name, &device, &d)
+                };
+                let mut target = |kind, slices| {
+                    let mut t = TextureDescriptor::new(kind, format, SIDE, SIDE);
+                    t.array_length = slices;
+                    t.usage = TextureUsage::RENDER_TARGET | TextureUsage::SHADER_READ;
+                    t.storage_mode = crate::StorageMode::Shared;
+                    let made = device.new_texture(&t, indices.next());
+                    made.unwrap_or_else(|error| panic!("{what}: {error}"))
+                };
+                let texels = |color: &Texture, slice: u32| {
+                    let row = u64::from(SIDE) * unit;
+                    let whole = Region {
+                        origin: [0; 3],
+                        size: [SIDE, SIDE, 1],
+                    };
+                    let mut bytes = vec![0; (row * u64::from(SIDE)) as usize];
+                    (color.get_bytes(&mut bytes, row, row * u64::from(SIDE), whole, 0, slice))
+                        .unwrap_or_else(|error| panic!("{what}: slice {slice}: {error}"));
+                    bytes
+                };
+                let draw = |state: &crate::RenderPipelineState,
+                            (color, slice, layers): (&Texture, u32, u32),
+                            to: &[u32]| {
+                    let mut d = RenderPassDescriptor::default();
+                    let c = &mut d.color_attachments[0];
+                    c.texture = Some(color.clone());
+                    c.slice = slice;
+                    c.load_action = LoadAction::Clear;
+                    c.clear_color = ClearColor {
+                        red: 0.5,
+                        green: 0.25,
+                        blue: 0.125,
+                        alpha: 1.0,
+                    };
+                    d.render_target_array_length = layers;
+                    let before = counters.metrics().attachment_in_place_reads;
+                    let commands = queue.command_buffer().expect("a command buffer");
+                    let mut e = commands.render_command_encoder(&d).expect("an encoder");
+                    let layers: Vec<u8> = to.iter().flat_map(|l| l.to_le_bytes()).collect();
+                    e.set_vertex_bytes(&layers, 0).expect("the layers");
+                    e.set_fragment_bytes(&floats(&[0.25, 0.125, 0.5, 1.0]), 0)
+                        .expect("the colour");
+                    (e.set_render_pipeline_state(state))
+                        .unwrap_or_else(|error| panic!("{what}: the state: {error}"));
+                    (e.draw_primitives(PrimitiveType::Triangle, 0, 3, to.len() as u32, 0))
+                        .unwrap_or_else(|error| panic!("{what}: the draw: {error}"));
+                    e.end_encoding();
+                    run(name, &commands);
+                    let reads = counters.metrics().attachment_in_place_reads - before;
+                    assert_eq!(reads, 1, "{what}: the draw reads in place");
+                };
+                let takes = target(TextureType::Type2DArray, 2).takes_input();
+                #[cfg(m2v_cpu_icd)]
+                assert!(takes, "{what}: lavapipe takes such an input");
+                if !takes {
+                    println!("SKIPPED: {what} takes no input attachment usage");
+                    continue;
+                }
+                let whole = made(&plain, "cfb_rl_full");
+                let flat: Vec<Vec<u8>> = [1, 3]
+                    .iter()
+                    .map(|&n| {
+                        let color = target(TextureType::Type2D, 1);
+                        draw(&whole, (&color, 0, 0), &vec![0; n]);
+                        texels(&color, 0)
+                    })
+                    .collect();
+                assert_ne!(flat[0], flat[1], "{what}: one instance and three");
+                let lowered = counters.metrics().translations;
+                let one = target(TextureType::Type2DArray, 1);
+                draw(&whole, (&one, 0, 1), &[0; 3]);
+                let own = counters.metrics().translations - lowered;
+                assert!(texels(&one, 0) == flat[1], "{what}: one slice, layered");
+                assert_eq!(own, 0, "{what}: lowerings for the layered pass");
+                let two = target(TextureType::Type2DArray, 2);
+                draw(&whole, (&two, 1, 0), &[0; 3]);
+                assert!(texels(&two, 1) == flat[1], "{what}: slice 1 of two alone");
+                let two = target(TextureType::Type2DArray, 2);
+                let sent = made(&layered, "rt6_layered_vertex");
+                if device.core().has_bug(DriverBug::LayeredInputReads) {
+                    // The driver reads layer 0 for both, so such a pass has no inputs to blend over.
+                    let mut d = RenderPassDescriptor::default();
+                    d.color_attachments[0].texture = Some(two.clone());
+                    d.render_target_array_length = 2;
+                    let commands = queue.command_buffer().expect("a command buffer");
+                    let mut e = commands.render_command_encoder(&d).expect("an encoder");
+                    let set = e.set_render_pipeline_state(&sent);
+                    e.end_encoding();
+                    let error = set.expect_err("a blend over an input the pass has not");
+                    println!("{what}: both slices of one pass refused: {error}");
+                    continue;
+                }
+                draw(&sent, (&two, 0, 2), &[1, 1, 0, 1]);
+                assert!(texels(&two, 0) == flat[0], "{what}: slice 0 of both");
+                assert!(texels(&two, 1) == flat[1], "{what}: slice 1 of both");
+                println!("{what}: a blend over the ordered input reads its own slice");
+            }
+        });
+    }
+
+    #[test]
+    fn ordered_inputs_accumulate_r32_when_its_format_cannot_blend() {
+        use metal2vulkan::metal::{BlendFactor as F, BlendOperation as O, ColorWriteMask as M};
+        let Some(library) = examples() else { return };
+        let options = no_native_float_blend;
         each_device_with(Label::FetchOrderedAdd, options, |name, _, device| {
             assert!(!device.core().capabilities.feedback_loop, "{name}");
             #[cfg(m2v_cpu_icd)]
@@ -1278,16 +1437,20 @@ pub(crate) mod on_device {
     }
 
     /// A 2D array texture whose first slice the pass renders, one layer, is fetched as a 2D
-    /// texture is: `exf_fetch_count` over N draws, exact, through the feedback loop or the image's
-    /// shadow, counted as on a 2D texture, into a one-slice array of a layered pass
+    /// texture is: `exf_fetch_count` over N draws, exact, in place, through the feedback loop or
+    /// the image's shadow, counted as on a 2D texture, into a one-slice array of a layered pass
     /// (`render_target_array_length` 1), and into slice 0 of a two-slice array in a pass of one
-    /// layer, whose slice 1 keeps its bytes. Such a pass draws through a content of the state's
+    /// layer, whose slice 1 keeps its bytes. A read in place is at the fragment's own layer, so
+    /// the state's own content draws there, in slice 1 alone too. Any other
+    /// such pass draws through a content of the state's
     /// whose fragment function fetches an arrayed element (`LoweringInputs::arrayed_fetches`),
     /// lowered at the first such pass's `set_render_pipeline_state` and kept in the device's
     /// bounded map of contents: lowered once over the passes, the map at a cap of 1 holding 1. A
-    /// pass that renders both slices reads the one each draw renders. One that renders slice 1
-    /// alone is `Gap::Draw { FetchedAttachment }`. Every device runs it again without the feedback
-    /// loop, through the shadow, one copy of each layer the pass renders.
+    /// pass that renders both slices reads the one each draw renders, through a copy where the
+    /// driver's row says an input is read at layer 0 (`DriverBug::LayeredInputReads`). One that
+    /// renders slice 1 alone is `Gap::Draw { FetchedAttachment }`. Every device runs it again
+    /// without the feedback loop, in place, or through the shadow, one copy of each layer the pass
+    /// renders.
     #[test]
     fn every_device_fetches_the_first_slice_of_a_2d_array_rendering_one_layer() {
         let Some(d) = fetching(
@@ -1339,10 +1502,10 @@ pub(crate) mod on_device {
             let start = lowered();
             let mut counts = Vec::new();
             let mut lowerings = Vec::new();
-            let mut looped = false;
+            let (mut looped, mut in_place) = (false, false);
             for &draws in &DRAWS {
                 let color = array(1);
-                looped = color.looped();
+                (looped, in_place) = (color.looped(), inputs(&device, &color));
                 let (drew, counted) = pass_at(
                     (name, &device, &queue),
                     &state,
@@ -1362,9 +1525,10 @@ pub(crate) mod on_device {
                 counts.push(counted);
                 lowerings.push(lowered() - start);
             }
-            assert!(
+            assert_eq!(
                 lowerings[0] > 0,
-                "{name}: the arrayed content lowered at its first pass"
+                !in_place,
+                "{name}: the arrayed content lowered at its first pass, in place none"
             );
             assert_eq!(
                 lowerings[1], lowerings[0],
@@ -1372,8 +1536,8 @@ pub(crate) mod on_device {
             );
             assert_eq!(entries(), 1, "{name}: the map holds its cap");
             let draws = DRAWS[1];
-            // An arrayed fetch reads no input attachment.
-            let (want, loop_reads) = more(form(&device, looped, false), draws, 16);
+            let form = form(&device, looped, in_place);
+            let (want, loop_reads) = more(form, draws, 16);
             assert_eq!(
                 less(counts[1], counts[0]),
                 want,
@@ -1432,13 +1596,15 @@ pub(crate) mod on_device {
             let (drew, counted) = pass_at(at, &state, (&two, [0, 2]), clear, draws, 1);
             drew.unwrap_or_else(|error| panic!("{name}: both slices of two: {error}"));
             let slices = if looped { 1 } else { 2 };
+            // A driver of the layered input reads row reads such a pass through copies.
+            let layer_zero = device.core().has_bug(DriverBug::LayeredInputReads);
+            let one = match form {
+                Form::InPlace | Form::Ordered if layer_zero => more(Form::Copy, draws, 16).0,
+                _ => counts[1],
+            };
             assert_eq!(
                 (counted.in_pass_barriers, counted.interrupts, counted.copies),
-                (
-                    counts[1].in_pass_barriers,
-                    counts[1].interrupts,
-                    counts[1].copies * slices
-                ),
+                (one.in_pass_barriers, one.interrupts, one.copies * slices),
                 "{name}: both slices of two, {draws} draws order as in a pass of one layer"
             );
             assert_eq!(
@@ -1454,21 +1620,29 @@ pub(crate) mod on_device {
                 "{name}: both slices of two, slice 1 as cleared"
             );
 
-            // A slice past the first stays refused.
+            // Slice 1 alone: in place as slice 0 is, else refused.
             let two = array(2);
-            let (drew, _) = pass_at(at, &state, (&two, [1, 0]), clear, 1, 1);
-            assert!(refused(&drew), "{name}: slice 1 of two: {drew:?}");
+            let (drew, _) = pass_at(at, &state, (&two, [1, 0]), clear, draws, 1);
+            if in_place {
+                drew.unwrap_or_else(|error| panic!("{name}: slice 1 of two: {error}"));
+                (two.get_bytes(&mut second, row, row * u64::from(SIDE), whole, 0, 1))
+                    .unwrap_or_else(|error| panic!("{name}: slice 1: {error}"));
+                assert_eq!(
+                    second,
+                    counted_texels(draws),
+                    "{name}: slice 1 of two alone"
+                );
+            } else {
+                assert!(refused(&drew), "{name}: slice 1 of two: {drew:?}");
+            }
             println!(
                 "fetch-array: {name}: {draws} fetching draws into a one-slice array exact through \
                  {}: {:?} against one draw's {:?}; slice 0 of two exact, slice 1 kept; both \
-                 slices exact; slice 1 alone refused; {} lowerings for the arrayed content, once",
-                if looped {
-                    "the feedback loop"
-                } else {
-                    "copies into the shadow"
-                },
+                 slices exact; slice 1 alone {}; {} lowerings for the arrayed content, once",
+                form.name(),
                 counts[1],
                 counts[0],
+                if in_place { "exact" } else { "refused" },
                 lowerings[0],
             );
         });

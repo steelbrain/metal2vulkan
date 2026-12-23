@@ -8621,7 +8621,9 @@ cache is answered compile-required on both.
   texture's linear image in place over a buffer (Memory blocks and buffers). It
   may be a 2D array texture (a multisample one) too, whose first level the pass renders from its
   first slice, one layer or several: each fragment reads the layer it renders, as in Metal.
-  Without the feedback loop the draw copies its scissor of each layer the pass renders. Its second
+  Where the read is not in place (below), which takes an array at any slice with the state's own
+  content, the draw without the feedback loop copies its scissor of each layer the pass renders, and
+  the texture's second
   element holds a 2D array view, which Vulkan reads through an arrayed image alone, so
   `set_render_pipeline_state` binds, for a pass whose fetched attachment is such an array, the
   state's content whose fragment function fetches that colour as an arrayed image at Vulkan's
@@ -8681,7 +8683,8 @@ cache is answered compile-required on both.
   (`floor::Capabilities::raster_order`, without the feedback loop) or coherent tile image
   (`floor::Capabilities::tile_image_color_read`, with the feedback loop). The target must be one of the first
   four colours, the fragment shader blends in 32-bit float, and the Vulkan pipeline writes the
-  result without fixed-function blending. Without the feedback loop this content has only the
+  result without fixed-function blending. It may be a 2D array texture, at any slice or several:
+  either read is at the fragment's own layer. Without the feedback loop this content has only the
   own inputs form, and a draw in a pass without inputs gets `DrawKind::FetchedAttachment`. A copy
   between draws could lose contributions from earlier fragments of the same draw.
 - In place, on a device without the feedback loop: a draw reads a colour attachment at the

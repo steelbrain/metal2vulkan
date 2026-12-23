@@ -662,6 +662,7 @@ labels! {
     FetchModifierPlane = "fetch_modifier_plane",
     FetchOrdered = "fetch_ordered",
     FetchOrderedAdd = "fetch_ordered_add",
+    FetchOrderedSlices = "fetch_ordered_slices",
     FetchNativeAdd = "fetch_native_add",
     FetchOver = "fetch_over",
     FetchRenderTarget = "fetch_render_target",

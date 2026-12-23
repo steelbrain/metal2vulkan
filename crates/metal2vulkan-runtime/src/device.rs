@@ -2315,6 +2315,13 @@ impl Core {
         {
             return None;
         }
+        // And for one that refuses an image the input attachment usage (`inputs_refused`).
+        #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+        if (self.stands.inputs_refused).load(std::sync::atomic::Ordering::Relaxed)
+            && (query.usage).contains(vk::ImageUsageFlags::INPUT_ATTACHMENT)
+        {
+            return None;
+        }
         facts.query(query, counters, || {
             // The device tests count the queries a device's own maps ask of it.
             #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]

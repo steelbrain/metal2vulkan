@@ -3418,8 +3418,15 @@ impl RenderCompiled {
     /// The colours the content's fragment function fetches (`[[color(n)]]`) whose attachment in
     /// `pass` is a 2D array texture, a multisampled one included, bit `i` colour `i`: those its
     /// content for the pass fetches through elements holding 2D array views
-    /// ([`RenderPipelineState::for_pass`]). 0 for a content that fetches none.
-    pub(crate) fn arrayed_fetches(&self, pass: &Pass) -> u8 {
+    /// ([`RenderPipelineState::for_pass`]). None is one that is read `in_place`: an input
+    /// attachment and a tile image are read at the fragment's own layer as they are. 0 for a
+    /// content that fetches none.
+    pub(crate) fn arrayed_fetches(
+        &self,
+        pass: &Pass,
+        in_place: impl Fn(u32, &crate::pass::Target) -> bool,
+    ) -> u8 {
+        // A colour the function blends over its input alone is in the second list alone.
         (self.draws.fetched.iter().chain(&self.draws.in_place_colors))
             .filter(|&&color| {
                 (pass.colors.get(color as usize))
@@ -3429,7 +3436,7 @@ impl RenderCompiled {
                             target.texture.descriptor().texture_type,
                             crate::TextureType::Type2DArray
                                 | crate::TextureType::Type2DMultisampleArray
-                        )
+                        ) && !in_place(color, target)
                     })
             })
             .fold(0, |bits, &color| bits | 1 << color)

@@ -2061,7 +2061,9 @@ impl RenderCommandEncoder {
             false if state.draws_unrasterized() => return self.set_unrasterized(state),
             false => compiled.lacked_past(&self.pass),
         };
-        let arrays = compiled.arrayed_fetches(&self.pass);
+        let arrays = compiled.arrayed_fetches(&self.pass, |color, target| {
+            self.fetches_in_place(&compiled.draws, color, target)
+        });
         let Some(lacked) = lacked.filter(|&lacked| lacked != 0 || arrays != 0) else {
             // SAFETY: the encoder holds the borrow, and it ends before its command buffer commits.
             let lent = unsafe { self.building().lend_render_pipeline(state) };
@@ -6624,7 +6626,9 @@ impl RenderCommandEncoder {
     /// decoding single-plane XR codes, keeping alpha on `BGRA10_XR` and supplying one on either
     /// `BGR10_XR` format. A two-plane XR10 fetch decodes the colour codes and may take alpha from
     /// its own input. A tile image is read so too, which needs no usage and no layout of its
-    /// image, but where the fetch reads a second plane.
+    /// image, but where the fetch reads a second plane. Either is read at the fragment's own
+    /// layer, whatever slices of its texture the pass renders. Fixed for a pass, so the state set
+    /// in it takes no content for a read of an array (`RenderCompiled::arrayed_fetches`).
     fn fetches_in_place(&self, draws: &Draws, color: u32, target: &Target) -> bool {
         let format = target.texture.descriptor().pixel_format;
         let held = target.texture.emulation();

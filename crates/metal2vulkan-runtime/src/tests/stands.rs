@@ -99,6 +99,10 @@ pub(crate) struct Stands {
     /// then at home where shaders read it (`texture::Plan`'s `plane_loop`). Read in
     /// `Core::image_format_properties`.
     pub(crate) plane_loop_refused: AtomicBool,
+    /// The image format query refuses every image the input attachment usage, as a device may a
+    /// format's: without the feedback loop, a draw then reads its pass's colour through a shadow.
+    /// Read in `Core::image_format_properties`.
+    pub(crate) inputs_refused: AtomicBool,
     /// The image format queries the device's own kept answers asked of it
     /// (`Core::image_format_properties`).
     pub(crate) image_format_asks: AtomicU64,
