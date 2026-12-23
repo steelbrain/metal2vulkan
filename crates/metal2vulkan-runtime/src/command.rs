@@ -3356,16 +3356,25 @@ impl Building {
     /// in memory another API shares is noted for the current segment too, whose `vkQueueSubmit2`
     /// part hands it over ([`Segment::handed`]), with no count and no lock.
     pub(crate) fn keep_texture(&mut self, texture: &Texture) {
-        self.hold_texture(TextureObject::object(texture));
+        // SAFETY: the borrow ends here, before the commit.
+        let _: Lent<Texture> = unsafe { self.hold_texture(TextureObject::object(texture)) };
         self.imaged_managed(texture);
     }
 
-    /// Keeps `texture` as [`keep_texture`](Self::keep_texture) does, but for its image's Managed
-    /// copies in: a texture with rows, bound to a compute encoder's slot, is marked by the
-    /// dispatch that uses its image, a slot that takes its rows using none
-    /// ([`imaged_managed`](Self::imaged_managed)).
-    fn hold_texture(&mut self, texture: &Arc<TextureInner>) {
-        if self.gpu.kept.textures.hold_object(texture) {
+    /// Keeps `texture` as [`keep_texture`](Self::keep_texture) does and lends it, by one lookup of
+    /// what the command buffer keeps, but for its image's Managed copies in: a texture with rows,
+    /// bound to a compute encoder's slot, is marked by the dispatch that uses its image, a slot
+    /// that takes its rows using none ([`imaged_managed`](Self::imaged_managed)).
+    ///
+    /// # Safety
+    ///
+    /// As [`lend_buffer`](Self::lend_buffer).
+    #[inline(always)]
+    unsafe fn hold_texture(&mut self, texture: &Arc<TextureInner>) -> Lent<Texture> {
+        // SAFETY: the caller uses the borrow only before the commit, and the lists are cleared
+        // only once the command buffer retired.
+        let (lent, first) = unsafe { self.gpu.kept.textures.keep_first(texture) };
+        if first {
             // A tiled texture takes a fill it owes as the submit thread stages this segment, where
             // no submission took it first (`crate::tiled`).
             if texture.tiled() {
@@ -3385,6 +3394,7 @@ impl Building {
             // lies over and so its block, until the command buffer retires or drops.
             unsafe { self.note_block(block) };
         }
+        lent
     }
 
     /// Keeps `texture` as [`keep_texture`](Self::keep_texture) does, and lends it for a binding
@@ -3408,10 +3418,10 @@ impl Building {
         &mut self,
         texture: &Arc<TextureInner>,
     ) -> Lent<Texture> {
-        self.hold_texture(texture);
+        // SAFETY: the caller's.
+        let lent = unsafe { self.hold_texture(texture) };
         self.imaged_managed(texture);
-        // SAFETY: as `lend_buffer`; the texture is kept now.
-        unsafe { self.gpu.kept.textures.keep_object(texture) }
+        lent
     }
 
     /// Lends `texture` for a compute encoder's slot, as [`lend_texture`](Self::lend_texture)
@@ -3422,12 +3432,12 @@ impl Building {
     ///
     /// As [`lend_buffer`](Self::lend_buffer).
     pub(crate) unsafe fn lend_slot_texture(&mut self, texture: &Texture) -> Lent<Texture> {
-        self.hold_texture(TextureObject::object(texture));
+        // SAFETY: the caller's.
+        let lent = unsafe { self.hold_texture(TextureObject::object(texture)) };
         if texture.texel_rows().is_none() {
             self.imaged_managed(texture);
         }
-        // SAFETY: as `lend_buffer`; the texture is kept now.
-        unsafe { self.gpu.kept.textures.keep(texture) }
+        lent
     }
 
     /// A command uses `texture`'s image: where it is over a Managed buffer's device copy in an
