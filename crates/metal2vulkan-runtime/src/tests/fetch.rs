@@ -637,7 +637,7 @@ pub(crate) mod on_device {
     /// after three lowerings: the vertex function's and the fragment function's two.
     #[test]
     fn every_device_without_the_loop_lowers_one_vertex_function_for_both_forms() {
-        use crate::kernel_map::{Aliases, Chroma, Kinds};
+        use crate::kernel_map::{Aliases, Chroma, Kinds, MadeFor};
         use crate::render::{lowered_content, Fold};
         use crate::texture::AliasForm;
         use metal2vulkan::metal::format::ExtendedRange;
@@ -660,58 +660,41 @@ pub(crate) mod on_device {
         };
         let sampled = behind(&sampling, "var_probe_sample");
         let stored = behind(&storing, "fpv_srgb_vertex_write");
-        let plain = || (0, 0, Aliases::default(), Chroma::default());
-        let slot = |slots, planes| Chroma {
-            slots,
-            planes,
-            ..Chroma::default()
+        let slot = |slots, planes| {
+            MadeFor::of(Chroma {
+                slots,
+                planes,
+                ..Chroma::default()
+            })
         };
-        let handles = |a, b, c, d| Chroma {
-            kinds: Kinds::of(a, b, c, d),
-            ..Chroma::default()
+        let handles = |a, b, c, d| {
+            MadeFor::of(Chroma {
+                kinds: Kinds::of(a, b, c, d),
+                ..Chroma::default()
+            })
         };
         let mut alias = Aliases::default();
         alias.slots[0] = vec![(0, AliasForm::Codes(ExtendedRange::Rg10X12))];
-        type Made = (u8, u64, Aliases, Chroma);
-        let cases: [(&str, &RenderPipelineDescriptor, Made); 10] = [
-            ("its own", &d, plain()),
-            (
-                "words",
-                &d,
-                (0, 0b11, Aliases::default(), Chroma::default()),
-            ),
-            ("its own, a texture", &sampled, plain()),
-            ("an alias", &stored, (0, 0, alias, Chroma::default())),
-            (
-                "4:2:2",
-                &sampled,
-                (0, 0, Aliases::default(), slot([1, 0], [0; 2])),
-            ),
-            (
-                "two planes",
-                &sampled,
-                (0, 0, Aliases::default(), slot([0; 2], [1, 0])),
-            ),
-            (
-                "pairs",
-                &sampled,
-                (0, 0, Aliases::default(), handles(true, false, false, false)),
-            ),
-            (
-                "planes",
-                &sampled,
-                (0, 0, Aliases::default(), handles(false, true, false, false)),
-            ),
-            (
-                "sRGB",
-                &sampled,
-                (0, 0, Aliases::default(), handles(false, false, true, false)),
-            ),
-            (
-                "padded",
-                &sampled,
-                (0, 0, Aliases::default(), handles(false, false, false, true)),
-            ),
+        let plain = MadeFor::default();
+        let words = MadeFor {
+            words: 0b11,
+            ..plain.clone()
+        };
+        let alias = MadeFor {
+            aliases: alias,
+            ..plain.clone()
+        };
+        let cases: [(&str, &RenderPipelineDescriptor, MadeFor); 10] = [
+            ("its own", &d, plain.clone()),
+            ("words", &d, words),
+            ("its own, a texture", &sampled, plain),
+            ("an alias", &stored, alias),
+            ("4:2:2", &sampled, slot([1, 0], [0; 2])),
+            ("two planes", &sampled, slot([0; 2], [1, 0])),
+            ("pairs", &sampled, handles(true, false, false, false)),
+            ("planes", &sampled, handles(false, true, false, false)),
+            ("sRGB", &sampled, handles(false, false, true, false)),
+            ("padded", &sampled, handles(false, false, false, true)),
         ];
         let options = || DeviceOptions {
             without: ATTACHMENT_READ_EXTENSIONS,
@@ -727,10 +710,13 @@ pub(crate) mod on_device {
                 StageSource::Compiled(function) => *function.key().digest(),
                 other => panic!("{name}: a stage not lowered: {other:?}"),
             };
-            for (what, d, (arrays, words, aliases, chroma)) in &cases {
+            for (what, d, bound) in &cases {
                 for bits in 0..4u8 {
                     let fold = Fold::new(bits & 1 != 0, bits & 2 != 0, false);
-                    let made_for = (*arrays, *words, aliases.clone(), *chroma, fold);
+                    let made_for = MadeFor {
+                        fold,
+                        ..bound.clone()
+                    };
                     let [own, bare] = [true, false].map(|inputs| {
                         let (lowered, _) = lowered_content(core, d, &made_for, inputs)
                             .unwrap_or_else(|error| panic!("{name}: {what}, {fold:?}: {error}"));

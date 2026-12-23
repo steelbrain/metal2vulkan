@@ -4811,7 +4811,7 @@ attributes #1 = { convergent nounwind willreturn }
 
     /// A state's variants of buffers bound at a multiple of 4 below their argument's alignment
     /// (`LoweringInputs::word_bound_buffers`) live in the device's bounded map of contents under
-    /// the state's key with their slots' mask (`KernelKey::words`), and the state keeps the last
+    /// the state's key with their slots' mask (`MadeFor::words`), and the state keeps the last
     /// two it took: `vwp_vec16` with both its `float4` buffers 4 and 8 bytes past a multiple of
     /// 16 lowers one variant at its first dispatch and none at its second; with only `a` so
     /// bound, another. Filled past a cap of 2, the map holds 2, and a variant it forgot that the

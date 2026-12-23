@@ -34,35 +34,15 @@ pub(crate) const KERNEL_ENTRIES: usize = 2048;
 /// functions and dynamic libraries, its lowering inputs, the descriptor's fields that change the
 /// compile, the device's profile and the translator's semantics version; or
 /// `Device::queried_render_descriptor_key`, every field of a render pipeline descriptor with its
-/// functions keyed as a kernel is; neither key decodes a function), and a compute descriptor's
+/// functions keyed as a kernel is; neither key decodes a function); a compute descriptor's
 /// `requiredThreadsPerThreadgroup`, which the state answers as its `maxTotalThreadsPerThreadgroup`
-/// and the translator's key leaves out (`None` for a render pipeline); for a compute state's
-/// variant, its texture slots bound to a texture written through its storage alias
-/// (`aliases`' first, [`Aliases`]) and its buffer slots bound at a multiple of 4 below their
-/// argument's alignment, bit `i` slot `i`, and the constant-space slots it reads through storage buffers where no uniform range holds
-/// what is bound there, bit `32 + i` of `words` slot `i` (`PipelineInner::variant`); for a render
-/// state's content for a pass, the colours its fragment function fetches through an element holding
-/// a 2D array view, bit `i` colour `i` (`RenderPipelineState::for_pass`); and for a render state's
-/// content for its draws' bindings, the buffer slots bound at a multiple of 4 below their
-/// argument's alignment, bit `i` the vertex function's slot `i` and bit `32 + i` the fragment
-/// function's, and the texture slots bound to a texture written through its storage alias
-/// (`aliases`' first the vertex function's, its second the fragment function's)
-/// (`RenderPipelineState::for_draws`); for either state's content for the textures only a function
-/// lowered for them reads, where its draws or dispatches reach one ([`Chroma`]); for a render
-/// state's twin, what its vertex function folds of the viewport or fetches ([`Fold`],
-/// `RenderPipelineState::folded`); and for a compute state's variant lowered under
-/// `LoweringInputs::texture_rows` (`rows`), where a dispatch binds a texture held as rows of its
-/// buffer at a slot that may take them. Each is 0 (or false) for every other content.
+/// and the translator's key leaves out (`None` for a render pipeline); and what the content is
+/// made for beside the descriptor ([`MadeFor`]).
 #[derive(Clone, PartialEq, Eq, Hash)]
 pub(crate) struct KernelKey {
     pub(crate) pipeline: PipelineKey,
     pub(crate) required: Option<[u32; 3]>,
-    pub(crate) aliases: Aliases,
-    pub(crate) words: u64,
-    pub(crate) arrays: u8,
-    pub(crate) chroma: Chroma,
-    pub(crate) fold: Fold,
-    pub(crate) rows: bool,
+    pub(crate) made_for: MadeFor,
     /// The runtime lowers the kernel itself, from its function: false for one the consumer
     /// compiled, and for a render state's content, whose translator's key says it. The
     /// translator's key of a compute descriptor is one for a function and for that function
@@ -73,6 +53,49 @@ pub(crate) struct KernelKey {
     pub(crate) lowers: bool,
 }
 
+/// What a content is made for beside its state's descriptor: what a draw or a dispatch binds, the
+/// pass it draws in, and the textures alive on the device. Each field is the default for a content
+/// made for nothing of its kind.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
+pub(crate) struct MadeFor {
+    /// The colours a render state's fragment function fetches through elements holding 2D array
+    /// views, for a pass whose attachments of them are 2D array textures: bit `i` colour `i`
+    /// (`RenderPipelineState::for_pass`).
+    pub(crate) arrays: u8,
+    /// The buffer slots bound at a multiple of 4 below their argument's alignment, each held to
+    /// what its accesses need: bit `i` a kernel's or a vertex function's slot `i`, bit `32 + i` a
+    /// fragment function's. A kernel's high half is the constant-space slots it reads through
+    /// storage buffers, where no uniform range holds what is bound there.
+    pub(crate) words: u64,
+    /// The texture slots bound to a texture written through its storage alias.
+    pub(crate) aliases: Aliases,
+    /// The textures only a function lowered for them reads, where its draws or dispatches reach
+    /// one.
+    pub(crate) chroma: Chroma,
+    /// What a render state's twin's vertex function folds of the viewport or fetches
+    /// (`RenderPipelineState::folded`).
+    pub(crate) fold: Fold,
+    /// A kernel's slots that may take the rows of the texture bound there, one held as rows of its
+    /// buffer, take them (`LoweringInputs::texture_rows`).
+    pub(crate) rows: bool,
+}
+
+impl MadeFor {
+    /// `chroma` alone.
+    pub(crate) fn of(chroma: Chroma) -> MadeFor {
+        MadeFor {
+            chroma,
+            ..MadeFor::default()
+        }
+    }
+
+    /// Whether it is what a state's own content is made for: nothing, but the map of
+    /// extended-range textures, held or not ([`Chroma::own`]).
+    pub(crate) fn is_own(&self) -> bool {
+        !self.chroma.any() && *self == MadeFor::of(self.chroma)
+    }
+}
+
 impl KernelKey {
     /// The key of the compute state `descriptor` makes on `core`'s device.
     pub(crate) fn compute(core: &Core, descriptor: &crate::ComputePipelineDescriptor) -> KernelKey {
@@ -80,12 +103,7 @@ impl KernelKey {
         KernelKey {
             pipeline: core.translator.compute_pipeline_key(descriptor),
             required: descriptor.required_threads_per_threadgroup,
-            aliases: Aliases::default(),
-            words: 0,
-            arrays: 0,
-            chroma: Chroma::own(core.extended(lowers)),
-            fold: Fold::default(),
-            rows: false,
+            made_for: MadeFor::of(Chroma::own(core.extended(lowers))),
             lowers,
         }
     }
@@ -378,20 +396,16 @@ pub(crate) fn bound_slots(
         .collect()
 }
 
-/// `inputs`, `stage`'s function's, under what a content is made for of its bindings: its buffer
-/// slots of `words`, bit `i` slot `i`, bound at a multiple of 4 below their argument's alignment
-/// (`LoweringInputs::word_bound_buffers`); its texture slots of `aliases`, bound to a texture
-/// written through its storage alias; and the textures `chroma` reaches. The one place that
+/// `inputs`, `stage`'s function's, under what `made_for` holds of its bindings: its half of the
+/// buffer slots bound at a multiple of 4 below their argument's alignment
+/// (`LoweringInputs::word_bound_buffers`), its texture slots bound to a texture written through its
+/// storage alias, and the textures only a function lowered for them reads. The one place that
 /// writes them, for a kernel, a vertex function and a fragment function alike.
-pub(crate) fn under_bindings(
-    inputs: &mut LoweringInputs,
-    stage: Stage,
-    words: u32,
-    aliases: &Aliases,
-    chroma: Chroma,
-) {
-    // The half of `aliases` and `chroma` that is the function's.
+pub(crate) fn under_bindings(inputs: &mut LoweringInputs, stage: Stage, made_for: &MadeFor) {
+    let (aliases, chroma) = (&made_for.aliases, made_for.chroma);
+    // The half of each that is the function's.
     let of = usize::from(stage == Stage::Fragment);
+    let words = (made_for.words >> (32 * of)) as u32;
     let textures = |mask| bound_slots(stage, SlotClass::Texture, mask);
     inputs.word_bound_buffers = bound_slots(stage, SlotClass::Buffer, words);
     inputs.storage_images.extend(aliases.choices(of, stage));

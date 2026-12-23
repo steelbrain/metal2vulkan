@@ -19,7 +19,7 @@ use crate::function_table::VisibleFunctionTable;
 use crate::hazard::{Access, Dependency, Hazards, Marked, OVER};
 use crate::indirect::IndirectCommandBuffer;
 use crate::kept::{Handle, Lent, Loan, Uncounted};
-use crate::kernel_map::{Aliases, Chroma, Kinds};
+use crate::kernel_map::{Aliases, Chroma, Kinds, MadeFor};
 use crate::memory::BlockId;
 use crate::over::{self, Reached, Span, Through};
 use crate::pipeline::{
@@ -1516,19 +1516,24 @@ impl ComputeCommandEncoder {
             // the textures it reaches through handles, which the runtime does not make, the one
             // without rows runs, and its slots keep the copies.
             let mut rows = self.rows_slots(interface);
-            let aliases = Aliases {
-                slots: [first.as_ref().map_or(Vec::new(), |_| aliases), Vec::new()],
+            let mut made_for = MadeFor {
+                words,
+                aliases: Aliases {
+                    slots: [first.as_ref().map_or(Vec::new(), |_| aliases), Vec::new()],
+                },
+                rows: rows != 0,
+                ..MadeFor::of(chroma)
             };
             let other = chroma.any() || extended != state.extended();
             let needed = |rows: u128| first.is_some() || words != 0 || other || rows != 0;
             let mut found = match needed(rows) {
-                true => state.variant(aliases.clone(), words, chroma, rows != 0),
+                true => state.variant(&made_for),
                 false => None,
             };
             if matches!(&found, Some(Ok(made)) if rows != 0 && made.whole.interface.rows_table) {
-                rows = 0;
+                (rows, made_for.rows) = (0, false);
                 found = match needed(rows) {
-                    true => state.variant(aliases, words, chroma, false),
+                    true => state.variant(&made_for),
                     false => None,
                 };
             }

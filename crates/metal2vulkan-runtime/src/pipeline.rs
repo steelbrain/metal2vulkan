@@ -70,7 +70,7 @@ use crate::encoder::{
 };
 use crate::error::{Error, Gap, KernelInputKind, Refusal};
 use crate::hazard::Access;
-use crate::kernel_map::{bound_slots, under_bindings, Aliases, Chroma, KernelKey, Memo};
+use crate::kernel_map::{bound_slots, under_bindings, Chroma, KernelKey, MadeFor, Memo};
 use crate::reaper::{Free, Job};
 use crate::ring::CHUNK;
 use crate::sampler::{canonical, constexpr_notes, hold_constexpr, release_constexpr};
@@ -197,22 +197,17 @@ pub(crate) struct PipelineInner {
     /// variants are lowered from and kept under ([`PipelineInner::variant`]). `None` for a
     /// kernel the consumer compiled, which has none.
     source: Option<(ComputePipelineDescriptor, KernelKey)>,
-    /// The state's variants ([`PipelineInner::variant`]), each under its storage-alias slots,
-    /// word-bound slots, 4:2:2 or two-plane reads and rows: the last
+    /// The state's variants ([`PipelineInner::variant`]), each under what it is made for: the last
     /// [`MEMO_ENTRIES`](crate::kernel_map::MEMO_ENTRIES) taken, so a dispatch takes one again
     /// with no lookup of the device's map, and the state holds up to that many contents beside
     /// its own while it lives.
-    taken: Mutex<Memo<VariantKey, Arc<Compiled>>>,
+    taken: Mutex<Memo<MadeFor, Arc<Compiled>>>,
     /// The state's content with the map of extended-range textures (`Kinds::maps`), where its
     /// own has none: made once, by the first dispatch that needs it or an earlier
     /// [`ComputePipelineState::finish_pipeline`], the lock held while it is made, and held as long
     /// as the state.
     extended: Mutex<Option<Arc<Compiled>>>,
 }
-
-/// What a state's variant is lowered for ([`PipelineInner::variant`]): its storage-alias slots,
-/// its word-bound slots, its 4:2:2 or two-plane reads, and whether its slots take texture rows.
-type VariantKey = (Aliases, u64, Chroma, bool);
 
 /// What one compute pipeline content ([`KernelKey`]) compiles to, shared by every state of it
 /// and held by the device's map of kernels until the map forgets it.
@@ -1431,11 +1426,7 @@ impl crate::Device {
         let compiled = match core.kernels.find(&key) {
             Some(compiled) => compiled,
             None => {
-                let compiled = Arc::new(Compiled::of(
-                    core,
-                    descriptor,
-                    (&Aliases::default(), 0, key.chroma, false),
-                )?);
+                let compiled = Arc::new(Compiled::of(core, descriptor, &key.made_for)?);
                 core.kernels.keep(key.clone(), compiled, &core.counters)
             }
         };
@@ -1459,20 +1450,14 @@ impl crate::Device {
 impl Compiled {
     /// The translation of `descriptor`, with the variants the threadgroup size it declares needs
     /// ([`Later`] holds the others for their first need) and the `VkPipeline`s whose key the
-    /// descriptor holds; a function kernel's under its texture slots of `aliases`' first
-    /// bound to a texture written through its storage alias (`LoweringInputs::storage_images`,
-    /// `LoweringInputs::extended_range`), its buffer slots of `words` bound at a multiple of 4 below
-    /// their argument's alignment (`LoweringInputs::word_bound_buffers`), and the 4:2:2 textures
-    /// `chroma` reaches
-    /// (`LoweringInputs::chroma_pairs` of its first slots, `LoweringInputs::chroma_handles`),
-    /// those held in two planes (`LoweringInputs::two_plane_slots`,
-    /// `LoweringInputs::two_plane_handles`) and those of `BGR10_XR_sRGB`
-    /// (`LoweringInputs::xr_srgb_slots`, `LoweringInputs::xr_srgb_handles`), and where `rows`, its slots that may take the rows of
-    /// the texture bound there as those rows (`LoweringInputs::texture_rows`).
+    /// descriptor holds; a function kernel's under what `made_for` holds of its bindings
+    /// ([`under_bindings`]), its constant-space slots of the high half of `words` through storage
+    /// buffers (`LoweringInputs::storage_constant_buffers`), and where `rows`, its slots that may
+    /// take the rows of the texture bound there as those rows (`LoweringInputs::texture_rows`).
     fn of(
         core: &Arc<Core>,
         descriptor: &ComputePipelineDescriptor,
-        (aliases, words, chroma, rows): (&Aliases, u64, Chroma, bool),
+        made_for: &MadeFor,
     ) -> Result<Compiled, Error> {
         let began = host_time();
         let core = Arc::clone(core);
@@ -1482,15 +1467,15 @@ impl Compiled {
             StageSource::Function(function) => {
                 let entries = &core.entries;
                 let mut inputs = descriptor.lowering_inputs();
-                under_bindings(&mut inputs, Stage::Kernel, words as u32, aliases, chroma);
-                inputs.texture_rows = rows;
+                under_bindings(&mut inputs, Stage::Kernel, made_for);
+                inputs.texture_rows = made_for.rows;
                 // Constant-space slots through uniform buffers where the device binds them so,
                 // which this state can lower again as storage buffers for a dispatch that needs
                 // it (`LoweringInputs::uniform_constant_buffers`); the slots no uniform range
                 // holds, in the high half (`LoweringInputs::storage_constant_buffers`).
                 inputs.uniform_constant_buffers = core.constant_views;
                 inputs.storage_constant_buffers =
-                    bound_slots(Stage::Kernel, SlotClass::Buffer, words >> 32);
+                    bound_slots(Stage::Kernel, SlotClass::Buffer, made_for.words >> 32);
                 let plain = translating(&core, TranslatorCall::Kernel, |budget| {
                     translator.kernel_inputs_read(function, &inputs, budget, entries)
                 })
@@ -2980,52 +2965,35 @@ impl PipelineInner {
         self.source.as_ref().map(|(descriptor, _)| descriptor)
     }
 
-    /// The content of the state's kernel under its texture slots of `aliases`' first bound to a
-    /// texture written through its storage alias, each declared as the alias and converted there
-    /// (`LoweringInputs::storage_images`, `LoweringInputs::extended_range`), and its buffer slots of `words` bound at a multiple of 4
-    /// below their argument's alignment, each held to what its accesses need
-    /// (`LoweringInputs::word_bound_buffers`), its reads of the textures `chroma` reaches lowered
-    /// for them ([`Chroma`]), and,
-    /// where `rows`, its slots that may take a texture's rows lowered for them
-    /// (`LoweringInputs::texture_rows`): the
-    /// one the state took for them among its last two (`taken`), else the one the device's map of
-    /// contents holds under the state's key with them, else lowered now and kept there; the
+    /// The content of the state's kernel for what a dispatch binds, `made_for`: the one the state
+    /// took for it among its last two (`taken`), else the one the device's map of
+    /// contents holds under the state's key with it, else lowered now and kept there; the
     /// state keeps either among its last two, so the map's bound decides only for a third. It
     /// numbers the state's samplers, as it lowers the same function. `None` for a kernel the
     /// consumer compiled, which has no function to lower it from. A lookup of the map counts in
     /// [`Metrics::content_lookups_at_encode`](crate::Metrics). A make, at the dispatch that needs
     /// it, counts in
-    /// [`Metrics::translations_at_encode`](crate::Metrics), and one for `chroma`'s 4:2:2 textures
-    /// in [`Metrics::chroma_contents`](crate::Metrics) too, for its textures held in two planes
-    /// in [`Metrics::two_plane_contents`](crate::Metrics), and for `rows` in
+    /// [`Metrics::translations_at_encode`](crate::Metrics), and one for 4:2:2 textures in
+    /// [`Metrics::chroma_contents`](crate::Metrics) too, for textures held in two planes in
+    /// [`Metrics::two_plane_contents`](crate::Metrics), and for texture rows in
     /// [`Metrics::rows_contents`](crate::Metrics) with its time, and, where its module reads the
     /// rows table, in [`Metrics::rows_contents_unrun`](crate::Metrics).
     ///
     /// Err: the translator's errors of its lowering, as the state's creation reports them;
     /// [`Gap::KernelInput`] of a constexpr sampler where it samples one the state's module does
     /// not.
-    pub(crate) fn variant(
-        &self,
-        aliases: Aliases,
-        words: u64,
-        chroma: Chroma,
-        rows: bool,
-    ) -> Option<Result<Arc<Compiled>, Error>> {
+    pub(crate) fn variant(&self, made_for: &MadeFor) -> Option<Result<Arc<Compiled>, Error>> {
         self.source.as_ref()?;
-        if (words, aliases.any(), rows, chroma) == (0, false, false, Chroma::EXTENDED) {
+        if *made_for == MadeFor::of(Chroma::EXTENDED) {
             return self.extended_content(true).transpose();
         }
-        let found = lock(&self.taken)
-            .find(|(a, w, c, r)| (*w, *c, *r) == (words, chroma, rows) && *a == aliases);
+        let found = lock(&self.taken).find(|taken| taken == made_for);
         if let Some(compiled) = found {
             return Some(Ok(compiled));
         }
-        let taken = (aliases.clone(), words, chroma, rows);
-        let made = self
-            .content(aliases, (words, chroma, rows), true)
-            .transpose()?;
+        let made = self.content(made_for, true).transpose()?;
         Some(made.map(|compiled| {
-            let (compiled, _gone) = lock(&self.taken).keep(taken, compiled);
+            let (compiled, _gone) = lock(&self.taken).keep(made_for.clone(), compiled);
             compiled
         }))
     }
@@ -3034,7 +3002,7 @@ impl PipelineInner {
     /// was made while such a texture lived, or the consumer compiled its kernel
     /// ([`Core::extended`]).
     pub(crate) fn extended(&self) -> bool {
-        (self.source.as_ref()).is_none_or(|(_, key)| key.chroma.kinds.maps())
+        (self.source.as_ref()).is_none_or(|(_, key)| key.made_for.chroma.kinds.maps())
     }
 
     /// The state's content with that map, where its own has none: made here, a dispatch's where
@@ -3049,32 +3017,22 @@ impl PipelineInner {
         if let Some(compiled) = &*held {
             return Ok(Some(Arc::clone(compiled)));
         }
-        let made_for = (0, Chroma::EXTENDED, false);
-        let made = self.content(Aliases::default(), made_for, encode)?;
+        let made = self.content(&MadeFor::of(Chroma::EXTENDED), encode)?;
         *held = made.clone();
         Ok(made)
     }
 
-    /// The content of the state's kernel for `aliases`, `words`, `chroma` and `rows`
-    /// ([`variant`](Self::variant)): the one the device's map holds, else one made now and kept
-    /// there, counted as a dispatch's where `encode`, and, where it holds the map of
-    /// extended-range textures and the state's own does not, in
+    /// The content of the state's kernel for `made_for` ([`variant`](Self::variant)): the one the
+    /// device's map holds, else one made now and kept there, counted as a dispatch's where `encode`,
+    /// and, where it holds the map of extended-range textures and the state's own does not, in
     /// [`Metrics::extended_contents`](crate::Metrics). `None` for a kernel the consumer compiled.
-    fn content(
-        &self,
-        aliases: Aliases,
-        (words, chroma, rows): (u64, Chroma, bool),
-        encode: bool,
-    ) -> Result<Option<Arc<Compiled>>, Error> {
-        let core = self.core();
+    fn content(&self, made_for: &MadeFor, encode: bool) -> Result<Option<Arc<Compiled>>, Error> {
+        let (core, chroma) = (self.core(), made_for.chroma);
         let Some((descriptor, key)) = &self.source else {
             return Ok(None);
         };
         let key = KernelKey {
-            aliases,
-            words,
-            chroma,
-            rows,
+            made_for: made_for.clone(),
             ..key.clone()
         };
         if encode {
@@ -3090,12 +3048,12 @@ impl PipelineInner {
         if chroma.two_plane() {
             core.counters.count(Metric::TwoPlaneContents);
         }
-        let made = Compiled::of(core, descriptor, (&key.aliases, words, chroma, rows)).and_then(
-            |compiled| match covers(&self.compiled.whole.interface, &compiled.whole.interface) {
+        let made = Compiled::of(core, descriptor, made_for).and_then(|compiled| {
+            match covers(&self.compiled.whole.interface, &compiled.whole.interface) {
                 true => Ok(core.kernels.keep(key, Arc::new(compiled), &core.counters)),
                 false => Err(gap(KernelInputKind::ConstexprSampler)),
-            },
-        );
+            }
+        });
         let took = host_time().saturating_sub(began);
         if encode {
             (core.counters).translation_at_encode(took);
@@ -3103,7 +3061,7 @@ impl PipelineInner {
         if chroma.kinds.maps() && !self.extended() {
             core.counters.extended_content(took);
         }
-        if rows {
+        if made_for.rows {
             core.counters.rows_content(took);
             if made
                 .as_ref()
