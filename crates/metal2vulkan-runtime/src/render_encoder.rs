@@ -1290,8 +1290,8 @@ impl Depths {
     }
 }
 
-/// `MTLRenderCommandEncoder`: one dynamic rendering into its pass's attachments, begun as the
-/// encoder is made, with each attachment's load action, and ended by
+/// `MTLRenderCommandEncoder`: one dynamic rendering into its pass's attachments, begun at the
+/// encoder's first command that needs it, with each attachment's load action, and ended by
 /// [`end_encoding`](Self::end_encoding), with each one's store action; its draws record into it.
 ///
 /// It orders itself against every command before and after it with a barrier of its own on each
@@ -8190,7 +8190,6 @@ unsafe fn record_reference(device: &ash::Device, command: vk::CommandBuffer, ref
     }
 }
 
-/// The topology of a draw of `primitive_type`, and whether it restarts strips.
 /// A patch draw's patch index buffer and control-point index buffer, each with its offset, as
 /// Metal's validation takes them for a state of the control-point index type `index_type`: a
 /// control-point index buffer where the type is not `None` and none where it is, a patch index
@@ -8246,6 +8245,7 @@ fn patch_reads<'a>(
     Ok([reads.patches, reads.control_points])
 }
 
+/// The topology of a draw of `primitive_type`, and whether it restarts strips.
 fn primitives(primitive_type: PrimitiveType) -> (vk::PrimitiveTopology, bool) {
     let (topology, restart) = input_assembly(primitive_type);
     (vk::PrimitiveTopology::from_raw(topology.as_raw()), restart)
