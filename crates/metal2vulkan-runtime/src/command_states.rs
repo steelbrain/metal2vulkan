@@ -8,7 +8,8 @@
 //! offer, and a primitive topology in none. The CPU sets them all, so the buffer keeps them here,
 //! by command, and an execution draws the range as runs of neighbouring commands alike in them,
 //! each an execution of its own (`RenderCommandEncoder::execute_commands_in_buffer`), and a command
-//! with a barrier begins one. Commands of
+//! with a barrier begins one. The type of a strip's indices, which its record holds, is kept here
+//! too, as the index that restarts the strip follows it ([`Primitives::restarts`]). Commands of
 //! triangles that inherit the encoder's state and bind no stride are one run, for which nothing is
 //! kept.
 //!
@@ -26,7 +27,7 @@ use std::ops::{Deref, Range};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, Weak};
 
-use metal2vulkan::metal::PrimitiveType;
+use metal2vulkan::metal::{IndexType, PrimitiveType};
 
 use crate::device::lock;
 use crate::error::{Error, Gap, IndirectCommandsKind};
@@ -39,6 +40,52 @@ const SWEEP: usize = 16;
 /// it, or its drop does.
 pub(crate) struct Uncommitted;
 
+/// What a command's draw assembles.
+#[derive(Clone, Copy, PartialEq)]
+pub(crate) struct Primitives {
+    /// The type the draw names.
+    pub(crate) primitive_type: PrimitiveType,
+    /// The type of an indexed strip's indices, whose all-ones index restarts it; none for any other
+    /// draw. Vulkan names that index by the type `vkCmdBindIndexBuffer` was given
+    /// (`VkPipelineInputAssemblyStateCreateInfo::primitiveRestartEnable`), and says nothing of an
+    /// index buffer token's, so the commands of an execution have one such type, which an index
+    /// buffer bound before it has.
+    pub(crate) restarts: Option<IndexType>,
+}
+
+impl Primitives {
+    /// Those of a command that nothing was set of, and of every one a function encodes.
+    const TRIANGLES: Primitives = Primitives {
+        primitive_type: PrimitiveType::Triangle,
+        restarts: None,
+    };
+
+    /// Those of a draw of `primitive_type`, with indices of type `indices` or none.
+    pub(crate) fn new(primitive_type: PrimitiveType, indices: Option<IndexType>) -> Primitives {
+        let strip = matches!(
+            primitive_type,
+            PrimitiveType::LineStrip | PrimitiveType::TriangleStrip
+        );
+        Primitives {
+            primitive_type,
+            restarts: indices.filter(|_| strip),
+        }
+    }
+
+    /// Those one execution draws both `self` and `other` with, a strip with no indices as one of
+    /// any; none where it cannot.
+    fn with(self, other: Primitives) -> Option<Primitives> {
+        let alike = self.primitive_type == other.primitive_type
+            && (self.restarts.is_none()
+                || other.restarts.is_none()
+                || self.restarts == other.restarts);
+        alike.then_some(Primitives {
+            restarts: self.restarts.or(other.restarts),
+            ..self
+        })
+    }
+}
+
 /// Neighbouring commands an execution draws alike.
 #[derive(Clone)]
 pub(crate) struct Run {
@@ -46,8 +93,8 @@ pub(crate) struct Run {
     pub(crate) commands: Range<u32>,
     /// Their own pipeline state; none for commands that inherit the encoder's.
     pub(crate) state: Option<RenderPipelineState>,
-    /// The type their draws name.
-    pub(crate) primitive_type: PrimitiveType,
+    /// What their draws assemble.
+    pub(crate) primitives: Primitives,
     /// The strides of their vertex buffers, by slot; empty where every one is 0.
     pub(crate) strides: Vec<u32>,
     /// Whether the first of them waits for what was drawn before it.
@@ -73,17 +120,21 @@ impl Deref for Runs {
 }
 
 impl Run {
-    /// Whether a command of `look` draws as the run's do.
-    fn takes(&self, look: &Look<'_>) -> bool {
+    /// Takes `command`, of `look`, the one after its last, where it draws as the run's do. Answers
+    /// whether it did.
+    fn takes(&mut self, command: u32, look: &Look<'_>) -> bool {
         let state = match (&self.state, look.state) {
             (Some(own), Some(state)) => own.is(state),
             (None, None) => true,
             _ => false,
         };
-        state
-            && !look.barrier
-            && self.primitive_type == look.primitive_type
-            && self.strides == look.strides
+        let primitives = (self.primitives.with(look.primitives))
+            .filter(|_| state && !look.barrier && self.strides == look.strides);
+        if let Some(primitives) = primitives {
+            self.primitives = primitives;
+            self.commands.end = command + 1;
+        }
+        primitives.is_some()
     }
 }
 
@@ -101,8 +152,8 @@ struct States {
     /// By command: its pipeline state, none where none was set since the command was made or
     /// reset. Empty where the commands inherit the encoder's.
     of: Vec<Option<RenderPipelineState>>,
-    /// By command: its draw's type. Empty until one is no triangle list.
-    primitive_types: Vec<PrimitiveType>,
+    /// By command: what its draw assembles. Empty until one draws no triangle list.
+    primitives: Vec<Primitives>,
     /// By command, `slots` of each: its vertex buffers' strides. Empty until one is not 0.
     strides: Vec<u32>,
     /// By command: whether it has a barrier. Empty until one has.
@@ -121,7 +172,7 @@ struct States {
 /// What one command draws with.
 struct Look<'a> {
     state: Option<&'a RenderPipelineState>,
-    primitive_type: PrimitiveType,
+    primitives: Primitives,
     strides: &'a [u32],
     barrier: bool,
 }
@@ -162,14 +213,14 @@ impl States {
     /// Whether a command draws no triangles, or binds a stride, which a function's encoding of it
     /// would have to replace.
     fn beyond_functions(&self) -> bool {
-        (self.primitive_types.iter()).any(|&of| of != PrimitiveType::Triangle)
+        (self.primitives.iter()).any(|&of| of != Primitives::TRIANGLES)
             || self.strides.iter().any(|&stride| stride != 0)
     }
 
     /// Whether what the buffer keeps of its commands is their pipeline states alone.
     fn states_alone(&self) -> bool {
         !self.of.is_empty()
-            && self.primitive_types.is_empty()
+            && self.primitives.is_empty()
             && self.strides.is_empty()
             && self.barriers.is_empty()
     }
@@ -182,8 +233,7 @@ impl States {
         };
         Look {
             state: self.of.get(command).and_then(Option::as_ref),
-            primitive_type: (self.primitive_types.get(command).copied())
-                .unwrap_or(PrimitiveType::Triangle),
+            primitives: (self.primitives.get(command).copied()).unwrap_or(Primitives::TRIANGLES),
             strides: match strides.iter().any(|&stride| stride != 0) {
                 true => strides,
                 false => &[],
@@ -226,7 +276,7 @@ impl CommandStates {
             kept: AtomicBool::new(!inherits),
             states: Mutex::new(States {
                 of,
-                primitive_types: Vec::new(),
+                primitives: Vec::new(),
                 strides: Vec::new(),
                 barriers: Vec::new(),
                 slots: slots as usize,
@@ -270,23 +320,23 @@ impl CommandStates {
         Ok(())
     }
 
-    /// Sets the type `command`, one of the buffer's `commands`, draws. Answers whether it is the
-    /// first the buffer keeps anything for.
+    /// Sets what the draw of `command`, one of the buffer's `commands`, assembles. Answers whether it
+    /// is the first the buffer keeps anything for.
     ///
     /// Err: [`IndirectCommandsKind::StateAfterExecution`];
     /// [`IndirectCommandsKind::WrittenByFunction`] for another than triangles.
-    pub(crate) fn set_primitive_type(
+    pub(crate) fn set_primitives(
         &self,
         (command, commands): (u32, u32),
-        primitive_type: PrimitiveType,
+        primitives: Primitives,
     ) -> Result<bool, Error> {
-        let triangles = primitive_type == PrimitiveType::Triangle;
+        let triangles = primitives == Primitives::TRIANGLES;
         if triangles && !self.kept() {
             return Ok(false);
         }
         let mut states = lock(&self.states);
         let at = command as usize;
-        if states.look(at).primitive_type == primitive_type {
+        if states.look(at).primitives == primitives {
             return Ok(false);
         }
         if states.read(&(command..command + 1), None) {
@@ -295,17 +345,17 @@ impl CommandStates {
         if !triangles && states.written() {
             return written_by_function();
         }
-        if states.primitive_types.is_empty() {
-            states.primitive_types = vec![PrimitiveType::Triangle; commands as usize];
+        if states.primitives.is_empty() {
+            states.primitives = vec![Primitives::TRIANGLES; commands as usize];
         }
-        states.primitive_types[at] = primitive_type;
+        states.primitives[at] = primitives;
         Ok(!self.kept.swap(true, Ordering::Relaxed))
     }
 
     /// Sets the stride of vertex buffer `slot` of `command`, one of the buffer's `commands`.
     /// Answers whether it is the first the buffer keeps anything for.
     ///
-    /// Err: as [`set_primitive_type`](Self::set_primitive_type), of another stride than 0.
+    /// Err: as [`set_primitives`](Self::set_primitives), of another stride than 0.
     pub(crate) fn set_stride(
         &self,
         (command, commands): (u32, u32),
@@ -375,8 +425,8 @@ impl CommandStates {
         if !states.of.is_empty() {
             states.of[at.clone()].fill(None);
         }
-        if !states.primitive_types.is_empty() {
-            states.primitive_types[at.clone()].fill(PrimitiveType::Triangle);
+        if !states.primitives.is_empty() {
+            states.primitives[at.clone()].fill(Primitives::TRIANGLES);
         }
         if !states.barriers.is_empty() {
             states.barriers[at.clone()].fill(false);
@@ -424,7 +474,7 @@ impl CommandStates {
             return Runs::One(Run {
                 commands: range,
                 state: None,
-                primitive_type: PrimitiveType::Triangle,
+                primitives: Primitives::TRIANGLES,
                 strides: Vec::new(),
                 barrier: false,
             });
@@ -446,15 +496,14 @@ impl CommandStates {
             if !all && !self.inherits && look.state.is_none() {
                 continue;
             }
-            match runs.last_mut() {
-                Some(run) if run.takes(&look) => run.commands.end = command + 1,
-                _ => runs.push(Run {
+            if !(runs.last_mut()).is_some_and(|run| run.takes(command, &look)) {
+                runs.push(Run {
                     commands: command..command + 1,
                     state: look.state.cloned(),
-                    primitive_type: look.primitive_type,
+                    primitives: look.primitives,
                     strides: look.strides.to_vec(),
                     barrier: look.barrier,
-                }),
+                });
             }
         }
         states.reads(by, range);
@@ -481,20 +530,20 @@ impl CommandStates {
         let into = to..to + (range.end - range.start);
         let mut first = false;
         if source.kept() || destination.kept() {
-            let (of, primitive_types, strides, barriers) = {
+            let (of, primitives, strides, barriers) = {
                 let states = lock(&source.states);
                 let at = places(&range);
                 let slots = at.start * states.slots..at.end * states.slots;
                 (
                     states.of.get(at.clone()).map(<[_]>::to_vec),
-                    states.primitive_types.get(at.clone()).map(<[_]>::to_vec),
+                    states.primitives.get(at.clone()).map(<[_]>::to_vec),
                     states.strides.get(slots).map(<[_]>::to_vec),
                     states.barriers.get(at).map(<[_]>::to_vec),
                 )
             };
             let copied = States {
                 of: of.unwrap_or_default(),
-                primitive_types: primitive_types.unwrap_or_default(),
+                primitives: primitives.unwrap_or_default(),
                 strides: strides.unwrap_or_default(),
                 barriers: barriers.unwrap_or_default(),
                 slots: lock(&source.states).slots,
@@ -511,7 +560,7 @@ impl CommandStates {
                     _ => false,
                 };
                 state
-                    && old.primitive_type == new.primitive_type
+                    && old.primitives == new.primitives
                     && old.strides == new.strides
                     && old.barrier == new.barrier
             });
@@ -538,12 +587,12 @@ impl States {
         if !copied.of.is_empty() {
             self.of[into.clone()].clone_from_slice(&copied.of);
         }
-        if !copied.primitive_types.is_empty() && self.primitive_types.is_empty() {
-            self.primitive_types = vec![PrimitiveType::Triangle; commands];
+        if !copied.primitives.is_empty() && self.primitives.is_empty() {
+            self.primitives = vec![Primitives::TRIANGLES; commands];
         }
-        if !self.primitive_types.is_empty() {
+        if !self.primitives.is_empty() {
             for (at, command) in into.clone().enumerate() {
-                self.primitive_types[command] = copied.look(at).primitive_type;
+                self.primitives[command] = copied.look(at).primitives;
             }
         }
         if !copied.barriers.is_empty() && self.barriers.is_empty() {

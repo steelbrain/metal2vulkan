@@ -43,7 +43,7 @@ use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
 use ash::vk;
-use metal2vulkan::metal::TessellationControlPointIndexType;
+use metal2vulkan::metal::{IndexType, TessellationControlPointIndexType};
 use metal2vulkan::pipeline::IndirectDrawLayout;
 
 use crate::blit::{buffer_to_buffer, BufferChunks, Span};
@@ -1472,6 +1472,8 @@ impl Execution {
     /// Records the execution of `buffer`'s commands `commands` with `pipeline`, whose push bytes
     /// `push` the draw recorded for its first part, each part running as many as its count at
     /// `counts` says (part `p`'s at `counts` plus `4 * p` bytes) or, with none, all of them.
+    /// Where commands draw indexed strips, `restarts` is their indices' type
+    /// ([`Primitives::restarts`](crate::command_states::Primitives::restarts)).
     ///
     /// # Safety
     ///
@@ -1481,7 +1483,7 @@ impl Execution {
     pub(crate) unsafe fn record(
         &self,
         (building, core, command): (&mut Building, &Core, vk::CommandBuffer),
-        pipeline: vk::Pipeline,
+        (pipeline, restarts): (vk::Pipeline, Option<IndexType>),
         push: &mut [u8],
         (buffer, commands, counts): (&IndirectCommandBuffer, Range<u32>, Option<&Placed>),
     ) {
@@ -1504,11 +1506,19 @@ impl Execution {
             // One execution of each part and kind, in order, each part's first command pushed at
             // the base field before every execution but the first (an execution leaves the push
             // bytes undefined). An execution of two kinds runs each command as a part, through
-            // each kind's layout, of which only the command's own kind draws.
+            // each kind's layout, of which only the command's own kind draws. A strip restarts at the
+            // index `vkCmdBindIndexBuffer`'s type names, so a buffer is bound with the commands'
+            // before each execution (which leaves the binding undefined too): the records', which
+            // lives as long as the command buffer and of which no index is read, as each command's
+            // token names its own buffer. Nothing keeps a command's own buffer.
             Execution::Generated(shapes, _, preprocess) => {
                 let indirect =
                     (core.indirect.as_ref()).expect("a generated execution has its form");
                 let info = crate::dgc::PipelineInfo::new(pipeline);
+                let restarts = restarts.map(|ty| {
+                    let ty = metal2vulkan::metal::state::index_type(ty);
+                    (buffer.records(), vk::IndexType::from_raw(ty.as_raw()))
+                });
                 for (part, from) in (0..sequences).step_by(shapes.part as usize).enumerate() {
                     let count = (sequences - from).min(shapes.part);
                     let counted = counts.map_or(0, |counts| counts.address + 4 * part as u64);
@@ -1518,6 +1528,12 @@ impl Execution {
                     let region = *preprocess + shapes.part_stride() * part as u64;
                     for (kind, shape, offset) in shapes.each() {
                         pushed(&[(shapes.base as usize, first)]);
+                        if let Some(((records, at), ty)) = restarts {
+                            // SAFETY: the caller's contract: the records' buffer lives until the
+                            // command buffer retires, of every usage (`floor::BUFFER_USAGE`), and
+                            // they start at a multiple of 256 of it.
+                            unsafe { device.cmd_bind_index_buffer(command, records, at, ty) };
+                        }
                         // SAFETY: the caller's contract.
                         unsafe {
                             indirect.execute(

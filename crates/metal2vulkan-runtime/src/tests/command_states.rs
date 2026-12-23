@@ -3,9 +3,9 @@
 
 use std::sync::Arc;
 
-use metal2vulkan::metal::PrimitiveType;
+use metal2vulkan::metal::{IndexType, PrimitiveType};
 
-use crate::command_states::{CommandStates, Uncommitted};
+use crate::command_states::{CommandStates, Primitives, Uncommitted};
 
 /// A command a command buffer not yet committed executes keeps its type, however many other command
 /// buffers executed the buffer's commands since, whose reads the buffer's list does not keep.
@@ -22,12 +22,45 @@ fn a_command_is_held_by_the_command_buffers_not_yet_committed_alone() {
     }
     let listed = states.listed();
     assert!(listed <= 16, "{listed} reads listed for one command buffer");
-    let set = |command| states.set_primitive_type((command, 4), PrimitiveType::Point);
+    let points = Primitives::new(PrimitiveType::Point, None);
+    let set = |command| states.set_primitives((command, 4), points);
     assert!(set(1).is_err(), "a command the live command buffer reads");
     assert!(matches!(set(3), Ok(true)), "a command it does not read");
     drop(live);
     assert!(matches!(set(1), Ok(false)), "after its commit");
     assert_eq!(states.runs(&Arc::new(Uncommitted), 0..4).len(), 4);
+}
+
+/// Strips whose indices have two types, which restart at two indices, are two runs, and a strip with
+/// no indices is one of either; what is no strip restarts at none. A command keeps its indices' type
+/// while a command buffer not yet committed executes it.
+#[test]
+fn an_execution_run_s_strips_have_one_index_type() {
+    let states = CommandStates::new(6, 1, true);
+    let (half, word) = (Some(IndexType::UInt16), Some(IndexType::UInt32));
+    let strip = PrimitiveType::TriangleStrip;
+    for (command, primitive_type, indices) in [
+        (0, strip, None),
+        (1, strip, half),
+        (2, strip, None),
+        (3, strip, word),
+        (4, PrimitiveType::Line, half),
+        (5, PrimitiveType::Line, word),
+    ] {
+        let primitives = Primitives::new(primitive_type, indices);
+        assert!(states.set_primitives((command, 6), primitives).is_ok());
+    }
+    let live = Arc::new(Uncommitted);
+    let runs: Vec<_> = (states.runs(&live, 0..6).iter())
+        .map(|run| (run.commands.clone(), run.primitives.restarts))
+        .collect();
+    assert_eq!(runs, [(0..3, half), (3..4, word), (4..6, None)]);
+    let set = |indices| states.set_primitives((1, 6), Primitives::new(strip, indices));
+    assert!(matches!(set(half), Ok(false)), "the type it has");
+    assert!(set(word).is_err(), "another, of a command executed");
+    drop(live);
+    assert!(set(word).is_ok(), "after its commit");
+    assert_eq!(states.runs(&Arc::new(Uncommitted), 1..4).len(), 1);
 }
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]

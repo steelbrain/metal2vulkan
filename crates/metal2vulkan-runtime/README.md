@@ -9224,7 +9224,11 @@ pass's end orders its writes before every later command.
   draws alone and plain Metal for any) draws after the encoder's `memory_barrier`. All three lie
   beside the records as the states do, and split an execution into runs as they do, of a buffer whose
   commands inherit the encoder's state too; a buffer of triangles without strides or barriers keeps
-  nothing.
+  nothing. An indexed strip restarts at the all-ones index of its own index type. Vulkan names the
+  restart index by the type of the index buffer bound, and says nothing of one a command's index token
+  names, so neighbouring strips of 16-bit and of 32-bit indices are runs of their own too, and before
+  each execution of indexed strips the indirect command buffer's own records are bound as an index
+  buffer of the run's type. No index is read there: each command's token names its own buffer.
 - `BlitCommandEncoder::copy_indirect_commands_to_buffer` copies the records of a range of commands
   into a buffer of the program's, and the `CommandRecords` it answers reads them there once the
   command buffer completed: each command's draw, the device addresses of its buffers, its strides,
@@ -9470,18 +9474,18 @@ and the count kernel are the same in both forms.
     a rendering ended for it, the light frame took 1,896.7 us against 1,909.8 on the 3090 and 808.1
     against 745.1 on the XTX (5 and 3 of 9 pairs at one clock state), each with timestamps around
     each piece, so it is not the runtime's form.
-- Commands that set their own pipeline state, or that the CPU gave several primitive types or
-  strides, cost one execution a run of neighbouring commands alike in them, where Metal runs one for
-  the range. A range whose every command sets another state than the one before it is an execution a
-  command, each with the per-call cost above: about 28 us of GPU time a call on the RTX 3090 and
-  about 4.0 us on the RX 7900 XTX (the probe's, of executions of the light frame under one state).
-  Vulkan draws commands of several states in one execution through an indirect execution set of
-  graphics pipelines, which of the drivers here NVIDIA's alone offers
+- Commands that set their own pipeline state, or that the CPU gave several primitive types, strides
+  or, of indexed strips, index types, cost one execution a run of neighbouring commands alike in
+  them, where Metal runs one for the range. A range whose every command sets another state than the
+  one before it is an execution a command, each with the per-call cost above: about 28 us of GPU
+  time a call on the RTX 3090 and about 4.0 us on the RX 7900 XTX (the probe's, of executions of the
+  light frame under one state). Vulkan draws commands of several states in one execution through an
+  indirect execution set of graphics pipelines, which of the drivers here NVIDIA's alone offers
   (`supportedIndirectCommandsShaderStagesPipelineBinding`), so the runtime has this one form.
-- The states, primitive types, strides and barriers an execution draws with are the ones its
-  commands have as it is encoded, where Metal draws with the ones they have as the GPU reaches them.
-  So a command that a command buffer not yet committed executes, copies or copies over takes no
-  other until that command buffer is committed or dropped
+- The states, primitive types, index types of strips, strides and barriers an execution draws with
+  are the ones its commands have as it is encoded, where Metal draws with the ones they have as the
+  GPU reaches them. So a command that a command buffer not yet committed executes, copies or copies
+  over takes no other until that command buffer is committed or dropped
   (`IndirectCommandsKind::StateAfterExecution`): the state it has, set again, is taken. Two command
   buffers of which one copies commands and the other executes the copies are taken to run in the
   order they were encoded in.

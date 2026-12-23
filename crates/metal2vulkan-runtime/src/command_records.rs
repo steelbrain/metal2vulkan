@@ -181,7 +181,8 @@ impl CommandRecords {
         let slots = layout.vertex_slots() as usize;
         let mut vertex_strides = run.map_or(Vec::new(), |run| run.strides.clone());
         vertex_strides.resize(slots, 0);
-        let primitive_type = run.map_or(PrimitiveType::Triangle, |run| run.primitive_type);
+        let primitive_type =
+            run.map_or(PrimitiveType::Triangle, |run| run.primitives.primitive_type);
         CommandRecord {
             draw: self.draw(record, primitive_type),
             vertex_buffers: buffers(layout.vertex_slots(), IndirectDrawLayout::vertex_slot),

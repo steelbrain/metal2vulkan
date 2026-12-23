@@ -2333,7 +2333,8 @@ pub enum IndirectCommandsKind {
     TessellationStages,
     /// A command given another pipeline state
     /// (`-[MTLIndirectRenderCommand setRenderPipelineState:]`), another primitive type
-    /// (`drawPrimitives:...`, `drawIndexedPrimitives:...`) or another stride of a vertex buffer
+    /// (`drawPrimitives:...`, `drawIndexedPrimitives:...`), another index type of a strip's draw,
+    /// or another stride of a vertex buffer
     /// (`setVertexBuffer:offset:attributeStride:atIndex:`), a barrier or none again (`setBarrier`,
     /// `clearBarrier`), or any of them by a blit's copy over it, while a command buffer not yet
     /// committed executes or copies it: the execution was recorded with what the command had when

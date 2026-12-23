@@ -1118,7 +1118,8 @@ enum Call<'a> {
     /// (`crate::indirect`), one run's (`crate::command_states`), whose vertex buffers have
     /// `strides`, by slot, each 0 where it holds none, each command a sequence of the run's
     /// primitive type, or of patches for a buffer of patch
-    /// draws, each patch one vertex as a direct patch draw's: over the range the CPU gave, or, where
+    /// draws, each patch one vertex as a direct patch draw's, its indexed strips' indices of the
+    /// type `restarts`: over the range the CPU gave, or, where
     /// `range` holds a buffer and an offset, over the range that buffer holds there, from command
     /// 0 through every command, each part running as many as its count at `counts` (part `p`'s
     /// at `counts` plus `4 * p` bytes, which the count kernel wrote; none for a range the CPU
@@ -1128,6 +1129,7 @@ enum Call<'a> {
         first: u32,
         sequences: u32,
         strides: &'a [u32],
+        restarts: Option<IndexType>,
         range: Option<(&'a Buffer, u64)>,
         counts: Option<&'a Placed>,
     },
@@ -6149,6 +6151,7 @@ impl RenderCommandEncoder {
                             buffer,
                             first,
                             sequences,
+                            restarts,
                             counts,
                             ..
                         },
@@ -6158,7 +6161,7 @@ impl RenderCommandEncoder {
                             .expect("an execution of commands is found before it records");
                         execution.record(
                             (building, core, command),
-                            pipeline,
+                            (pipeline, restarts),
                             &mut self.push,
                             (buffer, first..first + sequences, counts),
                         );
@@ -6290,10 +6293,11 @@ impl RenderCommandEncoder {
                 first: run.commands.start,
                 sequences: run.commands.end - run.commands.start,
                 strides: &run.strides,
+                restarts: run.primitives.restarts,
                 range: None,
                 counts: None,
             };
-            let topology = encoder.executed_topology(run.primitive_type);
+            let topology = encoder.executed_topology(run.primitives.primitive_type);
             encoder.draw::<false>(topology, call, Some([1, 0]))
         })?;
         self.count_runs(buffer, &runs);
@@ -6405,7 +6409,7 @@ impl RenderCommandEncoder {
         let runs = (buffer.states()).runs(self.building().uncommitted(), 0..buffer.size());
         let mut counted = Vec::with_capacity(runs.len());
         self.each_run(&runs, |encoder, _, run| {
-            let part = encoder.execution_part(buffer, run.primitive_type)?;
+            let part = encoder.execution_part(buffer, run.primitives.primitive_type)?;
             counted.push((run.commands.clone(), part, None));
             Ok(())
         })?;
@@ -6421,10 +6425,11 @@ impl RenderCommandEncoder {
                 first: run.commands.start,
                 sequences: run.commands.end - run.commands.start,
                 strides: &run.strides,
+                restarts: run.primitives.restarts,
                 range: Some((range_buffer, offset)),
                 counts: counted[at].2.as_ref(),
             };
-            let topology = encoder.executed_topology(run.primitive_type);
+            let topology = encoder.executed_topology(run.primitives.primitive_type);
             encoder.draw::<false>(topology, call, Some([1, 0]))
         })?;
         self.count_runs(buffer, &runs);

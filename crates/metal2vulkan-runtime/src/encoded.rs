@@ -18,6 +18,7 @@ use metal2vulkan::metal::{IndexType, PrimitiveType};
 use metal2vulkan::pipeline::IndirectDrawLayout;
 
 use crate::buffer::{Buffer, BufferObject};
+use crate::command_states::Primitives;
 use crate::device::{lock, Core};
 use crate::encoder::attribute_stride;
 use crate::error::{Error, Gap, IndirectCommandsKind, Refusal};
@@ -430,13 +431,13 @@ impl IndirectRenderCommand {
         self.set_buffer(buffer, offset, (index, slots), at)
     }
 
-    /// Sets the type the command draws.
+    /// Sets what the command's draw assembles.
     ///
     /// Err: [`IndirectCommandsKind::StateAfterExecution`],
     /// [`IndirectCommandsKind::WrittenByFunction`].
-    fn set_primitive_type(&self, primitive_type: PrimitiveType) -> Result<(), Error> {
+    fn set_primitives(&self, primitives: Primitives) -> Result<(), Error> {
         let command = (self.index, self.buffer.size());
-        let first = (self.buffer.states()).set_primitive_type(command, primitive_type)?;
+        let first = (self.buffer.states()).set_primitives(command, primitives)?;
         self.buffer.keeps(first);
         Ok(())
     }
@@ -508,7 +509,7 @@ impl IndirectRenderCommand {
         instance_count: u32,
         base_instance: u32,
     ) -> Result<(), Error> {
-        self.set_primitive_type(primitive_type)?;
+        self.set_primitives(Primitives::new(primitive_type, None))?;
         let layout = self.buffer.layout();
         let index = index_token(self.buffer.nil(), 0, IndirectDrawLayout::INDEX_UINT32);
         let draw = words([vertex_count, instance_count, vertex_start, base_instance]);
@@ -522,7 +523,10 @@ impl IndirectRenderCommand {
 
     /// `drawIndexedPrimitives:indexCount:indexType:indexBuffer:indexBufferOffset:instanceCount:baseVertex:baseInstance:`
     /// which an execution of a buffer whose types hold
-    /// [`IndirectCommandType::DRAW_INDEXED`](crate::IndirectCommandType::DRAW_INDEXED) draws.
+    /// [`IndirectCommandType::DRAW_INDEXED`](crate::IndirectCommandType::DRAW_INDEXED) draws. A
+    /// strip restarts at the all-ones index of its index type, as Metal's; commands of strips with
+    /// indices of two types are different executions on the device, as those of two primitive types
+    /// are, and a strip's index type is set when its primitive type is.
     ///
     /// Err: as [`draw_primitives`](Self::draw_primitives); [`Gap::IndirectCommandBuffers`] of
     /// [`IndirectCommandsKind::Primitives`] for a strip on a device that runs the commands as
@@ -552,7 +556,7 @@ impl IndirectRenderCommand {
             IndexType::UInt32 => (4, IndirectDrawLayout::INDEX_UINT32),
         };
         let address = self.indices(indices.buffer, indices.offset, size, index_count)?;
-        self.set_primitive_type(primitive_type)?;
+        self.set_primitives(Primitives::new(primitive_type, Some(indices.index_type)))?;
         let layout = self.buffer.layout();
         let index = index_token(address, index_count.wrapping_mul(size as u32), ty);
         let draw = words([
