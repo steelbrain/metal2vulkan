@@ -299,17 +299,12 @@ pub fn function_key(
     if inputs.partial_threadgroups {
         h.bytes(b"partial-threadgroups");
     }
-    // Appended only when set, in its derived `Debug` form (an ordered map of integers and plain
-    // enums, a total encoding as `inputs_encoding`'s).
-    if !inputs.dropped_colors.is_empty() {
-        h.bytes(b"dropped-colors")
-            .bytes(format!("{:?}", inputs.dropped_colors).as_bytes());
-    }
     // Appended only when set.
     if inputs.rotated_weights {
         h.bytes(b"rotated-weights");
     }
-    // Appended only when set, in its derived `Debug` form, as `dropped_colors` is.
+    // Appended only when set, in its derived `Debug` form (an ordered set of integers, a total
+    // encoding as `inputs_encoding`'s).
     if !inputs.unattached_colors.is_empty() {
         h.bytes(b"unattached-colors")
             .bytes(format!("{:?}", inputs.unattached_colors).as_bytes());

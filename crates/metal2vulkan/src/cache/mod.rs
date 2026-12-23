@@ -30,7 +30,7 @@
 // checksum (`envelope`, `checksum`). A load is trusted by that identity plus a linear sanity scan
 // of every module (`scan`), not by re-running the owned verifier.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::fmt;
 
 pub use crate::air::container::Hash256;
@@ -163,12 +163,6 @@ pub struct VariantKey {
         serde(default, with = "crate::pipeline::serde_pairs")
     )]
     pub extended_range: BTreeMap<SlotRef, crate::metal::format::ExtendedRange>,
-    /// Color attachments the render pipeline has a pixel format for and the pass has none, by
-    /// color index: plain Metal drops the fragment function's
-    /// writes there. The variant's fragment function keeps no output at each
-    /// (`LoweringInputs::dropped_colors`).
-    #[cfg_attr(feature = "serde", serde(default))]
-    pub dropped_colors: BTreeSet<u32>,
     /// The fragment function's triangles are drawn with Metal's last vertex first
     /// (`LoweringInputs::rotated_weights`): the variant a listed
     /// triangle draw under Apple's last provoking vertex runs, whose `[[barycentric_coord]]` reads
@@ -247,7 +241,6 @@ impl VariantKey {
             && !self.emulated_simdgroups
             && !self.partial_threadgroups
             && self.extended_range.is_empty()
-            && self.dropped_colors.is_empty()
             && !self.rotated_weights
             && self.line_band.is_none()
             && !self.quad_primitive_ids
@@ -264,8 +257,7 @@ impl VariantKey {
     /// storage-image choices and its slots of an extended-range format. For a kernel: the
     /// emulated simdgroups and the partial threadgroups. For the vertex function: the region
     /// viewports, the folds of the depth range and of the viewport, and its commands' records.
-    /// For the fragment function: the colors it drops, the rotated weights and the quads'
-    /// primitive IDs. The key's other fields are
+    /// For the fragment function: the rotated weights and the quads' primitive IDs. The key's other fields are
     /// not copied here: the line band is the pipeline's link's, and the render pipeline's compile
     /// reads the pulled attributes and the two forms of attachment reads (a vertex function's
     /// projection is derived from the vertex descriptor there too,
@@ -301,7 +293,6 @@ impl VariantKey {
             .map(|(s, x)| (*s, *x))
             .collect();
         if stage == crate::pipeline::sym::Stage::Fragment {
-            out.dropped_colors = self.dropped_colors.clone();
             out.rotated_weights = self.rotated_weights;
         }
         out.quad_primitive_ids =

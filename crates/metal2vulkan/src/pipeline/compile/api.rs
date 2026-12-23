@@ -682,10 +682,6 @@ impl Device {
         v: &VariantKey,
         m: &mut Meter,
     ) -> Result<RenderPipeline, Error> {
-        // A mesh draw's plan drops no color.
-        if !v.dropped_colors.is_empty() {
-            return Err(invariant("a mesh variant dropping colors"));
-        }
         check_mesh_fields(d)?;
         let p = self.profile();
         // `payloadMemoryLength`: bytes past the object function's payload type widen its arena

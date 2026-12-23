@@ -102,7 +102,6 @@ mod serde_round_trips {
                 slot(Stage::Kernel, SlotClass::Texture, 5),
                 crate::metal::format::ExtendedRange::Bgra10 { srgb: true },
             )]),
-            dropped_colors: BTreeSet::from([2]),
             rotated_weights: true,
             line_band: Some(crate::pipeline::BandPrimitive::Triangles),
             quad_primitive_ids: true,
@@ -229,7 +228,6 @@ mod serde_round_trips {
                 crate::metal::format::WordAttachment::layout(metal::PixelFormat::ABGR4Unorm)
                     .expect("a word layout"),
             )]),
-            dropped_colors: BTreeSet::from([3]),
             rotated_weights: true,
             unattached_colors: BTreeSet::from([5, 7]),
             sample_mask: Some([0b1010, 0b0010, 0b1000, 0]),

@@ -130,11 +130,6 @@ pub enum RuntimeFact {
     /// draw's pieces, within the task stage's limits, each run a part of Metal's object grid. Every
     /// object function has it.
     FoldedGroups,
-    /// The fragment function was compiled under `LoweringInputs::dropped_colors` holding
-    /// `color`: it keeps no output at that color attachment, which the render pass lacks and
-    /// whose writes plain Metal drops. A draw whose pass has the attachment takes the variant
-    /// without it.
-    DroppedColor { color: u32 },
     /// The fragment function was compiled under `VariantKey::rotated_weights`
     /// (`LoweringInputs::rotated_weights`) and reads `[[barycentric_coord]]`: it takes Metal's
     /// weights back from a triangle drawn with Metal's last vertex first.
@@ -295,7 +290,6 @@ impl RuntimeFact {
             RuntimeFact::CallStackDepth { .. } => "CallStackDepth",
             RuntimeFact::OpenClMode => "OpenClMode",
             RuntimeFact::FoldedGroups => "FoldedGroups",
-            RuntimeFact::DroppedColor { .. } => "DroppedColor",
             RuntimeFact::RotatedWeights => "RotatedWeights",
             RuntimeFact::TileThreadgroup { .. } => "TileThreadgroup",
             RuntimeFact::ObjectThreadgroupArena { .. } => "ObjectThreadgroupArena",

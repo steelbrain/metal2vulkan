@@ -1215,7 +1215,6 @@ codec_enum! {
         CallStackDepth { depth },
         OpenClMode,
         FoldedGroups,
-        DroppedColor { color },
         RotatedWeights,
         TileThreadgroup { tile_sized },
         ObjectThreadgroupArena { static_bytes, payload },

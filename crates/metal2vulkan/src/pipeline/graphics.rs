@@ -146,8 +146,6 @@ pub struct GraphicsState {
     /// - no output names it, or a function constant gates its output off;
     /// - a dual-source second output (`[[color(n), index(1)]]`) alone names it, which writes
     ///   nothing by itself;
-    /// - the pass the variant was compiled for lacks it (`LoweringInputs::dropped_colors`),
-    ///   where plain Metal drops the write;
     /// - the pipeline has no attachment there and the function was compiled for it
     ///   (`LoweringInputs::unattached_colors`), where Metal discards the write.
     ///

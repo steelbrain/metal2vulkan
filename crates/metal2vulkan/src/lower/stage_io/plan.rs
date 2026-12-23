@@ -1760,17 +1760,8 @@ pub fn entry(cx: &mut SelectCx<'_>) -> Result<(), Error> {
     cx.families.stage_io.interface.multisampled =
         cx.stage == Stage::Fragment && cx.inputs.multisampled;
     let outputs = cx.entry.ep.outputs.clone();
-    // The pipeline's colors the pass lacks, whose writes plain Metal drops: stated whether or
-    // not the function writes them, so the plan settles on the variant.
-    let dropped = match cx.stage {
-        Stage::Fragment => cx.inputs.dropped_colors.clone(),
-        _ => std::collections::BTreeSet::new(),
-    };
-    for &color in &dropped {
-        cx.facts.insert(RuntimeFact::DroppedColor { color });
-    }
     // The colors the render pipeline has no attachment for, whose writes plain Metal discards:
-    // stored nowhere, as a dropped color's, and listed on the interface for link.
+    // stored nowhere, and listed on the interface for link.
     let unattached = match cx.stage {
         Stage::Fragment => cx.inputs.unattached_colors.clone(),
         _ => std::collections::BTreeSet::new(),
@@ -1905,17 +1896,12 @@ pub fn entry(cx: &mut SelectCx<'_>) -> Result<(), Error> {
             cx.precision.insert(PrecisionNote::StencilOutputOverlap);
             continue;
         }
-        // An output to a color the pass lacks is stored nowhere, as plain Metal drops it: no
-        // output variable, so the pipeline writes no location without an attachment. So is one to a
-        // color the pipeline has no attachment for.
+        // An output to a color the pipeline has no attachment for is stored nowhere.
         if let OutputRole::RenderTarget { attachment, .. } = &o.role {
-            if !dropped.is_empty() || !unattached.is_empty() {
+            if !unattached.is_empty() {
                 let AbiInt::Const(color) = attachment else {
                     return Err(cx.invariant("an attachment canonicalization left unresolved"));
                 };
-                if dropped.contains(color) {
-                    continue;
-                }
                 if unattached.contains(color) {
                     let listed = &mut cx.families.stage_io.interface.unattached_colors;
                     if let Err(at) = listed.binary_search(color) {

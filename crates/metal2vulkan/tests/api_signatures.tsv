@@ -2328,7 +2328,6 @@ field	metal2vulkan::bind::StageInRegion.size	pub size: [u32; 3]
 field	metal2vulkan::cache::SpecializationKey.data	pub data: Vec<u8>
 field	metal2vulkan::cache::SpecializationKey.entries	pub entries: Vec<vk::SpecializationMapEntry>
 field	metal2vulkan::cache::VariantKey.depth_range_fold	pub depth_range_fold: bool
-field	metal2vulkan::cache::VariantKey.dropped_colors	pub dropped_colors: BTreeSet<u32>
 field	metal2vulkan::cache::VariantKey.emulated_simdgroups	pub emulated_simdgroups: bool
 field	metal2vulkan::cache::VariantKey.extended_range	pub extended_range: BTreeMap<SlotRef, crate::metal::format::ExtendedRange>
 field	metal2vulkan::cache::VariantKey.indirect_records	pub indirect_records: bool
@@ -2820,7 +2819,6 @@ field	metal2vulkan::pipeline::LoweringInputs.chroma_pairs	pub chroma_pairs: BTre
 field	metal2vulkan::pipeline::LoweringInputs.color_writes	pub color_writes: BTreeMap<u32, [Option<ChannelWrite>; 4]>
 field	metal2vulkan::pipeline::LoweringInputs.depth_compare_clamp_mask	pub depth_compare_clamp_mask: u32
 field	metal2vulkan::pipeline::LoweringInputs.depth_range_fold	pub depth_range_fold: bool
-field	metal2vulkan::pipeline::LoweringInputs.dropped_colors	pub dropped_colors: BTreeSet<u32>
 field	metal2vulkan::pipeline::LoweringInputs.emulated_simdgroups	pub emulated_simdgroups: bool
 field	metal2vulkan::pipeline::LoweringInputs.extended_range	pub extended_range: BTreeMap<SlotRef, metal::format::ExtendedRange>
 field	metal2vulkan::pipeline::LoweringInputs.extended_range_colors	pub extended_range_colors: BTreeMap<u32, ExtendedRangeColor>
@@ -10733,7 +10731,6 @@ variant	metal2vulkan::pipeline::RuntimeFact::CommandCopies	CommandCopies
 variant	metal2vulkan::pipeline::RuntimeFact::DepthRangeFold	DepthRangeFold
 variant	metal2vulkan::pipeline::RuntimeFact::DeviceAddresses	DeviceAddresses { slot: SlotRef }
 variant	metal2vulkan::pipeline::RuntimeFact::DispatchGrid	DispatchGrid
-variant	metal2vulkan::pipeline::RuntimeFact::DroppedColor	DroppedColor { color: u32 }
 variant	metal2vulkan::pipeline::RuntimeFact::EmulatedSimdgroups	EmulatedSimdgroups
 variant	metal2vulkan::pipeline::RuntimeFact::FoldedGroups	FoldedGroups
 variant	metal2vulkan::pipeline::RuntimeFact::FramebufferFetch	FramebufferFetch { color: u32 }

@@ -387,13 +387,6 @@ pub struct LoweringInputs {
     /// compiled under another map as `NeedsInput(ColorWrites)`. Empty for any other function.
     #[cfg_attr(feature = "serde", serde(default))]
     pub word_colors: BTreeMap<u32, metal::format::WordAttachment>,
-    /// Color attachments the fragment function's render pipeline has a pixel format for and the
-    /// pass has none, by color index (`VariantKey::dropped_colors`): plain Metal drops what the
-    /// function writes there (a Metal probe). The function keeps no output variable at each, its
-    /// writes stored nowhere, so the pipeline writes no location without a color attachment of its
-    /// subpass. Any other function compiles as without it.
-    #[cfg_attr(feature = "serde", serde(default))]
-    pub dropped_colors: BTreeSet<u32>,
     /// The fragment function's triangles are drawn with Metal's last vertex first
     /// (`VariantKey::rotated_weights`): a triangle Metal draws as `(a, b, c)` is drawn as
     /// `(c, a, b)`, so that a first-vertex device takes its flat inputs from Metal's provoking
