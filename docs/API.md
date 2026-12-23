@@ -668,17 +668,18 @@ from a constant's default. A required subgroup size needs `subgroupSizeControl` 
 one device pins only what that device can take; `DeviceProfile::check` tells whether another
 device can.
 
-A kernel whose simdgroups run on 32-lane subgroups pins a required size of 32 with full
-subgroups. On a device whose compiler chooses a kernel's SIMD width between a `minSubgroupSize`
-below 32 and a `maxSubgroupSize` of 32 (ANV), that pin compiles the kernel in the device's widest
-mode, where each lane's value takes four times the registers of the narrowest one. A kernel whose
-entry, inlined, holds more than 256 AIR instructions and whose values are estimated to hold more
-than 36 32-bit words at once (live intervals over the body in layout order, a value read in a loop
-held to the loop's end) takes the emulated simdgroup tier there instead: each simdgroup is 32
-consecutive threads, its operations go through workgroup memory and workgroup barriers, and its module pins no subgroup size, so the driver chooses the width. Both
-forms are exact. The runtime counts such kernels (`WorkCounts::widest_pin_kernels_emulated`). A
-kernel the emulated tier refuses (a 64-bit exchange, or a scratch that does not fit beside its
-threadgroup memory) keeps the pin.
+A kernel whose simdgroups run on 32-lane subgroups pins a required size of 32 with full subgroups.
+On a device whose compiler chooses a kernel's SIMD width between a `minSubgroupSize` below 32 and a
+`maxSubgroupSize` of 32 (ANV), that pin compiles the kernel in the device's widest mode, where each
+lane's value takes four times the registers of the narrowest one. A kernel whose entry, inlined,
+holds more than 256 AIR instructions and whose values are estimated to hold more than 36 32-bit
+words at once (live intervals over the body in layout order, a value read in a loop held to the
+loop's end) takes the emulated simdgroup tier there instead: each simdgroup is 32 consecutive
+threads, its operations go through workgroup memory and workgroup barriers, and its module pins no
+subgroup size, so the driver chooses the width. Both forms are exact. The compiled stage's strategy
+census (`StageModule::strategies`) holds `simd.emulated.widest-pin` for such a kernel. A kernel
+the emulated tier refuses (a 64-bit exchange, or a scratch that does not fit beside its threadgroup
+memory) keeps the pin.
 
 On such a device a kernel of 8x8 products takes that tier too, whatever its size: one whose only
 simdgroup operations, barriers included, are 8x8 matrix or `agx2` multiply-adds that every thread of
