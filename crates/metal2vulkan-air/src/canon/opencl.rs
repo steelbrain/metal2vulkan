@@ -76,12 +76,12 @@ use crate::error::{DiagName, Error};
 use crate::intrinsics::{AirIntrinsic, BarrierName, Elem, GlobalBuiltin, GlobalVar, MemFlags};
 use crate::intrinsics::{Query, Sync, TexOp, WorkItem};
 use crate::ir::{
-    AddrSpace, Align, ArgIdx, BinOp, Block, Body, Call, Callee, CastOp, Const, Constant, FastMath,
-    FuncId, Idx, Inst, InstId, InstKind, IntFlags, IntPredicate, ModuleParts, Type, TypeId, Value,
+    AddrSpace, Align, ArgIdx, BinOp, Body, Call, Callee, CastOp, Const, Constant, FastMath, FuncId,
+    Idx, Inst, InstKind, IntFlags, IntPredicate, ModuleParts, Type, TypeId, Value,
 };
 
 use super::pieces::literal;
-use super::rewrite::{append_params, invariant};
+use super::rewrite::{self, append_params, invariant, Becomes};
 
 /// How far past the index its node states a buffer-indexed argument sits: past the three hidden
 /// buffers.
@@ -450,22 +450,14 @@ impl Sink<'_> {
     }
 }
 
-/// What one instruction of the old body becomes: its read's expansion, `len` instructions whose
-/// last is its value, or (`len` 0) a constant.
-#[derive(Clone, Copy, Debug)]
-struct Expansion {
-    len: u32,
-    constant: Option<Value>,
-}
-
-/// The expansion of read `r` of dimension `d` (`call`, of result type `ty`), measured by
-/// emitting it into a scratch body.
+/// What read `r` of dimension `d` (`call`, of result type `ty`) becomes, measured by emitting it
+/// into a scratch body.
 fn measure(
     parts: &mut ModuleParts,
     (offsets, table): (Value, Value),
     (r, call, ty, d): (Read, &Call, TypeId, Dim),
     m: &mut Meter,
-) -> Result<Expansion, Error> {
+) -> Result<Becomes, Error> {
     let mut scratch = Body::default();
     let mut s = Sink {
         out: &mut scratch,
@@ -474,11 +466,11 @@ fn measure(
         table,
     };
     let v = s.emit(r, call, ty, d, m)?;
-    let len = u32::try_from(scratch.insts.len()).map_err(|_| invariant("expansion length"))?;
+    let len = scratch.insts.len() as u64;
     scratch.release(m);
-    Ok(Expansion {
-        len,
-        constant: (len == 0).then_some(v),
+    Ok(match len {
+        0 => Becomes::Constant(v),
+        n => Becomes::Insts(n),
     })
 }
 
@@ -526,94 +518,39 @@ fn rewrite(
     {
         return Ok((body, first));
     }
-    // Each old instruction's value in the output: an expansion's last instruction, or its
-    // constant.
-    let mut result: Vec<Value> = Vec::new();
-    m.reserve(&mut result, body.insts.len())?;
-    let mut next = 0u32;
-    for (_, inst) in body.insts.iter() {
-        m.tick(1)?;
-        let e = match read(&inst.kind, images) {
+    let out = rewrite::expand(
+        &body,
+        parts,
+        |parts, _, inst, m| match read(&inst.kind, images) {
             Some((r, call)) => {
                 let d = dim(parts, r, call)?;
-                measure(parts, buffers, (r, call, inst.ty, d), m)?
+                measure(parts, buffers, (r, call, inst.ty, d), m)
             }
-            None => Expansion {
-                len: 1,
-                constant: None,
-            },
-        };
-        next = next
-            .checked_add(e.len)
-            .ok_or_else(|| invariant("instruction ids"))?;
-        result.push(match e.constant {
-            Some(c) => c,
-            None => Value::Inst(InstId::new(next - 1)),
-        });
-    }
-    let map = |val: Value| -> Result<Value, Error> {
-        match val {
-            Value::Inst(i) => result
-                .get(i.index())
-                .copied()
-                .ok_or_else(|| invariant("an operand out of range")),
-            other => Ok(other),
-        }
-    };
-    let mut out = Body::default();
-    for (_, block) in body.blocks.iter() {
-        m.tick(1)?;
-        let start = InstId::new(u32::try_from(out.insts.len()).map_err(|_| invariant("ids"))?);
-        for i in block.inst_ids() {
-            let inst = body
-                .insts
-                .get(i)
-                .ok_or_else(|| invariant("instruction out of range"))?;
-            let mut kind = inst.kind.clone();
-            let mut failed = None;
-            kind.for_each_value_mut(|val| match map(*val) {
-                Ok(n) => *val = n,
-                Err(e) => {
-                    failed.get_or_insert(e);
-                }
-            });
-            if let Some(e) = failed {
-                return Err(e);
+            None => Ok(Becomes::Itself),
+        },
+        |parts, out, (i, inst), renamed, m| {
+            if read(&inst.kind, images).is_none() {
+                return Ok(false);
             }
-            let found = read(&kind, images).map(|(r, call)| (r, call.clone()));
-            let value = match found {
-                Some((r, call)) => {
-                    let d = dim(parts, r, &call)?;
-                    let mut s = Sink {
-                        out: &mut out,
-                        parts,
-                        offsets,
-                        table,
-                    };
-                    s.emit(r, &call, inst.ty, d, m)?
-                }
-                None => {
-                    let id = out.push_inst(Inst { ty: inst.ty, kind }, m)?;
-                    Value::Inst(id)
-                }
+            let kind = renamed.kind(&inst.kind)?;
+            let (r, call) = read(&kind, images)
+                .ok_or_else(|| invariant("a work-item read changed with its operands"))?;
+            let d = dim(parts, r, call)?;
+            let mut s = Sink {
+                out,
+                parts,
+                offsets,
+                table,
             };
-            if result.get(i.index()) != Some(&value) {
+            if s.emit(r, call, inst.ty, d, m)? != renamed.value(Value::Inst(i))? {
                 return Err(invariant(
                     "a work-item read's expansion differs from its measure",
                 ));
             }
-        }
-        let end = InstId::new(u32::try_from(out.insts.len()).map_err(|_| invariant("ids"))?);
-        out.blocks.push(
-            Block {
-                start,
-                end,
-                name: block.name,
-            },
-            m,
-        )?;
-    }
-    m.release(result.len().saturating_mul(std::mem::size_of::<Value>()));
+            Ok(true)
+        },
+        m,
+    )?;
     // The body the expansions replaced is freed.
     body.release(m);
     Ok((out, first))
