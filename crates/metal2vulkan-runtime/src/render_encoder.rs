@@ -325,14 +325,24 @@ struct Moved {
     home: vk::ImageLayout,
 }
 
-/// An image the pass's draws read as an attachment through its shadow, on a device without the
+impl Moved {
+    /// The move of `texture`'s image.
+    fn of(texture: &impl TextureObject) -> Moved {
+        Moved {
+            image: texture.image(),
+            whole: texture.whole(),
+            home: texture.home(),
+        }
+    }
+}
+
+/// A colour image the pass's draws read as an attachment through its shadow, on a device without the
 /// feedback loop (`crate::shadow`), and what the shadow holds of it.
 struct Shadowed {
     /// The bytes its texture's texels lie in.
     bytes: TexelBytes,
     image: vk::Image,
     shadow: vk::Image,
-    aspects: vk::ImageAspectFlags,
     /// The level and layer this entry tracks. Other slices can share the shadow image.
     rendered: (u32, u32),
     layout: vk::ImageLayout,
@@ -4528,7 +4538,6 @@ impl RenderCommandEncoder {
                         bytes: target.texture.texel_bytes_in(),
                         image: a.image,
                         shadow,
-                        aspects: a.aspects,
                         rendered,
                         layout: target.layout,
                         home: a.home,
@@ -4613,7 +4622,7 @@ impl RenderCommandEncoder {
             }
             let areas: Vec<Area> = plan.iter().map(|copy| copy.area).collect();
             let range = |(level, [first, end]): (u32, [u32; 2])| vk::ImageSubresourceRange {
-                aspect_mask: s.aspects,
+                aspect_mask: vk::ImageAspectFlags::COLOR,
                 base_mip_level: level,
                 level_count: 1,
                 base_array_layer: first,
@@ -4653,9 +4662,7 @@ impl RenderCommandEncoder {
             }
             let shadow_ranges = shadow::ranges(&areas);
             if read_only != destination {
-                let cleared = clear
-                    .filter(|_| s.aspects == vk::ImageAspectFlags::COLOR)
-                    .map(|_| s.rendered);
+                let cleared = clear.map(|_| s.rendered);
                 let full = shadow::full_overwrite_ranges(&copied, s.base_extent, cleared);
                 for (discard, span) in shadow::away_ranges(&shadow_ranges, &full) {
                     let old = match discard {
@@ -4680,9 +4687,7 @@ impl RenderCommandEncoder {
             if copied.is_empty() {
                 continue;
             }
-            let regions: Vec<vk::ImageCopy> = (copied.iter())
-                .map(|area| region(area, s.aspects))
-                .collect();
+            let regions: Vec<vk::ImageCopy> = copied.iter().map(region).collect();
             count += copied.len() as u64;
             for copy in plan.iter().filter(left) {
                 copied_bytes.add(copy.area.texels() * s.texel, copy.own_pixel, copy.moment);
@@ -7002,6 +7007,17 @@ impl RenderCommandEncoder {
         self.moved.iter().chain(moves).any(|m| m.image == image)
     }
 
+    /// Whether a fragment function's read of the pass's colour attachment `target` can be in
+    /// place: of its own input attachment (`crate::render_pass::own_input`), or, on a device with
+    /// coherent tile-image reads (`Core::tile_image_color_read`), of the tile image of an
+    /// attachment of one plane that the pass renders itself, not through a stand-in.
+    fn reads_in_place(&self, target: &Target) -> bool {
+        (self.own_inputs() && crate::render_pass::own_input(target))
+            || (self.core.tile_image_color_read
+                && target.stand_in.is_none()
+                && target.attachment.aspects == vk::ImageAspectFlags::COLOR)
+    }
+
     /// What a draw of `draws` reads of its pass's attachments through textures. A texture of the
     /// pass's depth or stencil attachment reads it in a rendering that attaches the aspect
     /// read-only ([`render_still`](Self::render_still)). Of a colour one, a texture whose image the
@@ -7180,16 +7196,17 @@ impl RenderCommandEncoder {
             // The attachment's image, and the texture's own where it is another over the same
             // bytes of a buffer: its second element names the feedback layout too.
             for of in [TextureObject::object(&target.texture), texture] {
-                let image = of.image();
-                if !self.moves(&found.moves, image) {
-                    found.moves.push(Moved {
-                        image,
-                        whole: of.whole(),
-                        home: of.home(),
-                    });
+                if !self.moves(&found.moves, of.image()) {
+                    found.moves.push(Moved::of(of));
                 }
             }
         }
+        let color_of = |color| (self.pass.colors.get(color as usize)).and_then(Option::as_ref);
+        let fetched = || {
+            Err(Error::Unsupported(Gap::Draw {
+                kind: DrawKind::FetchedAttachment,
+            }))
+        };
         // Each colour attachment the fragment function reads (`[[color(n)]]`), through its
         // texture's second element at the fragment's own pixel: a 2D texture (a 2D multisample
         // one in a multisampled pass), or a 2D array texture (a multisampled one) the function
@@ -7201,13 +7218,7 @@ impl RenderCommandEncoder {
         // (`Pass::planes`) shares its texture's hazard id and not the image the read reaches, its
         // colour plane's.
         for &color in &draws.fetched {
-            let fetched = || {
-                Err(Error::Unsupported(Gap::Draw {
-                    kind: DrawKind::FetchedAttachment,
-                }))
-            };
-            let Some(target) = (self.pass.colors.get(color as usize)).and_then(Option::as_ref)
-            else {
+            let Some(target) = color_of(color) else {
                 return fetched();
             };
             // Without the loop, a colour the pass renders as its own input attachment, which the
@@ -7216,18 +7227,12 @@ impl RenderCommandEncoder {
             // element reads. The shader moves an alpha held in red, or exchanges red and blue
             // when decoding single-plane XR codes, keeping alpha on `BGRA10_XR`
             // and supplying one on either `BGR10_XR` format. A two-plane XR10
-            // fetch decodes the colour codes and may take alpha from its own input. On a device
-            // with coherent
-            // tile-image reads (`Core::tile_image_color_read`), a colour attachment the
-            // pass renders itself, not through a stand-in, of one plane, is read so through its
-            // tile image, which needs no usage and no layout of its image.
+            // fetch decodes the colour codes and may take alpha from its own input. A tile image
+            // is read so too, which needs no usage and no layout of its image, but where the
+            // fetch reads a second plane.
             let held = target.texture.emulation();
-            let in_place_pass = (self.own_inputs() && crate::render_pass::own_input(target))
-                || (self.core.tile_image_color_read
-                    && target.stand_in.is_none()
-                    && target.attachment.aspects == vk::ImageAspectFlags::COLOR
-                    && draws.planes_fetched.binary_search(&color).is_err());
-            if in_place_pass
+            if self.reads_in_place(target)
+                && (self.own_inputs() || draws.planes_fetched.binary_search(&color).is_err())
                 && draws.in_place_colors.binary_search(&color).is_ok()
                 && (matches!(held, FormatEmulation::Direct | FormatEmulation::AlphaInRed)
                     || (self.own_inputs()
@@ -7305,11 +7310,8 @@ impl RenderCommandEncoder {
                         let (Some(p), Some(_)) = (plane, element) else {
                             return fetched();
                         };
-                        plane_move = (p.layout != looped).then(|| Moved {
-                            image,
-                            whole: alpha.whole(),
-                            home: p.attachment.home,
-                        });
+                        plane_move =
+                            (p.layout != looped).then(|| Moved::of(TextureObject::object(alpha)));
                     }
                 }
             }
@@ -7326,11 +7328,7 @@ impl RenderCommandEncoder {
             found.fetched |= 1 << color;
             found.beyond |= !self.fetch_regions();
             if !self.moves(&found.moves, a.image) {
-                found.moves.push(Moved {
-                    image: a.image,
-                    whole: texture.whole(),
-                    home: a.home,
-                });
+                found.moves.push(Moved::of(TextureObject::object(texture)));
             }
             // After its colour plane's.
             found.moves.extend(plane_move);
@@ -7341,26 +7339,16 @@ impl RenderCommandEncoder {
             if draws.fetched.binary_search(&color).is_ok() {
                 continue;
             }
-            let fetched = || {
-                Err(Error::Unsupported(Gap::Draw {
-                    kind: DrawKind::FetchedAttachment,
-                }))
-            };
-            let Some(target) = (self.pass.colors.get(color as usize)).and_then(Option::as_ref)
-            else {
+            let Some(target) = color_of(color) else {
                 return fetched();
             };
-            let in_place_pass = (self.own_inputs() && crate::render_pass::own_input(target))
-                || (self.core.tile_image_color_read
-                    && target.stand_in.is_none()
-                    && target.attachment.aspects == vk::ImageAspectFlags::COLOR);
-            if in_place_pass && target.texture.emulation() == FormatEmulation::Direct {
-                found.in_place.read_color(color);
-                if !self.core.tile_image_color_read {
-                    found.fetched |= 1 << color;
-                }
-            } else {
+            if !self.reads_in_place(target) || target.texture.emulation() != FormatEmulation::Direct
+            {
                 return fetched();
+            }
+            found.in_place.read_color(color);
+            if !self.core.tile_image_color_read {
+                found.fetched |= 1 << color;
             }
         }
         Ok(found)
@@ -9060,10 +9048,10 @@ fn mesh_push(
     }
 }
 
-/// The copy of `area` from an image into its shadow, of `aspects`, at the same place in both.
-fn region(area: &Area, aspects: vk::ImageAspectFlags) -> vk::ImageCopy {
+/// The copy of `area` from a colour image into its shadow, at the same place in both.
+fn region(area: &Area) -> vk::ImageCopy {
     let layers = vk::ImageSubresourceLayers {
-        aspect_mask: aspects,
+        aspect_mask: vk::ImageAspectFlags::COLOR,
         mip_level: area.level,
         base_array_layer: area.layers[0],
         layer_count: area.layers[1] - area.layers[0],
