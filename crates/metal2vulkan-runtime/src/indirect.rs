@@ -118,13 +118,13 @@ pub(crate) const UNCHECKED_BOUNDS: [u8; 8] = {
 pub struct IndirectCommandType(u64);
 
 impl IndirectCommandType {
-    /// `MTLIndirectCommandTypeDraw`: built alone.
+    /// `MTLIndirectCommandTypeDraw`.
     pub const DRAW: IndirectCommandType = IndirectCommandType(1 << 0);
-    /// `MTLIndirectCommandTypeDrawIndexed`: built alone.
+    /// `MTLIndirectCommandTypeDrawIndexed`.
     pub const DRAW_INDEXED: IndirectCommandType = IndirectCommandType(1 << 1);
-    /// `MTLIndirectCommandTypeDrawPatches`: built alone.
+    /// `MTLIndirectCommandTypeDrawPatches`.
     pub const DRAW_PATCHES: IndirectCommandType = IndirectCommandType(1 << 2);
-    /// `MTLIndirectCommandTypeDrawIndexedPatches`: built alone.
+    /// `MTLIndirectCommandTypeDrawIndexedPatches`.
     pub const DRAW_INDEXED_PATCHES: IndirectCommandType = IndirectCommandType(1 << 3);
     /// `MTLIndirectCommandTypeConcurrentDispatch`.
     pub const CONCURRENT_DISPATCH: IndirectCommandType = IndirectCommandType(1 << 5);

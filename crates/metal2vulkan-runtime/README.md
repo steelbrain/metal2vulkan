@@ -9217,10 +9217,10 @@ generated commands. The runtime builds
 the commands a kernel, a render pipeline state's function or the CPU encodes: plain triangle draws
 (`MTLIndirectCommandTypeDraw`), indexed triangle draws (`MTLIndirectCommandTypeDrawIndexed`),
 patch draws (`MTLIndirectCommandTypeDrawPatches`) and indexed patch draws
-(`MTLIndirectCommandTypeDrawIndexedPatches`), one type or several in a buffer, that inherit the
-executing encoder's pipeline state (`inheritPipelineState`) and either bind their own vertex and
-fragment buffers, at most 31 of each stage, or draw with the encoder's (`inheritBuffers`). What a draw
-writes into the commands, an execution in a later encoder of its command buffer reads: a render
+(`MTLIndirectCommandTypeDrawIndexedPatches`), one type or several in a buffer, that either
+draw with the executing encoder's pipeline state (`inheritPipelineState`) or each with its own, and
+either bind their own vertex and fragment buffers, at most 31 of each stage, or draw with the
+encoder's (`inheritBuffers`). What a draw writes into the commands, an execution in a later encoder of its command buffer reads: a render
 pass's end orders its writes before every later command.
 
 - The floor enables the two extensions where the device reports both features, the Vulkan index

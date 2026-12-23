@@ -2188,7 +2188,6 @@ impl ComputeCommandEncoder {
     }
 }
 
-/// The length `set` gives threadgroup memory index `index`, 0 where it gives none.
 /// Metal's check of a dispatch's threadgroup `size` against a state's whole module `interface`,
 /// then the device's.
 pub(crate) fn size_checked(interface: &Interface, size: [u32; 3]) -> Result<(), Error> {
@@ -2387,6 +2386,7 @@ pub(crate) fn threadgroup_memory(
     }
 }
 
+/// The length `set` gives threadgroup memory index `index`, 0 where it gives none.
 fn threadgroup_length(set: &[(u32, u32)], index: u32) -> u32 {
     (set.iter())
         .find(|(at, _)| *at == index)
