@@ -1,8 +1,7 @@
 //! The ETC2 and EAC decode against the specification's rules and Metal's reads.
 
-use super::{EtcDecode, EtcTexels};
+use super::EtcDecode;
 use crate::metal::PixelFormat;
-use crate::vk::Format;
 
 /// The ETC2 and EAC formats alone decode, each sRGB form to its unorm form's codes.
 #[test]
@@ -27,27 +26,6 @@ fn the_etc2_and_eac_formats_alone_decode() {
             (P::ETC2RGB8A1SRGB, EtcDecode::Rgb8A1),
         ]
     );
-    for decode in EtcDecode::ALL {
-        let (compact, float) = match decode {
-            EtcDecode::R11Unorm => (Format::R16_UNORM, Format::R32_SFLOAT),
-            EtcDecode::R11Snorm => (Format::R16_SNORM, Format::R32_SFLOAT),
-            EtcDecode::Rg11Unorm => (Format::R16G16_UNORM, Format::R32G32_SFLOAT),
-            EtcDecode::Rg11Snorm => (Format::R16G16_SNORM, Format::R32G32_SFLOAT),
-            _ => (Format::R8G8B8A8_UNORM, Format::R8G8B8A8_UNORM),
-        };
-        assert_eq!(
-            decode.texel_format(EtcTexels::Compact),
-            compact,
-            "{decode:?}"
-        );
-        assert_eq!(decode.texel_format(EtcTexels::Float), float, "{decode:?}");
-        assert_eq!(decode.eleven_bit(), compact != float, "{decode:?}");
-        for texels in [EtcTexels::Compact, EtcTexels::Float] {
-            let format = decode.texel_format(texels);
-            let bytes = format.block().map(|b| b.size).expect("a block");
-            assert_eq!(decode.texel_bytes(texels), bytes, "{decode:?} {texels:?}");
-        }
-    }
 }
 
 /// A block's 64 bits, most significant first, as its bytes.
@@ -173,7 +151,7 @@ fn fnv(bytes: &[u8]) -> u64 {
 }
 
 /// A 256 x 256 texture of 4096 random blocks of each format, every texel decoded: the digest of
-/// the exact twin's texels is that of the texels an Apple M3 Max under macOS 27.0.1 reads from the
+/// the decoded texels is that of the texels an Apple M3 Max under macOS 27.0.1 reads from the
 /// same blocks (each 8-bit channel `c / 255` as its code `c`, each 11-bit channel's `float` bits).
 #[test]
 fn random_blocks_decode_as_metal_reads_them() {
@@ -189,18 +167,18 @@ fn random_blocks_decode_as_metal_reads_them() {
         (EtcDecode::Rg11Snorm, &sixteen, 0x0926_22a9_720a_4150),
     ];
     for (decode, blocks, metal) in cases {
-        let texels = decode.decode(EtcTexels::Float, blocks, [256, 256, 1]);
+        let texels = decode.decode(blocks, [256, 256, 1]);
         assert_eq!(fnv(&texels), metal, "{decode:?}");
     }
 }
 
-/// A region's texels lie as a copy into the twin reads them: an edge block's texels past the
+/// A region's texels lie in tight rows: an edge block's texels past the
 /// region are not written, and each layer's follow the last.
 #[test]
 fn a_region_decodes_its_own_texels() {
     let blocks = stream(7, 8 * 4);
     // 6 x 3 texels of 2 layers: 2 x 1 blocks a layer.
-    let texels = EtcDecode::Rgb8.decode(EtcTexels::Compact, &blocks, [6, 3, 2]);
+    let texels = EtcDecode::Rgb8.decode(&blocks, [6, 3, 2]);
     assert_eq!(texels.len(), 6 * 3 * 2 * 4);
     for z in 0..2 {
         for y in 0..3 {
@@ -214,37 +192,4 @@ fn a_region_decodes_its_own_texels() {
             }
         }
     }
-}
-
-/// The compact twin's 16-bit code of every 11-bit value is the one nearest Metal's value: within
-/// half a step of it, `1/131070` unsigned and `1/65534` signed.
-#[test]
-fn the_compact_codes_are_the_nearest() {
-    for (decode, values, top) in [
-        (EtcDecode::R11Unorm, 0..=2047, 65535.0),
-        (EtcDecode::R11Snorm, -1023..=1023, 32767.0),
-    ] {
-        for c in values {
-            let mut out = [0u8; 2];
-            decode.twin_texel(EtcTexels::Compact, [c, 0], &mut out);
-            let code = i16::from_le_bytes(out);
-            let read = match decode {
-                EtcDecode::R11Snorm => f64::from(code) / top,
-                _ => f64::from(code as u16) / top,
-            };
-            let metal = f64::from(c)
-                / match decode {
-                    EtcDecode::R11Snorm => 1023.0,
-                    _ => 2047.0,
-                };
-            assert!(
-                (read - metal).abs() <= 0.5 / top + 1e-12,
-                "{decode:?} {c}: {read} against {metal}"
-            );
-        }
-    }
-    // The ends are exact.
-    let mut out = [0u8; 4];
-    EtcDecode::Rg11Snorm.twin_texel(EtcTexels::Compact, [-1023, 1023], &mut out);
-    assert_eq!(out, [0x01, 0x80, 0xff, 0x7f]);
 }

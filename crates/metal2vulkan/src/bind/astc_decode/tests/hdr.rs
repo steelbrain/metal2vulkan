@@ -3,9 +3,8 @@
 //! as `half4`, and a nearest `sample` at each texel's centre, all three the same bits).
 
 use super::fnv1a;
-use crate::bind::astc_decode::{hdr, AstcDecode, AstcTexels};
+use crate::bind::astc_decode::{hdr, AstcDecode};
 use crate::metal::PixelFormat;
-use crate::vk::Format;
 
 /// The blocks Metal read for the committed digests: `count` blocks of xorshift64* from
 /// `seed | 1`, two words each (low first) and a third draw, which makes 1 in 16 an LDR
@@ -76,7 +75,7 @@ fn hdr_seeded_blocks_read_as_metal_read_them() {
         let d = AstcDecode::of(pf).expect("a decode");
         let blocks = hdr_seeded_blocks(u64::from(raw) * 7919, (ACROSS * DOWN) as usize);
         let size = [ACROSS * d.width, DOWN * d.height, 1];
-        let texels = d.decode(AstcTexels::Float, &blocks, size);
+        let texels = d.decode(&blocks, size);
         assert_eq!(fnv1a(&texels), digest, "{pf:?}");
         let valid = (blocks.as_chunks::<16>().0.iter())
             .filter(|b| d.block_values(b).is_some())
@@ -286,38 +285,5 @@ fn half_reference(h: u16) -> f64 {
         0 => sign * m * 2f64.powi(-24),
         31 => sign * f64::INFINITY,
         _ => sign * (1.0 + m / 1024.0) * 2f64.powi(e - 15),
-    }
-}
-
-/// An HDR format's texel forms: its compact one is halves, which it holds for `Unorm8`; `Float`
-/// is `float`s.
-#[test]
-fn an_hdr_format_s_twin_holds_halves() {
-    let d = AstcDecode::of(PixelFormat::ASTC6x5HDR).expect("a decode");
-    assert!(d.hdr && !d.srgb && d.block_extent() == [6, 5]);
-    for texels in [AstcTexels::Unorm8, AstcTexels::Half] {
-        assert_eq!(d.form(texels), AstcTexels::Half);
-        assert_eq!(d.texel_format(texels), Format::R16G16B16A16_SFLOAT);
-        assert_eq!(d.texel_bytes(texels), 8);
-    }
-    assert_eq!(
-        d.texel_format(AstcTexels::Float),
-        Format::R32G32B32A32_SFLOAT
-    );
-    let ldr = AstcDecode::of(PixelFormat::ASTC6x5LDR).expect("a decode");
-    assert_eq!(ldr.form(AstcTexels::Half), AstcTexels::Unorm8);
-    // The halves are Metal's values: the `float`s widen them exactly.
-    let blocks = hdr_seeded_blocks(225 * 7919, 64);
-    let size = [8 * 6, 8 * 5, 1];
-    let halves = d.decode(AstcTexels::Half, &blocks, size);
-    let floats = d.decode(AstcTexels::Float, &blocks, size);
-    for (half, float) in halves
-        .as_chunks::<2>()
-        .0
-        .iter()
-        .zip(floats.as_chunks::<4>().0)
-    {
-        let widened = hdr::half_value(u16::from_le_bytes(*half));
-        assert_eq!(widened.to_bits(), u32::from_le_bytes(*float));
     }
 }

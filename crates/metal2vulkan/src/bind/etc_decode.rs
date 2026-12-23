@@ -1,5 +1,6 @@
-//! An ETC2 or EAC texture's texels as Metal decodes them, from its blocks: the texels the decoded
-//! twin of the texture holds on a device without the format, for a consumer that keeps one.
+//! An ETC2 or EAC texture's texels as Metal decodes them, from its blocks: the values the
+//! conformance suite holds Metal's recorded texels to, and a decoded twin of the texture would
+//! hold on a device without the format, for a consumer that keeps one.
 //!
 //! **The decode** is the Khronos Data Format Specification's (its ETC2 and EAC chapters), written
 //! here from the specification. A block is 64 bits read most significant byte first; its texels
@@ -29,17 +30,8 @@
 //! (`lower::arith::srgb`, as BC1 to BC3's sRGB forms read, `metal::texel_format::srgb_coded`),
 //! alpha `c / 255`; an unsigned 11-bit channel reads `c / 2047` and a signed one `c / 1023`,
 //! correctly rounded to `f32` (not the 16-bit code the specification widens them to).
-//!
-//! **The twin's texels** ([`EtcTexels`]): `R8G8B8A8_UNORM` codes of the ETC2 formats and
-//! `EAC_RGBA8` either way (an sRGB form's codes too, which the device decodes through the twin's
-//! `R8G8B8A8_SRGB` view). An 11-bit format's: [`EtcTexels::Compact`] holds the 16-bit
-//! normalized code nearest each value (`R16_UNORM`, `R16_SNORM` and their two-channel forms), at
-//! most half a 16-bit step off it; [`EtcTexels::Float`] holds the values exactly (`R32_SFLOAT`,
-//! `R32G32_SFLOAT`).
 
 use crate::metal::PixelFormat;
-#[cfg(test)]
-use crate::vk::Format;
 
 /// How an ETC2 or EAC format's blocks decode (the module docs). The sRGB forms decode to their
 /// unorm forms' codes.
@@ -61,18 +53,6 @@ pub enum EtcDecode {
     Rg11Unorm,
     /// `EAC_RG11Snorm`: two signed 11-bit blocks, red then green.
     Rg11Snorm,
-}
-
-/// The texels a decoded twin of an ETC2 or EAC texture holds (the module docs): they differ for
-/// the 11-bit formats alone.
-#[non_exhaustive]
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
-pub enum EtcTexels {
-    /// 8-bit codes, and an 11-bit format's 16-bit normalized codes nearest Metal's values.
-    Compact,
-    /// 8-bit codes, and an 11-bit format's values exactly, as `float`s.
-    Float,
 }
 
 /// The individual and differential modes' modifier pairs `(a, b)` of each table: index 0 is `a`,
@@ -142,17 +122,11 @@ impl EtcDecode {
         !matches!(self, EtcDecode::Rgb8 | EtcDecode::Rgb8A1 | EtcDecode::Rgba8)
     }
 
-    /// The bytes of a twin's texel of `texels`: 4 for the 8-bit codes; an 11-bit format's 2 or 4
-    /// a channel.
-    pub fn texel_bytes(self, texels: EtcTexels) -> u32 {
-        let channel = match texels {
-            EtcTexels::Compact => 2,
-            EtcTexels::Float => 4,
-        };
+    /// The bytes of a decoded texel ([`decode`](Self::decode)): 4, or 8 for an `RG11` format.
+    pub fn texel_bytes(self) -> u32 {
         match self {
-            EtcDecode::Rgb8 | EtcDecode::Rgb8A1 | EtcDecode::Rgba8 => 4,
-            EtcDecode::R11Unorm | EtcDecode::R11Snorm => channel,
-            EtcDecode::Rg11Unorm | EtcDecode::Rg11Snorm => 2 * channel,
+            EtcDecode::Rg11Unorm | EtcDecode::Rg11Snorm => 8,
+            _ => 4,
         }
     }
 
@@ -202,117 +176,37 @@ impl EtcDecode {
         }
     }
 
-    /// The twin's texel of `texels` of a texel whose values are `v` ([`block_values`]), into
-    /// `out` ([`texel_bytes`](Self::texel_bytes) of them).
-    ///
-    /// [`block_values`]: Self::block_values
-    fn twin_texel(self, texels: EtcTexels, v: [i32; 2], out: &mut [u8]) {
-        if !self.eleven_bit() {
-            out.copy_from_slice(&v[0].to_le_bytes());
-            return;
-        }
-        let divisor = self.channel().divisor();
-        for (k, out) in out
-            .chunks_exact_mut(out.len() / self.channels())
-            .enumerate()
-        {
-            match texels {
-                // The 16-bit normalized code nearest `c / divisor`: `c · (2^b - 1) / divisor`
-                // rounded, which is never a tie (the divisor is odd).
-                EtcTexels::Compact => {
-                    let top = match self.channel() {
-                        Channel::Signed => 32767,
-                        _ => 65535,
-                    };
-                    let c = v[k];
-                    let code = c.signum() * ((2 * c.abs() * top + divisor) / (2 * divisor));
-                    out.copy_from_slice(&(code as i16 as u16).to_le_bytes());
-                }
-                EtcTexels::Float => out.copy_from_slice(&self.metal_value(v[k]).to_le_bytes()),
-            }
-        }
-    }
-
-    /// The channels of a decoded texel: 4 codes count as one word, an `RG11` format's 2.
-    fn channels(self) -> usize {
-        match self {
-            EtcDecode::Rg11Unorm | EtcDecode::Rg11Snorm => 2,
-            _ => 1,
-        }
-    }
-
-    /// The twin's texels of `texels` of a region `width` x `height` x `depth` whose `blocks` are
-    /// laid out as a copy of the region out of the texture lays them (tight rows of blocks, each
-    /// image's after the last), laid out as a copy into the twin reads them.
-    pub fn decode(self, texels: EtcTexels, blocks: &[u8], size: [u32; 3]) -> Vec<u8> {
-        let [width, height, depth] = size.map(|axis| axis as usize);
-        let bytes = self.texel_bytes(texels) as usize;
-        let mut out = vec![0; width * height * depth * bytes];
-        self.decode_into(texels, blocks, size, &mut out);
-        out
-    }
-
-    /// [`decode`](Self::decode) into `out`, which holds exactly the region's texels: so bands of
-    /// a region's block rows can be decoded on several threads into one buffer.
+    /// The texels of a region `width` x `height` x `depth` whose `blocks` are laid out as a copy
+    /// of the region out of the texture lays them (tight rows of blocks, each image's after the
+    /// last), in tight rows of [`texel_bytes`](Self::texel_bytes) a texel: an 8-bit format's four
+    /// codes, red first (an sRGB form's codes too), or an 11-bit format's channels as Metal reads
+    /// them ([`metal_value`](Self::metal_value)), little-endian `float`s.
     ///
     /// # Panics
     ///
-    /// Where `blocks` holds fewer blocks than the region, or `out` another length.
-    pub fn decode_into(
-        self,
-        texels: EtcTexels,
-        blocks: &[u8],
-        [width, height, depth]: [u32; 3],
-        out: &mut [u8],
-    ) {
+    /// Where `blocks` holds fewer blocks than the region.
+    pub fn decode(self, blocks: &[u8], size: [u32; 3]) -> Vec<u8> {
+        let [width, height, depth] = size.map(|axis| axis as usize);
         let size = self.block_bytes() as usize;
-        let (width, height) = (width as usize, height as usize);
         let (across, down) = (width.div_ceil(4), height.div_ceil(4));
-        let bytes = self.texel_bytes(texels) as usize;
+        let bytes = self.texel_bytes() as usize;
         let row = width * bytes;
-        assert_eq!(
-            out.len(),
-            row * height * depth as usize,
-            "the region's texels"
-        );
-        for b in 0..across * down * depth as usize {
+        let mut out = vec![0; row * height * depth];
+        for b in 0..across * down * depth {
             let values = self.block_values(&blocks[b * size..(b + 1) * size]);
             let (z, by, bx) = (b / (across * down), b / across % down, b % across);
             for (ty, y) in (by * 4..(by * 4 + 4).min(height)).enumerate() {
                 for (tx, x) in (bx * 4..(bx * 4 + 4).min(width)).enumerate() {
                     let at = (z * height + y) * row + x * bytes;
-                    self.twin_texel(texels, values[ty * 4 + tx], &mut out[at..at + bytes]);
+                    let texel = values[ty * 4 + tx].map(|c| match self.eleven_bit() {
+                        true => self.metal_value(c).to_le_bytes(),
+                        false => c.to_le_bytes(),
+                    });
+                    out[at..at + bytes].copy_from_slice(&texel.as_flattened()[..bytes]);
                 }
             }
         }
-    }
-
-    /// Every decode.
-    #[cfg(test)]
-    pub(crate) const ALL: [EtcDecode; 7] = [
-        EtcDecode::Rgb8,
-        EtcDecode::Rgb8A1,
-        EtcDecode::Rgba8,
-        EtcDecode::R11Unorm,
-        EtcDecode::R11Snorm,
-        EtcDecode::Rg11Unorm,
-        EtcDecode::Rg11Snorm,
-    ];
-
-    /// The Vulkan format of a twin's texels of `texels`: `R8G8B8A8_UNORM` codes; an 11-bit
-    /// format's 16-bit normalized codes or `float` values.
-    #[cfg(test)]
-    pub(crate) fn texel_format(self, texels: EtcTexels) -> Format {
-        use EtcTexels as T;
-        match (self, texels) {
-            (EtcDecode::Rgb8 | EtcDecode::Rgb8A1 | EtcDecode::Rgba8, _) => Format::R8G8B8A8_UNORM,
-            (EtcDecode::R11Unorm, T::Compact) => Format::R16_UNORM,
-            (EtcDecode::R11Snorm, T::Compact) => Format::R16_SNORM,
-            (EtcDecode::Rg11Unorm, T::Compact) => Format::R16G16_UNORM,
-            (EtcDecode::Rg11Snorm, T::Compact) => Format::R16G16_SNORM,
-            (EtcDecode::R11Unorm | EtcDecode::R11Snorm, T::Float) => Format::R32_SFLOAT,
-            (EtcDecode::Rg11Unorm | EtcDecode::Rg11Snorm, T::Float) => Format::R32G32_SFLOAT,
-        }
+        out
     }
 }
 

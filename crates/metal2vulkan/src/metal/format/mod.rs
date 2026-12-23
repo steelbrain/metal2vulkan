@@ -237,9 +237,7 @@ pub enum FormatEmulation {
     /// the device through that view, `texel_format::srgb_coded`), an ASTC HDR format's
     /// half-precision values, Metal's exactly (`R16G16B16A16_SFLOAT`), or an EAC 11-bit
     /// format's 16-bit normalized codes nearest Metal's values (`R16_UNORM`, `R16_SNORM` and their
-    /// two-channel forms); for an ASTC or an EAC 11-bit format the consumer may hold Metal's values
-    /// exactly as `float`s instead ([`AstcTexels`](crate::bind::AstcTexels),
-    /// [`EtcTexels`](crate::bind::EtcTexels)), whose views it presents for the candidate's.
+    /// two-channel forms).
     /// Admitted for sampling only: Metal's functions do not write a compressed texture, and no
     /// pass renders into one.
     Decoded,
@@ -1511,7 +1509,7 @@ fn make_repr(pf: PixelFormat) -> Repr {
             color(vec![combined(F::R8G8B8A8_SRGB, FormatEmulation::Decoded)])
         }
         // ETC2 and EAC: the block, else the decoded twin's view (`FormatEmulation::Decoded`) of
-        // its codes, or an 11-bit format's compact texels (`bind::EtcTexels`).
+        // its codes, or an 11-bit format's 16-bit normalized ones.
         P::EACR11Unorm => decoded(F::EAC_R11_UNORM_BLOCK, F::R16_UNORM),
         P::EACR11Snorm => decoded(F::EAC_R11_SNORM_BLOCK, F::R16_SNORM),
         P::EACRG11Unorm => decoded(F::EAC_R11G11_UNORM_BLOCK, F::R16G16_UNORM),

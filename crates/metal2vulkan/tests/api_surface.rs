@@ -477,10 +477,8 @@ surface! {
         enum UnpinnedCompile N;
         fn clamped_depth;
         struct AstcDecode N;
-        enum AstcTexels N;
         struct PvrtcDecode N;
         enum EtcDecode N;
-        enum EtcTexels N;
         fn function_table_entry_offset;
         fn function_table_header;
     }

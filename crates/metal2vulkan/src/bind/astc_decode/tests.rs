@@ -3,7 +3,7 @@
 
 mod hdr;
 
-use super::{AstcDecode, AstcTexels, Illegal};
+use super::{AstcDecode, Illegal};
 use crate::metal::PixelFormat;
 
 /// Every ASTC format decodes, linear, sRGB and HDR, of the fourteen 2D footprints Vulkan's ASTC
@@ -70,8 +70,7 @@ fn void_extent_and_error_blocks_read_as_the_rules_say() {
         Some(Illegal::ReservedMode)
     );
     // Error blocks read magenta: every channel 0 or 1.
-    let mut out = vec![0; 64 * 16];
-    d.decode_into(AstcTexels::Float, &[0; 16], [8, 8, 1], &mut out);
+    let out = d.decode(&[0; 16], [8, 8, 1]);
     let first: Vec<f32> = out[..16]
         .as_chunks::<4>()
         .0
@@ -172,7 +171,7 @@ fn seeded_blocks_read_as_metal_read_them() {
             let pf = PixelFormat::try_from(raw).expect("an ASTC format");
             let d = AstcDecode::of(pf).expect("a decode");
             let size = [32 * d.width, 32 * d.height, 1];
-            let texels = d.decode(AstcTexels::Float, &blocks, size);
+            let texels = d.decode(&blocks, size);
             assert_eq!(fnv1a(&texels), digest, "{pf:?}");
             let valid = blocks
                 .as_chunks::<16>()
@@ -181,33 +180,6 @@ fn seeded_blocks_read_as_metal_read_them() {
                 .filter(|b| d.block_values(b).is_some())
                 .count();
             assert!(valid > 80, "{pf:?}: {valid} valid blocks");
-        }
-    }
-}
-
-/// The 8-bit twin holds the code nearest each linear value (at most 1/510 off it) and an sRGB
-/// format's own codes `C >> 8`, whose alpha reads exactly.
-#[test]
-fn the_eight_bit_twin_holds_the_nearest_codes() {
-    let blocks = seeded_blocks(212, 256);
-    for pf in [PixelFormat::ASTC8x8LDR, PixelFormat::ASTC8x8SRGB] {
-        let d = AstcDecode::of(pf).expect("a decode");
-        let size = [16 * 8, 16 * 8, 1];
-        let exact = d.decode(AstcTexels::Float, &blocks, size);
-        let codes = d.decode(AstcTexels::Unorm8, &blocks, size);
-        assert_eq!(codes.len() * 4, exact.len());
-        for (i, (&code, &value)) in codes.iter().zip(exact.as_chunks::<4>().0).enumerate() {
-            let ch = i % 4;
-            let value = f32::from_le_bytes(value);
-            let read = f32::from(code) / 255.0;
-            match (d.srgb, ch) {
-                (true, 3) => assert_eq!(read, value),
-                (true, _) => {
-                    let step = crate::lower::arith::srgb::SRGB_DECODE_STEPS[usize::from(code)];
-                    assert_eq!(f32::from(step) / 4095.0, value);
-                }
-                (false, _) => assert!((read - value).abs() <= 1.0 / 510.0, "{read} {value}"),
-            }
         }
     }
 }

@@ -745,11 +745,9 @@ enum	metal2vulkan-runtime::floor::IndirectCommandForm	#[derive(Clone, Copy, Debu
 enum	metal2vulkan-runtime::floor::Missing	#[derive(Clone, Debug, PartialEq, Eq)] #[non_exhaustive] pub enum Missing
 enum	metal2vulkan::bind::ArgumentLayoutError	#[derive(Clone, Debug, PartialEq, Eq)] #[non_exhaustive] pub enum ArgumentLayoutError
 enum	metal2vulkan::bind::ArgumentType	#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] #[non_exhaustive] pub enum ArgumentType
-enum	metal2vulkan::bind::AstcTexels	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] #[non_exhaustive] pub enum AstcTexels
 enum	metal2vulkan::bind::Dispatch	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] #[non_exhaustive] pub enum Dispatch
 enum	metal2vulkan::bind::DrawCall	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] #[non_exhaustive] pub enum DrawCall
 enum	metal2vulkan::bind::EtcDecode	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] #[non_exhaustive] pub enum EtcDecode
-enum	metal2vulkan::bind::EtcTexels	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] #[non_exhaustive] pub enum EtcTexels
 enum	metal2vulkan::bind::RateMapError	#[derive(Clone, Debug, PartialEq, Eq)] #[non_exhaustive] pub enum RateMapError
 enum	metal2vulkan::bind::UnpinnedCompile	#[derive(Clone, Debug, PartialEq, Eq)] #[non_exhaustive] pub enum UnpinnedCompile
 enum	metal2vulkan::cache::ArtifactError	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] #[non_exhaustive] pub enum ArtifactError
@@ -6723,21 +6721,17 @@ method	metal2vulkan::bind::ArgumentBufferLayout::from_descriptors	pub fn from_de
 method	metal2vulkan::bind::ArgumentBufferLayout::id_span	pub fn id_span(&self) -> u32
 method	metal2vulkan::bind::ArgumentDescriptor::new	pub fn new(data_type: DataType, index: u32) -> ArgumentDescriptor
 method	metal2vulkan::bind::AstcDecode::block_extent	pub fn block_extent(self) -> [u32; 2]
-method	metal2vulkan::bind::AstcDecode::decode	pub fn decode(self, texels: AstcTexels, blocks: &[u8], size: [u32; 3]) -> Vec<u8>
-method	metal2vulkan::bind::AstcDecode::decode_into	pub fn decode_into(self, texels: AstcTexels, blocks: &[u8], [width, height, depth]: [u32; 3], out: &mut [u8])
-method	metal2vulkan::bind::AstcDecode::form	pub fn form(self, texels: AstcTexels) -> AstcTexels
+method	metal2vulkan::bind::AstcDecode::decode	pub fn decode(self, blocks: &[u8], size: [u32; 3]) -> Vec<u8>
 method	metal2vulkan::bind::AstcDecode::metal_value	pub fn metal_value(self, c: [u16; 4]) -> [f32; 4]
 method	metal2vulkan::bind::AstcDecode::of	pub fn of(pf: PixelFormat) -> Option<AstcDecode>
-method	metal2vulkan::bind::AstcDecode::texel_bytes	pub fn texel_bytes(self, texels: AstcTexels) -> u32
 method	metal2vulkan::bind::Dispatch::threads_per_group	pub fn threads_per_group(&self) -> [u32; 3]
 method	metal2vulkan::bind::EtcDecode::block_bytes	pub fn block_bytes(self) -> u32
 method	metal2vulkan::bind::EtcDecode::block_values	pub fn block_values(self, block: &[u8]) -> [[i32; 2]; 16]
-method	metal2vulkan::bind::EtcDecode::decode	pub fn decode(self, texels: EtcTexels, blocks: &[u8], size: [u32; 3]) -> Vec<u8>
-method	metal2vulkan::bind::EtcDecode::decode_into	pub fn decode_into(self, texels: EtcTexels, blocks: &[u8], [width, height, depth]: [u32; 3], out: &mut [u8])
+method	metal2vulkan::bind::EtcDecode::decode	pub fn decode(self, blocks: &[u8], size: [u32; 3]) -> Vec<u8>
 method	metal2vulkan::bind::EtcDecode::eleven_bit	pub fn eleven_bit(self) -> bool
 method	metal2vulkan::bind::EtcDecode::metal_value	pub fn metal_value(self, c: i32) -> f32
 method	metal2vulkan::bind::EtcDecode::of	pub fn of(pf: PixelFormat) -> Option<EtcDecode>
-method	metal2vulkan::bind::EtcDecode::texel_bytes	pub fn texel_bytes(self, texels: EtcTexels) -> u32
+method	metal2vulkan::bind::EtcDecode::texel_bytes	pub fn texel_bytes(self) -> u32
 method	metal2vulkan::bind::IndexBufferRef::new	pub fn new(token: u32, length: u64) -> IndexBufferRef
 method	metal2vulkan::bind::PvrtcDecode::metal_value	pub fn metal_value(self, ch: usize, c: u8) -> f32
 method	metal2vulkan::bind::PvrtcDecode::of	pub fn of(pf: PixelFormat) -> Option<PvrtcDecode>
@@ -9538,9 +9532,6 @@ variant	metal2vulkan::bind::ArgumentType::Sampler	Sampler
 variant	metal2vulkan::bind::ArgumentType::Struct	Struct
 variant	metal2vulkan::bind::ArgumentType::Texture	Texture
 variant	metal2vulkan::bind::ArgumentType::VisibleFunctionTable	VisibleFunctionTable
-variant	metal2vulkan::bind::AstcTexels::Float	Float
-variant	metal2vulkan::bind::AstcTexels::Half	Half
-variant	metal2vulkan::bind::AstcTexels::Unorm8	Unorm8
 variant	metal2vulkan::bind::Dispatch::ThreadgroupRange	ThreadgroupRange { groups: [u32; 3], first: [u32; 3], count: [u32; 3], threads_per_group: [u32; 3] }
 variant	metal2vulkan::bind::Dispatch::Threadgroups	Threadgroups { groups: [u32; 3], threads_per_group: [u32; 3] }
 variant	metal2vulkan::bind::Dispatch::Threads	Threads { threads: [u32; 3], threads_per_group: [u32; 3] }
@@ -9556,8 +9547,6 @@ variant	metal2vulkan::bind::EtcDecode::Rg11Unorm	Rg11Unorm
 variant	metal2vulkan::bind::EtcDecode::Rgb8	Rgb8
 variant	metal2vulkan::bind::EtcDecode::Rgb8A1	Rgb8A1
 variant	metal2vulkan::bind::EtcDecode::Rgba8	Rgba8
-variant	metal2vulkan::bind::EtcTexels::Compact	Compact
-variant	metal2vulkan::bind::EtcTexels::Float	Float
 variant	metal2vulkan::bind::RateMapError::ExtentMismatch	ExtentMismatch { layer: usize, axis: usize }
 variant	metal2vulkan::bind::RateMapError::Granularity	Granularity { granularity: u32 }
 variant	metal2vulkan::bind::RateMapError::NoSamples	NoSamples { layer: usize, axis: usize }

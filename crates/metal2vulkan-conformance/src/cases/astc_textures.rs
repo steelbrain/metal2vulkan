@@ -64,7 +64,7 @@ use crate::texture::{TextureRequest, Upload};
 use crate::transcript::{
     Aspect, ByteLayout, Digest, Element, Gaps, Node, Observed, Region, Sites, Value,
 };
-use metal2vulkan::bind::{AstcDecode, AstcTexels};
+use metal2vulkan::bind::AstcDecode;
 use metal2vulkan::metal::{format::block_extent, PixelFormat};
 
 /// The fixture whose kernel reads a texture's texels as floats.
@@ -335,7 +335,7 @@ pub(super) fn blocks(at: usize, round: usize, extent: [u32; 2]) -> Vec<u8> {
 /// `every_recorded_texel_is_the_decoders` holds the two against each other.
 pub fn decoders_texels(decode: AstcDecode, blocks: &[u8]) -> Vec<[f32; 4]> {
     decode
-        .decode(AstcTexels::Float, blocks, [SIDE, SIDE, 1])
+        .decode(blocks, [SIDE, SIDE, 1])
         .as_chunks::<16>()
         .0
         .iter()

@@ -38,7 +38,7 @@ use crate::texture::{TextureRequest, Upload};
 use crate::transcript::{
     Aspect, ByteLayout, Digest, Element, Gaps, Node, Observed, Region, Sites, Value,
 };
-use metal2vulkan::bind::{EtcDecode, EtcTexels, PvrtcDecode};
+use metal2vulkan::bind::{EtcDecode, PvrtcDecode};
 use metal2vulkan::metal::format::srgb_raw_twin;
 use metal2vulkan::metal::PixelFormat;
 
@@ -154,9 +154,9 @@ fn blocks(at: usize, round: usize, decode: EtcDecode) -> Vec<u8> {
 pub fn decoders_texels(pf: PixelFormat, blocks: &[u8]) -> Vec<[f32; 4]> {
     let decode = EtcDecode::of(pf).expect("an ETC2 or EAC format");
     let size = [SIDE, SIDE, 1];
-    let texels = decode.decode(EtcTexels::Float, blocks, size);
+    let texels = decode.decode(blocks, size);
     if decode.eleven_bit() {
-        let channels = decode.texel_bytes(EtcTexels::Float) as usize / 4;
+        let channels = decode.texel_bytes() as usize / 4;
         return texels
             .chunks_exact(4 * channels)
             .map(|texel| {
