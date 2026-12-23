@@ -12,6 +12,8 @@ A full rewrite: nothing of 0.1.0's API or command line remains.
   whose offsets or static strides do not fit the device's vertex input are read in the shader.
   The shader can also fetch an integer attribute as a float when the device lacks the
   corresponding scaled vertex format.
+  Render pipelines can name `R10Unorm_PACKED` and `RG10Unorm_PACKED` as colour outputs,
+  including with blending. Textures of those formats remain unsupported.
 - **Runtime** (`metal2vulkan-runtime`): the Metal API on Vulkan. Devices, command queues and
   buffers, the encoders, buffers, textures, heaps, pipeline states, events and indirect command
   buffers run on a Vulkan device through `ash`. Consecutive render passes reading a mipmapped

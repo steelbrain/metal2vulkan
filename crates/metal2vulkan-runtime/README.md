@@ -7553,6 +7553,10 @@ cache is answered compile-required on both.
 
 ### Known gaps of render pipeline states
 
+- A render pipeline state can name `R10Unorm_PACKED` or `RG10Unorm_PACKED` as a colour
+  output, with or without blending. The state can be made ahead of any texture. The runtime
+  cannot render into or sample either packed code stream. It refuses a memoryless texture of
+  either as `Gap::TextureFormat` of `TextureFormatCause::Word`.
 - A render pipeline whose vertex or fragment stage weighs more than 99,109, the render stages'
   bound (Kernels past the stage bound), is refused (`Gap::StageSize`, `StageGap::RenderStage`)
   where Metal makes it: no helper compiles a render stage.

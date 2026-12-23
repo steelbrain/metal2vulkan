@@ -1121,6 +1121,11 @@ Where Metal's rules differ from Vulkan's, the pipeline gives Metal's answer:
   attachment 0. A layer that answers as Metal does ends the process only for the second.
 - On a device without `independentBlend`, attachments the function does not write copy the blend
   state of those it does; where those differ the pipeline is refused, naming the feature.
+- A pipeline can name `R10Unorm_PACKED` or `RG10Unorm_PACKED` as a color output with or
+  without blending. As on an Apple M4 Pro, the output must be floating point with at least one
+  or two components respectively. For pipeline creation alone, `graphics` gives the attachment
+  `R16_SFLOAT` or `R16G16_SFLOAT`. Neither describes the packed texels. A texture fetch of the
+  attachment is refused and the runtime makes no image of either format.
 - A packed 16-bit attachment (`A1BGR5Unorm`, `ABGR4Unorm`, `BGRA4Unorm`) of a format the device
   samples but does not render (the RTX 5080) renders through an `R16_UINT` view of its texture
   (`metal::format::WordAttachment`, `LoweringInputs::word_colors`; the runtime's texture is an
