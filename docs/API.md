@@ -202,7 +202,11 @@ the runtime's, the command line's, the compile worker's and every validation too
   `pipeline::DEEP_THREADGROUP` (64) alone, so every other pipeline specializes it away. Such a
   kernel's `WorkgroupSize` parts are the plain constants `SpecKey::WorkgroupSize`, one an axis:
   the threadgroup, or one row of it where it is deep (section 3 names the call that gives them);
-  no module's `WorkgroupSize` part is an `OpSpecConstantOp`. `MetalDeviceProperties::max_threads_per_threadgroup` is
+  no module's `WorkgroupSize` part is an `OpSpecConstantOp`. A vertex function that writes a
+  position and a `[[point_size]]` it computes declares `SpecKey::PointClass`, default false: at
+  true a vertex whose size is not greater than 0 takes a position outside the clip volume, so its
+  point draws nothing, as Metal draws a point of size 0. A runtime sets it for a pipeline of the
+  point topology alone, since the same function's lines and triangles have no size. `MetalDeviceProperties::max_threads_per_threadgroup` is
   the capped `maxComputeWorkGroupInvocations` on every axis. A texture slot's `gpuResourceID` is pushed as
   its `PushField::SlotGuestBase`, and its texture is the element at the ID's index of set 1's two
   fixed arrays, the same layout for every pipeline ([RESOURCE-ID.md](RESOURCE-ID.md)); it binds no

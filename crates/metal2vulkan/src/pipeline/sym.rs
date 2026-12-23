@@ -354,6 +354,14 @@ pub enum SpecKey {
     /// read of a `sample` or `read` slot) or storage one (a `write` or `read_write` slot) at the
     /// texture's index, at texel `y * pitch + x`.
     TextureRows { stage: Stage },
+    /// Boolean: the pipeline draws points (default false). Declared by a vertex function that
+    /// writes both `[[position]]` and a `[[point_size]]` it does not state as a constant above 0.
+    /// Where it is true a vertex whose size is not greater than 0 takes a position outside every
+    /// viewport, so its point draws nothing, as Metal draws a point of size 0; where it is false
+    /// the position is the function's own, which a line or a triangle of the same function needs
+    /// whatever the size. A runtime sets it true for a pipeline of `VK_PRIMITIVE_TOPOLOGY_POINT_LIST`
+    /// alone.
+    PointClass,
 }
 
 impl SpecKey {

@@ -1745,6 +1745,14 @@ pub fn emit_return(
         (Some(_), _) if outputs.is_empty() => {}
         (Some(v), _) => {
             let x = cx.operand(fb, v)?;
+            // The function's point size, which its position reads too.
+            let size = outputs
+                .iter()
+                .find(|o| point_size_object(&cx.plan.families.stage_io.objects, o.link.object));
+            let size = match size {
+                Some(o) => Some(output_part(cx, fb, x, returned, o)?),
+                None => None,
+            };
             for o in &outputs {
                 let part = output_part(cx, fb, x, returned, o)?;
                 let part =
@@ -1764,6 +1772,18 @@ pub fn emit_return(
                 let part = match viewport_fold == Some(o.link.object) {
                     true => fold_viewport(cx, fb, part)?,
                     false => part,
+                };
+                let object = cx.plan.families.stage_io.objects.get(o.link.object);
+                let part = match (size, object) {
+                    (
+                        Some(size),
+                        Some(IoObject::Builtin {
+                            builtin: crate::spv::BuiltIn::Position,
+                            dir: IoDir::Output,
+                            ..
+                        }),
+                    ) => sized_position(fb, part, size)?,
+                    _ => part,
                 };
                 let part = match private_mask.filter(|m| m.object == o.link.object) {
                     Some(m) => {
@@ -1853,7 +1873,8 @@ fn point_size_object(objects: &[IoObject], object: usize) -> bool {
 /// zero, a negative or a NaN, which fails the ordered comparison. Vulkan's points take a
 /// `PointSize` greater than zero alone ("The value written to PointSize must be greater than
 /// zero"), and 1.0 is the size every device draws, the one a function without `[[point_size]]`
-/// writes. Metal's answer for a zero, a negative or a NaN size is undocumented and unmeasured.
+/// writes. A vertex function's point of such a size draws nothing all the same
+/// ([`sized_position`]).
 pub(crate) fn metal_point_size(fb: &mut FunctionBuilder<'_>, size: SValue) -> BResult<SValue> {
     let f32_ = fb.f32_ty()?;
     let mut float =
@@ -1865,6 +1886,42 @@ pub(crate) fn metal_point_size(fb: &mut FunctionBuilder<'_>, size: SValue) -> BR
     let held = fb.select(past, limit, size)?;
     let positive = fb.binary(BinOp::FOrdGreaterThan, size, zero)?;
     fb.select(positive, held, one)
+}
+
+/// The clip-space x of a point that draws nothing ([`sized_position`]), at a w of 1: outside the
+/// clip volume, where Vulkan discards a point (`VK_POINT_CLIPPING_BEHAVIOR_ALL_CLIP_PLANES`), and,
+/// where a device clips points by the function's own clip distances alone, 65536 widths of the
+/// viewport past its left edge, outside every render area.
+const NO_PLACE: f32 = 131072.0;
+
+/// The `float4` position a vertex function stores beside the point size `size` (an `f32`), as
+/// Metal places a point of it: `position` itself where `size` is greater than 0, and where it is
+/// not, a place outside every viewport, so the point draws nothing, as an Apple M3 Max draws one
+/// of size 0. A negative or a NaN size draws nothing too; what the M3 Max draws for those does not
+/// follow the point's place, and Metal documents neither.
+///
+/// Only a pipeline that draws points moves a vertex (`SpecKey::PointClass`): the module does not
+/// know its topology, and the same function's lines and triangles have no size. The function's
+/// other outputs and its writes to memory keep their values.
+fn sized_position(fb: &mut FunctionBuilder<'_>, position: SValue, size: SValue) -> BResult<SValue> {
+    // The function's own value of the member, where the returned struct shows it.
+    let size = fb.member_source(size).unwrap_or(size);
+    let stated = fb.const_scalar(size)?;
+    if stated.is_some_and(|bits| f32::from_bits(bits as u32) > 0.0) {
+        return Ok(position);
+    }
+    let f32_ = fb.f32_ty()?;
+    let mut float =
+        |value: f32| -> BResult<SValue> { fb.scalar_value(f32_, u64::from(value.to_bits())) };
+    let (far, zero, one) = (float(NO_PLACE)?, float(0.0)?, float(1.0)?);
+    let float4 = fb.value_ty(position)?;
+    let away = fb.composite_construct(float4, &[far, zero, zero, one])?;
+    let positive = fb.binary(BinOp::FOrdGreaterThan, size, zero)?;
+    let placed = fb.select(positive, position, away)?;
+    let bool_ = fb.module().ty(SType::Bool)?;
+    let points = (fb.module()).spec(SpecKey::PointClass, bool_, ConstBits(0))?;
+    let points = fb.module().const_value(points)?;
+    fb.select(points, placed, position)
 }
 
 /// Store the patch's position in its draw, the patch input the control stage writes
@@ -2123,11 +2180,8 @@ fn nan_drop(cx: &mut EmitCx<'_>) -> BResult<Option<NanDrop>> {
 /// `[0, 1]`. A positive NaN fails Metal's depth test, `Always` included:
 /// neither depth nor color is written and no sample counts, which the drop gives too, though Metal
 /// also runs the stencil's depth-fail operation. The drop is capability on every profile: no device
-/// has a defined form, since Vulkan leaves a NaN depth undefined after its clamp and range step,
-/// with or without depth clamp ("Depth Clamping and Range Adjustment": "If zf is not in the range
-/// [zmin, zmax], then zf is undefined following this step", and a NaN lies in no range; only
-/// `depthClampZeroOne`, which no profile enables, keeps a float depth unchanged), and a device
-/// that clamps the depth itself stores a NaN as anything (ANV: 0, its color written).
+/// has a defined form, since a NaN lies in no range and a clamp of one is not stated either, and a
+/// device that clamps the depth itself stores a NaN as anything (ANV: 0, its color written).
 fn drop_nan_depth(fb: &mut FunctionBuilder<'_>, depth: SValue, drop: NanDrop) -> BResult<()> {
     let u32_ = fb.uint_ty(32)?;
     let bits = fb.convert(ConvOp::Bitcast, depth, u32_)?;

@@ -35,6 +35,7 @@ use ash::vk;
 fn a_render_stage_is_made_at_the_subgroup_size_the_translator_pins() {
     let module = |stage, subgroup_size| Module {
         module: vk::ShaderModule::null(),
+        points: None,
         entry: c"main",
         stage,
         flags: vk::PipelineShaderStageCreateFlags::empty(),
@@ -45,7 +46,7 @@ fn a_render_stage_is_made_at_the_subgroup_size_the_translator_pins() {
         module(vk::ShaderStageFlags::FRAGMENT, Some(32)),
     ];
     let mut subgroups = subgroup_sizes(&stages);
-    let infos = stage_infos(&stages, &mut subgroups);
+    let infos = stage_infos(&stages, &mut subgroups, false);
     assert_eq!(infos.len(), 2);
     assert!(infos[0].p_next.is_null(), "the vertex stage pins no size");
     let chained = infos[1]
@@ -62,6 +63,28 @@ fn a_render_stage_is_made_at_the_subgroup_size_the_translator_pins() {
     );
     assert_eq!(chained.required_subgroup_size, 32);
     assert!(chained.p_next.is_null(), "one structure chained");
+}
+
+/// A pipeline of points takes the module a stage has for them, any other pipeline the plain one;
+/// a stage without one takes its one module in both.
+#[test]
+fn a_pipeline_of_points_takes_the_module_for_points() {
+    use ash::vk::Handle;
+    let module = |plain: u64, points: Option<u64>| Module {
+        module: vk::ShaderModule::from_raw(plain),
+        points: points.map(vk::ShaderModule::from_raw),
+        entry: c"main",
+        stage: vk::ShaderStageFlags::VERTEX,
+        flags: vk::PipelineShaderStageCreateFlags::empty(),
+        subgroup_size: None,
+    };
+    let stages = [module(1, Some(2)), module(3, None)];
+    for (points, taken) in [(false, [1, 3]), (true, [2, 3])] {
+        let mut subgroups = subgroup_sizes(&stages);
+        let infos = stage_infos(&stages, &mut subgroups, points);
+        let modules: Vec<u64> = infos.iter().map(|info| info.module.as_raw()).collect();
+        assert_eq!(modules, taken, "points: {points}");
+    }
 }
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]

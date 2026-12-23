@@ -7678,11 +7678,17 @@ cache is answered compile-required on both.
 - A point is as wide as the `PointSize` the vertex module writes: the function's `[[point_size]]`,
   stored as Metal's largest point, 511 pixels, where it is past it, which the device draws through
   `largePoints` (Floor) and clamps to its `pointSizeRange` (`PrecisionNote::DevicePointSize` where
-  the range ends below 511), or 1.0 for a function without one, and 1.0 too where the function's
-  size is not greater than 0: a zero, a negative or a NaN, which Vulkan's `PointSize` does not take
-  (Metal's answer for them is undocumented and unmeasured). Metal draws a point of a function
-  without `[[point_size]]` only under a state whose descriptor names the point class, 1 pixel wide;
-  under any other class it rasterizes nothing and runs the vertex function all the same (Metal
+  the range ends below 511), or 1.0 for a function without one. A point whose size is not greater
+  than 0 draws nothing, as Metal draws a point of size 0 (`point-sizes`, an Apple M3 Max; a negative
+  or a NaN size, and a mesh function's point: Known gaps of render pipeline states).
+  Vulkan's `PointSize` takes no such size and a device clamps a small one up to its range, so the
+  `VkPipeline`s of the point class take the vertex function's module for points
+  (`SpecKey::PointClass`), which puts such a vertex outside the clip volume, 65536 widths of the
+  viewport from it; the function's other outputs and its writes keep their values, and a line or a
+  triangle of the same state keeps its vertices. A size between 0 and 1 is as wide as the device's
+  smallest point, where Metal covers a pixel only where the smaller square holds its centre. Metal
+  draws a point of a function without `[[point_size]]` only under a state whose descriptor names the
+  point class, 1 pixel wide; under any other class it rasterizes nothing and runs the vertex function all the same (Metal
   probes, an M4), so such a draw records its points behind an empty scissor: the vertex function
   runs, its stores land, and no fragment runs. A state whose vertex function writes `[[point_size]]`
   under the line or the triangle class is refused at its make (`Refusal::PointSizeTopology`), as
@@ -7751,6 +7757,11 @@ cache is answered compile-required on both.
   own, grew the process by 316 MiB in 3.8 s on ANV (Mesa 26.2.6, the Iris Xe of RPL-P), 180 MiB in
   2.5 s on NVIDIA's driver (620.70.06, an RTX 3090) and 58 MiB in 0.6 s on RADV (Mesa 26.2.6, a
   Radeon 780M).
+- A mesh function's point of a size not greater than 0 is drawn 1 pixel wide, the size its module
+  writes for it, where an Apple M3 Max under macOS 27.0.1 draws nothing of one of size 0 or NaN. A
+  vertex function's draws nothing, as Metal's of size 0; of a negative or a NaN size, whose answer
+  Metal documents nowhere, that Mac drew a fixed four by four pixels and the whole target, wherever
+  the point lay, and this runtime draws nothing.
 - Refused at creation by `Gap::RenderPipeline`, naming its `RenderPipelineKind`: depth and
   stencil attachment formats that differ, as of separate depth and stencil textures
   (`DepthStencilFormats`: Vulkan's pipeline takes one format for both,

@@ -2124,10 +2124,11 @@ pub(crate) mod on_device {
     }
 
     /// Points whose `[[point_size]]` is not greater than 0, a zero, a negative and a NaN
-    /// (`sized_vertex`), draw 1 pixel wide, the size the module writes for each, and their
-    /// command buffer completes: Vulkan's `PointSize` takes a size greater than zero alone.
+    /// (`sized_vertex`), draw nothing, as an Apple M3 Max draws a point of size 0; the point of
+    /// size 1 beside them draws its pixel, and a triangle of the same function is drawn whole
+    /// under those three sizes, by the same state (`SpecKey::PointClass`).
     #[test]
-    fn every_device_draws_a_point_of_no_positive_size_1_pixel_wide() {
+    fn every_device_draws_nothing_of_a_point_of_no_positive_size() {
         let Some(library) = examples() else {
             return;
         };
@@ -2135,14 +2136,17 @@ pub(crate) mod on_device {
         d.vertex = StageSource::Function(FunctionDescriptor::new(
             library.function("sized_vertex").expect("the function"),
         ));
-        let marks = [(1, 1), (6, 2), (3, 6)];
-        let sizes = [0.0, -1.0, f32::NAN];
+        let marks = [(1, 1), (6, 2), (3, 3), (4, 1)];
+        // The points' sizes, then the triangle's.
+        let sizes = [0.0, -1.0, f32::NAN, 1.0, 0.0, -1.0, f32::NAN];
         each_device(Label::DrawPointSizes, |name, _, device| {
             let sized = state(name, &device, &d);
             let mut buffers = Buffers::new(&device);
-            let positions: Vec<f32> = marks.iter().flat_map(|&(x, y)| centre(x, y)).collect();
+            let mut positions: Vec<f32> = marks.iter().flat_map(|&(x, y)| centre(x, y)).collect();
+            // A triangle that covers the lower half of the target.
+            positions.extend([-1.0, 0.0, 3.0, 0.0, -1.0, -4.0]);
             let positions = buffers.of(&device, &floats(&positions));
-            let colors = buffers.of(&device, &floats(&GREEN.repeat(3)));
+            let colors = buffers.of(&device, &floats(&GREEN.repeat(7)));
             let sizes = buffers.of(&device, &floats(&sizes));
             let color = target(
                 &device,
@@ -2158,14 +2162,15 @@ pub(crate) mod on_device {
             draw(encoder.set_vertex_buffer(Some(&positions), 0, 0));
             draw(encoder.set_vertex_buffer(Some(&colors), 0, 1));
             draw(encoder.set_vertex_buffer(Some(&sizes), 0, 2));
-            draw(encoder.draw_primitives(PrimitiveType::Point, 0, 3, 1, 0));
+            draw(encoder.draw_primitives(PrimitiveType::Point, 0, 4, 1, 0));
+            draw(encoder.draw_primitives(PrimitiveType::Triangle, 4, 3, 1, 0));
             encoder.end_encoding();
             run(name, &command_buffer);
             let texels = read(&color, 4);
             for y in 0..SIDE {
                 for x in 0..SIDE {
                     let i = ((y * SIDE + x) * 4) as usize;
-                    let want = if marks.contains(&(x, y)) {
+                    let want = if (x, y) == marks[3] || y >= SIDE / 2 {
                         GREEN
                     } else {
                         BLACK
@@ -2173,11 +2178,11 @@ pub(crate) mod on_device {
                     assert_eq!(
                         texels[i..i + 4],
                         rgba8(want),
-                        "{name}: sizes 0, -1 and NaN: ({x}, {y})"
+                        "{name}: sizes 0, -1, NaN and 1, and a triangle: ({x}, {y})"
                     );
                 }
             }
-            println!("{name}: points of size 0, -1 and NaN drew 1 pixel wide");
+            println!("{name}: points of size 0, -1 and NaN drew nothing, their triangle whole");
         });
     }
 

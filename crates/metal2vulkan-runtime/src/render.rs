@@ -1381,6 +1381,9 @@ const CREATE: &str = "vkCreateGraphicsPipelines";
 /// One stage's shader module and what a `VkPipeline` of it takes.
 pub(crate) struct Module {
     pub(crate) module: vk::ShaderModule,
+    /// The stage's module for draws of points, where it declares `SpecKey::PointClass`: a point
+    /// whose size is not greater than 0 draws nothing.
+    pub(crate) points: Option<vk::ShaderModule>,
     pub(crate) entry: &'static CStr,
     pub(crate) stage: vk::ShaderStageFlags,
     pub(crate) flags: vk::PipelineShaderStageCreateFlags,
@@ -1421,7 +1424,9 @@ impl Modules {
 impl Drop for Modules {
     fn drop(&mut self) {
         for stage in &self.each {
-            (self.core.reaper).give(Job::Free(Free::ShaderModule(stage.module)));
+            for module in std::iter::once(stage.module).chain(stage.points) {
+                (self.core.reaper).give(Job::Free(Free::ShaderModule(module)));
+            }
         }
     }
 }
@@ -1441,12 +1446,13 @@ pub(crate) fn subgroup_sizes(
         .collect()
 }
 
-/// The create info of each of `stages`, with its required subgroup size of `subgroups`
-/// ([`subgroup_sizes`]) chained where it has one. A stage's module holds its specialization
+/// The create info of each of `stages`, for draws of points where `points` ([`Module::points`]),
+/// with its required subgroup size of `subgroups` ([`subgroup_sizes`]) chained where it has one. A stage's module holds its specialization
 /// constants fixed ([`specialize`]), so no create info takes a specialization.
 pub(crate) fn stage_infos<'a>(
     stages: &'a [Module],
     subgroups: &'a mut [Option<vk::PipelineShaderStageRequiredSubgroupSizeCreateInfo<'static>>],
+    points: bool,
 ) -> Vec<vk::PipelineShaderStageCreateInfo<'a>> {
     (stages.iter())
         .zip(subgroups.iter_mut())
@@ -1454,7 +1460,7 @@ pub(crate) fn stage_infos<'a>(
             let info = vk::PipelineShaderStageCreateInfo::default()
                 .flags(stage.flags)
                 .stage(stage.stage)
-                .module(stage.module)
+                .module(stage.points.filter(|_| points).unwrap_or(stage.module))
                 .name(stage.entry);
             match subgroup {
                 Some(subgroup) => info.push_next(subgroup),
@@ -3591,7 +3597,8 @@ impl RenderCompiled {
         // runs at the device's own size.
         let mut subgroups = subgroup_sizes(stages);
         // A library takes the stages of its subset alone.
-        let stages: Vec<_> = (stage_infos(stages, &mut subgroups).into_iter())
+        let points = topology == vk::PrimitiveTopology::POINT_LIST;
+        let stages: Vec<_> = (stage_infos(stages, &mut subgroups, points).into_iter())
             .filter(|info| {
                 let fragment = info.stage == vk::ShaderStageFlags::FRAGMENT;
                 subset.is_empty()
@@ -3806,7 +3813,8 @@ impl RenderCompiled {
 /// one row (`ObjectLocalSize` and `ObjectFlatLocalSize`, `LocalSize` and `FlatLocalSize`), the
 /// object function's grid read from its region (`ObjectMultiRegion` 1) and the mesh function's
 /// from the grid its task stage launches (`MultiRegion` 0), so the driver is handed no
-/// specialization, as a kernel's module is.
+/// specialization, as a kernel's module is. A stage that declares `SpecKey::PointClass` has a
+/// second module for draws of points, that constant true ([`Module::points`]).
 ///
 /// Err: [`RenderPipelineKind::Specialization`] for a constant a draw does not set, a
 /// threadgroup memory length of an object or mesh function among them; the translator's error of the specialization; [`Error::Vulkan`] where the module's create fails.
@@ -3818,11 +3826,16 @@ fn stage_module(
 ) -> Result<Module, Error> {
     let [object, threads] = mesh.map_or([0; 2], |mesh| mesh.workgroups);
     let mut values = Vec::new();
+    let mut points = None;
     for constant in &stage.specialization.constants {
         let value: u32 = match (constant.key, constant.size) {
             (SpecKey::SampleCount, 4) => samples,
             (SpecKey::AmplificationCount, 4) => 1,
             (SpecKey::TexelBufferWords { .. }, 4) => u32::from(words),
+            (SpecKey::PointClass, 4) => {
+                points = Some(values.len());
+                0
+            }
             (SpecKey::ObjectLocalSize(Axis::X) | SpecKey::ObjectFlatLocalSize, 4) if object > 0 => {
                 object
             }
@@ -3839,21 +3852,35 @@ fn stage_module(
         };
         values.push((constant.id, u64::from(value)));
     }
-    let words = specialize(&stage.spirv, &values).map_err(Error::translation)?;
     let flags = vk::PipelineShaderStageCreateFlags::from_raw(stage.stage_flags.as_raw());
     let kind = vk::ShaderStageFlags::from_raw(stage.stage.as_raw());
-    let info = vk::ShaderModuleCreateInfo::default().code(&words);
-    // SAFETY: the words are the translator's SPIR-V with its constants fixed, valid where the
-    // translator's are, for the features device creation enabled.
-    let module = unsafe { core.device.create_shader_module(&info, None) }
-        .map_err(Error::vulkan("vkCreateShaderModule"))?;
-    Ok(Module {
-        module,
+    let make = |values: &[(u32, u64)]| {
+        let words = specialize(&stage.spirv, values).map_err(Error::translation)?;
+        let info = vk::ShaderModuleCreateInfo::default().code(&words);
+        // SAFETY: the words are the translator's SPIR-V with its constants fixed, valid where the
+        // translator's are, for the features device creation enabled.
+        unsafe { core.device.create_shader_module(&info, None) }
+            .map_err(Error::vulkan("vkCreateShaderModule"))
+    };
+    let mut made = Module {
+        module: make(&values)?,
+        points: None,
         entry: stage.entry_point,
         stage: kind,
         flags,
         subgroup_size: stage.required_subgroup_size,
-    })
+    };
+    if let Some(constant) = points.and_then(|at| values.get_mut(at)) {
+        constant.1 = 1;
+        match make(&values) {
+            Ok(module) => made.points = Some(module),
+            Err(error) => {
+                (core.reaper).give(Job::Free(Free::ShaderModule(made.module)));
+                return Err(error);
+            }
+        }
+    }
+    Ok(made)
 }
 
 #[cfg(test)]

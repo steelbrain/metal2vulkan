@@ -567,6 +567,36 @@ fn a_point_size_past_metals_largest_point_is_stored_as_it() {
     }
 }
 
+/// A vertex function that writes a position and a `[[point_size]]` it computes declares
+/// `SpecKey::PointClass`, false by default, under which a point whose size is not greater than 0
+/// draws nothing; a function whose size is the constant 3 and one without a size declare none.
+#[test]
+fn a_computed_point_size_declares_the_point_class() {
+    use crate::pipeline::sym::SpecKey;
+    let Some(bc) = fixture() else { return };
+    let sized = match llvm_assemble(&engine_dir().join("primitive_sizes_and_positions.ll")) {
+        Ok(b) => b,
+        Err(AssembleError::Missing(why)) => {
+            eprintln!("SKIPPED: {why}");
+            return;
+        }
+        Err(AssembleError::Rejected(why)) => panic!("llvm-as: {why}"),
+    };
+    for stem in PROFILES {
+        let p = prof(stem);
+        for (bc, entry, declared) in [
+            (&sized, "psp_point", true),
+            (&bc, "stage_io_vertex", false),
+            (&bc, "stage_io_vertex_position", false),
+        ] {
+            let a = compile(bc, entry, &p).unwrap_or_else(|e| panic!("{stem} {entry}: {e}"));
+            validate(&a, &alone(&a, &p), &p);
+            let key = SpecKey::PointClass;
+            assert_eq!(a.interface.declares_spec(key), declared, "{stem} {entry}");
+        }
+    }
+}
+
 /// A vertex function writing `[[point_size]]` records `PrecisionNote::DevicePointSize` on a device
 /// whose largest point is below Metal's 511 pixels (lavapipe's 256, ANV's 255.875, the runtime
 /// floor's 63), which draws a size between the two smaller than Metal; not on one that reaches 511
