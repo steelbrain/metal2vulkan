@@ -30,7 +30,7 @@ use crate::error::{
     Attachment, ComputePipelineProblem, DescriptorError, Error, Feature, InternalError,
     InternalKind, MeshPipelineProblem, MetalAnswer, RuntimeInput, Unsupported,
 };
-use crate::library::{CompiledFunction, FunctionArtifact, FunctionCompileKey};
+use crate::library::{CompiledFunction, FunctionArtifact, FunctionCompileKey, FunctionStage};
 use crate::lower::select::LowerInputs;
 use crate::lower::simd::workgroup::arena_bytes;
 use crate::metal::PixelFormat;
@@ -107,20 +107,27 @@ pub struct RenderPipelineKeys {
 impl Device {
     /// The key a compile of `f` under `inp` produces, without decoding: the function's AIR hash and
     /// entry name, its constant values as supplied, this device's profile fingerprint, the
-    /// canonical lowering inputs, and its linked functions.
+    /// canonical lowering inputs, and its linked functions. An
+    /// [`object_payload`](LoweringInputs::object_payload) no larger than the function's own is the
+    /// compile's to drop, which only its decode shows: the key given with one is not the compile's,
+    /// so give it only where it exceeds the payload the function declares.
     pub fn function_compile_key(
         &self,
         f: &FunctionDescriptor,
         inp: &LoweringInputs,
     ) -> FunctionCompileKey {
         let info = f.function.info();
+        // What the compile settles by the stage alone (`given_inputs`).
+        let mut given = inp.clone();
+        given.folded_groups |= info.stage == FunctionStage::Object;
+        given.open_cl_mode &= info.stage == FunctionStage::Kernel;
         let dynamic = dynamic_order(&f.function, &f.linked, &f.libraries);
         function_key(
             &info.air_hash,
             info.name,
             &f.constants,
             &self.profile_fingerprint(),
-            inp,
+            &given,
             (&linked_keys(&f.linked), &dynamic.key()),
         )
     }
