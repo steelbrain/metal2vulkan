@@ -153,7 +153,7 @@ use crate::buffer::{Buffer, BufferInner, BufferObject};
 use crate::command::{Building, CommandBuffer, LastDraw};
 use crate::command_states::Run;
 use crate::counters::{home_moves, Gauge, Metric};
-use crate::declared::{Declared, DeclaredResources};
+use crate::declared::{declared_through, Declared, DeclaredResources};
 use crate::depth_stencil::{BitDraws, DepthStencilState, Face, Tests, EVERY_FRAGMENT};
 use crate::device::Core;
 use crate::dynamic::{needed, MAX_VIEWPORTS};
@@ -580,7 +580,8 @@ impl Facts {
             .filter(|(.., access)| access.writes())
             .chain(odd_slots(draws, tables));
         let through = through(draws, tables, textures);
-        self.managed = over::reaches_managed(through.clone())
+        let named = declared_through(&declared.all.each, [true; 3]);
+        self.managed = over::reaches_managed(through.clone().chain(named))
             || (draws.bindings.iter()).any(|&DrawBinding { index, .. }| {
                 (tables[VERTEX].buffer(index)).is_some_and(|buffer| buffer.held().1.is_some())
             });
@@ -1127,9 +1128,9 @@ fn slots<'a>(
         .filter(move |(_, access, texture, ..)| {
             (buffers || texture.is_some()) && (!written || access.writes())
         })
-        .filter_map(|(_, access, texture, span, _)| match (texture, span) {
+        .filter_map(|(_, access, texture, buffer, _)| match (texture, buffer) {
             (Some(texture), _) => Some((Reached::Texture(texture), *access)),
-            (None, span) => span.map(|span| (Reached::Buffer(span), *access)),
+            (None, buffer) => (buffer.as_ref()).map(|b| (Reached::Buffer(b.span()), *access)),
         });
     (bound.iter().filter(kept))
         .filter_map(move |&(table, slot, access)| {
@@ -4852,10 +4853,10 @@ impl RenderCommandEncoder {
         let (id, access) = added.resource;
         declared.held |=
             access.reads() && (self.pass.held()).any(|attachment| attachment.hazard_id() == id);
-        // The facts a draw holds take the declared writes alone (`Facts::find`, `overs_after`), and
-        // one that adds nothing to those made leaves them as they are; each draw looks at the
-        // declared reads itself.
-        if added.changed && access.writes() {
+        // The facts a draw holds take the declared writes and what reaches a Managed buffer's device
+        // copy (`Facts::find`, `overs_after`), and one that adds nothing to those made leaves them
+        // as they are; each draw looks at the other declared reads itself.
+        if added.changed && (access.writes() || added.managed) {
             self.changed();
         }
         Ok(())
@@ -7435,7 +7436,15 @@ impl RenderCommandEncoder {
         };
         let read = vertex_reads.map(|buffer| (Through::Buffer(buffer), Access::Read));
         let bound = through(draws, tables, draws.textures.iter().copied());
-        let backs = building.managed_before(bound.chain(read));
+        // What it declared, as its functions reach memory past their slots; an execution's commands
+        // may each reach any of it.
+        let past = [
+            commands || draws.reads_unbound,
+            commands || draws.writes_unbound,
+            commands || draws.unbound_storage,
+        ];
+        let named = declared_through(&self.declared.all.each, past);
+        let backs = building.managed_before(bound.chain(read).chain(named));
         self.overs_between(copies, backs)?;
         self.overs_after(commands);
         Ok(())

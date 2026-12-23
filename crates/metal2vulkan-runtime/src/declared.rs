@@ -4,25 +4,25 @@
 
 use crate::alias::Placement;
 use crate::away;
-use crate::buffer::BufferObject;
+use crate::buffer::{Buffer, BufferObject};
 use crate::command::Building;
 use crate::counters::Metric;
 use crate::encoder::{Resource, ResourceUsage};
 use crate::error::{Error, Refusal};
 use crate::hazard::Access;
 use crate::kept::Lent;
-use crate::over::{self, Span};
+use crate::over::{self, Through};
 use crate::texture::{StorageGap, Texture, TextureObject};
 use std::sync::Arc;
 
 /// A `use_resource` declaration, by resource id: its own and its id in the hazard sets; its
-/// access; the texture, where the resource is one; and the memory of the buffer, where it is one,
-/// as the copies over buffers track it (`crate::over`).
+/// access; the texture or the buffer, where the resource is one; and its placement, where it lies
+/// in a heap.
 pub(crate) type Declared = (
     [u32; 2],
     Access,
     Option<Lent<Texture>>,
-    Option<Span>,
+    Option<Lent<Buffer>>,
     Option<Arc<Placement>>,
 );
 
@@ -45,6 +45,9 @@ pub(crate) struct Added {
     pub(crate) resource: (u32, Access),
     /// Whether the declarations say more than they did.
     pub(crate) changed: bool,
+    /// Whether, where they say more, the resource is a Managed buffer with a device copy, or a
+    /// texture over one that is declared written ([`over::reaches_managed`]).
+    pub(crate) managed: bool,
     /// Of a texture first declared, `over::copied` and `away::moves`; else 0.
     pub(crate) counts: [u32; 2],
 }
@@ -68,18 +71,19 @@ impl DeclaredResources {
         resource: Resource<'_>,
         usage: ResourceUsage,
     ) -> Result<Option<Added>, Error> {
-        let (id, host, unstored, texture, span, place) = match resource {
+        let (id, host, unstored, texture, buffer, place) = match resource {
             Resource::Buffer(buffer) => {
                 if !buffer.is_of(building.device.core()) {
                     return Err(Error::Refused(Refusal::OtherDevice));
                 }
-                building.keep(buffer);
+                // SAFETY: the caller's.
+                let lent = unsafe { building.lend_buffer(buffer) };
                 (
                     [buffer.id(), buffer.tracked_id()],
                     buffer.is_shared(),
                     None,
                     None,
-                    Some(buffer.span()),
+                    Some(lent),
                     BufferObject::object(buffer).placement().cloned(),
                 )
             }
@@ -142,11 +146,13 @@ impl DeclaredResources {
             }
         }
         let mut counts = [0; 2];
-        match (self.each.iter_mut()).find(|(each, ..)| *each == id) {
-            Some((_, each, ..)) => {
+        let at = match (self.each.iter()).position(|(each, ..)| *each == id) {
+            Some(at) => {
+                let each = &mut self.each[at].1;
                 let merged = merge(*each, access);
                 changed |= *each != merged;
                 *each = merged;
+                at
             }
             None => {
                 changed = true;
@@ -154,15 +160,42 @@ impl DeclaredResources {
                     over::copied(texture.as_deref()),
                     away::moves(texture.as_deref()),
                 ];
-                self.each.push((id, access, texture, span, place));
+                self.each.push((id, access, texture, buffer, place));
+                self.each.len() - 1
             }
-        }
+        };
+        let this = declared_through(std::slice::from_ref(&self.each[at]), [true; 3]);
         Ok(Some(Added {
             resource: (id[0], access),
             changed,
+            managed: changed && over::reaches_managed(this),
             counts,
         }))
     }
+}
+
+/// What functions reach of the `use_resource` declarations `declared` through something other than
+/// their slots, with its access: what they read of each only where they read so (`reads`), and what
+/// they write of each buffer and each texture only where they write through an address (`writes`)
+/// or through a storage image (`storage`).
+pub(crate) fn declared_through<'a>(
+    declared: &'a [Declared],
+    [reads, writes, storage]: [bool; 3],
+) -> impl Iterator<Item = (Through<'a>, Access)> + Clone + 'a {
+    (declared.iter()).filter_map(move |(_, access, texture, buffer, _)| {
+        let (through, writes) = match (texture, buffer) {
+            (Some(texture), _) => (Through::Texture(TextureObject::object(&**texture)), storage),
+            (None, Some(buffer)) => (Through::Buffer(BufferObject::object(&**buffer)), writes),
+            (None, None) => return None,
+        };
+        let access = match (reads && access.reads(), writes && access.writes()) {
+            (true, true) => Access::ReadWrite,
+            (false, true) => Access::Write,
+            (true, false) => Access::Read,
+            (false, false) => return None,
+        };
+        Some((through, access))
+    })
 }
 
 /// The union of two declared accesses.

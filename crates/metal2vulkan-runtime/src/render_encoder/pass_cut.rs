@@ -6,12 +6,10 @@
 //! buffer's to keep.
 
 use super::{Declarations, RenderCommandEncoder, Source};
-use crate::buffer::BufferObject;
 use crate::command::{Building, CommandBuffer};
 use crate::declared::DeclaredResources;
 use crate::error::{Error, Refusal};
 use crate::texture::TextureObject;
-use std::collections::HashMap;
 use std::sync::atomic::Ordering::Relaxed;
 use std::sync::Arc;
 
@@ -145,7 +143,7 @@ impl RenderCommandEncoder {
         for &heap in &from.declared.heaps {
             building.reads_unmoved(heap, true)?;
         }
-        self.declared = carried(&from.declared, building, before);
+        self.declared = carried(&from.declared, building);
         let mut bytes = false;
         for (table, held) in self.tables.iter_mut().zip(from.tables.iter()) {
             // SAFETY: the encoder of `building`'s command buffer holds the borrows.
@@ -186,11 +184,11 @@ impl RenderCommandEncoder {
     }
 }
 
-/// The declarations `from` of an encoder of `before`, made again for one of `building`.
-fn carried(from: &Declarations, building: &mut Building, before: &mut Building) -> Declarations {
+/// The declarations `from` of an encoder of another command buffer, made again for one of
+/// `building`.
+fn carried(from: &Declarations, building: &mut Building) -> Declarations {
     let mut each = Vec::with_capacity(from.all.each.len());
-    let mut buffers = HashMap::new();
-    for (id, access, texture, span, place) in &from.all.each {
+    for (id, access, texture, buffer, place) in &from.all.each {
         let texture = texture.as_ref().map(|texture| {
             if access.writes() {
                 building.wrote_texture(&**texture);
@@ -198,21 +196,14 @@ fn carried(from: &Declarations, building: &mut Building, before: &mut Building) 
             // SAFETY: the declarations of `building`'s encoder hold the borrow.
             unsafe { building.lend_texture_object(texture) }
         });
-        if texture.is_none() {
-            buffers.insert(*id, *access);
-        }
-        each.push((*id, *access, texture, *span, place.clone()));
-    }
-    // A buffer's declaration holds its ids alone; the command buffer before keeps it.
-    if !buffers.is_empty() {
-        for buffer in before.gpu_kept().buffers.iter() {
-            if let Some(access) = buffers.get(&[buffer.id(), buffer.tracked_id()]) {
-                building.keep_object(buffer);
-                if access.writes() {
-                    building.wrote_buffer(buffer);
-                }
+        let buffer = buffer.as_ref().map(|buffer| {
+            if access.writes() {
+                building.wrote_buffer(&**buffer);
             }
-        }
+            // SAFETY: as above.
+            unsafe { building.lend_buffer_object(buffer) }
+        });
+        each.push((*id, *access, texture, buffer, place.clone()));
     }
     Declarations {
         all: DeclaredResources { each, ..from.all },

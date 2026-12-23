@@ -7,8 +7,8 @@ use crate::bound::{null, Descriptor};
 use crate::buffer::{Buffer, BufferInner, BufferObject};
 use crate::command::{Again, Building, CommandBuffer, Owed};
 use crate::constants::Constants;
-use crate::counters::Metric;
-use crate::declared::{Declared, DeclaredResources};
+use crate::counters::{Gauge, Metric};
+use crate::declared::{declared_through, Declared, DeclaredResources};
 use crate::device::Core;
 use crate::error::{
     ChromaPairsGap, Error, Gap, Limit, PartialThreadgroupsSite, Refusal, StageInKind, TwoPlaneGap,
@@ -1793,7 +1793,8 @@ impl ComputeCommandEncoder {
                 indirect.no_command_copies()?;
             }
             let through = through(&self.slots, &self.textures, self.facts.rows, interface);
-            self.facts.managed = over::reaches_managed(through.clone());
+            let declared = declared_through(&self.declared.each, [true; 3]);
+            self.facts.managed = over::reaches_managed(through.clone().chain(declared));
             self.facts.host = interface.writes_unbound
                 || self.declared.host_write
                 || over::writes_shared(through.clone());
@@ -1875,13 +1876,22 @@ impl ComputeCommandEncoder {
                     building.managed_backs(backs)?;
                 }
             }
-            if self.facts.managed {
+            // While no texture over a Managed buffer's device copy in an image of its own lives,
+            // none owes a copy.
+            if self.facts.managed && core.counters.live(Gauge::ManagedOvers) > 0 {
                 // A slot that reaches a Managed buffer's device copy, by the buffer, by a texture in
                 // place over it or by a texture's rows, takes the copies back of the textures over it
                 // first, and one that writes it owes them their copies in; one that writes such a
-                // texture's image owes its copy back (`crate::over::ManagedOvers`).
+                // texture's image owes its copy back (`crate::over::ManagedOvers`). So does a
+                // resource declared, as the kernel reaches those past its slots.
                 let through = through(&self.slots, &self.textures, self.facts.rows, interface);
-                let backs = building.managed_before(through);
+                let past = [
+                    interface.reads_unbound,
+                    interface.writes_unbound,
+                    interface.unbound_storage,
+                ];
+                let declared = declared_through(&self.declared.each, past);
+                let backs = building.managed_before(through.chain(declared));
                 building.managed_backs(backs)?;
             }
             // The images it samples out of their home layout move first (`crate::away`).
@@ -3043,9 +3053,9 @@ impl Accesses<'_> {
             });
         let declared = (self.declared.iter())
             .filter(move |(_, access, texture, ..)| (buffers || texture.is_some()) && kept(*access))
-            .filter_map(|(_, access, texture, span, _)| match (texture, span) {
+            .filter_map(|(_, access, texture, buffer, _)| match (texture, buffer) {
                 (Some(texture), _) => Some((Reached::Texture(texture), *access)),
-                (None, span) => span.map(|span| (Reached::Buffer(span), *access)),
+                (None, buffer) => (buffer.as_ref()).map(|b| (Reached::Buffer(b.span()), *access)),
             });
         let indirect = (self.indirect)
             .filter(|_| buffers && !written)

@@ -837,7 +837,8 @@ impl Entry {
 /// - **In** after a didModifyRange over its range: the capture of the range at the first commit
 ///   that names the buffer (`crate::capture`) makes it, after its copies into the device copy, in
 ///   the same command buffer. And at its making, or where device work wrote the buffer (a binding
-///   whose compiled interface writes it, a blit or fill into it, a write of a texture in place over
+///   whose compiled interface writes it, a `use_resource` for writing where a function may write
+///   past its slots, a blit or fill into it, a write of a texture in place over
 ///   it) or another texture over a range
 ///   that meets its, from the submission after that work's: the upload that leads the first
 ///   submission that uses the texture makes it, taken as that submission goes, as the device's one

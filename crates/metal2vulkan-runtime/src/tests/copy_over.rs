@@ -35,6 +35,11 @@
 //!   bytes, at the device's own pitch, is a writer and a reader of the device copy: B takes one copy
 //!   in after a blit, a kernel or a pass wrote A, and its copy back goes ahead of a blit, a draw or a
 //!   pass that reads A.
+//! - Such a texture and its Managed buffer reached through an argument buffer and declared with
+//!   `use_resource`: a kernel's and a draw's write of the texture is in the buffer at its next
+//!   synchronize, a kernel's write of the buffer in the texture at its next use, a kernel that
+//!   reads the buffer sees the texels a command before it in the command buffer wrote, and of the
+//!   two declared written, the one the kernel cannot write marks nothing.
 //! - A blit into a Managed buffer whose heap check ends the segment before it, that segment in a
 //!   submission of its own: the texture over the device copy owes its copy in for the blit, and the
 //!   next command buffer reads the blit's bytes in it.
@@ -80,14 +85,14 @@ pub(crate) mod on_device {
     use crate::tests::compute::on_device::{add, step, step_reading_unbound, words, WORDS};
     use crate::tests::draw::on_device as draw;
     use crate::tests::labels::Label;
-    use crate::tests::storage_element::on_device::{place_id, ARGUMENT_FRAGMENT};
+    use crate::tests::storage_element::on_device::{place_id, ARGUMENT_FRAGMENT, ARGUMENT_KERNELS};
     use crate::texture::TextureObject;
     use crate::{
         Block, Buffer, BufferLayout, ClearColor, ColorAttachmentDescriptor, CommandBuffer,
-        CommandQueue, ComputePipelineDescriptor, Device, DispatchType, Error, Event,
-        FunctionDescriptor, HeapRange, IndexClass, Library, LoadAction, MemoryClass, PixelFormat,
-        PrimitiveType, Region, RenderPassDescriptor, RenderPipelineDescriptor, Resource,
-        ResourceUsage, StageSource, StorageMode, StoreAction, Texture, TextureDescriptor,
+        CommandQueue, ComputePipelineDescriptor, ComputePipelineState, Device, DispatchType, Error,
+        Event, FunctionDescriptor, HeapRange, IndexClass, Library, LoadAction, MemoryClass,
+        PixelFormat, PrimitiveType, Region, RenderPassDescriptor, RenderPipelineDescriptor,
+        Resource, ResourceUsage, StageSource, StorageMode, StoreAction, Texture, TextureDescriptor,
         TexturePlace, TextureType, TextureUsage,
     };
     use metal2vulkan_devtools::{engine_dir, fixtures_dir, llvm_assemble_text, AssembleError};
@@ -974,6 +979,245 @@ pub(crate) mod on_device {
                 a, b, scratch, source, buffer, color, positions, colors, buffers,
             ));
             drop((fill, sampling, queue));
+            (device.release_block(cpu)).unwrap_or_else(|e| panic!("{name}: {e}"));
+        });
+    }
+
+    /// Two kernels over the argument buffer at buffer 0, whose one member is a `device uint *`:
+    /// `declared_store`'s thread `i` stores `i` times 16843009 (each byte `i`) at `p[i]`;
+    /// `declared_load`'s stores `p[i]` at `out[i]` (buffer 1).
+    const DECLARED: &str = r#"; Owned synthetic kernels.
+source_filename = "declared.metal"
+
+%struct.Held = type { ptr addrspace(1) }
+
+define void @declared_store(ptr addrspace(2) %held, i32 %i) {
+entry:
+  %pp = getelementptr inbounds %struct.Held, ptr addrspace(2) %held, i64 0, i32 0
+  %p = load ptr addrspace(1), ptr addrspace(2) %pp, align 8
+  %w = zext i32 %i to i64
+  %at = getelementptr inbounds i32, ptr addrspace(1) %p, i64 %w
+  %v = mul i32 %i, 16843009
+  store i32 %v, ptr addrspace(1) %at, align 4
+  ret void
+}
+
+define void @declared_load(ptr addrspace(2) %held, ptr addrspace(1) %out, i32 %i) {
+entry:
+  %pp = getelementptr inbounds %struct.Held, ptr addrspace(2) %held, i64 0, i32 0
+  %p = load ptr addrspace(1), ptr addrspace(2) %pp, align 8
+  %w = zext i32 %i to i64
+  %at = getelementptr inbounds i32, ptr addrspace(1) %p, i64 %w
+  %v = load i32, ptr addrspace(1) %at, align 4
+  %to = getelementptr inbounds i32, ptr addrspace(1) %out, i64 %w
+  store i32 %v, ptr addrspace(1) %to, align 4
+  ret void
+}
+
+!air.kernel = !{!0, !1}
+!0 = !{ptr @declared_store, !2, !3}
+!1 = !{ptr @declared_load, !2, !4}
+!2 = !{}
+!3 = !{!5, !9}
+!4 = !{!5, !8, !10}
+!5 = !{i32 0, !"air.indirect_buffer", !"air.buffer_size", i32 8, !"air.location_index", i32 0, i32 1, !"air.read", !"air.address_space", i32 2, !"air.struct_type_info", !6, !"air.arg_type_size", i32 8, !"air.arg_type_align_size", i32 8, !"air.arg_type_name", !"Held", !"air.arg_name", !"held"}
+!6 = !{i32 0, i32 8, i32 0, !"uint", !"p", !"air.indirect_argument", !7}
+!7 = !{i32 0, !"air.buffer", !"air.location_index", i32 0, i32 1, !"air.read_write", !"air.address_space", i32 1, !"air.arg_type_size", i32 4, !"air.arg_type_align_size", i32 4, !"air.arg_type_name", !"uint", !"air.arg_name", !"p"}
+!8 = !{i32 1, !"air.buffer", !"air.location_index", i32 1, i32 1, !"air.read_write", !"air.address_space", i32 1, !"air.arg_type_size", i32 4, !"air.arg_type_align_size", i32 4, !"air.arg_type_name", !"uint", !"air.arg_name", !"out"}
+!9 = !{i32 1, !"air.thread_position_in_grid", !"air.arg_type_name", !"uint", !"air.arg_name", !"i"}
+!10 = !{i32 2, !"air.thread_position_in_grid", !"air.arg_type_name", !"uint", !"air.arg_name", !"i"}
+"#;
+
+    /// A texture T over a Managed buffer M's device copy in an image of its own, and M, each
+    /// reached through an argument buffer and declared with `use_resource`. T written by a kernel
+    /// (`argument_write`) and by a draw's fragment function (`argument_write_fragment`): M's next
+    /// synchronize puts T's texels in the consumer's bytes. M written by a kernel: T's next use
+    /// reads its words. T written by a blit and M read by a kernel after it in the command buffer:
+    /// the kernel reads the blit's texels. T and M both declared read and written, and a kernel
+    /// that stores through a pointer alone: M's words stand, and T takes them.
+    #[test]
+    fn every_device_keeps_a_managed_buffer_and_its_texture_alike_where_both_are_declared() {
+        let library = |text: &str| match llvm_assemble_text(text) {
+            Ok(bitcode) => Some(Library::from_air(&bitcode).expect("the library")),
+            Err(AssembleError::Missing(why)) => {
+                eprintln!("SKIPPED: {why}");
+                None
+            }
+            Err(error) => panic!("a library: {error:?}"),
+        };
+        let (Some(words), Some(images), Some(fragment), Some(examples)) = (
+            library(DECLARED),
+            library(ARGUMENT_KERNELS),
+            library(ARGUMENT_FRAGMENT),
+            draw::examples(),
+        ) else {
+            return;
+        };
+        let mut writing = RenderPipelineDescriptor::new(StageSource::Function(
+            FunctionDescriptor::new(examples.function("colored_vertex").expect("the function")),
+        ));
+        writing.fragment = Some(StageSource::Function(FunctionDescriptor::new(
+            (fragment.function("argument_write_fragment")).expect("the function"),
+        )));
+        writing.color_attachments[0] =
+            Some(ColorAttachmentDescriptor::new(PixelFormat::RGBA8Unorm));
+        each_device_in_both_forms(Label::OverManagedDeclared, |name, _, device| {
+            if device.core().unified_memory() {
+                println!("over managed declared: {name}: no device copy, the Shared rule");
+                return;
+            }
+            let ok = |result: Result<(), Error>| result.unwrap_or_else(|e| panic!("{name}: {e}"));
+            let kernel = |library: &Library, entry: &str| {
+                let function = library.function(entry).expect("the kernel");
+                let descriptor = ComputePipelineDescriptor::new(StageSource::Function(
+                    FunctionDescriptor::new(function),
+                ));
+                (device
+                    .new_compute_pipeline_state(&descriptor, crate::tests::no_constexpr_samplers))
+                .unwrap_or_else(|e| panic!("{name}: {entry}: {e}"))
+            };
+            let (store, load) = (
+                kernel(&words, "declared_store"),
+                kernel(&words, "declared_load"),
+            );
+            let write_texels = kernel(&images, "argument_write");
+            let writing = draw::state(name, &device, &writing);
+            let pitch = pitch(&device);
+            let cpu = (device.take_block(MemoryClass::Shared, 1))
+                .unwrap_or_else(|e| panic!("{name}: {e}"));
+            let m = (crate::tests::managed::on_device::new_managed(&device, cpu.id, 0, LEN, 0))
+                .unwrap_or_else(|e| panic!("{name}: {e}"));
+            write(&m, &[0x11; LEN as usize]);
+            ok(m.did_modify_range(0, LEN));
+            (device.grant_indices(IndexClass::Texture, 4096, 1)).expect("a grant");
+            let mut d = descriptor();
+            d.usage |= TextureUsage::SHADER_READ | TextureUsage::SHADER_WRITE;
+            let t =
+                (m.new_texture(&d, Some(4096), 0, pitch)).unwrap_or_else(|e| panic!("{name}: {e}"));
+            assert!(t.managed_over().is_some(), "{name}: over the device copy");
+            let mut buffers = draw::Buffers::new(&device);
+            let (positions, colors) = draw::vertices(&device, &mut buffers);
+            let to_t = buffers.of(&device, &[0; 8]);
+            place_id(&to_t, &t);
+            let to_m = buffers.of(&device, &m.gpu_address().to_le_bytes());
+            let out = buffers.of(&device, &[0; ROW as usize]);
+            let color = draw::target(
+                &device,
+                PixelFormat::RGBA8Unorm,
+                TextureUsage::RENDER_TARGET,
+            );
+            let queue = device.new_command_queue(4).expect("a queue");
+            let scratch = plain(name, &device, &texels(0));
+            let texels_of_t = || {
+                run(name, &queue, |cb| blit(cb, &t, &scratch));
+                image(name, &scratch)
+            };
+            let bytes_of_m = || {
+                run(name, &queue, |cb| {
+                    let mut encoder = cb.blit_command_encoder().expect("an encoder");
+                    ok(encoder.synchronize_resource(Resource::Buffer(&m)));
+                    encoder.end_encoding();
+                });
+                rows(&held(&m), 0, pitch)
+            };
+            // One dispatch of `state` over `grid` with `argument` at buffer 0, `out` at buffer 1 and
+            // `declared` declared.
+            let dispatch = |cb: &CommandBuffer,
+                            (state, argument): (&ComputePipelineState, &Buffer),
+                            grid: [u32; 3],
+                            declared: &[(Resource<'_>, ResourceUsage)]| {
+                let mut encoder =
+                    (cb.compute_command_encoder(DispatchType::Serial)).expect("an encoder");
+                ok(encoder.set_compute_pipeline_state(state));
+                ok(encoder.set_buffer(Some(argument), 0, 0));
+                ok(encoder.set_buffer(Some(&out), 0, 1));
+                for &(resource, usage) in declared {
+                    ok(encoder.use_resource(resource, usage));
+                }
+                ok(encoder.dispatch_threads(grid, [grid[0], 1, 1]));
+                encoder.end_encoding();
+            };
+            let (image_grid, row_grid) = ([WIDTH, HEIGHT, 1], [WIDTH, 1, 1]);
+            let (read, write) = (ResourceUsage::READ, ResourceUsage::WRITE);
+            // The first copy in, of the consumer's bytes.
+            assert_eq!(texels_of_t(), [0x11; TEXELS], "{name}: T's first bytes");
+            let mut wrong = Vec::new();
+            let mut check = |what: &str, right: bool| {
+                println!("over managed declared: {name}: {what}: {right}");
+                if !right {
+                    wrong.push(what.to_owned());
+                }
+            };
+
+            run(name, &queue, |cb| {
+                let declared = [(Resource::Texture(&t), write)];
+                dispatch(cb, (&write_texels, &to_t), image_grid, &declared);
+            });
+            let bytes = bytes_of_m();
+            check(
+                "a kernel's write of T, in M",
+                bytes == texels_of_t() && bytes != [0x11; TEXELS],
+            );
+
+            let source = plain(name, &device, &texels(0x5A));
+            run(name, &queue, |cb| blit(cb, &source, &t));
+            run(name, &queue, |cb| {
+                let mut encoder = (cb.render_command_encoder(&draw::pass(&color, None)))
+                    .unwrap_or_else(|e| panic!("{name}: {e}"));
+                ok(encoder.use_resource(Resource::Texture(&t), write));
+                ok(encoder.set_render_pipeline_state(&writing));
+                ok(encoder.set_vertex_buffer(Some(&positions), 0, 0));
+                ok(encoder.set_vertex_buffer(Some(&colors), 0, 1));
+                ok(encoder.set_fragment_buffer(Some(&to_t), 0, 0));
+                ok(encoder.draw_primitives(PrimitiveType::Triangle, 3, 3, 1, 0));
+                encoder.end_encoding();
+            });
+            let mut want = texels(0x5A);
+            want[..4].copy_from_slice(&[255, 0, 255, 255]);
+            check("a draw's write of T, in M", bytes_of_m() == want);
+
+            run(name, &queue, |cb| {
+                let declared = [(Resource::Buffer(&m), write)];
+                dispatch(cb, (&store, &to_m), row_grid, &declared);
+            });
+            let stored: Vec<u8> = (0..WIDTH as u8).flat_map(|i| [i; 4]).collect();
+            want[..ROW as usize].copy_from_slice(&stored);
+            check("a kernel's write of M, in T", texels_of_t() == want);
+
+            let source = plain(name, &device, &texels(0x6B));
+            run(name, &queue, |cb| {
+                blit(cb, &source, &t);
+                let declared = [(Resource::Buffer(&m), read)];
+                dispatch(cb, (&load, &to_m), row_grid, &declared);
+            });
+            check(
+                "a blit's write of T, read in M by a kernel after it",
+                held(&out) == texels(0x6B)[..ROW as usize],
+            );
+
+            run(name, &queue, |cb| {
+                let both = read | write;
+                let declared = [(Resource::Texture(&t), both), (Resource::Buffer(&m), both)];
+                dispatch(cb, (&store, &to_m), row_grid, &declared);
+            });
+            let mut want = texels(0x6B);
+            want[..ROW as usize].copy_from_slice(&stored);
+            check(
+                "a store into M with T declared written too",
+                texels_of_t() == want && bytes_of_m() == want,
+            );
+            assert!(wrong.is_empty(), "{name}: {wrong:?}");
+            drop((t, m, source, scratch, color, to_t, to_m, out));
+            drop((
+                positions,
+                colors,
+                buffers,
+                store,
+                load,
+                write_texels,
+                writing,
+                queue,
+            ));
             (device.release_block(cpu)).unwrap_or_else(|e| panic!("{name}: {e}"));
         });
     }

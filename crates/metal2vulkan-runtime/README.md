@@ -3252,12 +3252,15 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
     the device lays them, and a write of a Managed buffer names the block of its own bytes). An
     exported block takes neither (`Gap::HeapTexture`, `Refusal::ManagedCopyExported`).
   - Over a Managed buffer's device copy, only at Metal's own Managed events, each texture, and each
-    plane of a texture over a surface's two, keeping one flag of each kind: in, after a
-    `did_modify_range` over its range, by the commit that captures the range, after its copies into
-    the device copy; and at its making, or where device work wrote the buffer (a binding whose
-    compiled interface writes it, a blit or fill into it, a write of a texture in place over it by
-    a slot, a blit or a pass), by the upload that leads the next submission using it, in the order
-    submissions go to the
+    plane of a texture over a surface's two, keeping one flag of each kind, a resource declared
+    with `use_resource` counting as a binding of each kernel or draw whose functions may reach it
+    past their slots as it is declared (both the buffer and the texture declared written, and
+    functions that may write both past their slots: the texture's bytes go over the buffer's in its
+    range): in, after a `did_modify_range` over its range, by the commit that captures the range,
+    after its copies into the device copy; and at its making, or where device work wrote the buffer
+    (a binding whose compiled interface writes it, a blit or fill into it, a write of a texture in
+    place over it by a slot, a blit or a pass), by the upload that leads the next submission using
+    it, in the order submissions go to the
     device's one `VkQueue`: a command buffer of another queue that passes a group held takes the
     copy ahead of that group. That upload makes none for a command buffer whose first use of the
     texture is a render pass or a blit that writes it whole, as above, but where another submission

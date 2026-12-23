@@ -1033,6 +1033,7 @@ labels! {
     OverHeldBack = "over_held_back",
     OverKeptInstructions = "over_kept_instructions",
     OverManaged = "over_managed",
+    OverManagedDeclared = "over_managed_declared",
     OverManagedEvents = "over_managed_events",
     OverManagedCleared = "over_managed_cleared",
     OverManagedHeld = "over_managed_held",
