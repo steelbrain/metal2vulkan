@@ -917,6 +917,7 @@ labels! {
     OwnCommandBuffers = "own_command_buffers",
     OwnImageMoves = "own_image_moves",
     OwnThreadWaits = "own_thread_waits",
+    PackedCodePipelines = "packed_code_pipelines",
     PaddedPhotoBetween = "padded_photo_between",
     PaddedPhotoCompiled = "padded_photo_compiled",
     PaddedPhotoDraw = "padded_photo_draw",

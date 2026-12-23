@@ -197,13 +197,27 @@ use crate::pipeline::sym::{PushField, SampledType, Stage};
 use crate::pipeline::vertex::{VertexInputState, VertexStride};
 use crate::vk;
 
+/// The format a pipeline checks its fragment outputs against and names in the
+/// Vulkan state. An Apple M4 Pro makes a pipeline for either packed 10-bit code
+/// stream, with or without blending. Its outputs take the same class and channel
+/// count as R16Float and RG16Float. The runtime holds no image of either stream
+/// (`metal::format::packed_codes`), so a pipeline alone needs a format here.
+fn output_format(pf: metal::PixelFormat) -> metal::PixelFormat {
+    use metal::PixelFormat as P;
+    match pf {
+        P::R10UnormPACKED => P::R16Float,
+        P::RG10UnormPACKED => P::RG16Float,
+        _ => pf,
+    }
+}
+
 /// Whether the fragment stage `fs` reads a color attachment of render inputs `r` through the
 /// sampled-texture array's element the consumer pushes for it (`PushField::FetchedColor`, the
 /// identity domains' form), each such attachment
 /// checked as an input attachment of it is: the pipeline has it, its view holds Metal's channels
 /// or the UNORM codes of a `BGR10_XR`, `BGRA10_XR` or `RGB10A8_2P_XR10` attachment's bits, which
-/// the stage decodes (`lower::fragment::color`; no rotated or two-plane YCbCr format, nor an
-/// extended-range one held raw, whose texels the view does not hold as Metal's), and its format's
+/// the stage decodes. A rotated format, a two-plane YCbCr format, a packed 10-bit code stream
+/// or an extended-range format held raw has no such view. Check too that its format's
 /// numeric class is the one the stage reads, else Metal's pipeline error.
 fn textured_fetches(r: &RenderLinkInputs, fs: Option<&StageInterface>) -> Result<bool, Error> {
     let mut any = false;
@@ -228,6 +242,7 @@ fn textured_fetches(r: &RenderLinkInputs, fs: Option<&StageInterface>) -> Result
         if metal::format::rotated_channels(pf)
             || metal::format::ycbcr_renders(pf)
             || metal::format::ycbcr_pass_refused(pf)
+            || metal::format::packed_codes(pf)
         {
             let refused = Unsupported::not_implemented(Feature::Format);
             return Err(refused.at_attachment(Attachment::Color(color)).into());
@@ -576,12 +591,13 @@ pub fn graphics_state(
                             Some(RotatedBlend::Synthesized(..)) | None => None,
                         },
                     };
+                    let output = output_format(a.pixel_format);
                     let mut usages = BTreeSet::from([FormatUsage::ColorAttachment]);
                     if blended
                         && extended.is_none()
-                        && sampled_type(a.pixel_format) == Some(SampledType::Float)
+                        && sampled_type(output) == Some(SampledType::Float)
                     {
-                        if let Ok(base) = vk_format(a.pixel_format, &usages, p) {
+                        if let Ok(base) = vk_format(output, &usages, p) {
                             let format_components = base
                                 .format
                                 .block()
@@ -601,7 +617,7 @@ pub fn graphics_state(
                     if blended {
                         usages.insert(FormatUsage::ColorAttachmentBlend);
                     }
-                    let mapping = vk_format(a.pixel_format, &usages, p)?;
+                    let mapping = vk_format(output, &usages, p)?;
                     // The format holds Metal's alpha in red for these usages exactly where the
                     // function wrote it there (`alpha_in_red`, of the attachment usage alone).
                     if (mapping.emulation == FormatEmulation::AlphaInRed) != alpha_red {
@@ -1266,7 +1282,8 @@ fn check_outputs(
         else {
             continue;
         };
-        match (o.ty.numeric, sampled_type(a.pixel_format)) {
+        let output = output_format(a.pixel_format);
+        match (o.ty.numeric, sampled_type(output)) {
             (IoNumeric::Float, Some(SampledType::Float))
             | (IoNumeric::Uint, Some(SampledType::Uint))
             | (IoNumeric::Sint, Some(SampledType::Sint)) => {}
@@ -1274,7 +1291,7 @@ fn check_outputs(
         }
         // Fewer components than the format's channels: Metal's pipeline error, where Vulkan would
         // write undefined values to the missing ones.
-        if color_output_components(a.pixel_format).is_some_and(|n| o.ty.components < n) {
+        if color_output_components(output).is_some_and(|n| o.ty.components < n) {
             return Err(invalid(attachment));
         }
     }

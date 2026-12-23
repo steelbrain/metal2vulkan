@@ -2539,6 +2539,71 @@ fn the_graphics_state_masks_the_colors_the_fragment_function_writes() {
     assert_eq!(outputs(None), 0, "no fragment function");
 }
 
+/// An Apple M4 Pro makes pipelines for the packed 10-bit code streams. It checks the
+/// numeric class and number of channels as it does for R16Float and RG16Float, with
+/// blending on and off. No texture of either packed format is needed or drawn into.
+#[test]
+fn packed_ten_bit_attachments_link_render_pipelines() {
+    use crate::pipeline::descriptor::ColorAttachmentDescriptor;
+    let p = profile("lavapipe");
+    let va = artifact(iface(Stage::Vertex, vec![], vec![]), None);
+    let mut fetch = iface(Stage::Fragment, vec![], vec![]);
+    let field = PushField::FetchedColor {
+        color: 0,
+        texels: SampledType::Float,
+    };
+    fetch.push = crate::lower::push::place(Stage::Fragment, 0, MOST, &BTreeSet::from([field]));
+    let read = artifact(fetch, None);
+    for (pf, channels, format) in [
+        (PixelFormat::R10UnormPACKED, 1, vk::Format::R16_SFLOAT),
+        (PixelFormat::RG10UnormPACKED, 2, vk::Format::R16G16_SFLOAT),
+    ] {
+        for blend in [false, true] {
+            let mut a = ColorAttachmentDescriptor::new(pf);
+            a.blending_enabled = blend;
+            let mut r = RenderLinkInputs::new();
+            r.color_attachments[0] = Some(a);
+            assert!(crate::pipeline::color_writes::input_attachments(
+                &r.color_attachments,
+                false,
+                &p
+            )
+            .is_empty());
+            let inputs = LinkInputs::Render(Box::new(r));
+            // A framebuffer fetch would need a view of the actual packed texture.
+            assert_eq!(
+                link(&[&va, &read], &inputs, &p).map(|_| ()),
+                Err(tied(
+                    Unsupported::not_implemented(Feature::Format),
+                    Attachment::Color(0)
+                ))
+            );
+            for (class, count) in [
+                (IoNumeric::Float, 4),
+                (IoNumeric::Float, 1),
+                (IoNumeric::Float, 2),
+                (IoNumeric::Uint, 4),
+            ] {
+                let ty = io_ty(class, count);
+                let fa = io_stage(Stage::Fragment, stage_io(vec![], vec![color(0, 0, ty)]));
+                let result = link(&[&va, &fa], &inputs, &p).map(|l| {
+                    let a = l.graphics.expect("graphics").color_attachments[0].expect("colour");
+                    (a.format, a.blend.is_some())
+                });
+                let want = if class == IoNumeric::Float && count >= channels {
+                    Ok((format, blend))
+                } else {
+                    Err(Error::InvalidDescriptor(DescriptorError::ColorAttachment {
+                        index: 0,
+                        metal: MetalAnswer::NilWithError,
+                    }))
+                };
+                assert_eq!(result, want, "{pf:?} {class:?} {count} blending {blend}");
+            }
+        }
+    }
+}
+
 /// Refusal `u` tied to render pipeline attachment `attachment`, as link refuses that
 /// attachment's state.
 fn tied(u: Unsupported, attachment: Attachment) -> Error {

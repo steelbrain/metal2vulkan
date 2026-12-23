@@ -204,6 +204,41 @@ pub(crate) mod on_device {
         d
     }
 
+    /// Making a pipeline for a packed code stream does not require a texture of it.
+    /// Finish the pipelines, including the blend, and check that no image is offered.
+    #[test]
+    fn every_device_makes_packed_ten_bit_pipelines_without_a_texture() {
+        let Some(library) = examples() else {
+            return;
+        };
+        each_device(Label::PackedCodePipelines, |name, _, device| {
+            for pf in [PixelFormat::R10UnormPACKED, PixelFormat::RG10UnormPACKED] {
+                let mut t = TextureDescriptor::new(TextureType::Type2D, pf, SIDE, SIDE);
+                t.usage = TextureUsage::RENDER_TARGET;
+                t.storage_mode = StorageMode::Memoryless;
+                let err = device
+                    .new_texture_for_views(&t)
+                    .err()
+                    .expect("no packed image");
+                assert!(
+                    matches!(err, Error::Unsupported(Gap::TextureFormat {
+                        pixel_format,
+                        cause: crate::TextureFormatCause::Word,
+                    }) if pixel_format == pf),
+                    "{name}: {pf:?}: {err:?}"
+                );
+                let mut d = descriptor(&library, "colored_fragment", pf);
+                for blend in [false, true] {
+                    d.color_attachments[0]
+                        .as_mut()
+                        .expect("colour")
+                        .blending_enabled = blend;
+                    let _state = state(name, &device, &d);
+                }
+            }
+        });
+    }
+
     /// The state of `d` on `device`, its main pipelines then finished, as a consumer finishes
     /// them once it has answered.
     pub(crate) fn state(
