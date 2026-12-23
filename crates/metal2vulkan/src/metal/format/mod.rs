@@ -1324,10 +1324,7 @@ fn make_repr(pf: PixelFormat) -> Repr {
         P::RG8Snorm => one(F::R8G8_SNORM),
         P::RG8Uint => one(F::R8G8_UINT),
         P::RG8Sint => one(F::R8G8_SINT),
-        P::B5G6R5Unorm => color(vec![
-            direct(F::R5G6B5_UNORM_PACK16),
-            red_blue_twin(F::B5G6R5_UNORM_PACK16),
-        ]),
+        P::B5G6R5Unorm => one(F::R5G6B5_UNORM_PACK16),
         P::A1BGR5Unorm => color(vec![
             direct(F::R5G5B5A1_UNORM_PACK16),
             red_blue_twin(F::B5G5R5A1_UNORM_PACK16),
@@ -1357,25 +1354,13 @@ fn make_repr(pf: PixelFormat) -> Repr {
         P::RG16Uint => one(F::R16G16_UINT),
         P::RG16Sint => one(F::R16G16_SINT),
         P::RG16Float => one(F::R16G16_SFLOAT),
-        P::RGBA8Unorm => color(vec![
-            direct(F::R8G8B8A8_UNORM),
-            red_blue_twin(F::B8G8R8A8_UNORM),
-        ]),
-        P::RGBA8UnormSRGB => color(vec![
-            direct(F::R8G8B8A8_SRGB),
-            red_blue_twin(F::B8G8R8A8_SRGB),
-        ]),
+        P::RGBA8Unorm => one(F::R8G8B8A8_UNORM),
+        P::RGBA8UnormSRGB => one(F::R8G8B8A8_SRGB),
         P::RGBA8Snorm => one(F::R8G8B8A8_SNORM),
         P::RGBA8Uint => one(F::R8G8B8A8_UINT),
         P::RGBA8Sint => one(F::R8G8B8A8_SINT),
-        P::BGRA8Unorm => color(vec![
-            direct(F::B8G8R8A8_UNORM),
-            red_blue_twin(F::R8G8B8A8_UNORM),
-        ]),
-        P::BGRA8UnormSRGB => color(vec![
-            direct(F::B8G8R8A8_SRGB),
-            red_blue_twin(F::R8G8B8A8_SRGB),
-        ]),
+        P::BGRA8Unorm => one(F::B8G8R8A8_UNORM),
+        P::BGRA8UnormSRGB => one(F::B8G8R8A8_SRGB),
         // Alpha in byte 0, then red, green, and blue (measured): no Vulkan format has that order,
         // so its bytes are `R8G8B8A8_UNORM` read through a rotating view.
         P::ARGB8Unorm => color(vec![Candidate {
@@ -1388,14 +1373,8 @@ fn make_repr(pf: PixelFormat) -> Repr {
             },
             emulation: FormatEmulation::RotatedView,
         }]),
-        P::RGB10A2Unorm => color(vec![
-            direct(F::A2B10G10R10_UNORM_PACK32),
-            red_blue_twin(F::A2R10G10B10_UNORM_PACK32),
-        ]),
-        P::RGB10A2Uint => color(vec![
-            direct(F::A2B10G10R10_UINT_PACK32),
-            red_blue_twin(F::A2R10G10B10_UINT_PACK32),
-        ]),
+        P::RGB10A2Unorm => one(F::A2B10G10R10_UNORM_PACK32),
+        P::RGB10A2Uint => one(F::A2B10G10R10_UINT_PACK32),
         P::RG11B10Float => one(F::B10G11R11_UFLOAT_PACK32),
         P::RGB9E5Float => one(F::E5B9G9R9_UFLOAT_PACK32),
         P::BGR10A2Unorm => color(vec![

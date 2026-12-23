@@ -253,10 +253,14 @@ fn swap_red_blue(name: &str) -> String {
 }
 
 /// Every swizzled twin is the direct format with red and blue exchanged in the same bit layout
-/// (or `A8Unorm`'s single byte held in red), and its mapping moves the channels back.
+/// (or `A8Unorm`'s single byte held in red), and its mapping moves the channels back. A format
+/// Vulkan has every device sample has no such twin: no device would take it.
 #[test]
 fn swizzled_twins_share_the_bit_layout() {
     use vk::ComponentSwizzle as S;
+    let (_, floor) = (committed_descriptions().into_iter())
+        .find(|(stem, _)| stem == "runtime-floor")
+        .expect("runtime-floor is committed");
     for &pf in PixelFormat::ALL {
         let Repr::Candidates(_, candidates) = make_repr(pf) else {
             continue;
@@ -296,6 +300,14 @@ fn swizzled_twins_share_the_bit_layout() {
                 );
                 continue;
             }
+            // A first format every device samples leaves nothing for its twin.
+            let required = floor.formats.formats.get(&candidates[0].format);
+            assert!(
+                required.is_none_or(|f| {
+                    !(f.optimal_tiling).contains(vk::FormatFeatureFlags2::SAMPLED_IMAGE)
+                }),
+                "{pf:?}: no device can choose the twin"
+            );
             let direct = candidates[0].format.name().unwrap();
             assert_eq!(
                 c.format.name().unwrap(),
@@ -1286,7 +1298,7 @@ fn swizzled_views_read_metal_s_opaque_black_border() {
             views += 1;
         }
     }
-    assert!(views >= 9, "{views}");
+    assert!(views >= 6, "{views}");
 }
 
 #[test]
