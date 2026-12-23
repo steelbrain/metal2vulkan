@@ -1,10 +1,7 @@
 //! Two plays' reports compared for a timing verdict (`docs/REPLAY-STREAM.md`, section 10, two
-//! plays compared): `command-replay compare-plays`. A verdict at a frame needs both plays played
-//! by a player that serves every read class a stream has (its report has the `managed reads`
-//! line), the frame's player-side counts equal in both (the stream's calls, draws and dispatches,
-//! and the backend's skipped and refused counts), and equal digests there (the `check` lines of
-//! the frame). The stale reads the line counts bar nothing: where the digests differ, they are the
-//! first suspect.
+//! plays compared): `command-replay compare-plays`. A verdict at a frame needs the frame's
+//! player-side counts equal in both (the stream's calls, draws and dispatches, and the backend's
+//! skipped and refused counts), and equal digests there (the `check` lines of the frame).
 
 use super::pixels::{self, Shape};
 use std::collections::BTreeMap;
@@ -19,12 +16,6 @@ type FrameCounts = BTreeMap<String, u64>;
 /// What a compare reads of one report.
 #[derive(Default)]
 struct Play {
-    /// The `managed reads` line's stale reads' first frame, where the line names one, and whether
-    /// the report has the line at all.
-    served: bool,
-    stale_from: Option<u64>,
-    /// Whether the backend kept the stream's Managed buffers in two copies.
-    two_copies: bool,
     frames: BTreeMap<u64, FrameCounts>,
     /// Each frame's wall and GPU-busy nanoseconds.
     ends: BTreeMap<u64, (u64, u64)>,
@@ -91,15 +82,6 @@ fn read(report: &str) -> Play {
                     checks.push((object, sha.to_owned()));
                 }
             }
-            (Some("managed"), Some("reads")) => {
-                play.served = true;
-                let stale = line.split_once("; stale ").map(|(_, rest)| rest);
-                let from = stale.and_then(|rest| rest.split_once("first at frame "));
-                let from =
-                    from.and_then(|(_, rest)| rest.split(|c: char| !c.is_ascii_digit()).next());
-                play.stale_from = from.and_then(|frame| frame.parse().ok());
-            }
-            (Some("managed"), Some("two")) => play.two_copies = true,
             _ => {}
         }
     }
@@ -120,15 +102,6 @@ fn differs(a: &FrameCounts, b: &FrameCounts) -> Option<(String, u64, u64)> {
 pub fn compare_plays(a: &str, b: &str, frame: Option<u64>) -> (Vec<String>, bool) {
     let (a, b) = (read(a), read(b));
     let mut lines = Vec::new();
-    for (name, play) in [("a", &a), ("b", &b)] {
-        lines.push(match play.served {
-            true => format!("served {name}: yes"),
-            false => format!(
-                "served {name}: no: no managed reads line, so a player older than the made-with \
-                 and first-use rules"
-            ),
-        });
-    }
     let both: Vec<u64> = (a.frames.keys())
         .filter(|f| b.frames.contains_key(f))
         .copied()
@@ -161,38 +134,21 @@ pub fn compare_plays(a: &str, b: &str, frame: Option<u64>) -> (Vec<String>, bool
         digested.len() - differing.len(),
         differing.len()
     ));
-    let suspect = |f: u64| {
-        let from = [&a, &b]
-            .into_iter()
-            .filter(|play| play.two_copies)
-            .filter_map(|play| play.stale_from)
-            .min();
-        match from {
-            Some(from) if from <= f => {
-                format!("; stale reads from frame {from}, the first suspect")
-            }
-            _ => String::new(),
-        }
-    };
     for f in differing.iter().take(NAMED) {
-        lines.push(format!("digests differ at frame {f}{}", suspect(*f)));
+        lines.push(format!("digests differ at frame {f}"));
     }
     let Some(f) = frame else {
         return (lines, true);
     };
     let no = |why: String| format!("no verdict at frame {f}: {why}");
-    let verdict = if !(a.served && b.served) {
-        Err(no(
-            "a play's player does not serve every read class".to_owned()
-        ))
-    } else if !both.contains(&f) {
+    let verdict = if !both.contains(&f) {
         Err(no("a play lacks the frame".to_owned()))
     } else if let Some((_, (key, x, y))) = unequal.iter().find(|(g, _)| *g == f) {
         Err(no(format!("counts differ ({key} a={x} b={y})")))
     } else if !digested.contains(&f) {
         Err(no("no digest there in both plays".to_owned()))
     } else if differing.contains(&f) {
-        Err(no(format!("the digests differ{}", suspect(f))))
+        Err(no("the digests differ".to_owned()))
     } else {
         match (a.ends.get(&f), b.ends.get(&f)) {
             (Some(&(wall_a, busy_a)), Some(&(wall_b, busy_b))) => Ok(format!(

@@ -13,9 +13,7 @@ use super::heaps::{placement_heap, placement_offset, places_texture, relay, Layo
 use super::managed::ManagedRefusal;
 use super::pixels::Shape;
 use super::prepass::{Ahead, Prepass};
-use super::stale::Stale;
 use super::stream::{Call, StreamError, StreamReader};
-use super::texwrites::TexWrites;
 use super::value::{Hash, Value};
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
@@ -281,10 +279,6 @@ const ADDRESS_ARGUMENTS: usize = fixed("address_arguments");
 /// made at another address than the recorded one (none where the backend makes each at its own).
 const RELOCATED_WORDS: usize = fixed("relocated_words");
 
-/// The host's record of a Private buffer range's bytes around one dispatch
-/// (`docs/REPLAY-STREAM.md`, section 8).
-const PRIVATE_BYTES: &str = "m2v.privateBytes";
-
 /// What a backend made for a call that makes an object.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Made {
@@ -411,12 +405,6 @@ pub trait Backend {
     /// placement heap (`Report::covered`). None where the runtime answers no access: the player
     /// then counts no slot of the state written.
     fn texture_writes(&self, _pipeline: u64, _stage: SlotStage) -> Option<Vec<u64>> {
-        None
-    }
-
-    /// Whether texture `texture` (not a view) is Managed, where the backend knows
-    /// (`Report::texture_writes`).
-    fn managed_texture(&self, _texture: u64) -> Option<bool> {
         None
     }
 
@@ -575,9 +563,6 @@ pub struct Report {
     pub frames: Vec<Counts>,
     pub checks: Vec<Check>,
     pub ids: Vec<IdDiffers>,
-    /// The dispatches `m2v.privateBytes` records name: the player takes no snapshot of a Private
-    /// range, so each plays as the program made it and no range is compared.
-    pub unsnapshotted: u64,
     /// The live recorded ranges a newer one met in part, which the address map ended
     /// (`AddressMap::insert`).
     pub parted: u64,
@@ -601,11 +586,6 @@ pub struct Report {
     pub total: Counts,
     /// Each frame's end, as `frames` counts them.
     pub ends: Vec<End>,
-    /// The CPU's writes into Managed textures, and those a committed user may still be using.
-    pub texture_writes: TextureWrites,
-    /// The GPU's reads of Managed bytes that no announcement took to the GPU copy, as a play that
-    /// keeps two copies holds them (`stale.rs`).
-    pub managed_reads: ManagedReads,
     /// The shown textures whose bytes the player kept, one a listed present.
     pub shown: Vec<Shown>,
     /// The recorded devices other than the one the guest makes its objects on, whose identity
@@ -619,119 +599,6 @@ pub struct Report {
     /// stream's later calls may signal them; at the stream's end such a command buffer is an
     /// invalid stream.
     pub held: Vec<u64>,
-}
-
-/// The CPU's writes into Managed textures (`replaceRegion:...` and any other call on a texture
-/// that carries bytes), into the textures the backend says are Managed: how many, their bytes and
-/// textures. Of them, those made while a command buffer that used the texture was committed and the
-/// stream records no completion of it (only the program's CPU waits record one), by the presents
-/// between that user's commit and the write (0, 1, 2, 3 or more), and the first few: position,
-/// texture, user and presents. And the writes into textures whose storage the backend does not
-/// tell.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct TextureWrites {
-    pub writes: u64,
-    pub bytes: u64,
-    pub textures: u64,
-    pub pending: u64,
-    pub pending_bytes: u64,
-    pub pending_textures: u64,
-    pub by_presents: [u64; 4],
-    pub first: Vec<(u64, u64, u64, u64)>,
-    pub unknown: u64,
-}
-
-impl TextureWrites {
-    /// The report's `texture_writes` line.
-    pub fn line(&self) -> String {
-        let [now, one, two, more] = self.by_presents;
-        let first: Vec<String> = (self.first.iter())
-            .map(|(at, texture, user, presents)| {
-                format!("{at} #{texture} used by #{user} {presents} presents before")
-            })
-            .collect();
-        let first = match first.is_empty() {
-            true => String::new(),
-            false => format!("; first {}", first.join(", ")),
-        };
-        format!(
-            "texture_writes {} into Managed textures ({} bytes, {} textures); {} with a committed \
-             user not seen complete ({} bytes, {} textures), by presents since its commit 0: \
-             {now} 1: {one} 2: {two} 3+: {more}; {} into textures of untold storage{first}",
-            self.writes,
-            self.bytes,
-            self.textures,
-            self.pending,
-            self.pending_bytes,
-            self.pending_textures,
-            self.unknown,
-        )
-    }
-}
-
-/// One kind of a play's reads of Managed bytes that no announcement took to the GPU copy: the
-/// buffers read, the uses, and the frame of the first.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct ReadClass {
-    pub objects: u64,
-    pub uses: u64,
-    pub first_frame: Option<u64>,
-}
-
-impl ReadClass {
-    fn text(&self) -> String {
-        match self.first_frame {
-            None => "none".to_owned(),
-            Some(frame) => format!(
-                "{} objects, {} uses, first at frame {frame}",
-                self.objects, self.uses
-            ),
-        }
-    }
-}
-
-/// The GPU's reads of a Managed object's bytes that no announcement took to its GPU copy, counted
-/// from the stream alone as a play that keeps two copies holds them (`docs/REPLAY-STREAM.md`,
-/// section 10). The made-with reads (`made_with`) are served: each runtime's GPU copy starts from
-/// the bytes the buffer was made with. The stale ones (`stale`), of bytes the CPU wrote that no
-/// `didModifyRange:` announced, play as recorded: Metal leaves what the GPU reads
-/// there undefined. With no identity record (`no_identity`), a no-copy buffer's writes before its
-/// first use are served and not counted. Where the guest device's identity record keeps one copy,
-/// none is counted (`one_copy`).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct ManagedReads {
-    pub one_copy: bool,
-    pub no_identity: bool,
-    pub stale: ReadClass,
-    pub made_with: ReadClass,
-}
-
-impl ManagedReads {
-    /// The report's `managed reads` line.
-    pub fn line(&self) -> String {
-        if self.one_copy {
-            return "managed reads on two copies: none counted: the stream's identity record \
-                    keeps one copy"
-                .to_owned();
-        }
-        let first_use = match self.no_identity {
-            true => "; writes before first use served (no identity record)",
-            false => "",
-        };
-        format!(
-            "managed reads on two copies: made-with {}, served; stale {}, played as recorded{first_use}",
-            self.made_with.text(),
-            self.stale.text()
-        )
-    }
-
-    /// The first frame a read of either kind falls in.
-    pub fn first_frame(&self) -> Option<u64> {
-        match (self.stale.first_frame, self.made_with.first_frame) {
-            (Some(a), Some(b)) => Some(a.min(b)),
-            (a, b) => a.or(b),
-        }
-    }
 }
 
 /// A frame's end: how long the frame took to play, and what the process and the runtime held.
@@ -1079,9 +946,6 @@ impl Report {
                 .collect();
             lines.push(format!("devices apart from the guest's:{devices}"));
         }
-        if self.unsnapshotted > 0 {
-            lines.push(format!("unsnapshotted {}", self.unsnapshotted));
-        }
         if self.covered > 0 {
             let checks = self.checks.iter().filter(|check| check.covered).count();
             lines.push(format!(
@@ -1116,8 +980,6 @@ impl Report {
             "untimed waits {untimed}: command buffers waited for with no GPU interval, \
              {untimed_wait} ns of the frames' {wait} ns of waits"
         ));
-        lines.push(self.texture_writes.line());
-        lines.push(self.managed_reads.line());
         lines.extend(super::handover::line(&self.frames));
         lines.push(format!("total{}", counted(&self.total)));
         lines
@@ -1144,25 +1006,6 @@ struct Pending {
     committed: bool,
     /// Released by the stream while it could not yet be waited for.
     released: bool,
-}
-
-/// The position of the dispatch `m2v.privateBytes` record `call` names, of its
-/// `[dispatch, {location, length}, before, after]`.
-fn private_dispatch(call: &Call) -> Result<u64, PlayError> {
-    let bad = || {
-        invalid(format!(
-            "{PRIVATE_BYTES} takes [dispatch, {{location, length}}, before, after], not {}",
-            call
-        ))
-    };
-    let [dispatch, Value::Map(range), Value::Blob(_), Value::Blob(_)] = &call.args[..] else {
-        return Err(bad());
-    };
-    let field = |key: &str| range.iter().find(|(k, _)| &**k == key)?.1.as_uint();
-    match (dispatch.as_uint(), field("location"), field("length")) {
-        (Some(dispatch), Some(_), Some(_)) => Ok(dispatch),
-        _ => Err(bad()),
-    }
 }
 
 /// Whether `selector` makes a texture descriptor (`docs/REPLAY-STREAM.md`, section 9).
@@ -1224,8 +1067,6 @@ pub struct Player<'b, B: Backend> {
     /// The live texture descriptors marked `outside` and the textures made of them: objects outside
     /// the program's IDs, whose `gpuResourceID` the program never saw (section 5).
     outside: HashSet<u64>,
-    /// The positions of the dispatches the `m2v.privateBytes` records name, read ahead.
-    ahead: HashSet<u64>,
     /// The placement heaps' layouts on the runtime, read ahead, by heap.
     layouts: HashMap<u64, Layout>,
     /// The recorded device the guest makes its objects on, read ahead: the one that most calls
@@ -1281,11 +1122,8 @@ pub struct Player<'b, B: Backend> {
     presents_dir: Option<PathBuf>,
     /// Where each frame's lines go as it ends (`with_frame_lines`).
     frame_out: Option<&'b mut dyn Write>,
-    /// The CPU's writes into Managed textures and their textures' users.
-    texwrites: TexWrites,
     /// What texture writes covered in placement heaps (`Report::covered`).
     covers: Covers,
-    stale: Stale,
     /// The live buffers a texture over a surface's plane was made on
     /// (`newTextureWithDescriptor:iosurface:plane:`), which stand for the surfaces' pages. A
     /// runtime may keep the texels apart from the buffer, as the product does: their checks are
@@ -1483,7 +1321,6 @@ impl<'b, B: Backend> Player<'b, B> {
             events: HashMap::new(),
             compared: HashSet::new(),
             outside: HashSet::new(),
-            ahead: HashSet::new(),
             layouts: HashMap::new(),
             guest_device: None,
             recorded_ids: HashMap::new(),
@@ -1509,9 +1346,7 @@ impl<'b, B: Backend> Player<'b, B> {
             checked_presents: BTreeSet::new(),
             presents_dir: None,
             frame_out: None,
-            texwrites: TexWrites::default(),
             covers: Covers::default(),
-            stale: Stale::default(),
             receivers: HashSet::new(),
             placed_sizes: HashMap::new(),
             dump: None,
@@ -1612,8 +1447,6 @@ impl<'b, B: Backend> Player<'b, B> {
                 ended.and(total)
             }
         };
-        self.report.texture_writes = self.texwrites.counts();
-        self.report.managed_reads = self.stale.counts();
         self.report.covered = self.covers.covers;
         self.report.binding_uncovers = self.covers.binding_uncovers;
         (self.report, ended)
@@ -1634,9 +1467,6 @@ impl<'b, B: Backend> Player<'b, B> {
             let bound = self.bound(&call);
             let (frame, skips) = (self.report.frames.len() as u64, self.backend.skips());
             self.backend.locate(frame, self.position);
-            if self.ahead.remove(&self.position) {
-                self.report.unsnapshotted += 1;
-            }
             self.step(stream, call, left_out)?;
             if self.report.first_skip.is_none() && self.backend.skips() > skips {
                 self.report.first_skip = Some((frame, self.position));
@@ -1665,11 +1495,10 @@ impl<'b, B: Backend> Player<'b, B> {
         }
     }
 
-    /// Note the dispatch each `m2v.privateBytes` record names, which comes before it, the ID
-    /// the program saw of each object by its making (`recorded_ids`) and the buffers the stream
-    /// reaches only as texels (`texel_only`), and lay out each placement heap for the runtime's
-    /// answers (`relay`). A stream error ends the reading: the
-    /// play meets it where it lies, as it meets a placement whose size the runtime does not answer.
+    /// Note the ID the program saw of each object by its making (`recorded_ids`) and the buffers
+    /// the stream reaches only as texels (`texel_only`), and lay out each placement heap for the
+    /// runtime's answers (`relay`). A stream error ends the reading: the play meets it where it
+    /// lies, as it meets a placement whose size the runtime does not answer.
     fn read_ahead(&mut self, stream: &StreamReader) -> Result<(), PlayError> {
         let mut ahead = stream.reopened()?;
         let mut position = 0;
@@ -1721,15 +1550,6 @@ impl<'b, B: Backend> Player<'b, B> {
                 }
             }
             match &*call.selector {
-                PRIVATE_BYTES => {
-                    let dispatch = private_dispatch(&call)?;
-                    if dispatch >= position {
-                        return Err(invalid(format!(
-                            "{PRIVATE_BYTES} at call {position} names call {dispatch}, no earlier one"
-                        )));
-                    }
-                    self.ahead.insert(dispatch);
-                }
                 "release" => {
                     descriptors.remove(&call.receiver);
                 }
@@ -1898,7 +1718,6 @@ impl<'b, B: Backend> Player<'b, B> {
                         });
                     }
                 }
-                self.texwrites.presented();
                 self.report.frames.push(self.frame.clone());
                 self.frame = Counts::default();
                 let now = std::time::Instant::now();
@@ -1963,20 +1782,15 @@ impl<'b, B: Backend> Player<'b, B> {
                 let guest = self.guest_device.is_none_or(|guest| guest == call.receiver);
                 if let (Some(unified), true) = (unified, guest) {
                     self.backend.recorded_unified_memory(unified);
-                    self.stale.identity(unified);
                 }
                 Ok(())
             }
             "m2v.setCompletionJoinsNext"
             | "m2v.holdsNoPredication"
             | "m2v.rebindNoCopy"
-            | "m2v.fold" => Ok(()),
-            // Read ahead: the dispatch it names counts (`Report::unsnapshotted`).
-            PRIVATE_BYTES => Ok(()),
+            | "m2v.fold"
+            | "m2v.privateBytes" => Ok(()),
             WAIT_COMPLETED | WAIT_SCHEDULED => {
-                if &*call.selector == WAIT_COMPLETED {
-                    self.texwrites.waited(call.receiver);
-                }
                 self.drain()?;
                 match self.committed.contains(&call.receiver) {
                     true => Err(invalid(format!(
@@ -2010,7 +1824,6 @@ impl<'b, B: Backend> Player<'b, B> {
             }
             "waitUntilSignaledValue:timeoutMS:" => {
                 let value = call.args.first().and_then(Value::as_uint).unwrap_or(0);
-                self.texwrites.event_waited(call.receiver, value);
                 self.drain()?;
                 match self.events.get(&call.receiver).copied().unwrap_or(0) >= value {
                     true => Ok(()),
@@ -2021,9 +1834,7 @@ impl<'b, B: Backend> Player<'b, B> {
                 }
             }
             "release" => {
-                self.texwrites.released(call.receiver);
                 self.covers.released(call.receiver);
-                self.stale.released(call.receiver);
                 if let Some(dump) = &mut self.dump {
                     dump.buffers.remove(&call.receiver);
                     dump.stores.released(call.receiver);
@@ -2166,9 +1977,6 @@ impl<'b, B: Backend> Player<'b, B> {
         let pending = self.pending.get_mut(&command_buffer);
         let pending = pending.ok_or_else(|| invalid("a commit of no command buffer"))?;
         pending.committed = true;
-        let (queue, signals) = (pending.queue, pending.signals.clone());
-        self.texwrites.committed(command_buffer, queue, &signals);
-        (self.stale).committed(command_buffer, self.report.frames.len() as u64);
         self.committed.push(command_buffer);
         self.run(&own_call("commit", command_buffer, 0, &[]))?;
         self.fixed[COMMITS] += 1;
@@ -2285,9 +2093,6 @@ impl<'b, B: Backend> Player<'b, B> {
         let backend = &*self.backend;
         let writes = |pipeline, stage| backend.texture_writes(pipeline, stage);
         self.covers.saw(&resolved, offset, size, writes);
-        self.stale.saw(&resolved, self.report.frames.len() as u64);
-        let managed = |texture| backend.managed_texture(texture);
-        self.texwrites.saw(&resolved, self.position, managed);
         let object = resolved.result;
         if object == 0 {
             return Ok(());
@@ -2450,7 +2255,6 @@ impl<'b, B: Backend> Player<'b, B> {
                 Value::Blob(hash) => self.blob(stream, hash)?,
                 _ => return Err(invalid("m2v.write of no data")),
             };
-            self.stale.wrote(target, offset, data.len() as u64);
             self.put(target, offset, data)?;
         }
         Ok(())

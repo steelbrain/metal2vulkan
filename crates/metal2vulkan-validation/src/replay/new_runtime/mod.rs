@@ -18,7 +18,6 @@ mod imports;
 pub(super) mod indices;
 mod judged;
 mod makes;
-mod over_frames;
 pub(super) mod places;
 mod prepass;
 mod render;
@@ -81,7 +80,6 @@ mod states;
 mod surfaces;
 #[cfg(test)]
 mod tests;
-pub(super) mod unwritten;
 mod videos;
 
 pub(super) use exported::{LANDINGS, MAKINGS, PARTS, UNJUDGED};
@@ -710,8 +708,6 @@ pub struct NewRuntime {
     /// Whether the stream told the form itself (`m2v.deviceIdentity`): its no-copy Managed
     /// buffers then carry their bytes at creation.
     identity: Option<ManagedCopies>,
-    /// The Shared buffers a dispatch read before anything recorded reached their bytes.
-    unwritten: unwritten::Unwritten,
     /// The host's copies between buffers and the guest's RAM, in the host's one-copy form
     /// (`guest_ram`).
     guest_ram: guest_ram::GuestRam,
@@ -763,9 +759,6 @@ pub struct NewRuntime {
     tiled_textures: u64,
     /// Of those in an image of their own, how many of each pixel format and usage.
     copied_over_kinds: BTreeMap<String, u64>,
-    /// The over copies by frame, and the textures in an image of their own each frame's calls
-    /// named: the report's `over copies by frame` line.
-    over_frames: over_frames::OverFrames,
     /// The textures over a surface's plane, and the entries under them.
     surfaces: surfaces::Surfaces,
     /// The video surfaces, made through the surface call.
@@ -1183,7 +1176,6 @@ impl NewRuntime {
             textures_over: [0; 2],
             tiled_textures: 0,
             copied_over_kinds: BTreeMap::new(),
-            over_frames: over_frames::OverFrames::default(),
             surfaces: surfaces::Surfaces::default(),
             videos: videos::Videos::new(VideoHandle::DmaBuf),
             exported: exported::Exported::default(),
@@ -1215,7 +1207,6 @@ impl NewRuntime {
             fresh: HashMap::new(),
             from_first_use: HashSet::new(),
             identity: None,
-            unwritten: unwritten::Unwritten::default(),
             guest_ram: guest_ram::GuestRam::default(),
             users: HashMap::new(),
             seconds: second::Seconds::default(),
@@ -1785,9 +1776,6 @@ impl NewRuntime {
             rt::StorageMode::Shared | rt::StorageMode::Managed => rt::MemoryClass::Shared,
             _ => return Err(refuse(call, format!("a {mode:?} buffer of this call"))),
         };
-        if class == rt::MemoryClass::Shared && bytes.is_empty() {
-            self.unwritten.made(call.result, None);
-        }
         let completed = self.completed();
         // Each copy's place keeps the slack the buffer had in the recording.
         let recorded = granule(call.answer("gpuAddress").and_then(Value::as_address));
@@ -2364,9 +2352,6 @@ impl NewRuntime {
                 // A block's bytes are undefined: the player zeroes them.
                 (self.zero_block(&block, length)).map_err(failed(call))?;
                 self.block_bytes[class_index(class)] += length;
-                if class == rt::MemoryClass::Shared {
-                    self.unwritten.block(call.result);
-                }
                 let made = Made {
                     address: block.gpu_address,
                 };
@@ -2627,7 +2612,7 @@ impl NewRuntime {
         range: rt::HeapRange,
         class: rt::MemoryClass,
     ) -> Result<Option<(Object, Made)>, PlayError> {
-        let block = (call.receiver, range, class);
+        let block = (range, class);
         match &*call.selector {
             "newBufferWithLength:options:offset:" => {
                 self.in_block(call, block, uint(call, 0)?, uint(call, 1)?, uint(call, 2)?)
@@ -2648,14 +2633,14 @@ impl NewRuntime {
         }
     }
 
-    /// A buffer of `length` bytes and storage options `raw` at `offset` in `block` (the block's
-    /// object, its range and its class). A two-copy Managed one's GPU copy, on a device that keeps
+    /// A buffer of `length` bytes and storage options `raw` at `offset` in `block` (its range
+    /// and class). A two-copy Managed one's GPU copy, on a device that keeps
     /// one, is the one place the play holds for it, placed as a Private buffer of its length is;
     /// the stream's block holds its bytes.
     fn in_block(
         &mut self,
         call: &Call,
-        (object, range, class): (u64, rt::HeapRange, rt::MemoryClass),
+        (range, class): (rt::HeapRange, rt::MemoryClass),
         length: u64,
         raw: u64,
         offset: u64,
@@ -2697,10 +2682,6 @@ impl NewRuntime {
             _ => device.new_buffer(range.block, at, length, None),
         };
         let buffer = buffer.map_err(failed(call))?;
-        if class == rt::MemoryClass::Shared {
-            self.unwritten
-                .made(call.result, Some((object, offset..offset + length)));
-        }
         addressed(buffer, copy)
     }
 
@@ -2729,7 +2710,7 @@ impl NewRuntime {
             let bytes = self.device.new_buffer(range.block, at, length, None);
             write_into(&bytes.map_err(failed(call))?, 0, contents)?;
         }
-        self.in_block(call, (object, range, class), length, raw, offset)
+        self.in_block(call, (range, class), length, raw, offset)
     }
 
     /// A call of buffer `buffer`.
@@ -2769,7 +2750,6 @@ impl NewRuntime {
                     if in_image {
                         let kind = format!("{:?} {:?}", descriptor.pixel_format, descriptor.usage);
                         *self.copied_over_kinds.entry(kind).or_default() += 1;
-                        self.over_frames.made(call.result);
                     }
                 }
                 Ok(made)
@@ -2966,7 +2946,6 @@ impl Backend for NewRuntime {
         if &*call.selector == "release" {
             self.owners.remove(&call.receiver);
             self.fresh.remove(&call.receiver);
-            self.unwritten.released(call.receiver);
             self.outside.remove(&call.receiver);
             self.queue_of.remove(&call.receiver);
             // A second copy's CPU copy: the commits so far copied from it.
@@ -2985,7 +2964,6 @@ impl Backend for NewRuntime {
             self.videos.released(call.receiver);
             self.exported.released(call.receiver);
             self.substitutes.live.remove(&call.receiver);
-            self.over_frames.released(call.receiver);
             self.unrecorded_tessellation.released(call.receiver);
             self.skips.roots.remove(&call.receiver);
             match self.objects.remove(&call.receiver) {
@@ -3052,11 +3030,7 @@ impl Backend for NewRuntime {
                 self.substitutes.live.insert(call.result, false);
             }
         }
-        self.over_named(call);
         if let Some(&command_buffer) = self.owners.get(&call.receiver) {
-            // Skipped encoders too: what the program's GPU passes reach is the stream's.
-            let compute = matches!(self.objects.get(&call.receiver), Some(Object::Compute(_)));
-            self.unwritten.encoded(call, command_buffer, compute);
             let mut named = Vec::new();
             objects_named(&call.args, &mut named);
             self.indices.named(command_buffer, &named);
@@ -3242,7 +3216,6 @@ impl Backend for NewRuntime {
 
     fn write(&mut self, target: u64, offset: u64, bytes: &[u8]) -> Result<(), PlayError> {
         let end = offset + bytes.len() as u64;
-        self.unwritten.written(target, offset..end);
         if let Some(cpu) = self.seconds.cpu(target) {
             // The CPU's copy of a buffer with a second copy; bytes recorded before a no-copy
             // one's first use reach its GPU copy at the next commit.
@@ -4097,7 +4070,6 @@ impl Backend for NewRuntime {
                 kinds.join(", ")
             ));
         }
-        lines.push(self.over_frames.line(&metrics));
         lines.push(self.surfaces.line());
         lines.push(self.videos.line());
         lines.push(self.exported.line());
@@ -4114,7 +4086,6 @@ impl Backend for NewRuntime {
         lines.push(self.unrecorded_tessellation.line());
         lines.push(self.asides.line());
         lines.push(self.places.line());
-        lines.push(self.unwritten.line());
         lines.push(self.indices.line());
         lines.push(self.indices.kept_line());
         lines
@@ -4130,9 +4101,7 @@ impl Backend for NewRuntime {
         while (self.frame_stages.len() as u64) < frame {
             let metrics = self.device.counters().metrics();
             self.frame_stages.push(stages(&metrics));
-            self.over_frames.ended(&metrics);
         }
-        self.over_frames.located();
     }
 
     fn announced_bytes_recorded(&mut self) {
@@ -4168,14 +4137,5 @@ impl Backend for NewRuntime {
         let written = accesses.into_iter();
         let written = written.filter(|(_, access)| !matches!(access, rt::BindingAccess::ReadOnly));
         Some(written.map(|(slot, _)| u64::from(slot)).collect())
-    }
-
-    fn managed_texture(&self, texture: u64) -> Option<bool> {
-        match self.objects.get(&texture) {
-            Some(Object::Texture(texture)) => {
-                Some(texture.descriptor().storage_mode == rt::StorageMode::Managed)
-            }
-            _ => None,
-        }
     }
 }

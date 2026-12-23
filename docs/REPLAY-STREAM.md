@@ -421,9 +421,8 @@ and the (name id, value) answer pairs.
   before and after one dispatch of a compute pipeline made with linked functions: `dispatch` is
   the dispatch's position in the stream (how many call records come before it, from 0), and
   `before` and `after` are blobs that lie in the blob directory alone. It is recorded at the
-  command buffer's completion, so later in the stream than the dispatch. The player reads these
-  records ahead and counts the dispatches they name; it takes no snapshot and compares no range
-  (section 10).
+  command buffer's completion, so later in the stream than the dispatch. The player reads
+  over these records: each dispatch they name plays as it is, and no range is compared.
 - `m2v.present` (arguments: the texture over the guest surface shown) is recorded where the
   device's display shows a guest present, with or without a window. It ends a frame: the player
   waits for what can complete and closes the frame's counters; it reads nothing.
@@ -599,8 +598,7 @@ stops after the frame then playing ends (as at `--until-frame`), tears its devic
 end, writes `progress stopped after SIGTERM: frame N of M ended last at T s`, and ends its report
 with `stopped SIGTERM after frame N, short of its range` and exit status 1; a frame that never
 ends is left to the caller's kill.
-It takes no `m2v.privateBytes` snapshot: each such dispatch plays as it is, counted on the
-`unsnapshotted` line, so two plays do the same work and their times and memory compare. With `--until-frame F` it stops after frame `F`'s present (frames
+With `--until-frame F` it stops after frame `F`'s present (frames
 counted from 0), completes the work committed so far that can complete, reports as at the stream's end and says
 `until-frame F`. A command buffer committed by then that waits on an event no call played
 signals stays held, as the calls past the stop may signal it: the report names it on a
@@ -747,16 +745,7 @@ contract (below) where the surface is made, and each check matches where the sta
   own, by whether the runtime's `textures_copied_over` gauge rose across the making (a copied
   texture freed on another thread in that moment hides one), and its `textures over buffers in an
   image of their own, by pixel format and usage` line those in an image of their own by the
-  descriptor's pixel format and usage, most first. Its `over copies by frame, N frames as the
-  calls played` line gives the over-copy bytes a frame, the frames cut where the play locates
-  each frame's first call (the last counts where any call of it played), as their mean and as
-  the largest frame's (the first of a tie), each split into `bytes` (every copy's),
-  `private` and `shared` (`over_copy_bytes_private` and `over_copy_bytes_shared`), and by
-  cause `pitch`, `dma_buf`, `host_memory` (host memory's import's, its restore pairs among them)
-  and `own_image` (every other cause's), then the
-  number of those textures in an image of their own, each counted once and a view as its
-  texture, that the largest frame's calls named: an encoder's call's arguments and a render
-  pass's attachments. A texture an argument buffer or a heap holds is named by no call.
+  descriptor's pixel format and usage, most first.
 - **Announced bytes.** On a stream whose header has bit 0 set (section 6), a
   `synchronizeResource:` of a buffer played with two copies leaves the CPU's copy as the stream's
   writes made it, so the next `didModifyRange:` puts the stream's bytes into the GPU's copy: it
@@ -765,68 +754,10 @@ contract (below) where the surface is made, and each check matches where the sta
   read-backs into the CPU's copy, as Metal does. A Managed buffer played as one copy holds the
   GPU's bytes either way. The report's `announced bytes` line says which rule played and counts the read-backs
   it kept out of the CPU's copies.
-- **Unwritten buffers:** the report's `unwritten` line counts, once each, the Shared
-  buffers made without bytes that a dispatch read and whose command buffer committed before any
-  recorded write, upload or GPU pass reached their bytes, since their making or, in a block,
-  before it, and names the first few with the command buffer that read each. Such a buffer plays
-  with whatever its memory held, which is where a recording that missed the program's writes
-  shows. A dispatch reads the buffer bound at a slot its pipeline state reads (the runtime's
-  `ComputePipelineState::buffer_accesses`: `ReadOnly` or `ReadWrite`) and one `useResource:usage:`
-  names for reading (each of a `useResources:count:usage:` list as its own); it writes the buffer
-  at a slot the state writes and one used for writing,
-  and a slot the state does not use touches nothing. A buffer another call of its encoder named
-  since its last dispatch, and each bound under a state the play skipped, is taken as read and
-  written, and the line says how many of the count were. In a command buffer a dispatch's write
-  comes before the later dispatches' reads. What reaches a buffer's bytes: an `m2v.write` into
-  it, into its block over them or into another buffer of the block over them; a blit or render
-  encoder's call that names it or such another buffer (a residency declaration's resource
-  included, `{Buffer: object}`); and the commit of a command buffer whose
-  dispatch writes it or such another buffer. A buffer made in a block over bytes that a write or a
-  GPU pass reached before is not counted. Every commit the player makes counts: a `commit`, an
-  `m2v.split` and an `m2v.commitPart` it cuts. A texture over a buffer is not followed. The line
-  counts; it stops nothing.
-- **Writes into Managed textures** (the backend tells a texture's storage mode): the report's `texture_writes` line counts the CPU's writes into Managed textures
-  (`replaceRegion:...` and any other call on a texture that carries bytes), their bytes and
-  textures, and of them those made while a command buffer that used the texture (an encoder of it
-  named the texture or a view of it, or it was made with a descriptor that names one) was committed
-  and the stream records no completion of it. The play waits for each command buffer at its commit;
-  the stream records a completion only where the program's CPU waited: `waitUntilCompleted` of the
-  command buffer or a later one of its queue, or `waitUntilSignaledValue:timeoutMS:` reaching a
-  value that it or a later one of its queue signals. So such a write may have met a user still
-  running on the recording device. It counts them by the presents between the user's commit and the
-  write (0, 1, 2, 3 or more), names the first eight (position, texture, user, presents) and counts
-  the writes into textures whose storage the backend does not tell. It stops nothing.
-- **Reads of Managed bytes on two copies:** the report's `managed reads on two copies: made-with
-  CLASS, served; stale CLASS, played as recorded` line (`CLASS` `N objects, U uses, first at frame
-  F`, or `none`) counts, from the stream's calls alone and so alike on every commit and device, the
-  GPU's reads of a Managed object's bytes that no announcement took to its GPU copy, as a play that
-  keeps two copies holds them. A Managed object is a buffer of any maker whose options say Managed,
-  a Managed block and its buffers, and a texture over such a buffer or a view of it. A GPU use is a
-  command that names the object, judged at its command buffer's commit: a blit's source range and a
-  copy to the guest's RAM read; a blit's, a fill's and a guest-RAM copy's destination bytes are a
-  GPU write; every other naming reads the whole object, as the stream carries no buffer access.
-  Made-with reads are of the bytes a buffer was made with (a descriptor's `contents`, a no-copy
-  buffer's pages, `newBufferWithBytes:length:options:`'s bytes; bytes that are all zero left out)
-  before an announcement took them or a GPU write covered them. The player serves them (section 5:
-  the GPU copy starts from them), so the count says how many reads depend on that, not that any is
-  wrong. Stale reads are of bytes an `m2v.write` put in that no announcement took and no GPU write
-  covered: a `didModifyRange:` announces a range, and the first commit of a command buffer whose
-  encoders name the object takes it with the bytes written there by then (an indirect command
-  buffer's command takes it where it is encoded), as the play's two copies take it (the Managed
-  buffers item above); what the GPU reads there Metal leaves undefined, and the count takes one
-  rule, the GPU copy's bytes as the making and the ranges announced left them, though the runtime may
-  have taken the whole buffer with a range (section 5). Where the stream has no
-  identity record, a no-copy buffer's writes before its first use reach its GPU copy (section 5) and
-  are not counted; the line ends `; writes before first use served (no identity record)`. Where the
-  guest device's identity record keeps one copy, the line is `managed reads on two copies: none
-  counted: the stream's identity record keeps one copy`. It stops nothing.
 - After each commit, before each write, check and present, and where the program waited, it waits
   for every committed command buffer that can complete: one whose event waits are met by values the
   CPU set or by signals of command buffers that can complete. It never waits on a command buffer
   held behind an event wait. Each wait is bounded under the validation crate's hang protocol.
-- It reads the `m2v.privateBytes` records (section 8) ahead, before it plays the stream. It
-  takes no snapshot, so each dispatch they name plays as it is and is counted on the report's
-  `unsnapshotted` line.
 - It lays each placement heap out again for the runtime's sizes and alignments, as a program that
   lays out its heap by `heapTextureSizeAndAlignWithDescriptor:` and
   `heapBufferSizeAndAlignWithLength:options:` does: the stream's offsets and heap sizes are the
@@ -1330,18 +1261,14 @@ C checks of surfaces' receiver buffers not compared; the textures over the
 surfaces hold the texels` where the stream checks a buffer a texture over a surface's plane was made
 on (section 7), while that buffer lives: a runtime may keep the texels apart from the buffer, as the
 product does, so such a check (`receiver`) is
-not compared, and the textures' own checks carry the bytes. `unsnapshotted N` where
-`m2v.privateBytes` records name dispatches (`N` of them, each played as it is),
+not compared, and the textures' own checks carry the bytes.
 `parted N` where a recorded range met a live one in part (`N` the older ranges ended),
 `relaid HEAPS moved OFFSETS grown BYTES` where it laid placement heaps out again (the heaps, the
 offsets it moved in them and the bytes it added to their sizes), `untimed waits N: ...` (the
-frames' `untimed_waits` and `untimed_wait` summed, beside their `wait`), `texture_writes ...` (the
-CPU's writes into Managed textures, above), `managed reads on two copies: ...` (the reads of
-Managed bytes no announcement took to the GPU copy, above), `total COUNTS` (its `calls` the
-calls played: where
-the play stopped, the stopping call is the next), the backend's
-`pipeline I wall_nanos=N kernel=new|again` for each compute pipeline state it made, in order (the
-making's wall time, and whether no state of another specialization of the kernel, a library's
+frames' `untimed_waits` and `untimed_wait` summed, beside their `wait`), `total COUNTS` (its `calls`
+the calls played: where the play stopped, the stopping call is the next), the backend's `pipeline I
+wall_nanos=N kernel=new|again` for each compute pipeline state it made, in order (the making's wall
+time, and whether no state of another specialization of the kernel, a library's
 function by name, was made before), its `commit lock wait longest N ns` (the runtime's
 `commit_lock_wait_max_nanos`: the longest wait of a commit for the runtime's work lock in the play;
 the executed counter `commit_lock_wait_nanos` gives the waits by frame, summed), its
@@ -1509,14 +1436,12 @@ the cover would show only as the same mismatch.
 
 **Two plays compared for a timing verdict.** `command-replay compare-plays --a REPORT --b REPORT
 [--frame F]` reads two plays' reports (each a `report.txt` or the directory holding it), of one
-stream on two devices or two commits, and prints `served a|b: yes`, or `no: ...` for a report
-without the `managed reads` line; `frames a N b M; both B; counts equal in E, unequal in U` and
-`unequal frame F: KEY a=X b=Y` for the first eight frames whose player-side counts differ (the
-frame line's `stream` `calls`, `draws` and `dispatches`, and every `executed` count of a skip,
+stream on two devices or two commits, and prints `frames a N b M; both B; counts equal in E, unequal
+in U` and `unequal frame F: KEY a=X b=Y` for the first eight frames whose player-side counts differ
+(the frame line's `stream` `calls`, `draws` and `dispatches`, and every `executed` count of a skip,
 `skipped_…`, or a refusal, `…_refusals`; a count a report lacks is 0); `digests: D frames with
 checks in both; equal in E, differ in X` and `digests differ at frame F` for the first eight
-frames whose `check` lines differ, ending `; stale reads from frame S, the first suspect` where a
-play kept two copies and its stale reads start at or before `F`. With `--frame F` it ends with
+frames whose `check` lines differ. With `--frame F` it ends with
 `verdict at frame F: b is P% faster|slower than a by GPU-busy time (a A ns, b B ns); wall a W ns,
 b V ns` (or `level`), or `no verdict at frame F: WHY`. Without `--frame`, for each frame whose
 digests differ and whose shown texture both plays kept (`shown` lines, and `presents` beside each
@@ -1524,13 +1449,10 @@ report), it ends with `pixels at frame F: N of M texels of format P WxH differ (
 difference per channel C D, ... (UNITS); box x X0..X1, y Y0..Y1`: the texels that differ and
 their share, the largest difference of each channel in the format's units and in its channels'
 order, and the box the differing texels lie in (the bytes compared as bytes for a format it
-does not read). A timing verdict between two plays needs all three of:
+does not read). A timing verdict between two plays needs both of:
 
-1. both plays by a player that serves every read class the stream has, which a report shows by
-   its `managed reads` line: a player that prints none may not serve the made-with reads or, for
-   a stream with no identity record, the writes before first use;
-2. the frame's player-side counts equal in both;
-3. equal digests at the judged frame: its `check` lines alike in both. A frame with no check in
+1. the frame's player-side counts equal in both;
+2. equal digests at the judged frame: its `check` lines alike in both. A frame with no check in
    both plays gets no verdict until a play adds one: a stream's own `m2v.check`, or the shown
    texture that `--check-presents` checks at the frame's present, in a play of each arm apart
    from the timed ones. A picture difference at the judged frame is accepted only when its size

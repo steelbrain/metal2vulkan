@@ -16,9 +16,7 @@ mod player;
 mod prepass;
 mod range;
 mod snippets;
-mod stale;
 mod stream;
-mod texwrites;
 mod translator;
 mod value;
 
@@ -32,8 +30,8 @@ pub use managed::{
 pub use new_runtime::{gauge_records, judged_records, Ended, NewRuntime, VideoHandle, HELD};
 pub use pixels::Shape;
 pub use player::{
-    Backend, Check, CounterRead, Counters, Counts, End, Gauges, IdDiffers, Made, ManagedReads,
-    PlayError, Player, ReadClass, ReadCopy, Relaid, Report, Shown, TextureWrites,
+    Backend, Check, CounterRead, Counters, Counts, End, Gauges, IdDiffers, Made, PlayError, Player,
+    ReadCopy, Relaid, Report, Shown,
 };
 pub use player::{GAUGE_FRAMES, WAIT_COMPLETED};
 pub use prepass::{Ahead, AheadGrid};

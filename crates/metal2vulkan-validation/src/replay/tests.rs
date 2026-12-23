@@ -8,12 +8,11 @@ use super::dumps::{compare_dumps, CommandBufferList, Difference, Part};
 use super::new_runtime::indices::Indices;
 use super::new_runtime::places::Waiting;
 use super::new_runtime::second::merge;
-use super::new_runtime::unwritten::Unwritten;
 use super::new_runtime::{gauge_records, judged_records, Ended};
 use super::pixels::{difference, Shape};
 use super::player::{
     Backend, Check, CounterRead, Counters, Counts, End, Gauges, IdDiffers, Made, PlayError, Player,
-    ReadCopy, Relaid, Report, Shown, TextureWrites, GAUGE_FRAMES, WAIT_COMPLETED,
+    ReadCopy, Relaid, Report, Shown, GAUGE_FRAMES, WAIT_COMPLETED,
 };
 use super::stream::{segments, Call, StreamError, StreamReader, StreamWriter};
 use super::value::{hex, Value};
@@ -623,8 +622,6 @@ struct Kept {
     gpu: HashMap<u64, (u64, u64)>,
     /// The recording device's `hasUnifiedMemory` the player told it.
     unified: Option<bool>,
-    /// The textures it says are Managed; it says every other one is not.
-    managed: Vec<u64>,
     /// Whether it skips every draw, and the draws it skipped.
     skips_draws: bool,
     skipped: u64,
@@ -779,10 +776,6 @@ impl Backend for Kept {
 
     fn recorded_unified_memory(&mut self, unified: bool) {
         self.unified = Some(unified);
-    }
-
-    fn managed_texture(&self, texture: u64) -> Option<bool> {
-        Some(self.managed.contains(&texture))
     }
 
     fn skips(&self) -> u64 {
@@ -2376,340 +2369,6 @@ fn a_frame_end_reports_the_gauges_as_they_stand() {
     assert!(ends[1].ends_with(" live calls=3"), "{lines:?}");
 }
 
-/// A call of `receiver` with `args`, making nothing.
-fn encoder_call(selector: &str, receiver: u64, args: Vec<Value>) -> Call {
-    Call {
-        selector: selector.into(),
-        receiver,
-        result: 0,
-        args,
-        answers: Vec::new(),
-    }
-}
-
-/// Buffer `id` as a resource argument: `{Buffer: object}`.
-fn buffer_resource(id: u64) -> Value {
-    map(&[("Buffer", Value::Object(id))])
-}
-
-/// `setBuffer:offset:atIndex:` of buffer `id` at slot `slot` of encoder `encoder`.
-fn bind_at(encoder: u64, id: u64, slot: u64) -> Call {
-    let args = vec![Value::Object(id), Value::Uint(0), Value::Uint(slot)];
-    encoder_call("setBuffer:offset:atIndex:", encoder, args)
-}
-
-fn dispatch_of(encoder: u64) -> Call {
-    encoder_call("dispatchThreads:threadsPerThreadgroup:", encoder, vec![])
-}
-
-/// The `unwritten` line of `count` buffers, `unsure` of them only counted as read, the first
-/// named as `first`.
-fn unwritten_line(count: u64, unsure: u64, first: &str) -> String {
-    format!(
-        "unwritten {count}: Shared buffers a dispatch read before any recorded write, upload or GPU \
-         pass reached their bytes, {unsure} of them counted as read though they may not be (named \
-         by an encoder call that neither binds nor uses them, or bound under a skipped \
-         state); first {first}"
-    )
-}
-
-/// The runtime's `unwritten` line counts, once, a Shared buffer a committed dispatch read
-/// before anything recorded reached its bytes: not one written through its block, one a blit
-/// names, one written before the commit, one an earlier commit's dispatch bound or one released
-/// before the commit, nor one made over its block's bytes that an earlier commit's dispatch may
-/// have written. With no state set, a dispatch reads and may write every bound buffer, and the
-/// line says it only counted them as read.
-#[test]
-fn a_dispatch_reading_a_buffer_nothing_recorded_reached_is_counted_once() {
-    let mut unwritten = Unwritten::default();
-    // Shared block 1 holds buffers 2, 3 and 4; buffers 5, 6 and 7 lie in none.
-    unwritten.block(1);
-    for (id, range) in [(2, 0..256), (3, 256..512), (4, 512..768)] {
-        unwritten.made(id, Some((1, range)));
-    }
-    for id in [5, 6, 7] {
-        unwritten.made(id, None);
-    }
-    unwritten.written(1, 300..304);
-    let fill = encoder_call("fillBuffer:range:value:", 11, vec![Value::Object(5)]);
-    unwritten.encoded(&fill, 10, false);
-    for (slot, id) in (0..).zip([2, 3, 4, 5, 6, 7]) {
-        unwritten.encoded(&bind_at(12, id, slot), 10, true);
-    }
-    unwritten.encoded(&dispatch_of(12), 10, true);
-    unwritten.encoded(&dispatch_of(12), 10, true);
-    unwritten.written(6, 0..4);
-    unwritten.released(7);
-    unwritten.committed(10);
-    // Buffer 8 lies over buffer 2's bytes, which #10's dispatches may have written.
-    unwritten.made(8, Some((1, 0..128)));
-    for (slot, id) in (0..).zip([2, 8]) {
-        unwritten.encoded(&bind_at(13, id, slot), 14, true);
-    }
-    unwritten.encoded(&dispatch_of(13), 14, true);
-    unwritten.committed(14);
-    assert_eq!(
-        unwritten.line(),
-        unwritten_line(2, 2, "#2 in #10, #4 in #10")
-    );
-}
-
-/// A dispatch reads a bound buffer only at a slot its state reads (`ReadOnly`, `ReadWrite`); a
-/// `WriteOnly` slot writes it, so the later dispatches of its command buffer and the later
-/// command buffers find it written, and a slot the state does not use touches nothing. A buffer
-/// `useResource:usage:` names is read or written by its usage's bits. A buffer another call of
-/// the encoder names, or one bound under a skipped state, is counted as read, and the line says
-/// how many were.
-#[test]
-fn a_dispatch_reads_a_buffer_only_where_its_state_or_its_usage_reads_it() {
-    use metal2vulkan_runtime::BindingAccess::{ReadOnly, ReadWrite, WriteOnly};
-    let mut unwritten = Unwritten::default();
-    for id in 2..=13 {
-        unwritten.made(id, None);
-    }
-    // #12 in #10: 2 read, 3 written, 4 read and written, 5 at a slot the state does not use.
-    unwritten.state(
-        12,
-        Some(vec![(0, ReadOnly), (1, WriteOnly), (2, ReadWrite)]),
-    );
-    for (slot, id) in (0..).zip([2, 3, 4, 5]) {
-        unwritten.encoded(&bind_at(12, id, slot), 10, true);
-    }
-    unwritten.encoded(&dispatch_of(12), 10, true);
-    unwritten.committed(10);
-    // #13 in #14: 3, which #10 wrote, then 5, read at slot 0.
-    unwritten.state(13, Some(vec![(0, ReadOnly)]));
-    unwritten.encoded(&bind_at(13, 3, 0), 14, true);
-    unwritten.encoded(&dispatch_of(13), 14, true);
-    unwritten.encoded(&bind_at(13, 5, 0), 14, true);
-    unwritten.encoded(&dispatch_of(13), 14, true);
-    unwritten.committed(14);
-    // #15 in #16: 6 written by a dispatch, then read by the next; 7 read, then written.
-    let (writes, reads) = (vec![(0, WriteOnly)], vec![(0, ReadOnly)]);
-    for (id, first, second) in [(6, &writes, &reads), (7, &reads, &writes)] {
-        unwritten.encoded(&bind_at(15, id, 0), 16, true);
-        unwritten.state(15, Some(first.clone()));
-        unwritten.encoded(&dispatch_of(15), 16, true);
-        unwritten.state(15, Some(second.clone()));
-        unwritten.encoded(&dispatch_of(15), 16, true);
-    }
-    unwritten.committed(16);
-    // #17 in #18: 8 used for writing, 9 for reading; 10 named by a barrier; under a skipped
-    // state, 11 bound.
-    unwritten.state(17, Some(Vec::new()));
-    let used = |id: u64, usage: u64| {
-        encoder_call(
-            "useResource:usage:",
-            17,
-            vec![buffer_resource(id), Value::Uint(usage)],
-        )
-    };
-    unwritten.encoded(&used(8, 2), 18, true);
-    unwritten.encoded(&used(9, 1), 18, true);
-    let barrier = vec![Value::List(vec![Value::Object(10)]), Value::Uint(1)];
-    let barrier = encoder_call("memoryBarrierWithResources:count:", 17, barrier);
-    unwritten.encoded(&barrier, 18, true);
-    unwritten.encoded(&dispatch_of(17), 18, true);
-    unwritten.state(17, None);
-    unwritten.encoded(&bind_at(17, 11, 0), 18, true);
-    unwritten.encoded(&dispatch_of(17), 18, true);
-    unwritten.committed(18);
-    // 3, 6 and 8 were written, 12 and 13 never bound: none of them is counted, later either.
-    for id in [3, 6, 8, 12] {
-        unwritten.state(19, Some(vec![(0, ReadOnly)]));
-        unwritten.encoded(&bind_at(19, id, 0), 20, true);
-        unwritten.encoded(&dispatch_of(19), 20, true);
-    }
-    unwritten.committed(20);
-    assert_eq!(
-        unwritten.line(),
-        unwritten_line(
-            8,
-            2,
-            "#2 in #10, #4 in #10, #5 in #14, #7 in #16, #9 in #18, #10 in #18, #11 in #18, \
-             #12 in #20"
-        )
-    );
-}
-
-/// A buffer `useResources:count:usage:` names is read or written by its usage's bits, each of the
-/// list as `useResource:usage:` reads or writes its one (the stream records the C array and its
-/// count as one list, then the usage): the two used for writing are written, not read, and the
-/// two used for reading are read, surely.
-#[test]
-fn a_dispatch_reads_or_writes_each_buffer_a_plural_use_names_by_its_usage() {
-    let mut unwritten = Unwritten::default();
-    for id in 2..=5 {
-        unwritten.made(id, None);
-    }
-    unwritten.state(12, Some(Vec::new()));
-    let used = |ids: &[u64], usage: u64| {
-        let list = Value::List(ids.iter().map(|&id| buffer_resource(id)).collect());
-        encoder_call(
-            "useResources:count:usage:",
-            12,
-            vec![list, Value::Uint(usage)],
-        )
-    };
-    unwritten.encoded(&used(&[2, 3], 2), 10, true);
-    unwritten.encoded(&used(&[4, 5], 1), 10, true);
-    unwritten.encoded(&dispatch_of(12), 10, true);
-    unwritten.committed(10);
-    assert_eq!(
-        unwritten.line(),
-        unwritten_line(2, 0, "#4 in #10, #5 in #10")
-    );
-}
-
-/// A render encoder's call reaches each buffer it names, a residency declaration's resources
-/// among them as the stream records them (`{Buffer: object}`, each of a list): the buffers a
-/// render encoder's `useResource:usage:stages:` and `useResources:count:usage:` name are not
-/// unwritten when a later dispatch reads them; the one nothing named is.
-#[test]
-fn a_render_encoder_s_residency_declarations_reach_the_buffers_they_name() {
-    use metal2vulkan_runtime::BindingAccess::ReadOnly;
-    let mut unwritten = Unwritten::default();
-    for id in 2..=4 {
-        unwritten.made(id, None);
-    }
-    // MTLResourceUsageRead; MTLRenderStageFragment.
-    let used = vec![buffer_resource(2), Value::Uint(1), Value::Uint(2)];
-    unwritten.encoded(
-        &encoder_call("useResource:usage:stages:", 11, used),
-        10,
-        false,
-    );
-    let listed = vec![Value::List(vec![buffer_resource(3)]), Value::Uint(1)];
-    unwritten.encoded(
-        &encoder_call("useResources:count:usage:", 11, listed),
-        10,
-        false,
-    );
-    unwritten.committed(10);
-    let reads = (0..3).map(|slot| (slot, ReadOnly)).collect();
-    unwritten.state(12, Some(reads));
-    for (slot, id) in (0..).zip([2, 3, 4]) {
-        unwritten.encoded(&bind_at(12, id, slot), 14, true);
-    }
-    unwritten.encoded(&dispatch_of(12), 14, true);
-    unwritten.committed(14);
-    assert_eq!(unwritten.line(), unwritten_line(1, 0, "#4 in #14"));
-}
-
-/// A buffer made in a Shared block over bytes of it that a recorded write or a GPU pass reached
-/// before its making is not unwritten: the block's bytes are what the program's were. One made
-/// over bytes nothing reached is.
-#[test]
-fn a_buffer_made_over_its_block_s_reached_bytes_is_not_unwritten() {
-    use metal2vulkan_runtime::BindingAccess::ReadOnly;
-    let mut unwritten = Unwritten::default();
-    unwritten.block(1);
-    // An m2v.write into the block before any buffer of it.
-    unwritten.written(1, 0..64);
-    // 2 lies in the written bytes, 3 past them, 4 over both.
-    for (id, range) in [(2, 0..64), (3, 64..128), (4, 32..96)] {
-        unwritten.made(id, Some((1, range)));
-    }
-    // A blit names 5, whose bytes 6 lies in once 5 is released.
-    unwritten.made(5, Some((1, 256..512)));
-    let copy = encoder_call("fillBuffer:range:value:", 11, vec![Value::Object(5)]);
-    unwritten.encoded(&copy, 10, false);
-    unwritten.released(5);
-    unwritten.made(6, Some((1, 300..400)));
-    unwritten.state(
-        12,
-        Some(vec![
-            (0, ReadOnly),
-            (1, ReadOnly),
-            (2, ReadOnly),
-            (3, ReadOnly),
-        ]),
-    );
-    for (slot, id) in (0..).zip([2, 3, 4, 6]) {
-        unwritten.encoded(&bind_at(12, id, slot), 10, true);
-    }
-    unwritten.encoded(&dispatch_of(12), 10, true);
-    unwritten.committed(10);
-    assert_eq!(unwritten.line(), unwritten_line(1, 0, "#3 in #10"));
-}
-
-/// A CPU write into a Managed texture counts with its user not seen complete while a committed
-/// command buffer that used it (through a view) has no recorded completion, by the presents since
-/// that commit; after the CPU waited for it, it counts without. A write into a texture that is not
-/// Managed is not counted.
-#[test]
-fn a_write_into_a_managed_texture_its_user_may_still_read_is_counted() {
-    let mut kept = Kept {
-        managed: vec![3],
-        ..Kept::default()
-    };
-    let region = map(&[
-        ("x", Value::Uint(0)),
-        ("y", Value::Uint(0)),
-        ("width", Value::Uint(2)),
-        ("height", Value::Uint(2)),
-    ]);
-    let replace = |w: &mut StreamWriter<File>, texture: u64| {
-        let args = [
-            region.clone(),
-            Value::Uint(0),
-            Value::Bytes(vec![0; 16]),
-            Value::Uint(8),
-        ];
-        w.call(
-            "replaceRegion:mipmapLevel:withBytes:bytesPerRow:",
-            texture,
-            0,
-            &args,
-            &[],
-        )
-    };
-    let (report, ended) = played(&mut kept, |w| {
-        w.call("MTLCreateSystemDefaultDevice", 0, 1, &[], &[])?;
-        w.call("newCommandQueue", 1, 2, &[], &[])?;
-        let descriptor = [map(&[("width", Value::Uint(2))])];
-        w.call("newTextureWithDescriptor:", 1, 3, &descriptor, &[])?;
-        w.call("newTextureWithDescriptor:", 1, 4, &descriptor, &[])?;
-        w.call(
-            "newTextureViewWithPixelFormat:",
-            3,
-            5,
-            &[Value::Uint(70)],
-            &[],
-        )?;
-        w.call("commandBuffer", 2, 6, &[], &[])?;
-        w.call("computeCommandEncoder", 6, 7, &[], &[])?;
-        let bind = [Value::Object(5), Value::Uint(0)];
-        w.call("setTexture:atIndex:", 7, 0, &bind, &[])?;
-        w.call("endEncoding", 7, 0, &[], &[])?;
-        w.call("commit", 6, 0, &[], &[])?;
-        replace(w, 3)?;
-        w.call("m2v.present", 1, 0, &[Value::Nil], &[])?;
-        replace(w, 3)?;
-        replace(w, 4)?;
-        w.call(WAIT_COMPLETED, 6, 0, &[], &[])?;
-        replace(w, 3)
-    });
-    ended.unwrap();
-    let writes = TextureWrites {
-        writes: 3,
-        bytes: 48,
-        textures: 1,
-        pending: 2,
-        pending_bytes: 32,
-        pending_textures: 1,
-        by_presents: [1, 1, 0, 0],
-        first: vec![(10, 3, 6, 0), (12, 3, 6, 1)],
-        unknown: 0,
-    };
-    assert_eq!(report.texture_writes, writes);
-    assert!(
-        (report.lines()).contains(&writes.line()),
-        "{:?}",
-        report.lines()
-    );
-}
-
 /// A player told its last frame stops after that frame's present, and one given an output writes
 /// each frame's lines there as the frame ends: the report's other lines leave them out.
 #[test]
@@ -2912,13 +2571,13 @@ fn a_frame_end_counts_its_waits_for_untimed_command_buffers() {
     assert!(total.starts_with("untimed waits 3: "), "{total}");
 }
 
-/// A dispatch an `m2v.privateBytes` record names plays as the program made it, and the report
-/// counts it.
+/// An `m2v.privateBytes` record changes nothing a play does: the dispatch it names plays as the
+/// program made it.
 #[test]
 fn a_dispatch_a_private_bytes_record_names_plays_as_it_is() {
     let bytes: Vec<u8> = (0..4).collect();
     let mut kept = Kept::default();
-    let (report, ended) = played(&mut kept, |w| {
+    let (_, ended) = played(&mut kept, |w| {
         let word = w.blob(&bytes)?;
         w.call("MTLCreateSystemDefaultDevice", 0, 1, &[], &[])?;
         w.call("newCommandQueue", 1, 2, &[], &[])?;
@@ -2948,47 +2607,6 @@ fn a_dispatch_a_private_bytes_record_names_plays_as_it_is() {
         "#4 commit",
     ];
     assert_eq!(&kept.calls[at..at + 4], expected);
-    assert_eq!(report.unsnapshotted, 1);
-    assert!(report.lines().contains(&"unsnapshotted 1".to_string()));
-}
-
-/// A record must name an earlier call: else the play stops.
-#[test]
-fn a_private_bytes_record_names_an_earlier_call() {
-    let stream = |dispatch: u64| {
-        move |w: &mut StreamWriter<File>| {
-            let bytes = w.blob(&[0; 8])?;
-            w.call("MTLCreateSystemDefaultDevice", 0, 1, &[], &[])?;
-            w.call("newCommandQueue", 1, 2, &[], &[])?;
-            w.call(
-                "newBufferWithLength:options:",
-                1,
-                3,
-                &[Value::Uint(8), Value::Uint(0x20)],
-                &[],
-            )?;
-            w.call("commandBuffer", 2, 4, &[], &[])?;
-            w.call("computeCommandEncoder", 4, 5, &[], &[])?;
-            let threads = map(&[("width", Value::Uint(1))]);
-            let args = [threads.clone(), threads];
-            w.call("dispatchThreads:threadsPerThreadgroup:", 5, 0, &args, &[])?;
-            w.call("endEncoding", 5, 0, &[], &[])?;
-            w.call("commit", 4, 0, &[], &[])?;
-            let range = map(&[("location", Value::Uint(0)), ("length", Value::Uint(8))]);
-            let args = [
-                Value::Uint(dispatch),
-                range,
-                Value::Blob(bytes),
-                Value::Blob(bytes),
-            ];
-            w.call("m2v.privateBytes", 3, 0, &args, &[])
-        }
-    };
-    let (report, ended) = played(&mut Kept::default(), stream(5));
-    ended.unwrap();
-    assert_eq!(report.unsnapshotted, 1);
-    let (_, ended) = played(&mut Kept::default(), stream(8));
-    assert!(matches!(ended, Err(PlayError::Invalid(_))), "{ended:?}");
 }
 
 /// The arguments the backend was given for the call that made `object`.
@@ -3401,7 +3019,7 @@ fn plural_uses_take_covers_off(render: bool) {
         w.call(made, 1, 9, &[], &[])?;
         // Covered by the write of #5, then written by the plural use with write usage (2).
         encoded(w, 20)?;
-        let list = Value::List(vec![buffer_resource(3)]);
+        let list = Value::List(vec![map(&[("Buffer", Value::Object(3))])]);
         used(w, 30, "useResources:count:usage:", &[list, Value::Uint(2)])?;
         w.call("m2v.check", 0, 0, &[Value::Object(3)], &[])?;
         // Covered again, then bound by the plural use of its heap.
@@ -4405,173 +4023,14 @@ fn a_read_of_a_buffer_with_two_copies_says_which_copy_it_took() {
     assert_eq!(crossed.lines()[0], differ);
 }
 
-/// A Managed buffer descriptor of `length` bytes made with `contents`, a no-copy one where
-/// `no_copy`.
-fn managed_descriptor(length: u64, contents: Value, no_copy: bool) -> [Value; 1] {
-    let managed = Value::List(vec![map(&[("ResourceOptions", Value::Uint(16))])]);
-    let fields = [
-        ("length", Value::Uint(length)),
-        ("options", managed),
-        ("contents", contents),
-        ("noCopy", Value::Bool(no_copy)),
-    ];
-    [map(&fields)]
-}
-
-/// A command buffer of queue #2, `command_buffer`, whose compute encoder `encoder` binds
-/// `buffers`, committed.
-fn bound(
-    w: &mut StreamWriter<File>,
-    command_buffer: u64,
-    encoder: u64,
-    buffers: &[u64],
-) -> std::io::Result<()> {
-    w.call("commandBuffer", 2, command_buffer, &[], &[])?;
-    w.call("computeCommandEncoder", command_buffer, encoder, &[], &[])?;
-    for (at, &buffer) in buffers.iter().enumerate() {
-        let args = [
-            Value::Object(buffer),
-            Value::Uint(0),
-            Value::Uint(at as u64),
-        ];
-        w.call("setBuffer:offset:atIndex:", encoder, 0, &args, &[])?;
-    }
-    w.call("endEncoding", encoder, 0, &[], &[])?;
-    w.call("commit", command_buffer, 0, &[], &[])
-}
-
-/// The GPU reads of Managed bytes no announcement took to the GPU copy, counted from the stream
-/// alone, under a two-copy identity record: a copied buffer's contents read twice before any
-/// announcement (made-with, served), and a no-copy buffer's write read once before its
-/// `didModifyRange:` and once after (stale once).
-#[test]
-fn a_two_copy_stream_s_managed_reads_are_counted_by_kind() {
-    let mut kept = Kept::default();
-    let write = [Value::Uint(0), Value::Bytes(vec![7; 4])];
-    let (report, ended) = played(&mut kept, |w| {
-        w.call("MTLCreateSystemDefaultDevice", 0, 1, &[], &[])?;
-        let identity = [("hasUnifiedMemory", Value::Bool(false))];
-        w.call("m2v.deviceIdentity", 1, 0, &[], &identity)?;
-        w.call("newCommandQueue", 1, 2, &[], &[])?;
-        let copied = managed_descriptor(4, Value::Bytes(vec![9; 4]), false);
-        w.call("newBufferWithDescriptor:", 1, 3, &copied, &[])?;
-        let no_copy = managed_descriptor(4, Value::Nil, true);
-        w.call("newBufferWithDescriptor:", 1, 4, &no_copy, &[])?;
-        w.call("m2v.write", 4, 0, &write, &[])?;
-        bound(w, 10, 11, &[3, 4])?;
-        w.call("m2v.present", 0, 0, &[], &[])?;
-        let whole = map(&[("location", Value::Uint(0)), ("length", Value::Uint(4))]);
-        w.call("didModifyRange:", 4, 0, &[whole], &[])?;
-        bound(w, 12, 13, &[3, 4])
-    });
-    ended.unwrap();
-    let reads = report.managed_reads;
-    assert_eq!((reads.made_with.objects, reads.made_with.uses), (1, 2));
-    assert_eq!((reads.stale.objects, reads.stale.uses), (1, 1));
-    let line = "managed reads on two copies: made-with 1 objects, 2 uses, first at frame 0, \
-                served; stale 1 objects, 1 uses, first at frame 0, played as recorded";
-    assert!(
-        report.lines().iter().any(|l| l == line),
-        "{:?}",
-        report.lines()
-    );
-}
-
-/// An announcement is taken at the first commit of a command buffer whose encoders name the
-/// buffer, with the bytes written by then: under a two-copy identity record, a Managed buffer's
-/// zeros announced, a commit that names another buffer, a write with no announcement, then a
-/// commit that binds the buffer reads no stale byte; a second write with no announcement, read
-/// by a second such commit, is stale.
-#[test]
-fn an_announcement_is_taken_at_the_first_commit_that_names_its_buffer() {
-    let mut kept = Kept::default();
-    let (report, ended) = played(&mut kept, |w| {
-        w.call("MTLCreateSystemDefaultDevice", 0, 1, &[], &[])?;
-        let identity = [("hasUnifiedMemory", Value::Bool(false))];
-        w.call("m2v.deviceIdentity", 1, 0, &[], &identity)?;
-        w.call("newCommandQueue", 1, 2, &[], &[])?;
-        // #3 Managed (MTLResourceStorageModeManaged, 1 << 4), #4 Shared, 4 bytes each.
-        let made = "newBufferWithLength:options:";
-        for (id, options) in [(3, 16), (4, 0)] {
-            w.call(made, 1, id, &[Value::Uint(4), Value::Uint(options)], &[])?;
-        }
-        let write = |w: &mut StreamWriter<File>, byte: u8| {
-            let pairs = [Value::Uint(0), Value::Bytes(vec![byte; 4])];
-            w.call("m2v.write", 3, 0, &pairs, &[])
-        };
-        write(w, 0)?;
-        let whole = map(&[("location", Value::Uint(0)), ("length", Value::Uint(4))]);
-        w.call("didModifyRange:", 3, 0, &[whole], &[])?;
-        bound(w, 10, 11, &[4])?;
-        write(w, 7)?;
-        bound(w, 12, 13, &[3])?;
-        write(w, 8)?;
-        bound(w, 14, 15, &[3])
-    });
-    ended.unwrap();
-    let reads = report.managed_reads;
-    assert_eq!((reads.stale.objects, reads.stale.uses), (1, 1));
-    assert_eq!(reads.stale.first_frame, Some(0));
-}
-
-/// With no identity record, a no-copy Managed buffer's writes before the command buffer that
-/// first names it commits are served, not stale; a write after that commit is stale. With a
-/// one-copy identity record nothing is counted.
-#[test]
-fn a_no_copy_buffer_s_writes_before_first_use_are_not_stale_with_no_identity() {
-    let write = [Value::Uint(0), Value::Bytes(vec![7; 4])];
-    let stream = |w: &mut StreamWriter<File>, identity: Option<bool>| {
-        w.call("MTLCreateSystemDefaultDevice", 0, 1, &[], &[])?;
-        if let Some(unified) = identity {
-            let answers = [("hasUnifiedMemory", Value::Bool(unified))];
-            w.call("m2v.deviceIdentity", 1, 0, &[], &answers)?;
-        }
-        w.call("newCommandQueue", 1, 2, &[], &[])?;
-        let no_copy = managed_descriptor(4, Value::Nil, true);
-        w.call("newBufferWithDescriptor:", 1, 4, &no_copy, &[])?;
-        w.call("m2v.write", 4, 0, &write, &[])?;
-        bound(w, 10, 11, &[4])?;
-        w.call("m2v.present", 0, 0, &[], &[])?;
-        w.call("m2v.write", 4, 0, &write, &[])?;
-        bound(w, 12, 13, &[4])
-    };
-    let mut kept = Kept::default();
-    let (report, ended) = played(&mut kept, |w| stream(w, None));
-    ended.unwrap();
-    let reads = report.managed_reads;
-    assert_eq!(reads.stale.first_frame, Some(1));
-    assert_eq!((reads.stale.objects, reads.stale.uses), (1, 1));
-    let line = "managed reads on two copies: made-with none, served; stale 1 objects, 1 uses, \
-                first at frame 1, played as recorded; writes before first use served (no identity \
-                record)";
-    assert!(
-        report.lines().iter().any(|l| l == line),
-        "{:?}",
-        report.lines()
-    );
-    let mut kept = Kept::default();
-    let (report, ended) = played(&mut kept, |w| stream(w, Some(true)));
-    ended.unwrap();
-    let line = "managed reads on two copies: none counted: the stream's identity record keeps one \
-                copy";
-    assert!(
-        report.lines().iter().any(|l| l == line),
-        "{:?}",
-        report.lines()
-    );
-}
-
 /// Two plays' reports compared: a verdict at a frame with equal player-side counts and equal
 /// digests (other executed counts may differ); none where the skips differ, where a frame has no
-/// digest in both, where the digests differ (the stale reads named as the first suspect on a
-/// two-copy play) or where a play's player predates the served read classes.
+/// digest in both or where the digests differ.
 #[test]
 fn two_plays_compare_for_a_verdict_only_where_counts_and_digests_agree() {
     let report = |busy: u64, skipped: u64, sha: &str, extra: &str| {
         format!(
             "managed two copies (the stream's device identity): played as recorded\n\
-             managed reads on two copies: made-with none, served; stale 2 objects, 3 uses, first \
-             at frame 1, played as recorded\n\
              frame 0 stream calls=10 draws=1 dispatches=0 executed barriers={busy} skipped_draws=0\n\
              end 0 wall_nanos=100 times stream=1 gpu_busy={busy} live\n\
              check #7 frame 0 aa match\n\
@@ -4598,20 +4057,6 @@ fn two_plays_compare_for_a_verdict_only_where_counts_and_digests_agree() {
     assert_eq!(lines.last().map(String::as_str), Some(line), "{lines:?}");
     let (lines, verdict) = compare_plays(&a, &report(50, 0, "cc", ""), Some(1));
     assert!(!verdict);
-    let line = "no verdict at frame 1: the digests differ; stale reads from frame 1, the first \
-                suspect";
-    assert_eq!(lines.last().map(String::as_str), Some(line), "{lines:?}");
-    let old: String = (a.lines())
-        .filter(|l| !l.starts_with("managed reads"))
-        .map(|l| format!("{l}\n"))
-        .collect();
-    let (lines, verdict) = compare_plays(&old, &a, Some(0));
-    assert!(!verdict);
-    assert!(lines.contains(
-        &"served a: no: no managed reads line, so a player older than the \
-                              made-with and first-use rules"
-            .to_owned()
-    ));
-    let line = "no verdict at frame 0: a play's player does not serve every read class";
+    let line = "no verdict at frame 1: the digests differ";
     assert_eq!(lines.last().map(String::as_str), Some(line), "{lines:?}");
 }
