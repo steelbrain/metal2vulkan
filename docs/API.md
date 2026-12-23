@@ -3358,7 +3358,9 @@ category, and says what makes an operation carry the note and what may differ. E
   Metal's.
 - `metal2vulkan-degrade-device-pack-conversion` (precision). `PrecisionNote::DevicePackConversion`:
   Native device maths (a conversion): `air.pack` or `air.unpack` of a normalized format is the
-  device's: `GLSL.std.450`'s `Pack`/`Unpack` `Unorm4x8`, `Snorm4x8`, `Unorm2x16` and `Snorm2x16`,
+  device's: `GLSL.std.450`'s `Pack`/`Unpack` `Unorm4x8`, `Snorm4x8`, `Unorm2x16` and `Snorm2x16`
+  (the pixel types of fewer channels of 8 or 16 bits by the same instruction, the other channels 0,
+  and `rgba16unorm` and `rgba16snorm` by two of them),
   their definition by the device's `NClamp`, multiply, `RoundEven` and reciprocal for `rgb10a2` and
   `rgb565`, and the MSL transfer functions by the device's `Pow` for `unorm4x8_srgb`'s colour. Metal
   rounds the exact product and divides correctly rounded (`unorm565` in `float`: the product

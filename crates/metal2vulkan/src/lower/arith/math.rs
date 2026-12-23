@@ -2850,8 +2850,16 @@ pub fn pack_layout(format: PackFormat) -> Option<(&'static [u32], bool)> {
     Some(match format {
         PackFormat::Unorm4x8 | PackFormat::Unorm4x8Srgb => (&[8, 8, 8, 8], false),
         PackFormat::Snorm4x8 => (&[8, 8, 8, 8], true),
+        PackFormat::Unorm1x8 => (&[8], false),
+        PackFormat::Snorm1x8 => (&[8], true),
+        PackFormat::Unorm2x8 => (&[8, 8], false),
+        PackFormat::Snorm2x8 => (&[8, 8], true),
+        PackFormat::Unorm1x16 => (&[16], false),
+        PackFormat::Snorm1x16 => (&[16], true),
         PackFormat::Unorm2x16 => (&[16, 16], false),
         PackFormat::Snorm2x16 => (&[16, 16], true),
+        PackFormat::Unorm4x16 => (&[16, 16, 16, 16], false),
+        PackFormat::Snorm4x16 => (&[16, 16, 16, 16], true),
         PackFormat::UnormRgb10a2 => (&[10, 10, 10, 2], false),
         PackFormat::SnormRgb10a2 => (&[10, 10, 10, 2], true),
         PackFormat::UnormRgb565 => (&[5, 6, 5], false),
@@ -2869,13 +2877,10 @@ pub fn float_unpack_lanes(format: PackFormat) -> Option<u8> {
     }
 }
 
-/// The AIR width of the packed integer of `format` (`rgb565` packs into a `ushort`).
+/// The AIR width of the packed integer of `format`: the sum of its channels' widths, and 32 for a
+/// packed float one.
 pub fn packed_bits(format: PackFormat) -> u8 {
-    if format == PackFormat::UnormRgb565 {
-        16
-    } else {
-        32
-    }
+    pack_layout(format).map_or(32, |(widths, _)| widths.iter().sum::<u32>() as u8)
 }
 
 /// `air.unpack` of a packed float format (the field layouts are the old engine's, device-measured

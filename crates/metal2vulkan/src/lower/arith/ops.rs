@@ -780,7 +780,7 @@ fn of_lanes_bits(fb: &mut FunctionBuilder<'_>, to: Form, bits: &[Value]) -> BRes
 }
 
 /// Lane `i` of `x` (form `f`).
-fn lane(fb: &mut FunctionBuilder<'_>, f: Form, x: Value, i: u8) -> BResult<Value> {
+pub(super) fn lane(fb: &mut FunctionBuilder<'_>, f: Form, x: Value, i: u8) -> BResult<Value> {
     if f.lanes == 1 {
         Ok(x)
     } else {

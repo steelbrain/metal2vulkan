@@ -204,10 +204,26 @@ pub enum PackFormat {
     Unorm4x8Srgb,
     /// `snorm4x8`: four 8-bit signed normalized values in a `uint`.
     Snorm4x8,
+    /// `unorm1x8`: one 8-bit unsigned normalized value in a `uchar`.
+    Unorm1x8,
+    /// `snorm1x8`: one 8-bit signed normalized value in a `uchar`.
+    Snorm1x8,
+    /// `unorm2x8`: two 8-bit unsigned normalized values in a `ushort`.
+    Unorm2x8,
+    /// `snorm2x8`: two 8-bit signed normalized values in a `ushort`.
+    Snorm2x8,
+    /// `unorm1x16`: one 16-bit unsigned normalized value in a `ushort`.
+    Unorm1x16,
+    /// `snorm1x16`: one 16-bit signed normalized value in a `ushort`.
+    Snorm1x16,
     /// `unorm2x16`: two 16-bit unsigned normalized values in a `uint`.
     Unorm2x16,
     /// `snorm2x16`: two 16-bit signed normalized values in a `uint`.
     Snorm2x16,
+    /// `unorm4x16`: four 16-bit unsigned normalized values in a `ulong`.
+    Unorm4x16,
+    /// `snorm4x16`: four 16-bit signed normalized values in a `ulong`.
+    Snorm4x16,
     /// `unorm.rgb10a2`: three 10-bit and one 2-bit unsigned normalized values in a `uint`.
     UnormRgb10a2,
     /// `air.{pack,unpack}.snorm.rgb10a2`: MSL 4's `pack_float_to_snorm10a2` and
@@ -226,8 +242,16 @@ pub(super) const FORMATS: &[(&str, PackFormat, u32, Elem)] = &[
     ("unorm4x8", PackFormat::Unorm4x8, 4, Elem::I32),
     ("unorm4x8.srgb", PackFormat::Unorm4x8Srgb, 4, Elem::I32),
     ("snorm4x8", PackFormat::Snorm4x8, 4, Elem::I32),
+    ("unorm1x8", PackFormat::Unorm1x8, 1, Elem::I8),
+    ("snorm1x8", PackFormat::Snorm1x8, 1, Elem::I8),
+    ("unorm2x8", PackFormat::Unorm2x8, 2, Elem::I16),
+    ("snorm2x8", PackFormat::Snorm2x8, 2, Elem::I16),
+    ("unorm1x16", PackFormat::Unorm1x16, 1, Elem::I16),
+    ("snorm1x16", PackFormat::Snorm1x16, 1, Elem::I16),
     ("unorm2x16", PackFormat::Unorm2x16, 2, Elem::I32),
     ("snorm2x16", PackFormat::Snorm2x16, 2, Elem::I32),
+    ("unorm4x16", PackFormat::Unorm4x16, 4, Elem::I64),
+    ("snorm4x16", PackFormat::Snorm4x16, 4, Elem::I64),
     ("unorm.rgb10a2", PackFormat::UnormRgb10a2, 4, Elem::I32),
     ("snorm.rgb10a2", PackFormat::SnormRgb10a2, 4, Elem::I32),
     ("unorm.rg11b10f", PackFormat::UnormRg11b10f, 3, Elem::I32),

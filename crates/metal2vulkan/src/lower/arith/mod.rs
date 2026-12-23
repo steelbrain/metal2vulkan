@@ -2410,13 +2410,7 @@ fn select_pack(
         PackDir::Pack => (form(cx, x)?, result_form(cx, inst)?),
         PackDir::Unpack => (result_form(cx, inst)?, form(cx, x)?),
     };
-    let word = Form {
-        held: Held::Int {
-            bits: math::packed_bits(p.format),
-            container: 32,
-        },
-        lanes: 1,
-    };
+    let word = pack::packed_word(math::packed_bits(p.format));
     if !floats.is_float() || usize::from(floats.lanes) != lanes || packed != word {
         return Err(cx.invariant("an air.pack whose types disagree with its format"));
     }
