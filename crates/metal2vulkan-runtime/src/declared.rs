@@ -11,7 +11,7 @@ use crate::encoder::{Resource, ResourceUsage};
 use crate::error::{Error, Refusal};
 use crate::hazard::{Access, OVER};
 use crate::kept::{AddressHasher, Lent};
-use crate::over::{self, Through};
+use crate::over::{self, Reached, Through};
 use crate::texture::{StorageGap, Texture, TextureObject};
 use std::collections::HashMap;
 use std::hash::BuildHasherDefault;
@@ -366,6 +366,23 @@ pub(crate) fn declared_through<'a>(
         };
         Some((through, access))
     })
+}
+
+/// Each resource of `declared`, as the copies over buffers read it (`crate::over`): the buffers
+/// among them where `buffers`, and every texture; with `written`, those a declaration writes alone.
+pub(crate) fn overs(
+    declared: &[Declared],
+    buffers: bool,
+    written: bool,
+) -> impl Iterator<Item = (Reached<'_>, Access)> {
+    (declared.iter())
+        .filter(move |(_, access, texture, ..)| {
+            (buffers || texture.is_some()) && (!written || access.writes())
+        })
+        .filter_map(|(_, access, texture, buffer, _)| match (texture, buffer) {
+            (Some(texture), _) => Some((Reached::Texture(texture), *access)),
+            (None, buffer) => (buffer.as_ref()).map(|b| (Reached::Buffer(b.span()), *access)),
+        })
 }
 
 /// The union of two declared accesses.

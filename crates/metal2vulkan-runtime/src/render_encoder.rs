@@ -153,7 +153,7 @@ use crate::buffer::{Buffer, BufferInner, BufferObject};
 use crate::command::{Building, CommandBuffer, LastDraw};
 use crate::command_states::Run;
 use crate::counters::{home_moves, Gauge, Metric};
-use crate::declared::{declared_through, Declared, DeclaredResources};
+use crate::declared::{self, declared_through, Declared, DeclaredResources};
 use crate::depth_stencil::{BitDraws, DepthStencilState, Face, Tests, EVERY_FRAGMENT};
 use crate::device::Core;
 use crate::dynamic::{needed, MAX_VIEWPORTS};
@@ -843,14 +843,6 @@ fn slots<'a>(
         true => &draws.buffers,
         false => &[],
     };
-    let declared = (declared.iter())
-        .filter(move |(_, access, texture, ..)| {
-            (buffers || texture.is_some()) && (!written || access.writes())
-        })
-        .filter_map(|(_, access, texture, buffer, _)| match (texture, buffer) {
-            (Some(texture), _) => Some((Reached::Texture(texture), *access)),
-            (None, buffer) => (buffer.as_ref()).map(|b| (Reached::Buffer(b.span()), *access)),
-        });
     (bound.iter().filter(kept))
         .filter_map(move |&(table, slot, access)| {
             Some((Reached::Buffer(tables[table].buffer(slot)?.span()), access))
@@ -860,7 +852,7 @@ fn slots<'a>(
                 Some((Reached::Texture(tables[table].texture(slot)?), access))
             }),
         )
-        .chain(declared)
+        .chain(declared::overs(declared, buffers, written))
 }
 
 /// What a draw draws.

@@ -8,7 +8,7 @@ use crate::buffer::{Buffer, BufferInner, BufferObject};
 use crate::command::{Again, Building, CommandBuffer, Owed};
 use crate::constants::Constants;
 use crate::counters::{Gauge, Metric};
-use crate::declared::{declared_through, Declared, DeclaredResources};
+use crate::declared::{self, declared_through, Declared, DeclaredResources};
 use crate::device::Core;
 use crate::error::{
     ChromaPairsGap, Error, Gap, Limit, PartialThreadgroupsSite, Refusal, StageInKind, TwoPlaneGap,
@@ -1829,7 +1829,7 @@ impl ComputeCommandEncoder {
             assert!(
                 looks
                     || !accesses.overs(interface, false, false).any(|(reached, _)| {
-                        matches!(reached, Reached::Texture(t) if over::copied(Some(t)) > 0)
+                        matches!(reached, Reached::Texture(t) if crate::over::copied(Some(t)) > 0)
                     }),
                 "a dispatch that looks for no copy over a buffer reaches a texture that takes one"
             );
@@ -2988,16 +2988,12 @@ impl Accesses<'_> {
                     _ => Some((Reached::Texture(texture), access)),
                 }
             });
-        let declared = (self.declared.iter())
-            .filter(move |(_, access, texture, ..)| (buffers || texture.is_some()) && kept(*access))
-            .filter_map(|(_, access, texture, buffer, _)| match (texture, buffer) {
-                (Some(texture), _) => Some((Reached::Texture(texture), *access)),
-                (None, buffer) => (buffer.as_ref()).map(|b| (Reached::Buffer(b.span()), *access)),
-            });
         let indirect = (self.indirect)
             .filter(|_| buffers && !written)
             .map(|(.., span, _)| (Reached::Buffer(span), Access::Read));
-        slots.chain(textures).chain(declared).chain(indirect)
+        (slots.chain(textures))
+            .chain(declared::overs(self.declared, buffers, written))
+            .chain(indirect)
     }
 
     /// Each heap placement the dispatch of a kernel of `interface` touches through its slots, the
