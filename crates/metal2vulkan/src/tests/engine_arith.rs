@@ -2428,15 +2428,88 @@ fn a_float_remainder_is_the_devices_without_every_flag() {
     }
 }
 
+/// A store to a buffer's `rg11b10f<T>` or `rgb9e5<T>` (MSL 2.7: `air.pack.unorm.rg11b10f` and
+/// `.rgb9e5`) is its word on every profile, of `float3` and of `half3`, computed on the bits: a
+/// channel of the first rounded to nearest even, below zero 0 and past the largest held there, an
+/// infinity kept (Metal's words on an Apple M3 Max: `packed_float_stores_are_metals`), and the
+/// second's mantissas rounded half up under the largest channel's exponent,
+/// which moves up where that one's reaches 512 (8.7.5). No precision note of the device's packing.
+#[test]
+fn packed_float_stores_are_computed_on_their_bits() {
+    let tie = 1.0 + 3.0 * 2f32.powi(-7);
+    let below = 1.0 - 2f32.powi(-11);
+    let stores: [(&str, &str, [f32; 3], u32); 5] = [
+        (
+            "ties",
+            "rg11b10f",
+            [1.0, tie, 1.0 + 2f32.powi(-6)],
+            0x781e_13c0,
+        ),
+        (
+            "ends",
+            "rg11b10f",
+            [f32::INFINITY, -1.0, 65504.0],
+            0xf7c0_07c0,
+        ),
+        (
+            "denormal",
+            "rg11b10f",
+            [2f32.powi(-20), 0.0, 2f32.powi(-19)],
+            0x0040_0001,
+        ),
+        ("halves", "rgb9e5", [1.0, 0.5, 2f32.powi(-9)], 0x8005_0100),
+        ("carry", "rgb9e5", [below; 3], 0x8402_0100),
+    ];
+    let mut ks = Vec::new();
+    let mut decls = String::new();
+    for half in [false, true] {
+        let (ty, suffix) = if half {
+            ("half", "f16")
+        } else {
+            ("float", "f32")
+        };
+        for format in ["rg11b10f", "rgb9e5"] {
+            decls += &format!("declare i32 @air.pack.unorm.{format}.v3{suffix}(<3 x {ty}>)\n");
+        }
+        // The `half` the kernel makes of a denormal is the device's rounding.
+        let made = |s: &(&str, &str, [f32; 3], u32)| !half || s.0 != "denormal";
+        for (name, format, rgb, want) in stores.into_iter().filter(made) {
+            let call = format!("@air.pack.unorm.{format}.v3{suffix}(<3 x {ty}> %v)");
+            let body = format!("{}  %r = call i32 {call}\n", opaque_vector("v", half, &rgb));
+            let name = format!("pack_{format}_{name}_{suffix}");
+            ks.push(k(Box::leak(name.into_boxed_str()), body, want));
+        }
+    }
+    let text = module(&ks).replace(DECLS, &format!("{DECLS}{decls}"));
+    let Some(bitcode) = assemble("packed-float-stores", &text) else {
+        return;
+    };
+    for stem in PROFILES {
+        let p = profile(stem).expect("profile");
+        for kk in &ks {
+            let what = format!("{} on {stem}", kk.name);
+            let a = compile(&bitcode, kk.name, &p).unwrap_or_else(|e| panic!("{what}: {e:?}"));
+            link_and_validate(&a, &p).unwrap_or_else(|e| panic!("{what}: L3: {e}"));
+            let got = interpret(&bitcode, kk.name, &p);
+            assert_eq!(Some(got), kk.want, "{what}: {got:#x}");
+            assert!(
+                !a.precision.contains(&PrecisionNote::DevicePackConversion),
+                "{what}: {:?}",
+                a.precision
+            );
+        }
+    }
+}
+
 /// Everything the arithmetic family leaves unlowered is a typed, located `NotImplemented` refusal
 /// of the arith family, never an internal error or wrong output.
 #[test]
 fn unlowered_arithmetic_refuses_as_not_implemented() {
     let cases = [
         k(
-            "pack_to_a_packed_float",
+            "a_bfloat_as_a_bool",
             format!(
-                "{}  %v = insertelement <3 x float> zeroinitializer, float %a, i32 0\n  %r = call i32 @air.pack.unorm.rg11b10f.v3f32(<3 x float> %v)\n",
+                "{}  %h = fptrunc float %a to bfloat\n  %b = call i1 @air.convert.u.i1.f.bf16(bfloat %h)\n  %r = zext i1 %b to i32\n",
                 of("a", 1.0)
             ),
             0,
@@ -2444,7 +2517,7 @@ fn unlowered_arithmetic_refuses_as_not_implemented() {
     ];
     let text = module(&cases).replace(
         DECLS,
-        &format!("{DECLS}declare i32 @air.pack.unorm.rg11b10f.v3f32(<3 x float>)\n"),
+        &format!("{DECLS}declare i1 @air.convert.u.i1.f.bf16(bfloat)\n"),
     );
     let Some(bitcode) = assemble("refusals", &text) else {
         return;
