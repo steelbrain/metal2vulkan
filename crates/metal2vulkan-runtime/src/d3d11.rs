@@ -11,6 +11,7 @@
 
 use crate::device::{Core, Device};
 use crate::error::{Error, Gap, Limit, Refusal};
+use crate::facts::ImageQuery;
 use crate::hazard::HeapId;
 use crate::import::ImportHandle;
 use crate::memory;
@@ -257,20 +258,14 @@ impl Device {
             }
             siblings
         });
-        let (instance, physical) = (core.instance.vk(), core.physical);
-        let mut view_features = vk::FormatProperties2::default();
-        // SAFETY: `physical` is `instance`'s.
-        unsafe {
-            instance.get_physical_device_format_properties2(physical, view, &mut view_features)
-        };
-        let held = view_features.format_properties.optimal_tiling_features;
+        let (_, held) = core.format_features(view);
         let holds = |bit: vk::ImageUsageFlags| {
             let feature = match bit {
-                vk::ImageUsageFlags::SAMPLED => vk::FormatFeatureFlags::SAMPLED_IMAGE,
-                vk::ImageUsageFlags::COLOR_ATTACHMENT => vk::FormatFeatureFlags::COLOR_ATTACHMENT,
-                vk::ImageUsageFlags::TRANSFER_SRC => vk::FormatFeatureFlags::TRANSFER_SRC,
-                vk::ImageUsageFlags::TRANSFER_DST => vk::FormatFeatureFlags::TRANSFER_DST,
-                vk::ImageUsageFlags::STORAGE => vk::FormatFeatureFlags::STORAGE_IMAGE,
+                vk::ImageUsageFlags::SAMPLED => vk::FormatFeatureFlags2::SAMPLED_IMAGE,
+                vk::ImageUsageFlags::COLOR_ATTACHMENT => vk::FormatFeatureFlags2::COLOR_ATTACHMENT,
+                vk::ImageUsageFlags::TRANSFER_SRC => vk::FormatFeatureFlags2::TRANSFER_SRC,
+                vk::ImageUsageFlags::TRANSFER_DST => vk::FormatFeatureFlags2::TRANSFER_DST,
+                vk::ImageUsageFlags::STORAGE => vk::FormatFeatureFlags2::STORAGE_IMAGE,
                 _ => return false,
             };
             held.contains(feature)
@@ -444,25 +439,18 @@ pub(crate) fn import_query(
     usage: vk::ImageUsageFlags,
     list: &[vk::Format],
 ) -> Result<(vk::ExternalMemoryProperties, vk::ImageFormatProperties), vk::Result> {
-    let (instance, physical) = (core.instance.vk(), core.physical);
-    let mut external = vk::PhysicalDeviceExternalImageFormatInfo::default().handle_type(HANDLE);
-    let mut listed = vk::ImageFormatListCreateInfo::default().view_formats(list);
-    let mut info = vk::PhysicalDeviceImageFormatInfo2::default()
-        .format(format)
-        .ty(vk::ImageType::TYPE_2D)
-        .tiling(vk::ImageTiling::OPTIMAL)
-        .usage(usage)
-        .push_next(&mut external);
-    if !list.is_empty() {
-        info = info
-            .flags(vk::ImageCreateFlags::MUTABLE_FORMAT)
-            .push_next(&mut listed);
+    let flags = match list.is_empty() {
+        true => vk::ImageCreateFlags::empty(),
+        false => vk::ImageCreateFlags::MUTABLE_FORMAT,
+    };
+    // The caller holds the device's `VK_KHR_external_memory_win32`.
+    ImageQuery {
+        format,
+        ty: vk::ImageType::TYPE_2D,
+        tiling: vk::ImageTiling::OPTIMAL,
+        usage,
+        flags,
+        view_formats: list.to_vec(),
     }
-    let mut external_out = vk::ExternalImageFormatProperties::default();
-    let mut out = vk::ImageFormatProperties2::default().push_next(&mut external_out);
-    // SAFETY: `physical` is `instance`'s, and the handle's extension is enabled (the caller holds
-    // the device's `VK_KHR_external_memory_win32`).
-    unsafe { instance.get_physical_device_image_format_properties2(physical, &info, &mut out) }?;
-    let properties = out.image_format_properties;
-    Ok((external_out.external_memory_properties, properties))
+    .external(core, HANDLE, 0)
 }

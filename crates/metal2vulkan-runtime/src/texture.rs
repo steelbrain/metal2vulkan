@@ -4673,40 +4673,10 @@ fn imported_extent(
     handle: vk::ExternalMemoryHandleTypeFlags,
     tiling: vk::ImageTiling,
 ) -> Option<(vk::Extent3D, vk::ExternalMemoryFeatureFlags)> {
-    let mut list = plan.format_list();
-    let mut info = vk::PhysicalDeviceImageFormatInfo2::default()
-        .format(plan.image_format())
-        .ty(shape.image_type)
-        .tiling(tiling)
-        .usage(plan.linear_usage())
-        .flags(plan.flags(shape));
-    if !plan.view_formats.is_empty() {
-        info = info.push_next(&mut list);
-    }
-    let mut external = vk::PhysicalDeviceExternalImageFormatInfo::default().handle_type(handle);
-    info = info.push_next(&mut external);
-    let mut modifier = vk::PhysicalDeviceImageDrmFormatModifierInfoEXT::default()
-        .drm_format_modifier(0)
-        .sharing_mode(vk::SharingMode::EXCLUSIVE);
-    if tiling == vk::ImageTiling::DRM_FORMAT_MODIFIER_EXT {
-        info = info.push_next(&mut modifier);
-    }
-    let mut answer = vk::ExternalImageFormatProperties::default();
-    let mut properties = vk::ImageFormatProperties2::default().push_next(&mut answer);
-    // SAFETY: the physical device is the instance's, which is Vulkan 1.3; the handle's extensions
-    // are enabled (the import was made), and where the tiling is a modifier's, that extension too.
-    unsafe {
-        (core.instance.vk()).get_physical_device_image_format_properties2(
-            core.physical,
-            &info,
-            &mut properties,
-        )
-    }
-    .ok()?;
-    let max = properties.image_format_properties.max_extent;
-    let memory = answer.external_memory_properties;
+    let query = plan.query(shape, tiling, plan.linear_usage(), plan.flags(shape));
+    let (memory, made) = query.external(core, handle, 0).ok()?;
     (memory.compatible_handle_types.contains(handle))
-        .then_some((max, memory.external_memory_features))
+        .then_some((made.max_extent, memory.external_memory_features))
 }
 
 /// The memory a texture over a buffer in place lies in ([`check_over`]).

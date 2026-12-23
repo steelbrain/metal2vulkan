@@ -33,6 +33,7 @@ use crate::counters::{Gauge, Metric, Part};
 use crate::device::{lock, Core, Device};
 use crate::error::{Error, Gap, Limit, Refusal};
 use crate::export::{Export, ExportHandle};
+use crate::facts::ImageQuery;
 use crate::handed::{Aliases, Handed};
 use crate::hazard::HeapId;
 #[cfg(unix)]
@@ -389,24 +390,20 @@ fn lay(spec: &SurfaceSpec<'_>, plans: &[PlanePlan], pitch: u64) -> Option<(Vec<u
 
 /// The device's image format queries for a plane in place.
 struct Query<'a> {
-    instance: &'a ash::Instance,
-    physical: vk::PhysicalDevice,
+    core: &'a Core,
+    /// What the planes are shared through.
     handle: ExportHandle,
-    /// The device enabled `linearColorAttachment`.
-    linear_attachments: bool,
 }
 
 impl Query<'_> {
     /// A query of `core`'s device for planes shared through `handle`.
     fn new(core: &Core, handle: ExportHandle) -> Query<'_> {
-        Query {
-            instance: core.instance.vk(),
-            physical: core.physical,
-            handle,
-            linear_attachments: (core.capabilities.features.linear_attachment)
-                .linear_color_attachment
-                == vk::TRUE,
-        }
+        Query { core, handle }
+    }
+
+    /// The device enabled `linearColorAttachment`.
+    fn linear_attachments(&self) -> bool {
+        (self.core.capabilities.features.linear_attachment).linear_color_attachment == vk::TRUE
     }
 
     /// The tiling the handle's planes take in place ([`InPlaceTiling`]).
@@ -435,42 +432,20 @@ impl Query<'_> {
         list: &[vk::Format],
         modifier: u64,
     ) -> Option<(vk::ExternalMemoryFeatureFlags, vk::Extent3D)> {
-        let mut external =
-            vk::PhysicalDeviceExternalImageFormatInfo::default().handle_type(self.handle.vk());
-        let mut formats = vk::ImageFormatListCreateInfo::default().view_formats(list);
-        let mut modifier = vk::PhysicalDeviceImageDrmFormatModifierInfoEXT::default()
-            .drm_format_modifier(modifier)
-            .sharing_mode(vk::SharingMode::EXCLUSIVE);
-        let mut info = vk::PhysicalDeviceImageFormatInfo2::default()
-            .format(format)
-            .ty(vk::ImageType::TYPE_2D)
-            .tiling(self.tiling())
-            .usage(usage)
-            .push_next(&mut external);
-        if list.len() > 1 {
-            info = info
-                .flags(vk::ImageCreateFlags::MUTABLE_FORMAT)
-                .push_next(&mut formats);
-        }
-        if self.handle == ExportHandle::DmaBuf {
-            info = info.push_next(&mut modifier);
-        }
-        let mut external_out = vk::ExternalImageFormatProperties::default();
-        let mut out = vk::ImageFormatProperties2::default().push_next(&mut external_out);
-        // SAFETY: `physical` is `instance`'s, the handle's extensions are enabled, and a dma-buf's
-        // query runs where the device enabled the modifier extension.
-        let answer = unsafe {
-            (self.instance).get_physical_device_image_format_properties2(
-                self.physical,
-                &info,
-                &mut out,
-            )
+        let (view_formats, flags) = match list.len() > 1 {
+            true => (list.to_vec(), vk::ImageCreateFlags::MUTABLE_FORMAT),
+            false => (Vec::new(), vk::ImageCreateFlags::empty()),
         };
-        let extent = out.image_format_properties.max_extent;
-        answer.ok().map(|()| {
-            let features = (external_out.external_memory_properties).external_memory_features;
-            (features, extent)
-        })
+        let query = ImageQuery {
+            format,
+            ty: vk::ImageType::TYPE_2D,
+            tiling: self.tiling(),
+            usage,
+            flags,
+            view_formats,
+        };
+        (query.external(self.core, self.handle.vk(), modifier).ok())
+            .map(|(memory, made)| (memory.external_memory_features, made.max_extent))
     }
 
     /// The format features of `format` in the handle's tiling, its image's own (`LINEAR`'s for an
@@ -485,17 +460,7 @@ impl Query<'_> {
     /// ([`TilingFeatures`]; the modifier's are asked for a dma-buf alone, none for an opaque
     /// handle), and in the optimal tiling.
     fn tilings(&self, format: vk::Format) -> (TilingFeatures, vk::FormatFeatureFlags2) {
-        let mut three = vk::FormatProperties3::default();
-        let mut properties = vk::FormatProperties2::default().push_next(&mut three);
-        // SAFETY: `physical` is `instance`'s, which is Vulkan 1.3.
-        unsafe {
-            (self.instance).get_physical_device_format_properties2(
-                self.physical,
-                format,
-                &mut properties,
-            )
-        };
-        let (linear, optimal) = (three.linear_tiling_features, three.optimal_tiling_features);
+        let (linear, optimal) = self.core.format_features(format);
         let modifier = (self.modifiers(format).iter())
             .find(|entry| entry.drm_format_modifier == MOD_LINEAR)
             .map_or(vk::FormatFeatureFlags2::empty(), |entry| {
@@ -512,14 +477,11 @@ impl Query<'_> {
         }
         let mut list = vk::DrmFormatModifierPropertiesList2EXT::default();
         let mut properties = vk::FormatProperties2::default().push_next(&mut list);
-        // SAFETY: as above; a dma-buf's query runs where the device enabled the modifier
-        // extension.
+        let (instance, physical) = (self.core.instance.vk(), self.core.physical);
+        // SAFETY: `physical` is `instance`'s, which is Vulkan 1.3; a dma-buf's query runs where
+        // the device enabled the modifier extension.
         unsafe {
-            (self.instance).get_physical_device_format_properties2(
-                self.physical,
-                format,
-                &mut properties,
-            )
+            instance.get_physical_device_format_properties2(physical, format, &mut properties)
         };
         let mut entries = vec![
             vk::DrmFormatModifierProperties2EXT::default();
@@ -530,11 +492,7 @@ impl Query<'_> {
         let mut properties = vk::FormatProperties2::default().push_next(&mut list);
         // SAFETY: as above; `entries` holds the count the device answered.
         unsafe {
-            (self.instance).get_physical_device_format_properties2(
-                self.physical,
-                format,
-                &mut properties,
-            )
+            instance.get_physical_device_format_properties2(physical, format, &mut properties)
         };
         let written = list.drm_format_modifier_count as usize;
         entries.truncate(written);
@@ -545,7 +503,7 @@ impl Query<'_> {
     fn plane(&self, at: usize, plan: &PlanePlan) -> Result<PlaneImage, SurfaceCopy> {
         let wanted = IN_PLACE_USAGE | vk::ImageUsageFlags::STORAGE | plan.usage;
         let (own, optimal) = self.features(plan.format);
-        let (tiling, attachments) = (self.tiling(), self.linear_attachments);
+        let (tiling, attachments) = (self.tiling(), self.linear_attachments());
         let held = held_usage(plan.format, wanted, own, optimal, tiling, attachments);
         let offered = usage_bits(held)
             .filter(|&bit| self.external(plan.format, bit, &[]).is_some())
@@ -635,7 +593,7 @@ impl Query<'_> {
                 continue;
             };
             let own = entry.drm_format_modifier_tiling_features;
-            let attachments = self.linear_attachments;
+            let attachments = self.linear_attachments();
             let usage = held_usage(plan.format, wanted, own, optimal, tiling, attachments);
             let offered = usage_bits(usage)
                 .filter(|&bit| self.answer(plan.format, bit, &[], modifier).is_some())
