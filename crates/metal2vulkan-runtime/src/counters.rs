@@ -3306,12 +3306,12 @@ pub struct Metrics {
     /// wrote, a memory barrier call, a write through an address outside a dispatch's resources, a
     /// render pass that moved nothing home, a release to another API). Each counts in one of the
     /// nine sources below, whose sum this is: where it has several, in the dependency on a write
-    /// or on a read where the dispatch has one at its resources' level, and otherwise in the first
-    /// of the other seven, in their order.
+    /// or on a read where the dispatch has one through a resource in no heap and of no exported
+    /// surface, and otherwise in the first of the other seven, in their order.
     pub dispatch_hazard_barriers: u64,
     /// Of [`dispatch_hazard_barriers`](Self::dispatch_hazard_barriers), those where the dispatch
-    /// reads or writes a resource of its own (not through a heap's or a surface's one id) that a
-    /// command since the last barrier wrote.
+    /// reads or writes a resource in no heap and of no exported surface that a command since the
+    /// last barrier wrote.
     pub dispatch_after_write_barriers: u64,
     /// Of those, the ones where the dispatch writes such a resource that a command since the last
     /// barrier read, and none wrote.
@@ -3335,10 +3335,10 @@ pub struct Metrics {
     /// Of those, the ones before each piece of a dispatch split for its Private-arena slots but
     /// the first in a block taken new: the piece reuses slots an earlier command may have used.
     pub dispatch_arena_piece_barriers: u64,
-    /// Of those, the ones at a conflict between two resources of one heap whose bytes meet, or
-    /// whose bytes the hazard sets no longer tell apart as more than 32 accesses of heap resources
-    /// went before them since the last barrier; or between an exported surface's buffer and
-    /// planes.
+    /// Of those, the ones at a conflict on a heap's resource: with an access of the same one, of
+    /// another of the heap whose bytes meet its, or of any of the heap once more than 32 accesses
+    /// of heap resources went since the last barrier, past which the hazard sets no longer tell
+    /// their bytes apart; or on an exported surface's buffer or planes.
     pub dispatch_heap_barriers: u64,
     /// Of those, the rest: owed by a memory barrier call, a release to another API, or a
     /// concurrent encoder after commands that touched resources, and paid by a dispatch with

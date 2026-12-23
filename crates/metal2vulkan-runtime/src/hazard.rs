@@ -70,12 +70,10 @@ pub(crate) struct Hazards {
     /// Per resource id, the generations it was last read and last written in; a mark of an older
     /// generation is in neither set.
     marks: Vec<[u32; 2]>,
-    /// The same marks by a resource's own id, of each resource that takes a shared id in
-    /// `marks` (a heap's, [`HeapId`]): they tell a dependency on the resource itself from a
-    /// conflict through the shared id alone, which stands where the bytes meet.
-    own: Vec<[u32; 2]>,
-    /// The bytes of those resources' marks of the generation `spanned`, at most [`SPANS`], a mark
-    /// within an earlier one left out; of an older generation, none.
+    /// The bytes of the marks of resources that take a shared id in `marks` (a heap's,
+    /// [`HeapId`]), of the generation `spanned`, at most [`SPANS`], a mark within an earlier one
+    /// left out; of an older generation, none. A conflict through a shared id stands where the
+    /// bytes meet, and a resource's own always do.
     spans: Vec<Marks>,
     /// A mark of `spanned` found no room in `spans`.
     overflowed: bool,
@@ -116,8 +114,11 @@ pub(crate) struct Marked {
     changes: u64,
     /// The sets hold the dispatch's marks alone: they were empty before them.
     alone: bool,
-    /// The dispatch writes a resource it names, so what it marked, it depends on.
+    /// The dispatch writes a resource it names by an id of its own, so what it marked, it depends
+    /// on.
     pub(crate) writes: bool,
+    /// The same of a resource that takes a shared id.
+    pub(crate) shares: bool,
     /// It writes: a resource it names, or through an address outside every resource.
     pub(crate) wrote: bool,
 }
@@ -139,7 +140,6 @@ impl Default for Hazards {
     fn default() -> Hazards {
         Hazards {
             marks: Vec::new(),
-            own: Vec::new(),
             spans: Vec::new(),
             overflowed: false,
             spanned: 0,
@@ -169,30 +169,32 @@ impl Hazards {
     /// reads or writes a resource in the written set (`Write`), or writes one in the read set
     /// alone (`Read`).
     pub(crate) fn dependency(&self, id: u32, access: Access) -> Option<Dependency> {
-        depends(&self.marks, self.generation, id, access)
-    }
-
-    /// [`dependency`](Self::dependency) by the own id of a resource that takes a shared id, from
-    /// its [`mark_own`](Self::mark_own) marks.
-    pub(crate) fn own_dependency(&self, id: u32, access: Access) -> Option<Dependency> {
-        depends(&self.own, self.generation, id, access)
+        let &[read, written] = self.marks.get(id as usize)?;
+        if written == self.generation {
+            Some(Dependency::Write)
+        } else if access.writes() && read == self.generation {
+            Some(Dependency::Read)
+        } else {
+            None
+        }
     }
 
     /// Adds `access` of resource `id` to the sets.
     pub(crate) fn mark(&mut self, id: u32, access: Access) {
         self.changes += 1;
-        set(&mut self.marks, self.generation, id, access);
+        let index = id as usize;
+        if index >= self.marks.len() {
+            self.marks.resize(index + 1, [0, 0]);
+        }
+        let mark = &mut self.marks[index];
+        if access.reads() {
+            mark[0] = self.generation;
+        }
         if access.writes() {
+            mark[1] = self.generation;
             self.wrote = true;
         }
         self.touched = true;
-    }
-
-    /// Adds `access` by the own id of a resource that takes a shared id, which [`mark`](Self::mark)
-    /// adds by the shared one.
-    pub(crate) fn mark_own(&mut self, id: u32, access: Access) {
-        self.changes += 1;
-        set(&mut self.own, self.generation, id, access);
     }
 
     /// Adds the bytes `[start, end)` of an access of a resource that takes the shared id `id`, in
@@ -281,37 +283,33 @@ impl Hazards {
         self.read_wild
     }
 
-    /// The sets as they are now, right after the marks of a dispatch that `writes` a resource it
-    /// names and `wrote` anything, `alone` where they were empty before those marks.
-    pub(crate) fn marked(&self, alone: bool, writes: bool, wrote: bool) -> Marked {
+    /// The sets as they are now, right after the marks of a dispatch that writes a resource it
+    /// names by an id of its own (`writes`) or by a shared one (`shares`) and `wrote` anything,
+    /// `alone` where they were empty before those marks.
+    pub(crate) fn marked(&self, alone: bool, [writes, shares]: [bool; 2], wrote: bool) -> Marked {
         Marked {
             changes: self.changes,
             alone,
             writes,
+            shares,
             wrote,
         }
     }
 
     /// For the checks of an unoptimised build: whether the sets hold each access of `accesses`, by
-    /// its shared id and its own ([`mark`](Self::mark), [`mark_own`](Self::mark_own)), and, where
-    /// `alone`, no other resource.
+    /// its id there ([`mark`](Self::mark)), and, where `alone`, no other resource.
     #[cfg(debug_assertions)]
-    pub(crate) fn hold(
-        &self,
-        accesses: impl Iterator<Item = ([u32; 2], Access)>,
-        alone: bool,
-    ) -> bool {
-        let marked = |marks: &[[u32; 2]], id: u32, access: Access| {
-            marks.get(id as usize).is_some_and(|&[read, written]| {
+    pub(crate) fn hold(&self, accesses: impl Iterator<Item = (u32, Access)>, alone: bool) -> bool {
+        let marked = |id: u32, access: Access| {
+            self.marks.get(id as usize).is_some_and(|&[read, written]| {
                 (!access.reads() || read == self.generation)
                     && (!access.writes() || written == self.generation)
             })
         };
         let mut ids = std::collections::HashSet::new();
-        let each = accesses.fold(true, |held, ([tracked, own], access)| {
-            ids.insert(tracked);
-            held && marked(&self.marks, tracked, access)
-                && (own == tracked || marked(&self.own, own, access))
+        let each = accesses.fold(true, |held, (id, access)| {
+            ids.insert(id);
+            held && marked(id, access)
         });
         let now = |mark: &[u32; 2]| mark.contains(&self.generation);
         each && (!alone || self.marks.iter().filter(|mark| now(mark)).count() == ids.len())
@@ -320,14 +318,13 @@ impl Hazards {
     /// For the device tests: whether the sets hold a table of marks.
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     pub(crate) fn holds_table(&self) -> bool {
-        self.marks.capacity() + self.own.capacity() > 0
+        self.marks.capacity() > 0
     }
 
     /// Starts both sets again, at a barrier.
     pub(crate) fn clear(&mut self) {
         if self.generation == u32::MAX {
             self.marks.fill([0, 0]);
-            self.own.fill([0, 0]);
             self.spanned = 0;
             self.generation = 0;
             self.arguments_from = 1;
@@ -364,34 +361,6 @@ impl Hazards {
 
 /// The bytes of a resource where they are not known.
 const ANY: [u64; 2] = [0, u64::MAX];
-
-/// What `access` of resource `id` depends on in `marks` at `generation`: a write of it, or a read
-/// of it alone where the access writes.
-fn depends(marks: &[[u32; 2]], generation: u32, id: u32, access: Access) -> Option<Dependency> {
-    let &[read, written] = marks.get(id as usize)?;
-    if written == generation {
-        Some(Dependency::Write)
-    } else if access.writes() && read == generation {
-        Some(Dependency::Read)
-    } else {
-        None
-    }
-}
-
-/// Marks `access` of resource `id` in `marks` at `generation`.
-fn set(marks: &mut Vec<[u32; 2]>, generation: u32, id: u32, access: Access) {
-    let index = id as usize;
-    if index >= marks.len() {
-        marks.resize(index + 1, [0, 0]);
-    }
-    let mark = &mut marks[index];
-    if access.reads() {
-        mark[0] = generation;
-    }
-    if access.writes() {
-        mark[1] = generation;
-    }
-}
 
 /// Resource ids: small and dense, so the sets' table stays short; an id is reused once its
 /// resource is gone. A reused id can only add a barrier, never lose one.

@@ -801,7 +801,8 @@ contract (below) where the surface is made, and each check matches where the sta
     `dispatch_write_after_read_barriers`, `dispatch_encoder_end_barriers`,
     `dispatch_pass_end_barriers`, `dispatch_indirect_barriers`, `dispatch_unbound_barriers`,
     `dispatch_arena_piece_barriers`, `dispatch_heap_barriers` and `dispatch_other_barriers`
-    (`Metrics::dispatch_after_write_barriers` and the rest), of the upload barriers those the
+    (`Metrics::dispatch_after_write_barriers` and the rest; a dependency through a heap's resource
+    or an exported surface's is the heap's), of the upload barriers those the
     submit thread records as it sends a submission (`submit_barriers`), the image barriers that
     move an image out of its home layout for a pass, a blit or a copy and back (`home_moves`,
     `Metrics::home_moves`), the resolves the GPU ran, one per attachment a pass resolves for

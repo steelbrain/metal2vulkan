@@ -16,7 +16,7 @@ use crate::error::{
 use crate::fence::Fence;
 use crate::floor;
 use crate::function_table::VisibleFunctionTable;
-use crate::hazard::{Access, Dependency, Hazards};
+use crate::hazard::{Access, Dependency, Hazards, Marked};
 use crate::indirect::IndirectCommandBuffer;
 use crate::kept::{Handle, Lent, Uncounted};
 use crate::kernel_map::{Aliases, Chroma, Kinds};
@@ -3168,18 +3168,42 @@ impl Accesses<'_> {
 /// What a dispatch depends on in the hazard sets, where Metal orders it after what they hold.
 #[derive(Default)]
 struct Depends {
-    /// It reads or writes a resource written, by the resource's own id.
+    /// It reads or writes a resource written, which takes no shared id.
     write: bool,
-    /// It writes a resource only read, by the resource's own id.
+    /// It writes a resource only read, which takes no shared id.
     read: bool,
-    /// It conflicts through a shared id alone ([`HeapId`](crate::hazard::HeapId)): a heap's
-    /// resources whose bytes meet, or an exported surface's, whose own ids find no dependency.
+    /// It conflicts through a shared id ([`HeapId`](crate::hazard::HeapId)): with a use of the same
+    /// resource, of another of its heap whose bytes meet, or of its exported surface.
     shared: bool,
 }
 
 impl Depends {
     fn any(&self) -> bool {
         self.write || self.read || self.shared
+    }
+
+    /// The source the dispatch's barrier counts in: its own dependency on a write or on a read
+    /// where it has one, and otherwise the first of its other causes in the buckets' order.
+    fn source(&self, owed: Option<Owed>, args: bool, unbound: bool) -> Metric {
+        if self.write {
+            Metric::DispatchAfterWriteBarriers
+        } else if self.read {
+            Metric::DispatchWriteAfterReadBarriers
+        } else if owed == Some(Owed::EncoderEnd) {
+            Metric::DispatchEncoderEndBarriers
+        } else if owed == Some(Owed::PassEnd) {
+            Metric::DispatchPassEndBarriers
+        } else if args {
+            Metric::DispatchIndirectBarriers
+        } else if unbound || owed == Some(Owed::Unbound) {
+            Metric::DispatchUnboundBarriers
+        } else if owed == Some(Owed::ArenaPiece) {
+            Metric::DispatchArenaPieceBarriers
+        } else if self.shared {
+            Metric::DispatchHeapBarriers
+        } else {
+            Metric::DispatchOtherBarriers
+        }
     }
 }
 
@@ -3188,14 +3212,15 @@ impl Building {
     /// True where the dispatch writes.
     ///
     /// The barrier, one whatever its causes, is counted in one bucket of
-    /// [`Metrics::dispatch_hazard_barriers`](crate::Metrics::dispatch_hazard_barriers): the
-    /// dispatch's own dependency on a write or on a read where it has one, and otherwise the first
-    /// of its other causes in the buckets' order.
+    /// [`Metrics::dispatch_hazard_barriers`](crate::Metrics::dispatch_hazard_barriers)
+    /// ([`Depends::source`]).
     ///
     /// [`Again::marked`] is the sets as the encoder's last dispatch left them, of the same accesses
     /// but for an indirect dispatch's arguments, or none. Where the sets are so still, they hold
     /// every access of this dispatch, so its marks would change nothing, and where it writes a
-    /// resource it names, it depends on that write: neither walk of its resources runs. After its
+    /// resource it names, it depends on that write: neither walk of its resources runs. Where
+    /// every such resource takes a shared id, both run if the sets hold more than its marks: a
+    /// write of a resource it reads may be among them, which its barrier would count by. After its
     /// barrier, sets that held its marks alone would hold the same again, and stay.
     fn dispatch_hazards(
         &mut self,
@@ -3217,14 +3242,32 @@ impl Building {
         // an owed barrier orders in either kind.
         let ordered = serial || owed.is_some();
         let again = marked.filter(|marked| !indirect && marked.holds(hazards));
-        if let Some(again) = again.filter(|again| !ordered || again.writes) {
+        // A read through an address outside every resource may have been of anything: it orders
+        // after every write before it and before every write after it.
+        let unbound = |hazards: &Hazards, writes: bool| {
+            ordered
+                && ((interface.reads_unbound && hazards.wrote())
+                    || (interface.writes_unbound && hazards.touched())
+                    || (writes && hazards.read_wild()))
+        };
+        let known = |again: &Marked| again.writes || (again.shares && again.alone());
+        if let Some(again) = again.filter(|again| !ordered || known(again)) {
             #[cfg(debug_assertions)]
             assert!(
-                hazards.hold(accesses.each(interface), again.alone()),
+                hazards.hold(
+                    (accesses.each(interface)).map(|([tracked, _], access)| (tracked, access)),
+                    again.alone()
+                ),
                 "a dispatch's accesses, marked by the one before it"
             );
             if ordered {
-                let arguments = self.barrier(command, reach, Metric::DispatchAfterWriteBarriers);
+                let depends = Depends {
+                    write: again.writes,
+                    read: false,
+                    shared: again.shares,
+                };
+                let source = depends.source(owed, false, unbound(hazards, true));
+                let arguments = self.barrier(command, reach, source);
                 // Sets left as they are hold its writes as arguments unordered still, which those
                 // it makes behind the barrier are.
                 if !again.alone() {
@@ -3240,52 +3283,24 @@ impl Building {
         if ordered && hazards.touched() {
             for ([tracked, own], access) in accesses.each(interface) {
                 writes |= access.writes();
-                let Some(on) = hazards.dependency(tracked, access) else {
-                    continue;
-                };
-                let on = match own == tracked {
-                    true => Some(on),
-                    false => hazards.own_dependency(own, access),
-                };
-                match on {
+                match hazards.dependency(tracked, access) {
+                    None => {}
+                    Some(_) if own != tracked => depends.shared = true,
                     Some(Dependency::Write) => depends.write = true,
                     Some(Dependency::Read) => depends.read = true,
-                    None => depends.shared = true,
                 }
             }
         }
-        // Resources of one heap that lie apart in it share an id and no byte.
-        if depends.shared {
+        // Resources of one heap that lie apart in it share an id and no byte. Beside another
+        // dependency the answer would change neither the barrier nor its source.
+        if depends.shared && !depends.write && !depends.read {
             depends.shared = accesses.meets(interface, hazards);
         }
-        // A read through an address outside every resource may have been of anything: it orders
-        // after every write before it and before every write after it.
-        let unbound = ordered
-            && ((interface.reads_unbound && hazards.wrote())
-                || (interface.writes_unbound && hazards.touched())
-                || (writes && hazards.read_wild()));
+        let unbound = unbound(hazards, writes);
         let conflict = serial && (depends.any() || unbound);
         if owed.is_some() || conflict || args {
-            let cause = if depends.write {
-                Metric::DispatchAfterWriteBarriers
-            } else if depends.read {
-                Metric::DispatchWriteAfterReadBarriers
-            } else if owed == Some(Owed::EncoderEnd) {
-                Metric::DispatchEncoderEndBarriers
-            } else if owed == Some(Owed::PassEnd) {
-                Metric::DispatchPassEndBarriers
-            } else if args {
-                Metric::DispatchIndirectBarriers
-            } else if unbound || owed == Some(Owed::Unbound) {
-                Metric::DispatchUnboundBarriers
-            } else if owed == Some(Owed::ArenaPiece) {
-                Metric::DispatchArenaPieceBarriers
-            } else if depends.shared {
-                Metric::DispatchHeapBarriers
-            } else {
-                Metric::DispatchOtherBarriers
-            };
-            let arguments = self.barrier(command, reach, cause);
+            let source = depends.source(owed, args, unbound);
+            let arguments = self.barrier(command, reach, source);
             self.hazards().restart(arguments);
         }
         Ok(self.mark_dispatch(interface, accesses))
@@ -3297,20 +3312,20 @@ impl Building {
         let hazards = self.hazards();
         // An indirect dispatch marks its arguments too, which the next need not read.
         let alone = !hazards.touched() && accesses.indirect.is_none();
-        let mut wrote = false;
-        let mut shared = false;
+        let (mut writes, mut shares, mut shared) = (false, false, false);
         for ([tracked, own], access) in accesses.each(interface) {
             hazards.mark(tracked, access);
-            if own != tracked {
-                hazards.mark_own(own, access);
+            if own == tracked {
+                writes |= access.writes();
+            } else {
                 shared = true;
+                shares |= access.writes();
             }
-            wrote |= access.writes();
         }
         if shared {
             accesses.mark_bytes(interface, hazards);
         }
-        let writes = wrote;
+        let mut wrote = writes || shares;
         if interface.reads_unbound {
             hazards.mark_wild_read();
         }
@@ -3318,7 +3333,7 @@ impl Building {
             hazards.mark_wild_write();
             wrote = true;
         }
-        self.again.marked = Some(hazards.marked(alone, writes, wrote));
+        self.again.marked = Some(hazards.marked(alone, [writes, shares], wrote));
         wrote
     }
 
