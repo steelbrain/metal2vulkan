@@ -1646,36 +1646,59 @@ pub struct Capabilities {
 
 impl std::fmt::Debug for Capabilities {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let Capabilities {
+            float16,
+            storage_read_without_format,
+            buffer_int64_atomics,
+            shared_int64_atomics,
+            float64,
+            maximal_reconvergence,
+            subgroup_uniform_control_flow,
+            texel_offset_operand,
+            dual_source_blend,
+            attachment_reads,
+            feedback_loop,
+            buffer_device_address_capture_replay,
+            tile_image_color_read,
+            unified_layouts,
+            pipeline_libraries,
+            raster_order,
+            driver_bugs,
+            extensions,
+            queue_family,
+            indirect_commands,
+            constant_views,
+            features: _,
+            memory: _,
+        } = self;
         f.debug_struct("Capabilities")
-            .field("float16", &self.float16)
-            .field(
-                "storage_read_without_format",
-                &self.storage_read_without_format,
-            )
-            .field("buffer_int64_atomics", &self.buffer_int64_atomics)
-            .field("shared_int64_atomics", &self.shared_int64_atomics)
-            .field("float64", &self.float64)
-            .field("maximal_reconvergence", &self.maximal_reconvergence)
+            .field("float16", float16)
+            .field("storage_read_without_format", storage_read_without_format)
+            .field("buffer_int64_atomics", buffer_int64_atomics)
+            .field("shared_int64_atomics", shared_int64_atomics)
+            .field("float64", float64)
+            .field("maximal_reconvergence", maximal_reconvergence)
             .field(
                 "subgroup_uniform_control_flow",
-                &self.subgroup_uniform_control_flow,
+                subgroup_uniform_control_flow,
             )
-            .field("texel_offset_operand", &self.texel_offset_operand)
-            .field("dual_source_blend", &self.dual_source_blend)
-            .field("attachment_reads", &self.attachment_reads)
-            .field("feedback_loop", &self.feedback_loop)
+            .field("texel_offset_operand", texel_offset_operand)
+            .field("dual_source_blend", dual_source_blend)
+            .field("attachment_reads", attachment_reads)
+            .field("feedback_loop", feedback_loop)
             .field(
                 "buffer_device_address_capture_replay",
-                &self.buffer_device_address_capture_replay,
+                buffer_device_address_capture_replay,
             )
-            .field("unified_layouts", &self.unified_layouts)
-            .field("pipeline_libraries", &self.pipeline_libraries)
-            .field("raster_order", &self.raster_order)
-            .field("driver_bugs", &self.driver_bugs)
-            .field("extensions", &self.extensions)
-            .field("queue_family", &self.queue_family)
-            .field("indirect_commands", &self.indirect_commands)
-            .field("constant_views", &self.constant_views)
+            .field("tile_image_color_read", tile_image_color_read)
+            .field("unified_layouts", unified_layouts)
+            .field("pipeline_libraries", pipeline_libraries)
+            .field("raster_order", raster_order)
+            .field("driver_bugs", driver_bugs)
+            .field("extensions", extensions)
+            .field("queue_family", queue_family)
+            .field("indirect_commands", indirect_commands)
+            .field("constant_views", constant_views)
             .finish_non_exhaustive()
     }
 }

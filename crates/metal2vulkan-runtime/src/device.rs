@@ -225,7 +225,6 @@ thread_local! {
     static SERVES: Cell<(usize, Role)> = const { Cell::new((0, Role::None)) };
 }
 
-/// The role of this thread for `core`.
 /// Whether this thread is `core`'s completion thread, which runs its completed handlers and its
 /// listeners.
 pub(crate) fn on_completion_thread(core: &Arc<Core>) -> bool {
@@ -238,6 +237,7 @@ pub(crate) fn on_handler_thread(core: &Arc<Core>) -> bool {
     matches!(role(core), Role::Submit | Role::Complete)
 }
 
+/// The role of this thread for `core`.
 fn role(core: &Arc<Core>) -> Role {
     let (serves, role) = SERVES.get();
     if serves == Arc::as_ptr(core) as usize {

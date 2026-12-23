@@ -31,15 +31,8 @@ impl DeviceExtension {
     /// `vkGetPhysicalDeviceFeatures2` fills it, offers them. Where it does, device creation chains
     /// `wanted` as it is.
     ///
-    /// `T` is a structure the floor's features do not already chain: not
-    /// `VkPhysicalDeviceVulkan11Features`, `12`, `13`,
-    /// `VkPhysicalDeviceShaderMaximalReconvergenceFeaturesKHR`,
-    /// `VkPhysicalDeviceShaderSubgroupUniformControlFlowFeaturesKHR`,
-    /// `VkPhysicalDeviceShaderQuadControlFeaturesKHR`,
-    /// `VkPhysicalDeviceFragmentShaderInterlockFeaturesEXT`,
-    /// `VkPhysicalDeviceFragmentShaderBarycentricFeaturesKHR`,
-    /// `VkPhysicalDeviceAttachmentFeedbackLoopLayoutFeaturesEXT` or
-    /// `VkPhysicalDeviceVertexAttributeDivisorFeaturesKHR`.
+    /// `T` is none of the structures of [`Features`](crate::floor::Features), which device creation
+    /// chains itself.
     pub fn with_features<T>(name: &CStr, wanted: T, needs: fn(&T) -> bool) -> DeviceExtension
     where
         T: vk::ExtendsPhysicalDeviceFeatures2
