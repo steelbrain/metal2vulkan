@@ -7,6 +7,8 @@
 //! texture's `get_bytes`, returns only once its copy is done; and the hand-overs of memory another
 //! API shares that a submission in flight carries, its acquire and its release, keep that memory
 //! and their recorder until then, as do those of a submission whose own calls lose the device.
+//! The submit thread's own wait, ahead of the second try of a submission that failed for want of
+//! memory, holds nothing back, and ends at the loss.
 //! A call that records an upload the loss drops answers the loss, never the bytes no copy wrote;
 //! one whose upload a stop drops, that the device stopped; and a command buffer committed on the
 //! lost device beside a quiesce ends as every other does.
@@ -142,6 +144,46 @@ fn a_wait_for_an_upload_after_a_reported_loss_waits_for_the_upload() {
         reader.join().expect("the reader");
         println!("reported loss: {name}: the read waited for its copy, then answered {answer:?}");
         drop((busy, device));
+    });
+}
+
+/// A submission that fails once for want of memory behind a fill the gate holds on the GPU, and the
+/// consumer's report of a loss while the submit thread waits for that fill before its second try:
+/// the thread goes on, and ends its work at the loss, while the gate still holds the fill. Nothing
+/// else could end that wait on a driver that tells no waiter of a loss. Once the gate opens each
+/// command buffer ends.
+#[test]
+fn a_retry_s_wait_for_the_work_before_it_ends_at_a_reported_loss() {
+    each_device(Label::ReportedLossRetryWait, |name, _, device| {
+        let mut arena = Arena::new(&device);
+        let target = arena.buffer();
+        let queue = device.new_command_queue(4).expect("a queue");
+        let mut busy = Busy::new(&device);
+        let ahead = busy.commit(name, &queue);
+        let core = device.core();
+        let before = device.counters().metrics().submit_retries;
+        core.stands.fail_submits.store(1, Relaxed);
+        let retried = queue.command_buffer().expect("a command buffer");
+        fill(&retried, &target, 1);
+        retried.commit().expect("a commit");
+        within("the submission's second try", || {
+            device.counters().metrics().submit_retries > before
+        });
+        device.report_loss(loss());
+        within("the submit thread to end its work at the loss", || {
+            core.work.lock().submits_no_more()
+        });
+        assert!(!done(&ahead), "{name}: the gate holds the fill ahead");
+        busy.open();
+        for command_buffer in [&ahead, &retried] {
+            finished(name, command_buffer);
+        }
+        assert!(
+            matches!(retried.error(), Some(CommandBufferError::DeviceLost { .. })),
+            "{name}: {:?}",
+            retried.error()
+        );
+        drop((ahead, retried, busy, queue, target, arena, device));
     });
 }
 

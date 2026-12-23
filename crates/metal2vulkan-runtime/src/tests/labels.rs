@@ -1225,6 +1225,7 @@ labels! {
     ReportedLossHandOverSubmission = "reported_loss_hand_over_submission",
     ReportedLossHeldFirst = "reported_loss_held_first",
     ReportedLossIdleWait = "reported_loss_idle_wait",
+    ReportedLossRetryWait = "reported_loss_retry_wait",
     ReportedLossUploadWait = "reported_loss_upload_wait",
     ReportedStopUploadWait = "reported_stop_upload_wait",
     ResolveColor = "resolve_color",
