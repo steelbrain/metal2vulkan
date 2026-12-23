@@ -404,7 +404,9 @@ pub(super) const OPS: &[(&str, OpName, &[&str], &[&str])] = {
     // The LOD queries of the textures with levels and implicit derivatives.
     const LOD_T: &[&str] = &["2d", "2d_array", "3d", "cube", "cube_array"];
     const LOD_D: &[&str] = &["2d", "2d_array", "cube", "cube_array"];
-    // The textures Metal's atomics take (Apple's metal 32023.921 declares no cube one).
+    // The textures Metal's atomics take. MSL 4.0 declares them on a `texturecube` and a
+    // `texturecube_array` too, which the Metal Feature Set Tables list from Apple10, a family the
+    // runtime does not answer.
     const ATOMIC_T: &[&str] = &["1d", "1d_array", "2d", "2d_array", "3d", "buffer_1d"];
     // The images whose format a pipeline of OpenCL mode answers (OpenCL C's image types but the
     // buffer and depth ones, whose queries Metal refuses).
@@ -854,8 +856,8 @@ impl Texture {
     fn valid(&self) -> bool {
         // Metal's `ulong` textures: unsigned 64-bit texels of 1D, 1D array, 2D, 2D array, 3D, and
         // buffer textures, which Apple's compiler reads, writes, and updates with
-        // `atomic_{min,max}` only (it compiles no cube, multisampled, or depth `ulong` texture, and
-        // no `long` one).
+        // `atomic_{min,max}` only (it compiles no multisampled or depth `ulong` texture, and no
+        // `long` one). MSL 4.0 declares a cube `ulong` texture too, which is not decoded.
         let ulong_shape = !self.image.depth && !self.image.ms && self.image.dim != ImageDim::Cube;
         let ulong_op = matches!(
             self.op,

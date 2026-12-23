@@ -1794,7 +1794,7 @@ fn raw_indices_written(spec: &air::Entry, inputs: &LowerInputs) -> RawIndices {
     }
 }
 
-/// The indices the specialized entry `spec` reads. The varying keys the specialized fragment entry
+/// The varying keys the specialized fragment entry
 /// `spec` declares inputs of under `inputs`: its user varyings, and the raw indices it reads from
 /// their varyings (`LoweringInputs::viewport_index_varying`,
 /// `LoweringInputs::render_target_array_index_varying`).
@@ -1821,6 +1821,7 @@ fn varyings_read<'a>(
         .chain(raw.into_iter().filter_map(|(read, k)| read.then_some(k)))
 }
 
+/// The indices the specialized entry `spec` reads.
 fn raw_indices_read(spec: &air::Entry) -> RawIndices {
     use crate::air::abi::Builtin;
     let reads = |b: Builtin| {

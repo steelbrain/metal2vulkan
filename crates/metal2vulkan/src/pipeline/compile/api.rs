@@ -6,10 +6,13 @@
 //!   `StageSource::Function` stage, take each `StageSource::Compiled` stage as it is (link and
 //!   relocate only: no decode, no lowering), link the stages, and relocate each module.
 //! - [`Device::compute_pipeline_key`] needs no decode. [`Device::render_pipeline_key`] decodes and
-//!   specializes a `Function` vertex stage (no lowering): its key includes the vertex-fetch
-//!   projection over the attributes it reads, and [`RenderPipelineKeys`] hands those inputs out so
-//!   the stage can be compiled on its own. It decodes a `Function` fragment stage only when a color
-//!   attachment has a signed-integer format: the fragment's key includes the ones it writes.
+//!   specializes each `Function` stage and selects a vertex stage's lowering, for the push bytes
+//!   its fragment stage's follow; it emits no module but a fragment function's where the
+//!   pipeline's private masks drop a sample. The vertex stage's key
+//!   includes the vertex-fetch projection over the attributes it reads, and [`RenderPipelineKeys`]
+//!   hands those inputs out so the stage can be compiled on its own; the fragment stage's includes
+//!   the signed-integer attachments it writes, the colors it writes that the pipeline has no
+//!   attachment for, and the indices it reads of its vertex function's.
 //!
 //! Every entry point runs under `catch_unwind`: a panic is `Internal(Panic)`. A compute pipeline's
 //! kernel compiles under its stage-input descriptor (`LoweringInputs::stage_input`), which a
@@ -1252,9 +1255,6 @@ fn invariant(detail: &str) -> Error {
     ))
 }
 
-/// The lowering inputs a `Function` kernel of compute pipeline `d` compiles under: its
-/// stage-input descriptor, its `maxCallStackDepth` when not Metal's default, 1, and its OpenCL
-/// mode.
 /// The lowering inputs a `Function` tile function of tile pipeline `d` compiles under: its color
 /// attachments' pixel formats, and its `maxCallStackDepth` when not Metal's default, 1.
 fn tile_inputs(d: &TileRenderPipelineDescriptor) -> LoweringInputs {
