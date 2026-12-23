@@ -240,6 +240,7 @@ mod serde_round_trips {
             widened_varyings: BTreeMap::from([(VaryingKey::user(b"user(tint)"), 4)]),
             instanced_attributes: BTreeSet::from([1]),
             object_payload: Some(64),
+            unread_primitive_id: true,
             region_viewports: true,
             depth_range_fold: true,
             viewport_fold: true,

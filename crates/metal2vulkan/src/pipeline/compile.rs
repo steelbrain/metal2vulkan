@@ -86,7 +86,7 @@ pub enum InputsFrom<'a> {
     /// (`link::vertex::vertex_fetch_projection_for`), the key's vertex-stage inputs (`VariantKey::lowering_inputs`), the pipeline's
     /// `maxVertexCallStackDepth` (the `u32`), whether the pipeline's fragment function reads
     /// `[[primitive_id]]` where the pipeline carries it through a varying
-    /// ([`reads_primitive_id_varying`]). A post-tessellation vertex function writes the primitive
+    /// ([`reads_primitive_id`]). A post-tessellation vertex function writes the primitive
     /// ID's varying on every device, and a plain one is refused where the device cannot declare a
     /// fragment `PrimitiveId` (`LoweringInputs::primitive_id_varying`),
     /// and whether the pipeline state is made for indirect command buffers
@@ -1608,15 +1608,17 @@ pub(crate) fn primitive_id_varying_on(p: &DeviceProfile) -> bool {
     .any(|(_, f)| enabled.contains(f))
 }
 
-/// Whether a render pipeline's fragment stage `fragment`, its calls nesting `depth` deep, reads
+/// Whether a pipeline's fragment stage `fragment`, its calls nesting `depth` deep, reads
 /// `[[primitive_id]]`, which its vertex function then writes to its varying where the device
-/// carries it that way (`LoweringInputs::primitive_id_varying`): a `Function` stage whose
+/// carries it that way (`LoweringInputs::primitive_id_varying`), and its mesh function as its
+/// primitives' `PrimitiveId` (`LoweringInputs::unread_primitive_id` otherwise): a `Function` stage whose
 /// specialized entry (the one `entries` holds, else one made there now under `m`) declares the
 /// parameter, or a `Compiled` stage whose interface reads the varying or Vulkan's `PrimitiveId`
-/// (link refuses the second behind a vertex function that writes the varying). Called only on a
-/// device without a fragment `PrimitiveId` ([`primitive_id_varying_on`]) and behind a
-/// post-tessellation vertex function, so no other pipeline decodes anything for it.
-pub(crate) fn reads_primitive_id_varying(
+/// (link refuses the second behind a vertex function that writes the varying). For a render
+/// pipeline, called only on a device without a fragment `PrimitiveId`
+/// ([`primitive_id_varying_on`]) and behind a post-tessellation vertex function, so no other
+/// decodes anything for it.
+pub(crate) fn reads_primitive_id(
     fragment: Option<&crate::pipeline::descriptor::StageSource>,
     depth: u32,
     entries: &StageEntries,
@@ -2580,10 +2582,13 @@ fn instanced_attributes(
 /// The caller's inputs `i` for the specialized entry `spec`, its object payload kept only where it
 /// widens an object or mesh function's payload arena (`LoweringInputs::object_payload`): any other
 /// function, and one whose own arena holds it, compiles as without it. OpenCL mode is kept for a
-/// kernel alone (`LoweringInputs::open_cl_mode`).
+/// kernel alone (`LoweringInputs::open_cl_mode`), and the unread primitive ID for a mesh function
+/// (`LoweringInputs::unread_primitive_id`).
 fn given_inputs(spec: &air::Entry, i: &LowerInputs) -> LowerInputs {
     let mut out = i.clone();
     out.open_cl_mode = i.open_cl_mode && matches!(spec.ep.stage, AbiStage::Kernel { .. });
+    out.unread_primitive_id =
+        i.unread_primitive_id && matches!(spec.ep.stage, AbiStage::Mesh { .. });
     out.object_payload = i.object_payload.filter(|&bytes| {
         matches!(
             spec.ep.stage,

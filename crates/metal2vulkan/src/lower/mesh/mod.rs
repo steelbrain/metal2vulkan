@@ -42,9 +42,12 @@
 //! - zeroes every primitive's indices, a line or triangle mesh's in its staged words (below)
 //!   (Metal's unwritten index reads 0, so a slot whose indices were not all written draws only
 //!   if the indices it holds make a primitive), clears every
-//!   primitive's `CullPrimitiveEXT`, and gives every primitive its slot number as its
+//!   primitive's `CullPrimitiveEXT`, which every mesh entry has (it culls the slots past the
+//!   count, known only after the body), and gives every primitive its slot number as its
 //!   `PrimitiveId` (Metal's fragment `[[primitive_id]]` where the mesh function writes none: the
-//!   primitive's slot in its threadgroup, culled slots keeping their numbers), each invocation
+//!   primitive's slot in its threadgroup, culled slots keeping their numbers), which an entry
+//!   whose pipeline's fragment function does not read it leaves out, `set_primitive_id` with it
+//!   (`LoweringInputs::unread_primitive_id`), each invocation
 //!   taking every `N`-th slot from its own index, `N` the workgroup's invocations (the stated
 //!   maximum's, `lower::dispatch`, Metal's threads and those past them alike);
 //! - zeroes the primitive count, a workgroup word ([`Declared::count`]), which
@@ -220,8 +223,8 @@ pub struct MeshPlan {
     pub grid_limits: Option<([u32; 3], u32)>,
     /// A mesh function's output shape.
     pub mesh: Option<MeshShape>,
-    /// A mesh function's output arrays, in declaration order: [`CULLED`] and [`PRIMITIVE_ID`]
-    /// first, then what its operations write.
+    /// A mesh function's output arrays, in declaration order: [`CULLED`] first, then its
+    /// `PrimitiveId` where it has one, then what its operations write.
     pub outputs: Vec<Output>,
     /// A point mesh whose vertex type has no `point_size`: it draws nothing (the module docs).
     pub unsized_points: bool,
@@ -235,8 +238,6 @@ pub struct MeshPlan {
 
 /// The index in [`MeshPlan::outputs`] of every mesh entry's `CullPrimitiveEXT`.
 pub const CULLED: usize = 0;
-/// The index in [`MeshPlan::outputs`] of every mesh entry's `PrimitiveId`.
-pub const PRIMITIVE_ID: usize = 1;
 
 impl MeshPlan {
     /// The index of an output equal to `o`, adding it when there is none.
@@ -284,6 +285,9 @@ pub enum MeshStrategy {
     /// A write to a field its function-constant predicate gates off: Metal's mesh type has no
     /// such field, and the write stores nothing.
     GatedOff,
+    /// `set_primitive_id` where the pipeline's fragment function does not read it
+    /// (`LoweringInputs::unread_primitive_id`): the entry has no `PrimitiveId`.
+    Unread,
 }
 
 impl FamilyStrategy for MeshStrategy {
@@ -297,12 +301,13 @@ impl FamilyStrategy for MeshStrategy {
             MeshStrategy::Indices { .. } => "mesh.indices",
             MeshStrategy::Count => "mesh.count",
             MeshStrategy::GatedOff => "mesh.gated_off",
+            MeshStrategy::Unread => "mesh.unread",
         })
     }
 
     fn words(&self) -> u32 {
         match self {
-            MeshStrategy::GatedOff => 0,
+            MeshStrategy::GatedOff | MeshStrategy::Unread => 0,
             MeshStrategy::Grid | MeshStrategy::Count => 8,
             MeshStrategy::Element { .. } => 32,
             MeshStrategy::ClipDistance { .. } => 40,
@@ -482,8 +487,8 @@ pub fn plan_partial_groups(cx: &mut SelectCx<'_>) -> Result<(), Error> {
 
 /// Plan the entry: an object or mesh function needs `VK_EXT_mesh_shader` and every one of
 /// [`FEATURES`] enabled (`Unsupported{MeshShading}` naming the missing ones); a mesh function's
-/// shape, its always-declared outputs ([`CULLED`],
-/// [`PRIMITIVE_ID`]). Nothing for any other stage.
+/// shape, its [`CULLED`] output, and its `PrimitiveId` but under
+/// `LoweringInputs::unread_primitive_id`. Nothing for any other stage.
 pub fn plan_entry(cx: &mut SelectCx<'_>) -> Result<(), Error> {
     if !matches!(cx.stage, Stage::Object | Stage::Mesh) {
         return Ok(());
@@ -560,16 +565,19 @@ pub fn plan_entry(cx: &mut SelectCx<'_>) -> Result<(), Error> {
         element: Element::Bool,
         per_primitive: true,
     });
-    let id = plan.output(Output {
-        kind: OutputKind::Builtin(B::PrimitiveId),
-        element: uint(1),
-        per_primitive: true,
-    });
-    if (culled, id) != (CULLED, PRIMITIVE_ID) {
+    if culled != CULLED {
         return Err(cx.invariant("the mesh outputs were planned twice"));
     }
+    if !cx.inputs.unread_primitive_id {
+        plan.output(Output {
+            kind: OutputKind::Builtin(B::PrimitiveId),
+            element: uint(1),
+            per_primitive: true,
+        });
+        contract(cx, StageBuiltin::PrimitiveId);
+    }
     // A point mesh writes `PointSize` for each vertex: its own, or 1.0 where it draws nothing.
-    if plan.unsized_points {
+    if cx.families.mesh.unsized_points {
         size_output(cx);
     }
     Ok(())
@@ -922,8 +930,9 @@ pub fn select(cx: &mut SelectCx<'_>, _at: InstId, inst: &Inst) -> Result<MeshStr
         MeshOp::Indices(n @ (2 | 4)) => MeshStrategy::Indices { lanes: *n },
         MeshOp::Indices(_) => return Err(cx.invariant("an index vector of another length")),
         MeshOp::PrimitiveCulled => MeshStrategy::Element { output: CULLED },
-        MeshOp::PrimitiveId => MeshStrategy::Element {
-            output: PRIMITIVE_ID,
+        MeshOp::PrimitiveId => match cx.families.mesh.builtin(B::PrimitiveId) {
+            Some(output) => MeshStrategy::Element { output },
+            None => MeshStrategy::Unread,
         },
         MeshOp::RenderTargetArrayIndex(_) => target_index(cx, TargetIndex::Layer)?,
         MeshOp::ViewportArrayIndex(_) => target_index(cx, TargetIndex::Viewport)?,
@@ -1189,7 +1198,7 @@ pub fn emit(
         return Err(cx.fail(format!("{id:?} is not a mesh operation")));
     };
     match *s {
-        MeshStrategy::GatedOff => Ok(()),
+        MeshStrategy::GatedOff | MeshStrategy::Unread => Ok(()),
         MeshStrategy::Grid => {
             let Some(g) = cx.decl.families.mesh.grid else {
                 return Err(cx.fail("a mesh grid that was not declared"));
@@ -1385,15 +1394,17 @@ pub fn wrap_entry(cx: &mut EmitCx<'_>, mb: &mut ModuleBuilder, body: FuncId) -> 
         return Err(cx.fail("a mesh wrapper without its indices or count"));
     };
     let culled = d.outputs.get(CULLED).copied();
-    let ids = d.outputs.get(PRIMITIVE_ID).copied();
+    let ids = (cx.plan.families.mesh)
+        .builtin(B::PrimitiveId)
+        .and_then(|i| d.outputs.get(i).copied());
     let sizes = if cx.plan.families.mesh.unsized_points {
         let i = cx.plan.families.mesh.builtin(B::PointSize);
         i.and_then(|i| d.outputs.get(i).copied())
     } else {
         None
     };
-    let (Some(culled), Some(ids)) = (culled, ids) else {
-        return Err(cx.fail("a mesh wrapper without its culled flags or primitive ids"));
+    let Some(culled) = culled else {
+        return Err(cx.fail("a mesh wrapper without its culled flags"));
     };
     // Every invocation of the workgroup runs the wrapper, those past Metal's threads at the stated
     // maximum too (`lower::dispatch`), so each takes every `N`-th slot, `N` the workgroup's.
@@ -1431,7 +1442,8 @@ pub fn wrap_entry(cx: &mut EmitCx<'_>, mb: &mut ModuleBuilder, body: FuncId) -> 
     let kk = fb.u32_value(k)?;
     fb.strided(cx, (lin, n), np, move |fb, _, p| {
         let unstaged = staged.is_none().then_some((indices, none));
-        for (g, v) in unstaged.into_iter().chain([(culled, no), (ids, p)]) {
+        let ids = ids.map(|ids| (ids, p));
+        for (g, v) in unstaged.into_iter().chain([(culled, no)]).chain(ids) {
             let base = fb.module().global_value(g)?;
             let ptr = fb.access_chain(base, &[p])?;
             fb.store(ptr, v, MemAccess::default())?;

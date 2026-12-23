@@ -1208,8 +1208,9 @@ pub enum RuntimeInput {
     /// `PrimitiveId`, and behind a post-tessellation vertex function), and the vertex function was
     /// compiled without `LoweringInputs::primitive_id_varying`, so it writes none; or the vertex
     /// function writes it, or is post-tessellation, and the fragment function, compiled for
-    /// another vertex function, reads Vulkan's `PrimitiveId`. It is compiled for the pipeline
-    /// again.
+    /// another vertex function, reads Vulkan's `PrimitiveId`; or the mesh function, compiled for
+    /// another fragment function, writes no `PrimitiveId` (`LoweringInputs::unread_primitive_id`).
+    /// It is compiled for the pipeline again.
     PrimitiveId,
     /// A fragment function writes a color attachment whose format converts its float output (a
     /// normalized, sRGB or half-float format) and was compiled for other attachments, another

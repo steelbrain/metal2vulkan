@@ -44,9 +44,9 @@ use crate::pipeline::artifact::{
 use crate::pipeline::compile::key::{function_key, pipeline_key, queried_render_descriptor_key};
 use crate::pipeline::compile::{
     compile_stage, compile_stage_from, dynamic_order, guarded, kernel_observes_partition,
-    linked_keys, primitive_id_varying_on, reads_primitive_id_varying, stage_inputs,
-    vertex_push_end, widened_varyings, FragmentPass, InputsFrom, RawIndices, StageEntries,
-    StageInputs, NO_PRIMITIVE_VARYINGS, NO_WIDENED_VARYINGS,
+    linked_keys, primitive_id_varying_on, reads_primitive_id, stage_inputs, vertex_push_end,
+    widened_varyings, FragmentPass, InputsFrom, RawIndices, StageEntries, StageInputs,
+    NO_PRIMITIVE_VARYINGS, NO_WIDENED_VARYINGS,
 };
 use crate::pipeline::descriptor::{
     ColorAttachmentDescriptor, ComputePipelineDescriptor, FunctionDescriptor,
@@ -501,7 +501,7 @@ impl Device {
         // varying, on a device without a fragment `PrimitiveId` and behind a
         // post-tessellation vertex function.
         let primitive_id = match primitive_id_varying_on(p) || post_tessellation(&d.vertex) {
-            true => reads_primitive_id_varying(
+            true => reads_primitive_id(
                 d.fragment.as_ref(),
                 d.max_fragment_call_stack_depth,
                 entries,
@@ -620,7 +620,9 @@ impl Device {
 
     /// Compile the mesh render pipeline `d` under budget `b`: its object function (when it has one)
     /// as it compiles alone, its mesh function as it compiles alone but for a payload that holds
-    /// at least the object function's (`LoweringInputs::object_payload`), and its fragment
+    /// at least the object function's (`LoweringInputs::object_payload`) and a primitive ID left
+    /// out where the fragment function does not read it (`LoweringInputs::unread_primitive_id`),
+    /// and its fragment
     /// function for the mesh function's primitive outputs (`LoweringInputs::primitive_varyings`),
     /// its raw render target slice and viewport indices and the pipeline's attachments, as a
     /// render pipeline's. The
@@ -675,6 +677,10 @@ impl Device {
             Some(o) => o.artifact().interface.payload,
             None => payload_length,
         };
+        // It writes a primitive ID only for a fragment function that reads it: the fragment
+        // entry specialized for that is the one its compile reads.
+        let entries = StageEntries::new();
+        mesh_inputs.unread_primitive_id = !reads_primitive_id(d.fragment.as_ref(), 1, &entries, m)?;
         let mesh = self.stage(&d.mesh, InputsFrom::Given(&mesh_inputs), m)?;
         check_function_maxima(d, object.as_ref(), &mesh)?;
         // A stage compiled on its own holds the descriptor's length only where it was compiled
@@ -703,7 +709,7 @@ impl Device {
                     Some(&varyings),
                     &NO_PRIMITIVE_VARYINGS,
                 );
-                Some(self.stage(f, inputs, m)?)
+                Some(self.fragment_stage(f, inputs, Some(&entries), m)?)
             }
             None => None,
         };
@@ -767,7 +773,7 @@ impl Device {
 
     /// [`Device::stage`] of a render pipeline's fragment stage `src`, reading a `Function`
     /// stage's specialized entry from `entries` where the pipeline made one there
-    /// (`reads_primitive_id_varying`).
+    /// (`reads_primitive_id`).
     fn fragment_stage(
         &self,
         src: &StageSource,
@@ -940,12 +946,9 @@ impl Device {
         let entries =
             (primitive_id_varying_on(p) || post_tessellation(&d.vertex)).then(StageEntries::new);
         let primitive_id = match &entries {
-            Some(e) => reads_primitive_id_varying(
-                d.fragment.as_ref(),
-                d.max_fragment_call_stack_depth,
-                e,
-                m,
-            )?,
+            Some(e) => {
+                reads_primitive_id(d.fragment.as_ref(), d.max_fragment_call_stack_depth, e, m)?
+            }
             None => false,
         };
         let mut vertex = self.stage(

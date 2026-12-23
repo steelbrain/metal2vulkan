@@ -565,6 +565,15 @@ pub struct LoweringInputs {
     /// bytes, and for any other function.
     #[cfg_attr(feature = "serde", serde(default))]
     pub object_payload: Option<u32>,
+    /// The mesh function's pipeline has no fragment function that reads `[[primitive_id]]`: the
+    /// function writes no `PrimitiveId`, neither its primitives' slots nor its own
+    /// `set_primitive_id`, whose words would count against the device's mesh output memory
+    /// (`maxMeshOutputMemorySize`) and be read by nothing. `Device::compile_mesh_pipeline` sets it
+    /// for a `Function` mesh stage. Link refuses a function compiled under it behind a fragment
+    /// function that reads `[[primitive_id]]`, as `NeedsInput(PrimitiveId)`; one compiled without
+    /// it draws with any. Any other function compiles as without it.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub unread_primitive_id: bool,
     /// The function's render pipeline draws a rasterization-rate-mapped pass's regions several
     /// at a time (`VariantKey::region_viewports`): each region one draw of a
     /// `vkCmdDrawMultiEXT` or `vkCmdDrawMultiIndexedEXT`, its viewport and scissor at the draw's

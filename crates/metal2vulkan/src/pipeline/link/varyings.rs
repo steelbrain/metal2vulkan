@@ -47,7 +47,9 @@
 //!   (`NeedsInput(PrimitiveId)` otherwise, and for a fragment function that reads Vulkan's
 //!   `PrimitiveId` behind a vertex function that writes the varying). A mesh function writes none,
 //!   so a mesh render pipeline whose fragment function reads it is refused as needing
-//!   `geometryShader` or `tessellationShader`.
+//!   `geometryShader` or `tessellationShader`; it writes Vulkan's `PrimitiveId`, and one compiled
+//!   under `LoweringInputs::unread_primitive_id`, which writes neither, is `NeedsInput(PrimitiveId)`
+//!   behind a fragment function that reads it.
 //! - **Mesh outputs**, per vertex and per primitive alike, are placed as **Packing** below says, a
 //!   location holding outputs of one of the two kinds only, within `maxMeshOutputComponents / 4`
 //!   locations. In a mesh render pipeline each fragment input takes the place of the mesh output of
@@ -283,9 +285,12 @@ fn check_raw_indices(v: &StageIo, f: &StageIo) -> Result<(), Error> {
 /// The fragment function reads `[[primitive_id]]` from its varying (`IoRole::PrimitiveId`)
 /// exactly where the vertex function `vertex` writes it (see the module docs): a vertex function
 /// compiled without `LoweringInputs::primitive_id_varying` behind one that reads it, and one that
-/// writes it behind one that reads Vulkan's `PrimitiveId`, are `NeedsInput(PrimitiveId)`; a fragment function linked alone reads it as any other input. A mesh
-/// function writes none, and a mesh render pipeline whose fragment function reads the varying is
-/// refused as needing a device that declares a fragment `PrimitiveId`.
+/// writes it behind one that reads Vulkan's `PrimitiveId`, are `NeedsInput(PrimitiveId)`; a
+/// fragment function linked alone reads it as any other input. A mesh function writes no varying:
+/// a mesh render pipeline whose fragment function reads it is refused as needing a device that
+/// declares a fragment `PrimitiveId`, and one whose fragment function reads Vulkan's behind a mesh
+/// function compiled without its own (`LoweringInputs::unread_primitive_id`) is
+/// `NeedsInput(PrimitiveId)`.
 fn check_primitive_id(
     mesh: Option<&StageIo>,
     vertex: Option<&StageIo>,
@@ -298,7 +303,10 @@ fn check_primitive_id(
         };
         list.iter().any(|x| x.role == IoRole::PrimitiveId)
     };
-    if vertex.is_some_and(|v| role(v, true)) && f.builtins.contains(&StageBuiltin::PrimitiveId) {
+    let unwritten = mesh.is_some_and(|m| !m.builtins.contains(&StageBuiltin::PrimitiveId));
+    if (unwritten || vertex.is_some_and(|v| role(v, true)))
+        && f.builtins.contains(&StageBuiltin::PrimitiveId)
+    {
         return Err(Error::NeedsInput(RuntimeInput::PrimitiveId));
     }
     if !role(f, false) {
