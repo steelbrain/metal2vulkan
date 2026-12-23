@@ -49,14 +49,6 @@
 //! surface's handle (`writer=other`) or the runtime's own blit into the surface's buffer
 //! (`writer=rt`). No hardware video decoder writes the surface, so a decoder's own writes into
 //! the memory are not exercised.
-//!
-//! Beside it, a probe that prints, per device, the linear layout the runtime's alignment answer
-//! (`Device::minimum_linear_texture_alignment`) reads, for `RGBA8Unorm` at widths 2448, 2449, 4096
-//! and 8192, `RG16Unorm` at 1920 and `R16Unorm` at 3840, of `ShaderRead` and `ShaderWrite` usage:
-//! `M2V-LINEARPITCH <device> <format> width=<w> answer=<n> row=<w * texel> pitch=<row pitch>
-//! offset=<offset> size=<size> mem_align=<alignment> in_place_if_rounded=<yes|no>`, the last
-//! whether the image's rows lie at the row rounded up to the answer from offset 0. It prints a
-//! per-card record and asserts nothing.
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
@@ -791,49 +783,5 @@ mod on_device {
             }
         });
         assert!(misses.is_empty(), "wrong texels: {misses:#?}");
-    }
-
-    /// The linear images the probe reads: a format, its texel bytes and a width.
-    const PITCHES: [(PixelFormat, u64, u32); 6] = [
-        (PixelFormat::RGBA8Unorm, 4, 2448),
-        (PixelFormat::RGBA8Unorm, 4, 2449),
-        (PixelFormat::RGBA8Unorm, 4, 4096),
-        (PixelFormat::RGBA8Unorm, 4, 8192),
-        (PixelFormat::RG16Unorm, 4, 1920),
-        (PixelFormat::R16Unorm, 2, 3840),
-    ];
-
-    /// Prints, per device, the linear layout of each of `PITCHES` that the alignment answer reads
-    /// (the module docs): a per-card record. It asserts nothing.
-    #[test]
-    fn every_device_prints_the_linear_layouts_its_alignment_answer_reads() {
-        each_device(Label::LinearPitch, |name, _, device| {
-            for (format, texel, width) in PITCHES {
-                let answer = (device.minimum_linear_texture_alignment(format))
-                    .unwrap_or_else(|error| panic!("{name}: {format:?}: {error}"));
-                let mut d = TextureDescriptor::new(TextureType::Type2D, format, width, 3);
-                d.usage = TextureUsage::SHADER_READ | TextureUsage::SHADER_WRITE;
-                let row = u64::from(width) * texel;
-                let laid = match device.linear_layout_of(&d) {
-                    Some((layout, align)) => {
-                        let rounded =
-                            layout.offset == 0 && layout.row_pitch == row.next_multiple_of(answer);
-                        format!(
-                            "pitch={} offset={} size={} mem_align={align} \
-                             in_place_if_rounded={}",
-                            layout.row_pitch,
-                            layout.offset,
-                            layout.size,
-                            if rounded { "yes" } else { "no" }
-                        )
-                    }
-                    None => "pitch=none: no linear image".to_string(),
-                };
-                println!(
-                    "M2V-LINEARPITCH {name} {format:?} width={width} answer={answer} row={row} \
-                     {laid}"
-                );
-            }
-        });
     }
 }

@@ -45,54 +45,6 @@ use ash::vk;
 use std::sync::atomic::AtomicU64;
 use std::sync::{Arc, Mutex};
 
-/// For the device tests: ends an in-place make's step `name` on this thread (the test-only `steps` module).
-macro_rules! step {
-    ($name:literal) => {
-        #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-        steps::mark($name);
-    };
-}
-
-/// For the device tests: the steps of the latest surface make on this thread, each its name and
-/// the nanoseconds of [`host_time`] since the step before it, in order. A step taken more than once
-/// (one per plane) is listed each time.
-#[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-pub(crate) mod steps {
-    use crate::times::host_time;
-    use std::cell::RefCell;
-
-    thread_local! {
-        static STEPS: RefCell<(u64, Vec<(&'static str, u64)>)> =
-            const { RefCell::new((0, Vec::new())) };
-    }
-
-    /// Starts a make's steps.
-    pub(crate) fn begin() {
-        crate::submit::waits::take();
-        STEPS.with(|steps| {
-            let mut steps = steps.borrow_mut();
-            steps.0 = host_time();
-            steps.1.clear();
-        });
-    }
-
-    /// Ends the step `name`.
-    pub(crate) fn mark(name: &'static str) {
-        STEPS.with(|steps| {
-            let mut steps = steps.borrow_mut();
-            let now = host_time();
-            let took = now.saturating_sub(steps.0);
-            steps.0 = now;
-            steps.1.push((name, took));
-        });
-    }
-
-    /// The latest make's steps.
-    pub(crate) fn taken() -> Vec<(&'static str, u64)> {
-        STEPS.with(|steps| steps.borrow().1.clone())
-    }
-}
-
 /// The most planes a surface has: a DRM format's memory planes.
 pub(crate) const MAX_PLANES: usize = 4;
 
@@ -1166,8 +1118,6 @@ impl Device {
         &self,
         spec: &SurfaceSpec<'_>,
     ) -> Result<(Surface, SurfaceExport), Error> {
-        #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-        steps::begin();
         let core = self.core();
         if core.closed() {
             return Err(Error::Quiesced);
@@ -1208,7 +1158,6 @@ impl Device {
             pitch_multiple: spec.pitch_multiple,
             start_multiple: spec.start_multiple,
         }))?;
-        step!("plans");
         let in_place = |plans: &[PlanePlan]| match handle {
             ExportHandle::DmaBuf if !core.exports.modifiers => Ok(Err(SurfaceCopy::NoModifier)),
             #[cfg(unix)]
@@ -1275,7 +1224,6 @@ impl Device {
                 }
             }
         }
-        step!("textures");
         // The images move to the general layout and go to the other API in the next commit's
         // submission, which the make does not wait for: the consumer waits for it on its own
         // thread (`Surface::wait_until_ready`).
@@ -1286,7 +1234,6 @@ impl Device {
             aliases.join(image);
         }
         let ready = Some(core.work.create(core, &images)?);
-        step!("ready point");
         core.counters.count(Metric::SurfacesInPlace);
         #[cfg(target_os = "linux")]
         let release = Arc::clone(&aliases);
@@ -1397,7 +1344,6 @@ impl Device {
                 Err(reason) => return copy(made, reason),
             };
             alone.push(linear);
-            step!("queries");
             // SAFETY: the query accepted the image; the handle's extensions are enabled.
             let image = unsafe {
                 make_image(
@@ -1418,7 +1364,6 @@ impl Device {
                     });
                 }
             }
-            step!("images");
         }
         let shapes: Vec<PlaneShape> = (made.iter())
             .map(|m| PlaneShape {
@@ -1444,7 +1389,6 @@ impl Device {
         };
         let reach = (made.iter().zip(&starts)).map(|(m, &start)| start + m.needs.size);
         let len = reach.fold(end, u64::max);
-        step!("layout");
         // SAFETY: each image's handle is the allocation's, and none requires an allocation of
         // its own.
         let memory = match unsafe { memory::export_surface(core, len, index, spec.handle, None) } {
@@ -1456,7 +1400,6 @@ impl Device {
         };
         let raw = memory.device_memory();
         let block = Arc::new(memory::Block::new(memory, Arc::clone(core)));
-        step!("allocate");
         for at in 0..made.len() {
             let (image, start, size) = (made[at].image, starts[at], made[at].needs.size);
             // SAFETY: the allocation holds the image's size from its start, at its alignment, in a
@@ -1470,7 +1413,6 @@ impl Device {
                 });
             }
         }
-        step!("bind");
         let bytes = block.memory.len;
         let exported = core.counters.time(Part::SurfaceHandle, bytes, || {
             core.exports.handle(raw, spec.handle)
@@ -1482,7 +1424,6 @@ impl Device {
                 return Err(error);
             }
         };
-        step!("export");
         let export = Export {
             handle: fd,
             size: block.memory.len,
@@ -1547,7 +1488,6 @@ impl Device {
                 Ok(found) => found,
                 Err(reason) => return Ok(Err(reason)),
             };
-            step!("queries");
             // SAFETY: the query accepted the image; the extensions are enabled.
             let implicit = unsafe {
                 make_image(
@@ -1562,7 +1502,6 @@ impl Device {
             pitch = pitch.max(implicit.layout.row_pitch);
             destroy(device, vec![implicit]);
             chosen.push((usage, list, linear));
-            step!("images");
         }
         let max = self.core().max_block_len;
         let too_long = || Error::Limit(Limit::BlockLen { len: u64::MAX, max });
@@ -1592,7 +1531,6 @@ impl Device {
                 )
             };
             let refused = vk::Result::ERROR_INVALID_DRM_FORMAT_MODIFIER_PLANE_LAYOUT_EXT;
-            step!("images");
             match stated {
                 Ok(image) => made.push(image),
                 Err(result) if result == refused => {
@@ -1660,7 +1598,6 @@ impl Device {
             .memory_type_index(index)
             .push_next(&mut export)
             .push_next(&mut flags);
-        step!("layout");
         let started = host_time();
         // SAFETY: an exportable allocation of a type every image takes, bound to nothing.
         let block = match unsafe {
@@ -1677,7 +1614,6 @@ impl Device {
             let handle = || core.exports.handle(block, spec.handle);
             core.counters.time(Part::SurfaceHandle, len, handle)
         };
-        step!("allocate");
         let free_block = || {
             // SAFETY: nothing is bound to the allocation; the imports and the handles hold the
             // payload ("freeing ... releases that memory object's reference" alone).
@@ -1715,7 +1651,6 @@ impl Device {
                 Ok(fd) => fd,
                 Err(error) => return undo(imported, made, error),
             };
-            step!("export");
             let mut properties = vk::MemoryFdPropertiesKHR::default();
             // SAFETY: the fd is a dma-buf the device exported.
             let types = unsafe {
@@ -1763,14 +1698,12 @@ impl Device {
             let _ = fd.into_raw_fd();
             core.counters.surface_imported(size);
             imported.push(memory);
-            step!("import");
             // SAFETY: the memory is the image's dedicated import, of its size and a type it lists.
             let bind = || unsafe { device.bind_image_memory(image, memory, 0) };
             let bound = (core.counters).time(Part::ImageBind, made[at].needs.size, bind);
             if let Err(result) = bound {
                 return undo(imported, made, vulkan("vkBindImageMemory")(result));
             }
-            step!("bind");
         }
         let handle = match exported() {
             Ok(fd) => fd,
@@ -1782,7 +1715,6 @@ impl Device {
             Err(error) => return undo(imported, made, error),
         };
         free_block();
-        step!("export");
         let planes: Vec<PlaneLayout> = (starts.iter())
             .map(|&offset| PlaneLayout {
                 offset,
@@ -1846,7 +1778,6 @@ impl Device {
         let Some(found) = query.modifier_image(&plane.descriptor, plan, spec.modifiers) else {
             return Ok(None);
         };
-        step!("queries");
         let listed: Vec<u64> = found
             .modifiers
             .iter()
@@ -1857,7 +1788,6 @@ impl Device {
         // SAFETY: the query accepted each modifier's image; the extensions are enabled.
         let made = unsafe { make_image(core, &plane.descriptor, parts, spec.handle, listed) }
             .map_err(Error::vulkan("vkCreateImage"))?;
-        step!("images");
         let mut chosen = vk::ImageDrmFormatModifierPropertiesEXT::default();
         // SAFETY: the image is of the modifier tiling, the extension enabled.
         let read = unsafe { drm.get_image_drm_format_modifier_properties(made.image, &mut chosen) };
@@ -1894,7 +1824,6 @@ impl Device {
                 }
             })
             .collect();
-        step!("layout");
         let (image, size) = (made.image, made.needs.size);
         // SAFETY: the image is made for the handle, and the allocation is dedicated to it.
         let exported =
@@ -1908,14 +1837,12 @@ impl Device {
         };
         let raw = memory.device_memory();
         let block = Arc::new(memory::Block::new(memory, Arc::clone(core)));
-        step!("allocate");
         // SAFETY: the allocation is the image's dedicated one, of its size and a type it lists.
         let bind = || unsafe { device.bind_image_memory(image, raw, 0) };
         if let Err(result) = core.counters.time(Part::ImageBind, size, bind) {
             destroy(device, vec![made]);
             return Err(Error::vulkan("vkBindImageMemory")(result));
         }
-        step!("bind");
         let bytes = block.memory.len;
         let exported = || {
             let handle = || core.exports.handle(raw, spec.handle);
@@ -1933,7 +1860,6 @@ impl Device {
                 return Err(error);
             }
         };
-        step!("export");
         let image = SurfaceImage {
             image,
             backing: Backing::InBlock,

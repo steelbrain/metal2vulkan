@@ -55,13 +55,14 @@ fn the_granule_is_the_sparse_alignment_where_the_sparse_buffer_takes_every_coher
 
 #[cfg(all(target_os = "linux", any(m2v_gpu, m2v_cpu_icd)))]
 mod on_device {
-    use crate::buffer::BufferObject;
     use crate::tests::argument_tier::on_device::{library, read_texture_through, state};
     use crate::tests::command::on_device::{
-        each_device, finished, on_each_device, shared_event, stocked, PATIENCE,
+        each_device, finished, shared_event, stocked, PATIENCE,
     };
     use crate::tests::compute::on_device::{add, WORDS};
-    use crate::tests::import::on_device::{import_whole, memfd, releasing, udmabuf, wait_until};
+    use crate::tests::import::on_device::{
+        import_whole, memfd, releasing, udmabuf, udmabuf_runs, wait_until,
+    };
     use crate::tests::labels::Label;
     use crate::{
         Buffer, CommandQueue, Device, DispatchType, Error, ImportHandle, IndexClass, Limit,
@@ -199,12 +200,55 @@ mod on_device {
         );
     }
 
+    /// One dma-buf of 64 one-page runs, or a granule's where that is longer, scattered over a memfd
+    /// of twice its length, as a virtual machine's memory lies: a blit through its block reads the
+    /// memfd's pages in the runs' order.
+    fn scattered_runs(name: &str, device: &Device, queue: &CommandQueue, granule: u64) {
+        const PAGE: u64 = 4096;
+        // Prime to the memfd's page count, a power of two.
+        const STRIDE: u64 = 7919;
+        let len = (64 * PAGE).next_multiple_of(granule);
+        let memfd = memfd(2 * len);
+        let file = std::fs::File::from(memfd.try_clone().expect("the memfd"));
+        file.write_all_at(&bytes_of((0..2 * len / 4).map(word)), 0)
+            .expect("the memfd's first bytes");
+        let runs: Vec<(u64, u64)> = (0..len / PAGE)
+            .map(|page| (page * STRIDE % (2 * len / PAGE) * PAGE, PAGE))
+            .collect();
+        let Some(fd) = udmabuf_runs(&memfd, &runs) else {
+            println!("dma_bufs: {name}: no UDMABUF_CREATE_LIST of its runs here; not run");
+            return;
+        };
+        let (block, _) = import_whole(device, vec![(fd, len)], None)
+            .unwrap_or_else(|error| panic!("{name}: a dma-buf of runs: {error}"));
+        let buffer = (device.new_buffer(block.id, 0, len, None)).expect("a buffer");
+        let (_read_block, read) = shared(device, len);
+        let command_buffer = queue.command_buffer().expect("a command buffer");
+        let mut encoder = command_buffer.blit_command_encoder().expect("an encoder");
+        (encoder.copy_from_buffer_to_buffer(&buffer, 0, &read, 0, len))
+            .unwrap_or_else(|error| panic!("{name}: the read: {error}"));
+        encoder.end_encoding();
+        run(name, &command_buffer);
+        let mut expected = vec![0u8; len as usize];
+        for (page, &(from, _)) in expected.chunks_mut(PAGE as usize).zip(&runs) {
+            file.read_exact_at(page, from).expect("the memfd's bytes");
+        }
+        let got = read_bytes(&read);
+        let wrong = (0..got.len()).find(|&at| got[at] != expected[at]);
+        assert_eq!(wrong, None, "{name}: the bytes of the dma-buf of runs");
+        println!(
+            "dma_bufs: {name}: a dma-buf of {} scattered one-page runs read exact",
+            runs.len()
+        );
+    }
+
     /// Where the device offers the granule, three dma-bufs of one memfd, of one, two and one
     /// granule, are one block: Shared, with no contents, its buffer at its GPU address, three
     /// imports counted, one bind. Its first command buffer, the bind's first submission, reads
     /// and writes across both boundaries exact ([`rounds`]); dropped, the release runs once the
     /// imports are freed and the gauges are back. A length off the granule and no dma-buf at all
-    /// are refused with nothing imported. A device without the granule refuses the call typed.
+    /// are refused with nothing imported. Then one dma-buf of scattered runs reads exact
+    /// ([`scattered_runs`]). A device without the granule refuses the call typed.
     #[test]
     fn every_device_imports_dma_bufs_behind_one_buffer_or_refuses_typed() {
         each_device(Label::ImportDmaBufs, |name, _, device| {
@@ -296,7 +340,7 @@ mod on_device {
                 &memfd,
                 (granule, 3 * granule, total),
             );
-            drop((queue, buffer, block));
+            drop((buffer, block));
             wait_until(&device, "the release", || released.load(Ordering::SeqCst));
             // Each import falls before the release runs; the pool's own allocations may have
             // moved with the test's Shared blocks.
@@ -309,6 +353,7 @@ mod on_device {
                 "dma_bufs: {name}: three dma-bufs of {granule}-byte granules behind one buffer of \
                  type {memory_type}, exact across both boundaries by address and by blit"
             );
+            scattered_runs(name, &device, &queue, granule);
         });
     }
 
@@ -584,179 +629,6 @@ mod on_device {
                  loss) and at the driver's loss ({third} reads), the longest wait {} ns",
                 counters.metrics().sparse_bind_pending_max_nanos
             );
-        });
-    }
-
-    /// The times of `submits` calls of `vkQueueSubmit2` on the runtime's queue, each of one
-    /// command buffer, waited for after the call and outside the time, in nanoseconds.
-    fn submit_times(device: &Device, command: vk::CommandBuffer, submits: usize) -> Vec<u128> {
-        let raw = device.raw();
-        let ash = raw.device;
-        // SAFETY: the device is live.
-        let fence =
-            (unsafe { ash.create_fence(&vk::FenceCreateInfo::default(), None) }).expect("a fence");
-        let mut nanos: Vec<u128> = Vec::with_capacity(submits);
-        for _ in 0..submits {
-            let commands = [vk::CommandBufferSubmitInfo::default().command_buffer(command)];
-            let submit = [vk::SubmitInfo2::default().command_buffer_infos(&commands)];
-            let took = device.with_present_queue(|queue| {
-                let start = Instant::now();
-                // SAFETY: the command buffer is executable and not pending (the fence waited
-                // for its last submission); the queue is held.
-                unsafe { ash.queue_submit2(queue, &submit, fence) }.expect("a submit");
-                start.elapsed().as_nanos()
-            });
-            nanos.push(took);
-            // SAFETY: the fence was submitted.
-            unsafe {
-                ash.wait_for_fences(&[fence], true, u64::MAX)
-                    .expect("a wait");
-                ash.reset_fences(&[fence]).expect("a reset");
-            }
-        }
-        // SAFETY: nothing waits on the fence.
-        unsafe { ash.destroy_fence(fence, None) };
-        nanos
-    }
-
-    /// The median of `nanos` in microseconds, and the median with its spread as the test prints
-    /// it: the 5th and 95th percentiles, the longest and the count.
-    fn spread(nanos: &[u128]) -> (f64, String) {
-        let mut sorted = nanos.to_vec();
-        sorted.sort_unstable();
-        let at = |percent: usize| sorted[(sorted.len() - 1) * percent / 100] as f64 / 1000.0;
-        let median = at(50);
-        let shown = format!(
-            "{median:.2} us (p5 {:.2}, p95 {:.2}, max {:.2}, {} submits)",
-            at(5),
-            at(95),
-            at(100),
-            sorted.len()
-        );
-        (median, shown)
-    }
-
-    /// The time of a `vkQueueSubmit2` of one command buffer (empty, and one of a 4-byte fill),
-    /// beside no import, beside 8 and 40 live dma-bufs of one block over several, and beside 8
-    /// and 40 live blocks of one dma-buf each, in three rounds of every arm: each arm's median
-    /// over its rounds' submissions with their spread, and the difference from none per live
-    /// import, printed. The runtime adds nothing to its own submissions for a live block over
-    /// several dma-bufs; what a driver pays for each live import of memory, it pays for each
-    /// chunk. On an instance without the validation layer, whose own cost would be the count.
-    #[test]
-    fn every_device_times_submissions_beside_live_dma_bufs() {
-        const COUNTS: [usize; 2] = [8, 40];
-        const SUBMITS: usize = 1000;
-        const ROUNDS: usize = 3;
-        let instance = crate::tests::validation::bare(&[]);
-        on_each_device(Label::DmaBufsSubmitCost, &instance, |name, _, device| {
-            let Some(granule) = device.dma_buf_granule() else {
-                println!("dma_bufs: {name}: no granule; not timed");
-                return;
-            };
-            let most = COUNTS[COUNTS.len() - 1];
-            let memfd = memfd(granule * most as u64);
-            let lens = vec![granule; most];
-            if chunks(&memfd, &lens[..1]).is_none() {
-                println!("dma_bufs: {name}: no /dev/udmabuf here; not timed");
-                return;
-            }
-            let (_target_block, target) = shared(&device, 4096);
-            let (vk_target, offset) = target.device_range();
-            let raw = device.raw();
-            let ash = raw.device;
-            let pool_info =
-                vk::CommandPoolCreateInfo::default().queue_family_index(raw.queue_family_index);
-            // SAFETY: the family is the device's.
-            let pool = unsafe { ash.create_command_pool(&pool_info, None) }.expect("a pool");
-            let allocate = vk::CommandBufferAllocateInfo::default()
-                .command_pool(pool)
-                .level(vk::CommandBufferLevel::PRIMARY)
-                .command_buffer_count(2);
-            // SAFETY: the pool is live.
-            let commands = unsafe { ash.allocate_command_buffers(&allocate) }.expect("commands");
-            // SAFETY: the command buffers are new; the target is held until the pool goes.
-            unsafe {
-                for &command in &commands {
-                    ash.begin_command_buffer(command, &vk::CommandBufferBeginInfo::default())
-                        .expect("a begin");
-                }
-                ash.cmd_fill_buffer(commands[1], vk_target, offset, 4, 7);
-                for &command in &commands {
-                    ash.end_command_buffer(command).expect("an end");
-                }
-            }
-            let shapes = ["empty", "a fill"];
-            // [shape][arm] -> every round's times: arm 0 beside no import, then for the count at
-            // `at`, arm 1 + 2 * at beside one block over that many dma-bufs and arm 2 + 2 * at
-            // beside that many one-dma-buf blocks.
-            let mut times = vec![vec![Vec::new(); 1 + 2 * COUNTS.len()]; shapes.len()];
-            let mut one_each = device.core().imports.dma_buf.is_some();
-            for _ in 0..ROUNDS {
-                for (shape, &command) in commands.iter().enumerate() {
-                    times[shape][0].extend(submit_times(&device, command, SUBMITS));
-                }
-                for (at, &count) in COUNTS.iter().enumerate() {
-                    let parts = chunks(&memfd, &lens[..count]).expect("the dma-bufs");
-                    let (block, _) = (import_whole(&device, parts, None))
-                        .unwrap_or_else(|error| panic!("{name}: {error}"));
-                    for (shape, &command) in commands.iter().enumerate() {
-                        times[shape][1 + 2 * at].extend(submit_times(&device, command, SUBMITS));
-                    }
-                    drop(block);
-                    wait_until(&device, "the chunks' frees", || {
-                        device.counters().gauges().imports == 0
-                    });
-                    let blocks: Vec<_> = (0..count)
-                        .filter(|_| one_each)
-                        .filter_map(|chunk| {
-                            let start = chunk as u64 * granule;
-                            let fd = udmabuf(&memfd, start, granule).expect("a dma-buf");
-                            device.import_dma_buf((fd, granule), granule, None).ok()
-                        })
-                        .collect();
-                    one_each &= blocks.len() == count;
-                    if one_each {
-                        for (shape, &command) in commands.iter().enumerate() {
-                            times[shape][2 + 2 * at]
-                                .extend(submit_times(&device, command, SUBMITS));
-                        }
-                    }
-                    drop(blocks);
-                    wait_until(&device, "the imports' frees", || {
-                        device.counters().gauges().imports == 0
-                    });
-                }
-            }
-            // SAFETY: nothing is pending.
-            unsafe { ash.destroy_command_pool(pool, None) };
-            for (shape, arms) in shapes.iter().zip(&times) {
-                let (none, shown) = spread(&arms[0]);
-                let mut line =
-                    format!("dma_bufs: {name}: a submit of {shape} took {shown} beside no import");
-                for (at, &count) in COUNTS.iter().enumerate() {
-                    let per = |time: f64| (time - none) / count as f64;
-                    let (several, shown) = spread(&arms[1 + 2 * at]);
-                    line += &format!(
-                        "; {shown} beside one block of {count} dma-bufs ({:.3} us per dma-buf)",
-                        per(several)
-                    );
-                    let each = &arms[2 + 2 * at];
-                    line += &match each.is_empty() {
-                        true => format!(
-                            "; no {count} one-dma-buf blocks (the device takes no such dma-buf alone)"
-                        ),
-                        false => {
-                            let (each, shown) = spread(each);
-                            format!(
-                                "; {shown} beside {count} one-dma-buf blocks ({:.3} us per import)",
-                                per(each)
-                            )
-                        }
-                    };
-                }
-                println!("{line}");
-            }
         });
     }
 }

@@ -1195,6 +1195,34 @@ pub(crate) mod on_device {
         Some(unsafe { OwnedFd::from_raw_fd(fd) })
     }
 
+    /// A dma-buf of `memfd`'s `runs` (offset, length) in order, through `/dev/udmabuf`'s
+    /// `UDMABUF_CREATE_LIST`; `None` where the kernel offers no `/dev/udmabuf` or no list.
+    #[cfg(target_os = "linux")]
+    pub(crate) fn udmabuf_runs(
+        memfd: &std::os::fd::OwnedFd,
+        runs: &[(u64, u64)],
+    ) -> Option<std::os::fd::OwnedFd> {
+        use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
+        // `_IOW('u', 0x43, struct udmabuf_create_list)`, the list's 8-byte head.
+        const UDMABUF_CREATE_LIST: libc::c_ulong = 0x4008_7543;
+        const UDMABUF_FLAGS_CLOEXEC: u64 = 1;
+        let device = std::fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .open("/dev/udmabuf")
+            .ok()?;
+        // The head (flags, count) and then each item (memfd, padding, offset, size), in u64s
+        // laid out as the kernel's structs on a little-endian host.
+        let mut words = vec![UDMABUF_FLAGS_CLOEXEC | ((runs.len() as u64) << 32)];
+        for &(offset, size) in runs {
+            words.extend([memfd.as_raw_fd() as u32 as u64, offset, size]);
+        }
+        // SAFETY: the ioctl reads the head and its `count` items, which `words` holds through it.
+        let fd = unsafe { libc::ioctl(device.as_raw_fd(), UDMABUF_CREATE_LIST, words.as_ptr()) };
+        // SAFETY: a non-negative return is a new fd.
+        (fd >= 0).then(|| unsafe { OwnedFd::from_raw_fd(fd) })
+    }
+
     /// Through the refused device's memory view (`each_device_under_the_view`), whose Shared type
     /// is not host-coherent, so the device holds a coherence state: a dma-buf is refused with
     /// `Limit::ImportCoherence` before any allocation, alone (`import_dma_buf`) and three behind

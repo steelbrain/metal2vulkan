@@ -16,7 +16,6 @@ test metal2vulkan-runtime tests::dma_buf_modifier::on_device::every_device_lays_
 test metal2vulkan-runtime tests::dma_bufs::on_device::every_device_ends_its_reads_of_a_pending_bind_at_the_bind_and_at_a_loss
 test metal2vulkan-runtime tests::dma_bufs::on_device::every_device_frees_a_block_over_dma_bufs_after_its_bind_while_releases_go_on
 test metal2vulkan-runtime tests::dma_bufs::on_device::every_device_imports_dma_bufs_behind_one_buffer_or_refuses_typed
-test metal2vulkan-runtime tests::dma_bufs::on_device::every_device_times_submissions_beside_live_dma_bufs
 test metal2vulkan-runtime tests::fetch::on_device::every_device_fetches_a_modifier_plane_through_the_loop_or_its_shadow
 test metal2vulkan-runtime tests::import::on_device::every_device_imports_a_dma_buf_by_the_rule_and_each_side_reads_the_other_s_write
 test metal2vulkan-runtime tests::import::on_device::every_device_takes_its_dma_buf_type_by_the_rule
@@ -24,9 +23,6 @@ test metal2vulkan-runtime tests::import_overs::on_device::every_device_draws_int
 test metal2vulkan-runtime tests::import_overs::on_device::every_device_names_a_texture_over_a_dma_buf_in_no_preinitialized_layout
 test metal2vulkan-runtime tests::import_overs::on_device::every_device_reads_a_texture_over_a_dma_buf_and_the_buffer_under_it_exact
 test metal2vulkan-runtime tests::import_replay::on_device::every_device_keeps_an_imports_padding_from_its_shaders
-test metal2vulkan-runtime tests::import_time::on_device::every_device_times_a_dma_buf_import_by_part
-test metal2vulkan-runtime tests::import_time::on_device::every_device_times_a_guest_view_dma_buf_import
-test metal2vulkan-runtime tests::import_time::on_device::every_device_times_one_dma_buf_import
 test metal2vulkan-runtime tests::managed::on_device::every_device_makes_a_managed_buffer_over_an_imported_dma_buf
 test metal2vulkan-runtime tests::surface::on_device::a_dma_buf_surface_takes_the_no_modifier_copy_only_without_the_modifier_extension
 test metal2vulkan-runtime tests::surface_modifiers::on_device::every_device_makes_a_dma_buf_plane_of_a_modifier_it_lists_in_place

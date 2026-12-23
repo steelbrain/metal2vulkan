@@ -165,9 +165,7 @@ mod on_device {
         use super::{RENDER_TARGET, SHADER_RESOURCE};
         use crate::device::lock;
         use crate::submit::IN_FLIGHT;
-        use crate::tests::command::on_device::{
-            behind_busy, each_device, finished, on_each_device, within,
-        };
+        use crate::tests::command::on_device::{behind_busy, each_device, finished, within};
         use crate::tests::labels::Label;
         use crate::texture::TextureObject;
         use crate::{
@@ -179,7 +177,6 @@ mod on_device {
         use metal2vulkan::metal::format::srgb_sibling;
         use std::os::windows::io::AsHandle;
         use std::sync::Arc;
-        use std::time::Instant;
 
         /// The bind flags each plane's texture is made with, as a video's are: rendered and
         /// sampled.
@@ -884,65 +881,6 @@ mod on_device {
                      layout"
                 );
             });
-        }
-
-        /// How many reads [`every_device_times_back_to_back_reads_of_direct3d_11_planes`] commits
-        /// in a run.
-        const READS: u32 = 64;
-
-        /// `READS` reads of the planes Direct3D 11 drew into one Shared buffer, each a command
-        /// buffer of one queue committed as soon as it is encoded, the last waited for: the wall
-        /// time from the first's encoding to the last's completion over `READS`, in microseconds,
-        /// for each of five runs, and the plane-keeping submissions each made; their median
-        /// printed with them. On an instance without the validation layer, whose own cost would be
-        /// the count. Printed only.
-        #[test]
-        fn every_device_times_back_to_back_reads_of_direct3d_11_planes() {
-            let instance = crate::tests::validation::bare(&[]);
-            on_each_device(
-                Label::ImportD3d11SurfaceReadTime,
-                &instance,
-                |name, _, device| {
-                    let luid = luid(&device).unwrap_or_else(|| panic!("{name}: no valid LUID"));
-                    let d3d = D3d::on_luid(luid)
-                        .unwrap_or_else(|| panic!("{name}: no DXGI adapter of LUID {luid:02x?}"));
-                    let textures = PLANES
-                        .each_ref()
-                        .map(|p| d3d.shared_texture(p.width, p.height, p.dxgi, BOUND));
-                    let surface = import(name, &device, &textures);
-                    d3d_draw(&d3d, &textures, 1);
-                    surface.external_writes_done().expect("the acquire");
-                    let out = picture_buffer(&device);
-                    let queue = device.new_command_queue(READS).expect("a queue");
-                    let counters = device.counters();
-                    let mut runs = Vec::new();
-                    for _ in 0..5 {
-                        let before = counters.metrics().d3d11_plane_submissions;
-                        let began = Instant::now();
-                        let mut last = None;
-                        for _ in 0..READS {
-                            let command_buffer = queue.command_buffer().expect("a command buffer");
-                            encode_read(name, &command_buffer, &surface, &out);
-                            command_buffer.commit().expect("a commit");
-                            last = Some(command_buffer);
-                        }
-                        let last = last.expect("a read");
-                        finished(name, &last);
-                        assert_eq!(last.error(), None, "{name}");
-                        let micros = began.elapsed().as_micros() as u64 / u64::from(READS);
-                        let kept = counters.metrics().d3d11_plane_submissions - before;
-                        runs.push((micros, kept));
-                    }
-                    let mut sorted: Vec<u64> = runs.iter().map(|&(micros, _)| micros).collect();
-                    sorted.sort_unstable();
-                    println!(
-                        "d3d11-read-time: {name}: {READS} reads committed back to back: {} us per \
-                     command buffer, the median of five runs; each run's us and plane-keeping \
-                     submissions {runs:?}",
-                        sorted[2]
-                    );
-                },
-            );
         }
 
         /// Three planes made with `ShaderRead`, `RenderTarget` and `PixelFormatView` usage, as a

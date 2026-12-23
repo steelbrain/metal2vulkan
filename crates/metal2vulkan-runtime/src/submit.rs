@@ -180,19 +180,10 @@ pub(crate) const UPLOAD_BYTES: u64 = 64 << 20;
 /// the dead among them are first dropped.
 pub(crate) const HOMES_PRUNE: usize = 64;
 
-/// For the device tests: the nanoseconds this thread waited for the work lock
-/// ([`Work::lock`]), in all, since it last took them, and the times it took the lock.
+/// For the device tests: the times this thread took the work lock ([`Work::lock`]).
 #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
 pub(crate) mod waits {
     use std::cell::Cell;
-
-    thread_local! {
-        static WAITED: Cell<u64> = const { Cell::new(0) };
-    }
-
-    pub(crate) fn add(nanos: u64) {
-        WAITED.with(|waited| waited.set(waited.get().saturating_add(nanos)));
-    }
 
     thread_local! {
         static TAKEN: Cell<u64> = const { Cell::new(0) };
@@ -206,11 +197,6 @@ pub(crate) mod waits {
     /// The times this thread took the work lock.
     pub(crate) fn takes() -> u64 {
         TAKEN.with(Cell::get)
-    }
-
-    /// The nanoseconds waited since the last take, taken.
-    pub(crate) fn take() -> u64 {
-        WAITED.with(|waited| waited.replace(0))
     }
 }
 
@@ -1141,13 +1127,8 @@ impl Work {
 
     pub(crate) fn lock(&self) -> MutexGuard<'_, WorkState> {
         #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-        let began = crate::times::host_time();
-        let state = lock(&self.state);
-        #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-        waits::add(crate::times::host_time().saturating_sub(began));
-        #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
         waits::took();
-        state
+        lock(&self.state)
     }
 
     /// The staging lock ([`Work::staging`]).

@@ -2561,19 +2561,6 @@ impl Device {
         linear_layout(self.core(), d, &shape, &plan).map(|(layout, _)| layout.size)
     }
 
-    /// For the device tests: the subresource layout of the device's linear image of `d` and its
-    /// memory alignment, the layout [`Device::minimum_linear_texture_alignment`] reads its pitch
-    /// from; `None` where the device makes none.
-    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-    pub(crate) fn linear_layout_of(
-        &self,
-        d: &TextureDescriptor,
-    ) -> Option<(vk::SubresourceLayout, u64)> {
-        let (shape, plan, _) = self.prepare(d).ok()?;
-        linear_layout(self.core(), d, &shape, &plan)
-            .map(|(layout, needs)| (layout, needs.alignment))
-    }
-
     /// For the device tests: does the linear image take the memory type of
     /// the buffer's GPU bytes? A Managed buffer can have a separate copy.
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
@@ -12965,9 +12952,6 @@ impl Device {
             inner: Arc::new(inner),
             device: self.clone(),
         };
-        // For the device tests: the plane's texture ([`crate::surface::steps`]).
-        #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-        crate::surface::steps::mark("plane texture");
         Ok(texture)
     }
 }
