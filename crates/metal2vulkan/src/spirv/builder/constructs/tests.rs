@@ -793,46 +793,6 @@ fn a_switch_at_use_refuses_tangled_instructions() {
     assert_eq!(m.switches_at_use(), &[out.expect("ran")]);
 }
 
-#[test]
-fn finalize_refuses_a_switch_at_use_that_calls_a_tangled_function() {
-    for at_use in [false, true] {
-        let mut b = ModuleBuilder::new();
-        let t = tys(&mut b);
-        let mut g = b.function(t.void).expect("callee");
-        let x = konst(&mut g, t.f32_, 0);
-        g.derivative(DerivOp::DPdx, x).expect("derivative");
-        g.ret(None).expect("ret");
-        let callee = g.finish().expect("finish");
-        let mut f = b.function(t.void).expect("entry");
-        let sel = selector(&mut f, t);
-        let call = arm(move |f: &mut FunctionBuilder<'_>, _: &mut ()| {
-            f.call(callee, &[])?;
-            Ok(ArmEnd::FallThrough(Vec::new()))
-        });
-        if at_use {
-            f.switch_at_use(&mut (), sel, Vec::new(), call)
-        } else {
-            f.switch_(&mut (), sel, Vec::new(), call)
-        }
-        .expect("switch");
-        f.ret(None).expect("ret");
-        let entry = f.finish().expect("finish");
-        b.entry(ExecModel::Fragment, entry, Vec::new())
-            .expect("entry");
-        let r = b.finalize().map(|_| ());
-        if at_use {
-            assert_eq!(
-                r,
-                Err(BuildError::Control(ControlRule::TangledCallInSwitchAtUse(
-                    callee
-                )))
-            );
-        } else {
-            assert_eq!(r, Ok(()), "a source switch may call it");
-        }
-    }
-}
-
 // ---- demote / kill ----
 
 #[test]
@@ -848,51 +808,6 @@ fn demote_is_fragment_only() {
             Op::DemoteToHelperInvocation
         )))
     );
-}
-
-#[test]
-fn kill_is_fragment_only_and_entry_only_under_interlock() {
-    let m = build(ExecModel::Fragment, Vec::new(), |f, _| {
-        f.kill(KillForm::TerminateInvocation).expect("kill");
-    })
-    .expect("module");
-    assert!(m
-        .blocks()
-        .iter()
-        .any(|b| b.term == Terminator::TerminateInvocation));
-    let (model, modes) = compute();
-    assert_eq!(
-        build(model, modes, |f, _| f.kill(KillForm::Kill).expect("kill")).err(),
-        Some(BuildError::Entry(EntryRule::InstructionForModel(Op::Kill)))
-    );
-
-    // A helper function that kills, called by a fragment entry.
-    let helper_module = |modes: Vec<ExecMode>| {
-        let mut b = ModuleBuilder::new();
-        let t = tys(&mut b);
-        let mut g = b.function(t.void).expect("helper");
-        g.kill(KillForm::Kill).expect("kill");
-        let helper = g.finish().expect("finish");
-        let mut f = b.function(t.void).expect("entry");
-        f.call(helper, &[]).expect("call");
-        f.ret(None).expect("ret");
-        let entry = f.finish().expect("finish");
-        b.entry(ExecModel::Fragment, entry, modes).expect("entry");
-        (b.finalize(), helper)
-    };
-    assert!(helper_module(Vec::new()).0.is_ok());
-    let (r, helper) = helper_module(vec![ExecMode::PixelInterlockOrdered]);
-    assert_eq!(
-        r.err(),
-        Some(BuildError::Control(ControlRule::KillOutsideEntry(helper)))
-    );
-    // The entry itself may kill under interlock.
-    build(
-        ExecModel::Fragment,
-        vec![ExecMode::PixelInterlockOrdered],
-        |f, _| f.kill(KillForm::Kill).expect("kill"),
-    )
-    .expect("module");
 }
 
 #[test]

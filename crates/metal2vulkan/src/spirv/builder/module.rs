@@ -4,7 +4,6 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use crate::device::subgroup::SubgroupRequirement;
 use crate::pipeline::sym::{PushField, ResourceKind, ResourceSlot, SpecKey, VaryingKey};
-use crate::spirv::builder::constructs;
 use crate::spirv::builder::function::FunctionBuilder;
 use crate::spirv::dead::Offer;
 use crate::spirv::error::{
@@ -1212,7 +1211,6 @@ impl ModuleBuilder {
                 })
             ))
         })?;
-        constructs::check_kills(&self.blocks, &entry)?;
         let mut functions = Vec::with_capacity(self.functions.len());
         for (i, d) in self.functions.into_iter().enumerate() {
             let fn_ty = d
@@ -1247,7 +1245,6 @@ impl ModuleBuilder {
             });
         }
         let loops = self.loops;
-        constructs::check_switches_at_use(&functions, &blocks, &self.switches_at_use)?;
         let view = requirements::ModuleView {
             types: &self.types,
             consts: &self.consts,

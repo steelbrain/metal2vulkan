@@ -19,8 +19,8 @@
 //!   cases dispatch on the selector within the chunk (`split`): exactly the same arm runs for every
 //!   selector value, each `OpSwitch` within the limit.
 //! - A tangled instruction may sit in a source construct, including a source switch, but never
-//!   inside a switch-at-use: the builder refuses it there as it is appended and `finalize` refuses
-//!   a call from a switch-at-use to a function that holds one.
+//!   inside a switch-at-use: the builder refuses it there as it is appended, and the
+//!   verifier refuses a call from a switch-at-use to a function that holds one.
 //! - Blocks are laid out when entered, so the layout is the construct preorder (header, contents,
 //!   continue, merge) and each block follows its dominators.
 //!
@@ -31,12 +31,10 @@
 use std::collections::BTreeSet;
 
 use crate::spirv::builder::function::{operand, FunctionBuilder};
-use crate::spirv::builder::module::BlockDraft;
-use crate::spirv::error::{BResult, BuildError, ControlRule, Dangling, EntryRule, OperandRule};
+use crate::spirv::error::{BResult, BuildError, ControlRule, Dangling, OperandRule};
 use crate::spirv::ids::{BlockId, FuncId, TypeId, Value, VarId};
 use crate::spirv::ir::{
-    BinOp, Block, EntryPoint, ExecModel, Function, Inst, LoopMeta, MemAccess, Merge, Phi, Shape,
-    Terminator, Type, Unrolling, ValueOrigin,
+    BinOp, Inst, LoopMeta, MemAccess, Merge, Phi, Shape, Terminator, Type, Unrolling, ValueOrigin,
 };
 
 /// An arm of `if_`/`switch_`: runs with the arm's first block open and says how it ends.
@@ -214,8 +212,8 @@ impl FunctionBuilder<'_> {
     /// A switch-at-use: lowering's dispatch over the candidates of a multi-candidate texture or
     /// sampler use, shaped as [`switch_`](Self::switch_). The switch has no source counterpart, so
     /// it must not contain a tangled instruction: appending one inside its arms (at any construct
-    /// depth) fails with `ControlRule::TangledInSwitchAtUse`, and `finalize` refuses a call from
-    /// its arms to a function that holds one. Tangled uses take the binding-array or
+    /// depth) fails with `ControlRule::TangledInSwitchAtUse`, and the verifier refuses a call
+    /// from its arms to a function that holds one. Tangled uses take the binding-array or
     /// hoisted-gradient forms instead.
     pub fn switch_at_use<C>(
         &mut self,
@@ -445,8 +443,8 @@ impl FunctionBuilder<'_> {
     }
 
     /// Terminate the open block with `OpKill` or `OpTerminateInvocation` (fragment only). When the
-    /// entry declares an interlock mode, only the entry function may kill; `finalize` checks both
-    /// once the entry point is known.
+    /// entry declares an interlock mode, only the entry function may kill; the verifier checks both
+    /// (`verify::rules::check_stage`).
     pub fn kill(&mut self, form: KillForm) -> BResult<()> {
         let term = match form {
             KillForm::Kill => Terminator::Kill,
@@ -570,113 +568,6 @@ impl FunctionBuilder<'_> {
         }
         Ok(())
     }
-}
-
-/// `OpKill`/`OpTerminateInvocation` need the fragment model, and only the entry function may
-/// kill when the entry declares an interlock mode. Called by `finalize`.
-pub(super) fn check_kills(blocks: &[BlockDraft], entry: &EntryPoint) -> BResult<()> {
-    let interlock = entry.modes.iter().any(|m| m.is_interlock());
-    for b in blocks {
-        let op = match b.term {
-            Some(Terminator::Kill) => crate::spv::Op::Kill,
-            Some(Terminator::TerminateInvocation) => crate::spv::Op::TerminateInvocation,
-            _ => continue,
-        };
-        if entry.model != ExecModel::Fragment {
-            return Err(BuildError::Entry(EntryRule::InstructionForModel(op)));
-        }
-        if interlock && b.func != entry.func {
-            return Err(BuildError::Control(ControlRule::KillOutsideEntry(b.func)));
-        }
-    }
-    Ok(())
-}
-
-/// No tangled instruction sits inside a switch-at-use, directly or through a call. The builder
-/// refuses direct ones as they are appended; this also covers calls. The arms of a switch are the
-/// blocks laid out strictly between its header and its merge (preorder layout). Called by
-/// `finalize`.
-pub(super) fn check_switches_at_use(
-    functions: &[Function],
-    blocks: &[Block],
-    headers: &[BlockId],
-) -> BResult<()> {
-    if headers.is_empty() {
-        return Ok(());
-    }
-    let block = |b: BlockId| {
-        blocks
-            .get(b.index())
-            .ok_or(BuildError::Dangling(Dangling::Block(b)))
-    };
-    let direct = |b: &Block| b.insts.iter().any(|n| n.inst.is_tangled());
-    let callees = |b: &Block| -> Vec<FuncId> {
-        b.insts
-            .iter()
-            .filter_map(|n| match &n.inst {
-                Inst::Call { func, .. } => Some(*func),
-                _ => None,
-            })
-            .collect()
-    };
-
-    // Functions that transitively execute a tangled instruction (a monotone fixpoint over calls).
-    let mut tangled_fn = vec![false; functions.len()];
-    let mut changed = true;
-    while changed {
-        changed = false;
-        for (fi, f) in functions.iter().enumerate() {
-            if tangled_fn.get(fi).copied().unwrap_or(true) {
-                continue;
-            }
-            let mut t = false;
-            for b in &f.blocks {
-                let b = block(*b)?;
-                t |= direct(b)
-                    || callees(b)
-                        .iter()
-                        .any(|g| tangled_fn.get(g.index()).copied().unwrap_or(false));
-            }
-            if t {
-                if let Some(x) = tangled_fn.get_mut(fi) {
-                    *x = true;
-                }
-                changed = true;
-            }
-        }
-    }
-
-    for h in headers {
-        let hb = block(*h)?;
-        let Some(Merge::Selection { merge }) = hb.merge else {
-            return Err(BuildError::Dangling(Dangling::Block(*h)));
-        };
-        let f = functions
-            .get(hb.func.index())
-            .ok_or(BuildError::Dangling(Dangling::Func(hb.func)))?;
-        let at = |b: BlockId| {
-            f.blocks
-                .iter()
-                .position(|x| *x == b)
-                .ok_or(BuildError::Dangling(Dangling::Block(b)))
-        };
-        let (start, end) = (at(*h)?, at(merge)?);
-        for b in f.blocks.get(start + 1..end).unwrap_or(&[]) {
-            let b = block(*b)?;
-            if direct(b) {
-                return Err(BuildError::Control(ControlRule::TangledInSwitchAtUse));
-            }
-            if let Some(g) = callees(b)
-                .into_iter()
-                .find(|g| tangled_fn.get(g.index()).copied().unwrap_or(false))
-            {
-                return Err(BuildError::Control(ControlRule::TangledCallInSwitchAtUse(
-                    g,
-                )));
-            }
-        }
-    }
-    Ok(())
 }
 
 mod split;

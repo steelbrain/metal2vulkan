@@ -371,13 +371,8 @@ pub enum ControlRule {
     /// A loop's `exit_sel` is a variable of another function, or not of a 32-bit integer type.
     /// (An id that names no variable is `Dangling::Var`.)
     ExitSelector,
-    /// `OpKill`/`OpTerminateInvocation` outside the entry function while the entry declares an
-    /// interlock mode.
-    KillOutsideEntry(FuncId),
     /// A tangled instruction inside a switch-at-use.
     TangledInSwitchAtUse,
-    /// A switch-at-use calls a function that transitively executes a tangled instruction.
-    TangledCallInSwitchAtUse(FuncId),
     /// A switch too large to split into `OpSwitch`es within SPIR-V's limit of `(literal, label)`
     /// pairs: more chunks of arms than one `OpSwitch` carries, which no module within the word
     /// budget reaches.
